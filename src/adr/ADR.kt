@@ -330,7 +330,14 @@ object ADR : Module(
      * On a low-priority platform thread: packing it (xz) is a few seconds of CPU, and that shouldn't
      * compete with the game loading the next world.
      */
-    private fun upload(file: Path) {
+    fun runUrl(id: String) = "https://$SITE/adr/$id"
+
+    fun mineUrl() = "https://$SITE/adr/?mine=${token()}"
+
+    /** Uploads a saved run now and hands back its viewer id (null if it failed or the site already had it). */
+    fun uploadNow(file: Path, then: (String?) -> Unit) = upload(file, then)
+
+    private fun upload(file: Path, then: ((String?) -> Unit)? = null) {
         Thread.ofPlatform().name("engineerclient-adr-upload").daemon(true).priority(Thread.MIN_PRIORITY).start {
             try {
                 // Party members recording the same run take turns, so the first one's recording is on
@@ -349,13 +356,16 @@ object ADR : Module(
                         if (i == 2) throw e
                         EngineerClient.logger.warn("[ec] adr upload try ${i + 1} failed, trying again: $e")
                     } catch (e: Refused) {
-                        if (i == 0 || !e.message.orEmpty().startsWith("409")) throw e
+                        if (!e.message.orEmpty().startsWith("409") || i == 0 && then == null) throw e
                         id = ""; break
                     }
                 }
                 uploadFailSaid = false
+                if (!id.isNullOrEmpty()) com.engineerclient.cleargallery.ClearStore.setViewer(file.fileName.toString(), id)
+                then?.let { cb -> EngineerClient.mc.execute { cb(id) } }
                 if (uploadedMessage) EngineerClient.msg("§7ADR: uploaded${if (privateRuns) " unlisted" else ""}${if (id.isNullOrEmpty()) "" else " - §f$SITE/adr/$id"}")
             } catch (t: Throwable) {
+                then?.let { cb -> EngineerClient.mc.execute { cb(null) } }
                 if (t !is Refused) EngineerClient.logger.error("[ec] adr upload failed", t)
                 else EngineerClient.logger.warn("[ec] adr upload refused: ${t.message}")
                 // Said once, not after every run while the site can't be reached; said again after
@@ -616,7 +626,7 @@ object ADR : Module(
                 var done = 0
                 for ((i, f) in missing.withIndex()) {
                     try {
-                        send(f)
+                        send(f).takeIf { it.isNotEmpty() }?.let { com.engineerclient.cleargallery.ClearStore.setViewer(f.fileName.toString(), it) }
                         done++
                         if (!auto) EngineerClient.msg("§7ADR: uploaded ${i + 1}/${missing.size} §8(${f.fileName})")
                     } catch (t: Throwable) {

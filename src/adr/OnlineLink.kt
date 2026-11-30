@@ -196,7 +196,7 @@ object OnlineLink {
     }
 
     /** Opens [url] in the default browser, without it ever being shown in game. */
-    private fun browse(url: String) {
+    internal fun browse(url: String) {
         val os = System.getProperty("os.name").lowercase()
         val cmd = when {
             os.contains("win") -> arrayOf("rundll32", "url.dll,FileProtocolHandler", url)

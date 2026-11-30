@@ -63,6 +63,8 @@ class RunRecorder(
 ) {
 
     private var tick = 0
+
+    init { com.engineerclient.cleargallery.ClearCapture.begin() }
     private var confirmed = false
     var abandoned = false
         private set
@@ -372,7 +374,11 @@ class RunRecorder(
         heldMouse = null
         flushFrames()
         flushMouse()
-        emit("""{"k":"end","t":$tick,"ms":${System.currentTimeMillis()}}""")
+        // A clear that can't be worked out is not one; the run is saved either way.
+        val (verdict, clear) = runCatching { com.engineerclient.cleargallery.ClearCapture.verdict() to com.engineerclient.cleargallery.ClearCapture.take() }
+            .getOrElse { EngineerClient.logger.warn("[ec] clears: $it"); (false to 0) to null }
+        val (isClear, players) = verdict
+        emit("""{"k":"end","t":$tick,"ms":${System.currentTimeMillis()},"clear":$isClear,"players":$players}""")
         flushPending()
         val temp = tempFile ?: return
         val finalName = "${startedAt.format(STAMP)}_${(floorName ?: "unknown").replace(Regex("[^A-Za-z0-9]+"), "")}.jsonl.gz"
@@ -383,7 +389,8 @@ class RunRecorder(
                 val target = temp.resolveSibling(finalName)
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
                 val mb = Files.size(target) / 1_000_000.0
-                if (ADR.savedMessage) EngineerClient.msg("§7ADR: saved run §f$finalName §7(${String.format(Locale.ROOT, "%.1f", mb)} MB, $lines lines, ${tick / 20}s)")
+                if (ADR.savedMessage) EngineerClient.msg("§7ADR: saved ${if (isClear) "clear" else "run"} §f$finalName §7(${String.format(Locale.ROOT, "%.1f", mb)} MB, $lines lines, ${tick / 20}s)")
+                com.engineerclient.cleargallery.ClearCapture.saved(target, clear)
                 onSaved(target)
             } catch (t: Throwable) {
                 EngineerClient.logger.error("[ec] adr: failed to finish run file", t)

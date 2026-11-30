@@ -71,16 +71,17 @@ fun GuiGraphicsExtractor.fillRoom(room: DungeonRoom, color: Int) {
     }
 }
 
-fun GuiGraphicsExtractor.renderMap(rooms: Collection<DungeonRoom>, doors: Collection<DungeonDoor>, pathHints: Collection<DungeonTile>) {
+// Not live: a saved map, drawn with none of the current run's state (Mimic, prediction, unknown rooms) over it.
+fun GuiGraphicsExtractor.renderMap(rooms: Collection<DungeonRoom>, doors: Collection<DungeonDoor>, pathHints: Collection<DungeonTile>, live: Boolean = true) {
     drawDoors(doors)
     for (room in rooms) {
         if (!room.isViewable) continue
-        val color = com.engineerclient.mimic.MimicFinder.roomColor(room) ?: if (room.mapSeen || room.type == RoomType.ENTRANCE) roomTypeColor(room.type) else DungeonMap.pendingRoomColor
+        val color = (if (live) com.engineerclient.mimic.MimicFinder.roomColor(room) else null) ?: if (room.mapSeen || room.type == RoomType.ENTRANCE) roomTypeColor(room.type) else DungeonMap.pendingRoomColor
         fillRoom(room, color.rgba)
     }
     val shift = MapSizes.shift()
     for (room in rooms) drawLabel(room, shift)
-    if (!MapPrediction.render(this)) drawUnknowns(pathHints, rooms, shift)
+    if (live && !MapPrediction.render(this)) drawUnknowns(pathHints, rooms, shift)
 }
 
 private fun GuiGraphicsExtractor.drawDoors(doors: Collection<DungeonDoor>) {
