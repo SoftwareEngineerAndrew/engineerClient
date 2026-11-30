@@ -38,7 +38,7 @@ object BloodCamp : Module(
 ) {
     private val sendMoveTime by BooleanSetting("Move alert", true, desc = "Sends a message & title indicating when the watcher will move.")
     private val moveSound by BooleanSetting("Move Sound", true, desc = "Plays a sound with the move alert.").withDependency { sendMoveTime }
-    private val mageOnly by BooleanSetting("Mage Only", false, desc = "Move alert and HUDs only as Mage or in the blood room.")
+    private val mageOnly by BooleanSetting("Mage Only", false, desc = "Alert and HUDs only as Mage or in blood; sounds only as Mage.")
     private val moveTimer by HUD("Move HUD", "Displays the time until the watcher moves.") { example ->
         val ticks = if (example) 10 else moveTicks
         if (ticks <= 0 || !example && !moveForMe) return@HUD 0 to 0
@@ -241,7 +241,7 @@ object BloodCamp : Module(
 
         on<TickEvent.Server> {
             serverMs += 50
-            if (moveTicks > 0 && --moveTicks == 0) mc.execute { if (sendMoveTime && moveForMe) alert("Kill Mobs", moveSound) }
+            if (moveTicks > 0 && --moveTicks == 0) mc.execute { if (sendMoveTime && moveForMe) alert("Kill Mobs", moveSound && soundForMe()) }
         }
 
         on<LevelEvent.Load> {
@@ -264,7 +264,7 @@ object BloodCamp : Module(
             val size = boxSize
             val half = size / -2.0
             val lead = if (pingOffset) ServerUtils.averagePing.toFloat() else manualOffset
-            val hitAt = if (hitSound) ServerUtils.averagePing + hitLead else Int.MIN_VALUE
+            val hitAt = if (hitSound && soundForMe()) ServerUtils.averagePing + hitLead else Int.MIN_VALUE
             val now = serverMs
             val ping = ServerUtils.averagePing
             var nextUntil = Long.MAX_VALUE
@@ -355,6 +355,8 @@ object BloodCamp : Module(
 
     private fun isMoveForMe(): Boolean =
         !mageOnly || DungeonUtils.currentDungeonPlayer.clazz == DungeonClass.MAGE || DungeonUtils.currentRoom?.type == RoomType.BLOOD
+
+    private fun soundForMe(): Boolean = !mageOnly || DungeonUtils.currentDungeonPlayer.clazz == DungeonClass.MAGE
 
     private fun isWatcherBar(name: Component): Boolean {
         if (name !== lastBarName) {
