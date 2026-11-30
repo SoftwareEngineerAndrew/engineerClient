@@ -31,6 +31,7 @@ import com.adm.utils.Color
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.noControlCodes
 import com.adm.utils.texture
+import com.adm.utils.itemId
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.ChatFormatting
@@ -105,6 +106,11 @@ object Visibility : Module(
     private val rarityShape by SelectorSetting("Rarity Shape", RarityShape.SQUARE, desc = "A full square or a circle behind the item.").withDependency { screenDropdown && rarityBackground }
     private val rarityOpacity by NumberSetting("Rarity Opacity", 50, 10..100, 5, desc = "Opacity of the rarity background.", unit = "%").withDependency { screenDropdown && rarityBackground }
     private val rarityHotbar by BooleanSetting("Rarity In Hotbar", true, desc = "Also draws it behind hotbar items.").withDependency { screenDropdown && rarityBackground }
+    private val highlightJunk by BooleanSetting("Highlight Junk", false, desc = "Colors the slot behind cheap items in your inventory, stash and storage.").withDependency { screenDropdown }
+    private val junkBelow by NumberSetting("Junk Below", 100, 1..10000, 10, desc = "Items worth less than this are junk.", unit = "k").withDependency { screenDropdown && highlightJunk }
+    private val junkColor by ColorSetting("Junk Color", Color(255, 40, 40, 0.5f), true, desc = "The junk highlight color.").withDependency { screenDropdown && highlightJunk }
+    private val junkIgnore by StringSetting("Junk Ignore", JUNK_IGNORE, 256, desc = "Item ids never marked as junk, comma separated.", placeholder = "").withDependency { screenDropdown && highlightJunk }
+    private val bookPreview by BooleanSetting("Book Enchant Preview", false, desc = "Shows a book's enchant and level on its icon.").withDependency { screenDropdown }
     private val hideItemNames by BooleanSetting("Hide Item Names", false, desc = "No item name above the hotbar when you switch items.").withDependency { screenDropdown }
     private val itemNameHud by HUD("Item Name HUD", "Moves the name shown when you switch items. Off: it stays above the hotbar.", true, 380, 400, 1f) { example ->
         drawItemName(this, example)
@@ -515,6 +521,64 @@ object Visibility : Module(
         else g.fill(x, y, x + 16, y + 16, color)
     }
 
+    private var ignoreText = ""
+    private var ignored = emptySet<String>()
+    private var lastScreen: Any? = null
+    private var storageScreen = false
+
+    private fun storage(screen: Screen): Boolean {
+        if (screen !== lastScreen) {
+            lastScreen = screen
+            val title = screen.title.string
+            storageScreen = "Stash" in title || "Chest" in title || "Backpack" in title || "Storage" in title
+        }
+        return storageScreen
+    }
+
+    @JvmStatic fun drawJunk(g: GuiGraphicsExtractor, screen: Screen, slot: Slot, stack: ItemStack, x: Int, y: Int) {
+        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return
+        val id = stack.itemId.ifEmpty { return }
+        val text = junkIgnore
+        if (text !== ignoreText) { ignoreText = text; ignored = text.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet() }
+        if (id in ignored) return
+        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return
+        if (worth < junkBelow * 1000.0) g.fill(x, y, x + 16, y + 16, junkColor.rgba)
+    }
+
+    private class BookLabel(val name: String, val level: String)
+    private val NO_LABEL = BookLabel("", "")
+    private val bookLabels = java.util.IdentityHashMap<net.minecraft.world.item.component.CustomData, BookLabel>()
+
+    private fun bookLabel(stack: ItemStack): BookLabel? {
+        val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null
+        bookLabels[data]?.let { return it.takeIf { it !== NO_LABEL } }
+        if (bookLabels.size >= 1024) bookLabels.clear()
+        val tag = data.tag
+        val enchants = tag.getCompoundOrEmpty("enchantments")
+        val name = enchants.keySet().firstOrNull()
+        val label = if (tag.getString("id").orElse("") != "ENCHANTED_BOOK" || name == null) NO_LABEL else {
+            val ultimate = name.startsWith("ultimate_")
+            val words = name.removePrefix("ultimate_").split('_').filter { it.isNotEmpty() }
+            val short = if (words.size > 1) words.joinToString("") { it.take(1) }.uppercase().take(4)
+                else words.firstOrNull().orEmpty().take(4).replaceFirstChar { it.uppercase() }
+            BookLabel((if (ultimate) "§d" else "§f") + short, enchants.getInt(name).orElse(0).toString())
+        }
+        bookLabels[data] = label
+        return label.takeIf { it !== NO_LABEL }
+    }
+
+    @JvmStatic fun drawBook(g: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
+        if (!on(BOOKS) || stack.item !== Items.ENCHANTED_BOOK) return
+        val label = bookLabel(stack) ?: return
+        val pose = g.pose()
+        pose.pushMatrix()
+        pose.translate(x.toFloat(), y.toFloat())
+        pose.scale(2f / 3f)
+        g.text(mc.font, label.name, 0, 0, -1, true)
+        pose.popMatrix()
+        g.text(mc.font, label.level, x + 17 - mc.font.width(label.level), y + 9, -1, true)
+    }
+
     @JvmStatic fun highlightsSlot(slot: Slot): Boolean = !enabled || !noPaneHighlight || !isFillerPane(slot.item)
 
     // Menu fillers are glass panes renamed to nothing.
@@ -784,6 +848,9 @@ object Visibility : Module(
     private const val BLACK_SKY = 1 shl 17
     private const val GLINT = 1 shl 18
     private const val RARITY = 1 shl 19
+    private const val JUNK = 1 shl 20
+    private const val BOOKS = 1 shl 21
+    private const val JUNK_IGNORE = "ENDER_PEARL,SUPERBOOM_TNT,INFINITE_SUPERBOOM_TNT,SPIRIT_LEAP,INFINITE_SPIRIT_LEAP,DECOY,INFLATABLE_JERRY,DUNGEON_TRAP,ARROW_SWAPPER"
 
     private var flags = 0
 
@@ -800,7 +867,8 @@ object Visibility : Module(
                 flag(noNausea, NAUSEA) or flag(fullbright, FULLBRIGHT) or flag(noTextShadow, TEXT_SHADOW) or
                 flag(timeChanger, TIME) or flag(hideEntityFire, ENTITY_FIRE) or flag(disableGlowing, GLOWING) or
                 flag(disableFireOverlay, FIRE_OVERLAY) or flag(hideDeathAnimation, DEATH_ANIMATION) or
-                flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY)
+                flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY) or
+                flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS)
         }
     }
 }

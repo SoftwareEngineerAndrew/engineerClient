@@ -159,10 +159,21 @@ object ItemWorth {
         val lb = lbin
         val sell = bazaarSell
         estimates[data]?.let { if (it.count == stack.count && it.lbin === lb && it.sell === sell) return it.value }
-        val value = worth(stack)?.first
+        val value = worth(stack)?.first ?: when (stack.itemId) {
+            "ENCHANTED_BOOK" -> bookPrice(stack)
+            "PET" -> petPrice(stack)
+            else -> null
+        }
         if (estimates.size >= 1024) estimates.clear()
         estimates[data] = Estimate(stack.count, lb, sell, value)
         return value
+    }
+
+    private fun bookPrice(stack: ItemStack): Double? {
+        val enchants = stack.customData.getCompoundOrEmpty("enchantments")
+        var total = 0.0
+        for (name in enchants.keySet()) total += price("ENCHANTMENT_${name.uppercase(Locale.ROOT)}_${enchants.getInt(name).orElse(0)}") ?: return null
+        return total.takeIf { enchants.size() > 0 }
     }
 
     /** A pet's lowest BIN by its type and tier, e.g. SPIRIT and LEGENDARY. */

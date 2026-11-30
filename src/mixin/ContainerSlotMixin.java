@@ -2,6 +2,7 @@ package com.engineerclient.mixin;
 
 import com.engineerclient.render.Visibility;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -31,8 +32,10 @@ public class ContainerSlotMixin {
         @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;item(Lnet/minecraft/world/item/ItemStack;III)V"),
         @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fakeItem(Lnet/minecraft/world/item/ItemStack;III)V")
     })
-    private void ec$rarity(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y, int seed, Operation<Void> original) {
+    private void ec$rarity(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y, int seed, Operation<Void> original, @Local(argsOnly = true) Slot slot) {
         Visibility.drawRarity(graphics, stack, x, y, false);
+        Visibility.drawJunk(graphics, (AbstractContainerScreen<?>) (Object) this, slot, stack, x, y);
         original.call(graphics, stack, x, y, seed);
+        Visibility.drawBook(graphics, stack, x, y);
     }
 }

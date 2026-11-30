@@ -14,6 +14,7 @@ import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.SetSlotEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.alert
@@ -140,6 +141,10 @@ object Arrows : Module(
     private val hitVolume by NumberSetting("Hit Sound Volume", 1f, 0.1..1.0, 0.01f, desc = "Volume of the sound.").withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
     private val playHit by ActionSetting("Play Hit Sound", desc = "Plays the sound.") { playHit() }.withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
 
+    private val hitboxDropdown by DropdownSetting("Hitboxes", desc = "Arrow hitboxes.")
+    private val hitboxes by BooleanSetting("Arrow Hitboxes", false, desc = "Outlines the hitbox of every arrow in flight.").withDependency { hitboxDropdown }
+    val hitboxColor by ColorSetting("Hitbox Color", Colors.MINECRAFT_AQUA.copy(), true, desc = "The arrow hitbox color.").withDependency { hitboxDropdown && hitboxes }
+
     private val hideDropdown by DropdownSetting("Hide Arrows", desc = "Arrows that are not drawn.")
     private val hideGroundedArrows by BooleanSetting("Hide Grounded Arrows", false, desc = "Arrows stuck in blocks are not drawn.").withDependency { hideDropdown }
     private val hideStuckArrows by BooleanSetting("Hide Stuck Arrows", false, desc = "No arrows stuck in players.").withDependency { hideDropdown }
@@ -205,6 +210,8 @@ object Arrows : Module(
             val stack = items().getOrNull(quiverSlot()) ?: return@onReceive
             mc.execute { readQuiver(stack) }
         }
+
+        SubscribeWhile.add(ArrowHitboxes, ArrowHitboxes::start, ArrowHitboxes::stop) { enabled && hitboxes }
 
         on<LevelEvent.Load> {
             for (p in Poison.entries) p.count = -1
