@@ -161,6 +161,8 @@ object MapScan {
             }
         }
 
+        dropMissingDoors(pixels, types)
+
         val seen = BooleanArray(36)
         val group = IntArray(36)
         for (t in 0 until 36) {
@@ -248,9 +250,38 @@ object MapScan {
         }
     }
 
-    private fun markDoor(col: Int, row: Int, rotation: DoorRotation, type: DoorType) {
+    // Between two rooms the map shows, the map is right about doors.
+    private fun dropMissingDoors(pixels: ByteArray, types: Array<RoomType?>) {
+        val gap = DungeonScan.roomGap
+        val half = DungeonScan.roomSize / 2
+        val link = DungeonScan.connectionGap
+        for (t in 0 until 36) {
+            if (types[t] == null) continue
+            val col = t % 6
+            val row = t / 6
+            val x = DungeonScan.startX + col * gap
+            val z = DungeonScan.startY + row * gap
+            if (col < 5 && types[t + 1] != null && pixel(pixels, x + link, z + half) == BLANK)
+                forbid(col, row, DoorRotation.Horizontal)
+            if (row < 5 && types[t + 6] != null && pixel(pixels, x + half, z + link) == BLANK)
+                forbid(col, row, DoorRotation.Vertical)
+        }
+    }
+
+    private fun forbid(col: Int, row: Int, rotation: DoorRotation) {
+        val key = doorKey(col, row, rotation)
+        DungeonScan.mapNoDoors.add(key)
+        DungeonScan.doors.remove(key)
+    }
+
+    private fun doorKey(col: Int, row: Int, rotation: DoorRotation): IVec2 {
         val step = rotation.offset
-        val key = IVec2(2 * col - 12 + step.x, 2 * row - 12 + step.z)
+        return IVec2(2 * col - 12 + step.x, 2 * row - 12 + step.z)
+    }
+
+    private fun markDoor(col: Int, row: Int, rotation: DoorRotation, type: DoorType) {
+        val key = doorKey(col, row, rotation)
+        DungeonScan.mapNoDoors.remove(key)
         val door = DungeonScan.doors[key]
         if (door != null) door.type = type
         else DungeonScan.doors.putIfAbsent(key, DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE))?.let { it.type = type }

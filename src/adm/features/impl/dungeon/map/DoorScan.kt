@@ -19,6 +19,7 @@ import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.InfestedBlock
 import net.minecraft.world.level.chunk.ChunkAccess
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
@@ -73,19 +74,14 @@ object DoorScan {
             // A chunk can be loaded before its blocks arrive: an all-air column only counts once it has stayed that way.
             if (top == 0 && ++airReads[edge] < AIR_READS) continue
 
+            val gap = gap(level, x, z, below)
+            if (gap === Blocks.VOID_AIR) continue
             val fairy = a?.type == RoomType.FAIRY || b?.type == RoomType.FAIRY
             val type = when {
-                top == 73 || top == 81 -> {
-                    val gate = chunk.getBlockState(probe.set(x, 69, z)).block
-                    when {
-                        gate === bloodClay -> DoorType.Blood
-                        fairy -> DoorType.Fairy
-                        gate === Blocks.COAL_BLOCK -> DoorType.Wither
-                        else -> DoorType.Normal
-                    }
-                }
-                // blocks sometimes sit above the entrance's door
-                top > 73 && (a?.type == RoomType.ENTRANCE || b?.type == RoomType.ENTRANCE) -> DoorType.Normal
+                gap == null -> null
+                gap === bloodClay -> DoorType.Blood
+                gap === Blocks.COAL_BLOCK -> if (fairy) DoorType.Fairy else DoorType.Wither
+                gap === Blocks.AIR || gap === Blocks.BARRIER || gap is InfestedBlock -> if (fairy) DoorType.Fairy else DoorType.Normal
                 else -> null
             }
             found[edge] = type
@@ -110,7 +106,7 @@ object DoorScan {
             val col = t % 6
             val row = t / 6
             val key = IVec2(2 * col - 12 + step.x, 2 * row - 12 + step.z)
-            if (DungeonScan.doors.containsKey(key)) continue
+            if (DungeonScan.doors.containsKey(key) || key in DungeonScan.mapNoDoors) continue
             DungeonScan.doors[key] = DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE)
             added = true
         }
@@ -118,6 +114,24 @@ object DoorScan {
     }
 
     private fun visible(room: DungeonRoom?) = room != null && room.isViewable
+
+    // A door is a 3-wide, 4-tall gap (y 69-72) in the shared wall under its lintel (y 73), all one block: air when open,
+    // infested stone at the entrance, coal or red terracotta while shut, barrier while falling. With no door it's wall;
+    // inside one room there is no wall beside it.
+    private fun gap(level: Level, x: Int, z: Int, alongX: Boolean): Block? {
+        fun at(x: Int, y: Int, z: Int) = level.getBlockState(probe.set(x, y, z)).block
+        val lintel = at(x, 73, z)
+        if (lintel === Blocks.VOID_AIR) return Blocks.VOID_AIR
+        if (lintel === Blocks.AIR) return null
+        val body = at(x, 69, z)
+        for (y in 70..72) if (at(x, y, z) !== body) return null
+        for (side in intArrayOf(-2, 2)) {
+            val wall = if (alongX) at(x + side, 70, z) else at(x, 70, z + side)
+            if (wall === Blocks.VOID_AIR) return Blocks.VOID_AIR
+            if (wall === Blocks.AIR) return null
+        }
+        return body
+    }
 
     private fun surface(chunk: ChunkAccess, x: Int, z: Int): Int {
         for (y in 160 downTo 11) {

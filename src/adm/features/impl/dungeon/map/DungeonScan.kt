@@ -36,6 +36,7 @@ object DungeonScan {
     val tiles: Array<DungeonTile> = Array(36) { freshTile(it) }
     val rooms: CopyOnWriteArrayList<DungeonRoom> = CopyOnWriteArrayList()
     val doors: ConcurrentHashMap<IVec2, DungeonDoor> = ConcurrentHashMap()
+    val mapNoDoors: MutableSet<IVec2> = ConcurrentHashMap.newKeySet()
 
     val viewableDoors = CopyOnWriteArrayList<Pair<DungeonDoor, Color>>()
     val pathHints = CopyOnWriteArrayList<DungeonTile>()
@@ -81,6 +82,7 @@ object DungeonScan {
         for (i in tiles.indices) tiles[i] = freshTile(i)
         rooms.clear()
         doors.clear()
+        mapNoDoors.clear()
         viewableDoors.clear()
         pathHints.clear()
         roomSize = 16
