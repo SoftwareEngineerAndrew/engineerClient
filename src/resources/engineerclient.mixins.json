@@ -104,7 +104,7 @@
     "SoundManagerPlayMixin",
     "MonoSourceMixin",
     "MonoListenerMixin",
-    "SoundVolumeMultiplierMixin",
+    "SoundGainMixin",
     "PerformanceClickMixin",
     "GamePerfMixin",
     "GamePerfRenderMixin",

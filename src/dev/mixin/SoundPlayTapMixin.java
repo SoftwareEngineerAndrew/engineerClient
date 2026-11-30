@@ -44,6 +44,10 @@ public abstract class SoundPlayTapMixin {
         } catch (Throwable ignored) {
             // Never let the collector break the game.
         }
+        try {
+            com.devgineerclient.misc.SoundRecorder.played(instance, cir.getReturnValue());
+        } catch (Throwable ignored) {
+        }
     }
 
     @Inject(

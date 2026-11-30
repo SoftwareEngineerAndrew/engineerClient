@@ -8,13 +8,15 @@ import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.MessageEvent
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
+import com.adm.features.ModuleManager
+import com.engineerclient.EngineerClient
 import com.adm.events.core.onReceive
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.itemId
 import com.adm.utils.skyblock.dungeon.DungeonUtils
-import net.minecraft.client.resources.sounds.AbstractSoundInstance
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
@@ -37,6 +39,8 @@ object Sounds : Module(
     description = "Per-sound volumes, mono audio, sound tweaks and the old Bonzo sound.",
     key = null,
 ) {
+    private val balance by BooleanSetting("Balance Sounds", false, desc = "Sets every sound in the Sound Manager to about the same loudness.")
+    private val balanced by MapSetting("Balanced", mutableMapOf<String, Float>())
     private val monoAudio by BooleanSetting("Mono Audio", false, desc = "Plays all game audio through a single centred channel.")
     private val volumes by MapSetting("Volumes", mutableMapOf<String, Float>())
     private val open by ActionSetting("Open Sound Manager", desc = "Opens the per-sound volume list.") {
@@ -195,7 +199,8 @@ object Sounds : Module(
     }
 
     init {
-        on<LevelEvent.Load> { recentSounds.clear(); drawTicks = 0 }
+        on<LevelEvent.Load> { recentSounds.clear(); drawTicks = 0; syncBalance() }
+        SubscribeWhile.watch { if (mc.level != null) syncBalance() }
 
         onReceive<ClientboundSoundPacket> { event ->
             val route = routes[sound.value().location()]
@@ -239,10 +244,29 @@ object Sounds : Module(
 
     // Tickable sounds ask for their volume every tick, so the id string is only built when some volume is set.
     @JvmStatic
-    fun scaleVolume(sound: AbstractSoundInstance, volume: Float): Float {
-        if (!enabled || volumes.isEmpty()) return volume
-        val multiplier = volumes[sound.identifier.toString()] ?: return volume
-        return if (multiplier != 1f) volume * multiplier else volume
+    fun scaleGain(sound: SoundInstance, gain: Float): Float {
+        if (!enabled || volumes.isEmpty()) return gain
+        val multiplier = volumes[sound.identifier.toString()] ?: return gain
+        return if (multiplier != 1f) (gain * multiplier).coerceAtMost(1f) else gain
+    }
+
+    private fun syncBalance() {
+        if (SoundBalance.running) return
+        if (balance && balanced.isEmpty()) {
+            EngineerClient.msg("§7Balancing sounds...")
+            SoundBalance.run { result ->
+                if (!balance) return@run
+                // Sounds you set yourself keep your volume.
+                for ((id, v) in result) if (id !in volumes) { volumes[id] = v; balanced[id] = v }
+                ModuleManager.saveConfigurations()
+                EngineerClient.msg("§aBalanced ${balanced.size} sounds. §7Raise Master Volume if it's all quieter now.")
+            }
+        } else if (!balance && balanced.isNotEmpty()) {
+            for ((id, v) in balanced) if (volumes[id] == v) volumes.remove(id)
+            balanced.clear()
+            ModuleManager.saveConfigurations()
+            EngineerClient.msg("§7Sounds unbalanced.")
+        }
     }
 
     @JvmStatic

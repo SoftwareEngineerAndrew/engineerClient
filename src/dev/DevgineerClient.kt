@@ -23,7 +23,7 @@ object DevgineerClient : ClientModInitializer {
     override fun onInitializeClient() {
         safely("launch timeline") { com.devgineerclient.misc.LaunchTimeline.install() }
         // Odin's addon path: own ClickGUI panel, own config file (config/odin/addons/devgineerclient.json).
-        val modules = arrayOf(DungeonRecorder, BetterRecorder, BossRecorder, MaxorCrystals, DungeonSplits, com.devgineerclient.practice.I4Aims, FastLaunch, com.devgineerclient.misc.RenderTweaks, com.devgineerclient.misc.SoundCollector)
+        val modules = arrayOf(DungeonRecorder, BetterRecorder, BossRecorder, MaxorCrystals, DungeonSplits, com.devgineerclient.practice.I4Aims, FastLaunch, com.devgineerclient.misc.RenderTweaks, com.devgineerclient.misc.SoundCollector, com.devgineerclient.misc.SoundRecorder)
         ModuleManager.registerModules(ModuleConfig("devgineerclient.json"), *modules)
         // A module made with toggled = true would start on but off Odin's event bus.
         safely("subscribe enabled") { com.engineerclient.EngineerClient.subscribeEnabled(modules.asList()) }
@@ -38,6 +38,7 @@ object DevgineerClient : ClientModInitializer {
         safely("fast exit") { com.devgineerclient.misc.FastExit.install() }
         safely("edt") { com.devgineerclient.misc.Edt.install() }
         safely("sound collector") { com.devgineerclient.misc.SoundCollector.install() }
+        safely("sound recorder") { com.devgineerclient.misc.SoundRecorder.install() }
         safely("pace targets") { PaceTargets.install() }
     }
 
