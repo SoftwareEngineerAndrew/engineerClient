@@ -1,6 +1,9 @@
 package com.engineerclient.render
 
 import com.adm.clickgui.settings.impl.SelectorSetting
+import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.utils.skyblock.Island
+import com.adm.utils.skyblock.LocationUtils
 import com.adm.events.EntityEvent
 import com.adm.utils.FormatCache
 import com.adm.events.LevelEvent
@@ -21,12 +24,13 @@ import kotlin.math.roundToInt
 object BossBar : Module(
     name = "Boss Bar",
     category = Category.DUNGEON,
-    description = "Shows the boss's health or percentage left on its boss bar, and a bar for the Watcher's mobs.",
+    description = "Boss health or percentage on its bar, a bar for the Watcher's mobs, and hiding the rest.",
     key = null,
 ) {
     enum class Shown(private val label: String) { PERCENT("Percentage"), HEALTH("Health"); override fun toString() = label }
 
     private val shown by SelectorSetting("Show", Shown.PERCENT, desc = "Percentage left, or the boss's health.")
+    private val hideOthers by BooleanSetting("Hide Useless Bars", false, desc = "Only dungeon boss, Watcher and Kuudra bars are shown.")
 
     // The Watcher's camp: his mobs as a boss bar, emptying as they die (F7/M7 15, F6/M6 14, one fewer each floor down).
     private val watcherBar by HUD("Watcher Bar", "A boss bar for the Watcher's mobs left in the blood camp.", true, 389, 20, 1f) { example ->
@@ -70,6 +74,13 @@ object BossBar : Module(
         }
         on<LevelEvent.Load> { camp = false; killed = 0; mobs.clear(); cache.clear() }
     }
+
+    @JvmStatic
+    fun hidesAny(): Boolean = enabled && hideOthers && !DungeonUtils.inBoss && !LocationUtils.isCurrentArea(Island.Kuudra)
+
+    // Hypixel names the Watcher's bar in the clear; every other bar there or off a boss is an ad or an event.
+    @JvmStatic
+    fun hides(event: BossEvent): Boolean = !DungeonUtils.inClear || "The Watcher" !in event.name.string
 
     @JvmStatic
     fun draw(g: GuiGraphicsExtractor, x: Int, y: Int, event: BossEvent) {

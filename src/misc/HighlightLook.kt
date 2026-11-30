@@ -34,6 +34,8 @@ import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.AABB
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style as TextStyle
 
 /**
  * ADM's Mob Highlight, as the only mob highlight: it lives in ADM's Highlight module, saved with it. Each kind
@@ -47,6 +49,10 @@ object HighlightLook {
 
     private enum class Style { OUTLINE, FILLED, BOTH }
     private enum class Kind { STAR, TANK, MINI, FEL, ASSASSIN, BAT, WITHER }
+    private enum class Tags(private val label: String) {
+        SHOWN("Shown"), HEALTH("Health Only"), HIDDEN("Hidden");
+        override fun toString() = label
+    }
 
     private val mobHighlight = BooleanSetting("Mob Highlight", true, desc = "Boxes dungeon mobs by kind.")
     private val style = SelectorSetting("Highlight Style", Style.OUTLINE, desc = "Outline, filled or both.").withDependency { mobHighlight.value }
@@ -55,6 +61,7 @@ object HighlightLook {
     private val notWhileBlind = BooleanSetting("Not While Blind", true, desc = "No boxes while you have Blindness.").withDependency { mobHighlight.value }
     private val witherWidth = NumberSetting("Wither Extra Width", 0.0, 0.0..3.0, 0.1, desc = "Widens the boss withers' boxes.").withDependency { mobHighlight.value }
     private val starWidth = NumberSetting("Starred Extra Width", 0.0, 0.0..3.0, 0.1, desc = "Widens starred mobs' boxes.").withDependency { mobHighlight.value }
+    private val tags = SelectorSetting("Boxed Mob Tags", Tags.SHOWN, desc = "Name tags of boxed mobs: shown, just their health, or only the box.").withDependency { mobHighlight.value }
     private val spawnSpots = BooleanSetting("Box At Spawn Spots", false, desc = "Boxes mobs on known starred spawn spots before their name tags load.").withDependency { mobHighlight.value }
 
     private class Colours(kind: String, fill: Int, outline: Int) {
@@ -82,7 +89,7 @@ object HighlightLook {
     private val STARRED = setOf(Kind.STAR, Kind.TANK, Kind.MINI, Kind.FEL)
 
     private val found = HashMap<Int, Pair<Entity, Kind>>()
-    private val claimedTags = HashSet<Int>()
+    private val claimedTags = it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Kind>()
     /** Each found mob's tag: a mob that unloads frees its tag, so the pair is matched again when they load back in. */
     private val tagOf = HashMap<Int, Int>()
     private val pending = HashMap<Int, Pair<ArmorStand, Kind>>()
@@ -160,7 +167,7 @@ object HighlightLook {
         if (e.id in found) return
         when (e) {
             is ArmorStand -> {
-                if (e.id in claimedTags) return
+                if (claimedTags.containsKey(e.id)) return
                 val kind = e.customName?.let { kinds[e, it] }
                 if (kind == null) { pending.remove(e.id); return }
                 val mob = mc.level?.let { mobUnder(it, e, offsetOf(e, kind)) }
@@ -180,7 +187,7 @@ object HighlightLook {
 
     private fun claim(tag: ArmorStand, mob: Entity, kind: Kind) {
         seeded.remove(mob.id)
-        claimedTags += tag.id
+        claimedTags.put(tag.id, kind)
         tagOf[mob.id] = tag.id
         found[mob.id] = mob to kind
     }
@@ -215,7 +222,7 @@ object HighlightLook {
 
     /** Adds the settings to ADM's Highlight; before SplitsLook.install, which re-reads ADM's config. */
     fun install() {
-        val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
+        val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, tags, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
         for (s in all) Highlight.registerSetting(s)
 
         // Each entity is judged as it changes; every few ticks, everything again, for what came in before the dungeon or boss was known.
@@ -270,6 +277,37 @@ object HighlightLook {
             if (want && !on) EventBus.subscribe(this)
             else if (!want && on) { EventBus.unsubscribe(this); reset() }
         }
+    }
+
+    private fun boxedTag(entity: Entity): Boolean {
+        if (entity !is ArmorStand || claimedTags.isEmpty()) return false
+        val kind = claimedTags.get(entity.id) ?: return false
+        return colours[kind.ordinal].on.value
+    }
+
+    @JvmStatic fun hidesTag(entity: Entity): Boolean = tags.value == Tags.HIDDEN && boxedTag(entity)
+
+    // The health is the tag's last word: "✯ Zombie Lord 1.2M❤".
+    private val healths = NameMemo { name ->
+        val parts = ArrayList<Pair<TextStyle, String>>()
+        name.visit({ style, text -> parts += style to text; java.util.Optional.empty<Unit>() }, TextStyle.EMPTY)
+        val full = parts.joinToString("") { it.second }.trimEnd()
+        val cut = full.lastIndexOf(' ') + 1
+        if (cut == 0 || '❤' !in full) return@NameMemo name
+        val out = Component.empty()
+        var at = 0
+        for ((style, text) in parts) {
+            val from = (cut - at).coerceIn(0, text.length)
+            if (from < text.length) out.append(Component.literal(text.substring(from)).withStyle(style))
+            at += text.length
+        }
+        out as Component
+    }
+
+    @JvmStatic fun tagName(entity: Entity, shown: Component): Component {
+        if (tags.value != Tags.HEALTH || !boxedTag(entity)) return shown
+        val name = entity.customName ?: return shown
+        return healths[entity, name]
     }
 
     private fun reset() {

@@ -5,6 +5,7 @@ import com.engineerclient.EngineerClient.mc
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import com.adm.events.CheckmarkUpdateEvent
 import com.adm.events.LevelEvent
@@ -57,17 +58,22 @@ object RoomAlerts {
         val key = keyRoom(room)
         if ((ClearInfo.keyRooms == Rush.ONLY && !key) || (ClearInfo.keyRooms == Rush.NOT && key)) return
         val wasCleared = before == MapCheckmark.WHITE || before == MapCheckmark.GREEN
-        val text = when {
-            mark == MapCheckmark.WHITE && !wasCleared && ClearInfo.cleared -> "&fRoom Cleared!"
-            mark == MapCheckmark.GREEN && before == MapCheckmark.WHITE && ClearInfo.secretsDone && (room.data?.maxSecrets ?: 0) > 0 -> "&bSecrets Done!"
-            mark == MapCheckmark.GREEN && !wasCleared && ClearInfo.cleared -> "&aRoom Cleared!"
+        val (text, color) = when {
+            mark == MapCheckmark.WHITE && !wasCleared && ClearInfo.cleared -> "Room Cleared!" to ClearInfo.clearedColor
+            mark == MapCheckmark.GREEN && before == MapCheckmark.WHITE && ClearInfo.secretsDone && (room.data?.maxSecrets ?: 0) > 0 -> "Secrets Done!" to ClearInfo.secretsColor
+            mark == MapCheckmark.GREEN && !wasCleared && ClearInfo.cleared -> "Room Cleared!" to ClearInfo.allDoneColor
             else -> return
         }
+        val rgb = color.rgba and 0xFFFFFF
         if (ClearInfo.alertStyle == Style.VIGNETTE) {
-            vignetteColor = when (text[1]) { 'b' -> 0x55FFFF; 'a' -> 0x55FF55; else -> 0xFFFFFF }
+            vignetteColor = rgb
             vignetteStart = System.currentTimeMillis()
             vignetteMs = (ClearInfo.displayTime * 1000).toLong()
-        } else showTitle(text, ClearInfo.displayTime)
+        } else {
+            val hud = mc.gui.hud
+            hud.setTimes(0, (ClearInfo.displayTime * 20).toInt().coerceAtLeast(1), 0)
+            hud.setTitle(Component.literal(text).withColor(rgb))
+        }
         ClearInfo.roomSound.play()
     }
 

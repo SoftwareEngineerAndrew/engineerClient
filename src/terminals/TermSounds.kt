@@ -22,6 +22,8 @@ object TermSounds {
     /** Click sounds replace the terminal's own (the simulator's too). */
     @JvmStatic val replacesClicks get() = Terminals.soundsOn && Terminals.clickSounds
 
+    @JvmStatic val silencesClicks get() = replacesClicks || Terminals.mutesClicks
+
     private val replacing get() = replacesClicks && TerminalUtils.currentTerm != null
 
     fun install() {
@@ -54,23 +56,23 @@ object TermSounds {
             if (!Terminals.soundsOn) return@on
             val last = solution.isEmpty() || (terminal.type == TerminalTypes.MELODY && slotIndex == 34)
             if (last && Terminals.completeSounds) playSoundSettings(Terminals.completeSound())
-            else if (Terminals.clickSounds && System.currentTimeMillis() - lastPlayed > 2) {
+            else if (Terminals.clickSounds && !Terminals.mutesClicks && System.currentTimeMillis() - lastPlayed > 2) {
                 playSoundSettings(Terminals.clickSound())
                 lastPlayed = System.currentTimeMillis()
             }
         }
 
         onReceive<ClientboundSoundPacket> {
-            if (!replacing) return@onReceive
+            if (!silencesClicks || TerminalUtils.currentTerm == null) return@onReceive
             // Hypixel's own click sound (the orb), and its completion pling.
             if (sound.value() == SoundEvents.EXPERIENCE_ORB_PICKUP ||
-                sound.value() == SoundEvents.NOTE_BLOCK_PLING.value() && volume == 8f && pitch == 4.047619f) it.cancel()
+                replacesClicks && sound.value() == SoundEvents.NOTE_BLOCK_PLING.value() && volume == 8f && pitch == 4.047619f) it.cancel()
         }
 
         on<MessageEvent.Chat> {
             if (!replacing || !DungeonUtils.inDungeons) return@on
             if (gateRegex.matches(message) || coreRegex.matches(message)) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value())
         }
-        SubscribeWhile.add(this, { melodyTicks = 0 }) { Terminals.soundsOn || Terminals.melodyAlert }
+        SubscribeWhile.add(this, { melodyTicks = 0 }) { Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks }
     }
 }

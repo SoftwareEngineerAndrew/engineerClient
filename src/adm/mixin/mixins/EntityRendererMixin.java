@@ -37,7 +37,7 @@ public abstract class EntityRendererMixin<T extends Entity> {
 
     @ModifyReturnValue(method = "getNameTag", at = @At("RETURN"))
     private Component ec$compactDamage(Component name, T entity) {
-        return Visibility.damageName(entity, name);
+        return com.engineerclient.misc.HighlightLook.tagName(entity, Visibility.damageName(entity, name));
     }
 
     @Unique

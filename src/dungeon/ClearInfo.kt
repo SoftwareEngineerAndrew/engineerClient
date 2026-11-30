@@ -66,6 +66,9 @@ object ClearInfo : Module(
     val displayTime by NumberSetting("Display Time", 0.5, 0.1..3.0, 0.1, desc = "How long the alert stays.", unit = "s").withDependency { roomDrop && roomAlerts }
     val keyRooms by SelectorSetting("Key Rooms", RoomAlerts.Rush.NOT, desc = "Key rooms are the ones next to a wither or blood door.").withDependency { roomDrop && roomAlerts }
     val noBlood by BooleanSetting("No Blood Room", false, desc = "No alert for the blood room.").withDependency { roomDrop && roomAlerts }
+    val clearedColor by ColorSetting("Cleared Color", Colors.WHITE, false, desc = "Room cleared with secrets left.").withDependency { roomDrop && roomAlerts }
+    val allDoneColor by ColorSetting("Cleared All Color", Colors.MINECRAFT_GREEN, false, desc = "Room cleared with every secret found.").withDependency { roomDrop && roomAlerts }
+    val secretsColor by ColorSetting("Secrets Done Color", Colors.MINECRAFT_AQUA, false, desc = "Secrets done in a cleared room.").withDependency { roomDrop && roomAlerts }
     internal val roomSound = SoundOption(this, "block.note_block.pling", prefix = "Room Alert ") { roomDrop && roomAlerts }
 
     // ------------------------------------------------------------------ Extra Stats

@@ -91,6 +91,6 @@ open class TermSimGUI private constructor(val name: String, val size: Int, playe
     }
 
     protected fun playTermSimSound() {
-        if (!TermSounds.replacesClicks) playSoundAtPlayer(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1f)
+        if (!TermSounds.silencesClicks) playSoundAtPlayer(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1f)
     }
 }

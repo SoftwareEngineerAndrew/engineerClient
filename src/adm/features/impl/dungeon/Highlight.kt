@@ -45,6 +45,7 @@ object Highlight : Module(
     /** Only not drawn: removing the tag would also lose a ✯ it gets later, and the mob highlight finds mobs by their tags. */
     @JvmStatic
     fun hidesTag(entity: Entity): Boolean {
+        if (enabled && com.engineerclient.misc.HighlightLook.hidesTag(entity)) return true
         if (!enabled || !hideNonNames || entity !is ArmorStand || !entity.isInvisible || !DungeonUtils.inClear) return false
         val name = entity.customName ?: return false
         return plainMobTag[entity, name]

@@ -105,8 +105,9 @@ object Terminals : Module(
     // ------------------------------------------------------------------ Sounds
     private val soundsDrop by DropdownSetting("Sounds", false, desc = "Terminal sounds.")
     val sounds by BooleanSetting("Enable Sounds", false, desc = "Replaces terminal sounds.").withDependency { soundsDrop }
-    val clickSounds by BooleanSetting("Click Sounds", true, desc = "Your own sound for every correct click.").withDependency { soundsDrop }
-    val clickSound = createSoundSettings("Click Sound", "entity.blaze.hurt") { soundsDrop && clickSounds }
+    val muteClicks by BooleanSetting("Mute Click Sounds", false, desc = "No sound at all when you click in a terminal.").withDependency { soundsDrop }
+    val clickSounds by BooleanSetting("Click Sounds", true, desc = "Your own sound for every correct click.").withDependency { soundsDrop && !muteClicks }
+    val clickSound = createSoundSettings("Click Sound", "entity.blaze.hurt") { soundsDrop && clickSounds && !muteClicks }
     val completeSounds by BooleanSetting("Complete Sounds", false, desc = "A sound when you finish a terminal.").withDependency { soundsDrop }
     val completeSound = createSoundSettings("Completion Sound", "entity.experience_orb.pickup") { soundsDrop && completeSounds }
     val melodyAlert by BooleanSetting("Melody Click Alert", false, desc = "A sound while melody's pane lines up: row 1 slot 1, and each row one slot right of the last.").withDependency { soundsDrop }
@@ -202,6 +203,7 @@ object Terminals : Module(
     val timesOn get() = enabled && times
     val progressOn get() = enabled && progress
     val soundsOn get() = enabled && sounds
+    val mutesClicks get() = enabled && muteClicks
     val statusOn get() = enabled && status
     val titlesOn get() = enabled && titles
     val gateWarningOn get() = enabled && gateWarning

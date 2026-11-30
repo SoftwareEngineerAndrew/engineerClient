@@ -36,6 +36,7 @@ object PetDisplay : Module(
     private val candyTooltip by BooleanSetting("Candy In Tooltip", true, desc = "Adds the candy used line to pet tooltips.")
     private val autopetLevel by BooleanSetting("Autopet Level", true, desc = "Shows the pet's level in the Autopet popup.")
     private val autopetDungeons by BooleanSetting("Autopet Only In Dungeons", false, desc = "Only shows the Autopet popup in dungeons.")
+    private val autopetSound = com.engineerclient.dungeon.SoundOption(this, "block.note_block.pling", prefix = "Autopet ", start = false)
     private var savedPet by StringSetting("Last Pet", "", 128, "", "").hide()
 
     private val hud by HUD("Current Pet", "Shows your current pet.") { example ->
@@ -82,6 +83,7 @@ object PetDisplay : Module(
                 if (autopetDungeons && !DungeonUtils.inDungeons) return@on
                 autopetShown = if (autopetLevel) pet else name
                 autopetUntil = System.currentTimeMillis() + AUTOPET_MS
+                if (autopetHud.enabled) autopetSound.play()
                 return@on
             }
             if (message.startsWith("You summoned your ")) summoned.matchEntire(message)?.let { m ->

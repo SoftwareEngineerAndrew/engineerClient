@@ -268,6 +268,7 @@ object DungeonListener {
         dungeonTeammates = DungeonUtils.getDungeonTeammates(dungeonTeammates, tabList)
         val me = mc.player?.name?.string
         dungeonTeammatesNoSelf = dungeonTeammates.filter { it.name != me }
+        com.engineerclient.dungeon.DupeClass.check(dungeonTeammates)
 
         leapTeammates =
             when (LeapMenu.type) {

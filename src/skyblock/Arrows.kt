@@ -5,6 +5,11 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
+import com.adm.clickgui.settings.impl.ActionSetting
+import com.adm.clickgui.settings.impl.SelectorSetting
+import com.adm.clickgui.settings.impl.StringSetting
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.sounds.SoundEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.SetSlotEvent
@@ -15,10 +20,8 @@ import com.adm.utils.alert
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Colors
-import com.adm.utils.createSoundSettings
 import com.adm.utils.itemId
 import com.adm.utils.lore
-import com.adm.utils.playSoundSettings
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.resources.sounds.SoundInstance
@@ -32,11 +35,13 @@ import net.minecraft.util.FormattedCharSequence
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.Item
+import net.minecraft.world.entity.player.Inventory
 
 object Arrows : Module(
     name = "Arrows",
     category = Category.SKYBLOCK,
-    description = "Arrow tweaks: shortbows, quiver, swap title, hit sound and hiding arrows.",
+    description = "Arrow tweaks: shortbows, quiver, poison, swap title, hit sound and hiding arrows.",
     key = null,
     toggled = true,
 ) {
@@ -64,9 +69,76 @@ object Arrows : Module(
         arrowSize
     }.also { it.value.enabled = true }.withDependency { quiverDropdown }
 
+    private val poisonDropdown by DropdownSetting("Poison", desc = "Arrow poison left in your inventory.")
+    private val poisonDisplay by BooleanSetting("Poison Display", false, desc = "Twilight and Toxic Arrow Poison counts.").withDependency { poisonDropdown }
+    private val poisonDungeons by BooleanSetting("Poison Only In Dungeons", false, desc = "Only shows it in dungeons.").withDependency { poisonDropdown && poisonDisplay }
+    private val poisonHud by HUD("Poison HUD", "Twilight and Toxic Arrow Poison in your inventory.", false) { example ->
+        if (!poisonDisplay || !example && poisonDungeons && !DungeonUtils.inDungeons) return@HUD 0 to 0
+        var w = 0
+        var h = 0
+        for (p in Poison.entries) {
+            val n = if (example) 64 else p.count
+            if (n <= 0) continue
+            val line = p.line(n)
+            item(p.icon, 0, h)
+            text(mc.font, line, 18, h + 4, -1, true)
+            w = maxOf(w, 18 + mc.font.width(line))
+            h += 16
+        }
+        w to h
+    }.withDependency { poisonDropdown && poisonDisplay }
+    private val lowPoison by NumberSetting("Low Poison Alert", 0, 0..256, 8, desc = "A title when a poison drops below this; 0 is off.").withDependency { poisonDropdown }
+
+    private enum class Poison(val id: String, val item: Item, val label: String) {
+        TWILIGHT("TWILIGHT_ARROW_POISON", Items.DYE.purple(), "§5Twilight§7: §f"),
+        TOXIC("TOXIC_ARROW_POISON", Items.DYE.lime(), "§aToxic§7: §f");
+
+        val icon: ItemStack by lazy(LazyThreadSafetyMode.NONE) { item.defaultInstance }
+        var count = -1
+        private var shown = -1
+        private var text = ""
+
+        fun line(n: Int): String {
+            if (n != shown) { shown = n; text = label + n }
+            return text
+        }
+    }
+
+    // Recounted once per tick at most, and only after the inventory changed.
+    private var poisonDirty = true
+
+    private fun countPoison() {
+        poisonDirty = false
+        val items = mc.player?.inventory?.nonEquipmentItems ?: return
+        for (p in Poison.entries) {
+            var n = 0
+            for (i in items.indices) {
+                val stack = items[i]
+                if (stack.item === p.item && stack.itemId == p.id) n += stack.count
+            }
+            val was = p.count
+            p.count = n
+            val low = lowPoison
+            if (low > 0 && was >= low && n < low) alert("§cLow ${p.label}$n")
+        }
+    }
+
     private val hitSoundDropdown by DropdownSetting("Hit Sound", desc = "Arrow Hit Sound.")
+    enum class HitSound(private val label: String, val id: String) {
+        CUSTOM("Custom", ""), NONE("None", ""), HARP("Harp", "block.note_block.harp"), PLING("Pling", "block.note_block.pling"),
+        BELL("Bell", "block.note_block.bell"), CHIME("Chime", "block.note_block.chime"), BIT("Bit", "block.note_block.bit"),
+        BASS("Bass", "block.note_block.bass"), HAT("Hat", "block.note_block.hat"), ORB("Orb", "entity.experience_orb.pickup"),
+        LEVEL("Level Up", "entity.player.levelup"), ANVIL("Anvil", "block.anvil.land"), BLAZE("Blaze", "entity.blaze.hurt"),
+        BREAK("Glass", "block.glass.break"), HOWL("Wolf Howl", "engineerclient:wolf-howl");
+        override fun toString() = label
+    }
     private val hitSound by BooleanSetting("Arrow Hit Sound", false, desc = "Replaces the arrow hit sound with a sound of your choice.").withDependency { hitSoundDropdown }
-    private val sound = createSoundSettings("Hit Sound", "block.note_block.harp") { hitSoundDropdown && hitSound }
+    private val hitPreset by SelectorSetting("Hit Sound Type", HitSound.CUSTOM, desc = "A sound from the list, none, or Custom for any sound id.").withDependency { hitSoundDropdown && hitSound }
+    private val hitId by StringSetting("Hit Sound", "block.note_block.harp", 64, desc = "Sound id, as /playsound takes it.", placeholder = "block.note_block.harp").withDependency { hitSoundDropdown && hitSound && hitPreset == HitSound.CUSTOM }
+    private val hitPitch by NumberSetting("Hit Sound Pitch", 1f, 0.1..2.0, 0.01f, desc = "Pitch of the sound.").withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
+    private val hitPitchSpread by NumberSetting("Hit Sound Pitch Spread", 0f, 0.0..0.5, 0.01f, desc = "Random pitch change each hit, so hits sound apart.").withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
+    private val hitVolume by NumberSetting("Hit Sound Volume", 1f, 0.1..1.0, 0.01f, desc = "Volume of the sound.").withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
+    private val playHit by ActionSetting("Play Hit Sound", desc = "Plays the sound.") { playHit() }.withDependency { hitSoundDropdown && hitSound && hitPreset != HitSound.NONE }
 
     private val hideDropdown by DropdownSetting("Hide Arrows", desc = "Arrows that are not drawn.")
     private val hideGroundedArrows by BooleanSetting("Hide Grounded Arrows", false, desc = "Arrows stuck in blocks are not drawn.").withDependency { hideDropdown }
@@ -118,20 +190,25 @@ object Arrows : Module(
 
         on<TickEvent.End> {
             if (ticks > 0) ticks--
+            if (poisonDirty && (poisonDisplay || lowPoison > 0)) countPoison()
         }
 
         on<SetSlotEvent> {
             if (slotIndex == quiverSlot()) readQuiver(itemStack)
+            if (!poisonDirty && slots.getOrNull(slotIndex)?.container is Inventory) poisonDirty = true
         }
 
         // A warp or join sends the whole inventory at once, not slot by slot.
         onReceive<ClientboundContainerSetContentPacket> {
+            poisonDirty = true
             if (containerId() != 0 || (!quiverDisplay && lowArrows <= 0)) return@onReceive
             val stack = items().getOrNull(quiverSlot()) ?: return@onReceive
             mc.execute { readQuiver(stack) }
         }
 
         on<LevelEvent.Load> {
+            for (p in Poison.entries) p.count = -1
+            poisonDirty = true
             quiverName = null
             quiverCount = ""
         }
@@ -167,12 +244,31 @@ object Arrows : Module(
         return item.lore.any { "Shortbow: Instantly shoots!" in it.string }.also { known[id] = it }
     }
 
+    private var hitEventId = ""
+    private var hitEvent: SoundEvent? = null
+
+    private fun hitEvent(): SoundEvent? {
+        val id = if (hitPreset == HitSound.CUSTOM) hitId else hitPreset.id
+        if (id != hitEventId) {
+            hitEventId = id
+            hitEvent = Identifier.tryParse(id.trim().lowercase())?.let(SoundEvent::createVariableRangeEvent)
+        }
+        return hitEvent
+    }
+
+    private fun playHit() {
+        val event = hitEvent() ?: return
+        val pitch = hitPitch + if (hitPitchSpread > 0f) (Math.random().toFloat() * 2f - 1f) * hitPitchSpread else 0f
+        mc.soundManager.play(SimpleSoundInstance.forUI(event, pitch.coerceIn(0.1f, 2f), hitVolume))
+    }
+
     @JvmStatic
     fun onSoundPlay(instance: SoundInstance): Boolean {
         if (!enabled || !hitSound || instance.identifier != SoundEvents.ARROW_HIT_PLAYER.location) return false
-        val settings = sound()
-        if (Identifier.tryParse(settings.first) == instance.identifier) return false
-        playSoundSettings(settings)
+        if (hitPreset == HitSound.NONE) return true
+        val event = hitEvent() ?: return false
+        if (event.location == instance.identifier) return false
+        playHit()
         return true
     }
 

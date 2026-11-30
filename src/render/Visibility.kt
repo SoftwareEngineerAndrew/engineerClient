@@ -154,6 +154,11 @@ object Visibility : Module(
     }
     private val compactDamage by BooleanSetting("Compact Damage", false, desc = "Damage numbers in short form, like 1.2M.").withDependency { cleanupDropdown }
     private val hideSheep by BooleanSetting("Hide Dungeon Sheep", true, desc = "Sheep are not drawn in dungeons.").withDependency { cleanupDropdown }
+    enum class ArmorHide(private val label: String) {
+        OFF("Off"), YOU("You"), OTHERS("Other Players"), ALL("Everyone");
+        override fun toString() = label
+    }
+    private val hideArmor by SelectorSetting("Hide Armor", ArmorHide.OFF, desc = "Armor and helmets not drawn on you, other players or both.").withDependency { cleanupDropdown }
 
     private val menusDropdown by DropdownSetting("Menus", desc = "Title, Esc, loading and container screens.")
     private val cleanMenus by BooleanSetting("Clean Menus", true, desc = "Fewer buttons on the title and Esc screens, and a Mods button.").withDependency { menusDropdown }
@@ -705,6 +710,15 @@ object Visibility : Module(
     @JvmStatic fun hidesContainerBackground(): Boolean = enabled && noContainerBackground
 
     @JvmStatic fun hidesCraftingText(): Boolean = enabled && hideCraftingText
+
+    // Hypixel's mobs and NPCs are players too, with version 2 UUIDs; only real ones lose their armor.
+    @JvmStatic fun hidesArmor(entity: Entity): Boolean {
+        if (!enabled) return false
+        val mode = hideArmor
+        if (mode == ArmorHide.OFF) return false
+        if (entity === mc.player) return mode == ArmorHide.YOU || mode == ArmorHide.ALL
+        return (mode == ArmorHide.OTHERS || mode == ArmorHide.ALL) && entity is net.minecraft.world.entity.player.Player && entity.uuid.version() == 4
+    }
 
     fun hidesSheep(): Boolean = enabled && hideSheep && DungeonUtils.inDungeons
 

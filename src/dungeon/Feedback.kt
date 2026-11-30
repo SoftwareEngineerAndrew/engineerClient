@@ -16,8 +16,8 @@ internal fun showTitle(text: String, seconds: Double) {
     hud.setTitle(Component.literal(text.replace('&', '§')))
 }
 
-internal class SoundOption(module: Module, default: String, pitch: Float = 1f, prefix: String = "", shown: () -> Boolean = { true }) {
-    private val on = module.registerSetting(BooleanSetting("${prefix}Sound", true, desc = "Play a sound with it.").withDependency { shown() })
+internal class SoundOption(module: Module, default: String, pitch: Float = 1f, prefix: String = "", start: Boolean = true, shown: () -> Boolean = { true }) {
+    private val on = module.registerSetting(BooleanSetting("${prefix}Sound", start, desc = "Play a sound with it.").withDependency { shown() })
     private val id = module.registerSetting(StringSetting("${prefix}Sound Id", default, 64, desc = "Sound id, as /playsound takes it.", placeholder = "").withDependency { shown() && on.value })
     private val pitch = module.registerSetting(NumberSetting("${prefix}Sound Pitch", pitch, 0.1..2.0, 0.01f, desc = "Pitch.").withDependency { shown() && on.value })
     private val volume = module.registerSetting(NumberSetting("${prefix}Sound Volume", 1f, 0.1..1.0, 0.01f, desc = "Volume.").withDependency { shown() && on.value })
