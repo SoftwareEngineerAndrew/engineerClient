@@ -465,6 +465,9 @@ object MapPrediction {
             for (t in tiles) splits[t]?.let { overlay(g, (t % W) * TILE, (t / W) * TILE, it, Float.NaN, false) }
         }
         // the big rooms it's sure of, greyed out at their whole size (likeliest first, never two on one tile)
+        val bloodDoors = bloodDoorsNow
+        bloodDoors.fill(-1)
+        for (t in blood) bloodDoors[t] = 1
         val inBig = inBigNow
         inBig.fill(null)
         val bigAt = bigChance.value / 100f
@@ -502,6 +505,7 @@ object MapPrediction {
             val isBloodFairy = bf > 0f && bf >= bloodFairyAt
             val best = maxOf(if (isDeadEnd) deadEnd else 0f, if (isOne) one else 0f, if (isBloodFairy) bf else 0f)
             if (isBloodFairy && bf >= best) {
+                if (bfCls == Cls.BLOOD) bloodDoors[t] = if (split != null || t in hints) 1 else 0
                 // ADM's guess look in the room's colour, as ADM draws a "?" behind the blood door
                 g.fill(x, y, x + ROOM, y + ROOM, dim(bfCls))
                 overlay(g, x, y, null, bf, true)
@@ -527,8 +531,12 @@ object MapPrediction {
         }
         // the doors it's sure of between unknown tiles, over everything else
         val doorAt = doorChance.value / 100f
+        // below F7 the blood room is a dead end: its likeliest door only, none when the map already shows one
+        val deadEndBlood = v.rules.floor in 1..6
         for (d in p.doors) {
             if (d.chance < doorAt || d.chance <= 0f || known[d.a] || known[d.b]) continue
+            if (deadEndBlood && (bloodDoors[d.a] >= 1 || bloodDoors[d.b] >= 1)) continue
+            if (deadEndBlood) { if (bloodDoors[d.a] == 0) bloodDoors[d.a] = 1; if (bloodDoors[d.b] == 0) bloodDoors[d.b] = 1 }
             door(g, d)
         }
         return true
@@ -578,6 +586,8 @@ object MapPrediction {
 
     // What draw() works out from the prediction up: made again only when the prediction, its names, the drop flags or a setting it reads changes.
     private val exactNow = BooleanArray(W * W)
+    // per tile shown as blood: doors into it so far; -1 for any other tile
+    private val bloodDoorsNow = IntArray(W * W)
     private val inBigNow = arrayOfNulls<BigRoom>(W * W)
     private val SINGLE = Array(W * W) { intArrayOf(it) }
     private val PERCENT = Array(101) { "$it%" }
