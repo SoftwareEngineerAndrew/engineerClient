@@ -129,6 +129,7 @@ object Visibility : Module(
     private val disableExplosion by BooleanSetting("Hide Explosion Particles", false, desc = "No explosion particles.").withDependency { cleanupDropdown }
     private val hypeOnly by BooleanSetting("Only Hyperion Explosions", false, desc = "Only Hyperion's Implosion is hidden.").withDependency { cleanupDropdown && disableExplosion }
     private val hideEntityFire by BooleanSetting("Hide Entity Fire", true, desc = "No fire drawn on burning entities.").withDependency { cleanupDropdown }
+    private val hideHurt by BooleanSetting("Hide Hurt Flash", false, desc = "Mobs don't flash red when hit.").withDependency { cleanupDropdown }
     private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }
     private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
     private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }
@@ -618,6 +619,8 @@ object Visibility : Module(
 
     fun hidesEntityFire() = on(ENTITY_FIRE)
 
+    fun hidesHurt() = on(HURT)
+
     fun disablesGlowing() = on(GLOWING)
 
     fun hidesFireOverlay() = on(FIRE_OVERLAY)
@@ -850,6 +853,7 @@ object Visibility : Module(
     private const val RARITY = 1 shl 19
     private const val JUNK = 1 shl 20
     private const val BOOKS = 1 shl 21
+    private const val HURT = 1 shl 22
     private const val JUNK_IGNORE = "ENDER_PEARL,SUPERBOOM_TNT,INFINITE_SUPERBOOM_TNT,SPIRIT_LEAP,INFINITE_SPIRIT_LEAP,DECOY,INFLATABLE_JERRY,DUNGEON_TRAP,ARROW_SWAPPER"
 
     private var flags = 0
@@ -868,7 +872,7 @@ object Visibility : Module(
                 flag(timeChanger, TIME) or flag(hideEntityFire, ENTITY_FIRE) or flag(disableGlowing, GLOWING) or
                 flag(disableFireOverlay, FIRE_OVERLAY) or flag(hideDeathAnimation, DEATH_ANIMATION) or
                 flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY) or
-                flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS)
+                flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS) or flag(hideHurt, HURT)
         }
     }
 }
