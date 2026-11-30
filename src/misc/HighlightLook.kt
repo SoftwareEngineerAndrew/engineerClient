@@ -38,8 +38,8 @@ import net.minecraft.world.phys.AABB
 /**
  * ADM's Mob Highlight, as the only mob highlight: it lives in ADM's Highlight module, saved with it. Each kind
  * in its own colour, filled, outlined or both: starred mobs, tanks, minibosses, Fels, Shadow Assassins, secret
- * bats and boss withers. A mob is found from its name tag: by entity id first (the mob is spawned just before its tag, one
- * id less, three for a Withermancer), checked to stand under the tag, else the nearest mob under it. Boxes are depth tested,
+ * bats and boss withers. A mob is found from its name tag: by entity id (the mob is spawned just before its tag, one
+ * id less, three for a Withermancer), checked to stand under the tag, else the only mob under it. Boxes are depth tested,
  * so only what you can see is drawn.
  * Shadow Assassins have no tag: they are the fake players holding "Silent Death" in leather boots.
  */
@@ -58,8 +58,9 @@ object HighlightLook {
     private val spawnSpots = BooleanSetting("Box At Spawn Spots", false, desc = "Boxes mobs on known starred spawn spots before their name tags load.").withDependency { mobHighlight.value }
 
     private class Colours(kind: String, fill: Int, outline: Int) {
-        val fill = ColorSetting("$kind Fill", Color(fill), true, desc = "$kind filled colour.").withDependency { mobHighlight.value && style.value != Style.OUTLINE }
-        val outline = ColorSetting("$kind Outline", Color(outline), true, desc = "$kind outline colour.").withDependency { mobHighlight.value && style.value != Style.FILLED }
+        val on = BooleanSetting("Highlight $kind", true, desc = "Boxes this kind.").withDependency { mobHighlight.value }
+        val fill = ColorSetting("$kind Fill", Color(fill), true, desc = "$kind filled colour.").withDependency { mobHighlight.value && on.value && style.value != Style.OUTLINE }
+        val outline = ColorSetting("$kind Outline", Color(outline), true, desc = "$kind outline colour.").withDependency { mobHighlight.value && on.value && style.value != Style.FILLED }
     }
 
     // In Kind order.
@@ -127,10 +128,12 @@ object HighlightLook {
     private fun under(tag: Entity, m: Entity?): Boolean =
         m is LivingEntity && m !is ArmorStand && m.isAlive && (m !is Player || m !== mc.player && !isDecoy(m) && DungeonUtils.dungeonTeammates.none { it.name == m.name.string }) && abs(m.x - tag.x) < 1.5 && abs(m.z - tag.z) < 1.5 && tag.y - m.y in -1.0..4.5
 
+    // Mobs come in packs, so the nearest mob or a nearby id is often a plain neighbour: only take one that is surely the tag's own.
     private fun mobUnder(level: ClientLevel, tag: ArmorStand, offset: Int): Entity? {
-        level.getEntity(tag.id - offset)?.takeIf { under(tag, it) }?.let { return it }
-        for (o in 1..6) if (o != offset) level.getEntity(tag.id - o)?.takeIf { under(tag, it) && unclaimed(it) }?.let { return it }
-        return level.getEntities(tag, tag.boundingBox.inflate(1.5, 4.5, 1.5)) { under(tag, it) && unclaimed(it) }.minByOrNull { it.distanceToSqr(tag) }
+        val own = level.getEntity(tag.id - offset)
+        if (own != null && under(tag, own)) return own
+        if (own is LivingEntity && own !is ArmorStand) return null
+        return level.getEntities(tag, tag.boundingBox.inflate(1.5, 4.5, 1.5)) { under(tag, it) && unclaimed(it) }.singleOrNull()
     }
 
     private fun unclaimed(e: Entity) = e.id !in found || seeded.containsKey(e.id)
@@ -212,7 +215,7 @@ object HighlightLook {
 
     /** Adds the settings to ADM's Highlight; before SplitsLook.install, which re-reads ADM's config. */
     fun install() {
-        val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, spawnSpots) + colours.flatMap { listOf(it.fill, it.outline) }
+        val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
         for (s in all) Highlight.registerSetting(s)
 
         // Each entity is judged as it changes; every few ticks, everything again, for what came in before the dungeon or boss was known.
@@ -250,6 +253,7 @@ object HighlightLook {
                 if (!e.isAlive) continue
                 if (hideInvisible.value && e is Player && e.isInvisible) continue
                 val c = colours[kind.ordinal]
+                if (!c.on.value) continue
                 val b = box(e, kind)
                 if (filled) batch.filled(b, c.fill.value, depth = true)
                 if (outlined) batch.outline(b, c.outline.value, width, depth = true)
