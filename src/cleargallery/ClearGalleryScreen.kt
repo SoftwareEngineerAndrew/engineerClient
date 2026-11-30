@@ -97,10 +97,33 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
         }
         if (list != null && !ADR.enabled) graphics.centeredText(font, "New clears need ADR on", x + w / 2, y + h - 12, GREY)
         super.extractRenderState(graphics, mouseX, mouseY, a)
+        open?.let { m ->
+            val labels = m.labels()
+            val top = winY + 25
+            graphics.fill(m.x() - 1, top - 1, m.x() + BUTTON_W + 1, top + labels.size * ROW + 1, 0xFF3A3A44.toInt())
+            graphics.fill(m.x(), top, m.x() + BUTTON_W, top + labels.size * ROW, 0xF0181820.toInt())
+            for ((i, label) in labels.withIndex()) {
+                val ry = top + i * ROW
+                val over = mouseX in m.x() until m.x() + BUTTON_W && mouseY in ry until ry + ROW
+                if (over || i == m.selected()) graphics.fill(m.x(), ry, m.x() + BUTTON_W, ry + ROW, if (over) 0x30FFFFFF else ACCENT_DIM)
+                graphics.centeredText(font, label, m.x() + BUTTON_W / 2, ry + 3, -1)
+            }
+        }
+    }
+
+    private enum class Menu { FLOOR, SORT }
+    private var open: Menu? = null
+
+    private fun Menu.x() = if (this == Menu.FLOOR) floorX() else sortX()
+    private fun Menu.labels(): List<String> = if (this == Menu.FLOOR) listOf("All") + floors else Sort.entries.map { it.label }
+    private fun Menu.selected(): Int = if (this == Menu.FLOOR) floor?.let { floors.indexOf(it) + 1 } ?: 0 else sort.ordinal
+    private fun Menu.pick(i: Int) {
+        if (this == Menu.FLOOR) floor = if (i == 0) null else floors[i - 1] else sort = Sort.entries[i]
+        fill()
     }
 
     private fun card(g: GuiGraphicsExtractor, c: Clear, x: Int, y: Int, mouseX: Int, mouseY: Int) {
-        val over = mouseX in x until x + CARD_W && mouseY in y until y + CARD_H && mouseY in gridY until gridY + gridH
+        val over = open == null && mouseX in x until x + CARD_W && mouseY in y until y + CARD_H && mouseY in gridY until gridY + gridH
         g.fill(x, y, x + CARD_W, y + CARD_H, if (over) 0x28FFFFFF else 0x10FFFFFF)
         maps[c.recording]?.draw(g, x + (CARD_W - MAP) / 2, y + 4, MAP)
         var line = time(c.timeMs)
@@ -128,6 +151,13 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
         val right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT
         if (!left && !right) return super.mouseClicked(event, doubleClick)
         val mx = event.x().toInt(); val my = event.y().toInt()
+        open?.let { m ->
+            open = null
+            val i = (my - (winY + 25)) / ROW
+            if (mx in m.x() until m.x() + BUTTON_W && my >= winY + 25 && i in m.labels().indices) m.pick(i)
+            if (mx in m.x() until m.x() + BUTTON_W && my in winY + 8 until winY + 24) return true
+            if (mx !in floorX() until sortX() + BUTTON_W || my !in winY + 8 until winY + 24) return true
+        }
         if (my in winY + 8 until winY + 24) {
             var tx = winX + 10
             for (t in Tab.entries) {
@@ -135,14 +165,8 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
                 if (mx in tx until tx + tw) { tab = t; fill(); return true }
                 tx += tw + 4
             }
-            if (mx in sortX() until sortX() + BUTTON_W) { sort = Sort.entries[(sort.ordinal + 1) % Sort.entries.size]; fill(); return true }
-            if (mx in floorX() until floorX() + BUTTON_W) {
-                val options = floors + listOf<String?>(null)
-                val at = options.indexOf(floor).coerceAtLeast(0)
-                floor = options[(at + if (right) options.size - 1 else 1) % options.size]
-                fill()
-                return true
-            }
+            if (left && mx in sortX() until sortX() + BUTTON_W) { open = Menu.SORT; return true }
+            if (left && mx in floorX() until floorX() + BUTTON_W) { open = Menu.FLOOR; return true }
         }
         if (left && mx in gridX until gridX + gridW && my in gridY until gridY + gridH) {
             val col = (mx - gridX) / (CARD_W + GAP)
@@ -189,6 +213,7 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
         const val CARD_H = MAP + 32
         const val GAP = 8
         const val BUTTON_W = 70
+        const val ROW = 14
         const val ACCENT = 0xFF55AAFF.toInt()
         const val ACCENT_DIM = 0x6455AAFF
         const val GREY = 0xFFA0A0A0.toInt()
