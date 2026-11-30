@@ -91,18 +91,20 @@ object LeapMenu : Module(
 
     private const val GROW = 5f
     private const val HOVER_DURATION = 200
-    /** The server's menu not here this long after the use: it isn't coming (cooldown, no one to leap to). */
-    private const val MENU_WAIT_MS = 1500L
-    /** After the click, how long the view waits for the server to bring you over. */
-    private const val ARRIVE_WAIT_MS = 1200L
+    // Server ticks, not time: they stop while the server lags, so a lagging menu or landing isn't given up on.
+    private const val MENU_WAIT = 30
+    private const val ARRIVE_WAIT = 24
 
     /** The player picked, waiting for the server's menu, then for the leap. */
     private var pending: DungeonPlayer? = null
-    private var pickedAt = 0L
     private var clickedAt = 0L
     /** When the leap was used: our menu is up, the server's is on its way. */
     private var usedAt = 0L
     private var leapedAt = 0L
+    @Volatile private var serverTicks = 0
+    private var pickedTick = 0
+    private var clickedTick = 0
+    private var usedTick = 0
     /** Closed before the server's menu came: it closes again as it opens. */
     private var dismissed = false
     @Volatile private var moved = false
@@ -245,9 +247,11 @@ object LeapMenu : Module(
 
         on<SetSlotEvent> { if (pending != null) tryClick() }
 
+        on<TickEvent.Server> { serverTicks++ }
+
         on<TickEvent.End> {
-            val now = System.currentTimeMillis()
-            if (pending == null && usedAt != 0L && now - usedAt > MENU_WAIT_MS) {
+            val ticks = serverTicks
+            if (pending == null && usedAt != 0L && ticks - usedTick > MENU_WAIT) {
                 usedAt = 0L
                 if (mc.gui.screen() is LeapScreen) mc.gui.setScreen(null)
                 dismissed = false
@@ -255,12 +259,12 @@ object LeapMenu : Module(
             val p = pending ?: return@on
             if (clickedAt == 0L) {
                 tryClick()
-                if (pending != null && now - pickedAt > MENU_WAIT_MS) clear()
+                if (pending != null && ticks - pickedTick > MENU_WAIT) { modMessage("§cLeap to ${p.name} didn't go through."); clear() }
                 return@on
             }
             val me = mc.player ?: return@on clear()
             val there = visualPos()
-            if (moved && (there == null || me.position().distanceToSqr(there) < 9.0) || now - clickedAt > ARRIVE_WAIT_MS) { if (moved) takeLook(); clear() }
+            if (moved && (there == null || me.position().distanceToSqr(there) < 9.0) || ticks - clickedTick > ARRIVE_WAIT) { if (moved) takeLook(); clear() }
             if (p.isDead) clear()
         }
 
@@ -288,6 +292,7 @@ object LeapMenu : Module(
         if (System.currentTimeMillis() - leapedAt < cooldown) return
         if (leapTeammates.isEmpty() || leapTeammates.all { it == EMPTY }) return
         usedAt = System.currentTimeMillis()
+        usedTick = serverTicks
         dismissed = false
         mc.gui.setScreen(LeapScreen())
     }
@@ -303,7 +308,7 @@ object LeapMenu : Module(
     private fun pick(player: DungeonPlayer) {
         pending = player
         startLook = null; turnedYaw = 0f; turnedPitch = 0f
-        pickedAt = System.currentTimeMillis()
+        pickedTick = serverTicks
         clickedAt = 0L
         moved = false
         usedAt = 0L
@@ -324,6 +329,7 @@ object LeapMenu : Module(
         }?.index ?: return
         mc.player?.clickSlot(index)
         clickedAt = System.currentTimeMillis()
+        clickedTick = serverTicks
         modMessage("Teleporting to ${p.name}.")
         mc.player?.closeContainer()
     }
