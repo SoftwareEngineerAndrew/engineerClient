@@ -158,26 +158,27 @@ object SoundBalance {
 
     private fun skipped(id: Identifier) = id.path.startsWith("music")
 
-    @Suppress("UNCHECKED_CAST")
-    fun recordedGains(): Map<String, Double> {
+    class Recorded(val loud: Double?, val markedLoud: Int, val markedQuiet: Int)
+
+    fun recorded(): Map<String, Recorded> {
         val file = recordingFile
         if (!Files.exists(file)) return emptyMap()
         return try {
-            val root = gson.fromJson(Files.readString(file), JsonObject::class.java)
-            val events = root.getAsJsonObject("events") ?: return emptyMap()
-            val out = HashMap<String, Double>()
-            for ((id, e) in events.entrySet()) {
+            val events = gson.fromJson(Files.readString(file), JsonObject::class.java).getAsJsonObject("events") ?: return emptyMap()
+            events.entrySet().associate { (id, e) ->
                 val o = e.asJsonObject
-                if ((o.get("plays")?.asInt ?: 0) < 3) continue
-                o.get("loud")?.asDouble?.let { out[id] = it }
+                val loud = if ((o.get("plays")?.asInt ?: 0) >= 3) o.get("loud")?.asDouble else null
+                id to Recorded(loud, o.get("markedLoud")?.asInt ?: 0, o.get("markedQuiet")?.asInt ?: 0)
             }
-            out
         } catch (_: Throwable) { emptyMap() }
     }
 
+    // Only turns sounds down to the typical sound's loudness: a quiet file can still be loud in game (fire plays from
+    // every block around you), so nothing is turned up unless it was marked too quiet. Each mark halves or doubles.
     fun compute(): Map<String, Float> {
         loadCache()
-        val played = recordedGains()
+        val recorded = recorded()
+        val played = recorded.mapNotNull { (id, r) -> r.loud?.let { id to it } }.toMap()
         val manager = mc.soundManager
         val levels = HashMap<String, Double>()
         for (id in manager.availableSounds.toList()) {
@@ -187,12 +188,14 @@ object SoundBalance {
         }
         saveCache()
         if (levels.isEmpty()) return emptyMap()
-        val heard = levels.filterKeys { it in played }.values.sorted().ifEmpty { levels.values.sorted() }
-        val target = heard[heard.size / 2]
+        val sorted = levels.values.sorted()
+        val target = sorted[sorted.size / 2]
         val out = HashMap<String, Float>()
         for ((id, level) in levels) {
-            val gain = 10.0.pow((target - level) / 20).coerceIn(0.05, 2.0)
-            val step = ((gain * 20).roundToInt() / 20f).coerceIn(0.05f, 2f)
+            val r = recorded[id]
+            var gain = 10.0.pow((target - level) / 20).coerceAtMost(1.0)
+            if (r != null) gain *= 2.0.pow(r.markedQuiet.coerceAtMost(2) - r.markedLoud.coerceAtMost(3))
+            val step = ((gain.coerceIn(0.05, 2.0) * 20).roundToInt() / 20f).coerceIn(0.05f, 2f)
             if (step != 1f) out[id] = step
         }
         return out
