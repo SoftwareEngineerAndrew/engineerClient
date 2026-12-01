@@ -1,3 +1,7 @@
 .gradle/
 build/
 logs/
+
+# superpowers plans, specs and scratch: local only
+docs/superpowers/
+.superpowers/
