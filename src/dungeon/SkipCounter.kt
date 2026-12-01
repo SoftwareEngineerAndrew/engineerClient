@@ -3,6 +3,7 @@ package com.engineerclient.dungeon
 import com.adm.AdmMod.mc
 import com.adm.events.LevelEvent
 import com.adm.events.core.on
+import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
@@ -34,24 +35,29 @@ object SkipCounter {
     /** Rooms someone got more than [HOLD_ROOMS] past, until someone walks into them again. */
     private val dropped = HashSet<DungeonRoom>()
     private var open: Set<DungeonRoom> = emptySet()
+    private var back: Map<DungeonRoom, DungeonRoom> = emptyMap()
+    private var backVersion = -1
+    private var moved = false
     private const val HOLD_ROOMS = 3
 
     fun install() {
-        ClientTickEvents.END_CLIENT_TICK.register { EngineerClient.safely("skip counter") { tick() } }
-        on<LevelEvent.Load> { at.clear(); visited.clear(); dropped.clear(); open = emptySet() }
+        ClientTickEvents.END_CLIENT_TICK.register { if (ClearInfo.enabled) EngineerClient.safely("skip counter") { tick() } }
+        on<LevelEvent.Load> { at.clear(); visited.clear(); dropped.clear(); open = emptySet(); back = emptyMap(); backVersion = -1 }
     }
 
     private fun tick() {
         if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return
         val me = mc.user.name
         for (p in DungeonUtils.dungeonTeammates) {
-            if (p.isDead) { at.remove(p.name); continue }
+            if (p.isDead) { if (at.remove(p.name) != null) moved = true; continue }
             val room = (if (p.name == me) DungeonUtils.currentRoom else roomOf(p)) ?: continue
-            at[p.name] = room
+            if (at.put(p.name, room) !== room) moved = true
             visited += room
             dropped -= room
         }
-        open = openNow()
+        DoorGraph.links()
+        if (DoorGraph.version != backVersion) { backVersion = DoorGraph.version; back = towardEntrance(); moved = true }
+        if (moved) { moved = false; open = openNow() }
     }
 
     private fun roomOf(p: DungeonPlayer): DungeonRoom? {
@@ -65,14 +71,7 @@ object SkipCounter {
     /** Each room's neighbour on the way back to the entrance, by the doors on the map. */
     private fun towardEntrance(): Map<DungeonRoom, DungeonRoom> {
         val start = DungeonScan.rooms.firstOrNull { it.type == RoomType.ENTRANCE } ?: return emptyMap()
-        val links = HashMap<DungeonRoom, MutableSet<DungeonRoom>>()
-        for (d in DungeonScan.doors.values) {
-            val a = DungeonScan.tiles.getOrNull(d.originTileIndex)?.room ?: continue
-            val b = DungeonScan.tiles.getOrNull(d.destinationTileIndex)?.room ?: continue
-            if (a === b) continue
-            links.getOrPut(a) { HashSet() } += b
-            links.getOrPut(b) { HashSet() } += a
-        }
+        val links = DoorGraph.links()
         val back = HashMap<DungeonRoom, DungeonRoom>()
         val queue = ArrayDeque(listOf(start))
         val seen = hashSetOf(start)
@@ -85,7 +84,6 @@ object SkipCounter {
 
     /** The rooms someone is in or past. */
     private fun openNow(): Set<DungeonRoom> {
-        val back = towardEntrance()
         val near = HashSet<DungeonRoom>()
         val far = HashSet<DungeonRoom>()
         for (r in at.values) {
@@ -128,11 +126,11 @@ object SkipCounter {
     /** Secrets not found in rooms left behind. Solo, only rooms you've cleared: one you left uncleared you're coming back to. */
     private fun skipped(): Int {
         val solo = DungeonUtils.dungeonTeammates.size <= 1
-        val busy = open + listOfNotNull(DungeonUtils.currentRoom)
+        val here = DungeonUtils.currentRoom
         return DungeonScan.rooms.sumOf { room ->
             val max = room.data?.maxSecrets ?: 0
             val left = if (solo) room.checkmark == MapCheckmark.WHITE else room in visited || room.walkedInto || room.playerWalkedInto
-            if (room in busy || max == 0 || !left) 0
+            if (room in open || room === here || max == 0 || !left) 0
             else (max - (room.foundSecrets ?: 0)).coerceAtLeast(0)
         }
     }

@@ -6,9 +6,11 @@ import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
+import com.adm.events.TickEvent
 import com.adm.events.MessageEvent
 import com.adm.events.core.on
 import com.adm.features.Module
+import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DoorType
 import com.adm.features.impl.dungeon.map.tile.DungeonDoor
@@ -75,10 +77,11 @@ object DoorHighlight : Module(
     private val labels = IdentityHashMap<DungeonRoom, Label>()
     private val scannedDoors = LongOpenHashSet()
 
-    private val links = HashMap<DungeonRoom, ArrayList<DungeonRoom>>()
+    private var links: Map<DungeonRoom, Set<DungeonRoom>> = emptyMap()
     private val exits = ArrayList<DungeonDoor>()
     private val pastExits = ArrayList<DungeonRoom>()
     private val visited: MutableSet<DungeonRoom> = Collections.newSetFromMap(IdentityHashMap())
+    private var exitsKey = 0L
 
     init {
         on<MessageEvent.Chat> {
@@ -93,6 +96,10 @@ object DoorHighlight : Module(
             keyStand = stand
             keyName = name
             if (announceKeySpawn) alert("§${if (name == WITHER_KEY) '8' else 'c'}$name§7 spawned!")
+        }
+
+        on<TickEvent.End> {
+            if (normalDoors && DungeonUtils.inClear) findExits()
         }
 
         on<RenderExtractEvent> {
@@ -135,7 +142,10 @@ object DoorHighlight : Module(
             doorBoxes.clear()
             doorCenters.clear()
             labels.clear()
-            links.clear()
+            links = emptyMap()
+            exits.clear()
+            pastExits.clear()
+            exitsKey = 0L
         }
     }
 
@@ -238,32 +248,38 @@ object DoorHighlight : Module(
 
     private fun roomAt(tile: Int): DungeonRoom? = DungeonScan.tiles.getOrNull(tile)?.room
 
-    private fun link(from: DungeonRoom, to: DungeonRoom) {
-        links.getOrPut(from) { ArrayList() }.add(to)
-    }
-
-    private fun RenderExtractEvent.drawNormalDoors() {
-        val here = DungeonUtils.currentRoom ?: return
-        for (next in links.values) next.clear()
+    // The doors out of your room worth showing, worked out again only when the doors, your room or a checkmark change.
+    private fun findExits() {
+        val here = DungeonUtils.currentRoom
+        val graph = DoorGraph.links()
+        var key = (DoorGraph.version.toLong() * 31 + System.identityHashCode(here)) * 31 + if (hideDone) 1 else 0
+        val rooms = DungeonScan.rooms
+        for (i in rooms.indices) key = key * 31 + rooms[i].checkmark.ordinal * 16 + rooms[i].type.ordinal
+        if (key == exitsKey) return
+        exitsKey = key
+        links = graph
         exits.clear()
         pastExits.clear()
+        if (here == null) return
         for (door in DungeonScan.doors.values) {
+            if (door.type != DoorType.Normal && door.type != DoorType.Fairy) continue
             val a = roomAt(door.originTileIndex) ?: continue
             val b = roomAt(door.destinationTileIndex) ?: continue
-            link(a, b)
-            link(b, a)
-            if (door.type != DoorType.Normal && door.type != DoorType.Fairy) continue
             val past = if (a === here) b else if (b === here) a else continue
-            exits.add(door)
-            pastExits.add(past)
-        }
-        for (i in exits.indices) {
             if (hideDone) {
                 visited.clear()
                 visited.add(here)
-                visited.add(pastExits[i])
-                if (!leadsSomewhere(pastExits[i])) continue
+                visited.add(past)
+                if (!leadsSomewhere(past)) continue
             }
+            exits.add(door)
+            pastExits.add(past)
+        }
+    }
+
+    private fun RenderExtractEvent.drawNormalDoors() {
+        if (DungeonUtils.currentRoom == null) return
+        for (i in exits.indices) {
             drawStyledBox(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
             if (doorLabels) labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
         }
@@ -274,7 +290,7 @@ object DoorHighlight : Module(
         if (room.type == RoomType.ENTRANCE) return false
         if (room.checkmark != MapCheckmark.GREEN) return true
         val next = links[room] ?: return false
-        for (i in next.indices) if (visited.add(next[i]) && leadsSomewhere(next[i])) return true
+        for (n in next) if (visited.add(n) && leadsSomewhere(n)) return true
         return false
     }
 }

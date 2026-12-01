@@ -21,6 +21,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.resources.Identifier
+import java.util.concurrent.ConcurrentHashMap
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.entity.animal.wolf.WolfSoundVariants
 import net.minecraft.sounds.SoundEvents
@@ -242,11 +243,17 @@ object Sounds : Module(
         AL10.alSource3f(source, AL10.AL_POSITION, 0f, 0f, -distance.toFloat())
     }
 
-    // Tickable sounds ask for their volume every tick, so the id string is only built when some volume is set.
+    // Tickable sounds ask for their volume every tick, so each id's string is built once.
+    private val idStrings = ConcurrentHashMap<Identifier, String>()
+
     @JvmStatic
     fun scaleGain(sound: SoundInstance, gain: Float): Float {
         if (!enabled || volumes.isEmpty()) return gain
-        val id = sound.identifier.toString()
+        val key = sound.identifier
+        val id = idStrings[key] ?: key.toString().also {
+            if (idStrings.size >= 4096) idStrings.clear()
+            idStrings[key] = it
+        }
         val multiplier = volumes[id] ?: return gain
         // Balance Sounds is for what the server sends: alerts the client plays itself keep their volume.
         if (balanced[id] == multiplier && sound !in serverSounds) return gain

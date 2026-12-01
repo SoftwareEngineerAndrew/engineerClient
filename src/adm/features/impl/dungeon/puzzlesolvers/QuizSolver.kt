@@ -34,6 +34,7 @@ object QuizSolver {
         e.printStackTrace()
         emptyMap()
     }
+    private val shortest = answers.keys.minOfOrNull { it.length } ?: 0
     private var triviaAnswers: List<String>? = null
 
     // Answer stands ⓐ ⓑ ⓒ, the block under each, and which are right.
@@ -72,24 +73,27 @@ object QuizSolver {
     }
 
     fun onMessage(msg: String) {
-        when (msg) {
-            "${ORUO}I am Oruo the Omniscient. I have lived many lives. I have learned all there is to know." -> startTimer(START_TICKS, 1)
-            "${ORUO}2 questions left... Then you will have proven your worth to me!" -> if (timer[2] != 2) startTimer(QUESTION_TICKS, 2)
-            "${ORUO}One more question!" -> if (timer[2] != 3) startTimer(QUESTION_TICKS, 3)
-        }
-
-        if (msg.startsWith(ORUO) && msg.endsWith("correctly!")) {
-            if ("answered the final question" in msg) {
-                PuzzleSolvers.onPuzzleComplete("Quiz")
-                reset()
-                return
+        if (msg.startsWith(ORUO)) {
+            when (msg) {
+                "${ORUO}I am Oruo the Omniscient. I have lived many lives. I have learned all there is to know." -> startTimer(START_TICKS, 1)
+                "${ORUO}2 questions left... Then you will have proven your worth to me!" -> if (timer[2] != 2) startTimer(QUESTION_TICKS, 2)
+                "${ORUO}One more question!" -> if (timer[2] != 3) startTimer(QUESTION_TICKS, 3)
             }
-            if ("answered Question #" in msg) {
-                correct.fill(false)
-                // Oruo's remark comes 40 ticks after a right answer (39 before "One more question!"), so the timer starts here.
-                if ("Question #1 " in msg) startTimer(QUESTION_TICKS + 40, 2) else startTimer(QUESTION_TICKS + 39, 3)
+            if (msg.endsWith("correctly!")) {
+                if ("answered the final question" in msg) {
+                    PuzzleSolvers.onPuzzleComplete("Quiz")
+                    reset()
+                    return
+                }
+                if ("answered Question #" in msg) {
+                    correct.fill(false)
+                    // Oruo's remark comes 40 ticks after a right answer (39 before "One more question!"), so the timer starts here.
+                    if ("Question #1 " in msg) startTimer(QUESTION_TICKS + 40, 2) else startTimer(QUESTION_TICKS + 39, 3)
+                }
             }
         }
+        // Questions and options only matter to someone in the room.
+        if (DungeonUtils.currentRoomName != "Quiz") return
 
         val line = msg.trim()
         val slot = when (line.firstOrNull()) {
@@ -104,6 +108,8 @@ object QuizSolver {
             triviaAnswers = listOf("Year ${(((System.currentTimeMillis() / 1000) - 1560276000) / 446400).toInt() + 1}")
             return
         }
+        answers[line]?.let { triviaAnswers = it; return }
+        if (msg.length < shortest) return
         for ((question, right) in answers) if (question in msg) { triviaAnswers = right; return }
     }
 

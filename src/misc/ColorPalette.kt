@@ -43,8 +43,19 @@ object ColorPalette : Module(
         +ColorSetting(name, color.copy(), true, desc = "ADM's $name.")
     }
 
+    // Settings say nothing when they change, so a tick only pushes the palette when the edits add up differently.
+    private var pushed = 0
+    private var stale = true
+
     init {
-        on<TickEvent.End> { sync { edits[it].value } }
+        on<TickEvent.End> {
+            var h = 1
+            for (e in edits) h = h * 31 + e.value.rgba
+            if (h == pushed && !stale) return@on
+            pushed = h
+            stale = false
+            sync { edits[it].value }
+        }
     }
 
     override fun onEnable() {
@@ -54,6 +65,7 @@ object ColorPalette : Module(
 
     override fun onDisable() {
         super.onDisable()
+        stale = true
         sync { originals[it] }
     }
 

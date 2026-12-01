@@ -10,6 +10,7 @@ import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
+import com.adm.features.impl.dungeon.Mimic
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
@@ -20,7 +21,6 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket
-import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.ambient.Bat
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
@@ -83,9 +83,7 @@ object RoomTracker {
             mc.execute { EngineerClient.safely("clear breakdown chest") { if (tracking) seenBlock("chest", at) } }
         }
         onReceive<ClientboundSoundPacket> {
-            if (volume != 0.1f) return@onReceive
-            val sound = sound.value()
-            if (sound != SoundEvents.BAT_HURT && sound != SoundEvents.BAT_DEATH) return@onReceive
+            if (!Mimic.isSecretBat(this)) return@onReceive
             val x = x; val y = y; val z = z
             mc.execute { EngineerClient.safely("clear breakdown bat") { onBat(x, y, z) } }
         }

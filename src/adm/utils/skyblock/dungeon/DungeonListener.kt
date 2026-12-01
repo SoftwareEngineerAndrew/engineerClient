@@ -165,7 +165,7 @@ object DungeonListener {
                     dungeonStats.princeKilled = true
 
                 "bat killed", "bat slain", "bat killed!", "bat dead", "bat dead!" ->
-                    dungeonStats.batKillers.add(partyMatch.groupValues[1])
+                    if (!Mimic.ownBatCall(partyMatch.groupValues[1])) dungeonStats.batKillers.add(partyMatch.groupValues[1])
 
                 "blaze done!", "blaze done", "blaze puzzle solved!" ->
                     puzzles.find { it == Puzzle.BLAZE }.let { it?.status = PuzzleStatus.Completed }

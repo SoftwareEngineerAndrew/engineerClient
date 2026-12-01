@@ -231,7 +231,7 @@ object PuzzleSolvers : Module(
                     .withClickEvent(ClickEvent.RunCommand(DRAFT_COMMAND))
                     .withHoverEvent(HoverEvent.ShowText(Component.literal("Click to fetch the architect's draft"))))
             }
-            if (weirdosSolver) weirdosRegex.find(message)?.destructured?.let { (npc, message) -> WeirdosSolver.onNPCMessage(npc, message) }
+            if (weirdosSolver && message.startsWith("[NPC] ") && DungeonUtils.currentRoomName == "Three Weirdos") weirdosRegex.find(message)?.destructured?.let { (npc, message) -> WeirdosSolver.onNPCMessage(npc, message) }
             if (quizSolver) QuizSolver.onMessage(message)
         }
 

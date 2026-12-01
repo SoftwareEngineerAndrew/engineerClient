@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
+import java.util.IdentityHashMap
 
 object EnchantColors : Module(
     name = "Enchant Colors",
@@ -49,10 +50,19 @@ object EnchantColors : Module(
         val anyMaxed = pieces.any { it.maxed && !it.ench.ultimate }
         var built: Component? = null
         var builtAt = -1
+        var layout: List<Any>? = null
+        var layoutAt = -1
+        var chromaRow = -1
+        var chromaTime = -1L
     }
+
+    // A max level enchant's letters and where each sits, so a chroma frame only works out colours.
+    private class Cycle(val glyphs: Array<String>, val xs: FloatArray, val bold: Boolean)
 
     private val noEnchants = Line(emptyList(), "")
     private val lines = HashMap<String, Line>()
+    // Lore lines come as the same Component every frame, so most lookups skip building the string.
+    private val byRef = IdentityHashMap<Component, Line>()
 
     private var looks = 0
     private var lookScheme = Scheme.CLASSIC
@@ -66,14 +76,21 @@ object EnchantColors : Module(
             if (!enabled || !LocationUtils.isInSkyblock || stack.itemId.isEmpty()) return@register
             checkLooks()
             for (i in 1 until tooltip.size) {
-                val text = tooltip[i].string
-                if (text.isEmpty() || '\u25c6' in text) continue
-                val line = lines[text] ?: split(text).also {
-                    if (lines.size >= 512) lines.clear()
-                    lines[text] = it
+                val c = tooltip[i]
+                val line = byRef[c] ?: lineOf(c.string).also {
+                    if (byRef.size >= 512) byRef.clear()
+                    byRef[c] = it
                 }
                 if (line !== noEnchants) tooltip[i] = render(line, i)
             }
+        }
+    }
+
+    private fun lineOf(text: String): Line {
+        if (text.isEmpty() || '\u25c6' in text) return noEnchants
+        return lines[text] ?: split(text).also {
+            if (lines.size >= 512) lines.clear()
+            lines[text] = it
         }
     }
 
@@ -111,30 +128,25 @@ object EnchantColors : Module(
 
     private fun render(line: Line, row: Int): Component {
         val chroma = line.anyMaxed && (chromaMax || scheme == Scheme.CHROMA)
-        if (!chroma && line.builtAt == looks) return line.built!!
+        if (chroma) return chroma(line, row)
+        if (line.builtAt == looks) return line.built!!
         val out = Component.empty().withStyle(ChatFormatting.GRAY)
-        var x = 0f
         for (p in line.pieces) {
             out.append(p.before)
-            val shown = p.name + " " + if (numbers) p.level.toString() else p.roman
-            if (chroma) x += mc.font.width(p.before)
-            out.append(piece(p, shown, x, row))
-            if (chroma) x += mc.font.width(shown)
+            out.append(piece(p, p.name + " " + if (numbers) p.level.toString() else p.roman))
         }
         out.append(line.tail)
-        if (!chroma) {
-            line.built = out
-            line.builtAt = looks
-        }
+        line.built = out
+        line.builtAt = looks
+        line.chromaRow = -1
         return out
     }
 
-    private fun piece(p: Piece, shown: String, x: Float, row: Int): MutableComponent {
+    private fun piece(p: Piece, shown: String): MutableComponent {
         val ench = p.ench
         val custom = scheme == Scheme.CUSTOM
         if (ench.ultimate) return Component.literal(shown).withStyle(Style.EMPTY.withColor(rgb(if (custom) ultimateColor.rgba else 0xFF55FF)).withBold(true))
         val bold = boldMax && p.maxed
-        if (p.maxed && (chromaMax || scheme == Scheme.CHROMA)) return cycling(shown, bold, x, row)
         val level = p.level
         val color = when {
             custom && p.maxed -> maxColor.rgba
@@ -145,17 +157,50 @@ object EnchantColors : Module(
         return Component.literal(shown).withStyle(Style.EMPTY.withColor(rgb(color)).withBold(bold))
     }
 
-    private fun cycling(shown: String, bold: Boolean, startX: Float, row: Int): MutableComponent {
-        val out = Component.empty()
-        val phase = System.currentTimeMillis() * chromaSpeed - row * 100
-        var x = startX
-        for (i in shown.indices) {
-            val glyph = shown.substring(i, i + 1)
-            val hue = (((phase - x * 15) / 3000.0) % 1.0).toFloat()
-            out.append(Component.literal(glyph).withStyle(Style.EMPTY.withColor(rgb(java.awt.Color.HSBtoRGB(hue, 1f, 1f))).withBold(bold)))
-            x += mc.font.width(glyph)
+    // Colours move with the clock; built again at most every 20 ms.
+    private fun chroma(line: Line, row: Int): Component {
+        val now = System.currentTimeMillis()
+        if (line.builtAt == looks && line.chromaRow == row && now / 20 == line.chromaTime) return line.built!!
+        val parts = line.layout?.takeIf { line.layoutAt == looks } ?: layout(line).also { line.layout = it; line.layoutAt = looks }
+        val out = Component.empty().withStyle(ChatFormatting.GRAY)
+        val phase = now * chromaSpeed - row * 100
+        for (part in parts) when (part) {
+            is String -> out.append(part)
+            is Component -> out.append(part)
+            is Cycle -> {
+                val inner = Component.empty()
+                for (i in part.glyphs.indices) {
+                    val hue = (((phase - part.xs[i] * 15) / 3000.0) % 1.0).toFloat()
+                    inner.append(Component.literal(part.glyphs[i]).withStyle(Style.EMPTY.withColor(rgb(java.awt.Color.HSBtoRGB(hue, 1f, 1f))).withBold(part.bold)))
+                }
+                out.append(inner)
+            }
         }
+        line.built = out
+        line.builtAt = looks
+        line.chromaRow = row
+        line.chromaTime = now / 20
         return out
+    }
+
+    private fun layout(line: Line): List<Any> {
+        val parts = ArrayList<Any>()
+        var x = 0f
+        for (p in line.pieces) {
+            parts += p.before
+            val shown = p.name + " " + if (numbers) p.level.toString() else p.roman
+            x += mc.font.width(p.before)
+            if (!p.ench.ultimate && p.maxed) {
+                val glyphs = Array(shown.length) { shown.substring(it, it + 1) }
+                val xs = FloatArray(glyphs.size)
+                var gx = x
+                for (i in glyphs.indices) { xs[i] = gx; gx += mc.font.width(glyphs[i]) }
+                parts += Cycle(glyphs, xs, boldMax)
+            } else parts += piece(p, shown)
+            x += mc.font.width(shown)
+        }
+        parts += line.tail
+        return parts
     }
 
     private fun rgb(color: Int) = TextColor.fromRgb(color and 0xFFFFFF)

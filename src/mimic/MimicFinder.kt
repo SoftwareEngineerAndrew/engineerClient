@@ -14,6 +14,7 @@ import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.Color
+import com.adm.utils.NameMemo
 import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.MORT_REGEX
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -74,6 +75,18 @@ object MimicFinder {
     private var ticks = 0
     private var linked: Set<String> = emptySet()
 
+    private class Sites(val data: Any?, val rotation: Any?, val clay: BlockPos?, val tiles: Int, val list: List<SecretWaypoints.ChestSite>)
+    private val roomSites = IdentityHashMap<DungeonRoom, Sites>()
+    private var rooms: List<DungeonRoom> = emptyList()
+    private var sites: Map<DungeonRoom, List<SecretWaypoints.ChestSite>?> = emptyMap()
+    private var roomsPrint = 0L
+    private var pending = false
+    // Sites whose chest stayed out of sight, tried less often until you walk into their room.
+    private val misses = HashMap<BlockPos, Int>()
+    private var looks = 0
+    private var lastRoom: DungeonRoom? = null
+    private val mimicName = NameMemo { name -> name.string.let { it.contains("Mimic") && !it.contains(" 0❤") } }
+
     private var roomOdds: Map<DungeonRoom, Double> = IdentityHashMap()
     private var splitOdds: Map<Int, Double> = emptyMap()
     @Volatile var ruledLocked = 0; private set
@@ -97,6 +110,8 @@ object MimicFinder {
         run++
         seen.clear(); found = null; mortTick = -1L; sent = false; certainAt = -1L
         roomOdds = IdentityHashMap(); splitOdds = emptyMap(); linked = emptySet()
+        roomSites.clear(); rooms = emptyList(); sites = emptyMap(); roomsPrint = 0L; pending = false
+        misses.clear(); lastRoom = null
         ruledLocked = 0; ruledPlain = 0; totals = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
     }
 
@@ -119,32 +134,64 @@ object MimicFinder {
         val player = mc().player ?: return
         // joined mid-run: someone has already walked into a room past the entrance
         if (mortTick < 0) { if (DungeonScan.rooms.any { it.walkedInto && it.type != RoomType.ENTRANCE }) mortTick = level.gameTime else return }
-        val rooms = DungeonScan.rooms.filter { it.isViewable && it.type != RoomType.TRAP }
-        val sites = rooms.associateWith { SecretWaypoints.chestSites(it) }
+        refreshSites()
+        val here = DungeonUtils.currentRoom
+        if (here !== lastRoom) {
+            lastRoom = here
+            if (here != null) sitesOf(here)?.forEach { misses.remove(it.pos) }
+        }
         if (level.gameTime - mortTick >= 10) look(level, player.eyePosition, sites)
         val now = PoseShare.linkedNames.toSet()
         if (now != linked) { if ((now - linked).isNotEmpty()) for ((p, s) in seen) share(p, s); linked = now }
         if (ticks % 10 == 0) work(level, rooms, sites)
     }
 
+    private fun sitesOf(room: DungeonRoom): List<SecretWaypoints.ChestSite>? {
+        val c = roomSites[room]
+        if (c != null && c.data === room.data && c.rotation == room.rotation && c.clay == room.clayPos && c.tiles == room.tiles.size) return c.list
+        val list = SecretWaypoints.chestSites(room) ?: return null
+        roomSites[room] = Sites(room.data, room.rotation, room.clayPos, room.tiles.size, list)
+        return list
+    }
+
+    // The rooms and their sites, made again only when a room changes or one's sites weren't known yet.
+    private fun refreshSites() {
+        val all = DungeonScan.rooms
+        var h = all.size.toLong()
+        for (i in all.indices) {
+            val r = all[i]
+            h = h * 31 + System.identityHashCode(r)
+            h = h * 31 + r.type.ordinal * 2 + if (r.isViewable) 1 else 0
+            h = h * 31 + System.identityHashCode(r.data) + (r.rotation?.ordinal ?: -1) + r.tiles.size * 7 + (r.clayPos?.hashCode() ?: 0)
+        }
+        if (h == roomsPrint && !pending) return
+        roomsPrint = h
+        rooms = all.filter { it.isViewable && it.type != RoomType.TRAP }
+        sites = rooms.associateWith { sitesOf(it) }
+        pending = sites.values.any { it == null }
+    }
+
     /** What this player can see of the chest sites now: a plain chest rules its site out, a trapped chest is the Mimic. */
     private fun look(level: ClientLevel, eye: Vec3, sites: Map<DungeonRoom, List<SecretWaypoints.ChestSite>?>) {
+        looks++
         for ((room, list) in sites) for (s in list ?: continue) {
             if (seen.containsKey(s.pos)) continue
-            if (eye.distanceToSqr(Vec3.atCenterOf(s.pos)) > RANGE * RANGE || !level.isLoaded(s.pos)) continue
+            val miss = misses[s.pos] ?: 0
+            if (miss >= 4 && looks % (1 shl (miss - 3).coerceAtMost(4)) != 0) continue
+            if (eye.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5) > RANGE * RANGE || !level.isLoaded(s.pos)) continue
             val st = level.getBlockState(s.pos)
             val what = when {
                 st.`is`(Blocks.TRAPPED_CHEST) -> if (s.extra && room.name in OWN_TRAPPED) continue else TRAPPED
                 st.`is`(Blocks.CHEST) -> PLAIN
                 else -> continue
             }
-            if (!visible(level, eye, s.pos)) continue
+            if (!visible(level, eye, s.pos)) { misses[s.pos] = miss + 1; continue }
             mark(s.pos, what, true)
         }
         if (found != null) return
         for (e in level.entitiesForRendering()) {
-            val name = e.customName?.string ?: continue
-            if (!name.contains("Mimic") || name.contains(" 0❤")) continue
+            val name = e.customName ?: continue
+            if (!mimicName[e, name]) continue
             val point = e.position().add(0.0, 0.5, 0.0)
             if (eye.distanceToSqr(point) > RANGE * RANGE || !ray(level, eye, point, BlockPos.containing(point))) continue
             // it chases players: only where it stands by a chest site it could have come out of

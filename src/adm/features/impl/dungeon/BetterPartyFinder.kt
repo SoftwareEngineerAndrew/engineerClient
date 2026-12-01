@@ -39,6 +39,7 @@ import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 object BetterPartyFinder : Module(
     name = "Better Party Finder",
@@ -105,6 +106,8 @@ object BetterPartyFinder : Module(
     }
     private val profiles = ConcurrentHashMap<String, Fetched>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val fetches = AtomicInteger()
+    private var shownUntil = Long.MAX_VALUE
     private val fetchPermits = Semaphore(5)
 
     init {
@@ -320,6 +323,10 @@ object BetterPartyFinder : Module(
         var missingHex: String? = null
         var missingLine: Component? = null
         var requested = false
+        var out: List<Component>? = null
+        var outKey = 0
+        var outMissing: Component? = null
+        var outUntil = 0L
     }
     private var parsed: Parsed? = null
 
@@ -363,12 +370,16 @@ object BetterPartyFinder : Module(
             requestStats(p)
         }
 
+        val key = fetches.get() * 32 + (if (tooltipCata) 1 else 0) + (if (tooltipSecrets) 2 else 0) + (if (tooltipMp) 4 else 0) + (if (tooltipPb) 8 else 0) + (if (wantStats) 16 else 0)
+        p.out?.let { if (p.outKey == key && p.outMissing === missing && System.currentTimeMillis() < p.outUntil) return it }
+        shownUntil = Long.MAX_VALUE
         val out = ArrayList<Component>(lines.size + 1)
         for (i in lines.indices) {
             val m = p.members[i]
             out += if (m == null) lines[i] else if (wantStats) Component.literal(m.prefix + memberStats(m.name, m.floor, m.master)) else m.plain
         }
         if (missing != null) out += missing
+        p.out = out; p.outKey = key; p.outMissing = missing; p.outUntil = shownUntil
         return out
     }
 
@@ -379,6 +390,7 @@ object BetterPartyFinder : Module(
             val result = RequestUtils.getProfile(name)
             profiles[key] = Fetched(result.getOrNull()?.memberData?.let(::statsOf))
             pending.remove(key)
+            fetches.incrementAndGet()
         }
     }
 
@@ -399,6 +411,7 @@ object BetterPartyFinder : Module(
             if (pending.add(key)) fetchStats(name, key)
             return "§7(Loading...)"
         }
+        shownUntil = minOf(shownUntil, fetched.time + 10 * 60 * 1000L)
         val stats = fetched.stats ?: return "§c(Failed)"
         return buildString {
             if (tooltipCata) append("§b(§6${stats.cata}§b)§r ")

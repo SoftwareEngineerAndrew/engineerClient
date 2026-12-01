@@ -19,11 +19,14 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import com.adm.events.MessageEvent
 import com.adm.events.core.on
+import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import java.util.IdentityHashMap
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.sounds.SoundEvents
 
 object Mimic : Module(
     name = "Mimic",
@@ -49,6 +52,11 @@ object Mimic : Module(
     /** Every room's chest spots have been looked at, so only hook arrivals are left to confirm. */
     private var settled = false
     private var ticks = 0
+    private var batX = 0.0
+    private var batY = 0.0
+    private var batZ = 0.0
+    private var batAt = 0L
+    private var batLineAt = 0L
 
     init {
         on<LevelEvent.Load> {
@@ -68,15 +76,49 @@ object Mimic : Module(
             for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
         }
 
+        onReceive<ClientboundSoundPacket> {
+            if (!isSecretBat(this) || sound.value() != SoundEvents.BAT_DEATH) return@onReceive
+            val x = x; val y = y; val z = z
+            mc.execute { batX = x; batY = y; batZ = z; batAt = System.currentTimeMillis() }
+        }
+
         on<MessageEvent.Chat> {
             if (!DungeonUtils.inClear) return@on
             if (message == BAT_LINE) {
                 if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) sendCommand("pc Bat Killed!")
-                mc.player?.name?.string?.let { DungeonListener.dungeonStats.batKillers.add(it) }
+                batKiller()?.let { DungeonListener.dungeonStats.batKillers.add(it) }
+                batLineAt = System.currentTimeMillis()
                 DungeonListener.dungeonStats.batKilled = true
                 DungeonUtils.updateScore()
             }
         }
+    }
+
+    // Secret bats squeak at a tenth of the usual volume.
+    fun isSecretBat(p: ClientboundSoundPacket): Boolean {
+        if (p.volume != 0.1f) return false
+        val sound = p.sound.value()
+        return sound == SoundEvents.BAT_HURT || sound == SoundEvents.BAT_DEATH
+    }
+
+    // This client's own "Bat Killed!" echo: the bat it calls is already credited from the line.
+    fun ownBatCall(name: String): Boolean =
+        enabled && System.currentTimeMillis() - batLineAt < 5000 && name == mc.player?.gameProfile?.name
+
+    // The line doesn't name the killer, so it goes to whoever stood closest to the last bat that died.
+    private fun batKiller(): String? {
+        if (System.currentTimeMillis() - batAt > 3000) return null
+        val me = mc.player ?: return null
+        val myName = me.gameProfile.name
+        var best: String? = null
+        var bestSq = 12.0 * 12.0
+        for (p in DungeonUtils.dungeonTeammates) {
+            if (p.isDead) continue
+            val e = (if (p.name == myName) me else p.entity) ?: continue
+            val d = e.distanceToSqr(batX, batY, batZ)
+            if (d < bestSq) { bestSq = d; best = p.name }
+        }
+        return best
     }
 
     fun announcePrince() {

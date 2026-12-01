@@ -52,21 +52,38 @@ object SlotBinds : Module(
     // Each slot keeps the hotbar slot it is bound to, so a hotbar slot can take any number of binds.
     private fun binds(): MutableMap<Int, Int> {
         val map = profileData.getOrPut(currentProfile.label) { mutableMapOf() }
+        if (map !== migrated) { migrate(map); migrated = map }
+        return map
+    }
+
+    // A loaded config brings new maps, so this runs once for each.
+    private var migrated: Map<Int, Int>? = null
+
+    private fun migrate(map: MutableMap<Int, Int>) {
         // Binds used to be stored in the order they were made; turn those that start on the hotbar around.
         val flip = map.entries.filter { isHotbar(it.key) && !isHotbar(it.value) && it.value !in map }
-        if (flip.isNotEmpty()) {
-            for ((hotbar, slot) in flip) {
-                map.remove(hotbar)
-                map[slot] = hotbar
-            }
-            ModuleManager.saveConfigurations()
+        if (flip.isEmpty()) return
+        for ((hotbar, slot) in flip) {
+            map.remove(hotbar)
+            map[slot] = hotbar
         }
-        return map
+        ModuleManager.saveConfigurations()
     }
 
     private fun target(slot: Int): Int = binds()[slot]?.takeIf(::isHotbar) ?: NO_SLOT
 
-    private fun sources(hotbar: Int): List<Int> = binds().entries.filter { it.value == hotbar }.map { it.key }
+    private var reverseOf: Map<Int, Int>? = null
+    private val reverse = HashMap<Int, ArrayList<Int>>()
+
+    private fun sources(hotbar: Int): List<Int> {
+        val map = binds()
+        if (map !== reverseOf) {
+            reverse.clear()
+            for ((slot, to) in map) reverse.getOrPut(to) { ArrayList() } += slot
+            reverseOf = map
+        }
+        return reverse[hotbar] ?: emptyList()
+    }
 
     private fun isBound(slot: Int) = target(slot) != NO_SLOT || sources(slot).isNotEmpty()
 
@@ -148,8 +165,8 @@ object SlotBinds : Module(
                 }
                 val a = screen.hoveredSlot ?: return@on
                 val to = target(slot)
-                val ends = if (to != NO_SLOT) listOf(to) else sources(slot)
-                for (end in ends) {
+                if (to != NO_SLOT) menuSlot(screen, to)?.let { b -> guiGraphics.drawLine(slotX(screen, a), slotY(screen, a), slotX(screen, b), slotY(screen, b), lineColor, lineWidth) }
+                else for (end in sources(slot)) {
                     val b = menuSlot(screen, end) ?: continue
                     guiGraphics.drawLine(slotX(screen, a), slotY(screen, a), slotX(screen, b), slotY(screen, b), lineColor, lineWidth)
                 }
@@ -185,6 +202,7 @@ object SlotBinds : Module(
         val first = pending
         if (first == NO_SLOT) {
             val removed = binds().remove(slot)
+            reverseOf = null
             if (removed == null) {
                 pending = slot
                 return true
@@ -200,6 +218,7 @@ object SlotBinds : Module(
                 val (from, to) = if (isHotbar(first) && !isHotbar(slot)) slot to first else first to slot
                 modMessage("§aAdded bind from slot §b$from §ato §d$to §7($profile).")
                 binds()[from] = to
+                reverseOf = null
                 ModuleManager.saveConfigurations()
                 pending = NO_SLOT
             }
