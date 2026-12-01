@@ -173,8 +173,9 @@ object SoundBalance {
         } catch (_: Throwable) { emptyMap() }
     }
 
-    // Only turns sounds down to the typical sound's loudness: a quiet file can still be loud in game (fire plays from
-    // every block around you), so nothing is turned up unless it was marked too quiet. Each mark halves or doubles.
+    // Only turns sounds down, by half of how much louder they are than the typical sound, so alerts still stand out. A
+    // quiet file can still be loud in game (fire plays from every block around you), so nothing is turned up unless it
+    // was marked too quiet. Each mark halves or doubles.
     fun compute(): Map<String, Float> {
         loadCache()
         val recorded = recorded()
@@ -193,7 +194,7 @@ object SoundBalance {
         val out = HashMap<String, Float>()
         for ((id, level) in levels) {
             val r = recorded[id]
-            var gain = 10.0.pow((target - level) / 20).coerceAtMost(1.0)
+            var gain = 10.0.pow((target - level) / 40).coerceAtMost(1.0)
             if (r != null) gain *= 2.0.pow(r.markedQuiet.coerceAtMost(2) - r.markedLoud.coerceAtMost(3))
             val step = ((gain.coerceIn(0.05, 2.0) * 20).roundToInt() / 20f).coerceIn(0.05f, 2f)
             if (step != 1f) out[id] = step

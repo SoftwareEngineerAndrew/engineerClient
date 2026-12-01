@@ -105,6 +105,7 @@
     "MonoSourceMixin",
     "MonoListenerMixin",
     "SoundGainMixin",
+    "ServerSoundMixin",
     "PerformanceClickMixin",
     "GamePerfMixin",
     "GamePerfRenderMixin",

@@ -246,8 +246,19 @@ object Sounds : Module(
     @JvmStatic
     fun scaleGain(sound: SoundInstance, gain: Float): Float {
         if (!enabled || volumes.isEmpty()) return gain
-        val multiplier = volumes[sound.identifier.toString()] ?: return gain
+        val id = sound.identifier.toString()
+        val multiplier = volumes[id] ?: return gain
+        // Balance Sounds is for what the server sends: alerts the client plays itself keep their volume.
+        if (balanced[id] == multiplier && sound !in serverSounds) return gain
         return if (multiplier != 1f) (gain * multiplier).coerceAtMost(1f) else gain
+    }
+
+    @JvmField var fromServer = false
+    private val serverSounds: MutableSet<SoundInstance> = Collections.newSetFromMap(java.util.WeakHashMap())
+
+    @JvmStatic
+    fun markServer(sound: SoundInstance) {
+        if (fromServer && enabled && balanced.isNotEmpty()) serverSounds += sound
     }
 
     private fun syncBalance() {
