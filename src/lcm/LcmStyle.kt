@@ -44,6 +44,7 @@ object LcmStyle {
 
     internal val borderWidth = NumberSetting("Outline Width", 1, 1..5, 1, desc = "How thick the map's outline is in LCM Style.").withDependency { style.value }
     private val princeCrowns = BooleanSetting("Prince Crowns", true, desc = "Crowns on opened rooms that can still have a Prince.").withDependency { style.value }
+    private val lockedChests = BooleanSetting("Locked Chests", true, desc = "A lock on rooms where someone found a locked chest.").withDependency { style.value }
     internal val ownMarkerColor = ColorSetting("Own Marker Color", Color(0xFFFFFFFF.toInt()), true, desc = "Your own marker on the map, when it isn't your head.")
 
 
@@ -93,7 +94,7 @@ object LcmStyle {
     fun install() {
         DungeonMap.registerSetting(style)
         // right below LCM Style
-        for (s in listOf(borderWidth, princeCrowns, ownMarkerColor)) DungeonMap.registerSetting(s)
+        for (s in listOf(borderWidth, princeCrowns, lockedChests, ownMarkerColor)) DungeonMap.registerSetting(s)
     }
 
     /** True while the map HUD is drawn here instead of by ADM (LcmStyleMixin). */
@@ -162,7 +163,9 @@ object LcmStyle {
             if (!room.isViewable) continue
             val color = com.engineerclient.mimic.MimicFinder.roomColor(room)?.rgba ?: if (room.checkmark == MapCheckmark.QUESTION_MARK) (if (room.type == RoomType.BLOOD) darker(BLOOD) else UNOPENED) else roomColor(room.type)
             if (room.tiles.isEmpty()) g.fillRoom(room, color) else fillTiles(g, room, color)
-            if (princeCrowns.value && opened(room) && room.shouldShowName && room.name in princeRooms && !DungeonUtils.princeKilled) drawCrown(g, room)
+            val crowned = princeCrowns.value && opened(room) && room.shouldShowName && room.name in princeRooms && !DungeonUtils.princeKilled
+            if (crowned) drawCrown(g, room)
+            if (lockedChests.value && !example && LockedChests.has(room)) drawLock(g, room, crowned)
         }
         if (!example && !MapPrediction.render(g, lcm = true)) drawUnopened(g, hints)
         for (door in doors) drawDoor(g, door, example)
@@ -316,6 +319,22 @@ object LcmStyle {
         g.blit(RenderPipelines.GUI_TEXTURED, crown, 0, 0, 0f, 0f, 10, 10, 10, 10)
         g.pose().popMatrix()
     }
+
+    // 7 x 7 like the crown: beside it when there is one, else in its corner.
+    private fun drawLock(g: GuiGraphicsExtractor, room: DungeonRoom, crowned: Boolean) {
+        val last = room.tiles.maxByOrNull { it.x * 1000 + it.z } ?: return
+        val x = last.x * TILE + if (crowned) 2 else 9
+        val y = last.z * TILE + 10
+        g.fill(x + 2, y, x + 5, y + 1, LOCK_SHACKLE)
+        g.fill(x + 1, y + 1, x + 2, y + 3, LOCK_SHACKLE)
+        g.fill(x + 5, y + 1, x + 6, y + 3, LOCK_SHACKLE)
+        g.fill(x, y + 3, x + 7, y + 7, LOCK_BODY)
+        g.fill(x + 3, y + 4, x + 4, y + 6, LOCK_HOLE)
+    }
+
+    private const val LOCK_SHACKLE = 0xFFC8C8C8.toInt()
+    private const val LOCK_BODY = 0xFFFFB300.toInt()
+    private const val LOCK_HOLE = 0xFF3A2A00.toInt()
 
     /**
      * ADM's unknown tiles (its renderPathHints), the same tiles and guesses in this look: the tile a door leads

@@ -66,6 +66,7 @@ object TermDoneWarning {
         if (!b.hasRemaining()) return
         when (b.get().toInt()) {
             MIMIC -> { com.engineerclient.mimic.MimicFinder.heard(b); return }
+            com.engineerclient.lcm.LockedChests.LOCKED -> { com.engineerclient.lcm.LockedChests.heard(b); return }
             TERMINAL_DONE -> if (b.remaining() != 1) return
             else -> return
         }

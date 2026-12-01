@@ -142,6 +142,7 @@ object EngineerClient : ClientModInitializer {
         // (from Ascent Client, same names, so saved values carry over); ADM's configs are read again so they apply
         // (reading never writes the file).
         safely("lcm style") { com.engineerclient.lcm.LcmStyle.install() }
+        safely("locked chests") { com.engineerclient.lcm.LockedChests.install() }
         safely("map prediction") { com.engineerclient.mappred.MapPrediction.install() }
         safely("mimic finder") { com.engineerclient.mimic.MimicFinder.install() }
         safely("map icons") { com.engineerclient.mapicons.MapIcons.install() }
