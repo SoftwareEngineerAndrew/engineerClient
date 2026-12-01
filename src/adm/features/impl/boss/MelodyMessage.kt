@@ -129,6 +129,17 @@ object MelodyMessage : Module(
         } else if ((have.clay ?: 1) < clay) have.clay = clay
     }
 
+    /** Teammates' melody from the link or Odin's socket, not party chat: how far through its four rows. */
+    fun socketProgress(): Map<String, Double> {
+        val self = mc.user.name
+        val out = HashMap<String, Double>()
+        for ((name, data) in melodies) {
+            val clay = data.clay ?: continue
+            if (!data.chat && name != self) out[name] = (clay - 1).coerceIn(0, 4) / 4.0
+        }
+        return out
+    }
+
     /** Takes out [name]'s chat row, or every chat row. */
     fun chatDone(name: String? = null) {
         melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }

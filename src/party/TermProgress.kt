@@ -2,6 +2,7 @@ package com.engineerclient.party
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.adm.features.impl.boss.MelodyMessage
 import com.engineerclient.misc.MelodyChat
 import com.engineerclient.pov.PoseShare
 import com.engineerclient.p3sim.Station
@@ -341,12 +342,14 @@ object TermProgress {
         if (!example && !Terminals.progressOn) return 0 to 0
         if (example) return rows(gfx, listOf(Triple("§bSoloF7", 0.6, "§e0.9"), Triple("§bTheBadOne", 0.3, "§63.2")))
         val now = System.nanoTime()
-        // Melody from the party chat, for teammates with no frame of their own; no countdown, which rows() leaves out for null.
+        // Melody for teammates with no frame of their own: Odin's socket, else the party chat. No countdown, which rows() leaves out for null.
+        val fromSocket = MelodyMessage.socketProgress().filterKeys { name -> terms.keys.none { it.equals(name, ignoreCase = true) } }
         val fromChat = if (!Terminals.progressChatMelody) emptyList() else MelodyChat.heard().entries
-            .filter { (name, h) -> now - h.at <= CHAT_MELODY_NS && terms.keys.none { it.equals(name, ignoreCase = true) } }
+            .filter { (name, h) -> now - h.at <= CHAT_MELODY_NS && terms.keys.none { it.equals(name, ignoreCase = true) } && fromSocket.keys.none { it.equals(name, ignoreCase = true) } }
             .sortedBy { it.key }
             .map { (name, h) -> Triple("§b${shown(name)}", h.percent / 100.0, null as String?) }
-        if (terms.isEmpty() && fromChat.isEmpty()) return 0 to 0
+        val socketRows = fromSocket.entries.sortedBy { it.key }.map { (name, f) -> Triple("§b${shown(name)}", f, null as String?) }
+        if (terms.isEmpty() && fromChat.isEmpty() && socketRows.isEmpty()) return 0 to 0
         return rows(gfx, terms.entries.sortedBy { it.value.terminal }.map { (name, t) ->
             val c = if (Terminals.progressCountdown) termCountdown(name, t, now) else null
             val fraction = when {
@@ -355,7 +358,7 @@ object TermProgress {
                 else -> (now - t.openedAt) / 1e6 / (PartySkill.solveMs(name, t.type) ?: 5000.0)
             }
             Triple("§b${shown(name)}", fraction, c?.let { clock(it) })
-        } + fromChat)
+        } + socketRows + fromChat)
     }
 
     fun drawSs(gfx: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
