@@ -49,10 +49,21 @@ jobs:
           if [ "$GITHUB_REF_NAME" = main ]; then latest=--latest; else latest=--latest=false; fi
           # releases/download/release-<channel>/EngineerClient-<mc>.jar
           jar="EngineerClient-$MC.jar"
-          cp build/libs/*.jar "$jar"
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/release-$MC/$jar"
           notes="$(printf '**[Download EngineerClient for Minecraft %s](%s)** · %s\n\nPut the jar in your `mods` folder. Needs Fabric, Fabric API and Fabric Language Kotlin. Remove Odin, Noam, Devonian, Blade and Lumen if you have them.' "$MC" "$url" "$EC_VERSION")"
-          extra=; [ -f .github/update.json ] && { jq --arg s "$(sha256sum "$jar" | cut -d' ' -f1)" '.sha256 = $s' .github/update.json > update.json; extra=update.json; }
+          extra=
+          # main builds also make a jar without the Devgineer Client; ADM's tree has no such jar
+          if ls build/libs/*-nodev.jar >/dev/null 2>&1; then
+            dev="EngineerClient-$MC-Devgineer.jar"
+            cp build/libs/*-nodev.jar "$jar"
+            cp "$(ls build/libs/*.jar | grep -v -- '-nodev\.jar$')" "$dev"
+            devurl="https://github.com/$GITHUB_REPOSITORY/releases/download/release-$MC/$dev"
+            notes="$notes$(printf '\n\n**[With Devgineer Client](%s)**: the same mod plus developer tools (packet and boss recorders, sound recorder, Maxor crystal timings, i4 Aim, All Sub Splits, Fast Launch, Render Tweaks). They do almost nothing for anyone who isn'"'"'t working on the mod, and the recorders fill your disk over time. Install one jar, not both.' "$devurl")"
+            extra="$dev"
+          else
+            cp build/libs/*.jar "$jar"
+          fi
+          [ -f .github/update.json ] && { jq --arg s "$(sha256sum "$jar" | cut -d' ' -f1)" '.sha256 = $s' .github/update.json > update.json; extra="$extra update.json"; }
           gh release create "release-$MC" "$jar" $extra --target "$GITHUB_SHA" \
             --title "EngineerClient" \
             --notes "$notes" $latest

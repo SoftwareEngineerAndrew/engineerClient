@@ -1,6 +1,5 @@
 package com.engineerclient.devices
 
-import com.devgineerclient.practice.I4Aims
 import com.engineerclient.EngineerClient.mc
 import com.adm.events.*
 import com.adm.events.core.on
@@ -51,7 +50,10 @@ object DevArrows {
     private val aims = IntArray(3)
     private val boxes = BoxBatch()
 
-    private val showAims get() = Devices.showAimPositions && !I4Aims.replacesOdinAims()
+    // set by i4 Aim, which is only in the Devgineer jar
+    var aimsReplaced: () -> Boolean = { false }
+
+    private val showAims get() = Devices.showAimPositions && !aimsReplaced()
 
     private val inP3 get() = Devices.arrowsOn && DungeonUtils.getF7Phase() == M7Phases.P3
 

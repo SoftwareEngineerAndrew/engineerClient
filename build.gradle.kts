@@ -89,6 +89,35 @@ extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI>("loom") {
     accessWidenerPath.set(file("src/resources/adm.accesswidener"))
 }
 
+// The same jar without the Devgineer Client (com.devgineerclient): what players who don't develop the mod download.
+val noDevModJson = layout.buildDirectory.file("nodev/fabric.mod.json")
+val noDevMeta by tasks.registering {
+    dependsOn("processResources")
+    val src = layout.buildDirectory.file("resources/main/fabric.mod.json")
+    inputs.file(src)
+    outputs.file(noDevModJson)
+    doLast {
+        @Suppress("UNCHECKED_CAST")
+        val json = groovy.json.JsonSlurper().parse(src.get().asFile) as MutableMap<String, Any?>
+        json["mixins"] = (json["mixins"] as List<*>).filterNot { it.toString().startsWith("devgineerclient") }
+        @Suppress("UNCHECKED_CAST")
+        val entry = json["entrypoints"] as MutableMap<String, Any?>
+        entry["client"] = (entry["client"] as List<*>).filterNot { (it as Map<*, *>)["value"].toString().startsWith("com.devgineerclient") }
+        noDevModJson.get().asFile.apply { parentFile.mkdirs(); writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(json))) }
+    }
+}
+val noDevJar by tasks.registering(Jar::class) {
+    val full = tasks.named<Jar>("jar")
+    dependsOn(full, noDevMeta)
+    archiveClassifier.set("nodev")
+    from(full.flatMap { it.archiveFile }.map { zipTree(it) }) {
+        exclude("com/devgineerclient/**", "devgineerclient.mixins.json", "devgineerclient.core.mixins.json", "fabric.mod.json")
+    }
+    from(noDevModJson)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+tasks.named("assemble") { dependsOn(noDevJar) }
+
 tasks {
     processResources {
         // The version is expanded into fabric.mod.json: without it as an input, a version bump alone

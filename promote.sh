@@ -62,6 +62,8 @@ rm -rf "$PUB/src/dev" "$PUB/promote.sh" \
 rm -rf "$PUB/src/culling" "$PUB/src/mixin/sodium"/ChunkCulling*.java "$PUB/src/resources/engineerclient.sodium.mixins.json"
 sed -i 's/, com\.engineerclient\.culling\.ChunkCulling//' "$PUB/src/EngineerClient.kt"
 
+sed -i '/^\/\/ The same jar without the Devgineer Client/,/^tasks\.named("assemble") { dependsOn(noDevJar) }$/d' "$PUB/build.gradle.kts"
+
 FMJ="$PUB/src/resources/fabric.mod.json"
 sed -i -E \
   -e 's/, "devgineerclient(\.odin)?\.mixins\.json"//g' \

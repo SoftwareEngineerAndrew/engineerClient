@@ -40,6 +40,7 @@ object DevgineerClient : ClientModInitializer {
         safely("sound collector") { com.devgineerclient.misc.SoundCollector.install() }
         safely("sound recorder") { com.devgineerclient.misc.SoundRecorder.install() }
         safely("pace targets") { PaceTargets.install() }
+        com.engineerclient.devices.DevArrows.aimsReplaced = { com.devgineerclient.practice.I4Aims.replacesOdinAims() }
     }
 
     /** Every handler that runs inside Odin's bus or a coroutine must not be able to take Odin down with it. */
