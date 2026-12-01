@@ -93,6 +93,9 @@ object ServerUtils {
     var averagePing: Int = 0
         private set
 
+    // A server event shows here half a ping late and a click takes half a ping to get there: act this many ticks early.
+    val pingTicks: Int get() = (averagePing + 25) / 50
+
     private const val TPS_HISTORY = 20
 
     private val tpsLog = FloatArray(TPS_HISTORY)

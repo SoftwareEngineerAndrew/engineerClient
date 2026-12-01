@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.adm.utils.ServerUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.practice.LeapHighlightLook
 import com.engineerclient.practice.LeapTeammates
@@ -55,7 +56,7 @@ object Relics : Module(
     private val spawnHud by HUD("Relic Spawn HUD", "Time until the relics appear, from Necron's death throes.") { example ->
         if (example) return@HUD textDim(if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) "§dRelics: §a2.95s" else "§a2.95s", 0, 0, Colors.WHITE)
         val t = spawnIn
-        if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)(t.toDouble()), 0, 0, Colors.WHITE)
+        if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)((t - ServerUtils.pingTicks).coerceAtLeast(0).toDouble()), 0, 0, Colors.WHITE)
     }
     private val spawnPrefix by BooleanSetting("Relic Spawn Prefix", true, desc = "\"Relics:\" in front of the spawn time.")
     private val blockWrong by BooleanSetting("Block Wrong Cauldron", true, desc = "Right clicks on a cauldron that isn't your relic's do nothing.")

@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.adm.utils.ServerUtils
 import com.engineerclient.dungeon.F7Boss.MAXOR_START
 import com.engineerclient.dungeon.F7Boss.STORM_START
 import com.engineerclient.dungeon.F7Boss.STORM_ENRAGED
@@ -92,10 +93,10 @@ object TickTimers : Module(
         maxorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
     }.withDependency { maxorDropdown && !combine && maxorOn }
     private val maxorMoveHud by HUD("Maxor Move", "Counts down to Maxor starting to move, 4.25 s after his first line.", true, 10, 100, 1.5f) { example ->
-        if (example) timer(100, MAXOR_MOVE) else left(maxorMoveAt, MAXOR_MOVE)?.let { timer(it, MAXOR_MOVE) } ?: (0 to 0)
+        if (example) timer(100, MAXOR_MOVE) else act(maxorMoveAt, MAXOR_MOVE)?.let { timer(it, MAXOR_MOVE) } ?: (0 to 0)
     }.withDependency { maxorDropdown }
     private val crystalHud by HUD("Crystal Spawn", "Counts down 2 s to the top crystals coming back after a laser hit.", true, 10, 115, 1.5f) { example ->
-        if (example) timer(25, CRYSTALS_BACK) else left(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
+        if (example) timer(25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
     }.withDependency { maxorDropdown }
 
     private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Giga Lightning and Storm Death Time.")
@@ -108,10 +109,10 @@ object TickTimers : Module(
         stormText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
     }.withDependency { stormDropdown && !combine && stormOn }
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
-        if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads())?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
+        if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
     }.withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
-        if (example) timer(54, GIGA_TOTAL) else left(gigaAt, GIGA_TOTAL)?.let { timer(it, GIGA_TOTAL) } ?: (0 to 0)
+        if (example) timer(54, GIGA_TOTAL) else act(gigaAt, GIGA_TOTAL)?.let { timer(it, GIGA_TOTAL) } ?: (0 to 0)
     }.withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", true, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val stormDeathHud by HUD("Storm Death Time", "At \"Storm is enraged!\", how long Storm took to die, in chat and here for 2 s.", true, 10, 145, 1.5f) { example ->
@@ -147,7 +148,7 @@ object TickTimers : Module(
 
     private val necronDropdown by DropdownSetting("Necron", desc = "Necron DPS.")
     private val necronHud by HUD("Necron DPS", "Counts down to Necron first taking damage, 4.45 s after his first line.", true, 10, 175, 1.5f) { example ->
-        if (example) timer(35, NECRON_DPS) else left(necronDpsAt, NECRON_DPS)?.let { timer(it, NECRON_DPS) } ?: (0 to 0)
+        if (example) timer(35, NECRON_DPS) else act(necronDpsAt, NECRON_DPS)?.let { timer(it, NECRON_DPS) } ?: (0 to 0)
     }.withDependency { necronDropdown }
 
     private val otherDropdown by DropdownSetting("Other", desc = "Tac Insertion and M3's Fire Freeze.")
@@ -155,7 +156,7 @@ object TickTimers : Module(
         if (example) timer(30, TAC_RETURN) else left(tacReturnAt, TAC_RETURN)?.let { timer(it, TAC_RETURN) } ?: (0 to 0)
     }.withDependency { otherDropdown }
     private val fireFreezeHud by HUD("Fire Freeze Hud", "Displays a timer for when to use fire freeze in M3.") {
-        val timeTillFreeze = fireFreezeTime - 100
+        val timeTillFreeze = fireFreezeTime - 100 - ServerUtils.pingTicks
         if (it) textDim(formatTimer(50, 60, "Fire Freeze:"), 0, 0, Colors.MINECRAFT_DARK_RED)
         else if (timeTillFreeze > 0) textDim(formatTimer(timeTillFreeze, 60, "Fire Freeze:"), 0, 0, Colors.MINECRAFT_DARK_RED)
         else if (fireFreezeTime >= 0) textDim("Use Fire Freeze", 0, 0, Colors.MINECRAFT_DARK_RED)
@@ -257,7 +258,7 @@ object TickTimers : Module(
     }
 
     private fun termStartText(): Pair<String, Color>? =
-        if (termStartOn && phase == 2 && stormHurt && termStartLeft > 0) fmt(termStartLeft) to YELLOW else null
+        if (termStartOn && phase == 2 && stormHurt && termStartLeft > ServerUtils.pingTicks) fmt(termStartLeft - ServerUtils.pingTicks) to YELLOW else null
 
     private fun goldorText(): Pair<String, Color>? {
         if (!goldorOn || phase != 3) return null
@@ -292,6 +293,9 @@ object TickTimers : Module(
         if (at == null) return null
         return (at - serverTicks).takeIf { it in 1..total }
     }
+
+    /** [left] for a time to act on: a ping early, so what you do then lands on it. */
+    private fun act(at: Int?, total: Int): Int? = left(at?.minus(ServerUtils.pingTicks), total)
 
     /** The first crush check (every 20 ticks from the phase start) at or after [t]. */
     private fun checkFrom(t: Int): Int? {

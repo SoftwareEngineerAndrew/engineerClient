@@ -99,7 +99,8 @@ object TicTacToeSolver {
             if (!PuzzleSolvers.enabled || !solver.value) return@on
             if (showNext) for (pos in next) buttonBox(pos)?.let { drawFilledBox(it, if (next.size == 1) bestColor else nextColor, depth = true) }
             for (pos in best) buttonBox(pos)?.let { drawFilledBox(it, bestColor, depth = true) }
-            val left = replyAt - serverTicks
+            // a click lands a ping after it's made, on a reply the room sends a ping before it shows
+            val left = replyAt - serverTicks - ServerUtils.pingTicks
             if (countdown && left > 0) above?.let { drawText(countdownText(left.toDouble()), it, 1.5f, false) }
         }
         SubscribeWhile.add(this, { if (offIn.get() !== mc.level) sent = false }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) {

@@ -1,5 +1,6 @@
 package com.adm.features.impl.boss
 
+import com.adm.utils.ServerUtils
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
@@ -28,7 +29,7 @@ object LividSolver : Module(
     description = "Provides a visual cue for the correct Livid's location in the boss fight."
 ) {
     private val hud by HUD("Invulnerability Timer", "Shows time remaining on Livid's invulnerability.") { example ->
-        val ticks = if (example) INVULN_TICKS else if (inF5Boss() && invulnTicks > 0) invulnTicks else return@HUD 0 to 0
+        val ticks = if (example) INVULN_TICKS else if (inF5Boss() && invulnTicks > 0) (invulnTicks - ServerUtils.pingTicks).coerceAtLeast(0) else return@HUD 0 to 0
         textDim(timerText(ticks), 0, 0)
     }
     private val timerPrefix by BooleanSetting("Timer Prefix", true, desc = "\"Livid:\" in front of the timer.")
@@ -134,7 +135,7 @@ object LividSolver : Module(
         on<TickEvent.Server> {
             if (invulnTicks >= 0 && DungeonUtils.floor?.floorNumber == 5) {
                 invulnTicks--
-                if (invulnTicks == 0 && iceSprayAlert) mc.execute { alert("§bIce Spray Livid!") }
+                if (invulnTicks == ServerUtils.pingTicks.coerceAtMost(INVULN_TICKS - 1) && iceSprayAlert) mc.execute { alert("§bIce Spray Livid!") }
             }
         }
 

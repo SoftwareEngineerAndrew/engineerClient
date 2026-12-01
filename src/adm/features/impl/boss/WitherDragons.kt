@@ -1,5 +1,6 @@
 package com.adm.features.impl.boss
 
+import com.adm.utils.ServerUtils
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
@@ -75,6 +76,11 @@ object WitherDragons : Module(
         if (example) return@HUD textDim("§cRed §frelease in §e1.25s", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
+    }.withDependency { lastBreathDropDown && lastBreath }
+    private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
+        if (example) return@HUD textDim("§e1.25", 0, 0, Colors.WHITE)
+        if (!lastBreath) return@HUD 0 to 0
+        LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withDependency { lastBreathDropDown && lastBreath }
 
     // Spawn packets and server ticks land on the netty thread, deaths on the client thread.
@@ -224,7 +230,7 @@ object WitherDragons : Module(
     }
 
     private fun timerLabel(dragon: WitherDragonsEnum): String {
-        val ticks = dragon.timeToSpawn
+        val ticks = (dragon.timeToSpawn - ServerUtils.pingTicks).coerceAtLeast(0)
         val key = (ticks shl 4) or (displayStyle.ordinal shl 3) or (dragonTimerStyle.ordinal shl 1) or (if (showSymbol) 1 else 0)
         val i = dragon.ordinal
         if (labelKeys[i] != key || labels[i] == null) {

@@ -109,6 +109,15 @@ object LastBreathRelease {
         }
     }
 
+    fun countdownText(): String? {
+        val left = releaseIn ?: return null
+        return when {
+            left > slack -> "${if (left <= 20) "§c" else if (left <= 60) "§e" else "§a"}${(left / 20).toFixed(2)}"
+            left >= -slack -> "§a§lNOW"
+            else -> null
+        }
+    }
+
     private fun aimText(): String = if (aimPitch != null) " §7(aim at the marker)" else ""
 
     /** The ender dragon's box as it spawns. */

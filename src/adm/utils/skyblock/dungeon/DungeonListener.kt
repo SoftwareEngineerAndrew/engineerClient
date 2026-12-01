@@ -314,7 +314,7 @@ object DungeonListener {
         var bloodDone: Boolean = false,
         var puzzleCount: Int = 0,
     ) {
-        val numBatsKilled: Int get() = batKillers.size
+        val numBatsKilled: Int get() = maxOf(batKillers.size, if (batKilled) 1 else 0)
 
         var mimicKilled: Boolean
             get() = _mimicKilled
