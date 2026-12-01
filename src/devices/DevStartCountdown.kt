@@ -1,5 +1,6 @@
 package com.engineerclient.devices
 
+import com.engineerclient.dungeon.F7Boss
 import com.adm.events.MessageEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
@@ -18,7 +19,6 @@ object DevStartCountdown {
     private const val SON_TICKS = 42
     private const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
     private const val SON = "[BOSS] Storm: At least my son died by your hands."
-    private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
     private val spots = listOf(Vec3(110.5, 122.0, 91.5), Vec3(60.5, 134.0, 142.5), Vec3(-1.5, 122.0, 74.5))
 
     private const val PING_WINDOW = 40
@@ -38,7 +38,7 @@ object DevStartCountdown {
                 STORM_DEAD -> start(START_TICKS)
                 // Fixed 42 ticks after the death line: puts the count back on the server's ticks.
                 SON -> start(START_TICKS - SON_TICKS)
-                GOLDOR_START -> active = false
+                F7Boss.GOLDOR_START -> active = false
             }
         }
         on<TickEvent.Server> {

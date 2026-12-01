@@ -1,6 +1,5 @@
 package com.engineerclient.p3sim
 
-import com.engineerclient.dungeonpack.pack.Packs
 import net.minecraft.server.MinecraftServer
 import net.minecraft.util.Util
 import org.slf4j.LoggerFactory
@@ -35,7 +34,6 @@ object LagRuntime {
 
     private var model: LagGenerator? = null
     private var modelFor: LagPreset? = null
-    private var modelPack: Any? = null
     private var burstLeft = 0
     private var lastTickNs = 0L
     private var nextTickField: Field? = null
@@ -53,11 +51,10 @@ object LagRuntime {
 
     private fun modelFor(p: LagPreset): LagGenerator? {
         if (p == LagPreset.OFF) return null
-        val pack = Packs.current?.runstate
-        if (model != null && modelFor == p && modelPack === pack) return model
-        val loss = LagPresets.lossPerMinute(p, pack?.lag?.tiers)
-        model = LagGenerator(LagParams.fromPack(pack?.lag?.raw), loss)
-        modelFor = p; modelPack = pack
+        if (model != null && modelFor == p) return model
+        val loss = p.lossPerMinute
+        model = LagGenerator(LagParams.DEFAULTS, loss)
+        modelFor = p
         log.info("[ads] lag layer: ${p.label}, ${"%.1f".format(loss)} ticks lost a minute, ${"%.2f".format(model!!.freezesPerMinute)} freezes a minute")
         return model
     }

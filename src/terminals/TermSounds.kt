@@ -1,5 +1,6 @@
 package com.engineerclient.terminals
 
+import com.engineerclient.dungeon.F7Boss
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -15,8 +16,6 @@ import net.minecraft.sounds.SoundEvents
 
 /** Your own terminal click and completion sounds in place of Hypixel's ding. */
 object TermSounds {
-    private val coreRegex = Regex("^The Core entrance is opening!$")
-    private val gateRegex = Regex("^The gate has been destroyed!$")
     private var lastPlayed = 0L
 
     /** Click sounds replace the terminal's own (the simulator's too). */
@@ -71,7 +70,7 @@ object TermSounds {
 
         on<MessageEvent.Chat> {
             if (!replacing || !DungeonUtils.inDungeons) return@on
-            if (gateRegex.matches(message) || coreRegex.matches(message)) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value())
+            if (message == F7Boss.GATE || message == F7Boss.CORE_OPEN) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value())
         }
         SubscribeWhile.add(this, { melodyTicks = 0 }) { Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks }
     }

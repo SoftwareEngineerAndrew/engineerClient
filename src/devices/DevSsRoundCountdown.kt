@@ -75,14 +75,14 @@ object DevSsRoundCountdown {
 
     @Synchronized private fun block(pos: BlockPos, state: BlockState) {
         // A skip's overlapping shows bring the buttons back on the first one's timer: they're clickable now.
-        if (pos.x == 110 && pos.y in 120..123 && pos.z in 92..95 && state.block is ButtonBlock) {
+        if (DevSimonSays.onBoard(pos) && state.block is ButtonBlock) {
             if (buttonsGone && showStart >= 0 && tick > showStart) {
                 buttonsGone = false
                 if (sendAt != 0L) sendAt = minOf(sendAt, System.nanoTime())
             }
             return
         }
-        if (pos.x != 111 || pos.y !in 120..123 || pos.z !in 92..95 || state.block != Blocks.SEA_LANTERN || tick == lastLamp) return
+        if (!DevSimonSays.onBoard(pos, DevSimonSays.LAMPS_X) || state.block != Blocks.SEA_LANTERN || tick == lastLamp) return
         if (tick - lastLamp > 8) {
             // Rounds go up by one; after a fail it is round 1 again, which the end of the show corrects.
             expected = if (showStart >= 0 && lamps < 4) lamps + 1 else 1

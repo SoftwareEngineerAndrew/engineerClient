@@ -1,5 +1,16 @@
 package com.engineerclient.splits
 
+import com.engineerclient.dungeon.F7Boss.CORE_OPEN
+import com.engineerclient.dungeon.F7Boss.GATE
+import com.engineerclient.terminals.P3Progress
+import com.engineerclient.dungeon.F7Boss.GOLDOR_START
+import com.engineerclient.dungeon.F7Boss.MAXOR_START
+import com.engineerclient.dungeon.F7Boss.NECRON_START
+import com.engineerclient.dungeon.F7Boss.STORM_CRUSHED
+import com.engineerclient.dungeon.F7Boss.STORM_DEAD
+import com.engineerclient.dungeon.F7Boss.STORM_ENRAGED
+import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
+import com.engineerclient.dungeon.F7Boss.STORM_START
 import kotlin.math.hypot
 
 /**
@@ -197,7 +208,7 @@ class SubSplitTracker {
             msg == MAXOR_START -> jumpTo(M_CRYSTALS, at)
             msg == STORM_START -> { lightning = null; jumpTo(S_OPENING, at) }
             msg == GOLDOR_START -> { gateBlown = false; gateWaiting = false; jumpTo(T_S1, at) }
-            msg == CORE_OPENING -> if (current in T_S1..T_S4) { jumpTo(G_LEAPS, at); watchingCore = true }
+            msg == CORE_OPEN -> if (current in T_S1..T_S4) { jumpTo(G_LEAPS, at); watchingCore = true }
             msg in NECRON_START -> { watchingCore = false; jumpTo(N_INTRO, at) }
             SplitTracker.EXTRA_STATS.matches(msg) -> if (current in N_INTRO until N_END) jumpTo(N_END, at)
             // M7: every relic placed - Necron's split is over and the Dragons begin.
@@ -229,13 +240,12 @@ class SubSplitTracker {
             msg == NECRON_ARGH -> if (current in N_INTRO..N_LOCK1) jumpTo(N_KILL, at)
 
             // Terminals: a section is over once its last completion and its gate are both in.
-            msg == GATE_DESTROYED -> if (current in T_S1..T_S3) {
+            msg == GATE -> if (current in T_S1..T_S3) {
                 if (gateWaiting) jumpTo(current + 1, at) else gateBlown = true
             }
             else -> {
                 if (current !in T_S1..T_S4) return
-                val m = SECTION_DONE.find(msg) ?: return
-                if (m.groupValues[2] != m.groupValues[3]) return
+                if (P3Progress.parse(msg)?.last != true) return
                 when {
                     current == T_S4 -> { jumpTo(G_LEAPS, at); watchingCore = true }
                     gateBlown -> jumpTo(current + 1, at)
@@ -261,24 +271,10 @@ class SubSplitTracker {
         const val WATCHER = "[BOSS] The Watcher: "
         const val WATCHER_HANDLE = "[BOSS] The Watcher: Let's see how you can handle this."
         const val WATCHER_DONE = "[BOSS] The Watcher: You have proven yourself. You may pass."
-        const val MAXOR_START = "[BOSS] Maxor: WELL! WELL! WELL! LOOK WHO'S HERE!"
         const val LASER_CHARGING = "The Energy Laser is charging up!"
-        const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
-        const val STORM_ENRAGED = "⚠ Storm is enraged! ⚠"
-        const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
-        const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
-        const val GATE_DESTROYED = "The gate has been destroyed!"
-        const val CORE_OPENING = "The Core entrance is opening!"
         const val NECRON_ARGH = "[BOSS] Necron: ARGH!"
-        val SECTION_DONE = Regex("""^(\w+) (?:activated|completed) a (?:terminal|device|lever)! \((\d+)/(\d+)\)$""")
 
         val MAXOR_STUN = setOf("[BOSS] Maxor: YOU TRICKED ME!", "[BOSS] Maxor: THAT BEAM! IT HURTS! IT HURTS!!")
-        val STORM_LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
-        val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
-        val NECRON_START = setOf(
-            "[BOSS] Necron: Finally, I heard so much about you. The Eye likes you very much.",
-            "[BOSS] Necron: You went further than any human before, congratulations.",
-        )
 
         /** The camp is always 19 mobs: 17 regulars, the Giant and one mini-boss. */
         const val BLOOD_MOBS = 19

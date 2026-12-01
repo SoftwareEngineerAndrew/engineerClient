@@ -15,8 +15,8 @@ import java.nio.file.StandardCopyOption
 
 /**
  * Runs before any mod reads its settings. On a fresh install Odin's, Devonian's and Blade Addons' configs are copied to
- * config/engineerclient/imported for [com.engineerclient.misc.ModImport], and Odin's settings for ADM's modules become ADM's. Every launch,
- * what Engineer Client also does is switched off in those mods' configs, so only one of each runs; nothing else in them changes.
+ * config/engineerclient/imported for [com.engineerclient.misc.ModImport], and Odin's settings for ADM's modules become ADM's. On a fresh
+ * install or a new Engineer Client version, what Engineer Client also does is switched off in those mods' configs; nothing else in them changes.
  */
 object ModTakeover : PreLaunchEntrypoint {
     private val logger = LoggerFactory.getLogger("engineerclient")
@@ -32,6 +32,14 @@ object ModTakeover : PreLaunchEntrypoint {
         "Waypoints", "Wither Dragons",
     )
     private val ODIN_TAKEN = ADM_NAMES + ImportTables.ODIN.keys + setOf("Dungeon Queue", "Tick Timers")
+
+    private val switched = mutableListOf<String>()
+
+    fun announce() {
+        if (switched.isEmpty()) return
+        EngineerClient.msg("§7Switched off what Engineer Client also does: §f${switched.joinToString("§7, §f")}")
+        switched.clear()
+    }
 
     override fun onPreLaunch() {
         try { run(File(FabricLoader.getInstance().gameDir.toFile(), "config")) } catch (t: Throwable) { logger.warn("[ec] taking over other mods' configs failed", t) }
@@ -56,21 +64,29 @@ object ModTakeover : PreLaunchEntrypoint {
             }
         }
 
+        // only on a new install or version, so a module switched back on by hand stays on
+        val stamp = File(config, "engineerclient/takeover-version")
+        val version = FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("?")
+        if (stamp.isFile && stamp.readText().trim() == version) return
+
         (read(odin) as? JsonArray)?.let { list ->
             var off = 0
             for (m in list) {
                 val o = m as? JsonObject ?: continue
-                if (o["name"]?.asString in ODIN_TAKEN && o["enabled"]?.asBoolean == true) { o.addProperty("enabled", false); off++ }
+                val name = o["name"]?.asString ?: continue
+                if (name in ODIN_TAKEN && o["enabled"]?.asBoolean == true) { o.addProperty("enabled", false); off++; switched += "Odin $name" }
             }
             if (off > 0) { write(odin, list); logger.info("[ec] switched off $off Odin modules Engineer Client has") }
         }
         (read(devonian) as? JsonObject)?.let { root ->
             val c = root.getAsJsonObject("config") ?: return@let
-            if (switchOff(c, ImportTables.DEVONIAN.keys) > 0) write(devonian, root)
+            if (switchOff(c, ImportTables.DEVONIAN.keys, "Devonian") > 0) write(devonian, root)
         }
         (read(blade) as? JsonObject)?.let { root ->
-            if (switchOff(root, ImportTables.BLADE.keys) > 0) write(blade, root)
+            if (switchOff(root, ImportTables.BLADE.keys, "Blade") > 0) write(blade, root)
         }
+        stamp.parentFile.mkdirs()
+        stamp.writeText(version)
     }
 
     /** Copies [from] to [to] unless [to] is already there; true when [to] is there afterwards. */
@@ -89,11 +105,11 @@ object ModTakeover : PreLaunchEntrypoint {
         }
     }
 
-    private fun switchOff(json: JsonObject, keys: Set<String>): Int {
+    private fun switchOff(json: JsonObject, keys: Set<String>, mod: String): Int {
         var off = 0
         for (k in keys) {
             val v = json[k] ?: continue
-            if (v.isJsonPrimitive && v.asJsonPrimitive.isBoolean && v.asBoolean) { json.addProperty(k, false); off++ }
+            if (v.isJsonPrimitive && v.asJsonPrimitive.isBoolean && v.asBoolean) { json.addProperty(k, false); off++; switched += "$mod $k" }
         }
         return off
     }

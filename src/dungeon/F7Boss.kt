@@ -1,0 +1,125 @@
+package com.engineerclient.dungeon
+
+import com.engineerclient.EngineerClient
+import com.engineerclient.EngineerClient.mc
+import com.engineerclient.storm.StormCrush
+import com.engineerclient.terminals.P3Progress
+import com.adm.events.BlockUpdateEvent
+import com.adm.events.EventDispatcher
+import com.adm.events.LevelEvent
+import com.adm.events.core.Event
+import com.adm.events.core.EventBus
+import com.adm.events.core.on
+import com.adm.events.core.onReceive
+import com.adm.utils.ServerUtils
+import net.minecraft.network.protocol.Packet
+import net.minecraft.network.protocol.game.ClientboundBundlePacket
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
+import net.minecraft.world.level.block.Blocks
+
+object F7Boss {
+    const val MAXOR_START = "[BOSS] Maxor: WELL! WELL! WELL! LOOK WHO'S HERE!"
+    const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
+    const val STORM_ENRAGED = "⚠ Storm is enraged! ⚠"
+    const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
+    val STORM_LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
+    val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
+    const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
+    const val GATE = "The gate has been destroyed!"
+    const val CORE_OPEN = "The Core entrance is opening!"
+    val NECRON_START = setOf(
+        "[BOSS] Necron: You went further than any human before, congratulations.",
+        "[BOSS] Necron: Finally, I heard so much about you. The Eye likes you very much.",
+    )
+    const val RUN_END = "> EXTRA STATS <"
+
+    class PillarStep(val pillar: StormCrush.Pillar, val tick: Int) : Event
+
+    val ticks: Int get() = ServerUtils.serverTicks
+
+    @Volatile var stormAt: Int? = null; private set
+    @Volatile var goldorAt: Int? = null; private set
+    @Volatile var ended = false; private set
+
+    // A tick early: his crush checks count from there.
+    val stormStart: Int? get() = stormAt?.takeIf { goldorAt == null }?.minus(1)
+
+    private val steps = HashMap<StormCrush.Pillar, Int>()
+
+    fun lastStep(pillar: StormCrush.Pillar): Int? = steps[pillar]
+
+    // The floor is y 115; below 110 is the drop to Necron, which a wipe can put people in.
+    fun inCore(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
+
+    private fun reset() {
+        stormAt = null; goldorAt = null; ended = false
+        steps.clear()
+    }
+
+    private fun line(s: String, task: P3Progress.Task?) {
+        when (s) {
+            MAXOR_START -> reset()
+            STORM_START -> { stormAt = ticks; goldorAt = null; steps.clear() }
+            GOLDOR_START -> if (goldorAt == null) goldorAt = ticks
+            else -> if (s.endsWith(RUN_END)) ended = true
+        }
+        P3Progress.line(s, task)
+    }
+
+    private fun wanted(s: String): Boolean {
+        if (s.isEmpty()) return false
+        return when (s[s.length - 1]) {
+            '?' -> s == GOLDOR_START
+            '!' -> s == CORE_OPEN || s == GATE || s == MAXOR_START
+            '.' -> s == STORM_START
+            '<' -> s.endsWith(RUN_END)
+            else -> false
+        }
+    }
+
+    // By identity: the wire tap and the packet event can both deliver one.
+    private val taken = arrayOfNulls<ClientboundSystemChatPacket>(32)
+    private var takenAt = 0
+
+    private fun firstTake(p: ClientboundSystemChatPacket): Boolean = synchronized(taken) {
+        for (q in taken) if (q === p) return false
+        taken[takenAt] = p
+        takenAt = (takenAt + 1) and 31
+        true
+    }
+
+    private fun take(p: ClientboundSystemChatPacket) {
+        if (p.overlay()) return
+        val text = EventDispatcher.chatText(p)
+        val task = P3Progress.parse(text)
+        if ((task == null && !wanted(text)) || !firstTake(p)) return
+        mc.execute { EngineerClient.safely("f7 boss chat") { line(text, task) } }
+    }
+
+    // Ahead of other mods' channelRead0 hooks, where chat cleaners drop the task and gate lines; queued before the
+    // packet's own handling, so chat handlers already see the new state.
+    @JvmStatic
+    fun tap(packet: Packet<*>) {
+        EngineerClient.safely("f7 boss tap") {
+            when (packet) {
+                is ClientboundSystemChatPacket -> take(packet)
+                is ClientboundBundlePacket -> for (sub in packet.subPackets()) if (sub is ClientboundSystemChatPacket) take(sub)
+                else -> {}
+            }
+        }
+    }
+
+    fun init() {
+        on<LevelEvent.Load> { reset(); P3Progress.reset() }
+        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { take(this) }
+        // Stepping down moves its layers through moving pistons; going back up doesn't.
+        on<BlockUpdateEvent> {
+            if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
+            val pillar = StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ } ?: return@on
+            val t = ticks
+            steps[pillar] = t
+            PillarStep(pillar, t).postAndCatch()
+        }
+        EventBus.subscribe(this)
+    }
+}

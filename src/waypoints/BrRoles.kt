@@ -254,7 +254,7 @@ object BrRoles {
 
     /**
      * Fetches the site's roles - once a launch: they change rarely, so a new set is picked up the
-     * next time the game starts. Until a fetch works (offline, the site down) each world load tries
+     * next time the game starts. Until a fetch works (offline, the site down) each dungeon entered tries
      * again.
      */
     fun pull() {
@@ -264,7 +264,7 @@ object BrRoles {
 
     private fun adopt(body: String) {
         // All read before any of it is taken (and the fetch counted as done): a malformed document
-        // leaves the roles as they were, and the next world load tries again.
+        // leaves the roles as they were, and the next dungeon tries again.
         val got = runCatching {
             val doc = JsonParser.parseString(body).asJsonObject
             val rooms = read(doc["rooms"]?.takeIf { it.isJsonObject }?.asJsonObject ?: return)

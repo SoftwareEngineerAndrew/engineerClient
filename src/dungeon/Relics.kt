@@ -83,7 +83,8 @@ object Relics : Module(
 
     private var currentRelic: Relic? = null
     private var relicPlaceTick = -1
-    private var p5Ticks = -1
+    private var p5At = -1
+    private val p5Ticks get() = if (p5At < 0) -1 else F7Boss.ticks - p5At
     private val placed = HashMap<Relic, Int>()
     private var sent = false
     private val inBoxSince = LinkedHashMap<String, Long>()
@@ -104,7 +105,7 @@ object Relics : Module(
     }
 
     private fun reset() {
-        currentRelic = null; relicPlaceTick = -1; p5Ticks = -1; placed.clear(); sent = false; inBoxSince.clear(); spawnIn = 0
+        currentRelic = null; relicPlaceTick = -1; p5At = -1; placed.clear(); sent = false; inBoxSince.clear(); spawnIn = 0
     }
 
     private fun beforeP5() = DungeonUtils.isFloor(7) && DungeonUtils.inBoss && DungeonUtils.getF7Phase() != M7Phases.P5
@@ -188,12 +189,12 @@ object Relics : Module(
         on<TickEvent.Server> {
             if (spawnIn > 0) { spawnIn--; if (spawnIn == 0) spawnIn = -1 }
             if (DungeonUtils.getF7Phase() == M7Phases.P5 && relicPlaceTick >= 0) relicPlaceTick++
-            if (p5Ticks < 0 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5Ticks = 0
-            else if (p5Ticks >= 0) p5Ticks++
+            // Relics are M7 only: on F7 nothing would ever end the scan.
+            if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = F7Boss.ticks
         }
 
         on<TickEvent.End> {
-            if (!allTimes || sent || p5Ticks < 0) return@on
+            if (!allTimes || sent || p5Ticks < 0 || F7Boss.ended || !DungeonUtils.inBoss) return@on
             val level = mc.level ?: return@on
             for (e in level.entitiesForRendering()) {
                 if (e !is ArmorStand) continue

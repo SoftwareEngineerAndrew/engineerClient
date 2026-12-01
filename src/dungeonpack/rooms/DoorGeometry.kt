@@ -2,7 +2,7 @@ package com.engineerclient.dungeonpack.rooms
 
 import com.engineerclient.dungeonpack.pack.DoorModel
 import com.engineerclient.dungeonpack.pack.DungeonFrame
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
+import com.engineerclient.dungeonpack.pack.DoorKind
 
 /** One of the 60 door slots (FORMAT-layouts 2): `axis` `'E'` joins `(tx,tz)` and `(tx+1,tz)`, `'S'` joins `(tx,tz)` and `(tx,tz+1)`. */
 data class Slot(val axis: Char, val tx: Int, val tz: Int)

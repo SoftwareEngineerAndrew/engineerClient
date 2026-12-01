@@ -74,7 +74,7 @@ object DevArrowAlign {
             val rot = currentFrameRotations
             if (rot != null && rot[i] == -1) return@on
 
-            if (clicksRemaining[i] == 0 && Devices.alignBlockWrong && !(Devices.preventKey.isDown() xor Devices.invertKey)) {
+            if (targetSolution != null && clicksRemaining[i] == 0 && Devices.alignBlockWrong && !(Devices.preventKey.isDown() xor Devices.invertKey)) {
                 cancel()
                 return@on
             }
@@ -138,6 +138,7 @@ object DevArrowAlign {
         for (i in 0 until FRAMES) if (serverRot[i] >= 0) anyArrow = true
         for (i in 0 until FRAMES) rotations[i] = if (!anyArrow || serverRot[i] < 0) -1 else (serverRot[i] + pending[i]) % 8
         currentFrameRotations = rotations
+        targetSolution = null
 
         for (solution in SOLUTIONS) {
             if (!fits(solution)) continue
@@ -145,9 +146,10 @@ object DevArrowAlign {
             for (i in 0 until FRAMES) {
                 val n = clicks(rotations[i], solution[i])
                 if (n == 0) continue
-                if (clicksRemaining[i] == 0) framesToClick++
+                framesToClick++
                 clicksRemaining[i] = n
             }
+            break
         }
     }
 

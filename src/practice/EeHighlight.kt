@@ -5,7 +5,6 @@ import com.engineerclient.poi.PoiPresence
 import com.engineerclient.poi.PoiWire
 import com.engineerclient.poi.PointsOfInterest
 import com.engineerclient.pov.PoseShare
-import com.engineerclient.rotation.P3Sections
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.NumberSetting

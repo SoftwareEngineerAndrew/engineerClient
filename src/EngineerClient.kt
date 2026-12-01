@@ -3,7 +3,7 @@ package com.engineerclient
 import com.engineerclient.adr.ADR
 import com.engineerclient.misc.AgroSphere
 import com.engineerclient.misc.RandomStuff
-import com.engineerclient.rotation.EcLog
+import com.engineerclient.debug.EcLog
 import com.engineerclient.pov.PosePov
 
 import com.engineerclient.splits.DungeonSplits
@@ -113,7 +113,7 @@ object EngineerClient : ClientModInitializer {
         try { ConfigMigration.rename(mc.gameDirectory.toPath()) } catch (t: Throwable) { logger.warn("[ec] moving Engineer Client's settings to ADM failed", t) }
         try { ConfigMigration.run(com.adm.AdmMod.configFile.toPath()) } catch (t: Throwable) { logger.warn("[ec] module settings migration failed", t) }
         val firstRun = EcConfig.load()
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings() }
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce() }
 
         // Register our own module into ADM's module system: own ClickGUI panel
         // ("Engineer Client"), own config file (config/core/addons/engineerclient.json), own event
@@ -136,6 +136,7 @@ object EngineerClient : ClientModInitializer {
         safely("core link") { com.engineerclient.party.OdinLink.install() }
         safely("splits look") { SplitsLook.install() }
         safely("sub splits tracking") { com.engineerclient.splits.DungeonSplits.install() }
+        safely("f7 boss") { com.engineerclient.dungeon.F7Boss.init() }
         safely("term info") { com.engineerclient.practice.TermInfo.init() }
         // Room Prediction and LCM Style (with LCM Colors): settings on ADM's own Dungeon Map
         // (from Ascent Client, same names, so saved values carry over); ADM's configs are read again so they apply

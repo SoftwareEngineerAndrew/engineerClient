@@ -139,11 +139,20 @@ object DoorHighlight : Module(
         }
     }
 
+    private var lastWitherKey = 0L
+
+    // both pickup lines can arrive for the same key
+    private fun witherKey() {
+        val now = System.currentTimeMillis()
+        if (now - lastWitherKey > 1000) witherKeys++
+        lastWitherKey = now
+    }
+
     private fun onChat(message: String) {
         when {
-            message == "A Wither Key was picked up!" -> witherKeys++
+            message == "A Wither Key was picked up!" -> witherKey()
             (message.endsWith(" has obtained Wither Key!") || message.endsWith(" has obtained Wither Key")) && witherKeyObtainRegex.matches(message) -> {
-                witherKeys++
+                witherKey()
                 pickedUp(witherKeyObtainRegex, message, "§8$WITHER_KEY")
             }
             message.endsWith(" opened a WITHER door!") && witherDoorOpenRegex.matches(message) -> witherKeys = (witherKeys - 1).coerceAtLeast(0)

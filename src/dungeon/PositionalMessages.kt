@@ -142,7 +142,7 @@ object PositionalMessages : Module(
         Place("At 2 Safespot!", AABB(46.0, 109.0, 121.987, 49.0, 110.0, 121.988), sections(1, 2), "2 safespot", "ee2 safespot", "safespot ee2", "s2 safespot", "safespot s2"),
         Place("At 3 Safespot!", AABB(18.0, 121.0, 91.0, 19.0, 126.0, 99.0), sections(2, 3), "3 safespot", "ee3 safespot", "freaky ee3", "freak ee", "safespot s3", "safespot 3"),
         Place("At Split ee2!", AABB(58.0, 119.0, 124.0, 60.0, 123.0, 126.0), sections(1, 2), "split ee2", "splitee2", "mage term"),
-        Place("At High 2 Safespot!", AABB(57.0, 127.0, 143.7, 70.0, 133.0, 146.7), sections(1, 2), "high 2 safespot", "2 safespot"),
+        Place("At High 2 Safespot!", AABB(57.0, 127.0, 143.7, 70.0, 133.0, 146.7), sections(1, 2), "high 2 safespot", "high2 safespot", "h2 safespot"),
     )
 
     private const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."

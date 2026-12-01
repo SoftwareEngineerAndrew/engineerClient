@@ -119,26 +119,24 @@ object DungeonUtils {
     var score: Int = 0
         private set
 
-    fun updateScore() {
-        val completed = DungeonListener.scoreRooms
+    // a Spirit pet waives the first death's extra point; who has one isn't known, so it's always assumed
+    fun deathPenalty(deaths: Int): Int = (deaths * 2 - 1).coerceAtLeast(0)
+
+    // required is the floor's secret percentage; null (no floor) scores no exploration.
+    fun calcScore(secrets: Int, totalSecrets: Int, required: Float?, rooms: Int, totalRooms: Int, puzzlesLeft: Int, deaths: Int, bonus: Int): Int {
         val total = if (totalRooms != 0) totalRooms else 36
-
-        val exploration = floor?.let {
-            val secretScore = if (totalSecrets > 0) {
-                floor(secretCount.toDouble() / (totalSecrets.toDouble() * it.requiredPercentage) * 40.0)
-                    .toInt().coerceIn(0, 40)
-            } else 0
-
-            secretScore + floor(completed.toFloat() / total * 60f).coerceIn(0f, 60f).toInt()
+        val exploration = required?.let {
+            val secretScore = if (totalSecrets > 0) floor(secrets.toDouble() / (totalSecrets.toDouble() * it) * 40.0).toInt().coerceIn(0, 40) else 0
+            secretScore + floor(rooms.toFloat() / total * 60f).coerceIn(0f, 60f).toInt()
         } ?: 0
+        val skillRooms = floor(rooms.toFloat() / total * 80f).coerceIn(0f, 80f).toInt()
+        val skill = (20 + skillRooms - puzzlesLeft * 10 - deathPenalty(deaths)).coerceIn(20, 100)
+        return exploration + skill + bonus + 100
+    }
 
-        val skillRooms = floor(completed.toFloat() / total * 80f).coerceIn(0f, 80f).toInt()
-        val puzzlePenalty = (puzzleCount - puzzles.count { it.status == PuzzleStatus.Completed }) * 10
-
-        val newScore = exploration + (20 + skillRooms - puzzlePenalty - (deathCount * 2 - 1).coerceAtLeast(0)).coerceIn(
-            20,
-            100
-        ) + getBonusScore + 100
+    fun updateScore() {
+        val puzzlesLeft = puzzleCount - puzzles.count { it.status == PuzzleStatus.Completed }
+        val newScore = calcScore(secretCount, totalSecrets, floor?.requiredPercentage, DungeonListener.scoreRooms, totalRooms, puzzlesLeft, deathCount, getBonusScore)
 
         if (newScore == score) return
         score = newScore
@@ -149,7 +147,7 @@ object DungeonUtils {
         get() =
             DungeonListener.floor?.let {
                 ceil(
-                    (totalSecrets * it.requiredPercentage) * (40 - getBonusScore + (deathCount * 2 - 1).coerceAtLeast(0)) / 40.0
+                    (totalSecrets * it.requiredPercentage) * (40 - getBonusScore + deathPenalty(deathCount)) / 40.0
                 ).toInt()
             } ?: 0
 

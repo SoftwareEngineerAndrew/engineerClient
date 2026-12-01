@@ -31,7 +31,7 @@ object SecretClicked : Module(
     private val boxes by BooleanSetting("Secret Boxes", true, desc = "Whether or not to render boxes around clicked secrets.").withDependency { clickedDropdown }
     private val style by SelectorSetting("Box style", BoxStyle.FILLED_OUTLINE, desc = "The style of the box.").withDependency { clickedDropdown && boxes }
     private val color by ColorSetting("Box color", Colors.MINECRAFT_GOLD.withAlpha(.8f), true, desc = "The color of the box.").withDependency { clickedDropdown && boxes }
-    private val depthCheck by BooleanSetting("Depth check", false, desc = "Boxes show through walls.").withDependency { clickedDropdown && boxes }
+    private val depthCheck by BooleanSetting("Depth check", false, desc = "Walls hide the boxes.").withDependency { clickedDropdown && boxes }
     private val lockedColor by ColorSetting("Locked Color", Colors.MINECRAFT_RED.withAlpha(.8f), true, desc = "The color of the box when the chest is locked.").withDependency { clickedDropdown && boxes }
     private val timeToStay by NumberSetting("Time To Stay", 7, 1..120, 0.5, desc = "The time the chests should remain highlighted.", unit = "s").withDependency { clickedDropdown && boxes }
     private val boxInBoss by BooleanSetting("Box In Boss", false, desc = "Highlight clicks in boss.").withDependency { clickedDropdown && boxes }
@@ -39,7 +39,7 @@ object SecretClicked : Module(
 
     private val chime by BooleanSetting("Secret Chime", true, desc = "Whether or not to play a sound when a secret is clicked.").withDependency { clickedDropdown }
     private val soundSettings = createSoundSettings("Chime Sound", "entity.blaze.hurt") { clickedDropdown && chime }
-    private val chimeInBoss by BooleanSetting("Chime In Boss", false, desc = "Prevent playing the sound if in boss room.").withDependency { clickedDropdown && chime }
+    private val chimeInBoss by BooleanSetting("Chime In Boss", false, desc = "Also plays the sound in the boss room.").withDependency { clickedDropdown && chime }
     private val lockedSound by BooleanSetting("Locked Sound", false, desc = "Plays a sound when a chest is locked.").withDependency { clickedDropdown }
     private val lockedSoundSettings = createSoundSettings("Locked Chest Sound", "entity.villager.no") { clickedDropdown && lockedSound }
 

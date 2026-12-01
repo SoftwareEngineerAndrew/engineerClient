@@ -1,5 +1,6 @@
 package com.engineerclient.devices
 
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.EngineerClient.mc
 import com.adm.events.BlockInteractEvent
 import com.adm.events.BlockUpdateEvent
@@ -21,6 +22,10 @@ import net.minecraft.world.phys.AABB
 /** Simon Says: boxes the buttons to press from the solver's answer ([com.engineerclient.practice.SimonSaysTracker]), blocks wrong ones, announces rounds. */
 object DevSimonSays {
     private val startButton = BlockPos(110, 121, 91)
+    const val BUTTONS_X = 110
+    const val LAMPS_X = 111
+
+    fun onBoard(pos: BlockPos, x: Int = BUTTONS_X) = pos.x == x && pos.y in 120..123 && pos.z in 92..95
     /** The lamps of the round being put in, in order (the solver's answer), and how many are pressed. */
     val clickInOrder = ArrayList<BlockPos>()
     var clickNeeded = 0
@@ -35,13 +40,13 @@ object DevSimonSays {
 
     fun install() {
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> { if (message == "[BOSS] Goldor: Who dares trespass into my domain?") { startClickCounter = 0; firstPhase = true; stopped = true } }
+        on<MessageEvent.Chat> { if (message == F7Boss.GOLDOR_START) { startClickCounter = 0; firstPhase = true; stopped = true } }
         on<BlockUpdateEvent> {
             if (!Devices.simonSaysOn || !Devices.blockWrongStart) return@on
             if (pos == startButton) {
                 // Only a press that starts a new attempt arms it; a start press on a running device is itself a fail.
                 if (stopped && updated.block is ButtonBlock && updated.getValue(BlockStateProperties.POWERED)) { firstPhase = true; stopped = false }
-            } else if (pos.x == 110 && pos.y in 120..123 && pos.z in 92..95 && updated.block is ButtonBlock && old.block !is ButtonBlock) {
+            } else if (onBoard(pos) && updated.block is ButtonBlock && old.block !is ButtonBlock) {
                 stopped = false
                 if (firstPhase) { firstPhase = false; startClickCounter = 0 }
             }
@@ -57,7 +62,7 @@ object DevSimonSays {
                     return@on
                 } else if (Devices.customClickSounds) playSoundSettings(Devices.correctSound())
             }
-            if (pos.x == 110 && pos.y in 120..123 && pos.z in 92..95) {
+            if (onBoard(pos)) {
                 val correct = pos.east() == clickInOrder.getOrNull(clickNeeded)
                 if (Devices.ssBlockWrong && !sneaking && !correct) {
                     if (Devices.customClickSounds) playSoundSettings(Devices.wrongSound())

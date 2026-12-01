@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.mixin.HudTitleAccessor
 import com.adm.utils.hexText
 import com.adm.utils.noControlCodes
@@ -12,8 +13,6 @@ import net.minecraft.world.phys.Vec3
 
 /** Hypixel's terminal, lever, device and gate titles in your own format. */
 object TermTitles {
-    private val titleRegex = Regex("^(.{1,16}) (activated|completed) a (terminal|lever|device)! \\((\\d+)/(\\d+)\\)$")
-    private val gateDestroyed = Regex("^The gate has been destroyed!$")
     private val gateOpens = Regex("^The gate will open in (\\d+) seconds?!$")
     private val revived = Regex("^You will be revived in \\ds$")
     private val deathTitles = setOf("You became a ghost!", "Hopefully your teammates will be able to revive you!", "BEING REVIVED")
@@ -31,23 +30,24 @@ object TermTitles {
         if (p3 && hiddenHere() && plain !in deathTitles && !revived.matches(plain)) return true
         if (plain.isBlank()) return System.currentTimeMillis() - replacedAt < 250
         if (Terminals.replaceGate) {
-            if (gateDestroyed.matches(plain)) return show("§aGate destroyed!")
+            if (plain == F7Boss.GATE) return show("§aGate destroyed!")
             gateOpens.find(plain)?.let { return show("§aGate opens in §f${it.groupValues[1]}s") }
         }
-        val (name, action, type, current, total) = titleRegex.find(plain)?.destructured ?: return false
+        val t = P3Progress.parse(plain) ?: return false
+        val name = t.name
         if ((Terminals.selfOnly || Terminals.hideOthers) && name != mc.player?.name?.string) return Terminals.hideOthers
-        if (Terminals.phaseDone && current == total) return show("§aPhase Done!")
-        val replace = when (type) {
-            "terminal" -> Terminals.replaceTerminal
-            "lever" -> Terminals.replaceLever
-            else -> Terminals.replaceDevice
+        if (Terminals.phaseDone && t.last) return show("§aPhase Done!")
+        val replace = when (t.kind) {
+            P3Progress.Kind.Terminal -> Terminals.replaceTerminal
+            P3Progress.Kind.Lever -> Terminals.replaceLever
+            P3Progress.Kind.Device -> Terminals.replaceDevice
         }
         if (!replace) return false
         val clazz = DungeonUtils.dungeonTeammates.firstOrNull { it.name == name }?.clazz?.takeIf { it != DungeonClass.EMPTY }
-        val cur = if (Terminals.progressColor) progressColor(current.toInt(), total.toInt()) + current else current
+        val cur = if (Terminals.progressColor) progressColor(t.done, t.total) + t.done else t.done.toString()
         val title = Terminals.customTitle
-            .replace("{name}", name).replace("{action}", action).replace("{type}", type)
-            .replace("{current}", cur).replace("{total}", total)
+            .replace("{name}", name).replace("{action}", t.action).replace("{type}", t.kind.word)
+            .replace("{current}", cur).replace("{total}", t.total.toString())
             .replace("{class}", clazz?.let { "${it.hexCode}${it.name.lowercase().replaceFirstChar(Char::uppercase)}" } ?: "")
             .replace(colorCode, "§$1")
         return if (title.isEmpty()) true else show(title)

@@ -251,7 +251,7 @@ object TeamTpMaze {
         if (changed) { dirty = true; stale = true }
     }
 
-    private fun log(s: String) = com.engineerclient.rotation.EcLog.log("TPMAZE", s)
+    private fun log(s: String) = com.engineerclient.debug.EcLog.log("TPMAZE", s)
 
     private fun tick() {
         if (!active()) { if (connected && DungeonUtils.inDungeons && Puzzle.TP_MAZE.status == PuzzleStatus.Completed) disconnect(); return }

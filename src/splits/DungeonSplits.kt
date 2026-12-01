@@ -1,6 +1,7 @@
 package com.engineerclient.splits
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.misc.Witherborn
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -60,7 +61,7 @@ object DungeonSplits : Module(
     private val subs = SubSplitTracker()
     private val blood = BloodRunDetail()
 
-    @Volatile private var serverTicks = 0
+    private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
     /** Each boss sub split's best time, per floor (SubSplitGrades: ticks, or ms for the real-time ones). */
@@ -242,6 +243,8 @@ object DungeonSplits : Module(
             val want = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
             val on = this in EventBus.activeSubscribers
             if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
+            // ADM's splits are graded whether or not this module or its HUD is on.
+            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() }
         }
     }
 
@@ -250,14 +253,10 @@ object DungeonSplits : Module(
     init {
         // The three HUDs are off until switched on; ADM's HUD flag would also take their toggle away.
         bloodHud.value.enabled = false; stormHud.value.enabled = false; goldorHud.value.enabled = false
-        on<LevelEvent.Load> {
-            resetRun()
-            serverTicks = 0
-        }
+        on<LevelEvent.Load> { resetRun() }
 
         // ADM's server tick: the server's own clock, which falls behind when it lags.
         on<TickEvent.Server> {
-            serverTicks++
             val now = serverTicks
             val at = now()
             EngineerClient.mc.execute {
@@ -283,13 +282,13 @@ object DungeonSplits : Module(
                     if (!DungeonUtils.inDungeons) return@safely
                     // A P3 Sim practice: no splits (its own timer counts); its boss and terminal lines would start them again.
                     if (com.engineerclient.p3sim.P3Sim.inSim && com.engineerclient.p3sim.Practice.active) return@safely
-                    if (text.endsWith(RUN_END)) saveTimes()
+                    if (text.endsWith(F7Boss.RUN_END)) saveTimes()
                     tracker.onChat(text, at)
                     moments.onChat(text, at)
                     subs.onChat(text, at)
                     blood.onChat(text, at)
                     storm.onChat(text, at.tick, DungeonUtils.floor?.name == "M7")
-                    if (text == CORE_OPEN) core.onCoreOpen(at.tick)
+                    if (text == F7Boss.CORE_OPEN) core.onCoreOpen(at.tick)
                     else if (text.startsWith(NECRON_LINE)) core.onNecron()
                 }
             }
@@ -308,16 +307,15 @@ object DungeonSplits : Module(
                 val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
                 if (section >= 0) sectionDoor[section]++
             }
-            // A Storm pillar stepping down (a pad read): its layers go through moving pistons (going back up, they don't).
-            if (storm.active && updated.block == Blocks.MOVING_PISTON && pos.y in StormCrush.FLOOR..StormCrush.TOP) {
-                StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ }?.let {
-                    storm.onPillarStep(it, serverTicks); crushView.onStep(it, serverTicks)
-                }
-            }
             // Maxor's beacon turning to bedrock is his kill.
             if (updated.block == Blocks.BEDROCK && pos.x == 73 && pos.y == 221 && pos.z == 73 && open(SplitTracker.MAXOR)) {
                 subs.onMaxorKilled(now())
             }
+        }
+
+        // A Storm pillar stepping down: a pad read.
+        on<F7Boss.PillarStep> {
+            if (storm.active) { storm.onPillarStep(pillar, tick); crushView.onStep(pillar, tick) }
         }
 
         on<TickEvent.End> {
@@ -405,8 +403,7 @@ object DungeonSplits : Module(
     /**
      * Every living teammate inside the core — the main way everyone-in is found: true, false (a
      * teammate you can see is outside), or null when someone is out of render distance and
-     * everyone you can see is in, which the box can't decide. The box reaches down to the core's
-     * floor, since players stand as low as y 64 during the fight.
+     * everyone you can see is in, which the box can't decide.
      */
     private fun everyoneInCore(level: net.minecraft.client.multiplayer.ClientLevel): Boolean? {
         // The dead count as in: a ghost can be anywhere (DeadPlayers has them before the tab list does).
@@ -416,7 +413,7 @@ object DungeonSplits : Module(
         for (mate in alive) {
             val p = mate.entity ?: level.players().firstOrNull { it.name.string == mate.name }
             if (p == null) { unseen = true; continue }
-            if (!(p.x >= 39 && p.x < 71 && p.y < 155.5 && p.z >= 54 && p.z < 118)) return false
+            if (!F7Boss.inCore(p.x, p.y, p.z)) return false
         }
         // Everyone you can see is in, but not everyone can be seen: the box can't say.
         return if (unseen) null else true
@@ -485,13 +482,8 @@ object DungeonSplits : Module(
         return out.distinct()
     }
 
-    /**
-     * The inner chamber: the core and the space at its door (z >= 54). From S4's start nobody
-     * leaves it (Hypixel snaps you back): in 79 recorded F7 runs no one was seen out of it again
-     * before the core opened. Its floor is y 115 (nobody below 110 before Goldor set off); under it
-     * is the drop to Necron, which a wipe can put people in.
-     */
-    private fun inCoreBox(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
+    // From S4's start nobody leaves it (Hypixel snaps you back): in 79 recorded F7 runs no one was seen out of it again before the core opened.
+    private fun inCoreBox(x: Double, y: Double, z: Double) = F7Boss.inCore(x, y, z)
 
     /** The TNT seen in the last 2 server ticks of Necron's fight, for his death's burst. */
     private val necronTnt = ArrayDeque<Stamp>()
@@ -628,8 +620,6 @@ object DungeonSplits : Module(
     private val NECRON_MID = net.minecraft.world.phys.Vec3(54.0, 66.0, 76.0)
     /** Blocks a tick: faster is Goldor setting off for the core (he creeps at ~0.05, goes at ~0.65). */
     private const val GOLDOR_GO = 0.25
-    private const val CORE_OPEN = "The Core entrance is opening!"
-    private const val RUN_END = "> EXTRA STATS <"
     private const val NECRON_LINE = "[BOSS] Necron: "
 
     /** The Watcher: his id and where he was last tick. */
@@ -738,7 +728,7 @@ object DungeonSplits : Module(
      * Times this run can be kept as bests and recents. Not in the P3 Sim, also checked directly:
      * a world load there (a respawn) resets [realRun] while its back-filled times are still up.
      */
-    private val keepsTimes get() = realRun && !com.engineerclient.p3sim.P3Sim.inSim
+    private val keepsTimes get() = realRun && !com.engineerclient.p3sim.P3Sim.inSim && !mc.hasSingleplayerServer()
 
     /**
      * Each split as it ends, as a best for its floor (F7, M7) when it is one - every split, the

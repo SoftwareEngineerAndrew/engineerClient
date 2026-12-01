@@ -1,5 +1,8 @@
 package com.devgineerclient.splits
 
+import com.engineerclient.dungeon.F7Boss.STORM_CRUSHED
+import com.engineerclient.dungeon.F7Boss.STORM_DEAD
+import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import java.util.Locale
 
 /**
@@ -71,7 +74,7 @@ class Scorecard {
             msg == WATCHER_HANDLE && watcherHandle == null -> { watcherHandle = at; note("watcher dialog over") }
             CRYSTAL_ACTIVE.matches(msg) -> { crystals += at; note("crystal active ${crystals.size}") }
             msg in MAXOR_STUNNED && crystals.size >= 2 -> { maxorStuns += at; note("Maxor stunned ${maxorStuns.size}") }
-            msg in LIGHTNING && stormMoving == null -> { stormMoving = at; note("Storm moving (lightning)") }
+            msg in STORM_LIGHTNING && stormMoving == null -> { stormMoving = at; note("Storm moving (lightning)") }
             msg in STORM_CRUSHED -> { crushes += at; note("Storm crushed ${crushes.size}") }
             msg in STORM_FREE && crushes.size > freed.size -> stormFree(at, "chat")
             msg == STORM_DEAD -> { stormDead = at; note("Storm dead") }
@@ -180,14 +183,11 @@ class Scorecard {
         const val WATCHER_HANDLE = "[BOSS] The Watcher: Let's see how you can handle this."
         val CRYSTAL_ACTIVE = Regex("""^\d+/\d+ Energy Crystals are now active!$""")
         val MAXOR_STUNNED = setOf("[BOSS] Maxor: THAT BEAM! IT HURTS! IT HURTS!!", "[BOSS] Maxor: YOU TRICKED ME!")
-        val LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
-        val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
         /**
          * Storm breaking free of a crush without dying: said only sometimes, his moving covers the
          * rest. ("Slowing me down..." is one of his random taunts, not this.)
          */
         val STORM_FREE = setOf("⚠ Storm is enraged! ⚠")
-        const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
         const val GOLDOR_DEAD = "[BOSS] Goldor: ...."
     }
 }

@@ -1,6 +1,6 @@
 package com.engineerclient.cleargallery
 
-import kotlin.math.floor
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 
 data class RunFacts(
     val floor: Int, val master: Boolean, val required: Float,
@@ -19,12 +19,8 @@ object ClearRules {
         if (f.totalSecrets <= 0 || f.totalRooms <= 0) return 0
         // roomsDone is the tab's count; blood and the boss room are added as Hypixel scores them at the boss door.
         val done = (f.roomsDone + (if (f.bloodDone) 0 else 1) + 1 + f.puzzlesLeft.size + (if (f.trapLeft) 1 else 0)).coerceAtMost(f.totalRooms)
-        val rooms = done.toDouble() / f.totalRooms
-        val secretScore = floor(secrets / (f.totalSecrets * f.required.toDouble()) * 40).toInt().coerceIn(0, 40)
-        val exploration = secretScore + floor(rooms * 60).toInt().coerceIn(0, 60)
-        val skill = (20 + floor(rooms * 80).toInt().coerceIn(0, 80) - (f.deaths * 2 - 1).coerceAtLeast(0)).coerceIn(20, 100)
         val bonus = 5 + 1 + (if (hasMimic(f)) 2 else 0) + (if (f.paul) 10 else 0)
-        return exploration + skill + bonus + 100
+        return DungeonUtils.calcScore(secrets, f.totalSecrets, f.required, done, f.totalRooms, 0, f.deaths, bonus)
     }
 
     fun needed(f: RunFacts): Int? = (0..f.totalSecrets).firstOrNull { score(f, it) >= 300 }

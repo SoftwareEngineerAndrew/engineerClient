@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class LinksPackTest {
     private val dir = Path.of("src/resources/assets/engineerclient/dungeonpack/packs")
     private val rooms = RoomPack.load(dir)!!
-    private val layouts = LayoutPack.load(dir, rooms)!!
+    private val layouts = LayoutPack.load(Path.of("test/resources/packs"), rooms)!!
 
     /** A layout's blocks: the pasted rooms, then the edits over them (the last one on a cell stands). */
     private class Built(val rooms: List<RoomInstance>, edits: List<Edit>) : Columns {

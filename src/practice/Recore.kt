@@ -9,6 +9,8 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.dungeon.F7Boss
+import com.engineerclient.terminals.P3Progress
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -38,41 +40,10 @@ object Recore : Module(
         Color(255, 170, 0, 121 / 255f))
     private val hideInCore by BooleanSetting("Hide When In Core", true, desc = "Off for the rest of the run once you've been in the core yourself (after S3), even if you step back out.").withDependency { look.open }
 
-    private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
-    private const val CORE_OPEN = "The Core entrance is opening!"
-    private const val GATE = "The gate has been destroyed!"
-    private val TASK_COUNT = Regex("^\\w+ (?:activated|completed) a (?:terminal|lever|device)! \\((\\d+)/(\\d+)\\)$")
-
-    /** Terminals going (Goldor's first line or the first task message, to the core opening). */
-    private var terms = false
     /** S3 done: watching for teammates in the core, until Necron or a new world. */
     @Volatile private var coreWatch = false
-    /**
-     * Sections over, counted as Sub Splits does: a section is over once its last completion (n/n) and its gate
-     * are both in, in either order. Doesn't lean on every single term/lever/device message being read the way
-     * Term Info's section count does, so a missed one doesn't keep this from showing in S4.
-     */
-    private var sectionsOver = 0
     /** You've been in the core since watching started: it stays off until the next run. */
     private var selfBeenInCore = false
-    private var lastIn = false
-    private var gateIn = false
-
-    private fun countSectionEnd(msg: String) {
-        if (sectionsOver >= 3) return
-        if (msg == GATE) gateIn = true
-        else {
-            val m = TASK_COUNT.matchEntire(msg) ?: return
-            if (m.groupValues[1] != m.groupValues[2]) return
-            lastIn = true
-        }
-        if (!lastIn || !gateIn) return
-        sectionsOver++; lastIn = false; gateIn = false
-        if (sectionsOver == 3) coreWatch = true
-    }
-
-    /** Term Info's own count got S3 done (it reads every task message): the core's watched from now. */
-    fun s3Done() { if (enabled) coreWatch = true }
 
     /**
      * The P3 sim starting at section [section] (2-4: the earlier ones done, no Goldor line; 5 the core):
@@ -81,19 +52,13 @@ object Recore : Module(
     @JvmStatic
     fun simStart(section: Int) {
         reset()
-        if (section == 5) { sectionsOver = 3; coreWatch = true; return }
-        if (section !in 1..4) return
-        terms = true
-        sectionsOver = section - 1
-        // S1-S3 done: the core's watched from S4's start (as simS4() has it on the host's game).
-        coreWatch = section == 4
+        coreWatch = section == 4 || section == 5
     }
 
     /** Teammates inside the core box, by name, with when they were first seen there (ms). */
     private val inCoreSince = LinkedHashMap<String, Long>()
 
-    /** DungeonSplits' core box (and P3 Sim's CORE_BOX): reaches down to the core's floor. */
-    private fun inCore(p: Entity) = p.x >= 39 && p.x < 71 && p.y < 155.5 && p.z >= 54 && p.z < 118
+    private fun inCore(p: Entity) = F7Boss.inCore(p.x, p.y, p.z)
 
     /** Your own P3 sim in S4 (straight off the sim, as Term Info has it: a restart or later start has no chat). */
     private fun simS4(): Boolean {
@@ -149,10 +114,8 @@ object Recore : Module(
     }
 
     private fun reset() {
-        terms = false
         coreWatch = false
         inCoreSince.clear()
-        sectionsOver = 0; lastIn = false; gateIn = false
         selfBeenInCore = false
     }
 
@@ -170,20 +133,11 @@ object Recore : Module(
             com.engineerclient.EngineerClient.safely("recore") { trackCore(); drawRecore(gfx) }
         }
 
+        on<P3Progress.Start> { reset() }
+        on<P3Progress.SectionEnd> { if (section == 3) coreWatch = true }
+        on<P3Progress.Core> { coreWatch = true }
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
-            if (overlay) return@onReceive
-            val msg = it.chatText
-            when {
-                // A lever can be flicked the tick before Goldor speaks: its message has started terminals already.
-                msg == GOLDOR_START -> if (!terms) { reset(); terms = true }
-                msg == CORE_OPEN -> { terms = false; coreWatch = true }
-                msg.startsWith("[BOSS] Necron:") -> coreWatch = false
-                else -> {
-                    // The first task message starts terminals too (Goldor's line missed).
-                    if (!terms && TASK_COUNT.matches(msg)) { reset(); terms = true }
-                    if (terms) countSectionEnd(msg)
-                }
-            }
+            if (!overlay && it.chatText.startsWith("[BOSS] Necron:")) coreWatch = false
         }
     }
 }

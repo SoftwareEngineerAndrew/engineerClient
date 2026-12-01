@@ -17,6 +17,7 @@ object StreamerText {
     private class Rules(val nameFrom: String?, val nameTo: String?, val ipTo: String?, val serverTo: String?) {
         val froms: Array<String>
         val tos: Array<String>
+        val fails: Array<IntArray>
 
         init {
             val f = ArrayList<String>(2)
@@ -25,6 +26,7 @@ object StreamerText {
             if (ipTo != null) { f += IP; t += ipTo }
             froms = f.toTypedArray()
             tos = t.toTypedArray()
+            fails = Array(froms.size) { failTable(froms[it]) }
         }
 
         fun same(from: String?, to: String?, ip: String?, sid: String?) = from == nameFrom && to == nameTo && ip == ipTo && sid == serverTo
@@ -38,6 +40,20 @@ object StreamerText {
     private val shared = Scratch()
 
     private class SeqEntry(val styles: Array<Style?>, val out: FormattedCharSequence?)
+
+    private val sharedScan = TextScan()
+    private var scanBusy = false
+
+    private inline fun <T> scanning(r: Rules, block: (TextScan) -> T): T {
+        val own = onRenderThread() && !scanBusy
+        val sc = if (own) sharedScan.also { scanBusy = true } else TextScan()
+        try {
+            sc.reset(r.froms, r.fails, r.serverTo != null)
+            return block(sc)
+        } finally {
+            if (own) scanBusy = false
+        }
+    }
 
     private class Scratch : FormattedCharSink, FormattedText.ContentConsumer<Unit> {
         val sb = StringBuilder()
@@ -90,12 +106,7 @@ object StreamerText {
 
     private fun candidate(s: String, r: Rules): Boolean {
         for (from in r.froms) if (s.contains(from)) return true
-        return r.serverTo != null && s.indexOf('/') >= 0
-    }
-
-    private fun candidate(sb: StringBuilder, r: Rules): Boolean {
-        for (from in r.froms) if (sb.indexOf(from) >= 0) return true
-        return r.serverTo != null && sb.indexOf("/") >= 0
+        return r.serverTo != null && hasServerId(s)
     }
 
     private fun apply(text: String, r: Rules): String {
@@ -104,7 +115,7 @@ object StreamerText {
         val t = r.tos
         for (k in f.indices) if (s.contains(f[k])) s = s.replace(f[k], t[k])
         val sid = r.serverTo
-        if (sid != null && s.indexOf('/') >= 0) s = SERVER_ID.replace(s) { "${it.groupValues[1]} $sid" }
+        if (sid != null && hasServerId(s)) s = SERVER_ID.replace(s) { "${it.groupValues[1]} $sid" }
         return s
     }
 
@@ -127,11 +138,12 @@ object StreamerText {
     @JvmStatic
     fun changes(text: FormattedText): Boolean {
         if (!active) return false
+        val r = rules
+        if (!scanning(r) { text.visit(it); it.hit }) return false
         val sc = scratch()
         try {
             sc.reset()
             text.visit(sc)
-            if (!candidate(sc.sb, rules)) return false
             val s = sc.sb.toString()
             return rewrite(s) != s
         } finally {
@@ -148,11 +160,11 @@ object StreamerText {
     fun rewrite(seq: FormattedCharSequence): FormattedCharSequence {
         if (!active) return seq
         val r = rules
+        if (!scanning(r) { seq.accept(it); it.hit }) return seq
         val sc = scratch()
         try {
             sc.reset()
             seq.accept(sc)
-            if (!candidate(sc.sb, r)) return seq
             val original = sc.sb.toString()
             val styles = sc.styles
             val cache = sc === shared
@@ -213,4 +225,90 @@ object StreamerText {
             true
         }
     }
+}
+
+// what SERVER_ID needs to match: dd/dd/dd then a space, m or M and a digit
+private const val SID_LEN = 11
+
+private fun sidAt(c: (Int) -> Char): Boolean {
+    for (k in 0 until SID_LEN) {
+        val ch = c(k)
+        val ok = when (k) {
+            2, 5 -> ch == '/'
+            8 -> ch == ' '
+            9 -> ch == 'm' || ch == 'M'
+            else -> ch in '0'..'9'
+        }
+        if (!ok) return false
+    }
+    return true
+}
+
+internal fun hasServerId(s: CharSequence): Boolean {
+    var i = s.indexOf('/')
+    while (i >= 0) {
+        val start = i - 2
+        if (start >= 0 && start + SID_LEN <= s.length && sidAt { s[start + it] }) return true
+        i = s.indexOf('/', i + 1)
+    }
+    return false
+}
+
+internal fun failTable(p: String): IntArray {
+    val f = IntArray(p.length)
+    var k = 0
+    for (i in 1 until p.length) {
+        while (k > 0 && p[i] != p[k]) k = f[k - 1]
+        if (p[i] == p[k]) k++
+        f[i] = k
+    }
+    return f
+}
+
+// Streams the drawn text and stops at the first spot a rewrite would change, without keeping it.
+internal class TextScan : FormattedCharSink, FormattedText.ContentConsumer<Unit> {
+    private var froms: Array<String> = emptyArray()
+    private var fails: Array<IntArray> = emptyArray()
+    private var sid = false
+    private var at = IntArray(2)
+    private val tail = CharArray(SID_LEN)
+    private var n = 0
+    var hit = false
+        private set
+
+    fun reset(froms: Array<String>, fails: Array<IntArray>, sid: Boolean) {
+        this.froms = froms; this.fails = fails; this.sid = sid
+        if (at.size < froms.size) at = IntArray(froms.size)
+        at.fill(0)
+        n = 0
+        hit = false
+    }
+
+    private fun feed(c: Char) {
+        for (k in froms.indices) {
+            val p = froms[k]
+            var j = at[k]
+            while (j > 0 && p[j] != c) j = fails[k][j - 1]
+            if (p[j] == c) j++
+            if (j == p.length) { hit = true; return }
+            at[k] = j
+        }
+        if (!sid) return
+        tail[n % SID_LEN] = c
+        n++
+        if (n >= SID_LEN && c in '0'..'9' && sidAt { tail[(n + it) % SID_LEN] }) hit = true
+    }
+
+    override fun accept(pos: Int, style: Style, cp: Int): Boolean {
+        if (cp < Character.MIN_SUPPLEMENTARY_CODE_POINT) feed(cp.toChar())
+        else { feed(Character.highSurrogate(cp)); if (!hit) feed(Character.lowSurrogate(cp)) }
+        return !hit
+    }
+
+    override fun accept(text: String): Optional<Unit> {
+        for (c in text) { feed(c); if (hit) return STOP }
+        return Optional.empty()
+    }
+
+    private companion object { val STOP: Optional<Unit> = Optional.of(Unit) }
 }

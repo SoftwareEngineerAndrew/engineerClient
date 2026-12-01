@@ -5,7 +5,6 @@ import com.engineerclient.dungeonpack.pack.BundledPacks
 import com.engineerclient.dungeonpack.pack.PackFiles
 import com.engineerclient.dungeonpack.pack.PackReport
 import com.engineerclient.dungeonpack.pack.PackSource
-import com.engineerclient.dungeonpack.pack.Packs
 import com.engineerclient.dungeonpack.pack.Pos
 import com.engineerclient.dungeonpack.pack.Rot
 import com.engineerclient.dungeonpack.pack.Tile
@@ -81,7 +80,7 @@ object SecretWaypoints {
     @Volatile private var ownPack: RoomPack? = null
     @Volatile private var loading = false
     @Volatile private var retryAt = 0L
-    private val roomsPack: RoomPack? get() = KnownWorld.roomPack ?: Packs.current?.rooms ?: ownPack
+    private val roomsPack: RoomPack? get() = KnownWorld.roomPack ?: ownPack
 
     // A room's spots stay until its rotation, clay, tiles, core or the pack change.
     private class RoomSpots(val room: DungeonRoom, val rotation: Any?, val clay: Boolean, val tiles: Int, val core: Int?, val pack: RoomPack, val spots: List<Spot>)

@@ -6,6 +6,7 @@ import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
+import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -46,6 +47,7 @@ object MageBeam : Module(
     @Volatile private var markHead = 0
     @Volatile private var markTail = 0
     private val drainTask = Runnable { drain() }
+    @Volatile private var sincePing = 0
 
     // One tick's particles, by position in the tick.
     private val px = DoubleArray(QUEUE)
@@ -80,6 +82,7 @@ object MageBeam : Module(
 
         onReceive<ClientboundPingPacket> {
             if (id >= 0) return@onReceive
+            sincePing = 0
             val m = markHead
             if (m - markTail >= MARKS) tickEnd[(m - 1) and MMASK] = queueHead
             else {
@@ -95,6 +98,19 @@ object MageBeam : Module(
             val to = endColor
             val width = lineWidth.toFloat()
             for (i in 0 until lines) drawLine(linePoints[i]!!, from, to, true, width)
+        }
+
+        // no pings coming: drain once a tick so cancelled particles still turn into lines
+        on<TickEvent.End> {
+            if (++sincePing < 3 || markTail != markHead) return@on
+            tick++
+            fade()
+            val start = queueTail
+            val end = queueHead
+            if (end - start > 0) {
+                handleTick(start, end - start)
+                queueTail = end
+            }
         }
 
         on<LevelEvent.Load> { forget() }
@@ -244,8 +260,18 @@ object MageBeam : Module(
         return (cx * cx + cy * cy + cz * cz) / (vx * vx + vy * vy + vz * vz)
     }
 
+    // Squared distance from a point to the drawn segment at offset o.
+    private fun offSegment(o: Int, x: Double, y: Double, z: Double): Double {
+        val vx = line[o + 3] - line[o]; val vy = line[o + 4] - line[o + 1]; val vz = line[o + 5] - line[o + 2]
+        val wx = x - line[o]; val wy = y - line[o + 1]; val wz = z - line[o + 2]
+        val len = vx * vx + vy * vy + vz * vz
+        val t = if (len == 0.0) 0.0 else ((wx * vx + wy * vy + wz * vz) / len).coerceIn(0.0, 1.0)
+        val dx = wx - t * vx; val dy = wy - t * vy; val dz = wz - t * vz
+        return dx * dx + dy * dy + dz * dz
+    }
+
     private fun nearLine(x: Double, y: Double, z: Double): Boolean {
-        for (i in 0 until lines) if (offLine(i * 6, x, y, z) < 1.0) return true
+        for (i in 0 until lines) if (offSegment(i * 6, x, y, z) < 1.0) return true
         return false
     }
 }

@@ -12,10 +12,9 @@ import com.engineerclient.dungeonpack.pack.DungeonFrame
 import com.engineerclient.dungeonpack.pack.PackFiles
 import com.engineerclient.dungeonpack.pack.PackReport
 import com.engineerclient.dungeonpack.pack.PackSource
-import com.engineerclient.dungeonpack.pack.Packs
 import com.engineerclient.dungeonpack.pack.Rot
 import com.engineerclient.dungeonpack.pack.Tile
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
+import com.engineerclient.dungeonpack.pack.DoorKind
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.WorldScan
@@ -159,11 +158,8 @@ object KnownWorld {
         loading = true
         val report = PackReport()
         CompletableFuture.runAsync {
-            pack = Packs.current?.rooms ?: run {
-                val dir = PackFiles.defaultDir()
-                val source = PackSource.resolve(dir, BundledPacks.JAR, PackFiles.cacheRootFor(dir), report, listOf(PackFiles.ROOMS_INDEX, PackFiles.ROOMS_BLOCKS))
-                RoomPack.load(source)
-            }
+            val dir = PackFiles.defaultDir()
+            pack = RoomPack.load(PackSource.resolve(dir, BundledPacks.JAR, PackFiles.cacheRootFor(dir), report, listOf(PackFiles.ROOMS_INDEX, PackFiles.ROOMS_BLOCKS)))
             Arena.data
             arenaReady = true
         }.whenComplete { _, err ->

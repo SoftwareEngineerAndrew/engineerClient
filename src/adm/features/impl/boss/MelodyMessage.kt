@@ -53,10 +53,9 @@ object MelodyMessage : Module(
         if (melodyWebSocket.connected || melodies.isNotEmpty()) {
             var row = 0
             for ((name, data) in melodies) {
-                if (name != self) {
-                    captionWidth = maxOf(captionWidth, drawRow(data, row, name))
-                    rows = maxOf(rows, row + 1)
-                }
+                if (name == self) continue
+                captionWidth = maxOf(captionWidth, drawRow(data, row, name))
+                rows = maxOf(rows, row + 1)
                 row++
             }
         }

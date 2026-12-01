@@ -123,6 +123,7 @@ object LividSolver : Module(
         }
 
         on<RenderExtractEvent> {
+            if (!known) return@on
             val body = bodies[livid] ?: return@on
             if (!inF5Boss() || mc.player?.getEffect(MobEffects.BLINDNESS) != null) return@on
             val box = body.renderBoundingBox

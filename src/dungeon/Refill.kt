@@ -50,10 +50,10 @@ object Refill : Module(
     init {
         for (i in items) { registerSetting(i.enabled); registerSetting(i.amount) }
 
-        ClientTickEvents.END_CLIENT_TICK.register { tick() }
+        ClientTickEvents.END_CLIENT_TICK.register { if (enabled) tick() else { queue.clear(); sent = null } }
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             val p = sent
-            if (overlay || p == null) return@register
+            if (!enabled || overlay || p == null) return@register
             val text = ChatFormatting.stripFormatting(message.string) ?: ""
             if (movedRegex.containsMatchIn(text)) { sent = null; wait = GAP; return@register }
             val none = emptyRegex.matchEntire(text)?.groupValues?.get(1) ?: return@register
@@ -79,7 +79,13 @@ object Refill : Module(
         EngineerClient.HELP += "§f /adm refill§7 — top up your Refill items; §f/adm ep§7, §fsl§7, §fsb§7, §fij§7, §fdd§7, §ftap§7, §ftwap§7 [amount]"
     }
 
+    private fun off(): Boolean {
+        if (!enabled) EngineerClient.msg("§7Refill is off.")
+        return !enabled
+    }
+
     private fun refillAll() {
+        if (off()) return
         val picked = items.filter { it.enabled.value }
         if (picked.isEmpty()) return EngineerClient.msg("§7Nothing picked in Refill.")
         if (picked.map { refill(it, it.amount.value, false) }.none { it }) EngineerClient.msg("§7Everything is already full.")
@@ -108,6 +114,7 @@ object Refill : Module(
 
     /** Queues a top-up for what's missing; false if nothing is. */
     private fun refill(item: Item, amount: Int, say: Boolean): Boolean {
+        if (say && off()) return false
         val have = have(item)
         if (have >= amount) { if (say) EngineerClient.msg("§7Already have $have ${item.name}."); return false }
         queue.removeAll { it.item === item }

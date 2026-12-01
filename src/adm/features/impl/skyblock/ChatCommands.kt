@@ -22,7 +22,6 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.sounds.SoundEvents
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.random.Random
 
 object ChatCommands : Module(
     name = "Chat Commands",
@@ -52,7 +51,6 @@ object ChatCommands : Module(
     private val dt by BooleanSetting("DT", true, desc = "Sets a reminder for the end of the run.").withDependency { showSettings }
     private val invite by BooleanSetting("Invite", true, desc = "Invites the player to your party.").withDependency { showSettings }
     private val autoConfirm by BooleanSetting("Auto Confirm", false, desc = "Removes the need to confirm a party invite with the !invite command.").withDependency { showSettings && invite }
-    private val racism by BooleanSetting("Racism", false, desc = "Sends a random racism percentage.").withDependency { showSettings }
     private val queInstance by BooleanSetting("Queue instance cmds", true, desc = "Queue dungeons commands.").withDependency { showSettings }
     private val time by BooleanSetting("Time", false, desc = "Sends the current time.").withDependency { showSettings }
     private val partyDemote by BooleanSetting("Demote", false, desc = "Executes the /party demote command.").withDependency { showSettings }
@@ -141,13 +139,13 @@ object ChatCommands : Module(
     private fun handleChatCommands(message: String, name: String, channel: ChatChannel) {
         val commandsMap = when (channel) {
             ChatChannel.PARTY -> mapOf(
-                "coords" to coords, "boop" to boop, "kick" to kick, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "racism" to racism, "tps" to tps, "warp" to partyWarp,
+                "coords" to coords, "boop" to boop, "kick" to kick, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "tps" to tps, "warp" to partyWarp,
                 "allinvite" to partyAllInvite, "pt" to partyTransfer, "m?" to queInstance, "f?" to queInstance, "t?" to queInstance, "time" to time,
                 "demote" to partyDemote, "promote" to partyPromote, "reinvite" to reinvite, "kickoffline" to kickOffline
             )
-            ChatChannel.GUILD -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "racism" to racism, "ping" to ping, "tps" to tps, "time" to time)
-            ChatChannel.PRIVATE -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "racism" to racism, "ping" to ping, "tps" to tps, "invite" to invite, "reinvite" to reinvite, "time" to time)
-            ChatChannel.COOP -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "racism" to racism, "ping" to ping, "tps" to tps, "time" to time)
+            ChatChannel.GUILD -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "ping" to ping, "tps" to tps, "time" to time)
+            ChatChannel.PRIVATE -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "ping" to ping, "tps" to tps, "invite" to invite, "reinvite" to reinvite, "time" to time)
+            ChatChannel.COOP -> mapOf("coords" to coords, "boop" to boop, "cf" to coinFlip, "8ball" to eightBall, "dice" to dice, "ping" to ping, "tps" to tps, "time" to time)
         }
 
         val words = message.drop(1).split(" ").map { it.lowercase() }
@@ -161,7 +159,6 @@ object ChatCommands : Module(
             "cf" -> if (coinFlip) channelMessage(if (Math.random() < 0.5) "heads" else "tails", name, channel)
             "8ball" -> if (eightBall) channelMessage(responses.random(), name, channel)
             "dice" -> if (dice) channelMessage((1..6).random(), name, channel)
-            "racism" -> if (racism) channelMessage("$name is ${Random.nextInt(1, 101)}% racist. Racism is not allowed!", name, channel)
             "ping" -> if (ping) channelMessage("Current Ping: ${ServerUtils.currentPing}ms", name, channel)
             "tps" -> if (tps) channelMessage(ServerUtils.getTpsString(), name, channel)
             "fps" -> if (fps) channelMessage("Current FPS: ${mc.fps}", name, channel)

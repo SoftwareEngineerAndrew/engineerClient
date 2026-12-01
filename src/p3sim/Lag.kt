@@ -1,7 +1,5 @@
 package com.engineerclient.p3sim
 
-import com.engineerclient.dungeonpack.pack.runstate.LagTier
-import com.google.gson.JsonObject
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.random.Random
@@ -21,10 +19,7 @@ data class LagEvent(val gapMs: Double, val missedTicks: Int, val recoveredTicks:
     val lostTicks: Int get() = missedTicks - recoveredTicks
 }
 
-/**
- * The numbers the model is built from. [DEFAULTS] are the measured ones (they are also what the run-state pack carries; a loaded pack
- * overrides them through [fromPack]).
- */
+/** The numbers the model is built from; [DEFAULTS] are the measured ones. */
 class LagParams(
     /** Freezes of at least `gapMs`, per hour, ascending by gap (`freezes.exceedPerHour`). */
     val exceedPerHour: List<Pair<Double, Double>>,
@@ -58,25 +53,6 @@ class LagParams(
             recovery = listOf(5.6 to 0.0, 12.2 to 6.4, 38.6 to 9.9, 78.2 to 8.6),
             within5sFrac = 0.313, randomWithin5s = 0.167,
         )
-
-        /** [DEFAULTS] with whatever the loaded run-state pack's `lag` section carries (its raw JSON; missing parts keep the defaults). */
-        fun fromPack(lag: JsonObject?): LagParams {
-            val f = lag?.get("freezes")?.takeIf { it.isJsonObject }?.asJsonObject ?: return DEFAULTS
-            val exceed = f.get("exceedPerHour")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
-                val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                val g = o.num("gapMs") ?: return@mapNotNull null; val h = o.num("perHour") ?: return@mapNotNull null
-                g to h
-            }?.sortedBy { it.first }?.takeIf { it.size >= 2 } ?: DEFAULTS.exceedPerHour
-            val by = f.get("catchup")?.takeIf { it.isJsonObject }?.asJsonObject?.get("byGap")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
-                val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                val m = o.num("missedTicks") ?: return@mapNotNull null; val r = o.num("recoveredWithin5s") ?: return@mapNotNull null
-                m to r.coerceAtLeast(0.0)
-            }?.sortedBy { it.first }?.takeIf { it.isNotEmpty() } ?: DEFAULTS.recovery
-            val c = f.get("clustering")?.takeIf { it.isJsonObject }?.asJsonObject
-            return LagParams(exceed, by, c?.num("within5sFrac") ?: DEFAULTS.within5sFrac, c?.num("randomExpected") ?: DEFAULTS.randomWithin5s)
-        }
-
-        private fun JsonObject.num(k: String): Double? = get(k)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
     }
 }
 
@@ -192,22 +168,6 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     }
 }
 
-/** The preset a lag layer runs: the loss per minute from the pack's tier table when it is loaded, else the preset's own measured default. */
-object LagPresets {
-    /** Ticks lost per minute for [preset] (F7 tier of the run-state pack when given). */
-    fun lossPerMinute(preset: LagPreset, tiers: Map<String, LagTier>?): Double {
-        if (preset == LagPreset.OFF) return 0.0
-        val t = tiers?.get("F7") ?: return preset.lossPerMinute
-        return when (preset) {
-            LagPreset.GOOD -> t.good
-            LagPreset.TYPICAL -> t.typical
-            LagPreset.BAD -> t.bad
-            LagPreset.HIGH_SLOT -> t.slotOver200 ?: preset.lossPerMinute
-            LagPreset.OFF -> 0.0
-        }
-    }
-}
-
 /**
  * The catch-up burst's pacing, pure: after a freeze the server runs the recovered ticks faster than 20 a second, at [rate] times the tick
  * rate (UNMEASURED: the data has the recovered count, not the speed; default [DEFAULT_RATE]). [sleepMs] is how long to wait after a tick
@@ -227,10 +187,7 @@ object LagBurst {
     fun ticksFor(recovered: Int, rate: Double): Int = if (rate <= 1.0001) recovered else Math.ceil(recovered * rate / (rate - 1.0)).toInt()
 }
 
-/**
- * The lag presets: net ticks lost per minute. The numbers here are the measured defaults; the run-state pack's
- * `lag.tiers` overrides them when it is loaded. [OFF] is no lag layer at all.
- */
+// net ticks lost per minute, measured; OFF is no lag layer at all
 enum class LagPreset(val label: String, val lossPerMinute: Double) {
     OFF("Off", 0.0), GOOD("Good", 14.5), TYPICAL("Typical", 30.3), BAD("Bad", 56.6),
     /** An instance slot above 200: 1.8 times the typical loss. */

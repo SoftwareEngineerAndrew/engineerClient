@@ -56,6 +56,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.io.File
 import java.util.IdentityHashMap
+import java.util.concurrent.Executors
 
 /**
  * Boxes that group a room's starred mobs, made on undonecoffee.com/brroles and pulled from there.
@@ -130,10 +131,13 @@ object BrWaypoints2 : Module(
         /** Written to the file. A box placed before ADM has worked out its room waits to be. */
         var saved = false
 
-        fun aabb() = AABB(c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble())
+        val bb = AABB(c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble())
+        val top = Vec3((bb.minX + bb.maxX) / 2, bb.maxY + 0.6, (bb.minZ + bb.maxZ) / 2)
     }
 
     private val boxes = mutableListOf<Box>()
+    // bumped whenever boxes changes; mobs' claims are kept until it does
+    private var boxesVer = 0L
 
     /**
      * Every room's boxes, by room name, as their lowest and highest block in the room's own
@@ -154,14 +158,16 @@ object BrWaypoints2 : Module(
         var dead = false
         /** The tick its name tag went, if it has — the same tick as the mob means it died. */
         var tagGoneAt: Int? = null
-        /** Its box ([claimOf]), and the [boxesSig] it was worked out under. */
+        /** Its box ([claimOf]), and the [boxesVer] it was worked out under. */
         var claim: Box? = null
-        var claimSig = 0L
-        var claimed = false
+        var claimVer = -1L
+        // flat on the floor, lifted a hair so it does not flicker into the block
+        val marker = AABB(x - 0.5, y + 0.02, z - 0.5, x + 0.5, y + 0.02, z + 0.5)
     }
 
     private val mobs = mutableListOf<Mob>()
     private val byId = HashMap<Int, Mob>()
+    private val byTag = HashMap<Int, Mob>()
     private var ticks = 0
 
     // ADM's Highlight: which name tags are starred mobs, and how a tag finds its mob.
@@ -187,12 +193,11 @@ object BrWaypoints2 : Module(
 
     init {
         on<LevelEvent.Load> {
-            pull()
-            BrRoles.pull()
             BrRoles.newRun(dungeonOver = wasInDungeon)
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
-            boxes.clear(); loadedRooms.clear(); mobs.clear(); byId.clear(); starredTag.clear(); transforms.clear()
+            boxes.clear(); boxesVer++; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
+            shapes = emptyList(); markers = emptyList()
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null
             beforeFairy = null; witherSeen = false
         }
@@ -219,6 +224,7 @@ object BrWaypoints2 : Module(
             BrRoles.dropBottom = dropBottom
             wandUser?.tick()
             if (!DungeonUtils.inDungeons) return@on
+            if (!wasInDungeon) { pull(); BrRoles.pull() }
             wasInDungeon = true
             ticks++
             if (barriers.size >= DoorBlocks.DOOR_BLOCKS) for (d in DoorBlocks.doors(barriers)) doorFalling(tileRoom(d.a), tileRoom(d.b), d)
@@ -232,38 +238,54 @@ object BrWaypoints2 : Module(
             loadRooms()
             if (DungeonUtils.inClear) findStarred()
             watchDeaths()
+            rebuild()
         }
 
         on<RenderExtractEvent> {
             if (!DungeonUtils.inDungeons) return@on
-
-            for ((box, colour, label, next, done) in drawn()) {
-                val bb = box.aabb()
-                // Done (Recolor Done Boxes): a whole box in Done Color, number greyed, never "next".
-                if (done && recolorDone) {
-                    drawFilledBox(bb, doneColor.withAlpha(opacity), depth = false)
-                    drawWireFrameBox(bb, doneColor, depth = false)
-                    drawText("§7" + label.replace(CONTROL_CODES, ""), Vec3((bb.minX + bb.maxX) / 2, bb.maxY + 0.6, (bb.minZ + bb.maxZ) / 2), 1.5f, false)
-                    continue
-                }
-                // Seen through walls; the faces faint enough to walk through without noticing, the
-                // next one of yours to kill filled in more.
-                drawFilledBox(bb, colour.withAlpha(if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), depth = false)
-                drawWireFrameBox(bb, colour, depth = false)
-                drawText(label, Vec3((bb.minX + bb.maxX) / 2, bb.maxY + 0.6, (bb.minZ + bb.maxZ) / 2), 1.5f, false)
+            // seen through walls
+            for (sh in shapes) {
+                drawFilledBox(sh.box.bb, sh.fill, depth = false)
+                drawWireFrameBox(sh.box.bb, sh.line, depth = false)
+                drawText(sh.label, sh.box.top, 1.5f, false)
             }
-
-            if (spawnMarkers) {
-                val colour = (Highlight.settings["Highlight color"] as? ColorSetting)?.value ?: Colors.WHITE
-                val style = (Highlight.settings["Render Style"] as? SelectorSetting<*>)?.value as? BoxStyle ?: BoxStyle.OUTLINE
-                val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
-                for (mob in mobs) {
-                    if (mob.room in done) continue
-                    // Flat on the floor, lifted a hair so it does not flicker into the block.
-                    val y = mob.y + 0.02
-                    drawStyledBox(AABB(mob.x - 0.5, y, mob.z - 0.5, mob.x + 0.5, y, mob.z + 0.5), colour, style, true)
-                }
+            if (markers.isNotEmpty()) {
+                val colour = hlColour?.value ?: Colors.WHITE
+                val style = hlStyle?.value as? BoxStyle ?: BoxStyle.OUTLINE
+                for (bb in markers) drawStyledBox(bb, colour, style, true)
             }
+        }
+    }
+
+    private class Shape(val box: Box, val fill: Color, val line: Color, val label: String)
+
+    // what a frame draws, worked out once a tick by rebuild
+    private var shapes: List<Shape> = emptyList()
+    private var markers: List<AABB> = emptyList()
+
+    private val hlColour by lazy { Highlight.settings["Highlight color"] as? ColorSetting }
+    private val hlStyle by lazy { Highlight.settings["Render Style"] as? SelectorSetting<*> }
+
+    private val greyed = HashMap<String, String>()
+    private val fills = HashMap<Long, Color>()
+
+    private fun fill(c: Color, a: Float): Color {
+        if (fills.size > 64) fills.clear()
+        return fills.getOrPut((c.rgba.toLong() shl 32) or (a.toRawBits().toLong() and 0xffffffffL)) { c.withAlpha(a) }
+    }
+
+    private fun rebuild() {
+        val out = ArrayList<Shape>()
+        for ((box, colour, label, next, done) in drawn()) {
+            // Done (Recolor Done Boxes): a whole box in Done Color, number greyed, never "next".
+            out += if (done && recolorDone) Shape(box, fill(doneColor, opacity), doneColor, greyed.getOrPut(label) { "§7" + label.replace(CONTROL_CODES, "") })
+            // the faces faint enough to walk through, the next one of yours to kill filled in more
+            else Shape(box, fill(colour, if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), colour, label)
+        }
+        shapes = out
+        markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
+            val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
+            mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }
         }
     }
 
@@ -289,6 +311,9 @@ object BrWaypoints2 : Module(
         val level = mc.level ?: return
         for (tag in level.entitiesForRendering()) {
             if (tag !is ArmorStand || !tag.isAlive) continue
+            // already over a mob in view: nothing new to find
+            val bound = byTag[tag.id]
+            if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) continue
             if (!starredTag[tag, tag.name]) continue
             val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: continue
             val known = byId[mob.id]
@@ -296,11 +321,13 @@ object BrWaypoints2 : Module(
                 // Back in view: Hypixel keeps a mob's id when it comes back into range.
                 if (known.entity == null && !known.dead) known.entity = mob
                 if (known.tag !== tag) { known.tag = tag; known.tagGoneAt = null }
+                byTag[tag.id] = known
                 continue
             }
             val m = Mob(mob.boundingBox, mob.x, mob.y, mob.z, roomAt(mob.x, mob.z)?.name, mob, tag)
             mobs += m
             byId[mob.id] = m
+            byTag[tag.id] = m
         }
     }
 
@@ -338,10 +365,9 @@ object BrWaypoints2 : Module(
      */
     private fun shown(): List<Box> {
         val rooms = shownRooms()
-        val sig = boxesSig()
         val claimed = HashSet<Box>(); val alive = HashSet<Box>()
         for (mob in mobs) {
-            val box = cachedClaim(mob, sig) ?: continue
+            val box = cachedClaim(mob) ?: continue
             claimed += box
             if (!mob.dead) alive += box
         }
@@ -687,19 +713,9 @@ object BrWaypoints2 : Module(
     private fun tileRoom(t: Pair<Int, Int>): DungeonRoom? =
         if (t.first !in 0..5 || t.second !in 0..5) null else DungeonScan.tiles[t.first + t.second * 6].room
 
-    /**
-     * The boxes as they are: their count, which ones, and their corners. A mob's box depends only on
-     * where it spawned and on these, so it's worked out again only when they change (every mob
-     * against every box each frame is a noticeable share of render time in a dungeon).
-     */
-    private fun boxesSig(): Long {
-        var h = boxes.size.toLong()
-        for (b in boxes) h = h * 31 + System.identityHashCode(b) * 17L + b.c.contentHashCode()
-        return h
-    }
-
-    private fun cachedClaim(mob: Mob, sig: Long): Box? {
-        if (!mob.claimed || mob.claimSig != sig) { mob.claim = claimOf(mob); mob.claimSig = sig; mob.claimed = true }
+    // a mob's box depends only on where it spawned and on the boxes
+    private fun cachedClaim(mob: Mob): Box? {
+        if (mob.claimVer != boxesVer) { mob.claim = claimOf(mob); mob.claimVer = boxesVer }
         return mob.claim
     }
 
@@ -711,12 +727,12 @@ object BrWaypoints2 : Module(
         var best: Box? = null
         var most = 0.0
         for (box in boxes) {
-            val o = overlap(mob.spawn, box.aabb())
+            val o = overlap(mob.spawn, box.bb)
             if (o > most) { most = o; best = box }
         }
         if (best != null || mob.room == null) return best
-        return boxes.filter { it.room == mob.room && gap(mob.spawn, it.aabb()) <= CLAIM_REACH * CLAIM_REACH }
-            .minByOrNull { gap(mob.spawn, it.aabb()) }
+        return boxes.filter { it.room == mob.room && gap(mob.spawn, it.bb) <= CLAIM_REACH * CLAIM_REACH }
+            .minByOrNull { gap(mob.spawn, it.bb) }
     }
 
     /** How far apart two boxes are at their closest; 0 if they touch. */
@@ -810,7 +826,25 @@ object BrWaypoints2 : Module(
      * again if ADM later changes its mind about the room. Boxes placed before the room was worked
      * out are kept where they are and saved now.
      */
+    private var roomsSig = 0L
+
+    // everything loadRooms reads of DungeonScan's rooms
+    private fun roomsKey(): Long {
+        var h = 1L + DungeonScan.rooms.size
+        for (r in DungeonScan.rooms) {
+            h = h * 1_000_003 + System.identityHashCode(r)
+            h = h * 1_000_003 + System.identityHashCode(r.data)
+            h = h * 1_000_003 + (r.rotation?.ordinal ?: -1)
+            h = h * 1_000_003 + (r.clayPos?.hashCode() ?: 0)
+            h = h * 1_000_003 + r.tiles.size
+        }
+        return h
+    }
+
     private fun loadRooms() {
+        val key = roomsKey()
+        if (key == roomsSig) return
+        roomsSig = key
         placedNow.clear()
         for (r in DungeonScan.rooms) {
             val n = r.name ?: continue
@@ -824,6 +858,7 @@ object BrWaypoints2 : Module(
             val t = transform(room)
             if (loadedRooms[name] == t) continue
             boxes.removeAll { it.room == name && it.saved }
+            boxesVer++
             for (r in saved[name].orEmpty().sortedBy { it.getOrElse(6) { 0 } }) {
                 val a = room.getRealCoords(BlockPos(r[0], r[1], r[2]))
                 val b = room.getRealCoords(BlockPos(r[3], r[4], r[5]))
@@ -897,11 +932,17 @@ object BrWaypoints2 : Module(
         }
     }
 
+    private val io = Executors.newSingleThreadExecutor { Thread(it, "brboxes-write").apply { isDaemon = true } }
+
     private fun write() {
-        runCatching {
-            file.parentFile.mkdirs()
-            file.writeText(gson.toJson(saved))
-        }.onFailure { EngineerClient.msg("§cCould not save BR Roles boxes: ${it.message}") }
+        val f = file
+        val copy = LinkedHashMap(saved)
+        io.execute {
+            runCatching {
+                f.parentFile.mkdirs()
+                f.writeText(gson.toJson(copy))
+            }.onFailure { e -> mc.execute { EngineerClient.msg("§cCould not save BR Roles boxes: ${e.message}") } }
+        }
     }
 
     // --- the site's copy (undonecoffee.com/brroles) -----------------------------------------------
@@ -909,30 +950,45 @@ object BrWaypoints2 : Module(
     /** The site's copy this file last matched: its updatedAt, from a pull. */
     private var siteVersion = 0L
 
+    private var pulledAt = 0L
+    private const val PULL_EVERY = 5 * 60_000L
+
     /**
      * Takes the site's copy (boxes are only edited there), kept in this file for when the site can't
-     * be reached. Boxes edited on the site show up here from the next world load.
+     * be reached. Pulled on entering a dungeon, at most every few minutes; read off the game thread.
      */
     private fun pull() {
+        val now = System.currentTimeMillis()
+        if (pulledAt != 0L && now - pulledAt < PULL_EVERY) return
+        pulledAt = now
         EngineerClient.logger.info("[ec] brboxes: pulling")
-        BoxSync.pull { body -> mc.execute { adopt(body) } }
+        BoxSync.pull { body -> parse(body)?.let { (at, rooms) -> mc.execute { adopt(at, rooms) } } }
     }
 
-    private fun adopt(body: String) {
+    private fun parse(body: String): Pair<Long, MutableMap<String, MutableList<IntArray>>?>? {
         val log = EngineerClient.logger
-        val site = runCatching { JsonParser.parseString(body).asJsonObject }.onFailure { log.info("[ec] brboxes: not JSON: ${it.message}") }.getOrNull() ?: return
+        val site = runCatching { JsonParser.parseString(body).asJsonObject }.onFailure { log.info("[ec] brboxes: not JSON: ${it.message}") }.getOrNull() ?: return null
         val at = runCatching { site["updatedAt"]?.asLong }.getOrNull() ?: 0L
+        val rooms = if (at == 0L) null else runCatching { siteBoxes(rooms(site["rooms"])) }.onFailure { log.info("[ec] brboxes: rooms unreadable: $it") }.getOrNull()
+        return at to rooms
+    }
+
+    private fun adopt(at: Long, rooms: MutableMap<String, MutableList<IntArray>>?) {
+        val log = EngineerClient.logger
         if (at != 0L && at <= siteVersion) return log.info("[ec] brboxes: already have $at")
         savedFile.value // load this file's boxes before its age is compared with the site's
         if (at == 0L) return log.info("[ec] brboxes: the site's copy has no date")
-        val rooms = runCatching { siteBoxes(rooms(site["rooms"])) }.onFailure { log.info("[ec] brboxes: rooms unreadable: $it") }.getOrNull() ?: return
+        rooms ?: return
         log.info("[ec] brboxes: took the site's ${rooms.size} rooms, ${rooms.values.sumOf { it.size }} boxes")
         siteVersion = at
         saved.clear(); saved.putAll(rooms)
-        runCatching { file.parentFile.mkdirs(); file.writeText(gson.toJson(saved)); file.setLastModified(at) }
+        val f = file
+        io.execute { runCatching { f.parentFile.mkdirs(); f.writeText(gson.toJson(rooms)); f.setLastModified(at) } }
         // Put the boxes back from the new copy; ones placed here and not saved yet stay.
         boxes.removeAll { it.saved }
+        boxesVer++
         loadedRooms.clear()
+        roomsSig = 0L
     }
 
     /**

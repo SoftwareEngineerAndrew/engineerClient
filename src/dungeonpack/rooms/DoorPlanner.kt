@@ -2,7 +2,7 @@ package com.engineerclient.dungeonpack.rooms
 
 import com.engineerclient.dungeonpack.pack.doors.DoorPack
 import com.engineerclient.dungeonpack.pack.doors.PatchCell
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
+import com.engineerclient.dungeonpack.pack.DoorKind
 import com.engineerclient.dungeonpack.pack.rooms.Placement
 import com.engineerclient.dungeonpack.pack.rooms.RoomDesign
 import com.engineerclient.dungeonpack.pack.rooms.RoomVolume

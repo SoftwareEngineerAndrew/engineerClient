@@ -79,6 +79,12 @@ object DungeonQueue : Module(
     private val TIME_PART = Regex("""(\d+)([hms])""")
     private val SECONDS = Regex("""(\d{1,3})\s*s(?:ec|econds?)?\b""")
     private val PB_TIME = Regex("""^\s*(\d{1,2}):([0-5]\d)\s*$""")
+    private val QUEUED = Regex("^You are already queued(?: for (?:this|that) instance)?[.!]?$")
+    private val COOLDOWNS = listOf(
+        Regex("^Command Failed: This command is on cooldown! Try again in about a second!$"),
+        Regex("^(?:You (?:must|need to|have to) wait|Please wait) .*\\b(?:instance|queue|dungeon|join)\\w*\\b.*[.!]$"),
+        Regex("^You (?:can't|cannot) (?:join|queue|start) .*\\b(?:instance|dungeon)\\b.*(?:so soon|again|cooldown).*[.!]$"),
+    )
 
     private val timeoutExeceptionRegex = Regex("^Exception Connecting:ReadTimeoutException : null$")
     private const val KICKED_INSTANCE = "You are no longer allowed to access this instance!"
@@ -138,7 +144,7 @@ object DungeonQueue : Module(
             if (message.contains(" Catacombs, ") && instanceRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 30_000L
             else if (endTime <= System.currentTimeMillis() && message.startsWith("Sending to server ") && warpRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 4_000L
             when {
-                announceKick && (kicked || message.matches(timeoutExeceptionRegex)) -> sendCommand("pc I was kicked!")
+                announceKick && (kicked || message.matches(timeoutExeceptionRegex)) -> if (PartyUtils.isInParty) sendCommand("pc I was kicked!")
                 autoRequeue && message.matches(extraStatsRegex) -> {
                     if (!disableRequeue.also { disableRequeue = false }) {
                         if (onAlpha()) { if (canRequeue()) sendCommand("instancerequeue") }
@@ -150,7 +156,7 @@ object DungeonQueue : Module(
             }
             if (!soloClear) return@on
             if (message == MORT) startedAt = System.currentTimeMillis()
-            else if (command != null) onReply(message.lowercase())
+            else if (command != null) onReply(message)
         }
 
         on<TickEvent.End> {
@@ -186,8 +192,13 @@ object DungeonQueue : Module(
     private fun soloSeven() = DungeonUtils.inDungeons && DungeonUtils.dungeonTeammates.size == 1 &&
         (DungeonUtils.floor == Floor.F7 || DungeonUtils.floor == Floor.M7)
 
-    private fun joinCommand() =
-        if (DungeonUtils.floor?.isMM == true) "joininstance master_catacombs_floor_seven" else "joininstance catacombs_floor_seven"
+    private val floorWords = arrayOf("one", "two", "three", "four", "five", "six", "seven")
+
+    private fun joinCommand(): String? {
+        val floor = DungeonUtils.floor ?: return null
+        if (floor == Floor.E) return "joininstance catacombs_entrance"
+        return "joininstance ${if (floor.isMM) "master_" else ""}catacombs_floor_${floorWords[floor.floorNumber - 1]}"
+    }
 
     private fun puzzles() = maxOf(DungeonUtils.puzzleCount, DungeonUtils.puzzles.size)
 
@@ -237,7 +248,7 @@ object DungeonQueue : Module(
         showTitle("&c$reason", 2.0)
         sound.play()
         if (!autoSend) { say("§c$reason"); return }
-        val cmd = joinCommand()
+        val cmd = joinCommand() ?: return
         say("§c$reason§7, sending /$cmd")
         command = cmd; attempts = 1; retryAt = 0L
         sendCommand(cmd)
@@ -259,19 +270,20 @@ object DungeonQueue : Module(
 
     private fun manualRequeue() {
         if (!DungeonUtils.inDungeons) return
-        val cmd = joinCommand()
+        val cmd = joinCommand() ?: return
         say("§7Sending /$cmd")
         sendCommand(cmd)
     }
 
     private fun onReply(msg: String) {
         if (command == null) return
-        if (msg.contains("you are already queued") || msg.contains("already queued for this instance")) {
+        // player lines always carry "name: ", Hypixel's own replies never do
+        if (msg.contains(": ") && !msg.startsWith("Command Failed: ")) return
+        if (QUEUED.matches(msg)) {
             command = null; retryAt = 0L
             return
         }
-        if (!(msg.contains("instance") || msg.contains("queue"))) return
-        if (!(msg.contains("cooldown") || msg.contains("wait") || msg.contains("again"))) return
+        if (COOLDOWNS.none { it.matches(msg) }) return
         if (attempts > maxRetries) {
             say("§cGave up after $attempts tries")
             command = null; retryAt = 0L

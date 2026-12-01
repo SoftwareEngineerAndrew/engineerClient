@@ -57,7 +57,7 @@ object InvincibilityTimer : Module(
     }
     init { hud.leftAlign = true }
 
-    private val showOnlyInBoss by BooleanSetting("Show In Boss", false, desc = "Only shows invincibility timers during dungeon boss fights.")
+    private val showOnlyInBoss by BooleanSetting("Only In Boss", false, desc = "Shows the timers only in the boss fight.")
     private val showWhen by SelectorSetting("Show", ShowWhen.ALWAYS, "Controls when invincibility items are shown.")
     private val equippedMaskColor by ColorSetting("Equipped Mask", Colors.MINECRAFT_DARK_PURPLE, desc = "Color of the equipped mask in the HUD. (Bonzo/Spirit)")
 

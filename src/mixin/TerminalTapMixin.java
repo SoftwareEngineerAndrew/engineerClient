@@ -1,5 +1,6 @@
 package com.engineerclient.mixin;
 
+import com.engineerclient.dungeon.F7Boss;
 import com.engineerclient.terminals.ClickLimit;
 import com.engineerclient.practice.TermInfo;
 import io.netty.channel.ChannelHandlerContext;
@@ -16,8 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Several dungeon mods inject into {@code channelRead0} to
  * rewrite or drop system chat — terminal-completion lines in particular — and whichever runs first
  * and cancels hides the packet from everyone after it. Priority 1 puts this callback ahead of all
- * of them. It only reads; it never cancels or modifies, so it cannot affect what they do. Term Info
- * reads its terminal-section chat here, and Click Limit the plings, completion lines and server ticks.
+ * of them. It only reads; it never cancels or modifies, so it cannot affect what they do. F7Boss
+ * reads the boss and terminal-section chat here, Term Info terminal windows, and Click Limit the plings, completion lines and server ticks.
  */
 @Mixin(value = Connection.class, priority = 1)
 public class TerminalTapMixin {
@@ -27,6 +28,7 @@ public class TerminalTapMixin {
         at = @At("HEAD")
     )
     private void ec$terminalTap(ChannelHandlerContext ctx, Packet<?> packet, CallbackInfo ci) {
+        F7Boss.tap(packet);
         TermInfo.tap(packet);
         ClickLimit.tap(packet);
     }

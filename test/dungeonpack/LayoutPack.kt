@@ -13,17 +13,6 @@ import java.nio.file.Path
  * Filled by the skeleton, owned by the layout work item afterwards.
  */
 
-/** FORMAT-layouts 6.1: the final door kind. `FAIRY` is the free wither door into the Fairy room (no key, no chat line). */
-enum class DoorKind {
-    NONE, NORMAL, WITHER, BLOOD, ENTRANCE, FAIRY, UNKNOWN;
-
-    /** A doorway exists (kind is not `none` and not `unknown`). */
-    val connected: Boolean get() = this != NONE && this != UNKNOWN
-
-    companion object {
-        fun fromWord(w: String?): DoorKind = entries.firstOrNull { it.name.equals(w, ignoreCase = true) } ?: UNKNOWN
-    }
-}
 
 /**
  * One room of a recorded layout (FORMAT-layouts 5.1). `design` null means the family has several builds and nothing
@@ -144,6 +133,7 @@ class LayoutPack internal constructor(
     }
 
     companion object {
+        const val FILE = "layouts.json.gz"
         const val FORMAT = "ads-layouts"
         const val SUPPORTED_VERSION = 1
 
@@ -159,17 +149,17 @@ class LayoutPack internal constructor(
 
         /** [load] from a resolved [PackSource] (the jar's copy or the override folder's). */
         fun load(source: PackSource, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? {
-            val path = source.file(PackFiles.LAYOUTS)
-            if (path == null) { report.error("The layout pool ${PackFiles.LAYOUTS} is missing from ${source.missingFrom}."); return null }
+            val path = source.file(FILE)
+            if (path == null) { report.error("The layout pool ${FILE} is missing from ${source.missingFrom}."); return null }
             val root = try { Files.newInputStream(path).use { readGzipJson(it) } } catch (e: Exception) {
-                report.error("The layout pool ${PackFiles.LAYOUTS} is unreadable${source.note(PackFiles.LAYOUTS)}: ${e.message}"); return null
+                report.error("The layout pool ${FILE} is unreadable${source.note(FILE)}: ${e.message}"); return null
             }
             return fromJson(root, roomPack, report)
         }
 
         /** Builds the pool from a parsed file (tests, tools). */
         fun fromJson(root: JsonObject, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? {
-            if (!checkHeader(root, FORMAT, SUPPORTED_VERSION, PackFiles.LAYOUTS, report)) return null
+            if (!checkHeader(root, FORMAT, SUPPORTED_VERSION, FILE, report)) return null
             val rv = root.int("roomsPackVersion")
             if (rv != null && roomPack != null && rv != roomPack.version) {
                 report.warn("The layout pool was made for room library version $rv but version ${roomPack.version} is loaded. Layouts may not match their rooms.")

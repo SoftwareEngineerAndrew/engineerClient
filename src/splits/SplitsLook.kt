@@ -323,9 +323,18 @@ object SplitsLook {
         val id = SubSplitGrades.MAIN_SPLITS[strip(name)] ?: return null
         val floor = if (master) "M7" else "F7"
         val value = SubSplitGrades.value(id, ms, ticks)
-        DungeonSplits.recordBest(floor, id, value, over)
         return SubSplitGrades.colour(id, value, over, DungeonSplits.bestOf(floor, id), floor, "")
             .takeIf { it.isNotEmpty() }
+    }
+
+    // Each tick, so a best is kept whether the HUD is drawn or not.
+    fun recordBests() {
+        val (place, master) = place()
+        if (place != EngineerLook.Place.FLOOR7) return
+        EngineerLook.lines(rows(), options(), place, master, null, { name, ms, ticks, over ->
+            SubSplitGrades.MAIN_SPLITS[strip(name)]?.let { DungeonSplits.recordBest(if (master) "M7" else "F7", it, SubSplitGrades.value(it, ms, ticks), over) }
+            null
+        })
     }
 
     private fun rows(): List<EngineerLook.Row> =

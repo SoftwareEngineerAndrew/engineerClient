@@ -1,5 +1,14 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.dungeon.F7Boss.MAXOR_START
+import com.engineerclient.dungeon.F7Boss.STORM_START
+import com.engineerclient.dungeon.F7Boss.STORM_ENRAGED
+import com.engineerclient.dungeon.F7Boss.STORM_DEAD
+import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
+import com.engineerclient.dungeon.F7Boss.STORM_CRUSHED
+import com.engineerclient.dungeon.F7Boss.GOLDOR_START
+import com.engineerclient.dungeon.F7Boss.CORE_OPEN
+import com.engineerclient.dungeon.F7Boss.NECRON_START
 import com.engineerclient.DeadPlayers
 import com.engineerclient.EngineerClient
 import com.engineerclient.misc.Witherborn
@@ -12,7 +21,6 @@ import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.HudElement
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
-import com.adm.events.BlockUpdateEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
@@ -38,7 +46,6 @@ import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.boss.wither.WitherBoss
-import net.minecraft.world.level.block.Blocks
 import java.util.Locale
 
 /**
@@ -194,18 +201,6 @@ object TickTimers : Module(
 
     private const val WATCHER = "[BOSS] The Watcher: "
     private const val WATCHER_DONE = "[BOSS] The Watcher: You have proven yourself. You may pass."
-    private const val MAXOR_START = "[BOSS] Maxor: WELL! WELL! WELL! LOOK WHO'S HERE!"
-    private const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
-    private const val STORM_ENRAGED = "⚠ Storm is enraged! ⚠"
-    private const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
-    private val STORM_LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
-    private val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
-    private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
-    private const val CORE_OPEN = "The Core entrance is opening!"
-    private val NECRON_START = setOf(
-        "[BOSS] Necron: You went further than any human before, congratulations.",
-        "[BOSS] Necron: Finally, I heard so much about you. The Eye likes you very much.",
-    )
     private const val FIRE_FREEZE_LINE = "[BOSS] The Professor: Oh? You found my Guardians' one weakness?"
 
     /** 1 Maxor, 2 Storm, 3 terminals, 4 after; 0 outside the boss. */
@@ -217,7 +212,7 @@ object TickTimers : Module(
     private var termStartLeft = TERM_START_TICKS
     private var stormHurt = false
 
-    private var serverTicks = 0
+    private val serverTicks get() = F7Boss.ticks
     /** Server tick the Clear Countdown reaches 0 on; null when it isn't showing. */
     private var bossAt: Int? = null
     private var bloodSeen = false
@@ -231,14 +226,11 @@ object TickTimers : Module(
     private var crystalsAt: Int? = null
     private var lastHit = Int.MIN_VALUE / 2
     private var maxorHealth = 0f
-    /** A tick early, to line up with the crush checks. */
-    private var stormStart: Int? = null
+    private val stormStart get() = F7Boss.stormStart
     private var stormDiedTicks = 0
     private var stormShownUntil = 0
     private var lightningAt: Int? = null
     private var crushes = 0
-    /** When Purple's pillar last stepped down. */
-    private var purpleStepAt: Int? = null
     private var necronDpsAt: Int? = null
     private var gigaAt: Int? = null
     private var tacReturnAt: Int? = null
@@ -313,7 +305,7 @@ object TickTimers : Module(
         if (crushes > 0 || stormDead) return emptyList()
         val check = checkFrom(light + PURPLE_AFTER_LIGHTNING) ?: return emptyList()
         val reads = listOf(check - PAD_LEAD - StormCrush.CHECK_PERIOD, check - PAD_LEAD)
-        if ((purpleStepAt ?: Int.MIN_VALUE) > reads[0]) return emptyList()
+        if ((F7Boss.lastStep(StormCrush.PILLARS[0]) ?: Int.MIN_VALUE) > reads[0]) return emptyList()
         return reads
     }
 
@@ -367,8 +359,8 @@ object TickTimers : Module(
             }
             message == STORM_START -> {
                 phase = 2; stormTicks = 0; stormDead = false
-                inMaxor = false; crystalsAt = null; stormStart = serverTicks - 1
-                lightningAt = null; crushes = 0; purpleStepAt = null
+                inMaxor = false; crystalsAt = null
+                lightningAt = null; crushes = 0
             }
             message == STORM_DEAD -> stormDead = true
             message == STORM_ENRAGED -> {
@@ -381,7 +373,7 @@ object TickTimers : Module(
             }
             message in STORM_LIGHTNING -> if (stormStart != null && lightningAt == null) lightningAt = serverTicks
             message in STORM_CRUSHED -> if (stormStart != null) crushes++
-            message == GOLDOR_START -> { phase = 3; goldorTicks = 0; stormStart = null }
+            message == GOLDOR_START -> { phase = 3; goldorTicks = 0 }
             message == CORE_OPEN -> { phase = 4; coreOpen = true }
             message in NECRON_START -> if (necronDpsAt == null) necronDpsAt = serverTicks + NECRON_DPS
             message == FIRE_FREEZE_LINE -> fireFreezeTime = FIRE_FREEZE
@@ -425,8 +417,7 @@ object TickTimers : Module(
         exitCoreUntil = serverTicks + EXIT_CORE_TEXT
     }
 
-    /** The inner chamber: the core and the space at its door (DungeonSplits' core box). */
-    private fun inCore(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
+    private fun inCore(x: Double, y: Double, z: Double) = F7Boss.inCore(x, y, z)
 
     /** The P3 Sim stopped or a practice started: the phase timers and Fire Freeze as if no boss line had come. */
     fun stopAll() {
@@ -442,9 +433,9 @@ object TickTimers : Module(
         tacReturnAt = null; tacUsedAt = 0L
         bossAt = null; bloodSeen = false; portalOpen = false; portalUntil = 0; coreOpen = false; exitCoreUntil = 0
         maxorMoveAt = null; inMaxor = false; crystalsAt = null; lastHit = Int.MIN_VALUE / 2; maxorHealth = 0f
-        stormStart = null; necronDpsAt = null; gigaAt = null
+        necronDpsAt = null; gigaAt = null
         stormDiedTicks = 0; stormShownUntil = 0
-        lightningAt = null; crushes = 0; purpleStepAt = null
+        lightningAt = null; crushes = 0
     }
 
     init {
@@ -455,7 +446,6 @@ object TickTimers : Module(
         on<MessageEvent.Chat> { chat(message) }
 
         on<TickEvent.Server> {
-            serverTicks++
             when (phase) {
                 1 -> maxorTicks++
                 2 -> if (!stormDead) stormTicks++
@@ -487,13 +477,6 @@ object TickTimers : Module(
             val n = text.string.noControlCodes.trim().toIntOrNull()?.takeIf { it in 1..6 } ?: return@onReceive
             gigaAt = serverTicks + (n - 1) * GIGA_STEP + GIGA_AFTER_ONE
             if (hideGigaTitle) it.cancel()
-        }
-
-        // Purple's pillar stepping down: its layers go through moving pistons (going back up, they don't).
-        on<BlockUpdateEvent> {
-            if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
-            val purple = StormCrush.PILLARS[0]
-            if (pos.x == purple.columnX && pos.z == purple.columnZ) purpleStepAt = serverTicks
         }
 
         on<LevelEvent.Load> { reset() }

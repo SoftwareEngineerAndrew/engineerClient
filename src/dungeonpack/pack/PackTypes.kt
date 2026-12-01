@@ -26,9 +26,21 @@ enum class Rot(val q: Int) {
     }
 }
 
+/** FORMAT-layouts 6.1: the final door kind. `FAIRY` is the free wither door into the Fairy room (no key, no chat line). */
+enum class DoorKind {
+    NONE, NORMAL, WITHER, BLOOD, ENTRANCE, FAIRY, UNKNOWN;
+
+    /** A doorway exists (kind is not `none` and not `unknown`). */
+    val connected: Boolean get() = this != NONE && this != UNKNOWN
+
+    companion object {
+        fun fromWord(w: String?): DoorKind = entries.firstOrNull { it.name.equals(w, ignoreCase = true) } ?: UNKNOWN
+    }
+}
+
 /**
  * What a loader has to say. Loaders never throw to their caller and never talk to the chat themselves (they run
- * off-thread and in unit tests): they put plain-English lines here, and [Packs] shows them to the player.
+ * off-thread and in unit tests): they put plain-English lines here, and the caller shows them to the player.
  */
 class PackReport {
     private val lines = ArrayList<Line>()
@@ -49,13 +61,11 @@ class PackReport {
 object PackFiles {
     const val ROOMS_INDEX = "rooms.index.json.gz"
     const val ROOMS_BLOCKS = "rooms.blocks.bin"
-    const val LAYOUTS = "layouts.json.gz"
     const val MOBS = "mobs.json.gz"
-    const val RUNSTATE = "runstate.json.gz"
     const val TRAPS = "traps.json"
 
-    /** The six files bundled in the jar (the room library is two files). A pack rebuild replaces exactly these (`tools/bundle-ads-packs.sh`). */
-    val BUNDLED: List<String> = listOf(ROOMS_INDEX, ROOMS_BLOCKS, LAYOUTS, MOBS, RUNSTATE, TRAPS)
+    /** The files bundled in the jar (the room library is two files). */
+    val BUNDLED: List<String> = listOf(ROOMS_INDEX, ROOMS_BLOCKS, MOBS, TRAPS)
 
     /** Where the bundled files sit inside the jar. */
     const val RESOURCE_ROOT = "assets/engineerclient/dungeonpack/packs"

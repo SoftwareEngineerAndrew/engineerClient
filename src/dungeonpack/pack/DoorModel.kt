@@ -1,6 +1,5 @@
 package com.engineerclient.dungeonpack.pack
 
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
 
 /**
  * What a door IS, as blocks: the single source for the layout module (which writes the closed doors while the chunks generate) and
@@ -22,7 +21,6 @@ object DoorModel {
     const val HALF = 1
     /** Blocks in one door body: 3 x 4 x 3. */
     const val BODY_SIZE = 36
-    /** The block a falling door holds for [com.engineerclient.dungeonpack.pack.runstate.DoorRules.barrierTicks] ticks. */
     const val FALLING_BLOCK = "minecraft:barrier"
     const val AIR = "minecraft:air"
 

@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Channel.class)
 public abstract class MonoSourceMixin implements Sounds.MonoSource {
@@ -35,6 +37,12 @@ public abstract class MonoSourceMixin implements Sounds.MonoSource {
         }
         original.call(src, param, AL10.AL_TRUE);
         Sounds.centre(source, ec$pos, ec$relative);
+    }
+
+    // OpenAL caps a source at AL_MAX_GAIN, 1 by default, so a volume boost above 100% needs it raised.
+    @Inject(method = "setVolume", at = @At("HEAD"))
+    private void ec$maxGain(float volume, CallbackInfo ci) {
+        AL10.alSourcef(source, AL10.AL_MAX_GAIN, Math.max(1f, volume));
     }
 
     @Override

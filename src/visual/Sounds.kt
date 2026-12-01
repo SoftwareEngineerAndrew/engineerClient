@@ -250,7 +250,7 @@ object Sounds : Module(
         val multiplier = volumes[id] ?: return gain
         // Balance Sounds is for what the server sends: alerts the client plays itself keep their volume.
         if (balanced[id] == multiplier && sound !in serverSounds) return gain
-        return if (multiplier != 1f) (gain * multiplier).coerceAtMost(1f) else gain
+        return if (multiplier != 1f) gain * multiplier else gain
     }
 
     @JvmField var fromServer = false

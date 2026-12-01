@@ -15,8 +15,6 @@ import net.minecraft.world.inventory.ContainerInput
 
 /** The terminal you have open, from its window's title to its close. */
 object TerminalUtils {
-    private val activated = Regex("^(.{1,16}) activated a terminal! \\((\\d)/(\\d)\\)$")
-
     @JvmStatic var currentTerm: TerminalHandler? = null
         private set
     var lastTermOpened: TerminalHandler? = null
@@ -53,9 +51,9 @@ object TerminalUtils {
         on<TickEvent.End> { currentTerm?.tick() }
         on<TickEvent.Server> { currentTerm?.let { it.ticksOpened++ } }
 
-        on<MessageEvent.Chat> {
-            val m = activated.find(message) ?: return@on
-            if (m.groupValues[1] == mc.player?.name?.string) lastTermOpened?.let { TerminalEvent.Solve(it).postAndCatch() }
+        on<P3Progress.Done> {
+            if (task.kind != P3Progress.Kind.Terminal || !task.activated || task.name != mc.player?.name?.string) return@on
+            lastTermOpened?.let { TerminalEvent.Solve(it).postAndCatch() }
         }
 
         // The simulator is a local screen: clicks on it never go to the server, and server slot updates belong to the inventory.

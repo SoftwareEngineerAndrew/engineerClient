@@ -72,16 +72,11 @@ object LcmMapInfo {
 
         val bonus = (if (stats.mimicKilled) 2 else 0) + (if (stats.princeKilled) 1 else 0) + bats.coerceAtMost(5) + crypts.coerceAtMost(5)
         val paul = if (DungeonUtils.isPaul) 10 else 0
-        val deathPenalty = (deaths * 2 - 1).coerceAtLeast(0)
+        val deathPenalty = DungeonUtils.deathPenalty(deaths)
         val needed = ceil(totalSecrets * factor * (40 - bonus - paul + deathPenalty) / 40f).toInt().coerceAtLeast(0)
 
-        val completed = DungeonListener.scoreRooms
-        val total = DungeonListener.roomTotal.takeIf { it != 0 } ?: 36
-        val secretScore = if (totalSecrets > 0) floor(found.toDouble() / (totalSecrets.toDouble() * factor) * 40.0).toInt().coerceIn(0, 40) else 0
-        val exploration = secretScore + floor(completed.toFloat() / total * 60f).coerceIn(0f, 60f).toInt()
-        val skillRooms = floor(completed.toFloat() / total * 80f).coerceIn(0f, 80f).toInt()
-        val puzzlePenalty = (stats.puzzleCount - completedPuzzles()) * 10
-        val score = exploration + (20 + skillRooms - puzzlePenalty - deathPenalty).coerceIn(20, 100) + 100 + bonus + paul
+        val score = DungeonUtils.calcScore(found, totalSecrets, factor, DungeonListener.scoreRooms, DungeonListener.roomTotal,
+            stats.puzzleCount - completedPuzzles(), deaths, bonus + paul)
 
         val teammates = DungeonListener.dungeonTeammates.size
         val batsPossible = if (teammates > 0) teammates.coerceAtMost(5) else 5

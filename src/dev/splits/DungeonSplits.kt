@@ -1,6 +1,7 @@
 package com.devgineerclient.splits
 
 import com.devgineerclient.DevgineerClient
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.misc.Witherborn
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -61,7 +62,7 @@ object DungeonSplits : Module(
     private val blood = BloodRunDetail()
     private val necronCue = NecronHitCue()
 
-    private var serverTicks = 0
+    private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
     /** One sub-split HUD: its name, the split whose window it covers, the colour of its name, and its HUD's and detail's defaults. */
@@ -167,6 +168,7 @@ object DungeonSplits : Module(
 
     /** Forgets the run (world load, or a P3 Sim restart). */
     private fun resetRun() {
+        saveTimes()
         bestsChecked.clear()
         tracker.reset(); subs.reset(); detail.reset(); boss.reset(); blood.reset(); card.reset(); necronCue.reset(); pinnedStorm = null
         goldorAt = null; goldorMoved = false; necronAt = null; necronId = null; necronDiedAt = null; goldorBar = null
@@ -178,13 +180,10 @@ object DungeonSplits : Module(
     private fun Stamp.minus(ticks: Int) = Stamp(realMs - ticks * 50L, tick - ticks)
 
     init {
-        on<LevelEvent.Load> {
-            resetRun()
-            serverTicks = 0
-        }
+        on<LevelEvent.Load> { resetRun() }
 
         // Odin's server tick: the server's own clock, which falls behind when it lags.
-        on<TickEvent.Server> { serverTicks++; subs.onServerTick() }
+        on<TickEvent.Server> { subs.onServerTick() }
 
         // Chat straight off the network, before any mod can hide it — chat cleaners drop exactly
         // the terminal and gate lines the splits are timed from.
@@ -195,6 +194,7 @@ object DungeonSplits : Module(
             DevgineerClient.mc.execute {
                 DevgineerClient.safely("splits chat") {
                     if (!DungeonUtils.inDungeons) return@safely
+                    if (SplitTracker.EXTRA_STATS.matches(text)) saveTimes()
                     if (text in MAXOR_LASER) { maxorCheck = at.tick + 20 to false; maxorCheckLine = at.tick }
                     else if (text == MAXOR_ENRAGED) { maxorCheck = at.tick + 20 to true; maxorCheckLine = at.tick }
                     tracker.onChat(text, at)
@@ -236,7 +236,7 @@ object DungeonSplits : Module(
             if (open(SplitTracker.TERMS) && pos.x == 110 && updated.block == Blocks.STONE_BUTTON &&
                 old.block == Blocks.STONE_BUTTON && updated.getValue(BlockStateProperties.POWERED)
             ) {
-                val face = pos.y in 120..123 && pos.z in 92..95
+                val face = com.engineerclient.devices.DevSimonSays.onBoard(pos)
                 if (face || (pos.y == 121 && pos.z == 91)) {
                     val who = nearestTeammate(110.5, pos.y + 0.5, pos.z + 0.5)
                     boss.onSimonPress(now(), who)
@@ -246,7 +246,7 @@ object DungeonSplits : Module(
 
         on<TickEvent.End> {
             if (!DungeonUtils.inDungeons) return@on
-            DevgineerClient.safely("split bests") { recordSplitBests() }
+            DevgineerClient.safely("split bests") { recordSplitBests(); recordStepBests() }
             if (barriers.size >= DoorBlocks.DOOR_BLOCKS) door(barriers) { at, a, b -> blood.onDoorStart(at, a, b) }
             if (cleared.size >= DoorBlocks.DOOR_BLOCKS) door(cleared) { at, a, b -> blood.onDoorDown(at, a, b) }
             barriers.clear(); cleared.clear()
@@ -393,8 +393,7 @@ object DungeonSplits : Module(
     /**
      * Every living teammate inside the core — the main way everyone-in is found: true, false (a
      * teammate you can see is outside), or null when someone is out of render distance and
-     * everyone you can see is in, which the box can't decide. The box reaches all the way down to
-     * the core's floor, since the fight is fought as low as y 64-90.
+     * everyone you can see is in, which the box can't decide.
      */
     private fun everyoneInCore(level: net.minecraft.client.multiplayer.ClientLevel): Boolean? {
         // The dead count as in: a ghost can be anywhere (DeadPlayers has them before the tab list does).
@@ -404,7 +403,7 @@ object DungeonSplits : Module(
         for (mate in alive) {
             val p = mate.entity ?: level.players().firstOrNull { it.name.string == mate.name }
             if (p == null) { unseen = true; continue }
-            if (!(p.x >= 39 && p.x < 71 && p.y < 155.5 && p.z >= 54 && p.z < 118)) return false
+            if (!F7Boss.inCore(p.x, p.y, p.z)) return false
         }
         // Everyone you can see is in, but not everyone can be seen: the box can't say.
         return if (unseen) null else true
@@ -720,7 +719,7 @@ object DungeonSplits : Module(
 
     /**
      * [window]'s boss steps, each graded on its own clock (SubSplitGrades): bands from typical
-     * F7 times, gold for a best, gray for a step that never varies. A new best is saved here. In Debug
+     * F7 times, gold for a best, gray for a step that never varies. In Debug
      * each step says how it ended: the line, timed wait or check that started the next.
      */
     private fun gradedSteps(window: String, split: Split, now: Stamp): List<Row> {
@@ -729,8 +728,7 @@ object DungeonSplits : Module(
         val ids = subs.idsForSplit(window)
         val floor = DungeonUtils.floor?.name
         val bests = bests(floor)
-        var newBest = false
-        val steps = boss.mapIndexed { i, st ->
+        return boss.mapIndexed { i, st ->
             val stop = st.stop ?: now
             val ms = stop.realMs - st.start.realMs
             val ticks = (stop.tick - st.start.tick).toLong()
@@ -739,15 +737,36 @@ object DungeonSplits : Module(
             val value = SubSplitGrades.value(id, ms, ticks, (stop.tick - split.start.tick).toLong())
             // A step ended by a moment further on (the ones between unseen) is not a real time.
             val finished = st.stop != null && !end.contains("never seen")
-            if (finished && floor != null && SubSplitGrades.canBeBest(id, value, floor) && value < (validBest(id, bests[id], floor) ?: Long.MAX_VALUE)) {
-                bests[id] = value; newBest = true
-            }
             val grade = SubSplitGrades.colour(id, value, finished, validBest(id, bests[id], floor), floor, st.label.take(2).replace('&', '§'))
             Row(st.label, st.start, ms, ticks, note = "ended by $end", grade = grade, real = SubSplitGrades.clock(id) == SubSplitGrades.Clock.REAL)
         }
-        if (newBest) saveBests(floor, bests)
-        return steps
     }
+
+    // On the tick, not in the HUD: a best counts whether or not its HUD is drawn.
+    private fun recordStepBests() {
+        val floor = DungeonUtils.floor?.name ?: return
+        if (!keepsTimes) return
+        val bests = bests(floor)
+        var changed = false
+        for (split in tracker.splits()) {
+            if (split.label == SplitTracker.OPEN) continue
+            val ends = subs.endSources(split.label)
+            val ids = subs.idsForSplit(split.label)
+            subs.forSplit(split.label).forEachIndexed { i, st ->
+                val stop = st.stop ?: return@forEachIndexed
+                if (ends.getOrElse(i) { "?" }.contains("never seen")) return@forEachIndexed
+                val id = ids.getOrElse(i) { "" }
+                val value = SubSplitGrades.value(id, stop.realMs - st.start.realMs, (stop.tick - st.start.tick).toLong(), (stop.tick - split.start.tick).toLong())
+                if (SubSplitGrades.canBeBest(id, value, floor) && value < (validBest(id, bests[id], floor) ?: Long.MAX_VALUE)) {
+                    bests[id] = value; changed = true
+                }
+            }
+        }
+        if (changed) saveBests(floor, bests)
+    }
+
+    // Not the P3 Sim or any singleplayer world (ADS sets the floor to F7): their earlier phases are targets, not times.
+    private val keepsTimes get() = !DevgineerClient.mc.hasSingleplayerServer() && !com.engineerclient.p3sim.P3Sim.inSim
 
     /**
      * The scorecard's row for a boss split: its total, graded like Odin's split (the best only read
@@ -808,8 +827,7 @@ object DungeonSplits : Module(
      */
     private fun recordSplitBests() {
         val floor = DungeonUtils.floor?.name?.takeIf { it == "F7" || it == "M7" } ?: return
-        // Not in P3 Sim (a singleplayer world): the phases before its start are filled from targets, not real times.
-        if (DevgineerClient.mc.hasSingleplayerServer()) return
+        if (!keepsTimes) return
         val splits = tracker.splits()
         splits.forEachIndexed { i, split ->
             val stop = split.stop ?: return@forEachIndexed
@@ -835,7 +853,7 @@ object DungeonSplits : Module(
 
     /** Records a finished [value] of [id] as the best on [floor] when it is one. */
     fun recordBest(floor: String, id: String, value: Long, finished: Boolean) {
-        if (!finished || !SubSplitGrades.canBeBest(id, value, floor)) return
+        if (!finished || !keepsTimes || !SubSplitGrades.canBeBest(id, value, floor)) return
         val bests = bests(floor)
         if (value < (validBest(id, bests[id], floor) ?: Long.MAX_VALUE)) { bests[id] = value; saveBests(floor, bests) }
     }
@@ -858,6 +876,15 @@ object DungeonSplits : Module(
     private fun saveBests(floor: String?, bests: Map<String, Long>) {
         val text = SubSplitGrades.formatBests(bests)
         ecBests(floor)?.let { it.value = text } ?: when (floor) { "F7" -> bestsF7 = text; "M7" -> bestsM7 = text; else -> return }
+        unsaved = true
+    }
+
+    private var unsaved = false
+
+    // At the run's end and on a world load, never in a frame.
+    private fun saveTimes() {
+        if (!unsaved) return
+        unsaved = false
         com.adm.features.ModuleManager.saveConfigurations()
     }
 

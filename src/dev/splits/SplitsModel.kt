@@ -1,5 +1,6 @@
 package com.devgineerclient.splits
 
+import com.engineerclient.dungeon.F7Boss
 import java.util.Locale
 
 /**
@@ -197,10 +198,10 @@ class SplitTracker {
             Phase(OPEN) { false },
             Phase(BLOOD) { it.startsWith("[BOSS] The Watcher: ") },
             Phase(PORTAL) { it == "[BOSS] The Watcher: You have proven yourself. You may pass." },
-            Phase(MAXOR) { it == "[BOSS] Maxor: WELL! WELL! WELL! LOOK WHO'S HERE!" },
-            Phase(STORM) { it == "[BOSS] Storm: Pathetic Maxor, just like expected." },
-            Phase(TERMS) { it == "[BOSS] Goldor: Who dares trespass into my domain?" },
-            Phase(GOLDOR) { it == "The Core entrance is opening!" },
+            Phase(MAXOR) { it == F7Boss.MAXOR_START },
+            Phase(STORM) { it == F7Boss.STORM_START },
+            Phase(TERMS) { it == F7Boss.GOLDOR_START },
+            Phase(GOLDOR) { it == F7Boss.CORE_OPEN },
             // Not "Finally, I heard so much about you.", which F7 never says: on F7 Necron's first
             // line is always this one.
             Phase(NECRON) { it == "[BOSS] Necron: You went further than any human before, congratulations." },

@@ -6,7 +6,6 @@ import com.engineerclient.p3sim.Station
 import com.engineerclient.party.TermProgress
 import com.engineerclient.pov.PoseShare
 import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
 import com.adm.events.core.on
 import com.adm.utils.Colors
 import com.adm.utils.playSoundSettings
@@ -25,8 +24,6 @@ object TermDoneWarning {
     const val KIND = 15
     private const val TERMINAL_DONE = 1
     const val MIMIC = 2
-    private val TERMINAL_LINE = Regex("^(\\w{1,16}) activated a terminal! \\(\\d/\\d\\)$")
-    private const val GOLDOR_LINE = "[BOSS] Goldor: Who dares trespass into my domain?"
 
     enum class Pick(private val label: String, val n: Int) {
         Off("Off", -1), Any("Any", 0), T1("T1", 1), T2("T2", 2), T3("T3", 3), T4("T4", 4), T5("T5", 5);
@@ -50,10 +47,10 @@ object TermDoneWarning {
 
     fun install() {
         PoseShare.onExtra(KIND) { sender, b -> EngineerClient.safely("term done") { heard(sender, b) } }
-        on<MessageEvent.Chat> {
-            if (message == GOLDOR_LINE) { done.clear(); return@on }
-            val name = TERMINAL_LINE.matchEntire(message)?.groupValues?.get(1) ?: return@on
-            if (!inP3()) return@on
+        on<P3Progress.Start> { done.clear() }
+        on<P3Progress.Done> {
+            if (task.kind != P3Progress.Kind.Terminal || !task.activated || !inP3()) return@on
+            val name = task.name
             if (name.equals(mc.user.name, ignoreCase = true)) {
                 val t = TermProgress.ownLastTerminal() ?: return@on
                 PoseShare.shareReliable(byteArrayOf(KIND.toByte(), TERMINAL_DONE.toByte(), t.toByte()))

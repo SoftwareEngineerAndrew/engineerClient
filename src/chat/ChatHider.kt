@@ -1,7 +1,7 @@
 package com.engineerclient.chat
 
 import com.engineerclient.EngineerClient
-import com.engineerclient.rotation.EcLog
+import com.engineerclient.debug.EcLog
 import net.minecraft.client.multiplayer.chat.GuiMessage
 import net.minecraft.network.chat.Component
 import com.google.gson.GsonBuilder

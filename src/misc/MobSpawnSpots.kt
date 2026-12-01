@@ -7,7 +7,6 @@ import com.engineerclient.dungeonpack.pack.BundledPacks
 import com.engineerclient.dungeonpack.pack.PackFiles
 import com.engineerclient.dungeonpack.pack.PackReport
 import com.engineerclient.dungeonpack.pack.PackSource
-import com.engineerclient.dungeonpack.pack.Packs
 import com.engineerclient.dungeonpack.pack.Rot
 import com.engineerclient.dungeonpack.pack.Tile
 import com.engineerclient.dungeonpack.pack.readGzipJson
@@ -30,8 +29,8 @@ internal object MobSpawnSpots {
     fun clear() { spots.clear(); placed.clear() }
 
     fun refresh() {
-        val rooms = KnownWorld.roomPack ?: Packs.current?.rooms ?: ownRooms
-        val mobs = Packs.current?.mobs ?: ownMobs
+        val rooms = KnownWorld.roomPack ?: ownRooms
+        val mobs = ownMobs
         if (rooms == null || mobs == null) return load()
         for (room in DungeonScan.rooms) runCatching { add(room, rooms, mobs) }
     }
@@ -70,7 +69,7 @@ internal object MobSpawnSpots {
         loading = true
         CompletableFuture.runAsync {
             ownMobs = runCatching { BundledPacks.JAR.open(PackFiles.MOBS)?.use { MobPack.fromJson(readGzipJson(it)) } }.getOrNull()
-            if (KnownWorld.roomPack == null && Packs.current?.rooms == null) {
+            if (KnownWorld.roomPack == null) {
                 // the same files as Secret Waypoints, so both share one unpacked copy
                 val dir = PackFiles.defaultDir()
                 ownRooms = RoomPack.load(PackSource.resolve(dir, BundledPacks.JAR, PackFiles.cacheRootFor(dir), PackReport(), listOf(PackFiles.ROOMS_INDEX, PackFiles.ROOMS_BLOCKS)))

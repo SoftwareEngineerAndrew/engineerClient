@@ -40,7 +40,7 @@ object ItemProtection : Module(
     toggled = true,
 ) {
     private val protectKey by KeybindSetting("Protect Key", InputConstants.UNKNOWN, "Protects or unprotects the held or hovered item.").onPress { toggleHeld() }
-    private val dropHeldInRun by BooleanSetting("Don't Protect Held Item In Run", true, desc = "In a dungeon, the drop key still works on the held item.")
+    private val dropHeldInRun by BooleanSetting("Allow Dropping Held Item In Dungeons", false, desc = "In a dungeon, the drop key works on the held item.")
     private val protectedItems by ListSetting("Protected Items", mutableSetOf<String>())
     private val protectStarred by BooleanSetting("Protect Starred Items", false, desc = "Protects every starred dungeon item.")
     private val protectRecombed by BooleanSetting("Protect Recombed Items", false, desc = "Protects every recombobulated item.")

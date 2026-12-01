@@ -34,6 +34,7 @@ object ItemTweaks : Module(
     private val noHotbarScroll by BooleanSetting("Disable Hotbar Scroll", true, desc = "The scroll wheel no longer changes your hotbar slot.")
     private val oldMasterStars by BooleanSetting("Old Master Stars", false, desc = "Master stars as red stars instead of a number.")
     private val hideCooldowns by BooleanSetting("Hide Item Cooldowns", false, desc = "No cooldown overlay on any item.")
+    private val shovelPath by BooleanSetting("No Shovel Paths", true, desc = "Shovels don't make dirt paths in dungeons.")
     private val qualityStyle by SelectorSetting("Item Quality Style", QualityStyle.FRACTION, desc = "Stat boost out of 50, or as a percent of the best.")
 
     init {
@@ -155,5 +156,5 @@ object ItemTweaks : Module(
     /** In dungeons a shovel (AOTV and the like) right-clicked on grass makes no path on your side; the click still goes out. */
     @JvmStatic
     fun noShovelPath(stack: net.minecraft.world.item.ItemStack): Boolean =
-        com.adm.utils.skyblock.dungeon.DungeonUtils.inDungeons && stack.`is`(net.minecraft.tags.ItemTags.SHOVELS)
+        enabled && shovelPath && com.adm.utils.skyblock.dungeon.DungeonUtils.inDungeons && stack.`is`(net.minecraft.tags.ItemTags.SHOVELS)
 }

@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.EventDispatcher
 import com.adm.events.LevelEvent
@@ -30,7 +31,6 @@ object ClickLimit {
     /** A line's pling comes in its own tick, 0-40 ms after it (315 of 315 recorded). */
     private const val OWED_NO_PING = 60_000_000L
 
-    private val COMPLETION = Regex("^(?:.{1,16} (?:activated a (?:terminal|lever)|completed a device)! \\(\\d+/\\d+\\)|The gate has been destroyed!|The Core entrance is opening!)$")
 
     // All below under the object's lock: written on the network thread ([tap]) and the game thread.
     /** Send times of clicks with no pling yet, oldest first. */
@@ -71,7 +71,7 @@ object ClickLimit {
                 while (pings.size > 16) pings.removeFirst()
                 owed.clear()
             }
-            is ClientboundSystemChatPacket -> if (!p.overlay() && EventDispatcher.chatText(p).trim().let { (it.endsWith(')') || it.endsWith('!')) && COMPLETION.matches(it) }) synchronized(this) {
+            is ClientboundSystemChatPacket -> if (!p.overlay() && completion(EventDispatcher.chatText(p).trim())) synchronized(this) {
                 owed.addLast(now)
             }
             is ClientboundSoundPacket -> if (p.sound.value() == SoundEvents.NOTE_BLOCK_PLING.value() && p.volume >= 7.9f && abs(p.pitch - 4.047619f) < 0.01f) synchronized(this) {
@@ -83,6 +83,12 @@ object ClickLimit {
             }
             else -> {}
         }
+    }
+
+    private fun completion(s: String): Boolean {
+        if (s == F7Boss.GATE || s == F7Boss.CORE_OPEN) return true
+        val t = P3Progress.parse(s) ?: return false
+        return t.activated == (t.kind != P3Progress.Kind.Device)
     }
 
     /** Hypixel sends a ping every tick; none since joining this world: not on Hypixel. (A freeze stops them, and the clicks wait.) */

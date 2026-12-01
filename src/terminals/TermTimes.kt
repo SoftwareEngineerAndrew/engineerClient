@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
@@ -15,16 +16,10 @@ import java.util.Optional
 
 /** Each terminal's time and PB, and P3's section splits. */
 object TermTimes {
-    private val completeRegex = Regex("^(.{1,16}) (activated|completed) a (terminal|lever|device)! \\((\\d)/(\\d)\\)$")
-    private val gateRegex = Regex("The gate has been destroyed!")
-    private val goldorRegex = Regex("^\\[BOSS] Goldor: Who dares trespass into my domain\\?$")
-    private val coreRegex = Regex("^The Core entrance is opening!$")
     private val decimal = Regex("\\d+\\.\\d+")
     private val legacyPrefix = Regex("^(§.)+")
 
-    private var completed = 0 to 7
     private val times = mutableListOf<Float>()
-    private var gateBlown = false
     private var sectionTimer = 0L
     private var currentTick = 0L
     private var phaseTimer = 0L
@@ -46,42 +41,33 @@ object TermTimes {
                 "§a${terminal.type.termName}${if (sim) " §7(termsim)" else ""} §7solved in §6", sendMessage = Terminals.chatTimes)
         }
 
-        on<MessageEvent.Chat> {
-            if (!Terminals.timesOn || !Terminals.sectionSplits) return@on
-            when {
-                gateRegex.matches(message) -> {
-                    lastSplit = split()
-                    if (completed.first == completed.second) resetSection() else gateBlown = true
-                }
-                goldorRegex.matches(message) -> resetSection(true)
-                coreRegex.matches(message) -> {
-                    resetSection()
-                    modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s") as String)
-                }
-            }
-            completeRegex.find(message)?.destructured?.let { (_, _, _, current, total) ->
-                lastSplit = split()
-                val cur = current.toIntOrNull() ?: return@on
-                if ((current == total && gateBlown) || cur < completed.first) resetSection()
-                else completed = cur to (total.toIntOrNull() ?: return@on)
-            }
+        on<P3Progress.Done> { if (splitsOn()) lastSplit = split() }
+        on<P3Progress.Gate> { if (splitsOn()) lastSplit = split() }
+        on<P3Progress.SectionEnd> { if (splitsOn() && section < 4) resetSection() }
+        on<P3Progress.Start> { if (splitsOn()) resetSection(true) }
+        on<P3Progress.Core> {
+            if (!splitsOn()) return@on
+            resetSection()
+            modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s") as String)
         }
 
         on<MessageEvent.ModifyChat> {
-            if (!Terminals.timesOn || !Terminals.sectionSplits) return@on
-            if (gateRegex.matches(message)) {
+            if (!splitsOn()) return@on
+            if (message == F7Boss.GATE) {
                 component = component.copy().append(" $lastSplit")
                 return@on
             }
-            completeRegex.find(message)?.destructured?.let { (name, activated, type, current, total) ->
-                component = Component.empty().append(nameOf(component, name)).append("§a $activated a $type! (§c$current§a/$total) $lastSplit")
-            }
+            val t = P3Progress.taskOf(message) ?: return@on
+            component = Component.empty().append(nameOf(component, t.name))
+                .append("§a ${t.action} a ${t.kind.word}! (§c${t.done}§a/${t.total}) $lastSplit")
         }
 
         on<TickEvent.Server> { if (!Terminals.realTime) currentTick += 50 }
         on<LevelEvent.Load> { resetSection(true) }
         SubscribeWhile.add(this) { Terminals.timesOn }
     }
+
+    private fun splitsOn() = Terminals.timesOn && Terminals.sectionSplits
 
     private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)") as String
 
@@ -100,8 +86,6 @@ object TermTimes {
             times.clear()
             phaseTimer = if (Terminals.realTime) System.currentTimeMillis() else currentTick
         } else times.add(sectionTimer.seconds)
-        completed = 0 to 7
         sectionTimer = if (Terminals.realTime) System.currentTimeMillis() else currentTick
-        gateBlown = false
     }
 }

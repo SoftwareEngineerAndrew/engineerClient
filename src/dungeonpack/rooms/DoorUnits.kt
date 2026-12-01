@@ -3,7 +3,7 @@ package com.engineerclient.dungeonpack.rooms
 import com.engineerclient.dungeonpack.pack.DungeonFrame
 import com.engineerclient.dungeonpack.pack.doors.DoorPack
 import com.engineerclient.dungeonpack.pack.doors.DoorUnit
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
+import com.engineerclient.dungeonpack.pack.DoorKind
 import kotlin.math.abs
 import kotlin.random.Random
 

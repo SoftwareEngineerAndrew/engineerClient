@@ -47,7 +47,7 @@ object PingMenus : Module(
         EQUIPMENT(setOf("equipment"), null, Regex("""\(\d+/\d+\) Equipment Sets""")),
         LOADOUTS(setOf("loadouts", "loadout"), "Loadouts", Regex("""\(\d+/\d+\) Loadouts""")),
         PETS(setOf("pets"), "Pets", Regex("""(\(\d+/\d+\) )?Pets""")),
-        STATS(setOf("stats"), "Stats & Equipment", Regex(""".*(Stats|Equipment).*""")),
+        STATS(setOf("stats"), "Stats & Equipment", Regex("""(\(\d+/\d+\) )?Your (Equipment and Stats|Stats Breakdown)""")),
     }
 
     private val NAV = setOf("Next Page", "Previous Page", "Go Back")

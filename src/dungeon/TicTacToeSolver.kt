@@ -15,6 +15,7 @@ import com.adm.events.core.on
 import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.Color
 import com.adm.utils.FormatCache
+import com.adm.utils.ServerUtils
 import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
 import com.adm.utils.sendCommand
@@ -71,7 +72,7 @@ object TicTacToeSolver {
     private var above: Vec3? = null
     private var lastBoard = ""
     private var sent = false
-    private var serverTicks = 0L
+    private val serverTicks get() = ServerUtils.serverTicks.toLong()
     private var replyAt = 0L
     private val countdownText = FormatCache(1) { "%.1f".format(it / 20.0) }
     /** The world it was switched off in: a world load missed since then starts over. */
@@ -89,7 +90,6 @@ object TicTacToeSolver {
             if (!PuzzleSolvers.enabled || !solver.value || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) { reset(); return@on }
             EngineerClient.safely("tic tac toe") { scan() }
         }
-        on<TickEvent.Server> { serverTicks++ }
         on<BlockInteractEvent> {
             if (!PuzzleSolvers.enabled || !blockWrongSetting.value || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) return@on
             val index = cells[pos] ?: return@on

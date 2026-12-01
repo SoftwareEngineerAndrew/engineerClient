@@ -1,6 +1,6 @@
 package com.engineerclient.dungeonpack.rooms
 
-import com.engineerclient.dungeonpack.pack.layouts.DoorKind
+import com.engineerclient.dungeonpack.pack.DoorKind
 import com.engineerclient.dungeonpack.pack.secrets.SecretPack
 
 /** Everything that is written on top of the pasted rooms, as one ordered list (pure, tested without a world). */

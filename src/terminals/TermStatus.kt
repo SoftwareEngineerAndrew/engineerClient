@@ -4,7 +4,6 @@ import com.engineerclient.EngineerClient.mc
 import com.engineerclient.practice.TermInfo
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
@@ -60,28 +59,20 @@ object TermStatus {
     private val inactive = hashMapOf<ArmorStand, Kind>()
     private var firstInSection = false
     private var shouldRender = false
-    private var isComplete = false
     private var lastCompleted = 0
     private var device = false
     private var terminals = 0
-    private var gate = false
-    private var section = 1
     private var levers = 0
     private var wasOn = false
     private var namesHidden = false
 
-    private val completedRegex = Regex("^(.{1,16}) (activated|completed) a (terminal|lever|device)! \\((\\d)/(\\d)\\)$")
-    private val goldorRegex = Regex("^\\[BOSS] Goldor: Who dares trespass into my domain\\?$")
-    private val coreRegex = Regex("^The Core entrance is opening!$")
-    private val gateRegex = Regex("^The gate has been destroyed!$")
-
     fun drawInfo(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         if (!example && !(Terminals.statusOn && DungeonUtils.inBoss && shouldRender)) return 0 to 0
         val width = g.textDim("§6Levers ${if (levers == 2) "§a" else "§c"}${levers}§8/§a2", 0, 0, Colors.WHITE).first
-        val needed = if (section == 2) 5 else 4
+        val needed = if (P3Progress.section == 2) 5 else 4
         g.text("§6Terms ${if (terminals == needed) "§a" else "§c"}${terminals}§8/§a$needed", 0, 9, Colors.WHITE)
         g.text("§6Device ${if (device) "§a✔" else "§c✘"}", 0, 18, Colors.WHITE)
-        g.text("§6Gate ${if (gate) "§a✔" else "§c✘"}", 0, 27, Colors.WHITE)
+        g.text("§6Gate ${if (P3Progress.gate) "§a✔" else "§c✘"}", 0, 27, Colors.WHITE)
         return width to 36
     }
 
@@ -114,27 +105,18 @@ object TermStatus {
         }
         Live.on<EntityEvent.Remove> { (entity as? ArmorStand)?.let { inactive.remove(it) } }
 
-        on<MessageEvent.Chat> {
-            if (!DungeonUtils.inBoss) return@on
-            when {
-                completedRegex.matches(message) -> {
-                    val m = completedRegex.find(message) ?: return@on
-                    val completed = (m.groupValues[4].toIntOrNull() ?: 0).also { if (it == 1) firstInSection = true }
-                    when (m.groupValues[3]) {
-                        "lever" -> levers++
-                        "terminal" -> terminals++
-                        "device" -> if (!firstInSection || lastCompleted != completed) device = true
-                    }
-                    lastCompleted = completed
-                    if (completed == (m.groupValues[5].toIntOrNull() ?: 0)) {
-                        if (gate) newSection() else isComplete = true
-                    }
-                }
-                gateRegex.matches(message) -> { gate = true; if (isComplete) newSection() }
-                goldorRegex.matches(message) -> { shouldRender = true; resetState() }
-                coreRegex.matches(message) -> { inactive.clear(); shouldRender = false; resetState() }
+        on<P3Progress.Done> {
+            val completed = task.done.also { if (it == 1) firstInSection = true }
+            when (task.kind) {
+                P3Progress.Kind.Lever -> levers++
+                P3Progress.Kind.Terminal -> terminals++
+                P3Progress.Kind.Device -> if (!firstInSection || lastCompleted != completed) device = true
             }
+            lastCompleted = completed
         }
+        on<P3Progress.SectionEnd> { if (section < 4) newSection() }
+        on<P3Progress.Start> { shouldRender = true; resetState() }
+        on<P3Progress.Core> { inactive.clear(); shouldRender = false; resetState() }
 
         on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
 
@@ -183,12 +165,10 @@ object TermStatus {
     }
 
     private fun resetState() {
-        firstInSection = false; lastCompleted = 0; isComplete = false; device = false
-        terminals = 0; gate = false; section = 1; levers = 0
+        newSection(); lastCompleted = 0
     }
 
     private fun newSection() {
-        firstInSection = false; isComplete = false; device = false
-        terminals = 0; gate = false; levers = 0; section++
+        firstInSection = false; device = false; terminals = 0; levers = 0
     }
 }

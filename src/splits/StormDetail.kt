@@ -1,5 +1,11 @@
 package com.engineerclient.splits
 
+import com.engineerclient.dungeon.F7Boss.GOLDOR_START
+import com.engineerclient.dungeon.F7Boss.STORM_CRUSHED
+import com.engineerclient.dungeon.F7Boss.STORM_DEAD
+import com.engineerclient.dungeon.F7Boss.STORM_ENRAGED
+import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
+import com.engineerclient.dungeon.F7Boss.STORM_START
 import com.engineerclient.storm.StormCrush
 import java.util.Locale
 import kotlin.math.abs
@@ -74,12 +80,12 @@ class StormDetail {
         if (ended) return
         when (msg) {
             HAPPY -> if (happy == null) happy = tick
-            in LIGHTNING -> if (lightning == null) {
+            in STORM_LIGHTNING -> if (lightning == null) {
                 lightning = t
                 add(t, "§eLightning line")
             }
-            in CRUSHED -> onCrush(t)
-            ENRAGED -> if (enraged == null) { enraged = t; add(t, "§bBroke free §8(pinned " + secs(t - (crushAt ?: t)) + ")") }
+            in STORM_CRUSHED -> onCrush(t)
+            STORM_ENRAGED -> if (enraged == null) { enraged = t; add(t, "§bBroke free §8(pinned " + secs(t - (crushAt ?: t)) + ")") }
             STORM_DEAD -> { dead = true; add(t, "§aDead") }
             GOLDOR_START -> ended = true
         }
@@ -167,13 +173,7 @@ class StormDetail {
     private fun firstCheck(t: Int) = Math.floorDiv(t + StormCrush.CHECK_PERIOD - 1, StormCrush.CHECK_PERIOD) * StormCrush.CHECK_PERIOD
 
     companion object {
-        const val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
         const val HAPPY = "[BOSS] Storm: I'd be happy to show you what that's like!"
-        const val ENRAGED = "⚠ Storm is enraged! ⚠"
-        const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
-        const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
-        val LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
-        val CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
 
         /** Giga Lightning: 520 ticks into the phase, 33 after "I'd be happy to show you...". */
         const val LIGHTNING_STRIKE = 520

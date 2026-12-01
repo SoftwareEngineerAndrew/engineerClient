@@ -7,6 +7,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * BR Roles's boxes on the site (undonecoffee.com/brroles), where they are edited (by the site's
@@ -19,14 +20,21 @@ object BoxSync {
 
     /** Fetches the site's copy; [done] gets its JSON, off the game thread, or nothing if it failed. */
     fun pull(done: (String) -> Unit) {
-        Thread.ofPlatform().daemon().name("brboxes-pull").start {
-            runCatching {
-                val res = http.send(HttpRequest.newBuilder(URI.create(URL)).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
-                EngineerClient.logger.info("[ec] brboxes pull: HTTP ${res.statusCode()}, ${res.body().length} chars")
-                if (res.statusCode() == 200) done(res.body())
-            }.onFailure { EngineerClient.logger.warn("[ec] brboxes pull failed: ${it.message}") }
+        if (!pulling.compareAndSet(false, true)) return
+        Thread.ofVirtual().name("brboxes-pull").start {
+            try {
+                runCatching {
+                    val res = http.send(HttpRequest.newBuilder(URI.create(URL)).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
+                    EngineerClient.logger.info("[ec] brboxes pull: HTTP ${res.statusCode()}, ${res.body().length} chars")
+                    if (res.statusCode() == 200) done(res.body())
+                }.onFailure { EngineerClient.logger.warn("[ec] brboxes pull failed: ${it.message}") }
+            } finally {
+                pulling.set(false)
+            }
         }
     }
+
+    private val pulling = AtomicBoolean(false)
 
     private const val ROLES_URL = "https://${ADR.SITE}/adr/api/brroles"
 
