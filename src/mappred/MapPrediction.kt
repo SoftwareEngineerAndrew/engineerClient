@@ -659,7 +659,7 @@ object MapPrediction {
             val kind = if (names.any { typeOfPool(it.name.pool) >= 0 }) null else names.map { com.engineerclient.mimic.MimicFinder.clearOf(it.name.name) }.distinct().singleOrNull()
                 ?.let { when (it) { "miniboss" -> "Miniboss"; "mob" -> "Mob"; else -> null } }
             val guess = guesses?.get(tiles.joinToString(","))?.groupBy { it.name.name }?.mapValues { (_, n) -> n.sumOf { it.chance.toDouble() } }
-                ?.maxByOrNull { it.value }?.takeIf { it.value >= GUESS }?.key
+                ?.maxByOrNull { it.value }?.takeIf { it.value > 0.5 }?.key
             val unsure = listOfNotNull(guess?.let { "$it?" }, kind).joinToString(" ")
             out += ExactRoom(tiles, types, types?.let { lcmOrder(tiles, it) }, bestChance >= SURE,
                 if (bestChance >= SURE) lines(bestName) else emptyList(), lines(unsure), lines(unsure.ifEmpty { "?" }))
@@ -668,10 +668,6 @@ object MapPrediction {
         groupsP = p; groupsNames = all; groupsDrop = dropBits; groupsSteered = steered
         return out
     }
-
-    // A steered name only once it's well ahead: with few chests checked the Mimic barely moves the odds, and a
-    // coin flip (Diagonal over Red Blue on 912 runs to 903) shouldn't be shown as a guess.
-    private const val GUESS = 0.6
 
     private val LCM_ORDER = listOf(Cls.PUZZLE, Cls.TRAP, Cls.YELLOW, Cls.RARE, Cls.BLOOD)
 
