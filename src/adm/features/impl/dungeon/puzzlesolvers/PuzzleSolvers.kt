@@ -235,6 +235,10 @@ object PuzzleSolvers : Module(
             if (quizSolver) QuizSolver.onMessage(message)
         }
 
+        on<MessageEvent.ModifyChat> {
+            if (quizSolver && DungeonUtils.inClear) QuizSolver.recolor(message)?.let { component = it }
+        }
+
         onReceive<ClientboundBlockEventPacket> {
             if (!DungeonUtils.inClear || block != Blocks.CHERRY_LOG) return@onReceive
             val room = DungeonUtils.currentRoom?.takeIf { room -> room.data?.type == RoomType.PUZZLE } ?: return@onReceive

@@ -3,6 +3,9 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 import com.adm.AdmMod
 import com.adm.events.RenderExtractEvent
 import com.adm.events.RoomEnterEvent
+import com.adm.features.impl.dungeon.map.DoorGraph
+import com.adm.features.impl.dungeon.map.DungeonScan
+import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.Color
 import com.adm.utils.JsonResourceLoader
 import com.adm.utils.render.drawBeaconBeam
@@ -11,6 +14,7 @@ import com.adm.utils.render.drawTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.toFixed
 import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.AABB
 import com.google.gson.reflect.TypeToken
@@ -92,17 +96,12 @@ object QuizSolver {
                 }
             }
         }
-        // Questions and options only matter to someone in the room.
-        if (DungeonUtils.currentRoomName != "Quiz") return
+        if (!nearQuiz()) return
+        placeIfNeeded()
 
         val line = msg.trim()
-        val slot = when (line.firstOrNull()) {
-            'ⓐ' -> 0
-            'ⓑ' -> 1
-            'ⓒ' -> 2
-            else -> -1
-        }
-        if (slot >= 0 && triviaAnswers?.any { msg.endsWith(it) } == true) correct[slot] = true
+        val slot = slotOf(line)
+        if (slot >= 0 && isRight(msg)) correct[slot] = true
 
         if (line == "What SkyBlock year is it?") {
             triviaAnswers = listOf("Year ${(((System.currentTimeMillis() / 1000) - 1560276000) / 446400).toInt() + 1}")
@@ -113,12 +112,42 @@ object QuizSolver {
         for ((question, right) in answers) if (question in msg) { triviaAnswers = right; return }
     }
 
+    private fun slotOf(line: String) = when (line.firstOrNull()) {
+        'ⓐ' -> 0
+        'ⓑ' -> 1
+        'ⓒ' -> 2
+        else -> -1
+    }
+
+    private fun isRight(msg: String) = triviaAnswers?.any { msg.endsWith(it) } == true
+
+    // the right option's line in green, as it comes in
+    fun recolor(msg: String): Component? {
+        if (slotOf(msg.trim()) < 0 || !isRight(msg) || !nearQuiz()) return null
+        return Component.literal("§a$msg")
+    }
+
+    private fun quizRoom(): DungeonRoom? = DungeonScan.rooms.firstOrNull { it.name == "Quiz" }
+
+    // in Quiz, or in the room its door opens into
+    private fun nearQuiz(): Boolean {
+        val here = DungeonUtils.currentRoom ?: return false
+        if (here.name == "Quiz") return true
+        val quiz = quizRoom() ?: return false
+        return DoorGraph.links()[quiz]?.contains(here) == true
+    }
+
     fun onRoomEnter(event: RoomEnterEvent) {
-        val room = event.room ?: return
-        if (room.data?.name != "Quiz") return
-        place(0, room.getRealCoords(BlockPos(20, 70, 6)))
-        place(1, room.getRealCoords(BlockPos(15, 70, 9)))
-        place(2, room.getRealCoords(BlockPos(10, 70, 6)))
+        if (event.room != null && nearQuiz()) placeIfNeeded()
+    }
+
+    private fun placeIfNeeded() {
+        if (triviaOptions[0] != null) return
+        val quiz = quizRoom() ?: return
+        if (quiz.clayPos == null || quiz.rotation == null) return
+        place(0, quiz.getRealCoords(BlockPos(20, 70, 6)))
+        place(1, quiz.getRealCoords(BlockPos(15, 70, 9)))
+        place(2, quiz.getRealCoords(BlockPos(10, 70, 6)))
     }
 
     private fun place(i: Int, pos: BlockPos) {
@@ -128,6 +157,7 @@ object QuizSolver {
 
     fun onRenderWorld(event: RenderExtractEvent, quizColor: Color, quizDepth: Boolean) {
         if (triviaAnswers == null) return
+        placeIfNeeded()
         for (i in 0 until 3) {
             if (!correct[i]) continue
             val box = belowBox[i] ?: continue
