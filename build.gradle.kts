@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.zip.ZipFile
 
 // Fabric Loom is only on Fabric's maven, so it is loaded here rather than through a settings file.
 buildscript {
@@ -92,13 +93,16 @@ extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI>("loom") {
 // The same jar without the Devgineer Client (com.devgineerclient): what players who don't develop the mod download.
 val noDevModJson = layout.buildDirectory.file("nodev/fabric.mod.json")
 val noDevMeta by tasks.registering {
-    dependsOn("processResources")
-    val src = layout.buildDirectory.file("resources/main/fabric.mod.json")
+    // From the built jar: Loom only adds the nested jars ("jars") to its fabric.mod.json there.
+    val full = tasks.named<Jar>("jar")
+    dependsOn(full)
+    val src = full.flatMap { it.archiveFile }
     inputs.file(src)
     outputs.file(noDevModJson)
     doLast {
+        val text = ZipFile(src.get().asFile).use { z -> z.getInputStream(z.getEntry("fabric.mod.json")).reader().readText() }
         @Suppress("UNCHECKED_CAST")
-        val json = groovy.json.JsonSlurper().parse(src.get().asFile) as MutableMap<String, Any?>
+        val json = groovy.json.JsonSlurper().parseText(text) as MutableMap<String, Any?>
         json["mixins"] = (json["mixins"] as List<*>).filterNot { it.toString().startsWith("devgineerclient") }
         @Suppress("UNCHECKED_CAST")
         val entry = json["entrypoints"] as MutableMap<String, Any?>
