@@ -21,7 +21,7 @@ object Placement {
     /** Kept out of the panels; opened on their own instead. */
     val HIDDEN = setOf("POV Previews")
 
-    val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Crimson Isle", "Skyblock", "Render", "AscentClient", "Devgineer Client", "Ashley Client")
+    val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "AscentClient", "Devgineer Client", "Ashley Client")
 
     /** Where a panel starts: six to a row. */
     fun home(name: String): Pair<Int, Int> {
@@ -33,7 +33,6 @@ object Placement {
         "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Dupe Class Warning", "Refill", "Mage Beam", "Dungeonbreaker", "Boss Bar", "Dungeon Queue", "Blessing Display", "Salvage Overlay", "Croesus", "Spirit Bear", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
         "Clear" to listOf("BR Roles", "Dungeon Map", "Clear Info", "Secrets", "Puzzles", "Door Highlight", "Block Instaclear", "Mimic", "Blood Camp", "Clear Gallery"),
         "F7/M7 Boss" to listOf("Terminals", "Devices", "EE Highlight", "Recore", "Tick Timers", "Melody Message", "Positional Messages", "Invincibility Timer", "Wither Dragons", "Relics", "Spring Boots", "Explosive Shot", "Agro Sphere", "i4 Aim", "ADS"),
-        "Crimson Isle" to listOf("Build Helper", "Fresh Tools", "Kuudra Info", "Kuudra Tracker", "Misc", "Pearl Waypoints", "Pre-Spot Alert", "Remove Perks", "Supply Helper", "Vesuvius", "Blaze Dagger HUD"),
         "Skyblock" to listOf("Etherwarp", "Lag Warning", "Command Keybinds", "Command Aliases", "LD WD Pet Keybinds", "Item Tweaks", "Item Protection", "Ragnarock", "Gyro Wand", "Player Display", "Pet Display", "Arrows", "Random Stuff", "Enchant Colors", "Chat Commands", "Fast Launch", "Sound Collector"),
         "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Chunk Culling", "Performance", "Player Size", "Search Bar", "Slot Binds", "Block Overlay", "Colors", "Scrollable Tooltip", "Click GUI", "Render Tweaks"),
     )

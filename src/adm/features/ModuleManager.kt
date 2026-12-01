@@ -17,7 +17,6 @@ import com.adm.features.impl.dungeon.*
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.map.DungeonMap
 import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
-import com.adm.features.impl.nether.*
 import com.adm.features.impl.render.*
 import com.adm.features.impl.skyblock.*
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
@@ -79,10 +78,6 @@ object ModuleManager {
             //skyblock
             ChatCommands, Ragnarock, SpringBoots, MenuKeybinds,
             CommandKeybinds, SlotBinds, Splits, PetDisplay,
-
-            // nether
-            SupplyHelper, BuildHelper, RemovePerks, NoPre, PearlWaypoints, FreshTools, KuudraInfo, Misc, Vesuvius,
-            KuudraTracker,
         )
 
         // hashmap, but would need to keep track when setting values change

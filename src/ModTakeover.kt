@@ -24,11 +24,11 @@ object ModTakeover : PreLaunchEntrypoint {
 
     /** Odin modules with the same name and settings as ADM's. */
     private val ADM_NAMES = setOf(
-        "Better Party Finder", "Blessing Display", "Blood Camp", "Build Helper", "Camera", "Chat Commands",
-        "Command Keybinds", "Croesus", "Door Highlight", "Dungeon Map", "Etherwarp", "Fresh Tools", "Gyro Wand",
-        "Invincibility Timer", "Kuudra Info", "Kuudra Tracker", "Leap Menu", "Livid Solver", "Mage Beam", "Melody Message",
-        "Mimic", "Misc", "Pearl Waypoints", "Player Display", "Player Size", "Pre-Spot Alert", "Ragnarock", "Remove Perks",
-        "Slot Binds", "Spirit Bear", "Splits", "Spring Boots", "Supply Helper", "Terracotta Timer", "Vesuvius",
+        "Better Party Finder", "Blessing Display", "Blood Camp", "Camera", "Chat Commands",
+        "Command Keybinds", "Croesus", "Door Highlight", "Dungeon Map", "Etherwarp", "Gyro Wand",
+        "Invincibility Timer", "Leap Menu", "Livid Solver", "Mage Beam", "Melody Message",
+        "Mimic", "Player Display", "Player Size", "Ragnarock",
+        "Slot Binds", "Spirit Bear", "Splits", "Spring Boots", "Terracotta Timer",
         "Waypoints", "Wither Dragons",
     )
     private val ODIN_TAKEN = ADM_NAMES + ImportTables.ODIN.keys + setOf("Dungeon Queue", "Tick Timers")
