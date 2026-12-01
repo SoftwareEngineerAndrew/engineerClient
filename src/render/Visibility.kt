@@ -35,6 +35,8 @@ import com.adm.utils.itemId
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.ChatFormatting
+import net.minecraft.sounds.SoundSource
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.FriendsButton
@@ -133,7 +135,7 @@ object Visibility : Module(
     private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }
     private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
     private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }
-    private val hideLightning by BooleanSetting("Hide Lightning", true, desc = "No lightning bolts.").withDependency { cleanupDropdown }
+    private val hideLightning by BooleanSetting("Hide Lightning", true, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }
     private val hideExperienceOrbs by BooleanSetting("Hide Experience Orbs", true, desc = "No experience orbs.").withDependency { cleanupDropdown }
     private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", false, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }
     private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", false, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }
@@ -293,7 +295,15 @@ object Visibility : Module(
             when (entity.type) {
                 EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> entity.remove(Entity.RemovalReason.DISCARDED)
                 EntityTypes.FALLING_BLOCK if hideFallingBlocks -> entity.remove(Entity.RemovalReason.DISCARDED)
-                EntityTypes.LIGHTNING_BOLT if hideLightning -> entity.remove(Entity.RemovalReason.DISCARDED)
+                EntityTypes.LIGHTNING_BOLT if hideLightning -> {
+                    // The bolt plays its own thunder on its second tick, so a hidden one would be silent.
+                    if (!entity.isSilent) mc.level?.let { level ->
+                        val r = level.random
+                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, 10000f, 0.8f + r.nextFloat() * 0.2f, false)
+                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.WEATHER, 2f, 0.5f + r.nextFloat() * 0.2f, false)
+                    }
+                    entity.remove(Entity.RemovalReason.DISCARDED)
+                }
             }
         }
 
