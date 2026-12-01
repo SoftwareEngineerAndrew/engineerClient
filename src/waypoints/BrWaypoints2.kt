@@ -256,7 +256,9 @@ object BrWaypoints2 : Module(
             if (spawnMarkers) {
                 val colour = (Highlight.settings["Highlight color"] as? ColorSetting)?.value ?: Colors.WHITE
                 val style = (Highlight.settings["Render Style"] as? SelectorSetting<*>)?.value as? BoxStyle ?: BoxStyle.OUTLINE
+                val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
                 for (mob in mobs) {
+                    if (mob.room in done) continue
                     // Flat on the floor, lifted a hair so it does not flicker into the block.
                     val y = mob.y + 0.02
                     drawStyledBox(AABB(mob.x - 0.5, y, mob.z - 0.5, mob.x + 0.5, y, mob.z + 0.5), colour, style, true)
@@ -343,9 +345,7 @@ object BrWaypoints2 : Module(
             claimed += box
             if (!mob.dead) alive += box
         }
-        // Cleared on the map (white check, or green once secrets are done too): every mob is dead,
-        // including the ones killed out of your sight.
-        val open = rooms.filter { it.checkmark != MapCheckmark.WHITE && it.checkmark != MapCheckmark.GREEN }.mapTo(HashSet()) { it.name }
+        val open = rooms.mapTo(HashSet()) { it.name }
         return boxes.filter { it.room in open && (it !in claimed || it in alive) }
     }
 
@@ -355,7 +355,10 @@ object BrWaypoints2 : Module(
      */
     private fun shownRooms() = listOfNotNull(DungeonUtils.currentRoom, rushRoom?.takeIf { rushing }?.let { n -> DungeonScan.rooms.firstOrNull { it.name == n } })
         .distinctBy { it.name }
-        .filter { allRooms || onRush(it.name) }
+        .filter { (allRooms || onRush(it.name)) && !cleared(it) }
+
+    // white or green check: every mob is dead, even ones killed out of sight, so nothing of the room draws
+    private fun cleared(room: DungeonRoom) = room.checkmark == MapCheckmark.WHITE || room.checkmark == MapCheckmark.GREEN
 
     // --- blood rush ------------------------------------------------------------------------------
 
