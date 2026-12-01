@@ -163,6 +163,26 @@ object MapStats {
     )
 
     /**
+     * How often a name comes up, for weighing names against each other: in a pool whose counts are no further apart than
+     * sampling noise (chi-square under its degrees of freedom plus three deviations), every name the pool's mean, so
+     * 912 maps to 903 doesn't pick one; a pool with real differences (1x1s, puzzles, trap, yellow) keeps its counts.
+     */
+    fun rate(n: RoomName): Double = rates[n.name] ?: n.seen.toDouble()
+
+    private val rates: Map<String, Double> by lazy {
+        val out = HashMap<String, Double>()
+        for ((_, names) in NAMES.groupBy { it.pool }) {
+            if (names.size < 2) continue
+            val mean = names.sumOf { it.seen.toDouble() } / names.size
+            if (mean <= 0) continue
+            val chi = names.sumOf { (it.seen - mean) * (it.seen - mean) / mean }
+            val df = names.size - 1.0
+            if (chi <= df + 3 * Math.sqrt(2 * df)) for (r in names) out[r.name] = mean
+        }
+        out
+    }
+
+    /**
      * Each pool's average secrets over its names but [skip] (the names the map already has, the names the floor never
      * has), each as often as it comes up; a pool [skip] empties keeps its average over every name.
      */

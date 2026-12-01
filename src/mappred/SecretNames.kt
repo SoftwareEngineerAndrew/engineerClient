@@ -13,7 +13,7 @@ class SecretNames @JvmOverloads constructor(used: Set<String>, private val targe
         val taken = if (used.any { it in BLAZES }) used + BLAZES else used
         Array(MapStats.POOLS) { p -> MapStats.NAMES.filter { it.pool == p && it.name !in taken && it.name !in missing } }
     }
-    private fun weight(n: RoomName) = n.seen * factor(n)
+    private fun weight(n: RoomName) = MapStats.rate(n) * factor(n)
     private val poolWeight = DoubleArray(MapStats.POOLS) { p -> avail[p].sumOf { weight(it) } }
     /** [solve]'s answers by pools. */
     private class Box(val result: Result?)
