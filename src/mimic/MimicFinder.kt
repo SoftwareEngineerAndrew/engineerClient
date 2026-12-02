@@ -7,6 +7,7 @@ import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
+import com.adm.events.UseItemOnPostEvent
 import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.map.DungeonMap
@@ -61,6 +62,7 @@ object MimicFinder {
     private const val MOB: Byte = 4
     private const val SENT: Byte = 5
     private const val RANGE = 80.0
+    private const val NEAR = 10.0
     /** Each sender in line waits this long for the one before (party chat or a linked "sent"). */
     private const val TURN_TICKS = 30
     /** Rooms with a trapped chest of their own design. */
@@ -68,6 +70,8 @@ object MimicFinder {
 
     private val seen = ConcurrentHashMap<BlockPos, Byte>()
     @Volatile private var found: BlockPos? = null
+    /** The Mimic's room once certain, kept red for the rest of the clear. */
+    @Volatile private var mimicRoom: DungeonRoom? = null
     @Volatile private var run = 0
     private var mortTick = -1L
     @Volatile private var sent = false
@@ -101,6 +105,7 @@ object MimicFinder {
             if (message.startsWith("Party > ") && message.contains(": Mimic is in ")) sent = true
         }
         on<TickEvent.End> { EngineerClient.safely("mimic finder") { tick() } }
+        on<UseItemOnPostEvent> { EngineerClient.safely("mimic finder click") { clicked(hitResult.blockPos) } }
         EventBus.subscribe(this)
     }
 
@@ -108,7 +113,7 @@ object MimicFinder {
 
     private fun reset() {
         run++
-        seen.clear(); found = null; mortTick = -1L; sent = false; certainAt = -1L
+        seen.clear(); found = null; mimicRoom = null; mortTick = -1L; sent = false; certainAt = -1L
         roomOdds = IdentityHashMap(); splitOdds = emptyMap(); linked = emptySet()
         roomSites.clear(); rooms = emptyList(); sites = emptyMap(); roomsPrint = 0L; pending = false
         misses.clear(); lastRoom = null
@@ -119,6 +124,9 @@ object MimicFinder {
 
     /** The Mimic Room colour when [room] is at least Mimic Chance likely (or certain) to hold it. */
     fun roomColor(room: DungeonRoom): Color? {
+        if (!enabled.value || !DungeonUtils.inClear || (DungeonUtils.floor?.floorNumber ?: 0) < 6) return null
+        val known = mimicRoom ?: found?.let { f -> tileOf(f)?.let(::roomAt) }?.also { mimicRoom = it }
+        if (known != null) return if (room === known) DungeonMap.mimicRoomColor else null
         if (!active) return null
         val p = roomOdds[room] ?: return null
         return if (p * 100 >= threshold.value - 1e-6) DungeonMap.mimicRoomColor else null
@@ -177,8 +185,10 @@ object MimicFinder {
         for ((room, list) in sites) for (s in list ?: continue) {
             if (seen.containsKey(s.pos)) continue
             val miss = misses[s.pos] ?: 0
-            if (miss >= 4 && looks % (1 shl (miss - 3).coerceAtMost(4)) != 0) continue
-            if (eye.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5) > RANGE * RANGE || !level.isLoaded(s.pos)) continue
+            val d2 = eye.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5)
+            // Close by, every look: a chest behind a lever wall is only in sight for the moment someone opens it.
+            if (miss >= 4 && d2 > NEAR * NEAR && looks % (1 shl (miss - 3).coerceAtMost(4)) != 0) continue
+            if (d2 > RANGE * RANGE || !level.isLoaded(s.pos)) continue
             val st = level.getBlockState(s.pos)
             val what = when {
                 st.`is`(Blocks.TRAPPED_CHEST) -> if (s.extra && room.name in OWN_TRAPPED) continue else TRAPPED
@@ -201,6 +211,20 @@ object MimicFinder {
             mark(site.pos, MOB, true)
             break
         }
+    }
+
+    /** A chest you click is as good as seen. */
+    private fun clicked(pos: BlockPos) {
+        if (!active || seen.containsKey(pos)) return
+        val level = mc().level ?: return
+        val (room, site) = sites.entries.firstNotNullOfOrNull { (r, list) -> list?.firstOrNull { it.pos == pos }?.let { r to it } } ?: return
+        val st = level.getBlockState(pos)
+        val what = when {
+            st.`is`(Blocks.TRAPPED_CHEST) -> if (site.extra && room.name in OWN_TRAPPED) return else TRAPPED
+            st.`is`(Blocks.CHEST) -> PLAIN
+            else -> return
+        }
+        mark(pos, what, true)
     }
 
     private fun mark(pos: BlockPos, what: Byte, mine: Boolean) {
@@ -277,6 +301,7 @@ object MimicFinder {
         val f = found
         if (f != null) {
             val room = tileOf(f)?.let(::roomAt)
+            if (room != null) mimicRoom = room
             roomOdds = IdentityHashMap<DungeonRoom, Double>().also { m -> room?.let { m[it] = 1.0 } }
             splitOdds = emptyMap()
             room?.name?.let { announce(level, it) }
@@ -327,6 +352,7 @@ object MimicFinder {
         ruledLocked = rl; ruledPlain = rp; totals = doubleArrayOf(n, m, rl.toDouble(), rp.toDouble())
         if (!unknown && !unplaced) {
             val only = odds.filterValues { it > 0.0 }.keys.singleOrNull() as? DungeonRoom
+            if (only != null) mimicRoom = only
             only?.name?.let { announce(level, it) }
         }
     }
