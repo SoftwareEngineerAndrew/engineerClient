@@ -368,6 +368,11 @@
    "family": "Other"
   },
   {
+   "regex": "^You\\ do\\ not\\ have\\ the\\ key\\ for\\ this\\ door!$",
+   "template": "You do not have the key for this door!",
+   "family": "Other"
+  },
+  {
    "regex": "^Party\\ >\\ (?:\\[[A-Z+]+\\] )?\\w{1,16}:\\ Watcher\\ will\\ move\\ in\\ (?:\\d+h )?(?:\\d+m )?\\d+(?:\\.\\d+)?s\\.$",
    "template": "Party > [RANK] <name>: Watcher will move in <time>.",
    "family": "Party chat"
