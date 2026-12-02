@@ -2,11 +2,14 @@ package com.adm.features.impl.render
 
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.clickgui.settings.impl.KeybindSetting
+import com.adm.clickgui.settings.impl.KeybindSetting.Companion.isDown
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.CameraType
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket
 import net.minecraft.world.entity.Entity
@@ -24,12 +27,25 @@ object Camera : Module(
     private val fixRidingCamera by BooleanSetting("Fix Riding Camera", false, desc = "The camera no longer lags behind while riding (MC-259512).")
     private val ridingInputFix by BooleanSetting("Riding Input Delay Fix", false, desc = "No mouse input delay while riding (MC-206540).")
     private val doubleSneakFix by BooleanSetting("Double Sneak Fix", false, desc = "The server can't change your own sneak pose.")
+    private val zoom by BooleanSetting("Zoom", true, desc = "Holding the Zoom Key zooms in, like OptiFine's zoom.")
+    private val zoomKey by KeybindSetting("Zoom Key", InputConstants.KEY_C, "Hold to zoom in.").withDependency { zoom }
+    private val zoomFactor by NumberSetting("Zoom Factor", 4.0, 2.0..10.0, 0.5, desc = "How many times closer the zoom brings things.").withDependency { zoom }
+    private val smoothZoom by BooleanSetting("Smooth Zoom Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
+
+    private var zooming = false
+    private var smoothBefore = false
 
     // Entity data slot 6 is the pose.
     private const val POSE_ID = 6
 
     init {
         on<TickEvent.End> {
+            val now = enabled && zoom && mc.gui.screen() == null && zoomKey.isDown()
+            if (now != zooming) {
+                zooming = now
+                if (now) { smoothBefore = mc.options.smoothCamera; if (smoothZoom) mc.options.smoothCamera = true }
+                else mc.options.smoothCamera = smoothBefore
+            }
             if (noFrontCamera && mc.options.cameraType == CameraType.THIRD_PERSON_FRONT)
                 mc.options.cameraType = CameraType.FIRST_PERSON
         }
@@ -39,6 +55,8 @@ object Camera : Module(
             runCatching { packedItems.removeIf { it.id == POSE_ID && (it.value == Pose.CROUCHING || it.value == Pose.STANDING) } }
         }
     }
+
+    @JvmStatic fun zoomFov(fov: Float): Float = if (zooming) fov / zoomFactor.toFloat() else fov
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak
