@@ -26,7 +26,7 @@ object ModImport {
             try { if (apply(step)) on++ } catch (t: Throwable) { EngineerClient.logger.warn("[ec] importing ${step.to} failed", t) }
         }
         ModuleManager.saveConfigurations()
-        pending.delete()
+        DiskWrites.write { pending.delete() }
         EngineerClient.logger.info("[ec] took $on settings from other mods' configs")
     }
 

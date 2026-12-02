@@ -5,6 +5,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.events.LevelEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -109,6 +110,7 @@ object Performance : Module(
     }
 
     init {
+        SubscribeWhile.watch { PerfMonitor.on = recording }
         on<LevelEvent.Load> {
             leftClicks.clear()
             rightClicks.clear()

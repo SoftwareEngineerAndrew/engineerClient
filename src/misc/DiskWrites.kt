@@ -35,6 +35,9 @@ object DiskWrites {
         }
     }
 
+    /** Waits for the writes queued so far, for reading what they wrote. */
+    fun flush() = writeNow {}
+
     private fun run(task: () -> Unit) {
         try { task() } catch (t: Throwable) { EngineerClient.logger.warn("[ec] disk write failed", t) }
     }

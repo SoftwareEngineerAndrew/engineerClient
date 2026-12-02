@@ -7,6 +7,7 @@ import com.adm.AdmMod
 import com.adm.AdmMod.logger
 import com.adm.clickgui.settings.Saving
 import com.adm.features.Module
+import com.engineerclient.misc.DiskWrites
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -39,6 +40,7 @@ class ModuleConfig internal constructor(file: File) {
      * Loads configuration from file, into [modules]. A bad module or setting is skipped, not the rest of the file.
      */
     fun load() {
+        DiskWrites.flush()
         val json = readFile() ?: return
         for (entry in json) {
             val moduleObj = entry as? JsonObject ?: continue
@@ -64,55 +66,34 @@ class ModuleConfig internal constructor(file: File) {
      * Saves configuration to files, from [modules]. Modules and settings in the file that aren't registered
      * (yet) are kept, so an early save or another build can't wipe them.
      */
-    fun save() = synchronized(lock) {
-        try {
-            val old = readFile()
-            val oldByName = old?.filterIsInstance<JsonObject>()?.associateBy { it.get("name")?.takeIf { n -> n.isJsonPrimitive }?.asString?.lowercase() }.orEmpty()
-            val jsonArray = JsonArray()
-            for ((key, module) in modules) {
-                val settings = oldByName[key]?.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject?.deepCopy() ?: JsonObject()
-                for ((name, setting) in module.settings) {
-                    if (setting !is Saving) continue
-                    try { settings.add(name, setting.write(gson)) } catch (e: Exception) { logger.error("Error saving setting $name of ${module.name}", e) }
+    fun save() = save(modules.values)
+
+    fun saveModule(module: Module) = save(listOf(module))
+
+    /** The settings are read here, the file is read and written off the game thread. */
+    private fun save(changed: Collection<Module>) {
+        val entries = changed.map(::entry)
+        DiskWrites.write {
+            synchronized(lock) {
+                try {
+                    writeFile(merge(readFile() ?: JsonArray(), entries))
+                } catch (e: Exception) {
+                    logger.error("Error saving module config.", e)
                 }
-                jsonArray.add(JsonObject().apply {
-                    add("name", JsonPrimitive(module.name))
-                    add("enabled", JsonPrimitive(module.enabled))
-                    add("settings", settings)
-                })
             }
-            for ((key, obj) in oldByName) if (key != null && key !in modules) jsonArray.add(obj)
-            writeFile(jsonArray)
-        } catch (e: Exception) {
-            logger.error("Error saving module config.", e)
         }
     }
 
-    /** Saves only [module]: its settings are read here, the file is written off the game thread. */
-    fun saveModule(module: Module) {
+    private fun entry(module: Module): JsonObject {
         val settings = JsonObject()
         for ((name, setting) in module.settings) {
             if (setting !is Saving) continue
             try { settings.add(name, setting.write(gson)) } catch (e: Exception) { logger.error("Error saving setting $name of ${module.name}", e) }
         }
-        val enabled = module.enabled
-        val key = module.name.lowercase()
-        com.engineerclient.misc.DiskWrites.write {
-            synchronized(lock) {
-                try {
-                    val jsonArray = readFile() ?: JsonArray()
-                    val entry = jsonArray.filterIsInstance<JsonObject>().firstOrNull { it.get("name")?.takeIf { n -> n.isJsonPrimitive }?.asString?.lowercase() == key }
-                        ?: JsonObject().also { jsonArray.add(it) }
-                    val merged = entry.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
-                    for ((name, value) in settings.entrySet()) merged.add(name, value)
-                    entry.add("name", JsonPrimitive(module.name))
-                    entry.add("enabled", JsonPrimitive(enabled))
-                    entry.add("settings", merged)
-                    writeFile(jsonArray)
-                } catch (e: Exception) {
-                    logger.error("Error saving module config.", e)
-                }
-            }
+        return JsonObject().apply {
+            addProperty("name", module.name)
+            addProperty("enabled", module.enabled)
+            add("settings", settings)
         }
     }
 
@@ -140,9 +121,25 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    private companion object {
+    internal companion object {
         private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
         private val lock = Any()
+
+        private fun key(entry: JsonObject) = entry.get("name")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()
+
+        /** [file] with [entries] in it: each one's settings over its old ones, everything else as it was. */
+        fun merge(file: JsonArray, entries: List<JsonObject>): JsonArray {
+            val old = file.filterIsInstance<JsonObject>().associateBy(::key)
+            for (new in entries) {
+                val entry = old[key(new)] ?: JsonObject().also(file::add)
+                val settings = entry.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
+                for ((name, value) in new.getAsJsonObject("settings").entrySet()) settings.add(name, value)
+                entry.add("name", new.get("name"))
+                entry.add("enabled", new.get("enabled"))
+                entry.add("settings", settings)
+            }
+            return file
+        }
     }
 
     override fun toString(): String {

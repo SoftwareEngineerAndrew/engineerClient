@@ -75,7 +75,8 @@ class GpuTimer(private val slots: Int) {
  * threads, and thread CPU comes from /proc. Only Sample Stacks stops the game thread, briefly, for each stack it reads.
  */
 object PerfMonitor {
-    private val on get() = Performance.recording
+    /** [Performance.recording], set by Performance: read many times a frame. */
+    @Volatile var on = false
 
     /** A frame this long or longer is a hitch (a visible stutter: three frames at 144 Hz). */
     private const val HITCH_NS = 20_000_000L

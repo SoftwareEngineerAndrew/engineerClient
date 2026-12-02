@@ -4,7 +4,6 @@ import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.commands.arguments.blocks.BlockStateParser
-import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
@@ -21,7 +20,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
  *  "rle":[palette index, run, ...]} - blocks in y, then z, then x order from the room's north-west bottom
  *  corner (world coordinates, not turned to the room's frame). About 1-2 KB a room once compressed.
  */
-class Probes(private val emit: (String) -> Unit) {
+class Probes(private val emit: (() -> String) -> Unit) {
 
     private val done = HashSet<String>()
 
@@ -36,17 +35,29 @@ class Probes(private val emit: (String) -> Unit) {
             val z0 = GeometryCapture.GRID_ORIGIN + 32 * tile.z
             if (!loaded(level, x0, z0)) continue
             done += name
-            emit(snapshot(level, t, name, x0, z0))
+            val blocks = copy(level, x0, z0)
+            emit { line(t, name, x0, z0, blocks) }
         }
     }
 
-    private fun snapshot(level: ClientLevel, t: Int, name: String, x0: Int, z0: Int): String {
+    /** The room's blocks as they are now: its chunk sections copied, to be read on the writer thread. */
+    private fun copy(level: ClientLevel, x0: Int, z0: Int): (Int, Int, Int) -> BlockState {
+        val cx0 = x0 shr 4; val cz0 = z0 shr 4; val sy0 = Y0 shr 4
+        val sections = Array(((x0 + SIDE - 1) shr 4) - cx0 + 1) { cx ->
+            Array(((z0 + SIDE - 1) shr 4) - cz0 + 1) { cz ->
+                val chunk = level.getChunk(cx0 + cx, cz0 + cz)
+                Array(((Y0 + H - 1) shr 4) - sy0 + 1) { sy -> chunk.getSection(chunk.getSectionIndexFromSectionY(sy0 + sy)).states.copy() }
+            }
+        }
+        return { x, y, z -> sections[(x shr 4) - cx0][(z shr 4) - cz0][(y shr 4) - sy0].get(x and 15, y and 15, z and 15) }
+    }
+
+    private fun line(t: Int, name: String, x0: Int, z0: Int, block: (Int, Int, Int) -> BlockState): String {
         val palette = LinkedHashMap<BlockState, Int>()
         val rle = StringBuilder()
         var last = -1; var run = 0
-        val pos = BlockPos.MutableBlockPos()
         for (y in Y0 until Y0 + H) for (z in z0 until z0 + SIDE) for (x in x0 until x0 + SIDE) {
-            val i = palette.getOrPut(level.getBlockState(pos.set(x, y, z))) { palette.size }
+            val i = palette.getOrPut(block(x, y, z)) { palette.size }
             if (i == last) { run++; continue }
             if (run > 0) rle.append(if (rle.isEmpty()) "" else ",").append(last).append(',').append(run)
             last = i; run = 1

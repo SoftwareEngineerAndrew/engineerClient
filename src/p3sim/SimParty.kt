@@ -544,13 +544,15 @@ object PartyClient {
             if (!ownFile.exists()) return@safely
             runCatching { PartySettings.apply(PartySettings.SHARED, JsonParser.parseString(ownFile.readText()).asJsonObject) }
             com.adm.features.ModuleManager.saveConfigurations()
-            ownFile.delete()
+            dropOwn()
         }
     }
 
     /** A joiner's own shared settings while they're in a party (the party's are in their config meanwhile). */
     private val ownFile get() = java.io.File(mc.gameDirectory, "config/engineerclient/p3sim-own-settings.json")
-    private fun keepOwn(o: JsonObject) = EngineerClient.safely("p3sim own settings keep") { ownFile.parentFile.mkdirs(); ownFile.writeText(o.toString()) }
+    private fun keepOwn(o: JsonObject) = EngineerClient.safely("p3sim own settings keep") { com.engineerclient.misc.DiskWrites.write { ownFile.parentFile.mkdirs(); ownFile.writeText(o.toString()) } }
+    /** Only once the settings saved before it are on disk. */
+    private fun dropOwn() = com.engineerclient.misc.DiskWrites.write { ownFile.delete() }
 
     /** What the fight does on your game: the splits, ADM's timers and solvers, Term Info. */
     private fun fx(what: String) {
@@ -627,7 +629,7 @@ object PartyClient {
             PartySettings.apply(PartySettings.SHARED, it)
             // Saved as theirs again (the party's were saved while in it), and the crash copy is no longer needed.
             EngineerClient.safely("p3sim own settings back") { com.adm.features.ModuleManager.saveConfigurations() }
-            ownFile.delete()
+            dropOwn()
         }
         if (helloSent && !P3Sim.localSim) P3Plan.leaveParty()
         helloSent = false; gotShared = false; ownShared = null; lastShared = null; lastProfile = null; lastPlan = null

@@ -183,7 +183,7 @@ object EngineerClient : ClientModInitializer {
         safely("mod import") { com.engineerclient.misc.ModImport.run(mc.gameDirectory) }
 
         // Keybinds and commands change settings without a screen that saves on close.
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register { safely("save on exit") { ModuleManager.saveConfigurations() } }
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register { safely("save on exit") { ModuleManager.saveConfigurations(); com.engineerclient.misc.DiskWrites.flush() } }
 
         // ADM's event bus: world load resets class detection.
         on<LevelEvent.Load> { safely("levelLoad") { ClassDetect.reset() } }

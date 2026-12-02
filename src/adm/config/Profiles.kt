@@ -2,6 +2,7 @@ package com.adm.config
 
 import com.adm.AdmMod
 import com.adm.features.ModuleManager
+import com.engineerclient.misc.DiskWrites
 import java.io.File
 
 /** Named copies of every module config, saved and loaded whole. */
@@ -15,6 +16,7 @@ object Profiles {
 
     fun save(name: String) {
         ModuleManager.saveConfigurations()
+        DiskWrites.flush()
         val target = File(dir, name)
         target.deleteRecursively()
         for (config in ModuleManager.configs) {
@@ -27,6 +29,7 @@ object Profiles {
     fun load(name: String): Boolean {
         val source = File(dir, name)
         if (!source.isDirectory) return false
+        DiskWrites.flush()
         for (config in ModuleManager.configs) {
             val saved = File(source, config.file.relativeTo(AdmMod.configFile).path)
             if (saved.isFile) saved.copyTo(config.file, overwrite = true)

@@ -365,6 +365,7 @@ object BrWaypoints2 : Module(
      */
     private fun shown(): List<Box> {
         val rooms = shownRooms()
+        if (rooms.isEmpty()) return emptyList()
         val claimed = HashSet<Box>(); val alive = HashSet<Box>()
         for (mob in mobs) {
             val box = cachedClaim(mob) ?: continue
@@ -902,8 +903,12 @@ object BrWaypoints2 : Module(
     private val numbers = IdentityHashMap<Box, Int>()
     private val roomCounts = HashMap<String?, Int>()
 
-    /** [number] for every box at once, rebuilt each frame by [drawn]. */
+    private var numbersVer = -1L
+
+    /** [number] for every box at once. */
     private fun numberAll() {
+        if (numbersVer == boxesVer) return
+        numbersVer = boxesVer
         numbers.clear(); roomCounts.clear()
         for (b in boxes) {
             val n = (roomCounts[b.room] ?: 0) + 1

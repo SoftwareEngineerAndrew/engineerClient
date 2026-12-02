@@ -122,7 +122,7 @@ class RunRecorder(
     private val geometry = GeometryCapture(::emit)
     // The HUD (tab list, sidebar, boss bars, titles, action bar), and the research probes (Probes: removable).
     val hud = HudCapture(::emit)
-    private val probes = Probes(::emit)
+    private val probes = Probes(::emitLater)
     private val palette = HashMap<BlockState, Int>()
 
     // ------------------------------------------------------------------ inputs
@@ -448,6 +448,15 @@ class RunRecorder(
         if (confirmed) writeNow(line) else backlog.add(line)
     }
 
+    /** A line worked out on the writer thread, ahead of this tick's others. */
+    private fun emitLater(line: () -> String) {
+        val w = writer ?: return
+        linesWritten++
+        io.execute {
+            try { w.write(line() + "\n") } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
+        }
+    }
+
     // This tick's lines, handed to the writer thread together at the end of the tick.
     private val pending = StringBuilder(1 shl 14)
 
@@ -562,7 +571,7 @@ class RunRecorder(
             val name = if (p.uuid.version() == 2) "${p.gameProfile.name()}#${p.id}" else p.gameProfile.name()
             seen += name
             if (skinsWritten.add(name)) texturesOf(p.gameProfile.properties())?.let { emit("""{"k":"skin","t":$tick,"name":${str(name)},"tex":${str(it)}}""") }
-            recordEquipment(p, "\"name\":${str(name)}", name)
+            recordEquipment(p, name)
             recordHeldHead(p, name)
             // Exactly where it was, facing the same way, holding the same stack: the same line, not built again.
             val raw = playerRaw.getOrPut(name) { PlayerRaw() }
@@ -685,10 +694,11 @@ class RunRecorder(
     }
 
     private val seenIds = HashSet<Int>()
+    private val moved = StringBuilder()
 
     private fun recordEntities(level: ClientLevel) {
         seenIds.clear()
-        val moved = StringBuilder()
+        moved.setLength(0)
         var movedCount = 0
         val me = EngineerClient.mc.player
         // Mobs more than FAR_HALF blocks from you move on every other tick only (the viewer fills in
@@ -763,7 +773,7 @@ class RunRecorder(
                 }
                 t.flight = NO_FLIGHT
             }
-            if (e is LivingEntity) recordEquipment(e, "\"id\":$id", "#$id")
+            if (e is LivingEntity) recordEquipment(e, id)
             if (e is ArmorStand) recordStand(e)
             if (e is ItemFrame) recordFrame(e)
             if (colored != t.name) {
@@ -792,13 +802,15 @@ class RunRecorder(
             }
         }
         if (movedCount > 0) emit("""{"k":"e","t":$tick,"d":[$moved]}""")
+        // (everything seen is tracked, so the same count is the same entities)
+        if (tracked.size == seenIds.size) return
         val gone = tracked.keys.filter { it !in seenIds }
         for (id in gone) {
             tracked.remove(id)
             names.remove(id)
             tags.remove(id)
-            lastEquipment.remove("#$id")
-            lastStacks.remove("#$id")
+            lastEquipment.remove(id)
+            lastStacks.remove(id)
             lastStand.remove(id)
             lastStandRaw.remove(id)
             lastFrame.remove(id)
@@ -820,9 +832,9 @@ class RunRecorder(
 
     // Held item and armour per player name / "#entityId", written when it changes: vanilla ids, plus
     // the head item's skin texture when it's a player head (dungeon mobs wear those).
-    private val lastEquipment = HashMap<String, String>()
+    private val lastEquipment = HashMap<Any, String>()
     /** Each entity's equipment stacks last tick (the objects): the same five again means no change, without building its line. */
-    private val lastStacks = HashMap<String, Array<ItemStack>>()
+    private val lastStacks = HashMap<Any, Array<ItemStack>>()
 
     // Armor stands: size, visibility, arms/base plate and their pose (Hypixel poses them for heads,
     // held items and nametags), written when any of it changes.
@@ -881,7 +893,8 @@ class RunRecorder(
         }
     }
 
-    private fun recordEquipment(e: LivingEntity, who: String, key: String) {
+    /** [key]: a player's name, anything else's id. */
+    private fun recordEquipment(e: LivingEntity, key: Any) {
         // (the game swaps in new stacks when equipment changes: the same objects as last tick are no change -
         // building the line for every entity every tick would be most of the recorder's time)
         val was = lastStacks[key]
@@ -898,6 +911,7 @@ class RunRecorder(
         val same = body.replace(DYE, "")
         val previous = lastEquipment.put(key, same)
         if (previous == same || (previous == null && body == NO_EQUIPMENT)) return
+        val who = if (key is String) "\"name\":${str(key)}" else "\"id\":$key"
         emit("""{"k":"eq","t":$tick,$who,"eq":$body}""")
     }
 

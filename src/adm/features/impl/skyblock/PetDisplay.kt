@@ -14,7 +14,6 @@ import com.adm.utils.loreString
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
-import com.engineerclient.misc.DiskWrites
 import com.google.gson.JsonParser
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
 import net.minecraft.core.component.DataComponents
@@ -58,7 +57,7 @@ object PetDisplay : Module(
             field = value
             mc.execute {
                 savedPet = value ?: ""
-                DiskWrites.write { ModuleManager.saveConfigurations() }
+                ModuleManager.saveModule(this)
             }
         }
     @Volatile private var autopetShown: String? = null
