@@ -8,6 +8,7 @@
     "CameraInstantSneakMixin",
     "CameraOffsetMixin",
     "ZoomFovMixin",
+    "ZoomScrollMixin",
     "HudEditorOpenMixin",
     "StreamerFontMixin",
     "EtherSoundMixin",

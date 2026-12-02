@@ -31,6 +31,7 @@ object Camera : Module(
     private val zoomKey by KeybindSetting("Zoom Key", InputConstants.KEY_C, "Hold to zoom in.").withDependency { zoom }
     private val zoomFactor by NumberSetting("Zoom Factor", 4.0, 2.0..10.0, 0.5, desc = "How many times closer the zoom brings things.").withDependency { zoom }
     private val smoothZoom by BooleanSetting("Smooth Zoom", true, desc = "The zoom eases in and out instead of snapping.").withDependency { zoom }
+    private val scrollZoom by BooleanSetting("Scroll To Zoom", true, desc = "While zoomed, the scroll wheel zooms further in and out instead of changing slots.").withDependency { zoom }
     private val cinematicZoom by BooleanSetting("Cinematic Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
 
     private var zooming = false
@@ -45,7 +46,7 @@ object Camera : Module(
             if (now != zooming) {
                 zooming = now
                 if (now) { smoothBefore = mc.options.smoothCamera; if (cinematicZoom) mc.options.smoothCamera = true }
-                else mc.options.smoothCamera = smoothBefore
+                else { mc.options.smoothCamera = smoothBefore; scrollMul = 1.0 }
             }
             if (noFrontCamera && mc.options.cameraType == CameraType.THIRD_PERSON_FRONT)
                 mc.options.cameraType = CameraType.FIRST_PERSON
@@ -58,11 +59,20 @@ object Camera : Module(
     }
 
     private var shownFactor = 1.0
+    private var scrollMul = 1.0
+
+    /** A wheel step while zoomed; true when it was used for zoom (the hotbar then stays put). */
+    @JvmStatic fun onZoomScroll(amount: Double): Boolean {
+        if (!zooming || !scrollZoom || amount == 0.0) return false
+        val step = if (amount > 0) 1.25 else 0.8
+        scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, 50.0 / zoomFactor)
+        return true
+    }
     private var lastFrame = 0L
 
     // Eases toward the target with a 60 ms time constant, once per frame.
     @JvmStatic fun zoomFov(fov: Float): Float {
-        val target = if (zooming) zoomFactor else 1.0
+        val target = if (zooming) zoomFactor * scrollMul else 1.0
         val now = System.nanoTime()
         val dt = (now - lastFrame) / 1e9
         lastFrame = now
