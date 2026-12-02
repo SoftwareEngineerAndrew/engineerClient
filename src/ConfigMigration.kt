@@ -126,7 +126,7 @@ object ConfigMigration {
 
      *  - BR Roles' Doorer Kills is its Door Kills: on is Always, off Never.
 
-     *  - Legit Zpew is Etherwarp's Legit Zpew setting, in ADM's config.
+     *  - Etherwarp's Legit Zpew setting (in ADM's config) is the Legit Zpew module.
 
      *  - Dungeon Breaker Torch Guard and ADM's Breaker Display are Dungeonbreaker.
 
@@ -289,40 +289,6 @@ object ConfigMigration {
             val up = s.remove("Goldor Tick Up")?.asBoolean == true
             if (!s.has("Goldor Count")) s.addProperty("Goldor Count", if (!ticks.asBoolean) "PHASE" else if (up) "UP" else "DOWN")
             changed = true
-        }
-
-
-
-        // Legit Zpew is Etherwarp's Legit Zpew setting; Etherwarp is switched on where it wasn't, with its guess box off.
-
-        module(modules, "Legit Zpew")?.let { lz ->
-
-            if (!Files.exists(coreFile)) return@let
-
-            val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
-
-            val ew = module(core, "Etherwarp") ?: JsonObject().apply { addProperty("name", "Etherwarp"); addProperty("enabled", false) }.also { core.add(it) }
-
-            val es = settings(ew)
-
-            if (!es.has("Legit Zpew")) {
-
-                val on = lz["enabled"]?.asBoolean ?: false
-
-                es.addProperty("Legit Zpew", on)
-
-                for ((k, v) in settings(lz).entrySet()) if (!es.has(k)) es.add(k, v)
-
-                if (on && ew["enabled"]?.asBoolean != true) { ew.addProperty("enabled", true); es.addProperty("Show Guess", false) }
-
-                write(coreFile, core)
-
-            }
-
-            modules.remove(lz)
-
-            changed = true
-
         }
 
 
@@ -1847,23 +1813,49 @@ object ConfigMigration {
 
 
 
-        // Legit Zpew's In Ice Fill is In Puzzles.
+        // Etherwarp's Legit Zpew setting is its own module again, on where both were.
 
         if (Files.exists(coreFile)) run {
 
             val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
 
-            val s = module(core, "Etherwarp")?.let(::settings) ?: return@run
+            val ew = module(core, "Etherwarp") ?: return@run
 
-            val v = s.remove("In Ice Fill") ?: return@run
+            val old = settings(ew)
 
-            if (!s.has("In Puzzles")) s.add("In Puzzles", v)
+            val on = old.remove("Legit Zpew") ?: return@run
+
+            val moved = JsonObject()
+
+            for (key in ZPEW_KEYS) old.remove(key)?.let { moved.add(key, it) }
+
+            if (module(modules, "Legit Zpew") == null) modules.add(JsonObject().apply {
+
+                addProperty("name", "Legit Zpew")
+
+                addProperty("enabled", on.asBoolean && ew["enabled"]?.asBoolean == true)
+
+                add("settings", moved)
+
+            })
+
+            write(file, modules)
 
             write(coreFile, core)
 
         }
 
+        // Legit Zpew's In Ice Fill is In Puzzles.
 
+        module(modules, "Legit Zpew")?.let(::settings)?.let { s ->
+
+            val v = s.remove("In Ice Fill") ?: return@let
+
+            if (!s.has("In Puzzles")) s.add("In Puzzles", v)
+
+            changed = true
+
+        }
 
         // Secret waypoint colours still on the old defaults take ADM's.
         if (Files.exists(coreFile)) run {
@@ -1906,6 +1898,16 @@ object ConfigMigration {
         return changed
 
     }
+
+
+
+    private val ZPEW_KEYS = listOf(
+
+        "Etherwarp", "0 Ping Etherwarp Sound", "AOTE / AOTV", "0 Ping AOTV Sound", "Hyperion", "0 Ping Hyperion Sound",
+
+        "In Puzzles", "In Ice Fill", "Debug Log", "Capture Misses", "Capture Hits",
+
+    )
 
 
 

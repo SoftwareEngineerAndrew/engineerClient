@@ -109,4 +109,29 @@ class ConfigMigrationTest {
         assertEquals(false, s["Hyperion"].asBoolean)
         assertFalse(s.has("Teleport"))
     }
+
+    private fun zpewOutOfEtherwarp(etherwarpOn: Boolean): Pair<com.google.gson.JsonObject, com.google.gson.JsonObject> {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        val coreFile = core.resolve("adm-config.json")
+        Files.writeString(file, "[]")
+        Files.writeString(coreFile, """[{"name":"Etherwarp","enabled":$etherwarpOn,"settings":{"Show Guess":true,"Legit Zpew":true,"Etherwarp":false,"Hyperion":true,"In Ice Fill":true}}]""")
+        ConfigMigration.run(core)
+        ConfigMigration.run(core)
+        fun read(f: java.nio.file.Path, name: String) = JsonParser.parseString(Files.readString(f)).asJsonArray.map { it.asJsonObject }.single { it["name"].asString == name }
+        return read(file, "Legit Zpew") to read(coreFile, "Etherwarp")
+    }
+
+    @Test fun etherwarpsLegitZpewIsItsOwnModule() {
+        val (zpew, etherwarp) = zpewOutOfEtherwarp(true)
+        assertEquals(true, zpew["enabled"].asBoolean)
+        val s = zpew.getAsJsonObject("settings")
+        assertEquals(false, s["Etherwarp"].asBoolean)
+        assertEquals(true, s["Hyperion"].asBoolean)
+        assertEquals(true, s["In Puzzles"].asBoolean)
+        assertEquals(setOf("Show Guess"), etherwarp.getAsJsonObject("settings").keySet())
+    }
+
+    @Test fun legitZpewStaysOffWhereEtherwarpWas() = assertEquals(false, zpewOutOfEtherwarp(false).first["enabled"].asBoolean)
 }

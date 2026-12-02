@@ -50,7 +50,6 @@ object LcmStyle {
 
     private const val ROOM = 16
     private const val TILE = 20
-    private const val CHECK = 10
     /** The background around the rooms: Map Padding when Custom Map Padding is on (MapSizes), else 5. */
     private val PAD: Int get() = com.engineerclient.mapicons.MapSizes.padding() ?: 5
     private const val DOOR = 9
@@ -75,9 +74,6 @@ object LcmStyle {
     private const val TEXT_GREY = 0xFF646464.toInt()
     private const val TEXT_RED = 0xFFFF0000.toInt()
 
-    private val greenCheck = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/green_check.png")
-    private val whiteCheck = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/white_check.png")
-    private val cross = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/cross.png")
     private val crown = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/prince_crown_ziyno.png")
 
     /** The rooms that can have a Prince. */
@@ -486,14 +482,7 @@ object LcmStyle {
         // Room Text, as on ADM's map: the check mark until the name is known, or when the room has nothing else to show
         val words = words(label, room)
         if (words == null) {
-            if (!com.engineerclient.mapicons.MapIcons.showCheckmarks) return
-            val icon = when (room.checkmark) {
-                MapCheckmark.GREEN -> greenCheck
-                MapCheckmark.WHITE -> whiteCheck
-                MapCheckmark.RED -> cross
-                else -> return
-            }
-            g.blit(RenderPipelines.GUI_TEXTURED, icon, cx - CHECK / 2, cz - CHECK / 2, 0f, 0f, CHECK, CHECK, CHECK, CHECK, -1)
+            com.engineerclient.mapicons.MapIcons.drawCheckmark(g, room.checkmark, cx, cz)
             return
         }
 

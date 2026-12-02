@@ -10,6 +10,7 @@ import com.engineerclient.dungeonpack.pack.Rot
 import com.engineerclient.dungeonpack.pack.Tile
 import com.engineerclient.dungeonpack.pack.rooms.Placement
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
+import com.engineerclient.dungeonpack.pack.secrets.DesignSecrets
 import com.engineerclient.dungeonpack.pack.secrets.SecretPack
 import com.engineerclient.dungeonpack.pack.secrets.SecretSite
 import com.engineerclient.dungeonpack.pack.secrets.SecretType
@@ -211,11 +212,26 @@ object SecretWaypoints {
 
     class ChestSite(val pos: BlockPos, val locked: Boolean, val extra: Boolean)
 
-    private val sitesCache = HashMap<String, List<ChestSite>>()
+    private val sitesCache = HashMap<String, Located>()
     private val blueClay by lazy { net.minecraft.world.level.block.Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.BLUE) }
 
-    /** [room]'s secret chest sites; null until its design and rotation are certain (its clay seen where the rotation puts it). */
-    fun chestSites(room: DungeonRoom): List<ChestSite>? {
+    /** [room]'s secret chest sites; null until it is [located]. */
+    fun chestSites(room: DungeonRoom): List<ChestSite>? = located(room)?.chests
+
+    /** A room's secrets where they stand in the world; a puzzle's extras (its reward chest) are no secrets. */
+    class Located(val rot: Rot, private val placement: Placement, secrets: DesignSecrets, puzzle: Boolean) {
+        val sites = if (puzzle) secrets.sites.filter { !it.id.startsWith('x') } else secrets.sites
+        val levers = secrets.levers
+        val chests by lazy {
+            sites.filter { it.type == SecretType.CHEST || it.type == SecretType.LOCKED_CHEST }
+                .map { ChestSite(world(it.pos), it.type == SecretType.LOCKED_CHEST, it.id.startsWith('x')) }
+        }
+
+        fun world(p: Pos): BlockPos = placement.toWorld(p.x, p.y, p.z).let { BlockPos(it.x, it.y, it.z) }
+    }
+
+    /** Null until [room]'s design and rotation are certain (its clay seen where the rotation puts it). */
+    fun located(room: DungeonRoom): Located? {
         val pack = roomsPack ?: return null.also { load() }
         val name = room.data?.name ?: return null
         val rot = Rot.fromWord(room.rotation?.name) ?: return null
@@ -229,13 +245,7 @@ object SecretWaypoints {
         sitesCache[key]?.let { return it }
         val p = try { design.place(rot, tiles) } catch (e: Exception) { return null }
         val d = secrets.design(design.id) ?: return null
-        val puzzle = room.data?.type == RoomType.PUZZLE
-        val out = d.sites.filter { (it.type == SecretType.CHEST || it.type == SecretType.LOCKED_CHEST) && !(puzzle && it.id.startsWith('x')) }.map {
-            val w = p.toWorld(it.pos.x, it.pos.y, it.pos.z)
-            ChestSite(BlockPos(w.x, w.y, w.z), it.type == SecretType.LOCKED_CHEST, it.id.startsWith('x'))
-        }
-        sitesCache[key] = out
-        return out
+        return Located(rot, p, d, room.data?.type == RoomType.PUZZLE).also { sitesCache[key] = it }
     }
 
     val pack: RoomPack? get() = roomsPack ?: null.also { load() }

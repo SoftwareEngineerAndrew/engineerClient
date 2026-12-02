@@ -16,9 +16,13 @@ enum class SecretType(val word: String) {
 
 /**
  * One secret site of a design, canonical frame (y absolute). [pos] is where it really is; [was] the rooms pack's own spot when that is
- * elsewhere (a block baked there must go too). [radius] is the approach sphere; [lever] the lever that unlocks a locked chest.
+ * elsewhere (a block baked there must go too). [radius] is the approach sphere, from the block's lowest corner; [lever] the lever that
+ * unlocks a locked chest. [facings] (a chest's) and [turns] (a skull's) are the world ones for each room rotation.
  */
-class SecretSite(val id: String, val type: SecretType, val pos: Pos, val spawn: SecretSpawn, val radius: Double?, val was: Pos?, val lever: Pos?)
+class SecretSite(
+    val id: String, val type: SecretType, val pos: Pos, val spawn: SecretSpawn, val radius: Double?, val was: Pos?, val lever: Pos?,
+    val facings: List<String>?, val turns: List<Int>?,
+)
 
 /** A secret lever: where, and its world block state for each room rotation (Hypixel's levers mostly keep one world facing). */
 class SecretLever(val pos: Pos, val worldStates: List<String>)
@@ -73,7 +77,8 @@ class SecretPack(
                     o.arr("sites").objects().mapNotNull { s ->
                         val type = SecretType.of(s.str("t")) ?: return@mapNotNull null
                         val spawn = when (s.str("s")) { "s" -> SecretSpawn.START; "d" -> SecretSpawn.DISCOVERY; "u" -> SecretSpawn.USE; else -> SecretSpawn.APPROACH }
-                        SecretSite(s.str("id") ?: "?", type, s.get("p").asPos() ?: return@mapNotNull null, spawn, s.dbl("r"), s.get("was").asPos(), s.get("lever").asPos())
+                        SecretSite(s.str("id") ?: "?", type, s.get("p").asPos() ?: return@mapNotNull null, spawn, s.dbl("r"), s.get("was").asPos(), s.get("lever").asPos(),
+                            s.arr("fw")?.strings()?.takeIf { it.size == 4 }, ints(s, "rw"))
                     },
                     o.arr("levers").objects().mapNotNull { l ->
                         SecretLever(l.get("p").asPos() ?: return@mapNotNull null, l.arr("states").strings().takeIf { it.size == 4 }?.map { it.intern() } ?: return@mapNotNull null)

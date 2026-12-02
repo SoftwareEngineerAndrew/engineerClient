@@ -37,13 +37,13 @@ import kotlin.math.floor
  * [ZpewQueue], so spam at high ping chains and corrects itself on each real landing.
  */
 object Zpew {
-    private val enabled get() = Etherwarp.enabled && Etherwarp.legitZpew
-    private val etherwarp get() = Etherwarp.zpewEtherwarp
-    private val aotv get() = Etherwarp.zpewAotv
-    private val hyperion get() = Etherwarp.zpewHyperion
-    private val debug get() = Etherwarp.zpewDebug
-    private val capture get() = Etherwarp.zpewCapture
-    private val captureHits get() = Etherwarp.zpewCaptureHits
+    private val enabled get() = LegitZpew.enabled
+    private val etherwarp get() = LegitZpew.etherwarp
+    private val aotv get() = LegitZpew.aotv
+    private val hyperion get() = LegitZpew.hyperion
+    private val debug get() = LegitZpew.debug
+    private val capture get() = LegitZpew.capture
+    private val captureHits get() = LegitZpew.captureHits
     private var lastTeleportMs = 0L
     private var wasEnabled = false
 
@@ -282,7 +282,7 @@ object Zpew {
     /** The click as the server will cast it, or null when it isn't a teleport we show. */
     private fun click(packet: ServerboundUseItemPacket): Click? {
         val p = mc.player ?: return null
-        if (blockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!Etherwarp.zpewPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
+        if (blockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!LegitZpew.inPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
         val stack = p.getItemInHand(packet.hand)
         val sneaking = p.lastSentInput.shift()
         val swimming = p.pose == Pose.SWIMMING
@@ -363,9 +363,9 @@ object Zpew {
                 c.sinceTeleport = System.currentTimeMillis() - lastTeleportMs
             }
             val sound = when {
-                c.ether -> EtherSound.Kind.ETHER.takeIf { Etherwarp.zpewSound }
-                c.witherImpact -> EtherSound.Kind.HYPE.takeIf { Etherwarp.zpewHypeSound }
-                else -> EtherSound.Kind.AOTV.takeIf { Etherwarp.zpewAotvSound }
+                c.ether -> EtherSound.Kind.ETHER.takeIf { LegitZpew.etherwarpSound }
+                c.witherImpact -> EtherSound.Kind.HYPE.takeIf { LegitZpew.hyperionSound }
+                else -> EtherSound.Kind.AOTV.takeIf { LegitZpew.aotvSound }
             }
             if (sound != null && counts) {
                 val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(p.x, p.y, p.z)

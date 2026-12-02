@@ -19,5 +19,7 @@ Checks behind the rule (same arguments as `sites.mjs`, plus an optional recordin
 - `direction.mjs`: each site's radius fitted separately per side players come from (a sphere: within about a block).
 - `fit.mjs`: which distance (3D from the feet / eyes, sideways, box) the spawns agree with best.
 
+`corner.py` puts the later whole-number radii, from the site block's corner, into the bundled secrets pack.
+
 Files: `decode.mjs` reads ADR run files (the viewer's unpacking of "cols", "grp" and "blocks" lines), `common.mjs` places rooms
 (ADS's placement law) and reads players' paths, `events.mjs` finds first sights, `fit.mjs` bounds and fits a radius.

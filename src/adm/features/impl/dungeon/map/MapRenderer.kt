@@ -33,11 +33,7 @@ private const val GRID = 20
 private const val ICON = 12
 
 private val questionIcon = Identifier.fromNamespaceAndPath("engineerclient", "map/question.png")
-private val greenIcon = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/green_check.png")
-private val whiteIcon = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/white_check.png")
 private val lcmSelfMarker = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/self_marker.png")
-private val crossIcon = Identifier.fromNamespaceAndPath("engineerclient", "dtmap/cross.png")
-private const val CHECK_ICON = 10
 private val greyText = Color(100, 100, 100).rgba
 
 internal class RoomLabel(val mode: DungeonMap.RoomTextOption, val data: RoomData?, val found: Int, val lines: List<String>)
@@ -183,16 +179,9 @@ private fun GuiGraphicsExtractor.drawLabel(room: DungeonRoom, shift: Float) {
     val mode = DungeonMap.roomText
     val maxSecrets = room.data?.maxSecrets ?: 0
     if (!room.shouldShowName || mode == DungeonMap.RoomTextOption.CHECKMARKS || (mode == DungeonMap.RoomTextOption.ROOM_SECRETS && maxSecrets == 0)) {
-        val id = when (room.checkmark) {
-            MapCheckmark.GREEN -> greenIcon
-            MapCheckmark.WHITE -> whiteIcon
-            MapCheckmark.RED -> crossIcon
-            else -> return
-        }
-        if (!MapIcons.showCheckmarks) return
         val center = room.center ?: return
-        val half = Math.round(shift) - CHECK_ICON / 2
-        blit(RenderPipelines.GUI_TEXTURED, id, center.x + half, center.z + half, 0f, 0f, CHECK_ICON, CHECK_ICON, CHECK_ICON, CHECK_ICON)
+        val half = Math.round(shift)
+        MapIcons.drawCheckmark(this, room.checkmark, center.x + half, center.z + half)
         return
     }
 

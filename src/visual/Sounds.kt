@@ -15,6 +15,7 @@ import com.engineerclient.EngineerClient
 import com.adm.events.core.onReceive
 import com.adm.features.Category
 import com.adm.features.Module
+import com.adm.utils.createSoundSettings
 import com.adm.utils.itemId
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
@@ -32,7 +33,14 @@ import net.minecraft.world.phys.Vec3
 import org.lwjgl.openal.AL10
 import java.util.Collections
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
+
+/** Superboom TNT goes off in the middle of a block, at 50 to 62 sixty-thirds; nothing else that explodes does both. */
+internal fun superboom(x: Double, y: Double, z: Double, volume: Float, pitch: Float): Boolean {
+    fun middle(v: Double) = v - floor(v) == 0.5
+    return volume == 1f && pitch * 63f in 49.9f..62.1f && middle(x) && middle(y) && middle(z)
+}
 
 object Sounds : Module(
     name = "Sounds",
@@ -56,9 +64,12 @@ object Sounds : Module(
     private val muteWitherborn by BooleanSetting("Mute Witherborn Sound", false, desc = "Mutes the Witherborn wither exploding.")
     private val muteExplosions by BooleanSetting("Mute Explosions", false, desc = "Mutes every explosion sound.")
     private val keepHype by BooleanSetting("Keep Hyperion Explosions", true, desc = "Hyperion's Implosion still plays.").withDependency { muteExplosions }
+    private val keepBoom by BooleanSetting("Keep Superboom Explosions", false, desc = "Superboom TNT still booms.").withDependency { muteExplosions }
     private val muteAotv by BooleanSetting("Mute AOTV Sounds", false, desc = "Mutes the Aspect of the End and Aspect of the Void teleport sound.")
     private val muteBlessing by BooleanSetting("Mute Blessing Jingle", false, desc = "Mutes the five rising harp notes of a paying chest or essence skull in dungeons.")
     private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's ghast scream; the firework boom stays.")
+    private val mobDeath by BooleanSetting("Mob Death Sound", false, desc = "Mobs in dungeons die with a sound of your choice.")
+    private val deathSound = createSoundSettings("Death Sound", "entity.experience_orb.pickup") { mobDeath }
     private val lastBreath by BooleanSetting("Last Breath Pull Sound", false, desc = "Ticking sound while drawing a Last Breath, like Spring Boots.")
     private val lastBreathVolume by NumberSetting("Last Breath Volume", 1f, 0.0..5.0, 0.1f, desc = "Volume of the ticking.").withDependency { lastBreath }
     private val lastBreathThreshold by NumberSetting("Last Breath Threshold", 9, 0..21, 1, desc = "Ticks of drawing before the sound changes (21 never).").withDependency { lastBreath }
@@ -104,8 +115,9 @@ object Sounds : Module(
         of(SoundEvents.NOTE_BLOCK_HARP.value()).first = Drop { muteBlessing && jingleNote(it) }
         of(SoundEvents.GENERIC_EXPLODE.value()).first = Drop {
             // Hyperion's Implosion is the only explosion played at volume 1, pitch 1.
-            muteExplosions && !(keepHype && it.volume == 1f && it.pitch == 1f)
+            muteExplosions && !(keepHype && it.volume == 1f && it.pitch == 1f) && !(keepBoom && superboom(it.x, it.y, it.z, it.volume, it.pitch))
         }
+        for (e in MOB_DEATHS) of(e).first = Drop { customDeath(it) }
         of(SoundEvents.ENDERMAN_TELEPORT).apply {
             first = Drop { muteAotv && it.volume == 1f && it.pitch == 1f && holdingAotv() }
             after = Drop { muteCooldown && it.pitch == 0f && it.volume == 8f }
@@ -136,6 +148,23 @@ object Sounds : Module(
         m
     }
 
+    private val MOB_DEATHS = listOf(
+        SoundEvents.ZOMBIE_DEATH, SoundEvents.SKELETON_DEATH, SoundEvents.WITHER_SKELETON_DEATH, SoundEvents.ENDERMAN_DEATH, SoundEvents.PLAYER_DEATH,
+        SoundEvents.SPIDER_DEATH, SoundEvents.SILVERFISH_DEATH, SoundEvents.BLAZE_DEATH, SoundEvents.HOSTILE_DEATH,
+    )
+
+    private fun customDeath(p: ClientboundSoundPacket): Boolean {
+        if (!mobDeath || p.volume != 1f || !DungeonUtils.inDungeons) return false
+        val (name, volume, pitch) = deathSound()
+        val sound = SoundEvent.createVariableRangeEvent(Identifier.tryParse(name.lowercase()) ?: return false)
+        val source = p.source
+        val x = p.x
+        val y = p.y
+        val z = p.z
+        mc.execute { mc.level?.playLocalSound(x, y, z, sound, source, volume, pitch, false) }
+        return true
+    }
+
     // The jingle: harp at volume 1 from one spot, 50, 56, 63, 69 and 75 sixty-thirds about 5 ticks apart. Other harps
     // (Ice Fill's notes, players' own items) differ in volume, pitch or spot.
     private val jingleSteps = floatArrayOf(50f, 56f, 63f, 69f, 75f)
@@ -145,6 +174,8 @@ object Sounds : Module(
     private val jingleZ = DoubleArray(JINGLES)
     private val jingleNext = IntArray(JINGLES)
     private val jingleAt = LongArray(JINGLES)
+
+    fun mutesJingle() = enabled && muteBlessing
 
     private fun jingleNote(p: ClientboundSoundPacket): Boolean {
         if (p.volume != 1f || p.source !== SoundSource.BLOCKS || !DungeonUtils.inDungeons) return false

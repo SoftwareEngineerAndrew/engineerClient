@@ -64,6 +64,10 @@ object DungeonUtils {
     inline val dungeonTime: String
         get() = DungeonListener.dungeonStats.elapsedTime
 
+    /** The tab list's clock has counted: the run is under way. */
+    val clockRunning: Boolean
+        get() = dungeonTime.any { it in '1'..'9' }
+
     inline val currentRoomName: String
         get() = WorldScan.currentRoom?.data?.name ?: "Unknown"
 

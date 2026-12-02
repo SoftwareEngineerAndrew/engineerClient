@@ -89,7 +89,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.misc.BlockInstaclear,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.misc.ColorPalette,
-            com.engineerclient.dungeon.ClearInfo, com.engineerclient.dungeon.SalvageOverlay, com.engineerclient.dungeon.LagWarning, com.engineerclient.dungeon.DupeClass, com.engineerclient.cleargallery.ClearGallery, com.engineerclient.dungeon.ExplosiveShot,
+            com.engineerclient.dungeon.ClearInfo, com.engineerclient.dungeon.SalvageOverlay, com.engineerclient.dungeon.LagWarning, com.engineerclient.dungeon.DupeClass, com.engineerclient.dungeon.ClassWarning, com.engineerclient.secretping.SecretPing, com.engineerclient.misc.LegitZpew, com.engineerclient.cleargallery.ClearGallery, com.engineerclient.dungeon.ExplosiveShot,
             com.engineerclient.dungeon.TickTimers, com.engineerclient.dungeon.PositionalMessages, com.engineerclient.dungeon.Relics,
             com.engineerclient.skyblock.ItemTweaks,
             com.engineerclient.skyblock.EnchantColors,
@@ -193,7 +193,7 @@ object EngineerClient : ClientModInitializer {
             packsWarmed = false
             com.engineerclient.dungeonpack.pack.doors.DoorPack.release()
             com.engineerclient.dungeonpack.pack.secrets.SecretPack.release()
-        }) { PosePov.enabled || com.engineerclient.dungeon.SecretWaypoints.packWanted }
+        }) { PosePov.enabled || com.engineerclient.secretping.SecretPing.enabled || com.engineerclient.dungeon.SecretWaypoints.packWanted }
         EventBus.subscribe(this)
 
         // Own-class poll: once a second is plenty; ADM keeps the teammate list fresh from packets.
