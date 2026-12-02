@@ -64,7 +64,7 @@ object DoorScan {
             if (if (below) row == 5 else col == 5) continue
             val a = DungeonScan.tiles[t].room
             val b = DungeonScan.tiles[if (below) t + 6 else t + 1].room
-            if (a === b) continue
+            if (a === b || partial(a, b) || partial(b, a)) continue
 
             val x = col * 32 - 185 + if (below) 0 else 16
             val z = row * 32 - 185 + if (below) 16 else 0
@@ -111,6 +111,13 @@ object DoorScan {
             added = true
         }
         if (added) DungeonScan.updateViewableDoors()
+    }
+
+    // Next to an unknown tile, a room still short of its tiles may be on both sides: Well's middle passes for a door.
+    private fun partial(room: DungeonRoom?, other: DungeonRoom?): Boolean {
+        if (room == null || other != null) return false
+        val need = room.data?.shape?.tileAmount ?: return false
+        return room.tiles.size < need
     }
 
     private fun visible(room: DungeonRoom?) = room != null && room.isViewable

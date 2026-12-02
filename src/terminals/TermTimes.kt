@@ -53,6 +53,7 @@ object TermTimes {
 
         on<MessageEvent.ModifyChat> {
             if (!splitsOn()) return@on
+            F7Boss.drain()
             if (message == F7Boss.GATE) {
                 component = component.copy().append(" $lastSplit")
                 return@on

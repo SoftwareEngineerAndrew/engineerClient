@@ -93,7 +93,18 @@ object F7Boss {
         val text = EventDispatcher.chatText(p)
         val task = P3Progress.parse(text)
         if ((task == null && !wanted(text)) || !firstTake(p)) return
-        mc.execute { EngineerClient.safely("f7 boss chat") { line(text, task) } }
+        pending.add(text to task)
+        mc.execute { drain() }
+    }
+
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, P3Progress.Task?>>()
+
+    /** Reads the lines taken so far. 26.x handles chat packets in their own queue, which can run before the one [take] posts to. */
+    fun drain() {
+        while (true) {
+            val (text, task) = pending.poll() ?: return
+            EngineerClient.safely("f7 boss chat") { line(text, task) }
+        }
     }
 
     // Ahead of other mods' channelRead0 hooks, where chat cleaners drop the task and gate lines; queued before the
