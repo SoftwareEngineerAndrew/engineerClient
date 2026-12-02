@@ -30,7 +30,8 @@ object Camera : Module(
     private val zoom by BooleanSetting("Zoom", true, desc = "Holding the Zoom Key zooms in, like OptiFine's zoom.")
     private val zoomKey by KeybindSetting("Zoom Key", InputConstants.KEY_C, "Hold to zoom in.").withDependency { zoom }
     private val zoomFactor by NumberSetting("Zoom Factor", 4.0, 2.0..10.0, 0.5, desc = "How many times closer the zoom brings things.").withDependency { zoom }
-    private val smoothZoom by BooleanSetting("Smooth Zoom Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
+    private val smoothZoom by BooleanSetting("Smooth Zoom", true, desc = "The zoom eases in and out instead of snapping.").withDependency { zoom }
+    private val cinematicZoom by BooleanSetting("Cinematic Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
 
     private var zooming = false
     private var smoothBefore = false
@@ -43,7 +44,7 @@ object Camera : Module(
             val now = enabled && zoom && mc.gui.screen() == null && zoomKey.isDown()
             if (now != zooming) {
                 zooming = now
-                if (now) { smoothBefore = mc.options.smoothCamera; if (smoothZoom) mc.options.smoothCamera = true }
+                if (now) { smoothBefore = mc.options.smoothCamera; if (cinematicZoom) mc.options.smoothCamera = true }
                 else mc.options.smoothCamera = smoothBefore
             }
             if (noFrontCamera && mc.options.cameraType == CameraType.THIRD_PERSON_FRONT)
@@ -56,7 +57,19 @@ object Camera : Module(
         }
     }
 
-    @JvmStatic fun zoomFov(fov: Float): Float = if (zooming) fov / zoomFactor.toFloat() else fov
+    private var shownFactor = 1.0
+    private var lastFrame = 0L
+
+    // Eases toward the target with a 60 ms time constant, once per frame.
+    @JvmStatic fun zoomFov(fov: Float): Float {
+        val target = if (zooming) zoomFactor else 1.0
+        val now = System.nanoTime()
+        val dt = (now - lastFrame) / 1e9
+        lastFrame = now
+        shownFactor = if (!smoothZoom || dt > 0.5) target else target + (shownFactor - target) * kotlin.math.exp(-dt / 0.06)
+        if (kotlin.math.abs(shownFactor - target) < 1e-3) shownFactor = target
+        return (fov / shownFactor).toFloat()
+    }
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak
