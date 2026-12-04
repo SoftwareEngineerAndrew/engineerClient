@@ -183,6 +183,16 @@ public final class SpatialVisibilityCache {
    }
 
    public static void beginExtract(ClientLevel level, Camera camera, Frustum frustum) {
+      Minecraft mc = Minecraft.getInstance();
+      // First: clearing the caches resets what the rest of this sets for the frame.
+      com.engineerclient.culling.EntityVisibilityBridge.beginFrame(level, mc.player, mc.getCameraEntity(), level.getGameTime(), mc.gui.screen() != null);
+      frameDisableGlowing = com.engineerclient.culling.EntityVisibilityBridge.isDisableGlowing();
+      frameHideEntityFire = com.engineerclient.culling.EntityVisibilityBridge.isHideEntityFire();
+      int visualHash = com.engineerclient.culling.EntityVisibilityBridge.visualConfigHash();
+      if (lastVisualConfigHash != 0 && visualHash != lastVisualConfigHash) {
+         Aeterna.clearAllCaches();
+      }
+      lastVisualConfigHash = visualHash;
       GpuRegionBatchManager.syncLevel(level);
       RigidGpuBatchManager.syncLevel(level);
       io.github.aeterna.gpu.HologramGpuBatchManager.syncLevel(level);
@@ -197,7 +207,6 @@ public final class SpatialVisibilityCache {
       prevCamX = camX;
       prevCamY = camY;
       prevCamZ = camZ;
-      Minecraft mc = Minecraft.getInstance();
       frameMc = mc;
       partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
       frameShadows = mc.options.entityShadows().get();
@@ -214,14 +223,6 @@ public final class SpatialVisibilityCache {
       spectatorOutlines = mc.player != null && mc.player.isSpectator() && mc.options.keySpectatorOutlines.isDown();
       frameId++;
       VISIBLE_DYNAMIC_PARTS.clear();
-      com.engineerclient.culling.EntityVisibilityBridge.beginFrame(level, framePlayer, frameCameraEntity, frameTick, mc.gui.screen() != null);
-      frameDisableGlowing = com.engineerclient.culling.EntityVisibilityBridge.isDisableGlowing();
-      frameHideEntityFire = com.engineerclient.culling.EntityVisibilityBridge.isHideEntityFire();
-      int visualHash = com.engineerclient.culling.EntityVisibilityBridge.visualConfigHash();
-      if (lastVisualConfigHash != 0 && visualHash != lastVisualConfigHash) {
-         Aeterna.clearAllCaches();
-      }
-      lastVisualConfigHash = visualHash;
       ModCompat.beginVisibilityFrame();
       GpuRegionBatchManager.beginFrame(camX, camY, camZ);
       RigidGpuBatchManager.beginFrame(camX, camY, camZ, partialTick);
