@@ -9,6 +9,7 @@ import com.engineerclient.p3sim.Station
 import com.engineerclient.party.TermProgress
 import com.engineerclient.practice.TermInfo
 import com.adm.events.EventDispatcher
+import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.Event
 import com.adm.events.core.listen
@@ -107,10 +108,8 @@ object P3Terminals {
 
     fun mark(i: Int, name: String? = null) = done.mark(i, name)
 
-    /** A new P3 or world. From [TermInfo]. */
-    fun reset() {
-        done.clear(); lastClicked = -1; opened = -1
-    }
+    /** A new P3 or world. From [TermInfo]. Your window stays: after a rejoin your own line can be what starts P3. */
+    fun reset() = done.clear()
 
     /** The terminal whose stand [e] is, or -1. */
     fun of(e: Entity): Int {
@@ -226,6 +225,7 @@ object P3Terminals {
         AttackEntityCallback.EVENT.register { _, level, _, entity, _ -> clicked(level, entity) }
         listen {
             onReceive<ClientboundOpenScreenPacket>(priority = 1000, ignoreCancelled = true) { windowOpened(this) }
+            on<LevelEvent.Load> { lastClicked = -1; opened = -1 }
             on<P3Progress.Done> {
                 if (!task.activated || task.kind != P3Progress.Kind.Terminal) return@on
                 val name = task.name
