@@ -31,12 +31,22 @@ object EngineerHudCache {
     private val liveMapPose = Matrix3x2f()
     private var liveMapMode = LIVE_NONE
     private var currentHudTick = 0
+    private var currentFrame = 0L
+    private const val FRAME_NS = 1_000_000_000L / 60
 
     @JvmStatic
     fun tickToken(): Long = currentHudTick.toLong()
 
     /** For a timer: a new value each tick while [on], else 0. */
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
+
+    /** For a time shown to the hundredth: a new value 60 times a second while [on], else [idle], which changes only with what's shown. */
+    inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
+
+    fun frameToken(): Long = currentFrame
+
+    /** The hash of [lines] as they are, for a HUD that has stopped counting. */
+    fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
     /** [hash] worked out once a tick, for one too slow to ask for every frame. */
     fun oncePerTick(hash: () -> Long): () -> Long {
@@ -105,8 +115,9 @@ object EngineerHudCache {
     }
 
     @JvmStatic
-    fun computeFingerprint(hudTick: Int, @Suppress("UNUSED_PARAMETER") nowNs: Long): Long {
+    fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
         currentHudTick = hudTick
+        currentFrame = nowNs / FRAME_NS
         var h = 0x517CC1B727220A95L
         val screen = mc.gui.screen()
         h = mix(h, if (screen === HudManager) 1 else 0)

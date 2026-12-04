@@ -112,7 +112,13 @@ object P3Sim : Module(
         }
         lines.forEachIndexed { i, l -> text(l, 0, i * 10, com.adm.utils.Colors.WHITE, shadow = true) }
         (lines.maxOf { mc.font.width(it) }) to lines.size * 10
-    }.withStateHash { EngineerHudCache.tickWhile(inSim && Practice.active && Practice.ticks >= 0 && Practice.tasks.isNotEmpty()) }
+    }.withStateHash {
+        if (!inSim || !Practice.active || Practice.ticks < 0) return@withStateHash 0L
+        val tasks = Practice.tasks
+        var h = EngineerHudCache.mix(EngineerHudCache.mix(1L, Practice.ticks), Practice.endTicks)
+        for (i in tasks.indices) h = EngineerHudCache.mix(h, tasks[i].at)
+        h
+    }
 
     /** Practice: the final time, large, as Term Info's section times look. */
     private val practiceTimeHud by HUD("Practice Time", "A practice's final time, large (as Term Info's Section Time), for 4 seconds.", true, 420, 300, 5f) { example ->

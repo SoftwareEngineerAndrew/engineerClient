@@ -21,6 +21,7 @@ Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, sub
    - **Return `0L` when idle/hidden:** If the widget draws nothing in the current area/phase/state, return `0L` immediately so idle widgets cause zero GPU redraws.
    - **Timers & countdowns:** Return `0L` when inactive and `EngineerHudCache.tickToken()` only while actively counting or fading. `EngineerHudCache.tickWhile(counting)` is both.
    - **Costly state:** Wrap it in `EngineerHudCache.oncePerTick { ... }` so it is worked out at most once a tick, not every frame.
+   - **Times shown to the hundredth (splits):** `EngineerHudCache.countWhile(counting) { idle }` redraws 60 times a second while counting. Once it stops, `idle` must not change on its own: hash the recorded times, or use `linesHash { lines() }`.
    - **Never hash a running time in milliseconds:** it changes every frame and redraws the whole layer at full FPS. Hash what is shown, or the tick.
    - **Dynamic-per-frame map/overlay splits:** Draw static geometry/text inside `LAYER_ENGINEER_HUDS` and record the transform matrix for a separate lightweight live overlay pass (see `DungeonMap` / `LcmStyle` / `MapSizes` + `EngineerHudCache.recordLiveMapPlayersPose`).
 3. **Full-screen overlays** (vignettes, leap highlights) go through `EngineerHudCache.overlay(name, hash) { draw }`. Drawing only draws: anything tracked is tracked on the tick, since a cached overlay isn't drawn every frame.

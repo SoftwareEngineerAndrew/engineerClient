@@ -13,7 +13,7 @@ import com.adm.utils.skyblock.SplitsManager
 import com.adm.utils.skyblock.SplitsManager.currentRows
 import com.adm.utils.skyblock.floor7SplitGroup
 import com.adm.utils.toFixed
-import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.splits.SplitsLook
 
 object Splits : Module(
     name = "Splits",
@@ -69,7 +69,7 @@ object Splits : Module(
         }
 
         totalWidth to y
-    }.withStateHash { EngineerHudCache.tickWhile(SplitsManager.showing) }
+    }.withStateHash { SplitsLook.hash() }
 
     private val fixedWidth by BooleanSetting("Fixed Width", true, desc = "Always use a fixed HUD width, right-aligning the times.")
     private val bossEntrySplit by BooleanSetting("Boss Entry Split", true, desc = "Split for boss entry.")

@@ -64,7 +64,7 @@ object SplitsLook {
     private val SEPARATE = listOf("Lag", "Pace", "Open", "Blood", "Portal", "Enter", "Maxor", "Storm", "Terms", "Goldor", "Necron", "Dragons", "Total")
     private val separateHuds = SEPARATE.mapIndexed { i, name ->
         name to Splits.HUD("$name Split", "The $name split on its own.", false, 10, 10 + i * 10, 1f) { example -> drawOne(this, name, example) }
-            .withStateHash { EngineerHudCache.tickWhile(SplitsManager.showing) }
+            .withStateHash { hash() }
             .withDependency { separate.value && shownSplits.value }
     }.toMap()
     private val bossToggles by lazy {
@@ -360,21 +360,29 @@ object SplitsLook {
 
     private var cached: Layout? = null
     private var cachedKey = -1L
-    private var cachedChanges = -1
+    private var cachedState = 0L
     private var drawnAt = 0L
 
     private fun time(l: EngineerLook.Line) = (if (l.graded) l.colour else "§a") + l.time + (l.ticks?.let { " §8(§7$it§8)" } ?: "")
 
-    // Times show to a tenth of a second, so a tick's worth of time is as fresh as the lines need to be.
+    fun hash(): Long = if (!SplitsManager.showing) 0L else EngineerHudCache.countWhile(SplitsManager.counting) { state() }
+
+    /** What the lines are made of besides the time now. */
+    private fun state(): Long {
+        val h = EngineerHudCache.mix(SplitsManager.timesHash(), DungeonUtils.floor?.ordinal ?: -1)
+        return EngineerHudCache.mixLong(h, DungeonSplits.lag() ?: -1L)
+    }
+
+    // Every separate split asks for it in the same redraw.
     private fun layout(example: Boolean): Layout? {
         val now = System.nanoTime()
         drawnAt = now
-        val key = now / 50_000_000 * 2 + if (example) 1 else 0
-        val changes = SplitsManager.changes
-        if (key == cachedKey && changes == cachedChanges) return cached
+        val key = now / 16_000_000 * 2 + if (example) 1 else 0
+        val state = state()
+        if (key == cachedKey && state == cachedState) return cached
         cached = computeLayout(example)
         cachedKey = key
-        cachedChanges = changes
+        cachedState = state
         return cached
     }
 

@@ -119,8 +119,12 @@ class SplitTracker {
         Split(PHASES[i].label, from, next ?: end)
     }
 
-    fun started(label: String): Boolean {
-        for (i in PHASES.indices) if (PHASES[i].label == label) return starts[i] != null
+    val running get() = start != null && end == null
+
+    /** [label]'s split is the one running. */
+    fun counting(label: String): Boolean {
+        if (end != null) return false
+        for (i in PHASES.indices.reversed()) if (starts[i] != null) return PHASES[i].label == label
         return false
     }
 

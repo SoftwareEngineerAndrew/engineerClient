@@ -10,6 +10,7 @@ import com.adm.utils.formatTime
 import com.adm.utils.handlers.schedule
 import com.adm.utils.modMessage
 import com.adm.utils.skyblock.dungeon.DungeonListener
+import com.engineerclient.hud.EngineerHudCache
 
 data class Split(val regex: Regex, val name: String, var time: Long = 0L, var ticks: Long = 0L)
 data class SplitsGroup(val splits: List<Split>, val personalBest: PersonalBest?)
@@ -19,11 +20,6 @@ object SplitsManager {
 
     private var currentSplits: SplitsGroup = SplitsGroup(emptyList(), null)
     private var tickCounter: Long = 0L
-
-    /** Goes up whenever the splits shown can change other than by time passing. */
-    @Volatile
-    var changes = 0
-        private set
 
     init {
         on<MessageEvent.Chat> {
@@ -37,7 +33,6 @@ object SplitsManager {
         on<LevelEvent.Load> {
             currentSplits = SplitsGroup(emptyList(), null)
             tickCounter = 0L
-            changes++
         }
     }
 
@@ -48,7 +43,6 @@ object SplitsManager {
             Island.Kuudra -> buildKuudraSplits() ?: return
             else -> SplitsGroup(emptyList(), null)
         }
-        changes++
     }
 
     private fun buildDungeonSplits(): SplitsGroup? {
@@ -83,7 +77,6 @@ object SplitsManager {
 
         split.time = System.currentTimeMillis()
         split.ticks = tickCounter
-        changes++
 
         val index = splits.indexOf(split)
         if (index == 0) return
@@ -118,6 +111,19 @@ object SplitsManager {
     }
 
     val showing get() = currentSplits.splits.isNotEmpty() && displayAllowed()
+
+    /** The run has started and not ended. */
+    val counting: Boolean get() {
+        val splits = currentSplits.splits
+        return splits.isNotEmpty() && splits[0].time != 0L && splits[splits.size - 1].time == 0L
+    }
+
+    fun timesHash(): Long {
+        var h = 1L
+        val splits = currentSplits.splits
+        for (i in splits.indices) h = EngineerHudCache.mixLong(EngineerHudCache.mixLong(h, splits[i].time), splits[i].ticks)
+        return h
+    }
 
     fun currentSplitName(): String? {
         val splits = currentSplits.splits

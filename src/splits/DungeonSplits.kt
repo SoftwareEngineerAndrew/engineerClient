@@ -65,11 +65,9 @@ object DungeonSplits : Module(
     private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
-    private fun bloodHash(): Long = when {
-        bloodHideInBoss.enabled && DungeonUtils.inBoss -> 0L
-        blood.active -> EngineerHudCache.tickToken()
-        else -> if (blood.over) 1L else 0L
-    }
+    private fun bloodHash(): Long =
+        if (bloodHideInBoss.enabled && DungeonUtils.inBoss) 0L
+        else EngineerHudCache.countWhile(blood.active) { if (blood.over) 1L else 0L }
 
     /** Each boss sub split's best time, per floor (SubSplitGrades: ticks, or ms for the real-time ones). */
     private var bestsF7 by StringSetting("Sub Split Bests F7", "", 2048, desc = "", placeholder = "").hide()
@@ -130,8 +128,9 @@ object DungeonSplits : Module(
                 "§6Crush §a0.95s", "§cKill §a0.15s", "§aAnimation §73.10s",
             ))
             draw(this, stormLines())
-        }.withStateHash { EngineerHudCache.tickWhile(tracker.started(SplitTracker.STORM)) }
+        }.withStateHash { EngineerHudCache.countWhile(tracker.counting(SplitTracker.STORM) || subs.counting(SplitTracker.STORM), stormDone) }
     )
+    private val stormDone = EngineerHudCache.linesHash { stormLines() }
     private fun stormOn() = stormHud.value.enabled
     private val stormLevel = registerSetting(SelectorSetting("Storm Detail", StormLevel.DETAILED, desc = "Compact: the steps on one line. Detailed: a line per step, with what happened in it under each."))
         .withDependency { stormOn() }
@@ -154,20 +153,24 @@ object DungeonSplits : Module(
     private val goldorHud = registerSetting(
         HUD("Goldor Sub Split", "Watched from S4's start: when each player got into the core, timed from the core opening (teal and negative if they were in before it opened, grey with ~ if they weren't in view just before), and when Goldor started moving. Shown until the run ends.", true, 750, 10, 1f) { example ->
             if (example) return@HUD draw(this, listOf("§eCore", "§7Teammate §3-2.40s", "§fYou §a0.05s", "§7Another §8~0.50s", "§7Last §61.35s", "§eGoldor moved §f1.40s §8(+0.05s after the last in)"))
-            draw(this, core.lines(serverTicks, mc.player?.name?.string, core.counted(aliveNames())))
-        }.withStateHash { EngineerHudCache.tickWhile(core.startTick != null) }
+            draw(this, goldorLines())
+        }.withStateHash { goldorHash() }
     )
+
+    private fun goldorLines() = if (core.startTick == null) emptyList() else core.lines(serverTicks, mc.player?.name?.string, core.counted(aliveNames()))
+    private val goldorHash = EngineerHudCache.linesHash { goldorLines() }
 
     /** The terminal sections (S1-S4), each timed from the one before. */
     private val termHud = registerSetting(
         HUD("Terminal Sub Split", "How long each terminal section took.", true, 750, 80, 1f) { example ->
-            val times = if (example) listOf(8_700L to 174L, 7_700L to 154L, 9_100L to 182L, 10_350L to 207L) else termSections()
-            draw(this, times.mapIndexedNotNull { i, (ms, ticks) ->
-                if (!termShown.getOrElse(i) { true }) return@mapIndexedNotNull null
-                "§6S${i + 1} §a${SplitFormat.seconds(ms)}" + if (com.adm.features.impl.skyblock.Splits.showTickTime) " §8(§7${SplitFormat.seconds(ticks * 50)}§8)" else ""
-            })
-        }.withStateHash { EngineerHudCache.tickWhile(subs.started(SplitTracker.TERMS)) }
+            draw(this, termLines(if (example) listOf(8_700L to 174L, 7_700L to 154L, 9_100L to 182L, 10_350L to 207L) else termSections()))
+        }.withStateHash { EngineerHudCache.countWhile(subs.counting(SplitTracker.TERMS), termsDone) }
     )
+    private fun termLines(times: List<Pair<Long, Long>>) = times.mapIndexedNotNull { i, (ms, ticks) ->
+        if (!termShown.getOrElse(i) { true }) return@mapIndexedNotNull null
+        "§6S${i + 1} §a${SplitFormat.seconds(ms)}" + if (com.adm.features.impl.skyblock.Splits.showTickTime) " §8(§7${SplitFormat.seconds(ticks * 50)}§8)" else ""
+    }
+    private val termsDone = EngineerHudCache.linesHash { termLines(termSections()) }
     private val termShownSettings: List<BooleanSetting> = (1..4).map { n ->
         registerSetting(BooleanSetting("Show S$n", true, desc = "Terminal section $n.")).withDependency { termHud.value.enabled }
     }

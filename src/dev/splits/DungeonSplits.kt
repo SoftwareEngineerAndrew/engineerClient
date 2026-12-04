@@ -66,11 +66,9 @@ object DungeonSplits : Module(
     private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
-    private fun bloodHash(): Long = when {
-        bloodHideInBoss.enabled && DungeonUtils.inBoss -> 0L
-        blood.active -> EngineerHudCache.tickToken()
-        else -> if (blood.over) 1L else 0L
-    }
+    private fun bloodHash(): Long =
+        if (bloodHideInBoss.enabled && DungeonUtils.inBoss) 0L
+        else EngineerHudCache.countWhile(blood.active) { if (blood.over) 1L else 0L }
 
     /** One sub-split HUD: its name, the split whose window it covers, the colour of its name, and its HUD's and detail's defaults. */
     private class Section(val name: String, val window: String, val colour: String, val x: Int, val y: Int, val scale: Float,
@@ -99,6 +97,10 @@ object DungeonSplits : Module(
             "§230.35\t§77.95\t§e0.70\t§77.85\t§e3.30\t§60.05\t§77.55\t§73.10",
             "§3Pace 4:58 §8(4:57)", "§8Lag §71.35s",
         ))
+        scorecard(this, scorecardRows())
+    }.withStateHash { EngineerHudCache.countWhile(tracker.running, scorecardDone) }
+
+    private fun scorecardRows(): List<String> {
         val now = now()
         val rows = card.rows(tracker.splits(), now, blood.roomTicks(), blood.over) { scorecardCells(it, now) }
         // Pace against the targets (F7: personal bests, else the dark green times), real time first; and the time lost to lag.
@@ -106,8 +108,9 @@ object DungeonSplits : Module(
             pace(now)?.let { "§3Pace " + SplitPace.mss(it.ms) + " §8(" + SplitPace.mss(it.ticks * 50) + ")" },
             "§8Lag §7" + SplitFormat.seconds(SplitPace.lag(tracker.splits(), now)),
         )
-        scorecard(this, rows + extra)
-    }.withStateHash { EngineerHudCache.tickWhile(tracker.started(SplitTracker.OPEN)) }
+        return rows + extra
+    }
+    private val scorecardDone = EngineerHudCache.linesHash { scorecardRows() }
 
     /** Each boss sub split's best time, per floor (SubSplitGrades: ticks, or ms for the real-time ones). */
     private var bestsF7 by StringSetting("Sub Split Bests F7", "", 2048, desc = "", placeholder = "").hide()
@@ -136,6 +139,7 @@ object DungeonSplits : Module(
 
     init {
         for (s in SECTIONS) {
+            val done = EngineerHudCache.linesHash { subLines(s) + cueLines(s) }
             // The HUD toggle first, its detail settings under it.
             huds[s] = registerSetting(
                 HUD("${s.name} Sub Splits", "What happened inside ${s.name}.", true, s.x, s.y, s.scale) { example ->
@@ -146,10 +150,8 @@ object DungeonSplits : Module(
                         (if (s.window == SplitTracker.NECRON && hitCue.enabled) listOf("§6§lHIT NOW §e20% §7· §f0.45s §7left") else emptyList()))
                     draw(this, subLines(s) + cueLines(s))
                 }.withStateHash {
-                    when {
-                        s.window == SplitTracker.OPEN -> bloodHash()
-                        else -> EngineerHudCache.tickWhile(tracker.started(s.window) || s.window == SplitTracker.NECRON && necronCue.active)
-                    }
+                    if (s.window == SplitTracker.OPEN) bloodHash()
+                    else EngineerHudCache.countWhile(tracker.counting(s.window) || subs.counting(s.window) || s.window == SplitTracker.NECRON && necronCue.active, done)
                 }
             )
             levels[s] = registerSetting(SelectorSetting("${s.name} Detail", s.level, desc = "How much the ${s.name} sub-split HUD shows. Debug adds every extra moment known about it."))

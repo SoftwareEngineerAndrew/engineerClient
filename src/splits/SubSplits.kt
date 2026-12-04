@@ -74,8 +74,9 @@ class SubSplitTracker {
         gateBlown = false; gateWaiting = false; watchingCore = false
     }
 
-    fun started(split: String): Boolean {
-        for (i in steps.indices) if (starts[i] != null && steps[i].split == split && steps[i].label != null) return true
+    /** One of [split]'s steps is the one running. */
+    fun counting(split: String): Boolean {
+        for (i in steps.indices.reversed()) if (starts[i] != null) return steps[i].split == split && steps[i].label != null
         return false
     }
 
