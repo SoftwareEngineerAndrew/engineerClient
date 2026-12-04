@@ -151,17 +151,16 @@ class PingMenusTimingTest {
 
     @Test
     fun statsUsesDedicatedHigherCooldownWhileOtherMenusStayAt100ms() {
-        assertEquals(350L, PingMenus.nextClickDelayMs(PingMenus.Kind.STATS, statsDelayMs = 350L))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.LOADOUTS, statsDelayMs = 350L))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.WARDROBE, statsDelayMs = 350L))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.PETS, statsDelayMs = 350L))
+        assertEquals(350L, PingMenus.nextClickDelayMs(PingMenus.Kind.STATS))
+        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.LOADOUTS))
+        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.WARDROBE))
+        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.PETS))
     }
 
     @Test
     fun statsReopenFloorRespectsPostReopenCooldown() {
-        assertEquals(-1L, PingMenus.computeStatsReopenFloor(lastReopenArrivedAt = -1L, statsDelayMs = 350L))
-        assertEquals(1275L, PingMenus.computeStatsReopenFloor(lastReopenArrivedAt = 1000L, statsDelayMs = 350L))
-        assertEquals(1000L, PingMenus.computeStatsReopenFloor(lastReopenArrivedAt = 1000L, statsDelayMs = 50L))
+        assertEquals(-1L, PingMenus.computeStatsReopenFloor(lastReopenArrivedAt = -1L))
+        assertEquals(1275L, PingMenus.computeStatsReopenFloor(lastReopenArrivedAt = 1000L))
     }
 
     @Test
@@ -244,9 +243,7 @@ class PingMenusTimingTest {
     }
 
     @Test
-    fun statsDefaultDelayIs250msAndEmptyInitialLoadIsHiddenUntilContentArrives() {
-        assertEquals(250L, PingMenus.nextClickDelayMs(PingMenus.Kind.STATS))
-
+    fun emptyInitialLoadIsHiddenUntilContentArrives() {
         // Uncached first open waiting for items: hide empty chest render.
         assertTrue(
             PingMenus.shouldHideInitialEmptyScreen(

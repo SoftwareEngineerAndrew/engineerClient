@@ -35,7 +35,7 @@ import net.minecraft.world.item.ItemStack
 object PingMenus : Module(
     name = "50 Ping Menus",
     category = Category.SKYBLOCK,
-    description = "Wardrobe, loadouts, pets and stats open visually in 0ms; clicks queue safely for server load and per-menu timing (50ms first, 100ms between clicks, configurable /stats delay).",
+    description = "Wardrobe, loadouts, pets and stats open visually in 0ms; clicks queue safely for server load and per-menu timing (50ms first, 100ms between clicks, 350ms in /stats).",
 ) {
     private val wardrobeOn by BooleanSetting("Wardrobe", true, desc = "/wardrobe, /armor and /equipment.")
     private val loadoutsOn by BooleanSetting("Loadouts", true, desc = "/loadouts and /loadout.")
@@ -53,18 +53,11 @@ object PingMenus : Module(
         false,
         desc = "§cWARNING: Sends clicks using a predicted window ID before the server menu loads (50ms first click, 100ms between clicks). May carry ban risk — keep OFF for zero-risk mode.",
     )
-    private val statsClickDelay by NumberSetting(
-        "Stats Click Delay",
-        250,
-        250..500,
-        50,
-        unit = "ms",
-        desc = "Time between queued clicks in /stats. Raise it if you see 'Woah! Slow down there!'.",
-    )
     private val timeout by NumberSetting("Timeout", 4000, 500..10000, 100, unit = "ms", desc = "Gives up on a menu that hasn't finished opening by then.")
 
     private const val FIRST_CLICK_DELAY_MS = 50L
     private const val NEXT_CLICK_DELAY_MS = 100L
+    private const val STATS_CLICK_DELAY_MS = 350L
     private const val PER_SLOT_QUIET_MS = 25L
     private const val THROTTLE_BACKOFF_MS = 500L
     private const val NO_OP_RESPONSE_MIN_MS = 250L
@@ -162,8 +155,8 @@ object PingMenus : Module(
         return maxOf(floor, realGuiArrivedAt)
     }
 
-    internal fun nextClickDelayMs(kind: Kind, statsDelayMs: Long = statsClickDelay.toLong()): Long =
-        if (kind == Kind.STATS) statsDelayMs else NEXT_CLICK_DELAY_MS
+    internal fun nextClickDelayMs(kind: Kind): Long =
+        if (kind == Kind.STATS) STATS_CLICK_DELAY_MS else NEXT_CLICK_DELAY_MS
 
     internal fun isTrackedSlot(kind: Kind, slot: Int, rows: Int): Boolean {
         val chestSlots = rows * 9
@@ -204,11 +197,11 @@ object PingMenus : Module(
         else -> 54
     }
 
-    internal fun computeStatsReopenFloor(lastReopenArrivedAt: Long, statsDelayMs: Long): Long =
-        if (lastReopenArrivedAt < 0L) -1L else lastReopenArrivedAt + (statsDelayMs - 75L).coerceAtLeast(0L)
+    internal fun computeStatsReopenFloor(lastReopenArrivedAt: Long): Long =
+        if (lastReopenArrivedAt < 0L) -1L else lastReopenArrivedAt + STATS_CLICK_DELAY_MS - 75L
 
     private fun effectiveThrottleUntil(p: Pending): Long {
-        val statsFloor = if (p.kind == Kind.STATS) computeStatsReopenFloor(p.lastReopenArrivedAt, statsClickDelay.toLong()) else -1L
+        val statsFloor = if (p.kind == Kind.STATS) computeStatsReopenFloor(p.lastReopenArrivedAt) else -1L
         return maxOf(p.throttleUntil, statsFloor)
     }
 
