@@ -88,6 +88,7 @@ object Terminals : Module(
     ).withDependency { researchDrop }
     val pathLineColor by ColorSetting("Next Line Color", Colors.WHITE.withAlpha(0.9f), true, desc = "The line from this click to the next.").withDependency { researchDrop && researchPathLines }
     val pathLineColor2 by ColorSetting("Second Line Color", Colors.WHITE.withAlpha(0.47f), true, desc = "The line from the next click to the one after.").withDependency { researchDrop && researchPathLines }
+    val pathLineWidth by NumberSetting("Path Line Thickness", 1.8f, 0.5..5.0, 0.1, desc = "Width of the next line; the second is two thirds of it.").withDependency { researchDrop && researchPathLines }
     val researchNextPopOut by BooleanSetting(
         "Highlight Next Target Only",
         false,
@@ -96,8 +97,9 @@ object Terminals : Module(
     val researchHoverOutline by BooleanSetting(
         "Hover Confirmation Outline",
         false,
-        desc = "Draws a crisp white border around the clickable slot your cursor is currently inside. Why: peripheral vision confirms 'cursor is on target' 30–50ms faster than tracking the pointer alone, reducing hesitation and edge misclicks (Fitts's Law). Works in /termsim.",
+        desc = "Draws a crisp border around the clickable slot your cursor is currently inside. Why: peripheral vision confirms 'cursor is on target' 30–50ms faster than tracking the pointer alone, reducing hesitation and edge misclicks (Fitts's Law). Works in /termsim.",
     ).withDependency { researchDrop }
+    val hoverOutlineColor by ColorSetting("Hover Outline Color", Colors.WHITE, true, desc = "The border around the hovered slot.").withDependency { researchDrop && researchHoverOutline }
     val researchMelodyMetronome by BooleanSetting(
         "Melody Countdown Metronome",
         false,
