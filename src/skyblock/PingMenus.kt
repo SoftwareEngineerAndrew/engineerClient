@@ -56,10 +56,10 @@ object PingMenus : Module(
     private val statsClickDelay by NumberSetting(
         "Stats Click Delay",
         250,
-        100..1000,
-        25,
+        250..500,
+        50,
         unit = "ms",
-        desc = "Minimum delay between queued clicks in /stats (Stats & Equipment); defaults to 250ms — raise this if you see 'Woah! Slow down there!'.",
+        desc = "Time between queued clicks in /stats. Raise it if you see 'Woah! Slow down there!'.",
     )
     private val timeout by NumberSetting("Timeout", 4000, 500..10000, 100, unit = "ms", desc = "Gives up on a menu that hasn't finished opening by then.")
 
