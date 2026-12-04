@@ -13,6 +13,7 @@ import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
+import net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -50,6 +51,13 @@ object SimNet {
 
     private var registered = false
 
+    private fun registerClientChannel() {
+        if (TYPE.id() in ClientPlayNetworking.getReceived()) return
+        ClientPlayNetworking.registerReceiver(TYPE) { m, _ ->
+            clientSide[m.kind]?.let { run -> EngineerClient.safely("p3sim net ${m.kind}") { run(m.data) } }
+        }
+    }
+
     fun register() {
         if (registered) return
         registered = true
@@ -62,8 +70,13 @@ object SimNet {
             val run = serverSide[m.kind] ?: return@registerGlobalReceiver
             EngineerClient.safely("p3sim net ${m.kind}") { Sim.asPlayer(p) { run(p, m.data) } }
         }
-        ClientPlayNetworking.registerGlobalReceiver(TYPE) { m, _ ->
-            clientSide[m.kind]?.let { run -> EngineerClient.safely("p3sim net ${m.kind}") { run(m.data) } }
+        // Register client receiver per-connection ONLY on local singleplayer sims or after the server itself
+        // advertises engineerclient:p3sim — so Hypixel and other public servers NEVER see this channel in minecraft:register.
+        ClientPlayConnectionEvents.INIT.register { _, client ->
+            if (client.hasSingleplayerServer()) registerClientChannel()
+        }
+        ServerboundPlayChannelEvents.REGISTER.register { _, _, _, channels ->
+            if (TYPE.id() in channels) registerClientChannel()
         }
     }
 

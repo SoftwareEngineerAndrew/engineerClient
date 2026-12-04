@@ -10,6 +10,7 @@ import com.mojang.authlib.GameProfile
 import com.mojang.authlib.properties.Property
 import com.mojang.authlib.properties.PropertyMap
 import io.netty.buffer.Unpooled
+import net.fabricmc.fabric.api.networking.v1.ClientboundPlayChannelEvents
 import net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents
 import net.fabricmc.fabric.api.networking.v1.ServerLoginNetworking
 import net.fabricmc.loader.api.FabricLoader
@@ -237,6 +238,11 @@ object AdsServer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> inHostsSim = false }
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register { handler, _, server ->
             if (forwards(server) && handler.player.uuid != server.singleplayerProfile?.id()) SimNet.send(handler.player, "adsHello")
+        }
+        ClientboundPlayChannelEvents.REGISTER.register { handler, _, server, channels ->
+            if (SimNet.TYPE.id() in channels && forwards(server) && handler.player.uuid != server.singleplayerProfile?.id()) {
+                SimNet.send(handler.player, "adsHello")
+            }
         }
         ServerLoginConnectionEvents.QUERY_START.register { handler, server, sender, _ ->
             if (proxied(server, handler)) sender.sendPacket(PLAYER_INFO, FriendlyByteBuf(Unpooled.wrappedBuffer(byteArrayOf(FORWARDING_ASK.toByte()))))

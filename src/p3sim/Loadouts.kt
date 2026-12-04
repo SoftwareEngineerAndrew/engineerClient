@@ -311,8 +311,8 @@ object Loadouts {
                 val cu = customs()[ci]
                 if (button == 1 || input == ContainerInput.QUICK_MOVE) {  // right- or shift-click deletes
                     customs().removeAt(ci); saveCustoms(); Sim.chatStyled("§cDeleted loadout ${cu.name}.")
-                } else if (button == 0) equipCustom(sp, cu)
-            } else if (button == 0) defs.firstOrNull { it.slot == slot }?.let { equip(sp, it) }
+                } else if (button == 0 || input == ContainerInput.CLONE) equipCustom(sp, cu)
+            } else if (button == 0 || input == ContainerInput.CLONE) defs.firstOrNull { it.slot == slot }?.let { equip(sp, it) }
             draw()
             broadcastFullState()
         }
