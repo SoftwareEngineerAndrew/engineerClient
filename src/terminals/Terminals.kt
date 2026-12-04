@@ -86,6 +86,8 @@ object Terminals : Module(
         false,
         desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers, shortest mouse path in Panes, Select All, Starts With, and Rubix). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.",
     ).withDependency { researchDrop }
+    val pathLineColor by ColorSetting("Next Line Color", Colors.WHITE.withAlpha(0.9f), true, desc = "The line from this click to the next.").withDependency { researchDrop && researchPathLines }
+    val pathLineColor2 by ColorSetting("Second Line Color", Colors.WHITE.withAlpha(0.47f), true, desc = "The line from the next click to the one after.").withDependency { researchDrop && researchPathLines }
     val researchNextPopOut by BooleanSetting(
         "Highlight Next Target Only",
         false,

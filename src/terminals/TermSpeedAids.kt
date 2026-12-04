@@ -131,9 +131,9 @@ object TermSpeedAids {
         val path = computePath(slots, ordered, anchor, 3)
         if (path.size < 2) return
         if (path.size >= 3) {
-            drawLine(g, centerX(path[1]), centerY(path[1]), centerX(path[2]), centerY(path[2]), 1.2f, 0x78FFFFFF)
+            drawLine(g, centerX(path[1]), centerY(path[1]), centerX(path[2]), centerY(path[2]), 1.2f, Terminals.pathLineColor2.rgba)
         }
-        drawLine(g, centerX(path[0]), centerY(path[0]), centerX(path[1]), centerY(path[1]), 1.8f, 0xE6FFFFFF.toInt())
+        drawLine(g, centerX(path[0]), centerY(path[0]), centerX(path[1]), centerY(path[1]), 1.8f, Terminals.pathLineColor.rgba)
     }
 
     fun drawHoverOutline(g: GuiGraphicsExtractor, x: Float, y: Float, w: Float, h: Float, thickness: Float = 1.5f) {
