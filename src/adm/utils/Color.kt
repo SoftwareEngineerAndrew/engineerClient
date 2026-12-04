@@ -149,6 +149,12 @@ class Color(hue: Float, saturation: Float, brightness: Float, alpha: Float = 1f)
         fun Color.multiplyAlphaRgba(factor: Float): Int =
             (rgba and 0x00FFFFFF) or (((alphaFloat * factor).coerceIn(0f, 1f) * 255).toInt() shl 24)
 
+        /** [rgba] with alpha capped to [maxAlpha] without allocating a new [Color]. */
+        fun Color.withMaxAlphaRgba(maxAlpha: Float): Int {
+            val capped = alphaFloat.coerceAtMost(maxAlpha).coerceIn(0f, 1f)
+            return if (capped >= alphaFloat) rgba else (rgba and 0x00FFFFFF) or ((capped * 255).toInt() shl 24)
+        }
+
         fun Color.hsbMax(): Color {
             return Color(hue, 1f, 1f)
         }

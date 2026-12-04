@@ -98,7 +98,7 @@ object PosePov : Module(
     private const val FAR = 128f
     /** Building in a menu frame (prerender should have done it already) and in a tick outside it: kept small, they're the spikes. */
     private const val DRAW_BUDGET_NS = 1_000_000L
-    private const val PRERENDER_BUDGET_NS = 1_000_000L
+    private const val PRERENDER_BUDGET_NS = 350_000L
     private const val RADIUS_XZ = 5
     private const val RADIUS_Y = 3
     private const val FLOOR_LOW = 55
@@ -304,6 +304,9 @@ object PosePov : Module(
 
     /** The views fill the screen (the leap menu is open and they've been drawn): the world under them isn't drawn (PosePovRenderMixin). */
     fun coversWorld(): Boolean = allViews != null && wants()
+
+    /** Whether the POV preview background is actively shown behind the leap menu right now. */
+    fun isBackgroundOn(): Boolean = wants()
 
     private fun wants(): Boolean {
         if (!enabled || !LeapMenu.enabled) return false
@@ -1273,20 +1276,25 @@ object PosePov : Module(
      * menu finds them on the GPU.
      */
     private var warmTicks = 0
+    private var warmSlotIdx = 0
     private var prefetchTicks = 0
     private fun warmUp() {
-        if (++warmTicks % 10 != 0) return
+        if (++warmTicks % 3 != 0) return
         val level = mc.level ?: return
-        val now = System.nanoTime()
-        for (slot in DungeonUtils.leapTeammates) {
-            if (slot.name == "Empty" || slot.isDead) continue
+        val list = DungeonUtils.leapTeammates
+        if (list.isEmpty()) return
+        val slot = list[warmSlotIdx++ % list.size]
+        if (slot.name != "Empty" && !slot.isDead) {
+            val now = System.nanoTime()
             val pos = slot.entity?.takeIf { !it.isRemoved }?.position() ?: level.players().firstOrNull { it.gameProfile.name() == slot.name }?.position()
-                ?: PoseShare.pose(slot.name, now)?.pos ?: continue
-            val eye = pos.add(0.0, 1.62, 0.0)
-            val res = PovCull.compute(cullInput(eye, Matrix4f(), 64, wide = true))
-            for (ref in res.refs) if (ref.piece >= 0 && ref.bundle != null) PiecePool.get(ref.bundle, ref.piece, ref.rot, ref.w, ref.d, ref.room, 1e8 + ref.dist2)
+                ?: PoseShare.pose(slot.name, now)?.pos
+            if (pos != null) {
+                val eye = pos.add(0.0, 1.62, 0.0)
+                val res = PovCull.compute(cullInput(eye, Matrix4f(), 64, wide = true))
+                for (ref in res.refs) if (ref.piece >= 0 && ref.bundle != null) PiecePool.get(ref.bundle, ref.piece, ref.rot, ref.w, ref.d, ref.room, 1e8 + ref.dist2)
+            }
         }
-        if (!prerender) PiecePool.load(1_000_000L)
+        if (!prerender) PiecePool.load(350_000L)
     }
 
     /**
