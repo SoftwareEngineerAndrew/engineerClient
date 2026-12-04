@@ -75,6 +75,7 @@
     "HudTitleAccessor",
     "TermTitleMixin",
     "ShovelPathMixin",
+    "LavaAsWaterFogMixin",
     "LavaAsWaterMixin",
     "TpMazeTeleportMixin",
     "ScreenBlurMixin",
