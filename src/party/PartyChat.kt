@@ -22,14 +22,17 @@ object PartyChat {
     private const val FLOOD = 8
     private const val FLOOD_MS = 5000L
     private val MUTED = Regex("^(?:You are (?:currently )?muted\\b|Your mute will expire in )")
+    private val PARTY = Regex("^Party > (?:\\[[^]]*] )?(\\w{1,16})(?: [ቾ⚒])?: ")
     private val CODES = Regex("§.?")
 
-    /** Whether you're muted: Hypixel doesn't say a mute is over, so chat is tried again after [RETRY_MS]. */
+    /** Whether you're muted: Hypixel doesn't say a mute is over, so chat is tried again after [RETRY_MS], or once a line of yours gets through. */
     internal class Mute {
         private val sent = ArrayDeque<Pair<String, Long>>()
         private var until = 0L
 
         fun muted(now: Long) = now < until
+
+        fun over() { until = 0L }
 
         fun sent(text: String, now: Long) {
             sent += text to now
@@ -49,6 +52,7 @@ object PartyChat {
     }
 
     private val mute = Mute()
+    private var showing = false
     private val seen = LinkedHashSet<Int>()
     private val heardAt = HashMap<String, ArrayDeque<Long>>()
 
@@ -61,14 +65,18 @@ object PartyChat {
 
     fun install() = listen {
         on<MessageEvent.Chat> {
-            if (!refusal(message)) return@on
+            if (showing) return@on
             val now = System.currentTimeMillis()
+            if (mute.muted(now) && speaker(message) == mc.user.name) return@on mute.over()
+            if (!refusal(message)) return@on
             if (!mute.muted(now)) modMessage("§7You're muted: auto messages go to linked teammates instead.")
             mute.refused(now).forEach(::link)
         }
     }
 
     internal fun refusal(message: String) = message.lineSequence().any { MUTED.containsMatchIn(it.trim()) }
+
+    internal fun speaker(message: String) = if (message.startsWith("Party > ")) PARTY.find(message)?.groupValues?.get(1) else null
 
     private fun link(text: String) {
         val line = clean(text) ?: return
@@ -105,5 +113,9 @@ object PartyChat {
 
     // As Hypixel's own party chat comes, so whatever reads that reads this.
     private fun show(name: String, line: String) =
-        mc.schedule { mc.gui.chatListener().handleSystemMessage(Component.literal("§9Party §8> §7$name§f: $line"), false) }
+        mc.schedule {
+            showing = true
+            try { mc.gui.chatListener().handleSystemMessage(Component.literal("§9Party §8> §7$name§f: $line"), false) }
+            finally { showing = false }
+        }
 }

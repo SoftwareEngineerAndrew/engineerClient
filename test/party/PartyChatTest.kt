@@ -30,6 +30,17 @@ class PartyChatTest {
         assertFalse(m.muted(30 * 60_000L))
     }
 
+    @Test fun aLineOfYoursEndsTheMute() {
+        val m = PartyChat.Mute()
+        m.refused(0)
+        m.over()
+        assertFalse(m.muted(1))
+        assertEquals("Player", PartyChat.speaker("Party > [MVP+] Player: hi"))
+        assertEquals("Player", PartyChat.speaker("Party > Player: Other: hi"))
+        assertNull(PartyChat.speaker("Guild > Player: hi"))
+        assertNull(PartyChat.speaker("From Player: Party > Player: hi"))
+    }
+
     @Test fun onlyPlainText() {
         assertEquals("At EE2!", PartyChat.clean("§cAt EE2!\n"))
         assertNull(PartyChat.clean("!kick Player"))
