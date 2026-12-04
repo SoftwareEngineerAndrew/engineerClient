@@ -13,12 +13,13 @@ import net.minecraft.world.item.ItemStack
 /**
  * One open terminal. What the server last said ([keys], a small number per slot) plus the clicks it hasn't answered yet
  * ([pending]) make what's shown. A click is answered when its slot turns into what that click makes it; a slot that turns
- * into anything else drops the clicks waiting on it, and a click answered after one still waiting means that one was
- * dropped. Nothing answered within the timeout is undone.
+ * into anything else drops the clicks waiting on it. Only the server's own ticks undo a click: while it's frozen it can't
+ * have refused one.
  */
 abstract class TerminalHandler(val type: TerminalTypes) {
     val timeOpened = System.currentTimeMillis()
-    var ticksOpened = 0
+    /** Server ticks since it opened, counted on the network thread. */
+    @Volatile var ticksOpened = 0
     /** Clicks left, in order (a Rubix slot once per click); read by party sharing and the recorder. */
     val solution = ArrayList<Int>()
     /** Clicks sent and not yet answered: slot and container button. */
@@ -35,18 +36,15 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     /** Slots the server took a click on, for terminals whose items don't say so. */
     protected val done = BooleanArray(area)
 
-    private class Pending(val slot: Int, val button: Int, val at: Long, val seq: Int)
+    private class Pending(val slot: Int, val button: Int, val at: Int, val seq: Int) {
+        /** The tick a later click was answered in, -1 before. */
+        var passed = -1
+    }
     private val pending = ArrayList<Pending>()
     private var seq = 0
-    private var filling = false
     /** The slot clicked last, -1 before any. */
     protected var lastClicked = -1
     private val received = BooleanArray(area)
-    private var lastSlots: List<Slot>? = null
-
-    /** Content bounds, for the custom grid. */
-    var top = type.layout[0]; var left = type.layout[1]; var rows = type.layout[2]; var cols = type.layout[3]
-        private set
 
     /** Still filling: solved, shown and clicked slot by slot as the items arrive (Rubix needs every pane to pick its color). */
     val early get() = !ready && type.loadsEarly
@@ -75,12 +73,14 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             items[i] = item
             keys[i] = k
         }
-        if (answeredSeq >= 0) pending.removeAll { it.seq < answeredSeq }
+        for (p in pending) if (p.seq < answeredSeq && p.passed < 0) p.passed = ticksOpened
         if (!ready) {
             // Only what was sent to this terminal counts: a reused window still holds the last one's items.
             if (only < 0) received.fill(true) else received[only] = true
-            lastSlots = slots
-            if (layoutReceived()) becomeReady() else filling = true
+            if (layoutReceived()) {
+                ready = true
+                onReady()
+            }
         }
         if (pending.size != before || ready || early) recompute()
     }
@@ -95,7 +95,6 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             val p = mine.first()
             pending.remove(p)
             done[i] = true
-            ClickRtt.sample(System.nanoTime() - p.at)
             return p.seq
         }
         var k = oldKey
@@ -103,7 +102,6 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             k = next(k, p.button)
             if (k != newKey) continue
             for (n in 0..j) pending.remove(mine[n])
-            ClickRtt.sample(System.nanoTime() - p.at)
             return p.seq
         }
         if (newKey != oldKey) pending.removeAll(mine)
@@ -117,27 +115,10 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         return true
     }
 
-    private fun becomeReady() {
-        ready = true
-        filling = false
-        var minR = 9; var maxR = -1; var minC = 9; var maxC = -1
-        for (i in 0 until area) {
-            if (!isContent(items[i])) continue
-            minR = minOf(minR, i / 9); maxR = maxOf(maxR, i / 9); minC = minOf(minC, i % 9); maxC = maxOf(maxC, i % 9)
-        }
-        if (maxR >= 0) { top = minR; left = minC; rows = maxR - minR + 1; cols = maxC - minC + 1 }
-        onReady()
-    }
-
-    protected open fun isContent(item: ItemStack) = !item.isEmpty && !item.`is`(BLACK_PANE)
-
-    /** Each client tick: a window that never sent all its slots is taken as complete; unanswered clicks time out. */
+    /** Each client tick: puts back the clicks the server didn't take. */
     fun tick() {
-        if (filling && !ready) lastSlots?.let { update(it, -1) }
-        if (pending.isEmpty()) return
-        val limit = ClickRtt.timeoutNs()
-        val now = System.nanoTime()
-        if (pending.removeAll { now - it.at > limit }) recompute()
+        val now = ticksOpened
+        if (pending.removeAll { now - it.at > UNANSWERED_TICKS || it.passed >= 0 && now - it.passed > PASSED_TICKS }) recompute()
     }
 
     protected fun recompute() {
@@ -153,7 +134,6 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     open fun release() {
         pending.clear(); clickedSlots.clear(); solution.clear()
         items.fill(ItemStack.EMPTY)
-        lastSlots = null; filling = false
     }
 
     fun canClick(slot: Int, button: Int) = slot in 0 until area && (ready || (early && received[slot])) && canClickShown(slot, button)
@@ -175,7 +155,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     /** The click shown as done until the server answers it. */
     internal fun predict(slot: Int, button: Int) {
         lastClicked = slot
-        if (type != TerminalTypes.MELODY) pending += Pending(slot, button, System.nanoTime(), seq++)
+        if (type != TerminalTypes.MELODY) pending += Pending(slot, button, ticksOpened, seq++)
         lastClickTime = System.currentTimeMillis()
         recompute()
     }
@@ -202,6 +182,10 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         const val RIGHT = 1
         const val MIDDLE = 2
         const val NONE = -1
+        /** Hypixel's answers stall for up to 17 ticks while its ticks keep coming. */
+        private const val UNANSWERED_TICKS = 40
+        /** Clicks taken in one tick are answered in slot order, so a later click's answer can come first. */
+        private const val PASSED_TICKS = 1
         val BLACK_PANE = net.minecraft.world.item.Items.STAINED_GLASS_PANE.pick(net.minecraft.world.item.DyeColor.BLACK)
 
         const val PANE = 0; const val SELECT = 1; const val STARTS_WITH = 2
@@ -223,26 +207,5 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             if (kind + 1 !in 0 until KINDS || n + NUMBER_OFFSET !in 0 until NUMBERS) return Look(kind, n.toString())
             return numbered[i] ?: Look(kind, n.toString()).also { numbered[i] = it }
         }
-    }
-}
-
-/** Click to answer times, for the timeout when Resync Timeout is 0. */
-object ClickRtt {
-    private val samples = LongArray(8)
-    private var count = 0
-    private var median = 0L
-
-    fun sample(ns: Long) {
-        samples[count++ % samples.size] = ns
-        val n = minOf(count, samples.size)
-        val sorted = samples.copyOf(n).also { it.sort() }
-        median = sorted[n / 2]
-    }
-
-    fun timeoutNs(): Long {
-        val fixed = Terminals.resyncTimeout
-        if (fixed > 0) return fixed * 1_000_000L
-        if (count == 0) return 600_000_000L
-        return (median * 2 + 100_000_000L).coerceIn(250_000_000L, 1_000_000_000L)
     }
 }

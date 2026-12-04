@@ -22,7 +22,7 @@ internal object TermStyles {
     }
 
     /** Top row, left column, rows, columns; melody is its three lanes and the button column. */
-    private fun bounds(t: TerminalHandler) = if (t.type == TerminalTypes.MELODY) intArrayOf(1, 1, 3, 7) else intArrayOf(t.top, t.left, t.rows, t.cols)
+    private fun bounds(t: TerminalHandler) = if (t.type == TerminalTypes.MELODY) intArrayOf(1, 1, 3, 7) else t.type.layout
 
     private class Grid(val x: Float, val y: Float, val scale: Float, val pitch: Float, val b: IntArray) {
         val w get() = b[3] * pitch - (pitch - SLOT)

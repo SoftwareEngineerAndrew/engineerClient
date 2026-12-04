@@ -49,14 +49,13 @@ object Terminals : Module(
     private val numbersShown by NumberSetting("Show Next Numbers", 0, 0..10, 1, desc = "The next this many panes still show their number (0: none).").withDependency { solverDrop && hideNumbers }
     val eRightClick by BooleanSetting("E as Right Click", false, desc = "E right clicks instead of Ctrl + Q; E does nothing else in a terminal.").withDependency { solverDrop }
     val oneClickPerPress by BooleanSetting("One Click Per Press", true, desc = "Holding Q (or E) is one click, not one per repeat.").withDependency { solverDrop }
-    val clickLimit by BooleanSetting("Click Limit", true, desc = "Hypixel takes 5 terminal clicks per 500 ms; one it would drop isn't sent.").withDependency { solverDrop }
+    val clickLimit by BooleanSetting("Click Limit", true, desc = "Hypixel takes 5 terminal clicks per 10 server ticks; one it would drop isn't sent.").withDependency { solverDrop }
     val instantGui by BooleanSetting("Open GUI Instantly", false, desc = "A blank screen as soon as you click a terminal; the slots fill in as Hypixel sends them.").withDependency { solverDrop }
     val instantStyle by SelectorSetting("Style", InstantGui.Size.SELECT, desc = "Which terminal's size the blank screen takes.").withDependency { solverDrop && instantGui }
     private val instantOffS1 by StringSetting("Off in S1", "", 16, desc = "Section 1 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }
     private val instantOffS2 by StringSetting("Off in S2", "", 16, desc = "Section 2 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }
     private val instantOffS3 by StringSetting("Off in S3", "", 16, desc = "Section 3 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }
     private val instantOffS4 by StringSetting("Off in S4", "", 16, desc = "Section 4 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }
-    val resyncTimeout by NumberSetting("Resync Timeout", 0, 0..1000, 25, desc = "A click Hypixel hasn't answered after this long is undone (0: from your ping).", unit = "ms").withDependency { solverDrop }
 
     private val colorsDrop by DropdownSetting("Solver Colors", false, desc = "Solver colors.").withDependency { solverDrop }
     private fun colors() = solverDrop && colorsDrop
