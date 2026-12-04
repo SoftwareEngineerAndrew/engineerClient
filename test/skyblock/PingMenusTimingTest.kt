@@ -1,10 +1,10 @@
 package com.engineerclient.skyblock
 
-import net.minecraft.world.inventory.ContainerInput
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
 
 class PingMenusTimingTest {
 
@@ -206,17 +206,18 @@ class PingMenusTimingTest {
     }
 
     @Test
-    fun trackedSlotsAndClickInputPreserveInventoryAndRightClicks() {
+    fun statsTracksInventorySlotsOtherMenusOnlyTheirOwn() {
         assertTrue(PingMenus.isTrackedSlot(PingMenus.Kind.STATS, slot = 54, rows = 6))
         assertTrue(PingMenus.isTrackedSlot(PingMenus.Kind.STATS, slot = 89, rows = 6))
         assertFalse(PingMenus.isTrackedSlot(PingMenus.Kind.STATS, slot = 90, rows = 6))
         assertFalse(PingMenus.isTrackedSlot(PingMenus.Kind.LOADOUTS, slot = 54, rows = 6))
         assertTrue(PingMenus.isTrackedSlot(PingMenus.Kind.LOADOUTS, slot = 53, rows = 6))
+    }
 
-        assertEquals(2 to ContainerInput.CLONE, PingMenus.resolveClickInput(10, 6, 0, ContainerInput.PICKUP))
-        assertEquals(1 to ContainerInput.PICKUP, PingMenus.resolveClickInput(10, 6, 1, ContainerInput.PICKUP))
-        assertEquals(0 to ContainerInput.QUICK_MOVE, PingMenus.resolveClickInput(10, 6, 0, ContainerInput.QUICK_MOVE))
-        assertEquals(0 to ContainerInput.PICKUP, PingMenus.resolveClickInput(54, 6, 0, ContainerInput.PICKUP))
+    // Loadouts only equip on a left click.
+    @Test
+    fun clicksAreSentAsThePlayerMadeThem() {
+        assertFalse("ContainerInput.CLONE" in File("src/skyblock/PingMenus.kt").readText())
     }
 
     @Test

@@ -170,10 +170,6 @@ object PingMenus : Module(
         return if (kind == Kind.STATS) slot in 0 until (chestSlots + 36) else slot in 0 until chestSlots
     }
 
-    internal fun resolveClickInput(slot: Int, rows: Int, button: Int, input: ContainerInput): Pair<Int, ContainerInput> =
-        if (slot in 0 until rows * 9 && input == ContainerInput.PICKUP && button == 0) 2 to ContainerInput.CLONE
-        else button to input
-
     internal fun isPerSlotSyncComplete(slot: Int, expectedChestSlots: Int): Boolean =
         slot >= expectedChestSlots - 1
 
@@ -320,7 +316,6 @@ object PingMenus : Module(
                 }
                 val nav = name in NAV
                 val petClose = isPetClosingClick(active.kind, slot, rows, item, nav, input)
-                val (sendButton, sendInput) = resolveClickInput(slot, rows, button, input)
                 val now = System.currentTimeMillis()
                 finalizePerSlotInitIfQuiet(active, now)
                 releaseStaleClickResponse(active, now)
@@ -349,18 +344,19 @@ object PingMenus : Module(
                         active.lastInitSlotAt = -1L
                         active.realPageArrivedAt = -1L
                     }
-                    if (sendButton != button || sendInput != input) {
+                    // The real menu took over from the one that was clicked.
+                    if (containerId != active.realId) {
                         val p = mc.player
                         val gm = mc.gameMode
                         if (p != null && gm != null) {
                             replaying = true
-                            try { gm.handleContainerInput(active.realId, slot, sendButton, sendInput, p) } finally { replaying = false }
+                            try { gm.handleContainerInput(active.realId, slot, button, input, p) } finally { replaying = false }
                             handled = true
                         }
                     }
                     return@guard
                 }
-                active.clicks.addLast(Click(slot, sendButton, sendInput, name, nav, petClose, curTitle?.string ?: ""))
+                active.clicks.addLast(Click(slot, button, input, name, nav, petClose, curTitle?.string ?: ""))
                 if (petClose) active.petsLocked = true
                 drainReady(active)
                 handled = true
@@ -438,8 +434,7 @@ object PingMenus : Module(
         if (name == "Close" && input == ContainerInput.PICKUP) { closedByPlayer(fake); return }
         val nav = name in NAV
         val petClose = isPetClosingClick(p.kind, slot, fake.rows, item, nav, input)
-        val (sendButton, sendInput) = resolveClickInput(slot, fake.rows, button, input)
-        p.clicks.addLast(Click(slot, sendButton, sendInput, name, nav, petClose, fake.key))
+        p.clicks.addLast(Click(slot, button, input, name, nav, petClose, fake.key))
         if (petClose) {
             p.petsLocked = true
             drainReady(p)
@@ -927,6 +922,8 @@ object PingMenus : Module(
         val menu = player.containerMenu as? ChestMenu ?: return
         val title = curTitle ?: return
         if (menu.containerId != curId || curId == FAKE_ID) return
+        // A clicked item is on the cursor until the server puts it back.
+        if (!menu.carried.isEmpty) return
         val key = title.string
         if (Kind.entries.none { it.match.matches(key) }) return
         @Suppress("UNCHECKED_CAST")
