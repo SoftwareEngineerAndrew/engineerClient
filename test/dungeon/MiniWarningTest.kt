@@ -23,17 +23,17 @@ class MiniWarningTest {
 
     // Recorded F7 beams: the hit, its fire number and the health it left.
     @Test fun fireFinishesIt() {
-        val burn = Burn().apply { beam(100, 4_996_286.0, false); fire(100, 632_885.0) }
+        val burn = Burn().apply { beam(100, 4_996_286.0, 0, false); fire(100, 632_885.0) }
         assertTrue(burn.left(102) >= 469_000)
     }
 
     @Test fun fireDoesNotFinishIt() {
-        val burn = Burn().apply { beam(100, 7_860_438.0, false); fire(100, 903_810.0) }
+        val burn = Burn().apply { beam(100, 7_860_438.0, 0, false); fire(100, 903_810.0) }
         assertTrue(burn.left(102) < 4_800_000)
     }
 
     @Test fun fireTicksThreeTimesMore() {
-        val burn = Burn().apply { fire(99, 100.0); beam(100, 1000.0, false) }
+        val burn = Burn().apply { fire(99, 100.0); beam(100, 1000.0, 0, false) }
         assertEquals(300.0, burn.left(101))
         burn.fire(120, 100.0)
         assertEquals(200.0, burn.left(121))
@@ -42,14 +42,31 @@ class MiniWarningTest {
     }
 
     @Test fun nothingLeftOnceTheTicksStop() {
-        val burn = Burn().apply { beam(100, 1000.0, true); fire(100, 100.0) }
+        val burn = Burn().apply { beam(100, 1000.0, 0, true); fire(100, 100.0) }
         assertEquals(0.0, burn.left(130))
     }
 
     @Test fun venomIsGuessedUntilItShows() {
-        val burn = Burn().apply { beam(100, 1_000_000.0, true) }
+        val burn = Burn().apply { beam(100, 1_000_000.0, 0, true) }
         assertEquals(300_000.0, burn.left(102), 0.1)
         burn.venom(110, 90_000.0)
         assertEquals(360_000.0, burn.left(111), 0.1)
+    }
+
+    @Test fun fireIsWorkedOutUntilItShows() {
+        val burn = Burn().apply { beam(100, 1_000_000.0, 3, false) }
+        assertEquals(270_000.0, burn.left(100), 0.1)
+        burn.fire(100, 120_000.0)
+        assertEquals(360_000.0, burn.left(100), 0.1)
+    }
+
+    @Test fun aBeamInAnOldFireKeepsItsNumber() {
+        val burn = Burn().apply { beam(100, 1_000_000.0, 3, false); fire(100, 120_000.0); beam(105, 500_000.0, 3, false) }
+        assertEquals(360_000.0, burn.left(105), 0.1)
+    }
+
+    @Test fun healthBeforeTheTagCatchesUp() {
+        assertEquals(469_000.0, healthAfter(6_100_000.0, 469_000.0, 5_629_171.0))
+        assertEquals(470_829.0, healthAfter(6_100_000.0, 6_100_000.0, 5_629_171.0))
     }
 }

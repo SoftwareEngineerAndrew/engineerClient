@@ -46,16 +46,17 @@ internal fun damageNumber(text: String): Pair<Damage, Double>? {
 
 /**
  * What fire and Venomous will still do to one miniboss. Both tick every second: fire for 4 s at what its first number
- * said, which comes with the beam, Venomous for 5 s at a number that only comes up to a second later.
+ * said, Venomous for 5 s at a number that only comes up to a second after the beam.
  */
 internal class Burn {
     private var beamAt = 0
     private var fire = 0.0
-    private var fireAt = 0
+    private var fireAt = -SECOND * 2
     private var venom = 0.0
-    private var venomAt = 0
+    private var venomAt = -SECOND * 2
 
-    fun beam(tick: Int, damage: Double, venomous: Boolean) {
+    fun beam(tick: Int, damage: Double, fireAspect: Int, venomous: Boolean) {
+        if (late(fireAt, tick)) fire(tick, damage * FIRE_PER_LEVEL * fireAspect)
         if (late(venomAt, tick)) venom = 0.0
         beamAt = tick
         venomAt = tick
@@ -77,10 +78,14 @@ internal class Burn {
         const val SECOND = 20
         const val FIRE_TICKS = 80
         const val VENOM_TICKS = 100
+        const val FIRE_PER_LEVEL = 0.03
         /** The least a beam added to a Venomous number in recorded F7 runs, until the real one shows. */
         const val VENOM_PER_BEAM = 0.06
     }
 }
+
+/** The health a beam left: the tag's own once it has changed, which can be a tick or two after the damage shows. */
+internal fun healthAfter(before: Double, tag: Double, dealt: Double) = if (tag != before) tag else before - dealt
 
 object MiniWarning : Module(
     name = "LCM Mini Warning",
@@ -93,16 +98,17 @@ object MiniWarning : Module(
 
     /** Longest a beam takes to show its damage. */
     private const val BEAM_TICKS = 15
-    private const val WATCH_TICKS = 130
+    private const val WATCH_TICKS = 100
     /** Clicks that aren't a beam hit for less. */
     private const val LEAST_BEAM = 100_000.0
 
-    private class Watch(val tag: ArmorStand) {
+    private class Watch(val tag: ArmorStand, var health: Double) {
         val burn = Burn()
         var clickedAt = 0
+        var fireAspect = 0
         var venomous = false
-        var hitAt = -1
-        var warned = false
+        var beamed = false
+        var dealt = 0.0
     }
 
     private val healths = NameMemo { miniHealth(it.string) }
@@ -121,22 +127,23 @@ object MiniWarning : Module(
             val watch = watched.values.firstOrNull { near(stand, it.tag) } ?: return@on
             val (kind, damage) = damageNumber(ADR.legacyText(name)) ?: return@on
             counted.add(stand.id)
+            watch.dealt += damage
             when (kind) {
                 Damage.FIRE -> watch.burn.fire(ticks, damage)
                 Damage.VENOM -> watch.burn.venom(ticks, damage)
                 Damage.HIT -> if (damage >= LEAST_BEAM && ticks - watch.clickedAt <= BEAM_TICKS) {
-                    watch.burn.beam(ticks, damage, watch.venomous)
-                    watch.hitAt = ticks
-                    watch.warned = false
+                    watch.burn.beam(ticks, damage, watch.fireAspect, watch.venomous)
+                    watch.beamed = true
                 }
             }
         }
 
         on<TickEvent.End> {
+            if (watched.isNotEmpty()) {
+                watched.values.removeIf { done(it) }
+                if (watched.isEmpty()) counted.clear()
+            }
             ticks++
-            if (watched.isEmpty()) return@on
-            watched.values.removeIf { done(it) }
-            if (watched.isEmpty()) counted.clear()
         }
 
         on<LevelEvent.Load> { forget() }
@@ -162,30 +169,38 @@ object MiniWarning : Module(
         for (e in level.entitiesForRendering()) {
             if (e !is ArmorStand) continue
             val name = e.customName ?: continue
-            if (healths[e, name] == null) continue
+            val health = healths[e, name] ?: continue
             // A little wide: it has moved on by the time the beam goes off.
             val body = AABB(e.x - 0.6, e.y - 2.4, e.z - 0.6, e.x + 0.6, e.y, e.z + 0.6)
             if (!aimedAt(p.eyePosition, p.lookAngle, body, reach, 0.0)) continue
-            val watch = watched.getOrPut(e.id) { Watch(e) }
+            val watch = watched.getOrPut(e.id) { Watch(e, health) }
+            val enchants = held.customData.getCompoundOrEmpty("enchantments")
             watch.clickedAt = ticks
-            watch.venomous = held.customData.getCompoundOrEmpty("enchantments").contains("venomous")
+            watch.fireAspect = enchants.getIntOr("fire_aspect", 0)
+            watch.venomous = enchants.contains("venomous")
         }
     }
 
     private fun near(number: ArmorStand, tag: ArmorStand) =
         abs(number.x - tag.x) < 2.0 && abs(number.z - tag.z) < 2.0 && number.y - tag.y in -3.5..1.5
 
-    /** Judged the tick after a hit, with its fire number and the new health in. */
+    /** Judges a beam on the tick it hits. True once there's nothing more to watch. */
     private fun done(watch: Watch): Boolean {
         val tag = watch.tag
-        if (tag.isRemoved || ticks - maxOf(watch.clickedAt, watch.hitAt) > WATCH_TICKS) return true
         val health = tag.customName?.let { healths[tag, it] } ?: return true
-        if (health <= 0.0) return true
-        if (watch.hitAt < 0 || watch.warned || ticks - watch.hitAt < 2) return false
-        if (health <= watch.burn.left(ticks)) return false
-        watch.warned = true
-        if (title) showTitle("&cLCM again!", 1.0)
-        sound.play()
+        if (tag.isRemoved || health <= 0.0 || ticks - watch.clickedAt > WATCH_TICKS) return true
+        if (watch.beamed) {
+            val after = healthAfter(watch.health, health, watch.dealt)
+            if (after > 0.0 && after > watch.burn.left(ticks)) warn()
+        }
+        watch.health = health
+        watch.beamed = false
+        watch.dealt = 0.0
         return false
+    }
+
+    private fun warn() {
+        if (title) showTitle("&cLCM Again!", 1.0)
+        sound.play()
     }
 }
