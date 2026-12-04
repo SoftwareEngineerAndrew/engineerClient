@@ -1,6 +1,5 @@
 package com.adm.utils
 
-import com.adm.AdmMod.mc
 import com.adm.events.TickEvent
 import com.adm.events.core.onReceive
 import net.minecraft.network.protocol.Packet
@@ -10,7 +9,6 @@ import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket
 import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket
 import net.minecraft.util.Util
-import kotlin.math.min
 
 object ServerUtils {
     @JvmField @Volatile var lastPacketAt = System.currentTimeMillis()
@@ -93,11 +91,11 @@ object ServerUtils {
         TickEvent.Server.postAndCatch()
     }
 
-    var currentPing: Int = 0
-        private set
-
-    var averagePing: Int = 0
-        private set
+    private val pings = PingSamples()
+    val currentPing: Int get() = pings.newest
+    val averagePing: Int get() = pings.average
+    val lowestPing: Int get() = pings.lowest
+    val lowestPingTicks: Int get() = pings.lowestTicks
 
     // A server event shows here half a ping late and a click takes half a ping to get there: act this many ticks early.
     val pingTicks: Int get() = (averagePing + 25) / 50
@@ -124,24 +122,6 @@ object ServerUtils {
     init {
         onReceive<ClientboundSetTimePacket> { addTpsSample(averageTps) }
 
-        onReceive<ClientboundPongResponsePacket> {
-            currentPing = (Util.getMillis() - time).toInt().coerceAtLeast(0)
-
-            val pingLog = mc.debugOverlay.pingLogger
-
-            val sampleSize = min(pingLog.size(), 20)
-
-            if (sampleSize == 0) {
-                averagePing = currentPing
-                return@onReceive
-            }
-
-            var total = 0L
-            for (i in 1..sampleSize) {
-                total += pingLog.get(pingLog.size() - i)
-            }
-
-            averagePing = (total / sampleSize).toInt()
-        }
+        onReceive<ClientboundPongResponsePacket> { pings.add(Util.getMillis(), time) }
     }
 }

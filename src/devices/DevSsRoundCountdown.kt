@@ -1,6 +1,5 @@
 package com.engineerclient.devices
 
-import com.engineerclient.EngineerClient.mc
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
@@ -93,12 +92,12 @@ object DevSsRoundCountdown {
         update()
     }
 
-    /** The buttons come back 18 after the last lamp; sent a round trip early, a click lands then. */
+    /** The buttons come back 18 after the last lamp; sent a round trip early, a click lands then. The lowest ping: a spike shows it late rather than early. */
     private fun update() {
         if (!buttonsGone && showStart >= 0) return
         if (showStart < 0 || maxOf(lamps, expected) < 2) { sendAt = 0L; return }
         val backAt = maxOf(lastLamp, showStart + 8L * (maxOf(expected, lamps) - 1)) + 18
-        sendAt = (tickArrival(backAt) ?: return) - rtt() * 1_000_000L
+        sendAt = (tickArrival(backAt) ?: return) - ServerUtils.lowestPing * 1_000_000L
         button = firstLamp
     }
 
@@ -116,14 +115,6 @@ object DevSsRoundCountdown {
             anchor = min(anchor, ns + (newest - t) * period)
         }
         return anchor + (at - newest) * period
-    }
-
-    /** The fastest of the newest pings: a spike then shows the click late rather than early. */
-    private fun rtt(): Long {
-        val log = mc.debugOverlay.pingLogger
-        val n = min(log.size(), 5)
-        if (n == 0) return ServerUtils.currentPing.toLong()
-        return (1..n).minOf { log.get(log.size() - it) }
     }
 
     @Synchronized private fun reset() {

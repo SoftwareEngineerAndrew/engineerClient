@@ -21,11 +21,8 @@ object DevStartCountdown {
     private const val SON = "[BOSS] Storm: At least my son died by your hands."
     private val spots = listOf(Vec3(110.5, 122.0, 91.5), Vec3(60.5, 134.0, 142.5), Vec3(-1.5, 122.0, 74.5))
 
-    private const val PING_WINDOW = 40
-
     private var active = false
     private var ticksLeft = 0
-    private val pingTicks = ArrayDeque<Int>()
 
     private fun start(ticks: Int) {
         if (!DungeonUtils.inBoss) return
@@ -41,20 +38,16 @@ object DevStartCountdown {
                 F7Boss.GOLDOR_START -> active = false
             }
         }
-        on<TickEvent.Server> {
-            if (ticksLeft > 0) ticksLeft--
-            pingTicks.addLast((ServerUtils.averagePing + 49) / 50)
-            if (pingTicks.size > PING_WINDOW) pingTicks.removeFirst()
-        }
+        on<TickEvent.Server> { if (ticksLeft > 0) ticksLeft-- }
 
         on<RenderExtractEvent> {
             if (!active) return@on
-            // A click lands half a ping after it's sent and these ticks came half a ping late; when ping sits across a tick boundary, take the later tick.
-            val ticks = ticksLeft - (pingTicks.maxOrNull() ?: 0)
+            // A click lands half a ping after it's sent and these ticks came half a ping late. The lowest ping, so a click on GO is never early.
+            val ticks = ticksLeft - ServerUtils.lowestPingTicks
             val text = if (ticks <= 0) "§a§lGO!" else "§b${String.format(Locale.ROOT, "%.2f", ticks / 20.0)}s"
             for (p in spots) drawText(text, p, 1.2f, false)
         }
-        SubscribeWhile.add(this, { active = false; ticksLeft = 0; pingTicks.clear() }) {
+        SubscribeWhile.add(this, { active = false; ticksLeft = 0 }) {
             Devices.startCountdownOn && DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7
         }
     }
