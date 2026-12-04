@@ -54,6 +54,35 @@ class ConfigMigrationTest {
         assertEquals(12, t.getAsJsonObject("Done Warning HUD")["x"].asInt)
     }
 
+    private fun migrateClassWarnings(modules: String): List<com.google.gson.JsonObject> {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        Files.writeString(file, modules)
+        ConfigMigration.run(core)
+        val all = JsonParser.parseString(Files.readString(file)).asJsonArray.map { it.asJsonObject }
+        assertFalse(all.any { it["name"].asString == "Dupe Class Warning" })
+        return all.filter { it["name"].asString == "Class Warning" }
+    }
+
+    @Test fun dupeClassWarningIsClassWarnings() {
+        val w = migrateClassWarnings("""[{"name":"Class Warning","enabled":false,"settings":{"Chat Line":false}},{"name":"Dupe Class Warning","enabled":true,"settings":{"Chat Line":true,"Tell Party":true}}]""").single()
+        assertEquals(true, w["enabled"].asBoolean)
+        val s = w.getAsJsonObject("settings")
+        assertEquals(listOf(true, true, true, false, false), listOf("Chat Line", "Tell Party", "Duplicate Class", "Solo M7 Archer", "Solo F7 Mage").map { s[it].asBoolean })
+    }
+
+    @Test fun classWarningKeepsItsOwnLook() {
+        val s = migrateClassWarnings("""[{"name":"Class Warning","enabled":true,"settings":{"Chat Line":false}},{"name":"Dupe Class Warning","enabled":false,"settings":{"Chat Line":true}}]""").single().getAsJsonObject("settings")
+        assertEquals(listOf(false, false, true, true), listOf("Chat Line", "Duplicate Class", "Solo M7 Archer", "Solo F7 Mage").map { s[it].asBoolean })
+    }
+
+    @Test fun classWarningsThatWereOffStayDefault() {
+        val w = migrateClassWarnings("""[{"name":"Class Warning","enabled":false,"settings":{}},{"name":"Dupe Class Warning","enabled":false,"settings":{}}]""").single()
+        assertEquals(false, w["enabled"].asBoolean)
+        assertFalse(w.getAsJsonObject("settings").has("Duplicate Class"))
+    }
+
     private fun migrateAds(adsSettings: String): com.google.gson.JsonObject {
         val core = Files.createTempDirectory("odin")
         Files.createDirectories(core.resolve("addons"))

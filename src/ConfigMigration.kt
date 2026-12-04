@@ -378,6 +378,23 @@ object ConfigMigration {
 
 
 
+        // Dupe Class Warning is Class Warning's Duplicate Class: each warns only if it did before.
+        module(modules, "Dupe Class Warning")?.let { dupe ->
+            val dupes = dupe["enabled"]?.asBoolean ?: false
+            val solo = module(modules, "Class Warning")?.get("enabled")?.asBoolean ?: false
+            if (dupes || solo) {
+                val warning = ensure("Class Warning")
+                warning.addProperty("enabled", true)
+                val to = settings(warning)
+                for ((k, v) in settings(dupe).entrySet()) if (!solo || !to.has(k)) to.add(k, v)
+                to.addProperty("Solo M7 Archer", solo)
+                to.addProperty("Solo F7 Mage", solo)
+                to.addProperty("Duplicate Class", dupes)
+            }
+            modules.remove(dupe)
+            changed = true
+        }
+
         // POV Previews' Sharing FPS is its Sharing FPS ❗: the value comes with it. The old key goes, so this runs once.
 
         module(modules, "POV Previews")?.let(::settings)?.let { pov ->
