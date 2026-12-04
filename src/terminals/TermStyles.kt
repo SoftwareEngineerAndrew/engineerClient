@@ -64,6 +64,8 @@ internal object TermStyles {
     /** Draws [t] and returns the slot under the mouse. */
     fun draw(g: GuiGraphicsExtractor, screen: Screen, t: TerminalHandler, mouseX: Int, mouseY: Int): Int {
         val grid = grid(screen, t)
+        val hoveredNow = grid.slotAt(mouseX.toDouble(), mouseY.toDouble())
+        TermSpeedAids.drawBackgroundDim(g, screen.width, screen.height)
         val noamm = Terminals.style == Terminals.Style.NOAMM
         g.pose().pushMatrix()
         g.pose().translate(grid.x, grid.y)
@@ -78,27 +80,47 @@ internal object TermStyles {
             if (Terminals.soshimeeTitle) g.text(mc.font, "§8[§bADM Terminal§8] §a${name(t.type)}", 0, -mc.font.lineHeight - 3, -1, true)
         }
         if (t.ready || t.early) {
-            if (t is MelodyHandler) melody(g, grid, t, noamm)
-            else for (r in 0 until grid.b[2]) for (c in 0 until grid.b[3]) {
-                val slot = (grid.b[0] + r) * 9 + grid.b[1] + c
-                val look = t.look(slot) ?: continue
-                val x = grid.slotX(slot); val y = grid.slotY(slot)
-                TermSolver.color(look.kind)?.let { slot(g, x, y, SLOT, SLOT, it, noamm) }
-                look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColor(t).rgba) }
+            if (t is MelodyHandler) melody(g, grid, t, noamm, hoveredNow)
+            else {
+                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t, hoveredNow) else -1
+                for (r in 0 until grid.b[2]) for (c in 0 until grid.b[3]) {
+                    val slot = (grid.b[0] + r) * 9 + grid.b[1] + c
+                    val look = t.look(slot) ?: continue
+                    val x = grid.slotX(slot); val y = grid.slotY(slot)
+                    TermSolver.color(look.kind)?.let {
+                        val drawColor = if (primary >= 0 && slot != primary) {
+                            val dimmed = TermSpeedAids.dimRgba(it.rgba)
+                            Color((dimmed ushr 16) and 255, (dimmed ushr 8) and 255, dimmed and 255, ((dimmed ushr 24) and 255) / 255f)
+                        } else it
+                        slot(g, x, y, SLOT, SLOT, drawColor, noamm)
+                    }
+                    if (t is RubixHandler) TermSpeedAids.drawRubixAccent(g, look.kind, x, y, SLOT, SLOT)
+                    if (slot == hoveredNow) TermSpeedAids.drawHoverOutline(g, x, y, SLOT, SLOT)
+                    look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColorRgba(t, look.kind)) }
+                }
+                TermSpeedAids.drawPathOverlay(
+                    g, t, hoveredNow,
+                    centerX = { s -> grid.slotX(s) + SLOT / 2f },
+                    centerY = { s -> grid.slotY(s) + SLOT / 2f },
+                )
             }
         }
         g.pose().popMatrix()
-        return grid.slotAt(mouseX.toDouble(), mouseY.toDouble())
+        TermSpeedAids.drawClickGauge(g, grid.x + grid.w * grid.scale / 2f, grid.y + grid.h * grid.scale + 8f)
+        return hoveredNow
     }
 
     /** The answer column down all three lanes, the moving pane, and every button: this lane's green, the rest wrong. */
-    private fun melody(g: GuiGraphicsExtractor, grid: Grid, t: MelodyHandler, noamm: Boolean) {
+    private fun melody(g: GuiGraphicsExtractor, grid: Grid, t: MelodyHandler, noamm: Boolean, hoveredNow: Int) {
         if (t.column >= 0) slot(g, grid.slotX(9 + t.column % 9), 0f, SLOT, grid.h, Terminals.melodyColumn, noamm)
         if (t.pointer >= 0) slot(g, grid.slotX(t.pointer), grid.slotY(t.pointer), SLOT, SLOT, Terminals.melodyPointer, noamm)
         val lane = t.pointer / 9
         for (b in MelodyHandler.BUTTONS) {
             val on = b == t.button || t.button < 0 && b / 9 == lane
-            slot(g, grid.slotX(b), grid.slotY(b), SLOT, SLOT, if (on) Terminals.melodyPointer else Terminals.melodyWrong, noamm)
+            val bx = grid.slotX(b); val by = grid.slotY(b)
+            slot(g, bx, by, SLOT, SLOT, if (on) Terminals.melodyPointer else Terminals.melodyWrong, noamm)
+            if (b == t.button) TermSpeedAids.drawMelodyApproachBar(g, t, bx, by, SLOT, SLOT)
+            if (on && b == hoveredNow) TermSpeedAids.drawHoverOutline(g, bx, by, SLOT, SLOT)
         }
     }
 

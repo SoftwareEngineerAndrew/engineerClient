@@ -502,6 +502,31 @@ object ConfigMigration {
 
         }
 
+        // Aeterna -> Render Engine: keep enabled state and migrate renamed settings.
+        module(modules, "Aeterna")?.let { mod ->
+            if (module(modules, "Render Engine") != null) return@let
+            mod.addProperty("name", "Render Engine")
+            val s = settings(mod)
+            val renames = listOf(
+                "Monitor-Hz Animations" to "Monitor-Hz Mobs",
+                "Retained HUD Cache" to "HUD Caching",
+                "Vanilla Inverted Crosshair" to "Inverted Crosshair",
+                "Nametags Behind Walls" to "Wall Nametags",
+                "Always Show Starred Mobs" to "Starred Mobs",
+                "Peeked Nametag Edges" to "Peeked Edges",
+                "Mob Movement Delay" to "Mob Smoothness",
+            )
+            for ((oldKey, newKey) in renames) {
+                s.remove(oldKey)?.let { if (!s.has(newKey)) s.add(newKey, it) }
+            }
+            s.remove("Virtual Menu Cursor")?.let { v ->
+                if (!s.has("Menu Cursor")) {
+                    s.addProperty("Menu Cursor", if (v.isJsonPrimitive && v.asBoolean) "VIRTUAL" else "NORMAL")
+                }
+            }
+            changed = true
+        }
+
 
 
         // Timers' Necron Drop countdown became Necron DPS: the HUD keeps its place.
@@ -1286,7 +1311,7 @@ object ConfigMigration {
 
         run {
 
-            if (module(modules, "Terminals") != null) return@run
+            if (module(modules, "Terminals") != null || module(modules, "Terminal GUIs") != null || module(modules, "Terminal Section") != null) return@run
 
             val core = if (Files.exists(coreFile)) JsonParser.parseString(Files.readString(coreFile)).asJsonArray else null
 
@@ -1678,7 +1703,7 @@ object ConfigMigration {
 
             move("Visibility", RS_VISIBILITY_SWITCHES, RS_VISIBILITY_OTHERS, VISIBILITY_SWITCHES.values.flatten(), false)
 
-            move("Terminals", listOf("Hide Numbers' Numbers"), listOf("Show Next Numbers"), TERMINAL_SECTIONS.mapNotNull { it.second }, true)
+            move(if (module(modules, "Terminal GUIs") != null) "Terminal GUIs" else "Terminals", listOf("Hide Numbers' Numbers"), listOf("Show Next Numbers"), TERMINAL_SECTIONS.mapNotNull { it.second }, true)
 
         }
 
@@ -1896,6 +1921,49 @@ object ConfigMigration {
             if (old != null && module(core, "LD WD Pet Keybinds") == null) { old.addProperty("name", "LD WD Pet Keybinds"); write(coreFile, core) }
         }
 
+        // Split Terminals into "Terminal GUIs" and "Terminal Section" (2026-12-03).
+        run {
+            val old = module(modules, "Terminals") ?: return@run
+            val oldEnabled = old["enabled"]?.asBoolean ?: true
+            val oldSettings = settings(old)
+            val guis = module(modules, "Terminal GUIs") ?: JsonObject().apply {
+                addProperty("name", "Terminal GUIs"); addProperty("enabled", oldEnabled); add("settings", JsonObject())
+            }.also { modules.add(it) }
+            val section = module(modules, "Terminal Section") ?: JsonObject().apply {
+                addProperty("name", "Terminal Section"); addProperty("enabled", oldEnabled); add("settings", JsonObject())
+            }.also { modules.add(it) }
+            val guisSettings = settings(guis)
+            val sectionSettings = settings(section)
+            for ((k, v) in oldSettings.entrySet()) {
+                val isSection = k in TERMINAL_SECTION_SPLIT_KEYS ||
+                    k.startsWith("Gate Sound") || k.startsWith("Done Sound") || k.startsWith("Last Sound") ||
+                    k == "Play Gate Sound" || k == "Play Done Sound" || k == "Play Last Sound"
+                val target = if (isSection) sectionSettings else guisSettings
+                if (!target.has(k)) target.add(k, v.deepCopy())
+            }
+            fun relinkSplit(list: JsonArray): Boolean {
+                var relinked = false
+                list.filterIsInstance<JsonObject>()
+                    .flatMap { it.getAsJsonObject("settings")?.entrySet()?.map { e -> e.value }.orEmpty() }
+                    .filterIsInstance<JsonObject>()
+                    .forEach { hud ->
+                        val link = hud["link"]?.takeIf { it.isJsonPrimitive }?.asString ?: return@forEach
+                        if (link.startsWith("Terminals/")) {
+                            hud.addProperty("link", "Terminal Section/" + link.removePrefix("Terminals/"))
+                            relinked = true
+                        }
+                    }
+                return relinked
+            }
+            modules.remove(old)
+            relinkSplit(modules)
+            if (Files.exists(coreFile)) {
+                val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
+                if (relinkSplit(core)) write(coreFile, core)
+            }
+            changed = true
+        }
+
         if (renameValues(modules)) changed = true
 
         if (changed) {
@@ -1987,6 +2055,17 @@ object ConfigMigration {
     )
 
 
+
+    private val TERMINAL_SECTION_SPLIT_KEYS = setOf(
+        "Times", "Enable Times", "Chat Times", "Section Splits", "Real Time", "Two Decimals", "Reset PBs", "TerminalPBs",
+        "Progress", "Enable Progress", "Terminal Labels", "Label Size", "Chat Melody", "Countdown", "Terminal Progress", "Simon Says Progress",
+        "Status", "Enable Status", "Term Info", "Current Section", "Section Progress", "Color Progress", "Waypoints", "Waypoints For", "Waypoint Style", "Waypoint Color", "Waypoints Through Walls", "Terminal Numbers", "Hide Default Names",
+        "Gate Warning", "Enable Gate Warning", "Tasks Left", "Warning Duration", "Gate Warning HUD", "Gate Warning Sound",
+        "Done Warning", "Enable Done Warning", "Section 1", "Section 2", "Section 3", "Section 4", "Done Warning Duration", "Done Warning HUD", "Done Warning Sound",
+        "Last Warning", "Enable Last Warning", "Last Warning Duration", "Last Warning HUD", "Last Warning Sound",
+        "Titles", "Enable Titles", "Self Only", "Hide Others", "Hide At Pre4", "Hide At SS", "Title Duration", "Use Subtitle", "Replace Terminal", "Replace Lever", "Replace Device", "Replace Gate", "Phase Done", "Progress Color", "Custom Title",
+        "Hitboxes", "Enable Hitboxes", "Section Aiming", "Section In Range", "Section Out Of Range", "Other Section Aiming", "Other Section In Range", "Other Section Out Of Range", "Terminal Fill", "Terminals Through Walls",
+    )
 
     private val TERMINAL_DROPPED = setOf(
 

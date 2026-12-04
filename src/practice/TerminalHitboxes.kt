@@ -5,6 +5,7 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.engineerclient.terminals.P3Terminals
+import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.terminals.Terminals
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.drawFilledBox
@@ -46,10 +47,10 @@ object TerminalHitboxes {
             // Aiming: the game's own pick (what a click goes to) is one of its stands.
             val aimed = aimedAt == i
             val near = aimed || inReach(level, player, eye, box, reach)
-            val color = if (t.section == live) { if (aimed) Terminals.aimColor else if (near) Terminals.readyColor else Terminals.farColor }
-                else { if (aimed) Terminals.idleAimColor else if (near) Terminals.idleNearColor else Terminals.idleColor }
-            if (Terminals.hitboxFill) drawFilledBox(box, color.withAlpha(color.alphaFloat * 0.2f), depth = !Terminals.hitboxWalls)
-            drawWireFrameBox(box, color, depth = !Terminals.hitboxWalls)
+            val color = if (t.section == live) { if (aimed) TerminalSection.aimColor else if (near) TerminalSection.readyColor else TerminalSection.farColor }
+                else { if (aimed) TerminalSection.idleAimColor else if (near) TerminalSection.idleNearColor else TerminalSection.idleColor }
+            if (TerminalSection.hitboxFill) drawFilledBox(box, color.withAlpha(color.alphaFloat * 0.2f), depth = !TerminalSection.hitboxWalls)
+            drawWireFrameBox(box, color, depth = !TerminalSection.hitboxWalls)
         }
     }
 
@@ -77,7 +78,7 @@ object TerminalHitboxes {
         return false
     }
 
-    fun install() = listen({ Terminals.hitboxesOn }) {
+    fun install() = listen({ TerminalSection.hitboxesOn }) {
         on<RenderExtractEvent> { com.engineerclient.EngineerClient.safely("terminal hitboxes") { drawTerminals() } }
     }
 }

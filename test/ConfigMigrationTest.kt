@@ -145,4 +145,297 @@ class ConfigMigrationTest {
     }
 
     @Test fun legitZpewStaysOffWhereEtherwarpWas() = assertEquals(false, zpewOutOfEtherwarp(false).first["enabled"].asBoolean)
+
+    @Test fun terminalsSplitPreservesEverySettingAndIsIdempotent() {
+        val core = Files.createTempDirectory("ec-terminals-split")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        val coreFile = core.resolve("adm-config.json")
+
+        val preSplit = """
+        [
+          {
+            "name": "Terminals",
+            "enabled": false,
+            "settings": {
+              "Enable Solver": false,
+              "Solver Style": "NOAMM",
+              "Custom Size": 2.8,
+              "Melody Size": 1.9,
+              "Slot Gap": 4,
+              "Roundness": 7.0,
+              "Noamm Scale": 1.25,
+              "Noamm Slot Gap": 2.5,
+              "Noamm Padding": 5.0,
+              "Noamm Slot Style": "BUTTON",
+              "Noamm Border": "#112233FF",
+              "Noamm Title": "#445566FF",
+              "Soshimee Scale": 1.8,
+              "Soshimee Title": false,
+              "Vanilla Scale": 4,
+              "Hide Items": false,
+              "Rubix Mode": "LEAST_MOVEMENT",
+              "Melody Solver": false,
+              "Number Text": false,
+              "Hide Numbers' Numbers": true,
+              "Show Next Numbers": 3,
+              "E as Right Click": true,
+              "One Click Per Press": false,
+              "Click Limit": false,
+              "Open GUI Instantly": true,
+              "Style": "MELODY",
+              "Off in S1": "1,3",
+              "Off in S2": "2",
+              "Off in S3": "4",
+              "Off in S4": "1",
+              "Resync Timeout": 275,
+              "Background": "#101010AA",
+              "Panes": "#00FF00FF",
+              "Select": "#11FF11FF",
+              "Starts With": "#22FF22FF",
+              "Rubix Text": "#FFFFFFFF",
+              "Rubix 1": "#33FF33FF",
+              "Rubix 2": "#44FF44FF",
+              "Rubix -1": "#FF3333FF",
+              "Rubix -2": "#FF4444FF",
+              "Numbers Text": "#EEEEEEFF",
+              "Numbers 1": "#55FF55FF",
+              "Numbers 2": "#66FF66FF",
+              "Numbers 3": "#77FF77FF",
+              "Numbers 4": "#88FF88FF",
+              "Melody Column": "#AA00AAFF",
+              "Melody Pointer": "#00AA00FF",
+              "Melody Background": "#222222FF",
+              "Melody Wrong Button": "#AA0000FF",
+              "Melody First Click Background": "#333333FF",
+              "Next-Target Path Lines": true,
+              "Highlight Next Target Only": true,
+              "Hover Confirmation Outline": true,
+              "Melody Countdown Metronome": true,
+              "Melody Button Approach Bar": true,
+              "High-Contrast Numbers Colors": true,
+              "Rubix Direction Symbols (+/-)": true,
+              "Rising Progress Click Pitch": true,
+              "Dim Background Behind Terminal": true,
+              "Click-Limit Budget Bar": true,
+              "Enable Sounds": true,
+              "Mute Click Sounds": true,
+              "Click Sounds": false,
+              "Click Sound": "block.amethyst_block.hit",
+              "Click Sound Pitch": 1.35,
+              "Click Sound Volume": 0.65,
+              "Complete Sounds": true,
+              "Completion Sound": "entity.player.levelup",
+              "Completion Sound Pitch": 1.8,
+              "Completion Sound Volume": 0.9,
+              "Melody Click Alert": true,
+              "Melody Alert Vignette": false,
+              "Melody Vignette Color": "#00FF8888",
+              "Melody Alert Repeat": 4,
+              "Melody Alert Sound": "block.bell.use",
+              "Melody Alert Sound Pitch": 1.2,
+              "Melody Alert Sound Volume": 0.5,
+              "Enable Terminal Open": false,
+              "Custom Sound": true,
+              "Terminal Open Sound": "block.anvil.land",
+              "Terminal Open Sound Pitch": 0.75,
+              "Terminal Open Sound Volume": 0.4,
+              "Block Repeat Clicks": false,
+              "Unlock Timeout": 2300,
+              "Simulator Ping": 120,
+              "Hover Terms": true,
+              "Worst RNG": true,
+              "Simulator Key": "key.keyboard.k",
+              "TermsimPBs": {"PANES": 1.42},
+
+              "Enable Times": false,
+              "Chat Times": false,
+              "Section Splits": false,
+              "Real Time": false,
+              "Two Decimals": true,
+              "TerminalPBs": {"NUMBERS": 2.34},
+              "Enable Progress": false,
+              "Terminal Labels": false,
+              "Label Size": 2.4,
+              "Chat Melody": false,
+              "Countdown": false,
+              "Terminal Progress": {"enabled": false, "x": 111, "y": 222, "scale": 1.5},
+              "Simon Says Progress": {"enabled": true, "x": 333, "y": 444, "scale": 1.2, "link": "Terminals/Terminal Progress"},
+              "Enable Status": true,
+              "Term Info": {"enabled": true, "x": 15, "y": 25, "scale": 1.1},
+              "Current Section": {"enabled": false, "x": 800, "y": 500, "scale": 1.3},
+              "Section Progress": {"enabled": true, "x": 410, "y": 190, "scale": 3.2},
+              "Color Progress": false,
+              "Waypoints": false,
+              "Waypoints For": "Devices",
+              "Waypoint Style": "Outline",
+              "Waypoint Color": "#FFAA00FF",
+              "Waypoints Through Walls": false,
+              "Terminal Numbers": true,
+              "Hide Default Names": false,
+              "Enable Gate Warning": false,
+              "Tasks Left": 3,
+              "Warning Duration": 5.5,
+              "Gate Warning HUD": {"enabled": true, "x": 390, "y": 140, "scale": 2.2},
+              "Gate Warning Sound": false,
+              "Gate Sound": "block.bell.resonate",
+              "Gate Sound Pitch": 1.6,
+              "Gate Sound Volume": 0.7,
+              "Enable Done Warning": true,
+              "Section 1": "T2",
+              "Section 2": "T5",
+              "Section 3": "Any",
+              "Section 4": "T3",
+              "Done Warning Duration": 4.0,
+              "Done Warning HUD": {"enabled": false, "x": 405, "y": 175, "scale": 1.8},
+              "Done Warning Sound": false,
+              "Done Sound": "entity.arrow.hit_player",
+              "Done Sound Pitch": 0.9,
+              "Done Sound Volume": 0.55,
+              "Enable Last Warning": true,
+              "Last Warning Duration": 4.5,
+              "Last Warning HUD": {"enabled": true, "x": 410, "y": 195, "scale": 2.1},
+              "Last Warning Sound": false,
+              "Last Sound": "block.note_block.bell",
+              "Last Sound Pitch": 1.1,
+              "Last Sound Volume": 0.8,
+              "Enable Titles": true,
+              "Self Only": true,
+              "Hide Others": true,
+              "Hide At Pre4": true,
+              "Hide At SS": true,
+              "Title Duration": 35,
+              "Use Subtitle": false,
+              "Replace Terminal": false,
+              "Replace Lever": false,
+              "Replace Device": false,
+              "Replace Gate": true,
+              "Phase Done": true,
+              "Progress Color": true,
+              "Custom Title": "&a{name} &7{current}/{total}",
+              "Enable Hitboxes": false,
+              "Section Aiming": "#010203FF",
+              "Section In Range": "#040506FF",
+              "Section Out Of Range": "#070809FF",
+              "Other Section Aiming": "#0A0B0CFF",
+              "Other Section In Range": "#0D0E0FFF",
+              "Other Section Out Of Range": "#101112FF",
+              "Terminal Fill": true,
+              "Terminals Through Walls": false
+            }
+          },
+          {
+            "name": "Other Module",
+            "enabled": true,
+            "settings": {
+              "Custom HUD": {"enabled": true, "x": 10, "y": 10, "scale": 1.0, "link": "Terminals/Term Info"}
+            }
+          }
+        ]
+        """.trimIndent()
+
+        Files.writeString(file, preSplit)
+        Files.writeString(coreFile, """[{"name":"CoreMod","enabled":true,"settings":{"CoreHud":{"enabled":true,"x":5,"y":5,"scale":1.0,"link":"Terminals/Gate Warning HUD"}}}]""")
+
+        assertEquals(true, ConfigMigration.run(core))
+        val afterFirst = Files.readString(file)
+        val afterFirstCore = Files.readString(coreFile)
+        // Second run must be a complete no-op.
+        assertFalse(ConfigMigration.run(core))
+        assertEquals(afterFirst, Files.readString(file))
+        assertEquals(afterFirstCore, Files.readString(coreFile))
+
+        val modules = JsonParser.parseString(afterFirst).asJsonArray.map { it.asJsonObject }
+        assertFalse(modules.any { it["name"].asString == "Terminals" })
+
+        val guisMod = modules.single { it["name"].asString == "Terminal GUIs" }
+        val sectionMod = modules.single { it["name"].asString == "Terminal Section" }
+        assertEquals(false, guisMod["enabled"].asBoolean)
+        assertEquals(false, sectionMod["enabled"].asBoolean)
+
+        val g = guisMod.getAsJsonObject("settings")
+        val s = sectionMod.getAsJsonObject("settings")
+
+        // Terminal GUIs checks (toggles, selectors, timeouts, sounds, colors, simulator)
+        assertEquals(false, g["Enable Solver"].asBoolean)
+        assertEquals("NOAMM", g["Solver Style"].asString)
+        assertEquals(275, g["Resync Timeout"].asInt)
+        assertEquals(2300, g["Unlock Timeout"].asInt)
+        assertEquals(false, g["Enable Terminal Open"].asBoolean)
+        assertEquals(false, g["Block Repeat Clicks"].asBoolean)
+        assertEquals("block.anvil.land", g["Terminal Open Sound"].asString)
+        assertEquals(0.75f, g["Terminal Open Sound Pitch"].asFloat)
+        assertEquals(0.4f, g["Terminal Open Sound Volume"].asFloat)
+        assertEquals("block.amethyst_block.hit", g["Click Sound"].asString)
+        assertEquals("entity.player.levelup", g["Completion Sound"].asString)
+        assertEquals("block.bell.use", g["Melody Alert Sound"].asString)
+        assertEquals(true, g["Next-Target Path Lines"].asBoolean)
+        assertEquals(true, g["Click-Limit Budget Bar"].asBoolean)
+        assertEquals(120, g["Simulator Ping"].asInt)
+        assertEquals(true, g["Worst RNG"].asBoolean)
+        assertEquals(1.42f, g.getAsJsonObject("TermsimPBs")["PANES"].asFloat)
+
+        // Terminal Section checks (times, progress, status, warnings + sounds, titles, hitboxes)
+        assertEquals(false, s["Enable Times"].asBoolean)
+        assertEquals(true, s["Two Decimals"].asBoolean)
+        assertEquals(2.34f, s.getAsJsonObject("TerminalPBs")["NUMBERS"].asFloat)
+        assertEquals(false, s["Enable Progress"].asBoolean)
+        assertEquals(2.4f, s["Label Size"].asFloat)
+        assertEquals(111, s.getAsJsonObject("Terminal Progress")["x"].asInt)
+        assertEquals("Terminal Section/Terminal Progress", s.getAsJsonObject("Simon Says Progress")["link"].asString)
+        assertEquals(true, s["Enable Status"].asBoolean)
+        assertEquals("Devices", s["Waypoints For"].asString)
+        assertEquals(false, s["Enable Gate Warning"].asBoolean)
+        assertEquals(3, s["Tasks Left"].asInt)
+        assertEquals(5.5f, s["Warning Duration"].asFloat)
+        assertEquals("block.bell.resonate", s["Gate Sound"].asString)
+        assertEquals(1.6f, s["Gate Sound Pitch"].asFloat)
+        assertEquals(0.7f, s["Gate Sound Volume"].asFloat)
+        assertEquals(true, s["Enable Done Warning"].asBoolean)
+        assertEquals("T5", s["Section 2"].asString)
+        assertEquals(4.0f, s["Done Warning Duration"].asFloat)
+        assertEquals(405, s.getAsJsonObject("Done Warning HUD")["x"].asInt)
+        assertEquals("entity.arrow.hit_player", s["Done Sound"].asString)
+        assertEquals(0.9f, s["Done Sound Pitch"].asFloat)
+        assertEquals(0.55f, s["Done Sound Volume"].asFloat)
+        assertEquals(true, s["Terminal Numbers"].asBoolean)
+        assertEquals(true, s["Enable Last Warning"].asBoolean)
+        assertEquals(4.5f, s["Last Warning Duration"].asFloat)
+        assertEquals(410, s.getAsJsonObject("Last Warning HUD")["x"].asInt)
+        assertEquals("block.note_block.bell", s["Last Sound"].asString)
+        assertEquals(true, s["Enable Titles"].asBoolean)
+        assertEquals(35, s["Title Duration"].asInt)
+        assertEquals("&a{name} &7{current}/{total}", s["Custom Title"].asString)
+        assertEquals(false, s["Enable Hitboxes"].asBoolean)
+        assertEquals("#010203FF", s["Section Aiming"].asString)
+        assertEquals(true, s["Terminal Fill"].asBoolean)
+        assertEquals(false, s["Terminals Through Walls"].asBoolean)
+
+        // Ensure no setting leaked or was dropped across modules
+        val expectedSectionKeys = setOf(
+            "Enable Times", "Chat Times", "Section Splits", "Real Time", "Two Decimals", "TerminalPBs",
+            "Enable Progress", "Terminal Labels", "Label Size", "Chat Melody", "Countdown", "Terminal Progress", "Simon Says Progress",
+            "Enable Status", "Term Info", "Current Section", "Section Progress", "Color Progress", "Waypoints", "Waypoints For",
+            "Waypoint Style", "Waypoint Color", "Waypoints Through Walls", "Terminal Numbers", "Hide Default Names",
+            "Enable Gate Warning", "Tasks Left", "Warning Duration", "Gate Warning HUD", "Gate Warning Sound",
+            "Gate Sound", "Gate Sound Pitch", "Gate Sound Volume",
+            "Enable Done Warning", "Section 1", "Section 2", "Section 3", "Section 4", "Done Warning Duration",
+            "Done Warning HUD", "Done Warning Sound", "Done Sound", "Done Sound Pitch", "Done Sound Volume",
+            "Enable Last Warning", "Last Warning Duration", "Last Warning HUD", "Last Warning Sound",
+            "Last Sound", "Last Sound Pitch", "Last Sound Volume",
+            "Enable Titles", "Self Only", "Hide Others", "Hide At Pre4", "Hide At SS", "Title Duration", "Use Subtitle",
+            "Replace Terminal", "Replace Lever", "Replace Device", "Replace Gate", "Phase Done", "Progress Color", "Custom Title",
+            "Enable Hitboxes", "Section Aiming", "Section In Range", "Section Out Of Range", "Other Section Aiming",
+            "Other Section In Range", "Other Section Out Of Range", "Terminal Fill", "Terminals Through Walls",
+        )
+        assertEquals(expectedSectionKeys, s.keySet())
+        assertEquals(89, g.size())
+        assertFalse(g.keySet().any { it in expectedSectionKeys })
+
+        // Relinked HUD links in both engineerclient.json and adm-config.json
+        val otherHud = modules.single { it["name"].asString == "Other Module" }.getAsJsonObject("settings").getAsJsonObject("Custom HUD")
+        assertEquals("Terminal Section/Term Info", otherHud["link"].asString)
+        val coreHud = JsonParser.parseString(afterFirstCore).asJsonArray.single().asJsonObject.getAsJsonObject("settings").getAsJsonObject("CoreHud")
+        assertEquals("Terminal Section/Gate Warning HUD", coreHud["link"].asString)
+    }
 }

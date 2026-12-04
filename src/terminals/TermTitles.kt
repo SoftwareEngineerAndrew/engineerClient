@@ -24,28 +24,28 @@ object TermTitles {
 
     @JvmStatic
     fun intercept(text: Component): Boolean {
-        if (!Terminals.titlesOn || !DungeonUtils.inDungeons) return false
+        if (!TerminalSection.titlesOn || !DungeonUtils.inDungeons) return false
         val plain = text.string.noControlCodes
         val p3 = DungeonUtils.getF7Phase() == M7Phases.P3
         if (p3 && hiddenHere() && plain !in deathTitles && !revived.matches(plain)) return true
         if (plain.isBlank()) return System.currentTimeMillis() - replacedAt < 250
-        if (Terminals.replaceGate) {
+        if (TerminalSection.replaceGate) {
             if (plain == F7Boss.GATE) return show("§aGate destroyed!")
             gateOpens.find(plain)?.let { return show("§aGate opens in §f${it.groupValues[1]}s") }
         }
         val t = P3Progress.parse(plain) ?: return false
         val name = t.name
-        if ((Terminals.selfOnly || Terminals.hideOthers) && name != mc.player?.name?.string) return Terminals.hideOthers
-        if (Terminals.phaseDone && t.last) return show("§aPhase Done!")
+        if ((TerminalSection.selfOnly || TerminalSection.hideOthers) && name != mc.player?.name?.string) return TerminalSection.hideOthers
+        if (TerminalSection.phaseDone && t.last) return show("§aPhase Done!")
         val replace = when (t.kind) {
-            P3Progress.Kind.Terminal -> Terminals.replaceTerminal
-            P3Progress.Kind.Lever -> Terminals.replaceLever
-            P3Progress.Kind.Device -> Terminals.replaceDevice
+            P3Progress.Kind.Terminal -> TerminalSection.replaceTerminal
+            P3Progress.Kind.Lever -> TerminalSection.replaceLever
+            P3Progress.Kind.Device -> TerminalSection.replaceDevice
         }
         if (!replace) return false
         val clazz = DungeonUtils.dungeonTeammates.firstOrNull { it.name == name }?.clazz?.takeIf { it != DungeonClass.EMPTY }
-        val cur = if (Terminals.progressColor) progressColor(t.done, t.total) + t.done else t.done.toString()
-        val title = Terminals.customTitle
+        val cur = if (TerminalSection.progressColor) progressColor(t.done, t.total) + t.done else t.done.toString()
+        val title = TerminalSection.customTitle
             .replace("{name}", name).replace("{action}", t.action).replace("{type}", t.kind.word)
             .replace("{current}", cur).replace("{total}", t.total.toString())
             .replace("{class}", clazz?.let { "${it.hexCode}${it.name.lowercase().replaceFirstChar(Char::uppercase)}" } ?: "")
@@ -55,8 +55,8 @@ object TermTitles {
 
     private fun hiddenHere(): Boolean {
         val p = mc.player ?: return false
-        if (Terminals.hideAtSs && p.position().distanceTo(ssPosition) <= 3.0) return true
-        return Terminals.hideAtPre4 && p.x in 63.0..64.0 && p.y == 127.0 && p.z in 35.0..36.0
+        if (TerminalSection.hideAtSs && p.position().distanceTo(ssPosition) <= 3.0) return true
+        return TerminalSection.hideAtPre4 && p.x in 63.0..64.0 && p.y == 127.0 && p.z in 35.0..36.0
     }
 
     private fun progressColor(current: Int, total: Int) = when {
@@ -68,12 +68,12 @@ object TermTitles {
     private fun show(title: String): Boolean {
         val hud = mc.gui.hud as HudTitleAccessor
         val text = hexText(title)
-        hud.`ec$setTitle`(if (Terminals.useSubtitle) Component.empty() else text)
-        hud.`ec$setSubtitle`(if (Terminals.useSubtitle) text else Component.empty())
+        hud.`ec$setTitle`(if (TerminalSection.useSubtitle) Component.empty() else text)
+        hud.`ec$setSubtitle`(if (TerminalSection.useSubtitle) text else Component.empty())
         hud.`ec$setFadeIn`(0)
-        hud.`ec$setStay`(Terminals.titleDuration)
+        hud.`ec$setStay`(TerminalSection.titleDuration)
         hud.`ec$setFadeOut`(5)
-        hud.`ec$setTitleTime`(Terminals.titleDuration + 5)
+        hud.`ec$setTitleTime`(TerminalSection.titleDuration + 5)
         replacedAt = System.currentTimeMillis()
         return true
     }

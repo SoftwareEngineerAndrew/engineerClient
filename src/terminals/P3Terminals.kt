@@ -212,7 +212,7 @@ object P3Terminals {
     private fun windowOpened(packet: ClientboundOpenScreenPacket) {
         if (!TITLE.matches(packet.title.string)) return
         window.opened(packet.containerId)
-        mc.execute { opened = lastClicked }
+        mc.execute { opened = lastClicked; TermOpenGuard.onTerminalOpened() }
     }
 
     private fun clicked(level: Level, e: Entity): InteractionResult {
@@ -232,7 +232,7 @@ object P3Terminals {
                 mark(if (name == mc.player?.name?.string) opened else TermProgress.lastTerminalOf(name.lowercase()) ?: -1, name)
             }
         }
-        Stands.listen({ Terminals.hitboxesOn || Terminals.lastWarningOn || Terminals.enabled && Terminals.instantGui }, { tracking = false; for (s in stands) s.clear() }) {
+        Stands.listen({ TerminalSection.hitboxesOn || TerminalSection.lastWarningOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn }, { tracking = false; for (s in stands) s.clear() }) {
             on<TickEvent.End> { EngineerClient.safely("terminal stands") { findStands() } }
         }
     }

@@ -1,27 +1,23 @@
 package com.engineerclient.terminals
 
-import com.engineerclient.party.TermProgress
-import com.engineerclient.practice.TerminalHitboxes
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.features.Category
 import com.adm.features.Module
-import com.adm.utils.Color
 import com.adm.utils.Color.Companion.darker
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.PersonalBest
 import com.adm.utils.createSoundSettings
-import com.adm.utils.modMessage
 import net.minecraft.world.inventory.Slot
 
-/** Every P3 terminal feature, one section each; the logic lives in the section objects ([TermSolver], [TermTimes], ...). */
+/** Floor 7 terminal GUI features: solver, speed aids, terminal open guard, sounds, and simulator. */
 object Terminals : Module(
-    name = "Terminals",
+    name = "Terminal GUIs",
     key = null,
     category = Category.custom("Engineer Client", 860, 10),
-    description = "Floor 7 terminals: solver, times, party progress, sounds, status, titles, hitboxes and the simulator.",
+    description = "Floor 7 terminal GUIs: solver, research-backed speed aids, terminal open guard, sounds, and simulator.",
     toggled = true,
 ) {
     // ------------------------------------------------------------------ Solver
@@ -79,27 +75,62 @@ object Terminals : Module(
     val melodyWrong by ColorSetting("Melody Wrong Button", Colors.MINECRAFT_RED, true, desc = "Noamm and Soshimee: the buttons not to press.").withDependency { colors() }
     val melodyFirstBackground by ColorSetting("Melody First Click Background", Colors.gray38, true, desc = "The lanes and the buttons while row 1 slot 1 can be clicked.").withDependency { colors() }
 
-    // ------------------------------------------------------------------ Times
-    private val timesDrop by DropdownSetting("Times", false, desc = "Terminal times and section splits.")
-    val times by BooleanSetting("Enable Times", true, desc = "Times terminals and sections.").withDependency { timesDrop }
-    val chatTimes by BooleanSetting("Chat Times", true, desc = "Each terminal's time and PB in chat.").withDependency { timesDrop }
-    val sectionSplits by BooleanSetting("Section Splits", true, desc = "Section times on the completion lines, and every section's when terms end.").withDependency { timesDrop }
-    val realTime by BooleanSetting("Real Time", true, desc = "Real time instead of server ticks.").withDependency { timesDrop }
-    val twoDecimals by BooleanSetting("Two Decimals", false, desc = "Times as 5.12s, not 5.123s (PBs stay exact).").withDependency { timesDrop }
-    private val resetPbs by ActionSetting("Reset PBs", desc = "Resets the terminal PBs.") {
-        terminalPBs.reset()
-        modMessage("§6Terminal PBs §fhave been reset.")
-    }.withDependency { timesDrop }
-
-    // ------------------------------------------------------------------ Progress
-    private val progressDrop by DropdownSetting("Progress", false, desc = "Teammates' terminals and Simon Says as they do them.")
-    val progress by BooleanSetting("Enable Progress", true, desc = "Shows teammates' terminal and Simon Says progress (shared over the party link).").withDependency { progressDrop }
-    val progressLabels by BooleanSetting("Terminal Labels", true, desc = "Over each terminal a teammate has open: who, and the countdown.").withDependency { progressDrop }
-    val progressLabelSize by NumberSetting("Label Size", 1.5f, 0.5..4.0, 0.1f, desc = "Size of the terminal labels.").withDependency { progressDrop }
-    val progressChatMelody by BooleanSetting("Chat Melody", true, desc = "Teammates who only post melody progress in party chat get a row too.").withDependency { progressDrop }
-    val progressCountdown by BooleanSetting("Countdown", true, desc = "A countdown to when each should be done, from ADR history.").withDependency { progressDrop }
-    private val termProgressHud by HUD("Terminal Progress", "Each teammate on a terminal: name, progress and countdown.", true, 10, 200, 1f) { TermProgress.drawTerms(this, it) }
-    private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }
+    // ------------------------------------------------------------------ Research-Backed Speed Aids
+    private val researchDrop by DropdownSetting(
+        "Research-Backed Speed Aids",
+        false,
+        desc = "Optional visual and sound aids based on human vision, hearing, and motor-control research (Fitts's Law, Hick-Hyman Law, saccadic lookahead, and auditory reaction time). Every toggle starts OFF and works in both real F7/M7 terminals and /termsim so you can test what makes you faster.",
+    )
+    val researchPathLines by BooleanSetting(
+        "Next-Target Path Lines",
+        false,
+        desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers, shortest mouse path in Panes, Select All, Starts With, and Rubix). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchNextPopOut by BooleanSetting(
+        "Highlight Next Target Only",
+        false,
+        desc = "Keeps the immediate next click bright while dimming later targets (Panes, Select All, Starts With, and Rubix). Why: picking between many equally bright squares adds a 50–100ms decision delay (Hick-Hyman Law)—making one target pop out turns choice into an instant reflex. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchHoverOutline by BooleanSetting(
+        "Hover Confirmation Outline",
+        false,
+        desc = "Draws a crisp white border around the clickable slot your cursor is currently inside. Why: peripheral vision confirms 'cursor is on target' 30–50ms faster than tracking the pointer alone, reducing hesitation and edge misclicks (Fitts's Law). Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchMelodyMetronome by BooleanSetting(
+        "Melody Countdown Metronome",
+        false,
+        desc = "Plays a rising 2-beat countdown tick right before Melody lines up, synced to its 500ms step rhythm. Why: human hearing reacts ~40ms faster than vision (150ms vs 190ms), and timing a predictable beat cuts error to ~25ms instead of clicking late after seeing green. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchMelodyApproach by BooleanSetting(
+        "Melody Button Approach Bar",
+        false,
+        desc = "Shows a filling bar inside the active Melody button as the moving pane nears the target column, flashing bright on the hit step. Why: lets you keep your eyes locked on the button you are clicking instead of flicking back and forth to the lane. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchContrastNumbers by BooleanSetting(
+        "High-Contrast Numbers Colors",
+        false,
+        desc = "Replaces Numbers' 4 shades of green with distinct high-contrast colors (Bright Yellow → Cyan → Soft Blue → Dim Violet). Why: your brain separates distinct hues and brightnesses in parallel (<50ms), whereas telling shades of green apart requires slower double-checking. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchRubixSymbols by BooleanSetting(
+        "Rubix Direction Symbols (+/-)",
+        false,
+        desc = "Shows explicit + / - signs and left/right edge accents on Rubix tiles (+1/+2 left click, -1/-2 right click). Why: shape and symbol cues read faster than green-vs-red color alone at high speed, preventing costly wrong-way clicks. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchRisingPitch by BooleanSetting(
+        "Rising Progress Click Pitch",
+        false,
+        desc = "Raises your click pitch step-by-step as you finish a terminal, with a crisp chime when 1 click remains. Why: your ears process pitch changes 30–50ms faster than your eyes count remaining squares, so you can prepare your next movement before the last click lands. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchBgDim by BooleanSetting(
+        "Dim Background Behind Terminal",
+        false,
+        desc = "Darkens the 3D world behind open terminals. Why: moving dungeon mobs, teammates, and particles behind the grid trigger involuntary peripheral eye reflexes that slow visual search by 50–100ms. Works in /termsim.",
+    ).withDependency { researchDrop }
+    val researchClickGauge by BooleanSetting(
+        "Click-Limit Budget Bar",
+        false,
+        desc = "Shows a 5-segment bar under the terminal tracking Hypixel's 5 clicks per 500ms server cap. Why: seeing how many clicks are left in your 500ms window prevents rhythm-breaking dead clicks on Panes, Select All, and Starts With. Works in /termsim.",
+    ).withDependency { researchDrop }
 
     // ------------------------------------------------------------------ Sounds
     private val soundsDrop by DropdownSetting("Sounds", false, desc = "Terminal sounds.")
@@ -115,49 +146,13 @@ object Terminals : Module(
     val melodyRepeat by NumberSetting("Melody Alert Repeat", 2, 1..10, 1, desc = "While it can be clicked, the sound plays again this often.", unit = " ticks").withDependency { soundsDrop && melodyAlert }
     val melodySound = createSoundSettings("Melody Alert Sound", "block.note_block.pling") { soundsDrop && melodyAlert }
 
-    // ------------------------------------------------------------------ Status
-    private val statusDrop by DropdownSetting("Status", false, desc = "Inactive terminals, devices and levers, and section progress.")
-    val status by BooleanSetting("Enable Status", false, desc = "Marks what's left in P3 and counts each section.").withDependency { statusDrop }
-    private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }
-    private val currentSectionHud by HUD("Current Section", "The terminal section you're on.", true, 900, 520, 1f) { TermStatus.drawSection(this, it) }
-    private val sectionProgressHud by HUD("Section Progress", "The current section's tasks done.", true, 420, 180, 3.6f) { TermStatus.drawProgress(this, it) }
-    val colorProgress by BooleanSetting("Color Progress", true, desc = "Section progress goes red, yellow, green, gold as it fills.").withDependency { statusDrop }
-    val waypoints by BooleanSetting("Waypoints", true, desc = "Marks inactive terminals, devices and levers in the world.").withDependency { statusDrop }
-    val waypointsFor by SelectorSetting("Waypoints For", TermStatus.Show.All, desc = "Which inactive ones to mark.").withDependency { statusDrop && waypoints }
-    val waypointStyle by SelectorSetting("Waypoint Style", TermStatus.Look.Full, desc = "How they're drawn.").withDependency { statusDrop && waypoints }
-    val waypointColor by ColorSetting("Waypoint Color", Colors.MINECRAFT_YELLOW, true, desc = "Waypoint color.").withDependency { statusDrop && waypoints }
-    val waypointsThroughWalls by BooleanSetting("Waypoints Through Walls", true, desc = "Waypoints show through walls.").withDependency { statusDrop && waypoints }
-    val waypointNumbers by BooleanSetting("Terminal Numbers", false, desc = "Each terminal's number on its waypoint: 1 is nearest the section's entrance.").withDependency { statusDrop && waypoints }
-    val hideDefaultNames by BooleanSetting("Hide Default Names", true, desc = "Hides Hypixel's names over inactive ones.").withDependency { statusDrop }
-
-    // ------------------------------------------------------------------ Gate Warning
-    private val gateDrop by DropdownSetting("Gate Warning", false, desc = "A warning when a section is nearly done and its gate is still up.")
-    val gateWarning by BooleanSetting("Enable Gate Warning", true, desc = "Warns in sections 1-3 when the gate isn't blown near the end.").withDependency { gateDrop }
-    val gateWarningLeft by NumberSetting("Tasks Left", 2, 1..6, 1, desc = "Warns with this many tasks left (2: 5/7, 6/8).").withDependency { gateDrop }
-    val gateWarningTime by NumberSetting("Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless the gate goes first.", unit = "s").withDependency { gateDrop }
-    private val gateWarningHud by HUD("Gate Warning HUD", "The gate warning text.", true, 400, 150, 2f) { GateWarning.draw(this, it) }
-    val gateWarningSound by BooleanSetting("Gate Warning Sound", true, desc = "A sound with the warning.").withDependency { gateDrop }
-    val gateSound = createSoundSettings("Gate Sound", "block.note_block.pling") { gateDrop && gateWarningSound }
-
-    // ------------------------------------------------------------------ Done Warning
-    private val doneDrop by DropdownSetting("Done Warning", false, desc = "A warning when a chosen terminal is done (needs that teammate on ADM).")
-    val doneWarning by BooleanSetting("Enable Done Warning", false, desc = "Warns when the terminal picked for a section is done.").withDependency { doneDrop }
-    private val doneS1 by SelectorSetting("Section 1", TermDoneWarning.Pick.Off, "Which section 1 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
-    private val doneS2 by SelectorSetting("Section 2", TermDoneWarning.Pick.Off, "Which section 2 terminal.").withDependency { doneDrop }
-    private val doneS3 by SelectorSetting("Section 3", TermDoneWarning.Pick.Off, "Which section 3 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
-    private val doneS4 by SelectorSetting("Section 4", TermDoneWarning.Pick.Off, "Which section 4 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
-    val doneWarningTime by NumberSetting("Done Warning Duration", 2f, 0.5..10.0, 0.5, desc = "How long it shows.", unit = "s").withDependency { doneDrop }
-    private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
-    val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
-    val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
-
-    // ------------------------------------------------------------------ Last Warning
-    private val lastDrop by DropdownSetting("Last Warning", false, desc = "A warning saying which terminal or device is the section's last.")
-    val lastWarning by BooleanSetting("Enable Last Warning", false, desc = "Names the last terminal or device left in a section (levers aside).").withDependency { lastDrop }
-    val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
-    private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }
-    val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
-    val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
+    // ------------------------------------------------------------------ Terminal Open
+    private val termOpenDrop by DropdownSetting("Terminal Open", false, desc = "Plays a sound when your click will open a P3 terminal and optionally blocks repeat clicks until it opens.")
+    val termOpen by BooleanSetting("Enable Terminal Open", true, desc = "Detects clicks that will open an active P3 terminal.").withDependency { termOpenDrop }
+    val termOpenSoundOn by BooleanSetting("Custom Sound", false, desc = "Plays a customizable sound on the click that will open a P3 terminal (toggle off for no sound).").withDependency { termOpenDrop && termOpen }
+    val termOpenSound = createSoundSettings("Terminal Open Sound", "entity.experience_orb.pickup") { termOpenDrop && termOpen && termOpenSoundOn }
+    val termOpenBlockClicks by BooleanSetting("Block Repeat Clicks", true, desc = "Blocks additional clicks that would reopen the same terminal until it opens (re-enables after closing it).").withDependency { termOpenDrop && termOpen }
+    val termOpenTimeout by NumberSetting("Unlock Timeout", 1500, 400..5000, 100, unit = "ms", desc = "Unlocks automatically if a dropped packet never opens the terminal.").withDependency { termOpenDrop && termOpen && termOpenBlockClicks }
 
     /** Whether Open GUI Instantly is set to skip terminal [n] of [section]. */
     fun instantSkips(section: Int, n: Int): Boolean {
@@ -165,59 +160,20 @@ object Terminals : Module(
         return list.split(',', ' ').any { it.trim().removePrefix("T").removePrefix("t").toIntOrNull() == n }
     }
 
-    fun donePick(section: Int) = when (section) { 1 -> doneS1; 2 -> doneS2; 3 -> doneS3; 4 -> doneS4; else -> TermDoneWarning.Pick.Off }
-
-    // ------------------------------------------------------------------ Titles
-    private val titlesDrop by DropdownSetting("Titles", false, desc = "Custom completion titles.")
-    val titles by BooleanSetting("Enable Titles", false, desc = "Replaces Hypixel's terminal, lever and device titles.").withDependency { titlesDrop }
-    val selfOnly by BooleanSetting("Self Only", false, desc = "Only your own.").withDependency { titlesDrop }
-    val hideOthers by BooleanSetting("Hide Others", false, desc = "Hides teammates' titles, keeps your own.").withDependency { titlesDrop }
-    val hideAtPre4 by BooleanSetting("Hide At Pre4", false, desc = "No titles while standing on the 4th device.").withDependency { titlesDrop }
-    val hideAtSs by BooleanSetting("Hide At SS", false, desc = "No titles while at Simon Says.").withDependency { titlesDrop }
-    val titleDuration by NumberSetting("Title Duration", 20, 5..100, 5, desc = "How long a title stays.", unit = " ticks").withDependency { titlesDrop }
-    val useSubtitle by BooleanSetting("Use Subtitle", true, desc = "As a subtitle instead of a title.").withDependency { titlesDrop }
-    val replaceTerminal by BooleanSetting("Replace Terminal", true, desc = "Terminal titles.").withDependency { titlesDrop }
-    val replaceLever by BooleanSetting("Replace Lever", true, desc = "Lever titles.").withDependency { titlesDrop }
-    val replaceDevice by BooleanSetting("Replace Device", true, desc = "Device titles.").withDependency { titlesDrop }
-    val replaceGate by BooleanSetting("Replace Gate", false, desc = "The gate's destroyed and opening titles.").withDependency { titlesDrop }
-    val phaseDone by BooleanSetting("Phase Done", false, desc = "The title that finishes a section reads Phase Done.").withDependency { titlesDrop }
-    val progressColor by BooleanSetting("Progress Color", false, desc = "{current} goes red, yellow, green as the section fills.").withDependency { titlesDrop }
-    val customTitle by StringSetting("Custom Title", "&6{name} &8[&c{current}&8/&a{total}&8]", 128,
-        "{name}, {class}, {action}, {type}, {current}, {total}; & color codes.", placeholder = "&6{name} &8[&c{current}&8/&a{total}&8]").withDependency { titlesDrop }
-
-    // ------------------------------------------------------------------ Hitboxes
-    private val hitboxesDrop by DropdownSetting("Hitboxes", false, desc = "Each terminal's clickable box.")
-    val hitboxes by BooleanSetting("Enable Hitboxes", true, desc = "Outlines each P3 terminal's clickable box while terminals run.").withDependency { hitboxesDrop }
-    val aimColor by ColorSetting("Section Aiming", Color(0, 255, 0, 1f), true, desc = "This section's, crosshair on it.").withDependency { hitboxesDrop }
-    val readyColor by ColorSetting("Section In Range", Color(0, 140, 0, 1f), true, desc = "This section's, in reach.").withDependency { hitboxesDrop }
-    val farColor by ColorSetting("Section Out Of Range", Color(255, 255, 0, 1f), true, desc = "This section's, out of reach.").withDependency { hitboxesDrop }
-    val idleAimColor by ColorSetting("Other Section Aiming", Color(255, 0, 0, 1f), true, desc = "Another section's, crosshair on it.").withDependency { hitboxesDrop }
-    val idleNearColor by ColorSetting("Other Section In Range", Color(140, 0, 0, 1f), true, desc = "Another section's, in reach.").withDependency { hitboxesDrop }
-    val idleColor by ColorSetting("Other Section Out Of Range", Color(255, 128, 0, 1f), true, desc = "Another section's, out of reach.").withDependency { hitboxesDrop }
-    val hitboxFill by BooleanSetting("Terminal Fill", false, desc = "Fills the boxes faintly.").withDependency { hitboxesDrop }
-    val hitboxWalls by BooleanSetting("Terminals Through Walls", true, desc = "Drawn over blocks in the way.").withDependency { hitboxesDrop }
-
     // ------------------------------------------------------------------ Simulator
     private val simDrop by DropdownSetting("Simulator", false, desc = "The terminal simulator (/termsim).")
     val simPing by NumberSetting("Simulator Ping", 0, 0..500, 10, desc = "Delay before the simulator answers a click.", unit = "ms").withDependency { simDrop }
     val hoverTerms by BooleanSetting("Hover Terms", false, desc = "Hovering the slot to click clicks it (simulator only).").withDependency { simDrop }
+    val simWorstRng by BooleanSetting("Worst RNG", false, desc = "Simulator only: forces realistic worst-case Hypixel boards (15/15 Panes, 10-click Rubix, zig-zag Numbers, 6 spread Select All, 12 Starts With, and longest Melody back-and-forth).").withDependency { simDrop }
     private val openSim by ActionSetting("Open Simulator", desc = "Opens the simulator.") { TermSimulator.open() }.withDependency { simDrop }
     private val simKey by KeybindSetting("Simulator Key", InputConstants.UNKNOWN, "Opens the simulator.").onPress { TermSimulator.open() }.withDependency { simDrop }
 
-    val terminalPBs = PersonalBest(this, "TerminalPBs")
     val termSimPBs = PersonalBest(this, "TermsimPBs")
 
     val solverOn get() = enabled && solver
-    val timesOn get() = enabled && times
-    val progressOn get() = enabled && progress
     val soundsOn get() = enabled && sounds
     val mutesClicks get() = enabled && muteClicks
-    val statusOn get() = enabled && status
-    val titlesOn get() = enabled && titles
-    val gateWarningOn get() = enabled && gateWarning
-    val doneWarningOn get() = enabled && doneWarning
-    val lastWarningOn get() = enabled && lastWarning
-    val hitboxesOn get() = enabled && hitboxes
+    val termOpenOn get() = enabled && termOpen
 
     @JvmStatic
     fun hidesTerminalNumbers(): Boolean = enabled && hideNumbers
@@ -249,20 +205,19 @@ object Terminals : Module(
         override fun toString() = label
     }
 
+    /**
+     * GUI-side subsystems only. Section-side ones (times, status, warnings, party progress) are installed by
+     * [TerminalSection.install]. Terminal Hitboxes stays here: its armour-stand tracking also feeds Open GUI
+     * Instantly and Terminal Open, which are GUI features, even though its outline settings live in Terminal Section.
+     */
     fun install() {
         TerminalUtils.install()
         P3Terminals.install()
         TermSolver.install()
         ClickLimit.install()
-        TermTimes.install()
         TermSounds.install()
-        TermStatus.install()
-        GateWarning.install()
-        TermDoneWarning.install()
-        LastWarning.install()
-        TermProgress.install()
-        TerminalHitboxes.install()
         InstantGui.install()
         TermKeys.install()
+        TermOpenGuard.install()
     }
 }

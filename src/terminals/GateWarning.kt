@@ -18,21 +18,21 @@ object GateWarning {
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§c§lGate not blown! §7(5/7)"
-            Terminals.gateWarningOn && System.currentTimeMillis() < shownUntil -> "§c§lGate not blown! §7($progress)"
+            TerminalSection.gateWarningOn && System.currentTimeMillis() < shownUntil -> "§c§lGate not blown! §7($progress)"
             else -> return 0 to 0
         }
         g.text(s, 0, 0, Colors.WHITE, true)
         return mc.font.width(s) to 9
     }
 
-    fun install() = listen({ Terminals.gateWarningOn }, ::reset) {
+    fun install() = listen({ TerminalSection.gateWarningOn }, ::reset) {
         on<P3Progress.Done> {
             val left = task.total - task.done
-            if (P3Progress.section <= 3 && !P3Progress.gate && !warned && left in 1..Terminals.gateWarningLeft) {
+            if (P3Progress.section <= 3 && !P3Progress.gate && !warned && left in 1..TerminalSection.gateWarningLeft) {
                 warned = true
                 progress = "${task.done}/${task.total}"
-                shownUntil = System.currentTimeMillis() + (Terminals.gateWarningTime * 1000).toLong()
-                if (Terminals.gateWarningSound) playSoundSettings(Terminals.gateSound())
+                shownUntil = System.currentTimeMillis() + (TerminalSection.gateWarningTime * 1000).toLong()
+                if (TerminalSection.gateWarningSound) playSoundSettings(TerminalSection.gateSound())
             }
         }
         on<P3Progress.Gate> { shownUntil = 0 }

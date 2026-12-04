@@ -27,13 +27,14 @@ internal class ClickWindow {
     /** Ticks from click to pling, for the last answered clicks. */
     private val trips = ArrayDeque<Int>()
 
-    fun full(tick: Int): Boolean {
+    fun remainingBudget(tick: Int): Int {
         val trip = trips.minOrNull() ?: 0
-        // A freeze answers in no ticks at all, so how long to wait goes by the median.
         val usual = if (trips.isEmpty()) 0 else trips.sorted()[trips.size / 2]
         while (waiting.isNotEmpty() && tick - waiting.first() >= usual + UNANSWERED) waiting.removeFirst()
-        return waiting.size + taken.count { tick + trip - it < TICKS } >= LIMIT
+        return (LIMIT - (waiting.size + taken.count { tick + trip - it < TICKS })).coerceIn(0, LIMIT)
     }
+
+    fun full(tick: Int): Boolean = remainingBudget(tick) <= 0
 
     fun sent(tick: Int) {
         waiting.addLast(tick)
@@ -69,6 +70,27 @@ object ClickLimit {
     private val owed = ArrayDeque<Long>()
     /** Hypixel sends a ping every tick; none since joining this world: not on Hypixel. */
     private var pinged = false
+    /** Click timestamps in /termsim so the Click-Limit Budget Bar works in the simulator too. */
+    private val simClicks = ArrayDeque<Long>()
+
+    fun noteSimClick() {
+        val now = System.nanoTime()
+        synchronized(this) {
+            simClicks.addLast(now)
+            while (simClicks.isNotEmpty() && now - simClicks.first() >= 500_000_000L) simClicks.removeFirst()
+        }
+    }
+
+    fun remainingBudget(): Int {
+        val now = System.nanoTime()
+        if (EngineerClient.mc.gui.screen() is TermSimGUI) {
+            synchronized(this) {
+                while (simClicks.isNotEmpty() && now - simClicks.first() >= 500_000_000L) simClicks.removeFirst()
+                return (5 - simClicks.size).coerceIn(0, 5)
+            }
+        }
+        return synchronized(this) { window.remainingBudget(ServerUtils.serverTicks) }
+    }
 
     /** True: don't send this click. Game thread. */
     fun blocks(): Boolean {
@@ -109,9 +131,9 @@ object ClickLimit {
         return t.activated == (t.kind != P3Progress.Kind.Device)
     }
 
-    private fun reset() = synchronized(this) { window.clear(); owed.clear(); pinged = false }
+    private fun reset() = synchronized(this) { window.clear(); owed.clear(); pinged = false; simClicks.clear() }
 
-    fun install() = listen({ Terminals.clickLimit }, ::reset) {
+    fun install() = listen({ Terminals.clickLimit || Terminals.researchClickGauge }, ::reset) {
         // Every click that goes out while a terminal is open counts, whoever sent it.
         onSend<ServerboundContainerClickPacket> {
             if (!Terminals.clickLimit || TerminalUtils.currentTerm == null || EngineerClient.mc.gui.screen() is TermSimGUI) return@onSend

@@ -11,7 +11,7 @@ import com.engineerclient.practice.TermInfo
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.on
 import com.engineerclient.terminals.P3Terminals
-import com.engineerclient.terminals.Terminals
+import com.engineerclient.terminals.TerminalSection
 import com.adm.events.core.listen
 import com.adm.utils.Colors
 import com.adm.utils.render.drawText
@@ -80,7 +80,7 @@ object TermProgress {
         PoseShare.onExtra(7) { sender, b -> heard(sender, 7, b) }
         PoseShare.onExtra(8) { sender, b -> heard(sender, 8, b) }
         ClientTickEvents.END_CLIENT_TICK.register { EngineerClient.safely("term progress") { tick() } }
-        listen({ Terminals.progressOn && Terminals.progressLabels }) {
+        listen({ TerminalSection.progressOn && TerminalSection.progressLabels }) {
             on<RenderExtractEvent> { EngineerClient.safely("term progress labels") { drawLabels(this) } }
         }
     }
@@ -305,8 +305,8 @@ object TermProgress {
         val now = System.nanoTime()
         for ((name, t) in terms) {
             val at = TERMINALS.getOrNull(t.terminal) ?: continue
-            val text = if (Terminals.progressCountdown) "§b${shown(name)} ${clock(termCountdown(name, t, now))}" else "§b${shown(name)}"
-            ev.drawText(text, Vec3(at.x, at.y + 2.9, at.z), Terminals.progressLabelSize, false)
+            val text = if (TerminalSection.progressCountdown) "§b${shown(name)} ${clock(termCountdown(name, t, now))}" else "§b${shown(name)}"
+            ev.drawText(text, Vec3(at.x, at.y + 2.9, at.z), TerminalSection.progressLabelSize, false)
         }
     }
 
@@ -335,19 +335,19 @@ object TermProgress {
     }
 
     fun drawTerms(gfx: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (!example && !Terminals.progressOn) return 0 to 0
+        if (!example && !TerminalSection.progressOn) return 0 to 0
         if (example) return rows(gfx, listOf(Triple("§bSoloF7", 0.6, "§e0.9"), Triple("§bTheBadOne", 0.3, "§63.2")))
         val now = System.nanoTime()
         // Melody for teammates with no frame of their own: Odin's socket, else the party chat. No countdown, which rows() leaves out for null.
         val fromSocket = MelodyMessage.socketProgress().filterKeys { name -> terms.keys.none { it.equals(name, ignoreCase = true) } }
-        val fromChat = if (!Terminals.progressChatMelody) emptyList() else MelodyChat.heard().entries
+        val fromChat = if (!TerminalSection.progressChatMelody) emptyList() else MelodyChat.heard().entries
             .filter { (name, h) -> now - h.at <= CHAT_MELODY_NS && terms.keys.none { it.equals(name, ignoreCase = true) } && fromSocket.keys.none { it.equals(name, ignoreCase = true) } }
             .sortedBy { it.key }
             .map { (name, h) -> Triple("§b${shown(name)}", h.percent / 100.0, null as String?) }
         val socketRows = fromSocket.entries.sortedBy { it.key }.map { (name, f) -> Triple("§b${shown(name)}", f, null as String?) }
         if (terms.isEmpty() && fromChat.isEmpty() && socketRows.isEmpty()) return 0 to 0
         return rows(gfx, terms.entries.sortedBy { it.value.terminal }.map { (name, t) ->
-            val c = if (Terminals.progressCountdown) termCountdown(name, t, now) else null
+            val c = if (TerminalSection.progressCountdown) termCountdown(name, t, now) else null
             val fraction = when {
                 t.total > 0 -> t.done.toDouble() / t.total
                 // Melody isn't clicks: how far through the time it usually takes.
@@ -358,10 +358,10 @@ object TermProgress {
     }
 
     fun drawSs(gfx: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (!example && !Terminals.progressOn) return 0 to 0
+        if (!example && !TerminalSection.progressOn) return 0 to 0
         if (example) return rows(gfx, listOf(Triple("§7SS §bp3wr", 0.6, "§e3.1")))
         val (name, s) = sses.entries.maxByOrNull { it.value.done } ?: return 0 to 0
-        val c = if (Terminals.progressCountdown) ssCountdown(name, s, System.nanoTime()) else null
+        val c = if (TerminalSection.progressCountdown) ssCountdown(name, s, System.nanoTime()) else null
         return rows(gfx, listOf(Triple("§7SS §b${shown(name)}", s.done.toDouble() / SS_PRESSES, c?.let { clock(it) })))
     }
 }

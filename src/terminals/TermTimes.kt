@@ -28,17 +28,17 @@ object TermTimes {
     /** [message] with every decimal at 2 places while Two Decimals is on. */
     @JvmStatic
     fun format(message: Any?): Any? {
-        if (!Terminals.twoDecimals || message !is String) return message
+        if (!TerminalSection.twoDecimals || message !is String) return message
         return decimal.replace(message) { String.format(Locale.ROOT, "%.2f", it.value.toDouble()) }
     }
 
-    fun install() = listen({ Terminals.timesOn }) {
+    fun install() = listen({ TerminalSection.timesOn }) {
         on<TerminalEvent.Solve> {
-            if (!Terminals.timesOn) return@on
+            if (!TerminalSection.timesOn) return@on
             val sim = mc.gui.screen() is TermSimGUI
-            val pbs = if (sim) Terminals.termSimPBs else Terminals.terminalPBs
+            val pbs = if (sim) Terminals.termSimPBs else TerminalSection.terminalPBs
             pbs.time(terminal.type.name, (System.currentTimeMillis() - terminal.timeOpened) / 1000f, "s§7!",
-                "§a${terminal.type.termName}${if (sim) " §7(termsim)" else ""} §7solved in §6", sendMessage = Terminals.chatTimes)
+                "§a${terminal.type.termName}${if (sim) " §7(termsim)" else ""} §7solved in §6", sendMessage = TerminalSection.chatTimes)
         }
 
         on<P3Progress.Done> { if (splitsOn()) lastSplit = split() }
@@ -63,11 +63,11 @@ object TermTimes {
                 .append("§a ${t.action} a ${t.kind.word}! (§c${t.done}§a/${t.total}) $lastSplit")
         }
 
-        on<TickEvent.Server> { if (!Terminals.realTime) currentTick += 50 }
+        on<TickEvent.Server> { if (!TerminalSection.realTime) currentTick += 50 }
         on<LevelEvent.Load> { resetSection(true) }
     }
 
-    private fun splitsOn() = Terminals.timesOn && Terminals.sectionSplits
+    private fun splitsOn() = TerminalSection.timesOn && TerminalSection.sectionSplits
 
     private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)") as String
 
@@ -79,13 +79,13 @@ object TermTimes {
         return Component.literal(codes + name).setStyle(style)
     }
 
-    private val Long.seconds get() = ((if (Terminals.realTime) System.currentTimeMillis() else currentTick) - this) / 1000f
+    private val Long.seconds get() = ((if (TerminalSection.realTime) System.currentTimeMillis() else currentTick) - this) / 1000f
 
     private fun resetSection(full: Boolean = false) {
         if (full) {
             times.clear()
-            phaseTimer = if (Terminals.realTime) System.currentTimeMillis() else currentTick
+            phaseTimer = if (TerminalSection.realTime) System.currentTimeMillis() else currentTick
         } else times.add(sectionTimer.seconds)
-        sectionTimer = if (Terminals.realTime) System.currentTimeMillis() else currentTick
+        sectionTimer = if (TerminalSection.realTime) System.currentTimeMillis() else currentTick
     }
 }

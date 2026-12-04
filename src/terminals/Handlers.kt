@@ -172,11 +172,17 @@ class RubixHandler(
         route.clear(); routeMask = -1L
     }
 
+    fun orderedRoute(): List<Int> = route
+
     override fun look(slot: Int): Look? {
         val n = need(slot)
         if (n == 0) return null
-        if (route.isNotEmpty()) return cached(if (route[0] == slot) RUBIX_1 else RUBIX_2, n)
-        return cached(when (n) { 1 -> RUBIX_1; 2 -> RUBIX_2; -1 -> RUBIX_M1; -2 -> RUBIX_M2; else -> if (n > 0) RUBIX_2 else RUBIX_M2 }, n)
+        if (route.isNotEmpty()) {
+            val kind = if (route[0] == slot) RUBIX_1 else RUBIX_2
+            return if (Terminals.researchRubixSymbols && n > 0) Look(kind, "+$n") else cached(kind, n)
+        }
+        val kind = when (n) { 1 -> RUBIX_1; 2 -> RUBIX_2; -1 -> RUBIX_M1; -2 -> RUBIX_M2; else -> if (n > 0) RUBIX_2 else RUBIX_M2 }
+        return if (Terminals.researchRubixSymbols && n > 0) Look(kind, "+$n") else cached(kind, n)
     }
 
     private companion object {
@@ -257,12 +263,31 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         if (pointer >= 0) {
             if (lastPointer >= 0 && pointer / 9 == lastPointer / 9 && pointer != lastPointer) direction = if (pointer % 9 > lastPointer % 9) 1 else -1
             lastPointer = pointer
+            if (pointer != prevMetronomePointer) {
+                prevMetronomePointer = pointer
+                if (Terminals.solverOn && Terminals.researchMelodyMetronome && column >= 0) {
+                    when (stepsUntilAligned()) {
+                        2 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.6f, 0.9f)
+                        1 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.85f, 1.35f)
+                        0 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 0.9f, 1.8f)
+                    }
+                }
+            }
         }
     }
 
     /** Which way the pane is going (1 right, -1 left): a staircase follows it, down to the right and back. */
     private var direction = 1
     private var lastPointer = -1
+    private var prevMetronomePointer = -1
+
+    fun stepsUntilAligned(): Int =
+        if (pointer < 0 || column < 0) -1 else TermSpeedAids.melodyStepsUntilAligned(pointer % 9, direction, column % 9)
+
+    override fun release() {
+        super.release()
+        prevMetronomePointer = -1
+    }
 
     /** Each row's answer column as it was shown, for the staircase. */
     private val rowColumns = IntArray(BUTTONS.size) { -1 }

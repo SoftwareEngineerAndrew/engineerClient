@@ -43,7 +43,8 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     private val pending = ArrayList<Pending>()
     private var seq = 0
     /** The slot clicked last, -1 before any. */
-    protected var lastClicked = -1
+    var lastClicked = -1
+        protected set
     private val received = BooleanArray(area)
 
     /** Still filling: solved, shown and clicked slot by slot as the items arrive (Rubix needs every pane to pick its color). */
@@ -166,10 +167,23 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         val screen = mc.gui.screen()
         if (screen is TermSimGUI) return screen.clickIndex(slot, button)
         val menu = mc.player?.containerMenu ?: return
+        val conn = mc.connection ?: return
         val input = if (button == MIDDLE) ContainerInput.CLONE else ContainerInput.PICKUP
         ADR.onSlotClick(slot, button, input.name)
-        // Sent as is: the vanilla path would move the pane onto the cursor first for a right click.
-        mc.connection?.send(ServerboundContainerClickPacket(menu.containerId, menu.stateId, slot.toShort(), button.toByte(), input, Int2ObjectOpenHashMap(), HashedStack.EMPTY))
+        val changed = Int2ObjectOpenHashMap<HashedStack>()
+        var carried = HashedStack.EMPTY
+        if (input == ContainerInput.PICKUP && button == RIGHT && menu.carried.isEmpty) {
+            val stack = menu.slots.getOrNull(slot)?.item
+            if (stack != null && !stack.isEmpty) {
+                val take = (stack.count + 1) / 2
+                val rem = stack.count - take
+                val gen = conn.decoratedHashOpsGenenerator()
+                changed.put(slot, if (rem <= 0) HashedStack.EMPTY else HashedStack.create(stack.copyWithCount(rem), gen))
+                carried = HashedStack.create(stack.copyWithCount(take), gen)
+            }
+        }
+        // Sent without mutating client slots/carried: custom GUIs stay clean while the server sees exact vanilla fields.
+        conn.send(ServerboundContainerClickPacket(menu.containerId, menu.stateId, slot.toShort(), button.toByte(), input, changed, carried))
     }
 
     /** What the solver draws on [slot]: a color key and text, or null for nothing. */

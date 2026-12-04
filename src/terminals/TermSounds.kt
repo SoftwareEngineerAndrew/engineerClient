@@ -17,6 +17,7 @@ import net.minecraft.sounds.SoundEvents
 /** Your own terminal click and completion sounds in place of Hypixel's ding. */
 object TermSounds {
     private var lastPlayed = 0L
+    private var totalClicks = 0
 
     /** Click sounds replace the terminal's own (the simulator's too). */
     @JvmStatic val replacesClicks get() = Terminals.soundsOn && Terminals.clickSounds
@@ -28,7 +29,7 @@ object TermSounds {
     fun install() {
         // Melody: the alert repeats for as long as the lined up pane can be clicked.
         var melodyTicks = 0
-        listen({ Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks }, { melodyTicks = 0 }) {
+        listen({ Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks || Terminals.researchRisingPitch || Terminals.researchClickGauge }, { melodyTicks = 0; totalClicks = 0 }) {
             on<TickEvent.End> {
                 val m = TerminalUtils.currentTerm as? MelodyHandler
                 if (m == null || !Terminals.melodyAlert || !m.alerting()) { melodyTicks = 0; return@on }
@@ -47,12 +48,26 @@ object TermSounds {
                 if (screen is AbstractContainerScreen<*>) ScreenEvents.afterExtract(screen).register(glow)
             }
 
+            on<TerminalEvent.Open> { totalClicks = 0 }
+
             on<TerminalEvent.Solve> {
                 if (!Terminals.soundsOn) return@on
                 if (replacing && !Terminals.completeSounds) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 8f, 4f)
             }
 
             on<TerminalEvent.Click> {
+                if (com.engineerclient.EngineerClient.mc.gui.screen() is com.engineerclient.terminals.sim.TermSimGUI) {
+                    ClickLimit.noteSimClick()
+                }
+                if (Terminals.researchRisingPitch && terminal.type != TerminalTypes.MELODY) {
+                    val rem = solution.size
+                    totalClicks = maxOf(totalClicks, rem + 1)
+                    if (rem > 0) {
+                        val pitch = TermSpeedAids.risingPitch(rem, totalClicks)
+                        if (rem == 1) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.85f, pitch)
+                        else playSoundAtPlayer(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.75f, pitch)
+                    }
+                }
                 if (!Terminals.soundsOn) return@on
                 val last = solution.isEmpty() || (terminal.type == TerminalTypes.MELODY && slotIndex == 34)
                 if (last && Terminals.completeSounds) playSoundSettings(Terminals.completeSound())

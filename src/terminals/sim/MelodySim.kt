@@ -2,6 +2,7 @@ package com.engineerclient.terminals.sim
 
 import com.engineerclient.terminals.TerminalTypes
 import com.engineerclient.terminals.TerminalUtils
+import com.engineerclient.terminals.Terminals
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -22,13 +23,13 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
     private var heading = 1
     private var ticks = 0
 
-    private fun newTarget() = Random.nextInt(1, 6)
+    private fun newTarget() = if (Terminals.simWorstRng) worstTarget(at, heading) else Random.nextInt(1, 6)
 
     override fun create() {
-        target = newTarget()
-        lane = 1
         at = 1
         heading = 1
+        target = newTarget()
+        lane = 1
         setSlots { look(it.index) }
     }
 
@@ -72,9 +73,30 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
         }
     }
 
-    private companion object {
+    companion object {
         const val BUTTON_COLUMN = 7
         const val LANES = 3
         const val TICKS_PER_STEP = 10
+
+        internal fun worstTarget(at: Int, heading: Int): Int {
+            var bestCol = if (at == 1) 5 else 1
+            var bestSteps = -1
+            for (col in 1..5) {
+                if (col == at) continue
+                var p = at
+                var d = heading
+                var steps = 0
+                while (p != col && steps < 16) {
+                    p += d
+                    if (p == 1 || p == 5) d = -d
+                    steps++
+                }
+                if (steps > bestSteps) {
+                    bestSteps = steps
+                    bestCol = col
+                }
+            }
+            return bestCol
+        }
     }
 }

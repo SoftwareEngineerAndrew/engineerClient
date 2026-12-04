@@ -25,14 +25,14 @@ object LastWarning {
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§e§lLast: S2 T4"
-            Terminals.lastWarningOn && System.currentTimeMillis() < shownUntil -> "§e§lLast: $shown"
+            TerminalSection.lastWarningOn && System.currentTimeMillis() < shownUntil -> "§e§lLast: $shown"
             else -> return 0 to 0
         }
         g.text(s, 0, 0, Colors.WHITE, true)
         return mc.font.width(s) to 9
     }
 
-    fun install() = listen({ Terminals.lastWarningOn }, ::reset) {
+    fun install() = listen({ TerminalSection.lastWarningOn }, ::reset) {
         on<TickEvent.End> { check() }
     }
 
@@ -45,8 +45,8 @@ object LastWarning {
         shown = name(left.section, devices[left.section].takeIf { left.device }, open)
         if (warned) return
         warned = true
-        shownUntil = System.currentTimeMillis() + (Terminals.lastWarningTime * 1000).toLong()
-        if (Terminals.lastWarningSound) playSoundSettings(Terminals.lastSound())
+        shownUntil = System.currentTimeMillis() + (TerminalSection.lastWarningTime * 1000).toLong()
+        if (TerminalSection.lastWarningSound) playSoundSettings(TerminalSection.lastSound())
     }
 
     /** [open] has more than one when it isn't known which of them are done. */

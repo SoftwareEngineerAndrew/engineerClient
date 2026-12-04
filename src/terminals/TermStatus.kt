@@ -40,9 +40,9 @@ object TermStatus {
         Terminal("Terminal"), Device("Device"), Lever("Lever"), Other(null);
 
         val shown get() = when (this) {
-            Terminal -> Terminals.waypointsFor.terminals
-            Device -> Terminals.waypointsFor.devices
-            Lever -> Terminals.waypointsFor.levers
+            Terminal -> TerminalSection.waypointsFor.terminals
+            Device -> TerminalSection.waypointsFor.devices
+            Lever -> TerminalSection.waypointsFor.levers
             Other -> false
         }
 
@@ -67,7 +67,7 @@ object TermStatus {
     private var namesHidden = false
 
     fun drawInfo(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (!example && !(Terminals.statusOn && DungeonUtils.inBoss && shouldRender)) return 0 to 0
+        if (!example && !(TerminalSection.statusOn && DungeonUtils.inBoss && shouldRender)) return 0 to 0
         val width = g.textDim("§6Levers ${if (levers == 2) "§a" else "§c"}${levers}§8/§a2", 0, 0, Colors.WHITE).first
         val needed = if (P3Progress.section == 2) 5 else 4
         g.text("§6Terms ${if (terminals == needed) "§a" else "§c"}${terminals}§8/§a$needed", 0, 9, Colors.WHITE)
@@ -77,13 +77,13 @@ object TermStatus {
     }
 
     fun drawSection(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val n = if (example) 1 else if (!Terminals.statusOn) return 0 to 0 else TermInfo.sectionNumber() ?: return 0 to 0
+        val n = if (example) 1 else if (!TerminalSection.statusOn) return 0 to 0 else TermInfo.sectionNumber() ?: return 0 to 0
         return g.line("§5Section: §f$n")
     }
 
     fun drawProgress(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val (done, total) = if (example) 3 to 7 else if (!Terminals.statusOn) return 0 to 0 else TermInfo.sectionProgress() ?: return 0 to 0
-        if (!Terminals.colorProgress) return g.line("§a(§c$done§a/$total)")
+        val (done, total) = if (example) 3 to 7 else if (!TerminalSection.statusOn) return 0 to 0 else TermInfo.sectionProgress() ?: return 0 to 0
+        if (!TerminalSection.colorProgress) return g.line("§a(§c$done§a/$total)")
         val c = when {
             done >= total -> "§6§l"
             total - done == 1 -> "§a"
@@ -100,7 +100,7 @@ object TermStatus {
 
     fun install() {
         // The counts are kept through F7's boss with Status off too, so switching it on mid-P3 shows them right.
-        listen({ Terminals.statusOn || (DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7) }, { shouldRender = false; resetState() }) {
+        listen({ TerminalSection.statusOn || (DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7) }, { shouldRender = false; resetState() }) {
             on<P3Progress.Done> {
                 val completed = task.done.also { if (it == 1) firstInSection = true }
                 when (task.kind) {
@@ -116,7 +116,7 @@ object TermStatus {
 
             on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
         }
-        Live.listen({ Terminals.statusOn }, ::off) {
+        Live.listen({ TerminalSection.statusOn }, ::off) {
             on<EntityEvent.SetData> {
                 val stand = entity as? ArmorStand ?: return@on
                 if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)
@@ -130,25 +130,25 @@ object TermStatus {
                     if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
                 }
                 if (inactive.isEmpty()) return@on
-                val hide = Terminals.hideDefaultNames
+                val hide = TerminalSection.hideDefaultNames
                 if (hide != namesHidden) {
                     namesHidden = hide
                     for (stand in inactive.keys) stand.isCustomNameVisible = !hide
                 }
-                if (!Terminals.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
+                if (!TerminalSection.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
                 inactive.forEach { (stand, kind) ->
                     val label = kind.label?.takeIf { kind.shown } ?: return@forEach
-                    val look = Terminals.waypointStyle
+                    val look = TerminalSection.waypointStyle
                     if (look.box) {
                         val box = if (kind == Kind.Lever) AABB.unitCubeFromLowerCorner(stand.position().addVec(-0.5, z = -0.5)) else stand.boundingBox
-                        drawWireFrameBox(box, Terminals.waypointColor, depth = !Terminals.waypointsThroughWalls)
+                        drawWireFrameBox(box, TerminalSection.waypointColor, depth = !TerminalSection.waypointsThroughWalls)
                     }
-                    val n = if (Terminals.waypointNumbers && kind == Kind.Terminal) P3Terminals.of(stand) else -1
+                    val n = if (TerminalSection.waypointNumbers && kind == Kind.Terminal) P3Terminals.of(stand) else -1
                     if (n >= 0) {
                         val number = P3Terminals.all[n].label.removePrefix("T")
-                        drawText(if (look.text) "$label $number" else number, stand.position().addVec(y = 2.0), 1.5f, !Terminals.waypointsThroughWalls)
+                        drawText(if (look.text) "$label $number" else number, stand.position().addVec(y = 2.0), 1.5f, !TerminalSection.waypointsThroughWalls)
                     } else if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
-                    if (look.beacon) drawBeaconBeam(stand.blockPosition(), Terminals.waypointColor)
+                    if (look.beacon) drawBeaconBeam(stand.blockPosition(), TerminalSection.waypointColor)
                 }
             }
         }
@@ -157,7 +157,7 @@ object TermStatus {
     private object Live
 
     private fun off() {
-        if (namesHidden || Terminals.hideDefaultNames) for (stand in inactive.keys) stand.isCustomNameVisible = true
+        if (namesHidden || TerminalSection.hideDefaultNames) for (stand in inactive.keys) stand.isCustomNameVisible = true
         inactive.clear()
         namesHidden = false
         wasOn = false
@@ -166,7 +166,7 @@ object TermStatus {
     private fun track(stand: ArmorStand) {
         val kind = Kind.of(stand.name.string) ?: return run { inactive.remove(stand) }
         inactive[stand] = kind
-        if (Terminals.hideDefaultNames) stand.isCustomNameVisible = false
+        if (TerminalSection.hideDefaultNames) stand.isCustomNameVisible = false
     }
 
     private fun resetState() {

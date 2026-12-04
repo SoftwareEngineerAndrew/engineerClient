@@ -34,10 +34,10 @@ object TermSolver {
         TerminalHandler.RUBIX_2 -> Terminals.rubix2
         TerminalHandler.RUBIX_M1 -> Terminals.rubixMinus1
         TerminalHandler.RUBIX_M2 -> Terminals.rubixMinus2
-        TerminalHandler.NUMBER_1 -> Terminals.numbers1
-        TerminalHandler.NUMBER_2 -> Terminals.numbers2
-        TerminalHandler.NUMBER_3 -> Terminals.numbers3
-        TerminalHandler.NUMBER_4 -> Terminals.numbers4
+        TerminalHandler.NUMBER_1 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N1 else Terminals.numbers1
+        TerminalHandler.NUMBER_2 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N2 else Terminals.numbers2
+        TerminalHandler.NUMBER_3 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N3 else Terminals.numbers3
+        TerminalHandler.NUMBER_4 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N4 else Terminals.numbers4
         TerminalHandler.MELODY_COLUMN -> Terminals.melodyColumn
         TerminalHandler.MELODY_POINTER -> Terminals.melodyPointer
         TerminalHandler.MELODY_LANE -> Terminals.melodyBackground
@@ -45,6 +45,10 @@ object TermSolver {
     }
 
     internal fun textColor(t: TerminalHandler) = if (t.type == TerminalTypes.NUMBERS) Terminals.numbersText else Terminals.rubixText
+
+    internal fun textColorRgba(t: TerminalHandler, kind: Int): Int =
+        if (t.type == TerminalTypes.NUMBERS && Terminals.researchContrastNumbers && kind == TerminalHandler.NUMBER_1) TermSpeedAids.DARK_TEXT_RGBA
+        else textColor(t).rgba
 
     private class Grid(val x: Float, val y: Float, val scale: Float, val top: Int, val left: Int, val rows: Int, val cols: Int) {
         val step = CELL + Terminals.gap
@@ -110,21 +114,49 @@ object TermSolver {
             },
         ))
 
-        listen({ Terminals.solverOn || Terminals.hoverTerms }) {
+        listen({
+            Terminals.solverOn || Terminals.hoverTerms ||
+                Terminals.researchPathLines || Terminals.researchNextPopOut || Terminals.researchHoverOutline ||
+                Terminals.researchMelodyApproach || Terminals.researchContrastNumbers || Terminals.researchRubixSymbols ||
+                Terminals.researchBgDim || Terminals.researchClickGauge
+        }) {
             on<GuiEvent.Render> {
                 val t = term ?: return@on
-                if (Terminals.style != Terminals.Style.VANILLA || !Terminals.hideItems) return@on
+                if (Terminals.style != Terminals.Style.VANILLA) return@on
                 val screen = screen as? AbstractContainerScreen<*> ?: return@on
-                guiGraphics.fill(screen.leftPos + 7, screen.topPos + 16, screen.leftPos + screen.imageWidth - 7, screen.topPos + screen.imageHeight - 96, Terminals.backgroundColor.rgba)
+                TermSpeedAids.drawBackgroundDim(guiGraphics, screen.width, screen.height)
+                if (Terminals.hideItems) {
+                    guiGraphics.fill(screen.leftPos + 7, screen.topPos + 16, screen.leftPos + screen.imageWidth - 7, screen.topPos + screen.imageHeight - 96, Terminals.backgroundColor.rgba)
+                }
+                if (t.ready || t.early) {
+                    val hoveredSlot = screen.hoveredSlot?.takeIf { it.container !is Inventory }?.index?.takeIf { it < t.area } ?: -1
+                    TermSpeedAids.drawPathOverlay(
+                        guiGraphics, t, hoveredSlot,
+                        centerX = { s -> screen.leftPos + screen.menu.slots[s].x + 8f },
+                        centerY = { s -> screen.topPos + screen.menu.slots[s].y + 8f },
+                    )
+                }
+                TermSpeedAids.drawClickGauge(guiGraphics, screen.leftPos + screen.imageWidth / 2f, screen.topPos + screen.imageHeight + 6f)
             }
 
             on<GuiEvent.RenderSlot> {
                 val t = term ?: return@on
                 if (Terminals.style != Terminals.Style.VANILLA || slot.index >= t.area) return@on
                 val look = t.look(slot.index)
+                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t, slotUnderMouse(screen as AbstractContainerScreen<*>, t)) else -1
                 val c = look?.let { color(it.kind) }
-                if (c != null) guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, c.rgba)
-                look?.text?.let { guiGraphics.centeredText(screen.font, it, slot.x + 8, slot.y + 4, textColor(t).rgba) }
+                if (c != null) {
+                    val rgba = if (primary >= 0 && slot.index != primary) TermSpeedAids.dimRgba(c.rgba) else c.rgba
+                    guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, rgba)
+                    if (t is RubixHandler) TermSpeedAids.drawRubixAccent(guiGraphics, look.kind, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
+                }
+                if (t is MelodyHandler && slot.index == t.button) {
+                    TermSpeedAids.drawMelodyApproachBar(guiGraphics, t, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
+                }
+                if (look != null && screen is AbstractContainerScreen<*> && screen.hoveredSlot === slot) {
+                    TermSpeedAids.drawHoverOutline(guiGraphics, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
+                }
+                look?.text?.let { guiGraphics.centeredText(screen.font, it, slot.x + 8, slot.y + 4, textColorRgba(t, look.kind)) }
                 if (Terminals.hideItems || look != null) cancel()
             }
 
@@ -146,6 +178,8 @@ object TermSolver {
 
     private fun drawCustom(g: GuiGraphicsExtractor, grid: Grid, t: TerminalHandler, mouseX: Int, mouseY: Int) {
         hovered = grid.slotAt(mouseX.toDouble(), mouseY.toDouble())
+        val screen = mc.gui.screen()
+        if (screen != null) TermSpeedAids.drawBackgroundDim(g, screen.width, screen.height)
         val radius = Terminals.roundness
         g.pose().pushMatrix()
         g.pose().translate(grid.x, grid.y)
@@ -157,16 +191,31 @@ object TermSolver {
             g.roundedRect(0, grid.step, 5 * grid.step - Terminals.gap, 4 * grid.step - Terminals.gap, lanes, radius)
             g.roundedRect(6 * grid.step, grid.step, 6 * grid.step + CELL, 4 * grid.step - Terminals.gap, lanes, radius)
         }
+        val primary = if (Terminals.researchNextPopOut && (t.ready || t.early)) TermSpeedAids.primaryFor(t, hovered) else -1
         if (t.ready || t.early) for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
             val slot = (grid.top + r) * 9 + grid.left + c
             val look = t.look(slot) ?: continue
             val x = c * grid.step
             val y = r * grid.step
-            color(look.kind)?.let { g.roundedRect(x, y, x + CELL, y + CELL, it.rgba, radius) }
-            look.text?.let { g.centeredText(mc.font, it, x + CELL / 2, y + (CELL - mc.font.lineHeight) / 2 + 1, textColor(t).rgba) }
+            color(look.kind)?.let {
+                val rgba = if (primary >= 0 && slot != primary) TermSpeedAids.dimRgba(it.rgba) else it.rgba
+                g.roundedRect(x, y, x + CELL, y + CELL, rgba, radius)
+            }
+            if (t is RubixHandler) TermSpeedAids.drawRubixAccent(g, look.kind, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
+            if (t is MelodyHandler && slot == t.button) TermSpeedAids.drawMelodyApproachBar(g, t, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
+            if (slot == hovered) TermSpeedAids.drawHoverOutline(g, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
+            look.text?.let { g.centeredText(mc.font, it, x + CELL / 2, y + (CELL - mc.font.lineHeight) / 2 + 1, textColorRgba(t, look.kind)) }
+        }
+        if (t.ready || t.early) {
+            TermSpeedAids.drawPathOverlay(
+                g, t, hovered,
+                centerX = { s -> (s % 9 - grid.left) * grid.step + CELL / 2f },
+                centerY = { s -> (s / 9 - grid.top) * grid.step + CELL / 2f },
+            )
         }
         g.pose().popMatrix()
-        hoverClick(mc.gui.screen(), mouseX, mouseY)
+        TermSpeedAids.drawClickGauge(g, grid.x + grid.w * grid.scale / 2f, grid.y + grid.h * grid.scale + 8f)
+        hoverClick(screen, mouseX, mouseY)
     }
 
     /** Simulator's Hover Terms: the slot under the mouse is clicked as soon as it's the one to click. */

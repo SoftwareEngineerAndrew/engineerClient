@@ -36,7 +36,7 @@ object TermDoneWarning {
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§a§lS2 T4 done §7(Player)"
-            Terminals.doneWarningOn && System.currentTimeMillis() < shownUntil -> shown
+            TerminalSection.doneWarningOn && System.currentTimeMillis() < shownUntil -> shown
             else -> return 0 to 0
         }
         g.text(s, 0, 0, Colors.WHITE, true)
@@ -73,12 +73,12 @@ object TermDoneWarning {
     }
 
     private fun warn(t: Int, name: String) {
-        if (!Terminals.doneWarningOn || !inP3()) return
+        if (!TerminalSection.doneWarningOn || !inP3()) return
         val st = P3Terminals.all[t]
-        val pick = Terminals.donePick(st.section)
+        val pick = TerminalSection.donePick(st.section)
         if (pick == Pick.Off || (pick != Pick.Any && st.label != "T${pick.n}")) return
         shown = "§a§lS${st.section} ${st.label} done §7($name)"
-        shownUntil = System.currentTimeMillis() + (Terminals.doneWarningTime * 1000).toLong()
-        if (Terminals.doneWarningSound) playSoundSettings(Terminals.doneSound())
+        shownUntil = System.currentTimeMillis() + (TerminalSection.doneWarningTime * 1000).toLong()
+        if (TerminalSection.doneWarningSound) playSoundSettings(TerminalSection.doneSound())
     }
 }

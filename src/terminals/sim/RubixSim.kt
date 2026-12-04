@@ -2,6 +2,7 @@ package com.engineerclient.terminals.sim
 
 import com.engineerclient.terminals.TerminalTypes
 import com.engineerclient.terminals.TerminalUtils
+import com.engineerclient.terminals.Terminals
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.Items
@@ -13,7 +14,10 @@ class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.wi
     private val grid = intArrayOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
 
     override fun create() {
-        setSlots { if (it.index in grid) unnamed(cycle[Random.nextInt(cycle.size)]) else blackPane }
+        val indices = if (Terminals.simWorstRng) worstColorIndices() else IntArray(grid.size) { Random.nextInt(cycle.size) }
+        val bySlot = HashMap<Int, Int>(grid.size)
+        for (i in grid.indices) bySlot[grid[i]] = indices[i]
+        setSlots { val c = bySlot[it.index]; if (c != null) unnamed(cycle[c]) else blackPane }
     }
 
     override fun slotClick(slot: Slot, button: Int) {
@@ -24,5 +28,20 @@ class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.wi
         val first = menu.slots[grid[0]].item.item
         if (grid.all { menu.slots[it].item.item === first }) TerminalUtils.lastTermOpened?.onComplete()
         super.slotClick(slot, button)
+    }
+
+    companion object {
+        /** Balanced (2, 2, 2, 2, 1) distribution rotated & shuffled: guarantees maximum 10 optimal clicks. */
+        internal fun worstColorIndices(rng: Random = Random): IntArray {
+            val offset = rng.nextInt(5)
+            val list = ArrayList<Int>(9)
+            for (c in 0 until 5) {
+                val color = (c + offset) % 5
+                val count = if (c == 4) 1 else 2
+                repeat(count) { list += color }
+            }
+            list.shuffle(rng)
+            return list.toIntArray()
+        }
     }
 }

@@ -4,6 +4,7 @@ import com.adm.utils.hasGlint
 import com.adm.utils.modMessage
 import com.engineerclient.terminals.TerminalTypes
 import com.engineerclient.terminals.TerminalUtils
+import com.engineerclient.terminals.Terminals
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.locale.Language
@@ -23,10 +24,12 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
     override fun create() {
         pickedGlinting.clear()
         val (matching, other) = pools(first)
+        val worstSlots = if (Terminals.simWorstRng) worstStartsSlots() else null
         setSlots {
             val i = it.index
             when {
                 i / 9 !in 1..3 || i % 9 !in 1..7 -> blackPane
+                worstSlots != null -> if (i in worstSlots) stackOf(matching) else stackOf(other)
                 i == (10..16).random() || Math.random() > .7f -> stackOf(matching)
                 else -> stackOf(other)
             }
@@ -49,8 +52,11 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
         super.slotClick(slot, button)
     }
 
-    private companion object {
+    companion object {
         val letters = listOf("A", "B", "C", "G", "D", "M", "N", "R", "S", "T", "W")
+
+        /** Hypixel's ultra-rare measured max is 12 matching items spread across the 3x7 grid. */
+        internal fun worstStartsSlots(): Set<Int> = setOf(10, 12, 14, 16, 20, 22, 24, 28, 30, 32, 34, 19)
 
         val alwaysGlint: Set<Item> by lazy {
             BuiltInRegistries.ITEM.filterTo(HashSet()) { it.components().has(DataComponents.ENCHANTMENT_GLINT_OVERRIDE) }.apply { add(Items.GOLDEN_APPLE) }
