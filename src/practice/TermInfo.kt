@@ -3,6 +3,7 @@ package com.engineerclient.practice
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.terminals.P3Progress
+import com.adm.events.EventDispatcher
 import com.adm.events.LevelEvent
 import com.adm.events.core.EventBus
 import com.adm.events.core.on
@@ -14,7 +15,9 @@ import com.engineerclient.p3sim.Practice
 import com.engineerclient.p3sim.Station
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientboundBundlePacket
+import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.util.Locale
 
 /**
@@ -190,11 +193,19 @@ object TermInfo {
     @JvmStatic
     fun tap(packet: Packet<*>) {
         EngineerClient.safely("term info tap") {
-            when (packet) {
-                is ClientboundOpenScreenPacket -> TerminalHitboxes.opened(packet.title.string)
-                is ClientboundBundlePacket -> for (sub in packet.subPackets()) if (sub is ClientboundOpenScreenPacket) TerminalHitboxes.opened(sub.title.string)
-                else -> {}
+            if (packet is ClientboundBundlePacket) packet.subPackets().forEach(::read) else read(packet)
+        }
+    }
+
+    private fun read(packet: Packet<*>) {
+        when (packet) {
+            is ClientboundOpenScreenPacket -> TerminalHitboxes.opened(packet.title.string, packet.containerId)
+            is ClientboundContainerClosePacket -> TerminalHitboxes.windowClosed(packet.containerId)
+            is ClientboundSystemChatPacket -> if (!packet.overlay()) {
+                val t = P3Progress.parse(EventDispatcher.chatText(packet)) ?: return
+                if (t.activated && t.kind == P3Progress.Kind.Terminal) TerminalHitboxes.activatedLine()
             }
+            else -> {}
         }
     }
 
@@ -209,7 +220,7 @@ object TermInfo {
             livePart()?.let { task(it, task.name, task.done, kindOf(task.kind)) }
             if (task.activated && task.kind == P3Progress.Kind.Terminal) TerminalHitboxes.terminalActivated(task.name)
         }
-        onReceive<ClientboundOpenScreenPacket>(priority = 1000, ignoreCancelled = true) { TerminalHitboxes.opened(title.string) }
+        onReceive<ClientboundOpenScreenPacket>(priority = 1000, ignoreCancelled = true) { TerminalHitboxes.opened(title.string, containerId) }
         EventBus.subscribe(this)
     }
 }

@@ -3,13 +3,45 @@ package com.engineerclient.practice
 import com.engineerclient.EngineerClient.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.on
+import com.engineerclient.party.TermProgress
 import com.engineerclient.terminals.Terminals
+import com.adm.utils.ServerUtils
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawWireFrameBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Player
+
+/** Hypixel closing your terminal's window as a terminal is activated: the one you had open is done, whoever did it. */
+internal class TermWindow {
+    private var open = -1
+    private var closedAt = NEVER
+    private var lineAt = NEVER
+
+    fun opened(id: Int) { open = id; closedAt = NEVER }
+
+    /** True if that made it done; so does [line]. They come in either order, at most a tick apart. */
+    fun closed(id: Int, tick: Int): Boolean {
+        if (id != open) return false
+        open = -1
+        closedAt = tick
+        return done()
+    }
+
+    fun line(tick: Int): Boolean {
+        lineAt = tick
+        return done()
+    }
+
+    private fun done(): Boolean {
+        if (closedAt == NEVER || lineAt == NEVER || kotlin.math.abs(closedAt - lineAt) > 1) return false
+        closedAt = NEVER
+        return true
+    }
+
+    private companion object { const val NEVER = Int.MIN_VALUE }
+}
 
 /**
  * Terminal Hitboxes: each P3 terminal's clickable box (both its stands) while terminals run, in F7/M7 and the P3 Sim,
@@ -51,16 +83,28 @@ object TerminalHitboxes {
         doneSeen.fill(false); lastClicked = -1; openedTerm = -1
     }
 
-    /** A terminal window opening ([title]) is the last terminal you clicked. From [TermInfo], any thread. */
-    fun opened(title: String) {
+    fun markDone(i: Int) { if (i in doneSeen.indices) doneSeen[i] = true }
+
+    private val window = TermWindow()
+
+    /** A terminal window opening ([title]) is the last terminal you clicked. From [TermInfo], network thread. */
+    fun opened(title: String, id: Int) {
         if (!TERM_TITLE.matches(title)) return
+        window.opened(id)
         mc.execute { openedTerm = lastClicked }
     }
 
-    /** "[name] activated a terminal!", on the game thread: your own marks the one you opened done at once. */
-    fun terminalActivated(name: String) {
-        if (openedTerm >= 0 && name == mc.player?.name?.string) doneSeen[openedTerm] = true
+    fun windowClosed(id: Int) {
+        if (window.closed(id, ServerUtils.serverTicks)) mc.execute { markDone(openedTerm) }
     }
+
+    fun activatedLine() {
+        if (window.line(ServerUtils.serverTicks)) mc.execute { markDone(openedTerm) }
+    }
+
+    /** "[name] activated a terminal!", on the game thread: the one you opened, or the one a linked teammate had open. */
+    fun terminalActivated(name: String) =
+        markDone(if (name == mc.player?.name?.string) openedTerm else TermProgress.lastTerminalOf(name.lowercase()) ?: -1)
 
     /**
      * The live section by the doors, without chat: Hypixel takes a door's 152 barriers away in one tick (two at most)
@@ -117,31 +161,30 @@ object TerminalHitboxes {
         for (i in TERMINALS.indices) {
             stands[i].clear()
             level!!.getEntities(STANDS, SEARCH[i], { terminalOf(it) == i }, stands[i])
+            if (!com.engineerclient.p3sim.P3Sim.localSim && readsDone(stands[i])) doneSeen[i] = true
         }
+    }
+
+    /**
+     * Hypixel's stands come and go with tracking range, so a done one is remembered. Done: the top stand drops 0.375 onto
+     * the bottom one's height (at any distance, unlike the names), or reads "Terminal Active". Both can come seconds late.
+     */
+    private fun readsDone(stands: List<net.minecraft.world.entity.decoration.ArmorStand>): Boolean {
+        if (stands.any { it.customName?.string?.contains("Terminal Active") == true }) return true
+        return stands.size >= 2 && stands.maxOf { it.y } - stands.minOf { it.y } < 0.1
     }
 
     private fun RenderExtractEvent.drawTerminals() {
         // Your own sim: its state. Someone else's (a party): the world and chat, as on Hypixel.
         val sim = com.engineerclient.p3sim.P3Sim.localSim
-        if (!tracking || !inFight()) return
+        if (!Terminals.hitboxesOn || !tracking || !inFight()) return
         val level = mc.level ?: return
         val player = mc.player ?: return
         val simStations = if (sim) (com.engineerclient.p3sim.Fight.phase as? com.engineerclient.p3sim.GoldorPhase)?.stations else null
         for (i in TERMINALS.indices) {
             val t = TERMINALS[i]
             done[i] = if (sim) simStations?.firstOrNull { it.kind == t.kind && it.section == t.section && it.label == t.label }?.done == true
-            else {
-                // Hypixel's stands come and go with tracking range: a done one is remembered. Done: the top stand drops
-                // 0.375 onto the bottom one's height (at any distance, unlike the names), or reads "Terminal Active".
-                var count = 0; var minY = Double.MAX_VALUE; var maxY = -Double.MAX_VALUE; var active = false
-                for (e in stands[i]) {
-                    if (e.isRemoved) continue
-                    count++; minY = minOf(minY, e.y); maxY = maxOf(maxY, e.y)
-                    if (e.customName?.string?.contains("Terminal Active") == true) active = true
-                }
-                if (count >= 2 && maxY - minY < 0.1 || active) doneSeen[i] = true
-                doneSeen[i]
-            }
+            else doneSeen[i]
         }
         // Only while terminals run (Goldor's first line to the core opening), not over P1, P2 or P4.
         val live = liveSection()
@@ -202,6 +245,6 @@ object TerminalHitboxes {
             if (level.isClientSide) terminalOf(entity).let { if (it >= 0) lastClicked = it }
             net.minecraft.world.InteractionResult.PASS
         }
-        com.adm.events.core.SubscribeWhile.add(this, { tracking = false; for (s in stands) s.clear() }) { Terminals.hitboxesOn }
+        com.adm.events.core.SubscribeWhile.add(this, { tracking = false; for (s in stands) s.clear() }) { Terminals.hitboxesOn || Terminals.enabled && Terminals.instantGui }
     }
 }
