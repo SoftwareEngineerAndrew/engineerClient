@@ -48,7 +48,8 @@ class ConfigMigrationTest {
         val file = core.resolve("addons").resolve("engineerclient.json")
         Files.writeString(file, """[{"name":"Terminals","enabled":true,"settings":{"Done Warning":{"enabled":false,"x":12}}}]""")
         ConfigMigration.run(core)
-        val t = JsonParser.parseString(Files.readString(file)).asJsonArray.first().asJsonObject.getAsJsonObject("settings")
+        val modules = JsonParser.parseString(Files.readString(file)).asJsonArray.map { it.asJsonObject }
+        val t = modules.first { it["name"].asString == "Terminal Section" }.getAsJsonObject("settings")
         assertFalse(t.has("Done Warning"))
         assertEquals(12, t.getAsJsonObject("Done Warning HUD")["x"].asInt)
     }

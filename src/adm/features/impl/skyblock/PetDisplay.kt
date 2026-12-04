@@ -36,7 +36,7 @@ object PetDisplay : Module(
         text(name, 1, 1)
         mc.font.width(name) + 2 to 1 + mc.font.lineHeight
     }.withStateHash {
-        (pet ?: savedPet.takeIf { it.isNotEmpty() })?.hashCode()?.toLong() ?: 0L
+        current?.hashCode()?.toLong() ?: 0L
     }
 
     private val autopetHud by HUD("Autopet Popup", "The pet an Autopet rule just equipped, for a few seconds.", true, 400, 150, 2f) { example ->
