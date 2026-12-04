@@ -110,6 +110,7 @@
     "SoundGainMixin",
     "ServerSoundMixin",
     "BonzoFireworkMixin",
+    "BlockHitSoundMixin",
     "PerformanceClickMixin",
     "GamePerfMixin",
     "GamePerfRenderMixin",

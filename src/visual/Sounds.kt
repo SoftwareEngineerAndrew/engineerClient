@@ -68,6 +68,7 @@ object Sounds : Module(
     private val muteAotv by BooleanSetting("Mute AOTV Sounds", false, desc = "Mutes the Aspect of the End and Aspect of the Void teleport sound.")
     private val muteBlessing by BooleanSetting("Mute Blessing Jingle", false, desc = "Mutes the five rising harp notes of a paying chest or essence skull in dungeons.")
     private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's firework boom.")
+    private val muteBlockHits by BooleanSetting("Mute Block Hit Sounds", false, desc = "Mutes the tapping of you or teammates hitting blocks in dungeons.")
     private val mobDeath by BooleanSetting("Mob Death Sound", false, desc = "Mobs in dungeons die with a sound of your choice.")
     private val deathSound = createSoundSettings("Death Sound", "entity.experience_orb.pickup") { mobDeath }
     private val lastBreath by BooleanSetting("Last Breath Pull Sound", false, desc = "Ticking sound while drawing a Last Breath, like Spring Boots.")
@@ -176,6 +177,9 @@ object Sounds : Module(
     // The staff's firework bursts as it spawns; any other flies first. Two ticks for packets that come apart.
     @JvmStatic
     fun mutesFirework(age: Int) = enabled && muteBonzoStaff && age <= 2
+
+    @JvmStatic
+    fun mutesBlockHits() = enabled && muteBlockHits && DungeonUtils.inDungeons
 
     fun mutesSuperboom() = enabled && muteExplosions && !keepBoom
     fun mutesJingle() = enabled && muteBlessing
