@@ -3,6 +3,7 @@ package com.engineerclient
 import com.engineerclient.dungeonpack.pack.secrets.SecretPack
 import com.engineerclient.dungeonpack.pack.secrets.SecretSpawn
 import com.engineerclient.dungeonpack.pack.secrets.SecretType
+import com.engineerclient.secretping.BoomEcho
 import com.engineerclient.secretping.ClickEcho
 import com.engineerclient.secretping.ClickEcho.Kind
 import com.engineerclient.secretping.SpawnWatch
@@ -73,6 +74,31 @@ class SecretPingTest {
         e.due(21)
         assertNull(e.over(59))
         assertTrue(e.unanswered(e.over(60)!!))
+    }
+
+    @Test fun aSuperboomIsHeardOnce() {
+        val b = BoomEcho()
+        assertTrue(b.click(1, 2, 3, 10))
+        assertFalse(b.heard(1, 2, 4))
+        assertTrue(b.heard(1, 2, 3))
+        assertFalse(b.heard(1, 2, 3))
+    }
+
+    @Test fun superboomClicksInsideTheGateDoNothing() {
+        val b = BoomEcho()
+        assertTrue(b.click(1, 2, 3, 10))
+        assertFalse(b.click(5, 2, 3, 17))
+        assertFalse(b.heard(5, 2, 3))
+        assertTrue(b.click(5, 2, 3, 18))
+        assertTrue(b.heard(1, 2, 3))
+        assertTrue(b.heard(5, 2, 3))
+    }
+
+    @Test fun aSuperboomTheServerNeverAnsweredIsForgotten() {
+        val b = BoomEcho()
+        b.click(1, 2, 3, 10)
+        b.click(5, 2, 3, 10 + BoomEcho.KEPT_TICKS)
+        assertFalse(b.heard(1, 2, 3))
     }
 
     @Test fun everySiteThatComesCanBeDrawn() {

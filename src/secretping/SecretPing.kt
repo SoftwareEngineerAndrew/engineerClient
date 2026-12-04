@@ -6,7 +6,9 @@ import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.dungeonpack.pack.secrets.SecretSite
 import com.engineerclient.dungeonpack.pack.secrets.SecretSpawn
 import com.engineerclient.dungeonpack.pack.secrets.SecretType
+import com.engineerclient.misc.Zpew
 import com.engineerclient.visual.Sounds
+import com.engineerclient.visual.superboom
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
@@ -20,6 +22,7 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
+import com.adm.utils.itemId
 import com.adm.utils.loreString
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.multiplayer.ClientLevel
@@ -29,8 +32,10 @@ import net.minecraft.client.renderer.blockentity.state.ChestRenderState
 import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundEvents
@@ -49,6 +54,8 @@ import net.minecraft.world.level.block.state.properties.ChestType
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.random.Random
 
 object SecretPing : Module(
     name = "Secret Ping",
@@ -58,6 +65,7 @@ object SecretPing : Module(
 ) {
     private val earlySpawns by BooleanSetting("Early Secret Spawns", true, desc = "An ender chest or a skeleton skull where a chest or essence is about to come. You can't click it until the real one is there.")
     private val interact by BooleanSetting("50 Ping Interact", true, desc = "Chests, levers and essence look and sound clicked after 50 ms, whatever your ping.")
+    private val boomSound by BooleanSetting("0 Ping Superboom Sound", true, desc = "Superboom TNT booms as you click. Silent if Sounds mutes it.")
 
     /** A secret that hasn't come yet, and what stands in for it. */
     private class Spawn(val room: DungeonRoom, val pos: BlockPos, val watch: SpawnWatch, val look: BlockEntityRenderState)
@@ -74,6 +82,7 @@ object SecretPing : Module(
     private val spawns = ArrayList<Spawn>()
     private val targets = HashMap<BlockPos, Target>()
     private val echo = ClickEcho()
+    private val booms = BoomEcho()
     private var lastRoom: DungeonRoom? = null
     private var started = false
     private var anyComing = false
@@ -112,6 +121,11 @@ object SecretPing : Module(
 
         onSend<ServerboundUseItemOnPacket>(EventPriority.LOW, ignoreCancelled = true) {
             if (interact && hand == InteractionHand.MAIN_HAND && DungeonUtils.inClear) clicked(hitResult.blockPos)
+            if (hand == InteractionHand.MAIN_HAND && !takesClick(hitResult.blockPos)) boom(hitResult.blockPos, hitResult.direction)
+        }
+
+        onSend<ServerboundPlayerActionPacket>(EventPriority.LOW, ignoreCancelled = true) {
+            if (action == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK) boom(pos, direction)
         }
 
         onReceive<ClientboundSoundPacket> {
@@ -120,6 +134,7 @@ object SecretPing : Module(
                 SoundEvents.LEVER_CLICK -> echo.heard(ClickEcho.Kind.LEVER, Mth.floor(x), Mth.floor(y), Mth.floor(z))
                 SoundEvents.NOTE_BLOCK_HARP.value() -> abs(pitch - FIRST_NOTE) < 0.001f && echo.heard(ClickEcho.Kind.ESSENCE, Mth.floor(x), Mth.floor(y), Mth.floor(z))
                 SoundEvents.NOTE_BLOCK_PLING.value() -> volume == 8f && echo.heard(ClickEcho.Kind.ESSENCE)
+                SoundEvents.GENERIC_EXPLODE.value() -> superboom(x, y, z, volume, pitch) && booms.heard(Mth.floor(x), Mth.floor(y), Mth.floor(z))
                 else -> false
             }
             if (heard) it.cancel()
@@ -141,7 +156,7 @@ object SecretPing : Module(
     }
 
     private fun reset() {
-        known.clear(); spawns.clear(); targets.clear(); echo.clear()
+        known.clear(); spawns.clear(); targets.clear(); echo.clear(); booms.clear()
         lastRoom = null
         started = false
         anyComing = false
@@ -229,6 +244,23 @@ object SecretPing : Module(
         val p = mc.player ?: return false
         if (p.isShiftKeyDown && !(p.mainHandItem.isEmpty && p.offhandItem.isEmpty)) return false
         return p.mainHandItem.loreString.none { "Shortbow" in it }
+    }
+
+    private fun takesClick(pos: BlockPos): Boolean {
+        val block = mc.level?.getBlockState(pos)?.block ?: return false
+        return Zpew.ACTS.containsMatchIn(BuiltInRegistries.BLOCK.getKey(block).path)
+    }
+
+    /** It goes off in front of the face you click, with either button. */
+    private fun boom(clicked: BlockPos, face: Direction) {
+        if (!boomSound || !DungeonUtils.inDungeons) return
+        val id = mc.player?.mainHandItem?.itemId
+        if (id != "SUPERBOOM_TNT" && id != "INFINITE_SUPERBOOM_TNT") return
+        val level = mc.level ?: return
+        val at = clicked.relative(face)
+        if (!booms.click(at.x, at.y, at.z, tick) || Sounds.mutesSuperboom()) return
+        val pitch = floor(63f * (0.8f + 0.2f * Random.nextFloat())) / 63f
+        Sounds.asServer { level.playLocalSound(at.x + 0.5, at.y + 0.5, at.z + 0.5, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.MASTER, 1f, pitch, false) }
     }
 
     private fun show(c: ClickEcho.Click, level: ClientLevel) {

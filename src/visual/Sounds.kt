@@ -175,6 +175,7 @@ object Sounds : Module(
     private val jingleNext = IntArray(JINGLES)
     private val jingleAt = LongArray(JINGLES)
 
+    fun mutesSuperboom() = enabled && muteExplosions && !keepBoom
     fun mutesJingle() = enabled && muteBlessing
 
     private fun jingleNote(p: ClientboundSoundPacket): Boolean {
@@ -292,6 +293,13 @@ object Sounds : Module(
     }
 
     @JvmField var fromServer = false
+
+    /** For a sound played here in place of the server's: Balance Sounds treats it the same. */
+    inline fun asServer(play: () -> Unit) {
+        fromServer = true
+        try { play() } finally { fromServer = false }
+    }
+
     private val serverSounds: MutableSet<SoundInstance> = Collections.newSetFromMap(java.util.WeakHashMap())
 
     @JvmStatic
