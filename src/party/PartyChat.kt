@@ -6,14 +6,13 @@ import com.engineerclient.terminals.TermDoneWarning
 import com.adm.events.MessageEvent
 import com.adm.events.core.listen
 import com.adm.events.core.on
-import com.adm.utils.modMessage
 import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.chat.Component
 import java.nio.ByteBuffer
 import kotlin.random.Random
 
-/** What the mod says in party chat by itself. While you're muted it goes over the party link: [TermDoneWarning.KIND], [LINE], an id, the text. */
+/** What the mod says in party chat by itself. What a mute refuses goes over the party link: [TermDoneWarning.KIND], [LINE], an id, the text. */
 object PartyChat {
     const val LINE = 4
     // A TURN packet's room, less the header and id.
@@ -24,47 +23,35 @@ object PartyChat {
     private val MUTED = Regex("^(?:You are (?:currently )?muted\\b|Your mute will expire in )")
     private val CODES = Regex("§.?")
 
-    /** Whether you're muted: Hypixel doesn't say a mute is over, so chat is tried again after [RETRY_MS]. */
-    internal class Mute {
+    /** What was just said, until Hypixel has had time to refuse it. */
+    internal class Unanswered {
         private val sent = ArrayDeque<Pair<String, Long>>()
-        private var until = 0L
-
-        fun muted(now: Long) = now < until
 
         fun sent(text: String, now: Long) {
             sent += text to now
             while (now - sent.first().second > ANSWER_MS) sent.removeFirst()
         }
 
-        /** What was just said and so not heard. */
-        fun refused(now: Long): List<String> {
-            until = now + RETRY_MS
-            return sent.filter { now - it.second <= ANSWER_MS }.map { it.first }.also { sent.clear() }
-        }
+        fun refused(now: Long): List<String> =
+            sent.filter { now - it.second <= ANSWER_MS }.map { it.first }.also { sent.clear() }
 
         private companion object {
             const val ANSWER_MS = 3000L
-            const val RETRY_MS = 30 * 60_000L
         }
     }
 
-    private val mute = Mute()
+    private val unanswered = Unanswered()
     private val seen = LinkedHashSet<Int>()
     private val heardAt = HashMap<String, ArrayDeque<Long>>()
 
     fun say(text: String) = mc.execute {
-        val now = System.currentTimeMillis()
-        if (mute.muted(now)) return@execute link(text)
-        mute.sent(text, now)
+        unanswered.sent(text, System.currentTimeMillis())
         sendCommand("pc $text")
     }
 
     fun install() = listen {
         on<MessageEvent.Chat> {
-            if (!refusal(message)) return@on
-            val now = System.currentTimeMillis()
-            if (!mute.muted(now)) modMessage("§7You're muted: auto messages go to linked teammates instead.")
-            mute.refused(now).forEach(::link)
+            if (refusal(message)) unanswered.refused(System.currentTimeMillis()).forEach(::link)
         }
     }
 
