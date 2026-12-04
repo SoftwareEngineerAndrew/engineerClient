@@ -1,6 +1,7 @@
 package com.engineerclient.mixin;
 
 import com.engineerclient.render.Visibility;
+import com.engineerclient.skyblock.PingMenus;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -37,5 +38,6 @@ public class ContainerSlotMixin {
         Visibility.drawJunk(graphics, (AbstractContainerScreen<?>) (Object) this, slot, stack, x, y);
         original.call(graphics, stack, x, y, seed);
         Visibility.drawBook(graphics, stack, x, y);
+        PingMenus.drawQueuedHighlight(graphics, (AbstractContainerScreen<?>) (Object) this, slot);
     }
 }

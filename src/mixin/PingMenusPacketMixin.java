@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,6 +35,11 @@ public class PingMenusPacketMixin {
     @Inject(method = "handleContainerContent", at = @At("TAIL"))
     private void ec$pmContent(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
         PingMenus.onContent(packet);
+    }
+
+    @Inject(method = "handleContainerSetSlot", at = @At("TAIL"))
+    private void ec$pmSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+        PingMenus.onSlotUpdate(packet);
     }
 
     @Inject(method = "handleContainerClose", at = @At("HEAD"), cancellable = true)
