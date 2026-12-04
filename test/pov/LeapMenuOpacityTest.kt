@@ -6,22 +6,24 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class LeapMenuOpacityTest {
-    @Test
-    fun capsOpaqueLeapBackgroundTo75PercentWhenPovBackgroundIsOn() {
-        val opaqueClassColor = Color(85, 255, 85, 1.0f)
-        val rgbaWithPov = LeapMenu.boxFillRgba(opaqueClassColor, povBackgroundOn = true)
-        assertEquals((0.75f * 255).toInt(), (rgbaWithPov ushr 24) and 0xFF)
-        assertEquals(opaqueClassColor.rgba and 0x00FFFFFF, rgbaWithPov and 0x00FFFFFF)
+    private val solid = Color(85, 255, 85, 1.0f)
+    private val faint = Color(38, 38, 38, 0.40f)
 
-        // When POV background is off, full opacity is preserved.
-        val rgbaWithoutPov = LeapMenu.boxFillRgba(opaqueClassColor, povBackgroundOn = false)
-        assertEquals(255, (rgbaWithoutPov ushr 24) and 0xFF)
+    private fun alpha(rgba: Int) = rgba ushr 24
+
+    @Test
+    fun theSliderSetsTheOpacityOverTheViews() {
+        for (fill in listOf(solid, faint)) {
+            assertEquals(0, alpha(LeapMenu.boxFillRgba(fill, 0)))
+            assertEquals(191, alpha(LeapMenu.boxFillRgba(fill, 75)))
+            assertEquals(255, alpha(LeapMenu.boxFillRgba(fill, 100)))
+            assertEquals(fill.rgba and 0xFFFFFF, LeapMenu.boxFillRgba(fill, 75) and 0xFFFFFF)
+        }
     }
 
     @Test
-    fun preservesAlreadyMoreTransparentBackgroundWhenPovBackgroundIsOn() {
-        val translucent = Color(38, 38, 38, 0.40f)
-        val rgba = LeapMenu.boxFillRgba(translucent, povBackgroundOn = true)
-        assertEquals(translucent.rgba, rgba)
+    fun theColorsOwnOpacityWithoutThem() {
+        assertEquals(solid.rgba, LeapMenu.boxFillRgba(solid, null))
+        assertEquals(faint.rgba, LeapMenu.boxFillRgba(faint, null))
     }
 }

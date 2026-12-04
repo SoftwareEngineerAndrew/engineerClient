@@ -15,7 +15,7 @@ import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.Color.Companion.withMaxAlphaRgba
+import com.adm.utils.Color.Companion.withAlphaRgba
 import com.adm.utils.render.roundedRect
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonClass
@@ -342,10 +342,9 @@ object LeapMenu : Module(
         moved = false
     }
 
-    private const val POV_BG_MAX_ALPHA = 0.75f
-
-    internal fun boxFillRgba(fill: Color, povBackgroundOn: Boolean): Int =
-        if (povBackgroundOn) fill.withMaxAlphaRgba(POV_BG_MAX_ALPHA) else fill.rgba
+    /** [povOpacity] in percent, null without the views behind. */
+    internal fun boxFillRgba(fill: Color, povOpacity: Int?): Int =
+        if (povOpacity != null) fill.withAlphaRgba(povOpacity / 100f) else fill.rgba
 
     private fun drawMenu(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         Motion.frameNanos = System.nanoTime()
@@ -353,7 +352,7 @@ object LeapMenu : Module(
         val halfW = mc.window.guiScaledWidth / 2
         val halfH = mc.window.guiScaledHeight / 2
         val opener = if (openerTint && !com.engineerclient.pov.PosePov.enabled) DungeonUtils.doorOpener else null
-        val povBg = com.engineerclient.pov.PosePov.isBackgroundOn()
+        val povOpacity = com.engineerclient.pov.PosePov.boxOpacity()
 
         repeat(4) { i ->
             val player = leapTeammates.getOrNull(i) ?: return@repeat
@@ -375,7 +374,7 @@ object LeapMenu : Module(
             g.pose().scale(scale * (BOX_WIDTH + grow * 2f) / BOX_WIDTH, scale * (BOX_HEIGHT + grow * 2f) / BOX_HEIGHT)
 
             val fill = if (opener == player.name) openerColor else if (colorStyle) player.clazz.color else backgroundColor
-            g.roundedRect(localX, localY, localX + BOX_WIDTH, localY + BOX_HEIGHT, boxFillRgba(fill, povBg), 9f)
+            g.roundedRect(localX, localY, localX + BOX_WIDTH, localY + BOX_HEIGHT, boxFillRgba(fill, povOpacity), 9f)
 
             val face = (BOX_HEIGHT * 0.76).toInt()
             (player.playerSkin ?: mc.player?.skin)?.let { PlayerFaceExtractor.extractRenderState(g, it, localX + 9, localY + 9, face) }

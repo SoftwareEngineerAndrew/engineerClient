@@ -138,6 +138,7 @@ object PosePov : Module(
     /** Mod HUDs: vanilla's own HUD (but titles, which mods' alerts use) and ADM's Dungeon Map are left out while the views cover the screen ([hidesVanilla], [hidesHud]). */
     private val modHuds get() = hudsOver == HudsOver.MOD_HUDS
     private val NOT_OVER_VIEWS = setOf("Dungeon Map")
+    private val menuOpacity by NumberSetting("Menu Opacity", 75, 0..100, 5, unit = "%", desc = "How solid the leap menu's boxes are over the views.")
     private val resolution by NumberSetting("POV resolution", 100, 25..100, 5, unit = "%", desc = "How sharp the views are drawn. Lower is faster on weaker graphics cards; they're scaled up to fill their quarter of the screen.")
     private val viewDistance by NumberSetting("View distance", 96, 32..160, 8, unit = " blocks", desc = "How far the views draw, fading into the sky over the last stretch. Lower is faster; past half of it only the bigger faces are drawn.")
     private val debugInfo by BooleanSetting("Debug info", false, desc = "Over the views: the relay and TURN connections, each teammate's route and one-way delays both ways, frames a second, losses and buffering. Also written to the log every 10 seconds.")
@@ -305,8 +306,8 @@ object PosePov : Module(
     /** The views fill the screen (the leap menu is open and they've been drawn): the world under them isn't drawn (PosePovRenderMixin). */
     fun coversWorld(): Boolean = allViews != null && wants()
 
-    /** Whether the POV preview background is actively shown behind the leap menu right now. */
-    fun isBackgroundOn(): Boolean = wants()
+    /** The leap menu's box opacity in percent while the views are behind it, else null. */
+    fun boxOpacity(): Int? = if (wants()) menuOpacity else null
 
     private fun wants(): Boolean {
         if (!enabled || !LeapMenu.enabled) return false
