@@ -30,12 +30,12 @@ object Placement {
     }
 
     private val lists = listOf(
-        "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Refill", "Mage Beam", "Boss Bar", "Dungeon Queue", "Blessing Display", "Salvage Overlay", "Croesus", "Spirit Bear", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
+        "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Class Warning", "Refill", "Mage Beam", "Boss Bar", "Dungeon Queue", "Blessing Display", "Salvage Overlay", "Croesus", "Spirit Bear", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
         "Clear" to listOf("BR Roles", "Dungeon Map", "Clear Info", "Secrets", "Puzzles", "Door Highlight", "Block Instaclear", "Mimic", "Blood Camp"),
         "F7/M7 Boss" to listOf("Terminal GUIs", "Terminal Section", "Devices", "EE Highlight", "Recore", "Tick Timers", "Melody Message", "Positional Messages", "Invincibility Timer", "Mask Warning", "Wither Dragons", "Relics", "Spring Boots", "Agro Sphere", "i4 Aim", "ADS"),
         "Skyblock" to listOf("Etherwarp", "Lag Warning", "Command Keybinds", "Command Aliases", "LD WD Pet Keybinds", "Item Tweaks", "Item Protection", "Ragnarock", "Gyro Wand", "Player Display", "Pet Display", "Arrows", "Random Stuff", "Enchant Colors", "Chat Commands", "Fast Launch", "Sound Collector"),
         "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Player Size", "Search Bar", "Slot Binds", "Block Overlay", "Colors", "Scrollable Tooltip", "Click GUI", "Render Tweaks"),
-        "Solo Clearing" to listOf("Class Warning", "Secret Ping", "Legit Zpew", "Dungeonbreaker", "Explosive Shot", "Clear Gallery"),
+        "Solo Clearing" to listOf("Secret Ping", "Legit Zpew", "Dungeonbreaker", "Explosive Shot", "Clear Gallery"),
         "Performance" to listOf("Render Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance"),
     )
 
