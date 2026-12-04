@@ -5,7 +5,9 @@ import com.engineerclient.EngineerClient.mc
 import com.engineerclient.p3sim.Station
 import com.engineerclient.party.TermProgress
 import com.engineerclient.pov.PoseShare
+import com.engineerclient.practice.TerminalHitboxes
 import com.adm.events.LevelEvent
+import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.utils.Colors
 import com.adm.utils.playSoundSettings
@@ -58,6 +60,8 @@ object TermDoneWarning {
             } else TermProgress.lastTerminalOf(name.lowercase())?.let { terminalDone(it, name) }
         }
         on<LevelEvent.Load> { done.clear(); shownUntil = 0 }
+        // Warning off or not: teammates hear from here which terminal you finished.
+        EventBus.subscribe(this)
     }
 
     private fun inP3() = DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P3
@@ -77,6 +81,7 @@ object TermDoneWarning {
     }
 
     private fun terminalDone(t: Int, name: String) {
+        TerminalHitboxes.markDone(t)
         if (!done.add(t) || !Terminals.doneWarningOn || name.equals(mc.user.name, ignoreCase = true)) return
         val st = stations[t]
         val pick = Terminals.donePick(st.section)

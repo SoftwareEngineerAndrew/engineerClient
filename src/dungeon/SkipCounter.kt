@@ -2,6 +2,7 @@ package com.engineerclient.dungeon
 
 import com.adm.AdmMod.mc
 import com.adm.events.LevelEvent
+import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DungeonScan
@@ -43,6 +44,7 @@ object SkipCounter {
     fun install() {
         ClientTickEvents.END_CLIENT_TICK.register { if (ClearInfo.enabled) EngineerClient.safely("skip counter") { tick() } }
         on<LevelEvent.Load> { at.clear(); visited.clear(); dropped.clear(); open = emptySet(); back = emptyMap(); backVersion = -1 }
+        EventBus.subscribe(this)
     }
 
     private fun tick() {
