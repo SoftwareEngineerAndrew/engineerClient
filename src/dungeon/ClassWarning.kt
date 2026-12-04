@@ -38,6 +38,23 @@ internal fun greenRoomClasses(lines: List<String>): Map<String, DungeonClass> = 
 internal fun duplicates(classes: Map<String, DungeonClass>): Map<DungeonClass, List<String>> =
     classes.keys.groupBy { classes.getValue(it) }.filterValues { it.size > 1 }
 
+/** Each duplicate class once, and all there still are as a countdown starts. */
+internal class DuplicateReminder {
+    private val warned = HashSet<DungeonClass>()
+    private var counting = false
+
+    fun due(dupes: Map<DungeonClass, List<String>>, countdown: Boolean): Map<DungeonClass, List<String>> {
+        val started = countdown && !counting
+        counting = countdown
+        return dupes.filterKeys { warned.add(it) || started }
+    }
+
+    fun reset() {
+        warned.clear()
+        counting = false
+    }
+}
+
 object ClassWarning : Module(
     name = "Class Warning",
     category = Category.DUNGEON,
@@ -46,7 +63,7 @@ object ClassWarning : Module(
 ) {
     private val soloM7 by BooleanSetting("Solo M7 Archer", true, desc = "When you're alone in M7 without Archer.")
     private val soloF7 by BooleanSetting("Solo F7 Mage", true, desc = "When you're alone in F7 without Mage.")
-    private val duplicate by BooleanSetting("Duplicate Class", true, desc = "When two players have the same class.")
+    private val duplicate by BooleanSetting("Duplicate Class", true, desc = "When two players have the same class, and again as the countdown starts.")
     private val title by BooleanSetting("Title", true, desc = "A title naming the class.")
     private val chat by BooleanSetting("Chat Line", false, desc = "The same in your chat, with who plays it.")
     private val party by BooleanSetting("Tell Party", false, desc = "Says a duplicate class in party chat.").withDependency { duplicate }
@@ -56,21 +73,22 @@ object ClassWarning : Module(
 
     private var ticks = 0
     private var warnedSolo = DungeonClass.EMPTY
-    private val warnedDupes = HashSet<DungeonClass>()
+    private val reminder = DuplicateReminder()
 
     init {
         on<LevelEvent.Load> {
             warnedSolo = DungeonClass.EMPTY
-            warnedDupes.clear()
+            reminder.reset()
         }
         on<TickEvent.End> {
             if (++ticks % CHECK_TICKS != 0 || !DungeonUtils.inDungeons || DungeonUtils.clockRunning) return@on
             val lines = sidebar()
             val classes = greenRoomClasses(lines)
             if (classes.isEmpty()) return@on
-            if (duplicate) checkDuplicates(classes)
+            val countdown = lines.any { it.startsWith("Starting in") }
+            if (duplicate) checkDuplicates(classes, countdown)
             // A party is still on its way in until the countdown.
-            if (PartyUtils.members.size <= 1 || lines.any { it.startsWith("Starting in") }) checkSolo(classes)
+            if (PartyUtils.members.size <= 1 || countdown) checkSolo(classes)
         }
     }
 
@@ -92,8 +110,8 @@ object ClassWarning : Module(
         warn("&cNot &${want.colorCode}${label(want)}&c!", "§cYou're not on §${want.colorCode}${label(want)}§c!")
     }
 
-    private fun checkDuplicates(classes: Map<String, DungeonClass>) {
-        val fresh = duplicates(classes).filterKeys(warnedDupes::add)
+    private fun checkDuplicates(classes: Map<String, DungeonClass>, countdown: Boolean) {
+        val fresh = reminder.due(duplicates(classes), countdown)
         if (fresh.isEmpty()) return
         val text = fresh.entries.joinToString(", ") { (c, names) -> "${label(c)}: ${names.joinToString(" ")}" }
         warn(fresh.keys.joinToString(" ") { "&${it.colorCode}Dupe ${label(it)}" }, "§cDupe class! §f$text")

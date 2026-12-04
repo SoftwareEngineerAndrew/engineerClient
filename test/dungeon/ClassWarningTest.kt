@@ -22,4 +22,22 @@ class ClassWarningTest {
         assertEquals(mapOf(DungeonClass.MAGE to listOf("One", "Three")), duplicates(classes))
         assertTrue(duplicates(classes - "Three").isEmpty())
     }
+
+    @Test fun remindedAsTheCountdownStarts() {
+        val mages = mapOf(DungeonClass.MAGE to listOf("One", "Three"))
+        val r = DuplicateReminder()
+        assertEquals(mages, r.due(mages, false))
+        assertTrue(r.due(mages, false).isEmpty())
+        assertEquals(mages, r.due(mages, true))
+        assertTrue(r.due(mages, true).isEmpty())
+        // Someone unreadied and the countdown starts over.
+        assertTrue(r.due(mages, false).isEmpty())
+        assertEquals(mages, r.due(mages, true))
+    }
+
+    @Test fun noReminderOnceItsFixed() {
+        val r = DuplicateReminder()
+        r.due(mapOf(DungeonClass.MAGE to listOf("One", "Three")), false)
+        assertTrue(r.due(emptyMap(), true).isEmpty())
+    }
 }
