@@ -13,20 +13,21 @@ class PartyChatTest {
         assertFalse(PartyChat.refusal("Party > [MVP+] Player: You are currently muted"))
     }
 
-    @Test fun everyRefusedMessageIsLinkedOnce() {
-        val u = PartyChat.Unanswered()
-        u.sent("old", 0)
-        u.sent("Leaped to Player!", 10_000)
-        assertEquals(listOf("Leaped to Player!"), u.refused(10_100))
-        assertEquals(emptyList(), u.refused(10_110))
-        u.sent("At EE2!", 12_000)
-        assertEquals(listOf("At EE2!"), u.refused(12_100))
+    @Test fun theRefusedMessageIsNotLost() {
+        val m = PartyChat.Mute()
+        m.sent("old", 0)
+        m.sent("Leaped to Player!", 10_000)
+        assertFalse(m.muted(10_100))
+        assertEquals(listOf("Leaped to Player!"), m.refused(10_100))
+        assertTrue(m.muted(10_101))
+        assertEquals(emptyList(), m.refused(10_200))
     }
 
-    @Test fun aLaterRefusalIsNotForAMessageThatGotThrough() {
-        val u = PartyChat.Unanswered()
-        u.sent("At EE2!", 0)
-        assertEquals(emptyList(), u.refused(5_000))
+    @Test fun chatIsTriedAgainLater() {
+        val m = PartyChat.Mute()
+        m.refused(0)
+        assertTrue(m.muted(29 * 60_000L))
+        assertFalse(m.muted(30 * 60_000L))
     }
 
     @Test fun onlyPlainText() {
