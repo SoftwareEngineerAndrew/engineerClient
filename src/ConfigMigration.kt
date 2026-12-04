@@ -282,6 +282,17 @@ object ConfigMigration {
 
 
 
+        // Done Warning's did too.
+        module(modules, "Terminals")?.let {
+            val s = settings(it)
+            val hud = s["Done Warning"]?.takeIf { it.isJsonObject } ?: return@let
+            s.remove("Done Warning")
+            if (!s.has("Done Warning HUD")) s.add("Done Warning HUD", hud)
+            changed = true
+        }
+
+
+
         // Goldor In Death Ticks and Goldor Tick Up are Goldor Count.
         module(modules, "Tick Timers")?.let {
             val s = settings(it)

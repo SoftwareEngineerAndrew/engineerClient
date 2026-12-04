@@ -143,7 +143,11 @@ object TermStatus {
                         val box = if (kind == Kind.Lever) AABB.unitCubeFromLowerCorner(stand.position().addVec(-0.5, z = -0.5)) else stand.boundingBox
                         drawWireFrameBox(box, Terminals.waypointColor, depth = !Terminals.waypointsThroughWalls)
                     }
-                    if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
+                    val n = if (Terminals.waypointNumbers && kind == Kind.Terminal) P3Terminals.of(stand) else -1
+                    if (n >= 0) {
+                        val number = P3Terminals.all[n].label.removePrefix("T")
+                        drawText(if (look.text) "$label $number" else number, stand.position().addVec(y = 2.0), 1.5f, !Terminals.waypointsThroughWalls)
+                    } else if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
                     if (look.beacon) drawBeaconBeam(stand.blockPosition(), Terminals.waypointColor)
                 }
             }

@@ -66,6 +66,16 @@ object TermInfo {
         return p.terminalsIn + p.leversIn + (if (p.deviceIn) 1 else 0) to p.terminals + 3
     }
 
+    class Left(val section: Int, val terminals: Int, val device: Boolean)
+
+    /** The live section's terminals and device still to do, or null when its lines don't add up to its count (some were missed). */
+    fun left(): Left? {
+        if (liveSection() == 0) return null
+        val p = livePart() ?: return null
+        if (p.terminalsIn + p.leversIn + (if (p.deviceIn) 1 else 0) != p.prevCount) return null
+        return Left(p.number, p.terminals - p.terminalsIn, !p.deviceIn)
+    }
+
     fun deviceDone(n: Int): Boolean = n in 1..4 && parts[n - 1].deviceIn
 
     fun liveSection(): Int {
@@ -97,6 +107,7 @@ object TermInfo {
         }
         return Part(n, terms).also {
             it.terminalsIn = termsDone; it.leversIn = levers; it.deviceIn = device
+            it.prevCount = termsDone + levers + (if (device) 1 else 0)
             it.gateDown = n == 4 || g.gateIsDown(n)
         }
     }

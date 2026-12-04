@@ -127,6 +127,7 @@ object Terminals : Module(
     val waypointStyle by SelectorSetting("Waypoint Style", TermStatus.Look.Full, desc = "How they're drawn.").withDependency { statusDrop && waypoints }
     val waypointColor by ColorSetting("Waypoint Color", Colors.MINECRAFT_YELLOW, true, desc = "Waypoint color.").withDependency { statusDrop && waypoints }
     val waypointsThroughWalls by BooleanSetting("Waypoints Through Walls", true, desc = "Waypoints show through walls.").withDependency { statusDrop && waypoints }
+    val waypointNumbers by BooleanSetting("Terminal Numbers", false, desc = "Each terminal's number on its waypoint: 1 is nearest the section's entrance.").withDependency { statusDrop && waypoints }
     val hideDefaultNames by BooleanSetting("Hide Default Names", true, desc = "Hides Hypixel's names over inactive ones.").withDependency { statusDrop }
 
     // ------------------------------------------------------------------ Gate Warning
@@ -146,9 +147,17 @@ object Terminals : Module(
     private val doneS3 by SelectorSetting("Section 3", TermDoneWarning.Pick.Off, "Which section 3 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
     private val doneS4 by SelectorSetting("Section 4", TermDoneWarning.Pick.Off, "Which section 4 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
     val doneWarningTime by NumberSetting("Done Warning Duration", 2f, 0.5..10.0, 0.5, desc = "How long it shows.", unit = "s").withDependency { doneDrop }
-    private val doneWarningHud by HUD("Done Warning", "The terminal done warning text.", true, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
+    private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
     val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
     val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
+
+    // ------------------------------------------------------------------ Last Warning
+    private val lastDrop by DropdownSetting("Last Warning", false, desc = "A warning saying which terminal or device is the section's last.")
+    val lastWarning by BooleanSetting("Enable Last Warning", false, desc = "Names the last terminal or device left in a section (levers aside).").withDependency { lastDrop }
+    val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
+    private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }
+    val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
+    val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
 
     /** Whether Open GUI Instantly is set to skip terminal [n] of [section]. */
     fun instantSkips(section: Int, n: Int): Boolean {
@@ -207,6 +216,7 @@ object Terminals : Module(
     val titlesOn get() = enabled && titles
     val gateWarningOn get() = enabled && gateWarning
     val doneWarningOn get() = enabled && doneWarning
+    val lastWarningOn get() = enabled && lastWarning
     val hitboxesOn get() = enabled && hitboxes
 
     @JvmStatic
@@ -249,6 +259,7 @@ object Terminals : Module(
         TermStatus.install()
         GateWarning.install()
         TermDoneWarning.install()
+        LastWarning.install()
         TermProgress.install()
         TerminalHitboxes.install()
         InstantGui.install()

@@ -42,6 +42,17 @@ class ConfigMigrationTest {
         assertEquals(12, t.getAsJsonObject("Necron DPS")["x"].asInt)
     }
 
+    @Test fun doneWarningHudHasItsOwnName() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        Files.writeString(file, """[{"name":"Terminals","enabled":true,"settings":{"Done Warning":{"enabled":false,"x":12}}}]""")
+        ConfigMigration.run(core)
+        val t = JsonParser.parseString(Files.readString(file)).asJsonArray.first().asJsonObject.getAsJsonObject("settings")
+        assertFalse(t.has("Done Warning"))
+        assertEquals(12, t.getAsJsonObject("Done Warning HUD")["x"].asInt)
+    }
+
     private fun migrateAds(adsSettings: String): com.google.gson.JsonObject {
         val core = Files.createTempDirectory("odin")
         Files.createDirectories(core.resolve("addons"))
