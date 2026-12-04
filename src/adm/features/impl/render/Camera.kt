@@ -6,6 +6,7 @@ import com.adm.clickgui.settings.impl.KeybindSetting
 import com.adm.clickgui.settings.impl.KeybindSetting.Companion.isDown
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -21,8 +22,9 @@ object Camera : Module(
 ) {
     private val noFrontCamera by BooleanSetting("No Front Camera", true, desc = "Skips the front-facing third person view.")
     private val offset by NumberSetting("Offset", 0.0, -1.0..1.0, 0.05, desc = "First person camera, in blocks: + forward, - back.")
-    private val instantSneak by BooleanSetting("Instant Sneak", false, desc = "The camera snaps to sneak height instead of sliding.")
-    private val legacySneak by BooleanSetting("Legacy Sneak Height", false, desc = "Sneaking lowers the camera only to 1.8's height.").withDependency { instantSneak }
+    private var instantSneak by BooleanSetting("Instant Sneak", false, desc = "The camera snaps to sneak height instead of sliding.")
+    private var fastSneak by BooleanSetting("Fast Sneak", false, desc = "The camera slides to sneak height in one tick. Turns Instant Sneak off.")
+    private val legacySneak by BooleanSetting("Legacy Sneak Height", false, desc = "Sneaking lowers the camera only to 1.8's height.").withDependency { instantSneak || fastSneak }
     private val noHurtCamera by BooleanSetting("No Hurt Camera", false, desc = "No camera shake when you take damage.")
     private val fixRidingCamera by BooleanSetting("Fix Riding Camera", false, desc = "The camera no longer lags behind while riding (MC-259512).")
     private val ridingInputFix by BooleanSetting("Riding Input Delay Fix", false, desc = "No mouse input delay while riding (MC-206540).")
@@ -34,6 +36,7 @@ object Camera : Module(
     private val scrollZoom by BooleanSetting("Scroll To Zoom", true, desc = "While zoomed, the scroll wheel zooms further in and out instead of changing slots.").withDependency { zoom }
     private val cinematicZoom by BooleanSetting("Cinematic Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
 
+    private var wasFast = false
     private var zooming = false
     private var smoothBefore = false
 
@@ -41,6 +44,12 @@ object Camera : Module(
     private const val POSE_ID = 6
 
     init {
+        // The one turned on last stays on.
+        SubscribeWhile.watch {
+            if (instantSneak && fastSneak) { if (wasFast) fastSneak = false else instantSneak = false }
+            wasFast = fastSneak
+        }
+
         on<TickEvent.End> {
             val now = enabled && zoom && mc.gui.screen() == null && zoomKey.isDown()
             if (now != zooming) {
@@ -83,6 +92,7 @@ object Camera : Module(
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak
+    @JvmStatic fun fastSneak() = enabled && fastSneak
     @JvmStatic fun legacySneakHeight() = legacySneak
     @JvmStatic fun noHurtCamera() = enabled && noHurtCamera
     @JvmStatic fun usesLiveRideAngles(viewer: Entity) = enabled && fixRidingCamera && viewer.isPassenger && viewer === mc.player

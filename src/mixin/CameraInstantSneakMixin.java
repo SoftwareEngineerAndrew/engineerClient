@@ -18,8 +18,9 @@ public class CameraInstantSneakMixin {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void ec$instantSneak(CallbackInfo ci) {
-        if (entity == null || !com.adm.features.impl.render.Camera.instantSneak()) return;
+        boolean instant = com.adm.features.impl.render.Camera.instantSneak();
+        if (entity == null || !instant && !com.adm.features.impl.render.Camera.fastSneak()) return;
         eyeHeight = com.adm.features.impl.render.Camera.legacySneakHeight() && entity.getPose() == Pose.CROUCHING ? 1.54f : entity.getEyeHeight();
-        eyeHeightOld = eyeHeight;
+        if (instant) eyeHeightOld = eyeHeight;
     }
 }
