@@ -87,7 +87,7 @@ object Etherwarp : Module(
             if (!player.isShiftKeyDown && !cachedIsConduit) return@on
 
             val etherPos = (
-                if (useServerPosition) castEther(Vec3(player.xLast, player.yLast, player.zLast), distance, false, true, player.lastSentInput.shift(), Vec3.directionFromRotation(player.xRotLast, player.yRotLast))
+                if (useServerPosition) castEther(com.engineerclient.misc.Zpew.cameraPos() ?: Vec3(player.xLast, player.yLast, player.zLast), distance, false, true, player.lastSentInput.shift(), player.lookAngle)
                 else getEtherPos(player.position(), distance, etherWarp = true)
             ).also { etherPos = it }
             if (!etherPos.succeeded && !renderFail) return@on
@@ -134,7 +134,7 @@ object Etherwarp : Module(
         distance: Double,
         returnEnd: Boolean = false,
         etherWarp: Boolean = false,
-        sneaking: Boolean = mc.player?.isCrouching == true
+        sneaking: Boolean = mc.player?.lastSentInput?.shift() == true
     ): EtherPos = castEther(position, distance, returnEnd, etherWarp, sneaking, mc.player?.lookAngle ?: return EtherPos.NONE)
 
     private fun castEther(position: Vec3?, distance: Double, returnEnd: Boolean, etherWarp: Boolean, sneaking: Boolean, look: Vec3): EtherPos {

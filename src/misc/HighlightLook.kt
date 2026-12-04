@@ -190,6 +190,10 @@ object HighlightLook {
         claimedTags.put(tag.id, kind)
         tagOf[mob.id] = tag.id
         found[mob.id] = mob to kind
+        (tag as? io.github.aeterna.CacheHolder)?.let {
+            it.`aeterna$resident`()?.dirtyName = true
+            it.`aeterna$clearEcHide`()
+        }
     }
 
     /** A mob that unloaded (not one that died: its tag still floats there a moment) gives its tag back. */
@@ -197,6 +201,10 @@ object HighlightLook {
         val tag = tagOf.remove(id) ?: return
         if (mob is LivingEntity && mob.isDeadOrDying) return
         claimedTags.remove(tag)
+        (mc.level?.getEntity(tag) as? io.github.aeterna.CacheHolder)?.let {
+            it.`aeterna$resident`()?.dirtyName = true
+            it.`aeterna$clearEcHide`()
+        }
     }
 
     private fun match() {
@@ -285,6 +293,8 @@ object HighlightLook {
         return colours[kind.ordinal].on.value
     }
 
+    @JvmStatic fun isMobHighlightEnabled(): Boolean = mobHighlight.value
+    @JvmStatic fun tagsModeOrdinal(): Int = tags.value.ordinal
     @JvmStatic fun hidesTag(entity: Entity): Boolean = tags.value == Tags.HIDDEN && boxedTag(entity)
 
     // The health is the tag's last word: "✯ Zombie Lord 1.2M❤".

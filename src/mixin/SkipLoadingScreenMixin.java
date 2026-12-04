@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SkipLoadingScreenMixin {
     @Inject(method = "startWaitingForNewLevel", at = @At("TAIL"))
     private void ec$skipLoadingScreen(LocalPlayer player, ClientLevel level, LevelLoadingScreen.Reason reason, CallbackInfo ci) {
-        if (!Visibility.INSTANCE.skipsLoadingScreen()) return;
+        if (!Visibility.closesLoadingScreenEarly()) return;
         if (Minecraft.getInstance().gui.screen() instanceof LevelLoadingScreen screen) screen.onClose();
     }
 }

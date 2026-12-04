@@ -112,12 +112,20 @@ object LcmStyle {
             if (example) drawMap(g, exampleRooms, exampleDoors, emptyList(), true)
             else {
                 drawMap(g, DungeonScan.rooms, DungeonScan.doors.values, DungeonScan.pathHints, false)
-                if (!DungeonUtils.inBoss) drawPlayers(g)
+                if (!DungeonUtils.inBoss) {
+                    if (io.github.aeterna.gui.RetainedHudCache.capturingLayer() == io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS) {
+                        com.engineerclient.hud.EngineerHudCache.recordLiveMapPlayersPose(g.pose(), lcmStyle = true)
+                    } else {
+                        drawPlayers(g)
+                    }
+                }
             }
         } catch (t: Throwable) {
             // ADM fills its rooms in from map packets as they come: a read mid-change just draws the next frame.
             // This frame is half drawn either way, so ADM only takes over from the next one.
-            if (t !is ConcurrentModificationException) {
+            if (t is ConcurrentModificationException) {
+                io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
+            } else {
                 failed = true
                 EngineerClient.logger.error("[ec] LCM Style failed, ADM draws the map", t)
             }
@@ -504,6 +512,8 @@ object LcmStyle {
             g.pose().popMatrix()
         }
     }
+
+    internal fun drawPlayersLive(g: GuiGraphicsExtractor) = drawPlayers(g)
 
     private fun drawPlayers(g: GuiGraphicsExtractor) {
         val self = mc.player ?: return

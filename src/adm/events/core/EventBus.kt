@@ -3,6 +3,7 @@ package com.adm.events.core
 import com.adm.events.PacketEvent
 import com.adm.utils.logError
 import net.minecraft.network.protocol.Packet
+import net.minecraft.util.profiling.InactiveProfiler
 import net.minecraft.util.profiling.Profiler
 import java.util.concurrent.ConcurrentHashMap
 
@@ -160,6 +161,30 @@ object EventBus {
             return object : Invoker {
                 override fun invoke(event: Event) {
                     val profiler = Profiler.get()
+                    if (profiler === InactiveProfiler.INSTANCE) {
+                        val cancellable = event as? CancellableEvent
+                        if (cancellable == null) {
+                            for (i in listeners.indices) {
+                                val listener = listeners[i]
+                                try {
+                                    listener.handler(event)
+                                } catch (t: Throwable) {
+                                    listener.failed(t, event)
+                                }
+                            }
+                        } else {
+                            for (i in listeners.indices) {
+                                val listener = listeners[i]
+                                if (listener.checkCancelled && cancellable.isCancelled) continue
+                                try {
+                                    listener.handler(event)
+                                } catch (t: Throwable) {
+                                    listener.failed(t, event)
+                                }
+                            }
+                        }
+                        return
+                    }
                     profiler.push(profilerName)
                     try {
                         for (listener in listeners) {

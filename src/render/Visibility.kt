@@ -84,7 +84,7 @@ object Visibility : Module(
     private val noVignette by BooleanSetting("No Vignette", false, desc = "No dark screen edges.").withDependency { screenDropdown }
     private val noWaterOverlay by BooleanSetting("No Water Overlay", false, desc = "No underwater screen texture.").withDependency { screenDropdown }
     private val noSuffocationOverlay by BooleanSetting("No Suffocation Overlay", false, desc = "No block texture when your head is inside a block.").withDependency { screenDropdown }
-    private val hidePotionHud by BooleanSetting("Hide Potion Effect HUD", false, desc = "Hides the effect icons at the top right and effect swirl particles.").withDependency { screenDropdown }
+    private val hidePotionHud by BooleanSetting("Hide Potion Effect HUD", true, desc = "Hides the effect icons at the top right and effect swirl particles.").withDependency { screenDropdown }
     private val hideInventoryEffects by BooleanSetting("Hide Inventory Effects", false, desc = "Hides the potion effects in your inventory screen.").withDependency { screenDropdown }
     private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; lava, water, blindness and darkness fog stay.").withDependency { screenDropdown }
     private val fullbright by BooleanSetting("Fullbright", false, desc = "Everything fully lit.").withDependency { screenDropdown }
@@ -116,6 +116,11 @@ object Visibility : Module(
     private val hideItemNames by BooleanSetting("Hide Item Names", false, desc = "No item name above the hotbar when you switch items.").withDependency { screenDropdown }
     private val itemNameHud by HUD("Item Name HUD", "Moves the name shown when you switch items. Off: it stays above the hotbar.", true, 380, 400, 1f) { example ->
         drawItemName(this, example)
+    }.withStateHash {
+        if (hideItemNames) return@withStateHash 0L
+        val hudAcc = mc.gui.hud as io.github.aeterna.mixin.HudStateAccessor
+        val timer = hudAcc.`aeterna$toolHighlightTimer`()
+        if (timer <= 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(timer.toLong(), System.identityHashCode(hudAcc.`aeterna$lastToolHighlight`()))
     }.withDependency { screenDropdown && !hideItemNames }
     private val hideActionBar by BooleanSetting("Hide Action Bar", false, desc = "Hides the whole action bar above the hotbar.").withDependency { screenDropdown }
     private val noDropAnimation by BooleanSetting("No Drop Animation", false, desc = "In dungeons, a rejected drop leaves the held item raised.").withDependency { screenDropdown }
@@ -126,27 +131,27 @@ object Visibility : Module(
 
     private val cleanupDropdown by DropdownSetting("Cleanup", desc = "Particles, entities and players that clutter the screen.")
     private val hideAllParticles by BooleanSetting("Hide All Particles", false, desc = "No particles at all.").withDependency { cleanupDropdown }
-    private val hideBlockBreak by BooleanSetting("Hide Block Break Particles", false, desc = "No block crack and break particles.").withDependency { cleanupDropdown }
-    private val hideSmoke by BooleanSetting("Hide Smoke Particles", false, desc = "No smoke particles.").withDependency { cleanupDropdown }
-    private val disableExplosion by BooleanSetting("Hide Explosion Particles", false, desc = "No explosion particles.").withDependency { cleanupDropdown }
+    private val hideBlockBreak by BooleanSetting("Hide Block Break Particles", true, desc = "No block crack and break particles.").withDependency { cleanupDropdown }
+    private val hideSmoke by BooleanSetting("Hide Smoke Particles", true, desc = "No smoke particles.").withDependency { cleanupDropdown }
+    private val disableExplosion by BooleanSetting("Hide Explosion Particles", true, desc = "No explosion particles.").withDependency { cleanupDropdown }
     private val hypeOnly by BooleanSetting("Only Hyperion Explosions", false, desc = "Only Hyperion's Implosion is hidden.").withDependency { cleanupDropdown && disableExplosion }
     private val hideEntityFire by BooleanSetting("Hide Entity Fire", true, desc = "No fire drawn on burning entities.").withDependency { cleanupDropdown }
     private val hideHurt by BooleanSetting("Hide Hurt Flash", false, desc = "Mobs don't flash red when hit.").withDependency { cleanupDropdown }
     private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }
     private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
     private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }
-    private val hideLightning by BooleanSetting("Hide Lightning", true, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }
+    private val hideLightning by BooleanSetting("Hide Lightning", false, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }
     private val hideExperienceOrbs by BooleanSetting("Hide Experience Orbs", true, desc = "No experience orbs.").withDependency { cleanupDropdown }
-    private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", false, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }
-    private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", false, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }
-    private val hideZeroHpTags by BooleanSetting("Hide 0 HP Name Tags", false, desc = "No name tags of mobs at 0 health.").withDependency { cleanupDropdown }
+    private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", true, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }
+    private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", true, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }
+    private val hideZeroHpTags by BooleanSetting("Hide 0 HP Name Tags", true, desc = "No name tags of mobs at 0 health.").withDependency { cleanupDropdown }
     private val hideDeathAnimation by BooleanSetting("Hide Death Animation", true, desc = "Hides mobs that are dying.").withDependency { cleanupDropdown }
-    private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", false, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }
+    private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", true, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }
     private val hideArcherBoneMeal by BooleanSetting("Hide Archer Passive", true, desc = "Hides the archer passive's floating bone meal.").withDependency { cleanupDropdown }
     private val hideFairy by BooleanSetting("Hide Healer Fairy", true, desc = "Hides the healer fairy held by some mobs.").withDependency { cleanupDropdown }
     private val hideWeaver by BooleanSetting("Hide Soul Weaver", true, desc = "Hides the soul weaver helmet worn by some mobs.").withDependency { cleanupDropdown }
     private val hideTentacle by BooleanSetting("Hide Tentacle Head", true, desc = "Hides the tentacle head worn by some mobs.").withDependency { cleanupDropdown }
-    private val hideBoneShield by BooleanSetting("Hide Skeleton Helmet Bones", false, desc = "Hides the bones circling a Skeleton's Helmet wearer.").withDependency { cleanupDropdown }
+    private val hideBoneShield by BooleanSetting("Hide Skeleton Helmet Bones", true, desc = "Hides the bones circling a Skeleton's Helmet wearer.").withDependency { cleanupDropdown }
     private var hidePlayers by BooleanSetting("Hide Players", false, desc = "Hides players near you.").withDependency { cleanupDropdown }
     private val playersOnlyInDungeons by BooleanSetting("Hide Players Only In Dungeons", false, desc = "Players are only hidden in dungeons.").withDependency { cleanupDropdown && hidePlayers }
     private val hideAllPlayers by BooleanSetting("Hide All Players", false, desc = "Hides players at any distance.").withDependency { cleanupDropdown && hidePlayers }
@@ -171,7 +176,8 @@ object Visibility : Module(
 
     private val menusDropdown by DropdownSetting("Menus", desc = "Title, Esc, loading and container screens.")
     private val cleanMenus by BooleanSetting("Clean Menus", true, desc = "Fewer buttons on the title and Esc screens, and a Mods button.").withDependency { menusDropdown }
-    private val skipLoadingScreen by BooleanSetting("Clean Loading Screen", true, desc = "No \"Loading terrain\" screen: the world shows as it loads.").withDependency { menusDropdown }
+    private val skipLoadingScreen by BooleanSetting("Clean Loading Screen", true, desc = "Hides the \"Loading terrain\" screen visually so the world shows as it loads, while keeping vanilla movement and packet timing.").withDependency { menusDropdown }
+    private val earlyMoveLoading by BooleanSetting("Allow Early Movement", false, desc = "Closes the loading screen early so you can move before vanilla finishes loading.").withDependency { menusDropdown && skipLoadingScreen }
     private val hideRecipeBook by BooleanSetting("Hide Recipe Book", false, desc = "No recipe book in the inventory and crafting screens.").withDependency { menusDropdown }
     private val noContainerBackground by BooleanSetting("Remove Container Background", false, desc = "No dark tint behind open containers.").withDependency { menusDropdown }
     private val hideCraftingText by BooleanSetting("Hide Crafting Text", false, desc = "No \"Crafting\" label in your inventory.").withDependency { menusDropdown }
@@ -181,6 +187,18 @@ object Visibility : Module(
     private val scoreboardDropdown by DropdownSetting("Scoreboard", desc = "Position, colors, lines and server id.")
     internal val scoreboardHud by HUD("Scoreboard HUD", "Moves and scales the scoreboard. Off: it stays where the game puts it.", true, 400, 100, 1f) { example ->
         ScoreboardNametags.hud(this, example)
+    }.withStateHash {
+        var h = 0x517CC1B727220A95L
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.version)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.settingsMask())
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (com.engineerclient.misc.ScoreboardLines.hideAll) 1 else 0)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (ScoreboardNametags.moving) 1 else 0)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, sidebarBack(0, false))
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, sidebarBack(0, true))
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (sidebarShadow(false)) 1 else 0)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, ScoreboardNametags.sidebarFill(0))
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, System.identityHashCode(ScoreboardNametags.resolveObjective()))
+        h
     }.withDependency { scoreboardDropdown }
     internal val customOpacity by BooleanSetting("Custom Opacity", false, desc = "Uses your own scoreboard background opacity.").withDependency { scoreboardDropdown }
     internal val opacity by NumberSetting("Background Opacity", 30, 0..100, 5, desc = "Opacity of the scoreboard background.", unit = "%").withDependency { scoreboardDropdown && customOpacity }
@@ -341,7 +359,7 @@ object Visibility : Module(
             }
             val head = slot == EquipmentSlot.HEAD
             val wanted = if (head) hideWeaver || hideTentacle else slot == EquipmentSlot.MAINHAND && hideFairy
-            if (!wanted || !DungeonUtils.inDungeons || stack.isEmpty) return@on
+            if (!wanted || !DungeonUtils.inDungeons || stack.item != Items.PLAYER_HEAD) return@on
             val texture = stack.texture ?: return@on
             val hidden = if (head) hideWeaver && texture == SOUL_WEAVER_TEXTURE || hideTentacle && texture == TENTACLE_TEXTURE
                 else texture == HEALER_FAIRY_TEXTURE
@@ -361,15 +379,19 @@ object Visibility : Module(
 
     private val ZERO_HP = Regex("""\s0(?:/\S+)?❤$""")
     private val ORB_TAG = Regex("""^(?:DAMAGE|DEFENSE|ABILITY DAMAGE) \d+s$""")
-    private const val TAG_DAMAGE = 1
-    private const val TAG_ZERO_HP = 2
-    private const val TAG_ORB = 4
+    private const val TAG_DAMAGE_CRIT = 1
+    private const val TAG_DAMAGE_NON_CRIT = 2
+    private const val TAG_DAMAGE = TAG_DAMAGE_CRIT or TAG_DAMAGE_NON_CRIT
+    private const val TAG_ZERO_HP = 4
+    private const val TAG_ORB = 8
 
     private val tagKinds = com.adm.utils.NameMemo { name ->
         val raw = name.string
+        if ('❤' !in raw && DAMAGE.matches(raw)) {
+            return@NameMemo if ('✧' in raw) TAG_DAMAGE_CRIT else TAG_DAMAGE_NON_CRIT
+        }
         val text = ChatFormatting.stripFormatting(raw) ?: ""
         when {
-            '❤' !in raw && DAMAGE.matches(raw) -> TAG_DAMAGE
             ZERO_HP.containsMatchIn(text) -> TAG_ZERO_HP
             ORB_TAG.matches(text) -> TAG_ORB
             else -> 0
@@ -407,26 +429,32 @@ object Visibility : Module(
     }
 
     @JvmStatic fun hidesDamageNumber(entity: Entity): Boolean {
-        if (!enabled || entity !is ArmorStand) return false
-        if (orbs.isNotEmpty() && hideHealerOrbs && orbIds.contains(entity.id)) return true
-        val mask = (if (hideDamageNumbers && hidesDamageHere()) TAG_DAMAGE else 0) or (if (hideZeroHpTags) TAG_ZERO_HP else 0) or (if (hideHealerOrbs) TAG_ORB else 0)
+        if ((flags and TAG_HIDE_ANY) == 0 && !(on(HIDE_HEALER_ORBS) && orbs.isNotEmpty())) return false
+        if (entity !is ArmorStand) return false
+        if (on(HIDE_HEALER_ORBS) && orbs.isNotEmpty() && orbIds.contains(entity.id)) return true
+        var mask = (if (on(HIDE_ZERO_HP)) TAG_ZERO_HP else 0) or (if (on(HIDE_HEALER_ORBS)) TAG_ORB else 0)
+        if (on(HIDE_DAMAGE_NUMS) && hidesDamageHereCached()) {
+            mask = mask or when (damageWhichCached) {
+                DamageHide.ALL -> TAG_DAMAGE
+                DamageHide.CRITS -> TAG_DAMAGE_CRIT
+                DamageHide.NON_CRITS -> TAG_DAMAGE_NON_CRIT
+            }
+        }
         if (mask == 0 || !entity.isInvisible) return false
         val name = entity.customName ?: return false
         val kind = tagKinds[entity, name] and mask
         if (kind == TAG_ORB) noteOrbTag(entity)
-        if (kind == TAG_DAMAGE) {
-            val damage = damageNames[entity, name] ?: return false
-            return when (hideDamageWhich) {
-                DamageHide.ALL -> true
-                DamageHide.CRITS -> damage.crit
-                DamageHide.NON_CRITS -> !damage.crit
-            }
-        }
         return kind != 0
     }
 
+    private fun hidesDamageHereCached() = when (damageWhereCached) {
+        DamageWhere.EVERYWHERE -> true
+        DamageWhere.CLEAR_ONLY -> DungeonUtils.inClear
+        DamageWhere.BOSS_ONLY -> DungeonUtils.inBoss
+    }
+
     @JvmStatic fun damageName(entity: Entity, shown: Component): Component {
-        if (!compactDamage || !enabled || entity !is net.minecraft.world.entity.decoration.ArmorStand || !entity.isInvisible) return shown
+        if ((extraFlags and COMPACT_DAMAGE) == 0 || entity !is net.minecraft.world.entity.decoration.ArmorStand || !entity.isInvisible) return shown
         val name = entity.customName ?: return shown
         return damageNames[entity, name]?.compact ?: shown
     }
@@ -624,8 +652,22 @@ object Visibility : Module(
         else -> sidebarBodyColor.rgba
     }
 
-    fun hidesParticle(particle: Particle): Boolean = enabled &&
-        (hideAllParticles || hideBlockBreak && particle is TerrainParticle || hideSmoke && particle is SmokeParticle)
+    fun hidesParticle(particle: Particle): Boolean =
+        (flags and PARTICLE_HIDE_ANY) != 0 &&
+            (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle)
+
+    /** Pre-construction particle filter: skips creating Particle instances before Sprite/physics allocation. */
+    @JvmStatic
+    fun hidesParticleOptions(options: net.minecraft.core.particles.ParticleOptions): Boolean {
+        if ((flags and PARTICLE_HIDE_ANY) == 0) return false
+        if (on(ALL_PARTICLES)) return true
+        val type = options.type
+        if (on(BLOCK_BREAK_PARTICLES) && (type === ParticleTypes.BLOCK || type === ParticleTypes.BLOCK_CRUMBLE)) return true
+        if (on(SMOKE_PARTICLES) && (type === ParticleTypes.SMOKE || type === ParticleTypes.LARGE_SMOKE ||
+                type === ParticleTypes.CAMPFIRE_COSY_SMOKE || type === ParticleTypes.CAMPFIRE_SIGNAL_SMOKE || type === ParticleTypes.WHITE_SMOKE)
+        ) return true
+        return false
+    }
 
     fun hidesEntityFire() = on(ENTITY_FIRE)
 
@@ -637,9 +679,9 @@ object Visibility : Module(
 
     fun hidesDeathAnimation() = on(DEATH_ANIMATION)
 
-    fun hidesDyingArmorStands() = enabled && hideDyingMobsArmorStand
+    fun hidesDyingArmorStands() = on(HIDE_DYING_STANDS)
 
-    fun hidesPlayers() = enabled && hidePlayers
+    fun hidesPlayers() = on(HIDE_PLAYERS)
 
     // The P3 Sim button: with the module off it hides the bots on its own instead of turning on every other tweak.
     private var simHidePlayers = false
@@ -655,7 +697,7 @@ object Visibility : Module(
     }
 
     fun withinHideRange(entity: Entity): Boolean {
-        if (hideAllPlayers) return true
+        if (hideAllPlayersCached) return true
         val r = playerDistance * playerDistance
         if (entity.distanceToSqr(mc.player ?: return false) <= r) return true
         // the view can be away from you (Legit Zpew, a leap on its way, third person): near it counts too
@@ -663,8 +705,8 @@ object Visibility : Module(
     }
 
     fun shouldRenderPlayer(entity: Entity): Boolean =
-        !hidesPlayers() || entity !is Player || entity.uuid.version() != 4 || entity == mc.player ||
-            playersOnlyInDungeons && !DungeonUtils.inDungeons || !withinHideRange(entity)
+        !hidesPlayers() || entity !is Player || entity.uuid.version() != 4 || entity === mc.player ||
+            playersOnlyDungeonsCached && !DungeonUtils.inDungeons || !withinHideRange(entity)
 
     fun chatLimit(vanilla: Int): Int = if (enabled && removeLimit) maxMessages else vanilla
 
@@ -734,7 +776,9 @@ object Visibility : Module(
 
     @JvmStatic fun drawsTabFace(skin: Identifier): Boolean = !enabled || !removeHeads || skin.path != FILLER_FACE
 
-    fun skipsLoadingScreen(): Boolean = enabled && skipLoadingScreen
+    @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
+
+    @JvmStatic fun closesLoadingScreenEarly(): Boolean = enabled && skipLoadingScreen && earlyMoveLoading
 
     fun cleansMenus(): Boolean = enabled && cleanMenus
 
@@ -788,16 +832,22 @@ object Visibility : Module(
 
     @JvmStatic fun hidesCraftingText(): Boolean = enabled && hideCraftingText
 
+    @JvmStatic fun hidesActionBar(): Boolean = (extraFlags and EXTRA_ACTION_BAR) != 0
+
+    @JvmStatic fun hidesPotionHud(): Boolean = on(EFFECT_HUD)
+
     // Hypixel's mobs and NPCs are players too, with version 2 UUIDs; only real ones lose their armor.
     @JvmStatic fun hidesArmor(entity: Entity): Boolean {
-        if (!enabled) return false
-        val mode = hideArmor
+        val mode = armorHideModeCached
         if (mode == ArmorHide.OFF) return false
         if (entity === mc.player) return mode == ArmorHide.YOU || mode == ArmorHide.ALL
         return (mode == ArmorHide.OTHERS || mode == ArmorHide.ALL) && entity is net.minecraft.world.entity.player.Player && entity.uuid.version() == 4
     }
 
-    fun hidesSheep(): Boolean = enabled && hideSheep && DungeonUtils.inDungeons
+    @JvmStatic fun hasAnyTagHideActive(): Boolean = (flags and TAG_HIDE_ANY) != 0
+    @JvmStatic fun compactsDamage(): Boolean = (extraFlags and COMPACT_DAMAGE) != 0
+    @JvmStatic fun armorHideOrdinal(): Int = armorHideModeCached.ordinal
+    @JvmStatic fun hidesSheep(): Boolean = on(HIDE_SHEEP) && DungeonUtils.inDungeons
 
     fun hidesDropAnimation(): Boolean = enabled && noDropAnimation
 
@@ -864,9 +914,29 @@ object Visibility : Module(
     private const val JUNK = 1 shl 20
     private const val BOOKS = 1 shl 21
     private const val HURT = 1 shl 22
+    private const val ALL_PARTICLES = 1 shl 23
+    private const val BLOCK_BREAK_PARTICLES = 1 shl 24
+    private const val SMOKE_PARTICLES = 1 shl 25
+    private const val HIDE_PLAYERS = 1 shl 26
+    private const val HIDE_DYING_STANDS = 1 shl 27
+    private const val HIDE_SHEEP = 1 shl 28
+    private const val HIDE_DAMAGE_NUMS = 1 shl 29
+    private const val HIDE_ZERO_HP = 1 shl 30
+    private const val HIDE_HEALER_ORBS = 1 shl 31
+    private const val PARTICLE_HIDE_ANY = ALL_PARTICLES or BLOCK_BREAK_PARTICLES or SMOKE_PARTICLES
+    private const val TAG_HIDE_ANY = HIDE_DAMAGE_NUMS or HIDE_ZERO_HP or HIDE_HEALER_ORBS
     private const val JUNK_IGNORE = "ENDER_PEARL,SUPERBOOM_TNT,INFINITE_SUPERBOOM_TNT,SPIRIT_LEAP,INFINITE_SPIRIT_LEAP,DECOY,INFLATABLE_JERRY,DUNGEON_TRAP,ARROW_SWAPPER"
 
+    private const val COMPACT_DAMAGE = 1 shl 0
+    private const val EXTRA_ACTION_BAR = 1 shl 1
+
     private var flags = 0
+    private var extraFlags = 0
+    private var armorHideModeCached = ArmorHide.OFF
+    private var damageWhichCached = DamageHide.ALL
+    private var damageWhereCached = DamageWhere.EVERYWHERE
+    private var playersOnlyDungeonsCached = false
+    private var hideAllPlayersCached = false
 
     private fun on(flag: Int) = flags and flag != 0
 
@@ -874,15 +944,34 @@ object Visibility : Module(
 
     init {
         SubscribeWhile.watch {
-            flags = if (!enabled) 0 else
-                flag(noVignette, VIGNETTE) or flag(hidePortalOverlay, PORTAL) or flag(lavaAsWater, LAVA) or
-                flag(noWaterOverlay, WATER) or flag(noSuffocationOverlay, IN_WALL) or flag(hidePotionHud, EFFECT_HUD) or
-                flag(hideInventoryEffects, INVENTORY_EFFECTS) or flag(noFog, FOG) or flag(noBlindness, BLINDNESS) or
-                flag(noNausea, NAUSEA) or flag(fullbright, FULLBRIGHT) or flag(noTextShadow, TEXT_SHADOW) or
-                flag(timeChanger, TIME) or flag(hideEntityFire, ENTITY_FIRE) or flag(disableGlowing, GLOWING) or
-                flag(disableFireOverlay, FIRE_OVERLAY) or flag(hideDeathAnimation, DEATH_ANIMATION) or
-                flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY) or
-                flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS) or flag(hideHurt, HURT)
+            if (!enabled) {
+                flags = 0
+                extraFlags = 0
+                armorHideModeCached = ArmorHide.OFF
+                playersOnlyDungeonsCached = false
+                hideAllPlayersCached = false
+            } else {
+                flags =
+                    flag(noVignette, VIGNETTE) or flag(hidePortalOverlay, PORTAL) or flag(lavaAsWater, LAVA) or
+                    flag(noWaterOverlay, WATER) or flag(noSuffocationOverlay, IN_WALL) or flag(hidePotionHud, EFFECT_HUD) or
+                    flag(hideInventoryEffects, INVENTORY_EFFECTS) or flag(noFog, FOG) or flag(noBlindness, BLINDNESS) or
+                    flag(noNausea, NAUSEA) or flag(fullbright, FULLBRIGHT) or flag(noTextShadow, TEXT_SHADOW) or
+                    flag(timeChanger, TIME) or flag(hideEntityFire, ENTITY_FIRE) or flag(disableGlowing, GLOWING) or
+                    flag(disableFireOverlay, FIRE_OVERLAY) or flag(hideDeathAnimation, DEATH_ANIMATION) or
+                    flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY) or
+                    flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS) or flag(hideHurt, HURT) or
+                    flag(hideAllParticles, ALL_PARTICLES) or flag(hideBlockBreak, BLOCK_BREAK_PARTICLES) or
+                    flag(hideSmoke, SMOKE_PARTICLES) or flag(hidePlayers, HIDE_PLAYERS) or
+                    flag(hideDyingMobsArmorStand, HIDE_DYING_STANDS) or flag(hideSheep, HIDE_SHEEP) or
+                    flag(hideDamageNumbers, HIDE_DAMAGE_NUMS) or flag(hideZeroHpTags, HIDE_ZERO_HP) or
+                    flag(hideHealerOrbs, HIDE_HEALER_ORBS)
+                extraFlags = flag(compactDamage, COMPACT_DAMAGE) or flag(hideActionBar, EXTRA_ACTION_BAR)
+                armorHideModeCached = hideArmor
+                damageWhichCached = hideDamageWhich
+                damageWhereCached = hideDamageWhere
+                playersOnlyDungeonsCached = playersOnlyInDungeons
+                hideAllPlayersCached = hideAllPlayers
+            }
         }
     }
 }

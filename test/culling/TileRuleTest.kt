@@ -18,7 +18,7 @@ class TileRuleTest {
                 all[i] = link
             }
         }
-        put(join, Link.JOIN); put(door, Link.DOOR); put(unknown, Link.UNKNOWN)
+        put(join, Link.JOIN); put(door, Link.OPEN_DOOR); put(unknown, Link.UNKNOWN)
         return { all[it] }
     }
 
@@ -142,13 +142,13 @@ class TileRuleTest {
         val world = Columns { cx, cz -> (cx to cz) !in blocks }
         assertEquals(Link.GAP, Links.read('E', 1, 2, world))
         blocks += x to z
-        assertEquals(Link.DOOR, Links.read('E', 1, 2, world))
+        assertEquals(Link.OPEN_DOOR, Links.read('E', 1, 2, world))
         // a door unit is 5 wide: still a door
         for (a in 13..17) blocks += Links.cell('E', 1, 2, a)
-        assertEquals(Link.DOOR, Links.read('E', 1, 2, world))
+        assertEquals(Link.OPEN_DOOR, Links.read('E', 1, 2, world))
         // a block or two of a neighbour's trim in the gap, away from the door: still two rooms
         blocks += Links.cell('E', 1, 2, 22); blocks += Links.cell('E', 1, 2, 9)
-        assertEquals(Link.DOOR, Links.read('E', 1, 2, world))
+        assertEquals(Link.OPEN_DOOR, Links.read('E', 1, 2, world))
         // a room's own blocks run across the gap: most of the columns beside the middle hold some
         for (a in listOf(8, 10, 20, 21)) blocks += Links.cell('E', 1, 2, a)
         assertEquals(Link.JOIN, Links.read('E', 1, 2, world))

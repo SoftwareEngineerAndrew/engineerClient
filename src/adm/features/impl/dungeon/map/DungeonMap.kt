@@ -79,6 +79,45 @@ object DungeonMap : Module(
     private val noSize = 0 to 0
 
     private val mapHud by HUD("Dungeon Map", "Displays the dungeon map.", false) { example -> drawHud(this, example) }
+        .withStateHash { staticMapHash() }
+
+    private fun staticMapHash(): Long {
+        if (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss)) return 0L
+        var h = 0x517CC1B727220A95L
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (LcmStyle.active()) 1 else 0)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.padding() ?: -1)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.room())
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.door())
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, roomText.ordinal)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (disablePred) 1 else 0)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, backgroundColor.rgba)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, backgroundOutline.rgba)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, java.lang.Float.floatToRawIntBits(textScaling))
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, DungeonScan.roomSize)
+        try {
+            val rooms = DungeonScan.rooms
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, rooms.size)
+            for (r in rooms) {
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, r.type.ordinal)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, r.checkmark.ordinal)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, r.foundSecrets ?: -1)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, if (r.walkedInto) 1 else 0)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, if (r.mapSeen) 1 else 0)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, r.tiles.size)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, r.name?.hashCode() ?: 0)
+            }
+            val doors = DungeonScan.doors.values
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, doors.size)
+            for (d in doors) {
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, d.type.ordinal)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, d.color.rgba)
+            }
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, DungeonScan.pathHints.size)
+        } catch (_: ConcurrentModificationException) {
+            return System.nanoTime()
+        }
+        return h
+    }
 
     private fun drawHud(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val styled = if (LcmStyle.active()) LcmStyle.render(g, example) else MapSizes.renderHud(g, example)
@@ -96,7 +135,13 @@ object DungeonMap : Module(
             pose.translate(DungeonScan.startX.toFloat(), DungeonScan.startY.toFloat())
             pose.scale(DungeonScan.roomSize / 16f)
             g.renderMap(DungeonScan.rooms, DungeonScan.doors.values, DungeonScan.pathHints)
-            if (!DungeonUtils.inBoss) g.renderPlayers()
+            if (!DungeonUtils.inBoss) {
+                if (io.github.aeterna.gui.RetainedHudCache.capturingLayer() == io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS) {
+                    com.engineerclient.hud.EngineerHudCache.recordLiveMapPlayersPose(g.pose(), lcmStyle = false)
+                } else {
+                    g.renderPlayers()
+                }
+            }
         }
         pose.popMatrix()
         return fullSize

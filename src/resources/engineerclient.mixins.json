@@ -158,7 +158,12 @@
     "CraftingTextMixin",
     "PingMenusPacketMixin",
     "PingMenusClickMixin",
-    "PingMenusCloseMixin"
+    "PingMenusCloseMixin",
+    "PingMenusScreenCloseMixin",
+    "LevelLoadingScreenMixin",
+    "TerminalClickGuardMixin",
+    "VanillaChunkCullingMixin",
+    "QuadParticleGroupMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -50,6 +50,8 @@ object ItemHighlight {
     private fun active() = SecretClicked.enabled && on.value
 
     /** True when [item] is boxed instead of drawn. */
+    fun isHideEnabled(): Boolean = active()
+
     fun hides(item: ItemEntity): Boolean = active() && item in boxed
 
     fun wanted(item: ItemEntity): Boolean = DungeonUtils.inClear && secretNamed[item, item.item.hoverName]

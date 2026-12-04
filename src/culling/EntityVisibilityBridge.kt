@@ -1,0 +1,170 @@
+package com.engineerclient.culling
+
+import com.adm.features.impl.boss.LividSolver
+import com.adm.features.impl.dungeon.Highlight
+import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
+import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.misc.HighlightLook
+import com.engineerclient.misc.ItemHighlight
+import com.engineerclient.mixin.ArrowInGroundInvoker
+import com.engineerclient.render.ScoreboardNametags
+import com.engineerclient.render.Visibility
+import com.engineerclient.skyblock.Arrows
+import io.github.aeterna.culling.NameTagVisibility
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.animal.sheep.Sheep
+import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow
+
+/**
+ * Zero-allocation bridge between EngineerClient's visibility rules and Aeterna's fast paths
+ * so hidden damage numbers, 0 HP tags, dying stands, and mob dialogue never leak through
+ * Aeterna's hologram/entity fast paths, while starred mobs and teammates can be preserved.
+ */
+object EntityVisibilityBridge {
+    private const val FLAG_DEATH_ANIM = 1 shl 0
+    private const val FLAG_BLAZE = 1 shl 1
+    private const val FLAG_LIVID = 1 shl 2
+    private const val FLAG_HIGHLIGHT_TAG = 1 shl 3
+    private const val FLAG_DIALOGUE = 1 shl 4
+    private const val FLAG_DAMAGE_TAG = 1 shl 5
+    private const val FLAG_HIDE_PLAYERS = 1 shl 6
+    private const val FLAG_DYING_STAND = 1 shl 7
+    private const val FLAG_SHEEP = 1 shl 8
+    private const val FLAG_ARROWS = 1 shl 9
+    private const val FLAG_ITEM_HIDE = 1 shl 10
+
+    @JvmField var activeHideMask = 0
+    @JvmField var disableGlowingCached = false
+    @JvmField var hideEntityFireCached = false
+    @JvmField var visualHashCached = 0
+    private var lastSettingsTick = Long.MIN_VALUE
+
+    @JvmStatic
+    fun beginFrame(level: ClientLevel?, player: Entity?, cameraEntity: Entity?) {
+        beginFrame(level, player, cameraEntity, -1L, true)
+    }
+
+    @JvmStatic
+    fun beginFrame(level: ClientLevel?, player: Entity?, cameraEntity: Entity?, tick: Long, guiOpen: Boolean) {
+        if (tick >= 0L && tick == lastSettingsTick && !guiOpen && lastSettingsTick != Long.MIN_VALUE) {
+            return
+        }
+        lastSettingsTick = tick
+
+        val inDungeons = DungeonUtils.inDungeons
+        val inClear = DungeonUtils.inClear
+        val inBoss = DungeonUtils.inBoss
+
+        var mask = 0
+        if (Visibility.hidesDeathAnimation()) mask = mask or FLAG_DEATH_ANIM
+        if (inClear && PuzzleSolvers.enabled) mask = mask or FLAG_BLAZE
+        if (inBoss && LividSolver.enabled) mask = mask or FLAG_LIVID
+        if (Highlight.enabled) mask = mask or FLAG_HIGHLIGHT_TAG
+        if (inDungeons && Visibility.enabled && Visibility.hideMobDialogue) mask = mask or FLAG_DIALOGUE
+        if (Visibility.hasAnyTagHideActive()) mask = mask or FLAG_DAMAGE_TAG
+        if (Visibility.hidesPlayers()) mask = mask or FLAG_HIDE_PLAYERS
+        if (Visibility.hidesDyingArmorStands()) mask = mask or FLAG_DYING_STAND
+        if (Visibility.hidesSheep()) mask = mask or FLAG_SHEEP
+        if (Arrows.hidesGroundedArrows() || Arrows.hidesOwnArrowsEnabled()) mask = mask or FLAG_ARROWS
+        if (ItemHighlight.isHideEnabled()) mask = mask or FLAG_ITEM_HIDE
+        activeHideMask = mask
+
+        val disGlow = Visibility.disablesGlowing()
+        val hideFire = Visibility.hidesEntityFire()
+        disableGlowingCached = disGlow
+        hideEntityFireCached = hideFire
+
+        var vh = 17
+        vh = 31 * vh + mask
+        vh = 31 * vh + (if (Visibility.compactsDamage()) 1 else 0)
+        vh = 31 * vh + (if (hideFire) 1 else 0)
+        vh = 31 * vh + (if (disGlow) 1 else 0)
+        vh = 31 * vh + (if (Visibility.fullbright()) 1 else 0)
+        vh = 31 * vh + (if (Visibility.hidesHurt()) 1 else 0)
+        vh = 31 * vh + Visibility.armorHideOrdinal()
+        vh = 31 * vh + (if (Visibility.noTextShadow()) 1 else 0)
+        vh = 31 * vh + (if (Visibility.hidesSheep()) 1 else 0)
+        vh = 31 * vh + (if (ScoreboardNametags.tagBackdrop()) 1 else 0)
+        vh = 31 * vh + (if (ScoreboardNametags.tagShadow()) 1 else 0)
+        vh = 31 * vh + (if (ScoreboardNametags.namesOn()) 1 else 0)
+        vh = 31 * vh + (if (Visibility.enabled && Visibility.hideDinnerbone) 1 else 0)
+        vh = 31 * vh + (if (Highlight.enabled) 1 else 0)
+        vh = 31 * vh + (if (Highlight.hidesNonStarred()) 1 else 0)
+        vh = 31 * vh + (if (HighlightLook.isMobHighlightEnabled()) 1 else 0)
+        vh = 31 * vh + HighlightLook.tagsModeOrdinal()
+        vh = 31 * vh + ScoreboardNametags.fakeName.hashCode()
+        if (vh == 0) vh = 1
+        visualHashCached = vh
+    }
+
+    @JvmStatic fun isDisableGlowing(): Boolean = disableGlowingCached
+    @JvmStatic fun isHideEntityFire(): Boolean = hideEntityFireCached
+    @JvmStatic fun isHidePlayersActive(): Boolean = (activeHideMask and FLAG_HIDE_PLAYERS) != 0
+    @JvmStatic fun visualConfigHash(): Int = visualHashCached
+
+    @JvmStatic
+    fun shouldHideByEngineerClient(entity: Entity): Boolean {
+        val mask = activeHideMask
+        if (mask == 0) return false
+
+        if (entity is ArmorStand) {
+            if ((mask and FLAG_HIGHLIGHT_TAG) != 0 && Highlight.hidesTag(entity)) return true
+            if ((mask and FLAG_DIALOGUE) != 0 && ScoreboardNametags.hidesMobDialogue(entity)) return true
+            if ((mask and FLAG_DAMAGE_TAG) != 0 && Visibility.hidesDamageNumber(entity)) return true
+            if ((mask and FLAG_BLAZE) != 0 && PuzzleSolvers.shouldHideBlaze(entity)) return true
+            if ((mask and FLAG_DYING_STAND) != 0 && entity.isInvisible && entity.hasCustomName()) {
+                val owner = entity.level().getEntity(entity.id - 1)
+                if (owner is LivingEntity && owner.isDeadOrDying) return true
+            }
+            return false
+        }
+
+        if (entity is Player) {
+            if ((mask and FLAG_HIDE_PLAYERS) != 0 && !Visibility.shouldRenderPlayer(entity)) return true
+            if ((mask and FLAG_DEATH_ANIM) != 0 && entity.isDeadOrDying) return true
+            if ((mask and FLAG_LIVID) != 0 && LividSolver.hidesWrong(entity)) return true
+            return false
+        }
+
+        if (entity is LivingEntity) {
+            if (entity is Sheep && (mask and FLAG_SHEEP) != 0) return true
+            if ((mask and FLAG_DEATH_ANIM) != 0 && entity.isDeadOrDying) return true
+            if ((mask and FLAG_BLAZE) != 0 && PuzzleSolvers.shouldHideBlaze(entity)) return true
+            if ((mask and FLAG_LIVID) != 0 && LividSolver.hidesWrong(entity)) return true
+            return false
+        }
+
+        if (entity is AbstractArrow && (mask and FLAG_ARROWS) != 0) {
+            val inGround = (entity as ArrowInGroundInvoker).`ec$isInGround`()
+            return (Arrows.hidesGroundedArrows() && inGround) || Arrows.hidesOwnArrow(entity, inGround)
+        }
+
+        if (entity is ItemEntity && (mask and FLAG_ITEM_HIDE) != 0 && ItemHighlight.hides(entity)) return true
+
+        return false
+    }
+
+    @JvmStatic
+    fun isStarredOrHighlighted(entity: Entity): Boolean {
+        if (!disableGlowingCached && entity.isCurrentlyGlowing) return true
+        if ((activeHideMask and FLAG_HIGHLIGHT_TAG) != 0 && HighlightLook.hidesTag(entity)) return false
+        return NameTagVisibility.isStarredEntity(entity, entity.customName)
+    }
+
+    @JvmStatic
+    fun isDungeonTeammate(entity: Entity): Boolean {
+        if (entity !is Player || entity.uuid.version() != 4) return false
+        val mates = DungeonUtils.dungeonTeammates
+        if (mates.isEmpty()) return false
+        val playerName = entity.gameProfile.name
+        for (i in mates.indices) {
+            if (mates[i].name == playerName) return true
+        }
+        return false
+    }
+}

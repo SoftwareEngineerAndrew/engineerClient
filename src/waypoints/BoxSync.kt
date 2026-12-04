@@ -37,14 +37,20 @@ object BoxSync {
     private val pulling = AtomicBoolean(false)
 
     private const val ROLES_URL = "https://${ADR.SITE}/adr/api/brroles"
+    private val pullingRoles = AtomicBoolean(false)
 
     /** Fetches the site's roles (who kills which boxes; see [BrRoles]); [done] gets its JSON, off the game thread. */
     fun pullRoles(done: (String) -> Unit) {
+        if (!pullingRoles.compareAndSet(false, true)) return
         Thread.ofVirtual().name("brroles-pull").start {
-            runCatching {
-                val res = http.send(HttpRequest.newBuilder(URI.create(ROLES_URL)).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
-                if (res.statusCode() == 200) done(res.body())
-            }.onFailure { EngineerClient.logger.warn("[ec] brroles pull failed: ${it.message}") }
+            try {
+                runCatching {
+                    val res = http.send(HttpRequest.newBuilder(URI.create(ROLES_URL)).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
+                    if (res.statusCode() == 200) done(res.body())
+                }.onFailure { EngineerClient.logger.warn("[ec] brroles pull failed: ${it.message}") }
+            } finally {
+                pullingRoles.set(false)
+            }
         }
     }
 }

@@ -94,8 +94,24 @@ object ScoreboardNametags {
         return size
     }
 
+    @JvmStatic
+    fun resolveObjective(): Objective? {
+        val level = mc.level ?: return null
+        val scoreboard = level.scoreboard
+        var obj: Objective? = null
+        val player = mc.player
+        if (player != null) {
+            val team = scoreboard.getPlayersTeam(player.scoreboardName)
+            val slot = team?.color?.orElse(null)?.displaySlot()
+            if (slot != null) {
+                obj = scoreboard.getDisplayObjective(slot)
+            }
+        }
+        return obj ?: scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR)
+    }
+
     private fun drawSidebar(gfx: GuiGraphicsExtractor): Pair<Int, Int> {
-        val objective = objective ?: return 0 to 0
+        val objective = objective ?: resolveObjective() ?: return 0 to 0
         val box = drawn ?: intArrayOf(gfx.guiWidth() - 100, gfx.guiHeight() / 2 - 60, gfx.guiWidth(), gfx.guiHeight() / 2 + 60)
         gfx.pose().pushMatrix()
         gfx.pose().translate(-box[0].toFloat(), -box[1].toFloat())

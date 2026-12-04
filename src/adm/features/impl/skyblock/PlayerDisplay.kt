@@ -58,6 +58,14 @@ object PlayerDisplay : Module(
             !LocationUtils.isInSkyblock || bar.currentHealth == 0 || bar.maxHealth == 0 -> NONE
             else -> health.ratio(this, bar.currentHealth, bar.maxHealth, HEALTH, healthColor)
         }
+    }.withStateHash {
+        if (!LocationUtils.isInSkyblock || ActionBarListener.currentHealth == 0 || ActionBarListener.maxHealth == 0) 0L
+        else {
+            var h = com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.currentHealth.toLong(), ActionBarListener.maxHealth)
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, healthColor.rgba)
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.HealthMana.hideThresholdHash())
+            com.engineerclient.hud.EngineerHudCache.mix(h, if (showIcons) 1 else 0)
+        }
     }
     private val healthColor by ColorSetting("Health Color", Colors.MINECRAFT_RED, true, "The color of the health text.")
 
@@ -68,6 +76,15 @@ object PlayerDisplay : Module(
             !LocationUtils.isInSkyblock || bar.maxMana == 0 -> NONE
             else -> mana.mana(this, bar.currentMana, bar.maxMana, !separateOverflow && overflowManaHud.enabled)
         }
+    }.withStateHash {
+        if (!LocationUtils.isInSkyblock || ActionBarListener.maxMana == 0) 0L
+        else {
+            var h = com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.currentMana.toLong(), ActionBarListener.maxMana)
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, ActionBarListener.overflowMana)
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, manaColor.rgba)
+            h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.HealthMana.hideThresholdHash())
+            com.engineerclient.hud.EngineerHudCache.mix(h, (if (separateOverflow) 1 else 0) or (if (overflowManaHud.enabled) 2 else 0) or (if (showIcons) 4 else 0))
+        }
     }
     private val manaColor by ColorSetting("Mana Color", Colors.MINECRAFT_AQUA, true, "The color of the mana text.")
 
@@ -77,12 +94,18 @@ object PlayerDisplay : Module(
             !LocationUtils.isInSkyblock || !separateOverflow -> NONE
             else -> overflowMana.amount(this, ActionBarListener.overflowMana, OVERFLOW, hideZeroSF, overflowManaColor)
         }
+    }.withStateHash {
+        if (!LocationUtils.isInSkyblock || !separateOverflow || (hideZeroSF && ActionBarListener.overflowMana == 0)) 0L
+        else com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.overflowMana.toLong(), overflowManaColor.rgba xor (if (showIcons) 1 else 0))
     }
     private val overflowManaColor by ColorSetting("Overflow Mana Color", Colors.MINECRAFT_DARK_AQUA, true, desc = "The color of the overflow mana text.")
 
     private val defenseHud by HUD("Defense HUD", "Displays the player's defense.") { example ->
         val v = if (example) 1000 else if (LocationUtils.isInSkyblock) ActionBarListener.currentDefense else 0
         if (v == 0) NONE else defense.amount(this, v, DEFENSE, true, defenseColor)
+    }.withStateHash {
+        val v = if (LocationUtils.isInSkyblock) ActionBarListener.currentDefense else 0
+        if (v == 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(v.toLong(), defenseColor.rgba xor (if (showIcons) 1 else 0))
     }
     private val defenseColor by ColorSetting("Defense Color", Colors.MINECRAFT_GREEN, true, desc = "The color of the defense text.")
 
@@ -93,18 +116,30 @@ object PlayerDisplay : Module(
             !LocationUtils.isInSkyblock || !bar.isVitalityShown || bar.maxVitality == 0 -> NONE
             else -> vitality.ratio(this, bar.currentVitality, bar.maxVitality, VITALITY, vitalityColor)
         }
+    }.withStateHash {
+        if (!LocationUtils.isInSkyblock || !ActionBarListener.isVitalityShown || ActionBarListener.maxVitality == 0) 0L
+        else {
+            var h = com.engineerclient.hud.EngineerHudCache.mix(ActionBarListener.currentVitality.toLong(), ActionBarListener.maxVitality)
+            com.engineerclient.hud.EngineerHudCache.mix(h, vitalityColor.rgba xor (if (showIcons) 1 else 0))
+        }
     }
     private val vitalityColor by ColorSetting("Vitality Color", Colors.MINECRAFT_DARK_RED, true, "The color of the vitality text.")
 
     private val ehpHud by HUD("EHP HUD", "Displays the player's effective health (EHP).") { example ->
         val v = if (example) 1000000 else if (LocationUtils.isInSkyblock) ActionBarListener.effectiveHP else 0
         if (v == 0) NONE else ehp.amount(this, v, "", true, ehpColor)
+    }.withStateHash {
+        val v = if (LocationUtils.isInSkyblock) ActionBarListener.effectiveHP else 0
+        if (v == 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(v.toLong(), ehpColor.rgba xor (if (showIcons) 1 else 0))
     }
     private val ehpColor by ColorSetting("EHP color", Colors.MINECRAFT_DARK_GREEN, true, "The color of the effective health text.")
 
     private val speedHud by HUD("Speed HUD", "Displays the player's speed buff.") { example ->
         val v = if (example) 100 else if (LocationUtils.isInSkyblock) ActionBarListener.currentSpeed else 0
         if (v == 0) NONE else speed.amount(this, v, SPEED, true, speedColor)
+    }.withStateHash {
+        val v = if (LocationUtils.isInSkyblock) ActionBarListener.currentSpeed else 0
+        if (v == 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(v.toLong(), speedColor.rgba xor (if (showIcons) 1 else 0))
     }
     private val speedColor by ColorSetting("Speed color", Colors.WHITE, true, "The color of the speed text.")
 
@@ -113,6 +148,9 @@ object PlayerDisplay : Module(
         registerSetting(HUD("${stat.title} HUD", "Displays the ${stat.title.lowercase()} from the action bar.", true, 10, 10 + i * 12) { example ->
             val text = if (example) example(stat) else if (LocationUtils.isInSkyblock && ActionBarListener.shown(stat)) ActionBarListener.text(stat) else null
             if (text == null) NONE else readout.draw(this, text)
+        }.withStateHash {
+            if (!LocationUtils.isInSkyblock || !ActionBarListener.shown(stat)) 0L
+            else (ActionBarListener.text(stat)?.hashCode() ?: 0).toLong()
         })
     }
 
@@ -291,4 +329,16 @@ object PlayerDisplay : Module(
             OverlayType.XP -> hideXP
             OverlayType.HOTBAR -> hideHotbar
         }
+
+    @JvmStatic
+    fun vanillaHideMask(): Int {
+        if (!enabled || !LocationUtils.isInSkyblock) return 0
+        var mask = 0
+        if (hideArmor) mask = mask or 1
+        if (hideHearts) mask = mask or 2
+        if (hideFood) mask = mask or 4
+        if (hideXP) mask = mask or 8
+        if (hideHotbar) mask = mask or 16
+        return mask
+    }
 }

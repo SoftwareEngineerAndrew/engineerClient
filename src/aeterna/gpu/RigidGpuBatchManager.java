@@ -1,0 +1,512 @@
+package io.github.aeterna.gpu;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.systems.RenderSystem.AutoStorageIndexBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import io.github.aeterna.Aeterna;
+import io.github.aeterna.VertexReplay;
+import io.github.aeterna.residency.EntityResident;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
+import org.joml.Matrix4f;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * GPU-retained per-entity rigid mesh manager for translating/bobbing/Y-rotating entities
+ * (e.g., invisible ArmorStands wearing skulls or holding items, ItemDisplays).
+ *
+ * <p>Meshes are captured once in entity-local space, deduplicated in VRAM by content hash,
+ * and drawn with per-frame {@code DynamicTransforms} matrices on the GPU—eliminating
+ * per-frame CPU {@code VertexReplay} transforms and renderer extraction.
+ */
+public final class RigidGpuBatchManager {
+   private static final int PHASE_COUNT = GpuPassPhase.values().length;
+   private static final Int2ObjectOpenHashMap<List<RigidMesh>> MESH_CACHE = new Int2ObjectOpenHashMap<>(256);
+   private static final List<EntityResident> VISIBLE_RIGID = new ArrayList<>(128);
+   private static final List<RigidDrawItem> DRAW_QUEUE = new ArrayList<>(256);
+   private static final int[] MAX_INDEX_BY_TOPOLOGY = new int[PrimitiveTopology.values().length];
+
+   private static final Comparator<RigidDrawItem> SOLID_ORDER = (a, b) -> {
+      int p = Integer.compare(System.identityHashCode(a.pipeline), System.identityHashCode(b.pipeline));
+      if (p != 0) {
+         return p;
+      }
+      int r = Integer.compare(System.identityHashCode(a.slice.renderType), System.identityHashCode(b.slice.renderType));
+      if (r != 0) {
+         return r;
+      }
+      return Integer.compare(System.identityHashCode(a.mesh), System.identityHashCode(b.mesh));
+   };
+
+   private static @Nullable Level activeLevel;
+   private static int meshEpoch = 1;
+   private static int framePhaseMask;
+   private static final List<RigidDrawItem> POOL_DRAW_ITEMS = new ArrayList<>(128);
+   private static int activePoolIndex;
+   private static boolean preparedThisFrame;
+   private static double camX;
+   private static double camY;
+   private static double camZ;
+   private static float partialTick = 1.0F;
+
+   public static long meshUploads;
+   public static long meshHits;
+   public static long rigidDraws;
+
+   private RigidGpuBatchManager() {
+   }
+
+   public static int activeMeshCount() {
+      int count = 0;
+      for (List<RigidMesh> bucket : MESH_CACHE.values()) {
+         count += bucket.size();
+      }
+      return count;
+   }
+
+   public static int visibleRigidCount() {
+      return VISIBLE_RIGID.size();
+   }
+
+   public static void syncLevel(@Nullable Level level) {
+      if (level != activeLevel) {
+         clearAll();
+         activeLevel = level;
+      }
+   }
+
+   public static void clearAll() {
+      meshEpoch++;
+      for (List<RigidMesh> bucket : MESH_CACHE.values()) {
+         for (int i = 0, n = bucket.size(); i < n; i++) {
+            bucket.get(i).retire();
+         }
+      }
+      MESH_CACHE.clear();
+      VISIBLE_RIGID.clear();
+      DRAW_QUEUE.clear();
+      activePoolIndex = 0;
+      framePhaseMask = 0;
+      preparedThisFrame = false;
+   }
+
+   public static void resetStats() {
+      meshUploads = 0L;
+      meshHits = 0L;
+      rigidDraws = 0L;
+   }
+
+   public static void beginFrame(double cameraX, double cameraY, double cameraZ, float pt) {
+      camX = cameraX;
+      camY = cameraY;
+      camZ = cameraZ;
+      partialTick = pt;
+      VISIBLE_RIGID.clear();
+      framePhaseMask = 0;
+      preparedThisFrame = false;
+      Arrays.fill(MAX_INDEX_BY_TOPOLOGY, 0);
+   }
+
+   public static void markVisible(EntityResident resident) {
+      if (resident.rigidMesh == null) {
+         return;
+      }
+      if (resident.rigidMesh.isClosed()) {
+         resident.invalidateGeometry();
+         return;
+      }
+      VISIBLE_RIGID.add(resident);
+   }
+
+   public static void prepareFrame() {
+      if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || VISIBLE_RIGID.isEmpty()) {
+         return;
+      }
+      preparedThisFrame = true;
+      for (int i = 0, n = VISIBLE_RIGID.size(); i < n; i++) {
+         RigidMesh mesh = VISIBLE_RIGID.get(i).rigidMesh;
+         if (mesh == null || mesh.isClosed()) {
+            continue;
+         }
+         framePhaseMask |= mesh.phaseMask;
+         for (int t = 0; t < MAX_INDEX_BY_TOPOLOGY.length; t++) {
+            if (mesh.maxIndexByTopology[t] > MAX_INDEX_BY_TOPOLOGY[t]) {
+               MAX_INDEX_BY_TOPOLOGY[t] = mesh.maxIndexByTopology[t];
+            }
+         }
+      }
+
+      PrimitiveTopology[] topologies = PrimitiveTopology.values();
+      for (int t = 0; t < topologies.length; t++) {
+         int needed = MAX_INDEX_BY_TOPOLOGY[t];
+         if (needed > 0) {
+            RenderSystem.getSequentialBuffer(topologies[t]).requestIndexCount(needed);
+         }
+      }
+   }
+
+   public static boolean hasPhase(GpuPassPhase phase) {
+      return (framePhaseMask & phase.bit()) != 0;
+   }
+
+   public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
+      if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase) || VISIBLE_RIGID.isEmpty()) {
+         return;
+      }
+
+      int phaseOrdinal = phase.ordinal();
+      int phaseBit = phase.bit();
+      DRAW_QUEUE.clear();
+      activePoolIndex = 0;
+
+      for (int i = 0, n = VISIBLE_RIGID.size(); i < n; i++) {
+         EntityResident resident = VISIBLE_RIGID.get(i);
+         RigidMesh mesh = resident.rigidMesh;
+         if (mesh == null || (mesh.phaseMask & phaseBit) == 0 || mesh.isClosed()) {
+            continue;
+         }
+         int start = mesh.phaseStart[phaseOrdinal];
+         int end = mesh.phaseEnd[phaseOrdinal];
+         for (int s = start; s < end; s++) {
+            CompiledSlice slice = mesh.slices[s];
+            RenderTypePrepareAccess access = slice.access;
+            CompiledRenderPipeline compiled = slice.cachedPipeline;
+            if (compiled == null || slice.cachedOitStage != oitStage) {
+               RenderPipeline pipeline = access.aeterna$resolvePipeline(oitStage);
+               if (pipeline == null) {
+                  continue;
+               }
+               compiled = RenderSystem.getCompiledPipeline(pipeline);
+               slice.cachedPipeline = compiled;
+               slice.cachedOitStage = oitStage;
+            }
+            RigidDrawItem item = obtainDrawItem();
+            item.resident = resident;
+            item.mesh = mesh;
+            item.slice = slice;
+            item.pipeline = compiled;
+            DRAW_QUEUE.add(item);
+         }
+      }
+
+      if (DRAW_QUEUE.isEmpty()) {
+         return;
+      }
+
+      if (phase != GpuPassPhase.TRANSLUCENT && DRAW_QUEUE.size() > 1) {
+         DRAW_QUEUE.sort(SOLID_ORDER);
+      }
+
+      Matrix4f baseMv = RenderSystem.getModelViewStack();
+
+      for (int i = 0, n = DRAW_QUEUE.size(); i < n; i++) {
+         RigidDrawItem item = DRAW_QUEUE.get(i);
+         EntityResident resident = item.resident;
+         RigidMesh mesh = item.mesh;
+         CompiledSlice slice = item.slice;
+         RenderTypePrepareAccess access = slice.access;
+         CompiledRenderPipeline compiledPipeline = item.pipeline;
+
+         passState.bindPipeline(pass, compiledPipeline);
+         passState.bindTextures(pass, slice.renderType, access);
+
+         Entity e = resident.entity;
+         float tx = (float)(Mth.lerp(partialTick, e.xOld, e.getX()) - camX);
+         float ty = (float)(Mth.lerp(partialTick, e.yOld, e.getY()) - camY);
+         float tz = (float)(Mth.lerp(partialTick, e.zOld, e.getZ()) - camZ);
+         item.mvCopy.set(baseMv).translate(tx, ty, tz);
+
+         if (resident.rigidAllowYaw) {
+            float curYaw = e instanceof LivingEntity living
+               ? Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot)
+               : Mth.rotLerp(partialTick, e.yRotO, e.getYRot());
+            float dYaw = resident.rigidCaptureYaw - curYaw;
+            if (Math.abs(dYaw) > 1.0E-3F) {
+               item.mvCopy.rotateY((float)Math.toRadians(dYaw));
+            }
+         }
+
+         GpuBufferSlice dynamicSlice = slice.usesDefaultDynamic
+            ? RenderSystem.getDynamicUniforms().writeTransform(item.mvCopy)
+            : access.aeterna$writeDynamicTransforms(item.mvCopy);
+         passState.bindDynamicTransforms(pass, dynamicSlice);
+
+         AutoStorageIndexBuffer seqIdx = RenderSystem.getSequentialBuffer(slice.topology);
+         passState.bindIndexBuffer(pass, seqIdx.getBuffer(slice.indexCount), seqIdx.type());
+
+         GpuBufferSlice vSlice = mesh.gpuBuffer.slice(slice.byteOffset, slice.byteLength);
+         pass.setVertexBuffer(0, vSlice);
+         pass.drawIndexed(slice.indexCount, 1, 0, 0, 0);
+         rigidDraws++;
+      }
+      DRAW_QUEUE.clear();
+   }
+
+   /**
+    * Converts camera-relative capture bytes to entity-local coordinates around {@code (entityX, entityY, entityZ)}.
+    */
+   public static byte[] toEntityLocal(
+      byte[] src,
+      VertexFormat format,
+      int vertexCount,
+      double captureCamX,
+      double captureCamY,
+      double captureCamZ,
+      double entityX,
+      double entityY,
+      double entityZ
+   ) {
+      int posOffset = VertexReplay.positionOffset(format);
+      byte[] out = src.clone();
+      double sx = captureCamX - entityX;
+      double sy = captureCamY - entityY;
+      double sz = captureCamZ - entityZ;
+      if (sx == 0.0 && sy == 0.0 && sz == 0.0) {
+         return out;
+      }
+      int stride = format.getVertexSize();
+      ByteBuffer view = ByteBuffer.wrap(out).order(ByteOrder.nativeOrder());
+      for (int i = 0; i < vertexCount; i++) {
+         int p = i * stride + posOffset;
+         view.putFloat(p, (float)((double)view.getFloat(p) + sx));
+         view.putFloat(p + 4, (float)((double)view.getFloat(p + 4) + sy));
+         view.putFloat(p + 8, (float)((double)view.getFloat(p + 8) + sz));
+      }
+      return out;
+   }
+
+   public static @Nullable RigidMesh acquireMesh(List<RegionDrawSlice> slices) {
+      if (slices.isEmpty()) {
+         return null;
+      }
+      int hash = computeHash(slices);
+      List<RigidMesh> bucket = MESH_CACHE.get(hash);
+      if (bucket != null) {
+         for (int i = 0, n = bucket.size(); i < n; i++) {
+            RigidMesh existing = bucket.get(i);
+            if (!existing.isClosed() && existing.matches(slices)) {
+               existing.retain();
+               meshHits++;
+               return existing;
+            }
+         }
+      }
+
+      RigidMesh created = buildMesh(hash, slices);
+      if (created == null) {
+         return null;
+      }
+      MESH_CACHE.computeIfAbsent(hash, k -> new ArrayList<>(2)).add(created);
+      meshUploads++;
+      return created;
+   }
+
+   public static void releaseMesh(@Nullable RigidMesh mesh) {
+      if (mesh == null) {
+         return;
+      }
+      if (mesh.release()) {
+         List<RigidMesh> bucket = MESH_CACHE.get(mesh.hash);
+         if (bucket != null) {
+            bucket.remove(mesh);
+            if (bucket.isEmpty()) {
+               MESH_CACHE.remove(mesh.hash);
+            }
+         }
+         mesh.retire();
+      }
+   }
+
+   private static int computeHash(List<RegionDrawSlice> slices) {
+      int h = 1;
+      for (int i = 0, n = slices.size(); i < n; i++) {
+         RegionDrawSlice s = slices.get(i);
+         h = 31 * h + s.phase().ordinal();
+         h = 31 * h + System.identityHashCode(s.renderType());
+         h = 31 * h + s.topology().ordinal();
+         h = 31 * h + System.identityHashCode(s.format());
+         h = 31 * h + s.vertexCount();
+         h = 31 * h + Arrays.hashCode(s.localBytes());
+      }
+      return h;
+   }
+
+   private static @Nullable RigidMesh buildMesh(int hash, List<RegionDrawSlice> input) {
+      List<RegionDrawSlice> sorted = new ArrayList<>(input);
+      sorted.sort(Comparator.comparingInt(s -> s.phase().ordinal()));
+
+      int cursor = 0;
+      List<byte[]> segments = new ArrayList<>(sorted.size() * 2);
+      CompiledSlice[] compiled = new CompiledSlice[sorted.size()];
+      int[] phaseStart = new int[PHASE_COUNT];
+      int[] phaseEnd = new int[PHASE_COUNT];
+      int[] maxIdx = new int[PrimitiveTopology.values().length];
+      int phaseMask = 0;
+
+      for (int i = 0, n = sorted.size(); i < n; i++) {
+         RegionDrawSlice slice = sorted.get(i);
+         int pad = (16 - (cursor & 15)) & 15;
+         if (pad > 0) {
+            segments.add(new byte[pad]);
+            cursor += pad;
+         }
+         byte[] bytes = slice.localBytes();
+         int idxCount = slice.topology().indexCount(slice.vertexCount());
+         segments.add(bytes);
+         compiled[i] = new CompiledSlice(slice.phase(), slice.renderType(), slice.topology(), cursor, bytes.length, idxCount);
+         cursor += bytes.length;
+         phaseMask |= slice.phase().bit();
+         int topoOrd = slice.topology().ordinal();
+         if (idxCount > maxIdx[topoOrd]) {
+            maxIdx[topoOrd] = idxCount;
+         }
+         int pOrd = slice.phase().ordinal();
+         if (phaseEnd[pOrd] == 0) {
+            phaseStart[pOrd] = i;
+         }
+         phaseEnd[pOrd] = i + 1;
+      }
+
+      if (cursor <= 0) {
+         return null;
+      }
+      GpuBuffer gpuBuffer = GpuRetainedPool.createVertexBuffer("Aeterna RigidMesh " + hash, cursor);
+      GpuRetainedPool.uploadSegments(gpuBuffer, 0L, segments);
+      return new RigidMesh(hash, meshEpoch, gpuBuffer, compiled, input, phaseMask, phaseStart, phaseEnd, maxIdx);
+   }
+
+   private static RigidDrawItem obtainDrawItem() {
+      if (activePoolIndex < POOL_DRAW_ITEMS.size()) {
+         return POOL_DRAW_ITEMS.get(activePoolIndex++);
+      }
+      RigidDrawItem item = new RigidDrawItem();
+      POOL_DRAW_ITEMS.add(item);
+      activePoolIndex++;
+      return item;
+   }
+
+   public static final class RigidMesh {
+      final int hash;
+      final int epoch;
+      final GpuBuffer gpuBuffer;
+      final CompiledSlice[] slices;
+      final List<RegionDrawSlice> sourceSlices;
+      final int phaseMask;
+      final int[] phaseStart;
+      final int[] phaseEnd;
+      final int[] maxIndexByTopology;
+      int refCount = 1;
+      volatile boolean retired;
+
+      RigidMesh(
+         int hash,
+         int epoch,
+         GpuBuffer gpuBuffer,
+         CompiledSlice[] slices,
+         List<RegionDrawSlice> sourceSlices,
+         int phaseMask,
+         int[] phaseStart,
+         int[] phaseEnd,
+         int[] maxIndexByTopology
+      ) {
+         this.hash = hash;
+         this.epoch = epoch;
+         this.gpuBuffer = gpuBuffer;
+         this.slices = slices;
+         this.sourceSlices = List.copyOf(sourceSlices);
+         this.phaseMask = phaseMask;
+         this.phaseStart = phaseStart;
+         this.phaseEnd = phaseEnd;
+         this.maxIndexByTopology = maxIndexByTopology;
+      }
+
+      boolean isClosed() {
+         return this.retired || this.epoch != meshEpoch || this.gpuBuffer.isClosed();
+      }
+
+      void retain() {
+         this.refCount++;
+      }
+
+      boolean release() {
+         return --this.refCount <= 0;
+      }
+
+      void retire() {
+         if (!this.retired) {
+            this.retired = true;
+            GpuRetainedPool.retire(this.gpuBuffer);
+         }
+      }
+
+      boolean matches(List<RegionDrawSlice> other) {
+         if (this.sourceSlices.size() != other.size()) {
+            return false;
+         }
+         for (int i = 0, n = other.size(); i < n; i++) {
+            RegionDrawSlice a = this.sourceSlices.get(i);
+            RegionDrawSlice b = other.get(i);
+            if (a.phase() != b.phase()
+               || a.renderType() != b.renderType()
+               || a.topology() != b.topology()
+               || a.format() != b.format()
+               || a.vertexCount() != b.vertexCount()
+               || !Arrays.equals(a.localBytes(), b.localBytes())) {
+               return false;
+            }
+         }
+         return true;
+      }
+   }
+
+   static final class CompiledSlice {
+      final GpuPassPhase phase;
+      final RenderType renderType;
+      final RenderTypePrepareAccess access;
+      final boolean usesDefaultDynamic;
+      final PrimitiveTopology topology;
+      final int byteOffset;
+      final int byteLength;
+      final int indexCount;
+      @Nullable CompiledRenderPipeline cachedPipeline;
+      @Nullable OitStage cachedOitStage;
+
+      CompiledSlice(
+         GpuPassPhase phase, RenderType renderType, PrimitiveTopology topology, int byteOffset, int byteLength, int indexCount
+      ) {
+         this.phase = phase;
+         this.renderType = renderType;
+         this.access = (RenderTypePrepareAccess)(Object)renderType;
+         this.usesDefaultDynamic = this.access.aeterna$usesDefaultDynamicTransform();
+         this.topology = topology;
+         this.byteOffset = byteOffset;
+         this.byteLength = byteLength;
+         this.indexCount = indexCount;
+      }
+   }
+
+   static final class RigidDrawItem {
+      EntityResident resident;
+      RigidMesh mesh;
+      CompiledSlice slice;
+      CompiledRenderPipeline pipeline;
+      final Matrix4f mvCopy = new Matrix4f();
+   }
+}

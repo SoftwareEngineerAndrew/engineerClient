@@ -67,6 +67,18 @@ object Splits : Module(
         }
 
         totalWidth to y
+    }.withStateHash {
+        val rows = currentRows()
+        if (rows.isEmpty()) 0L
+        else {
+            var h = (if (fixedWidth) 1L else 0L) or (if (bossEntrySplit) 2L else 0L) or (if (show0Time) 4L else 0L) or (if (showTickTime) 8L else 0L)
+            for (i in rows.indices) {
+                val r = rows[i]
+                h = com.engineerclient.hud.EngineerHudCache.mixLong(h, r.time)
+                h = com.engineerclient.hud.EngineerHudCache.mixLong(h, r.tickTime)
+            }
+            h
+        }
     }
 
     private val fixedWidth by BooleanSetting("Fixed Width", true, desc = "Always use a fixed HUD width, right-aligning the times.")

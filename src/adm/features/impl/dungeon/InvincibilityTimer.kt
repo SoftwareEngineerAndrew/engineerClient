@@ -54,6 +54,20 @@ object InvincibilityTimer : Module(
             row++
         }
         if (row == 0) 0 to 0 else width + 20 to row * 14
+    }.withStateHash {
+        if ((onlyInDungeons && !DungeonUtils.inDungeons) || (showOnlyInBoss && !DungeonUtils.inBoss)) 0L
+        else {
+            var h = com.engineerclient.hud.EngineerHudCache.mix(System.identityHashCode(wornMask()).toLong(), equippedMaskColor.rgba)
+            for (item in items) {
+                val show = listed(item)
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, if (show) 1 else 0)
+                if (show) {
+                    h = com.engineerclient.hud.EngineerHudCache.mix(h, item.savedLeft)
+                    h = com.engineerclient.hud.EngineerHudCache.mix(h, item.cooldownLeft)
+                }
+            }
+            h
+        }
     }
     init { hud.leftAlign = true }
 

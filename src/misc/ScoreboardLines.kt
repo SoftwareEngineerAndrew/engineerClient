@@ -166,10 +166,22 @@ object ScoreboardLines {
     private var shownSize = -1
     private var dirty = false
 
+    @JvmField
+    @Volatile
+    var version: Int = 0
+
+    @JvmStatic
+    fun settingsMask(): Int =
+        (if (hideLines) 1 else 0) or
+            (if (hideCatacombsLocation) 2 else 0) or
+            (if (hideTimeElapsed) 4 else 0) or
+            (if (hideCleared) 8 else 0)
+
     /** A scoreboard packet was applied (client thread): the next draw rebuilds. */
     @JvmStatic
     fun markDirty() {
         dirty = true
+        version++
     }
 
     // --- text helpers --------------------------------------------------------------------------

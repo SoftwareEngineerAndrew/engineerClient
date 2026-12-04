@@ -259,7 +259,8 @@ object BrRoles {
      */
     fun pull() {
         if (fetched) return
-        BoxSync.pullRoles { body -> mc.execute { adopt(body) } }
+        // Parse on the virtual worker thread and publish via @Volatile fields so dungeon entry never stalls the render thread.
+        BoxSync.pullRoles { body -> adopt(body) }
     }
 
     private fun adopt(body: String) {

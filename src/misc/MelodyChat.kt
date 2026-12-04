@@ -4,6 +4,7 @@ import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.mixin.ChatCopyAccessor
 import com.engineerclient.practice.TermInfo
+import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.terminals.Terminals
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.LevelEvent
@@ -97,7 +98,7 @@ object MelodyChat {
         }
         on<LevelEvent.Load> { chat.clear(); lastLine.clear(); section = 0; p3 = false }
         SubscribeWhile.add(this, { clear(); lastLine.clear(); section = 0; p3 = false }) {
-            MelodyMessage.enabled && (chatRows.value || compactChat.value) || Terminals.progressOn && Terminals.progressChatMelody
+            MelodyMessage.enabled && (chatRows.value || compactChat.value) || TerminalSection.progressOn && TerminalSection.progressChatMelody
         }
     }
 }

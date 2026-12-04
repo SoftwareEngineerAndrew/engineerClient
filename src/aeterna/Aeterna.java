@@ -1,0 +1,341 @@
+package io.github.aeterna;
+
+import io.github.aeterna.culling.SpatialVisibilityCache;
+import io.github.aeterna.gpu.GpuRegionBatchManager;
+import io.github.aeterna.gpu.GpuRetainedPool;
+import io.github.aeterna.gpu.HologramGpuBatchManager;
+import io.github.aeterna.gpu.ItemGpuBatchManager;
+import io.github.aeterna.gpu.RigidGpuBatchManager;
+import io.github.aeterna.gui.GuiItemCache;
+import io.github.aeterna.gui.GuiTextCache;
+import io.github.aeterna.gui.RetainedHudCache;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.Disconnect;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public final class Aeterna {
+   public static final Logger LOG = LoggerFactory.getLogger("Aeterna");
+   private static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("aeterna.properties");
+   public static @Nullable Runnable onSettingsChanged;
+   private static boolean initialized;
+   public static boolean enabled = true;
+   public static boolean nameTagLayouts = true;
+   public static boolean vertexReplay = true;
+   public static boolean nameTagReplay = true;
+   public static boolean submitReplay = true;
+   public static boolean gpuRetained = true;
+   public static boolean spatialCulling = true;
+   public static boolean hologramFastPath = true;
+   public static boolean retainSkullBlocks = true;
+   public static final int NAMETAG_WALL_ENTITYCULLING = 0;
+   public static final int NAMETAG_WALL_ALWAYS = 1;
+   public static final int NAMETAG_WALL_INSTANT = 2;
+   public static int nametagWallMode = NAMETAG_WALL_INSTANT;
+   public static boolean alwaysShowStarredThroughWalls = true;
+   public static boolean partialNametagOcclusion = false;
+   public static boolean dynamicCrosshair = false;
+   public static boolean guiItemCache = true;
+   public static boolean guiTextCache = true;
+   public static boolean retainedHud = true;
+   public static boolean refreshRateCap = true;
+   public static boolean frameWatch = false;
+   public static boolean immediateServerBlockUpdates = true;
+   public static int serverBlockUpdateRadius = 24;
+   public static boolean cacheWindowTitle = true;
+   public static boolean dedupMouseRelease = true;
+   public static boolean highPriorityNetworkThread = true;
+   public static boolean fastPacketCompression = true;
+   public static final int MENU_CURSOR_NORMAL = 0;
+   public static final int MENU_CURSOR_INSTANT_OPEN = 1;
+   public static int menuCursorMode = MENU_CURSOR_NORMAL;
+   public static int entityInterpolationSteps = 3;
+
+   public static void initFromEngineerClient() {
+      if (initialized) {
+         return;
+      }
+      initialized = true;
+      load();
+      String property = System.getProperty("aeterna.enabled");
+      if (property != null) {
+         enabled = Boolean.parseBoolean(property);
+      }
+
+      LOG.info("Aeterna engine {}", enabled ? "on" : "off");
+      if (ModCompat.HAS_BLOCK_ENTITY_MESHING_MOD) {
+         LOG.info("Detected OBE/BBE; yielding skull block retention to block entity meshing mod");
+      }
+      if (ModCompat.HAS_POLYDIUM_TEXT_CACHE) {
+         LOG.info("Detected Polydium PreparedTextCache; yielding GUI prepared-text cache to Polydium");
+      }
+      if (frameWatch) {
+         FrameWatch.start();
+      }
+
+      ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, mc) -> {
+         clearAllCaches();
+         GpuRetainedPool.closeAll();
+      });
+      ClientCommandRegistrationCallback.EVENT
+         .register(
+            (ClientCommandRegistrationCallback)(dispatcher, context) -> dispatcher.register(
+               ClientCommands.literal("aeterna")
+                  .executes(c -> status(c.getSource()))
+                  .then(ClientCommands.literal("on").executes(c -> toggle(c.getSource(), true)))
+                  .then(ClientCommands.literal("off").executes(c -> toggle(c.getSource(), false)))
+                  .then(ClientCommands.literal("reset").executes(c -> {
+                     RenderStateCache.stored = 0L;
+                     RenderStateCache.rebuilt = 0L;
+                     RenderStateCache.hits = 0L;
+                     TextLayoutCache.misses = 0L;
+                     TextLayoutCache.hits = 0L;
+                     VertexReplay.built = 0L;
+                     VertexReplay.replayed = 0L;
+                     NameTagReplay.built = 0L;
+                     NameTagReplay.replayed = 0L;
+                     SubmitReplay.built = 0L;
+                     SubmitReplay.replayed = 0L;
+                     GpuRegionBatchManager.cellUploads = 0L;
+                     GpuRegionBatchManager.retainedDraws = 0L;
+                     RigidGpuBatchManager.resetStats();
+                     HologramGpuBatchManager.resetStats();
+                     ItemGpuBatchManager.resetStats();
+                     SpatialVisibilityCache.resetStats();
+                     GuiItemCache.hits = 0L;
+                     GuiItemCache.misses = 0L;
+                     GuiTextCache.hits = 0L;
+                     GuiTextCache.misses = 0L;
+                     Diagnostics.reset();
+                     StateVerifier.reset();
+                     return status(c.getSource());
+                  }))
+                  .then(ClientCommands.literal("report").executes(c -> Diagnostics.writeAndReport(c.getSource())))
+                  .then(ClientCommands.literal("probe").executes(c -> {
+                     MotionProbe.start();
+                     c.getSource().sendFeedback(Component.literal("[Aeterna] Probing other players' movement for 20 seconds"));
+                     return 1;
+                  }))
+                  .then(
+                     ClientCommands.literal("framewatch")
+                        .executes(
+                           c -> {
+                              FrameWatch.toggle();
+                              c.getSource().sendFeedback(
+                                 Component.literal(
+                                    "[Aeterna] Frame watch " + (FrameWatch.running() ? "on: recording every slow frame" : "stopping")
+                                 )
+                              );
+                              return 1;
+                           }
+                        )
+                  )
+                  .then(ClientCommands.literal("verify").executes(c -> {
+                     StateVerifier.active = !StateVerifier.active;
+                     StateVerifier.reset();
+                     return status(c.getSource());
+                  }))
+                  .then(
+                     ClientCommands.literal("nametagwalls")
+                        .then(ClientCommands.literal("entityculling").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ENTITYCULLING)))
+                        .then(ClientCommands.literal("always").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ALWAYS)))
+                        .then(ClientCommands.literal("instant").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_INSTANT)))
+                  )
+            )
+         );
+   }
+
+   /**
+    * Clears all world-, entity-, GUI-, and GPU-resident caches on disconnect, server/world swap,
+    * resource-pack reload, or mod toggle-off so stale residents never leak across levels.
+    */
+   public static void clearAllCaches() {
+      RenderStateCache.invalidateAll();
+      TextLayoutCache.clear();
+      VertexReplay.clear();
+      GpuRegionBatchManager.clearAll();
+      RigidGpuBatchManager.clearAll();
+      HologramGpuBatchManager.clearAll();
+      ItemGpuBatchManager.clearAll();
+      GuiItemCache.clear();
+      GuiTextCache.clear();
+      RetainedHudCache.destroy();
+      SpatialVisibilityCache.reset();
+   }
+
+   public static void setEnabled(boolean on) {
+      enabled = on;
+      if (on) {
+         RenderStateCache.invalidateAll();
+      } else {
+         io.github.aeterna.latency.VirtualGuiCursor.forceReleaseIfDeferred();
+         clearAllCaches();
+      }
+   }
+
+   private static int toggle(FabricClientCommandSource source, boolean on) {
+      setEnabled(on);
+      notifySettingsChanged();
+      save();
+      return status(source);
+   }
+
+   private static int setNametagWallMode(FabricClientCommandSource source, int mode) {
+      nametagWallMode = Math.max(0, Math.min(2, mode));
+      notifySettingsChanged();
+      save();
+      String label = switch (nametagWallMode) {
+         case NAMETAG_WALL_ALWAYS -> "always show through walls";
+         case NAMETAG_WALL_INSTANT -> "instant hide behind walls (Sodium)";
+         default -> "EntityCulling default";
+      };
+      source.sendFeedback(Component.literal("[Aeterna] Nametag wall visibility: " + label));
+      return 1;
+   }
+
+   private static void notifySettingsChanged() {
+      Runnable listener = onSettingsChanged;
+      if (listener != null) {
+         listener.run();
+      }
+   }
+
+   private static int status(FabricClientCommandSource source) {
+      long hits = RenderStateCache.hits;
+      long total = hits + RenderStateCache.rebuilt;
+      source.sendFeedback(
+         Component.literal(
+            String.format(
+               "Aeterna %s: %d reused, %d rebuilt (%.1f%% reused), %d cached since /aeterna reset",
+               enabled ? "on" : "off",
+               hits,
+               RenderStateCache.rebuilt,
+               total == 0L ? 0.0 : 100.0 * hits / total,
+               RenderStateCache.stored
+            )
+         )
+      );
+      source.sendFeedback(
+         Component.literal(
+            String.format(
+               "Name tag layouts: %d kept, %d laid out. Model and item draws: %d replayed, %d built. Name tag draws: %d replayed, %d built. Armor stand submits: %d replayed, %d run",
+               TextLayoutCache.hits,
+               TextLayoutCache.misses,
+               VertexReplay.replayed,
+               VertexReplay.built,
+               NameTagReplay.replayed,
+               NameTagReplay.built,
+               SubmitReplay.replayed,
+               SubmitReplay.built
+            )
+         )
+      );
+      source.sendFeedback(
+         Component.literal(
+            String.format(
+               "GPU cells: %d active (%d visible, %.2f MB VRAM), %d uploads, %d retained draws | Culling skipped: %d entities, %d cells | Holograms skipped: %d",
+               GpuRegionBatchManager.activeCellCount(),
+               GpuRegionBatchManager.visibleCellCount(),
+               GpuRetainedPool.liveBytes() / (1024.0 * 1024.0),
+               GpuRegionBatchManager.cellUploads,
+               GpuRegionBatchManager.retainedDraws,
+               SpatialVisibilityCache.entitiesSkipped,
+               SpatialVisibilityCache.cellsCulled,
+               SpatialVisibilityCache.hologramsSkipped
+            )
+         )
+      );
+      if (StateVerifier.active || StateVerifier.checked > 0L) {
+         source.sendFeedback(
+            Component.literal(
+               String.format(
+                  "Verify %s: %d reused states checked, %d wrong, %d with a name, light or glow change still pending%s",
+                  StateVerifier.active ? "on" : "off",
+                  StateVerifier.checked,
+                  StateVerifier.wrong,
+                  StateVerifier.late,
+                  StateVerifier.wrongFields.isEmpty() ? "" : "; wrong fields: " + StateVerifier.wrongFields
+               )
+            )
+         );
+      }
+
+      return 1;
+   }
+
+   private static void load() {
+      if (!Files.exists(CONFIG)) {
+         return;
+      }
+      Properties properties = new Properties();
+
+         try (Reader reader = Files.newBufferedReader(CONFIG)) {
+            properties.load(reader);
+            enabled = Boolean.parseBoolean(properties.getProperty("enabled", "true"));
+            nameTagLayouts = Boolean.parseBoolean(properties.getProperty("name_tag_layouts", "true"));
+            vertexReplay = Boolean.parseBoolean(properties.getProperty("vertex_replay", "true"));
+            nameTagReplay = Boolean.parseBoolean(properties.getProperty("name_tag_replay", "true"));
+            submitReplay = Boolean.parseBoolean(properties.getProperty("submit_replay", "true"));
+            gpuRetained = Boolean.parseBoolean(properties.getProperty("gpu_retained", "true"));
+            spatialCulling = Boolean.parseBoolean(properties.getProperty("spatial_culling", "true"));
+            hologramFastPath = Boolean.parseBoolean(properties.getProperty("hologram_fast_path", "true"));
+            retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
+            nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "2"));
+            alwaysShowStarredThroughWalls = Boolean.parseBoolean(properties.getProperty("always_show_starred_through_walls", "true"));
+            partialNametagOcclusion = Boolean.parseBoolean(properties.getProperty("partial_nametag_occlusion", "false"));
+            dynamicCrosshair = Boolean.parseBoolean(properties.getProperty("dynamic_crosshair", "false"));
+            guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
+            guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
+            retainedHud = Boolean.parseBoolean(properties.getProperty("retained_hud", "true"));
+            refreshRateCap = Boolean.parseBoolean(properties.getProperty("refresh_rate_cap", "true"));
+            frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
+            immediateServerBlockUpdates = Boolean.parseBoolean(properties.getProperty("immediate_server_block_updates", "true"));
+            serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);
+            cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
+            dedupMouseRelease = Boolean.parseBoolean(properties.getProperty("dedup_mouse_release", "true"));
+            highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
+            fastPacketCompression = Boolean.parseBoolean(properties.getProperty("fast_packet_compression", "true"));
+            if (Boolean.parseBoolean(properties.getProperty("virtual_gui_cursor", "false"))) {
+               menuCursorMode = MENU_CURSOR_INSTANT_OPEN;
+            }
+            entityInterpolationSteps = parseClampedInt(properties.getProperty("entity_interpolation_steps", "3"), 1, 3, 3);
+      } catch (IOException e) {
+         LOG.warn("Couldn't read {}", CONFIG, e);
+      }
+   }
+
+   private static int parseClampedInt(String raw, int min, int max, int fallback) {
+      try {
+         int v = Integer.parseInt(raw.trim());
+         return Math.max(min, Math.min(max, v));
+      } catch (NumberFormatException ignored) {
+         return fallback;
+      }
+   }
+
+   private static int parseWallMode(String raw) {
+      try {
+         int v = Integer.parseInt(raw.trim());
+         return Math.max(0, Math.min(2, v));
+      } catch (NumberFormatException ignored) {
+         return NAMETAG_WALL_ENTITYCULLING;
+      }
+   }
+
+   public static void save() {
+      // Settings are persisted by EngineerClient's Aeterna module; no separate properties file is written.
+      notifySettingsChanged();
+   }
+}

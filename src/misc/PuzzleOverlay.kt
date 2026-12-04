@@ -29,6 +29,12 @@ object PuzzleOverlay {
     private val hud = PuzzleSolvers.HUD("Puzzle Overlay", "The dungeon's puzzles in the tab list's order: green done, orange failed, red not, ??? not found yet.", true, 10, 60, 1f) { example ->
         val s = if (example) EXAMPLE else section?.takeIf { shown() } ?: return@HUD 0 to 0
         if (styleSetting.value == Style.CLASSIC) drawClassic(s) else draw(s)
+    }.withStateHash {
+        if (!shown()) 0L
+        else com.engineerclient.hud.EngineerHudCache.mix(
+            System.identityHashCode(section).toLong(),
+            styleSetting.value.ordinal or (if (playerNames) 16 else 0)
+        )
     }.withDependency { dropdown.value }
     private val beforeStartSetting = BooleanSetting("Before Start", true, desc = "Shows before the run starts (dtmap's default).").withDependency { dropdown.value }
     private val duringClearSetting = BooleanSetting("During Clear", true, desc = "Shows during the clear too, until the boss.").withDependency { dropdown.value }

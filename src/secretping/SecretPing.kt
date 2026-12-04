@@ -48,9 +48,15 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.SkullBlock
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityTypes
 import net.minecraft.world.level.block.entity.ChestBlockEntity
+import net.minecraft.world.level.block.entity.EnderChestBlockEntity
+import net.minecraft.world.level.block.entity.SkullBlockEntity
 import net.minecraft.world.level.block.state.properties.ChestType
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -202,7 +208,47 @@ object SecretPing : Module(
             blockEntityType = BlockEntityTypes.SKULL
         }
         state.blockPos = pos
+        ObeCompat.attachDummy(state, site.type == SecretType.CHEST)
         return state
+    }
+
+    /** Optional OBE compatibility: attaches a forced-entity dummy BlockEntity to synthetic states so OBE doesn't NPE. */
+    private object ObeCompat {
+        private val setBlockEntity: MethodHandle?
+        private val dummyChest: EnderChestBlockEntity?
+        private val dummySkull: SkullBlockEntity?
+
+        init {
+            var bind: MethodHandle? = null
+            var chest: EnderChestBlockEntity? = null
+            var skull: SkullBlockEntity? = null
+            try {
+                val lookup = MethodHandles.publicLookup()
+                val stateExt = Class.forName("fr.madu59.obe.client.renderer.blockentity.ext.BlockEntityRenderStateExt")
+                val entityExt = Class.forName("fr.madu59.obe.client.renderer.entity.ext.EntityExt")
+                bind = lookup.findVirtual(stateExt, "blockEntity", MethodType.methodType(Void.TYPE, BlockEntity::class.java))
+                val force = lookup.findVirtual(entityExt, "obe\$forceEntity", MethodType.methodType(Void.TYPE, Boolean::class.javaPrimitiveType))
+                val c = EnderChestBlockEntity(BlockPos.ZERO, Blocks.ENDER_CHEST.defaultBlockState())
+                val s = SkullBlockEntity(BlockPos.ZERO, Blocks.SKELETON_SKULL.defaultBlockState())
+                force.invoke(c, true)
+                force.invoke(s, true)
+                chest = c
+                skull = s
+            } catch (_: Throwable) {
+            }
+            setBlockEntity = bind
+            dummyChest = chest
+            dummySkull = skull
+        }
+
+        fun attachDummy(state: BlockEntityRenderState, isChest: Boolean) {
+            val handle = setBlockEntity ?: return
+            val dummy = (if (isChest) dummyChest else dummySkull) ?: return
+            try {
+                handle.invoke(state, dummy)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /** What stands where a secret hasn't come yet: air or iron bars. */

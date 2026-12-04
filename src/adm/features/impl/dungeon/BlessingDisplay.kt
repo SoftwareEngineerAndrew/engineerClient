@@ -75,5 +75,17 @@ object BlessingDisplay : Module(
             row++
         }
         width to 1 + 10 * row
+    }.withStateHash {
+        if (!DungeonUtils.inDungeons) 0L
+        else {
+            var h = if (roman) 1L else 0L
+            for (i in shownOrder.indices) {
+                if (!shown(i)) continue
+                val level = shownOrder[i].current
+                h = com.engineerclient.hud.EngineerHudCache.mix(h, level)
+                if (level > 0) h = com.engineerclient.hud.EngineerHudCache.mix(h, color(i).rgba)
+            }
+            h
+        }
     }
 }

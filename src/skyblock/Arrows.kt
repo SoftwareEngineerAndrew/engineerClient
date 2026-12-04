@@ -58,6 +58,12 @@ object Arrows : Module(
         val text = quiverLine(name, if (example) "100" else quiverCount)
         text(text, 0, 0)
         quiverSize
+    }.withStateHash {
+        if (!quiverDisplay || quiverName == null) 0L
+        else com.engineerclient.hud.EngineerHudCache.mix(
+            com.engineerclient.hud.EngineerHudCache.mix(quiverName.hashCode().toLong(), quiverCount.hashCode()),
+            countColor.rgba xor (if (showName) 1 else 0)
+        )
     }.withDependency { quiverDropdown && quiverDisplay }
     private val lowArrows by NumberSetting("Low Arrow Alert", 0, 0..2880, 32, desc = "A title when the quiver drops below this; 0 is off.").withDependency { quiverDropdown }
     private val swapHud by HUD("Arrow Swap Title", "Shows your new arrow type when you swap arrows.", true, 400, 110, 2f) { example ->
@@ -68,7 +74,9 @@ object Arrows : Module(
         if (ticks <= 0) return@HUD 0 to 0
         text(mc.font, arrow, 0, 0, -1)
         arrowSize
-    }.also { it.value.enabled = true }.withDependency { quiverDropdown }
+    }.also { it.value.enabled = true }.withStateHash {
+        if (ticks <= 0) 0L else System.identityHashCode(arrow).toLong()
+    }.withDependency { quiverDropdown }
 
     private val poisonDropdown by DropdownSetting("Poison", desc = "Arrow poison left in your inventory.")
     private val poisonDisplay by BooleanSetting("Poison Display", false, desc = "Twilight and Toxic Arrow Poison counts.").withDependency { poisonDropdown }
@@ -87,6 +95,9 @@ object Arrows : Module(
             h += 16
         }
         w to h
+    }.withStateHash {
+        if (!poisonDisplay || (poisonDungeons && !DungeonUtils.inDungeons)) 0L
+        else (Poison.TWILIGHT.count.toLong() shl 32) xor (Poison.TOXIC.count.toLong() and 0xFFFFFFFFL)
     }.withDependency { poisonDropdown && poisonDisplay }
     private val lowPoison by NumberSetting("Low Poison Alert", 0, 0..256, 8, desc = "A title when a poison drops below this; 0 is off.").withDependency { poisonDropdown }
 
@@ -146,9 +157,9 @@ object Arrows : Module(
     val hitboxColor by ColorSetting("Hitbox Color", Colors.MINECRAFT_AQUA.copy(), true, desc = "The arrow hitbox color.").withDependency { hitboxDropdown && hitboxes }
 
     private val hideDropdown by DropdownSetting("Hide Arrows", desc = "Arrows that are not drawn.")
-    private val hideGroundedArrows by BooleanSetting("Hide Grounded Arrows", false, desc = "Arrows stuck in blocks are not drawn.").withDependency { hideDropdown }
-    private val hideStuckArrows by BooleanSetting("Hide Stuck Arrows", false, desc = "No arrows stuck in players.").withDependency { hideDropdown }
-    private val hideOwnArrows by BooleanSetting("Hide Own Arrows Nearby", false, desc = "Arrows you shoot are not drawn while they fly within 5 blocks of you.").withDependency { hideDropdown }
+    private val hideGroundedArrows by BooleanSetting("Hide Grounded Arrows", true, desc = "Arrows stuck in blocks are not drawn.").withDependency { hideDropdown }
+    private val hideStuckArrows by BooleanSetting("Hide Stuck Arrows", true, desc = "No arrows stuck in players.").withDependency { hideDropdown }
+    private val hideOwnArrows by BooleanSetting("Hide Own Arrows Nearby", true, desc = "Arrows you shoot are not drawn while they fly within 5 blocks of you.").withDependency { hideDropdown }
 
     private val known = HashMap<String, Boolean>()
     private val swapped = Regex("^You set your selected arrow type to (.+)!$")
@@ -282,6 +293,8 @@ object Arrows : Module(
     fun hidesGroundedArrows() = enabled && hideGroundedArrows
 
     fun hidesStuckArrows() = enabled && hideStuckArrows
+
+    fun hidesOwnArrowsEnabled() = enabled && hideOwnArrows
 
     /** [arrow] is one the local player shot, still in flight ([inGround] false), within 5 blocks of them. */
     fun hidesOwnArrow(arrow: AbstractArrow, inGround: Boolean): Boolean {

@@ -96,13 +96,13 @@ object PuzzleArrows {
     @JvmStatic
     fun blocksAttack(): Boolean = armed && (BeamsSolver.blocksPunch() || IcePathSolver.blocksPunch() || (anyWantsShots() && shortbowShot(true)?.let(::blocksShot) ?: false))
 
+    private var lastBlockSoundMs = 0L
+
     @JvmStatic
     fun blocksRelease(): Boolean {
         if (!armed || !anyWantsShots()) return false
         val shot = releaseShot() ?: return false
-        if (!blocksShot(shot)) return false
-        mc.player?.stopUsingItem()
-        return true
+        return blocksShot(shot)
     }
 
     // The shot is only worth planning when a solver could block or record it.
@@ -110,8 +110,13 @@ object PuzzleArrows {
 
     private fun blocksShot(shot: List<Flight>): Boolean {
         val blocked = BlazeSolver.blocksShot(shot) || BeamsSolver.blocksShot(shot) || IcePathSolver.blocksShot(shot)
-        if (blocked) PuzzleSolvers.blocked()
-        else BeamsSolver.fired(shot)
+        if (blocked) {
+            val now = System.currentTimeMillis()
+            if (now - lastBlockSoundMs >= 250L) {
+                lastBlockSoundMs = now
+                PuzzleSolvers.blocked()
+            }
+        } else BeamsSolver.fired(shot)
         return blocked
     }
 }

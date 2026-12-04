@@ -42,6 +42,9 @@ object Highlight : Module(
         clearMobNames.any { it in s } && !starredTag.matches(s)
     }, 1024)
 
+    @JvmStatic
+    fun hidesNonStarred(): Boolean = enabled && hideNonNames
+
     /** Only not drawn: removing the tag would also lose a ✯ it gets later, and the mob highlight finds mobs by their tags. */
     @JvmStatic
     fun hidesTag(entity: Entity): Boolean {

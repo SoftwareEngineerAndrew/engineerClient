@@ -15,12 +15,16 @@ import kotlin.math.min
 object ServerUtils {
     @JvmField @Volatile var lastPacketAt = System.currentTimeMillis()
     private const val SECOND_NANOS = 1_000_000_000L
+    private const val TPS_WINDOW_NANOS = 10_000_000_000L
     private const val BURST_GAP_NANOS = 40_000_000L
     private const val PING_WAIT_NANOS = 250_000_000L
+    private const val TICK_MASK = 255
 
-    private val tickTimes = LongArray(64)
+    private val tickTimes = LongArray(256)
     @Volatile
     private var tickCount = 0
+    @Volatile
+    private var worldStartCount = 0
     @Volatile
     private var worldStart = 0L
 
@@ -36,14 +40,15 @@ object ServerUtils {
         get() {
             val now = System.nanoTime()
             val count = tickCount
+            val available = (count - worldStartCount).coerceIn(0, tickTimes.size)
             var ticks = 0
-            for (i in 1..minOf(count, tickTimes.size)) {
-                if (now - tickTimes[(count - i) and 63] > SECOND_NANOS) break
+            for (i in 1..available) {
+                if (now - tickTimes[(count - i) and TICK_MASK] > TPS_WINDOW_NANOS) break
                 ticks++
             }
-            val span = now - worldStart
-            if (span < SECOND_NANOS) return if (span < SECOND_NANOS / 4) 20f else (ticks * SECOND_NANOS / span.toFloat()).coerceIn(0f, 20f)
-            return ticks.coerceAtMost(20).toFloat()
+            val span = (now - worldStart).coerceAtMost(TPS_WINDOW_NANOS)
+            if (span < SECOND_NANOS / 2) return 20f
+            return ((ticks.toDouble() * SECOND_NANOS) / span.toDouble()).toFloat().coerceIn(0f, 20f)
         }
 
     // Hypixel sends a ping packet every tick; other servers only flush a burst of packets each tick and a time update each second.
@@ -61,6 +66,7 @@ object ServerUtils {
                 pingsThisWorld = false
                 lastGameTime = -1L
                 burstTicks = 0
+                worldStartCount = tickCount
                 worldStart = now
                 return
             }
@@ -82,7 +88,7 @@ object ServerUtils {
 
     private fun serverTick(now: Long) {
         val count = tickCount
-        tickTimes[count and 63] = now
+        tickTimes[count and TICK_MASK] = now
         tickCount = count + 1
         TickEvent.Server.postAndCatch()
     }

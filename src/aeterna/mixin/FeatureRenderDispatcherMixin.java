@@ -1,0 +1,43 @@
+package io.github.aeterna.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import io.github.aeterna.gpu.GpuRegionBatchManager;
+import io.github.aeterna.gpu.HologramGpuBatchManager;
+import io.github.aeterna.gpu.ItemGpuBatchManager;
+import io.github.aeterna.gpu.RigidGpuBatchManager;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureFrameContext;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(FeatureRenderDispatcher.class)
+abstract class FeatureRenderDispatcherMixin {
+   @WrapMethod(method = "prepareFrameWithContext")
+   private PreparedFrame aeterna$prepareGpuFrame(
+      FeatureFrameContext context, SubmitNodeStorage storage, Operation<PreparedFrame> original
+   ) {
+      boolean isLevel = GpuRegionBatchManager.isActiveLevelStorage(storage);
+      boolean isHand = !isLevel && ItemGpuBatchManager.isActiveHandStorage(storage);
+      if (isLevel) {
+         GpuRegionBatchManager.prepareFrame();
+         RigidGpuBatchManager.prepareFrame();
+      }
+      boolean prevLevel = GpuRegionBatchManager.setPreparingLevelFrame(isLevel);
+      boolean prevHand = ItemGpuBatchManager.setPreparingHandFrame(isHand);
+      try {
+         PreparedFrame frame = original.call(context, storage);
+         if (isLevel) {
+            HologramGpuBatchManager.prepareFrame();
+            ItemGpuBatchManager.prepareFrame();
+         } else if (isHand) {
+            ItemGpuBatchManager.prepareFrame();
+         }
+         return frame;
+      } finally {
+         GpuRegionBatchManager.setPreparingLevelFrame(prevLevel);
+         ItemGpuBatchManager.setPreparingHandFrame(prevHand);
+      }
+   }
+}

@@ -37,6 +37,18 @@ class HUDSetting(
     // Drawn straight from this when set, without composing [content].
     internal var drawer: (GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>)? = null
 
+    /**
+     * Event-driven state fingerprint for Retained HUD Caching ({@code EngineerHudCache}).
+     * When set, the EngineerClient HUD cache only redraws when the returned hash changes
+     * (returning 0L when hidden/idle causes zero redraws).
+     */
+    internal var stateHash: (() -> Long)? = null
+
+    fun withStateHash(provider: () -> Long): HUDSetting {
+        stateHash = provider
+        return this
+    }
+
     @Composable
     override fun Content() {
         SettingRow {

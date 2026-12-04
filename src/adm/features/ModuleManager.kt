@@ -145,6 +145,11 @@ object ModuleManager {
     }
 
     fun render(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {
+        if (!io.github.aeterna.gui.RetainedHudCache.shouldRenderEngineerInFabricSlot()) return
+        renderForCache(guiGraphics, tickCounter)
+    }
+
+    fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 
         HudLayer.render(guiGraphics, example = false, mouseX = -1, mouseY = -1)

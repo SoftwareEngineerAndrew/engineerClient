@@ -68,7 +68,7 @@ class LinksPackTest {
         val ra = layout.roomAt(a.x, a.z); val rb = layout.roomAt(b.x, b.z)
         return when {
             ra != null && ra === rb -> Link.JOIN
-            layout.doorAt(axis, tx, tz)?.kind?.connected == true -> Link.DOOR
+            layout.doorAt(axis, tx, tz)?.kind?.connected == true -> Link.OPEN_DOOR
             else -> Link.GAP
         }
     }

@@ -117,6 +117,10 @@ abstract class Module(
 
     operator fun <K : Setting<*>> K.unaryPlus(): K = registerSetting(this)
 
+    /**
+     * Registers a HUD widget. Provide a zero-allocation [stateHash] (or chain [HUDSetting.withStateHash])
+     * so Retained HUD Caching only redraws when this widget's displayed data changes (returning `0L` when idle).
+     */
     @Suppress("FunctionName")
     fun HUD(
         name: String,
@@ -125,10 +129,14 @@ abstract class Module(
         x: Int = 10,
         y: Int = 10,
         scale: Float = 1f,
+        stateHash: (() -> Long)? = null,
         block: GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>
     ): HUDSetting {
         val element = HudElement(x, y, scale, !toggleable)
-        return HUDSetting(name, element, toggleable, desc, this) {}.also { it.drawer = block }
+        return HUDSetting(name, element, toggleable, desc, this) {}.also {
+            it.drawer = block
+            it.stateHash = stateHash
+        }
     }
 
     private companion object {

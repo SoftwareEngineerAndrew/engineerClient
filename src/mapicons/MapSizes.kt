@@ -71,11 +71,20 @@ object MapSizes {
             else {
                 g.pose().scale(scale)
                 g.renderMap(DungeonScan.rooms, DungeonScan.doors.values, DungeonScan.pathHints)
-                if (!DungeonUtils.inBoss) g.renderPlayers()
+                if (!DungeonUtils.inBoss) {
+                    if (io.github.aeterna.gui.RetainedHudCache.capturingLayer() == io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS) {
+                        com.engineerclient.hud.EngineerHudCache.recordLiveMapPlayersPose(g.pose(), lcmStyle = false)
+                    } else {
+                        g.renderPlayers()
+                    }
+                }
             }
         } catch (t: Throwable) {
             // A map packet changed the rooms mid-draw: the next frame draws them whole, so ADM must not draw it a second time.
-            if (t is ConcurrentModificationException) return width to height
+            if (t is ConcurrentModificationException) {
+                io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
+                return width to height
+            }
             if (!failed) {
                 failed = true
                 EngineerClient.logger.error("[ec] Custom Map Padding failed, ADM draws the map", t)

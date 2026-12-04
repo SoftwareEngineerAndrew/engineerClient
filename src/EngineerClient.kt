@@ -84,10 +84,13 @@ object EngineerClient : ClientModInitializer {
     /** Every module. */
     val MODULES: List<com.adm.features.Module> by lazy {
         listOf(
-            PosePov, com.engineerclient.terminals.Terminals, com.engineerclient.devices.Devices, com.engineerclient.p3sim.P3Sim, ADR, BrWaypoints2, AgroSphere, DungeonSplits, com.engineerclient.practice.Recore, com.engineerclient.practice.EeHighlight,
+            PosePov, com.engineerclient.terminals.Terminals, com.engineerclient.terminals.TerminalSection, com.engineerclient.devices.Devices, com.engineerclient.p3sim.P3Sim, ADR, BrWaypoints2, AgroSphere, DungeonSplits, com.engineerclient.practice.Recore, com.engineerclient.practice.EeHighlight,
             RandomStuff, com.engineerclient.misc.CommandAliases, com.engineerclient.dungeon.Refill,
             com.engineerclient.misc.BlockInstaclear,
+            com.engineerclient.performance.AeternaModule,
             com.engineerclient.culling.ChunkCulling,
+            com.engineerclient.culling.EntityCulling,
+            com.engineerclient.culling.ParticleCulling,
             com.engineerclient.misc.ColorPalette,
             com.engineerclient.dungeon.ClearInfo, com.engineerclient.dungeon.SalvageOverlay, com.engineerclient.dungeon.LagWarning, com.engineerclient.dungeon.DupeClass, com.engineerclient.dungeon.ClassWarning, com.engineerclient.dungeon.MaskWarning, com.engineerclient.secretping.SecretPing, com.engineerclient.misc.LegitZpew, com.engineerclient.cleargallery.ClearGallery, com.engineerclient.dungeon.ExplosiveShot,
             com.engineerclient.dungeon.TickTimers, com.engineerclient.dungeon.PositionalMessages, com.engineerclient.dungeon.Relics,
@@ -157,6 +160,7 @@ object EngineerClient : ClientModInitializer {
         safely("health mana") { com.engineerclient.misc.HealthMana.install() }
         safely("lcm melee warning") { com.engineerclient.misc.LcmMeleeWarning.install() }
         safely("terminals") { com.engineerclient.terminals.Terminals.install() }
+        safely("terminal section") { com.engineerclient.terminals.TerminalSection.install() }
         safely("devices") { com.engineerclient.devices.Devices.install() }
         safely("clear info") { com.engineerclient.dungeon.ClearInfo.install() }
         safely("item worth") { com.engineerclient.skyblock.ItemWorth.install() }
@@ -169,6 +173,11 @@ object EngineerClient : ClientModInitializer {
         safely("close chest on key") { com.engineerclient.skyblock.CloseChestOnKey.install() }
         safely("posmsg command") { com.engineerclient.dungeon.PosMsgCommand.install() }
         safely("map configs") { ModuleManager.loadConfigurations() }
+        safely("aeterna init") {
+            io.github.aeterna.Aeterna.initFromEngineerClient()
+            com.engineerclient.performance.AeternaModule.syncToEngine()
+            com.engineerclient.culling.EntityCulling.syncToEngine()
+        }
         runCatching { com.engineerclient.misc.LaunchStats.install() }
         runCatching { com.engineerclient.misc.UpdateCheck.install() }
         safely("leap order") { com.engineerclient.misc.LeapOrder.install() }
@@ -178,8 +187,21 @@ object EngineerClient : ClientModInitializer {
         // Modules default OFF and only ModuleConfig.load() toggles saved state — on a
         // fresh install nothing has saved state yet, so turn these on once.
         if (firstRun) {
-            for (m in listOf(AgroSphere, com.engineerclient.practice.Recore, com.engineerclient.p3sim.P3Sim, RandomStuff, com.engineerclient.dungeon.TickTimers, ADR)) if (!m.enabled) m.toggle()
+            for (m in listOf(
+                AgroSphere,
+                com.engineerclient.practice.Recore,
+                com.engineerclient.p3sim.P3Sim,
+                RandomStuff,
+                com.engineerclient.dungeon.TickTimers,
+                ADR,
+                com.engineerclient.performance.AeternaModule,
+                com.engineerclient.culling.ChunkCulling,
+                com.engineerclient.culling.EntityCulling,
+                com.engineerclient.culling.ParticleCulling,
+            )) if (!m.enabled) m.toggle()
             ModuleManager.saveConfigurations()
+            com.engineerclient.performance.AeternaModule.syncToEngine()
+            com.engineerclient.culling.EntityCulling.syncToEngine()
         }
         safely("mod import") { com.engineerclient.misc.ModImport.run(mc.gameDirectory) }
 

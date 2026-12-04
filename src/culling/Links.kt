@@ -9,17 +9,23 @@ import com.engineerclient.dungeonpack.pack.DungeonFrame
 enum class Link {
     /** Nothing: two rooms' walls face each other across an empty gap. The map's gap. */
     GAP,
-    /** A doorway between two rooms: open, or shut by a wither or blood door. */
-    DOOR,
+    /** A doorway between two rooms currently sealed by a wither, blood, or entrance door. */
+    CLOSED_DOOR,
+    /** An open doorway between two rooms. */
+    OPEN_DOOR,
     /** One room on both tiles: its own blocks run across the gap. */
     JOIN,
     /** The gap's chunk isn't loaded. Counts as joined: only what is known to be out of sight is left out. */
     UNKNOWN;
 
-    /** A straight line of tiles goes on through it. */
+    /** A straight line of tiles goes on through it (open or closed door, join, or unknown). */
     val passes: Boolean get() = this != GAP
+    /** Can currently be seen through (not a gap and not a sealed door). */
+    val passesOpen: Boolean get() = this == OPEN_DOOR || this == JOIN || this == UNKNOWN
     /** The tiles either side are one room. */
     val joins: Boolean get() = this == JOIN || this == UNKNOWN
+    /** Whether this slot is a doorway (open or closed). */
+    val isDoor: Boolean get() = this == OPEN_DOOR || this == CLOSED_DOOR
 }
 
 /** The loaded blocks, by column. */
@@ -28,20 +34,14 @@ fun interface Columns {
     fun empty(x: Int, z: Int): Boolean?
 }
 
+/** Optional check for whether a doorway's 3x4 opening is completely sealed by opaque blocks. */
+fun interface DoorBlocks {
+    fun isSealed(axis: Char, tx: Int, tz: Int): Boolean
+}
+
 /**
  * The 60 places two tiles meet (the dungeon pack's door slots): axis 'E' between tile (tx, tz) and (tx + 1, tz), 'S'
  * between (tx, tz) and (tx, tz + 1). Pure.
- *
- * The gap between two tiles is one block wide and 31 long. Between two rooms it is empty but for a door: Hypixel's door
- * units are 5 wide around the middle of the side (13 to 17 along it; the opening 14 to 16), every one with blocks in the
- * gap's middle column (its floor and lintel, the door's own blocks while it is shut). Inside one room the room's floor,
- * walls and roof run across the whole gap: every column of it holds blocks. So the middle column tells a gap from the
- * rest, and the columns well to either side of a door tell one room from a doorway. Most of those have to hold blocks,
- * not one: on Hypixel a room's trim now and then sticks a block or two into an empty gap (seen in the recorded chunks:
- * 2 of a gap's 31 columns). Checked on all 31,680 slots of the 528 recorded layouts the bundled packs build
- * (LinksPackTest), where a join fills all seven of those columns and a door or a gap none, and on the chunks of 60
- * recorded runs. One room reads wrong, on the safe side: an entrance design that walls up the whole gap beside its door
- * reads as joined to the room in front of it, so one tile more than needed is drawn from there.
  */
 object Links {
     const val COUNT = 60
@@ -74,16 +74,34 @@ object Links {
         if (axis == 'E') (DungeonFrame.tileMin(tx) + DungeonFrame.TILE_SIZE) to (DungeonFrame.tileMin(tz) + along)
         else (DungeonFrame.tileMin(tx) + along) to (DungeonFrame.tileMin(tz) + DungeonFrame.TILE_SIZE)
 
+    /** World X of the gap cell [along] the side of slot ([axis], [tx], [tz]). */
+    fun cellX(axis: Char, tx: Int, along: Int): Int =
+        if (axis == 'E') DungeonFrame.tileMin(tx) + DungeonFrame.TILE_SIZE else DungeonFrame.tileMin(tx) + along
+
+    /** World Z of the gap cell [along] the side of slot ([axis], [tx], [tz]). */
+    fun cellZ(axis: Char, tz: Int, along: Int): Int =
+        if (axis == 'E') DungeonFrame.tileMin(tz) + along else DungeonFrame.tileMin(tz) + DungeonFrame.TILE_SIZE
+
     /** What stands in slot ([axis], [tx], [tz]), from its gap's columns. */
-    fun read(axis: Char, tx: Int, tz: Int, columns: Columns): Link {
-        fun empty(along: Int): Boolean? = cell(axis, tx, tz, along).let { (x, z) -> columns.empty(x, z) }
-        val middle = empty(MIDDLE) ?: return Link.UNKNOWN
-        if (BESIDE.count { empty(it) == false } * 2 > BESIDE.size) return Link.JOIN
-        return if (middle) Link.GAP else Link.DOOR
+    fun read(axis: Char, tx: Int, tz: Int, columns: Columns): Link = read(axis, tx, tz, columns, null)
+
+    /** What stands in slot ([axis], [tx], [tz]), distinguishing open vs sealed doorways when [doors] is supplied. */
+    fun read(axis: Char, tx: Int, tz: Int, columns: Columns, doors: DoorBlocks?): Link {
+        val middle = columns.empty(cellX(axis, tx, MIDDLE), cellZ(axis, tz, MIDDLE)) ?: return Link.UNKNOWN
+        var besideCount = 0
+        for (i in BESIDE.indices) {
+            if (columns.empty(cellX(axis, tx, BESIDE[i]), cellZ(axis, tz, BESIDE[i])) == false) besideCount++
+        }
+        if (besideCount * 2 > BESIDE.size) return Link.JOIN
+        if (middle) return Link.GAP
+        return if (doors != null && doors.isSealed(axis, tx, tz)) Link.CLOSED_DOOR else Link.OPEN_DOOR
     }
 
     /** [read] of slot number [i]. */
-    fun read(i: Int, columns: Columns): Link =
-        if (i < E_COUNT) read('E', i % (DungeonFrame.TILES - 1), i / (DungeonFrame.TILES - 1), columns)
-        else read('S', (i - E_COUNT) % DungeonFrame.TILES, (i - E_COUNT) / DungeonFrame.TILES, columns)
+    fun read(i: Int, columns: Columns): Link = read(i, columns, null)
+
+    /** [read] of slot number [i] with optional [doors] check. */
+    fun read(i: Int, columns: Columns, doors: DoorBlocks?): Link =
+        if (i < E_COUNT) read('E', i % (DungeonFrame.TILES - 1), i / (DungeonFrame.TILES - 1), columns, doors)
+        else read('S', (i - E_COUNT) % DungeonFrame.TILES, (i - E_COUNT) / DungeonFrame.TILES, columns, doors)
 }

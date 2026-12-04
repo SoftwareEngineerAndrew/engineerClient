@@ -37,6 +37,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private var swappedTime = System.currentTimeMillis()
 
     init {
+        editorOpen = true
         filter = null
         updateHuds()
     }
@@ -279,6 +280,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
 
     override fun removed() {
         filter = null
+        editorOpen = false
         ModuleManager.saveConfigurations()
     }
 
@@ -289,11 +291,14 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     override fun isPauseScreen() = false
 
     companion object {
+        @Volatile
+        private var editorOpen = false
         // Read by HUDSetting.isEnabled while ADM composes its HUDs, so a category switch recomposes them.
         private var filter by mutableStateOf<Category?>(null)
 
         @JvmStatic
         fun hides(setting: HUDSetting): Boolean {
+            if (!editorOpen) return false
             val category = filter ?: return false
             return setting.module.category != category
         }

@@ -25,7 +25,9 @@ import com.engineerclient.mappred.MapPrediction
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.world.entity.player.Player
+import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
 import java.awt.Color.HSBtoRGB
 
@@ -280,56 +282,88 @@ fun GuiGraphicsExtractor.renderPlayers() {
     pose().popMatrix()
 }
 
-private const val ARROW_RES = 8
+private const val ARROW_TEX_SIZE = 128
+private const val ARROW_HALF_EXTENT = 5.0f
+private const val ARROW_OUTLINE_GROW = 0.75f
+private val arrowOutlineId = Identifier.fromNamespaceAndPath("engineerclient", "dynamic/map_arrow_outline")
+private val arrowFillId = Identifier.fromNamespaceAndPath("engineerclient", "dynamic/map_arrow_fill")
+private var arrowTexturesRegistered = false
 
-// An arrowhead pointing up (-y), centred on the origin, as rows of 1/ARROW_RES-unit spans: drawn under the pose's rotation it
-// stays sharp at any angle and map scale, where a pixel texture turns ragged.
-private class ArrowSpans(val y0: IntArray, val y1: IntArray, val x0: IntArray, val x1: IntArray)
-
-private fun arrowSpans(grow: Float): ArrowSpans {
-    val poly = arrayOf(floatArrayOf(0f, -4.25f), floatArrayOf(3.25f, 3.75f), floatArrayOf(0f, 1.75f), floatArrayOf(-3.25f, 3.75f))
-    fun spans(yc: Float): List<FloatArray> {
-        val xs = ArrayList<Float>()
-        for (i in poly.indices) {
-            val a = poly[i]; val b = poly[(i + 1) % poly.size]
-            if ((a[1] <= yc) != (b[1] <= yc)) xs += a[0] + (yc - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+private fun pointInArrowPoly(x: Float, y: Float, poly: Array<FloatArray>): Boolean {
+    var inside = false
+    var j = poly.size - 1
+    for (i in poly.indices) {
+        val xi = poly[i][0]; val yi = poly[i][1]
+        val xj = poly[j][0]; val yj = poly[j][1]
+        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+            inside = !inside
         }
-        xs.sort()
-        return (0 until xs.size / 2).map { floatArrayOf(xs[2 * it], xs[2 * it + 1]) }
+        j = i
     }
-    val ys = ArrayList<Int>(); val x0 = ArrayList<Int>(); val x1 = ArrayList<Int>()
-    val steps = (grow * ARROW_RES).toInt()
-    for (row in (-5 * ARROW_RES)..(5 * ARROW_RES)) {
-        val merged = ArrayList<FloatArray>()
-        for (d in -steps..steps) {
-            val dy = d.toFloat() / ARROW_RES
-            val dx = kotlin.math.sqrt(maxOf(0f, grow * grow - dy * dy))
-            for (sp in spans((row + 0.5f) / ARROW_RES + dy)) merged += floatArrayOf(sp[0] - dx, sp[1] + dx)
-        }
-        merged.sortBy { it[0] }
-        var cur: FloatArray? = null
-        fun emit(c: FloatArray) {
-            val a = Math.round(c[0] * ARROW_RES); val b = Math.round(c[1] * ARROW_RES)
-            if (b > a) { ys += row; x0 += a; x1 += b }
-        }
-        for (sp in merged) {
-            val c = cur
-            if (c != null && sp[0] <= c[1]) c[1] = maxOf(c[1], sp[1]) else { if (c != null) emit(c); cur = sp.copyOf() }
-        }
-        cur?.let { emit(it) }
-    }
-    // Rows with the same span one under another become one rectangle: fewer fills, the same cells.
-    val ry0 = ArrayList<Int>(); val ry1 = ArrayList<Int>(); val rx0 = ArrayList<Int>(); val rx1 = ArrayList<Int>()
-    for (i in ys.indices) {
-        var r = rx0.indices.firstOrNull { ry1[it] == ys[i] && rx0[it] == x0[i] && rx1[it] == x1[i] }
-        if (r == null) { r = rx0.size; ry0 += ys[i]; ry1 += ys[i]; rx0 += x0[i]; rx1 += x1[i] }
-        ry1[r] = ys[i] + 1
-    }
-    return ArrowSpans(ry0.toIntArray(), ry1.toIntArray(), rx0.toIntArray(), rx1.toIntArray())
+    return inside
 }
 
-private val arrowOutline by lazy { arrowSpans(0.75f) }
-private val arrowFill by lazy { arrowSpans(0f) }
+private fun distToSegmentSq(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+    val abx = bx - ax
+    val aby = by - ay
+    val lenSq = abx * abx + aby * aby
+    if (lenSq <= 1e-8f) return (px - ax) * (px - ax) + (py - ay) * (py - ay)
+    val t = (((px - ax) * abx + (py - ay) * aby) / lenSq).coerceIn(0f, 1f)
+    val dx = px - (ax + t * abx)
+    val dy = py - (ay + t * aby)
+    return dx * dx + dy * dy
+}
+
+private fun ensureArrowTextures() {
+    if (arrowTexturesRegistered) return
+    arrowTexturesRegistered = true
+    val poly = arrayOf(
+        floatArrayOf(0f, -4.25f),
+        floatArrayOf(3.25f, 3.75f),
+        floatArrayOf(0f, 1.75f),
+        floatArrayOf(-3.25f, 3.75f),
+    )
+    val growSq = ARROW_OUTLINE_GROW * ARROW_OUTLINE_GROW
+    val imgOutline = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
+    val imgFill = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
+    val scale = (ARROW_HALF_EXTENT * 2f) / ARROW_TEX_SIZE
+    for (py in 0 until ARROW_TEX_SIZE) {
+        for (px in 0 until ARROW_TEX_SIZE) {
+            var fillHits = 0
+            var outlineHits = 0
+            for (sy in 0 until 4) {
+                val y = -ARROW_HALF_EXTENT + (py + (sy + 0.5f) * 0.25f) * scale
+                for (sx in 0 until 4) {
+                    val x = -ARROW_HALF_EXTENT + (px + (sx + 0.5f) * 0.25f) * scale
+                    val inside = pointInArrowPoly(x, y, poly)
+                    if (inside) {
+                        fillHits++
+                        outlineHits++
+                    } else {
+                        for (i in poly.indices) {
+                            val a = poly[i]
+                            val b = poly[(i + 1) % poly.size]
+                            if (distToSegmentSq(x, y, a[0], a[1], b[0], b[1]) <= growSq) {
+                                outlineHits++
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            if (fillHits > 0) {
+                val alpha = Math.round(fillHits * (255f / 16f)).coerceIn(0, 255)
+                imgFill.setPixel(px, py, 0x00FFFFFF or (alpha shl 24))
+            }
+            if (outlineHits > 0) {
+                val alpha = Math.round(outlineHits * (255f / 16f)).coerceIn(0, 255)
+                imgOutline.setPixel(px, py, 0x00FFFFFF or (alpha shl 24))
+            }
+        }
+    }
+    mc.textureManager.register(arrowOutlineId, DynamicTexture({ "ec_map_arrow_outline" }, imgOutline))
+    mc.textureManager.register(arrowFillId, DynamicTexture({ "ec_map_arrow_fill" }, imgFill))
+}
 
 // Vanilla's player marker sprites, as shades of grey (0 = none, 1 = the black edge) tinted by the marker colour.
 private val vanillaMarker = arrayOf(
@@ -350,10 +384,6 @@ private fun GuiGraphicsExtractor.pixelMarker(rows: Array<String>, color: Int) {
     }
 }
 
-private fun GuiGraphicsExtractor.arrowRects(s: ArrowSpans, c: Int) {
-    for (i in s.y0.indices) fill(s.x0[i], s.y0[i], s.x1[i], s.y1[i], c)
-}
-
 /** Your own map marker in the chosen style, centred on the pose's origin. */
 fun GuiGraphicsExtractor.selfArrow(color: Int) {
     when (DungeonMap.pointerStyle) {
@@ -364,11 +394,9 @@ fun GuiGraphicsExtractor.selfArrow(color: Int) {
             return blit(RenderPipelines.GUI_TEXTURED, lcmSelfMarker, 5, 5, 10f, 10f, -10, -10, 10, 10, DungeonMap.lcmPointerColor.rgba)
         DungeonMap.PointerStyle.ADM -> {}
     }
-    pose().pushMatrix()
-    pose().scale(1f / ARROW_RES)
-    arrowRects(arrowOutline, DungeonMap.pointerOutline.rgba)
-    arrowRects(arrowFill, color)
-    pose().popMatrix()
+    ensureArrowTextures()
+    blit(RenderPipelines.GUI_TEXTURED, arrowOutlineId, -5, -5, 0f, 0f, 10, 10, 10, 10, DungeonMap.pointerOutline.rgba)
+    blit(RenderPipelines.GUI_TEXTURED, arrowFillId, -5, -5, 0f, 0f, 10, 10, 10, 10, color)
 }
 
 // Ascent's camera projection hooks this by name

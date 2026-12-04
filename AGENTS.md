@@ -1,0 +1,24 @@
+# EngineerClient Agent Engineering Guide
+
+## Retained 4-Layer HUD Architecture (Mandatory Contract)
+
+EngineerClient uses Aeterna's event-driven 4-layer Retained HUD Cache (`io.github.aeterna.gui.RetainedHudCache` + `com.engineerclient.hud.EngineerHudCache`) instead of redrawing every HUD widget at full FPS:
+
+1. **`LAYER_HOTBAR_BARS`:** Vanilla hotbar, selected item name, health/armor/food/air/XP bars (rebuilds only when slot/HP/item fingerprint changes).
+2. **`LAYER_THIRD_PARTY_MOD_HUDS`:** Third-party Fabric HUD mods attached via `HudElementRegistry` (strictly capped at 20 FPS on client ticks).
+3. **`LAYER_ENGINEER_HUDS`:** All EngineerClient HUDs rendered via `ModuleManager.renderForCache` -> `HudLayer.render` (purely event-driven via each widget's `stateHash`).
+4. **`LAYER_STATIC_PACKETS`:** Vanilla scoreboard sidebar, boss bar, effects, actionbar, titles, chat (rebuilds only on packet/state change).
+
+Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, subtitles, open screens, and the Dungeon Map's 5 player markers (`EngineerHudCache.renderLiveMapPlayers`).
+
+---
+
+### Rules for Every New or Modified HUD
+
+1. **Always register HUDs via `Module.HUD(...)`** (never attach raw persistent `HudElementRegistry` listeners outside `ModuleManager` without wiring them into `RetainedHudCache`).
+2. **Always attach a `stateHash`** using `HUD(..., stateHash = { ... })` or `.withStateHash { ... }`:
+   - **Zero allocations:** Hash primitives (`Int`, `Long`, `Float.floatToRawIntBits`, `System.identityHashCode`) using `EngineerHudCache.mix(h, v)` / `EngineerHudCache.mixLong(h, v)`. Never allocate `String`, `List`, or `Pair` inside `stateHash`.
+   - **Return `0L` when idle/hidden:** If the widget draws nothing in the current area/phase/state, return `0L` immediately so idle widgets cause zero GPU redraws.
+   - **Timers & countdowns:** Return `0L` when inactive and `EngineerHudCache.tickToken()` only while actively counting or fading.
+   - **Dynamic-per-frame map/overlay splits:** Draw static geometry/text inside `LAYER_ENGINEER_HUDS` and record the transform matrix for a separate lightweight live overlay pass (see `DungeonMap` / `LcmStyle` / `MapSizes` + `EngineerHudCache.recordLiveMapPlayersPose`).
+3. **Never break the Mixin priority invariant:** `HudRetainedCacheMixin` MUST stay at `priority > 1000` (currently `1100`) so it wraps strictly outside Fabric API's `HudMixin` (`1000`). Lowering it inside `1000` causes Fabric's `RootLayer` callbacks to run during every capture pass and duplicate/freeze HUDs. This invariant is pinned by a unit test in `test/aeterna/gpu/RetainedArchitectureTest.java`.
