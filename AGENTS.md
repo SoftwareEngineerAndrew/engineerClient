@@ -19,6 +19,11 @@ Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, sub
 2. **Always attach a `stateHash`** using `HUD(..., stateHash = { ... })` or `.withStateHash { ... }`:
    - **Zero allocations:** Hash primitives (`Int`, `Long`, `Float.floatToRawIntBits`, `System.identityHashCode`) using `EngineerHudCache.mix(h, v)` / `EngineerHudCache.mixLong(h, v)`. Never allocate `String`, `List`, or `Pair` inside `stateHash`.
    - **Return `0L` when idle/hidden:** If the widget draws nothing in the current area/phase/state, return `0L` immediately so idle widgets cause zero GPU redraws.
-   - **Timers & countdowns:** Return `0L` when inactive and `EngineerHudCache.tickToken()` only while actively counting or fading.
+   - **Timers & countdowns:** Return `0L` when inactive and `EngineerHudCache.tickToken()` only while actively counting or fading. `EngineerHudCache.tickWhile(counting)` is both.
+   - **Costly state:** Wrap it in `EngineerHudCache.oncePerTick { ... }` so it is worked out at most once a tick, not every frame.
+   - **Never hash a running time in milliseconds:** it changes every frame and redraws the whole layer at full FPS. Hash what is shown, or the tick.
    - **Dynamic-per-frame map/overlay splits:** Draw static geometry/text inside `LAYER_ENGINEER_HUDS` and record the transform matrix for a separate lightweight live overlay pass (see `DungeonMap` / `LcmStyle` / `MapSizes` + `EngineerHudCache.recordLiveMapPlayersPose`).
-3. **Never break the Mixin priority invariant:** `HudRetainedCacheMixin` MUST stay at `priority > 1000` (currently `1100`) so it wraps strictly outside Fabric API's `HudMixin` (`1000`). Lowering it inside `1000` causes Fabric's `RootLayer` callbacks to run during every capture pass and duplicate/freeze HUDs. This invariant is pinned by a unit test in `test/aeterna/gpu/RetainedArchitectureTest.java`.
+3. **Full-screen overlays** (vignettes, leap highlights) go through `EngineerHudCache.overlay(name, hash) { draw }`. Drawing only draws: anything tracked is tracked on the tick, since a cached overlay isn't drawn every frame.
+4. **Never break the Mixin priority invariant:** `HudRetainedCacheMixin` MUST stay at `priority > 1000` (currently `1100`) so it wraps strictly outside Fabric API's `HudMixin` (`1000`). Lowering it inside `1000` causes Fabric's `RootLayer` callbacks to run during every capture pass and duplicate/freeze HUDs. This invariant is pinned by a unit test in `test/aeterna/gpu/RetainedArchitectureTest.java`.
+
+Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt`.

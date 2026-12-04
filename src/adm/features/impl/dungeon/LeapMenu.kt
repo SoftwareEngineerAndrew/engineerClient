@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -25,10 +26,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils.leapTeammates
 import com.adm.utils.ui.compose.Animatable
 import com.adm.utils.ui.compose.Motion
 import com.adm.utils.ui.widget.CustomGUIImpl
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.fabricmc.fabric.api.event.player.UseItemCallback
-import net.minecraft.resources.Identifier
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -237,9 +235,8 @@ object LeapMenu : Module(
             })
         )
 
-        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath("engineerclient", "leap_vignette")) { gfx, _ ->
-            if (enabled && instant && vignette && pending != null && !moved)
-                com.engineerclient.render.Vignette.draw(gfx, vignetteColor.rgba, (vignetteColor.alphaFloat * 255).toInt())
+        EngineerHudCache.overlay("leap vignette", { if (enabled && instant && vignette && pending != null && !moved) 1L else 0L }) {
+            com.engineerclient.render.Vignette.draw(it, vignetteColor.rgba, (vignetteColor.alphaFloat * 255).toInt())
         }
 
         UseItemCallback.EVENT.register { player, level, hand ->

@@ -2,6 +2,7 @@ package com.engineerclient.lcm
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.ClearInfo
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.mappred.FloorRules
 import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.map.DungeonScan
@@ -31,8 +32,20 @@ object LcmMapInfo {
     private var lines: List<String> = emptyList()
     private var size = NONE
 
+    private fun shown() = DungeonUtils.inDungeons && !(ClearInfo.disableInBoss && DungeonUtils.inBoss)
+
+    val hash = EngineerHudCache.oncePerTick {
+        if (!shown()) 0L
+        else {
+            readState()
+            var h = 1L
+            for (n in state) h = EngineerHudCache.mix(h, n)
+            h
+        }
+    }
+
     fun render(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (!example && (!DungeonUtils.inDungeons || (ClearInfo.disableInBoss && DungeonUtils.inBoss))) return NONE
+        if (!example && !shown()) return NONE
         return try {
             if (example) draw(g, EXAMPLE, 2, LcmStyle.mapWidth(true))
             else {

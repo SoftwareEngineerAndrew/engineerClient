@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.mojang.blaze3d.platform.InputConstants
@@ -40,6 +41,9 @@ object DungeonQueue : Module(
         val line = cooldownLine.at((left + 50) / 100)
         text(mc.font, line.text, 0, 0, Colors.WHITE.rgba, true)
         line.size
+    }.withStateHash {
+        val left = endTime - System.currentTimeMillis()
+        if (left <= 0) 0L else (left + 50) / 100 + 1
     }
     private val kickedHud by HUD("Kicked Timer", "Time since the kick, for a minute.", false, 10, 10, 1f) { example ->
         val elapsed = if (example) 12340L else System.currentTimeMillis() - kickedAt
@@ -47,7 +51,7 @@ object DungeonQueue : Module(
         val line = kickedLine.at((elapsed + 5) / 10)
         text(mc.font, line.text, 0, 0, -1)
         line.size
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(kickedAt != 0L && System.currentTimeMillis() - kickedAt <= 60_000) }
     private val warpCooldownPrefix by BooleanSetting("Warp Cooldown Prefix", true, desc = "\"Warp Cooldown:\" in front of its time.")
     private val kickedPrefix by BooleanSetting("Kicked Timer Prefix", true, desc = "\"Time kicked:\" in front of its time.")
     private val announceKick by BooleanSetting("Announce Kick", false, desc = "Announce when you get kicked from skyblock.")

@@ -152,6 +152,7 @@ object ModuleManager {
     fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 
+        com.engineerclient.hud.EngineerHudCache.drawOverlays(guiGraphics)
         HudLayer.render(guiGraphics, example = false, mouseX = -1, mouseY = -1)
     }
 }

@@ -1,5 +1,6 @@
 package com.adm.features.impl.boss
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -60,7 +61,7 @@ object MelodyMessage : Module(
             }
         }
         (cell * 5 + 2 + captionWidth) to (cell * rows)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(melodies.isNotEmpty()) }
 
     private val showPlayer by SelectorSetting("Show Player", ShowPlayer.NONE, desc = "How player details should be rendered in the Melody GUI.")
 

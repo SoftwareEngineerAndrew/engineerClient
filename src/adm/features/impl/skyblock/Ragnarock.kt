@@ -1,5 +1,6 @@
 package com.adm.features.impl.skyblock
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -40,7 +41,7 @@ object Ragnarock : Module(
         if (example) return@HUD textDim(rag("§e") + "§fcasting 2.15s", 0, 0, Colors.WHITE)
         val text = hudText() ?: return@HUD 0 to 0
         textDim(text, 0, 0, Colors.WHITE)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(castStart >= 0 || buffStart >= 0 || ragDragonTimer && WitherDragons.nextSpawnTicks() >= 0) }
 
     private const val CHANNEL_TICKS = 60
     private const val BUFF_TICKS = 200

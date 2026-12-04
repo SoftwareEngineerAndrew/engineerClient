@@ -2,6 +2,7 @@ package com.devgineerclient.splits
 
 import com.devgineerclient.DevgineerClient
 import com.engineerclient.dungeon.F7Boss
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.misc.Witherborn
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -65,6 +66,12 @@ object DungeonSplits : Module(
     private val serverTicks get() = F7Boss.ticks
     private fun now() = Stamp(System.currentTimeMillis(), serverTicks)
 
+    private fun bloodHash(): Long = when {
+        bloodHideInBoss.enabled && DungeonUtils.inBoss -> 0L
+        blood.active -> EngineerHudCache.tickToken()
+        else -> if (blood.over) 1L else 0L
+    }
+
     /** One sub-split HUD: its name, the split whose window it covers, the colour of its name, and its HUD's and detail's defaults. */
     private class Section(val name: String, val window: String, val colour: String, val x: Int, val y: Int, val scale: Float,
                           val level: BloodRunDetail.Level = BloodRunDetail.Level.COMPACT)
@@ -100,7 +107,7 @@ object DungeonSplits : Module(
             "§8Lag §7" + SplitFormat.seconds(SplitPace.lag(tracker.splits(), now)),
         )
         scorecard(this, rows + extra)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(tracker.started(SplitTracker.OPEN)) }
 
     /** Each boss sub split's best time, per floor (SubSplitGrades: ticks, or ms for the real-time ones). */
     private var bestsF7 by StringSetting("Sub Split Bests F7", "", 2048, desc = "", placeholder = "").hide()
@@ -138,6 +145,11 @@ object DungeonSplits : Module(
                     ) else listOf("${s.colour}${s.name}: §68.12s §8| §52.28s §8| §c11.52s") +
                         (if (s.window == SplitTracker.NECRON && hitCue.enabled) listOf("§6§lHIT NOW §e20% §7· §f0.45s §7left") else emptyList()))
                     draw(this, subLines(s) + cueLines(s))
+                }.withStateHash {
+                    when {
+                        s.window == SplitTracker.OPEN -> bloodHash()
+                        else -> EngineerHudCache.tickWhile(tracker.started(s.window) || s.window == SplitTracker.NECRON && necronCue.active)
+                    }
                 }
             )
             levels[s] = registerSetting(SelectorSetting("${s.name} Detail", s.level, desc = "How much the ${s.name} sub-split HUD shows. Debug adds every extra moment known about it."))

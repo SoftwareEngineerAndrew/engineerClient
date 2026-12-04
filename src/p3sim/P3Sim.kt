@@ -1,5 +1,6 @@
 package com.engineerclient.p3sim
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.index
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
@@ -111,21 +112,21 @@ object P3Sim : Module(
         }
         lines.forEachIndexed { i, l -> text(l, 0, i * 10, com.adm.utils.Colors.WHITE, shadow = true) }
         (lines.maxOf { mc.font.width(it) }) to lines.size * 10
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(inSim && Practice.active && Practice.ticks >= 0 && Practice.tasks.isNotEmpty()) }
 
     /** Practice: the final time, large, as Term Info's section times look. */
     private val practiceTimeHud by HUD("Practice Time", "A practice's final time, large (as Term Info's Section Time), for 4 seconds.", true, 420, 300, 5f) { example ->
         val t = if (example) "§514.35" else Practice.endTicks.takeIf { inSim && Practice.active && it >= 0 && System.currentTimeMillis() - Practice.endMs < 4000 }?.let { "§5${Practice.secs(it)}" } ?: return@HUD 0 to 0
         text(t, 0, 0, com.adm.utils.Colors.WHITE, shadow = true)
         mc.font.width(t) to 10
-    }
+    }.withStateHash { if (inSim && Practice.active && Practice.endTicks >= 0 && System.currentTimeMillis() - Practice.endMs < 4000) Practice.endTicks + 1L else 0L }
 
     /** Practice: the start timer counting down, large. */
     private val practiceStartHud by HUD("Practice Start Timer", "A practice's start timer counting down, large, until terminals and the rest are up.", true, 440, 250, 4f) { example ->
         val t = if (example) "§e2.4" else Practice.ticks.takeIf { inSim && Practice.active && it < 0 }?.let { "§e${"%.1f".format(java.util.Locale.ROOT, -it / 20.0)}" } ?: return@HUD 0 to 0
         text(t, 0, 0, com.adm.utils.Colors.WHITE, shadow = true)
         mc.font.width(t) to 10
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(inSim && Practice.active && Practice.ticks < 0) }
 
     init {
         // Shown by default (ADM starts a toggleable HUD hidden); a saved config still decides.

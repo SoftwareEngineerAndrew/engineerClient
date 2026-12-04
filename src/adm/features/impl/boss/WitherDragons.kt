@@ -20,6 +20,7 @@ import com.adm.utils.render.textDim
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.M7Phases
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
@@ -50,7 +51,7 @@ object WitherDragons : Module(
             if (w > width) width = w
         }
         if (count == 0) 0 to 0 else width to count * 10 - 1
-    }.withDependency { dragonTimerDropDown }
+    }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
     private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
     private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Tints each dragon in its own colour.")
@@ -76,12 +77,12 @@ object WitherDragons : Module(
         if (example) return@HUD textDim("§cRed §frelease in §e1.25s", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withDependency { lastBreathDropDown && lastBreath }
+    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
         if (example) return@HUD textDim("§e1.25", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withDependency { lastBreathDropDown && lastBreath }
+    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
     // Spawn packets and server ticks land on the netty thread, deaths on the client thread.
     val spawnOrder: MutableList<WitherDragonsEnum> = CopyOnWriteArrayList()
@@ -256,6 +257,11 @@ object WitherDragons : Module(
     enum class DisplayStyle { DEFAULT, BLADE }
 
     private val hudOrder = arrayOfNulls<WitherDragonsEnum>(dragons.size)
+
+    private fun anySpawning(): Boolean {
+        for (i in dragons.indices) if (dragons[i].timeToSpawn > 0 && dragons[i].state == WitherDragonState.SPAWNING) return true
+        return false
+    }
 
     private fun collectSpawning(): Int {
         var count = 0

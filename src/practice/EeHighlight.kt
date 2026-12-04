@@ -1,6 +1,7 @@
 package com.engineerclient.practice
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.poi.PoiPresence
 import com.engineerclient.poi.PoiWire
 import com.engineerclient.poi.PointsOfInterest
@@ -20,10 +21,7 @@ import com.adm.utils.render.drawText
 import com.adm.utils.render.drawWireFrameBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
@@ -70,7 +68,7 @@ object EeHighlight : Module(
         val max = leapMax
         if (!enabled || !leapCount || max == 0) return@HUD 0 to 0
         drawLeap((if (leapNow >= max - 1) "§9" else "§c") + "$leapNow/$max Leaped")
-    }
+    }.withStateHash { if (!leapCount || leapMax == 0) 0L else EngineerHudCache.mix(leapMax.toLong(), leapNow) }
     private val look = LeapHighlightLook(this, "EE Leap Look", { true }, "someone is on the early enter",
         "Shows the highlight now, top right, as if someone were on EE2 (also over this menu), to try the looks below; with Highlight All, bottom left too. Turn it off after.",
         Color(0, 200, 255, 121 / 255f))
@@ -104,12 +102,9 @@ object EeHighlight : Module(
             val h = PoiWire.decode(b) ?: return@onExtra
             mc.execute { EngineerClient.safely("ee highlight heard") { heard(sender, h) } }
         }
-        ClientTickEvents.END_CLIENT_TICK.register { EngineerClient.safely("ee highlight") { tick() } }
-        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath("engineerclient", "ee_highlight")) { gfx, _ ->
-            if (!enabled) return@attachElementBefore
-            // The HUD is drawn under any open screen too, so this is also the behind-the-terminal draw.
-            EngineerClient.safely("ee highlight draw") { draw(gfx) }
-        }
+        ClientTickEvents.END_CLIENT_TICK.register { EngineerClient.safely("ee highlight") { tick(); targets = findTargets() } }
+        // The HUD is drawn under any open screen too, so this is also the behind-the-terminal draw.
+        EngineerHudCache.overlay("ee highlight draw", { EngineerHudCache.tickWhile(targets.isNotEmpty() && enabled && look.screenAllows()) }) { look.draw(it, targets) }
         on<RenderExtractEvent> {
             if (!showSpots || !(DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim)) return@on
             for (p in PointsOfInterest.ALL) if (p !== PointsOfInterest.SS || ss) for (b in p.boxes) {
@@ -300,30 +295,27 @@ object EeHighlight : Module(
 
     // ------------------------------------------------------------------ the highlight
 
-    private fun draw(gfx: GuiGraphicsExtractor) {
-        if (!enabled || mc.gui.hud.isHidden) return
-        val self = mc.player ?: return
-        if (!look.screenAllows()) return
-        val targets = if (look.preview) {
+    private var targets = emptyList<LeapHighlightLook.Target>()
+
+    private fun findTargets(): List<LeapHighlightLook.Target> {
+        val self = mc.player
+        if (!enabled || self == null) return emptyList()
+        if (look.preview) {
             val since = System.currentTimeMillis() / 3000 * 3000
-            listOfNotNull(
+            return listOfNotNull(
                 LeapHighlightLook.Target(1, "Teammate", "mage", self.skin, since, "EE2"),
                 if (all) LeapHighlightLook.Target(2, "Teammate", "archer", self.skin, since, "EE2") else null,
             )
-        } else {
-            if (section !in 1..3) return
-            if (hideThere && selfThere) return
-            val now = System.currentTimeMillis()
-            val mates = DungeonUtils.leapTeammates
-            val on = mates.withIndex().mapNotNull { (i, m) ->
-                if (i > 3 || m.name == "Empty") return@mapNotNull null
-                val w = presence.sureAt(m.name.lowercase(), now) ?: return@mapNotNull null
-                val poi = PointsOfInterest.byId(w.poi)?.takeIf { it.during == section && poiOn(it) } ?: return@mapNotNull null
-                // Whoever got there first goes first; each fades in from when it's sure.
-                w.since to LeapHighlightLook.Target(i, m.name, m.clazz.name.lowercase(), m.playerSkin ?: self.skin, w.sureFrom, poi.label)
-            }.sortedBy { it.first }.map { it.second }
-            if (all) on else on.take(1)
         }
-        look.draw(gfx, targets)
+        if (section !in 1..3 || hideThere && selfThere) return emptyList()
+        val now = System.currentTimeMillis()
+        val on = DungeonUtils.leapTeammates.withIndex().mapNotNull { (i, m) ->
+            if (i > 3 || m.name == "Empty") return@mapNotNull null
+            val w = presence.sureAt(m.name.lowercase(), now) ?: return@mapNotNull null
+            val poi = PointsOfInterest.byId(w.poi)?.takeIf { it.during == section && poiOn(it) } ?: return@mapNotNull null
+            // Whoever got there first goes first; each fades in from when it's sure.
+            w.since to LeapHighlightLook.Target(i, m.name, m.clazz.name.lowercase(), m.playerSkin ?: self.skin, w.sureFrom, poi.label)
+        }.sortedBy { it.first }.map { it.second }
+        return if (all) on else on.take(1)
     }
 }

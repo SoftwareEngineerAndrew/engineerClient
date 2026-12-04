@@ -2,6 +2,7 @@ package com.engineerclient.dungeon
 
 import com.adm.utils.ServerUtils
 import com.engineerclient.EngineerClient
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.practice.LeapHighlightLook
 import com.engineerclient.practice.LeapTeammates
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -30,13 +31,10 @@ import com.adm.utils.render.drawWireFrameBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Floor
 import com.adm.utils.skyblock.dungeon.M7Phases
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
-import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.level.block.Blocks
@@ -57,7 +55,7 @@ object Relics : Module(
         if (example) return@HUD textDim(if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) "§dRelics: §a2.95s" else "§a2.95s", 0, 0, Colors.WHITE)
         val t = spawnIn
         if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)((t - ServerUtils.pingTicks).coerceAtLeast(0).toDouble()), 0, 0, Colors.WHITE)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(spawnIn > 0) }
     private val spawnPrefix by BooleanSetting("Relic Spawn Prefix", true, desc = "\"Relics:\" in front of the spawn time.")
     private val blockWrong by BooleanSetting("Block Wrong Cauldron", true, desc = "Right clicks on a cauldron that isn't your relic's do nothing.")
     private val allTimes by BooleanSetting("All Relic Times", true, desc = "Once all five relics are in, says in chat when each was placed.")
@@ -113,7 +111,7 @@ object Relics : Module(
 
     private fun trackBox() {
         val level = mc.level
-        if (!enabled || !leapHighlight || level == null || !beforeP5()) { inBoxSince.clear(); return }
+        if (!leapHighlight || level == null || !beforeP5()) { inBoxSince.clear(); return }
         val now = System.currentTimeMillis()
         for (m in DungeonUtils.leapTeammates) {
             if (m.name == "Empty") continue
@@ -123,10 +121,10 @@ object Relics : Module(
         }
     }
 
+    private fun highlighting() = enabled && leapHighlight && (look.preview || inBoxSince.isNotEmpty()) && look.screenAllows()
+
     private fun drawHighlight(gfx: GuiGraphicsExtractor) {
-        if (!enabled || !leapHighlight || mc.gui.hud.isHidden) return
         val self = mc.player ?: return
-        if (!look.screenAllows() || (inBoxSince.isEmpty() && !look.preview)) return
         val targets = if (look.preview) {
             listOf(LeapHighlightLook.Target(1, "Teammate", "mage", self.skin, System.currentTimeMillis() / 3000 * 3000))
         } else {
@@ -215,8 +213,7 @@ object Relics : Module(
 
         on<LevelEvent.Load> { reset() }
 
-        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath("engineerclient", "relic_leap")) { gfx, _ ->
-            EngineerClient.safely("relic leap") { trackBox(); drawHighlight(gfx) }
-        }
+        on<TickEvent.End> { trackBox() }
+        EngineerHudCache.overlay("relic leap", { EngineerHudCache.tickWhile(highlighting()) }, ::drawHighlight)
     }
 }

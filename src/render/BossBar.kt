@@ -12,6 +12,7 @@ import com.adm.events.core.on
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.features.Category
 import com.adm.features.Module
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.ChatFormatting
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.BossEvent
@@ -42,7 +43,7 @@ object BossBar : Module(
         fill(0, 10, BAR_WIDTH, 15, 0xFF3A0000.toInt())
         fill(0, 10, BAR_WIDTH * left / total, 15, 0xFFE02020.toInt())
         BAR_WIDTH to 15
-    }
+    }.withStateHash { campTotal()?.let { EngineerHudCache.mix(it.toLong(), killed) } ?: 0L }
 
     private var camp = false
     private var killed = 0

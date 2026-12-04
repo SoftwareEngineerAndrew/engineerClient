@@ -15,6 +15,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Floor
 import com.engineerclient.EngineerClient
 import com.engineerclient.clearbreakdown.RoomTracker
+import com.engineerclient.hud.EngineerHudCache
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.ceil
@@ -99,9 +100,17 @@ object SkipCounter {
         return near - dropped
     }
 
+    private fun shown() = DungeonUtils.inDungeons && !(ClearInfo.skipHideInBoss && DungeonUtils.inBoss)
+
+    val hash = EngineerHudCache.oncePerTick {
+        val floor = DungeonUtils.floor
+        val total = if (floor == null || !shown()) 0 else total()
+        if (floor == null || total <= 0) 0L else EngineerHudCache.mix(skipped() + 1L, allowed(floor, total))
+    }
+
     fun render(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val line = if (example) line(4, 9) else {
-            if (!DungeonUtils.inDungeons || ClearInfo.skipHideInBoss && DungeonUtils.inBoss) return 0 to 0
+            if (!shown()) return 0 to 0
             val floor = DungeonUtils.floor ?: return 0 to 0
             val total = total()
             if (total <= 0) return 0 to 0

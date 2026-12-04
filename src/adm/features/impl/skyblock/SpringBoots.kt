@@ -15,6 +15,7 @@ import com.adm.utils.render.BoxStyle
 import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.LocationUtils
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket
 import net.minecraft.sounds.SoundEvents
@@ -40,7 +41,7 @@ object SpringBoots : Module(
         text(PREFIX, 1, 1, Colors.MINECRAFT_LIGHT_PURPLE, true)
         text(label, labelX, 1, Colors.WHITE, true)
         labelSize
-    }
+    }.withStateHash { if (height == 0f) 0L else height.toRawBits().toLong() }
 
     private val boxColor by ColorSetting("Box Color", Colors.MINECRAFT_RED, true, desc = "Color of the landing box.")
     private val boxStyle by SelectorSetting("Box Style", BoxStyle.OUTLINE, desc = "Style of the landing box.")

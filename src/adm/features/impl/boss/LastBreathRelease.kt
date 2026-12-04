@@ -36,6 +36,7 @@ object LastBreathRelease {
     private var aimYaw = 0f
     private var aimPitch: Float? = null
     private var target: WitherDragonsEnum? = null
+    val aiming get() = target != null
 
     private val xs = DoubleArray(MAX_TICKS + 1)
     private val ys = DoubleArray(MAX_TICKS + 1)

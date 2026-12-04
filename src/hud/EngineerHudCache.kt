@@ -2,12 +2,12 @@ package com.engineerclient.hud
 
 import com.adm.AdmMod.mc
 import com.adm.clickgui.HudManager
-import com.adm.features.Category
 import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.map.DungeonMap
 import com.adm.features.impl.dungeon.map.renderPlayers
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.EngineerClient
 import com.engineerclient.gui.AdmClickGui
 import com.engineerclient.lcm.LcmStyle
 import com.engineerclient.p3sim.P3Sim
@@ -34,6 +34,39 @@ object EngineerHudCache {
 
     @JvmStatic
     fun tickToken(): Long = currentHudTick.toLong()
+
+    /** For a timer: a new value each tick while [on], else 0. */
+    fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
+
+    /** [hash] worked out once a tick, for one too slow to ask for every frame. */
+    fun oncePerTick(hash: () -> Long): () -> Long {
+        var tick = Int.MIN_VALUE
+        var last = 0L
+        return {
+            if (tick != currentHudTick) {
+                tick = currentHudTick
+                // The map can change under it: drawn again then, and next tick.
+                last = try { hash() } catch (_: RuntimeException) { tickToken() }
+            }
+            last
+        }
+    }
+
+    private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
+    private val overlays = ArrayList<Overlay>()
+
+    /** Something drawn over the whole screen, under the HUDs: redrawn when [hash] changes, 0 for nothing to draw. */
+    fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
+        overlays += Overlay(name, hash, draw)
+    }
+
+    fun drawOverlays(g: GuiGraphicsExtractor) {
+        if (mc.gui.hud.isHidden) return
+        for (i in overlays.indices) {
+            val o = overlays[i]
+            if (o.hash() != 0L) EngineerClient.safely(o.name) { o.draw(g) }
+        }
+    }
 
     @JvmStatic
     fun beginEngineerCapture() {
@@ -99,19 +132,9 @@ object EngineerHudCache {
             h = mix(h, hud.y)
             h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
 
-            val provider = setting.stateHash
-            if (provider != null) {
-                h = mixLong(h, provider())
-            } else {
-                // Safe 20 Hz fallback for dynamic/unmigrated timer widgets.
-                val cat = setting.module.category
-                if (cat == Category.DUNGEON || cat == Category.BOSS) {
-                    if (inDungeons || inSim) h = mix(h, hudTick)
-                } else {
-                    h = mix(h, hudTick)
-                }
-            }
+            h = mixLong(h, setting.stateHash?.invoke() ?: hudTick.toLong())
         }
+        for (i in overlays.indices) h = mixLong(h, overlays[i].hash())
         return h
     }
 

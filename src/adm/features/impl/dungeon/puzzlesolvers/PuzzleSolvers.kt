@@ -13,6 +13,7 @@ import com.adm.utils.render.BoxStyle
 import com.adm.utils.render.textDim
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.ClickEvent
@@ -101,7 +102,7 @@ object PuzzleSolvers : Module(
     private val quizTimerHud by HUD("Quiz Timer Hud", "Displays a timer counting down until you must answer the quiz question.") { example ->
         val text = if (quizSolver) QuizSolver.timerText(example) else null
         if (text != null) textDim(text, 0, 0, Colors.WHITE) else 0 to 0
-    }.withDependency { quizDropdown && quizSolver }
+    }.withStateHash { EngineerHudCache.tickWhile(quizSolver && QuizSolver.timerText(false) != null) }.withDependency { quizDropdown && quizSolver }
     private val quizTracer by BooleanSetting("Quiz Tracer", false, desc = "Shows a tracer to the correct answer.").withDependency { quizDropdown && quizSolver }
     private val quizTracerColor by ColorSetting("Quiz Tracer Color", Colors.MINECRAFT_GREEN, true, desc = "Color for the quiz tracer.").withDependency { quizDropdown && quizSolver && quizTracer }
     private val quizBlockWrong by BooleanSetting("Quiz Block Wrong Clicks", true, desc = "Blocks clicking an answer that isn't the right one.").withDependency { quizDropdown }

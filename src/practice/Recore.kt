@@ -3,6 +3,7 @@ package com.engineerclient.practice
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.LevelEvent
+import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Category
@@ -10,12 +11,10 @@ import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.dungeon.F7Boss
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.terminals.P3Progress
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
-import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.Entity
 
 /**
@@ -70,7 +69,7 @@ object Recore : Module(
 
     /** Keeps [inCoreSince] up to date: teammates in the core box, by when they were first seen there. */
     private fun trackCore() {
-        if (!enabled || !coreLeap || !watchingCore()) { inCoreSince.clear(); return }
+        if (!coreLeap || !watchingCore()) { inCoreSince.clear(); return }
         val level = mc.level ?: return
         if (mc.player?.let { inCore(it) && !LeapTeammates.inFlight(it) } == true) selfBeenInCore = true
         val now = System.currentTimeMillis()
@@ -85,14 +84,15 @@ object Recore : Module(
         }
     }
 
+    private fun highlighting() = enabled && coreLeap && look.screenAllows() &&
+        (look.preview || inCoreSince.isNotEmpty() && watchingCore() && !(hideInCore && selfBeenInCore))
+
     /**
      * The part of the screen where the first teammate seen in the core (or each one, with Highlight All Players In Core) sits
      * in ADM's Leap Menu, so the flick is already on its way when the menu opens ([LeapHighlightLook]).
      */
     private fun drawRecore(gfx: GuiGraphicsExtractor) {
-        if (!enabled || !coreLeap || mc.gui.hud.isHidden) return
         val self = mc.player ?: return
-        if (!look.screenAllows()) return
         val targets = if (look.preview) {
             val since = System.currentTimeMillis() / 3000 * 3000
             listOfNotNull(
@@ -100,8 +100,6 @@ object Recore : Module(
                 if (allInCore) LeapHighlightLook.Target(2, "Teammate", "archer", self.skin, since) else null,
             )
         } else {
-            if (!watchingCore()) return
-            if (hideInCore && selfBeenInCore) return
             val mates = DungeonUtils.leapTeammates
             // Earliest first: a Side or Top / Bottom half two of them share is drawn once, as the first one's.
             val inOrder = inCoreSince.entries.sortedBy { it.value }
@@ -127,11 +125,9 @@ object Recore : Module(
 
     init {
         on<LevelEvent.Load> { reset() }
-        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath("engineerclient", "recore")) { gfx, _ ->
-            if (!enabled) return@attachElementBefore
-            // The HUD is drawn under any open screen too, so this is also the behind-the-terminal draw.
-            com.engineerclient.EngineerClient.safely("recore") { trackCore(); drawRecore(gfx) }
-        }
+        on<TickEvent.End> { trackCore() }
+        // The HUD is drawn under any open screen too, so this is also the behind-the-terminal draw.
+        EngineerHudCache.overlay("recore", { EngineerHudCache.tickWhile(highlighting()) }, ::drawRecore)
 
         on<P3Progress.Start> { reset() }
         on<P3Progress.SectionEnd> { if (section == 3) coreWatch = true }

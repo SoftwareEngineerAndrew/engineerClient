@@ -117,6 +117,8 @@ object SplitsManager {
         else -> true
     }
 
+    val showing get() = currentSplits.splits.isNotEmpty() && displayAllowed()
+
     fun currentSplitName(): String? {
         val splits = currentSplits.splits
         for (i in splits.size - 2 downTo 0) if (splits[i].time != 0L) return splits[i].name

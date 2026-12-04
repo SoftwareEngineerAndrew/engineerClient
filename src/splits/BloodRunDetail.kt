@@ -60,6 +60,7 @@ class BloodRunDetail {
 
     /** True from Mort to the blood door — the only time the module needs to watch doors and keys. */
     val active: Boolean get() = started && !done
+    val over: Boolean get() = done
 
     /**
      * A door's blocks turned to barrier: it has started falling. Only the start door matters here

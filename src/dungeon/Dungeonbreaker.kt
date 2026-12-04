@@ -10,6 +10,7 @@ import com.adm.utils.Colors
 import com.adm.utils.itemId
 import com.adm.utils.lore
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.BlockGetter
@@ -56,7 +57,7 @@ object Dungeonbreaker : Module(
     private var charges = 0
 
     private val hud by HUD("Breaker Display", "Shows the amount of charges left in your Dungeon Breaker.", false) {
-        if (!chargesDisplay || (!it && (maxCharges == 0 || !DungeonUtils.inDungeons || (!renderFull && charges == maxCharges)))) return@HUD 0 to 0
+        if (!chargesDisplay || (!it && !shown())) return@HUD 0 to 0
         val shown = if (it) 17 else charges
         val max = if (it) 20 else maxCharges
         if (shown != lineCharges || max != lineMax) {
@@ -67,7 +68,8 @@ object Dungeonbreaker : Module(
         }
         text(mc.font, line, 0, 0, Colors.WHITE.rgba, true)
         lineSize
-    }.withDependency { chargesDisplay }
+    }.withStateHash { if (shown()) EngineerHudCache.mix(maxCharges.toLong(), charges) else 0L }.withDependency { chargesDisplay }
+    private fun shown() = chargesDisplay && maxCharges != 0 && DungeonUtils.inDungeons && (renderFull || charges != maxCharges)
     private var lineCharges = -1
     private var lineMax = -1
     private var line = ""

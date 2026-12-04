@@ -10,6 +10,7 @@ import com.adm.utils.Colors
 import com.engineerclient.EngineerClient
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 import java.text.DecimalFormat
 
 object ExplosiveShot : Module(
@@ -36,6 +37,9 @@ object ExplosiveShot : Module(
         }
         text(mc.font, shownText, 0, 0, Colors.WHITE.rgba, true)
         shownWidth to 9
+    }.withStateHash {
+        if (timerOnlyInClear && !DungeonUtils.inClear) 0L
+        else ((readyAt - System.currentTimeMillis() + 99) / 100).coerceAtLeast(0)
     }
 
     private const val LEAD = "Your Explosive Shot hit "

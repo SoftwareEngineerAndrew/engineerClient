@@ -9,9 +9,11 @@ import com.adm.utils.formatTime
 import com.adm.utils.render.getStringWidth
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.SplitRow
+import com.adm.utils.skyblock.SplitsManager
 import com.adm.utils.skyblock.SplitsManager.currentRows
 import com.adm.utils.skyblock.floor7SplitGroup
 import com.adm.utils.toFixed
+import com.engineerclient.hud.EngineerHudCache
 
 object Splits : Module(
     name = "Splits",
@@ -67,19 +69,7 @@ object Splits : Module(
         }
 
         totalWidth to y
-    }.withStateHash {
-        val rows = currentRows()
-        if (rows.isEmpty()) 0L
-        else {
-            var h = (if (fixedWidth) 1L else 0L) or (if (bossEntrySplit) 2L else 0L) or (if (show0Time) 4L else 0L) or (if (showTickTime) 8L else 0L)
-            for (i in rows.indices) {
-                val r = rows[i]
-                h = com.engineerclient.hud.EngineerHudCache.mixLong(h, r.time)
-                h = com.engineerclient.hud.EngineerHudCache.mixLong(h, r.tickTime)
-            }
-            h
-        }
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(SplitsManager.showing) }
 
     private val fixedWidth by BooleanSetting("Fixed Width", true, desc = "Always use a fixed HUD width, right-aligning the times.")
     private val bossEntrySplit by BooleanSetting("Boss Entry Split", true, desc = "Split for boss entry.")

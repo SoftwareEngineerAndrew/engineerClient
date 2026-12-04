@@ -11,6 +11,7 @@ import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 
 object LagWarning : Module(
     name = "Lag Warning",
@@ -26,12 +27,14 @@ object LagWarning : Module(
 
     private val hud by HUD("Lag Warning", "Time since the last server tick.", false, 400, 200, 2f) { example ->
         val since = System.currentTimeMillis() - lastTick
-        val shown = example || (since > threshold && !mc.isLocalServer && (!dungeonsOnly || DungeonUtils.inDungeons))
+        val shown = example || frozen(since)
         if (!shown) return@HUD 0 to 0
         val label = if (example) "567ms" else "${since}ms"
         text(label, 0, 0, color, true)
         mc.font.width(label) to mc.font.lineHeight
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(frozen(System.currentTimeMillis() - lastTick)) }
+
+    private fun frozen(ms: Long) = ms > threshold && !mc.isLocalServer && (!dungeonsOnly || DungeonUtils.inDungeons)
 
     init {
         on<TickEvent.Server> { lastTick = System.currentTimeMillis() }

@@ -16,6 +16,7 @@ import com.adm.utils.render.drawTracer
 import com.adm.utils.render.textDim
 import com.adm.utils.renderBoundingBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.core.BlockPos
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
@@ -31,7 +32,7 @@ object LividSolver : Module(
     private val hud by HUD("Invulnerability Timer", "Shows time remaining on Livid's invulnerability.") { example ->
         val ticks = if (example) INVULN_TICKS else if (inF5Boss() && invulnTicks > 0) (invulnTicks - ServerUtils.pingTicks).coerceAtLeast(0) else return@HUD 0 to 0
         textDim(timerText(ticks), 0, 0)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(inF5Boss() && invulnTicks > 0) }
     private val timerPrefix by BooleanSetting("Timer Prefix", true, desc = "\"Livid:\" in front of the timer.")
     private val highlightColor by ColorSetting("Highlight Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color of the highlight box around Livid.")
     private val tracer by BooleanSetting("Tracer", false, desc = "Draws a line to the correct Livid.")

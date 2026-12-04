@@ -13,6 +13,7 @@ import com.adm.utils.Colors
 import com.adm.utils.render.textDim
 import com.adm.utils.noControlCodes
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
@@ -31,6 +32,9 @@ object SecretCounter {
             else -> "§e"
         }
         textDim("$color$found/$max", 0, 0, Colors.WHITE)
+    }.withStateHash {
+        val c = count
+        if (c == null || !show.value || !DungeonUtils.inClear) 0L else EngineerHudCache.mix(c.first + 1L, c.second)
     }.withDependency { dropdown.value }
 
     private val SECRETS = Regex("""\s*(§.)*\d+/\d+ Secrets""")

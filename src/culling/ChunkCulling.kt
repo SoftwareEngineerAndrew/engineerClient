@@ -9,6 +9,7 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.render.text
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.Minecraft
 
 /**
@@ -43,7 +44,7 @@ object ChunkCulling : Module(
         }
         text(line, 0, 0, Colors.WHITE, shadow = true)
         mc.font.width(line) to mc.font.lineHeight
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(CullState.mask != null || CullState.visibleTiles != 0L) }
 
     init {
         on<LevelEvent.Load> { DungeonCullEngine.reset() }

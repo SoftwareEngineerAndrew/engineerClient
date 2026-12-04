@@ -74,6 +74,11 @@ class SubSplitTracker {
         gateBlown = false; gateWaiting = false; watchingCore = false
     }
 
+    fun started(split: String): Boolean {
+        for (i in steps.indices) if (starts[i] != null && steps[i].split == split && steps[i].label != null) return true
+        return false
+    }
+
     /** The steps of one split, in order, each running until the next one starts. */
     fun forSplit(split: String): List<Split> {
         val out = mutableListOf<Split>()

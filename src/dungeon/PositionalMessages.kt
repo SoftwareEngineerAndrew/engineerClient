@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
 import com.engineerclient.practice.TermInfo
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -120,7 +121,7 @@ object PositionalMessages : Module(
                 alertSize
             }
         }
-    }
+    }.withStateHash { if (locationAlerts && alertTicksLeft > 0) EngineerHudCache.mix(1L, System.identityHashCode(alert)) else 0L }
 
     // Bit 0 of [phases] is "Storm or terminals", bit n is terminal section n.
     private class Place(val call: String, val box: AABB, val phases: Int, vararg val names: String) {

@@ -12,6 +12,7 @@ import com.engineerclient.dungeon.F7Boss.CORE_OPEN
 import com.engineerclient.dungeon.F7Boss.NECRON_START
 import com.engineerclient.DeadPlayers
 import com.engineerclient.EngineerClient
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.misc.Witherborn
 import com.engineerclient.practice.TermInfo
 import com.engineerclient.storm.StormCrush
@@ -71,18 +72,18 @@ object TickTimers : Module(
         if (!combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
         current()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withDependency { combine }
+    }.withStateHash { EngineerHudCache.tickWhile(combine && (maxorRuns() || stormRuns() || termStartRuns() || goldorRuns())) }.withDependency { combine }
 
     private val clearDropdown by DropdownSetting("Clear", desc = "Clear Countdown and Portal Text.")
     private val clearHud by HUD("Clear Countdown", "Counts down 54 s from blood opening to the boss; 4 s once the portal spawns.", true, 420, 200, 2f) { example ->
         val left = if (example) 41.3 else bossTicksLeft()?.let { it / 20.0 } ?: return@HUD 0 to 0
         val colour = when { left > 30 -> "§a"; left > 20 -> "§e"; else -> "§c" }
         draw(colour + oneDecimal(left))
-    }.withDependency { clearDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(bossTicksLeft() != null) }.withDependency { clearDropdown }
     private val portalHud by HUD("Portal Text", "\"PORTAL\" in pink for 1.8 s when the portal spawns.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || DungeonUtils.inBoss || portalUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§d§lPORTAL")
-    }.withDependency { clearDropdown }
+    }.withStateHash { if (!DungeonUtils.inBoss && portalUntil > serverTicks) 1L else 0L }.withDependency { clearDropdown }
 
     private val maxorDropdown by DropdownSetting("Maxor", desc = "Maxor timer, Maxor Move and Crystal Spawn.")
     private val maxorOn by BooleanSetting("Maxor Tick Timer", true, desc = "Time since Maxor's first line.").withDependency { maxorDropdown }
@@ -91,13 +92,13 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
         maxorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withDependency { maxorDropdown && !combine && maxorOn }
+    }.withStateHash { EngineerHudCache.tickWhile(!combine && maxorRuns()) }.withDependency { maxorDropdown && !combine && maxorOn }
     private val maxorMoveHud by HUD("Maxor Move", "Counts down to Maxor starting to move, 4.25 s after his first line.", true, 10, 100, 1.5f) { example ->
         if (example) timer(100, MAXOR_MOVE) else act(maxorMoveAt, MAXOR_MOVE)?.let { timer(it, MAXOR_MOVE) } ?: (0 to 0)
-    }.withDependency { maxorDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(act(maxorMoveAt, MAXOR_MOVE) != null) }.withDependency { maxorDropdown }
     private val crystalHud by HUD("Crystal Spawn", "Counts down 2 s to the top crystals coming back after a laser hit.", true, 10, 115, 1.5f) { example ->
         if (example) timer(25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
-    }.withDependency { maxorDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(act(crystalsAt, CRYSTALS_BACK) != null) }.withDependency { maxorDropdown }
 
     private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Giga Lightning and Storm Death Time.")
     private val stormOn by BooleanSetting("Storm Timer", true, desc = "Time since Storm's first line, until he dies.").withDependency { stormDropdown }
@@ -107,18 +108,18 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), stormColor)
         stormText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withDependency { stormDropdown && !combine && stormOn }
+    }.withStateHash { EngineerHudCache.tickWhile(!combine && stormRuns()) }.withDependency { stormDropdown && !combine && stormOn }
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
         if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
-    }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
         if (example) timer(54, GIGA_TOTAL) else act(gigaAt, GIGA_TOTAL)?.let { timer(it, GIGA_TOTAL) } ?: (0 to 0)
-    }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(act(gigaAt, GIGA_TOTAL) != null) }.withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", true, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val stormDeathHud by HUD("Storm Death Time", "At \"Storm is enraged!\", how long Storm took to die, in chat and here for 2 s.", true, 10, 145, 1.5f) { example ->
         if (!example && (!enabled || stormShownUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§5" + fmt(if (example) 31 * 20 + 7 else stormDiedTicks))
-    }.withDependency { stormDropdown }
+    }.withStateHash { if (stormShownUntil > serverTicks) stormDiedTicks + 1L else 0L }.withDependency { stormDropdown }
 
     private val termsDropdown by DropdownSetting("Terminals", desc = "Term Start and Section Time.")
     private val termStartOn by BooleanSetting("Term Start Timer", true, desc = "Counts down the 3 s from Storm's death until terminals can be done.").withDependency { termsDropdown }
@@ -126,10 +127,10 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(60), YELLOW)
         termStartText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withDependency { termsDropdown && !combine && termStartOn }
+    }.withStateHash { EngineerHudCache.tickWhile(!combine && termStartRuns()) }.withDependency { termsDropdown && !combine && termStartOn }
     private val sectionHud: HudElement by HUD("Section Time", "How long each terminal section took, in purple, when it's done.", true, 420, 330, 5f) { example ->
         draw(if (example) "§514.35" else TermInfo.sectionTime(sectionSeconds) ?: return@HUD 0 to 0)
-    }.withDependency { termsDropdown }
+    }.withStateHash { if (TermInfo.sectionTime(sectionSeconds) != null) TermInfo.sectionDoneAt else 0L }.withDependency { termsDropdown }
     private val sectionSeconds: Double by NumberSetting("Section Time Seconds", 1.5, 0.5..10.0, 0.5, desc = "How long a section's time stays up.", unit = "s").withDependency { termsDropdown && sectionHud.enabled }
     private val sectionDing: Boolean by BooleanSetting("Section Time Ding", true, desc = "A ding when a terminal section ends, as its time goes up.").withDependency { termsDropdown && sectionHud.enabled }
 
@@ -140,27 +141,33 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), GREEN)
         goldorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withDependency { goldorDropdown && !combine && goldorOn }
+    }.withStateHash { EngineerHudCache.tickWhile(!combine && goldorRuns()) }.withDependency { goldorDropdown && !combine && goldorOn }
     private val exitCoreHud by HUD("Exit Core Text", "\"EXIT CORE\" in pink for 0.8 s once the core is open and everyone is in.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || exitCoreUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§d§lEXIT CORE")
-    }.withDependency { goldorDropdown }
+    }.withStateHash { if (exitCoreUntil > serverTicks) 1L else 0L }.withDependency { goldorDropdown }
 
     private val necronDropdown by DropdownSetting("Necron", desc = "Necron DPS.")
     private val necronHud by HUD("Necron DPS", "Counts down to Necron first taking damage, 4.45 s after his first line.", true, 10, 175, 1.5f) { example ->
         if (example) timer(35, NECRON_DPS) else act(necronDpsAt, NECRON_DPS)?.let { timer(it, NECRON_DPS) } ?: (0 to 0)
-    }.withDependency { necronDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(act(necronDpsAt, NECRON_DPS) != null) }.withDependency { necronDropdown }
 
     private val otherDropdown by DropdownSetting("Other", desc = "Tac Insertion and M3's Fire Freeze.")
     private val tacHud by HUD("Tac Insertion", "Counts down 3 s to the Tactical Insertion taking you back.", true, 10, 190, 1.5f) { example ->
         if (example) timer(30, TAC_RETURN) else left(tacReturnAt, TAC_RETURN)?.let { timer(it, TAC_RETURN) } ?: (0 to 0)
-    }.withDependency { otherDropdown }
+    }.withStateHash { EngineerHudCache.tickWhile(left(tacReturnAt, TAC_RETURN) != null) }.withDependency { otherDropdown }
     private val fireFreezeHud by HUD("Fire Freeze Hud", "Displays a timer for when to use fire freeze in M3.") {
         val timeTillFreeze = fireFreezeTime - 100 - ServerUtils.pingTicks
         if (it) textDim(formatTimer(50, 60, "Fire Freeze:"), 0, 0, Colors.MINECRAFT_DARK_RED)
         else if (timeTillFreeze > 0) textDim(formatTimer(timeTillFreeze, 60, "Fire Freeze:"), 0, 0, Colors.MINECRAFT_DARK_RED)
         else if (fireFreezeTime >= 0) textDim("Use Fire Freeze", 0, 0, Colors.MINECRAFT_DARK_RED)
         else 0 to 0
+    }.withStateHash {
+        when {
+            fireFreezeTime < 0 -> 0L
+            fireFreezeTime - 100 > ServerUtils.pingTicks -> EngineerHudCache.tickToken()
+            else -> 1L
+        }
     }.withDependency { otherDropdown }
     private val displayInTicks by BooleanSetting("Display in Ticks", false, desc = "Fire Freeze in ticks instead of seconds.").withDependency { otherDropdown && fireFreezeHud.enabled }
     private val symbolDisplay by BooleanSetting("Display Symbol", true, desc = "Displays s or t after Fire Freeze's time.").withDependency { otherDropdown && fireFreezeHud.enabled }
@@ -247,21 +254,26 @@ object TickTimers : Module(
     private val fixed = FormatCache(2) { (it.toInt() / 20f).toFixed() }
     private fun fmt(seconds: Double) = twoDecimals(seconds)
 
+    private fun maxorRuns() = maxorOn && phase == 1
+    private fun stormRuns() = stormOn && phase == 2 && !stormDead
+    private fun termStartRuns() = termStartOn && phase == 2 && stormHurt && termStartLeft > ServerUtils.pingTicks
+    private fun goldorRuns() = goldorOn && phase == 3
+
     private fun maxorText(): Pair<String, Color>? =
-        if (maxorOn && phase == 1) fmt(maxorTicks) to maxorColor else null
+        if (maxorRuns()) fmt(maxorTicks) to maxorColor else null
 
     private fun stormText(): Pair<String, Color>? {
-        if (!stormOn || phase != 2 || stormDead) return null
+        if (!stormRuns()) return null
         if (!stormDown) return fmt(stormTicks) to stormColor
         // ADM's count down: only the last 5 s before 29 s.
         return if (STORM_DOWN_TICKS - stormTicks in 0..100) fmt(29.0 - stormTicks / 20.0) to stormColor else null
     }
 
     private fun termStartText(): Pair<String, Color>? =
-        if (termStartOn && phase == 2 && stormHurt && termStartLeft > ServerUtils.pingTicks) fmt(termStartLeft - ServerUtils.pingTicks) to YELLOW else null
+        if (termStartRuns()) fmt(termStartLeft - ServerUtils.pingTicks) to YELLOW else null
 
     private fun goldorText(): Pair<String, Color>? {
-        if (!goldorOn || phase != 3) return null
+        if (!goldorRuns()) return null
         val seconds = goldorTicks / 20.0
         val mod = seconds % 3
         val shown = when (goldorCount) {

@@ -16,6 +16,7 @@ import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.textDim
 import com.adm.utils.renderBoundingBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
@@ -34,7 +35,7 @@ object SpiritBear : Module(
         val floor = DungeonUtils.floor
         if (floor?.floorNumber != 4 || !DungeonUtils.inBoss) return@HUD 0 to 0
         textDim(label(floor.isMM), 0, 0, Colors.WHITE)
-    }
+    }.withStateHash { if (DungeonUtils.floor?.floorNumber != 4 || !DungeonUtils.inBoss) 0L else EngineerHudCache.mix(EngineerHudCache.mix(1L, spawnTicks), lit) }
 
     private val thorn by BooleanSetting("Highlight Thorn", false, desc = "Draws a box around Thorn.")
     private val thornColor by ColorSetting("Thorn Color", Colors.MINECRAFT_RED, true, desc = "Color of Thorn's box.").withDependency { thorn }

@@ -26,6 +26,7 @@ import com.adm.utils.skyblock.dungeonSplits
 import com.adm.utils.skyblock.floor7SplitGroup
 import com.adm.utils.skyblock.kuudraSplitsGroup
 import com.adm.utils.skyblock.kuudraT5SplitsGroup
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 /**
@@ -63,6 +64,7 @@ object SplitsLook {
     private val SEPARATE = listOf("Lag", "Pace", "Open", "Blood", "Portal", "Enter", "Maxor", "Storm", "Terms", "Goldor", "Necron", "Dragons", "Total")
     private val separateHuds = SEPARATE.mapIndexed { i, name ->
         name to Splits.HUD("$name Split", "The $name split on its own.", false, 10, 10 + i * 10, 1f) { example -> drawOne(this, name, example) }
+            .withStateHash { EngineerHudCache.tickWhile(SplitsManager.showing) }
             .withDependency { separate.value && shownSplits.value }
     }.toMap()
     private val bossToggles by lazy {

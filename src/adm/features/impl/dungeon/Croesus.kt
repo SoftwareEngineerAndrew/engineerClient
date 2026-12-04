@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon
 
 import com.adm.AdmMod
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.skyblock.ItemWorth
 import com.adm.AdmMod.scope
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -63,16 +64,16 @@ object Croesus : Module(
         var width = 0
         for ((i, line) in lines.withIndex()) width = maxOf(width, textDim(line, 0, i * 9).first)
         width to lines.size * 9
-    }
+    }.withStateHash { if (openedLines.isEmpty() || mc.gui.screen() != null) 0L else System.identityHashCode(openedLines).toLong() }
 
     private val croesusHud by HUD("Croesus Chest HUD", "Displays all chest contents with prices, sorted by profit.") {
         if (!it) return@HUD 0 to 0
         drawChests(sampleChests)
-    }
+    }.withStateHash { 0L }
 
     private val chestCount by HUD("Chest Count HUD", "Displays the number of chests opened in the current Croesus session.") {
         if (it || DungeonUtils.inDungeons || LocationUtils.currentArea == Island.DungeonHub) textDim(countText(), 0, 0) else 0 to 0
-    }
+    }.withStateHash { if (DungeonUtils.inDungeons || LocationUtils.currentArea == Island.DungeonHub) openedChests + 1L else 0L }
 
     private val chestWarning by NumberSetting("Chest Warning Threshold", 55, 0..60, desc = "Alerts once when your unclaimed chests pass this count.").withDependency { chestCount.enabled }
     private val refresh by ActionSetting("Refresh Prices", desc = "Manually refresh the cached prices used for profit calculations.") {

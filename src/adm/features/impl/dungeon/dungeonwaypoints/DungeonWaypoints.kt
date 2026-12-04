@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.engineerclient.dungeon.BossWaypoints
+import com.engineerclient.hud.EngineerHudCache
 import com.github.stivais.commodore.parsers.CommandParsable
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -34,7 +35,7 @@ object DungeonWaypoints : Module(
 
     private val editorHud by HUD("Editor HUD", "Shows information about the waypoint you're placing or looking at.", false) {
         EditorHud.draw(this, it)
-    }
+    }.withStateHash { EngineerHudCache.tickWhile(allowEdits && DungeonUtils.currentRoom != null) }
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }

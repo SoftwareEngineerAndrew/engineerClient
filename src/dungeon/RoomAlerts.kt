@@ -1,12 +1,9 @@
 package com.engineerclient.dungeon
 
-import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import com.adm.events.CheckmarkUpdateEvent
 import com.adm.events.LevelEvent
 import com.adm.events.core.SubscribeWhile
@@ -46,9 +43,7 @@ object RoomAlerts {
         }
         on<LevelEvent.Load> { marks.clear() }
         SubscribeWhile.add(this, { marks.clear() }) { ClearInfo.roomAlertsOn }
-        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath("engineerclient", "room_alert_vignette")) { gfx, _ ->
-            EngineerClient.safely("room alert vignette") { drawVignette(gfx) }
-        }
+        EngineerHudCache.overlay("room alert vignette", { EngineerHudCache.tickWhile(vignetteLeft() > 0) }, ::drawVignette)
     }
 
     private fun onMark(room: DungeonRoom, before: MapCheckmark?, mark: MapCheckmark) {
@@ -77,10 +72,11 @@ object RoomAlerts {
         ClearInfo.roomSound.play()
     }
 
+    private fun vignetteLeft() = vignetteMs - (System.currentTimeMillis() - vignetteStart)
+
     /** The screen's edges in the alert's color, fading out over the display time. */
     private fun drawVignette(gfx: GuiGraphicsExtractor) {
-        if (vignetteMs == 0L) return
-        val left = vignetteMs - (System.currentTimeMillis() - vignetteStart)
+        val left = vignetteLeft()
         if (left <= 0) return
         com.engineerclient.render.Vignette.draw(gfx, vignetteColor, (140f * left / vignetteMs).toInt())
     }

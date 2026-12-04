@@ -1,6 +1,7 @@
 package com.engineerclient.dungeon
 
 import com.engineerclient.clearbreakdown.ClearBreakdown
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.lcm.LcmMapInfo
 import com.engineerclient.lcm.PaulScore
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -29,7 +30,7 @@ object ClearInfo : Module(
     val mapInfo by BooleanSetting("Enable Map Info", true, desc = "The 300 alert, portal highlight and the HUD.").withDependency { mapDrop }
     private val mapHud by HUD("Map Info HUD", "Secrets found, missing and total, unknown secrets, score and the missing bonus.") { example ->
         if (!mapInfo && !example) 0 to 0 else LcmMapInfo.render(this, example)
-    }.withDependency { mapDrop && mapInfo }
+    }.withStateHash { if (mapInfo) LcmMapInfo.hash() else 0L }.withDependency { mapDrop && mapInfo }
     val disableInBoss by BooleanSetting("Disable in boss", true, desc = "No HUD in the boss.").withDependency { mapDrop && mapInfo }
     val scoreAlert by BooleanSetting("300 Score Alert", true, desc = "A title and the run time in chat at 300.").withDependency { mapDrop && mapInfo }
     val scoreAlertText by StringSetting("300 Alert Text", "&c300 Score!", desc = "The 300 title; & for colours.", placeholder = "&c300 Score!").withDependency { mapDrop && mapInfo && scoreAlert }
@@ -43,7 +44,7 @@ object ClearInfo : Module(
     private val skipDrop by DropdownSetting("Skip Counter", false, desc = "Secrets skipped against how many 300 lets you skip.")
     private val skipHud by HUD("Skip Counter HUD", "Secrets left behind in rooms you or your team left, and how many you can skip.") { example ->
         SkipCounter.render(this, example)
-    }.withDependency { skipDrop }
+    }.withStateHash { SkipCounter.hash() }.withDependency { skipDrop }
     val skipBonusM67 by NumberSetting("Planned Bonus M6/M7", 9.0, 0.0..18.0, 1.0, desc = "Bonus score you plan to get: crypts, Mimic, Prince, bats.").withDependency { skipDrop }
     val skipBonusOther by NumberSetting("Planned Bonus Other", 7.0, 0.0..18.0, 1.0, desc = "The same on other floors.").withDependency { skipDrop }
     val skipHideInBoss by BooleanSetting("Hide Skip Counter In Boss", true, desc = "No skip counter in the boss.").withDependency { skipDrop }
