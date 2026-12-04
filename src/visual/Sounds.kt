@@ -67,7 +67,7 @@ object Sounds : Module(
     private val keepBoom by BooleanSetting("Keep Superboom Explosions", false, desc = "Superboom TNT still booms.").withDependency { muteExplosions }
     private val muteAotv by BooleanSetting("Mute AOTV Sounds", false, desc = "Mutes the Aspect of the End and Aspect of the Void teleport sound.")
     private val muteBlessing by BooleanSetting("Mute Blessing Jingle", false, desc = "Mutes the five rising harp notes of a paying chest or essence skull in dungeons.")
-    private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's ghast scream; the firework boom stays.")
+    private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's firework boom.")
     private val mobDeath by BooleanSetting("Mob Death Sound", false, desc = "Mobs in dungeons die with a sound of your choice.")
     private val deathSound = createSoundSettings("Death Sound", "entity.experience_orb.pickup") { mobDeath }
     private val lastBreath by BooleanSetting("Last Breath Pull Sound", false, desc = "Ticking sound while drawing a Last Breath, like Spring Boots.")
@@ -131,8 +131,6 @@ object Sounds : Module(
             spamLow = Float.NEGATIVE_INFINITY
             spamHigh = Float.POSITIVE_INFINITY
         }
-        of(SoundEvents.GHAST_AMBIENT).first = Drop { muteBonzoStaff && it.volume == 1f && it.pitch in 1.39f..1.8f }
-        at(Identifier.withDefaultNamespace("mob.ghast.affectionate_scream")).first = Drop { muteBonzoStaff && it.volume == 1f }
         of(SoundEvents.WOLF_SOUNDS[WolfSoundVariants.SoundSet.CLASSIC]!!.adultSounds().deathSound().value()).after = Drop { p ->
             val swap = oldTuba && p.volume == 0.5f && holding("Tuba") ||
                 oldRagnarock && (p.volume == 1f || abs(p.pitch - 1.4920635f) < 0.001f) && holding("Ragnarock")
@@ -174,6 +172,10 @@ object Sounds : Module(
     private val jingleZ = DoubleArray(JINGLES)
     private val jingleNext = IntArray(JINGLES)
     private val jingleAt = LongArray(JINGLES)
+
+    // The staff's firework bursts as it spawns; any other flies first. Two ticks for packets that come apart.
+    @JvmStatic
+    fun mutesFirework(age: Int) = enabled && muteBonzoStaff && age <= 2
 
     fun mutesSuperboom() = enabled && muteExplosions && !keepBoom
     fun mutesJingle() = enabled && muteBlessing
