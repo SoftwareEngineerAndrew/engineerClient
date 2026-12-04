@@ -11,6 +11,7 @@ import com.adm.events.MessageEvent
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.features.impl.dungeon.map.DoorGraph
+import com.adm.features.impl.dungeon.map.DoorScan
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DoorType
 import com.adm.features.impl.dungeon.map.tile.DungeonDoor
@@ -109,10 +110,10 @@ object DoorHighlight : Module(
             scannedDoors.clear()
             for (door in DungeonScan.doors.values) {
                 scannedDoors.add(spot(door))
-                if (locked(door)) drawStyledBox(boxOf(door), lockedColor(door), style, false)
+                lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
             }
             if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-                if (!scannedDoors.contains(spot(door)) && locked(door)) drawStyledBox(boxOf(door), lockedColor(door), style, false)
+                if (!scannedDoors.contains(spot(door))) lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
             }
 
             if (normalDoors) drawNormalDoors()
@@ -191,8 +192,7 @@ object DoorHighlight : Module(
         return roomAt(row * 6 + col)
     }
 
-    private fun openable(door: DungeonDoor): Boolean =
-        locked(door) && (if (door.type == DoorType.Wither) witherKeys > 0 else bloodKey)
+    private fun openable(door: DungeonDoor): Boolean = lock(door)?.let(::hasKey) == true
 
     private fun RenderExtractEvent.traceDoor() {
         val player = mc.player ?: return
@@ -230,11 +230,12 @@ object DoorHighlight : Module(
         return text
     }
 
-    private fun locked(door: DungeonDoor): Boolean =
-        door.type == DoorType.Wither || door.type == DoorType.Blood && !bloodOpened
+    private fun lock(door: DungeonDoor): DoorType? =
+        mc.level?.let { DoorScan.lock(it, door) }?.takeIf { it != DoorType.Blood || !bloodOpened }
 
-    private fun lockedColor(door: DungeonDoor): Color =
-        if (if (door.type == DoorType.Wither) witherKeys > 0 else bloodKey) openableColor else doorHighlightColor
+    private fun hasKey(lock: DoorType): Boolean = if (lock == DoorType.Wither) witherKeys > 0 else bloodKey
+
+    private fun lockedColor(lock: DoorType): Color = if (hasKey(lock)) openableColor else doorHighlightColor
 
     private fun spot(door: DungeonDoor): Long = (door.worldX.toLong() shl 32) or (door.worldZ.toLong() and 0xFFFFFFFFL)
 
@@ -262,7 +263,7 @@ object DoorHighlight : Module(
         pastExits.clear()
         if (here == null) return
         for (door in DungeonScan.doors.values) {
-            if (door.type != DoorType.Normal && door.type != DoorType.Fairy) continue
+            if (door.type == DoorType.Blood) continue
             val a = roomAt(door.originTileIndex) ?: continue
             val b = roomAt(door.destinationTileIndex) ?: continue
             val past = if (a === here) b else if (b === here) a else continue
@@ -280,6 +281,7 @@ object DoorHighlight : Module(
     private fun RenderExtractEvent.drawNormalDoors() {
         if (DungeonUtils.currentRoom == null) return
         for (i in exits.indices) {
+            if (lock(exits[i]) != null) continue
             drawStyledBox(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
             if (doorLabels) labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
         }

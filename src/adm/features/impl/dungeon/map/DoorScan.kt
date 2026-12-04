@@ -53,6 +53,16 @@ object DoorScan {
         }
     }
 
+    /** The key [door] needs now, by its blocks: the map is late, and shows the fairy room's locked doors as fairy doors. Null: none. */
+    fun lock(level: Level, door: DungeonDoor): DoorType? = lock(level.getBlockState(probe.set(door.worldX, 69, door.worldZ)).block, door.type)
+
+    internal fun lock(body: Block, onMap: DoorType): DoorType? = when {
+        body === Blocks.COAL_BLOCK -> DoorType.Wither
+        body === bloodClay -> DoorType.Blood
+        body === Blocks.VOID_AIR -> onMap.takeIf { it == DoorType.Wither || it == DoorType.Blood }
+        else -> null
+    }
+
     private fun read(level: Level): Boolean {
         var any = false
         for (edge in 0 until EDGES) {
