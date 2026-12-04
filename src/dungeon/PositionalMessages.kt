@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.practice.TermInfo
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.ActionSetting
@@ -19,7 +20,6 @@ import com.adm.utils.render.drawCylinder
 import com.adm.utils.render.drawText
 import com.adm.utils.render.drawWireFrameBox
 import com.adm.utils.render.text
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.phys.AABB
@@ -98,7 +98,7 @@ object PositionalMessages : Module(
             if (m.contains(player.x, player.y, player.z)) {
                 if (sent[m] != true) { sent[m] = true; due[m] = now + m.delay }
                 val at = due[m] ?: continue
-                if (now >= at) { due.remove(m); if (m.message.isNotBlank()) sendCommand("pc ${m.message}") }
+                if (now >= at) { due.remove(m); if (m.message.isNotBlank()) PartyChat.say(m.message) }
             } else {
                 if (due.remove(m) != null || !oncePerWorld) sent[m] = false
             }
@@ -252,7 +252,7 @@ object PositionalMessages : Module(
                 if (p.heard || p.said) continue
                 if (active == -1) active = activePhases()
                 if ((p.phases and active) == 0 || !p.box.contains(player.x, player.y, player.z)) continue
-                sendCommand("pc ${p.call}")
+                PartyChat.say(p.call)
                 p.said = true
             }
         }

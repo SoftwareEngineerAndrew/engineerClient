@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon.puzzlesolvers
 
+import com.engineerclient.party.PartyChat
 import com.adm.AdmMod.mc
 import com.adm.events.EntityEvent
 import com.adm.events.RenderExtractEvent
@@ -10,7 +11,6 @@ import com.adm.utils.render.BoxStyle
 import com.adm.utils.render.drawLine
 import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawTracer
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
@@ -130,7 +130,7 @@ object BlazeSolver {
         if (!drop(event.entity.id + 1) || blazes.isNotEmpty() || !inBlazeRoom) return
         DungeonListener.puzzles.find { it == Puzzle.BLAZE }?.status = PuzzleStatus.Completed
         PuzzleSolvers.onPuzzleComplete(DungeonUtils.currentRoomName)
-        if (sendComplete) sendCommand("pc Blaze puzzle solved!")
+        if (sendComplete) PartyChat.say("Blaze puzzle solved!")
     }
 
     // The block most players stand on to shoot from (Higher: also where they etherwarp to), in the room's frame.

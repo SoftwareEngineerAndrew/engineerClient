@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -18,7 +19,6 @@ import com.adm.utils.FormatCache
 import com.adm.utils.ServerUtils
 import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
@@ -202,7 +202,7 @@ object TicTacToeSolver {
     private fun done() {
         if (sent || !sendMessage) return
         sent = true
-        if (messageTo == Target.PARTY) sendCommand("pc Tic Tac Toe done") else EngineerClient.chat("§aTic Tac Toe done")
+        if (messageTo == Target.PARTY) PartyChat.say("Tic Tac Toe done") else EngineerClient.chat("§aTic Tac Toe done")
     }
 
     private fun won(b: String, p: Char) = LINES.any { (a, c, d) -> b[a] == p && b[c] == p && b[d] == p }

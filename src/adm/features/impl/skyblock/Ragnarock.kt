@@ -1,5 +1,6 @@
 package com.adm.features.impl.skyblock
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.LevelEvent
@@ -15,7 +16,6 @@ import com.adm.utils.alert
 import com.adm.utils.itemId
 import com.adm.utils.modMessage
 import com.adm.utils.ServerUtils
-import com.adm.utils.sendCommand
 import com.adm.utils.render.textDim
 import com.adm.utils.strength
 import com.adm.utils.toFixed
@@ -124,7 +124,7 @@ object Ragnarock : Module(
             val held = mc.player?.mainHandItem?.takeIf { it.itemId == "RAGNAROCK_AXE" } ?: return@onReceive
             val gained = (held.strength * 1.5).toInt()
             modMessage("§7Gained strength: §4$gained")
-            if (announceStrengthGained) sendCommand("pc Gained strength from Ragnarock: $gained")
+            if (announceStrengthGained) PartyChat.say("Gained strength from Ragnarock: $gained")
         }
     }
 }

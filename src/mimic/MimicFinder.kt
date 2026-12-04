@@ -1,5 +1,6 @@
 package com.engineerclient.mimic
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
@@ -16,7 +17,6 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.Color
 import com.adm.utils.NameMemo
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.MORT_REGEX
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
@@ -368,7 +368,7 @@ object MimicFinder {
         val rank = (PoseShare.linkedNames + me).distinct().sorted().indexOf(me)
         if (level.gameTime - certainAt < rank * TURN_TICKS || !message.value) return
         sent = true
-        sendCommand("pc Mimic is in $room")
+        PartyChat.say("Mimic is in $room")
         found?.let { share(it, SENT) } ?: share(BlockPos.ZERO, SENT)
     }
 

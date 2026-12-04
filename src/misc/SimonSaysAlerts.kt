@@ -1,5 +1,6 @@
 package com.engineerclient.misc
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.engineerclient.devices.Devices
 import com.engineerclient.practice.SimonSaysSolver
@@ -9,7 +10,6 @@ import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.utils.modMessage
 import com.adm.utils.playSoundAtPlayer
-import com.adm.utils.sendCommand
 import com.adm.utils.setTitle
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
@@ -44,7 +44,7 @@ object SimonSaysAlerts {
     private fun stageDone(stage: Int) {
         if (!Devices.stageMessages) return
         val text = "SS $stage/$STAGES"
-        if (Devices.stageTarget == Devices.Target.PARTY) sendCommand("pc $text") else modMessage(text)
+        if (Devices.stageTarget == Devices.Target.PARTY) PartyChat.say(text) else modMessage(text)
     }
 
     private fun tick() {
@@ -61,7 +61,7 @@ object SimonSaysAlerts {
             pendingStage = 0
             goneTicks = 0
             if (!running) {
-                if (wasBroken && Devices.restartMessage) sendCommand("pc SS Started Again!")
+                if (wasBroken && Devices.restartMessage) PartyChat.say("SS Started Again!")
                 wasBroken = false
                 running = true
             }
@@ -83,7 +83,7 @@ object SimonSaysAlerts {
         pendingStage = 0
         shown.clear()
         if (!Devices.breakAlert) return
-        if (Devices.breakParty) sendCommand("pc SS Broke!")
+        if (Devices.breakParty) PartyChat.say("SS Broke!")
         if (Devices.breakTitle) setTitle("§c§l§nSS BROKE!")
         if (Devices.breakSound) playSoundAtPlayer(SoundEvents.ANVIL_LAND, 5f, 0f)
     }

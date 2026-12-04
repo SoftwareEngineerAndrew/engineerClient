@@ -1,5 +1,6 @@
 package com.engineerclient.misc
 
+import com.engineerclient.party.PartyChat
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -114,7 +115,7 @@ object RandomStuff : Module(
             // At most once per [BLESS_COOLDOWN_MS]: a party filling and emptying (or someone joining and
             // leaving over and over) would otherwise have the server mute you for spam.
             if (blessOnLeave && partyLeaveRegex.matches(message) && System.currentTimeMillis() - lastBless >= BLESS_COOLDOWN_MS) {
-                lastBless = System.currentTimeMillis(); sendCommand("pc bless")
+                lastBless = System.currentTimeMillis(); PartyChat.say("bless")
             }
         }
 

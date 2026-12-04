@@ -1,5 +1,6 @@
 package com.devgineerclient.maxor
 
+import com.engineerclient.party.PartyChat
 import com.devgineerclient.DevgineerClient
 import com.engineerclient.misc.Witherborn
 import com.devgineerclient.maxor.CrystalCycles.From
@@ -10,7 +11,6 @@ import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
-import com.adm.utils.sendCommand
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.common.ClientboundPingPacket
@@ -204,7 +204,7 @@ object MaxorCrystals : Module(
         val line = "§dCrystals ${r.cycle} §8$from§7: $coloured$missing$picks$ready$hit$target"
         if (chatReport) DevgineerClient.msg(line)
         val plain = line.replace(CONTROL_CODES, "")
-        if (partyReport) sendCommand("pc " + plain.replace("→", "->").replace("·", "|"))
+        if (partyReport) PartyChat.say(plain.replace("→", "->").replace("·", "|"))
     }
 
     private fun onPhase(p: CrystalCycles.Phase) {
@@ -218,7 +218,7 @@ object MaxorCrystals : Module(
                 val line = "§dMaxor §f${p.total}t §8(${String.format(java.util.Locale.ROOT, "%.2f", p.total / 20.0)}s at 20 TPS)§7: " + parts.joinToString(" · ")
                 val plain = line.replace(CONTROL_CODES, "")
                 if (phaseSummary) DevgineerClient.msg(line)
-                if (partyReport) sendCommand("pc " + plain.replace("·", "|"))
+                if (partyReport) PartyChat.say(plain.replace("·", "|"))
             }
         }
     }

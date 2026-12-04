@@ -38,7 +38,8 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * What arrives is never trusted past what it can show: names must be your own teammates, items are looked up by id (no
  * names, no components), and a terminal is only its type and the cells to click, inside that terminal's own grid and
- * no more of them than it can have; nothing a sender writes is ever shown as text.
+ * no more of them than it can have; nothing a sender writes is shown as text but a muted teammate's auto messages, plain and never a
+ * command ([com.engineerclient.party.PartyChat]).
  */
 object PoseShare {
     private const val SITE = "undonecoffee.com"

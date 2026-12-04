@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
@@ -19,7 +20,6 @@ import com.adm.utils.itemId
 import com.adm.utils.lore
 import com.adm.utils.render.ItemStateRenderer.Companion.drawItemStack
 import com.adm.utils.render.textDim
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.misc.MasksUsed
 import net.minecraft.world.entity.EquipmentSlot
@@ -160,7 +160,7 @@ object InvincibilityTimer : Module(
             val seconds = if (item === bonzo) helmetCooldownSeconds() else null
             item.savedLeft = item.savedTicks
             item.cooldownLeft = (seconds ?: item.cooldownSeconds) * 20
-            if (invincibilityAnnounce) sendCommand("pc ${item.label} Procced! (${items.count { it.cooldownLeft > 0 }}/${items.size})")
+            if (invincibilityAnnounce) PartyChat.say("${item.label} Procced! (${items.count { it.cooldownLeft > 0 }}/${items.size})")
             if (invincibilityAlert) alert(item.label)
         }
 

@@ -1,12 +1,12 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.LevelEvent
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.modMessage
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonPlayer
 
@@ -45,7 +45,7 @@ object DupeClass : Module(
         if (title) showTitle(classes.joinToString(" ") { "&${it.colorCode}Dupe ${it.name.lowercase().replaceFirstChar(Char::uppercase)}" }, 2.0)
         val text = classes.joinToString(", ") { c -> "${c.name.lowercase().replaceFirstChar(Char::uppercase)}: ${mates.filter { it.clazz == c }.joinToString(" ") { it.name }}" }
         if (chat) modMessage("§cDupe class! §f$text")
-        if (party) sendCommand("pc Dupe class: $text")
+        if (party) PartyChat.say("Dupe class: $text")
         sound.play()
     }
 }

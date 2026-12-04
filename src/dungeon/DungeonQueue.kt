@@ -1,5 +1,6 @@
 package com.engineerclient.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.mojang.blaze3d.platform.InputConstants
 import com.mojang.brigadier.arguments.StringArgumentType
@@ -144,7 +145,7 @@ object DungeonQueue : Module(
             if (message.contains(" Catacombs, ") && instanceRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 30_000L
             else if (endTime <= System.currentTimeMillis() && message.startsWith("Sending to server ") && warpRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 4_000L
             when {
-                announceKick && (kicked || message.matches(timeoutExeceptionRegex)) -> if (PartyUtils.isInParty) sendCommand("pc I was kicked!")
+                announceKick && (kicked || message.matches(timeoutExeceptionRegex)) -> if (PartyUtils.isInParty) PartyChat.say("I was kicked!")
                 autoRequeue && message.matches(extraStatsRegex) -> {
                     if (!disableRequeue.also { disableRequeue = false }) {
                         if (onAlpha()) { if (canRequeue()) sendCommand("instancerequeue") }

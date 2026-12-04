@@ -1,5 +1,6 @@
 package com.adm.features.impl.boss
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
@@ -17,7 +18,6 @@ import com.adm.utils.network.webSocket
 import com.adm.utils.render.getStringWidth
 import com.adm.utils.render.text
 import com.adm.utils.sendChatMessage
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -87,7 +87,7 @@ object MelodyMessage : Module(
     init {
         on<TerminalEvent.Open> {
             if (!inLiveMelody(terminal.type)) return@on
-            if (melodyOpen && melodyOpenText.isNotBlank()) sendCommand("pc $melodyOpenText")
+            if (melodyOpen && melodyOpenText.isNotBlank()) PartyChat.say(melodyOpenText)
             if (melodySendCoords) sendChatMessage(getPositionString())
         }
 
@@ -157,8 +157,8 @@ object MelodyMessage : Module(
             if (sent.clay == row) return
             melodyWebSocket.send(update(CLAY, row))
             when (row) {
-                2 -> sendCommand("pc Melody 33%")
-                3 -> sendCommand("pc Melody 67%")
+                2 -> PartyChat.say("Melody 33%")
+                3 -> PartyChat.say("Melody 67%")
             }
             sent.clay = row
             return

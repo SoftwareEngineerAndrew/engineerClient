@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.dungeon.SecretWaypoints
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -21,7 +22,6 @@ import com.adm.events.MessageEvent
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import java.util.IdentityHashMap
@@ -85,7 +85,7 @@ object Mimic : Module(
         on<MessageEvent.Chat> {
             if (!DungeonUtils.inClear) return@on
             if (message == BAT_LINE) {
-                if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) sendCommand("pc Bat Killed!")
+                if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) PartyChat.say("Bat Killed!")
                 batKiller()?.let { DungeonListener.dungeonStats.batKillers.add(it) }
                 batLineAt = System.currentTimeMillis()
                 DungeonListener.dungeonStats.batKilled = true
@@ -122,11 +122,11 @@ object Mimic : Module(
     }
 
     fun announcePrince() {
-        if (enabled && princeMessageToggle) sendCommand("pc Prince Killed!")
+        if (enabled && princeMessageToggle) PartyChat.say("Prince Killed!")
     }
 
     fun announceMimic() {
-        if (enabled && mimicMessageToggle) sendCommand("pc Mimic Killed!")
+        if (enabled && mimicMessageToggle) PartyChat.say("Mimic Killed!")
     }
 
     @JvmStatic

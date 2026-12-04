@@ -1,5 +1,6 @@
 package com.engineerclient.devices
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.EngineerClient.mc
 import com.adm.events.BlockInteractEvent
@@ -11,7 +12,6 @@ import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.utils.playSoundSettings
 import com.adm.utils.render.drawStyledBox
-import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.core.BlockPos
@@ -70,7 +70,7 @@ object DevSimonSays {
                     return@on
                 }
                 if (Devices.customClickSounds) playSoundSettings(Devices.correctSound())
-                if (Devices.announceProgress && correct && clickNeeded == clickInOrder.size - 1) sendCommand("pc SS ${clickInOrder.size}/4")
+                if (Devices.announceProgress && correct && clickNeeded == clickInOrder.size - 1) PartyChat.say("SS ${clickInOrder.size}/4")
             }
         }
 

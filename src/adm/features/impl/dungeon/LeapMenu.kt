@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
@@ -273,7 +274,7 @@ object LeapMenu : Module(
         on<MessageEvent.Chat> {
             val leaped = leapedRegex.find(message)?.groupValues?.get(1) ?: return@on
             leapedAt = System.currentTimeMillis()
-            if (leapAnnounce && DungeonUtils.inDungeons) sendCommand("pc " + announceText.replace("{name}", leaped))
+            if (leapAnnounce && DungeonUtils.inDungeons) PartyChat.say(announceText.replace("{name}", leaped))
         }
 
         on<LevelEvent.Load> { clear(); usedAt = 0L; leapedAt = 0L; dismissed = false }

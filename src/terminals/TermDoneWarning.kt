@@ -2,6 +2,7 @@ package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.party.PartyChat
 import com.engineerclient.pov.PoseShare
 import com.adm.events.LevelEvent
 import com.adm.events.core.listen
@@ -61,6 +62,7 @@ object TermDoneWarning {
         when (b.get().toInt()) {
             MIMIC -> { com.engineerclient.mimic.MimicFinder.heard(b); return }
             com.engineerclient.lcm.LockedChests.LOCKED -> { com.engineerclient.lcm.LockedChests.heard(b); return }
+            PartyChat.LINE -> { PartyChat.heard(sender, b); return }
             TERMINAL_DONE -> if (b.remaining() != 1) return
             else -> return
         }

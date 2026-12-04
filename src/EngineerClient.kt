@@ -133,6 +133,7 @@ object EngineerClient : ClientModInitializer {
         safely("secret counter") { com.engineerclient.dungeon.SecretCounter.install() }
         safely("ss alerts") { com.engineerclient.misc.SimonSaysAlerts.install() }
         safely("custom keybinds") { com.engineerclient.misc.CustomKeybinds.install() }
+        safely("party chat") { com.engineerclient.party.PartyChat.install() }
         safely("core link") { com.engineerclient.party.OdinLink.install() }
         safely("splits look") { SplitsLook.install() }
         safely("sub splits tracking") { com.engineerclient.splits.DungeonSplits.install() }

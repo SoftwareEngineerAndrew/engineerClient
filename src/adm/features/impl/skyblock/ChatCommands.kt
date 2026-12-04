@@ -1,5 +1,6 @@
 package com.adm.features.impl.skyblock
 
+import com.engineerclient.party.PartyChat
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
@@ -87,7 +88,7 @@ object ChatCommands : Module(
             if ((message.contains("> EXTRA STATS <") || message.startsWith("[NPC] Elle: ")) && message.matches(endRunRegex)) {
                 if (!dt || dtReason.isEmpty()) return@on
                 schedule(30) {
-                    dtReason.find { it.first == mc.player?.name?.string }?.let { sendCommand("pc Downtime needed: ${it.second}") }
+                    dtReason.find { it.first == mc.player?.name?.string }?.let { PartyChat.say("Downtime needed: ${it.second}") }
                     modMessage("DT Reasons: ${dtReason.groupBy({ it.second }, { it.first }).entries.joinToString(", ") { (reason, names) -> "${names.joinToString(", ")}: $reason" }}")
                     alert("§cPlayers need DT")
                     dtReason.clear()
@@ -242,7 +243,7 @@ object ChatCommands : Module(
     private fun channelMessage(message: Any, name: String, channel: ChatChannel) {
         when (channel) {
             ChatChannel.GUILD -> sendCommand("gc $message")
-            ChatChannel.PARTY -> sendCommand("pc $message")
+            ChatChannel.PARTY -> PartyChat.say(message.toString())
             ChatChannel.PRIVATE -> sendCommand("msg $name $message")
             ChatChannel.COOP -> sendCommand("cc $message")
         }

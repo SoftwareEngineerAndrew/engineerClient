@@ -1,5 +1,6 @@
 package com.adm.features.impl.dungeon
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.ClassDetect
 import com.adm.AdmMod.scope
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -163,7 +164,7 @@ object BetterPartyFinder : Module(
                     if (kickedReasons.isNotEmpty()) {
                         if (informKicked) {
                             schedule(6) { sendCommand("party kick $name") }
-                            sendCommand("pc Kicked $name for: ${kickedReasons.joinToString(", ")}")
+                            PartyChat.say("Kicked $name for: ${kickedReasons.joinToString(", ")}")
                         } else sendCommand("party kick $name")
 
                         kickedList.add(name)

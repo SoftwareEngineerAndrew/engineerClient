@@ -1,5 +1,6 @@
 package com.engineerclient.splits
 
+import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.misc.Witherborn
@@ -29,7 +30,6 @@ import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.texture
-import com.adm.utils.sendCommand
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
@@ -470,7 +470,7 @@ object DungeonSplits : Module(
         // Everyone can be in before the core opens: wait for it, or there is no time to paste.
         if (core.lastIn(alive) == null || core.openTick == null) return
         core.pasted = true
-        core.pasteLine(alive)?.let { sendCommand("pc $it") }
+        core.pasteLine(alive)?.let { PartyChat.say(it) }
     }
 
     /** You and your teammates still alive: a dead one is no longer waited for. */
