@@ -123,6 +123,8 @@ object InvincibilityTimer : Module(
         return if (id in spirit.maskIds) spirit else if (id in bonzo.maskIds) bonzo else null
     }
 
+    fun wearingMask() = wornMask() != null
+
     private fun savedBy(message: String): Saver? = when {
         message == SPIRIT_LINE -> spirit
         message == PHOENIX_LINE -> phoenix

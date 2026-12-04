@@ -39,6 +39,7 @@ object F7Boss {
 
     @Volatile var stormAt: Int? = null; private set
     @Volatile var goldorAt: Int? = null; private set
+    @Volatile var coreOpen = false; private set
     @Volatile var ended = false; private set
 
     // A tick early: his crush checks count from there.
@@ -52,15 +53,16 @@ object F7Boss {
     fun inCore(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
 
     private fun reset() {
-        stormAt = null; goldorAt = null; ended = false
+        stormAt = null; goldorAt = null; coreOpen = false; ended = false
         steps.clear()
     }
 
     private fun line(s: String, task: P3Progress.Task?) {
         when (s) {
             MAXOR_START -> reset()
-            STORM_START -> { stormAt = ticks; goldorAt = null; steps.clear() }
-            GOLDOR_START -> if (goldorAt == null) goldorAt = ticks
+            STORM_START -> { stormAt = ticks; goldorAt = null; coreOpen = false; steps.clear() }
+            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks }
+            CORE_OPEN -> coreOpen = true
             else -> if (s.endsWith(RUN_END)) ended = true
         }
         P3Progress.line(s, task)
