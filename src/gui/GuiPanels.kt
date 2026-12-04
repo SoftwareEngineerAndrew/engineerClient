@@ -21,7 +21,7 @@ object Placement {
     /** Kept out of the panels; opened on their own instead. */
     val HIDDEN = setOf("POV Previews")
 
-    val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Solo Clearing", "Performance", "AscentClient", "Devgineer Client", "Ashley Client")
+    val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance", "AscentClient", "Devgineer Client", "Ashley Client")
 
     /** Where a panel starts: six to a row. */
     fun home(name: String): Pair<Int, Int> {
@@ -30,19 +30,19 @@ object Placement {
     }
 
     private val lists = listOf(
-        "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Class Warning", "Refill", "Mage Beam", "Boss Bar", "Dungeon Queue", "Blessing Display", "Salvage Overlay", "Croesus", "Spirit Bear", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
-        "Clear" to listOf("BR Roles", "Dungeon Map", "Clear Info", "Secrets", "Puzzles", "Door Highlight", "Block Instaclear", "Mimic", "Blood Camp"),
+        "Dungeons" to listOf("Leap Menu", "Splits", "Sub Splits", "Highlights", "Waypoints", "Better Party Finder", "Class Colors", "Class Warning", "Refill", "Mage Beam", "Boss Bar", "Dungeon Queue", "Blessing Display", "Spirit Bear", "Livid Solver", "Terracotta Timer", "ADR", "All Sub Splits", "Maxor Crystals", "Better Recorder", "Dungeon Recorder", "Boss Recorder"),
+        "Clear" to listOf("BR Roles", "Dungeon Map", "Clear Info", "Secrets", "Secret Ping", "Puzzles", "Door Highlight", "Block Instaclear", "Mimic", "Blood Camp", "Dungeonbreaker", "Explosive Shot", "Clear Gallery"),
         "F7/M7 Boss" to listOf("Terminal GUIs", "Terminal Section", "Devices", "EE Highlight", "Recore", "Tick Timers", "Melody Message", "Positional Messages", "Invincibility Timer", "Mask Warning", "Wither Dragons", "Relics", "Spring Boots", "Agro Sphere", "i4 Aim", "ADS"),
-        "Skyblock" to listOf("Etherwarp", "Lag Warning", "Command Keybinds", "Command Aliases", "LD WD Pet Keybinds", "Item Tweaks", "Item Protection", "Ragnarock", "Gyro Wand", "Player Display", "Pet Display", "Arrows", "Random Stuff", "Enchant Colors", "Chat Commands", "Fast Launch", "Sound Collector"),
-        "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Player Size", "Search Bar", "Slot Binds", "Block Overlay", "Colors", "Scrollable Tooltip", "Click GUI", "Render Tweaks"),
-        "Solo Clearing" to listOf("Secret Ping", "Legit Zpew", "Dungeonbreaker", "Explosive Shot", "Clear Gallery"),
-        "Performance" to listOf("Render Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance"),
+        "Skyblock" to listOf("Etherwarp", "Legit Zpew", "Command Keybinds", "Command Aliases", "Ragnarock", "Gyro Wand", "Player Display", "Pet Display", "Arrows", "Random Stuff", "Chat Commands", "Fast Launch", "Sound Collector"),
+        "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Player Size", "Block Overlay", "Colors", "Click GUI", "Render Tweaks"),
+        "Inventory" to listOf("50 Ping Menus", "LD WD Pet Keybinds", "Slot Binds", "Search Bar", "Item Protection", "Item Tweaks", "Enchant Colors", "Scrollable Tooltip", "Croesus", "Salvage Overlay"),
+        "Performance" to listOf("Render Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance", "Lag Warning"),
     )
 
     private val byName: Map<String, String> = lists.flatMap { (panel, names) -> names.map { it to panel } }.toMap()
 
     /** Panels listed in their own order rather than widest name first. */
-    private val ORDERED = setOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Solo Clearing", "Performance")
+    private val ORDERED = setOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance")
 
     /** Where [module] sits in its panel: its place in an ordered panel's list (unlisted last), else 0 (widest name first decides). */
     fun rank(module: Module): Int {
