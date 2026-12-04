@@ -4,6 +4,7 @@ import com.adm.utils.Color
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.pow
 
 /**
  * Pure computation and rendering helpers for Terminals -> Research-Backed Speed Aids.
@@ -15,6 +16,39 @@ object TermSpeedAids {
     val CONTRAST_N3 = Color(0x4D, 0x88, 0xFF, 1f)
     val CONTRAST_N4 = Color(0x7A, 0x52, 0xCC, 0.67f)
     val DARK_TEXT_RGBA = 0xFF111111.toInt()
+
+    /** The fill of the [n]th next pane in Numbers, null for none. */
+    fun contrastColor(n: Int): Color? = if (Terminals.threeNumberColors) when (n) {
+        1 -> Terminals.contrast1
+        2 -> Terminals.contrast2
+        3 -> Terminals.contrast3
+        else -> null
+    } else when (n) {
+        1 -> CONTRAST_N1
+        2 -> CONTRAST_N2
+        3 -> CONTRAST_N3
+        4 -> CONTRAST_N4
+        else -> null
+    }
+
+    fun darkNumber(kind: Int): Boolean {
+        if (!Terminals.threeNumberColors) return kind == TerminalHandler.NUMBER_1
+        return contrastColor(kind - TerminalHandler.NUMBER_1 + 1)?.let { darkReadsBetter(it.rgba) } == true
+    }
+
+    /** Whether [DARK_TEXT_RGBA] has more WCAG contrast than white on [rgba]. */
+    internal fun darkReadsBetter(rgba: Int): Boolean {
+        val fill = luminance(rgba) + 0.05
+        return fill * fill > 1.05 * (luminance(DARK_TEXT_RGBA) + 0.05)
+    }
+
+    private fun luminance(rgba: Int): Double {
+        fun linear(shift: Int): Double {
+            val c = ((rgba ushr shift) and 0xFF) / 255.0
+            return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+    }
 
     /** Computes up to [maxLen] target slots for path-line lookahead. */
     internal fun computePath(slots: List<Int>, ordered: Boolean, anchorSlot: Int, maxLen: Int = 3): IntArray {

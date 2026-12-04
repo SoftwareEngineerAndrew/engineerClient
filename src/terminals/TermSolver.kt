@@ -34,10 +34,10 @@ object TermSolver {
         TerminalHandler.RUBIX_2 -> Terminals.rubix2
         TerminalHandler.RUBIX_M1 -> Terminals.rubixMinus1
         TerminalHandler.RUBIX_M2 -> Terminals.rubixMinus2
-        TerminalHandler.NUMBER_1 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N1 else Terminals.numbers1
-        TerminalHandler.NUMBER_2 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N2 else Terminals.numbers2
-        TerminalHandler.NUMBER_3 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N3 else Terminals.numbers3
-        TerminalHandler.NUMBER_4 -> if (Terminals.researchContrastNumbers) TermSpeedAids.CONTRAST_N4 else Terminals.numbers4
+        TerminalHandler.NUMBER_1 -> if (Terminals.researchContrastNumbers) TermSpeedAids.contrastColor(1) else Terminals.numbers1
+        TerminalHandler.NUMBER_2 -> if (Terminals.researchContrastNumbers) TermSpeedAids.contrastColor(2) else Terminals.numbers2
+        TerminalHandler.NUMBER_3 -> if (Terminals.researchContrastNumbers) TermSpeedAids.contrastColor(3) else Terminals.numbers3
+        TerminalHandler.NUMBER_4 -> if (Terminals.researchContrastNumbers) TermSpeedAids.contrastColor(4) else Terminals.numbers4
         TerminalHandler.MELODY_COLUMN -> Terminals.melodyColumn
         TerminalHandler.MELODY_POINTER -> Terminals.melodyPointer
         TerminalHandler.MELODY_LANE -> Terminals.melodyBackground
@@ -47,7 +47,7 @@ object TermSolver {
     internal fun textColor(t: TerminalHandler) = if (t.type == TerminalTypes.NUMBERS) Terminals.numbersText else Terminals.rubixText
 
     internal fun textColorRgba(t: TerminalHandler, kind: Int): Int =
-        if (t.type == TerminalTypes.NUMBERS && Terminals.researchContrastNumbers && kind == TerminalHandler.NUMBER_1) TermSpeedAids.DARK_TEXT_RGBA
+        if (t.type == TerminalTypes.NUMBERS && Terminals.researchContrastNumbers && TermSpeedAids.darkNumber(kind)) TermSpeedAids.DARK_TEXT_RGBA
         else textColor(t).rgba
 
     private class Grid(val x: Float, val y: Float, val scale: Float, val top: Int, val left: Int, val rows: Int, val cols: Int) {

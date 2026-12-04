@@ -5,6 +5,7 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.features.Category
 import com.adm.features.Module
+import com.adm.utils.Color
 import com.adm.utils.Color.Companion.darker
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
@@ -115,6 +116,10 @@ object Terminals : Module(
         false,
         desc = "Replaces Numbers' 4 shades of green with distinct high-contrast colors (Bright Yellow → Cyan → Soft Blue → Dim Violet). Why: your brain separates distinct hues and brightnesses in parallel (<50ms), whereas telling shades of green apart requires slower double-checking. Works in /termsim.",
     ).withDependency { researchDrop }
+    val threeNumberColors by BooleanSetting("Only 3 Colors", false, desc = "Colors the next three panes instead of four, in three colors further apart.").withDependency { researchDrop && researchContrastNumbers }
+    val contrast1 by ColorSetting("Contrast 1", Color(0xFF, 0xFF, 0x33), true, desc = "The next pane.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
+    val contrast2 by ColorSetting("Contrast 2", Color(0x00, 0xBB, 0x99), true, desc = "The one after.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
+    val contrast3 by ColorSetting("Contrast 3", Color(0x99, 0x66, 0xFF), true, desc = "Third.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
     val researchRubixSymbols by BooleanSetting(
         "Rubix Direction Symbols (+/-)",
         false,
