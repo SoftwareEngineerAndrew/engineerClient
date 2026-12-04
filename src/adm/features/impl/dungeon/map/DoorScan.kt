@@ -47,10 +47,37 @@ object DoorScan {
         on<RoomEnterEvent> { reveal() }
         on<MapUpdateEvent> { reveal() }
         on<TickEvent.End> {
-            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss || ++ticks % 10 != 0) return@on
+            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
+            mc.player?.let { if (it.blockY in 69..72) seeFairy(doorway(it.blockX, it.blockZ)) }
+            if (++ticks % 10 != 0) return@on
             val level = mc.level ?: return@on
             if (read(level)) reveal()
         }
+    }
+
+    // The fairy room's free door doesn't discover it, so its other doors would wait until you're past the doorway.
+    private fun seeFairy(edge: Int) {
+        if (edge < 0) return
+        val t = edge shr 1
+        val a = DungeonScan.tiles[t].room
+        val b = DungeonScan.tiles[if (edge and 1 == 1) t + 6 else t + 1].room
+        val fairy = if (a?.type == RoomType.FAIRY) a else if (b?.type == RoomType.FAIRY) b else return
+        if (fairy.walkedInto) return
+        fairy.walkedInto = true
+        reveal()
+        DungeonScan.updateViewableDoors()
+    }
+
+    /** The edge whose 3x3 doorway this block is in, or -1. */
+    internal fun doorway(x: Int, z: Int): Int {
+        val dx = x + 201
+        val dz = z + 201
+        val below = dx and 31 in 15..17 && (dz + 1) and 31 <= 2
+        if (!below && !(dz and 31 in 15..17 && (dx + 1) and 31 <= 2)) return -1
+        val col = if (below) dx shr 5 else ((dx + 1) shr 5) - 1
+        val row = if (below) ((dz + 1) shr 5) - 1 else dz shr 5
+        if (col !in 0..(if (below) 5 else 4) || row !in 0..(if (below) 4 else 5)) return -1
+        return (row * 6 + col) * 2 + if (below) 1 else 0
     }
 
     /** The key [door] needs now, by its blocks: the map is late, and shows the fairy room's locked doors as fairy doors. Null: none. */
