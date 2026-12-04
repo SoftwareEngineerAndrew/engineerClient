@@ -14,6 +14,7 @@ import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import com.engineerclient.misc.Witherborn
+import net.minecraft.client.player.LocalPlayer
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundAttackPacket
 import net.minecraft.network.protocol.game.ServerboundPunchPacket
@@ -47,6 +48,15 @@ internal fun aimedAt(eye: Vec3, look: Vec3, box: AABB, range: Double, spread: Do
     return wide.contains(eye) || wide.clip(eye, eye.add(look.scale(range))).isPresent
 }
 
+private const val BEAM_RANGE = 40.0
+
+/** How far your beam goes before a wall. */
+internal fun beamReach(p: LocalPlayer): Double {
+    val eye = p.eyePosition
+    val end = eye.add(p.lookAngle.scale(BEAM_RANGE))
+    return eye.distanceTo(p.level().clip(ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)).location)
+}
+
 object MaskWarning : Module(
     name = "Mask Warning",
     category = Category.DUNGEON,
@@ -59,7 +69,6 @@ object MaskWarning : Module(
     private val repeat by NumberSetting("Repeat", 1f, 0.2..5.0, 0.1f, desc = "Shortest time between warnings.", unit = "s")
     private val sound = SoundOption(this, "block.note_block.pling", 0.5f)
 
-    private const val BEAM_RANGE = 40.0
     private const val ARROW_RANGE = 100.0
     /** An arrow lands after you may have turned, and a Terminator's fly apart. */
     private const val ARROW_SPREAD = 0.2
@@ -99,10 +108,7 @@ object MaskWarning : Module(
 
     private fun beamHits(wither: WitherBoss): Boolean {
         val p = mc.player ?: return false
-        val eye = p.eyePosition
-        val end = eye.add(p.lookAngle.scale(BEAM_RANGE))
-        val wall = p.level().clip(ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)).location
-        return aimedAt(eye, p.lookAngle, wither.boundingBox, eye.distanceTo(wall), 0.0)
+        return aimedAt(p.eyePosition, p.lookAngle, wither.boundingBox, beamReach(p), 0.0)
     }
 
     private inline fun hit(byYou: (WitherBoss) -> Boolean) {
