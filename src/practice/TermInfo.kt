@@ -1,28 +1,21 @@
 package com.engineerclient.practice
 
-import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.terminals.P3Progress
-import com.adm.events.EventDispatcher
+import com.engineerclient.terminals.P3Terminals
 import com.adm.events.LevelEvent
-import com.adm.events.core.EventBus
+import com.adm.events.core.listen
 import com.adm.events.core.on
-import com.adm.events.core.onReceive
 import com.engineerclient.p3sim.Fight
 import com.engineerclient.p3sim.GoldorPhase
 import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.p3sim.Practice
 import com.engineerclient.p3sim.Station
-import net.minecraft.network.protocol.Packet
-import net.minecraft.network.protocol.game.ClientboundBundlePacket
-import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
-import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.util.Locale
 
 /**
  * P3 terminal sections from Hypixel's chat: which one is live and what's done in it, for Section Time, Term Progress,
- * Terminals Status, Recore and Terminal Hitboxes.
+ * Terminals Status, Recore and [P3Terminals].
  */
 object TermInfo {
     private const val KIND_TERMINAL = 1
@@ -112,7 +105,7 @@ object TermInfo {
         for (p in parts) p.clear()
         live = -1
         coreOpen = false
-        TerminalHitboxes.reset()
+        P3Terminals.reset()
     }
 
     private fun begin() {
@@ -189,38 +182,13 @@ object TermInfo {
         live = next - 1
     }
 
-    // Ahead of other mods' channelRead0 hooks (TerminalTapMixin): Hypixel bundles a terminal's window with its sound.
-    @JvmStatic
-    fun tap(packet: Packet<*>) {
-        EngineerClient.safely("term info tap") {
-            if (packet is ClientboundBundlePacket) packet.subPackets().forEach(::read) else read(packet)
-        }
-    }
-
-    private fun read(packet: Packet<*>) {
-        when (packet) {
-            is ClientboundOpenScreenPacket -> TerminalHitboxes.opened(packet.title.string, packet.containerId)
-            is ClientboundContainerClosePacket -> TerminalHitboxes.windowClosed(packet.containerId)
-            is ClientboundSystemChatPacket -> if (!packet.overlay()) {
-                val t = P3Progress.parse(EventDispatcher.chatText(packet)) ?: return
-                if (t.activated && t.kind == P3Progress.Kind.Terminal) TerminalHitboxes.activatedLine()
-            }
-            else -> {}
-        }
-    }
-
-    fun init() {
+    fun init() = listen {
         on<LevelEvent.Load> { clearAll(); shown = null }
         // A lever can come the tick before Goldor speaks and has started terminals already.
         on<P3Progress.Start> { begin() }
         on<P3Progress.Core> { live = -1; coreOpen = true }
         on<P3Progress.Gate> { livePart()?.gateDown = true }
         on<P3Progress.SectionEnd> { sectionEnd(P3Progress.section) }
-        on<P3Progress.Done> {
-            livePart()?.let { task(it, task.name, task.done, kindOf(task.kind)) }
-            if (task.activated && task.kind == P3Progress.Kind.Terminal) TerminalHitboxes.terminalActivated(task.name)
-        }
-        onReceive<ClientboundOpenScreenPacket>(priority = 1000, ignoreCancelled = true) { TerminalHitboxes.opened(title.string, containerId) }
-        EventBus.subscribe(this)
+        on<P3Progress.Done> { livePart()?.let { task(it, task.name, task.done, kindOf(task.kind)) } }
     }
 }

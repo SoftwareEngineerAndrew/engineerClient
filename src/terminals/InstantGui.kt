@@ -2,10 +2,9 @@ package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.p3sim.P3Sim
-import com.engineerclient.practice.TerminalHitboxes
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.ServerUtils
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
@@ -39,16 +38,16 @@ object InstantGui {
 
     private fun clicked(entity: Entity) {
         if (!Terminals.enabled || !Terminals.instantGui || P3Sim.localSim || mc.gui.screen() != null) return
-        val i = TerminalHitboxes.terminalOf(entity)
+        val i = P3Terminals.of(entity)
         if (i < 0 || !opens(i)) return
-        if (Terminals.instantSkips(TerminalHitboxes.sectionOf(i), TerminalHitboxes.numberOf(i))) return
+        if (P3Terminals.all[i].let { Terminals.instantSkips(it.section, it.label.removePrefix("T").toInt()) }) return
         terminal = i
         openedAt = System.currentTimeMillis()
         mc.gui.setScreen(WaitScreen())
     }
 
     /** Hypixel opens no window for another section's terminal or a done one. */
-    private fun opens(i: Int) = !TerminalHitboxes.seenDone(i) && TerminalHitboxes.sectionOf(i) == TerminalHitboxes.liveSection()
+    private fun opens(i: Int) = !P3Terminals.isDone(i) && P3Terminals.all[i].section == P3Terminals.liveSection()
 
     private fun close() {
         if (mc.gui.screen() is WaitScreen) mc.gui.setScreen(null)
@@ -63,15 +62,16 @@ object InstantGui {
             if (level.isClientSide) clicked(entity)
             InteractionResult.PASS
         }
-        on<MessageEvent.Chat> {
-            if (message != COMPLETED && message != UNRESPONSIVE || mc.gui.screen() !is WaitScreen) return@on
-            if (message == COMPLETED) TerminalHitboxes.markDone(terminal)
-            close()
+        listen({ Terminals.enabled && Terminals.instantGui }) {
+            on<MessageEvent.Chat> {
+                if (message != COMPLETED && message != UNRESPONSIVE || mc.gui.screen() !is WaitScreen) return@on
+                if (message == COMPLETED) P3Terminals.mark(terminal)
+                close()
+            }
+            on<TickEvent.End> {
+                if (mc.gui.screen() !is WaitScreen) return@on
+                if (!opens(terminal) || System.currentTimeMillis() - openedAt > 400 + ServerUtils.averagePing * 2L) close()
+            }
         }
-        on<TickEvent.End> {
-            if (mc.gui.screen() !is WaitScreen) return@on
-            if (!opens(terminal) || System.currentTimeMillis() - openedAt > 400 + ServerUtils.averagePing * 2L) close()
-        }
-        SubscribeWhile.add(this) { Terminals.enabled && Terminals.instantGui }
     }
 }

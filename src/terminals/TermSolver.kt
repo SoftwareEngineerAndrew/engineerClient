@@ -6,7 +6,7 @@ import com.engineerclient.terminals.TerminalHandler.Companion.RIGHT
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.events.GuiEvent
 import com.adm.events.ScreenEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.Color
 import com.adm.utils.render.roundedRect
@@ -110,38 +110,38 @@ object TermSolver {
             },
         ))
 
-        on<GuiEvent.Render> {
-            val t = term ?: return@on
-            if (Terminals.style != Terminals.Style.VANILLA || !Terminals.hideItems) return@on
-            val screen = screen as? AbstractContainerScreen<*> ?: return@on
-            guiGraphics.fill(screen.leftPos + 7, screen.topPos + 16, screen.leftPos + screen.imageWidth - 7, screen.topPos + screen.imageHeight - 96, Terminals.backgroundColor.rgba)
+        listen({ Terminals.solverOn || Terminals.hoverTerms }) {
+            on<GuiEvent.Render> {
+                val t = term ?: return@on
+                if (Terminals.style != Terminals.Style.VANILLA || !Terminals.hideItems) return@on
+                val screen = screen as? AbstractContainerScreen<*> ?: return@on
+                guiGraphics.fill(screen.leftPos + 7, screen.topPos + 16, screen.leftPos + screen.imageWidth - 7, screen.topPos + screen.imageHeight - 96, Terminals.backgroundColor.rgba)
+            }
+
+            on<GuiEvent.RenderSlot> {
+                val t = term ?: return@on
+                if (Terminals.style != Terminals.Style.VANILLA || slot.index >= t.area) return@on
+                val look = t.look(slot.index)
+                val c = look?.let { color(it.kind) }
+                if (c != null) guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, c.rgba)
+                look?.text?.let { guiGraphics.centeredText(screen.font, it, slot.x + 8, slot.y + 4, textColor(t).rgba) }
+                if (Terminals.hideItems || look != null) cancel()
+            }
+
+            on<GuiEvent.SlotClick> {
+                val t = term ?: return@on
+                if (Terminals.style != Terminals.Style.VANILLA) return@on
+                t.click(slotIndex, if (ctrlDrop()) (if (Terminals.eRightClick) LEFT else RIGHT) else mouseButton(button))
+                cancel()
+            }
+
+            on<GuiEvent.DrawTooltip> { if (term != null) cancel() }
+
+            on<TerminalEvent.Open> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
+            on<TerminalEvent.Close> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
+
+            on<GuiEvent.Render> { hoverClick(screen, mouseX, mouseY) }
         }
-
-        on<GuiEvent.RenderSlot> {
-            val t = term ?: return@on
-            if (Terminals.style != Terminals.Style.VANILLA || slot.index >= t.area) return@on
-            val look = t.look(slot.index)
-            val c = look?.let { color(it.kind) }
-            if (c != null) guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, c.rgba)
-            look?.text?.let { guiGraphics.centeredText(screen.font, it, slot.x + 8, slot.y + 4, textColor(t).rgba) }
-            if (Terminals.hideItems || look != null) cancel()
-        }
-
-        on<GuiEvent.SlotClick> {
-            val t = term ?: return@on
-            if (Terminals.style != Terminals.Style.VANILLA) return@on
-            t.click(slotIndex, if (ctrlDrop()) (if (Terminals.eRightClick) LEFT else RIGHT) else mouseButton(button))
-            cancel()
-        }
-
-        on<GuiEvent.DrawTooltip> { if (term != null) cancel() }
-
-        on<TerminalEvent.Open> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
-        on<TerminalEvent.Close> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
-
-        on<GuiEvent.Render> { hoverClick(screen, mouseX, mouseY) }
-
-        SubscribeWhile.add(this) { Terminals.solverOn || Terminals.hoverTerms }
     }
 
     private fun drawCustom(g: GuiGraphicsExtractor, grid: Grid, t: TerminalHandler, mouseX: Int, mouseY: Int) {

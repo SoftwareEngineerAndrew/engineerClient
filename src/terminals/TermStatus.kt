@@ -5,7 +5,7 @@ import com.engineerclient.practice.TermInfo
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.Colors
 import com.adm.utils.addVec
@@ -99,54 +99,55 @@ object TermStatus {
     }
 
     fun install() {
-        Live.on<EntityEvent.SetData> {
-            val stand = entity as? ArmorStand ?: return@on
-            if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)
-        }
-        Live.on<EntityEvent.Remove> { (entity as? ArmorStand)?.let { inactive.remove(it) } }
-
-        on<P3Progress.Done> {
-            val completed = task.done.also { if (it == 1) firstInSection = true }
-            when (task.kind) {
-                P3Progress.Kind.Lever -> levers++
-                P3Progress.Kind.Terminal -> terminals++
-                P3Progress.Kind.Device -> if (!firstInSection || lastCompleted != completed) device = true
-            }
-            lastCompleted = completed
-        }
-        on<P3Progress.SectionEnd> { if (section < 4) newSection() }
-        on<P3Progress.Start> { shouldRender = true; resetState() }
-        on<P3Progress.Core> { inactive.clear(); shouldRender = false; resetState() }
-
-        on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
-
-        Live.on<RenderExtractEvent> {
-            if (!wasOn) {
-                wasOn = true
-                // Stands named while Status was off were never tracked.
-                if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
-            }
-            if (inactive.isEmpty()) return@on
-            val hide = Terminals.hideDefaultNames
-            if (hide != namesHidden) {
-                namesHidden = hide
-                for (stand in inactive.keys) stand.isCustomNameVisible = !hide
-            }
-            if (!Terminals.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
-            inactive.forEach { (stand, kind) ->
-                val label = kind.label?.takeIf { kind.shown } ?: return@forEach
-                val look = Terminals.waypointStyle
-                if (look.box) {
-                    val box = if (kind == Kind.Lever) AABB.unitCubeFromLowerCorner(stand.position().addVec(-0.5, z = -0.5)) else stand.boundingBox
-                    drawWireFrameBox(box, Terminals.waypointColor, depth = !Terminals.waypointsThroughWalls)
-                }
-                if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
-                if (look.beacon) drawBeaconBeam(stand.blockPosition(), Terminals.waypointColor)
-            }
-        }
         // The counts are kept through F7's boss with Status off too, so switching it on mid-P3 shows them right.
-        SubscribeWhile.add(this, { shouldRender = false; resetState() }) { Terminals.statusOn || (DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7) }
-        SubscribeWhile.add(Live, ::off) { Terminals.statusOn }
+        listen({ Terminals.statusOn || (DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7) }, { shouldRender = false; resetState() }) {
+            on<P3Progress.Done> {
+                val completed = task.done.also { if (it == 1) firstInSection = true }
+                when (task.kind) {
+                    P3Progress.Kind.Lever -> levers++
+                    P3Progress.Kind.Terminal -> terminals++
+                    P3Progress.Kind.Device -> if (!firstInSection || lastCompleted != completed) device = true
+                }
+                lastCompleted = completed
+            }
+            on<P3Progress.SectionEnd> { if (section < 4) newSection() }
+            on<P3Progress.Start> { shouldRender = true; resetState() }
+            on<P3Progress.Core> { inactive.clear(); shouldRender = false; resetState() }
+
+            on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
+        }
+        Live.listen({ Terminals.statusOn }, ::off) {
+            on<EntityEvent.SetData> {
+                val stand = entity as? ArmorStand ?: return@on
+                if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)
+            }
+            on<EntityEvent.Remove> { (entity as? ArmorStand)?.let { inactive.remove(it) } }
+
+            on<RenderExtractEvent> {
+                if (!wasOn) {
+                    wasOn = true
+                    // Stands named while Status was off were never tracked.
+                    if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
+                }
+                if (inactive.isEmpty()) return@on
+                val hide = Terminals.hideDefaultNames
+                if (hide != namesHidden) {
+                    namesHidden = hide
+                    for (stand in inactive.keys) stand.isCustomNameVisible = !hide
+                }
+                if (!Terminals.waypoints || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
+                inactive.forEach { (stand, kind) ->
+                    val label = kind.label?.takeIf { kind.shown } ?: return@forEach
+                    val look = Terminals.waypointStyle
+                    if (look.box) {
+                        val box = if (kind == Kind.Lever) AABB.unitCubeFromLowerCorner(stand.position().addVec(-0.5, z = -0.5)) else stand.boundingBox
+                        drawWireFrameBox(box, Terminals.waypointColor, depth = !Terminals.waypointsThroughWalls)
+                    }
+                    if (look.text) drawText(label, stand.position().addVec(y = 2.0), 1.5f, true)
+                    if (look.beacon) drawBeaconBeam(stand.blockPosition(), Terminals.waypointColor)
+                }
+            }
+        }
     }
 
     private object Live

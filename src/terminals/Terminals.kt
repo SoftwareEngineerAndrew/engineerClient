@@ -241,6 +241,7 @@ object Terminals : Module(
 
     fun install() {
         TerminalUtils.install()
+        P3Terminals.install()
         TermSolver.install()
         ClickLimit.install()
         TermTimes.install()

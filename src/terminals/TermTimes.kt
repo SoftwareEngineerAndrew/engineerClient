@@ -6,7 +6,7 @@ import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.modMessage
 import net.minecraft.network.chat.Component
@@ -32,7 +32,7 @@ object TermTimes {
         return decimal.replace(message) { String.format(Locale.ROOT, "%.2f", it.value.toDouble()) }
     }
 
-    fun install() {
+    fun install() = listen({ Terminals.timesOn }) {
         on<TerminalEvent.Solve> {
             if (!Terminals.timesOn) return@on
             val sim = mc.gui.screen() is TermSimGUI
@@ -65,7 +65,6 @@ object TermTimes {
 
         on<TickEvent.Server> { if (!Terminals.realTime) currentTick += 50 }
         on<LevelEvent.Load> { resetSection(true) }
-        SubscribeWhile.add(this) { Terminals.timesOn }
     }
 
     private fun splitsOn() = Terminals.timesOn && Terminals.sectionSplits

@@ -10,8 +10,9 @@ import com.engineerclient.practice.SimonSaysTracker
 import com.engineerclient.practice.TermInfo
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.on
+import com.engineerclient.terminals.P3Terminals
 import com.engineerclient.terminals.Terminals
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.utils.Colors
 import com.adm.utils.render.drawText
 import com.adm.utils.render.text
@@ -59,7 +60,7 @@ object TermProgress {
     private const val PRESS_MS = 300.0
 
     /** The 17 terminals, in Station's order (section by section): where each is. */
-    private val TERMINALS by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL }.map { it.at } }
+    private val TERMINALS by lazy { P3Terminals.all.map { it.at } }
 
     /** A teammate's open terminal, as last heard; [openedAt] is when they opened it and [stepAt] when it last moved on, on our clock. */
     private class Term(val terminal: Int, val type: TerminalTypes, val left: Int, val total: Int, val openedAt: Long, val stepAt: Long, val at: Long) {
@@ -73,16 +74,15 @@ object TermProgress {
     private val terms = ConcurrentHashMap<String, Term>()
     /** Each teammate's last terminal, and when it closed (System.nanoTime), for [lastTerminalOf]. */
     private val closed = ConcurrentHashMap<String, Pair<Int, Long>>()
-    private var ownTerminal = -1
-    private var ownAt = 0L
     private val sses = ConcurrentHashMap<String, Ss>()
 
     fun install() {
         PoseShare.onExtra(7) { sender, b -> heard(sender, 7, b) }
         PoseShare.onExtra(8) { sender, b -> heard(sender, 8, b) }
         ClientTickEvents.END_CLIENT_TICK.register { EngineerClient.safely("term progress") { tick() } }
-        on<RenderExtractEvent> { EngineerClient.safely("term progress labels") { drawLabels(this) } }
-        SubscribeWhile.add(this) { Terminals.progressOn && Terminals.progressLabels }
+        listen({ Terminals.progressOn && Terminals.progressLabels }) {
+            on<RenderExtractEvent> { EngineerClient.safely("term progress labels") { drawLabels(this) } }
+        }
     }
 
     // ------------------------------------------------------------------ what's sent
@@ -122,7 +122,7 @@ object TermProgress {
         val me = mc.player
         if (me == null || !DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P3) {
             if (inP3) { inP3 = false; EngineerClient.safely("term progress report") { report() } }
-            terms.clear(); sses.clear(); countdowns.clear(); closed.clear(); ownTerminal = -1
+            terms.clear(); sses.clear(); countdowns.clear(); closed.clear()
             sentTerm = null; termFrame = null; ssStart = 0L; ssRounds = 0; ssShown = 0; ssFrame = null
             return
         }
@@ -138,7 +138,6 @@ object TermProgress {
         val term = TerminalUtils.currentTerm
         val near = TERMINALS.indices.minByOrNull { TERMINALS[it].distanceToSqr(me.position()) }?.takeIf { TERMINALS[it].distanceTo(me.position()) <= REACH }
         if (term != null && near != null && me.containerMenu !== me.inventoryMenu) {
-            ownTerminal = near; ownAt = nowMs
             val melody = term.type == TerminalTypes.MELODY
             val left = if (melody) 0 else term.solution.size.coerceIn(0, 40)
             if (term !== sentTerm) { sentTerm = term; termMax = 0 }
@@ -201,9 +200,6 @@ object TermProgress {
             }
         }
     }
-
-    /** The terminal you had open in the last 2 s. */
-    fun ownLastTerminal(): Int? = ownTerminal.takeIf { it >= 0 && System.currentTimeMillis() - ownAt < 2000 }
 
     /** The terminal teammate [name] (lower case) has open, or closed in the last 3 s. */
     fun lastTerminalOf(name: String): Int? =

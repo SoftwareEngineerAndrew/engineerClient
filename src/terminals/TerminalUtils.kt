@@ -3,8 +3,8 @@ package com.engineerclient.terminals
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.*
-import com.adm.events.core.EventBus
 import com.adm.events.core.EventPriority
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.events.core.onSend
@@ -22,7 +22,7 @@ object TerminalUtils {
 
     private fun screenMenu() = (mc.gui.screen() as? AbstractContainerScreen<*>)?.menu
 
-    fun install() {
+    fun install() = listen {
         on<ScreenEvent.Open>(EventPriority.HIGHEST) {
             val handler = TerminalTypes.handlerFor(screen.title.string) ?: return@on
             currentTerm?.let { TerminalEvent.Close(it).postAndCatch(); it.release() }
@@ -68,7 +68,5 @@ object TerminalUtils {
             mc.player?.inventoryMenu?.setItem(slot, stateId, item)
             it.cancel()
         }
-
-        EventBus.subscribe(this)
     }
 }

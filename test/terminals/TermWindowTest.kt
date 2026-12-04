@@ -1,4 +1,4 @@
-package com.engineerclient.practice
+package com.engineerclient.terminals
 
 import kotlin.test.Test
 import kotlin.test.assertFalse

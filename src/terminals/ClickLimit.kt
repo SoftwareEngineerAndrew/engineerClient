@@ -5,7 +5,7 @@ import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.EventDispatcher
 import com.adm.events.LevelEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.events.core.onSend
 import com.adm.utils.ServerUtils
@@ -111,13 +111,12 @@ object ClickLimit {
 
     private fun reset() = synchronized(this) { window.clear(); owed.clear(); pinged = false }
 
-    fun install() {
+    fun install() = listen({ Terminals.clickLimit }, ::reset) {
         // Every click that goes out while a terminal is open counts, whoever sent it.
         onSend<ServerboundContainerClickPacket> {
             if (!Terminals.clickLimit || TerminalUtils.currentTerm == null || EngineerClient.mc.gui.screen() is TermSimGUI) return@onSend
             synchronized(this@ClickLimit) { window.sent(ServerUtils.serverTicks) }
         }
         on<LevelEvent.Load> { reset() }
-        SubscribeWhile.add(this, ::reset) { Terminals.clickLimit }
     }
 }

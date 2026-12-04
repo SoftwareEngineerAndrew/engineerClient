@@ -2,12 +2,9 @@ package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
-import com.engineerclient.p3sim.Station
-import com.engineerclient.party.TermProgress
 import com.engineerclient.pov.PoseShare
-import com.engineerclient.practice.TerminalHitboxes
 import com.adm.events.LevelEvent
-import com.adm.events.core.EventBus
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.Colors
 import com.adm.utils.playSoundSettings
@@ -32,8 +29,6 @@ object TermDoneWarning {
         override fun toString() = label
     }
 
-    private val stations by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL } }
-    private val done = HashSet<Int>()
     private var shown = ""
     private var shownUntil = 0L
 
@@ -49,19 +44,14 @@ object TermDoneWarning {
 
     fun install() {
         PoseShare.onExtra(KIND) { sender, b -> EngineerClient.safely("term done") { heard(sender, b) } }
-        on<P3Progress.Start> { done.clear() }
-        on<P3Progress.Done> {
-            if (task.kind != P3Progress.Kind.Terminal || !task.activated || !inP3()) return@on
-            val name = task.name
-            if (name.equals(mc.user.name, ignoreCase = true)) {
-                val t = TermProgress.ownLastTerminal() ?: return@on
-                PoseShare.shareReliable(byteArrayOf(KIND.toByte(), TERMINAL_DONE.toByte(), t.toByte()))
-                terminalDone(t, name)
-            } else TermProgress.lastTerminalOf(name.lowercase())?.let { terminalDone(it, name) }
-        }
-        on<LevelEvent.Load> { done.clear(); shownUntil = 0 }
         // Warning off or not: teammates hear from here which terminal you finished.
-        EventBus.subscribe(this)
+        listen {
+            on<P3Terminals.DoneBy> {
+                if (!name.equals(mc.user.name, ignoreCase = true)) warn(terminal, name)
+                else if (inP3()) PoseShare.shareReliable(byteArrayOf(KIND.toByte(), TERMINAL_DONE.toByte(), terminal.toByte()))
+            }
+            on<LevelEvent.Load> { shownUntil = 0 }
+        }
     }
 
     private fun inP3() = DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P3
@@ -75,15 +65,14 @@ object TermDoneWarning {
             else -> return
         }
         val t = b.get().toInt() and 255
-        if (t >= stations.size) return
+        if (t >= P3Terminals.all.size) return
         val name = DungeonUtils.dungeonTeammatesNoSelf.firstOrNull { it.name.equals(sender, ignoreCase = true) }?.name ?: return
-        mc.execute { if (inP3()) terminalDone(t, name) }
+        mc.execute { if (inP3()) P3Terminals.mark(t, name) }
     }
 
-    private fun terminalDone(t: Int, name: String) {
-        TerminalHitboxes.markDone(t)
-        if (!done.add(t) || !Terminals.doneWarningOn || name.equals(mc.user.name, ignoreCase = true)) return
-        val st = stations[t]
+    private fun warn(t: Int, name: String) {
+        if (!Terminals.doneWarningOn || !inP3()) return
+        val st = P3Terminals.all[t]
         val pick = Terminals.donePick(st.section)
         if (pick == Pick.Off || (pick != Pick.Any && st.label != "T${pick.n}")) return
         shown = "§a§lS${st.section} ${st.label} done §7($name)"

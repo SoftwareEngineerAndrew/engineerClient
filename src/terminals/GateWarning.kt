@@ -2,7 +2,7 @@ package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
 import com.adm.events.LevelEvent
-import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.Colors
 import com.adm.utils.playSoundSettings
@@ -25,7 +25,7 @@ object GateWarning {
         return mc.font.width(s) to 9
     }
 
-    fun install() {
+    fun install() = listen({ Terminals.gateWarningOn }, ::reset) {
         on<P3Progress.Done> {
             val left = task.total - task.done
             if (P3Progress.section <= 3 && !P3Progress.gate && !warned && left in 1..Terminals.gateWarningLeft) {
@@ -40,7 +40,6 @@ object GateWarning {
         on<P3Progress.Start> { reset() }
         on<P3Progress.Core> { reset() }
         on<LevelEvent.Load> { reset() }
-        SubscribeWhile.add(this, ::reset) { Terminals.gateWarningOn }
     }
 
     private fun reset() {
