@@ -28,7 +28,15 @@ class HudCapture(private val emit: (String) -> Unit) {
 
     private val tabRows = ArrayList<String>()
     private val tabComps = ArrayList<Component?>()
+    private val tabScratch = ArrayList<PlayerInfo>(80)
+    private val tabSb = StringBuilder()
     private val sideRows = ArrayList<String>()
+    private val sideRawOwnerName = ArrayList<Component?>()
+    private val sideRawPrefix = ArrayList<Component?>()
+    private val sideRawSuffix = ArrayList<Component?>()
+    private val sideScratch = ArrayList<PlayerScoreEntry>(16)
+    private val sideSb = StringBuilder()
+    private var sideTitleComp: Component? = null
     private var sideTitle = ""
     private val bars = HashMap<java.util.UUID, Int>()
     private val barProgress = HashMap<Int, Int>()
@@ -41,10 +49,15 @@ class HudCapture(private val emit: (String) -> Unit) {
 
     private fun tab(t: Int) {
         val infos = EngineerClient.mc.connection?.listedOnlinePlayers ?: return
-        val rows = infos.sortedWith(ORDER).take(80)
-        val sb = StringBuilder()
+        tabScratch.clear()
+        tabScratch.addAll(infos)
+        tabScratch.sortWith(ORDER)
+        val limit = minOf(tabScratch.size, 80)
+        val sb = tabSb
+        sb.setLength(0)
         val was = tabRows.size
-        for ((i, info) in rows.withIndex()) {
+        for (i in 0 until limit) {
+            val info = tabScratch[i]
             val comp = info.tabListDisplayName
             // The same Component as last tick (the game keeps it until the server sends a new one): nothing to read.
             if (i < tabComps.size && comp != null && comp === tabComps[i]) continue
@@ -55,33 +68,63 @@ class HudCapture(private val emit: (String) -> Unit) {
             if (sb.isNotEmpty()) sb.append(',')
             sb.append('[').append(i).append(',').append(GeometryCapture.jsonString(text)).append(']')
         }
-        val resized = rows.size != was
-        while (tabRows.size > rows.size) { tabRows.removeAt(tabRows.size - 1); tabComps.removeAt(tabComps.size - 1) }
+        val resized = limit != was
+        while (tabRows.size > limit) { tabRows.removeAt(tabRows.size - 1); tabComps.removeAt(tabComps.size - 1) }
         if (sb.isEmpty() && !resized) return
-        emit("""{"k":"tab","t":$t${if (resized) ",\"n\":${rows.size}" else ""},"d":[$sb]}""")
+        emit("""{"k":"tab","t":$t${if (resized) ",\"n\":$limit" else ""},"d":[$sb]}""")
     }
 
     private fun sidebar(t: Int) {
         val board = EngineerClient.mc.level?.scoreboard ?: return
         val obj = board.getDisplayObjective(DisplaySlot.SIDEBAR)
-        val title = obj?.displayName?.let { ADR.legacyText(it) } ?: ""
-        val lines = if (obj == null) emptyList() else board.listPlayerScores(obj).filter { !it.isHidden }
-            .sortedWith(SIDEBAR_ORDER).take(15)
-            .map { ADR.legacyText(PlayerTeam.formatNameForTeam(board.getPlayersTeam(it.owner()), it.ownerName())) }
-        val sb = StringBuilder()
+        val titleComp = obj?.displayName
+        val title = if (titleComp === sideTitleComp) sideTitle else (titleComp?.let { ADR.legacyText(it) } ?: "").also { sideTitleComp = titleComp }
+        sideScratch.clear()
+        if (obj != null) {
+            for (score in board.listPlayerScores(obj)) {
+                if (!score.isHidden) sideScratch.add(score)
+            }
+            sideScratch.sortWith(SIDEBAR_ORDER)
+        }
+        val limit = minOf(sideScratch.size, 15)
+        val sb = sideSb
+        sb.setLength(0)
         val was = sideRows.size
-        for ((i, text) in lines.withIndex()) {
+        for (i in 0 until limit) {
+            val entry = sideScratch[i]
+            val ownerName = entry.ownerName()
+            val team = board.getPlayersTeam(entry.owner())
+            val prefix = team?.playerPrefix
+            val suffix = team?.playerSuffix
+            if (i < sideRows.size && ownerName === sideRawOwnerName[i] && prefix === sideRawPrefix[i] && suffix === sideRawSuffix[i]) {
+                continue
+            }
+            val text = ADR.legacyText(PlayerTeam.formatNameForTeam(team, ownerName))
+            if (i < sideRawOwnerName.size) {
+                sideRawOwnerName[i] = ownerName
+                sideRawPrefix[i] = prefix
+                sideRawSuffix[i] = suffix
+            } else {
+                sideRawOwnerName.add(ownerName)
+                sideRawPrefix.add(prefix)
+                sideRawSuffix.add(suffix)
+            }
             if (i < sideRows.size && sideRows[i] == text) continue
             if (i < sideRows.size) sideRows[i] = text else sideRows.add(text)
             if (sb.isNotEmpty()) sb.append(',')
             sb.append('[').append(i).append(',').append(GeometryCapture.jsonString(text)).append(']')
         }
-        val resized = lines.size != was
-        while (sideRows.size > lines.size) sideRows.removeAt(sideRows.size - 1)
+        val resized = limit != was
+        while (sideRows.size > limit) {
+            sideRows.removeAt(sideRows.size - 1)
+            sideRawOwnerName.removeAt(sideRawOwnerName.size - 1)
+            sideRawPrefix.removeAt(sideRawPrefix.size - 1)
+            sideRawSuffix.removeAt(sideRawSuffix.size - 1)
+        }
         val retitled = title != sideTitle
         sideTitle = title
         if (sb.isEmpty() && !resized && !retitled) return
-        emit("""{"k":"sb","t":$t${if (retitled) ",\"title\":${GeometryCapture.jsonString(title)}" else ""}${if (resized) ",\"n\":${lines.size}" else ""},"d":[$sb]}""")
+        emit("""{"k":"sb","t":$t${if (retitled) ",\"title\":${GeometryCapture.jsonString(title)}" else ""}${if (resized) ",\"n\":$limit" else ""},"d":[$sb]}""")
     }
 
     fun bossBar(t: Int, id: java.util.UUID, name: Component?, progress: Float?, removed: Boolean) {

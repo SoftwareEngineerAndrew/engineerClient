@@ -17,7 +17,7 @@ public class DungeonbreakerDelayMixin {
     @Inject(method = "continueDestroyBlock", at = @At("HEAD"), cancellable = true)
     private void ec$instantBreak(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         if (Dungeonbreaker.blocksBreak(pos)) { cir.setReturnValue(false); return; }
-        if (destroyDelay > 0 && Dungeonbreaker.instantBreak()) destroyDelay = 0;
+        if (destroyDelay > 0 && Dungeonbreaker.zeroPing()) destroyDelay = 0;
     }
 
     @Inject(method = "startDestroyBlock", at = @At("HEAD"), cancellable = true)

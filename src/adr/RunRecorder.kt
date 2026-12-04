@@ -7,9 +7,13 @@ import com.adm.utils.itemId
 import com.adm.utils.skyblock.Island
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
+import it.unimi.dsi.fastutil.ints.IntArrayList
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Rotations
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
@@ -116,7 +120,7 @@ class RunRecorder(
         fun flight() = ",\"x\":$px,\"y\":$py,\"z\":$pz,\"v\":[$vx,$vy,$vz]" + if (flight == POWERED) ",\"a\":$accel,\"i\":$inertia" else ""
         private fun r(v: Double, s: Double) = Math.round(v * s) / s
     }
-    private val tracked = HashMap<Int, Tracked>()
+    private val tracked = Int2ObjectOpenHashMap<Tracked>()
 
     // Geometry: the rooms are all in the server's room library; each run only reads its doorways (GeometryCapture).
     private val geometry = GeometryCapture(::emit)
@@ -571,7 +575,7 @@ class RunRecorder(
             val name = if (p.uuid.version() == 2) "${p.gameProfile.name()}#${p.id}" else p.gameProfile.name()
             seen += name
             if (skinsWritten.add(name)) texturesOf(p.gameProfile.properties())?.let { emit("""{"k":"skin","t":$tick,"name":${str(name)},"tex":${str(it)}}""") }
-            recordEquipment(p, name)
+            recordPlayerEquipment(p, name)
             recordHeldHead(p, name)
             // Exactly where it was, facing the same way, holding the same stack: the same line, not built again.
             val raw = playerRaw.getOrPut(name) { PlayerRaw() }
@@ -597,7 +601,7 @@ class RunRecorder(
             playerRaw.remove(name)
             if ('#' in name) {
                 skinsWritten.remove(name); lastHeldStack.remove(name); lastHeldHead.remove(name)
-                lastEquipment.remove(name); lastStacks.remove(name); lastSwing.remove(name)
+                playerEquipment.remove(name); playerStacks.remove(name); lastSwing.remove(name)
             }
             emit("""{"k":"pgone","t":$tick,"name":${str(name)}}""")
         }
@@ -670,7 +674,7 @@ class RunRecorder(
      * mob's. If it ever leaves that place, a "tag" line with "of":null and its moves again.
      */
     private class Tag(val mob: Int, val dx: Double, val dy: Double, val dz: Double)
-    private val tags = HashMap<Int, Tag>()
+    private val tags = Int2ObjectOpenHashMap<Tag>()
 
     private fun tagOf(level: ClientLevel, stand: ArmorStand): Tag? {
         for (back in intArrayOf(1, 3)) {
@@ -686,14 +690,15 @@ class RunRecorder(
     // game keeps the same Component until the name changes): working both out for every entity every
     // tick was most of the time this took.
     private class Named(val of: net.minecraft.network.chat.Component?, val name: String, val colored: String)
-    private val names = HashMap<Int, Named>()
+    private val names = Int2ObjectOpenHashMap<Named>()
     private fun namesOf(e: Entity): Named {
         val c = e.customName
-        names[e.id]?.let { if (it.of === c) return it }
-        return Named(c, c?.string ?: "", c?.let { ADR.legacyText(it) } ?: "").also { names[e.id] = it }
+        names.get(e.id)?.let { if (it.of === c) return it }
+        return Named(c, c?.string ?: "", c?.let { ADR.legacyText(it) } ?: "").also { names.put(e.id, it) }
     }
 
-    private val seenIds = HashSet<Int>()
+    private val seenIds = IntOpenHashSet()
+    private val goneIds = IntArrayList()
     private val moved = StringBuilder()
 
     private fun recordEntities(level: ClientLevel) {
@@ -709,13 +714,12 @@ class RunRecorder(
             // An entity the game hasn't placed yet (NaN position) would make an unreadable line.
             if (!e.x.isFinite() || !e.y.isFinite() || !e.z.isFinite()) continue
             val id = e.id
-            seenIds += id
+            seenIds.add(id)
             val named0 = namesOf(e)
             val name = named0.name
             // The name with its colours (§ codes), when it has any: "c" next to the plain "name".
             val colored = named0.colored
-            val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
-            val t = tracked[id]
+            val t = tracked.get(id)
             // Mobs turn their heads apart from their bodies (the way they look at you).
             val headYaw = if (e is LivingEntity) e.yHeadRot else e.yRot
             if (t == null) {
@@ -732,7 +736,7 @@ class RunRecorder(
                     else -> NO_FLIGHT
                 }
                 val tr = Tracked(q(e.x), q(e.y), q(e.z), deg(e.yRot), colored, deg(headYaw), flight)
-                tracked[id] = tr
+                tracked.put(id, tr)
                 if (e is AbstractHurtingProjectile && flight == POWERED) {
                     tr.accel = Math.round(e.accelerationPower * 10000) / 10000.0
                     // (the game's inertia: 0.95, a blue wither skull's 0.73)
@@ -750,11 +754,12 @@ class RunRecorder(
                 // Dropped items say what they are (secret items: Decoys, Spirit Leaps...).
                 val item = (e as? ItemEntity)?.item?.let { ",\"item\":" + str(it.hoverName.string.replace(FORMAT_CODES, "")) + ",\"itemId\":" + str(vanillaId(it)) } ?: ""
                 // (no name: no "name" - the viewer takes it as "")
+                val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
                 val named = if (name.isEmpty()) "" else ",\"name\":${str(name)}$c"
                 emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}$named,"x":${n(e.x)},"y":${n(e.y)},"z":${n(e.z)},"yaw":${w(e.yRot)}${if (e is LivingEntity) ",\"headYaw\":" + w(headYaw) else ""}${if (e is LivingEntity && e.isBaby) ",\"baby\":1" else ""}$block$item}""")
                 if (e is ArmorStand) {
                     recordStand(e)
-                    tagOf(level, e)?.let { tg -> tags[id] = tg; emit("""{"k":"tag","t":$tick,"id":$id,"of":${tg.mob},"dx":${tg.dx},"dy":${tg.dy},"dz":${tg.dz}}""") }
+                    tagOf(level, e)?.let { tg -> tags.put(id, tg); emit("""{"k":"tag","t":$tick,"id":$id,"of":${tg.mob},"dx":${tg.dx},"dy":${tg.dy},"dz":${tg.dz}}""") }
                 }
                 if (e is ItemFrame) recordFrame(e)
                 continue
@@ -773,18 +778,19 @@ class RunRecorder(
                 }
                 t.flight = NO_FLIGHT
             }
-            if (e is LivingEntity) recordEquipment(e, id)
+            if (e is LivingEntity) recordEntityEquipment(e, id)
             if (e is ArmorStand) recordStand(e)
             if (e is ItemFrame) recordFrame(e)
             if (colored != t.name) {
                 t.name = colored
+                val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
                 emit("""{"k":"name","t":$tick,"id":$id,"name":${str(name)}$c}""")
             }
             // Mobs at 1/100 of a block and whole degrees (finer is invisible), and only when that
             // changes: a mob twitching less than that is not a move.
             val qx = q(e.x); val qy = q(e.y); val qz = q(e.z); val qYaw = deg(e.yRot); val qHead = deg(headYaw)
             // A name tag still in its place over its mob: nothing to write (the viewer follows the mob).
-            val tag = tags[id]
+            val tag = tags.get(id)
             if (tag != null) {
                 val mob = level.getEntity(tag.mob)
                 if (mob != null && kotlin.math.abs(mob.x + tag.dx - e.x) < 0.006 && kotlin.math.abs(mob.y + tag.dy - e.y) < 0.006 && kotlin.math.abs(mob.z + tag.dz - e.z) < 0.006) { t.x = qx; t.y = qy; t.z = qz; continue }
@@ -795,8 +801,10 @@ class RunRecorder(
             if (qx != t.x || qy != t.y || qz != t.z || qYaw != t.yaw || qHead != t.headYaw) {
                 t.x = qx; t.y = qy; t.z = qz; t.yaw = qYaw; t.headYaw = qHead
                 if (movedCount++ > 0) moved.append(',')
-                moved.append('[').append(id).append(',').append(m(e.x)).append(',').append(m(e.y)).append(',')
-                    .append(m(e.z)).append(',').append(qYaw.toInt())
+                moved.append('[').append(id).append(',')
+                appendM(moved, e.x); moved.append(',')
+                appendM(moved, e.y); moved.append(',')
+                appendM(moved, e.z); moved.append(',').append(qYaw.toInt())
                 if (e is LivingEntity) moved.append(',').append(qHead.toInt())
                 moved.append(']')
             }
@@ -804,54 +812,88 @@ class RunRecorder(
         if (movedCount > 0) emit("""{"k":"e","t":$tick,"d":[$moved]}""")
         // (everything seen is tracked, so the same count is the same entities)
         if (tracked.size == seenIds.size) return
-        val gone = tracked.keys.filter { it !in seenIds }
-        for (id in gone) {
+        goneIds.clear()
+        val it = tracked.keys.intIterator()
+        while (it.hasNext()) {
+            val id = it.nextInt()
+            if (!seenIds.contains(id)) goneIds.add(id)
+        }
+        for (i in 0 until goneIds.size) {
+            val id = goneIds.getInt(i)
             tracked.remove(id)
             names.remove(id)
             tags.remove(id)
-            lastEquipment.remove(id)
-            lastStacks.remove(id)
+            entityEquipment.remove(id)
+            entityStacks.remove(id)
             lastStand.remove(id)
             lastStandRaw.remove(id)
             lastFrame.remove(id)
+            lastFrameRaw.remove(id)
             emit("""{"k":"gone","t":$tick,"id":$id}""")
         }
     }
 
     // Item frames: what they hold and how it's turned (0-7), on spawn and when either changes
     // (the Arrow Align device's arrows).
-    private val lastFrame = HashMap<Int, String>()
+    private class FrameRaw(var stack: ItemStack, var rot: Int)
+    private val lastFrame = Int2ObjectOpenHashMap<String>()
+    private val lastFrameRaw = Int2ObjectOpenHashMap<FrameRaw>()
     private fun recordFrame(f: ItemFrame) {
-        val entry = """"item":${str(vanillaId(f.item))},"rot":${f.rotation}"""
-        if (lastFrame.put(f.id, entry) == entry) return
-        emit("""{"k":"frame","t":$tick,"id":${f.id},$entry}""")
+        val id = f.id
+        val item = f.item
+        val rot = f.rotation
+        val raw = lastFrameRaw.get(id)
+        if (raw != null && raw.stack === item && raw.rot == rot) return
+        if (raw != null) { raw.stack = item; raw.rot = rot } else lastFrameRaw.put(id, FrameRaw(item, rot))
+        val entry = """"item":${str(vanillaId(item))},"rot":$rot"""
+        if (lastFrame.put(id, entry) == entry) return
+        emit("""{"k":"frame","t":$tick,"id":$id,$entry}""")
     }
 
     // Players' skins (their profile's "textures" property, base64) once per name.
     private val skinsWritten = HashSet<String>()
 
-    // Held item and armour per player name / "#entityId", written when it changes: vanilla ids, plus
+    // Held item and armour per player name / entityId, written when it changes: vanilla ids, plus
     // the head item's skin texture when it's a player head (dungeon mobs wear those).
-    private val lastEquipment = HashMap<Any, String>()
-    /** Each entity's equipment stacks last tick (the objects): the same five again means no change, without building its line. */
-    private val lastStacks = HashMap<Any, Array<ItemStack>>()
+    private val playerEquipment = HashMap<String, String>()
+    private val playerStacks = HashMap<String, Array<ItemStack>>()
+    private val entityEquipment = Int2ObjectOpenHashMap<String>()
+    private val entityStacks = Int2ObjectOpenHashMap<Array<ItemStack>>()
 
     // Armor stands: size, visibility, arms/base plate and their pose (Hypixel poses them for heads,
     // held items and nametags), written when any of it changes.
-    private val lastStand = HashMap<Int, String>()
+    private class StandRaw(
+        var f: Int,
+        var head: Rotations,
+        var body: Rotations,
+        var leftArm: Rotations,
+        var rightArm: Rotations,
+        var leftLeg: Rotations,
+        var rightLeg: Rotations,
+    )
+    private val lastStand = Int2ObjectOpenHashMap<String>()
     // The flags and six pose objects each stand had when its line was last built: the game makes new
     // pose objects when a pose changes, so the same ones are no change (most stands never move).
-    private val lastStandRaw = HashMap<Int, Array<Any>>()
+    private val lastStandRaw = Int2ObjectOpenHashMap<StandRaw>()
 
     private fun recordStand(e: ArmorStand) {
         val f = (if (e.isSmall) 1 else 0) or (if (e.isInvisible) 2 else 0) or (if (e.showArms()) 4 else 0) or
             (if (!e.showBasePlate()) 8 else 0) or (if (e.isMarker) 16 else 0)
-        val raw = lastStandRaw[e.id]
-        if (raw != null && raw[0] == f && raw[1] === e.headPose && raw[2] === e.bodyPose && raw[3] === e.leftArmPose &&
-            raw[4] === e.rightArmPose && raw[5] === e.leftLegPose && raw[6] === e.rightLegPose) return
-        lastStandRaw[e.id] = arrayOf(f, e.headPose, e.bodyPose, e.leftArmPose, e.rightArmPose, e.leftLegPose, e.rightLegPose)
-        val pose = listOf(e.headPose, e.bodyPose, e.leftArmPose, e.rightArmPose, e.leftLegPose, e.rightLegPose)
-            .joinToString(",") { "${a(it.x())},${a(it.y())},${a(it.z())}" }
+        val raw = lastStandRaw.get(e.id)
+        if (raw != null && raw.f == f && raw.head === e.headPose && raw.body === e.bodyPose && raw.leftArm === e.leftArmPose &&
+            raw.rightArm === e.rightArmPose && raw.leftLeg === e.leftLegPose && raw.rightLeg === e.rightLegPose) return
+        if (raw != null) {
+            raw.f = f; raw.head = e.headPose; raw.body = e.bodyPose; raw.leftArm = e.leftArmPose
+            raw.rightArm = e.rightArmPose; raw.leftLeg = e.leftLegPose; raw.rightLeg = e.rightLegPose
+        } else {
+            lastStandRaw.put(e.id, StandRaw(f, e.headPose, e.bodyPose, e.leftArmPose, e.rightArmPose, e.leftLegPose, e.rightLegPose))
+        }
+        val pose = "${a(e.headPose.x())},${a(e.headPose.y())},${a(e.headPose.z())}," +
+            "${a(e.bodyPose.x())},${a(e.bodyPose.y())},${a(e.bodyPose.z())}," +
+            "${a(e.leftArmPose.x())},${a(e.leftArmPose.y())},${a(e.leftArmPose.z())}," +
+            "${a(e.rightArmPose.x())},${a(e.rightArmPose.y())},${a(e.rightArmPose.z())}," +
+            "${a(e.leftLegPose.x())},${a(e.leftLegPose.y())},${a(e.leftLegPose.z())}," +
+            "${a(e.rightLegPose.x())},${a(e.rightLegPose.y())},${a(e.rightLegPose.z())}"
         val body = """"f":$f,"pose":[$pose]"""
         if (lastStand.put(e.id, body) == body) return
         emit("""{"k":"stand","t":$tick,"id":${e.id},$body}""")
@@ -893,26 +935,52 @@ class RunRecorder(
         }
     }
 
-    /** [key]: a player's name, anything else's id. */
-    private fun recordEquipment(e: LivingEntity, key: Any) {
-        // (the game swaps in new stacks when equipment changes: the same objects as last tick are no change -
-        // building the line for every entity every tick would be most of the recorder's time)
-        val was = lastStacks[key]
-        if (was != null && was[0] === e.mainHandItem && was[1] === e.getItemBySlot(EquipmentSlot.HEAD) && was[2] === e.getItemBySlot(EquipmentSlot.CHEST) &&
-            was[3] === e.getItemBySlot(EquipmentSlot.LEGS) && was[4] === e.getItemBySlot(EquipmentSlot.FEET)) return
-        lastStacks[key] = arrayOf(e.mainHandItem, e.getItemBySlot(EquipmentSlot.HEAD), e.getItemBySlot(EquipmentSlot.CHEST), e.getItemBySlot(EquipmentSlot.LEGS), e.getItemBySlot(EquipmentSlot.FEET))
+    private fun recordPlayerEquipment(e: LivingEntity, name: String) {
+        val main = e.mainHandItem
         val head = e.getItemBySlot(EquipmentSlot.HEAD)
-        val items = listOf(e.mainHandItem, head, e.getItemBySlot(EquipmentSlot.CHEST), e.getItemBySlot(EquipmentSlot.LEGS), e.getItemBySlot(EquipmentSlot.FEET))
+        val chest = e.getItemBySlot(EquipmentSlot.CHEST)
+        val legs = e.getItemBySlot(EquipmentSlot.LEGS)
+        val feet = e.getItemBySlot(EquipmentSlot.FEET)
+        val was = playerStacks[name]
+        if (was != null && was[0] === main && was[1] === head && was[2] === chest && was[3] === legs && was[4] === feet) return
+        if (was != null) {
+            was[0] = main; was[1] = head; was[2] = chest; was[3] = legs; was[4] = feet
+        } else {
+            playerStacks[name] = arrayOf(main, head, chest, legs, feet)
+        }
+        val (same, body) = buildEquipmentBody(main, head, chest, legs, feet)
+        val previous = playerEquipment.put(name, same)
+        if (previous == same || (previous == null && body == NO_EQUIPMENT)) return
+        emit("""{"k":"eq","t":$tick,"name":${str(name)},"eq":$body}""")
+    }
+
+    private fun recordEntityEquipment(e: LivingEntity, id: Int) {
+        val main = e.mainHandItem
+        val head = e.getItemBySlot(EquipmentSlot.HEAD)
+        val chest = e.getItemBySlot(EquipmentSlot.CHEST)
+        val legs = e.getItemBySlot(EquipmentSlot.LEGS)
+        val feet = e.getItemBySlot(EquipmentSlot.FEET)
+        val was = entityStacks.get(id)
+        if (was != null && was[0] === main && was[1] === head && was[2] === chest && was[3] === legs && was[4] === feet) return
+        if (was != null) {
+            was[0] = main; was[1] = head; was[2] = chest; was[3] = legs; was[4] = feet
+        } else {
+            entityStacks.put(id, arrayOf(main, head, chest, legs, feet))
+        }
+        val (same, body) = buildEquipmentBody(main, head, chest, legs, feet)
+        val previous = entityEquipment.put(id, same)
+        if (previous == same || (previous == null && body == NO_EQUIPMENT)) return
+        emit("""{"k":"eq","t":$tick,"id":$id,"eq":$body}""")
+    }
+
+    private fun buildEquipmentBody(main: ItemStack, head: ItemStack, chest: ItemStack, legs: ItemStack, feet: ItemStack): Pair<String, String> {
         val headTex = head.get(DataComponents.PROFILE)?.let { texturesOf(it.partialProfile().properties()) }
-        val body = items.joinToString(",", "[", "]") { str(vanillaId(it)) } + (headTex?.let { ",\"headTex\":${str(it)}" } ?: "")
+        val body = "[${str(vanillaId(main))},${str(vanillaId(head))},${str(vanillaId(chest))},${str(vanillaId(legs))},${str(vanillaId(feet))}]" +
+            (headTex?.let { ",\"headTex\":${str(it)}" } ?: "")
         // Rainbow armour changes its dye every tick or two, which would make nearly every line this
         // writes a dye change, each with the head's texture again. Only a change of item counts; the
         // first colour stays.
-        val same = body.replace(DYE, "")
-        val previous = lastEquipment.put(key, same)
-        if (previous == same || (previous == null && body == NO_EQUIPMENT)) return
-        val who = if (key is String) "\"name\":${str(key)}" else "\"id\":$key"
-        emit("""{"k":"eq","t":$tick,$who,"eq":$body}""")
+        return body.replace(DYE, "") to body
     }
 
     /** The game item id, plus "#rrggbb" for dyed items (leather armour) so the viewer can colour it. */
@@ -963,6 +1031,23 @@ class RunRecorder(
     /** A position to 1/100 of a block, and as written ("12.5", not "12.500"). */
     private fun q(v: Double) = Math.round(v * 100) / 100.0
     private fun m(v: Double): String { val r = Math.round(v * 100); return if (r % 100 == 0L) (r / 100).toString() else (r / 100.0).toString() }
+    private fun appendM(sb: StringBuilder, v: Double) {
+        val r = Math.round(v * 100)
+        if (r % 100L == 0L) {
+            sb.append(r / 100L)
+        } else {
+            if (r < 0L) sb.append('-')
+            val abs = kotlin.math.abs(r)
+            sb.append(abs / 100L).append('.')
+            val frac = (abs % 100L).toInt()
+            if (frac % 10 == 0) {
+                sb.append(frac / 10)
+            } else {
+                if (frac < 10) sb.append('0')
+                sb.append(frac)
+            }
+        }
+    }
     private fun deg(v: Float) = Math.round(Mth.wrapDegrees(v)).toFloat()
     /** A yaw to 0.1 degree, wrapped to -180..180 (the game lets them run on past 360 as you turn). */
     private fun w(v: Float) = a(Mth.wrapDegrees(v))

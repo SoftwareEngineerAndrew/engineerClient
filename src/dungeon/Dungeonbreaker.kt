@@ -48,7 +48,6 @@ object Dungeonbreaker : Module(
     private val torchGuard by BooleanSetting("Torch Guard", true, desc = "Stops the Dungeon Breaker from hitting torches and the blocks they hang on.")
     private val secretGuard by BooleanSetting("Stop Breaking Secrets", true, desc = "Stops the Dungeon Breaker from hitting chests, levers, skulls other than the redstone key, and the blocks levers hang on.")
     private val chargesGuard by BooleanSetting("No Charges Guard", false, desc = "Stops the Dungeon Breaker from hitting blocks when it has no charges left.")
-    private val instant by BooleanSetting("Instant Break", false, desc = "No wait between blocks while you hold left click.")
     private val alphaZpdb by BooleanSetting("Alpha ZPDB", false, desc = "Zero ping: blocks break the moment you hit them. Only on alpha.hypixel.net.")
     private val chargesDisplay by BooleanSetting("Charges Display", true, desc = "Shows the charges left in your Dungeon Breaker.")
 
@@ -84,9 +83,6 @@ object Dungeonbreaker : Module(
             }
         }
     }
-
-    @JvmStatic
-    fun instantBreak(): Boolean = (enabled && instant && DungeonUtils.inDungeons && holding()) || zeroPing()
 
     @JvmStatic
     fun zeroPing(): Boolean = enabled && alphaZpdb && DungeonUtils.inDungeons && holding() && synced() && onAlpha()

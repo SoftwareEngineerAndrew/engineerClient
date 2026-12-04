@@ -137,9 +137,19 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
     }
 
     /** Clicks waiting longer than [limitMs] stop counting, and go after [KEEP]. True when the camera moved. */
-    fun expire(tick: Long, wall: Long, now: Long, limitMs: Long): Boolean {
+    fun expire(tick: Long, wall: Long, now: Long, limitMs: Long, hardLimitMs: Long = 1000L): Boolean {
         var changed = false
-        for (w in waiting) if (w.counts && now - w.ms >= limitMs) { w.counts = false; changed = true }
+        val effectiveHard = maxOf(hardLimitMs, limitMs)
+        for (w in waiting) {
+            if (!w.counts) continue
+            val elapsed = now - w.ms
+            // Only drop a counting click when BOTH wall-clock RTT exceeded AND the server actually
+            // ticked >= 2 times since click (prevents premature snap-back during TPS stalls), or hard cap hit.
+            if ((elapsed >= limitMs && tick - w.tick >= 2L) || elapsed >= effectiveHard) {
+                w.counts = false
+                changed = true
+            }
+        }
         while (waiting.isNotEmpty() && (tick - waiting.first().tick >= KEEP || wall - waiting.first().wall >= HARD + KEEP)) {
             val w = waiting.removeFirst()
             if (!w.counts) onDrop?.invoke(w.click)
@@ -163,8 +173,18 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
     /** An etherwarp's y + 0.05 can differ from the server's in the last bit. */
     private fun same(a: DoubleArray?, b: DoubleArray) = a != null && (0..2).all { kotlin.math.abs(a[it] - b[it]) < 1e-6 }
 
-    private companion object {
+    companion object {
         const val KEEP = 60
         const val HARD = 200
+
+        /** True when (x, y, z) matches a Hypixel centered teleport landing (.5 X/Z and .0/.05 Y). */
+        @JvmStatic
+        fun isCenteredTeleportLanding(x: Double, y: Double, z: Double): Boolean {
+            val fx = x - kotlin.math.floor(x)
+            val fz = z - kotlin.math.floor(z)
+            if (kotlin.math.abs(fx - 0.5) > 1e-4 || kotlin.math.abs(fz - 0.5) > 1e-4) return false
+            val fy = y - kotlin.math.floor(y)
+            return fy < 1e-4 || fy > 1.0 - 1e-4 || kotlin.math.abs(fy - 0.05) < 1e-4
+        }
     }
 }

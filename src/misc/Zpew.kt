@@ -99,20 +99,26 @@ object Zpew {
     private var ticks = 0L
     /** Server ticks as they reach us (counted on the network thread): they stop while the server lags. */
     private val serverTicks = java.util.concurrent.atomic.AtomicLong()
-    private var lastWitherImpact = 0L
+    private var lastWitherImpactTick = -10L
+    private var lastWitherImpactMs = 0L
 
     /** The last move packet's look: a block click is cast with it. */
     private var moveYaw = Float.NaN
     private var movePitch = Float.NaN
+    /** The last wire position sent in a MovePlayerPacket or accepted in a PositionPacket. */
+    private var lastSentX = Double.NaN
+    private var lastSentY = Double.NaN
+    private var lastSentZ = Double.NaN
     /** This tick's block click: null, false (an ordinary block), or true (a block that acts, so no teleport). */
     private var blockClick: Boolean? = null
+    private var clickedBlockPos: BlockPos? = null
     private var clickedBlock = "-"
 
     private val WITHER_BLADES = setOf("NECRON_BLADE", "SCYLLA", "HYPERION", "VALKYRIE", "ASTRAEA")
     val ACTS = Regex("^(chest|trapped_chest|ender_chest|lever|barrier)$|_button$|_sign$|_fence_gate$|(_head|_skull)$")
     private val NO_TELEPORT = setOf("Teleport Maze", "Boulder")
-    /** A position packet this close to where you were is the server syncing you, not a teleport. */
-    private const val NEAR = 1.0
+    /** Maximum distance from pre-TP position for a non-centered movement sync / lagback. */
+    private const val NEAR_SYNC = 6.0
     private const val TAB = "\t"
     private const val NL = "\n"
     private val REFUSALS = listOf(
@@ -130,29 +136,62 @@ object Zpew {
 
     @JvmStatic fun beforeTeleport(x: Double, y: Double, z: Double) { before = doubleArrayOf(x, y, z) }
 
+    /**
+     * Distinguishes a non-teleport movement sync / lagback from a real centered Hypixel teleport landing
+     * (even when the moving player walks within 1 block of the landing or rubberbands >1 block while sprinting).
+     */
+    internal fun isMovementSync(tp: DoubleArray, was: DoubleArray): Boolean {
+        val distSq = (0..2).sumOf { (tp[it] - was[it]).let { d -> d * d } }
+        if (distSq >= NEAR_SYNC * NEAR_SYNC) return false
+        if (distSq < 1e-4) return true
+        return !ZpewQueue.isCenteredTeleportLanding(tp[0], tp[1], tp[2])
+    }
+
+    internal fun inServerReach(originX: Double, originY: Double, originZ: Double, eye: Double, block: BlockPos, maxReach: Double = 6.0): Boolean {
+        val ey = originY + eye
+        val dx = originX.coerceIn(block.x.toDouble(), block.x + 1.0) - originX
+        val dy = ey.coerceIn(block.y.toDouble(), block.y + 1.0) - ey
+        val dz = originZ.coerceIn(block.z.toDouble(), block.z + 1.0) - originZ
+        return dx * dx + dy * dy + dz * dz <= maxReach * maxReach
+    }
+
+    /**
+     * Hybrid Wither Impact recast gate:
+     * - Requires >= 2 client ticks (prevents adjacent-tick casts and fixes 98-99 ms timer-jitter phase-flips).
+     * - Requires >= 85 ms wall-clock elapsed (prevents client hitch catch-up loops from sending 2 ticks in 1 ms
+     *   and falsely predicting a recast that lands in the same server tick).
+     */
+    internal fun canRecastWitherImpact(ticks: Long, lastTick: Long, nowMs: Long, lastMs: Long): Boolean =
+        (ticks - lastTick >= 2L) && (nowMs - lastMs >= 85L)
+
+    private fun lastSentPos(p: net.minecraft.client.player.LocalPlayer): DoubleArray =
+        if (!lastSentX.isNaN() && !lastSentY.isNaN() && !lastSentZ.isNaN()) doubleArrayOf(lastSentX, lastSentY, lastSentZ)
+        else doubleArrayOf(p.x, p.y, p.z)
+
     @JvmStatic fun onTeleportApplied(x: Double, y: Double, z: Double) {
+        lastSentX = x; lastSentY = y; lastSentZ = z
         val waited = queue.size
         val was = before.also { before = null }
+        val tp = doubleArrayOf(x, y, z)
         // Hypixel also sends position packets that leave you about where you are (often just before a teleport's landing).
         // Unless one is a waiting click's landing it answers nothing: taking it for the oldest click made the real landing look unasked.
-        if (was != null && !queue.isEmpty && !queue.matches(doubleArrayOf(x, y, z)) &&
-            (0..2).sumOf { (doubleArrayOf(x, y, z)[it] - was[it]).let { d -> d * d } } < NEAR * NEAR) {
-            log("SYNC to=${fmt(doubleArrayOf(x, y, z))} was=${fmt(was)} waiting=$waited")
-            queue.synced(doubleArrayOf(x, y, z))
+        if (was != null && !queue.isEmpty && !queue.matches(tp) && isMovementSync(tp, was)) {
+            log("SYNC to=${fmt(tp)} was=${fmt(was)} waiting=$waited")
+            queue.synced(tp)
             sync("server-sync")
             return
         }
         val oldest = queue.oldestCounting()
-        if (queue.teleport(doubleArrayOf(x, y, z), ticks)) {
-            if (queue.lastMatch < 0 && oldest != null) miss(if (queue.lastExpected == null) "law-refused" else "wrong-landing", oldest, queue.lastExpected, doubleArrayOf(x, y, z))
+        if (queue.teleport(tp, ticks)) {
+            if (queue.lastMatch < 0 && oldest != null) miss(if (queue.lastExpected == null) "law-refused" else "wrong-landing", oldest, queue.lastExpected, tp)
             val e = queue.lastExpected
             val off = e?.let { Math.sqrt((it[0] - x) * (it[0] - x) + (it[1] - y) * (it[1] - y) + (it[2] - z) * (it[2] - z)) }
             val answered = queue.lastAnswered
-            if (captureHits && queue.lastMatch >= 0 && answered != null) miss("hit", answered, doubleArrayOf(x, y, z), doubleArrayOf(x, y, z))
+            if (captureHits && queue.lastMatch >= 0 && answered != null) miss("hit", answered, tp, tp)
             lastTeleportMs = System.currentTimeMillis()
-            log("TP to=${fmt(doubleArrayOf(x, y, z))} expected=${fmt(e)} off=${off?.let { "%.3f".format(it) } ?: "-"} match=${queue.lastMatch} waiting=$waited left=${queue.size}")
+            log("TP to=${fmt(tp)} expected=${fmt(e)} off=${off?.let { "%.3f".format(it) } ?: "-"} match=${queue.lastMatch} waiting=$waited left=${queue.size}")
             sync("tp")
-        } else log("TP-UNASKED to=${fmt(doubleArrayOf(x, y, z))}")
+        } else log("TP-UNASKED to=${fmt(tp)}")
     }
 
     private fun sync(why: String = "") {
@@ -215,6 +254,14 @@ object Zpew {
     private fun reset() {
         queue.clear()
         camera = null
+        lastWitherImpactTick = -10L
+        lastWitherImpactMs = 0L
+        lastSentX = Double.NaN
+        lastSentY = Double.NaN
+        lastSentZ = Double.NaN
+        blockClick = null
+        clickedBlockPos = null
+        clickedBlock = "-"
     }
 
     /** Off: the waiting clicks are dropped, as when the module was switched off. */
@@ -282,11 +329,18 @@ object Zpew {
     /** The click as the server will cast it, or null when it isn't a teleport we show. */
     private fun click(packet: ServerboundUseItemPacket): Click? {
         val p = mc.player ?: return null
-        if (blockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!LegitZpew.inPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
-        val stack = p.getItemInHand(packet.hand)
         val sneaking = p.lastSentInput.shift()
         val swimming = p.pose == Pose.SWIMMING
-        val (yaw, pitch) = if (blockClick == false && !moveYaw.isNaN()) moveYaw to movePitch else packet.yRot to packet.xRot
+        val eye = if (swimming) TeleportLaw.SWIM_EYE else if (sneaking) TeleportLaw.SNEAK_EYE else TeleportLaw.STAND_EYE
+        val pos = clickedBlockPos
+        val cam = camera
+        val ox = cam?.x ?: if (!lastSentX.isNaN()) lastSentX else p.x
+        val oy = cam?.y ?: if (!lastSentY.isNaN()) lastSentY else p.y
+        val oz = cam?.z ?: if (!lastSentZ.isNaN()) lastSentZ else p.z
+        val effectiveBlockClick = if (pos != null && !inServerReach(ox, oy, oz, eye, pos)) null else blockClick
+        if (effectiveBlockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!LegitZpew.inPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
+        val stack = p.getItemInHand(packet.hand)
+        val (yaw, pitch) = if (effectiveBlockClick == false && !moveYaw.isNaN()) moveYaw to movePitch else packet.yRot to packet.xRot
         // the eye is the click's own sneak's (alldata), even right after a sneak change: the server's pose then is a coin flip
         if (sneaking) stack.isEtherwarpItem()?.let { return if (etherwarp) Click(true, yaw, pitch, true, Etherwarp.getEtherwarpDistance(it), swimming = swimming) else null }
         val id = stack.itemId
@@ -314,6 +368,7 @@ object Zpew {
         on<TickEvent.End> {
             if (!live()) return@on
             blockClick = null
+            clickedBlockPos = null
             clickedBlock = "-"
             ticks++
             // A teleport not made 70 ms past the usual answer time isn't coming: the camera goes back to you.
@@ -322,7 +377,7 @@ object Zpew {
             val limit = maxOf(queue.answerMs?.plus(70) ?: 0L, ping + 100L).coerceIn(100L, 1500L)
             if (queue.expire(serverTicks.get(), ticks, System.currentTimeMillis(), limit)) sync("expire")
             queue.oldestCounting()?.let { c ->
-                // Hypixel sends no server ticks in dungeons, so the blocked line is timed in client ticks
+                // Server ticks run in dungeons and pause during TPS stalls, so blocked settlement uses client ticks.
                 if (queue.settleBlocked(ticks)) {
                     // the law warped you but the server said blocks in the way: a miss to learn from
                     if (capture) c.predicted?.let { miss("server-refused", c, it, null) }
@@ -332,34 +387,55 @@ object Zpew {
         }
 
         onSend<ServerboundMovePlayerPacket> {
-            if (enabled && hasRotation()) { moveYaw = getYRot(0f); movePitch = getXRot(0f) }
+            if (!enabled) return@onSend
+            if (hasPosition()) {
+                lastSentX = getX(lastSentX)
+                lastSentY = getY(lastSentY)
+                lastSentZ = getZ(lastSentZ)
+            }
+            if (hasRotation()) {
+                moveYaw = getYRot(0f)
+                movePitch = getXRot(0f)
+            }
         }
 
         onSend<ServerboundUseItemOnPacket> {
             if (!enabled) return@onSend
             val level = mc.level ?: return@onSend
-            clickedBlock = BuiltInRegistries.BLOCK.getKey(level.getBlockState(hitResult.blockPos).block).path
+            val bpos = hitResult.blockPos
+            clickedBlockPos = bpos
+            clickedBlock = BuiltInRegistries.BLOCK.getKey(level.getBlockState(bpos).block).path
             blockClick = ACTS.containsMatchIn(clickedBlock)
         }
 
         onSend<ServerboundUseItemPacket> {
             if (!enabled) return@onSend
-            val c = click(this) ?: return@onSend
+            val usedBlock = clickedBlock
+            val usedBlockClick = blockClick
+            val c = click(this)
+            blockClick = null
+            clickedBlockPos = null
+            clickedBlock = "-"
+            if (c == null) return@onSend
             c.own = "$yRot $xRot"
-            c.block = clickedBlock
+            c.block = usedBlock
             val p = mc.player ?: return@onSend
             var counts = true
             if (c.witherImpact) {
                 val now = System.currentTimeMillis()
-                counts = now - lastWitherImpact >= 100
-                if (counts) lastWitherImpact = now
+                counts = canRecastWitherImpact(ticks, lastWitherImpactTick, now, lastWitherImpactMs)
+                if (counts) {
+                    lastWitherImpactTick = ticks
+                    lastWitherImpactMs = now
+                }
             }
+            val serverFrom = lastSentPos(p)
             if (capture && counts) {
-                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(p.x, p.y, p.z)
+                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: serverFrom
                 c.from = from
                 c.predicted = land(from, c)
                 c.cells = snapshot(from, c)
-                c.player = doubleArrayOf(p.x, p.y, p.z)
+                c.player = serverFrom
                 c.sinceTeleport = System.currentTimeMillis() - lastTeleportMs
             }
             val sound = when {
@@ -368,11 +444,11 @@ object Zpew {
                 else -> EtherSound.Kind.AOTV.takeIf { LegitZpew.aotvSound }
             }
             if (sound != null && counts) {
-                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(p.x, p.y, p.z)
+                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: serverFrom
                 if (land(from, c) != null) EtherSound.played(sound)
             }
-            queue.click(c, serverTicks.get(), doubleArrayOf(p.x, p.y, p.z), counts, ticks)
-            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$blockClick on=${c.block} own=${c.own.replace(' ', ',')} player=${fmt(doubleArrayOf(p.x, p.y, p.z))} ping=${com.adm.utils.ServerUtils.currentPing}")
+            queue.click(c, serverTicks.get(), serverFrom, counts, ticks)
+            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
             sync("click")
         }
         SubscribeWhile.add(this, { reset(); wasEnabled = false }) { enabled }

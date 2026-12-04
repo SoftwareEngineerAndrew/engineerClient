@@ -183,7 +183,23 @@ object PoseShare {
     fun tick() {
         val lobby = LocationUtils.lobbyId?.takeIf { DungeonUtils.inDungeons && LOBBY.matches(it) }
         val me = mc.player
-        teammates = if (DungeonUtils.dungeonTeammates.isEmpty()) emptySet() else DungeonUtils.dungeonTeammates.mapTo(HashSet()) { it.name.lowercase() }
+        val dungeonTeam = DungeonUtils.dungeonTeammates
+        if (dungeonTeam.isEmpty()) {
+            if (teammates.isNotEmpty()) teammates = emptySet()
+        } else {
+            var same = dungeonTeam.size == teammates.size
+            if (same) {
+                for (t in dungeonTeam) {
+                    if (t.name.lowercase() !in teammates) {
+                        same = false
+                        break
+                    }
+                }
+            }
+            if (!same) {
+                teammates = dungeonTeam.mapTo(HashSet(dungeonTeam.size * 2)) { it.name.lowercase() }
+            }
+        }
         ids = idsNow()
         if (lobby == null || me == null) { if (room != null || socket != null) close(); return }
         if (lobby != room) { close(); room = lobby }
@@ -560,10 +576,20 @@ object PoseShare {
 
     private fun idsNow(): Map<String, String> {
         val level = mc.level ?: return emptyMap()
-        if (DungeonUtils.dungeonTeammates.isEmpty()) { eids.clear(); return emptyMap() }
-        val names = DungeonUtils.dungeonTeammates.mapTo(HashSet()) { it.name.lowercase() }
-        eids.keys.retainAll(names)
-        for (p in level.players()) { val n = p.gameProfile.name().lowercase(); if (n in names) eids[n] = p.id }
+        val names = teammates
+        if (names.isEmpty()) {
+            if (eids.isNotEmpty()) eids.clear()
+            return if (ids.isEmpty()) ids else emptyMap()
+        }
+        var changed = eids.keys.retainAll(names)
+        for (p in level.players()) {
+            val n = p.gameProfile.name().lowercase()
+            if (n in names) {
+                val prev = eids.put(n, p.id)
+                if (prev == null || prev != p.id) changed = true
+            }
+        }
+        if (!changed && ids.size == eids.size) return ids
         return eids.entries.associate { (n, id) -> "$n:$id" to n }
     }
 

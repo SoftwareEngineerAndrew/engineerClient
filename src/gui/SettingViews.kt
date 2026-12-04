@@ -210,13 +210,34 @@ class SelectorView(override val setting: SelectorSetting<*>) : SettingView(setti
 
     private val control get() = pillWidth(setting.value.optionLabel)
 
-    override fun height() = rowHeight(control) + (listHeight * progress).roundToInt()
+    private val longestWordWidth by lazy {
+        setting.name.split(' ').maxOfOrNull { mc.font.width(it) } ?: 0
+    }
+
+    private fun isStacked(ctrl: Int): Boolean {
+        val avail = Theme.INNER - ctrl - LABEL_GAP
+        return avail < MIN_SIDE_LABEL || longestWordWidth > avail
+    }
+
+    private fun headerHeight(ctrl: Int): Int =
+        if (isStacked(ctrl)) rowHeight(0, STACK_HEAD) + PILL_H + 4 else rowHeight(ctrl)
+
+    override fun height() = headerHeight(control) + (listHeight * progress).roundToInt()
 
     override fun draw(ui: Ui, x: Int, y: Int) {
         progress = openAnim.update(open)
-        val h = rowHeight(control)
-        label(ui, x, y, h, control)
-        val pill = ui.pill(setting.value.optionLabel, x + RIGHT, y + (h - PILL_H) / 2, PILL_H, hoverAnim = hover)
+        val ctrl = control
+        val h = headerHeight(ctrl)
+        val pillY: Int
+        if (isStacked(ctrl)) {
+            val head = rowHeight(0, STACK_HEAD)
+            label(ui, x, y, head, 0)
+            pillY = y + head + 1
+        } else {
+            label(ui, x, y, h, ctrl)
+            pillY = y + (h - PILL_H) / 2
+        }
+        val pill = ui.pill(setting.value.optionLabel, x + RIGHT, pillY, PILL_H, hoverAnim = hover)
         ui.click(pill.x0, pill.y0, pill.x1, pill.y1, right = { setting.cycle() }) { open = !open }
         if (progress <= 0f) return
         val top = y + h
@@ -239,6 +260,8 @@ class SelectorView(override val setting: SelectorSetting<*>) : SettingView(setti
 
     private companion object {
         const val OPTION = 16
+        const val MIN_SIDE_LABEL = 62
+        const val STACK_HEAD = 14
     }
 }
 
