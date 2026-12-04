@@ -20,7 +20,7 @@ public class CameraInstantSneakMixin {
     private void ec$instantSneak(CallbackInfo ci) {
         boolean instant = com.adm.features.impl.render.Camera.instantSneak();
         if (entity == null || !instant && !com.adm.features.impl.render.Camera.fastSneak()) return;
-        eyeHeight = com.adm.features.impl.render.Camera.legacySneakHeight() && entity.getPose() == Pose.CROUCHING ? 1.54f : entity.getEyeHeight();
+        eyeHeight = instant && com.adm.features.impl.render.Camera.legacySneakHeight() && entity.getPose() == Pose.CROUCHING ? 1.54f : entity.getEyeHeight();
         if (instant) eyeHeightOld = eyeHeight;
     }
 }

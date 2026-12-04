@@ -24,7 +24,7 @@ object Camera : Module(
     private val offset by NumberSetting("Offset", 0.0, -1.0..1.0, 0.05, desc = "First person camera, in blocks: + forward, - back.")
     private var instantSneak by BooleanSetting("Instant Sneak", false, desc = "The camera snaps to sneak height instead of sliding.")
     private var fastSneak by BooleanSetting("Fast Sneak", false, desc = "The camera slides to sneak height in one tick. Turns Instant Sneak off.")
-    private val legacySneak by BooleanSetting("Legacy Sneak Height", false, desc = "Sneaking lowers the camera only to 1.8's height.").withDependency { instantSneak || fastSneak }
+    private val legacySneak by BooleanSetting("Legacy Sneak Height", false, desc = "Sneaking lowers the camera only to 1.8's height.").withDependency { instantSneak }
     private val noHurtCamera by BooleanSetting("No Hurt Camera", false, desc = "No camera shake when you take damage.")
     private val fixRidingCamera by BooleanSetting("Fix Riding Camera", false, desc = "The camera no longer lags behind while riding (MC-259512).")
     private val ridingInputFix by BooleanSetting("Riding Input Delay Fix", false, desc = "No mouse input delay while riding (MC-206540).")
