@@ -428,7 +428,8 @@ class DropdownView(override val setting: DropdownSetting) : SettingView(setting)
         label(ui, x, y, rh, ICON)
         val h = hover.update(ui.hovered(x, y, x + Theme.WIDTH, y + rh))
         ui.icon(CHEVRON, x + RIGHT - ICON, y + (rh - ICON) / 2, ICON, h, turn.update(setting.value) * (PI / 2).toFloat())
-        ui.click(x, y, x + Theme.WIDTH, y + rh) { setting.value = !setting.value }
+        val toggle = { setting.value = !setting.value }
+        ui.click(x, y, x + Theme.WIDTH, y + rh, right = toggle, left = toggle)
     }
 
     private companion object {

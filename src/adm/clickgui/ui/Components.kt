@@ -67,16 +67,36 @@ fun wrapLabel(text: String, room: Int): List<String> {
     if (room <= 0 || font.width(text) <= room) return listOf(text)
     val lines = ArrayList<String>(2)
     var line = ""
+    var fresh = true
     for (word in text.split(' ')) {
-        val joined = if (line.isEmpty()) word else "$line $word"
-        if (line.isEmpty() || font.width(joined) <= room) line = joined
-        else {
+        val joined = if (fresh) word else "$line $word"
+        if (fresh || font.width(joined) <= room) {
+            line = joined
+            fresh = false
+        } else {
             lines += line
-            line = word
+            line = carriedCodes(line) + word
         }
     }
-    if (line.isNotEmpty()) lines += line
+    if (!fresh) lines += line
     return lines
+}
+
+// lines draw separately -> re-apply § color/style still active at end of prev line
+internal fun carriedCodes(line: String): String {
+    var color = ""
+    val styles = StringBuilder()
+    var i = line.indexOf('§')
+    while (i >= 0 && i + 1 < line.length) {
+        val code = line[i + 1].lowercaseChar()
+        when (code) {
+            in '0'..'9', in 'a'..'f' -> { color = "§$code"; styles.clear() }
+            in 'k'..'o' -> if ("§$code" !in styles) styles.append('§').append(code)
+            'r' -> { color = ""; styles.clear() }
+        }
+        i = line.indexOf('§', i + 2)
+    }
+    return color + styles
 }
 
 const val LABEL_GAP = 4
@@ -185,6 +205,7 @@ fun Icon(
     size: Int,
     hovered: (() -> Boolean)? = null,
     rotation: () -> Float = { 0f },
+    onRightClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ): UiNode {
     val pointer = remember { InteractionSource() }
@@ -199,7 +220,7 @@ fun Icon(
         pose.translate(-half, -half)
         graphics.roundedTexture(0, 0, size, size, texture)
         pose.popMatrix()
-    }.clickable(onClick = onClick).size(size).hoverable(pointer)
+    }.clickable(onRightClick = onRightClick, onClick = onClick).size(size).hoverable(pointer)
 }
 
 @Composable

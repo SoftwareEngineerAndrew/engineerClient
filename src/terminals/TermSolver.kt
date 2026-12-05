@@ -117,7 +117,7 @@ object TermSolver {
         listen({
             Terminals.solverOn || Terminals.hoverTerms ||
                 Terminals.researchPathLines || Terminals.researchNextPopOut || Terminals.researchHoverOutline ||
-                Terminals.researchMelodyApproach || Terminals.researchContrastNumbers || Terminals.researchRubixSymbols ||
+                Terminals.researchMelodyApproach || Terminals.researchContrastNumbers ||
                 Terminals.researchBgDim || Terminals.researchClickGauge
         }) {
             on<GuiEvent.Render> {
@@ -148,7 +148,6 @@ object TermSolver {
                 if (c != null) {
                     val rgba = if (primary >= 0 && slot.index != primary) TermSpeedAids.dimRgba(c.rgba) else c.rgba
                     guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, rgba)
-                    if (t is RubixHandler) TermSpeedAids.drawRubixAccent(guiGraphics, look.kind, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
                 }
                 if (t is MelodyHandler && slot.index == t.button) {
                     TermSpeedAids.drawMelodyApproachBar(guiGraphics, t, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
@@ -201,7 +200,6 @@ object TermSolver {
                 val rgba = if (primary >= 0 && slot != primary) TermSpeedAids.dimRgba(it.rgba) else it.rgba
                 g.roundedRect(x, y, x + CELL, y + CELL, rgba, radius)
             }
-            if (t is RubixHandler) TermSpeedAids.drawRubixAccent(g, look.kind, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
             if (t is MelodyHandler && slot == t.button) TermSpeedAids.drawMelodyApproachBar(g, t, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
             if (slot == hovered) TermSpeedAids.drawHoverOutline(g, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
             look.text?.let { g.centeredText(mc.font, it, x + CELL / 2, y + (CELL - mc.font.lineHeight) / 2 + 1, textColorRgba(t, look.kind)) }

@@ -29,7 +29,8 @@ class DropdownSetting(
     override fun Content() {
         SettingRow(GuiTheme.DROPDOWN_HEIGHT) { hovered ->
             val turn = animateProgress(enabled, 200, Easing.EASE_IN_OUT)
-            Icon(CHEVRON, CHEVRON_SIZE, hovered = hovered, rotation = { turn.value * QUARTER_TURN }, onClick = { enabled = !enabled })
+            val toggle = { enabled = !enabled }
+            Icon(CHEVRON, CHEVRON_SIZE, hovered = hovered, rotation = { turn.value * QUARTER_TURN }, onRightClick = toggle, onClick = toggle)
         }
     }
 

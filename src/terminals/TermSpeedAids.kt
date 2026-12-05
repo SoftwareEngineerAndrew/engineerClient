@@ -170,14 +170,6 @@ object TermSpeedAids {
         rect(g, x + w - thickness, y + thickness, thickness, h - thickness * 2f, rgba)
     }
 
-    fun drawRubixAccent(g: GuiGraphicsExtractor, kind: Int, x: Float, y: Float, w: Float, h: Float) {
-        if (!Terminals.researchRubixSymbols) return
-        when (kind) {
-            TerminalHandler.RUBIX_1, TerminalHandler.RUBIX_2 -> rect(g, x, y, 2f, h, 0xFF55FF55.toInt())
-            TerminalHandler.RUBIX_M1, TerminalHandler.RUBIX_M2 -> rect(g, x + w - 2f, y, 2f, h, 0xFFFF5555.toInt())
-        }
-    }
-
     fun drawMelodyApproachBar(g: GuiGraphicsExtractor, m: MelodyHandler, x: Float, y: Float, w: Float, h: Float) {
         if (!Terminals.researchMelodyApproach) return
         val steps = m.stepsUntilAligned()

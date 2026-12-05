@@ -118,11 +118,6 @@ object Terminals : Module(
     val contrast1 by ColorSetting("Contrast 1", Color(0xFF, 0xFF, 0x33), true, desc = "The next pane.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
     val contrast2 by ColorSetting("Contrast 2", Color(0x00, 0xBB, 0x99), true, desc = "The one after.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
     val contrast3 by ColorSetting("Contrast 3", Color(0x99, 0x66, 0xFF), true, desc = "Third.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
-    val researchRubixSymbols by BooleanSetting(
-        "Rubix Direction Symbols (+/-)",
-        false,
-        desc = "Shows explicit + / - signs and left/right edge accents on Rubix tiles (+1/+2 left click, -1/-2 right click). Why: shape and symbol cues read faster than green-vs-red color alone at high speed, preventing costly wrong-way clicks. Works in /termsim.",
-    ).withDependency { researchDrop }
     val researchRisingPitch by BooleanSetting(
         "Rising Progress Click Pitch",
         false,

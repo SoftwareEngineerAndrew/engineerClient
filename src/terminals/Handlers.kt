@@ -177,10 +177,10 @@ class RubixHandler(
         if (n == 0) return null
         if (route.isNotEmpty()) {
             val kind = if (route[0] == slot) RUBIX_1 else RUBIX_2
-            return if (Terminals.researchRubixSymbols && n > 0) Look(kind, "+$n") else cached(kind, n)
+            return cached(kind, n)
         }
         val kind = when (n) { 1 -> RUBIX_1; 2 -> RUBIX_2; -1 -> RUBIX_M1; -2 -> RUBIX_M2; else -> if (n > 0) RUBIX_2 else RUBIX_M2 }
-        return if (Terminals.researchRubixSymbols && n > 0) Look(kind, "+$n") else cached(kind, n)
+        return cached(kind, n)
     }
 
     private companion object {
