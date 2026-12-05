@@ -68,7 +68,6 @@ object DoorScan {
         DungeonScan.updateViewableDoors()
     }
 
-    /** The edge whose 3x3 doorway this block is in, or -1. */
     internal fun doorway(x: Int, z: Int): Int {
         val dx = x + 201
         val dz = z + 201

@@ -26,22 +26,16 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Clear Info's Clear Breakdown, at the end of every run and below Extra Stats: each player's secrets this run from the Hypixel
- * API ([Mode.TOTALS]), or with the rooms they cleared and where their secrets were ([Mode.FULL], from [RoomTracker]).
- * Your own count is the stats box's when Hypixel shows it.
- */
 object ClearBreakdown {
     enum class Mode(private val label: String) { TOTALS("Secret Totals"), FULL("Full Breakdown"); override fun toString() = label }
 
     class Member(val name: String, val clazz: DungeonClass)
 
-    /** Boss lookups, so the post never waits on the API: the first this long into the boss, then one every [POLL_MS]. */
+    // Looked up during the boss so the post never waits on the API.
     private const val FIRST_POLL_MS = 15_000L
     private const val POLL_MS = 30_000L
-    /** The longest a post waits on Extra Stats and on lookups the boss didn't get to. */
     private const val END_WAIT_MS = 5_000L
-    /** A run with no boss ends with the API behind: a total that hasn't moved is asked again after this. */
+    // Without a boss the API lags the run end, so an unmoved total is asked again after this.
     private const val LAGGED_RETRY_MS = 3_000L
 
     private const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
@@ -49,7 +43,7 @@ object ClearBreakdown {
     private val ownLine = Regex("^\\s*Secrets Found: (\\d+)$")
     private val deathLine = Regex("☠ (\\w{1,16}) (.+) and became a ghost\\.$")
 
-    /** One run's state, fresh each run: a late API answer lands in its own run's. */
+    // Fresh each run, so a late API answer lands in its own run.
     private class Run {
         val members = LinkedHashMap<String, Member>()
         val before = ConcurrentHashMap<String, Long>()
@@ -58,7 +52,6 @@ object ClearBreakdown {
         @Volatile var own: Int? = null
         var nextPollMs = 0L
         var inBoss = false
-        // Set when the run ends.
         var endMs = 0L
         var summaries = 0
         @Volatile var totalsIn = false
@@ -70,7 +63,6 @@ object ClearBreakdown {
     private var ending: Run? = null
     private var tickCount = 0
 
-    /** A run is being tracked: from Mort until its end line or a world change. */
     @Volatile var active = false
         private set(value) {
             if (field == value) return
@@ -126,7 +118,6 @@ object ClearBreakdown {
         else if (active && endLine.containsMatchIn(text)) end(r)
     }
 
-    /** Someone in the run: a line at the end, and their lifetime secrets now. */
     private fun join(r: Run, name: String, clazz: DungeonClass) {
         if (name in r.members) return
         r.members[name] = Member(name, clazz)
@@ -158,7 +149,6 @@ object ClearBreakdown {
         for (name in r.members.keys) AdmMod.scope.launch { RequestUtils.pullSecrets(name).onSuccess { r.latest[name] = it } }
     }
 
-    /** The run is over, won or not: the rest of the totals are asked for while Extra Stats comes in. */
     private fun end(r: Run) {
         active = false
         r.clears = RoomTracker.clears; r.secrets = RoomTracker.secrets

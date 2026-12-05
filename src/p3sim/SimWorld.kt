@@ -24,29 +24,19 @@ import java.nio.file.Files
 import java.util.Optional
 import java.util.zip.CRC32
 
-/**
- * The singleplayer world "p3sim": an empty world the generator fills with the F7 boss arena
- * ([Arena.fill]) and, in a full run, the dungeon. Opening it from anywhere (title screen button, `/p3sim`, the keybind) leaves the
- * server you are on first. It is made fresh on every open, so nothing changed ever carries over.
- *
- * The world is Hypixel's dungeon world in shape: the overworld dimension type at 0 to 255 with no sky light ([WorldEnv]), plains everywhere
- * (the biome Hypixel's dungeon chunks carry), and no structures.
- */
+// Shaped like Hypixel's dungeon world: 0 to 255, no sky light, plains everywhere, no structures.
 object SimWorld {
     const val NAME = "p3sim"
-    /** Written into the world folder: which arena it was built from. */
     private const val MARKER = "p3sim-arena.txt"
-    /** Bump when the world itself must be made again (not just the arena data). 3: the world's own data pack ([WorldEnv]) and the plains biome. */
+    // Bump when the world itself must be made again, not just the arena data.
     private const val WORLD_VERSION = 3
 
-    /** The arena build the jar carries (a world made from another one is rebuilt). */
     val arenaVersion: String by lazy {
         val crc = CRC32()
         for (f in listOf("arena.bin", "arena-ext.bin", "arena-fixes.json")) Arena::class.java.getResourceAsStream("/assets/engineerclient/p3sim/$f")?.use { crc.update(it.readAllBytes()) }
         java.lang.Long.toHexString(crc.value) + "-" + WORLD_VERSION
     }
 
-    /** Leaves whatever world or server you are in, then opens (or makes) the sim world. */
     fun open() {
         mc.execute {
             if (P3Sim.inSim) return@execute
@@ -56,17 +46,13 @@ object SimWorld {
         }
     }
 
-    /**
-     * Made fresh every time: a saved world keeps whatever an earlier session (or a crash before
-     * the restore on leaving) left changed, so the arena is always built again from [Arena].
-     */
+    // Made fresh every time: a saved world keeps whatever an earlier session, or a crash before the restore, left changed.
     private fun openOrCreate() {
         val source = mc.levelSource
         if (Files.isDirectory(source.baseDir.resolve(NAME))) source.createAccess(NAME).use { it.deleteLevel() }
         create()
     }
 
-    /** Back to the title screen (saving the world). */
     fun leave() {
         mc.execute {
             if (!P3Sim.inSim) return@execute
@@ -75,7 +61,6 @@ object SimWorld {
         }
     }
 
-    /** Deletes the world and makes it again (`/p3sim rebuild`). */
     fun rebuild() {
         mc.execute {
             // A party's world is the host's: only they can rebuild it.
@@ -91,7 +76,7 @@ object SimWorld {
 
     private fun create() {
         mc.gui.setScreen(GenericMessageScreen(Component.literal("Building the F7 boss...")))
-        // Hypixel's sky: 0 to 255 and no sky light. Without the pack (it could not be written) the world is a vanilla overworld, as it was before.
+        // Hypixel's sky: 0 to 255, no sky light. Without the pack the world is a vanilla overworld.
         val envPack = installEnvPack()
         val dataConfiguration = if (!envPack) WorldDataConfiguration.DEFAULT
             else WorldDataConfiguration(DataPackConfig(listOf("vanilla", WorldEnv.PACK_ID), emptyList()), WorldDataConfiguration.DEFAULT.enabledFeatures())
@@ -111,10 +96,6 @@ object SimWorld {
         }, TitleScreen())
     }
 
-    /**
-     * Writes the world's own data pack ([WorldEnv]) into the (just deleted) world folder, made from the game's own overworld dimension type. False
-     * when it could not be written; the world is then built without it.
-     */
     private fun installEnvPack(): Boolean = try {
         val vanilla = SimWorld::class.java.getResourceAsStream("/data/minecraft/dimension_type/overworld.json")?.use { it.readAllBytes().toString(Charsets.UTF_8) }
             ?: error("the game's overworld dimension type was not found")
@@ -126,20 +107,17 @@ object SimWorld {
         false
     }
 
-    /** Opening or rebuilding failed (the p3sim folder locked, say): back to the title screen, not left on the message screen. */
     private fun failed(what: String, t: Throwable) {
         EngineerClient.logger.error("[ec] p3sim $what failed", t)
         opening = false
         mc.gui.setScreen(TitleScreen())
     }
 
-    /** The mod is opening (or making) the sim world right now. */
     @Volatile var opening = false
 
-    /** Built by the mod from the arena this jar carries: one from another build (opened from the world list) isn't the sim's. */
+    // One from another build, opened from the world list, isn't the sim's.
     fun isBuilt(worldDir: java.nio.file.Path) = runCatching { Files.readString(worldDir.resolve(MARKER)).trim() == arenaVersion }.getOrDefault(false)
 
-    /** Called on the server once it runs: stamps which arena the world was built from. */
     fun markBuilt(worldDir: java.nio.file.Path) {
         EngineerClient.safely("p3sim marker") { Files.writeString(worldDir.resolve(MARKER), arenaVersion) }
     }

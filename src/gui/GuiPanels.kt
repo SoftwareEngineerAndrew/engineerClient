@@ -16,14 +16,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Which panel each module sits in. */
 object Placement {
-    /** Kept out of the panels; opened on their own instead. */
     val HIDDEN = setOf("POV Previews")
 
     val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance", "AscentClient", "Devgineer Client", "Ashley Client")
 
-    /** Where a panel starts: six to a row. */
     fun home(name: String): Pair<Int, Int> {
         val i = PANELS.indexOf(name).coerceAtLeast(0)
         return 10 + (i % 6) * (Theme.WIDTH + 10) to 10 + (i / 6) * 220
@@ -41,10 +38,8 @@ object Placement {
 
     private val byName: Map<String, String> = lists.flatMap { (panel, names) -> names.map { it to panel } }.toMap()
 
-    /** Panels listed in their own order rather than widest name first. */
     private val ORDERED = setOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance")
 
-    /** Where [module] sits in its panel: its place in an ordered panel's list (unlisted last), else 0 (widest name first decides). */
     fun rank(module: Module): Int {
         if (of(module) !in ORDERED) return 0
         return order.indexOf(module.name).let { if (it < 0) Int.MAX_VALUE else it }
@@ -90,7 +85,6 @@ class ModuleView(val module: Module) {
     private var headerAccent = 0
     private var headerColor = 0
 
-    /** Text offsets, measured again only when the menu opens. */
     fun layout() {
         nameX = (Theme.WIDTH - mc.font.width(module.name)) / 2
         minusX = Theme.WIDTH - Theme.PAD - mc.font.width("-")
@@ -109,7 +103,6 @@ class ModuleView(val module: Module) {
             else views.filter { it.setting !is com.adm.clickgui.settings.impl.DropdownSetting && it.setting.name.contains(query, true) }.toSet()
     }
 
-    /** Updates the animations for this frame and returns the height to lay it out at. */
     fun measure(query: String, openMatches: Boolean): Int {
         match(query)
         shownP = shown.update(nameMatch || settingMatch.isNotEmpty())
@@ -179,7 +172,6 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
     private var titleX = 0
     private val heights = IntArray(modules.size)
 
-    /** Text offsets, measured again only when the menu opens. */
     fun layout() {
         titleX = (Theme.WIDTH - mc.font.width(title)) / 2
         for (m in modules) m.layout()

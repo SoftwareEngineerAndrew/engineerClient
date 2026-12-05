@@ -61,7 +61,7 @@ class SimWorstRngTest {
         }
         assertEquals(5, MelodySim.worstTarget(at = 1, heading = 1))
         assertEquals(1, MelodySim.worstTarget(at = 5, heading = -1))
-        // From col 2 moving right (+1): 2->3->4->5->4->3->2->1 takes 7 steps (longest possible)!
+        // From col 2 moving right: 2->3->4->5->4->3->2->1, the longest possible (7 steps).
         assertEquals(1, MelodySim.worstTarget(at = 2, heading = 1))
     }
 

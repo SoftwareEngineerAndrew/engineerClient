@@ -13,10 +13,6 @@ import com.engineerclient.p3sim.Practice
 import com.engineerclient.p3sim.Station
 import java.util.Locale
 
-/**
- * P3 terminal sections from Hypixel's chat: which one is live and what's done in it, for Section Time, Term Progress,
- * Terminals Status, Recore and [P3Terminals].
- */
 object TermInfo {
     private const val KIND_TERMINAL = 1
     private const val KIND_LEVER = 2
@@ -72,7 +68,7 @@ object TermInfo {
 
     class Left(val section: Int, val terminals: Int, val device: Boolean)
 
-    /** The live section's terminals and device still to do, or null when its lines don't add up to its count (some were missed). */
+    // Null when its lines don't add up to its count (some were missed).
     fun left(): Left? {
         if (liveSection() == 0) return null
         val p = livePart() ?: return null

@@ -2,7 +2,6 @@ package com.adm.features.impl.dungeon.map
 
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 
-/** Which rooms the doors on the map join, rebuilt only when the doors or rooms on the map change. */
 object DoorGraph {
     var version = 0
         private set
@@ -11,7 +10,6 @@ object DoorGraph {
 
     fun roomAt(tile: Int): DungeonRoom? = DungeonScan.tiles.getOrNull(tile)?.room
 
-    /** Each room's neighbours through a door, never itself. */
     fun links(): Map<DungeonRoom, Set<DungeonRoom>> {
         val now = fingerprint()
         if (now != print) {

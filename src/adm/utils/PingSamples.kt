@@ -1,6 +1,6 @@
 package com.adm.utils
 
-/** The newest round trips, in ms. */
+// Round trips in ms.
 class PingSamples {
     private val log = IntArray(KEPT)
     private var count = 0
@@ -12,10 +12,9 @@ class PingSamples {
     @Volatile var lowest = 0
         private set
 
-    /** The fewest whole ticks a click has been taking. */
     val lowestTicks get() = (lowest + 49) / 50
 
-    /** Other mods' pings come back here too, with times from other clocks (nanoTime, the date): those aren't round trips. */
+    // Other mods' pings land here too, timed on other clocks (nanoTime, the date): those aren't round trips.
     fun add(now: Long, sent: Long) {
         val ms = now - sent
         if (ms !in 0..MAX_MS) return
@@ -27,7 +26,7 @@ class PingSamples {
     }
 
     private companion object {
-        /** One comes each tick. */
+        // One sample per tick.
         const val KEPT = 40
         const val AVERAGED = 20
         const val MAX_MS = 10_000L

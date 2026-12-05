@@ -12,15 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Chat as the chat box gets it, for the Dungeon Recorder (HudCapture): every line offered to the
- * chat GUI (server, client and player messages alike, including the ones mods add themselves), the
- * ones actually shown (a mod cancelling addMessage, the chat hider among them, means offered but
- * never shown), deletions by signature and clears.
- *
- * Priority 1 so the "offered" hook runs ahead of any mod that cancels addMessage. Read only; every
- * hook is require = 0 so a changed target can never stop the game from starting.
- */
+// Priority 1 so the "offered" hook runs before any mod cancels addMessage. Every hook is require = 0 so a moved
+// target can never stop the game from starting.
 @Mixin(value = ChatComponent.class, priority = 1)
 public class ChatDisplayTapMixin {
 

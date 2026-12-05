@@ -12,11 +12,6 @@ import com.adm.utils.render.text
 import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.Minecraft
 
-/**
- * Dungeon Chunk Culling: during a dungeon clear, draws only the chunks belonging to your current room
- * and rooms reachable through open doorways or broken walls in your view frustum.
- * Works natively on both Sodium 0.9 and Vanilla's SectionOcclusionGraph.
- */
 object ChunkCulling : Module(
     name = "Chunk Culling",
     key = null,
@@ -57,7 +52,6 @@ object ChunkCulling : Module(
         CullState.vanillaDirty = true
     }
 
-    /** Called by Sodium's RenderSectionManager.prepareFrame on the render thread. */
     @JvmStatic
     fun frame(x: Double, y: Double, z: Double): Boolean {
         CullState.newFrame()

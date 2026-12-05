@@ -6,9 +6,6 @@ import com.adm.features.Module
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.entity.Entity
 
-/**
- * Skips spawning and rendering particles inside unseen dungeon rooms.
- */
 object ParticleCulling : Module(
     name = "Particle Culling",
     category = Category.custom("Performance", 10, 230),

@@ -14,7 +14,6 @@ import com.adm.utils.Colors
 import com.adm.utils.createSoundSettings
 import com.adm.utils.render.BoxStyle
 
-/** The P3 device solvers and SS Practice, one section each; the logic lives in the section objects ([DevSimonSays], [SimonSaysPractice], [DevArrowAlign], [DevArrows]). */
 object Devices : Module(
     name = "Devices",
     key = null,
@@ -22,11 +21,9 @@ object Devices : Module(
     description = "Floor 7 devices: P3 Start Countdown, Simon Says (and SS Practice), Arrow Align and the Arrows Device (i4).",
     toggled = true,
 ) {
-    // ------------------------------------------------------------------ P3 Start
     private val startDrop by DropdownSetting("P3 Start", false, desc = "The start of P3 at devices 1-3.")
     val startCountdown by BooleanSetting("Start Countdown", true, desc = "Over devices 1-3, time until your clicks count, after your ping.").withDependency { startDrop }
 
-    // ------------------------------------------------------------------ Simon Says
     private val ssDrop by DropdownSetting("Simon Says", true, desc = "The Simon Says device (S1).")
     val simonSays by BooleanSetting("Enable Simon Says", true, desc = "Shows which buttons to press, in order.").withDependency { ssDrop }
     val ssFirstColor by ColorSetting("First Color", Colors.MINECRAFT_GREEN.withAlpha(0.5f), true, desc = "The next button.").withDependency { ssDrop }
@@ -51,7 +48,6 @@ object Devices : Module(
     val breakSound by BooleanSetting("Break Sound", true, desc = "An anvil sound.").withDependency { ssDrop && breakAlert }
     val restartMessage by BooleanSetting("Restart Message", false, desc = "SS Started Again! in party chat after a break.").withDependency { ssDrop }
 
-    // ------------------------------------------------------------------ SS Practice
     private val ssPracticeDrop by DropdownSetting("SS Practice", false, desc = "A client side Simon Says to practice anywhere.")
     val ssPractice by BooleanSetting("Enable SS Practice", true, desc = "Summons F7's Simon Says in front of you; the blocks and clicks never reach the server.").withDependency { ssPracticeDrop }
     private val summonKey by KeybindSetting("Summon Keybind", InputConstants.UNKNOWN, "Summons the device in front of you, and takes it away again (Infinileap in hand: /termsim inf).").onPress { SimonSaysPractice.summonKey() }.withDependency { ssPracticeDrop }
@@ -62,14 +58,12 @@ object Devices : Module(
     val followYou by BooleanSetting("Follow You", false, desc = "The device stays in front of you as you move.").withDependency { ssPracticeDrop }
     val practiceSize by NumberSetting("Practice Size", 1.0, 1.0..3.0, 0.5, desc = "How big (and as many times farther) the device is drawn.").withDependency { ssPracticeDrop }
 
-    // ------------------------------------------------------------------ Arrow Align
     private val alignDrop by DropdownSetting("Arrow Align", false, desc = "The Arrow Align device (S3).")
     val arrowAlign by BooleanSetting("Enable Arrow Align", true, desc = "Shows how many clicks each frame needs.").withDependency { alignDrop }
     val alignBlockWrong by BooleanSetting("Align Block Wrong Clicks", true, desc = "Blocks clicks on frames already right; sneak overrides.").withDependency { alignDrop }
     val preventKey by KeybindSetting("Prevent Blocking", InputConstants.KEY_LSHIFT, "Wrong clicks go through while held.").withDependency { alignDrop && alignBlockWrong }
     val invertKey by BooleanSetting("Invert Key", false, desc = "Wrong clicks are blocked only while the key is held.").withDependency { alignDrop && alignBlockWrong }
 
-    // ------------------------------------------------------------------ Arrows Device
     private val arrowsDrop by DropdownSetting("Arrows Device", false, desc = "The Arrows Device (i4, S4).")
     val arrowsDevice by BooleanSetting("Enable Arrows Device", true, desc = "Marks hit blocks and the target.").withDependency { arrowsDrop }
     val markedColor by ColorSetting("Marked Position", Colors.MINECRAFT_AQUA.withAlpha(0.5f), true, desc = "Blocks already hit.").withDependency { arrowsDrop }

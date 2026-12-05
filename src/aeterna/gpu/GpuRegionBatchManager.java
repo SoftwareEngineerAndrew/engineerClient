@@ -25,11 +25,6 @@ import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Manages GPU-retained {@code 16x16x16} spatial region batches keyed by {@link SectionPos#asLong}.
- * Static entity and skull geometry lives relative to each cell's integer origin so camera
- * motion never triggers vertex mutations or re-uploads.
- */
 public final class GpuRegionBatchManager {
    private static final int MAX_CELL_BUILDS_PER_FRAME = 4;
    private static final int MAX_UPLOAD_BYTES_PER_FRAME = 1024 * 1024;
@@ -55,13 +50,8 @@ public final class GpuRegionBatchManager {
    private static int frameTransformId = 1;
    private static int nextBuildId = 1;
    private static boolean preparedThisFrame;
-   /**
-    * Exact {@code SubmitNodeStorage} instance owned by {@code LevelRenderer}. Off-screen
-    * Picture-in-Picture passes (e.g. ImmediatelyFast's sign/map atlases) run inside
-    * {@code LevelRenderer.render()} with a temporary {@code SubmitNodeStorage}; scoping GPU pass
-    * ownership by storage identity prevents world batches from hijacking or executing into those
-    * off-screen atlases.
-    */
+   // Off-screen PiP passes (e.g. ImmediatelyFast atlases) run inside LevelRenderer.render() with their own storage;
+   // scoping by storage identity keeps world batches out of them.
    private static @Nullable Object activeLevelStorage;
    private static boolean preparingLevelFrame;
    private static double camX;
@@ -114,11 +104,6 @@ public final class GpuRegionBatchManager {
       return storage != null && storage == activeLevelStorage;
    }
 
-   /**
-    * Marks whether {@code FeatureRenderDispatcher.prepareFrameWithContext} is currently preparing
-    * the active level {@code SubmitNodeStorage}, returning the previous flag so nested off-screen
-    * prepares can restore state safely in {@code finally}.
-    */
    public static boolean setPreparingLevelFrame(boolean preparing) {
       boolean previous = preparingLevelFrame;
       preparingLevelFrame = preparing;
@@ -200,10 +185,6 @@ public final class GpuRegionBatchManager {
       }
    }
 
-   /**
-    * Uploads a bounded budget of dirty visible cells and requests sequential index buffer capacity
-    * before the frame's {@link RenderPass} starts.
-    */
    public static void prepareFrame() {
       if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || VISIBLE_CELLS.isEmpty()) {
          return;
@@ -441,9 +422,6 @@ public final class GpuRegionBatchManager {
       }
    }
 
-   /**
-    * Converts camera-relative capture bytes to {@code cellOrigin}-relative coordinates.
-    */
    public static byte[] toRegionLocal(
       byte[] src,
       VertexFormat format,

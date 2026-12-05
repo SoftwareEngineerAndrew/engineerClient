@@ -6,21 +6,14 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.level.GameType
 import java.util.IdentityHashMap
 
-/**
- * The tab list's puzzle section, in the order the tab list draws it: "Puzzles: (3)", then a line per puzzle,
- * " Ice Fill: [✦]" or " ???: [✦]". ADM's own list keeps only the named ones, in the order it learned them; here every
- * line keeps its place, "???" included, so a puzzle found later doesn't move down.
- */
+// Unlike ADM's list, every line keeps its place, "???" included, so a puzzle found later doesn't move down.
 object TabPuzzles {
     enum class Status { INCOMPLETE, COMPLETED, FAILED }
 
-    /** One puzzle line: its name (null for "???"), status and who solved or failed it. */
     data class Slot(val name: String?, val status: Status, val player: String? = null)
 
-    /** The section: the header's count (null when there's no header) and the lines in order. */
     data class Section(val count: Int?, val slots: List<Slot>)
 
-    /** The tab list's puzzle section now (empty when there's no tab list). */
     fun read(): Section {
         val infos = mc.connection?.listedOnlinePlayers ?: return Section(null, emptyList())
         if (memo.size > 512) memo.clear()
@@ -58,10 +51,6 @@ object TabPuzzles {
         return Slot(m.groupValues[1].takeUnless { it == "???" }, status, m.groupValues[3].ifEmpty { null })
     }
 
-    /**
-     * Puzzle Overlay's lines: "Puzzles(N):" (null: white), then the tab's lines in order (true: completed, green; false:
-     * red), then "???" up to the header's count.
-     */
     fun overlayLines(s: Section): List<Pair<String, Status?>> {
         val count = maxOf(s.count ?: s.slots.size, s.slots.size)
         val out = ArrayList<Pair<String, Status?>>()
@@ -71,7 +60,7 @@ object TabPuzzles {
         return out
     }
 
-    /** The tab list's own order (PlayerTabOverlay's): list order, spectators last, then team, then profile name. */
+    // Mirrors PlayerTabOverlay's order.
     private val TAB_ORDER = compareByDescending<PlayerInfo> { it.tabListOrder }
         .thenBy { it.gameMode == GameType.SPECTATOR }
         .thenBy { it.team?.name ?: "" }
@@ -80,6 +69,5 @@ object TabPuzzles {
 
     private val COUNT_LINE = Regex("^Puzzles: \\((\\d+)\\)$")
 
-    /** " Ice Fill: [✦]" or " ???: [✦]", as ADM reads them. */
     private val PUZZLE_LINE = Regex("^ (\\w+(?: \\w+)*|\\?\\?\\?): \\[([✖✔✦])] ?(?:\\((\\w+)\\))?$")
 }

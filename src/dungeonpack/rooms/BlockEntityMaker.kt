@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.Rotation
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.ConcurrentHashMap
 
-/** Block states of the room pack as Minecraft states, parsed once and shared (the chunk generator's workers read this). */
+// Parsed once and shared: the chunk generator's workers read this.
 object BlockStates {
     private val parsed = ConcurrentHashMap<String, BlockState>()
 
@@ -16,7 +16,6 @@ object BlockStates {
         catch (t: Throwable) { com.engineerclient.EngineerClient.logger.warn("[ads] unknown block state {}", it); net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() }
     }
 
-    /** [state] turned [quarterTurns] clockwise (`BlockState.rotate`, FORMAT-rooms 3.3). */
     fun rotated(state: String, quarterTurns: Int): BlockState {
         val s = parse(state)
         return if (quarterTurns.mod(4) == 0) s else s.rotate(rotation(quarterTurns))

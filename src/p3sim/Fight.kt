@@ -10,23 +10,16 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.level.GameType
 import kotlin.random.Random
 
-/**
- * The fight: which phase runs, the server tick, delayed actions, and the player's setup. Server
- * thread only; [SimServer] calls in here only for the sim's own server.
- */
+// Server thread only; [SimServer] calls in here only for the sim's own server.
 object Fight {
-    /** One phase of the boss (or a part of one, like a P3 section). */
     abstract class Phase(val name: String) {
-        /** Server ticks since this phase started. */
         var t = 0
         open fun start() {}
         open fun tick() {}
         open fun stop() {}
-        /** Where "Restart" puts you back to. */
         abstract val restart: Start
     }
 
-    /** What the menu can start. */
     enum class Start(val label: String) {
         P1("P1 Maxor"), P2("P2 Storm"), P3("P3 Goldor"), S1("S1"), S2("S2"), S3("S3"), S4("S4"), CORE("Core"), P4("P4 Necron"),
     }
@@ -34,40 +27,36 @@ object Fight {
     var phase: Phase? = null
         private set
 
-    /** The phase before this one, when the fight went on by itself (P1 -> P2 ...); null after a menu start. */
     var previous: Phase? = null
         private set
 
-    /** Every terminal opens as this type (the menu's "Terminals: ..."), or random when null. */
     val forcedTerminal: Terminals.Type? get() = P3Sim.forcedTerminal
 
-    /** The tick (n % 20) stand names are set on this run: 18 (sent on 19, slightly more common) or 17 (sent on 18). */
+    // Stand names are set on n % 20 = 18 (sent on 19, slightly more common) or 17 (sent on 18).
     var refreshPhase = 18
         private set
 
-    /** Server ticks since the sim started (the ping ids ADM counts as server ticks). */
+    // The ping ids ADM counts as server ticks.
     var serverTick = 0
         private set
 
-    /** Where the ping ids start counting down from (recorded: about -700, varying per login). */
+    // Recorded: about -700, varying per login.
     private val PING_BASE = 698 + kotlin.random.Random.nextInt(100)
 
-    /** A queued action, and whose it is ([Sim.asPlayer]: a party player's click stays theirs when it lands). */
+    // A party player's click stays theirs when it lands.
     private class Later(val at: Int, val what: String, val epoch: Int, val run: () -> Unit) {
         val actor = Sim.acting
         val all = Sim.toAll
         fun go() = Sim.asPlayer(actor, all, run)
     }
-    /** Bumped by every stop: actions queued before it never run after. */
+    // Actions queued before a stop never run after it.
     private var epoch = 0
     private val later = ArrayList<Later>()
 
-    /** Runs [run] [ticks] server ticks from now (0 = later this tick), as whoever queued it. Cleared when a phase starts. */
     fun later(ticks: Int, what: String = "later", run: () -> Unit) {
         later += Later(serverTick + ticks.coerceAtLeast(0), what, epoch, run)
     }
 
-    /** The player's ping, in server ticks: what their clicks and items wait before the server acts. */
     val pingTicks: Int get() = (P3Sim.ping.toInt() + 25) / 50
 
     private class Timed(val dueNs: Long, val what: String, val epoch: Int, val run: () -> Unit) {
@@ -77,11 +66,8 @@ object Fight {
     }
     private val timed = ArrayList<Timed>()
 
-    /**
-     * One simulated delay in real ms, sub-tick: the setting, plus (Ping Jitter) the spread recorded on
-     * Hypixel (round trip p10 30 / median 33 / p90 63 / p99 73 ms, with rare 150 ms+ spikes), as an
-     * offset from the 33 ms median so it doesn't scale with the setting. 0 with no ping.
-     */
+    // Ping Jitter: Hypixel's recorded spread (RTT p10 30 / median 33 / p90 63 / p99 73 ms, rare 150 ms+ spikes), as an
+    // offset from the 33 ms median so it doesn't scale with the setting.
     fun pingMs(): Double {
         val base = P3Sim.ping.toDouble()
         if (base <= 0.0) return 0.0
@@ -98,37 +84,27 @@ object Fight {
         doubleArrayOf(0.99, 2.2), doubleArrayOf(0.998, 3.5), doubleArrayOf(1.0, 8.0),
     )
 
-    /** Runs [run] after the simulated ping, in real time: at the first server tick on or after the delay (at once with none). */
     fun afterPing(what: String, run: () -> Unit) = afterMs(pingMs(), what, run)
 
-    /** Runs [run] [ms] real ms from now, at the first server tick on or after it (at once for 0). */
     fun afterMs(ms: Double, what: String, run: () -> Unit) {
         val p = phase
         if (ms <= 0.0) run()
         else timed += Timed(System.nanoTime() + (ms * 1e6).toLong(), what, epoch) { if (phase === p) run() }
     }
 
-    /**
-     * (xRot, yRot) at the head of the last handleUseItem, before it snaps the player to the packet's rotation: the
-     * last movement packet's rotation, which Hypixel aims a use_item's Jerry-chine with. Set by UseItemRotSimMixin.
-     */
+    // Hypixel aims a use_item's Jerry-chine with the last movement packet's rotation, taken before handleUseItem snaps to the packet's.
     var lastRot: Pair<Float, Float> by perPlayer { 0f to 0f }
         private set
 
-    /** UseItemRotSimMixin: a use_item reached [p]'s handler (server thread of the sim's server only). */
     @JvmStatic
     fun noteUseItem(p: ServerPlayer) {
         val s = p.level().server
         if (s !== SimServer.server || !s.isSameThread) return
         Sim.asPlayer(p) { lastRot = p.xRot to p.yRot }
     }
-    /** Each player's recent positions (ns, where), for [seenPos]. */
     private val posHistories = HashMap<java.util.UUID, java.util.ArrayDeque<Pair<Long, net.minecraft.world.phys.Vec3>>>()
 
-    /**
-     * Where the server sees [p]: where they were one one-way latency ago (its checks run on the
-     * position packets that arrived, so about ping/2 late). Live position with no ping.
-     */
+    // The server's checks run on the position packets that arrived, so about ping/2 late.
     fun seenPos(p: ServerPlayer): net.minecraft.world.phys.Vec3 = Sim.asPlayer(p, Sim.toAll) {
         val live = p.position()
         val ms = P3Sim.ping / 2.0
@@ -194,14 +170,13 @@ object Fight {
     }
 
     fun join(player: ServerPlayer) {
-        // Hypixel has no advancements: the blaze rod in the hotbar would pop "Into Fire" up at the first tick. Nothing listens for a criterion any more.
+        // Hypixel has no advancements: the blaze rod in the hotbar would pop "Into Fire" up at the first tick.
         EngineerClient.safely("ads no advancements") { player.advancements.clearTriggers() }
         // A party's joiner (P3Party): a class of their own (its bot gone), set up as the host is and put next to them;
         // the fight goes on as it is (the next start has them in it from the start).
         val host = SimServer.player
         if (host != null && host !== player) {
-            // Their game says hello next, with their class and settings (PartyServer.hello): set up again then.
-            // No class until their game says which it wants (hello): a stand-in one would take a bot, or someone's pick.
+            // No class until their game's hello says which it wants: a stand-in would take a bot, or someone's pick.
             Sim.asPlayer(player) {
                 PartyServer.rosterDirty = true
                 setup(player)
@@ -212,7 +187,6 @@ object Fight {
         lobby(player)
     }
 
-    /** The boss practice's arrival: set up, at the lobby spot, with the welcome line. */
     private fun lobby(player: ServerPlayer) {
         setup(player)
         if (phase == null) {
@@ -224,7 +198,6 @@ object Fight {
         }
     }
 
-    /** A party's player left: their window, their class's place (its bot comes back at the next start). */
     fun leave(player: ServerPlayer) {
         // How they left their items is saved as their hotbar, for their next arrival (before their ghost state and files go).
         Sim.asPlayer(player) { HotbarLayout.keep(player, save = true); HotbarLayout.forgetGiven() }
@@ -246,10 +219,7 @@ object Fight {
         if (!Sim.isHost(player)) Sim.everyone { Sim.note("§e${player.gameProfile.name}§7 left the party.") }
     }
 
-    /**
-     * Game mode, Hypixel speed, no knockback, no hunger, the boss hotbar. [giveHotbar] false leaves the inventory as it is (a full run
-     * enters the boss with the gear the player cleared with; the hotbar is the run's from its start, ARCHITECTURE 14).
-     */
+    // [giveHotbar] false keeps the gear a full run cleared with.
     fun setup(player: ServerPlayer, giveHotbar: Boolean = true) = Sim.asPlayer(player) {
         // Hypixel: SURVIVAL. Blocks stay whole through Sim.guardBlocks + DungeonbreakerSimMixin.
         if (player.gameMode() != GameType.CREATIVE) player.setGameMode(GameType.SURVIVAL)
@@ -280,22 +250,13 @@ object Fight {
         SimItems.miningEffects(player, force = true)
     }
 
-    /**
-     * ADM's 4th device solver (Arrows Device) keeps the blocks hit, the target and "complete" until
-     * a world load; a sim restart is a new P3, so it starts clean too.
-     */
-    /**
-     * Devices' i4 solver forgets its marked blocks once the restore's block changes are in the games: the board's lit
-     * (emerald) block going back to blue terracotta reads to it as a hit, so the reset at the start alone isn't enough.
-     */
+    // ADM's Arrows Device solver keeps its state until a world load, and the restore's emerald going back to blue reads
+    // to it as a hit, so it is reset after the restore lands too.
     private fun resetI4Solver() = later(2, "i4 solver reset") { PartyClient.send("arrowsReset") }
 
     fun resetArrowsDevice() = com.engineerclient.devices.DevArrows.restart()
 
-    /**
-     * Your speed stat: the setting is without Black Cat; Black Cat adds 100 (and 100 to the cap), Phoenix out
-     * adds nothing; the Racing Helmet adds 100 more.
-     */
+    // Without Black Cat: it adds 100 (and 100 to the cap); the Racing Helmet adds 100 more.
     fun speedStat(player: ServerPlayer): Int = Sim.asPlayer(player, Sim.toAll) {
         val racing = SimItems.idOf(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD)) == "RACING_HELMET"
         P3Sim.speed + (if (P3Sim.phoenix) 0 else 100) + (if (racing) 100 else 0)
@@ -309,11 +270,9 @@ object Fight {
         player.onUpdateAbilities()
     }
 
-    /** What the menu last started (the Restart keybind starts it again). */
     @Volatile var lastStart = Start.P3
         private set
 
-    /** Starts [what] from its beginning (stopping whatever ran). [practice]: a section practice's start ([Practice]); any other start ends practice mode. */
     fun start(what: Start, practice: Boolean = false) = Sim.asPlayer(null) { startAll(what, practice) }
 
     private fun startAll(what: Start, practice: Boolean) {
@@ -376,7 +335,6 @@ object Fight {
         begin(p)
     }
 
-    /** Hands over to the next phase (the fight going on by itself: P1 -> P2 -> ...). */
     fun begin(p: Phase) {
         phase?.let { if (it !== p) EngineerClient.safely("p3sim stop ${it.name}") { it.stop() } }
         previous = phase
@@ -385,7 +343,6 @@ object Fight {
         p.start()
     }
 
-    /** Ends the fight (the menu's Stop): everything back to how it was built. */
     fun end() {
         Practice.exit()
         stop()

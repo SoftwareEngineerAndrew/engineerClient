@@ -33,22 +33,13 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/**
- * ADS on the server: your sim, listed in the ADS lobby (a Minecraft server anyone can join, mod or not) with
- * your head in its Dungeons menu. Someone who clicks it is sent by the ADS proxy into your game.
- *
- * Hosting opens your sim on this computer only (like P3 parties: [com.engineerclient.mixin.SimPartyLanMixin])
- * and connects out to the proxy's host tunnel, so nothing is opened to the internet here. The proxy proves to
- * Mojang that we are this account (the same check as joining a server), then every connection it makes to our
- * server comes as a stream over the tunnel (frames as in ads-server's PROTOCOL.md). The proxy has checked each
- * player's account already and forwards who they are (Velocity's modern forwarding, signed with a secret the
- * proxy hands us), so their login here takes that instead of a second Mojang check ([forwards]).
- */
+// Nothing is opened to the internet: the sim listens locally and connects out to the proxy's tunnel. The proxy has
+// already checked each player's account and forwards it (Velocity modern forwarding), so logins skip a second Mojang check.
 object AdsServer {
-    /** The proxy's host tunnel, unless config/engineerclient/ads-server.txt names another (host:port). */
+    // Unless config/engineerclient/ads-server.txt names another (host:port).
     private const val DEFAULT_PROXY = "127.0.0.1:25570"
     private val PLAYER_INFO = Identifier.fromNamespaceAndPath("velocity", "player_info")
-    /** Velocity's forwarding versions we take: 1 (default) and 4 (lazy session, the same fields). */
+    // 1 (default) and 4 (lazy session, the same fields).
     private const val FORWARDING_ASK = 4
     private const val MAX_FRAME = 1 shl 20
     private const val HELLO = 1; private const val CHALLENGE = 2; private const val JOINED = 3; private const val WELCOME = 4
@@ -67,15 +58,10 @@ object AdsServer {
 
     @Volatile private var host: Host? = null
 
-    /** Hosting on the ADS server (connecting or listed). */
     @JvmStatic val active: Boolean get() = host != null
-    /** Listed in the lobby: the proxy took us. */
     val listed: Boolean get() = host?.secret != null
 
-    /**
-     * This game is in someone else's sim through the ADS server (client side): its server said so on join
-     * ("adsHello"). Each new world through the proxy starts without it.
-     */
+    // Set by the server's "adsHello" on join; each new world through the proxy starts without it.
     @Volatile var inHostsSim = false
         private set
 
@@ -88,7 +74,6 @@ object AdsServer {
         FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("?")
     }
 
-    /** Lists your sim on the ADS server (the menu's Host on Server). */
     fun start() {
         if (host != null) return
         if (P3Party.hosting) { EngineerClient.msg("§cClose your party first."); return }
@@ -108,7 +93,7 @@ object AdsServer {
         Thread({ heartbeat(h) }, "ads-server-info").apply { isDaemon = true }.start()
     }
 
-    /** Takes your sim off the ADS server: everyone who came through it is dropped ([unpublish] false: the server is stopping anyway). */
+    // [unpublish] false: the server is stopping anyway.
     fun stop(unpublish: Boolean = true) {
         val h = host ?: return
         host = null
@@ -118,8 +103,6 @@ object AdsServer {
         runCatching { h.socket?.close() }
         if (unpublish) mc.singleplayerServer?.let { s -> if (SimServer.isSim(s) && s.isPublished) runCatching { s.unpublishServer() } }
     }
-
-    // ------------------------------------------------------------------ the tunnel
 
     private fun send(h: Host, type: Int, body: ByteArray = ByteArray(0), off: Int = 0, len: Int = body.size) {
         val out = h.out ?: return
@@ -184,7 +167,6 @@ object AdsServer {
 
     private fun id(body: ByteArray) = ((body[0].toInt() and 0xff) shl 8) or (body[1].toInt() and 0xff)
 
-    /** A stream the proxy opened: a connection into our own server for it. */
     private fun open(h: Host, id: Int) {
         val s = runCatching { Socket(InetAddress.getLoopbackAddress(), h.port).also { it.tcpNoDelay = true } }.getOrElse { sendId(h, CLOSE, id); return }
         h.streams.put(id, s)?.let { runCatching { it.close() } }
@@ -203,7 +185,6 @@ object AdsServer {
         if (h.streams.remove(id, s)) runCatching { sendId(h, CLOSE, id) }
     }
 
-    /** Who's in your sim, for your head's lore in the lobby (when it changes), and a ping now and then. */
     private fun heartbeat(h: Host) {
         var last = ""
         var tick = 0
@@ -223,9 +204,6 @@ object AdsServer {
         }
     }
 
-    // ------------------------------------------------------------------ logins through the proxy
-
-    /** Whether a network login into [server] comes through the ADS proxy (and so takes the player it forwards). */
     @JvmStatic
     fun forwards(server: MinecraftServer): Boolean = host != null && SimServer.isSim(server)
 
@@ -261,7 +239,7 @@ object AdsServer {
         }
     }
 
-    /** The player the proxy forwards: [signature 32][version][address][uuid][name][properties], signed with the secret it gave us. */
+    // [signature 32][version][address][uuid][name][properties]
     private fun forwarded(buf: FriendlyByteBuf): GameProfile {
         val secret = host?.secret ?: error("not listed yet")
         val sig = ByteArray(32).also { buf.readBytes(it) }

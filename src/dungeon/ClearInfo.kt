@@ -18,14 +18,12 @@ import com.adm.features.impl.dungeon.MapInfo
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 
-/** Score and stats through the clear, one section each; the logic lives in the section objects. */
 object ClearInfo : Module(
     name = "Clear Info",
     key = null,
     category = Category.DUNGEON,
     description = "Map info, score times, room alerts, end of run stats and the clear breakdown.",
 ) {
-    // ------------------------------------------------------------------ Map Info
     private val mapDrop by DropdownSetting("Map Info", true, desc = "Score, secrets and the missing bonus, as LCM shows them.")
     val mapInfo by BooleanSetting("Enable Map Info", true, desc = "The 300 alert, portal highlight and the HUD.").withDependency { mapDrop }
     private val mapHud by HUD("Map Info HUD", "Secrets found, missing and total, unknown secrets, score and the missing bonus.") { example ->
@@ -40,7 +38,6 @@ object ClearInfo : Module(
     val portalSPlus by ColorSetting("Portal S+", Colors.MINECRAFT_GREEN.withAlpha(0.5f), true, desc = "Portal color from 300. Alpha 0 hides it.").withDependency { mapDrop && mapInfo && highlightPortal }
     val paulScore by SelectorSetting("Paul Score", PaulScore.Mode.AUTO, desc = "Whether Paul's +10 counts: Auto goes by the mayor.").withDependency { mapDrop }
 
-    // ------------------------------------------------------------------ Skip Counter
     private val skipDrop by DropdownSetting("Skip Counter", false, desc = "Secrets skipped against how many 300 lets you skip.")
     private val skipHud by HUD("Skip Counter HUD", "Secrets left behind in rooms you or your team left, and how many you can skip.") { example ->
         SkipCounter.render(this, example)
@@ -49,7 +46,6 @@ object ClearInfo : Module(
     val skipBonusOther by NumberSetting("Planned Bonus Other", 7.0, 0.0..18.0, 1.0, desc = "The same on other floors.").withDependency { skipDrop }
     val skipHideInBoss by BooleanSetting("Hide Skip Counter In Boss", true, desc = "No skip counter in the boss.").withDependency { skipDrop }
 
-    // ------------------------------------------------------------------ Score Time
     private val scoreDrop by DropdownSetting("Score Time", false, desc = "The run time at S and at the S+ secrets.")
     val scoreTime by BooleanSetting("Enable Score Time", true, desc = "Says the run time at each.").withDependency { scoreDrop }
     val showS by BooleanSetting("S Score", true, desc = "When the score reaches 270.").withDependency { scoreDrop && scoreTime }
@@ -58,7 +54,6 @@ object ClearInfo : Module(
     val scoreTitle by BooleanSetting("Score Time Title", true, desc = "A title as well as the chat line.").withDependency { scoreDrop && scoreTime }
     internal val scoreSound = SoundOption(this, "minecraft:entity.experience_orb.pickup", prefix = "Score Time ") { scoreDrop && scoreTime }
 
-    // ------------------------------------------------------------------ Room Alerts
     private val roomDrop by DropdownSetting("Room Alerts", false, desc = "A title when your room is cleared or has all its secrets.")
     val roomAlerts by BooleanSetting("Enable Room Alerts", true, desc = "Titles for the room you are in.").withDependency { roomDrop }
     val cleared by BooleanSetting("Cleared", true, desc = "When your room gets its checkmark.").withDependency { roomDrop && roomAlerts }
@@ -72,7 +67,6 @@ object ClearInfo : Module(
     val secretsColor by ColorSetting("Secrets Done Color", Colors.MINECRAFT_AQUA, false, desc = "Secrets done in a cleared room.").withDependency { roomDrop && roomAlerts }
     internal val roomSound = SoundOption(this, "block.note_block.pling", prefix = "Room Alert ") { roomDrop && roomAlerts }
 
-    // ------------------------------------------------------------------ Extra Stats
     private val statsDrop by DropdownSetting("Extra Stats", false, desc = "Hypixel's end of run stats in one message.")
     val extraStats by BooleanSetting("Enable Extra Stats", true, desc = "Replaces the end of run stats in chat.").withDependency { statsDrop }
     val showBits by BooleanSetting("Show Bits", true, desc = "Show bits earned.").withDependency { statsDrop && extraStats }
@@ -81,7 +75,6 @@ object ClearInfo : Module(
     val teamStats by SelectorSetting("Show Team Stats", ExtraStats.TeamStats.BOTH, desc = "Personal stats, the team's or both.").withDependency { statsDrop && extraStats }
     val showTeammates by BooleanSetting("Show Teammates", false, desc = "Show teammates.").withDependency { statsDrop && extraStats }
 
-    // ------------------------------------------------------------------ Clear Breakdown
     private val breakdownDrop by DropdownSetting("Clear Breakdown", false, desc = "Everyone's secrets at the end of a run, below Extra Stats.")
     val clearBreakdown by BooleanSetting("Enable Clear Breakdown", true, desc = "Each player's secrets at the end of every run.").withDependency { breakdownDrop }
     val breakdownMode by SelectorSetting("Breakdown", ClearBreakdown.Mode.FULL, desc = "Just secret totals, or rooms cleared and secrets by room too.").withDependency { breakdownDrop && clearBreakdown }

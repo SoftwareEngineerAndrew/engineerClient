@@ -8,14 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: the command tree once the client has applied a commands packet.
- *
- * handleCommands first hops to the game thread (PacketUtils.ensureRunningOnSameThread throws on the
- * network thread before the method returns), so RETURN only runs once, on the game thread, with the
- * dispatcher rebuilt. Optional (require = 0): if the target ever moves, the recorder only loses
- * this line.
- */
+// handleCommands hops to the game thread first, so RETURN runs once there with the dispatcher rebuilt.
 @Mixin(ClientPacketListener.class)
 public class CommandsAppliedMixin {
 

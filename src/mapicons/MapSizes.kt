@@ -15,12 +15,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.features.impl.dungeon.map.DungeonMap
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/**
- * Room Size and Door Width on ADM's Dungeon Map. ADM draws on a 20 px grid: each room 16 px with a 4 px gap, each
- * door 8 px across that gap; it draws with these instead. The grid stays
- * 20, so a bigger room is a smaller gap and the map keeps its size; doors always span the whole gap. LCM Style draws
- * dtMap's own sizes, so it keeps ADM's.
- */
+// The grid stays 20 px, so a bigger room is a smaller gap and the map keeps its size. LCM Style keeps ADM's sizes.
 object MapSizes {
     const val TILE = 20
     const val DEFAULT_ROOM = 16
@@ -40,7 +35,6 @@ object MapSizes {
         for (s in listOf(roomSize, doorWidth, customPadding, padding)) DungeonMap.registerSetting(s)
     }
 
-    /** Map Padding while Custom Map Padding is on, else null (ADM's own layout, or LCM Style's 5). */
     @JvmStatic
     fun padding(): Int? = if (customPadding.value) padding.value else null
 
@@ -48,10 +42,6 @@ object MapSizes {
     private val exampleDoors by lazy { buildExampleDoors() }
     private var failed = false
 
-    /**
-     * ADM's map HUD with Custom Map Padding: the same map at ADM's scale, but
-     * the background fitted to the floor's rooms plus the padding. Its size, or null to leave the frame to ADM.
-     */
     @JvmStatic
     fun renderHud(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         val pad = padding() ?: return null
@@ -96,15 +86,12 @@ object MapSizes {
         return width to height
     }
 
-    /** The room size ADM's look draws now (LCM Style: ADM's). */
     @JvmStatic
     fun room(): Int = if (LcmStyle.active()) DEFAULT_ROOM else roomSize.value
 
-    /** The door width ADM's look draws now, never wider than a room. */
     @JvmStatic
     fun door(): Int = if (LcmStyle.active()) DEFAULT_DOOR else doorWidth.value.coerceAtMost(room())
 
-    /** How far a room's centre moves from where ADM centres it (on a 16 room), for its icons and text. */
     @JvmStatic
     fun shift(): Float = (room() - DEFAULT_ROOM) / 2f
 }

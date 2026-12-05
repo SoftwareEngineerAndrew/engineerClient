@@ -1,9 +1,6 @@
 package com.engineerclient.secretping
 
-/**
- * One secret that comes when you get near it ([reach] blocks from its block's corner), or with its room (no reach).
- * It is on its way from the moment you're in range until the server places it or takes too long to.
- */
+// On its way from the moment you're in range until the server places it or takes too long.
 class SpawnWatch(private val x: Int, private val y: Int, private val z: Int, private val reach: Int?) {
     private enum class State { WAITING, COMING, LATE }
 

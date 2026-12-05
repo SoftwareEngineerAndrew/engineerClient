@@ -18,10 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * The event bus calls only subscribed objects, and says nothing about the rest: an object with on<> that is neither a module
- * nor ever given to EventBus.subscribe or SubscribeWhile.add has listeners that never run.
- */
+// An object with on<> that is neither a module nor ever subscribed has listeners that never run.
 class ListenersTest {
     private val classes = System.getProperty("java.class.path").split(File.pathSeparator)
         .map(::File).filter { it.isDirectory && it.name == "main" && it.parentFile.parentFile.name == "classes" }
@@ -61,7 +58,6 @@ class ListenersTest {
         }
     }
 
-    /** Follows a value on the stack back to the object it came from. */
     private class Code(private val c: ClassNode, private val m: MethodNode) {
         private val frames: Array<Frame<SourceValue>?> = Analyzer(SourceInterpreter()).analyze(c.name, m)
         private fun frame(i: AbstractInsnNode) = frames[m.instructions.indexOf(i)]

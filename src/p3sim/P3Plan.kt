@@ -7,31 +7,17 @@ import net.minecraft.client.Minecraft
 import net.minecraft.world.phys.Vec3
 import java.io.File
 
-/**
- * Your P3 plan: the skill preset ([Roles]: who does what, and when), what's yours (your class's
- * role, changeable per job), the early-enter spots and the leap menu. The menu's Plan and Early
- * Enters tabs edit it; it's saved to `config/engineerclient/p3sim-plan.json`.
- *
- * The roles and their times live in [Roles]; the early-enter spots' defaults are here.
- */
 object P3Plan {
-    /**
-     * The skill levels: [Roles.PRESETS] with Random (Quality PF's roles, each bot job at a random time) 4th
-     * (the choice is saved by index, so it stays there); later presets after it.
-     */
+    // Random sits 4th because the choice is saved by index; later presets come after it.
     const val RANDOM = 3
     val SKILLS = Roles.PRESETS.take(RANDOM).map { it.name } + "Random" + Roles.PRESETS.drop(RANDOM).map { it.name }
-    /** The menu's Theoretical (Prototype 1, before it, isn't shown: a saved choice of it becomes this). */
+    // Prototype 1 isn't shown: a saved choice of it becomes this.
     val THEORETICAL = SKILLS.indexOf("Theoretical")
     private val PROTOTYPE_1 = SKILLS.indexOf("Prototype 1")
-    /** Between Advanced PF and Theoretical in the menu (saved last: [Roles.PRESETS]). */
+    // Shown between Advanced PF and Theoretical, but saved last ([Roles.PRESETS]).
     val NEAR_OPTIMAL = SKILLS.indexOf("Near Optimal")
 
-    /**
-     * Where each early enter stands (into: 5 = the core, just outside it in S4; 6 = the recore,
-     * inside the core, where the core player goes once everyone's leapt) and which way they face.
-     * Who does it comes from the roles (the recore: the core's).
-     */
+    // into: 5 = the core, just outside it in S4; 6 = the recore, inside the core once everyone's leapt.
     class EarlyEnter(val key: String, val label: String, val into: Int, var spot: Vec3, var yaw: Float = 0f, var pitch: Float = 0f) {
         val owner: DungeonClass? get() = plan().ee[if (into == 6) 5 else into]
         val on get() = owner != null
@@ -49,53 +35,32 @@ object P3Plan {
         EarlyEnter("recore", "Recore", 6, Vec3(54.4, 115.0, 57.6)),
     )
 
-    // ------------------------------------------------------------------ the plan
-
     var skill = 1
-    /** Your jobs: station ids ("S1 T1", "S2 Lights", "S3 west lever"...) and "gate 1".."gate 3". */
     private val mine = java.util.concurrent.CopyOnWriteArraySet<String>()
-    /** Which skill/class [mine] was made for: a change of either starts again from that role. */
+    // A change of skill or class starts again from that role.
     private var mineFor = ""
-    /** Random only: each bot job between these (seconds after its section starts). */
     var botMin = 1.0
     var botMax = 9.0
     val earlyEnters = defaultEarlyEnters()
-    /** Hold a section's last bot job until you're at your early enter for the next one. */
     var waitForYou = true
-    /** Bots help on your stacks (the preset's helps: another's terminal doer gets a lever of yours too). */
     var helper = false
-    /** Seconds between the bots leaping onto you once you're at your early enter (pre moves). */
     var leapGap = 0.5
-    /**
-     * The four bots' classes, leap menu slot 1 to 4 (your class is left out). Replaced whole under [leapLock], never
-     * edited in place: the server reads it every tick while the menu writes it.
-     */
+    // Replaced whole under [leapLock], never edited in place: the server reads it every tick while the menu writes it.
     @Volatile var leapOrder: List<DungeonClass> = emptyList()
         private set
     private val leapLock = Any()
-    /** Classes whose bot plays your best run as that class (P3 from S1, when one is saved: [GhostStore]). */
     val ghosts = LinkedHashSet<String>()
 
-    /**
-     * Spots set in the Roles menu (where, and which way you or the bot face) for one skill and one class of yours ("1/MAGE/spawn", "1/MAGE/ee3"...): your P3
-     * spawn ("spawn") and each early enter's spot ([EarlyEnter.key]), whoever does it.
-     */
     private var custom: java.util.concurrent.ConcurrentHashMap<String, Spots.Spot>? = java.util.concurrent.ConcurrentHashMap()
-    /** [custom], made if it isn't there (a hotswapped game starts it null). */
+    // A hotswapped game starts it null.
     private fun spots() = custom ?: java.util.concurrent.ConcurrentHashMap<String, Spots.Spot>().also { custom = it }
     private fun customKey(key: String) = "$skill/${P3Sim.ownClass?.name}/$key"
 
-    /** The spot set for this skill and class, else the default ([defaultSpot]: Normal PF's, for every skill). */
     fun customSpot(key: String): Spots.Spot? = spots()[customKey(key)] ?: defaultSpot(P3Sim.ownClass, key)
-    /** Whether this skill and class has its own [key] spot (set in Roles), not the default. */
     fun hasCustomSpot(key: String) = spots().containsKey(customKey(key))
-    /** null: back to the default. */
     fun setCustomSpot(key: String, p: Spots.Spot?) { if (p == null) spots().remove(customKey(key)) else spots()[customKey(key)] = p; save() }
 
-    /**
-     * Every skill's default spawn and early-enter spots, by your class: the ones set for Normal PF (2026-10-09). The early
-     * enters are the same whatever your class; the spawn is S1's terminal side for all but the Berserk (at i4).
-     */
+    // Normal PF's spots (2026-10-09) for every skill. The spawn is S1's terminal side for all but the Berserk (at i4).
     fun defaultSpot(c: DungeonClass?, key: String): Spots.Spot? = preset().defaults["$key/${c?.name}"] ?: preset().defaults[key] ?: when (key) {
         "spawn" -> if (c == DungeonClass.BERSERK) Spots.Spot("Spawn", 63.5, 127.0, 35.5, -11.18f, 0.33f)
             else earlyDeviceSpawn(c) ?: Spots.Spot("Spawn", 108.3, 120.0, 94.0, 269.6f, 0.57f)
@@ -107,7 +72,6 @@ object P3Plan {
         else -> null
     }
 
-    /** [c] starts on a later section's device it does in S1 (i3, i4: yours, or its role's): that device's stand. */
     private fun earlyDeviceSpawn(c: DungeonClass?): Spots.Spot? {
         val p = plan()
         val dev = listOf("S4 Target", "S3 Arrows").firstOrNull { j ->
@@ -118,7 +82,6 @@ object P3Plan {
         return Spots.Spot("Spawn", at.x, at.y, at.z, look.first, look.second)
     }
 
-    /** Where [e] is stood on with this skill and class: the one set for them, else the default, else the preset's, else the Early Enters tab's. */
     fun eeSpot(e: EarlyEnter): Spots.Spot = customSpot(e.key) ?: (preset().spots[e.key] ?: e.spot).let { Spots.Spot(e.label, it.x, it.y, it.z, e.yaw, e.pitch) }
 
     fun ghostOn(c: DungeonClass) = c.name in ghosts
@@ -147,7 +110,6 @@ object P3Plan {
 
     fun isMine(job: String) = job in mine()
     fun toggle(job: String) { mine(); if (!mine.remove(job)) mine += job; save() }
-    /** Back to your class's role: your jobs, the bots picked and your stacks for this skill and class. */
     fun resetMine() {
         synchronized(this) {
             mineFor = "$skill/${P3Sim.ownClass}"
@@ -161,19 +123,14 @@ object P3Plan {
 
     fun ee(into: Int) = earlyEnters.firstOrNull { it.into == into && it.on }
 
-    /** Jobs two classes share (whoever gets there first; yours if one of them is you). */
     fun isStack(job: String) = (plan().owners[job]?.size ?: 0) > 1
 
-    /** Who does [job]: you if it's yours, else the bot you picked for it (right click), else its role's (a stack: the first listed), null: whichever bot is least busy. */
     fun doer(job: String): DungeonClass? = if (isMine(job)) P3Sim.ownClass else picked(job) ?: roleDoer(job)
 
-    /** [job]'s bot by the roles (a stack: the first listed that isn't you). */
     fun roleDoer(job: String): DungeonClass? = plan().owners[job]?.firstOrNull { it != P3Sim.ownClass }
 
-    /** [job]'s bot by the roles: the first listed no player plays (server side). */
     fun roleDoerBot(job: String): DungeonClass? = plan().owners[job]?.firstOrNull { !Players.isPlayerClass(it) }
 
-    /** Bots picked for jobs (skill/your class/job -> class), and your jobs a bot does too with the Helper on: for this skill and class. */
     private var picks: java.util.concurrent.ConcurrentHashMap<String, String>? = java.util.concurrent.ConcurrentHashMap()
     private var stacked: MutableSet<String>? = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private fun pickMap() = picks ?: java.util.concurrent.ConcurrentHashMap<String, String>().also { picks = it }
@@ -183,7 +140,6 @@ object P3Plan {
     private fun picked(job: String): DungeonClass? =
         pickMap()[jobKey(job)]?.let { n -> Party.CLASSES.firstOrNull { it.name == n && it != P3Sim.ownClass } }
 
-    /** A bot's job goes to the next bot (back to its role's: the pick is dropped). */
     fun cycleDoer(job: String) {
         val bots = Party.CLASSES.filter { it != P3Sim.ownClass }
         val next = bots[(bots.indexOf(doer(job)) + 1) % bots.size]
@@ -191,10 +147,7 @@ object P3Plan {
         save()
     }
 
-    /**
-     * One of your jobs a bot does too, with the Helper on (whoever's first): a stack you made, or one the roles make (in
-     * yours and another's role: stacked unless you unstacked it, kept as "!key").
-     */
+    // A role-made stack you unstacked is kept as "!key".
     fun isStacked(job: String) = if (isStack(job)) "!${jobKey(job)}" !in stackSet() else jobKey(job) in stackSet()
     fun toggleStacked(job: String) {
         val key = if (isStack(job)) "!${jobKey(job)}" else jobKey(job)
@@ -202,15 +155,12 @@ object P3Plan {
         save()
     }
 
-    /** The bot that helps on your stacked [job]: the one you picked, its role's, else the first bot. */
     fun helperOf(job: String): DungeonClass? = picked(job) ?: roleDoer(job) ?: Party.CLASSES.firstOrNull { it != P3Sim.ownClass }
 
-    /** Every job, in menu order: each section's terminals, levers, device, then its gate. */
     fun allJobs(): List<String> = (1..4).flatMap { s -> jobsIn(s) }
 
     fun jobsIn(s: Int): List<String> = Station.all().filter { it.section == s }.map { it.id } + (if (s <= 3) listOf("gate $s") else emptyList())
 
-    /** A job as the menus show it: a terminal's number ("2"), "L" / "R" for the levers, "D" the device, "G" the gate. */
     fun short(job: String): String {
         if (job.startsWith("gate")) return "G"
         if (job in Roles.LEFT.values) return "L"
@@ -220,7 +170,6 @@ object P3Plan {
         return "D"
     }
 
-    /** The bots' classes in leap slot order (fills in, drops your class). */
     fun botOrder(): List<DungeonClass> {
         val mineClass = P3Sim.ownClass
         // Locked: a menu click between reading it and writing it back would be lost.
@@ -231,7 +180,6 @@ object P3Plan {
         return if (coreSort) coreOrder(order) ?: order else order
     }
 
-    /** The other four classes in leap slot order for someone playing [c]: yours as you set it, anyone else's as ADM sorts them. */
     fun orderFor(c: DungeonClass): List<DungeonClass> {
         if (c == P3Sim.ownClass) return botOrder()
         val o = Party.CLASSES.filter { it != c }
@@ -241,7 +189,6 @@ object P3Plan {
         return coreOrder(o) ?: o
     }
 
-    /** The leap menu sorted as ADM does by default: by class priority, into ADM's quadrants. On unless you choose your own order. */
     var coreSort = true
 
     private fun coreOrder(classes: List<DungeonClass>): List<DungeonClass>? = runCatching {
@@ -249,7 +196,6 @@ object P3Plan {
         com.adm.features.impl.dungeon.LeapMenu.coreSorting(players).toList().map { it.clazz }.filter { it in classes }
     }.getOrNull()?.takeIf { it.size == classes.size && it.toSet() == classes.toSet() }
 
-    /** Slot [slot] (1-4) takes the next class ([back]: the one before): swaps with the slot that had it. */
     fun cycleSlot(slot: Int, back: Boolean = false) {
         synchronized(leapLock) {
             // From ADM's order to your own, starting from what it showed.
@@ -263,8 +209,6 @@ object P3Plan {
         save()
     }
 
-    // ------------------------------------------------------------------ saving
-
     private class Saved(
         val skill: Int? = null, val mine: List<String>? = null, val mineFor: String? = null,
         val botMin: Double? = null, val botMax: Double? = null,
@@ -272,9 +216,7 @@ object P3Plan {
         val spots: Map<String, List<Double>>? = null,
         val helper: Boolean? = null,
         val ghosts: List<String>? = null,
-        /** [custom]: key -> [x, y, z, yaw, pitch]. */
         val custom: Map<String, List<Double>>? = null,
-        /** Bots picked for jobs ([doer]) and your stacked jobs ([isStacked]), keyed skill/class/job. */
         val picks: Map<String, String>? = null,
         val stacked: List<String>? = null,
     )
@@ -316,18 +258,12 @@ object P3Plan {
         }
     }
 
-    // ------------------------------------------------------------------ a party (P3Party)
-
-    /**
-     * The plan's parts a party shares (the fight's: the skill and the bots' options), the host's for everyone; the rest
-     * (your jobs, your spots, the leap order) stays each player's own.
-     */
+    // The host's skill and bot options are shared; jobs, spots and leap order stay each player's own.
     fun sharedJson(): com.google.gson.JsonObject = com.google.gson.JsonObject().also {
         it.addProperty("skill", skill); it.addProperty("botMin", botMin); it.addProperty("botMax", botMax)
         it.addProperty("waitForYou", waitForYou); it.addProperty("helper", helper); it.addProperty("leapGap", leapGap)
     }
 
-    /** The shared parts as [o] has them (a joiner's menu changed one: the host's take it). */
     fun applyShared(o: com.google.gson.JsonObject, save: Boolean) {
         o.get("skill")?.let { skill = it.asInt.coerceIn(0, SKILLS.size - 1) }
         o.get("botMin")?.let { botMin = it.asDouble }
@@ -338,23 +274,19 @@ object P3Plan {
         if (save) save()
     }
 
-    /** A joiner's own shared parts from before the party (saved as theirs while in it, put back when it's left). */
     private var ownShared: com.google.gson.JsonObject? = null
-    /** The shared parts as the host last sent them: only a change from these goes back. */
+    // Only a change from these goes back.
     private var partyShared: String? = null
 
-    /** A joiner's own jobs from before the party (the host's skill, or a class the party gave them, makes others). */
     private var ownMine: List<String>? = null
     private var ownMineFor: String? = null
 
-    /** A joiner's game: the host's shared parts arrived. */
     fun receiveShared(o: com.google.gson.JsonObject) {
         if (ownShared == null) { ownShared = sharedJson(); ownMine = mine().toList(); ownMineFor = mineFor }
         applyShared(o, save = false)
         partyShared = sharedJson().toString()
     }
 
-    /** A joiner's game left the party: their own shared parts back. */
     fun leaveParty() {
         ownShared?.let { applyShared(it, save = false) }
         // Their own jobs back, unless the party's were for the same skill and class (then their edits there stand).
@@ -363,7 +295,6 @@ object P3Plan {
         ownShared = null; partyShared = null; ownMine = null; ownMineFor = null
     }
 
-    /** A joiner's plan for the server: their jobs and spots (and the shared parts, if their menu changed them). */
     fun partyJson(): com.google.gson.JsonObject = com.google.gson.JsonObject().also { o ->
         val m = mine()
         o.add("mine", com.google.gson.JsonArray().also { a -> m.forEach { a.add(it) } })

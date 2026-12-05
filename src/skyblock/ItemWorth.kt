@@ -26,7 +26,6 @@ import java.util.IdentityHashMap
 
 import java.util.Locale
 
-/** Croesus' price section: lowest BIN, bazaar prices and an estimated worth for any item, in its tooltip. */
 object ItemWorth {
     private val dropdown = DropdownSetting("Prices", desc = "Shows settings for item price tooltips.")
     private val showLbin = BooleanSetting("Show Lowest BIN", true, desc = "The item's lowest BIN in its tooltip.").withDependency { dropdown.value }
@@ -137,13 +136,11 @@ object ItemWorth {
         endObject()
     }
 
-    /** What one of [id] is worth: its bazaar instant-sell price, else its lowest BIN. */
     fun price(id: String): Double? {
         ensureFresh()
         return bazaarSell[id]?.takeIf { it > 0 } ?: lbin[id]
     }
 
-    /** The item id Hypixel's item list gives for a display name without colour codes. */
     fun idForName(name: String): String? {
         ensureFresh()
         return idsByName[name]
@@ -152,7 +149,7 @@ object ItemWorth {
     private class Estimate(val count: Int, val lbin: Map<String, Double>, val sell: Map<String, Double>, val value: Double?)
     private val estimates = IdentityHashMap<CustomData, Estimate>()
 
-    /** [worth] of [stack], kept until the item or the prices change; prices are fetched even with Croesus off. */
+    // Prices are fetched even with Croesus off.
     fun estimate(stack: ItemStack): Double? {
         val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null
         ensureFresh(true)
@@ -176,7 +173,6 @@ object ItemWorth {
         return total.takeIf { enchants.size() > 0 }
     }
 
-    /** A pet's lowest BIN by its type and tier, e.g. SPIRIT and LEGENDARY. */
     fun petPrice(type: String, tier: String): Double? {
         ensureFresh()
         return lbin["PET-$type-$tier"]
@@ -236,7 +232,6 @@ object ItemWorth {
         return "§7$label: $text"
     }
 
-    /** The estimated worth and what it's made of (name to coins); null when the base item has no price. */
     fun worth(stack: ItemStack): Pair<Double, List<Pair<String, Double>>>? {
         val id = stack.itemId.ifEmpty { return null }
         val data = stack.customData

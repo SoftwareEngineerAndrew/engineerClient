@@ -17,32 +17,15 @@ import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * What a packet means beyond its raw fields, worked out where the raw form is hard to read: packed
- * block changes unpacked to positions and states, map colour patches, light arrays keyed by section,
- * an entity's spawn data named (the falling block's state, a frame's facing), the game event's
- * name, tag ids resolved to names. These are added to the packet's "f" object next to its fields;
- * where a decoded member says the same as a raw field more plainly, it replaces that field.
- *
- * Also: which entities a packet is about ("e" on the packet line), for every packet class whose
- * entity-id fields were checked by name, and the client's command tree after it is applied.
- */
 object PacketDecode {
 
-    /** The local player's entity id; set from the login packet when known, else read from the client. */
     @Volatile var selfId = -1
 
-    /** Fields of the packet's own object to leave out, and members to add, as (name, writer). */
     class Decoded(val skip: Set<String>, val members: List<Pair<String, (StringBuilder) -> Unit>>)
 
-    /** A decode that threw: the packet is still written in full, with the error as a member. */
     fun failed(t: Throwable) = Decoded(emptySet(), listOf("@decodeError" to { sb: StringBuilder -> PacketJson.str(sb, t.toString()) }))
 
-    /**
-     * The decoded members of [p], or null for packets with none. Runs on the tapping thread: anything
-     * the game could change once it applies the packet (the light arrays) is copied here; the writers
-     * returned run later on the writer thread over immutable data.
-     */
+    // Runs on the tapping thread: anything the game could change once it applies the packet is copied here first.
     fun capture(p: Any): Decoded? = when (p) {
         is ClientboundSectionBlocksUpdatePacket -> Decoded(setOf("positions", "states"), listOf("changes" to { sb -> sectionChanges(sb, p) }))
         is ClientboundMapItemDataPacket -> p.colorPatch().orElse(null)?.let { patch ->
@@ -50,7 +33,7 @@ object PacketDecode {
                 val c = patch.mapColors()
                 sb.append("{\"x\":").append(patch.startX()).append(",\"y\":").append(patch.startY())
                     .append(",\"w\":").append(patch.width()).append(",\"h\":").append(patch.height())
-                // Odin reads only whole maps (the dungeon map is always sent whole); say which these are.
+                // Odin reads only whole maps (the dungeon map is always sent whole).
                 if (c.size == 128 * 128) sb.append(",\"full\":true")
                 sb.append(",\"len\":").append(c.size).append(",\"b64\":\"").append(java.util.Base64.getEncoder().encodeToString(c)).append("\"}")
             }))
@@ -60,7 +43,6 @@ object PacketDecode {
         is ClientboundAddEntityPacket -> addEntity(p)
         is ClientboundLevelEventPacket -> if (p.type == 2001) Decoded(emptySet(), listOf("state" to { sb -> PacketJson.str(sb, BlockStateParser.serialize(Block.stateById(p.data))) })) else null
         is ClientboundGameEventPacket -> Decoded(emptySet(), listOf("eventName" to { sb -> val n = gameEventNames()[p.event]; if (n == null) sb.append("null") else PacketJson.str(sb, n) }))
-        // The tag's SNBT in place of the {"snbt"} wrapper; the type is already its id.
         is ClientboundBlockEntityDataPacket -> Decoded(setOf("tag"), listOf("snbt" to { sb -> PacketJson.str(sb, p.tag.toString()) }))
         is ClientboundUpdateTagsPacket -> Decoded(emptySet(), listOf("names" to { sb -> tagNames(sb, p) }))
         else -> null
@@ -72,7 +54,7 @@ object PacketDecode {
         return Decoded(setOf("lightData"), listOf("light" to { sb -> RichJson.writeLight(sb, copy, minSy) }))
     }
 
-    /** `[[x,y,z,"state"],...]`: runUpdates hands out one mutable position, so its coordinates are read at once. */
+    // runUpdates hands out one mutable position, so its coordinates are read at once.
     private fun sectionChanges(sb: StringBuilder, p: ClientboundSectionBlocksUpdatePacket) {
         sb.append('[')
         var first = true
@@ -102,7 +84,7 @@ object PacketDecode {
 
     @Volatile private var gameEvents: Map<Any, String>? = null
 
-    /** ClientboundGameEventPacket.Type has only an int id; its name is the static field holding it. */
+    // The Type has only an int id; its name is the static field holding it.
     private fun gameEventNames(): Map<Any, String> = gameEvents ?: synchronized(this) {
         gameEvents ?: IdentityHashMap<Any, String>().also { m ->
             for (f in ClientboundGameEventPacket::class.java.declaredFields) {
@@ -113,11 +95,7 @@ object PacketDecode {
         }
     }
 
-    /**
-     * `{registry:{tag:[names]}}` for the built-in registries (blocks, items, entity types...): the raw
-     * int ids stay in the tags field beside it. Dynamic registries (biomes, enchantments) are not
-     * resolved here; their ids are only in the raw field.
-     */
+    // Dynamic registries (biomes, enchantments) aren't resolved; their ids stay only in the raw field.
     private fun tagNames(sb: StringBuilder, p: ClientboundUpdateTagsPacket) {
         sb.append('{')
         var firstReg = true
@@ -151,12 +129,7 @@ object PacketDecode {
         Class.forName("net.minecraft.tags.TagNetworkSerialization\$NetworkPayload").getDeclaredField("tags").also { it.isAccessible = true }
     }
 
-    // ------------------------------------------------------------------ entity ids
-
-    /**
-     * The entity-id fields of each packet class, checked by name against Minecraft 26.3. A subclass
-     * (the move_entity variants) uses its parent's entry.
-     */
+    // Checked by name against Minecraft 26.3; the move_entity variants use their parent's entry.
     private val ENTITY_FIELDS: Map<Class<*>, List<String>> = mapOf(
         ClientboundRemoveEntitiesPacket::class.java to listOf("entityIds"),
         ClientboundEntityEventPacket::class.java to listOf("entityId"),
@@ -201,8 +174,7 @@ object PacketDecode {
         var k: Class<*>? = c
         var names: List<String>? = null
         while (k != null && names == null) { names = ENTITY_FIELDS[k]; k = k.superclass }
-        // Unknown classes: only a field literally named entityId. The looser "id / *Id" rule would take
-        // container, state, teleport and transaction ids for entities.
+        // Only a field literally named entityId: a looser "*Id" rule would take container, state and teleport ids.
         val wanted = names ?: listOf("entityId")
         wanted.mapNotNull { n -> findField(c, n)?.takeIf { f -> names != null || f.type == Int::class.javaPrimitiveType } }
     }
@@ -219,7 +191,6 @@ object PacketDecode {
         return null
     }
 
-    /** The entity ids [p] is about, in field order (none: null). Negative ids (no entity) are left out. */
     fun entityIds(p: Any): IntArray? {
         if (p is ClientboundPlayerLookAtPacket && !lookAtEntity(p)) return null
         val fields = idFieldsOf(p.javaClass)
@@ -239,10 +210,8 @@ object PacketDecode {
     private val lookAtField: Field? by lazy { findField(ClientboundPlayerLookAtPacket::class.java, "atEntity") }
     private fun lookAtEntity(p: ClientboundPlayerLookAtPacket) = runCatching { lookAtField?.getBoolean(p) }.getOrNull() ?: true
 
-    /** The local player's id: [selfId] once something set it, else the client's player right now. */
     fun self(): Int = selfId.takeIf { it >= 0 } ?: (runCatching { (Minecraft.getInstance() as Minecraft?)?.player?.id }.getOrNull() ?: -1)
 
-    /** `,"e":[ids]` and `,"self":true` when the local player is among them; "" for packets about no entity. */
     fun entityMembers(p: Any): String {
         val ids = try { entityIds(p) } catch (_: Throwable) { null } ?: return ""
         val sb = StringBuilder(16 + ids.size * 6).append(",\"e\":[")
@@ -253,13 +222,7 @@ object PacketDecode {
         return sb.toString()
     }
 
-    // ------------------------------------------------------------------ command tree
-
-    /**
-     * After the client applied a commands packet (CommandsAppliedMixin, game thread): the tree as the
-     * game now holds it, in vanilla's own JSON form. The packet line has the raw node list; this is
-     * the resolved tree a mod sees when it reads the dispatcher.
-     */
+    // Called on the game thread after the client applies a commands packet.
     @JvmStatic
     fun commandsApplied(listener: ClientPacketListener) {
         if (!Rec.active) return

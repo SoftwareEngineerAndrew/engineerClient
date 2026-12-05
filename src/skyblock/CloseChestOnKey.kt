@@ -12,7 +12,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 
-/** Secrets' Chests section. */
 object CloseChestOnKey {
     private val dropdown = DropdownSetting("Chests", desc = "Closing secret chests.")
     private val on = BooleanSetting("Close Chest On Key", false, desc = "Closes a secret chest when you press a movement or sneak key.").withDependency { dropdown.value }

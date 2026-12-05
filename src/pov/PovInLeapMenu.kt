@@ -10,7 +10,6 @@ import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.LeapMenu
 
-/** POV Previews as a section of Leap Menu: its switch and settings live there, the module itself stays out of the GUI. */
 object PovInLeapMenu {
     private val dropdown = DropdownSetting("POV Previews", desc = "Shows settings for the teammate views in the leap menu.")
     private val on = BooleanSetting("Show POV Previews", false, desc = "Teammates' live views in the leap menu.").withDependency { dropdown.value }

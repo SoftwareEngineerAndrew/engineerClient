@@ -9,72 +9,36 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.TreeMap
 
-/**
- * The mobs of an upload, as little as the viewer needs to show them the same (UploadPacker; the
- * viewer's unfoldEvents puts it all back):
- *
- *  - Moves ("e" rows) to [ROW_STEP] of a block and [ANG_STEP] degrees, from where the mob spawned,
- *    and only where the viewer can't draw them from the ones either side: it slides a mob from one
- *    row to its next (up to [LERP_GAP] ticks on, further it holds still), so a row goes when that
- *    slide is within [POS_TOL] blocks and [ANG_TOL] degrees of where the mob really was at every
- *    tick between - standing still included (a row is put in where it stood until, when sliding
- *    would be too far off). A mob that walks faces the way it goes on the way ("walkyaw": see
- *    [walkYaw]), within [WALK_ANG_TOL]. Far from every player ([FAR]), much rougher.
- *  - Armor stands that draw nothing - invisible all their life, never a name, never holding or
- *    wearing anything - aren't sent at all (most of Hypixel's are), nor kinds the viewer never
- *    draws ([HIDDEN]).
- *  - A spawn says how long the mob lives ("life", in ticks): no "gone" line.
- *  - A mob coming back into range (the server sends it again, same id) looking as it went is the
- *    same life on: no gone, no spawn, the spot it's back at a move (the viewer has it stay where
- *    it was last seen meanwhile); a new name it came back with, a "name" line. One back looking
- *    otherwise is "b" where it's the same as when it went, so only where it is (and none of that
- *    where it is back within [SAME_SPOT] of where it was: "erel"); the gear and stand look it had
- *    come back with it, and the lines the server sends again for them go.
- *  - Gear, stand and name lines that change nothing go.
- *  - A stand's look in the tick it spawns is on the spawn ("f", "pose").
- *  - "name" only where it isn't the coloured name ("c") without its § codes.
- *  - Spawns at a tenth of a block (armor stands wearing something a hundredth) and [ANG_STEP] degrees.
- *
- * Lives a party member's upload already has, the same, can be left out (see [UploadPacker]): the
- * viewer takes each life of a mob from whichever recording has it.
- */
+// Mob lines of an upload cut to what the viewer needs (its unfoldEvents puts them back). A move row goes when the
+// viewer's slide between its neighbours stays within POS_TOL/ANG_TOL of the real path; stands that never draw
+// anything aren't sent, and a mob back in range looking as it went carries on its old life.
 internal class MobPlan private constructor(
-    /** Stands that draw nothing: every line about them goes. */
     val nothing: Set<Int>,
-    /** Each mob's lives, in order. */
     val lives: Map<Int, List<Life>>,
     private val farHalf: Boolean,
-    /** Other players' rows (t, x, y, z) by name, for checking a party member's upload has them the same. */
     val players: Map<String, List<DoubleArray>>,
-    /** Stands that ever wear or hold something (their spawns stay at a hundredth: see MobWriter). */
+    // Their spawns stay at a hundredth.
     val worn: Set<Int>,
-    /** Pets (unnamed stands holding a head, trailing their owner): followed as roughly as far mobs. */
+    // Unnamed stands holding a head: followed as roughly as far mobs.
     val pets: Set<Int>,
-    /** Comebacks folded into the life before (id shl 32 or tick): that spawn and the gone before it don't go up. */
+    // id shl 32 or tick
     val bridged: Set<Long>,
     private val bridgedGones: Set<Long>,
 ) {
     class Life(val id: Int, val index: Int, val spawn: Int, var gone: Int?, val type: String, val proj: Boolean) {
-        /** Its moves: t, x, y, z, yaw, head (NaN: none). */
+        // t, x, y, z, yaw, head (NaN: none)
         val rows = ArrayList<DoubleArray>()
-        /** Where it spawned. */
         var at = DoubleArray(3)
-        /** Its gone folded into the spawn ("life"): no other spawn of it in that tick. */
         var folded = false
-        /** Had a name at some point. */
         var named = false
-        /** Spawned (back) where it last was, as far as the viewer goes: its spawn line has no place (see [rows]). */
         var sameSpot = false
-        /** Where the viewer has it spawn: [anchor]'s base. */
         var spawnAt: DoubleArray? = null
     }
 
-    /** The rows to send, by tick, without the lives [dropped] leaves out. */
     fun rows(dropped: (Life) -> Boolean): TreeMap<Int, JsonArray> {
         val out = TreeMap<Int, JsonArray>()
         for (list in lives.values) {
-            // Where the viewer last had the mob (its last move, or where it spawned): a life that
-            // spawns within SAME_SPOT of there spawns there, its line without a place.
+            // A life spawning within SAME_SPOT of where the viewer last had the mob spawns there, with no place in its line.
             var last: DoubleArray? = null
             for (life in list) {
                 if (life.id in nothing || dropped(life)) { last = null; continue }
@@ -84,14 +48,13 @@ internal class MobPlan private constructor(
                 life.spawnAt = if (life.sameSpot) l else at
                 last = life.spawnAt
                 if (life.rows.isEmpty()) continue
-                // (from where it spawned, as the viewer has that: "erel" in the meta)
                 val o = anchor(life)
                 for (r in thin(life.rows, life.id in pets, walks(life.type))) {
                     val rel = DoubleArray(3) { i -> tenth(Math.round(r[i + 1] / ROW_STEP) * ROW_STEP - o[i]).asDouble }
                     last = DoubleArray(3) { i -> rel[i] + o[i] }
                     out.getOrPut(r[0].toInt()) { JsonArray() }.add(JsonArray().apply {
                 add(life.id); for (i in 0..2) add(tenth(rel[i])); add(angle(r[4]))
-                // (no head: the way the body faces, the viewer takes it - "hy" in the meta)
+                // No head: the viewer uses the body yaw.
                 if (!r[5].isNaN() && angle(r[5]) != angle(r[4])) add(angle(r[5]))
                     })
                 }
@@ -103,21 +66,13 @@ internal class MobPlan private constructor(
     fun isBridged(id: Int, t: Int) = key(id, t) in bridged
     fun isBridgedGone(id: Int, t: Int) = key(id, t) in bridgedGones
 
-    /** The life of [id] that tick [t] is in (from its spawn to its gone), or null. */
     fun lifeAt(id: Int, t: Int): Life? = lives[id]?.lastOrNull { it.spawn <= t }?.takeIf { it.gone == null || t <= it.gone!! }
 
-    /**
-     * The rows the viewer can't draw from the others (see the top), in order. First the true path
-     * as points with a straight line between each two: a row, and where a mob stood until it moved
-     * on (the tick before its next row: it holds still till then), unless that is the next tick.
-     */
-    /** Where [life] spawned as its spawn line has it (MobWriter.spawn's rounding). */
     private fun spawnPlace(life: Life): DoubleArray = DoubleArray(3) { i ->
         val v = life.at[i]
         if (life.proj) v else if (life.type == STAND && life.id in worn) hundredth(v).asDouble else tenth(v).asDouble
     }
 
-    /** Where the viewer has [life] spawn, to a fifth of a block: its moves are from there. */
     private fun anchor(life: Life): DoubleArray = DoubleArray(3) { i -> fifthOf(life.spawnAt!![i]) }
 
     private fun thin(rows: List<DoubleArray>, rough: Boolean, walking: Boolean): List<DoubleArray> {
@@ -126,12 +81,11 @@ internal class MobPlan private constructor(
             if (i > 0) {
                 val p = rows[i - 1]
                 val gap = (r[0] - p[0]).toInt()
-                // (far mobs move every other tick: the viewer fills that tick in halfway, as it was)
+                // Far mobs move every other tick; the viewer fills that tick in halfway.
                 if (gap >= 3 || (gap == 2 && !farHalf)) pts += p.copyOf().also { it[0] = r[0] - 1 }
             }
             pts += r
         }
-        // (mobs far from every player: much rougher - see FAR)
         val far = BooleanArray(pts.size) { rough || farFromPlayers(pts[it]) }
         val keep = ArrayList<DoubleArray>()
         var k = 0
@@ -144,10 +98,8 @@ internal class MobPlan private constructor(
         return keep
     }
 
-    /** Players' rows (t, x, y, z), each in time order, for [farFromPlayers]. */
     private val tracks = players.values.map { list -> list.sortedBy { it[0] } }
 
-    /** Whether no player is within [FAR] blocks of point [p] (t, x, y, z) at its tick (a player with no row yet doesn't count). */
     private fun farFromPlayers(p: DoubleArray): Boolean {
         for (rows in tracks) {
             var lo = 0; var hi = rows.size - 1
@@ -159,7 +111,6 @@ internal class MobPlan private constructor(
         return true
     }
 
-    /** Whether the viewer's way from pts[a] to pts[c] stays near every point between. */
     private fun fits(pts: List<DoubleArray>, a: Int, c: Int, far: BooleanArray, walking: Boolean): Boolean {
         val pa = pts[a]; val pc = pts[c]
         val span = pc[0] - pa[0]
@@ -167,10 +118,9 @@ internal class MobPlan private constructor(
             val pj = pts[j]
             val pos = if (far[j]) FAR_POS_TOL else POS_TOL
             val ang = if (far[j]) FAR_ANG_TOL else ANG_TOL
-            // (further apart than LERP_GAP: held still till the next row, right only if it really did)
+            // Past LERP_GAP the viewer holds the mob still until the next row.
             val f = if (span > LERP_GAP) 0.0 else (pj[0] - pa[0]) / span
             for (i in 1..3) if (Math.abs(pa[i] + (pc[i] - pa[i]) * f - pj[i]) > pos) return false
-            // (a mob that walks faces the way it goes between rows, as the viewer has it: "walkyaw")
             val walk = if (walking && span <= LERP_GAP) walkDir(pa, pc, span) else null
             for (i in 4..5) if (!pa[i].isNaN() && !pc[i].isNaN() && !pj[i].isNaN()) {
                 val want = if (walk != null) walkYaw(pa[i], walk, pc[i], pj[0] - pa[0], span) else pa[i] + turn(pc[i] - pa[i]) * f
@@ -183,29 +133,25 @@ internal class MobPlan private constructor(
     companion object {
         const val POS_TOL = 1.5
         const val ANG_TOL = 35.0
-        /** A mob spawning (back) within this of where the viewer last had it, in each direction, spawns there. */
         const val SAME_SPOT = 0.5
-        /** Further than this from every player, a mob is followed much more roughly: [FAR_POS_TOL], [FAR_ANG_TOL]. */
         const val FAR = 20.0
         const val FAR_POS_TOL = 5.0
         const val FAR_ANG_TOL = 180.0
-        /** Kinds of entity the viewer never draws: nothing about them goes up. */
         private val HIDDEN = Regex("display|marker|interaction|area_effect")
-        /** The viewer slides a mob between two rows up to this many ticks apart (its LERP_GAP). */
+        // Must match the viewer's LERP_GAP.
         const val LERP_GAP = 60
         const val STAND = "minecraft:armor_stand"
-        /** What isn't a mob that walks (the viewer's NOT_WALKING): its turns are followed. */
+        // Must match the viewer's NOT_WALKING.
         private val NOT_WALKING = Regex("armor_stand|item|tnt|end_crystal|minecart|falling_block|giant|boat|firework|experience|painting|leash|eye_of|arrow|skull|fireball|bobber|potion|snowball|egg|pearl|trident")
         fun walks(type: String) = type.isNotEmpty() && !NOT_WALKING.containsMatchIn(type)
-        /** How far off a walking mob's facing may be (see [fits]). */
         const val WALK_ANG_TOL = 45.0
-        /** The viewer's walkDir: the way from [a] to [c] ([n] ticks), or null where it hardly moves. */
+        // Mirrors the viewer's walkDir.
         fun walkDir(a: DoubleArray, c: DoubleArray, n: Double): Double? {
             val dx = c[1] - a[1]; val dz = c[3] - a[3]
             return if (Math.hypot(dx, dz) / n < 0.04) null else Math.toDegrees(Math.atan2(-dx, dz))
         }
         private const val WALK_TURN = 3.0
-        /** The viewer's walkYaw: turning from [from] to [dir] over the first ticks, to [to] over the last. */
+        // Mirrors the viewer's walkYaw.
         fun walkYaw(from: Double, dir: Double, to: Double, k: Double, n: Double): Double {
             val y = from + turn(dir - from) * Math.min(1.0, k / WALK_TURN)
             return if (n - k < WALK_TURN) y + turn(to - y) * (1 - (n - k) / WALK_TURN) else y
@@ -217,17 +163,13 @@ internal class MobPlan private constructor(
         fun hundredth(v: Double): JsonPrimitive = JsonPrimitive(BigDecimal(v).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it })
         fun angle(v: Double): JsonPrimitive = JsonPrimitive((Math.round(turn(v) / ANG_STEP) * ANG_STEP).toInt().let { if (it == -180) 180 else it })
         private const val ANG_STEP = 20.0
-        /** Moves to this much of a block (from where the mob spawned, as the viewer has it). */
         private const val ROW_STEP = 0.5
-        /** To a fifth of a block (the viewer's unfoldEvents rounds spawns the same way). */
+        // The viewer's unfoldEvents rounds spawns the same way.
         fun fifthOf(v: Double): Double = Math.round(v * 5) / 5.0
         private fun key(id: Int, t: Int) = (id.toLong() shl 32) or (t.toLong() and 0xffffffffL)
         private val NOT_LOOK = setOf("k", "t", "id", "x", "y", "z", "yaw", "headYaw", "name", "c")
 
-        /**
-         * Read from a run's lines (as recorded): [skip] says which ids aren't mobs to plan for
-         * (projectiles folded into their "proj" line).
-         */
+        // [skip]: ids folded into their projectile's "proj" line.
         fun read(lines: Sequence<String>, skip: (Int) -> Boolean): MobPlan {
             var farHalf = false
             val players = HashMap<String, MutableList<DoubleArray>>()
@@ -266,8 +208,7 @@ internal class MobPlan private constructor(
                         val list = lives.getOrPut(id) { ArrayList() }
                         val type = l["type"]?.asString ?: ""
                         val look = JsonObject().apply { for ((k, v) in l.entrySet()) if (k !in NOT_LOOK) add(k, v) }.toString()
-                        // Back in range looking as it went: the same life on (the viewer has it
-                        // stay where it was last seen meanwhile), the spot it's back at a move.
+                        // Back in range looking as it went: the same life carries on, the viewer holds it where it was last seen.
                         val prev = list.lastOrNull()
                         val pg = prev?.gone
                         if (prev != null && pg != null && pg < t && current[id] == null && !prev.proj && !l.has("v") && prev.type == type && looks[id] == look) {
@@ -318,14 +259,9 @@ internal class MobPlan private constructor(
     }
 }
 
-/**
- * The mob lines of an upload as they go out (see [MobPlan]): spawns, gone, gear, stand looks and
- * names rewritten, the moves put in from the plan (all of a tick's ahead of the next tick's lines).
- */
 internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPlan.Life) -> Boolean) {
     private val rows = plan.rows(dropped)
     private val spawned = HashMap<Int, Int>() // id -> lives seen so far
-    /** What the viewer has for each mob: its spawn's fields, gear and stand look. */
     private class State(var spawn: JsonObject, var eq: String? = null, var stand: String? = null, var name: String? = null)
     private val now = HashMap<Int, State>()
     private val left = HashMap<Int, State>() // as each was when it last went (lives this upload has)
@@ -349,7 +285,6 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
         if (id in plan.nothing) return
         if (kind == "spawn" && l.has("v")) { flush(out); spawned.merge(id, 1, Int::plus); out(line); return } // (a projectile not folded: as it is)
         if (kind == "spawn" && plan.isBridged(id, t!!)) {
-            // (its life goes on: only a name it came back with)
             flush(out)
             val life = plan.lifeAt(id, t)
             if (life == null || dropped(life)) return
@@ -412,7 +347,6 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
         }
     }
 
-    /** The rows up to tick [t], and a spawn still waiting. */
     fun end(out: (String) -> Unit) { flush(out); inject(Int.MAX_VALUE, out) }
 
     private fun inject(upTo: Int, out: (String) -> Unit) {
@@ -425,7 +359,6 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
 
     private fun flush(out: (String) -> Unit) { pending?.let { out(it.toString()) }; pending = null }
 
-    /** A spawn as it goes up: back ("b") when it is how it last went, else whole but rounder. */
     private fun spawn(l: JsonObject, life: MobPlan.Life, id: Int): JsonObject {
         val fields = JsonObject().apply { for ((k, v) in l.entrySet()) if (k !in PLACE && k != "name" && k != "c") add(k, v) }
         val name = l["name"]?.takeIf { !it.isJsonNull }?.asString ?: ""
@@ -437,11 +370,10 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
         val back = before != null && before.spawn == fields && before.name == key
         if (back) o.addProperty("b", 1)
         else for ((k, v) in l.entrySet()) if (k !in PLACE) o.add(k, v)
-        // (stands wearing something at a hundredth - a head on one is placed by its spawn -, the rest at a tenth, as moves)
+        // Worn stands keep a hundredth since a head on one is placed by its spawn.
         val fine = life.type == MobPlan.STAND && id in plan.worn
-        // (none where it spawns where the viewer last had it: "erel")
         if (!life.sameSpot) for (k in listOf("x", "y", "z")) l[k]?.takeIf { it.isJsonPrimitive }?.let { o.add(k, if (fine) MobPlan.hundredth(it.asDouble) else MobPlan.tenth(it.asDouble)) }
-        // (yaw in tens of degrees; headYaw only where it isn't the yaw: the viewer takes that)
+        // headYaw only where it differs from yaw; the viewer falls back to yaw.
         val yaw = l["yaw"]?.takeIf { it.isJsonPrimitive }?.asDouble
         val head = l["headYaw"]?.takeIf { it.isJsonPrimitive }?.asDouble
         o.remove("yaw"); o.remove("headYaw")
@@ -456,7 +388,7 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
     companion object {
         private val PLACE = setOf("k", "t", "id", "x", "y", "z", "yaw", "headYaw")
         private val CODES = Regex("§.")
-        /** "name" left out where it is "c" without its colour codes (the viewer works it out). */
+        // The viewer works it out from "c".
         fun plainName(o: JsonObject) {
             val c = o["c"]?.takeIf { !it.isJsonNull }?.asString ?: return
             if (o["name"]?.takeIf { !it.isJsonNull }?.asString == c.replace(CODES, "")) o.remove("name")
@@ -464,12 +396,7 @@ internal class MobWriter(private val plan: MobPlan, private val dropped: (MobPla
     }
 }
 
-/**
- * A projectile as little as the viewer needs: where it started, where it ended (where it stuck, or
- * where its flight took it by when it was gone), the time between, and a point ("via") wherever
- * the viewer's curve between those (gravity's for arrows, straight for skulls and fireballs) is
- * more than [VIA_TOL] blocks off where the recording saw it. The viewer's projPath puts it back.
- */
+// A projectile as start, end, and a via wherever the viewer's curve (its projPath) is over VIA_TOL off the recording.
 internal object ProjPack {
     private const val VIA_TOL = 1.0
     private const val MAX_VIAS = 4
@@ -497,7 +424,6 @@ internal object ProjPack {
         val path = ArrayList<DoubleArray>()
         path += seen[0]
         if (end[0] > 0) path += end
-        // Vias where the curve is too far off what was seen.
         for (n in 0 until MAX_VIAS) {
             if (path.size < 2) break
             var worst: DoubleArray? = null; var wd = VIA_TOL
@@ -527,7 +453,6 @@ internal object ProjPack {
         return o
     }
 
-    /** Where the viewer's curve through [path] passes nearest to [q] (dt, x, y, z): how far. */
     private fun off(path: List<DoubleArray>, q: DoubleArray, arrow: Boolean): Double {
         var best = Double.MAX_VALUE
         for (k in 0 until path.size - 1) {
@@ -541,7 +466,7 @@ internal object ProjPack {
         return best
     }
 
-    /** The viewer's point at [tt] between path points a and b (its projPath). */
+    // Mirrors the viewer's projPath.
     fun at(a: DoubleArray, b: DoubleArray, tt: Double, arrow: Boolean): DoubleArray {
         val span = (b[0] - a[0]).takeIf { it > 0 } ?: 1.0
         val f = (tt - a[0]) / span
@@ -549,7 +474,6 @@ internal object ProjPack {
         return doubleArrayOf(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f + g, a[3] + (b[3] - a[3]) * f)
     }
 
-    /** A flight [f] (t, x, y, z, vx, vy, vz) flown on the game's physics till [until] ticks after the spawn (the viewer's old flight()). */
     private fun fly(f: DoubleArray, until: Double, accel: Double?, inertia: Double?): DoubleArray {
         var x = f[1]; var y = f[2]; var z = f[3]; var vx = f[4]; var vy = f[5]; var vz = f[6]
         val n = minOf(maxOf(0, (until - f[0]).toInt()), FLIGHT_MAX)

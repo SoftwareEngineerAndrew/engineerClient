@@ -8,10 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * 0 Ping Etherwarp Sound: ADM's Etherwarp module swaps the server's etherwarp sound for its own as the packet arrives; for a
- * warp the camera already played, the packet is dropped before ADM plays it again.
- */
+// ADM swaps in its own etherwarp sound as the packet arrives; for a warp the camera already played, drop it first.
 @Mixin(targets = "com.adm.features.impl.render.Etherwarp$1", remap = false)
 public abstract class EtherSoundCoreMixin {
     @Inject(method = "invoke(Lnet/minecraft/network/protocol/game/ClientboundSoundPacket;Lcom/adm/events/PacketEvent$Receive;)V",

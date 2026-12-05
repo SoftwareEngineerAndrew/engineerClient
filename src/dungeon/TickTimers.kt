@@ -50,17 +50,10 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.boss.wither.WitherBoss
 import java.util.Locale
 
-/**
- * Timers through a run, all counted in server ticks so lag doesn't run them down.
- *
- *  - ADM's phase timers (Maxor, Storm, Term Start, Goldor): time since each phase's first line, alone or in one shared HUD.
- *  - Clear Countdown: from the Watcher's first line, 50 s of camp and 4 s of portal; set to 4 s at "You may pass".
- *  - Maxor Move: 85 ticks after his first line (80-87 seen). Crystal Spawn: 40 ticks after a laser hit.
- *  - Purple Pad: pads are read on the 20-tick checks' eve and a read 41 or 61 ticks before a check crushes on it; Storm is in
- *    Purple's zone for the first check from lightning line + 109, so those two reads.
- *  - Giga Lightning: the title countdown steps every 25 ticks and the strike lands about 20 after its 1, so each number resyncs it.
- *  - Necron DPS: he can first be damaged 89 ticks after his first line; none of his lines marks it.
- */
+// All counted in server ticks so lag doesn't run them down.
+// Maxor moves 85 ticks after his first line (80-87 seen); crystals spawn 40 after a laser hit.
+// Purple pad reads are 41 or 61 ticks before a 20-tick crush check; Storm is in Purple's zone from lightning + 109.
+// Giga countdown steps every 25 ticks and strikes ~20 after its 1. Necron is damageable 89 ticks after his first line.
 object TickTimers : Module(
     name = "Tick Timers",
     category = Category.BOSS,
@@ -201,7 +194,7 @@ object TickTimers : Module(
     /** The longest countdown seen starts at 6. */
     private const val GIGA_TOTAL = 5 * GIGA_STEP + GIGA_AFTER_ONE
     private const val PAD_TOTAL = 60
-    /** Maxor's health once his armour is off: a laser hit. Flickers within one stun are one hit. */
+    // Health past this is a laser hit; flickers within one stun are one hit.
     private const val DAMAGEABLE = 500f
     private const val HIT_DEBOUNCE = 30
     private const val STORM_SHOW = 40
@@ -221,12 +214,10 @@ object TickTimers : Module(
     private var stormHurt = false
 
     private val serverTicks get() = F7Boss.ticks
-    /** Server tick the Clear Countdown reaches 0 on; null when it isn't showing. */
     private var bossAt: Int? = null
     private var bloodSeen = false
     private var portalOpen = false
     private var portalUntil = 0
-    /** From the core opening until everyone is in it. */
     private var coreOpen = false
     private var exitCoreUntil = 0
     private var maxorMoveAt: Int? = null
@@ -243,7 +234,6 @@ object TickTimers : Module(
     private var gigaAt: Int? = null
     private var tacReturnAt: Int? = null
     @Volatile private var tacUsedAt = 0L
-    /** The section time last dinged for (TermInfo.sectionDoneAt). */
     private var dingedAt = 0L
     private var fireFreezeTime = -1
 
@@ -300,22 +290,20 @@ object TickTimers : Module(
         return (at - serverTicks).takeIf { it > 0 }
     }
 
-    /** Ticks left to [at] while it is up to [total] ahead; null once it has passed. */
     private fun left(at: Int?, total: Int): Int? {
         if (at == null) return null
         return (at - serverTicks).takeIf { it in 1..total }
     }
 
-    /** [left] for a time to act on: a ping early, so what you do then lands on it. */
+    // A ping early, so what you do then lands on it.
     private fun act(at: Int?, total: Int): Int? = left(at?.minus(ServerUtils.pingTicks), total)
 
-    /** The first crush check (every 20 ticks from the phase start) at or after [t]. */
+    // Crush checks run every 20 ticks from the phase start.
     private fun checkFrom(t: Int): Int? {
         val start = stormStart ?: return null
         return start + Math.ceilDiv(t - start, StormCrush.CHECK_PERIOD) * StormCrush.CHECK_PERIOD
     }
 
-    /** Purple's two reads, until it's pressed for one of them or he's crushed. */
     private fun purpleReads(): List<Int> {
         val light = lightningAt ?: return emptyList()
         if (crushes > 0 || stormDead) return emptyList()
@@ -325,7 +313,6 @@ object TickTimers : Module(
         return reads
     }
 
-    /** Ticks to the next of [reads] (0 on the read itself), or null once they're all past. */
     private fun padLeft(reads: List<Int>): Int? {
         if (!enabled) return null
         return reads.firstOrNull { it >= serverTicks }?.let { it - serverTicks }
@@ -339,7 +326,7 @@ object TickTimers : Module(
 
     private fun time(ticks: Int): String = tickSeconds(ticks.toDouble())
 
-    // The editor's example is drawn as the live one, centred in the width of the longest time, so both sit in the same box.
+    // Centred in the longest time's width, so the editor example and the live one sit in the same box.
     private fun GuiGraphicsExtractor.timer(left: Int, total: Int): Pair<Int, Int> {
         val s = colour(left, total) + time(left)
         val box = maxOf(mc.font.width(time(total)), mc.font.width(s))
@@ -396,7 +383,6 @@ object TickTimers : Module(
         }
     }
 
-    /** Maxor's armour coming off (his health jumping past [DAMAGEABLE]): a laser hit. Client thread. */
     private fun watchMaxor() {
         if (!inMaxor) return
         val level = mc.level ?: return
@@ -417,7 +403,7 @@ object TickTimers : Module(
         playSoundAtPlayer(SoundEvents.NOTE_BLOCK_BELL.value(), 1f, 1.5f)
     }
 
-    /** Everyone alive in the core, others where the server last put them; a ghost can be anywhere, so the dead count as in. */
+    // A ghost can be anywhere, so the dead count as in.
     private fun watchCore() {
         if (!coreOpen) return
         val level = mc.level ?: return
@@ -435,7 +421,6 @@ object TickTimers : Module(
 
     private fun inCore(x: Double, y: Double, z: Double) = F7Boss.inCore(x, y, z)
 
-    /** The P3 Sim stopped or a practice started: the phase timers and Fire Freeze as if no boss line had come. */
     fun stopAll() {
         phase = 0; maxorTicks = 0; stormTicks = 0; stormDead = false; goldorTicks = 0
         termStartLeft = TERM_START_TICKS; stormHurt = false

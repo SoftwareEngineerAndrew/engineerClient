@@ -11,10 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Legit Zpew: while teleports are on their way, the camera starts from the last one's landing (eye height), not the
- * player. Swapped in where the game places the camera, so third person still pulls back (and mirrors) from there.
- */
+// Swapped in where the game places the camera, so third person still pulls back from there.
 @Mixin(Camera.class)
 public abstract class ZpewCameraMixin {
 

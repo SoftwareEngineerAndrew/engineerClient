@@ -134,7 +134,6 @@ object StreamerText {
         return out
     }
 
-    /** Whether [text] reads differently once rewritten, without building its string when it can't. */
     @JvmStatic
     fun changes(text: FormattedText): Boolean {
         if (!active) return false

@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * P3 Sim: the player's rotation as a use_item arrives, before handleUseItem snaps it to the packet's: the last
- * movement packet's rotation, which Hypixel aims the Jerry-chine with. Only the sim's server records it
- * ({@link Fight#noteUseItem}); the netty-thread pass of this method is ignored there.
- */
+// The rotation before handleUseItem snaps it to the packet's: Hypixel aims the Jerry-chine with the last movement packet's.
 @Mixin(ServerGamePacketListenerImpl.class)
 public class UseItemRotSimMixin {
     @Shadow public ServerPlayer player;

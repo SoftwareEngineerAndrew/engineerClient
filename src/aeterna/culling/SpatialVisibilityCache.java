@@ -39,10 +39,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Coarse {@code 16x16x16} spatial visibility & culling cache and per-frame dynamic overlay queue
- * (live nametags & cached shadows for retained entities and invisible hologram ArmorStands).
- */
 public final class SpatialVisibilityCache {
    public static final int DECISION_FALLBACK = -1;
    public static final int DECISION_SKIP_VANILLA = 0;
@@ -295,11 +291,6 @@ public final class SpatialVisibilityCache {
       }
    }
 
-   /**
-    * Fast per-entity visibility check executed right before {@code LevelExtractor.isEntityVisible}.
-    * Returns {@link #DECISION_SKIP_VANILLA} when the entity is culled by its coarse cell or owned by
-    * GPU/Hologram residency for this frame, or {@link #DECISION_FALLBACK} to run vanilla.
-    */
    public static int tryFastVisibility(Entity entity, Frustum frustum, double cx, double cy, double cz) {
       if (!Aeterna.enabled || StateVerifier.active || !(entity instanceof CacheHolder holder)) {
          return DECISION_FALLBACK;
@@ -504,10 +495,6 @@ public final class SpatialVisibilityCache {
       return DECISION_FALLBACK;
    }
 
-   /**
-    * Evaluates whether a cached body line-of-sight result is still valid based on elapsed ticks,
-    * world block geometry epoch, and entity/camera displacement.
-    */
    public static boolean isBodyLosStillValid(
       long lastTick,
       long currentTick,
@@ -533,9 +520,6 @@ public final class SpatialVisibilityCache {
       );
    }
 
-   /**
-    * Displacement-aware wall-occlusion check with odd/even tick staggering for moving entities.
-    */
    public static boolean isBodyLosStillValid(
       long lastTick,
       long currentTick,
@@ -562,11 +546,7 @@ public final class SpatialVisibilityCache {
       );
    }
 
-   /**
-    * Displacement-aware wall-occlusion check with odd/even tick staggering for visible entities
-    * and immediate next-tick / 0.5-block re-checks for occluded entities so corner-peeking mobs
-    * reveal without 100-150 ms delay.
-    */
+   // Occluded entities recheck next tick or after 0.5 blocks so corner-peeking mobs don't show 100-150 ms late.
    public static boolean isBodyLosStillValid(
       long lastTick,
       long currentTick,
@@ -628,9 +608,6 @@ public final class SpatialVisibilityCache {
       return false;
    }
 
-   /**
-    * Displacement-aware wall-occlusion check using Sodium's box test and Aeterna's DDA raycaster.
-    */
    private static boolean isOccludedByWall(Entity entity, CacheHolder holder, @Nullable EntityResident resident) {
       if (frameLevel == null) {
          return false;
@@ -777,8 +754,7 @@ public final class SpatialVisibilityCache {
                   HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick, now);
                }
             }
-            // Preserve cross-mod EntityRenderer.shouldRender hooks (e.g., Hide 0 HP Name Tags,
-            // Hide Dying Armor Stands, Hide Mob Dialogue, Hide Damage Numbers) on HOLOGRAM_ONLY stands.
+            // Keeps other mods' shouldRender hooks (hidden nametags, armor stands, damage numbers) on HOLOGRAM_ONLY stands.
             if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick)) {
                @SuppressWarnings("unchecked")
                boolean allow = ((EntityRenderer<Entity, ?>)renderer).shouldRender(entity, frustum, cx, cy, cz, partialTick);
@@ -883,8 +859,7 @@ public final class SpatialVisibilityCache {
       if (mc.getEntityRenderDispatcher().crosshairPickEntity == entity || mc.getCameraEntity() == entity) {
          return false;
       }
-      // Equipment changes are invalidated directly in ClientPacketListenerMixin.handleSetEquipment,
-      // and synched flags/customName in SynchedEntityDataMixin; only recheck fast flags per frame.
+      // Equipment, flags and names are invalidated by their packet mixins; only fast flags are rechecked per frame.
       if (!HologramFastPath.isEligibleFlags(stand, true)) {
          return false;
       }
@@ -1078,9 +1053,6 @@ public final class SpatialVisibilityCache {
       return spectatorOutlines && entity.getType() == EntityTypes.PLAYER;
    }
 
-   /**
-    * Emits live nametags and cached shadows for visible retained/hologram entities inside {@code LevelRenderer.submitEntities}.
-    */
    public static void submitRetainedDynamicParts(PoseStack poseStack, CameraRenderState camera, SubmitNodeCollector collector) {
       if (!Aeterna.enabled || VISIBLE_DYNAMIC_PARTS.isEmpty()) {
          return;

@@ -9,9 +9,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Timer
 import kotlin.concurrent.timerTask
 
-// One file per game session under logs/engineerclient, for bug reports. Lines are
-// "HH:mm:ss.SSS<TAB>TAG<TAB>text": SESSION (version, player), MARK (/adm log mark notes),
-// CHAT-HIDE (lines Chat Hider hid, when Visibility logs them), TPMAZE (teleport maze).
+// One file per game session under logs/engineerclient, for bug reports.
 object EcLog {
 
     private const val KEEP = 15
@@ -24,7 +22,6 @@ object EcLog {
     var path: Path? = null
         private set
 
-    /** Open a fresh session file under [gameDir]/logs/engineerclient, keeping only the last [KEEP]. */
     @Synchronized
     fun open(gameDir: Path, header: List<String>) {
         close()

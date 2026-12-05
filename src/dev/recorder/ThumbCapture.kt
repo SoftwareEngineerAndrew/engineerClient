@@ -19,49 +19,29 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 
-/**
- * Frame thumbnails (opt-in, off by default): a small JPEG of the whole screen a few times a second,
- * plus one right after each screen opens and each title appears.
- *
- * Everything else the recorder keeps is what the game was told or did; this is the only record of
- * what other mods drew (HUDs, waypoints, ESP boxes, custom terminal GUIs). The frame is what you
- * saw, private chat included, and a picture cannot be redacted - the setting says so. While you
- * type (chat, a sign, a book, a focused text field) and Typed Chat is off, no frame is taken: the
- * picture would show the text the rest of the recorder leaves out.
- *
- * Threads: [onFrameEnd] runs on the render thread at the end of every frame (RecThumbFrameMixin)
- * and only asks the GPU for an asynchronous copy of the finished main render target into a buffer;
- * the copy's callback (render thread, a frame or two later) only bulk-copies the pixels out (one
- * memcpy) and writes the `thumb` line. Flipping, channel order, scaling, JPEG encoding and the file
- * write happen on one daemon thread, into `<recording>/thumbs/partNNNN/<seq>.jpg`. It still costs
- * a little frame time (the copy, and the bulk read). Frames that cannot be taken (the GPU still busy
- * with earlier copies, the encoder behind, you typing) are counted and the count rides on the next
- * `thumb` line as "skipped", so nothing is left out without a trace.
- */
+// The only record of what other mods drew. A picture can't be redacted, so none is taken while you type with Typed Chat off.
+// The render thread only starts an async GPU copy and bulk-reads it back; scaling and JPEG encoding run on one daemon thread.
+// Frames that can't be taken are counted and reported on the next thumb line as skipped.
 object ThumbCapture {
 
-    /** Pushed by DungeonRecorder from its settings each tick. */
     @Volatile var on = false
     @Volatile var fps = 1.0
 
-    /** JPEG quality; at a quarter of the screen this keeps a frame around 15-40 KB. */
+    // At a quarter of the screen this keeps a frame around 15-40 KB.
     const val QUALITY = 0.75f
 
-    /** GPU copies that may be outstanding at once; more means the GPU is not keeping up. */
     private const val MAX_IN_FLIGHT = 3
-    /** A copy whose callback never came (lost device, resize mid-copy) stops blocking after this. */
+    // Lost device or resize mid-copy: stop waiting after this.
     private const val IN_FLIGHT_TIMEOUT_MS = 5_000L
-    /** Frames waiting for the encoder; full size (8 MB each at 1080p), so only a few. */
+    // Full-size frames (8 MB at 1080p), so only a few.
     private const val QUEUE_FRAMES = 4
 
-    /** Why the next capture is wanted, beyond the timer (screen, title); any thread. */
     private val requests: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private var lastNs = 0L
     private val inFlight = AtomicInteger()
     @Volatile private var inFlightSinceMs = 0L
 
-    /** Frames not taken since the last `thumb` line, by reason. */
     private val skippedGpu = AtomicInteger()
     private val skippedQueue = AtomicInteger()
     private val skippedTyping = AtomicInteger()
@@ -75,24 +55,18 @@ object ThumbCapture {
     private val pool = java.util.concurrent.ConcurrentLinkedQueue<IntArray>()
     @Volatile private var encoder: Thread? = null
 
-    /** Title and subtitle packets ask for a frame once they are on screen. */
     fun install() {
         onReceive<ClientboundSetTitleTextPacket>(priority = Int.MIN_VALUE) { request("title") }
         onReceive<ClientboundSetSubtitleTextPacket>(priority = Int.MIN_VALUE) { request("subtitle") }
         EventBus.subscribe(this)
     }
 
-    /**
-     * Asks for a thumbnail of the next finished frame (any thread; ScreenCapture calls it with "screen" when a screen opens).
-     * The frame being drawn when this is called may predate the change, so it is served at the end
-     * of the next whole frame, which always shows it.
-     */
+    // Served at the end of the next whole frame: the one being drawn may predate the change.
     fun request(why: String) {
         if (!on || !Rec.active) return
         requests += why
     }
 
-    /** End of a whole frame, render thread (RecThumbFrameMixin). */
     fun onFrameEnd() {
         if (!on) { if (requests.isNotEmpty()) requests.clear(); pool.clear(); return }
         if (!Rec.active) { pool.clear(); return }
@@ -148,10 +122,6 @@ object ThumbCapture {
         }
     }
 
-    /**
-     * The GPU copy is back (render thread): one bulk copy of the pixels (ABGR, bottom row first) out
-     * of the buffer, the buffer closed, the line written; everything per-pixel is the encoder's.
-     */
     private fun delivered(buf: GpuBuffer, session: RecorderSession, seq: Long, env: String, ms: Long,
                           rel: String, why: String, fw: Int, fh: Int, ow: Int, oh: Int) {
         inFlight.updateAndGet { if (it > 0) it - 1 else 0 }
@@ -217,12 +187,8 @@ object ThumbCapture {
         }
     }
 
-    /**
-     * Writes into the session's directory as it is now: it is renamed once when the recording is
-     * confirmed, so a write that lands mid-rename is retried at the new path. The recording's own
-     * directory is never created here; when it is gone (an abandoned recording) the frame goes too,
-     * and a frame that lands while an abandoned recording is being deleted is deleted with it.
-     */
+    // The directory is renamed once the recording is confirmed, so a write mid-rename retries at the new path.
+    // The recording's own directory is never created here: if it's gone, the frame goes too.
     private fun write(job: Job, bytes: ByteArray) {
         for (attempt in 0 until 20) {
             if (job.session.isAbandoned) return
@@ -242,7 +208,6 @@ object ThumbCapture {
         throw java.io.IOException("recording directory unavailable: ${job.session.dir}")
     }
 
-    /** Writes [rel] under [dir], creating only the folders below [dir]: a missing [dir] fails with NoSuchFileException. */
     internal fun writeInto(dir: Path, rel: String, bytes: ByteArray) {
         val f = dir.resolve(rel)
         var p = dir
@@ -254,16 +219,10 @@ object ThumbCapture {
     }
 }
 
-/** The pure parts of [ThumbCapture]: sizes, scaling and encoding. */
 object ThumbMath {
 
-    /** Thumbnails are a quarter of the screen each way. */
     const val SCALE = 4
 
-    /**
-     * A GPU readback ([w] x [h], ABGR as ints, bottom row first) turned in place into ARGB with the
-     * top row first, opaque (what [downscale] and [jpeg] take); returns [abgr].
-     */
     fun fromGl(abgr: IntArray, w: Int, h: Int): IntArray {
         for (y in 0 until (h + 1) / 2) {
             val top = y * w
@@ -277,16 +236,12 @@ object ThumbMath {
         return abgr
     }
 
-    // ABGR -> ARGB: swap the red and blue bytes.
     private fun argb(p: Int): Int = 0xFF000000.toInt() or ((p and 0xFF) shl 16) or (p and 0xFF00) or ((p ushr 16) and 0xFF)
 
-    /** The thumbnail's size for a [w] x [h] frame. */
     fun outSize(w: Int, h: Int): Pair<Int, Int> = maxOf(1, w / SCALE) to maxOf(1, h / SCALE)
 
-    /** `thumbs/part0001/123.jpg`, relative to the recording directory. */
     fun relPath(part: Int, seq: Long): String = "thumbs/part%04d/%d.jpg".format(part, seq)
 
-    /** Box-averages ARGB [src] ([w] x [h]) to [ow] x [oh]; returns [src] itself when the sizes match. */
     fun downscale(src: IntArray, w: Int, h: Int, ow: Int, oh: Int): IntArray {
         if (w == ow && h == oh) return src
         val out = IntArray(ow * oh)
@@ -311,7 +266,6 @@ object ThumbMath {
         return out
     }
 
-    /** A baseline JPEG of ARGB [px] (alpha ignored: the frame is opaque on screen). */
     fun jpeg(px: IntArray, w: Int, h: Int, quality: Float): ByteArray {
         val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         img.setRGB(0, 0, w, h, px, 0, w)

@@ -157,10 +157,6 @@ public final class Aeterna {
          );
    }
 
-   /**
-    * Clears all world-, entity-, GUI-, and GPU-resident caches on disconnect, server/world swap,
-    * resource-pack reload, or mod toggle-off so stale residents never leak across levels.
-    */
    public static void clearAllCaches() {
       RenderStateCache.invalidateAll();
       TextLayoutCache.clear();

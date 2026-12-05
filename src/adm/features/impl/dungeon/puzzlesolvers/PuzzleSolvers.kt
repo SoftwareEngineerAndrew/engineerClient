@@ -120,7 +120,6 @@ object PuzzleSolvers : Module(
 
     private val blockedSound = createSoundSettings("Blocked Input Sound", "entity.villager.no") { true }
 
-    /** Plays the blocked input sound: every block in the puzzle solvers calls this. */
     fun blocked() = playSoundSettings(blockedSound())
 
     private enum class DraftMode(private val label: String) { PROMPT("Prompt"), AUTO("Auto"); override fun toString() = label }
@@ -131,13 +130,11 @@ object PuzzleSolvers : Module(
 
     private const val DRAFT_COMMAND = "gfs architect's first draft 1"
 
-    /** Moves the settings named [names] to the end, in that order. */
     fun moveToEnd(names: List<String>) {
         val moved = names.mapNotNull { n -> settings.remove(n)?.let { n to it } }
         for ((n, s) in moved) settings[n] = s
     }
 
-    /** Registers what [add] adds straight after the setting named [after]. */
     fun insertSettings(after: String, add: () -> Unit) {
         val before = settings.keys.toSet()
         add()

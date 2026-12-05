@@ -20,15 +20,8 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 
-/**
- * The Simon Says solver behind Devices' Simon Says ([com.engineerclient.devices.DevSimonSays]): it draws, blocks and announces
- * from the answer worked out here by [SimonSaysSolver].
- *
- * Fixes over ADM's: a re-skip after a fail (ADM keeps the stray light, as it only looks for one
- * after a world load - the start button never shows as pressed), a 2-light skip (ADM reverses
- * it), a flash before the show, a lagging last light, lights counted as they come on, and a skip
- * whose last round is still showing when the buttons come back (triple skips, delayed shows).
- */
+// Fixes over ADM's: re-skip after a fail, 2-light skips, a flash before the show, a lagging last light, lights
+// counted as they come on, and a skip whose last round still shows when the buttons come back.
 object SimonSaysTracker {
 
     @JvmStatic
@@ -36,18 +29,13 @@ object SimonSaysTracker {
 
     private val solver = SimonSaysSolver<BlockPos>()
 
-    /** The round showing or being put in, as its lights so far (0 between rounds), and how many of it are pressed: how far it has got. */
     val shownRound: Int get() = solver.answer.size
     val pressedInRound: Int get() = solver.next
     @Volatile private var tick = 0L
-    /**
-     * Each lamp as its packets left it, in the order they arrived. The world can't say what a lamp was before a
-     * packet: since 26.x packets are applied from their own queue (PacketProcessor), apart from the tasks this
-     * handler queues, so by the time the handler runs the packet may already be in the world (every lighting would
-     * look like a re-send, and nothing would ever be drawn).
-     */
+    // Since 26.x packets are applied from their own queue, so the world may already hold the new state when the handler
+    // runs: a lamp's previous state can only come from the packets.
     private val lampLit = java.util.concurrent.ConcurrentHashMap<BlockPos, Boolean>()
-    /** The server tick each button's last packet arrived in (its block event comes when the packet is applied). */
+    // Its block event comes when the packet is applied.
     private val buttonTick = java.util.concurrent.ConcurrentHashMap<BlockPos, Long>()
 
     private val GRID = (120..123).flatMap { y -> (92..95).map { z -> BlockPos(110, y, z) } }
@@ -55,10 +43,8 @@ object SimonSaysTracker {
     fun install() {
         on<TickEvent.Server> { tick++ }
         on<LevelEvent.Load> { reset() }
-        // Lamps come from their block packets, re-sends included: a lamp sent lit while lit (cleared and
-        // relit in one tick) is how a skip's chain starts show, and ADM's BlockUpdateEvent skips it as no
-        // change. Stamped with the server tick on arrival, and what the lamp was taken from the packets before
-        // it (in arrival order), then handled on the client thread.
+        // Re-sends count: a lamp sent lit while lit (cleared and relit in one tick) starts a skip's chain, and ADM's
+        // BlockUpdateEvent skips it as no change.
         onReceive<ClientboundBlockUpdatePacket> { lampPacket(this) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { lampPacket(this) }
         on<TickEvent.End> {
@@ -96,7 +82,6 @@ object SimonSaysTracker {
 
     private fun onDevice(pos: BlockPos) = (pos.x == 110 || pos.x == 111) && pos.y in 120..123 && pos.z in 92..95
 
-    /** The boxes, Block Wrong Clicks and announcements read these. */
     private fun sync() {
         DevSimonSays.clickInOrder.clear(); DevSimonSays.clickInOrder.addAll(solver.answer)
         DevSimonSays.clickNeeded = solver.next

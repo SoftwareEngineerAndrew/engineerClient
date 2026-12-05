@@ -5,10 +5,6 @@ import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/**
- * What the HUD is showing right now (title, subtitle, action bar and their timers), for the Dungeon
- * Recorder's keyframes (HudCapture). The changes themselves come from GuiTitleTapMixin.
- */
 @Mixin(Hud.class)
 public interface RecGuiAccessor {
 

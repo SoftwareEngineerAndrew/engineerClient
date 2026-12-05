@@ -7,19 +7,8 @@ import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
-/**
- * Research probes for All Data (undonecoffee.com/alldata): things measured across many runs that the replay
- * itself doesn't need. Kept apart from the rest of ADR so they can go without touching it: delete this file
- * and the one line in RunRecorder that calls it.
- *
- * Puzzle rooms whose layout varies run to run (Boulder's boxes, Water Board's pattern and gates): every block of
- * the room once, as soon as ADM has named it and its chunks are here - before anyone has touched it, as a
- * rule. Which layouts come up and how often, and whether any is missing from the hand-captured sets.
- *
- * {"k":"probe","t":t,"what":"room","name":name,"at":[x0,y0,z0],"size":[w,h,d],"pal":[state, ...],
- *  "rle":[palette index, run, ...]} - blocks in y, then z, then x order from the room's north-west bottom
- *  corner (world coordinates, not turned to the room's frame). About 1-2 KB a room once compressed.
- */
+// Research probes the replay doesn't need, kept apart so they can go with this file and one line in RunRecorder.
+// Varying puzzle rooms are dumped once, as soon as ADM names them and their chunks are loaded.
 class Probes(private val emit: (() -> String) -> Unit) {
 
     private val done = HashSet<String>()
@@ -40,7 +29,6 @@ class Probes(private val emit: (() -> String) -> Unit) {
         }
     }
 
-    /** The room's blocks as they are now: its chunk sections copied, to be read on the writer thread. */
     private fun copy(level: ClientLevel, x0: Int, z0: Int): (Int, Int, Int) -> BlockState {
         val cx0 = x0 shr 4; val cz0 = z0 shr 4; val sy0 = Y0 shr 4
         val sections = Array(((x0 + SIDE - 1) shr 4) - cx0 + 1) { cx ->
@@ -76,7 +64,7 @@ class Probes(private val emit: (() -> String) -> Unit) {
     private companion object {
         val ROOMS = setOf("Boulder", "Water Board")
         const val SIDE = 31
-        /** y 50-99: Water Board's whole height (its board goes below the floor); Boulder sits in y 63-69. */
+        // Water Board's board goes below the floor; Boulder sits in y 63-69.
         const val Y0 = 50
         const val H = 50
     }

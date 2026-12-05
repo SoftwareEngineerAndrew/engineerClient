@@ -168,7 +168,7 @@ object SearchBar : Module(
         private val number = Regex("^-?\\d+(\\.\\d+)?[bmk]?", RegexOption.IGNORE_CASE)
         private val operator = Regex("^[()+\\-*/^x]")
 
-        /** [text] worked out when it is a sum, not a bare number (a search for "5" still searches). */
+        // Only when it's a sum: a search for "5" still searches.
         fun calculation(text: String): Double = if ((tokens(text)?.size ?: 0) > 1) parse(text) else Double.NaN
 
         fun parse(text: String): Double {

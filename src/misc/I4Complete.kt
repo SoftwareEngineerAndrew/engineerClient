@@ -14,20 +14,8 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 
-/**
- * A title the moment your 4th device (i4, the S4 target) is done - only while you stand on its plate, (63, 127, 35).
- * Part of Random Stuff, always on while it is. Works on Hypixel and in P3 Sim. Two signals; the first one wins:
- *
- *  - Chat: "<you> completed a device! (n/7)". Hypixel sends it in the tick of the last hit.
- *  - Device tag: the device's stand turning "Active" (Hypixel renames its stands on a 20-tick grid, so up to a
- *    second later).
- *
- * No guess from the board going dark: the next emerald takes 1-10 server ticks after a count, with one tick of slack
- * against when the client sees each tick, so that deadline fired the title before the device was done; the chat
- * comes in the tick of the last hit anyway.
- *
- * And the same for Simon Says: a title on your own device line while you're within 5 blocks of it.
- */
+// Chat comes in the tick of the last hit; the stand's "Active" rename is on a 20-tick grid, so up to a second later.
+// No guess from the board going dark: the next emerald takes 1-10 ticks, so that fired before the device was done.
 object I4Complete {
     private const val TITLE = "§a§li4 Complete!"
     private const val SS_TITLE = "§a§lSS Complete!"
@@ -48,7 +36,6 @@ object I4Complete {
 
     private fun inP3() = RandomStuff.enabled && DungeonUtils.getF7Phase() == M7Phases.P3
 
-    /** You stand on the plate: your box over its block, feet on it. */
     internal fun onPlate(): Boolean {
         val b = mc.player?.boundingBox ?: return false
         return b.maxX > PLATE.x && b.minX < PLATE.x + 1 && b.maxZ > PLATE.z && b.minZ < PLATE.z + 1 && b.minY >= PLATE.y - 0.01 && b.minY < PLATE.y + 0.25
@@ -60,7 +47,6 @@ object I4Complete {
         mc.execute { alert(TITLE, true) }
     }
 
-    /** Your own device line while you're at Simon Says (S1). */
     private fun ssDone() {
         if (ssShown || !inP3()) return
         val p = mc.player ?: return

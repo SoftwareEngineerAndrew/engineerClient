@@ -17,7 +17,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 
-/** What's left in P3: waypoints on inactive terminals, devices and levers, and each section's count. */
 object TermStatus {
     enum class Show(private val label: String, val terminals: Boolean, val devices: Boolean, val levers: Boolean) {
         All("All", true, true, true),

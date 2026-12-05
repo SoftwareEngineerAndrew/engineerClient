@@ -29,10 +29,9 @@ class WebSocketConnection {
 
     val connected get() = _webSocket.get() != null
 
-    /** ADM's party link: takes a message first; true when it has it, and sends it through [sendSocket] itself if needed. */
+    // Returns true when it took the message.
     var bridge: ((String) -> Boolean)? = null
 
-    /** A message that came over ADM's party link, handled as if the socket had brought it. */
     fun receive(message: String) = onMessageFunc(message)
 
     fun send(message: String): Boolean {

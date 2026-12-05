@@ -124,7 +124,7 @@ object MelodyMessage : Module(
         }
     }
 
-    /** A teammate's percent from party chat: their row, unless the link or the socket already gives one. */
+    // Ignored when the link or the socket already gives this teammate's row.
     fun chatProgress(name: String, percent: Int) {
         val have = melodies[name]
         if (have != null && !have.chat) return
@@ -135,7 +135,6 @@ object MelodyMessage : Module(
         } else if ((have.clay ?: 1) < clay) have.clay = clay
     }
 
-    /** Teammates' melody from the link or Odin's socket, not party chat: how far through its four rows. */
     fun socketProgress(): Map<String, Double> {
         val self = mc.user.name
         val out = HashMap<String, Double>()
@@ -146,10 +145,8 @@ object MelodyMessage : Module(
         return out
     }
 
-    /** Teammates on melody by the link or Odin's socket. */
     fun socketMelody(): Set<String> = socketNames
 
-    /** Takes out [name]'s chat row, or every chat row. */
     fun chatDone(name: String? = null) {
         melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }
     }
@@ -238,7 +235,6 @@ object MelodyMessage : Module(
     private data class UpdateMessage(val username: String, val type: Int, val slot: Int)
 
     private data class MelodyData(var purple: Int?, var pane: Int?, var clay: Int?, val dungeonClass: DungeonClass) {
-        /** Only the clay is known, from party chat. */
         var chat = false
         var captionKey = -1
         var captionName: String? = null

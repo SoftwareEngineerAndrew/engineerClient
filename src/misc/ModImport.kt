@@ -10,10 +10,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonPrimitive
 import java.io.File
 
-/**
- * Once after a fresh install, turns on what the player had on in Odin, Devonian and Blade Addons and takes Odin's keybinds
- * for it, from the copies [com.engineerclient.ModTakeover] kept. A launch that stops before this leaves it for the next one.
- */
+// A launch that stops before this leaves it for the next one.
 object ModImport {
     private val gson = Gson()
 

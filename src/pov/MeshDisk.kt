@@ -14,15 +14,10 @@ import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/**
- * What Pose POV keeps on disk across game restarts: room and arena bundles ([MeshBundles], away from the block atlas, so the
- * same for every pack and every player on this game version) and the arena's worked-out visibility.
- *
- * One append-only file of entries: key (UTF), a count (int), byte length (int), the bytes. Its index is read once in the
- * background; entries are read on demand. Writes go through one background thread and are indexed once written.
- */
+// Bundles are kept away from the block atlas, so they're the same for every pack and player on this game version.
+// One append-only file: key (UTF), count (int), byte length (int), bytes.
 object MeshDisk {
-    /** Bumped whenever what an entry holds changes, so old files are never read. */
+    // Bumped whenever an entry's content changes, so old files are never read.
     private const val FORMAT = 4
 
     class Entry(val offset: Long, val count: Int, val length: Int)
@@ -36,7 +31,7 @@ object MeshDisk {
     private var atlasSeen: String? = null
     private var checkedAt = 0L
 
-    /** Where a few common textures sit in the block atlas: any change to the atlas moves them. */
+    // Any atlas change moves these.
     private fun atlasPrint(): String {
         val models = Minecraft.getInstance().modelManager.blockStateModelSet
         val sb = StringBuilder()
@@ -47,10 +42,7 @@ object MeshDisk {
         return sb.toString()
     }
 
-    /**
-     * Opens the file the first time, and looks for an atlas change (a pack reload): true when the atlas is a different one from
-     * before, meaning what's in memory points at the wrong textures.
-     */
+    // True when the atlas changed (a pack reload): what's in memory points at the wrong textures.
     fun check(): Boolean {
         // Packs only change on a reload: a look a second is plenty.
         val now = System.currentTimeMillis()
@@ -102,10 +94,7 @@ object MeshDisk {
 
     fun has(key: String) = index.containsKey(key)
 
-    /**
-     * The entry: null when it isn't on disk, otherwise its count and bytes (empty for an empty one). Any thread. Tried again
-     * once when [compact] swapped the file under it (the old reader is closed then).
-     */
+    // Tried again once when compact() swapped the file under it.
     fun read(key: String): Pair<Int, ByteArray>? {
         repeat(2) {
             val e = index[key] ?: return null
@@ -117,11 +106,8 @@ object MeshDisk {
         return null
     }
 
-    /**
-     * The file without other versions' bundles (keys under "b/" not starting with [live]), once those are over a quarter of
-     * it: the file is append-only, so every new room pack or bundle format otherwise left the last one's 120 MB in it.
-     * On the writer thread, so no write lands in between.
-     */
+    // The file is append-only, so each new room pack or bundle format otherwise left the last one's 120 MB in it.
+    // On the writer thread, so no write lands in between.
     fun compact(live: String) {
         writer.execute {
             val path = file ?: return@execute
@@ -159,7 +145,7 @@ object MeshDisk {
         }
     }
 
-    /** Keeps an entry, once (a key already kept stays as it is). [bytes] must not change after. */
+    // [bytes] must not change after.
     fun write(key: String, count: Int, bytes: ByteArray) {
         val path = file ?: return
         writer.execute {

@@ -7,9 +7,6 @@ import net.irisshaders.iris.api.v0.IrisApi
 import net.irisshaders.iris.api.v0.IrisProgram
 import net.minecraft.client.renderer.rendertype.RenderType
 
-/**
- * Created by @j10a1n15
- */
 interface IrisCompatability {
     fun registerPipeline(pipeline: RenderPipeline, shaderType: IrisShaderType) {}
     fun registerRenderType(pipeline: RenderType, shaderType: IrisShaderType) {

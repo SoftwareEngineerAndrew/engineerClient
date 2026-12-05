@@ -8,22 +8,7 @@ import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.world.scores.PlayerScoreEntry
 import net.minecraft.world.scores.PlayerTeam
 
-/**
- * What Hypixel shows on the HUD: the tab list, the sidebar, boss bars, titles and the action bar. Text is
- * kept with its § colour codes, as the game draws it. Only changes are written:
- *
- *  - {"k":"tab","t":t,"n":rows?,"d":[[row, text], ...]}: the tab list's rows (top to bottom, then the
- *    next column, as the game orders them), only the rows that changed that tick; "n" when the row
- *    count changes. Hypixel rewrites it about once a second.
- *  - {"k":"sb","t":t,"title":text?,"n":lines?,"d":[[line, text], ...]}: the sidebar, line 0 at the top,
- *    the same way; "title" and "n" only when they change.
- *  - {"k":"bar","t":t,"i":bar,"m":name?,"p":progress?} a boss bar (numbered in the order they came)
- *    added or changed, progress to 3 decimals; {"k":"bar","t":t,"i":bar,"x":1} gone.
- *  - {"k":"title","t":t,"m":text} / {"k":"sub","t":t,"m":text}: a title or subtitle sent; an empty
- *    title when they're cleared.
- *  - {"k":"ab","t":t,"m":text}: the action bar, when its text changes (Hypixel resends it every few
- *    ticks).
- */
+// Only changes are written, text kept with its § codes. Hypixel rewrites the tab list about once a second and resends the action bar every few ticks.
 class HudCapture(private val emit: (String) -> Unit) {
 
     private val tabRows = ArrayList<String>()
@@ -59,7 +44,7 @@ class HudCapture(private val emit: (String) -> Unit) {
         for (i in 0 until limit) {
             val info = tabScratch[i]
             val comp = info.tabListDisplayName
-            // The same Component as last tick (the game keeps it until the server sends a new one): nothing to read.
+            // The game keeps the same Component until the server sends a new one.
             if (i < tabComps.size && comp != null && comp === tabComps[i]) continue
             val text = if (comp != null) ADR.legacyText(comp) else ADR.legacyText(PlayerTeam.formatNameForTeam(info.team, Component.literal(info.profile.name())))
             if (i < tabComps.size) tabComps[i] = comp else tabComps.add(comp)
@@ -150,12 +135,12 @@ class HudCapture(private val emit: (String) -> Unit) {
     }
 
     private companion object {
-        /** The tab list's own order (PlayerTabOverlay's comparator). */
+        // PlayerTabOverlay's comparator.
         val ORDER: Comparator<PlayerInfo> = compareBy<PlayerInfo> { -it.tabListOrder }
             .thenBy { if (it.gameMode == GameType.SPECTATOR) 1 else 0 }
             .thenBy { it.team?.name ?: "" }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.profile.name() }
-        /** The sidebar's own order (Gui's): highest score first, then by name. */
+        // Gui's sidebar order.
         val SIDEBAR_ORDER: Comparator<PlayerScoreEntry> = compareByDescending<PlayerScoreEntry> { it.value() }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.owner() }
     }

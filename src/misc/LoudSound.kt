@@ -5,7 +5,7 @@ import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 
-/** A UI sound louder than Minecraft's cap of 1: played at 1, then [gain] times that after the cap. */
+// Minecraft caps volume at 1: play at 1, then raise to [gain] past the cap.
 class LoudSound(event: SoundEvent, pitch: Float, val gain: Float) : SimpleSoundInstance(
     event.location(), SoundSource.UI, 1f, pitch, SoundInstance.createUnseededRandom(),
     false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,

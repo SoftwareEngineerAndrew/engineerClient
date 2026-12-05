@@ -2,12 +2,7 @@ package io.github.aeterna;
 
 import java.util.Arrays;
 
-/**
- * Zero-allocation rolling frame-time tracker for average, 1% low, and 0.1% low FPS.
- *
- * <p>Uses fixed-size primitive ring buffers so {@link #recordFrame()} and {@link #updateIfDue()}
- * perform zero heap allocations. Threading: render thread only.
- */
+// Rolling frame times for average, 1% and 0.1% low; allocation-free, render thread only.
 public final class FrameStats {
    private static final int CAPACITY = 8192;
    private static final int MASK = CAPACITY - 1;

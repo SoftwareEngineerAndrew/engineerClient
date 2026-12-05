@@ -9,11 +9,7 @@ import com.engineerclient.EngineerClient.mc
 import com.engineerclient.p3sim.P3Sim
 import net.minecraft.world.entity.Entity
 
-/**
- * Plays a customizable sound on a click that will open an active P3 terminal and blocks repeat
- * clicks on that same terminal until the server opens it (or a safety timeout/refusal fires),
- * preventing high-ping spam from reopening the GUI multiple times.
- */
+// Blocks repeat clicks until the server opens the terminal, so high ping can't reopen the GUI.
 object TermOpenGuard {
     enum class ClickDecision { IGNORE, ALLOW_AND_LOCK, BLOCK }
 
@@ -41,7 +37,7 @@ object TermOpenGuard {
         return ClickDecision.ALLOW_AND_LOCK
     }
 
-    /** Returns true to cancel the click before any attack/interact/swing packet is sent. */
+    // Cancels before any attack, interact or swing packet is sent.
     @JvmStatic
     fun handleEntityClick(entity: Entity): Boolean {
         if (!Terminals.termOpenOn || P3Sim.localSim || mc.gui.screen() != null) return false

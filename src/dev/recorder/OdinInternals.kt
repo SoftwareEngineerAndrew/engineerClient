@@ -26,12 +26,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Cached reflective reads of Odin's private state. Odin keeps most of what its solvers and boss
- * trackers know in private fields of Kotlin objects (static fields on the object's class), so a
- * recorder that wants it has to reach in. Every lookup is by name and cached; a field that is not
- * there (another Odin version) throws [Unavailable] so the caller can say so once and carry on.
- */
+// Odin keeps solver and boss state in private fields, so this reaches in by name; a missing one throws [Unavailable].
 internal object Reflect {
 
     class Unavailable(val owner: String, val field: String) : RuntimeException("$owner.$field", null, false, false)
@@ -40,12 +35,10 @@ internal object Reflect {
     private val classes = ConcurrentHashMap<String, Any>()
     private val fields = ConcurrentHashMap<String, Any>()
 
-    /** The class, or null when it does not exist (cached either way). */
     fun cls(name: String): Class<*>? = classes.getOrPut(name) {
         runCatching { Class.forName(name, false, Reflect::class.java.classLoader) }.getOrNull() ?: NONE
     } as? Class<*>
 
-    /** The named field declared on [className] or a superclass, made accessible; throws [Unavailable]. */
     fun fieldOf(className: String, name: String): Field {
         val f = fields.getOrPut("$className#$name") {
             var k: Class<*>? = cls(className)
@@ -59,59 +52,35 @@ internal object Reflect {
         return f as? Field ?: throw Unavailable(className, name)
     }
 
-    /**
-     * The field's current value: a static field (a Kotlin object's property) directly, an instance
-     * field off the class's `INSTANCE`.
-     */
     fun field(className: String, name: String): Any? {
         val f = fieldOf(className, name)
         return if (Modifier.isStatic(f.modifiers)) f.get(null) else f.get(instance(className) ?: throw Unavailable(className, "INSTANCE"))
     }
 
-    /** An instance field of [obj] (for Odin's package-private data classes and enums). */
     fun field(obj: Any, name: String): Any? = fieldOf(obj.javaClass.name, name).get(obj)
 
-    /** A Kotlin object's singleton. */
     fun instance(className: String): Any? = runCatching { fieldOf(className, "INSTANCE").get(null) }.getOrNull()
 
-    /** Whether the Odin module [className] is on; null when it is not a module (or missing). */
     fun moduleEnabled(className: String): Boolean? = (instance(className) as? Module)?.let { runCatching { it.enabled }.getOrNull() }
 }
 
-/**
- * Odin's internal working state, for reference when building dungeon mods: what each puzzle solver has
- * worked out, the boss trackers (dragons, relics, Livid, the tick timers and terminal times), the
- * blood camp predictor, the P3 device helpers, Odin's splits, its map-sync websocket, the room
- * library and waypoints, the special-column guess, the end-of-run stats and Odin's own clocks.
- *
- * All of it is read on the game thread at the end of each tick and frozen into strings there; each
- * group is written as a line only when it changes. The values that tick on their own (Odin's tick
- * counters) are written with the rest but do not count as a change, and `odin.clocks` anchors them
- * at each world load and every minute instead, so they cost one line a minute rather than one a
- * tick. Read-only: nothing here calls into Odin except public getters known to be pure.
- *
- * Version-fragile by nature, so every read is guarded: a field that is gone is reported once per
- * recording (`{"k":"odin.priv","mod","unavailable"}`) and the rest of the group still written.
- */
+// Read at each tick end and written only on change. Odin's tick counters don't count as a change; odin.clocks
+// anchors them once a minute instead. Nothing here calls into Odin except getters known to be pure.
 object OdinInternals {
 
     private const val BOSS = "com.adm.features.impl.boss."
     private const val DUNGEON = "com.adm.features.impl.dungeon."
     private const val PUZZLE = "com.adm.features.impl.dungeon.puzzlesolvers."
 
-    /** One member of a group: its JSON name, whether it ticks on its own (left out of the change check), how to read it. */
     internal class M(val name: String, val ticking: Boolean = false, val read: () -> Any?)
 
-    /** A group written as one line: [kind], `"mod"` [mod], gated on the Odin module [module] being on (null: always). */
     internal class Probe(val kind: String, val mod: String, val module: String?, val members: List<M>)
 
-    /** A member read off a private static field of [cls]. */
     private fun f(cls: String, name: String, ticking: Boolean = false) = M(name, ticking) { Reflect.field(cls, name) }
 
     private fun fields(cls: String, vararg names: String) = names.map { f(cls, it) }
 
     private val probes: List<Probe> = listOf(
-        // ---- puzzle solvers (all run under the PuzzleSolvers module)
         Probe("odin.solver", "QuizSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "QuizSolver", "timer", "triviaAnswers", "triviaOptions")),
         Probe("odin.solver", "BlazeSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "BlazeSolver", "blazes", "inBlazeRoom")),
         Probe("odin.solver", "BoulderSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "BoulderSolver", "currentPositions")),
@@ -124,7 +93,6 @@ object OdinInternals {
             }
         })),
 
-        // ---- boss trackers
         Probe("odin.boss", "Boss", null, listOf(
             M("f7Phase") { DungeonUtils.getF7Phase() },
             M("dragons") { dragons() },
@@ -146,7 +114,7 @@ object OdinInternals {
         Probe("odin.priv", "SpiritBear", BOSS + "SpiritBear", fields(BOSS + "SpiritBear", "timer", "kills")),
         Probe("odin.priv", "TerracottaTimer", BOSS + "TerracottaTimer", fields(BOSS + "TerracottaTimer", "terracottaSpawning")),
 
-        // ---- blood camp: Odin's watcher and per-mob prediction state (EntityData is package-private)
+        // EntityData is package-private.
         Probe("odin.bloodcamp", "BloodCamp", DUNGEON + "BloodCamp", fields(DUNGEON + "BloodCamp", "currentWatcherEntity", "firstSpawns", "moveTimeSeconds", "startTime") +
             f(DUNGEON + "BloodCamp", "currentTickTime", ticking = true) + M("entityDataMap") {
                 (Reflect.field(DUNGEON + "BloodCamp", "entityDataMap") as? Map<*, *>)?.entries?.toList()?.map { (e, d) ->
@@ -156,7 +124,6 @@ object OdinInternals {
                 }
             }),
 
-        // ---- P3 device helpers
         Probe("odin.p3", "ArrowAlign", "com.engineerclient.devices.Devices", fields("com.engineerclient.devices.DevArrowAlign", "recentClickTimestamps", "clicksRemaining", "currentFrameRotations", "targetSolution")),
         Probe("odin.p3", "ArrowsDevice", "com.engineerclient.devices.Devices", fields("com.engineerclient.devices.DevArrows", "markedPositions", "targetPosition", "isDeviceComplete", "optimalAimPositions")),
         // Terminals' Status keeps this state; the line keeps the "InactiveWaypoints" name.
@@ -165,7 +132,7 @@ object OdinInternals {
         Probe("odin.p3", "SimonSays", "com.engineerclient.devices.Devices", fields("com.engineerclient.devices.DevSimonSays", "clickInOrder", "clickNeeded", "startClickCounter")),
         Probe("odin.p3", "BreakerDisplay", "com.engineerclient.dungeon.Dungeonbreaker", fields("com.engineerclient.dungeon.Dungeonbreaker", "charges", "maxCharges")),
 
-        // ---- map: the special column guess's inputs (colorGuessForUnknown is not known to be pure, so it is never called)
+        // colorGuessForUnknown isn't known to be pure, so it is never called.
         Probe("odin.special", "SpecialColumn", null, listOf(
             M("openedSpecialRooms") { SpecialColumn.openedSpecialRooms.toList().map { roomName(it) } },
             M("discoveredFullSpecialColumn") { SpecialColumn.discoveredFullSpecialColumn },
@@ -175,19 +142,15 @@ object OdinInternals {
         )),
         Probe("room.wp", "SecretClicked", DUNGEON + "SecretClicked", fields(DUNGEON + "SecretClicked", "clickedSecretsList")),
 
-        // ---- end-of-run stats Odin parsed after "> EXTRA STATS <" (written when they change, i.e. as they are parsed)
         Probe("odin.endstats", "ExtraStats", BOSS + "ExtraStats", fields(BOSS + "ExtraStats", "extraStats")),
     )
 
-    /** Each dragon's live state, from the public enum. */
     private fun dragons(): List<Map<String, Any?>> = WitherDragonsEnum.entries.map {
         linkedMapOf("name" to it.name, "state" to it.state, "timeToSpawn" to it.timeToSpawn, "timesSpawned" to it.timesSpawned,
             "uuid" to it.entityUUID, "sprayed" to it.isSprayed, "spawnedTime" to it.spawnedTime)
     }
 
     private fun roomName(r: DungeonRoom): String = runCatching { r.name }.getOrNull() ?: "?"
-
-    // ------------------------------------------------------------------ install and tick
 
     @Volatile private var sessionSeen: RecorderSession? = null
     private val unavailable = HashSet<String>()
@@ -197,7 +160,6 @@ object OdinInternals {
     private var lastPaul: Boolean? = null
     private val labels = HashMap<String, String>()
 
-    /** Whether to read at all: a session open and the module's Odin Internals setting on. */
     private val on: Boolean get() = Rec.active && runCatching { DungeonRecorder.odinInternals }.getOrDefault(false)
 
     fun install() {
@@ -244,12 +206,11 @@ object OdinInternals {
         if (Rec.changed("odin.priv:${p.kind}:${p.mod}", key)) Rec.emit(p.kind, body)
     }
 
-    /** A field this Odin does not have: said once per recording, then left out. */
     private fun missing(mod: String, field: String) {
         if (unavailable.add("$mod.$field")) Rec.emit("odin.priv", "\"mod\":${RecorderFiles.q(mod)},\"unavailable\":${RecorderFiles.q(field)}")
     }
 
-    /** Odin's split rows; the current row's live time is written but is not a change. */
+    // The current row's live time is written but isn't a change.
     private fun splits() {
         val rows = try { SplitsManager.currentRows().toList() } catch (t: Throwable) { missing("SplitsManager", "currentRows"); return }
         val all = rows.joinToString(",", "[", "]") { "[${RecorderFiles.q(it.name)},${it.time},${it.tickTime},${it.isCurrent}]" }
@@ -257,7 +218,6 @@ object OdinInternals {
         if (Rec.changed("odin.priv:splits", key)) Rec.emit("odin.splits", "\"rows\":$all,\"cols\":[\"name\",\"time\",\"tickTime\",\"current\"]")
     }
 
-    /** Each scanned room's waypoints with their clicked state, one line per room when it changes. */
     private fun roomWaypoints() {
         val rooms = try { DungeonScan.rooms.toList() } catch (t: Throwable) { return }
         for (r in rooms) {
@@ -283,7 +243,6 @@ object OdinInternals {
         }
     }
 
-    /** Who Odin thinks the watcher, the real Livid and each dragon are (by entity id), when that changes. */
     private fun labels() {
         fun label(key: String, eid: Int?, extra: String = "") {
             val v = "$eid$extra"
@@ -306,9 +265,7 @@ object OdinInternals {
         }
     }
 
-    // ------------------------------------------------------------------ map sync websocket and Paul
-
-    /** Wraps the sync socket's message handler (once; again if Odin replaces it), and writes connection and Paul flips. */
+    // Wrapped again if Odin replaces the handler.
     private fun sync() {
         val socket = try { DungeonMap.syncSocket } catch (t: Throwable) { missing("DungeonMap", "syncSocket"); return }
         try {
@@ -325,10 +282,7 @@ object OdinInternals {
         if (paul != null && paul != lastPaul) { lastPaul = paul; Rec.emit("odin.paul", "\"paul\":$paul") }
     }
 
-    /**
-     * Odin's handler, with every message recorded first. It runs on the websocket's thread, so it
-     * only queues the (immutable) string; Odin's own handler is called outside the guard, unchanged.
-     */
+    // Runs on the websocket's thread, so it only queues the string.
     private class SyncTap(val inner: Function1<String, Unit>?) : (String) -> Unit {
         override fun invoke(msg: String) {
             try {
@@ -338,7 +292,6 @@ object OdinInternals {
         }
     }
 
-    /** What Odin sends to the sync socket on these events: the room as its Gson writes it. */
     private fun syncOut(ev: String, room: DungeonRoom?, found: Int? = null) {
         val json = room?.let { runCatching { WebUtils.gson.toJson(it) }.getOrElse { t -> "!" + t } }
         val connected = runCatching { DungeonMap.syncSocket.connected }.getOrNull()
@@ -346,12 +299,6 @@ object OdinInternals {
             (found?.let { ",\"found\":$it" } ?: "") + ",\"room\":${room?.let { RecorderFiles.q(roomName(it)) } ?: "null"},\"msg\":${RecorderFiles.q(json)}")
     }
 
-    // ------------------------------------------------------------------ once per recording, and clocks
-
-    /**
-     * Which room library Odin is using: the SHA-1 and entry count of its bundled rooms.json, and how
-     * many room cores it has learned. The file is hashed off the game thread.
-     */
     private fun roomDb() {
         val cores = runCatching { DungeonScan.roomCores.size }.getOrNull()
         val session = Rec.session ?: return
@@ -365,7 +312,6 @@ object OdinInternals {
         }, "dc-recorder-roomdb").apply { isDaemon = true }.start()
     }
 
-    /** Odin's own tick counters side by side, so its tick-based numbers can be lined up with t and n. */
     private fun clocks() {
         fun r(read: () -> Any?): String = try { value(read()) } catch (t: Throwable) { "null" }
         Rec.emit("odin.clocks", "\"splits\":${r { Reflect.field("com.adm.utils.skyblock.SplitsManager", "tickCounter") }}" +
@@ -374,12 +320,8 @@ object OdinInternals {
             ",\"bloodCamp\":${r { Reflect.field(DUNGEON + "BloodCamp", "currentTickTime") }}")
     }
 
-    // ------------------------------------------------------------------ pure helpers
-
-    /** One member's frozen JSON; [ticking] members are written but not compared. */
     internal data class Part(val name: String, val json: String, val ticking: Boolean)
 
-    /** The line body (`"mod":..,name:json,...`) and the change key (the same without ticking members). */
     internal fun compose(mod: String, parts: List<Part>): Pair<String, String> {
         val body = StringBuilder(64).append("\"mod\":").append(RecorderFiles.q(mod))
         val key = StringBuilder(64)
@@ -390,11 +332,7 @@ object OdinInternals {
         return body.toString() to key.toString()
     }
 
-    /**
-     * [v] as JSON, frozen now. Entities become `{"eid":id}` (their position is the entity rows'
-     * business, and it would make every tick a change); collections are copied as they are walked;
-     * Kotlin pairs and triples are arrays; everything else goes through [PacketJson.write].
-     */
+    // Entities become {"eid":id}: their position would make every tick a change.
     internal fun value(v: Any?): String = StringBuilder().also { value(it, v, 0) }.toString()
 
     private fun value(sb: StringBuilder, v: Any?, depth: Int) {
@@ -427,7 +365,6 @@ object OdinInternals {
         try { value(sb, v, depth) } catch (t: Throwable) { sb.setLength(mark); PacketJson.error(sb, t) }
     }
 
-    /** A map key as a string: entity ids, `x,y,z` for block positions, enum names. */
     internal fun key(k: Any?): String = when (k) {
         null -> "null"
         is Entity -> k.id.toString()

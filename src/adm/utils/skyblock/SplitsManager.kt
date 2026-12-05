@@ -112,7 +112,6 @@ object SplitsManager {
 
     val showing get() = currentSplits.splits.isNotEmpty() && displayAllowed()
 
-    /** The run has started and not ended. */
     val counting: Boolean get() {
         val splits = currentSplits.splits
         return splits.isNotEmpty() && splits[0].time != 0L && splits[splits.size - 1].time == 0L
@@ -241,6 +240,5 @@ val dungeonSplits = listOf(
 private val PORTAL_ENTRY_REGEX = Regex("\\[BOSS] The Watcher: You have proven yourself\\. You may pass\\.")
 private val DUNGEON_CLEARED_REGEX = Regex("^\\s*☠ Defeated (.+) in 0?([\\dhms ]+?)\\s*(\\(NEW RECORD!\\))?$")
 
-// https://regex101.com/r/BXKhOI/1
 private val BLOOD_OPEN_REGEX = Regex("^\\[BOSS] The Watcher: (Congratulations, you made it through the Entrance\\.|Ah, you've finally arrived\\.|Ah, we meet again\\.\\.\\.|So you made it this far\\.\\.\\. interesting\\.|You've managed to scratch and claw your way here, eh\\?|I'm starting to get tired of seeing you around here\\.\\.\\.|Oh\\.\\. hello\\?|Things feel a little more roomy now, eh\\?)$|^The BLOOD DOOR has been opened!$")
 val MORT_REGEX = Regex("\\[NPC] Mort: Here, I found this map when I first entered the dungeon\\.|\\[NPC] Mort: Right-click the Orb for spells, and Left-click \\(or Drop\\) to use your Ultimate!")

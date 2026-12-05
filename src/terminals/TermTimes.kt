@@ -14,7 +14,6 @@ import net.minecraft.network.chat.Style
 import java.util.Locale
 import java.util.Optional
 
-/** Each terminal's time and PB, and P3's section splits. */
 object TermTimes {
     private val decimal = Regex("\\d+\\.\\d+")
     private val legacyPrefix = Regex("^(§.)+")
@@ -25,7 +24,6 @@ object TermTimes {
     private var phaseTimer = 0L
     private var lastSplit = ""
 
-    /** [message] with every decimal at 2 places while Two Decimals is on. */
     @JvmStatic
     fun format(message: Any?): Any? {
         if (!TerminalSection.twoDecimals || message !is String) return message
@@ -71,7 +69,6 @@ object TermTimes {
 
     private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)") as String
 
-    /** The name as Hypixel styled it: its first piece's style, or the color codes it starts with. */
     private fun nameOf(original: Component, name: String): Component {
         val (style, text) = original.visit({ style, text -> if (text.isEmpty()) Optional.empty() else Optional.of(style to text) }, Style.EMPTY)
             .orElse(null) ?: return Component.literal("§6$name")

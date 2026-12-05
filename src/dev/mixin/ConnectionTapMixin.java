@@ -12,14 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * First look at every inbound packet, before any other mod's hook on this method.
- *
- * Several dungeon mods (blade-addons, devonian, Odin itself) inject into {@code channelRead0} to
- * rewrite or drop system chat, and whichever runs first and cancels hides the packet from everyone
- * after it. Priority 1 puts this callback ahead of all of them. It only reads; it never cancels or
- * modifies, so it cannot affect what they do.
- */
+// Several dungeon mods cancel system chat in channelRead0, hiding it from hooks after them; priority 1
+// runs first. Read only.
 @Mixin(value = Connection.class, priority = 1)
 public class ConnectionTapMixin {
 
@@ -33,11 +27,8 @@ public class ConnectionTapMixin {
         DungeonRecorder.INSTANCE.tap((Connection) (Object) this, packet);
     }
 
-    /**
-     * Dungeon Recorder: the packet passed the vanilla checks and is about to be handed on. Priority 1
-     * puts this ahead of any mod that cancels at the same call (Odin does), so PacketFate can tell
-     * such a cancel from a vanilla rejection.
-     */
+    // Priority 1 puts this ahead of mods that cancel here (Odin does), so PacketFate can tell such a
+    // cancel from a vanilla rejection.
     @Inject(
         method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V",
         at = @At(

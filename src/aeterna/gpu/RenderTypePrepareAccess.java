@@ -7,10 +7,7 @@ import net.minecraft.client.renderer.oit.OitStage;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Bridge into {@link net.minecraft.client.renderer.rendertype.RenderType} for binding retained GPU
- * draws directly on a {@link RenderPass} without allocating transient {@code PreparedRenderType} objects.
- */
+// Avoids a transient PreparedRenderType per retained GPU draw.
 public interface RenderTypePrepareAccess {
    String aeterna$name();
 

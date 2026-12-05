@@ -11,12 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Sodium setting a frame's terrain up (SodiumWorldRenderer.setupTerrain's first call into its section manager, with the
- * camera's position): Chunk Culling ({@link ChunkCulling}) works out which chunk columns it keeps. When they changed, the
- * render lists are made again this frame (finalizeRenderLists, later in the same setup, reads the flag), as Sodium does
- * itself when the camera moved.
- */
+// When the kept columns change, render lists are rebuilt this frame (finalizeRenderLists reads the flag later in setup).
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager", remap = false)
 public class ChunkCullingFrameMixin {

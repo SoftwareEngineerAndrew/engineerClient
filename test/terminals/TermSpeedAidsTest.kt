@@ -15,14 +15,12 @@ class TermSpeedAidsTest {
 
     @Test
     fun computePathPreservesOrderWhenOrderedAndUsesNearestNeighborWhenUnordered() {
-        // Ordered (Numbers): keeps exact 1 -> 2 -> 3 order regardless of anchor.
         assertArrayEquals(
             intArrayOf(11, 25, 13),
             TermSpeedAids.computePath(listOf(11, 25, 13, 30), ordered = true, anchorSlot = 30, maxLen = 3),
         )
 
-        // Unordered (Panes/Select/StartsWith): greedy nearest-neighbor starting from anchorSlot.
-        // Slot 11 (r=1,c=2) -> Slot 12 (r=1,c=3) -> Slot 13 (r=1,c=4) -> skips far Slot 34.
+        // Unordered: greedy nearest neighbour from the anchor slot, skipping far slot 34.
         assertArrayEquals(
             intArrayOf(11, 12, 13),
             TermSpeedAids.computePath(listOf(34, 13, 12, 11), ordered = false, anchorSlot = 11, maxLen = 3),
@@ -31,9 +29,8 @@ class TermSpeedAidsTest {
 
     @Test
     fun primaryTargetPrefersHoveredValidSlotForUnorderedAndFollowsOrderForOrdered() {
-        // Unordered: if mouse is already over valid slot 34, keep 34 bright (never fight the player's hand).
+        // Never fight the player's hand: a hovered valid slot stays the target.
         assertEquals(34, TermSpeedAids.primaryTarget(listOf(11, 12, 34), ordered = false, hoveredSlot = 34, lastClicked = 11))
-        // Ordered: always highlights the strict next required target (11).
         assertEquals(11, TermSpeedAids.primaryTarget(listOf(11, 12, 34), ordered = true, hoveredSlot = 34, lastClicked = 11))
     }
 
@@ -42,9 +39,7 @@ class TermSpeedAidsTest {
         assertEquals(0, TermSpeedAids.melodyStepsUntilAligned(pointerCol = 3, direction = 1, targetCol = 3))
         assertEquals(1, TermSpeedAids.melodyStepsUntilAligned(pointerCol = 2, direction = 1, targetCol = 3))
         assertEquals(2, TermSpeedAids.melodyStepsUntilAligned(pointerCol = 1, direction = 1, targetCol = 3))
-        // Bounce off wall 5: 4 -> 5 -> 4 -> 3 (3 steps)
         assertEquals(3, TermSpeedAids.melodyStepsUntilAligned(pointerCol = 4, direction = 1, targetCol = 3))
-        // Just passed column 1 going right: 2->3->4->5->4->3->2->1 (7 steps)
         assertEquals(7, TermSpeedAids.melodyStepsUntilAligned(pointerCol = 2, direction = 1, targetCol = 1))
     }
 

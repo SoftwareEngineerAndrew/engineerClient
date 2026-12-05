@@ -30,10 +30,6 @@ import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Caches resolved {@link TrackingItemStackRenderState}s for GUI/HUD items so chests, terminals,
- * inventories, and hotbars do not re-run {@code ItemModelResolver.updateForTopItem} every frame.
- */
 public final class GuiItemCache {
    private static final int MAX_SHARED_ENTRIES = 512;
    private static final WeakHashMap<ItemStack, InstanceEntry> INSTANCE_CACHE = new WeakHashMap<>(256);
@@ -303,10 +299,7 @@ public final class GuiItemCache {
       return profile == null || mc.playerSkinRenderCache().lookup(profile).isDone();
    }
 
-   /**
-    * Two-slot per-ItemStack cache so an item rendered in both hotbar (entity=player, seed=slot)
-    * and a mod HUD (entity=null, seed=0) hits in O(1) without ping-ponging into SHARED_CACHE.
-    */
+   // Two slots so an item drawn in both the hotbar and a mod HUD doesn't ping-pong through SHARED_CACHE.
    public static final class InstanceEntry {
       final Item item;
       final DataComponentMap components;

@@ -23,9 +23,6 @@ import net.minecraft.world.level.block.entity.SkullBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
-/**
- * GPU residency state for a placed static {@link SkullBlockEntity}.
- */
 public final class SkullBlockResident implements ResidentEntry {
    public enum Mode {
       DYNAMIC,

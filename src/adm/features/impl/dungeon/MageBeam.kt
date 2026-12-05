@@ -49,7 +49,6 @@ object MageBeam : Module(
     private val drainTask = Runnable { drain() }
     @Volatile private var sincePing = 0
 
-    // One tick's particles, by position in the tick.
     private val px = DoubleArray(QUEUE)
     private val py = DoubleArray(QUEUE)
     private val pz = DoubleArray(QUEUE)
@@ -61,7 +60,6 @@ object MageBeam : Module(
     private val runSize = IntArray(RUN_SLOTS)
     private var runs = 0
 
-    // Lines on screen: from (x0,y0,z0) to (x1,y1,z1), at line*6.
     private val line = DoubleArray(LINES * 6)
     private val lineTick = IntArray(LINES)
     private val linePoints = arrayOfNulls<List<Vec3>>(LINES)
@@ -252,7 +250,6 @@ object MageBeam : Module(
         linePoints[i] = listOf(Vec3(x0, y0, z0), Vec3(x1, y1, z1))
     }
 
-    // Squared distance from a point to the whole (unbounded) line at offset o.
     private fun offLine(o: Int, x: Double, y: Double, z: Double): Double {
         val vx = line[o + 3] - line[o]; val vy = line[o + 4] - line[o + 1]; val vz = line[o + 5] - line[o + 2]
         val wx = x - line[o]; val wy = y - line[o + 1]; val wz = z - line[o + 2]
@@ -260,7 +257,6 @@ object MageBeam : Module(
         return (cx * cx + cy * cy + cz * cz) / (vx * vx + vy * vy + vz * vz)
     }
 
-    // Squared distance from a point to the drawn segment at offset o.
     private fun offSegment(o: Int, x: Double, y: Double, z: Double): Double {
         val vx = line[o + 3] - line[o]; val vy = line[o + 4] - line[o + 1]; val vz = line[o + 5] - line[o + 2]
         val wx = x - line[o]; val wy = y - line[o + 1]; val wz = z - line[o + 2]

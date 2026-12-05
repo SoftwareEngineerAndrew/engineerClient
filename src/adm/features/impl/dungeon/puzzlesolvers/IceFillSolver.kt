@@ -62,7 +62,7 @@ object IceFillSolver {
         }
     }
 
-    /** Right click: true holds back an etherwarp onto packed ice of an unfinished floor, or one the floor's check would read as a bad step. */
+    // True blocks an etherwarp onto packed ice the floor check would read as a bad step.
     @JvmStatic
     fun blocksEtherwarp(): Boolean {
         if (!PuzzleSolvers.enabled || !(PuzzleSolvers.iceFillBlockPacked || PuzzleSolvers.iceFillBlockBreak) || !DungeonUtils.inClear) return false

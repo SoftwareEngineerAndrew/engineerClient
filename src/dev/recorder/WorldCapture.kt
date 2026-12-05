@@ -20,38 +20,17 @@ import java.util.Base64
 import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * The world as the client holds it, next to the packets that built it:
- *
- *  - `cchunk`: chunks the client actually loaded and unloaded. A chunk packet the client threw away
- *    (outside its view range) is written as "ignored", so a reader knows the packet never became world.
- *  - `blk`: every block change the client applied, with the state before and after and where it came
- *    from: "server" (a block or section update), "ack" (the server settling a block you predicted) or
- *    "local" (your own prediction, an explosion the client simulates, ...).
- *  - `mapfull`: a map's whole picture each time it changes once applied (the dungeon map is assembled
- *    here, patch after patch), with its decorations.
- *  - `env`: time, weather, world border, game mode and world height, polled each second and written
- *    when changed (the clocks move, so that is once a second while time runs).
- *  - keyframes ("world"): every loaded chunk block for block with its block entities, then every map
- *    seen, the env line and the list of loaded chunks; every 60 s the chunks changed since.
- *
- * Everything here runs on the game thread and freezes what it reads before queueing it: chunk
- * sections are copied (the copies are private, so packing them later on the writer thread cannot
- * trip their thread checks), block entities and map decorations are written out at once.
- */
+// Game thread only, and everything is frozen before queueing: section copies are private, so packing them later on
+// the writer thread can't trip their thread checks.
 object WorldCapture {
 
-    /** Where the block change being applied came from; set around the server and ack paths by BlockChangeSourceMixin (game thread only). */
+    // Set around the server and ack paths by BlockChangeSourceMixin.
     private var source: String? = null
 
-    /** Chunk packets seen on the network thread and not yet loaded: chunk -> tick seen. */
     private val pendingLoads = ConcurrentHashMap<Long, Pair<RecorderSession?, Int>>()
-    /** Chunks with a block change since their last snapshot (game thread). */
     private val dirty = HashSet<Long>()
-    /** Map id -> SHA-1 of the colours last written (game thread). */
     private val mapHashes = HashMap<Int, String>()
 
-    /** Chunks still to snapshot for a keyframe, a few per tick, with the keyframe id and whether it is a dirty pass. */
     private class Pending(val key: Long, val kf: Long, val dirtyPass: Boolean)
     private val snapshotQueue = ArrayDeque<Pending>()
 
@@ -62,16 +41,15 @@ object WorldCapture {
     private const val MIN_CHUNKS_PER_TICK = 4
     private const val TICK_BUDGET_NS = 1_000_000L
     private const val DIRTY_PASS_TICKS = 20 * 60
-    /** Chunks scanned around the player for a keyframe: past any server view distance plus the cache margin. */
+    // Past any server view distance plus the cache margin.
     private const val SCAN_RADIUS = 40
     private val FULL_REASONS = setOf("confirm", "part", "enable", "respawn", "gap")
 
     fun install() {
         ClientChunkEvents.CHUNK_LOAD.register { _, chunk -> if (Rec.active) DevgineerClient.safely("recorder chunk load") { chunkEvent("load", chunk.pos.x, chunk.pos.z) } }
         ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk -> if (Rec.active) DevgineerClient.safely("recorder chunk unload") { chunkEvent("unload", chunk.pos.x, chunk.pos.z) } }
-        // Odin posts this from LevelChunk.setBlockState before the change is made: the old state is still there.
-        // Odin's mixin is common, so in singleplayer it also posts the integrated server's changes, on
-        // the server thread: only the client's (the game thread's) are this world's.
+        // Posted from LevelChunk.setBlockState before the change, so the old state is still there. In singleplayer it also
+        // fires for the integrated server on its own thread; only the game thread's changes are this world's.
         on<BlockUpdateEvent>(priority = Int.MIN_VALUE) {
             if (!Rec.active || !DevgineerClient.mc.isSameThread) return@on
             DevgineerClient.safely("recorder blk") { blockChange(this) }
@@ -84,17 +62,13 @@ object WorldCapture {
         EventBus.subscribe(this)
     }
 
-    // ------------------------------------------------------------------ hooks from mixins
-
-    /** HEAD of ClientLevel.setServerVerifiedBlockState / handleBlockChangedAck (game thread). */
     @JvmStatic
     fun sourceEnter(s: String) { if (Rec.active) source = s }
 
-    /** RETURN of the same: back to local changes. A single field write, so it costs nothing when off. */
     @JvmStatic
     fun sourceExit() { source = null }
 
-    /** TAIL of ClientPacketListener.handleMapItemData: on the game thread only, with the patch applied. */
+    // Game thread only, with the patch applied.
     @JvmStatic
     fun mapApplied(packet: ClientboundMapItemDataPacket) {
         if (!Rec.active) return
@@ -107,13 +81,10 @@ object WorldCapture {
         }
     }
 
-    /** A chunk packet reached the network thread; it should load within a couple of ticks. */
     fun chunkPacket(x: Int, z: Int) {
         if (!Rec.active) return
         pendingLoads[ChunkPos.pack(x, z)] = Rec.session to Rec.tick
     }
-
-    // ------------------------------------------------------------------ events
 
     private fun chunkEvent(ev: String, x: Int, z: Int) {
         val key = ChunkPos.pack(x, z)
@@ -136,11 +107,7 @@ object WorldCapture {
         }
     }
 
-    /**
-     * A new recording starts clean: the last one's dirty chunks, maps and queued snapshots are not its.
-     * Run by whatever touches that state first (a keyframe, a block change, a map, [tick]), so nothing
-     * the new recording queued or marked before this tick's listener runs is wiped.
-     */
+    // Run by whatever touches that state first, so nothing the new recording queued before this tick's listener runs is wiped.
     private fun syncSession() {
         val s = Rec.session
         if (s === lastSession) return
@@ -183,7 +150,6 @@ object WorldCapture {
         }
     }
 
-    /** The env line, written when anything in it changed (and again in each part and keyframe). */
     private fun env(level: ClientLevel, kf: Long? = null) {
         val wb = level.worldBorder
         val mode = DevgineerClient.mc.gameMode?.playerMode?.name
@@ -196,9 +162,6 @@ object WorldCapture {
         if (Rec.changed("env", body)) Rec.emit("env", body)
     }
 
-    // ------------------------------------------------------------------ maps
-
-    /** `mapfull` when the picture or anything about the map changed (always, for a keyframe). */
     private fun mapFull(id: Int, data: MapItemSavedData, kf: Long?) {
         val colors = data.colors.clone()
         val sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(colors))
@@ -226,14 +189,6 @@ object WorldCapture {
         }
     }
 
-    // ------------------------------------------------------------------ keyframes
-
-    /**
-     * The "world" part of a keyframe (game thread). A full one (confirm, new part, turned on,
-     * respawn, after a gap) queues every loaded chunk; any other asks only for the chunks changed
-     * since their last snapshot. The chunks go out a few a tick (up to [CHUNKS_PER_TICK], within
-     * about a millisecond) so a keyframe never stalls a frame; the maps, env and chunk list go out at once.
-     */
     private fun keyframe(reason: String) {
         if (!Rec.active) return
         syncSession()
@@ -253,13 +208,12 @@ object WorldCapture {
         Rec.emit("kfchunks", "\"kf\":$kf,\"scan\":[$cx,$cz,$SCAN_RADIUS],\"count\":${loaded.size},\"chunks\":[$list]")
     }
 
-    /** Every chunk the client holds, found by asking its cache around the player (the cache keeps no public list). */
+    // The cache keeps no public list, so ask it around the player.
     private fun loadedChunks(level: ClientLevel): LinkedHashSet<Long> {
         val p = DevgineerClient.mc.player
         val cx = (p?.blockX ?: 0) shr 4; val cz = (p?.blockZ ?: 0) shr 4
         val out = LinkedHashSet<Long>()
         val cache = level.chunkSource
-        // Nearest first, so the chunks around the player are snapshotted first.
         for (r in 0..SCAN_RADIUS) for (dx in -r..r) for (dz in -r..r) {
             if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dz)) != r) continue
             if (cache.getChunk(cx + dx, cz + dz, ChunkStatus.FULL, false) != null) out += ChunkPos.pack(cx + dx, cz + dz)
@@ -267,11 +221,7 @@ object WorldCapture {
         return out
     }
 
-    /**
-     * One chunk of a keyframe: its sections copied here, packed on the writer thread (`kfchunk`), and
-     * its block entities saved here (each save is a fresh tag nothing else holds) and written out on
-     * the writer thread (`kfbe`). False if the chunk is gone.
-     */
+    // Each save is a fresh tag nothing else holds, so it can be written out on the writer thread.
     private fun snapshotChunk(level: ClientLevel, job: Pending): Boolean {
         val x = ChunkPos.getX(job.key); val z = ChunkPos.getZ(job.key)
         val chunk = level.chunkSource.getChunk(x, z, ChunkStatus.FULL, false) ?: return false

@@ -45,21 +45,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 
-/**
- * One recording session: everything that happens in one world, from the moment it loads.
- *
- * Format: gzipped JSON Lines, one event per line, every line has "k" (kind) and, for anything that
- * happens during the run, "t" (ticks since the world loaded).
- *
- * Nothing is kept unless the world turns out to be a dungeon: until [DungeonUtils.inDungeons]
- * reports true, lines pile up in memory; the moment it does, the file is opened and the backlog
- * flushed, so the recording still starts at instance load. If ADM works out the area is
- * something else, or a minute passes without it, the session is dropped - a hub or island visit
- * costs nothing on disk.
- *
- * Disk writes happen on a single background thread; the client thread only builds strings, and
- * hands them over once a tick (one batch, not one hand-off per line).
- */
+// Lines pile up in memory until ADM says it's a dungeon, then the file opens with the backlog, so a hub visit costs
+// nothing on disk. Writes run on one background thread, handed over once a tick.
 class RunRecorder(
     private val dir: Path,
     private val captureGeometry: Boolean,
@@ -87,23 +74,18 @@ class RunRecorder(
     private var floorName: String? = null
     private var partyKey = ""
 
-    // Entity tracking: last written position/name per entity id, to only write changes.
     private class Tracked(var x: Double, var y: Double, var z: Double, var yaw: Float, var name: String, var headYaw: Float, var flight: Int = NO_FLIGHT) {
         val ballistic get() = flight != NO_FLIGHT
-        // A flying projectile: where the viewer thinks it is and how fast it's going - the game's
-        // physics from the last line written, run here too, so a line is only written when the
-        // projectile strays from it. Wither skulls and fireballs also speed up along their way
-        // ([accel]) and keep [inertia] of their speed each tick.
+        // The viewer runs the game's physics from the last line written, so a line is only written when the projectile
+        // strays from it.
         var px = 0.0; var py = 0.0; var pz = 0.0; var vx = 0.0; var vy = 0.0; var vz = 0.0
         var accel = 0.0; var inertia = 0.0
-        // Where the client had it when it was last launched: until the client moves it (it only does
-        // when the server says, every few ticks for skulls), it hasn't strayed - it just hasn't moved yet.
+        // Until the client moves it (every few ticks for skulls) it hasn't strayed, just not moved yet.
         var lx = Double.NaN; var ly = Double.NaN; var lz = Double.NaN
         fun launch(x: Double, y: Double, z: Double, v: net.minecraft.world.phys.Vec3) {
             lx = x; ly = y; lz = z
             px = r(x, 1000.0); py = r(y, 1000.0); pz = r(z, 1000.0); vx = r(v.x, 10000.0); vy = r(v.y, 10000.0); vz = r(v.z, 10000.0)
         }
-        /** The viewer's projectile, a tick on. */
         fun fly() {
             if (flight == ARROW) {
                 // Arrows: move, slow to 0.99, drop 0.05 (blocks a tick).
@@ -116,7 +98,6 @@ class RunRecorder(
                 px += vx; py += vy; pz += vz
             }
         }
-        /** The flight line (as the viewer reads it, rounded as written). */
         fun flight() = ",\"x\":$px,\"y\":$py,\"z\":$pz,\"v\":[$vx,$vy,$vz]" + if (flight == POWERED) ",\"a\":$accel,\"i\":$inertia" else ""
         private fun r(v: Double, s: Double) = Math.round(v * s) / s
     }
@@ -124,12 +105,9 @@ class RunRecorder(
 
     // Geometry: the rooms are all in the server's room library; each run only reads its doorways (GeometryCapture).
     private val geometry = GeometryCapture(::emit)
-    // The HUD (tab list, sidebar, boss bars, titles, action bar), and the research probes (Probes: removable).
     val hud = HudCapture(::emit)
     private val probes = Probes(::emitLater)
     private val palette = HashMap<BlockState, Int>()
-
-    // ------------------------------------------------------------------ inputs
 
     fun onTick(level: ClientLevel) {
         flushFrames()
@@ -140,8 +118,7 @@ class RunRecorder(
             abandon(); return
         } else if (!confirmed) {
             if (DungeonUtils.inDungeons) confirm()
-            // Area is known a second or two after load; anything that is known and not a dungeon is dropped
-            // right away rather than buffered for the full timeout.
+            // Area is known a second or two after load; a known non-dungeon is dropped at once, not buffered.
             else if (tick > ABANDON_AFTER_TICKS || !LocationUtils.isCurrentArea(Island.Unknown)) { abandon(); return }
         }
         // The wall clock: the viewer counts 50 ms a tick from the last "time" line (and between two,
@@ -171,10 +148,8 @@ class RunRecorder(
         flushPending()
     }
 
-    // Your own look direction every rendered frame, not just every tick: the mouse turns the camera
-    // between ticks, so this is what you actually saw. Written once per tick as a "cam" line. Frames
-    // where the view didn't move are left out, except the last one before it moves again, so a
-    // replay holds still through the gap instead of drifting across it.
+    // Per frame, not per tick: the mouse turns the camera between ticks. Still frames are dropped except the last
+    // before a move, so a replay holds still instead of drifting.
     private val frames = StringBuilder()
     private var lastFrameYaw = Float.NaN
     private var lastFramePitch = Float.NaN
@@ -207,9 +182,7 @@ class RunRecorder(
         emit("""{"k":"block","t":$tick,"x":${pos.x},"y":${pos.y},"z":${pos.z},"s":${paletteIndex(state)}}""")
     }
 
-    // ------------------------------------------------------------------ server ticks
-    // The server's own tick count (ADM's per-tick ping), written when it moved: split and tick
-    // timers count these, and they fall behind the client's ticks when the server lags.
+    // Split and tick timers count these, and they fall behind the client's when the server lags.
     @Volatile private var serverTicks = 0
     private var lastServerTicks = 0
     private var lastServerTickAt = 0
@@ -217,43 +190,32 @@ class RunRecorder(
     private var lastClockTick = -1
     fun onServerTick() { serverTicks++ }
 
-    /** The server tick count right now: read on the network thread, where the pings are counted. */
+    // Read on the network thread, where the pings are counted.
     val serverTickCount: Int get() = serverTicks
-    /** Ticks since the world loaded: what every line's "t" counts. */
     val currentTick: Int get() = tick
     val isConfirmed: Boolean get() = confirmed
-    /** When the world loaded, as the saved file's name starts (yyyy-MM-dd_HH-mm-ss). */
     val stamp: String get() = startedAt.format(STAMP)
 
-    // ------------------------------------------------------------------ what you do
-    /** A container slot click you sent (any window, any way: mouse, ADM's terminal GUI, keys). */
     fun onSlotClick(slot: Int, button: Int, type: String) =
         emit("""{"k":"slotclick","t":$tick,"slot":$slot,"button":$button,"type":${str(type)}}""")
 
-    /** A block you right-clicked (chests, levers, secrets...). */
     fun onBlockUse(pos: BlockPos) = emit("""{"k":"use","t":$tick,"x":${pos.x},"y":${pos.y},"z":${pos.z}}""")
 
-    /**
-     * A teleport the server put you through, where it put you (absolute); rel lists any parts the
-     * packet gave relative to where you were, when that couldn't be worked out.
-     */
+    // rel lists parts the packet gave relative to you, when they couldn't be worked out.
     fun onTeleport(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, rel: List<String>) {
         val r = if (rel.isEmpty()) "" else rel.joinToString(",", ",\"rel\":[", "]") { str(it) }
         emit("""{"k":"tp","t":$tick,"x":${n(x)},"y":${n(y)},"z":${n(z)},"yaw":${w(yaw)},"pitch":${a(pitch)}$r}""")
     }
 
-    /** A bat hurt or killed (the sound's position and volume: secret bats squeak at 0.1). */
+    // Secret bats squeak at 0.1.
     fun onBatSound(x: Double, y: Double, z: Double, volume: Float) =
         emit("""{"k":"batsound","t":$tick,"x":${n(x)},"y":${n(y)},"z":${n(z)},"v":${f2(volume)}}""")
 
-    /** An item entity picked up, and by whom (a player's name, else the collector's entity id). */
     fun onPickup(itemId: Int, collectorId: Int) {
         val by = EngineerClient.mc.level?.getEntity(collectorId)?.let { if (it is Player) str(it.name.string) else null } ?: collectorId.toString()
         emit("""{"k":"pickup","t":$tick,"id":$itemId,"by":$by}""")
     }
 
-    // Your held item's etherwarp: whether it has Etherwarp merged and how many Transmission Tuners
-    // (each +1 block of range), written when it changes.
     private var lastEther = ""
     private var lastEtherStack: ItemStack? = null
     private fun recordEther() {
@@ -268,7 +230,6 @@ class RunRecorder(
         emit("""{"k":"ether","t":$tick,$entry}""")
     }
 
-    /** A chat line: plain [message], plus [colored] (with § formatting codes) when it has any formatting. */
     fun onChat(message: String, colored: String? = null, n: Int? = null) {
         val c = if (colored != null && colored != message) ",\"c\":${str(colored)}" else ""
         val st = if (n != null) ",\"n\":$n" else ""
@@ -276,7 +237,6 @@ class RunRecorder(
         emit("""{"k":"chat","t":$tick$st,"m":${str(message)}$c}""")
     }
 
-    /** A chest (or ender chest) lid event: [openCount] players now have it open (0 = it closes). */
     fun onChestEvent(pos: BlockPos, openCount: Int) =
         emit("""{"k":"bev","t":$tick,"x":${pos.x},"y":${pos.y},"z":${pos.z},"b":$openCount}""")
 
@@ -287,19 +247,13 @@ class RunRecorder(
 
     private fun emitRoom(name: String?) = emit("""{"k":"room","t":$tick,"name":${str(name ?: "Unknown")}}""")
 
-    /** Your own container screens (terminals are GUIs with fixed titles): exact open/close times. */
     fun onGuiClose() {
         flushMouse()
         lastSlots.clear(); slotStacks = arrayOfNulls(0); lastCarried = null; lastMouseX = Float.NaN
         emit("""{"k":"guiclose","t":$tick}""")
     }
 
-    // ------------------------------------------------------------------ what's in your open container
-    // So the viewer can redraw the window you had open: its layout (on the gui line), every slot's
-    // item (changes only), the item on your cursor, the mouse at every frame (up to 60 a second)
-    // and your clicks. Positions are GUI pixels from the window's top-left.
-
-    /** A container screen opened: its menu type ("inventory" for your own), size and slot positions. */
+    // Open-container lines let the viewer redraw the window; positions are GUI pixels from its top-left.
     fun onContainerOpen(title: String, menu: String, w: Int, h: Int, slots: List<IntArray>) {
         lastSlots.clear(); slotStacks = arrayOfNulls(0); lastCarried = null; lastMouseX = Float.NaN
         val sb = StringBuilder()
@@ -312,7 +266,6 @@ class RunRecorder(
     private var slotCounts = IntArray(0)
     private var lastCarried: String? = null
 
-    /** Each tick while a container is open: slots that changed since the last line, and the cursor's item. */
     fun onContainerTick(items: List<ItemStack>, carried: ItemStack) {
         val sb = StringBuilder()
         if (slotStacks.size != items.size) { slotStacks = arrayOfNulls(items.size); slotCounts = IntArray(items.size) }
@@ -345,7 +298,6 @@ class RunRecorder(
     private var lastMouseY = Float.NaN
     private var heldMouse: String? = null
 
-    /** The mouse over the open container, per rendered frame (60 a second at most); still frames skipped. */
     fun onContainerMouse(partialTick: Float, x: Float, y: Float) {
         val now = System.nanoTime()
         if (now - lastMouseNs < FRAME_NS) return
@@ -368,7 +320,6 @@ class RunRecorder(
     fun onContainerClick(x: Float, y: Float, button: Int) =
         emit("""{"k":"click","t":$tick,"x":${f2(x)},"y":${f2(y)},"button":$button}""")
 
-    /** Ends the session: closes the file (on the writer thread) and gives it its final name. */
     fun finish() {
         if (!confirmed) { abandon(); return }
         if (!began) { discard(); return }
@@ -403,8 +354,6 @@ class RunRecorder(
         io.shutdown()
     }
 
-    // ------------------------------------------------------------------ lifecycle
-
     private fun confirm() {
         confirmed = true
         Files.createDirectories(dir)
@@ -424,7 +373,6 @@ class RunRecorder(
     }
 
 
-    /** A dungeon that never began (left from the start room): its file goes, so it is neither kept as a run nor uploaded. */
     private fun discard() {
         val temp = tempFile
         abandon()
@@ -452,7 +400,6 @@ class RunRecorder(
         if (confirmed) writeNow(line) else backlog.add(line)
     }
 
-    /** A line worked out on the writer thread, ahead of this tick's others. */
     private fun emitLater(line: () -> String) {
         val w = writer ?: return
         linesWritten++
@@ -461,7 +408,6 @@ class RunRecorder(
         }
     }
 
-    // This tick's lines, handed to the writer thread together at the end of the tick.
     private val pending = StringBuilder(1 shl 14)
 
     private fun writeNow(line: String) {
@@ -480,8 +426,6 @@ class RunRecorder(
         }
     }
 
-    // ------------------------------------------------------------------ per-tick snapshots
-
     private fun recordFloorAndParty() {
         val floor = DungeonUtils.floor?.name
         if (floor != null && floor != floorName) {
@@ -498,11 +442,7 @@ class RunRecorder(
 
     private var roomsKey = ""
 
-    /**
-     * ADM's own room classification: every room it knows (from the dungeon map, and named once its
-     * core has been seen), with type, shape, rotation and checkmark. Rewritten whenever any of that
-     * changes, which is also how cleared/failed state shows up over time.
-     */
+    // Rewritten whenever any of it changes, which is also how cleared and failed rooms show up over time.
     private fun recordRooms() {
         val rooms = DungeonScan.rooms
         if (rooms.isEmpty()) return
@@ -526,10 +466,8 @@ class RunRecorder(
         emit("""{"k":"rooms","t":$tick,"r":[$body]}""")
     }
 
-    // Last written entry per player name; only players whose entry changed go in a "p" line.
     private val lastPlayer = HashMap<String, String>()
 
-    // Your own hotbar: the nine items, which slot is selected, and the skins of any player heads in it.
     private var lastHotbar = ""
     private val lastHotbarStacks = arrayOfNulls<ItemStack>(9)
     private var lastHotbarSel = -1
@@ -549,7 +487,6 @@ class RunRecorder(
         emit("""{"k":"hotbar","t":$tick,$body}""")
     }
 
-    // The skin of a player head someone holds (the leap item, for one), written when it changes.
     private val lastHeldHead = HashMap<String, String>()
     private val lastHeldStack = HashMap<String, ItemStack>()
     private fun recordHeldHead(p: Player, name: String) {
@@ -568,10 +505,8 @@ class RunRecorder(
         var changed = 0
         val seen = HashSet<String>()
         for (p in level.players()) {
-            // Hypixel's player-shaped mobs (uuid version 2) share names - sixteen "Crypt Souleater"s -
-            // so each is keyed by its entity id too ("Crypt Souleater#1234"): otherwise they would
-            // overwrite each other here, every one would look changed every tick, and the viewer
-            // would draw them as one mob jumping about. Real players keep their names.
+            // Hypixel's player-shaped mobs (uuid version 2) share names, so they're keyed by entity id too; otherwise the
+            // viewer would draw them as one mob jumping about.
             val name = if (p.uuid.version() == 2) "${p.gameProfile.name()}#${p.id}" else p.gameProfile.name()
             seen += name
             if (skinsWritten.add(name)) texturesOf(p.gameProfile.properties())?.let { emit("""{"k":"skin","t":$tick,"name":${str(name)},"tex":${str(it)}}""") }
@@ -607,9 +542,7 @@ class RunRecorder(
         }
     }
 
-    // Arm swings: a left click, or a right click that hit something (opening a terminal swings too).
-    // Other players' swings arrive as animation packets. Since 26.3 every swing (a restart too) starts
-    // a new SwingDescription, so a new one is a current swing that isn't the same object as last tick.
+    // Since 26.3 every swing starts a new SwingDescription, so a different object than last tick is a new swing.
     private val lastSwing = HashMap<String, Any?>()
 
     private fun recordSwings(level: ClientLevel) {
@@ -626,12 +559,7 @@ class RunRecorder(
         if (count > 0) emit("""{"k":"sw","t":$tick,"d":[$sb]}""")
     }
 
-    /**
-     * Your own click on a Simon Says button (start or grid), once per click: whether a mod blocked
-     * it (ADM's Block Wrong Clicks / Block Wrong on Start), and whether the button already showed
-     * as pressed here - the start button's presses almost never show as a block change, the
-     * likely reason being that it already reads as pressed, so a click changes nothing you can see.
-     */
+    // The start button's presses almost never show as a block change, likely because it already reads as pressed.
     fun onSsClick(pos: BlockPos, blocked: Boolean) {
         val state = EngineerClient.mc.level?.getBlockState(pos)
         val powered = state != null && state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED) &&
@@ -639,16 +567,12 @@ class RunRecorder(
         emit("""{"k":"ssclick","t":${tick},"x":${pos.x},"y":${pos.y},"z":${pos.z},"blocked":${if (blocked) 1 else 0},"powered":${if (powered) 1 else 0}}""")
     }
 
-    /** Whether [pos] is one of Simon Says' buttons. */
     fun isSsButton(pos: BlockPos) = pos in SS_BUTTONS
 
-    /** Any sound at the Simon Says device (button clicks included, whoever pressed). */
     fun onSsSound(id: String, x: Double, y: Double, z: Double, volume: Float, pitch: Float) =
         emit("""{"k":"sssound","t":$tick,"id":${str(id)},"x":${n(x)},"y":${n(y)},"z":${n(z)},"v":${f2(volume)},"p":${f2(pitch)}}""")
 
-    // Teammates the game isn't rendering: where the dungeon map puts them (ADM decodes the map's
-    // player markers), turned into world coordinates the way ADM's map draws them. Clear only -
-    // the map shows the room grid, not the boss.
+    // Teammates the game isn't rendering, from the dungeon map's markers. Clear only: the map doesn't cover the boss.
     private val lastMapPos = HashMap<String, String>()
 
     private fun recordMapPlayers() {
@@ -667,12 +591,8 @@ class RunRecorder(
         if (count > 0) emit("""{"k":"mp","t":$tick,"d":[$sb]}""")
     }
 
-    /**
-     * Name tags riding their mob: a stand spawned just after a mob (Hypixel's name tag, 1 or 3 ids
-     * on), straight above it, is written once as following it ("tag": which mob, how far above)
-     * and its moves are left out while it keeps that place - the viewer puts it there from the
-     * mob's. If it ever leaves that place, a "tag" line with "of":null and its moves again.
-     */
+    // A stand spawned just after a mob (1 or 3 ids on), straight above it, is Hypixel's name tag: written once as
+    // following it, and its moves skipped while it stays there.
     private class Tag(val mob: Int, val dx: Double, val dy: Double, val dz: Double)
     private val tags = Int2ObjectOpenHashMap<Tag>()
 
@@ -686,9 +606,7 @@ class RunRecorder(
         return null
     }
 
-    // Each entity's name as text, plain and with its colours, kept while it has the same name (the
-    // game keeps the same Component until the name changes): working both out for every entity every
-    // tick was most of the time this took.
+    // Cached while the game keeps the same Component: working both out every tick was most of this one's time.
     private class Named(val of: net.minecraft.network.chat.Component?, val name: String, val colored: String)
     private val names = Int2ObjectOpenHashMap<Named>()
     private fun namesOf(e: Entity): Named {
@@ -717,21 +635,15 @@ class RunRecorder(
             seenIds.add(id)
             val named0 = namesOf(e)
             val name = named0.name
-            // The name with its colours (§ codes), when it has any: "c" next to the plain "name".
             val colored = named0.colored
             val t = tracked.get(id)
-            // Mobs turn their heads apart from their bodies (the way they look at you).
             val headYaw = if (e is LivingEntity) e.yHeadRot else e.yRot
             if (t == null) {
-                // Arrows fly on the game's own physics, so their flight is the spawn and its velocity
-                // ("v", blocks a tick): the viewer works out the rest. Only when the arrow strays from
-                // that by more than a tenth of a block (a hit, a server correction) is there a new
-                // flight ("arc"); when it sticks it is an ordinary entity again - one move to where it
-                // stuck - and "gone" ends it.
-                // Wither skulls and fireballs fly the same way, on their own physics (see Tracked.fly).
+                // Arrows, skulls and fireballs fly on the game's physics: a flight is the spawn and its velocity, and a new one is
+                // written only when it strays more than a tenth of a block.
                 val flight = when {
                     name.isNotEmpty() -> NO_FLIGHT
-                    e is AbstractArrow -> if ((e as ArrowInGroundInvoker).`ec$isInGround`()) NO_FLIGHT else ARROW // (already stuck: an ordinary entity)
+                    e is AbstractArrow -> if ((e as ArrowInGroundInvoker).`ec$isInGround`()) NO_FLIGHT else ARROW
                     e is AbstractHurtingProjectile -> POWERED
                     else -> NO_FLIGHT
                 }
@@ -743,17 +655,12 @@ class RunRecorder(
                     tr.inertia = if (e is WitherSkull && e.isDangerous) 0.73 else 0.95
                 }
                 if (flight != NO_FLIGHT) {
-                    // A projectile's spawn is its flight: where it is and how fast it goes. It has no
-                    // name, and which way it faces is its velocity.
                     tr.launch(e.x, e.y, e.z, e.deltaMovement)
                     emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}${tr.flight()}}""")
                     continue
                 }
-                // Falling blocks carry which block they are, so the viewer can draw it.
                 val block = (e as? FallingBlockEntity)?.let { ",\"block\":" + str(BlockStateParser.serialize(it.blockState)) } ?: ""
-                // Dropped items say what they are (secret items: Decoys, Spirit Leaps...).
                 val item = (e as? ItemEntity)?.item?.let { ",\"item\":" + str(it.hoverName.string.replace(FORMAT_CODES, "")) + ",\"itemId\":" + str(vanillaId(it)) } ?: ""
-                // (no name: no "name" - the viewer takes it as "")
                 val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
                 val named = if (name.isEmpty()) "" else ",\"name\":${str(name)}$c"
                 emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}$named,"x":${n(e.x)},"y":${n(e.y)},"z":${n(e.z)},"yaw":${w(e.yRot)}${if (e is LivingEntity) ",\"headYaw\":" + w(headYaw) else ""}${if (e is LivingEntity && e.isBaby) ",\"baby\":1" else ""}$block$item}""")
@@ -833,8 +740,7 @@ class RunRecorder(
         }
     }
 
-    // Item frames: what they hold and how it's turned (0-7), on spawn and when either changes
-    // (the Arrow Align device's arrows).
+    // For the Arrow Align device's arrows.
     private class FrameRaw(var stack: ItemStack, var rot: Int)
     private val lastFrame = Int2ObjectOpenHashMap<String>()
     private val lastFrameRaw = Int2ObjectOpenHashMap<FrameRaw>()
@@ -850,18 +756,14 @@ class RunRecorder(
         emit("""{"k":"frame","t":$tick,"id":$id,$entry}""")
     }
 
-    // Players' skins (their profile's "textures" property, base64) once per name.
     private val skinsWritten = HashSet<String>()
 
-    // Held item and armour per player name / entityId, written when it changes: vanilla ids, plus
-    // the head item's skin texture when it's a player head (dungeon mobs wear those).
     private val playerEquipment = HashMap<String, String>()
     private val playerStacks = HashMap<String, Array<ItemStack>>()
     private val entityEquipment = Int2ObjectOpenHashMap<String>()
     private val entityStacks = Int2ObjectOpenHashMap<Array<ItemStack>>()
 
-    // Armor stands: size, visibility, arms/base plate and their pose (Hypixel poses them for heads,
-    // held items and nametags), written when any of it changes.
+    // Hypixel poses stands for heads, held items and nametags.
     private class StandRaw(
         var f: Int,
         var head: Rotations,
@@ -872,8 +774,7 @@ class RunRecorder(
         var rightLeg: Rotations,
     )
     private val lastStand = Int2ObjectOpenHashMap<String>()
-    // The flags and six pose objects each stand had when its line was last built: the game makes new
-    // pose objects when a pose changes, so the same ones are no change (most stands never move).
+    // The game makes new pose objects when a pose changes, so the same ones are no change.
     private val lastStandRaw = Int2ObjectOpenHashMap<StandRaw>()
 
     private fun recordStand(e: ArmorStand) {
@@ -899,11 +800,9 @@ class RunRecorder(
         emit("""{"k":"stand","t":$tick,"id":${e.id},$body}""")
     }
 
-    // Player heads placed as blocks (skulls on walls, floors, the boss arena): their skin, once per
-    // position and again if it changes. The viewer would otherwise draw a default head.
+    // Placed player heads' skins: without these the viewer would draw a default head.
     private val lastSkull = HashMap<BlockPos, String>()
-    // Heads just placed (and when): looked at the next ticks too, till their skin is in - the sweep
-    // below misses heads that are gone within a second (the boss arena's animated ones).
+    // Heads just placed are looked at again the next ticks: the sweep misses ones gone within a second (the boss arena's animated ones).
     private val freshSkulls = HashMap<BlockPos, Int>()
 
     // Each chunk around you is looked at once a second, a twentieth of them each tick: all 625 in
@@ -983,7 +882,7 @@ class RunRecorder(
         return body.replace(DYE, "") to body
     }
 
-    /** The game item id, plus "#rrggbb" for dyed items (leather armour) so the viewer can colour it. */
+    // Dyed items get "#rrggbb" so the viewer can colour them.
     private fun vanillaId(stack: ItemStack): String {
         if (stack.isEmpty) return ""
         // The item it looks like: Hypixel builds many items on a base item with another item's model
@@ -997,11 +896,7 @@ class RunRecorder(
         return id + "#" + Integer.toHexString((dye.rgb() and 0xFFFFFF) or 0x1000000).substring(1)
     }
 
-    /**
-     * A skin as the viewer needs it: the texture's hash on textures.minecraft.net, ":s" after it for
-     * the slim model. The profile value it comes from (base64 JSON) also carries a profile id, name
-     * and timestamp - three times the size, and nothing the viewer uses. Kept whole if it can't be read.
-     */
+    // Only the texture hash (":s" for slim): the base64 profile is three times the size and nothing the viewer uses.
     private fun texturesOf(props: com.mojang.authlib.properties.PropertyMap): String? {
         val value = props.get("textures").firstOrNull()?.value() ?: return null
         return skinHashes.getOrPut(value) {
@@ -1015,20 +910,15 @@ class RunRecorder(
     }
     private val skinHashes = HashMap<String, String>()
 
-    // ------------------------------------------------------------------ block palette (for "block" change lines)
-
     private fun paletteIndex(state: BlockState): Int = palette.getOrPut(state) {
         val i = palette.size
         emit("""{"k":"pal","i":$i,"s":${str(BlockStateParser.serialize(state))}}""")
         i
     }
 
-    // ------------------------------------------------------------------ formatting
-
     private fun typeOf(e: Entity): String = BuiltInRegistries.ENTITY_TYPE.getKey(e.type).toString()
 
     private fun n(v: Double) = fixed(v, 3)
-    /** A position to 1/100 of a block, and as written ("12.5", not "12.500"). */
     private fun q(v: Double) = Math.round(v * 100) / 100.0
     private fun m(v: Double): String { val r = Math.round(v * 100); return if (r % 100 == 0L) (r / 100).toString() else (r / 100.0).toString() }
     private fun appendM(sb: StringBuilder, v: Double) {
@@ -1049,16 +939,12 @@ class RunRecorder(
         }
     }
     private fun deg(v: Float) = Math.round(Mth.wrapDegrees(v)).toFloat()
-    /** A yaw to 0.1 degree, wrapped to -180..180 (the game lets them run on past 360 as you turn). */
+    // Wrapped: the game lets yaw run on past 360 as you turn.
     private fun w(v: Float) = a(Mth.wrapDegrees(v))
     private fun a(v: Float) = fixed(v.toDouble(), 1)
-    /** Two decimals: partial ticks, volumes, pitches and GUI pixels. */
     private fun f2(v: Float) = fixed(v.toDouble(), 2)
 
-    /**
-     * [v] to [decimals] places, as String.format("%.Nf") writes it but without its cost (it runs
-     * thousands of times a second): rounded half up, trailing zeros kept.
-     */
+    // Not String.format: this runs thousands of times a second. Rounded half up, trailing zeros kept.
     private fun fixed(v: Double, decimals: Int): String {
         if (!v.isFinite()) return "0"
         val scale = POW10[decimals]
@@ -1090,9 +976,7 @@ class RunRecorder(
         const val ABANDON_AFTER_TICKS = 20 * 60
         const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
         private val POW10 = longArrayOf(1, 10, 100, 1000, 10000)
-        /** How far (blocks) a flying arrow may be from the flight last written before a new one is. */
         private const val ARC_SLACK = 0.1
-        // Tracked.flight: not flying, an arrow, a wither skull or fireball.
         private const val NO_FLIGHT = 0
         private const val ARROW = 1
         private const val POWERED = 2
@@ -1100,15 +984,11 @@ class RunRecorder(
         private val FORMAT_CODES = Regex("\u00a7.")
         // A little under 1/60 s, so a game running at 60 fps with uneven frame times keeps every frame.
         const val FRAME_NS = 16_000_000L
-        /** Simon Says' start button and its 16 grid buttons. */
         private val SS_BUTTONS = listOf(BlockPos(110, 121, 91)) + (120..123).flatMap { y -> (92..95).map { z -> BlockPos(110, y, z) } }
 
-        /** Mobs further than this (blocks) from you are written every other tick. */
         const val FAR_HALF = 32
         const val NO_EQUIPMENT = """["","","","",""]"""
-        /** A dye colour on an item id ("#rrggbb"), left out when comparing equipment. */
         private val DYE = Regex("#[0-9a-f]{6}")
-        // How far around you (in chunks) placed player heads are looked for, every second.
         const val SKULL_CHUNKS = 12
         private const val FRESH_SKULLS = 4096
         private const val FRESH_TICKS = 5

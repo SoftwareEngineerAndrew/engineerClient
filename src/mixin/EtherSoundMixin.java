@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** 0 Ping Etherwarp Sound: the server's etherwarp sound is not played again when the camera's warp already played it. */
 @Mixin(ClientPacketListener.class)
 public abstract class EtherSoundMixin {
     @Inject(method = "handleSoundEvent", at = @At("HEAD"), cancellable = true)

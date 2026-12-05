@@ -6,10 +6,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * ADM's own TP Maze solver is switched off: Team TP Maze ({@link com.engineerclient.tpmaze.TeamTpMaze}) takes its place, and its
- * settings take the old ones' spot in Puzzle Solvers. Nothing of ADM's runs: no room scan, no teleport tracking, no drawing.
- */
+// ADM's TP Maze solver is off entirely; Team TP Maze replaces it.
 @Pseudo
 @Mixin(targets = "com.adm.features.impl.dungeon.puzzlesolvers.TPMazeSolver", remap = false)
 public class TpMazeRenderMixin {

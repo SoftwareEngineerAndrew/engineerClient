@@ -2,16 +2,14 @@ package com.engineerclient.mappred
 
 import kotlin.math.roundToInt
 
-/** A room's kind, from its colour on the map. */
 enum class Kind { NORMAL, ENTRANCE, PUZZLE, TRAP, YELLOW, BLOOD, FAIRY, RARE }
 
-/** Room shapes; the five big ones first (their order is the name pools'). */
+// The five big shapes come first: the name pools use their order.
 enum class Shape(val size: Int) { TWO(2), THREE(3), FOUR(4), BOX(4), L(3), ONE(1) }
 
-/** What a tile can turn out to be. */
 object Cls {
     const val BIG = 0      // part of a big normal room
-    const val NORMAL = 1   // a normal 1x1
+    const val NORMAL = 1
     const val PUZZLE = 2
     const val TRAP = 3
     const val YELLOW = 4
@@ -21,37 +19,28 @@ object Cls {
     const val COUNT = 8
 }
 
-/** What the map shows between two side-by-side tiles. */
 object Edge {
     const val UNKNOWN: Byte = 0  // neither side discovered
-    const val NONE: Byte = 1     // a wall
+    const val NONE: Byte = 1
     const val DOOR: Byte = 2
     const val WITHER: Byte = 3
     const val BLOOD: Byte = 4
-    const val SAME: Byte = 5     // the same room
+    const val SAME: Byte = 5
     const val FAIRY: Byte = 6    // a door touching the fairy: a wither door on the path, or a plain one
     fun isDoor(k: Byte) = k == DOOR || k == WITHER || k == BLOOD || k == FAIRY
 }
 
-/**
- * The discovered part of a [w] x [h] dungeon map: the rooms the map shows (tile = z * w + x), the
- * edges between tiles, and the tab list's puzzles. Only what the map shows goes in. [rules] are the
- * floor's; tiles outside its grid are no part of the dungeon.
- */
+// Only what the map shows goes in (tile = z * w + x); tiles outside the floor's grid are no part of the dungeon.
 class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = FloorRules.F7) {
     val roomAt = IntArray(w * h) { -1 }
     val kinds = ArrayList<Kind>()
     val shapes = ArrayList<Shape>()
     val roomTiles = ArrayList<IntArray>()
-    /** Each discovered room's name when someone has been in it (null when nobody has). */
     val names = ArrayList<String?>()
-    /** The dungeon's secret totals the tab list allows ([SecretNames.totals]); empty when unknown. */
     var secretTotals = IntArray(0)
-    /** The tab list's puzzle lines in its order: each puzzle's name, null while it's "???" (nobody has been in it); empty when unread. */
     var puzzleSlots: List<String?> = emptyList()
     private val edges = ByteArray(w * h * 2)
 
-    /** Adds a discovered room; null when its tiles aren't one of the room shapes. */
     fun addRoom(kind: Kind, tiles: IntArray, name: String? = null): Int? {
         val shape = shapeOf(tiles, w) ?: return null
         if (tiles.any { it !in 0 until w * h || roomAt[it] >= 0 }) return null
@@ -71,7 +60,6 @@ class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = 
     fun edge(a: Int, b: Int): Byte = edges[edgeId(a, b)]
     fun setEdge(a: Int, b: Int, k: Byte) { edges[edgeId(a, b)] = k }
 
-    /** Every edge with a discovered tile on one side: the same room, a wall, or the door [doorAt] gives (or null). */
     fun closeEdges(doorAt: (Int, Int) -> Byte?) {
         for (t in 0 until w * h) for (n in intArrayOf(if (t % w + 1 < w) t + 1 else -1, if (t / w + 1 < h) t + w else -1)) {
             if (n < 0) continue
@@ -84,12 +72,8 @@ class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = 
         }
     }
 
-    /**
-     * Only the rooms the entrance reaches through doors between discovered rooms (this view itself when that's all
-     * of them). A room can show on the map before the room it's reached through - in 8% of real runs, for 3 s at
-     * the median and up to most of a minute - and no door tree joins two parts with one unknown room between them
-     * twice, so the cut-off rooms are left out (as unknown) until the rest of the way shows.
-     */
+    // A room can show on the map before the room it's reached through (8% of runs, up to most of a minute), so rooms
+    // the entrance doesn't reach through discovered doors are left unknown until the rest of the way shows.
     fun connectedPart(): MapView {
         val ent = kinds.indexOf(Kind.ENTRANCE); if (ent < 0) return this
         val seen = BooleanArray(kinds.size); seen[ent] = true
@@ -116,7 +100,6 @@ class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = 
         return o.toIntArray()
     }
 
-    /** Changes whenever anything the predictor reads changes. */
     fun key(): String = buildString {
         append(w).append('x').append(h).append(':').append(rules.floor).append(':').append(puzzles).append(':')
         for (i in kinds.indices) append(kinds[i].ordinal).append(roomTiles[i].joinToString(",")).append(names[i] ?: "").append(';')
@@ -142,48 +125,31 @@ class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = 
     }
 }
 
-/**
- * One door from the discovered rooms into the unknown, and what its side of the map (its subtree) holds: rooms, tiles,
- * rooms of each [Cls], and [secrets], its rooms' average secrets by their pools ([MapStats.meanSecrets]; [splitSecrets]
- * fits them to the tab's secret total).
- */
 class Split(val tile: Int, val door: Byte, val rooms: Float, val tiles: Float, val expect: FloatArray, val secrets: Float = 0f)
 
-/** A big room on these exact tiles, and how likely. */
 class BigRoom(val tiles: IntArray, val chance: Float)
 
-/**
- * A door between unknown tiles [a] and [b], and how likely ([chance]); of that, how likely it is a
- * wither door (on the way to blood), the blood door, or a door of the fairy room.
- */
 class PredictedDoor(val a: Int, val b: Int, val chance: Float, val wither: Float, val blood: Float, val fairy: Float)
 
-/** An unknown room on these tiles with this name (from the dungeon's secret total), and how likely (from 0.1%). */
+// Only names at least 0.1% likely are kept.
 class NamedRoom(val tiles: IntArray, val name: RoomName, val chance: Float)
 
-/**
- * The prediction: for each unknown tile the chance of each [Cls] (null for discovered tiles and tiles no
- * room can be on; on a puzzle column tile they add up to the chance there's a room at all), for each door
- * into the unknown what is behind it, and the big rooms from 5% sure (likeliest first).
- */
+// On a puzzle column tile the chances add up to the chance there's a room at all.
 class Prediction(val w: Int, val h: Int, val probs: Array<FloatArray?>, val splits: List<Split>,
                  val bigRooms: List<BigRoom> = emptyList(), val namedRooms: List<NamedRoom> = emptyList(),
                  val doors: List<PredictedDoor> = emptyList(), val raw: Array<FloatArray?> = probs)
 
-/** What a [Prediction] says once read against its map: the names the secret total leaves ([certainNames]) and the like. */
 class MapPredictor @JvmOverloads constructor(private val view: MapView, private val nameFactor: (RoomName) -> Double = { 1.0 }) {
     private val w = view.w
     private val h = view.h
     private val n = w * h
     private val rules = view.rules
-    /** Every tile a room can still be on: the main grid's unknown tiles and the puzzle column's that can hold one. */
     private val cells: IntArray
     private var bad = false
-    /** Names from the secret total. */
     private var secrets: SecretNames? = null
 
     init {
-        // on F4-F6 the puzzle column east of the main grid: its rooms have one door, to the west, so a tile with a wall there is empty
+        // On F4-F6 the puzzle column rooms have one door, to the west, so a tile with a wall there is empty.
         val all = ArrayList<Int>(); val entered = ArrayList<Int>(); var unknown = 0
         for (t in 0 until n) {
             val x = t % w; val z = t / w
@@ -198,7 +164,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         var entries = 0
         for (t in entered) {
             val doors = view.neighbours(t).count { view.roomAt[it] >= 0 && Edge.isDoor(view.edge(t, it)) }
-            // two doors into one unknown tile: no door tree does that
+            // No door tree has two doors into one unknown tile.
             if (doors > 1) bad = true
             if (doors > 0) entries++
         }
@@ -206,10 +172,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         setUpSecrets()
     }
 
-    /**
-     * The secret total's rule: the named rooms' secrets are known, what they leave is what the unnamed ones
-     * (discovered or not) hold. Off when the total isn't known yet or a named room isn't on the list.
-     */
+    // The named rooms' secrets are known; what they leave of the total is what the unnamed ones hold.
     private fun setUpSecrets() {
         if (view.secretTotals.isEmpty() || n > 64) return
         val byName = MapStats.NAMES.associateBy { it.name }
@@ -225,20 +188,13 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         secrets = SecretNames(used, targets, rules.missingNames, nameFactor)
     }
 
-    /**
-     * Every unnamed room's names from the secret total, however many there are, once the map is known for sure: every
-     * tile discovered, or [p] (this view's prediction) sure of every unknown room's size and place, and of its type
-     * except which dead end is which (puzzle, trap, yellow, rare: that moves no other room). Those dead ends' types are
-     * tried every way that keeps the floor's count of each, by their chances and how well the names then fit the total.
-     * Each room (its tiles) with each name that fits and its chance (from 0.1%), as [Prediction.namedRooms] has the last
-     * few; null while the map isn't known (or there's no total, a named room isn't on the list, or no names fit it: a
-     * misread).
-     */
+    // Only once the map is sure (every tile discovered, or every unknown room's size and place predicted). Dead ends whose
+    // kind is open move no other room, so they're typed every way that keeps the floor's count of each. Null on a misread.
     fun certainNames(p: Prediction?): List<NamedRoom>? {
         val sn = secrets ?: return null
         if (bad || n > 64) return null
         val rooms = ArrayList<IntArray>(); val pools = ArrayList<Int>()
-        // dead ends sure to be one but not which kind: their place in rooms (pools gets a stand-in) and each kind's chance
+        // Dead ends sure to be one but not which kind; pools gets a stand-in.
         val open = ArrayList<Int>(); val openChances = ArrayList<FloatArray>()
         for (i in view.kinds.indices) if (view.names[i] == null && fixedName(view.kinds[i]) == null) { rooms += view.roomTiles[i]; pools += poolOfKnown(i) }
         if (cells.isNotEmpty()) {
@@ -264,8 +220,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             }
         }
         if (rooms.isEmpty()) return null
-        // each way to type the open dead ends: as many of each kind as their chances add up to (a floor's count of
-        // each is fixed), weighted by those chances
+        // A floor's count of each kind is fixed, so the open dead ends take as many of each as their chances add up to.
         val want = IntArray(Cls.COUNT) { c -> openChances.sumOf { it[c].toDouble() }.roundToInt() }
         val options = openChances.map { ch -> DEAD_ENDS.filter { ch[it] >= 0.001f } }
         if (options.fold(1.0) { a, o -> a * o.size } > MAX_TYPINGS) return null
@@ -308,20 +263,14 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
     private fun poolOfKnown(i: Int): Int = poolOfKnown(view, i)
 
     companion object {
-        /** Sure, for [certainNames] (allowing for float sums). */
         const val CERTAIN = 0.999f
 
-        /** The kinds a 1x1 dead end can be that place no other room: [certainNames] tries each way they can be typed. */
+        // Kinds a 1x1 dead end can be that place no other room.
         private val DEAD_ENDS = intArrayOf(Cls.PUZZLE, Cls.TRAP, Cls.YELLOW, Cls.RARE)
 
-        /** At most this many ways to type the open dead ends are tried (more: the map isn't known well enough yet). */
+        // More than this many ways means the map isn't known well enough yet.
         private const val MAX_TYPINGS = 4096.0
 
-        /**
-         * The unknown rooms [p] is sure of the size and place of, whatever their type or name: each big room put on the
-         * same tiles at least [at] sure, and each tile a 1x1 room at least [at] sure, by the chances shown
-         * ([Prediction.probs]) or as they came ([Prediction.raw]). Its tiles, each.
-         */
         fun certainShapes(p: Prediction, at: Float = CERTAIN): List<IntArray> {
             fun sureBig(t: Int) = maxOf(p.probs.getOrNull(t)?.get(Cls.BIG) ?: 0f, p.raw.getOrNull(t)?.get(Cls.BIG) ?: 0f) >= at
             fun sure1x1(q: FloatArray?) = q != null && q.sum() >= at && q[Cls.BIG] <= 1 - at
@@ -339,10 +288,10 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             return out
         }
 
-        /** A puzzle room's name (ADM's map) is the tab's puzzle [tab]: the same, but both blaze rooms are "Higher Or Lower". */
+        // Both blaze rooms are "Higher Or Lower" in the tab list.
         fun isTabPuzzle(room: String?, tab: String): Boolean = room != null && (room == tab || tab == "Higher Or Lower" && room.endsWith(" Blaze"))
 
-        /** A discovered room's name pool from its colour and shape; a brown 1x1 dead end is a rare room (a normal 1x1 never is one). */
+        // A brown 1x1 dead end is a rare room; a normal 1x1 never is one.
         internal fun poolOfKnown(view: MapView, i: Int): Int {
             val shape = view.shapes[i]
             return when (view.kinds[i]) {
@@ -359,13 +308,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             }
         }
 
-        /**
-         * Each split's secrets, fitted to the tab's secret total: what the total leaves for the unknown rooms (its middle
-         * when the tab allows several, less the named rooms' secrets and the unnamed discovered ones' averages) shared out
-         * as the splits' averages ([Split.secrets]) share it. Only a guess at the count, read after the prediction: it
-         * never changes the rooms predicted. The averages as they are while the total is unknown, a
-         * named room isn't on the list, or the total leaves nothing for them.
-         */
+        // Only a guess at the count, read after the prediction: it never changes the rooms predicted.
         fun splitSecrets(view: MapView, splits: List<Split>): FloatArray {
             val avg = FloatArray(splits.size) { splits[it].secrets }
             val sum = avg.sum()
@@ -383,7 +326,6 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             return FloatArray(avg.size) { avg[it] * k }
         }
 
-        /** A room's name pool from its class and shape. */
         internal fun poolOfCls(c: Int, shape: Shape): Int = when (c) {
             Cls.BIG -> shape.ordinal
             Cls.NORMAL -> MapStats.POOL_1X1

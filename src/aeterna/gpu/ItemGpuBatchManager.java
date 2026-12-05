@@ -45,14 +45,8 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * GPU-retained mesh cache for dynamic/moving item submits (held swords/items, worn skulls/items,
- * bobbing dropped items) that bypass static entity residency.
- *
- * <p>On first sight, the item's vertices written by vanilla {@code ItemFeatureRenderer} are
- * captured, inverted back into item-local space, and uploaded once to VRAM. Subsequent frames
- * draw the cached GPU buffer with the item's per-frame {@code PoseStack.Pose} matrix.
- */
+// Moving items skip static residency: their vertices are captured once, moved to item-local space and uploaded;
+// later frames draw that buffer with the per-frame pose.
 public final class ItemGpuBatchManager {
    public static final int MIN_DYNAMIC_GPU_VERTICES = 256;
    private static final int MAX_MESHES = 512;

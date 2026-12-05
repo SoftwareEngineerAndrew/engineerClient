@@ -10,10 +10,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Wraps EntityRenderDispatcher.getRenderer(...) lookups when Polydium's MixinEntityRendererCache
- * is not present; skipped by AeternaMixinPlugin when Polydium is installed.
- */
+// Skipped by AeternaMixinPlugin when Polydium is installed (its renderer cache does the same).
 @Mixin(EntityRenderDispatcher.class)
 abstract class EntityRenderDispatcherWrapMixin {
    @WrapOperation(

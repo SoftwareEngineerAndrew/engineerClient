@@ -9,11 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: how the game connection ended. Every disconnect (a kick, the server closing the
- * socket, you leaving, an error) passes through disconnect(DisconnectionDetails), and an error is
- * seen first at exceptionCaught. Read only; require = 0 so a changed target never breaks the game.
- */
+// Every disconnect passes through disconnect(DisconnectionDetails); an error shows first at exceptionCaught.
 @Mixin(Connection.class)
 public abstract class ConnectionEndTapMixin {
 

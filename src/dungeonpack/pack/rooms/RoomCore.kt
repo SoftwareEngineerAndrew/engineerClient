@@ -1,21 +1,10 @@
 package com.engineerclient.dungeonpack.pack.rooms
 
-/**
- * ADM's room core (`WorldScan.getRoomCore`, FORMAT-rooms 8.2): the hash of a tile's CENTRE column that ADM looks up in its
- * `rooms.json` to name a room. Pure, so the layout module and its tests can check headless that a pasted room will be
- * recognised, without starting the game. Mirrors the reference `core_core` of the rooms pack tooling, which reproduced 245 of
- * ADM's 272 cores from real captures (the other 27 are variants the pack could not see).
- *
- * The column is read from y 140 down to 12. Above the first solid block a `0` is written per layer (gold block counts as air
- * there); from the first other block on, `Block{<name>}` per layer (no properties; air is `Block{minecraft:air}`), skipping
- * oak planks and chests; when air sits under two or more bedrock layers below y 69 the rest of the column is `0` characters and the
- * scan stops. The core is the Java `String.hashCode` of the result. Anything added above a room's roof in this column, or a
- * missing bedrock floor, changes the core and ADM then names a different room (or none).
- */
+// Mirrors ADM's WorldScan.getRoomCore so a pasted room can be checked headless. Anything added above a room's roof
+// in the centre column, or a missing bedrock floor, changes the core and ADM names a different room.
 object RoomCore {
     private const val AIR = "minecraft:air"
 
-    /** The core of the column whose block name at height y is `name(y)` (properties stripped; null or the air name for air). */
     fun hash(name: (Int) -> String?): Int {
         val sb = StringBuilder()
         var found = false
@@ -40,9 +29,8 @@ object RoomCore {
         return sb.toString().hashCode()
     }
 
-    /** Like [hash] for a column given as full state strings (`minecraft:chest[facing=north]`): the properties are stripped first. */
     fun ofStates(state: (Int) -> String?): Int = hash { y -> state(y)?.substringBefore('[') }
 
-    /** The core of canonical column ([x], [z]) of [volume]. Rotation does not change it: a tile centre maps to a tile centre. */
+    // Rotation doesn't change it: a tile centre maps to a tile centre.
     fun ofVolume(volume: RoomVolume, x: Int, z: Int): Int = ofStates { y -> if (volume.contains(x, y, z)) volume.stateAt(x, y, z) else null }
 }

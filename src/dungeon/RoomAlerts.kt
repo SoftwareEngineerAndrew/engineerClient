@@ -17,7 +17,6 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import java.util.Collections
 import java.util.IdentityHashMap
 
-/** Clear Info's Room Alerts: a title or a vignette when the room you are in is cleared or has all its secrets. */
 object RoomAlerts {
     enum class Style(private val label: String) {
         TITLE("Title"), VIGNETTE("Vignette");
@@ -74,7 +73,6 @@ object RoomAlerts {
 
     private fun vignetteLeft() = vignetteMs - (System.currentTimeMillis() - vignetteStart)
 
-    /** The screen's edges in the alert's color, fading out over the display time. */
     private fun drawVignette(gfx: GuiGraphicsExtractor) {
         val left = vignetteLeft()
         if (left <= 0) return

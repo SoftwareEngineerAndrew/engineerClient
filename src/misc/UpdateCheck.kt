@@ -20,15 +20,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Duration
 
-/**
- * Tells you when a newer EngineerClient is out. The release puts update.json next to each release's jar
- * (releases/download/release-<mc>/update.json): the newest version, a short note, and the versions below which an update
- * is hard or immediate. Read at launch and every 15 minutes; a failed read says nothing.
- *  - soft: one chat line on joining a server, once per new version;
- *  - hard: a red block on joining a server, every launch until updated (any EngineerClient release other than yours);
- *  - immediate: at once, mid-game too (a red line, a title and a ping), and again on every server join.
- * Off in dev builds (their version is a date and commit, and they update themselves). /adm update: the jar's link.
- */
+// update.json sits beside each release's jar. Soft: one line on join; hard: a red block every launch;
+// immediate: at once, mid-game too. Off in dev builds, which update themselves.
 object UpdateCheck {
     enum class Level { NONE, SOFT, HARD, NOW }
 
@@ -44,21 +37,18 @@ object UpdateCheck {
     private val seenFile by lazy { FabricLoader.getInstance().configDir.resolve("engineerclient").resolve("update-seen.txt") }
 
     @Volatile private var found: Update? = null
-    /** This launch: whether a soft or hard line was given, and which version's immediate alert went up. */
     private var toldThisLaunch = false
     private var alerted: String? = null
 
     // A release build is "<date>+<commit>"; only the date part orders.
     private val VERSION = Regex("""\d+(\.\d+)*(\+[0-9a-f]{7,40})?""")
 
-    /** -1, 0 or 1 as [a] is older than, the same as or newer than [b] (dotted numbers). */
     fun compare(a: String, b: String): Int {
         val x = a.substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }; val y = b.substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
         for (i in 0 until maxOf(x.size, y.size)) { val d = (x.getOrElse(i) { 0 }).compareTo(y.getOrElse(i) { 0 }); if (d != 0) return d }
         return 0
     }
 
-    /** How hard [u] presses an install at [version]. */
     fun level(version: String, u: Update): Level = when {
         version == u.version -> Level.NONE
         // The release is always the newest main: another commit from the same day or later is newer.
@@ -69,7 +59,6 @@ object UpdateCheck {
         else -> Level.SOFT
     }
 
-    /** update.json's text, or null if it isn't one. */
     fun parse(text: String): Update? = runCatching {
         val o = JsonParser.parseString(text).asJsonObject
         fun s(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
@@ -128,7 +117,6 @@ object UpdateCheck {
         EngineerClient.msg(line.append(link()))
     }
 
-    /** The block's text lines, top to bottom, before centring; the download button goes under them. */
     fun block(mine: String, u: Update): List<String> = buildList {
         add("§c§lEngineerClient is out of date!")
         add("§7You have §c$mine§7, the newest is §a${u.version}")
@@ -137,7 +125,6 @@ object UpdateCheck {
 
     private const val BAR = "§9§m                                                                              "
 
-    /** A big boxed message in the chat, like Odin's, centred in the chat's width. */
     private fun tellBlock(u: Update) {
         val font = EngineerClient.mc.font
         val width = net.minecraft.client.gui.components.ChatComponent.getWidth(EngineerClient.mc.options.chatWidth().get())
@@ -155,7 +142,6 @@ object UpdateCheck {
         s.withClickEvent(ClickEvent.OpenUrl(URI.create(jarUrl))).withHoverEvent(HoverEvent.ShowText(Component.literal("§7$jarUrl")))
     }
 
-    /** /adm update: the newest jar's link, and whether you have it. */
     private fun sendLink() {
         val u = found
         val state = when {
@@ -170,7 +156,6 @@ object UpdateCheck {
 
     @Volatile private var staged: Path? = null
 
-    /** /adm update install: the newest jar, checked against update.json's SHA-256, put in place of this one on exit. */
     private fun download() {
         val u = found
         val current = FabricLoader.getInstance().getModContainer("engineerclient").map { it.origin }.orElse(null)

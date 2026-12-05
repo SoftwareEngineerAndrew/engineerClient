@@ -5,26 +5,13 @@ import com.engineerclient.dungeon.F7Boss.MAXOR_START
 import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import com.engineerclient.terminals.P3Progress
 
-/**
- * What happens inside the Watcher, Portal and boss splits beyond the named boss steps, each
- * moment filed under the split it actually happens in.
- *
- *  - The energy crystals are Maxor's: two spawn on the upper platforms (y 238) when he starts,
- *    get picked up ("X picked up an Energy Crystal!"), and reappear placed on the lower ones
- *    (y 224). Chat's "1/2 Energy Crystals are now active!" says 1/2 for both, so the placed
- *    crystal appearing is what counts, and whoever stands nearest it placed it.
- *  - Goldor dies on "[BOSS] Goldor: ....". "Necron, forgive me.", 50-54 ticks later since
- *    Hypixel's boss update (Oct 2026), ends his death animation.
- *  - Simon Says presses are its buttons turning powered; the nearest player pressed them.
- *
- * Not possible: who hit Goldor or Necron (hits arrive with no attacker), and Storm's crushers
- * (silent block movements with nobody attached). The hit *times* are here, uncredited.
- */
+// "1/2 Energy Crystals are now active!" says 1/2 for both, so the placed crystal appearing is what counts.
+// Since the Oct 2026 boss update "Necron, forgive me." ends Goldor's death 50-54 ticks after his death line.
+// Hits on Goldor and Necron arrive with no attacker, so they're timed but uncredited.
 class BossDetail(private val detail: SplitDetail) {
 
     private val pickedAt = HashMap<String, Stamp>()
     private var necronHit = false
-    /** Goldor's hits as one entry, counted, so a whole fight of them is one line. */
     private var goldorHits: SplitDetail.Entry? = null
     private var goldorHitCount = 0
 
@@ -56,7 +43,6 @@ class BossDetail(private val detail: SplitDetail) {
         }
     }
 
-    /** An end crystal appeared during Maxor: [placed] on a lower platform, otherwise a fresh spawn. */
     fun onCrystal(at: Stamp, placed: Boolean, placer: String?) {
         if (!placed) return
         val who = placer.orEmpty()
@@ -68,7 +54,6 @@ class BossDetail(private val detail: SplitDetail) {
     fun onSimonPress(at: Stamp, who: String?) =
         detail.add(SplitTracker.TERMS, at, "§ass button", who.orEmpty(), note = "button seen powering; presser = nearest player, a guess")
 
-    /** A wither took a hit. Goldor's every hit while he is alive, counted on one line; Necron's only the first. */
     fun onBossHit(split: String, at: Stamp) {
         when (split) {
             SplitTracker.GOLDOR -> {
@@ -87,19 +72,14 @@ class BossDetail(private val detail: SplitDetail) {
         }
     }
 
-    /** A blood mob spawned by the Watcher, and later its death with how long it lived. */
     fun onMobSpawn(at: Stamp, name: String, distance: Double) =
         detail.add(SplitTracker.BLOOD, at, "§fspawn $name", note = "seen " + blocks(distance) + " away - ones out of view are missed")
 
-    /**
-     * A blood mob gone. Hypixel sends no death, only the mob leaving, and a mob also leaves when
-     * it walks out of view - so one gone far away may not be dead.
-     */
+    // Hypixel sends no death, only the mob leaving, and it also leaves by walking out of view.
     fun onMobGone(at: Stamp, name: String, lifeMs: Long, distance: Double) =
         detail.add(SplitTracker.BLOOD, at, "§fkilled $name §7(" + SplitFormat.seconds(lifeMs) + ")",
             note = "gone " + blocks(distance) + " away" + if (distance > 32) " - maybe out of view, not killed" else "")
 
-    /** A moment only Debug shows, found some other way than the steps: [note] says how. */
     fun extra(split: String, at: Stamp, label: String, note: String, who: String = "") = detail.add(split, at, label, who, note = note)
 
     companion object {
@@ -111,8 +91,6 @@ class BossDetail(private val detail: SplitDetail) {
         private const val WATCHER_DONE = "[BOSS] The Watcher: You have proven yourself. You may pass."
         private const val GOLDOR_DEAD = "[BOSS] Goldor: ...."
 
-
-        /** The Watcher's ten lines between waves. */
         private val WATCHER_TAUNT = Regex(
             "^\\[BOSS] The Watcher: (?:Not bad\\.|Aw, I liked that one\\.|You'll do\\.|" +
                 "That one was weak anyway\\.|I'm impressed\\.|Go, fight!|Go and live again!|" +
@@ -121,7 +99,7 @@ class BossDetail(private val detail: SplitDetail) {
 
         private val CRYSTAL_PICKUP = Regex("""^(\w+) picked up an Energy Crystal!$""")
         private val CRYSTALS_ACTIVE = Regex("""^\d+/\d+ Energy Crystals are now active!$""")
-        /** Storm breaking free of his pin. ("Slowing me down..." is one of his random taunts, not this.) */
+        // "Slowing me down..." is one of his random taunts, not this.
         private val STORM_FREE = setOf("⚠ Storm is enraged! ⚠")
     }
 }

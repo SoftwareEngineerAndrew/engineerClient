@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
-/** Better Party Finder's overlay: a fill behind each listing, text over its head, and its tooltip lines rewritten. */
 @Mixin(AbstractContainerScreen.class)
 public class PartyFinderMixin {
 

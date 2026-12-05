@@ -30,7 +30,6 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/** Puzzle Solvers' Tic Tac Toe: highlights the best button to press. */
 object TicTacToeSolver {
     enum class Target(private val label: String) {
         PARTY("Party"), SELF("Self");
@@ -75,7 +74,7 @@ object TicTacToeSolver {
     private val serverTicks get() = ServerUtils.serverTicks.toLong()
     private var replyAt = 0L
     private val countdownText = FormatCache(1) { "%.1f".format(it / 20.0) }
-    /** The world it was switched off in: a world load missed since then starts over. */
+    // A world load missed while off starts it over.
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     private val values = HashMap<String, Int>()

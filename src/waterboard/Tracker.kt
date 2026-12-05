@@ -3,66 +3,43 @@ package com.engineerclient.waterboard
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/**
- * The server's board, kept in step from the block packets it sends: a [WaterSim] run on the server's tick, with every lever
- * flip at the tick it happened. What the planner plans from, so it plans from what the player really did.
- *
- * The client can't count the server's ticks (Hypixel's pings aren't one per tick, and a lagging server freezes for seconds
- * while the wall clock runs on), but the water can: every write the server makes on the board comes to the client, at
- * 5-tick steps the simulation predicts exactly. So each packet is matched to the tick the simulation sends it on, the lag
- * between that and the wall clock is followed ([drift]), and after a freeze (packets the simulation sent long ago arriving
- * late) it is found again from the packets that follow. A lever packet comes with its tick's packets: the board is wound back
- * and that tick played again with the flip; a few ticks later the flip is moved to the tick the packets after it agree on.
- * If the board still stops agreeing (packets missed, the room re-sent), it is rebuilt from what the client sees.
- *
- * Times: [ms] arguments are the client's clock when the packet arrived (any origin, same for all calls).
- */
+// The client can't count server ticks (pings aren't one per tick and a lagging server freezes), but every board write arrives
+// at 5-tick steps the sim predicts exactly, so packets are matched to sim ticks and the lag to the wall clock is tracked.
 class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) {
-    /** The board at its latest simulated tick; a little ahead of the server so early packets have something to match. */
+    // A little ahead of the server so early packets have something to match.
     var head: WaterSim = start.copy(); private set
-    /** Wall-clock ticks behind (negative) or ahead of the simulation's: sim tick = wall tick + drift. */
+    // sim tick = wall tick + drift.
     var drift = 0.0; private set
-    /** Lever flips so far: tick to lever bits. */
     private val flipAt = HashMap<Int, Int>()
-    /** Random ticks the packets showed (tick to cells): Hypixel's flowing water gets them, and no one can predict them. */
+    // Hypixel's flowing water gets random ticks, which no one can predict.
     private val randomAt = HashMap<Int, IntArray>()
     var randomTicks = 0; private set
-    /** Per tick, the board at the end of it (to wind back to), oldest first, consecutive. */
     private val snaps = ArrayDeque<WaterSim>()
-    /** Per snapshot, the cells written after its tick's send (they go out with the next tick's). */
+    // Cells written after a tick's send go out with the next tick's.
     private val carries = ArrayDeque<IntArray>()
     private var carry = LinkedHashSet<Int>()
-    /** Per tick, what the server sends on it: cell to view. */
     private val sends = HashMap<Int, HashMap<Int, Int>>()
     private val used = HashSet<Long>()
     private class Obs(val raw: Double, val cell: Int, val view: Int, var tick: Int)
-    /** The lag (sim tick - wall tick) of the latest matched packets: [drift] is their median. */
     private val lags = ArrayDeque<Double>()
     private val recent = ArrayDeque<Obs>()
     private var streak = 0
-    /** Flips whose tick is still to be checked against the packets after it: tick, lever, check when the sim passes this. */
     private class Pending(var tick: Int, val lever: Int, val checkAt: Int)
     private val pending = ArrayList<Pending>()
-    /** What the client last saw per cell (for a rebuild). */
     private val seen = IntArray(geo.w * geo.h) { Int.MIN_VALUE }
     var resyncs = 0; private set
-    /** Debug trace (tests). */
     var trace: ((String) -> Unit)? = null
     var relocks = 0; private set
     var matched = 0; private set
     var observed = 0; private set
-    /** Lever packets in the order they came (tick as first placed, lever): what the player did, for the solver. */
     val arrivals = ArrayList<Pair<Int, Int>>()
-    /** Every flip the tracker has placed (tick, lever), for the solver to tell what was done. */
     val flips: List<Pair<Int, Int>> get() = flipAt.entries.sortedBy { it.key }.flatMap { (t, b) -> (0..6).filter { b and (1 shl it) != 0 }.map { t to it } }
 
     init { snaps.addLast(head.copy()); carries.addLast(IntArray(0)) }
 
     fun raw(ms: Double): Double = (ms - originMs) / 50.0
-    /** The server's tick now, as best known. */
     fun now(ms: Double): Int = (raw(ms) + drift).roundToInt()
 
-    /** Simulates on to [ms]'s tick plus [AHEAD]; checks flips that are due a second look. */
     fun advance(ms: Double) {
         advanceTo(now(ms) + AHEAD)
         refine()
@@ -74,7 +51,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
 
     private fun stepHead() {
         val log = HashMap<Int, Int>()
-        // writes after the last send (block events, landings) go out with this tick's
         val dirty = LinkedHashSet<Int>(carry)
         head.onWrite = { c, _ -> dirty += c }
         head.onSend = { for (c in dirty) log[c] = view(head.cells[c]); dirty.clear() }
@@ -86,7 +62,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         while (snaps.size > KEEP) { val old = snaps.removeFirst(); carries.removeFirst(); sends.remove(old.time) }
     }
 
-    /** The board as it was at the end of tick [t], made the head (later ticks are simulated again when needed). */
     private fun rewind(t: Int): Boolean {
         val first = snaps.first().time
         if (t < first || t > head.time) return false
@@ -97,7 +72,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         return true
     }
 
-    /** A lever's state changed on the server (its block packet arrived at [ms]). */
     fun lever(ms: Double, lever: Int) {
         val c = now(ms)
         val top = head.time
@@ -108,7 +82,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         arrivals += t to lever
     }
 
-    /** A board cell's block packet: [view] a water level, [WaterSim.AIR] or [WaterSim.SOLID]. */
     fun cell(ms: Double, cell: Int, view: Int) {
         seen[cell] = view
         val r = raw(ms)
@@ -132,12 +105,7 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         checkDivergence(ms)
     }
 
-    /**
-     * A packet nothing simulated explains, tried as a random tick: on that cell or a neighbour, flowing at the time, a few ticks
-     * before the packet's tick. The first that makes the server send exactly this is kept (the board is wound back and played
-     * again with it). Its signature: a cell updated off its 5-tick step, sooner than scheduled (its own scheduled tick then
-     * finds it settled, or is merged into the one it already had). Returns the tick the packet now matches, or null.
-     */
+    // A random tick's signature: a cell updated off its 5-tick step, sooner than scheduled.
     private fun randomTick(cell: Int, view: Int, e: Int): Int? {
         val top = head.time
         val first = snaps.first().time
@@ -162,7 +130,7 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         return null
     }
 
-    /** A cell as the client sees it: the water level (flowing and still look the same), air or solid. */
+    // Flowing and still water look the same to the client.
     private fun view(v: Int) = if (v >= 0) v and 15 else v
 
     private fun key(t: Int, cell: Int) = (t.toLong() shl 32) or (cell.toLong() and 0xffffffffL)
@@ -176,7 +144,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         return best
     }
 
-    /** After a run of packets the simulation can't place: the lag that places most of the latest ones. */
     private fun relock() {
         val hist = HashMap<Int, Double>()
         val lo = snaps.first().time
@@ -189,7 +156,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         if (best.value >= 8 && abs(best.key - drift) >= 2) { drift = best.key.toDouble(); lags.clear(); lags.addLast(drift); streak = 0; relocks++ }
     }
 
-    /** Most recent packets unexplained even after relocking: rebuild the board from what the client sees. */
     private fun checkDivergence(ms: Double) {
         if (recent.size < 40) return
         val last = recent.toList().takeLast(40)
@@ -220,13 +186,8 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
         streak = 0; resyncs++
     }
 
-    /**
-     * The gate wool the client sees. The simulation toggles gates itself when water reaches an outlet (and runs ahead of the
-     * server), so the wool only overrules it when the simulated server tick of a moment ago has disagreed for a while.
-     * [still]: the board is untouched, and the wool is taken as it is.
-     */
+    // The sim toggles gates itself and runs ahead of the server, so the wool only overrules it after disagreeing for a while.
     fun gates(ms: Double, closed: Int, still: Boolean = false) {
-        // nothing has run on the board: the simulation has toggled no gate, the wool is all there is to know
         if (still) {
             val diff = head.closed xor closed
             if (diff != 0) { for (x in snaps) x.closed = x.closed xor diff; head.closed = closed }
@@ -245,7 +206,6 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
     private var gateOff = 0
     var gateFixes = 0; private set
 
-    /** Moves each flip to the tick (within 3) the packets after it agree with best. */
     private fun refine() {
         val it = pending.iterator()
         while (it.hasNext()) {
@@ -287,13 +247,9 @@ class Tracker(val geo: Geometry, start: WaterSim, private val originMs: Double) 
     }
 
     companion object {
-        /** Ticks the simulation runs ahead of the server. */
         const val AHEAD = 6
-        /** Ticks of history kept to wind back to. */
         const val KEEP = 120
-        /** How far (ticks) a flip may be moved once the packets after it are in. */
         const val SPAN = 8
-        /** How many ticks before a packet's tick a random tick that explains it is looked for. */
         const val RANDOM_SPAN = 4
     }
 }

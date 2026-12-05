@@ -212,14 +212,12 @@ object WitherDragons : Module(
         best?.let { it.arrowHits++ }
     }
 
-    /** With [split] on, whether your class takes the later of two dragons spawning together. */
     private fun takesLater(): Boolean {
         if (!split) return false
         val clazz = DungeonUtils.currentDungeonPlayer.clazz
         return clazz != DungeonClass.EMPTY && splitClasses.contains(clazz.name, ignoreCase = true)
     }
 
-    /** The spawning dragon that's yours: the first, or with [split] the second of two when your class takes it. */
     fun myDragon(): WitherDragonsEnum? {
         var first: WitherDragonsEnum? = null
         for (i in spawnOrder.indices) {

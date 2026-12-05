@@ -8,10 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 
-/**
- * ADM's HUDs never off screen in play (OnScreen): {@code render} with {@code example} false draws them in play;
- * true is the HUD editor, which clamps them itself.
- */
+// example = true is the HUD editor, which clamps them itself.
 @Pseudo
 @Mixin(targets = "com.adm.clickgui.HudLayer", remap = false)
 public class HudOnScreenMixin {

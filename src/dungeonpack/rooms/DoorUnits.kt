@@ -7,44 +7,31 @@ import com.engineerclient.dungeonpack.pack.DoorKind
 import kotlin.math.abs
 import kotlin.random.Random
 
-/**
- * Hypixel's door, as blocks (ads-handoffs results/room-doors.md): one UNIT pasted over the gap column and three planes into each room
- * (dd -3..3 across the gap, offsets a 13..17 along the side, y 66..73), then a floor drawn at y 68 under dd -2..2 x a 12..18. The unit is
- * one of six ordinary styles picked 1 in 6 per door, independently; a wither or fairy door writes its style's key cells (heads) over it.
- * The entrance and blood doors have their own units; [floor] says how the floor is drawn. The body of the kind fills the opening ([DoorGeometry.bodyEdits]).
- *
- * Cells are in the S-axis frame of the pack; an E-axis door turns them three quarter turns (`z = min + 30 - a`).
- */
+// Hypixel's door (ads-handoffs results/room-doors.md): one of six styles, 1 in 6 per door, over the gap and three planes each side,
+// then a floor at y 68. Cells are in the pack's S-axis frame; an E-axis door turns them three quarter turns (`z = min + 30 - a`).
 object DoorUnits {
     const val FLOOR_Y = 68
     const val DD_MAX = 3
     const val A_MIN = 13
     const val A_MAX = 17
 
-    /** World (x, z) of the unit cell ([dd], [a]) of [slot]. */
     fun cell(slot: Slot, dd: Int, a: Int): Pair<Int, Int> = when (slot.axis) {
         'S' -> (DungeonFrame.tileMin(slot.tx) + a) to (DungeonFrame.tileMin(slot.tz) + 31 + dd)
         else -> (DungeonFrame.tileMin(slot.tx) + 31 + dd) to (DungeonFrame.tileMin(slot.tz) + 30 - a)
     }
 
-    /** Quarter turns from the pack's frame to [slot]'s. */
     fun turns(slot: Slot): Int = if (slot.axis == 'S') 0 else 3
 
-    /** One door's own randomness: a seed gives the same dungeon every time. */
+    // A seed gives the same dungeon every time.
     fun random(slot: Slot, seed: Long): Random = Random(seed xor ((slot.axis.code * 36 + slot.tx * 6 + slot.tz + 1).toLong() * -0x61c8864680b583ebL))
 
-    /** The unit of a door of [kind]: the entrance's or blood's own, else one of the six styles, uniformly. */
     fun unitFor(pack: DoorPack, kind: DoorKind, rnd: Random): DoorUnit = when (kind) {
         DoorKind.ENTRANCE -> pack.entrance
         DoorKind.BLOOD -> pack.blood
         else -> pack.styles[rnd.nextInt(pack.styles.size)]
     }
 
-    /**
-     * The edits of one connected door: the unit (with the key heads on a wither or fairy door), the floor, then the body. [floorAt] is the
-     * rooms' block at a world cell of y 68 as pasted (their open or closed look), [keepAt] the block the room has there without a door
-     * (its closed look); both null for air or no room.
-     */
+    // [floorAt]: the rooms' block at y 68 as pasted; [keepAt]: the block without a door. Both null for air or no room.
     fun edits(pack: DoorPack, slot: Slot, kind: DoorKind, seed: Long, keepAt: (Int, Int) -> Block? = { _, _ -> null },
               floorAt: (Int, Int) -> Block?): List<Edit> = buildList {
         val rnd = random(slot, seed)
@@ -78,16 +65,8 @@ object DoorUnits {
         else -> "stone_bricks"
     }
 
-    /**
-     * The door floor (y 68, dd -2..2 x a 12..18), cell by cell, as Hypixel draws it (ads-handoffs results/room-doors-floor.md, 2,774 doors
-     * of 140 runs). The sources are the six room cells in front of the opening: a 14..16 of both rooms' depth-2 rows (dd +-3). A drawn cell
-     * takes one of their DISTINCT blocks, uniformly (a block three of the six share counts once), a half slab as its full block, a stair with
-     * its facing (vanilla gives it its shape after). Before the draw a cell may keep the block it has ([OUTER_KEEP], [OPEN_KEEP]) or take
-     * the style's ([PILLAR_STYLE]). Against the recordings a floor drawn this way agrees with Hypixel's, cell for cell, as often as two draws
-     * of the rule agree with each other (ratio 0.98-1.02 in every class of cell), so nothing measurable is left out.
-     *
-     * UNMEASURED: sources of air or fluid (no recorded door had one); they are skipped, and stone stands in when none is left.
-     */
+    // Measured on 2,774 doors of 140 runs (ads-handoffs results/room-doors-floor.md): a drawn cell takes one of the distinct
+    // blocks of the six room cells in front of the opening, uniformly. Air or fluid sources were never seen; stone stands in.
     fun floor(slot: Slot, unit: DoorUnit, rnd: Random, keepAt: (Int, Int) -> Block?, floorAt: (Int, Int) -> Block?): List<Edit> = buildList {
         val sources = buildList {
             for (dd in listOf(-DD_MAX, DD_MAX)) for (a in A_MIN + 1..A_MAX - 1) {
@@ -112,7 +91,6 @@ object DoorUnits {
         }
     }
 
-    /** A source as it is copied: a half slab becomes its full block; air and fluids are no source. */
     private fun drawable(b: Block): Block? {
         val name = b.state.substringBefore('[')
         if (name in NOT_SOURCES) return null
@@ -126,7 +104,6 @@ object DoorUnits {
         })
     }
 
-    /** What makes two sources the same block: the state without its stair shape, and the turn only where the state has a direction. */
     private fun Block.kind(): String {
         val s = state.replace(SHAPE, "")
         return if (DIRECTED.containsMatchIn(s)) "$s@${quarterTurns.mod(4)}" else s

@@ -33,17 +33,7 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * Better Recorder: every Hypixel dungeon run, losslessly, cheap enough to leave on - for ADS's fidelity replay. While ADR
- * records a run (Hypixel only), it keeps every packet both ways as raw bytes ([BrecWire]: with the configuration data a
- * reader needs and the world's packets from before the run was known), what never goes over the wire (keys held,
- * presses, look, position, motion, the open screen, frame and tick timing, ping) as a line per client tick with only
- * what changed, and a profile snapshot at the start. Local only, nothing is uploaded. On by default.
- *
- * Written with the Dungeon Recorder's machinery ([RecorderSession]: writer thread, bounded queue, gap lines, raw
- * sidecar, crash recovery) into devgineerclient-recordings/better/<ADR stamp>.br/. FORMAT.md next to this file says
- * what is in it.
- */
+// Records whole Hypixel dungeon runs losslessly for fidelity replay; FORMAT.md next to this file describes the output.
 object BetterRecorder : Module(
     name = "Better Recorder",
     key = null,
@@ -54,7 +44,6 @@ object BetterRecorder : Module(
         DevgineerClient.safely("better recorder folder") { Files.createDirectories(dir); com.mojang.blaze3d.Blaze3D.openPath(dir) }
     }
 
-    /** Whether the module has had its one-time switch-on (on by default, existing installs too). */
     private var switchedOn by BooleanSetting("Switched On", false, desc = "").hide()
 
     fun enableByDefault() {
@@ -66,26 +55,19 @@ object BetterRecorder : Module(
 
     private val dir: Path get() = DevgineerClient.mc.gameDirectory.toPath().resolve("devgineerclient-recordings").resolve("better")
 
-    /**
-     * A recording: of an ADR run ([run], named after it), or one started with `/brec start` ([run] null, named
-     * manual-<stamp>[-note]). [name] is the folder it gets when it closes.
-     */
     private class Session(val run: RunRecorder?, val rec: RecorderSession, val name: String) {
-        /** The last value written per input field. */
         val last = HashMap<String, String>()
         var lastTickNs = 0L
         var ticks = 0L
     }
 
     private var session: Session? = null
-    /** A run whose recording the session stopped itself (disk nearly full): not started again. */
+    // Stopped itself (disk nearly full): not started again.
     private var stoppedRun: RunRecorder? = null
-    /** Client ticks since the game started (the n of every line). */
     private var clientTick = 0
-    /** Presses waiting at the start of this tick, before the game took them: use, attack, drop. */
     private val clicks = IntArray(3)
     private var keyBits = 0
-    /** From chat: "Profile ID: ..." and "You are playing on profile: ..." (Hypixel says these as you join SkyBlock). */
+    // Hypixel sends these lines as you join SkyBlock.
     @Volatile private var profileId: String? = null
     @Volatile private var profileName: String? = null
 
@@ -109,7 +91,6 @@ object BetterRecorder : Module(
                 .then(literal("mark").executes { mark(null); 1 }.then(argument("note", StringArgumentType.greedyString()).executes { c -> mark(StringArgumentType.getString(c, "note")); 1 })))
         }
 
-        // Recordings a crash left unfinished are cut back to their last whole member.
         Thread({ runCatching { RecorderFiles.recover(dir) } }, "better-recorder-recover").apply { isDaemon = true; start() }
     }
 
@@ -143,13 +124,11 @@ object BetterRecorder : Module(
 
     private fun tickEnd() {
         BrecWire.on = enabled
-        // The world's packets are kept on every server (not only Hypixel), so a `/brec start` anywhere has the chunks and
-        // entities sent before it.
+        // World packets are buffered on every server so a manual /brec start has the chunks and entities sent before it.
         BrecWire.buffering = enabled
         if (!BrecWire.buffering) BrecWire.dropWorld()
         val manual = session?.let { it.run == null } == true
         if (manual && !enabled) stop(wait = false)
-        // ADR runs record themselves as before; a manual recording runs until `/brec stop` (an ADR run meanwhile isn't recorded twice).
         if (!manual) {
             val run = if (enabled && ADR.onHypixel()) ADR.recording else null
             if (session?.run !== run) { stop(wait = false); if (run != null && run !== stoppedRun) start(run, null) }
@@ -178,7 +157,6 @@ object BetterRecorder : Module(
         s.ticks++
     }
 
-    /** This tick's inputs and own state, only the fields that changed (as `"key":value` members). */
     private fun input(s: Session): String {
         val mc = DevgineerClient.mc
         val out = StringBuilder()
@@ -211,21 +189,15 @@ object BetterRecorder : Module(
         return out.toString()
     }
 
-    /** An item as `[minecraft id, SkyBlock id or null]` (null for none). */
     private fun held(stack: net.minecraft.world.item.ItemStack): String =
         if (stack.isEmpty) "null" else "[${RecorderFiles.q(BuiltInRegistries.ITEM.getKey(stack.item).toString())},${RecorderFiles.q(stack.itemId.takeIf { it.isNotEmpty() })}]"
 
-    /** While you're using an item (drawing a bow): `"use":[item, ticks using it so far, ticks left, hand 0 main / 1 off]`, every tick. */
     private fun use(sb: StringBuilder, p: LocalPlayer) {
         if (!p.isUsingItem) return
         sb.append(",\"use\":[").append(held(p.useItem)).append(',').append(p.ticksUsingItem).append(',').append(p.useItemRemainingTicks)
             .append(',').append(if (p.usedItemHand == net.minecraft.world.InteractionHand.MAIN_HAND) 0 else 1).append(']')
     }
 
-    /**
-     * Every arrow the client has within [ARROW_RANGE] blocks, every tick one exists, as the client has it at the tick's end:
-     * `"ar":[[id, type, x, y, z, vx, vy, vz, yaw, pitch, age, in ground, ticks in ground, owner id or -1], ...]`.
-     */
     private fun arrows(sb: StringBuilder, p: LocalPlayer) {
         val level = DevgineerClient.mc.level ?: return
         var n = 0
@@ -294,7 +266,6 @@ object BetterRecorder : Module(
         s.lastTickNs = System.nanoTime()
         session = s
         val (frames, dropped) = BrecWire.goLive(rec)
-        // The frames from before the run was known: their (seq, µs since start (negative), client tick).
         val pre = StringBuilder(frames.size * 24 + 32).append(",\"fr\":[")
         frames.forEachIndexed { i, f ->
             if (i > 0) pre.append(',')
@@ -306,14 +277,13 @@ object BetterRecorder : Module(
         p?.let { line(s, "prof", profile(it)) }
     }
 
-    /** What the client can see of you without opening a menu, as the run starts. */
     private fun profile(p: LocalPlayer): StringBuilder {
         val sb = StringBuilder(32 * 1024)
         sb.append(",\"profileId\":").append(RecorderFiles.q(profileId)).append(",\"profileName\":").append(RecorderFiles.q(profileName))
         sb.append(",\"hp\":").append(p.health).append(",\"maxHp\":").append(p.maxHealth).append(",\"abs\":").append(p.absorptionAmount)
             .append(",\"food\":").append(p.foodData.foodLevel).append(",\"sat\":").append(p.foodData.saturationLevel)
             .append(",\"xp\":[").append(p.experienceLevel).append(',').append(p.experienceProgress).append(']')
-        // Slots 0-8 hotbar, 9-35 inventory, 36-39 armour (feet to head), 40 offhand; every component.
+        // Slots 0-8 hotbar, 9-35 inventory, 36-39 armour, 40 offhand.
         sb.append(",\"inv\":[")
         val inv = p.inventory
         for (i in 0 until inv.containerSize) {
@@ -339,7 +309,6 @@ object BetterRecorder : Module(
             sb.append('[').append(RecorderFiles.q(e.effect.registeredName)).append(',').append(e.amplifier).append(',').append(e.duration).append(']')
         }
         sb.append(']')
-        // The tab list as drawn (Hypixel's widgets: stats, pet, ...), its header and footer.
         val overlay = DevgineerClient.mc.gui.hud.tabList
         val acc = overlay as RecTabOverlayAccessor
         sb.append(",\"tab\":[")
@@ -360,7 +329,6 @@ object BetterRecorder : Module(
         line(s, "end", StringBuilder(",\"ticks\":").append(s.ticks))
         val finish = Runnable {
             if (!s.rec.closeAndWait(if (wait) 3000 else 120_000)) return@Runnable
-            // Named after the ADR run, or manual-<stamp>[-note] (the session names itself by its own start), unless that name is taken.
             val target = dir.resolve("${s.name}.br")
             runCatching { if (!Files.exists(target)) Files.move(s.rec.dir, target) }
         }
@@ -370,7 +338,6 @@ object BetterRecorder : Module(
     private fun line(s: Session, kind: String, body: CharSequence) {
         val seq = Rec.nextSeq()
         val ms = System.currentTimeMillis()
-        // A manual recording has no ADR tick: its own ticks since /brec start instead.
         val t = s.run?.currentTick ?: s.ticks.toInt()
         val text = StringBuilder(body.length + 96).append(RecorderFiles.envelope(kind, seq, t, clientTick, ms, System.nanoTime() - s.rec.startNs))
             .append(body).append('}').toString()
@@ -398,7 +365,6 @@ object BetterRecorder : Module(
         "use [[mc id, sb id], ticks using, ticks left, hand] while using an item, ar [[id,type,x,y,z,vx,vy,vz,yaw,pitch,age,inGround,inGroundTicks,owner|-1]...] every arrow within 32 blocks every tick}; " +
         "prof (profile at start); mark; end. Raw sidecar: [u32 len][varlong seq][dir 0 in/1 out][phase 3 config/4 play][withheld][packet id + payload, uncompressed]."
 
-    /** Small enough to always leave on: stops (with a line) under 5 GB free; no folder cap. */
     private val CONFIG = RecConfig(minFreeGb = 5.0)
     private val PROFILE_ID = Regex("""^Profile ID: ([0-9a-f-]{32,36})""")
     private val PROFILE_NAME = Regex("""^You are playing on profile: (\w+)""")

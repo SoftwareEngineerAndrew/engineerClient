@@ -7,11 +7,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/**
- * Legit Zpew: ADM's etherwarp overlay is worked out from where the camera is (the end of the teleports still on their
- * way), not from the player the server hasn't moved yet, so it shows where your next etherwarp will really land.
- * getEtherPos adds the eye height to this position itself.
- */
+// From the camera, not the player the server hasn't moved yet, so it shows where the next etherwarp lands.
+// getEtherPos adds the eye height itself.
 @Mixin(value = Etherwarp.class, remap = false)
 public abstract class ZpewEtherwarpOverlayMixin {
 

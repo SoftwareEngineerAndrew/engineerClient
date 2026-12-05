@@ -30,41 +30,17 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.LockSupport
 import java.util.zip.GZIPOutputStream
 
-/**
- * One recording on disk. Lines are queued from any thread; one writer thread (`dc-recorder-writer`)
- * builds them (packets turn into JSON there, not on the network or game thread) and gzips them,
- * and one IO thread (`dc-recorder-io`) puts the bytes on disk, so a slow disk never stalls the
- * serializer and a heavy packet never stalls the disk.
- *
- * Nothing is thrown away to keep the files small. The queue is bounded only by an estimate of the
- * bytes it holds (512 MB, or an eighth of the game's heap if that is less); anything that does not
- * fit is counted per type and written as a `gap` line, so a reader always knows what is missing. No
- * producer ever waits for the writer: a full queue is a gap, never a stall. Recording stops whole, with a `stopped` line,
- * only when the disk is (nearly) full or failing.
- *
- * Layout (see [RecorderFiles]): a directory per recording, `.pending-<id>` until [confirm] gives it
- * its final name. Each part is a run of independent gzip members of about a second or a MiB each,
- * with an index line per member (offsets, sequence/tick/time ranges, line types), so a reader can
- * seek straight to any moment. A crash loses whatever had not reached disk: normally the member being
- * built (about a second), more if the writer or disk had fallen behind (the `rec` lines' qBytes and
- * ioQueueBytes show the backlog). Raw packet bytes go to a sidecar whose members line up with the
- * JSON members.
- *
- * The IO thread holds a lock on `<dir>/.lock` while it owns the directory, so another game instance's
- * startup recovery and folder cap leave a live recording alone.
- *
- * Part files carry a `.part` suffix until they are closed and forced to disk; startup recovery
- * ([RecorderFiles.recover]) cuts any left behind back to their last indexed member.
- */
+// Separate writer and IO threads, so a slow disk never stalls the serializer and a heavy packet never stalls the disk.
+// Nothing is dropped to keep files small: whatever doesn't fit the byte-bounded queue is counted as a `gap` line, and no
+// producer ever waits. Parts are independent gzip members with an index line each, so a reader can seek anywhere; the
+// `.lock` keeps another instance's recovery and folder cap away from a live recording.
 class RecorderSession(
     val root: Path,
-    /** The session's meta members (no braces), built on the game thread at start; may be filled in later. */
+    // May be filled in later.
     @Volatile var metaBody: String = "",
     private val config: () -> RecConfig = { Rec.config },
     private val notify: (String) -> Unit = ::chat,
 ) {
-    // ------------------------------------------------------------------ identity
-
     val hex = RecorderFiles.newHexId()
     val stamp: String = LocalDateTime.now().format(RecorderFiles.STAMP)
     val id = "${stamp}_$hex"
@@ -73,25 +49,21 @@ class RecorderSession(
     val startT = Rec.tick
     val startN = Rec.serverTicks
 
-    /** Where the files are right now: the pending directory until the IO thread has renamed it. */
     @Volatile var dir: Path = root.resolve(RecorderFiles.pendingName(id))
         private set
     @Volatile var label: String? = null
         private set
-    /** The name [confirm] asked for (kept in the manifest even when the rename failed, for recovery). */
+    // Kept in the manifest even when the rename failed, for recovery.
     @Volatile private var finalName: String? = null
 
-    /** Accepting lines: false once closing, abandoned or stopped. */
     @Volatile var running = true
         private set
     @Volatile var stoppedReason: String? = null
         private set
     @Volatile private var abandoned = false
 
-    /** Abandoned: everything it wrote is being deleted (side writers such as thumbnails stop). */
+    // Side writers such as thumbnails stop too.
     val isAbandoned: Boolean get() = abandoned
-
-    // ------------------------------------------------------------------ queue
 
     internal abstract class Job(val seq: Long, val est: Int, val typeTag: String, val ms: Long, val t: Int, val n: Int)
     private class LineJob(seq: Long, est: Int, typeTag: String, ms: Long, t: Int, n: Int, val kf: Long, val text: String?, val build: (() -> String)?) :
@@ -103,14 +75,13 @@ class RecorderSession(
 
     private val queue = LinkedBlockingQueue<Job>()
     private val pendingBytes = AtomicLong()
-    /** Producers inside [offer] right now: the writer waits for them before its last pass. */
+    // The writer waits for producers still inside [offer] before its last pass.
     private val inFlight = AtomicInteger()
-    /** The final manifest is on its way: a line offered now belongs to no recording and is not counted. */
+    // A line offered once the final manifest is on its way belongs to no recording and is not counted.
     @Volatile private var finalized = false
     private val queueCap = queueCapFor(Runtime.getRuntime().maxMemory())
     private val ioCap = ioCapFor(Runtime.getRuntime().maxMemory())
 
-    /** Lines that could not be queued, per reason, until the writer writes their gap line. */
     private class Gap(val why: String) {
         var lines = 0L; var seqA = Long.MAX_VALUE; var seqB = Long.MIN_VALUE; var msA = Long.MAX_VALUE; var msB = Long.MIN_VALUE
         val types = HashMap<String, Long>()
@@ -118,11 +89,9 @@ class RecorderSession(
     private val gapLock = Any()
     private val gaps = HashMap<String, Gap>()
     private val gapTotal = AtomicLong()
-    /** Every gap so far (writer thread), merged per overload episode and capped: see [addHistory]. */
     private val gapHistory = GapHistory()
     private var lastGapFlushMs = 0L
     @Volatile private var gapWarned = false
-    /** Lines were dropped for want of room: resync once the queue has drained (writer thread). */
     @Volatile private var resyncDue = false
 
     private fun recordGap(job: Job, why: String) = recordGap(why, job.seq, job.seq, job.ms, job.ms, 1, mapOf(job.typeTag to 1L))
@@ -137,10 +106,7 @@ class RecorderSession(
         gapTotal.addAndGet(lines)
     }
 
-    /**
-     * Queues [job], or counts it as a gap. Never blocks: not the game thread (a stall per line adds
-     * up to whole frames) and not a network thread.
-     */
+    // Never blocks: a stall per line adds up to whole frames on the game thread.
     private fun offer(job: Job): Boolean {
         inFlight.incrementAndGet()
         try {
@@ -155,7 +121,7 @@ class RecorderSession(
         }
     }
 
-    /** [t] and [n] are the line's own (a replayed line keeps those it was taken with). */
+    // A replayed line keeps the [t] and [n] it was taken with.
     fun line(seq: Long, typeTag: String, ms: Long, text: String, kf: Long = -1, t: Int = Rec.tick, n: Int = Rec.serverTicks) =
         offer(LineJob(seq, text.length, typeTag, ms, t, n, kf, text, null))
 
@@ -171,13 +137,9 @@ class RecorderSession(
     private val marks = ConcurrentLinkedQueue<String>()
     fun addMark(seq: Long, ms: Long, note: String?) { marks += "{\"seq\":$seq,\"ms\":$ms,\"t\":${Rec.tick},\"note\":${RecorderFiles.q(note)}}" }
 
-    /** The JSON envelope of a line this session writes itself (its own start for ns). */
     fun envelope(kind: String, seq: Long, ms: Long = System.currentTimeMillis()) =
         RecorderFiles.envelope(kind, seq, Rec.tick, Rec.serverTicks, ms, System.nanoTime() - startNs)
 
-    // ------------------------------------------------------------------ lifecycle
-
-    /** The world turned out to be one to keep: the directory gets its final name (label fixed here). */
     fun confirm(label: String) {
         if (this.label != null || abandoned) return
         val name = RecorderFiles.finalName(stamp, label, hex)
@@ -186,17 +148,13 @@ class RecorderSession(
         io(IoOp.Confirm(name))
     }
 
-    /**
-     * Stops and deletes everything written so far (the world was not one to record). It stays in
-     * [OPEN] until its IO thread has deleted the directory, so [shutdownAll] waits for that too.
-     */
+    // Stays in [OPEN] until its IO thread has deleted the directory, so [shutdownAll] waits for that too.
     fun abandon() {
         abandoned = true
         running = false
         queue.offer(Wake)
     }
 
-    /** Stops after writing everything queued. Returns at once; a non-daemon closer waits for the threads. */
     fun close() {
         if (!running && closing.get()) return
         running = false
@@ -207,7 +165,6 @@ class RecorderSession(
     }
     private val closing = AtomicBoolean()
 
-    /** Closes and waits up to [ms] for the files to be finished. */
     fun closeAndWait(ms: Long): Boolean {
         close()
         val deadline = System.currentTimeMillis() + ms
@@ -216,11 +173,9 @@ class RecorderSession(
         return !writer.isAlive && !ioThread.isAlive
     }
 
-    // ------------------------------------------------------------------ writer thread state
-
     private var part = 0
 
-    /** The part being written (the writer's view; may lag a line), for side files such as thumbnails. 0 before the first. */
+    // May lag a line.
     val currentPart: Int get() = part
     private var partOpenMs = 0L
     private var partRaw = 0L
@@ -255,13 +210,11 @@ class RecorderSession(
     private var lastTelemetryLines = 0L
     private var lastManifestMs = 0L
     private var partSeqA = -1L; private var partTA = 0; private var partNA = 0; private var partMsA = 0L
-    /** The seq range of the lines actually written to the part (lines may arrive slightly out of order). */
+    // Lines may arrive slightly out of order.
     private var partSeqMin = Long.MAX_VALUE; private var partSeqMax = Long.MIN_VALUE
     private var partLines = 0L; private var partGz = 0L; private var partRawGz = 0L
 
     private val writer = Thread(::writerLoop, "dc-recorder-writer").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = false }
-
-    // ------------------------------------------------------------------ IO thread state
 
     private sealed class IoOp(val bytes: Long) {
         class Member(val part: Int, val json: ByteArray, val raw: ByteArray?, val ent: ByteArray?, val idx: String,
@@ -277,7 +230,7 @@ class RecorderSession(
     private val ioQueue = LinkedBlockingQueue<IoOp>()
     private val ioBytes = AtomicLong()
     private var lock: RecorderFiles.DirLock? = null
-    /** The IO thread's current part was closed (renamed): a late `stopped` line must not reopen it. */
+    // A late `stopped` line must not reopen a closed part.
     private var ioPartClosed = false
     @Volatile private var ioFailed: String? = null
     @Volatile private var guardStop: String? = null
@@ -305,10 +258,8 @@ class RecorderSession(
         writer.start()
     }
 
-    /** False once nothing will consume [ioQueue] any more (the IO thread died) or the disk failed for good. */
     private fun ioAccepting() = ioFailed == null && ioThread.isAlive
 
-    /** Hands [op] to the IO thread. Data ops are refused once [ioAccepting] is false (the caller counts them). */
     private fun io(op: IoOp): Boolean {
         if (!ioThread.isAlive) return false
         if (ioFailed != null && (op is IoOp.Member || op is IoOp.EntTail)) return false
@@ -316,8 +267,6 @@ class RecorderSession(
         ioQueue.offer(op)
         return true
     }
-
-    // ------------------------------------------------------------------ writer
 
     private fun writerLoop() {
         try {
@@ -331,8 +280,7 @@ class RecorderSession(
                 val now = System.currentTimeMillis()
                 writeGaps(now, !running)
                 if (resyncDue && running && pendingBytes.get() < queueCap / 4 && synchronized(gapLock) { gaps.values.none { it.why == "queue_full" } }) {
-                    // The overload is over: resync as a new part does, with a keyframe and every
-                    // "only when it changed" line starting over.
+                    // The overload is over: resync with a keyframe, every "only when it changed" line starting over.
                     resyncDue = false
                     if (Rec.session === this) { Rec.requestKeyframe("gap"); Rec.clearChanged() }
                 }
@@ -348,8 +296,7 @@ class RecorderSession(
                 if (part > 0 && now - lastTelemetryMs >= TELEMETRY_MS) telemetry(now)
                 if (part > 0 && now - lastManifestMs >= MANIFEST_MS) { lastManifestMs = now; io(IoOp.Manifest(manifest(false), false)) }
                 if (!running && queue.isEmpty()) {
-                    // A producer that saw running=true just before close() may still be queueing: wait
-                    // for it (briefly), then go round again if it did.
+                    // A producer that saw running=true just before close() may still be queueing: wait briefly and go round again.
                     val deadline = System.nanoTime() + 50_000_000L
                     while (inFlight.get() > 0 && System.nanoTime() < deadline) LockSupport.parkNanos(100_000)
                     if (queue.isEmpty()) break
@@ -365,8 +312,7 @@ class RecorderSession(
                 io(IoOp.Manifest(manifest(true), true))
             }
         } catch (t: Throwable) {
-            // Out of memory, or a bug outside one line's build: stop the session properly (a dead
-            // writer must never leave it "running", queueing into a queue nothing drains).
+            // A dead writer must never leave the session "running", queueing into a queue nothing drains.
             runCatching { memberBuf.reset(); rawBuf.reset(); entBuf.reset(); indexBufs.clear() }
             runCatching { log.error("[dc] recorder writer stopped", t) }
             ioFailed = ioFailed ?: "writer: $t"
@@ -423,7 +369,6 @@ class RecorderSession(
         append(text, type, job.seq, job.t, job.n, job.ms, toEnt)
     }
 
-    /** Puts one finished line into the current member (or the entity xz stream). */
     private fun append(text: String, type: String, seq: Long, t: Int, n: Int, ms: Long, toEnt: Boolean = false) {
         if (mLines + mEntLines == 0 && rawBuf.size() == 0 && indexBufs.isEmpty()) mStartMs = System.currentTimeMillis()
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -442,7 +387,6 @@ class RecorderSession(
         if (ms < mMsA) mMsA = ms; if (ms > mMsB) mMsB = ms
     }
 
-    /** A line the writer writes itself (meta, gap, rec, stopped): a fresh sequence number, taken now. */
     private fun selfLine(kind: String, body: String) {
         val seq = Rec.nextSeq(); val ms = System.currentTimeMillis()
         append(envelope(kind, seq, ms) + (if (body.isEmpty()) "}" else ",$body}"), kind, seq, Rec.tick, Rec.serverTicks, ms)
@@ -467,8 +411,7 @@ class RecorderSession(
         if (meta.isNotEmpty()) body.append(',').append(RecorderFiles.members(meta))
         selfLine("meta", body.toString())
         prevPart = name
-        // Each part stands on its own: a keyframe right after its header, and every "only when it
-        // changed" line starts over.
+        // Each part stands on its own: a keyframe right after its header, and every "only when it changed" line starts over.
         if (Rec.session === this) { Rec.requestKeyframe("part"); Rec.clearChanged() }
     }
 
@@ -535,13 +478,10 @@ class RecorderSession(
         return out.toByteArray()
     }
 
-    /** gzip at level 6 (the JDK's constructor has no level; `def` is DeflaterOutputStream's protected deflater). */
+    // The JDK's constructor has no level; `def` is DeflaterOutputStream's protected deflater.
     private class Gz6(out: OutputStream) : GZIPOutputStream(out, 1 shl 16, false) { init { def.setLevel(6) } }
 
-    /**
-     * Writes the gaps gathered since the last call: at most once a second unless [force]d, so one
-     * gap line per reason covers a whole second of an overload rather than one line per job.
-     */
+    // At most once a second unless forced, so one gap line per reason covers a whole second of an overload.
     private fun writeGaps(now: Long, force: Boolean = true) {
         if (!force && now - lastGapFlushMs < GAP_FLUSH_MS) return
         lastGapFlushMs = now
@@ -552,8 +492,7 @@ class RecorderSession(
             if (part > 0) selfLine("gap", gapBody(g))
         }
         val overloaded = pending.any { it.why == "queue_full" }
-        // Dropped lines may have been "only when it changed" ones, already marked seen: a resync is
-        // due, run by the writer loop once the overload is over (one now would only add to it).
+        // Dropped lines may have been "only when it changed" ones already marked seen, so a resync is due once the overload ends.
         if (overloaded) resyncDue = true
         if (!gapWarned && overloaded) {
             gapWarned = true
@@ -569,7 +508,6 @@ class RecorderSession(
             "\"gzBytes\":$gzTotal,\"serNs\":$serNs,\"gzNs\":$gzNs,\"ioNs\":$ioNs,\"ioQueueBytes\":${ioBytes.get()},\"freeDisk\":$freeDisk,\"linesPerS\":$perS")
     }
 
-    /** The disk guard asked to stop: say why, count whatever is still queued as a gap, and close. */
     private fun stopFromGuard(why: String) {
         guardStop = null
         if (stoppedReason != null) return
@@ -590,10 +528,7 @@ class RecorderSession(
         writeGaps(System.currentTimeMillis())
     }
 
-    /**
-     * Nothing more can be written (the disk failed for good, or the writer broke): the rest is only
-     * counted, into the manifest's gaps. Producers still holding the session see running=false.
-     */
+    // Producers still holding the session see running=false.
     private fun failDrain(why: String) {
         running = false
         // A producer mid-offer may still queue one more: wait for them briefly.
@@ -618,7 +553,6 @@ class RecorderSession(
         val m = JsonObject()
         m.addProperty("format", RecorderFiles.FORMAT)
         m.addProperty("id", id)
-        // Session meta (versions, self, server, settings, filters...) at the top level.
         runCatching {
             val meta = metaBody.trim()
             if (meta.isNotEmpty()) JsonParser.parseString("{" + RecorderFiles.members(meta) + "}").asJsonObject.entrySet().forEach { (k, v) -> m.add(k, v) }
@@ -641,13 +575,10 @@ class RecorderSession(
         return GSON.toJson(m)
     }
 
-    // ------------------------------------------------------------------ IO thread
-
     private fun ioLoop() {
         var finished = false
         try {
-            // A folder that cannot be made (read-only, Controlled Folder Access, a file in the way)
-            // is a disk error like any other: the session stops and says so.
+            // A folder that can't be made (read-only, Controlled Folder Access) is a disk error like any other.
             try {
                 Files.createDirectories(dir)
                 lock = RecorderFiles.lockDir(dir, create = true)
@@ -692,7 +623,7 @@ class RecorderSession(
         }
     }
 
-    /** Moves the directory to [name] (the lock is let go for the move and taken again after). */
+    // The lock is let go for the move and taken again after.
     private fun renameTo(name: String, attempts: Int): Boolean {
         val target = dir.resolveSibling(name)
         runCatching { lock?.release() }; lock = null
@@ -740,8 +671,7 @@ class RecorderSession(
                 ioPartClosed = true
                 for (ext in listOf("jsonl.gz", "raw.gz", "ent.xz", "idx.jsonl")) {
                     val name = if (ext == "idx.jsonl") "$p$ext" else "$p$ext.part"
-                    // From what is on disk, not from the open channels: a confirm closed them all, and
-                    // a stream not written since (often the raw sidecar) must still lose its .part.
+                    // From what is on disk, not the open channels: a stream not written since (often the raw sidecar) must still lose its .part.
                     channels.remove(name)?.let { ch ->
                         try { ch.force(true); ch.close() } catch (e: IOException) { anyCloseFailed = true; runCatching { ch.close() }; throw e }
                     }
@@ -787,12 +717,8 @@ class RecorderSession(
         RecorderFiles.writeAtomically(dir.resolve("manifest.json"), GSON.toJson(m))
     }
 
-    /**
-     * Writes [bytes] at [pos] (positional, so a retry after a torn write lands in the same place).
-     * Files are created with CREATE_NEW and never truncated or replaced. Access-denied and
-     * sharing-violation errors (antivirus, a backup tool) are retried for a while; a full disk or
-     * an error that persists stops the recording.
-     */
+    // Positional, so a retry after a torn write lands in the same place. Access-denied and sharing-violation errors
+    // (antivirus, backup tools) are retried for a while.
     private fun writeAt(name: String, bytes: ByteArray, pos: Long) {
         var delay = 100L
         var waited = 0L
@@ -818,10 +744,7 @@ class RecorderSession(
         }
     }
 
-    /**
-     * A persistent IO error: try to leave a `stopped` line (when [writeLine] and the disk still takes
-     * one), keep the .part names, warn, stop. The manifest always says io_error.
-     */
+    // The manifest always says io_error.
     private fun fail(e: Throwable, writeLine: Boolean = true) {
         if (ioFailed != null) return
         log.error("[dc] recorder io error in $dir", e)
@@ -832,11 +755,7 @@ class RecorderSession(
         notify("§cDungeon Recorder stopped: could not write to disk (${e.javaClass.simpleName}). What was written so far is kept.")
     }
 
-    /**
-     * The `stopped` line as its own member, indexed like any other so recovery keeps it. The failed
-     * write already closed its channel, so the part's files are opened again by name; the member goes
-     * at the end of the last whole one, over anything torn.
-     */
+    // Its own indexed member so recovery keeps it, written at the end of the last whole member, over anything torn.
     private fun stoppedLine(e: Throwable) {
         val p = RecorderFiles.partName(ioPart, "")
         val jPath = dir.resolve("${p}jsonl.gz.part")
@@ -864,7 +783,6 @@ class RecorderSession(
         put("${p}idx.jsonl", dir.resolve("${p}idx.jsonl"), idx.toByteArray(Charsets.UTF_8), idxOff)
     }
 
-    /** Free space and folder size, every 10 s. */
     private fun diskGuard() {
         val c = config()
         val free = Files.getFileStore(dir).usableSpace
@@ -872,7 +790,7 @@ class RecorderSession(
         val minFree = (c.minFreeGb * RecorderFiles.GIB).toLong()
         if (free < minFree) { guardStop = "disk_free_below:\"why\":\"disk_free_below\",\"freeBytes\":$free,\"limitBytes\":$minFree"; queue.offer(Wake); return }
         if (c.maxFolderGb > 0 && folderChecking.compareAndSet(false, true)) {
-            // Walking (and trimming) the whole folder can take a while: never on the IO thread.
+            // Walking the whole folder can take a while: never on the IO thread.
             FOLDER_GUARD.execute {
                 try {
                     if (running) runCatching {
@@ -909,9 +827,9 @@ class RecorderSession(
 
         const val QUEUE_BYTES = 512L * 1024 * 1024
         const val IO_QUEUE_BYTES = 256L * 1024 * 1024
-        /** The writer queue's byte cap for a heap of [maxMemory]: never more than an eighth of it. */
+        // Never more than an eighth of the heap.
         fun queueCapFor(maxMemory: Long) = minOf(QUEUE_BYTES, maxMemory / 8)
-        /** The IO queue's (finished members waiting for the disk): never more than a sixteenth of the heap. */
+        // Finished members waiting for the disk: never more than a sixteenth of the heap.
         fun ioCapFor(maxMemory: Long) = minOf(IO_QUEUE_BYTES, maxMemory / 16)
         const val GAP_FLUSH_MS = 1000L
         const val MEMBER_RAW = 1 shl 20
@@ -923,22 +841,19 @@ class RecorderSession(
         const val GUARD_MS = 10_000L
         const val FORCE_MS = 30_000L
 
-        /** Every session not yet finished (closing ones included), for [shutdownAll]. */
         private val OPEN: MutableSet<RecorderSession> = ConcurrentHashMap.newKeySet()
         private val hooked = AtomicBoolean()
         private val FOLDER_GUARD = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "dc-recorder-guard").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
-        /** The directories of every session still writing (closing ones included): never deleted by the folder cap. */
+        // Never deleted by the folder cap.
         fun liveDirs(): Set<Path> = OPEN.mapTo(HashSet()) { it.dir }
 
         private fun installHooks() {
             if (!hooked.compareAndSet(false, true)) return
-            // Minecraft.destroy() ends in System.exit, which runs this: the last member and the
-            // part renames still happen when the game is closed with a recording open.
+            // Minecraft.destroy() ends in System.exit, so the last member and part renames still happen on close.
             runCatching { Runtime.getRuntime().addShutdownHook(Thread({ shutdownAll(2500) }, "dc-recorder-shutdown")) }
         }
 
-        /** Finishes every open or closing session within [ms] in total. Bounded and idempotent. */
         fun shutdownAll(ms: Long) {
             val deadline = System.currentTimeMillis() + ms
             val sessions = OPEN.toList()
@@ -952,12 +867,7 @@ class RecorderSession(
     }
 }
 
-/**
- * A session's gaps for the manifest, merged per overload episode: a gap with the same reason that
- * starts within [MERGE_MS] of the last one ends widens it. Past [CAP] entries the oldest are folded
- * into per-reason totals (`gapsOverflow`), so the list stays small and nothing is lost from the count.
- * Writer thread only.
- */
+// Gaps with the same reason within [MERGE_MS] merge; past [CAP] entries the oldest fold into per-reason totals. Writer thread only.
 internal class GapHistory {
     class Entry(val why: String, var seqA: Long, var seqB: Long, var msA: Long, var msB: Long, var lines: Long, val types: HashMap<String, Long>)
     class Overflow(var entries: Long = 0, var lines: Long = 0, var seqA: Long = Long.MAX_VALUE, var seqB: Long = Long.MIN_VALUE)
@@ -982,7 +892,6 @@ internal class GapHistory {
         }
     }
 
-    /** Adds `gaps` (and `gapsOverflow` when anything was folded) to the manifest [m]. */
     fun toJson(m: JsonObject) {
         m.add("gaps", JsonArray().also { a ->
             for (e in entries) a.add(JsonObject().also { o ->

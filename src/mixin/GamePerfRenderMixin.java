@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Performance, Record Performance: the world and the GUI inside GameRenderer.render (see GamePerfMixin). */
 @Mixin(GameRenderer.class)
 public class GamePerfRenderMixin {
     @Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"), require = 0, expect = 0)

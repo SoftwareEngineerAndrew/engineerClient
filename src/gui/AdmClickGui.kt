@@ -71,7 +71,6 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         tipY = y
     }
 
-    /** Opens the menu showing only [module], expanded. */
     fun open(module: Module) {
         solo = module
         mc.setScreenAndShow(this)

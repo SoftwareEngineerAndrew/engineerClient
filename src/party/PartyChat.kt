@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component
 import java.nio.ByteBuffer
 import kotlin.random.Random
 
-/** What the mod says in party chat by itself. While you're muted it goes over the party link: [TermDoneWarning.KIND], [LINE], an id, the text. */
+// While you're muted it goes over the party link instead.
 object PartyChat {
     const val LINE = 4
     // A TURN packet's room, less the header and id.
@@ -25,7 +25,7 @@ object PartyChat {
     private val PARTY = Regex("^Party > (?:\\[[^]]*] )?(\\w{1,16})(?: [ቾ⚒])?: ")
     private val CODES = Regex("§.?")
 
-    /** Whether you're muted: Hypixel doesn't say a mute is over, so chat is tried again after [RETRY_MS], or once a line of yours gets through. */
+    // Hypixel doesn't say a mute is over, so chat is retried after [RETRY_MS] or once a line of yours gets through.
     internal class Mute {
         private val sent = ArrayDeque<Pair<String, Long>>()
         private var until = 0L
@@ -39,7 +39,6 @@ object PartyChat {
             while (now - sent.first().second > ANSWER_MS) sent.removeFirst()
         }
 
-        /** What was just said and so not heard. */
         fun refused(now: Long): List<String> {
             until = now + RETRY_MS
             return sent.filter { now - it.second <= ANSWER_MS }.map { it.first }.also { sent.clear() }
@@ -86,7 +85,6 @@ object PartyChat {
         show(mc.user.name, line)
     }
 
-    /** A linked teammate's frame (after its kind and subtype). */
     fun heard(sender: String, b: ByteBuffer) {
         if (b.remaining() !in 5..MAX_BYTES + 4) return
         val id = b.int
@@ -104,7 +102,6 @@ object PartyChat {
         }
     }
 
-    /** Plain text in a packet's size; null for nothing, or a chat command (!kick). */
     internal fun clean(text: String): String? {
         var line = CODES.replace(text, "").filterNot { it.isISOControl() || it == '\u2028' || it == '\u2029' }.trim().take(MAX_CHARS)
         while (line.toByteArray().size > MAX_BYTES) line = line.dropLast(1)

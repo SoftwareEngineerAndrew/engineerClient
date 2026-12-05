@@ -16,32 +16,24 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/**
- * A room design's (or a variant's, or the arena's) geometry in 16³ pieces, each deflated on its own ([MeshCodec]): read from
- * disk, else fetched ready-made from undonecoffee.com (built once in a game and uploaded, the same for everyone), else built
- * here ([BlockMesh]) and kept. A design's bundle has every piece of its unturned box; a variant's only the pieces it changes.
- *
- * File: magic, the texture names (u16 count, UTF each), the pieces (int count; each its place lx ly lz in a packed int and
- * its byte length), what each piece can see (int bytes per piece, then a bitset per piece over the pieces, or 0), then the
- * pieces' bytes one after another.
- */
+// Read from disk, else fetched ready-made from undonecoffee.com, else built here.
+// File: magic, texture names (u16 count, UTF each), pieces (int count; packed lx ly lz and byte length each),
+// visibility (int bytes per piece, then a bitset per piece, or 0), then the pieces' bytes.
 object MeshBundles {
     private const val MAGIC = 0x50505632
     private const val SITE = "https://undonecoffee.com/adr/mesh/"
     private const val MAX_BYTES = 48 shl 20
 
     class Bundle(val name: String, val names: Array<String>, val places: IntArray, val offs: IntArray, val lens: IntArray, val data: ByteArray, private val visAt: Int, private val visLen: Int) {
-        /** Whether piece [to] can be seen from anywhere in piece [from] (pieces in the design's grid order); true when not worked out. */
+        // True when not worked out.
         fun sees(from: Int, to: Int): Boolean =
             visLen == 0 || from !in places.indices || to < 0 || to >= visLen * 8 || ((data[visAt + from * visLen + (to shr 3)].toInt() shr (to and 7)) and 1) != 0
         val hasSight get() = visLen > 0
         private val byPlace = HashMap<Int, Int>(places.size * 2).also { m -> places.forEachIndexed { i, p -> m[p] = i } }
         fun find(lx: Int, ly: Int, lz: Int): Int = byPlace[place(lx, ly, lz)] ?: -1
-        /** A number of its own, for the GPU pool's keys. */
         val id = ids.incrementAndGet()
         @Volatile private var spriteIdx: IntArray? = null
         @Volatile private var spriteGen = -1
-        /** Its textures as numbers in the sprite table (any thread, once the table is made); null until then. */
         fun spriteIndices(): IntArray? {
             val gen = CompactMesh.SpriteTable.generation
             spriteIdx?.takeIf { spriteGen == gen }?.let { return it }
@@ -93,22 +85,17 @@ object MeshBundles {
         return Bundle(name, names, places, offs, lens, bytes, visAt, visLen)
     }
 
-    // --- where a bundle comes from ----------------------------------------------------------------------------------------
-
     private const val FETCHING = 1
     private const val BUILD = 2
     private val loaded = ConcurrentHashMap<String, Bundle>()
     private val state = ConcurrentHashMap<String, Int>()
     private val io = Executors.newFixedThreadPool(2) { r -> Thread(r, "pose pov bundles").apply { isDaemon = true } }
     private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build() }
-    /** Build everything here, never fetch (the export). */
     @Volatile var offline = false
-    /** The pack and format the bundles are for: part of their address and disk key. */
     @Volatile var version = ""
 
     private fun key(name: String) = "b/$version/$name"
 
-    /** The bundle when it's in memory; otherwise starts getting it (null meanwhile). Any thread. */
     fun get(name: String): Bundle? {
         loaded[name]?.let { return it }
         if (version.isEmpty() || !MeshDisk.ready || state.putIfAbsent(name, FETCHING) != null) return null
@@ -128,11 +115,7 @@ object MeshBundles {
     private val prefetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "pov previews prefetch").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     @Volatile private var prefetched = ""
 
-    /**
-     * Every bundle in [names] onto disk ahead of need, one at a time and no faster than [PREFETCH_BYTES_PER_S] (never a
-     * dent in the game's connection): from the title screen, so every room is on disk (about 120 MB, half a minute) before
-     * the first dungeon. Only to disk; memory takes a bundle when its room is placed. Once per version.
-     */
+    // Paced so it never dents the game's connection: every room (~120 MB) is on disk before the first dungeon.
     fun prefetch(names: List<String>) {
         if (version.isEmpty() || offline || prefetched == version) return
         prefetched = version
@@ -145,7 +128,6 @@ object MeshBundles {
                 val got = runCatching { download(name) }.getOrNull()
                 if (got != null && runCatching { parse(name, got) }.isSuccess) MeshDisk.write(key(name), 0, got)
                 state.remove(name)
-                // Paced: as long as these bytes take at the cap.
                 val wait = (got?.size ?: 0) * 1000L / PREFETCH_BYTES_PER_S - (System.nanoTime() - t0) / 1_000_000
                 if (wait > 0) Thread.sleep(wait)
             }
@@ -159,10 +141,8 @@ object MeshBundles {
         return res.body().use { s -> s.readNBytes(MAX_BYTES + 1) }.takeIf { it.size <= MAX_BYTES }
     }
 
-    /** Whether this bundle has to be built here (not on disk, not to be had from the site). */
     fun needsBuild(name: String) = state[name] == BUILD
 
-    /** A bundle built here: kept on disk and in memory. */
     fun built(name: String, bytes: ByteArray): Bundle {
         val b = parse(name, bytes)
         MeshDisk.write(key(name), 0, bytes)
@@ -170,29 +150,19 @@ object MeshBundles {
         return b
     }
 
-    /** How many bundles are in memory (one more arriving changes what a feed draws). */
     val count get() = loaded.size
-    /** Their bytes in memory (for the performance monitor). */
     val bytes get() = loaded.values.sumOf { it.data.size.toLong() }
 
     fun cached(name: String): ByteArray? = MeshDisk.read(key(name))?.second
 }
 
-
-/**
- * The pieces on the GPU, in [CompactMesh]'s form: decoded and merged on worker threads only when a feed could show them (less
- * what nobody sees: [RoomCut]), then put into shared pools (one buffer holding many pieces, each piece's groups one after
- * another), already placed where they stand in the world (the frame at its corner), so a view draws a whole pool in one call.
- * A room's pieces go next to each other where there's room, so a view's draws of them run on into one. A piece nothing has
- * drawn for [IDLE_MS] gives its room back, and when the pools are at [MAX_POOLS] the ones unused longest go first, so the
- * memory stays under the cap however long the game runs. Render thread, except the decoding.
- */
+// Shared pools hold many pieces already placed in the world, so a view draws a whole pool in one call.
+// Idle pieces and the least recently used pools give their room back, so memory stays under the cap.
 object PiecePool {
     private const val POOL_VERTICES = 1 shl 21
-    /** 8 pools of 32 MB: 256 MB at most (few, so a view's blocks are a few draws). */
+    // Few pools, so a view's blocks are a few draws.
     private const val MAX_POOLS = 8
     private const val IDLE_MS = 60_000L
-    /** When the pools are full, pieces unused this long make room. */
     private const val CROWDED_IDLE_MS = 2_000L
     private const val IN_FLIGHT = 64
 
@@ -200,7 +170,6 @@ object PiecePool {
         internal var usedAt = 0L
     }
     internal class Pool(val buffer: GpuBuffer, val vertices: Int) {
-        /** Free runs: first vertex to length. */
         val free = java.util.TreeMap<Int, Int>().apply { put(0, vertices) }
         var used = 0
 
@@ -214,7 +183,6 @@ object PiecePool {
             return -1
         }
 
-        /** A run of [n] starting exactly at [at] when that's free; -1 otherwise. */
         fun allocAt(at: Int, n: Int): Int {
             val (s, len) = free.floorEntry(at) ?: return -1
             if (s + len < at + n) return -1
@@ -238,7 +206,6 @@ object PiecePool {
 
     private val pools = ArrayList<Pool>()
     private val resident = HashMap<Long, Resident>()
-    /** Pieces with nothing in them (never take room). */
     private val empty = HashSet<Long>()
     private val wanted = HashMap<Long, Want>()
     private val inFlight = HashSet<Long>()
@@ -248,27 +215,16 @@ object PiecePool {
     private val quads = ThreadLocal.withInitial { CompactMesh.Quads(1024) }
     private var now = 0L
     private var idleCheckAt = 0L
-    /** Bumped whenever what's on the GPU changes (a piece arrives or goes): what a feed resolved to draw is stale. */
     var version = 0L; private set
-    /**
-     * The most indices one draw can need: a whole pool (a room's pieces sit side by side, so a view's draws of them run on
-     * across pieces, as far as the pool goes).
-     */
+    // A room's pieces sit side by side, so a draw can run across pieces to the end of the pool.
     var mostIndices = 0; private set
     var evictions = 0L; private set
-    /** Bumped for every ask for a piece that isn't on the GPU yet (one that is never: nothing is missing). */
     var asked = 0L; private set
 
-    /** A piece of [bundle] turned [rot], its frame's corner at world ([ox], [oz]), with or without its room's sealed pockets. */
     fun key(bundle: MeshBundles.Bundle, piece: Int, rot: Rot, ox: Int, oz: Int, pockets: Boolean): Long =
         (bundle.id.toLong() shl 44) or (piece.toLong() shl 28) or (rot.ordinal.toLong() shl 26) or ((if (pockets) 1L else 0L) shl 25) or
             (((ox + 512).toLong() and 1023L) shl 10) or ((oz + 512).toLong() and 1023L)
 
-    /**
-     * The piece when it's on the GPU (and now in use); otherwise asked for (nearest first: lower [priority]) and null. A [room]'s
-     * piece is placed with its box's corner where the room's is, less what nobody sees of it ([KnownWorld.Room.cut]); the arena's
-     * (no room) where it is.
-     */
     fun get(bundle: MeshBundles.Bundle, piece: Int, rot: Rot, w: Int, d: Int, room: KnownWorld.Room?, priority: Double): Resident? {
         val pockets = room?.cutPockets ?: false
         val k = key(bundle, piece, rot, room?.x0 ?: 0, room?.z0 ?: 0, pockets)
@@ -281,7 +237,6 @@ object PiecePool {
         return null
     }
 
-    /** Uploads what the workers finished for at most [budgetNs], then hands them what was asked for since, nearest first. */
     fun load(budgetNs: Long) {
         now = System.currentTimeMillis()
         if (!CompactMesh.SpriteTable.ensure()) return
@@ -316,7 +271,6 @@ object PiecePool {
         wanted.clear()
     }
 
-    /** The last piece of each room put up (see [Done.room]): the next goes right after it when that's free. */
     private val lastOfRoom = HashMap<Long, Resident>()
 
     private fun upload(k: Long, p: CompactMesh.Packed, room: Long) {
@@ -327,10 +281,6 @@ object PiecePool {
         lastOfRoom[room] = r
     }
 
-    /**
-     * [p] into the pools (right after [after] when that's free, else the first space; a new pool, or room made from the
-     * longest unused pieces, when none has any); null when it can't fit.
-     */
     private fun place(p: CompactMesh.Packed, after: Resident? = null): Resident? {
         val vertices = p.quads * 4
         var pool: Pool? = null; var at = -1
@@ -351,10 +301,7 @@ object PiecePool {
         return Resident(pl.buffer, at, p.counts, pl, vertices)
     }
 
-    /**
-     * This run's own geometry (world sections, a room's changed pieces) in the same pools as the pieces, so a feed draws it
-     * with them in a few calls rather than one buffer each. Never evicted: [release] gives it back.
-     */
+    // Never evicted: [release] gives it back.
     fun putOwn(p: CompactMesh.Packed): Resident? = place(p)
 
     fun release(r: Resident) {
@@ -362,7 +309,6 @@ object PiecePool {
         r.pool.release(r.first, r.vertices); version++
     }
 
-    /** Frees pieces unused for [idleMs], longest unused first, until a run of [need] vertices is free somewhere (or all of them). */
     private fun evict(idleMs: Long, need: Int) {
         val old = resident.entries.filter { now - it.value.usedAt > idleMs }.sortedBy { it.value.usedAt }
         for ((k, r) in old) {
@@ -379,14 +325,12 @@ object PiecePool {
         pools += Pool(buf, n)
     }
 
-    /** Everything off the GPU (an atlas change): pieces come back as they're wanted. */
     fun clear() {
         for (p in pools) p.buffer.close()
         pools.clear(); resident.clear(); empty.clear(); wanted.clear(); inFlight.clear(); done.clear(); lastOfRoom.clear()
         epoch++; version++
     }
 
-    /** Debug: whether vertices [first, first + n) of [buffer] are all in use (none free, so none unwritten); null: not a pool. */
     fun allUsed(buffer: GpuBuffer, first: Int, n: Int): Boolean? {
         val pl = pools.firstOrNull { it.buffer === buffer } ?: return null
         if (first < 0 || first + n > pl.vertices) return false
@@ -395,9 +339,7 @@ object PiecePool {
     }
 
     val poolCount get() = pools.size
-    /** Bytes the pieces take, and the pools hold. */
     val usedBytes get() = pools.sumOf { it.used.toLong() } * CompactMesh.VERTEX
     const val CAP_BYTES = MAX_POOLS.toLong() * POOL_VERTICES * CompactMesh.VERTEX
-    /** Pieces being decoded or waiting to go up. */
     val queued get() = inFlight.size
 }

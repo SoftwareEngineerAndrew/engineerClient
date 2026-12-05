@@ -15,7 +15,6 @@ import com.adm.utils.skyblock.dungeon.PuzzleStatus
 import com.engineerclient.EngineerClient.mc
 import java.nio.file.Path
 
-/** What one ADR recording knew about its run, for deciding whether it was a clear and drawing it if so. */
 object ClearCapture {
     private var players = LinkedHashSet<String>()
     private var startMs = 0L
@@ -59,7 +58,6 @@ object ClearCapture {
         EventBus.subscribe(this)
     }
 
-    /** A new recording: called as ADR starts one. */
     fun begin() {
         players = LinkedHashSet(); startMs = 0L; wholeRun = false; reachedBoss = false; lastMark = 0L; marked = true
         facts = null; floor = ""; rooms = emptyList(); doors = emptyList(); lobby = null; gameTime = 0L
@@ -93,7 +91,6 @@ object ClearCapture {
 
     private fun final(): RunFacts? = facts?.copy(reachedBoss = reachedBoss, players = players.size, wholeRun = wholeRun)
 
-    /** Whether this recording was a clear, and how many played; decided once, as ADR finishes it. */
     fun verdict(): Pair<Boolean, Int> {
         if (DungeonUtils.inDungeons) refresh()
         val f = final() ?: return false to players.size
@@ -106,7 +103,6 @@ object ClearCapture {
         return clear to players.size
     }
 
-    /** The recording is saved under its final name: its clear (if it was one) is kept beside it. */
     fun saved(recording: Path, clear: Clear?) {
         clear ?: return
         ClearStore.save(clear.copy(recording = recording.fileName.toString()))

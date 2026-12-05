@@ -15,7 +15,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 
-/** Odin's /posmsg: add at, add in, add atself, remove, clear, list, colors; on its own it opens the manager. */
 object PosMsgCommand {
     private typealias Ctx = CommandContext<FabricClientCommandSource>
     private typealias Node = ArgumentBuilder<FabricClientCommandSource, *>
@@ -30,7 +29,6 @@ object PosMsgCommand {
     private fun d(name: String) = argument(name, DoubleArgumentType.doubleArg())
     private fun d(ctx: Ctx, name: String) = DoubleArgumentType.getDouble(ctx, name)
 
-    /** delay [distance] color message..., then [add]. */
     private fun tail(withDistance: Boolean, add: (Ctx, Long, Double?, String, String) -> Unit): Node {
         val message = argument("message", StringArgumentType.greedyString()).executes { ctx ->
             add(ctx, LongArgumentType.getLong(ctx, "delay"), if (withDistance) d(ctx, "distance") else null,

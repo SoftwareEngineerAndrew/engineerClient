@@ -2,16 +2,8 @@ package com.engineerclient.p3sim
 
 import java.math.BigInteger
 
-/**
- * A custom practice as a short code to share (the Practice tab's Export / Import): its start, the jobs picked,
- * checkpoints, leap waypoints and start timer, packed into as few bits as each needs, written in 79 characters
- * that paste cleanly into chat and Discord (no markdown, emoji or mention characters). About 16 characters for
- * a start and a few jobs.
- *
- * Positions are to 1/32 of a block in the arena's box, angles to 1/4 degree. Checkpoints keep no facing (only
- * where they are counts). Jobs are indices into [P3Plan.allJobs] (a fixed list), as a list or a mask, whichever
- * is shorter.
- */
+// 79 characters that paste cleanly into chat and Discord (no markdown, emoji or mention characters).
+// Positions to 1/32 block in the arena's box, angles to 1/4 degree; jobs index the fixed [P3Plan.allJobs] list.
 object PracticeCode {
     private const val ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!$%&()+-./=?[]^{}"
     private val BASE = BigInteger.valueOf(ALPHABET.length.toLong())
@@ -49,7 +41,6 @@ object PracticeCode {
         return out.reverse().toString()
     }
 
-    /** The practice in [code], null: not a code (or a newer version's). */
     fun decode(code: String): Custom? = runCatching {
         var n = BigInteger.ZERO
         for (ch in code.filterNot { it.isWhitespace() }) {
@@ -76,7 +67,7 @@ object PracticeCode {
         val size get() = bits.size
         fun put(v: Int, n: Int) { for (i in n - 1 downTo 0) bits += (v shr i) and 1 == 1 }
         fun append(o: Bits) { bits += o.bits }
-        /** Elias gamma, [v] >= 1: as many zeros as it has bits after the first, then it. */
+        // Elias gamma: as many zeros as it has bits after the first, then it.
         fun gamma(v: Int) { val n = 32 - Integer.numberOfLeadingZeros(v); put(0, n - 1); put(v, n) }
         fun pos(v: Double, o: Double) = put(Math.round((v - o) * 32).toInt().coerceIn(0, (1 shl POS_BITS) - 1), POS_BITS)
         fun spot(s: Spots.Spot, facing: Boolean) {
@@ -91,7 +82,7 @@ object PracticeCode {
         var i = 0
         fun get(n: Int): Int { var v = 0; repeat(n) { v = (v shl 1) or (if (bits[i++]) 1 else 0) }; return v }
         fun gamma(): Int { var z = 0; while (!bits[i]) { z++; i++ }; require(z < 31); return get(z + 1) }
-        /** A list's length ([gamma] - 1): each entry takes a bit or more, so a bad code can't ask for a huge list. */
+        // Each entry takes a bit or more, so a bad code can't ask for a huge list.
         fun count(): Int = (gamma() - 1).also { require(it <= bits.size - i) }
         fun pos(o: Double) = get(POS_BITS) / 32.0 + o
         fun spot(name: String, facing: Boolean): Spots.Spot {

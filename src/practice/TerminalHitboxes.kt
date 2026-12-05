@@ -12,20 +12,8 @@ import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawWireFrameBox
 import net.minecraft.world.entity.player.Player
 
-/**
- * Terminal Hitboxes: each P3 terminal's clickable box (both its stands) while terminals run, in F7/M7 and the P3 Sim,
- * coloured by whether it's this section's or another's, and aimed at, in reach or out of it. Done ones aren't drawn.
- *
- * From 430 terminal clicks in 81 recorded Hypixel runs (Dungeon Recorder, Oct 8-10): Hypixel answers every left
- * (attack) or right (interact) click the client sends on either stand, once per terminal per tick, a tick later: a fresh
- * window, "already been completed" if it's done, "doesn't seem to be responsive" if it's another section's. It never
- * turned one down for distance (the farthest answered 2.90 blocks from the eyes it knew, 3.39 from the feet), so what
- * decides a click is the client's own pick: the crosshair on either stand's box, under the entity reach (3 blocks) from
- * your eyes and before any block (375 crosshair hits on a stand, the farthest 2.998). The box drawn is both stands'
- * together, and it's in range when a point of it is that close with nothing in front.
- *
- * Which are done and the live section are [P3Terminals]'.
- */
+// From 430 recorded Hypixel clicks: the server answers any click on either stand once per terminal per tick and never
+// refused one for distance, so the client's pick decides (entity reach 3 from the eyes, before any block).
 object TerminalHitboxes {
     private fun RenderExtractEvent.drawTerminals() {
         if (!P3Terminals.tracking || !P3Terminals.inFight()) return
@@ -54,11 +42,7 @@ object TerminalHitboxes {
         }
     }
 
-    /**
-     * Whether a click could reach [box]: vanilla picks an entity when the crosshair ray meets its box closer than [reach]
-     * to your eyes and before any block (outline shapes). So some point of the box that close with a clear line to it:
-     * the nearest point, else a grid over the box (a stand's foot sits in the floor block).
-     */
+    // A stand's foot sits in the floor block, so a grid over the box is tried when the nearest point is blocked.
     private fun inReach(level: net.minecraft.world.level.Level, player: Player, eye: net.minecraft.world.phys.Vec3, box: net.minecraft.world.phys.AABB, reach: Double): Boolean {
         if (box.contains(eye)) return true
         val r2 = reach * reach

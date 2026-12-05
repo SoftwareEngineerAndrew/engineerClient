@@ -2,47 +2,22 @@ package com.engineerclient.splits
 
 import java.util.Locale
 
-/**
- * ADM's splits, drawn the Engineer Splits way (see [SplitsLook], which feeds it ADM's rows
- * and settings and puts the result on screen). Pure: rows and options in, lines out, so every case
- * tests without the game.
- *
- * The look:
- *
- *     Pace   > 3m 48.2s (3m 47.9s)     the projected finish, from the targets
- *     Open   > 14.00s (14.00s)
- *     Blood  > 63.00s (62.85s)
- *     Portal > 4.20s (4.20s)
- *     Enter  > 1m 21.2s (1m 21.1s)     ADM's Boss Entry
- *     Maxor  > 25.50s (25.45s)
- *     ...
- *
- * Everything else is ADM's: which splits there are and when each starts (its SplitsManager rows),
- * Boss Entry, Show 0 splits, Show Tick Time, Fixed Width and Split Location all mean what they mean
- * for ADM's own look.
- */
+// Pure: rows and options in, lines out, so every case tests without the game.
 object EngineerLook {
 
-    /** One of ADM's split rows: its name (with colour codes), time, server ticks, and whether it is running. */
     data class Row(val name: String, val ms: Long, val ticks: Long, val current: Boolean)
 
-    /** Where the rows are from: floor 7 (F7 or M7), another dungeon floor, or elsewhere (Kuudra). */
     enum class Place { FLOOR7, DUNGEON, OTHER }
 
-    /** [enterAfterEntry]: the Enter line only once the boss has been entered (the first three splits over). */
+    // enterAfterEntry: the Enter line only once the first three splits are over.
     data class Options(val bossEntry: Boolean, val show0: Boolean, val showTicks: Boolean, val enterAfterEntry: Boolean = false,
                        val showPace: Boolean = true, val showLag: Boolean = true)
 
-    /** A line: its label (colour codes included), the colour its time is drawn in, the time, and the tick time if shown. */
     data class Line(val label: String, val colour: String, val time: String, val ticks: String?, val graded: Boolean = false)
 
-    /** ADM's floor 7 splits, in order: what the pace targets are for. */
     val TARGET_SPLITS = listOf("Blood Open", "Blood Clear", "Portal Entry", "Maxor", "Storm", "Terminals", "Goldor", "Necron", "Cleared")
 
-    /**
-     * The same splits by their Engineer names. M7 has Dragons after Necron; F7 ends on Necron, with no
-     * end animation since Hypixel's boss update of 5 Oct 2026.
-     */
+    // F7 has no end animation since Hypixel's boss update of 5 Oct 2026, so it ends on Necron; M7 has Dragons after.
     fun targetLabels(master: Boolean) = listOf("Open", "Blood", "Portal", "Maxor", "Storm", "Terms", "Goldor", "Necron") + if (master) listOf("Dragons") else emptyList()
 
     private val DUNGEON_NAMES = mapOf("Blood Open" to "§aOpen", "Blood Clear" to "§cBlood", "Portal Entry" to "§dPortal", "Boss Entry" to "§9Enter")
@@ -54,7 +29,6 @@ object EngineerLook {
     private val CODES = Regex("§.")
     private fun strip(s: String) = s.replace(CODES, "").trim()
 
-    /** A split's label in this look: the short Engineer name in a dungeon, ADM's own elsewhere. */
     fun label(coreName: String, place: Place, master: Boolean): String {
         val name = strip(coreName)
         if (place != Place.OTHER) DUNGEON_NAMES[name]?.let { return it }
@@ -65,28 +39,13 @@ object EngineerLook {
         return if (coreName.startsWith("§")) coreName else "§f$coreName"
     }
 
-    /** The colour code a label starts with, which its time is drawn in too. */
     fun colourOf(label: String) = if (label.length >= 2 && label[0] == '§') label.take(2) else "§f"
 
-    /**
-     * The lines, top to bottom. [targets] are the expected times in seconds for [TARGET_SPLITS]
-     * (null for a blank box), or null where there are none (anywhere but floor 7).
-     *
-     * Pace is the projected finish: a split that is over counts what it took, the one running
-     * counts the longer of its time so far and its target (so Pace only ever moves later once the
-     * target is passed), and one not reached yet counts its target - or nothing, blank or without
-     * targets, so there Pace is the time so far. On both clocks, the same way.
-     *
-     * As in ADM's own look, a split that hasn't started (time 0) only shows with Show 0 splits.
-     * Before the run starts Pace is the targets' total: where there are targets (floor 7) it shows
-     * from the moment you load in, so the HUD opens on the PBs added up.
-     */
+    // The running split counts the longer of its time so far and its target, so Pace only moves later once a target is passed.
+    // Before the run starts Pace is the targets' total, so the HUD opens on the PBs added up.
     fun lines(rows: List<Row>, opts: Options, place: Place, master: Boolean, targets: List<Double?>?,
-              /** A split's time colour (ADM's name, ms, ticks, over), or null for its label's colour. */
               grade: ((String, Long, Long, Boolean) -> String?)? = null,
-              /** Pace against the dark green times ([SplitPace], ms and ticks), in place of the targets' pace. */
               pace: Pair<Long, Long>? = null,
-              /** Time lost to lag so far ([SplitPace.lag]): the top line, above Pace, once it has reached a tick (null before). */
               lagMs: Long? = null): List<Line> {
         if (rows.isEmpty()) return emptyList()
         val segments = segments(rows, place, master)
@@ -133,21 +92,17 @@ object EngineerLook {
         return out
     }
 
-    /** Every label [lines] could show for these rows, shown or not yet: what Fixed Width sizes its name column by. */
+    // What Fixed Width sizes its name column by.
     fun allLabels(rows: List<Row>, opts: Options, place: Place, master: Boolean): List<String> {
         val segments = segments(rows, place, master)
         return listOfNotNull(PACE.takeIf { opts.showPace }, LAG.takeIf { opts.showLag }) + segments.map { label(it.name, place, master) } +
             (if (opts.bossEntry && rows.size > 3) listOf(label(BOSS_ENTRY, place, master)) else emptyList())
     }
 
-    /**
-     * The rows that are splits (ADM's last row is the run's end), less F7's "Cleared": since
-     * Hypixel's boss update of 5 Oct 2026 there is no end animation, and Necron runs to the end.
-     */
+    // Less F7's "Cleared": no end animation since the 5 Oct 2026 boss update.
     private fun segments(rows: List<Row>, place: Place, master: Boolean) =
         rows.dropLast(1).filterNot { place == Place.FLOOR7 && !master && strip(it.name) == "Cleared" }
 
-    /** Lag's time colour: gray under 1 s, yellow up to 3 s, red past that. */
     private fun lagColour(ms: Long) = when {
         ms < 1000 -> "§7"
         ms <= 3000 -> "§e"
@@ -169,10 +124,7 @@ object EngineerLook {
     private val MINUTES = Regex("""^(\d+)\s*[:m]\s*(\d+(?:\.\d+)?)?\s*s?$""")
     private val SECONDS = Regex("""^(\d+(?:\.\d+)?)\s*s?$""")
 
-    /**
-     * A target box's text as seconds: `61`, `61.5`, `61.5s`, `1:01.5`, `1m 1.5s`, `1m`. Blank, or
-     * anything else, is null (no target).
-     */
+    // `61`, `61.5`, `61.5s`, `1:01.5`, `1m 1.5s`, `1m`; anything else is null.
     fun parseSeconds(text: String): Double? {
         val t = text.trim().lowercase(Locale.ROOT)
         if (t.isEmpty()) return null
@@ -185,7 +137,6 @@ object EngineerLook {
         return null
     }
 
-    /** Seconds as a target box shows them: `57.06`, no trailing zeros. */
     fun formatSeconds(s: Double): String =
         String.format(Locale.ROOT, "%.2f", s).trimEnd('0').trimEnd('.')
 }

@@ -8,25 +8,14 @@ import net.minecraft.client.OptionInstance
 import net.minecraft.client.Options
 import net.minecraft.sounds.SoundSource
 
-/**
- * The setup the recording was made with: every video, control, chat and sound option, every key
- * binding, the window, the resource packs and the loaded mods (`opts`, at the start of a session
- * and in every keyframe), then each option that changes (`opt`, polled once a second). Also the
- * vanilla view of the connection's health: every player's latency from the tab list (`net`, once
- * a second when it changed). Odin's ping and TPS are written with the scoreboard state elsewhere.
- *
- * Options are read by reflection over every `OptionInstance` getter on [Options] rather than a
- * hand-kept list, so options added by a game update are not silently missed. Game thread only.
- */
+// Options are read by reflection over every OptionInstance getter, so options a game update adds aren't silently missed.
 object EnvOptions {
 
-    /** The session the last full `opts` line went to; a new one gets its own. */
     private var forSession: Any? = null
     private var last: Map<String, String> = emptyMap()
     private var ticks = 0
     private var loggedFailure = false
 
-    /** Every public no-argument getter of [Options] that hands out an [OptionInstance], by name. */
     private val getters by lazy {
         Options::class.java.methods.filter { it.parameterCount == 0 && OptionInstance::class.java.isAssignableFrom(it.returnType) }
             .sortedBy { it.name }
@@ -48,7 +37,6 @@ object EnvOptions {
         if (net != null && Rec.changed("env.net", net)) Rec.emit("net", net)
     }
 
-    /** The full `opts` line; [kf] tags it when written for a keyframe. */
     private fun full(mc: Minecraft, kf: Long?) {
         val snap = snapshot(mc)
         last = snap
@@ -80,10 +68,6 @@ object EnvOptions {
         Rec.emit("opts", sb.toString())
     }
 
-    /**
-     * Name -> JSON value of everything polled: each option, the sound volumes (`volume.<source>`),
-     * a few plain fields, each key binding (`key:<name>`, its saved key), the window and the packs.
-     */
     fun snapshot(mc: Minecraft): LinkedHashMap<String, String> {
         val o = mc.options
         val m = LinkedHashMap<String, String>()
@@ -100,12 +84,11 @@ object EnvOptions {
         for (src in SoundSource.entries) m["volume.${src.getName()}"] = value(runCatching { o.getSoundSourceVolume(src) }.getOrNull())
         for (k in o.keyMappings) m["key:${k.name}"] = value(k.saveString())
         val w = mc.window
-        m["win"] = "[${w.width},${w.height},${w.guiScaledWidth},${w.guiScaledHeight},${w.guiScale},${o.fullscreen().get()},${w.activeVideoMode?.refreshRate ?: 0}]" // 26.3: fullscreen from the option, the rate from the video mode
+        m["win"] = "[${w.width},${w.height},${w.guiScaledWidth},${w.guiScaledHeight},${w.guiScale},${o.fullscreen().get()},${w.activeVideoMode?.refreshRate ?: 0}]"
         m["packs"] = mc.resourcePackRepository.selectedIds.joinToString(",", "[", "]") { RecorderFiles.q(it) }
         return m
     }
 
-    /** `{"lat":[[name, latency ms]], "self": own latency}` from the tab list, or null when not connected. */
     private fun net(mc: Minecraft): String? {
         val conn = mc.connection ?: return null
         val sb = StringBuilder(512).append("\"lat\":[")
@@ -118,7 +101,6 @@ object EnvOptions {
         return sb.append("],\"self\":").append(self?.toString() ?: "null").toString()
     }
 
-    /** An option's value as JSON: numbers exactly, booleans, enums by constant name, anything else as its text. */
     fun value(v: Any?): String = when (v) {
         null -> "null"
         is Boolean -> v.toString()
@@ -127,7 +109,6 @@ object EnvOptions {
         else -> RecorderFiles.q(v.toString())
     }
 
-    /** The entries of [now] that are new or differ from [before]; ones gone from [now] come back as `null`. */
     fun diff(before: Map<String, String>, now: Map<String, String>): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>(0)
         for ((k, v) in now) if (before[k] != v) out += k to v

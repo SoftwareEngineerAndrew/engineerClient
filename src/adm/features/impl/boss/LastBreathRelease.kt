@@ -28,10 +28,9 @@ object LastBreathRelease {
     private const val MAX_TICKS = 160
     private val DUPLEX = intArrayOf(3, 4)
 
-    /** Ticks until the best release for your current aim; null: no dragon coming or no arrow gets there. */
+    // null: no dragon coming or no arrow gets there.
     private var releaseIn: Double? = null
     private var arrows = 0
-    /** How many ticks either side of the best release still get [arrows] in. */
     private var slack = 0
     private var aimYaw = 0f
     private var aimPitch: Float? = null
@@ -121,13 +120,11 @@ object LastBreathRelease {
 
     private fun aimText(): String = if (aimPitch != null) " §7(aim at the marker)" else ""
 
-    /** The ender dragon's box as it spawns. */
     private fun box(dragon: WitherDragonsEnum): AABB {
         val s = dragon.spawnPos
         return AABB(s.x - 8.0, s.y.toDouble(), s.z - 8.0, s.x + 8.0, s.y + 8.0, s.z + 8.0)
     }
 
-    /** Released [r] ticks before the spawn: how many of the shot's arrows are in [box] on the spawn tick. */
     private fun inside(box: AABB, r: Int): Int {
         var n = 0
         if (r in 1..flown && box.contains(xs[r], ys[r], zs[r])) n++
@@ -135,7 +132,6 @@ object LastBreathRelease {
         return n
     }
 
-    /** The release (ticks before the spawn) with the most arrows in, the middle of the best run of them: (r, arrows, slack). */
     private fun best(box: AABB): Triple<Int, Int, Int>? {
         var most = 0; var from = -1; var to = -1
         var r = 1
@@ -148,7 +144,6 @@ object LastBreathRelease {
         return if (most == 0) null else Triple((from + to) / 2, most, (to - from) / 2)
     }
 
-    /** The arrow's place at the end of each tick (0: where it leaves), till it falls below [floor]. */
     private fun fly(px: Double, eye: Double, pz: Double, yaw: Float, pitch: Float, floor: Double) {
         val yr = Math.toRadians(yaw.toDouble()); val pr = Math.toRadians(pitch.toDouble())
         val cy = cos(yr); val sy = sin(yr); val cp = cos(pr)

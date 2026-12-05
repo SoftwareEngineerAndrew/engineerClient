@@ -25,24 +25,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/**
- * Recore's Core Leap Highlight for the early enters: in S1, S2 and S3, the part of the screen where each teammate standing on
- * the next section's early enter ([PointsOfInterest]) is in ADM's Leap Menu, so the flick is on its way as the menu opens.
- * Same looks as Recore's ([LeapHighlightLook]), its own colour.
- *
- * Only when it's sure ([PoiPresence]): a wrong highlight sends you leaping to someone who isn't there, which is worse than
- * none. Every current reading of where they are has to have them on the spot, settled: their player in view this tick,
- * their shared pose, and their own game over Pose POV's party link (kind 13, [PoiWire]: every game sends its own in S1-S3,
- * on each change and four times a second, this on or not, as Term Progress does), at most 0.7 s old. Out of view with no
- * fresh frame is no highlight, never "where they were last"; party messages ("at ee3!") don't count.
- *
- * Leap Count: while you stand on one of those spots in the boss, shows how many teammates have reached it (where the server
- * last put them, so a leap counts on arrival, and someone who stepped off again still counts), out of how many you expect
- * there (set per spot), red until all but one have arrived, then blue; a title and sound once all have.
- *
- * Each P3's end logs a line: frames out, how many teammates TURN reached, what came in, and who was highlighted where, by
- * which sources; and each time a teammate's sources disagreed about them being on a spot.
- */
+// Only when sure: a wrong highlight sends you leaping to someone who isn't there, worse than none.
+// Every current reading must agree; out of view with no fresh frame is no highlight, and party messages don't count.
 object EeHighlight : Module(
     name = "EE Highlight",
     category = Category.custom("Engineer Client", 860, 10),
@@ -81,14 +65,10 @@ object EeHighlight : Module(
     private val SPOT_COLOR = Color(0, 200, 255, 0.9f)
 
     private val presence = PoiPresence()
-    /** The P3 section in progress (1-4; [TermInfo]), 0 outside P3. */
     private var section = 0
-    /** You've been through to the next section during this one. */
     private var selfThere = false
-    /** Leap Count's numbers: the teammates expected on the spot you stand on (0 on none), and how many are there. */
     private var leapMax = 0
     private var leapNow = 0
-    /** Leap Count: who has reached each spot (by id) this P3, and the spots already alerted. */
     private val leapt = HashMap<Int, HashSet<String>>()
     private val leapAlerted = HashSet<Int>()
 
@@ -114,17 +94,12 @@ object EeHighlight : Module(
         }
     }
 
-    // ------------------------------------------------------------------ where things are
-
     private fun poiAt(x: Double, y: Double, z: Double) = PointsOfInterest.at(x, y, z)?.id ?: 0
 
-    /** The section standing on [poi] puts you in (1-4), 0 for none. */
     private fun opensOf(poi: Int) = PointsOfInterest.byId(poi)?.opens ?: 0
 
-    /** The section [poi] is leapt to in, 0 for none. */
     private fun duringOf(poi: Int) = PointsOfInterest.byId(poi)?.during ?: 0
 
-    /** Whether [poi] is one to highlight. */
     private fun poiOn(poi: PointsOfInterest.Poi) = when (poi) {
         PointsOfInterest.EE2 -> ee2
         PointsOfInterest.EE3 -> ee3
@@ -134,14 +109,12 @@ object EeHighlight : Module(
         else -> false
     }
 
-    // ------------------------------------------------------------------ every tick
-
     private var curPoi = 0
     private var curSince = 0L
     private var sentPoi = -1
     private var sentAt = 0L
     private var seq = 0
-    /** Each teammate's last shared pose position and when (ms), to tell a leap's drag from standing there. */
+    // To tell a leap's drag from standing there.
     private val lastPose = HashMap<String, Pair<Vec3, Long>>()
 
     private fun tick() {
@@ -196,7 +169,6 @@ object EeHighlight : Module(
         }
     }
 
-    /** Leap Count's numbers: the spot you stand on ([myPoi], 0 for none) and the teammates who've reached it. */
     private fun countLeaps(me: net.minecraft.world.entity.Entity, level: net.minecraft.client.multiplayer.ClientLevel, myPoi: Int, on: Boolean) {
         leapMax = 0; leapNow = 0
         if (!on) return
@@ -231,19 +203,13 @@ object EeHighlight : Module(
         }
     }
 
-    // ------------------------------------------------------------------ the party link and the log
-
-    // For the log line at P3's end: frames out, the most teammates one reached over TURN, the most linked, what came in.
     private var framesOut = 0
     private var mostDirect = 0
     private var mostLinked = 0
     private val heardFrom = HashMap<String, Int>()
     private var outOfOrder = 0
-    /** Each teammate highlighted in each section ("S1 name" -> "EE2 (shared+seen) 6.3 s into S1"), for the log. */
     private val picked = LinkedHashMap<String, String>()
-    /** Teammates whose sources disagreed in a section ("S2 name"), each logged once. */
     private val split = HashSet<String>()
-    /** When this section began here (its chat, or the sim). */
     private var sectionStartAt = 0L
 
     private fun share(frame: ByteArray) {
@@ -252,7 +218,6 @@ object EeHighlight : Module(
         mostLinked = maxOf(mostLinked, PoseShare.linkedCount)
     }
 
-    /** A teammate's frame (on the game thread). */
     private fun heard(sender: String, h: PoiWire.Heard) {
         if (section !in 1..3) return
         if (DungeonUtils.leapTeammates.none { it.name.equals(sender, ignoreCase = true) }) return
@@ -268,10 +233,6 @@ object EeHighlight : Module(
         EngineerClient.logger.info("[ee highlight] P3: $framesOut frames out, TURN reached up to $mostDirect of up to $mostLinked linked teammates ($relay); heard $heard$late; $who")
     }
 
-    /**
-     * Logs a teammate the first time in a section they're surely on the next early enter (whether or not it's drawn), and the
-     * first time their current sources disagree about it, which is a highlight held back.
-     */
     private fun logIfNew(name: String, key: String, now: Long) {
         val w = presence.sureAt(key, now)
         if (w != null) {
@@ -292,8 +253,6 @@ object EeHighlight : Module(
         val says = cur.entries.joinToString(", ") { (s, poi) -> "${s.label} ${PointsOfInterest.byId(poi)?.label ?: "none"}" }
         EngineerClient.logger.info("[ee highlight] S$section: $name not highlighted, sources disagree: $says")
     }
-
-    // ------------------------------------------------------------------ the highlight
 
     private var targets = emptyList<LeapHighlightLook.Target>()
 

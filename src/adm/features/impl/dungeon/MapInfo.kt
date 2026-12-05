@@ -19,7 +19,6 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 
-/** Clear Info's Map Info: the 300 score alert and the blood portal highlight; its HUD is [com.engineerclient.lcm.LcmMapInfo]. */
 object MapInfo {
     private var portalAABB: AABB? = null
     private var shownTitle = false

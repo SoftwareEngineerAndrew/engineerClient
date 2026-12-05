@@ -22,7 +22,6 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-/** ADM's grid HUD editor, for every HUD registered with ADM; opened wherever ADM opens its own. */
 class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Editor")) {
 
     private var huds = listOf<HUDSetting>()
@@ -31,7 +30,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private var grabX = 0
     private var grabY = 0
     private var linking = false
-    /** HUDs turned off here with Backspace: kept in the editor, in red, so Backspace turns them back on. */
+    // Kept in the editor, in red, so Backspace turns them back on.
     private val offHere = LinkedHashSet<HUDSetting>()
     private var categoryIndex = 0
     private var swappedTime = System.currentTimeMillis()
@@ -103,7 +102,6 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         return true
     }
 
-    /** Pulls [hud] onto the nearest edge of another HUD within the snap distance, on each axis. */
     private fun snap(hud: HudElement) {
         val reach = com.adm.features.impl.render.ClickGUIModule.hudSnap
         if (reach <= 0) return
@@ -189,7 +187,6 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private fun boxW(s: HUDSetting) = maxOf(s.hud.scaledWidth, if (shown(s)) 0 else MIN_OFF_W)
     private fun boxH(s: HUDSetting) = maxOf(s.hud.scaledHeight, if (shown(s)) 0 else MIN_OFF_H)
 
-    /** On or off in the config: the HUD's own switch, or its module's for a HUD without one. */
     private fun toggle(s: HUDSetting) {
         val toggleable = runCatching { HUDSetting::class.java.getDeclaredField("toggleable").apply { isAccessible = true }.getBoolean(s) }.getOrDefault(true)
         if (toggleable) s.hud.enabled = !s.hud.enabled else s.module.toggle()

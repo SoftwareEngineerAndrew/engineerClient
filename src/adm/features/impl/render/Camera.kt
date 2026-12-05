@@ -40,7 +40,6 @@ object Camera : Module(
     private var zooming = false
     private var smoothBefore = false
 
-    // Entity data slot 6 is the pose.
     private const val POSE_ID = 6
 
     init {
@@ -70,7 +69,6 @@ object Camera : Module(
     private var shownFactor = 1.0
     private var scrollMul = 1.0
 
-    /** A wheel step while zoomed; true when it was used for zoom (the hotbar then stays put). */
     @JvmStatic fun onZoomScroll(amount: Double): Boolean {
         if (!zooming || !scrollZoom || amount == 0.0) return false
         val step = if (amount > 0) 1.25 else 0.8

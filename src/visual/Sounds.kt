@@ -300,7 +300,6 @@ object Sounds : Module(
 
     @JvmField var fromServer = false
 
-    /** For a sound played here in place of the server's: Balance Sounds treats it the same. */
     inline fun asServer(play: () -> Unit) {
         fromServer = true
         try { play() } finally { fromServer = false }

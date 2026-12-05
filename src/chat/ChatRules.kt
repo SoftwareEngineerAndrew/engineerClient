@@ -4,14 +4,7 @@ import com.google.gson.GsonBuilder
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
-/**
- * The chat-hider rule set, plain Kotlin so it loads and tests headlessly.
- *
- * Shape of `chat/hidden.json`: `custom` rules first — a hand-written regex with `show` or
- * `block`, matched anywhere in the line, first match wins — then `block`, message templates to
- * hide, each an anchored regex over the whole message. Colour codes are stripped before
- * matching; a multi-line message is matched as one string with `\n` in it.
- */
+// Format of chat/hidden.json: custom regexes first (first match wins), then block templates anchored over the whole message.
 class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
     data class Custom(val regex: String = "", val action: String = "block", val untilBlank: Boolean = false)
@@ -67,10 +60,8 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
     val size: Int get() = compiled.size
 
-    /** The label of the rule that hides [text], or null when nothing does. [text] has no § codes. */
     fun hides(text: String): String? = match(text)?.label
 
-    /** The rule that hides [text], or null when nothing does. */
     fun match(text: String): Match? {
         val keyed = if (text.isEmpty()) EMPTY else byFirst[text[0]] ?: EMPTY
         var a = 0
@@ -88,11 +79,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
         private val gson = GsonBuilder().create()
         private val EMPTY = IntArray(0)
 
-        /**
-         * What rules match against: colour codes removed and the whole message trimmed. Hypixel
-         * centres many lines with leading spaces, and the rules were built from trimmed log lines
-         * with compact-chat counters removed, so the counter comes off here too.
-         */
+        // Hypixel centres lines with leading spaces, and the rules were built from trimmed lines without compact-chat counters.
         fun strip(text: String): String {
             val sb = StringBuilder(text.length)
             var i = 0
@@ -113,7 +100,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
         private fun space(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
-        // Compact-chat repeat counters, e.g. ADM's " (3)" sibling on a stacked line.
+        // Compact-chat repeat counters, e.g. " (3)".
         private fun dropCounter(t: String): String {
             // A regex `$` also matches before one final line terminator, and trim leaves only U+0085 there.
             var end = t.length
@@ -125,10 +112,6 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
             return t.substring(0, j - 1) + t.substring(end)
         }
 
-        /**
-         * A literal every match starts with, and the longest literal every match contains, read off the pattern
-         * conservatively: empty and null when it can't tell.
-         */
         internal fun literals(re: String, anchored: Boolean): Pair<String, String?> {
             var i = 0
             var inPrefix = anchored
@@ -150,7 +133,6 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
                 if (j < re.length && (re[j] == '?' || re[j] == '+')) j++
                 return j
             }
-            // End of the class opening at [from]; -1 when it can't be read safely.
             fun classEnd(from: Int): Int {
                 var j = from + 1
                 if (re.getOrNull(j) == '^') j++
@@ -233,10 +215,9 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
             return ChatRules(file.custom, file.block)
         }
 
-        /** [user]'s rules ahead of [base]'s, so a player's own rule wins. */
+        // User rules first so a player's own rule wins.
         fun merged(user: ChatRules, base: ChatRules) = ChatRules(user.custom + base.custom, user.block + base.block)
 
-        /** The rules shipped in the jar. */
         fun bundled(): ChatRules = bundledText()?.let(::parse) ?: ChatRules(emptyList(), emptyList())
 
         fun bundledText(): String? = ChatRules::class.java.getResourceAsStream("/chat/hidden.json")?.bufferedReader()?.use { it.readText() }

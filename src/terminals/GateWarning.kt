@@ -9,7 +9,6 @@ import com.adm.utils.playSoundSettings
 import com.adm.utils.render.text
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** Warns when a gated section (1-3) is close to done and its gate is still up. */
 object GateWarning {
     private var warned = false
     private var shownUntil = 0L

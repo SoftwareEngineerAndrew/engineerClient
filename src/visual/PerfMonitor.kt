@@ -17,10 +17,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import javax.management.NotificationEmitter
 import javax.management.openmbean.CompositeData
 
-/**
- * GPU time between two points of the frame, from timestamps the GPU writes as it gets there: [slots] frames in flight, read
- * back once they're done (never waited for). A frame whose slot is still in flight isn't timed.
- */
+// Slots are read back once done, never waited for; a frame whose slot is still in flight isn't timed.
 class GpuTimer(private val slots: Int) {
     private var pool: GpuQueryPool? = null
     private var failed = false
@@ -48,7 +45,6 @@ class GpuTimer(private val slots: Int) {
         } catch (e: Throwable) { failed = true }
     }
 
-    /** Each finished frame's GPU time (ns). */
     fun poll(out: LongArray) {
         val p = pool ?: return
         for (i in 0 until slots) {
@@ -62,27 +58,15 @@ class GpuTimer(private val slots: Int) {
     }
 }
 
-/**
- * Records how smoothly the game runs, from the first frame of the launch on, for working out what to make faster. Draws
- * nothing. One file a launch, logs/perf/perf-<time>.jsonl (the newest [KEEP_FILES] kept), a JSON object a line:
- *  - "s": a second: frame rate, frame times (avg, 99th percentile, worst), each phase of the game thread (avg and worst ms,
- *    GamePerfMixin), ticks, GPU time, heap, allocation, GC, classes loaded and JIT time (the warm-up after a launch), CPU by
- *    thread, where the game thread was (Sample Stacks: sampled 100 times a second, by mod), the world, where you are and the screen;
- *  - "hitch": every frame of [HITCH_NS] or more: its phases, the GCs during it, the game thread's stacks sampled in it;
- *  - "gc": every collection, with its pause; "mark": the launch's moments (LaunchTimeline), world loads and screens opened;
- *  - "first": the first minute after reaching Skyblock in a line (also to logs/perf/summary.log): how smooth the start was.
- * The game thread only takes nanoTimes and adds them up; everything else (the JVM, threads, the file) is on two background
- * threads, and thread CPU comes from /proc. Only Sample Stacks stops the game thread, briefly, for each stack it reads.
- */
+// The game thread only takes nanoTimes and adds them up; the rest runs on two background threads, and
+// thread CPU comes from /proc. Only Sample Stacks stops the game thread, briefly, per stack it reads.
 object PerfMonitor {
-    /** [Performance.recording], set by Performance: read many times a frame. */
+    // Read many times a frame.
     @Volatile var on = false
 
-    /** A frame this long or longer is a hitch (a visible stutter: three frames at 144 Hz). */
+    // Three frames at 144 Hz.
     private const val HITCH_NS = 20_000_000L
     private const val KEEP_FILES = 30
-
-    // --- the frame's phases (game thread; GamePerfMixin, GamePerfRenderMixin) -----------------------------------------------
 
     const val PACKETS = 0
     const val TASKS = 1
@@ -118,7 +102,6 @@ object PerfMonitor {
     @JvmStatic fun gpuBegin() { if (on) gpu.begin() }
     @JvmStatic fun gpuEnd() { if (on) gpu.end() }
 
-    /** One second of frames, filled on the game thread, then handed to the writer. */
     private class Window(val startNs: Long) {
         val sum = LongArray(PHASES); val max = LongArray(PHASES)
         val frames = LongArray(4096); var n = 0
@@ -141,7 +124,6 @@ object PerfMonitor {
 
     private val gpuOut = LongArray(3)
 
-    /** The start of a frame (Minecraft.runTick): closes the last one. */
     @JvmStatic fun frame() {
         if (!on) { lastFrame = 0L; paused = true; return }
         val now = System.nanoTime()
@@ -192,23 +174,18 @@ object PerfMonitor {
     }
     private fun screen(): String = mc.gui.screen()?.javaClass?.simpleName ?: ""
 
-    // --- marks (any thread) -----------------------------------------------------------------------------------------------
-
     private val startMs = ProcessHandle.current().info().startInstant().map { it.toEpochMilli() }.orElse(ManagementFactory.getRuntimeMXBean().startTime)
     private fun tMs() = System.currentTimeMillis() - startMs
     private fun tOf(ns: Long) = tMs() - (System.nanoTime() - ns) / 1_000_000
     private val marks = ConcurrentLinkedQueue<Pair<String, Long>>()
     @Volatile private var skyblockAt = -1L
 
-    /** A moment worth lining the numbers up against: the launch's (LaunchTimeline), a world load, a screen opening. */
     fun mark(name: String) {
         if (!on) return
         val t = tMs()
         marks += name to t
         if (name == "sb-world" && skyblockAt < 0) skyblockAt = t
     }
-
-    // --- the game thread, sampled -------------------------------------------------------------------------------------------
 
     private class Sample(val ns: Long, val bucket: String, val stack: String)
     private val samples = ConcurrentLinkedQueue<Sample>()
@@ -254,8 +231,6 @@ object PerfMonitor {
         return Sample(System.nanoTime(), bucket, stack)
     }
 
-    // --- GC (the JVM's own notifications, on its thread) --------------------------------------------------------------------
-
     private class Gc(val endNs: Long, val ms: Long, val name: String, val cause: String)
     private val gcs = ConcurrentLinkedQueue<Gc>()
 
@@ -272,8 +247,6 @@ object PerfMonitor {
             }, { it.type == "com.sun.management.gc.notification" }, null)
         }
     }
-
-    // --- the writer ---------------------------------------------------------------------------------------------------------
 
     private var out: BufferedWriter? = null
     private var retryAt = 0L
@@ -323,7 +296,7 @@ object PerfMonitor {
             w.write("{\"gc\":\"${esc(g.name)}\",\"t\":${tOf(g.endNs)},\"ms\":${g.ms},\"cause\":\"${esc(g.cause)}\"}\n")
         }
         while (true) { val (name, t) = marks.poll() ?: break; w.write("{\"mark\":\"${esc(name)}\",\"t\":$t}\n") }
-        // A hitch once its samples are surely in (they come every 10 ms).
+        // Samples come every 10 ms, so wait until they're surely in.
         while (true) {
             val h = hitches.peek() ?: break
             if (now - h.endNs < 50_000_000L) break
@@ -354,7 +327,6 @@ object PerfMonitor {
         w.write(sb.toString())
     }
 
-    // The JVM and the threads, read once a second here.
     private val threadBean = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
     private val osBean = ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
     private val classBean = ManagementFactory.getClassLoadingMXBean()
@@ -380,7 +352,6 @@ object PerfMonitor {
         for (i in 0 until PHASES) { if (i > 0) sb.append(','); sb.append('"').append(NAMES[i]).append("\":[").append(ms(s.sum[i] / n)).append(',').append(ms(s.max[i])).append(']') }
         sb.append("},\"ticks\":").append(s.ticks).append(",\"tickWorst\":").append(ms(s.tickMax))
         if (s.gpuN > 0) sb.append(",\"gpu\":[").append(ms(s.gpuSum / s.gpuN)).append(',').append(ms(s.gpuMax)).append(']')
-        // The JVM.
         val heap = ManagementFactory.getMemoryMXBean().heapMemoryUsage
         sb.append(",\"heapMB\":[").append(heap.used shr 20).append(',').append(heap.committed shr 20).append(']')
         runCatching {
@@ -401,9 +372,7 @@ object PerfMonitor {
         runCatching { val jit = jitBean.totalCompilationTime; if (jitLast >= 0 && jit != jitLast) sb.append(",\"jitMs\":").append(jit - jitLast); jitLast = jit }
         osBean?.let { sb.append(",\"cpu\":[").append("%.0f".format(it.processCpuLoad * 100 * Runtime.getRuntime().availableProcessors())).append(',').append("%.0f".format(it.cpuLoad * 100)).append(']') }
         rssMb()?.let { sb.append(",\"rssMB\":").append(it) }
-        // Threads' CPU from /proc (% of a core), the busiest, pools of a kind together.
         threadCpu(secs).takeIf { it.isNotEmpty() }?.let { t -> sb.append(",\"threads\":{").append(t.take(6).joinToString(",") { "\"${esc(it.first)}\":${"%.0f".format(it.second)}" }).append('}') }
-        // Where the game thread was this second (sampled).
         if (bucketN > 0) {
             sb.append(",\"where\":{").append(bucketCount.entries.sortedByDescending { it.value }.take(8).joinToString(",") { "\"${esc(it.key)}\":${it.value * 100 / bucketN}" }).append('}')
             bucketCount.clear(); bucketN = 0
@@ -439,8 +408,6 @@ object PerfMonitor {
         taskCpuLast.keys.retainAll(seen)
         out.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }.getOrDefault(emptyList())
-
-    // --- the first minute after reaching Skyblock ---------------------------------------------------------------------------
 
     private val firstFrameTimes = ArrayList<Long>()
     private var firstDone = false

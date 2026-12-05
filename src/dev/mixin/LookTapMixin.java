@@ -8,12 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: your look turns as the mouse drives them (Entity.turn is what MouseHandler
- * calls once a frame, after sensitivity, smoothing and invert). Every entity has this method, so
- * the LocalPlayer check comes first and costs one instanceof for everything else. Observe-only and
- * optional (require = 0).
- */
+// Every entity has turn(), so the LocalPlayer check comes first.
 @Mixin(value = Entity.class, priority = 1)
 public class LookTapMixin {
 

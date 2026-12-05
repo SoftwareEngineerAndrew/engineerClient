@@ -12,7 +12,6 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
-/** Over devices 1-3 from Storm's death: the time until a click sent now lands once the devices work. */
 object DevStartCountdown {
     /** Storm's death line to the first credit; Goldor's line comes at 62. */
     private const val START_TICKS = 60
@@ -42,7 +41,7 @@ object DevStartCountdown {
 
         on<RenderExtractEvent> {
             if (!active) return@on
-            // A click lands half a ping after it's sent and these ticks came half a ping late. The lowest ping, so a click on GO is never early.
+            // A click lands half a ping after it's sent and these ticks came half a ping late. Lowest ping, so a click on GO is never early.
             val ticks = ticksLeft - ServerUtils.lowestPingTicks
             val text = if (ticks <= 0) "§a§lGO!" else "§b${String.format(Locale.ROOT, "%.2f", ticks / 20.0)}s"
             for (p in spots) drawText(text, p, 1.2f, false)

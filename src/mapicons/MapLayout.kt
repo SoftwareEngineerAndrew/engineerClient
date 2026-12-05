@@ -5,7 +5,6 @@ import com.adm.clickgui.settings.Setting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.features.impl.dungeon.map.DungeonMap
 
-/** Dungeon Map's settings in sections: the switches first, then the map's look, colors, players and prediction. */
 object MapLayout {
     private val look = DropdownSetting("Map Look", desc = "Background, outline and sizes.")
 
@@ -28,7 +27,6 @@ object MapLayout {
         settings.clear(); settings.putAll(rebuilt)
     }
 
-    /** Shows [setting] only while [drop] is open, on top of what it already waited for. */
     private fun inside(setting: Setting<*>?, drop: DropdownSetting) {
         val s = setting as? RenderableSetting<*> ?: return
         val before = s.visibilityDependency

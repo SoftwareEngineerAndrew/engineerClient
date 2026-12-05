@@ -13,10 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Better Recorder: the bytes of every frame the client is about to decode (packet id and payload, after decryption and
- * decompression), copied without moving the reader index; at RETURN, what it decoded to (for respawns). require = 0: a changed target only loses the copy.
- */
+// Copies each frame's bytes before decode without moving the reader index. require = 0: a changed target only loses the copy.
 @Mixin(PacketDecoder.class)
 public abstract class BrecDecoderMixin {
 

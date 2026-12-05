@@ -5,31 +5,17 @@ import net.minecraft.util.Util
 import org.slf4j.LoggerFactory
 import java.lang.reflect.Field
 
-/**
- * The lag layer on the sim server's tick: with a preset on, the server really stalls for a freeze and then really runs a catch-up burst,
- * so the player (and every mod on their game) sees what Hypixel's lag looks like: nothing for a moment, then the world rushing on, with
- * part of the lost time never coming back. It works in the boss practice as well as in a run.
- *
- * How, once per server tick (called from the end of the sim's tick, [SimServer]): [LagGenerator] says whether a freeze starts. If so the server
- * thread sleeps for it; the ticks the stall made the server fall behind by are then split by the model into the ones the burst recovers and
- * the ones that are forgotten for good (the server's next-tick time is moved forward over them, so vanilla does not run them all). The
- * recovered ones run at [burstRate] times the normal tick rate.
- *
- * Lag is wall-time only: `Run.t`, pack durations and everything scheduled on server ticks are untouched (they simply happen later).
- * Sub-100 ms tick jitter is not simulated. Server thread only.
- */
+// The server really stalls for a freeze, then runs a catch-up burst, with part of the lost time never coming back.
+// Wall time only: Run.t and everything scheduled on server ticks just happens later. Server thread only.
 object LagRuntime {
     private val log = LoggerFactory.getLogger("engineerclient")
 
-    /** The preset the player chose in the settings (P3Sim's Lag Preset). */
     @Volatile var settingPreset: LagPreset = LagPreset.OFF
-    /** UNMEASURED catch-up pace (times the tick rate); the "Lag Burst Rate" setting writes it. */
+    // Unmeasured; the Lag Burst Rate setting writes it.
     @Volatile var burstRate: Double = LagBurst.DEFAULT_RATE
 
-    /** The preset in force now. */
     val effective: LagPreset get() = settingPreset
 
-    /** What the ticks looked like (always recorded while a sim server runs; cheap). */
     val stats = LagStats()
 
     private var model: LagGenerator? = null
@@ -46,7 +32,6 @@ object LagRuntime {
         catch (t: Throwable) { log.warn("[ads] the lag layer cannot reach the server's tick clock (${t.javaClass.simpleName}); lost ticks will be caught up in full"); null }
     }
 
-    /** A new world: forget the model and the record. */
     fun reset() { model = null; modelFor = null; burstLeft = 0; lastTickNs = 0; stats.clear() }
 
     private fun modelFor(p: LagPreset): LagGenerator? {
@@ -59,7 +44,6 @@ object LagRuntime {
         return model
     }
 
-    /** Called at the end of every sim server tick. */
     fun afterTick(server: MinecraftServer) {
         val now = System.nanoTime()
         stats.record(now)
@@ -89,7 +73,6 @@ object LagRuntime {
         lastTickNs = System.nanoTime()
     }
 
-    /** Whole ticks the server is behind its own schedule right now, or null when the clock cannot be read. */
     private fun behindTicks(server: MinecraftServer): Int? {
         lookField()
         val f = nextTickField ?: return null

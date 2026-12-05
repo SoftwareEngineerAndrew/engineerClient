@@ -41,15 +41,13 @@ object Mimic : Module(
 
     private const val BAT_LINE = "A Bat has been slain. +1 Bonus Score"
 
-    /** Trapped chests on secret chest spots, found as the rooms come in, with the box drawn on each. */
     private val chests = HashMap<BlockPos, AABB>()
-    /** Boxed the moment their block entity arrived, before their room's chest spots could say whether they are secret chests. */
+    // Boxed on arrival, before the room's chest spots can confirm them.
     private val unconfirmed = HashSet<BlockPos>()
     private class RoomSpots(val tiles: Int, val rotation: RoomRotation?, val clay: BlockPos?, val spots: List<BlockPos>)
     private val roomSpots: MutableMap<DungeonRoom, RoomSpots> = IdentityHashMap()
-    /** Chest spots already looked at while loaded; a trapped chest arriving there later comes through the block entity hook. */
+    // A trapped chest arriving here later comes through the block entity hook.
     private val checked = HashSet<BlockPos>()
-    /** Every room's chest spots have been looked at, so only hook arrivals are left to confirm. */
     private var settled = false
     private var ticks = 0
     private var batX = 0.0

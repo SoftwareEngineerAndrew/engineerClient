@@ -6,22 +6,11 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents
 import net.minecraft.client.Minecraft
 import java.lang.management.ManagementFactory
 
-/**
- * Time itself: the camera as it was drawn in every frame (`frames`, flushed once per tick), and one
- * `tick` line per client tick with the game time, tick rate, how long the tick took, frames drawn,
- * FPS, focus, memory and garbage collection.
- *
- * Per-frame rows are what make rendered positions exact offline: an entity is drawn at
- * lerp(xo, x, partialTick), and the per-tick rows carry xo and x, so the partial tick of each frame
- * is all that is missing. Frames from other cameras are skipped.
- * Everything runs on the render/game thread, which in Minecraft are the same one.
- */
+// Per-frame partial ticks make rendered positions exact offline: entities draw at lerp(xo, x, partialTick).
 object FrameCapture {
 
-    /** The module's "Per-Frame Camera" setting, pushed in by [DungeonRecorder]. */
     @Volatile var perFrame = true
 
-    /** Rows of this tick's frames, `[...],[...]` without the outer brackets. */
     private val rows = StringBuilder(4096)
     private var frames = 0
     private var tickStartNs = 0L
@@ -29,8 +18,7 @@ object FrameCapture {
 
     fun install() {
         LevelExtractionEvents.END_EXTRACTION.register { ctx -> if (Rec.active) guard("frame") { frame(ctx.camera(), ctx.deltaTracker()) } }
-        // Every tick, recording or not: a recording that opens mid-tick still gets this tick's own start,
-        // never the last recording's.
+        // Every tick, recording or not, so a recording that opens mid-tick gets this tick's start, not the last one's.
         ClientTickEvents.START_CLIENT_TICK.register { _ -> tickStartNs = System.nanoTime() }
         ClientTickEvents.END_CLIENT_TICK.register { mc -> if (Rec.active) guard("tick") { endTick(mc) } else { rows.setLength(0); frames = 0 } }
     }
@@ -46,11 +34,7 @@ object FrameCapture {
             cam.fov, cam.isDetached, cam.fluidInCamera.name, e.id, mc.frameTimeNs)
     }
 
-    /**
-     * One frame row: [ns since session start, partial tick, yaw, pitch, x, y, z, fov, detached 1/0,
-     * fluid in camera, camera entity id, Minecraft's frame time ns]. Appended to [sb] after a comma
-     * when it already holds rows.
-     */
+    // [ns since session start, partial tick, yaw, pitch, x, y, z, fov, detached, fluid, camera entity id, frame time ns]
     fun frameRow(sb: StringBuilder, ns: Long, pt: Float, yRot: Float, xRot: Float, x: Double, y: Double, z: Double,
                  fov: Float, detached: Boolean, fluid: String, entityId: Int, frameTimeNs: Long) {
         if (sb.isNotEmpty()) sb.append(',')

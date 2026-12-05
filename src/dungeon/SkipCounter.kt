@@ -20,21 +20,11 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.ceil
 
-/**
- * Clear Info's Skip Counter: secrets left behind in rooms you or a teammate went into and left, against how many 300
- * lets you skip. Secrets are 40 points; every bonus point (crypts, Mimic, Prince, bats, Paul) lets a fortieth of the
- * needed secrets go. The bonus counted is the planned one until the run's own is higher.
- *
- * A room isn't left while anyone is in it or past it (further from the entrance, through it): they'll walk back through
- * it to get anywhere else. It is the moment nobody is past it any more: walked back out without its secrets, or a leap.
- * The blood room holds nothing open: nobody walks back from it. Nor does anyone more than [HOLD_ROOMS] rooms past it:
- * those rooms count until someone walks into them again, since someone has to come back and stack them before blood is done.
- */
+// A room isn't left while anyone is in it or past it, since they'll walk back through it. Blood holds nothing open,
+// and nor does anyone more than [HOLD_ROOMS] rooms past: someone has to come back and stack those before blood is done.
 object SkipCounter {
-    /** Each player's room as last placed. */
     private val at = HashMap<String, DungeonRoom>()
     private val visited = HashSet<DungeonRoom>()
-    /** Rooms someone got more than [HOLD_ROOMS] past, until someone walks into them again. */
     private val dropped = HashSet<DungeonRoom>()
     private var open: Set<DungeonRoom> = emptySet()
     private var back: Map<DungeonRoom, DungeonRoom> = emptyMap()
@@ -71,7 +61,6 @@ object SkipCounter {
         return RoomTracker.roomAt(x, z)
     }
 
-    /** Each room's neighbour on the way back to the entrance, by the doors on the map. */
     private fun towardEntrance(): Map<DungeonRoom, DungeonRoom> {
         val start = DungeonScan.rooms.firstOrNull { it.type == RoomType.ENTRANCE } ?: return emptyMap()
         val links = DoorGraph.links()
@@ -85,7 +74,6 @@ object SkipCounter {
         return back
     }
 
-    /** The rooms someone is in or past. */
     private fun openNow(): Set<DungeonRoom> {
         val near = HashSet<DungeonRoom>()
         val far = HashSet<DungeonRoom>()
@@ -126,7 +114,7 @@ object SkipCounter {
         return "§7Skipped: $colour$skipped§7/§f$allowed" + if (left < 0) " §c(${-left} over)" else " §7($colour$left§7 left)"
     }
 
-    /** Secrets in the run: the tab list's count once there is one, else every room on the map once all are known. */
+    // The tab list's count once there is one, else every room on the map once all are known.
     private fun total(): Int {
         DungeonUtils.totalSecrets.takeIf { it > 0 }?.let { return it }
         val rooms = DungeonScan.rooms
@@ -134,7 +122,7 @@ object SkipCounter {
         return rooms.sumOf { it.data?.maxSecrets ?: 0 }
     }
 
-    /** Secrets not found in rooms left behind. Solo, only rooms you've cleared: one you left uncleared you're coming back to. */
+    // Solo, only rooms you've cleared: one you left uncleared you're coming back to.
     private fun skipped(): Int {
         val solo = DungeonUtils.dungeonTeammates.size <= 1
         val here = DungeonUtils.currentRoom

@@ -15,14 +15,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import org.joml.Matrix3x2f
 import org.joml.Matrix3x2fc
 
-/**
- * Event-driven state fingerprinter and live Dungeon Map player-marker overlay for
- * {@link io.github.aeterna.gui.RetainedHudCache#LAYER_ENGINEER_HUDS}.
- *
- * <p>Every EngineerClient HUD widget provides its own zero-allocation {@code stateHash} provider
- * (via {@code HUDSetting.withStateHash}). Returning {@code 0L} when idle skips redraws cleanly,
- * while Dungeon Map splits its static grid (cached) from live player markers (drawn here).
- */
+// Each HUD hashes its own state and 0 when idle skips redraws. The Dungeon Map's grid is cached, its live markers drawn here.
 object EngineerHudCache {
     private const val LIVE_NONE = 0
     private const val LIVE_ADM = 1
@@ -37,18 +30,16 @@ object EngineerHudCache {
     @JvmStatic
     fun tickToken(): Long = currentHudTick.toLong()
 
-    /** For a timer: a new value each tick while [on], else 0. */
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
 
-    /** For a time shown to the hundredth: a new value 60 times a second while [on], else [idle], which changes only with what's shown. */
+    // Changes 60 times a second while counting; [idle] changes only with what's shown.
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
     fun frameToken(): Long = currentFrame
 
-    /** The hash of [lines] as they are, for a HUD that has stopped counting. */
     fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
-    /** [hash] worked out once a tick, for one too slow to ask for every frame. */
+    // For a hash too slow to work out every frame.
     fun oncePerTick(hash: () -> Long): () -> Long {
         var tick = Int.MIN_VALUE
         var last = 0L
@@ -65,7 +56,6 @@ object EngineerHudCache {
     private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
     private val overlays = ArrayList<Overlay>()
 
-    /** Something drawn over the whole screen, under the HUDs: redrawn when [hash] changes, 0 for nothing to draw. */
     fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
         overlays += Overlay(name, hash, draw)
     }

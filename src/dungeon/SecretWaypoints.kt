@@ -181,7 +181,6 @@ object SecretWaypoints {
         else drawFilledBox(box, c.multiplyAlphaRgba(factor), depth)
     }
 
-    /** Something reads the secret pack: these waypoints or Mimic's chest highlight. */
     val packWanted get() = SecretClicked.enabled && show.value || com.adm.features.impl.dungeon.Mimic.chestHighlightOn
 
     private fun refresh(here: DungeonRoom?, pack: RoomPack) {
@@ -204,7 +203,6 @@ object SecretWaypoints {
         if (changed) spots = shown.flatMap { it.spots }
     }
 
-    /** Where [room]'s secret chests are (empty until the rooms pack is in). */
     fun chestSpots(room: DungeonRoom): List<BlockPos> {
         val pack = roomsPack ?: return emptyList<BlockPos>().also { load() }
         return spotsOf(room, pack).filter { it.kind == Kind.CHEST }.map { it.pos }
@@ -215,10 +213,9 @@ object SecretWaypoints {
     private val sitesCache = HashMap<String, Located>()
     private val blueClay by lazy { net.minecraft.world.level.block.Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.BLUE) }
 
-    /** [room]'s secret chest sites; null until it is [located]. */
     fun chestSites(room: DungeonRoom): List<ChestSite>? = located(room)?.chests
 
-    /** A room's secrets where they stand in the world; a puzzle's extras (its reward chest) are no secrets. */
+    // A puzzle's extras (its reward chest) are no secrets.
     class Located(val rot: Rot, private val placement: Placement, secrets: DesignSecrets, puzzle: Boolean) {
         val sites = if (puzzle) secrets.sites.filter { !it.id.startsWith('x') } else secrets.sites
         val levers = secrets.levers
@@ -230,7 +227,7 @@ object SecretWaypoints {
         fun world(p: Pos): BlockPos = placement.toWorld(p.x, p.y, p.z).let { BlockPos(it.x, it.y, it.z) }
     }
 
-    /** Null until [room]'s design and rotation are certain (its clay seen where the rotation puts it). */
+    // Null until the clay is seen where the rotation puts it.
     fun located(room: DungeonRoom): Located? {
         val pack = roomsPack ?: return null.also { load() }
         val name = room.data?.name ?: return null

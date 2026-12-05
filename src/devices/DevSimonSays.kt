@@ -19,23 +19,19 @@ import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.phys.AABB
 
-/** Simon Says: boxes the buttons to press from the solver's answer ([com.engineerclient.practice.SimonSaysTracker]), blocks wrong ones, announces rounds. */
 object DevSimonSays {
     private val startButton = BlockPos(110, 121, 91)
     const val BUTTONS_X = 110
     const val LAMPS_X = 111
 
     fun onBoard(pos: BlockPos, x: Int = BUTTONS_X) = pos.x == x && pos.y in 120..123 && pos.z in 92..95
-    /** The lamps of the round being put in, in order (the solver's answer), and how many are pressed. */
     val clickInOrder = ArrayList<BlockPos>()
     var clickNeeded = 0
     private var startClickCounter = 0
     /** Before the device's buttons first come up: the start button may be spammed only then; a fail's restart arms it again. */
     private var firstPhase = true
-    /** The device is waiting for a start press: not started yet, or failed. */
     private var stopped = true
 
-    /** The buttons went with no new round showing: a fail (or the device done). */
     fun deviceStopped() { stopped = true }
 
     fun install() {

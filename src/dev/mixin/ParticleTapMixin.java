@@ -8,15 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: every particle the level is asked for. All four public addParticle /
- * addAlwaysVisibleParticle overloads funnel into the private doAddParticle, which then applies the
- * Particles option and the distance cut-off before creating anything. HEAD records the request,
- * RETURN how many particles it actually made (counted by ParticleEngineTapMixin in between), so the
- * filtered-away ones are visible.
- *
- * Optional (require = 0): if the target ever moves, the recorder only loses the req rows.
- */
+// All addParticle overloads funnel into doAddParticle, which then applies the Particles option and
+// distance cut-off. HEAD records the request, RETURN what was made, so filtered ones show.
 @Mixin(ClientLevel.class)
 public abstract class ParticleTapMixin {
 

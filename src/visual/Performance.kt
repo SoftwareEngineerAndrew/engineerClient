@@ -360,7 +360,6 @@ object Performance : Module(
         if (enabled) rightClicks.add(System.currentTimeMillis())
     }
 
-    /** Event-driven state hash for retained EngineerClient HUD caching (only changes when displayed text/colors change). */
     fun hudFingerprint(hudName: String): Long = when (hudName) {
         "Performance HUD" -> {
             if (show1Low || show01Low) {

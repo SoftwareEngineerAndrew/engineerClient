@@ -20,11 +20,8 @@ import kotlin.math.abs
 
 /** Hypixel's rule, in server ticks: a click is taken while fewer than 5 were in the last 10. */
 internal class ClickWindow {
-    /** Ticks of the clicks with no pling yet, oldest first. */
     private val waiting = ArrayDeque<Int>()
-    /** Ticks of the last plings. */
     private val taken = ArrayDeque<Int>()
-    /** Ticks from click to pling, for the last answered clicks. */
     private val trips = ArrayDeque<Int>()
 
     fun remainingBudget(tick: Int): Int {
@@ -56,21 +53,17 @@ internal class ClickWindow {
     }
 }
 
-/**
- * Click Limit: a click Hypixel would drop isn't sent. A click counts as taken when the pling Hypixel plays for it arrives;
- * completion lines play the same pling, so each takes the next one of its tick for itself.
- */
+// A click counts as taken when its pling arrives; completion lines play the same pling, so each takes the next one of its tick.
 object ClickLimit {
     /** A line's pling comes in its own tick, 0-40 ms after it (315 of 315 recorded); for servers without per-tick pings. */
     private const val OWED_NO_PING = 60_000_000L
 
     // All below under the object's lock: written on the network thread ([tap]) and the game thread.
     private val window = ClickWindow()
-    /** Completion lines whose pling hasn't come yet. */
     private val owed = ArrayDeque<Long>()
-    /** Hypixel sends a ping every tick; none since joining this world: not on Hypixel. */
+    // Hypixel pings every tick; none since joining this world means not on Hypixel.
     private var pinged = false
-    /** Click timestamps in /termsim so the Click-Limit Budget Bar works in the simulator too. */
+    // So the Budget Bar works in /termsim too.
     private val simClicks = ArrayDeque<Long>()
 
     fun noteSimClick() {
@@ -92,13 +85,12 @@ object ClickLimit {
         return synchronized(this) { window.remainingBudget(ServerUtils.serverTicks) }
     }
 
-    /** True: don't send this click. Game thread. */
+    // Game thread.
     fun blocks(): Boolean {
         if (!Terminals.clickLimit || EngineerClient.mc.gui.screen() is TermSimGUI) return false
         return synchronized(this) { window.full(ServerUtils.serverTicks) }
     }
 
-    /** Every inbound packet, first, on the network thread. Reads only. */
     @JvmStatic
     fun tap(packet: Packet<*>) {
         if (!Terminals.clickLimit) return

@@ -31,7 +31,7 @@ class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.wi
     }
 
     companion object {
-        /** Balanced (2, 2, 2, 2, 1) distribution rotated & shuffled: guarantees maximum 10 optimal clicks. */
+        // Balanced (2, 2, 2, 2, 1), rotated and shuffled: at most 10 optimal clicks.
         internal fun worstColorIndices(rng: Random = Random): IntArray {
             val offset = rng.nextInt(5)
             val list = ArrayList<Int>(9)

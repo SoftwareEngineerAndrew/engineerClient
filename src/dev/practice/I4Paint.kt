@@ -22,22 +22,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 
-/**
- * i4 Aim's paint: NOW (#00FF00) over NEXT (cyan), opaque, drawn in the world's own pass with the frame's camera, so
- * it stays on the world every frame (the HUD can be frozen by Exordium), over every block (no depth test) and under
- * every screen (the GUI comes after the world; the pause blur blurs it with the world).
- *
- * Each aim is its spots' count cells: spot (i, j) is every look whose nearest mouse count is (i, j), the directions
- * from yaw0 + (i - 1/2) step to yaw0 + (i + 1/2) step and pitch0 + (j - 1/2) step to pitch0 + (j + 1/2) step. They
- * are drawn as quads of those directions, [D] blocks from the camera, which the GPU projects with the real matrix
- * (zoom, bobbing and all). A pixel is lit when its look rounds to a spot. A run of counts along a lattice row is one
- * strip, cut every [CHORD] counts so its top and bottom (lines of equal pitch, which a straight edge only follows
- * between its corners) stay within 0.007 counts; rows overlap by [EPS] so they never leave a hairline between them.
- *
- * The mesh is built once per pick ([build]) and uploaded to the GPU once ([upload]); a frame only draws it, in a pass
- * of its own on the main target's colour (no depth attachment) right after the world's main pass, as vanilla draws its
- * see-through name tags (26.3 has no immediate buffer source at the end of the main pass).
- */
+// Drawn in the world pass, not the HUD: Exordium can freeze the HUD, and this must sit over every block but under every screen.
+// Strips are cut every [CHORD] counts so their equal-pitch edges stay within 0.007 counts; rows overlap by [EPS] to avoid hairlines.
+// Its own pass right after the main one, like vanilla's see-through name tags: 26.3 has no immediate buffer source there.
 object I4Paint {
     private val PIPELINE: RenderPipeline = RenderPipelines.register(
         RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
@@ -49,18 +36,15 @@ object I4Paint {
 
     const val GREEN = 0xFF00FF00.toInt()
     const val CYAN = 0xFF00FFFF.toInt()
-    /** Blocks from the camera the quads are drawn at (any distance past the near plane draws the same). */
     private const val D = 2.0
     private const val CHORD = 16
     private const val EPS = 0.01
 
-    /** Loads this object (and registers its pipeline). */
     fun init() {}
 
-    /** Vertices (x, y, z each, camera-relative) of quads, and each vertex's colour. */
     class Mesh(val xyz: FloatArray, val argb: IntArray, val vertices: Int)
 
-    /** The quads of NEXT (cyan) then NOW (green, so it is drawn over NEXT where they meet), on lattice [l]. */
+    // NOW last so it is drawn over NEXT where they meet.
     fun build(l: Lattice, now: Aim?, next: Aim?): Mesh? {
         if (now == null && next == null) return null
         val xyz = FloatList(); val argb = IntList()
@@ -96,11 +80,7 @@ object I4Paint {
     private val turn = Quaternionf()
     private val to = Vector3f()
 
-    /**
-     * Draws [m] this frame. The crosshair sprite is not centred on the screen's centre (at 3840x2160, GUI scale 4,
-     * its middle is 2 pixels up and left: ((guiWidth - 15) / 2 + 7.5) x scale), so the paint is turned by that much:
-     * putting the crosshair's middle on green puts your look on a spot.
-     */
+    // The crosshair sprite sits 2 px up and left of centre at 4K, GUI scale 4, so the paint is turned by that much.
     @Suppress("UNUSED_PARAMETER") fun draw(ctx: LevelRenderContext, m: Mesh) {
         val cam = mc.gameRenderer.mainCamera()
         val window = mc.window
@@ -134,18 +114,15 @@ object I4Paint {
         }
     }
 
-    /** The mesh now on the GPU, its vertex buffer and index count. */
     private var gpuMesh: Mesh? = null
     private var gpuVertices: GpuBuffer? = null
     private var gpuIndexCount = 0
 
-    /** Frees the vertex buffer once nothing is drawn (render thread). */
     fun release() {
         if (gpuMesh == null) return
         gpuVertices?.close(); gpuVertices = null; gpuIndexCount = 0; gpuMesh = null
     }
 
-    /** Puts [m]'s vertices on the GPU if they are not already there; false when it has nothing to draw. */
     private fun upload(m: Mesh): Boolean {
         if (gpuMesh !== m) {
             gpuVertices?.close(); gpuVertices = null; gpuIndexCount = 0; gpuMesh = m

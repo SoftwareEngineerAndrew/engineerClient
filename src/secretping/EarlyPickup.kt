@@ -29,7 +29,6 @@ object EarlyPickup {
     private val taken = HashMap<Int, Long>()
     private val missed = HashSet<Int>()
 
-    /** Whether Hypixel has [item] taken by you now: old enough there, and inside the box around where it has you. */
     fun due(item: ItemEntity): Boolean {
         val player = mc.player ?: return false
         val halfMs = ServerUtils.averagePing / 2
@@ -41,7 +40,6 @@ object EarlyPickup {
     @JvmStatic
     fun hides(entity: Entity): Boolean = entity.id in taken
 
-    /** Hypixel's take of one already shown: the item just goes. */
     @JvmStatic
     fun takenAlready(packet: ClientboundTakeItemEntityPacket): Boolean {
         if (taken.remove(packet.itemId) == null) return false

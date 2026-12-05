@@ -16,11 +16,6 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Per-client-tick 1-ray voxel line-of-sight check for nametags when Instant Hide is active.
- * Starred status ({@code ✯}) and per-tick LOS results are cached once on {@link CacheHolder} (the Entity)
- * so every entity path—retained, hologram, or moving—shares a single source of truth.
- */
 public final class NameTagVisibility {
    public static final int NAMETAG_HIDDEN = 0;
    public static final int NAMETAG_PARTIAL = 1;
@@ -38,13 +33,7 @@ public final class NameTagVisibility {
       return name != null && name.visit(s -> s.indexOf('\u272f') >= 0 ? FOUND_STAR : Optional.empty()).isPresent();
    }
 
-   /**
-    * Returns whether {@code entity} is a starred dungeon mob, caching the result once per entity lifetime.
-    *
-    * <p>INVARIANT (Hypixel Skyblock): A mob is either starred ({@code ✯}) or not at spawn and never
-    * changes state; {@code DATA_CUSTOM_NAME} updates only reflect HP/status text changes. Do NOT
-    * invalidate {@code aeterna$starredKnown} on name updates, or every damage tick will re-scan.
-    */
+   // Starred status is fixed at spawn on Hypixel; name updates are only HP text, so don't invalidate on them.
    public static boolean isStarredEntity(Entity entity, @Nullable Component name) {
       if (!(entity instanceof CacheHolder holder)) {
          return isStarredName(name);
@@ -68,12 +57,6 @@ public final class NameTagVisibility {
       return nametagState(entity, name, alreadyStarred) != NAMETAG_HIDDEN;
    }
 
-   /**
-    * Evaluates nametag visibility:
-    * - Fast default ({@code !Aeterna.partialNametagOcclusion}): strictly 1 ray at the nametag center.
-    * - Partial mode ({@code Aeterna.partialNametagOcclusion}): if the center is blocked, checks left/right
-    *   edges and returns {@link #NAMETAG_PARTIAL} so callers render depth-clipped ({@code seeThrough=false}).
-    */
    public static int nametagState(Entity entity, @Nullable Component name, boolean alreadyStarred) {
       if (Aeterna.nametagWallMode != Aeterna.NAMETAG_WALL_INSTANT || alreadyStarred || SpatialVisibilityCache.isGlowingFast(entity)) {
          return NAMETAG_VISIBLE;
@@ -125,9 +108,6 @@ public final class NameTagVisibility {
       return result;
    }
 
-   /**
-    * Fast 1-ray line-of-sight check at the nametag anchor just above the entity's head.
-    */
    public static boolean hasLineOfSight(ClientLevel level, double tx, double ty, double tz, float height) {
       double cx = SpatialVisibilityCache.camX();
       double cy = SpatialVisibilityCache.camY();
@@ -158,12 +138,6 @@ public final class NameTagVisibility {
          || isRayClear(level, cx, cy, cz, tx - px, tagY, tz - pz);
    }
 
-   /**
-    * Progressive wall-occlusion check for mob bodies:
-    * 1) body center (fast pass for visible mobs),
-    * 2) top/head (catches mobs behind slabs/fences),
-    * 3) camera-relative left &amp; right shoulders at chest height (catches mobs peeking around pillars).
-    */
    public static boolean hasBodyLineOfSight(ClientLevel level, double tx, double ty, double tz, float width, float height) {
       double cx = SpatialVisibilityCache.camX();
       double cy = SpatialVisibilityCache.camY();
@@ -196,9 +170,6 @@ public final class NameTagVisibility {
       return false;
    }
 
-   /**
-    * Amanatides-Woo 3D DDA traversal checking only full opaque solid blocks ({@code canOcclude && isSolidRender}).
-    */
    static boolean isRayClear(ClientLevel level, double x0, double y0, double z0, double x1, double y1, double z1) {
       int bx = Mth.floor(x0);
       int by = Mth.floor(y0);
@@ -284,8 +255,7 @@ public final class NameTagVisibility {
          }
 
          if (!cachedSectionAir) {
-            // Read PalettedContainer directly on the render thread to bypass AsyncParticles'
-            // @WrapMethod on LevelChunkSection.getBlockState (which allocates Object[3] + boxes 3 ints per call).
+            // Read the PalettedContainer directly: AsyncParticles wraps getBlockState and allocates on every call.
             BlockState state = cachedStates.get(bx & 15, by & 15, bz & 15);
             if (state.canOcclude() && state.isSolidRender()) {
                return false;

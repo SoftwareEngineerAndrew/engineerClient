@@ -41,81 +41,50 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import java.util.Locale
 
-/**
- * SS Practice: F7's first device, Simon Says, summoned in front of you with a keybind (press it
- * again to take it away), to practice anywhere. Entirely visual: no block of the world is changed,
- * not even in your own copy of it. The device's blocks are only drawn ([Placement.blocks]), what
- * you look at on it is raycast after the game's own pick ([afterPick]), and clicks on it are
- * handled here and cancelled before the game would send anything (no use, no swing, no mining).
- *
- * The device is its 4x4 obsidian grid in a wall of black wool, with the start button on the wool
- * left of the grid, placed where it is from the spot healers stand on to do it (108, 120, 94 in the
- * arena, facing +x) and turned to face whichever way you look. [solver] is ADM's Simon Says
- * solution drawn on it: ADM's own only works on the real one.
- *
- * How it plays: [SimonSaysDevice], the device as Hypixel runs it, the same one the P3 Sim uses.
- *  - The start button (left of the grid) works as in the game, your presses through the same ~50 ms limiter.
- *  - Lights: one every 8 ticks. Buttons: back 10 ticks after the last light's tick, on the first show's timer
- *    after a skip (the lit lamp's own button later).
- *  - A pressed button stays down 3 ticks (pressing it again meanwhile does nothing).
- *  - The next round starts 6 ticks after the round's last correct press; after round 4 (Hypixel's
- *    Oct 2026 update removed round 5) that is the device done. Practice: a wrong press restarts the run
- *    at once, with the same start presses as the last run.
- */
+// Entirely visual: no world block changes, not even client-side. The blocks are only drawn, aiming is raycast after
+// the game's pick, and clicks are cancelled before the game sends anything. ADM's own solver only works on the real
+// device, so [solver] draws its solution here.
 object SimonSaysPractice {
 
-    /** ADM's Simon Says click sounds, always on: here and on the real device in P3. */
     private val CORRECT_SOUND = Triple("entity.experience_orb.pickup", 1f, 1f)
     private val WRONG_SOUND = Triple("entity.blaze.hurt", 1f, 1f)
 
-    // ------------------------------------------------------------------ the real device
-
-    /** Where you stand in the arena to do it (your feet), facing +x. */
     private const val AX = 108; private const val AY = 120; private const val AZ = 94
     private val START = BlockPos(110, 121, 91)
-    /** The Inf mode button, just below the start one. */
     private val EXTRA get() = BlockPos(110, 120, 91)
-    /** The buttons above the start one: start on round [n] (3, 4), on repeat. */
     private fun fromButton(n: Int) = BlockPos(110, 119 + n, 91)
-    /** Cell 0-15: row from the top (y 123 down), column from z 92. */
+    // Row from the top (y 123 down), column from z 92.
     private fun buttonAt(cell: Int) = BlockPos(110, 123 - cell / 4, 92 + cell % 4)
     private fun lampAt(cell: Int) = BlockPos(111, 123 - cell / 4, 92 + cell % 4)
 
-    /** Reference times for each round's clicking (skip, r3, r4): the fastest healers' medians from ADR runs. */
+    // The fastest healers' medians from ADR runs.
     private val TOP_ROUNDS = doubleArrayOf(1.10, 0.80, 1.05)
 
-    // ADM's Simon Says colours.
     private val FIRST = Colors.MINECRAFT_GREEN.withAlpha(0.5f)
     private val SECOND = Colors.MINECRAFT_GOLD.withAlpha(0.5f)
     private val THIRD = Colors.MINECRAFT_RED.withAlpha(0.5f)
 
     private val BUTTON: BlockState by lazy { BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, "minecraft:stone_button[face=wall,facing=west,powered=false]", false).blockState() }
 
-    // ------------------------------------------------------------------ placement
-
     private class Placement(val level: ClientLevel, val origin: BlockPos, val forward: Direction, val eye: Vec3) {
         val right: Direction = forward.clockWise
-        /** The real device faces -x (you look +x); turned to face you. */
+        // The real device faces -x; turned to face you.
         val rotation: Rotation = when (forward) {
             Direction.SOUTH -> Rotation.CLOCKWISE_90
             Direction.WEST -> Rotation.CLOCKWISE_180
             Direction.NORTH -> Rotation.COUNTERCLOCKWISE_90
             else -> Rotation.NONE
         }
-        /** The world block for a block of the real device's frame, relative to where you stand. */
         fun at(dx: Int, dy: Int, dz: Int): BlockPos =
             origin.offset(forward.stepX * dx + right.stepX * dz, dy, forward.stepZ * dx + right.stepZ * dz)
         fun at(real: BlockPos) = at(real.x - AX, real.y - AY, real.z - AZ)
-        /** The device's blocks, by world position, turned to face you: drawn, never set in the world. Air: none. */
         val blocks = LinkedHashMap<BlockPos, BlockState>()
-        /** The signs' block entities (in no world's list: only for drawing them). */
+        // In no world's list: only for drawing them.
         val signs = LinkedHashMap<BlockPos, net.minecraft.world.level.block.entity.SignBlockEntity>()
-        /** Where the device takes its light from: the spot you stood on to summon it, at head height. */
         val lightPos: BlockPos = origin.above()
-        /** Each block's render state, kept from frame to frame (only its block state changes). */
         val renders = HashMap<BlockPos, DeviceBlock>()
         val biome: net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> = level.getBiome(origin)
-        /** Every block the device has had, for a cheap miss before raycasting each one. */
+        // For a cheap miss before raycasting each one.
         var bounds: AABB? = null
         fun setWorld(pos: BlockPos, state: BlockState) {
             if (state.isAir) { blocks.remove(pos); return }
@@ -124,7 +93,6 @@ object SimonSaysPractice {
             bounds = bounds?.minmax(b) ?: b
         }
         fun set(real: BlockPos, state: BlockState) = setWorld(at(real), state)
-        /** A box given in the real device's frame, turned into the world like the blocks are. */
         fun box(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): AABB {
             fun wx(x: Double, z: Double) = origin.x + 0.5 + forward.stepX * (x - AX - 0.5) + right.stepX * (z - AZ - 0.5)
             fun wz(x: Double, z: Double) = origin.z + 0.5 + forward.stepZ * (x - AX - 0.5) + right.stepZ * (z - AZ - 0.5)
@@ -135,7 +103,6 @@ object SimonSaysPractice {
 
     private var placed: Placement? = null
 
-    /** The practice device is out (drawn only: the blocks around are the real ones). */
     val practicing: Boolean get() = placed != null
 
     private fun summonOrRemove() {
@@ -144,7 +111,6 @@ object SimonSaysPractice {
         val level = mc.level ?: return
         val p = Placement(level, player.blockPosition(), player.direction, player.getEyePosition(1f))
         EngineerClient.safely("ss practice summon") {
-            // The wall: the grid (x 111, y 120-123, z 92-95) in a ring of black wool, start button on its left.
             for (y in 119..124) for (z in 91..96) {
                 val grid = y in 120..123 && z in 92..95
                 p.set(BlockPos(111, y, z), if (grid) Blocks.OBSIDIAN.defaultBlockState() else Blocks.WOOL.black().defaultBlockState())
@@ -152,11 +118,9 @@ object SimonSaysPractice {
             p.set(START, BUTTON)
             p.set(EXTRA, BUTTON)
             for (n in 3..4) p.set(fromButton(n), BUTTON)
-            // A sign on the side of each button's block (its north face, left of the button).
             sign(p, EXTRA, "Inf", "")
             sign(p, START, "Start", "3x for the skip")
             for (n in 3..4) sign(p, fromButton(n), "Start on r$n", "on repeat")
-            // Right of the grid: how tight the patterns are.
             for (level in -1..2) {
                 p.set(rngButton(level), BUTTON)
                 val (a, b) = when (level) { -1 -> "Harder" to "spread out"; 0 -> "Normal RNG" to "random"; 1 -> "Easier" to "tighter"; else -> "Easiest" to "tightest" }
@@ -174,7 +138,6 @@ object SimonSaysPractice {
     private const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
     private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
 
-    /** Nothing in the world to put back: it's no longer drawn, and that's all. */
     private fun remove() {
         placed ?: return
         placed = null
@@ -182,9 +145,6 @@ object SimonSaysPractice {
         reset()
     }
 
-    // ------------------------------------------------------------------ the device
-
-    /** This module's own steps (the side buttons popping back up, a restart's presses): the device keeps its own. */
     private class Job(val at: Long, val gen: Int, val run: () -> Unit)
 
     private var tick = 0L
@@ -192,7 +152,6 @@ object SimonSaysPractice {
     private val jobs = ArrayList<Job>()
     private fun after(ticks: Int, run: () -> Unit) { jobs += Job(tick + ticks, gen, run) }
 
-    /** The device: the game's start button, rounds and limiter. You press as [YOU]. */
     private val device = SimonSaysDevice(object : SimonSaysDevice.Io {
         override fun newSequence() = drawSequence()
         override fun lamp(cell: Int, on: Boolean) {
@@ -210,10 +169,7 @@ object SimonSaysPractice {
     })
     private const val YOU = "you"
 
-    /**
-     * Show Speed: lamp j of a show at 8j / speed, rounded from the show's start (not per gap) so the pace is
-     * right on average; the buttons still come 10 ticks after the last lamp's tick.
-     */
+    // Rounded from the show's start, not per gap, so the pace is right on average.
     private fun showTick(j: Int) = if (Devices.instantShow) 0 else Math.round(8 * j / Devices.showSpeed).toInt()
 
     private val rng = java.util.Random()
@@ -222,21 +178,16 @@ object SimonSaysPractice {
     private var firstLight = 0L
     private var roundUp = 0L
     private val rounds = ArrayList<Double>()
-    /** Each finished round's presses: seconds from the one before, the first from when its button came up. */
     private val splits = ArrayList<List<Double>>()
     private val roundClicks = ArrayList<Double>()
     private var lastClickMs = 0L
-    /** Ticks Show Speed took off this run's shows: added back, the times are as at 1x. */
     private var shownFaster = 0L
     private var fails = 0
 
-    /** A run is on: its first start press came, and it isn't done. */
     private var running = false
     private var runStart = 0L
-    /** This run's start presses the limiter let through, in ticks from the first. */
     private val accepted = ArrayList<Long>()
 
-    /** Everything back to a dark, buttonless device, waiting for the start button. */
     private fun reset() {
         stopInf()
         fromRound = 0
@@ -247,7 +198,6 @@ object SimonSaysPractice {
         placed?.let { p -> for (c in 0 until 16) { p.set(lampAt(c), Blocks.OBSIDIAN.defaultBlockState()); setButton(c, false) } }
     }
 
-    /** A new run from its first start press: its times and presses from zero. */
     private fun beginRun() {
         running = true; runStart = tick
         accepted.clear()
@@ -264,11 +214,7 @@ object SimonSaysPractice {
         placed?.set(lampAt(cell), if (on) Blocks.SEA_LANTERN.defaultBlockState() else Blocks.OBSIDIAN.defaultBlockState())
     }
 
-    /**
-     * [FINAL_ROUND] different cells. Normal RNG: any order. Otherwise each after the first is picked with a
-     * weight by its distance (in cells) from the one before: tighter levels favour near cells
-     * (Easier e^-d, Easiest e^-2d), Harder far ones (e^d).
-     */
+    // Tighter levels weight by distance from the previous cell: Easier e^-d, Easiest e^-2d, Harder e^d.
     private fun drawSequence(): IntArray {
         if (rngLevel == 0) {
             val cells = (0 until 16).shuffled(rng)
@@ -289,30 +235,21 @@ object SimonSaysPractice {
         return out.toIntArray()
     }
 
-    /** Pattern tightness: -1 Harder (spread), 0 Normal RNG, 1 Easier, 2 Easiest. Kept across runs. */
     private var rngLevel = 0
 
-    /** The RNG buttons, right of the grid (on the wall's wool at z 96): Normal RNG level with the start one. */
     private fun rngButton(level: Int) = BlockPos(110, 121 + level, 96)
 
-    /** Full Block Hitboxes: the grid's buttons click as the whole face of their block (still a button's depth). */
     private val fullBlock: Boolean get() = Devices.fullBlockHitboxes
-    /** The grid buttons' world positions while placed, for [fullBlockShape]. */
     private var gridCells: Set<BlockPos> = emptySet()
 
-    /** The last round of a run: 4 since Hypixel's Oct 2026 update removed round 5. */
+    // Hypixel's Oct 2026 update removed round 5.
     private const val FINAL_ROUND = SimonSaysDevice.MAX_ROUNDS
 
-    /** ADM's solver box for a cell (in front of its lamp): the button's size, or the whole face with Full Block. */
     private fun solverBox(p: Placement, lamp: BlockPos): AABB =
         if (fullBlock) p.box(lamp.x - 0.15, lamp.y + 0.0, lamp.z + 0.0, lamp.x + 0.05, lamp.y + 1.0, lamp.z + 1.0)
         else p.box(lamp.x - 0.15, lamp.y + 0.37, lamp.z + 0.3, lamp.x + 0.05, lamp.y + 0.63, lamp.z + 0.7)
 
-    /**
-     * A device block's hitbox (and outline): its own shape, except with Full Block on a grid button
-     * is the whole face of its block (16x16) at a button's depth (2 px, 1 pressed), against the
-     * block it's on.
-     */
+    // With Full Block a grid button's hitbox is the whole face (16x16) at a button's depth (2 px, 1 pressed).
     private fun shapeOf(pos: BlockPos, state: BlockState): net.minecraft.world.phys.shapes.VoxelShape =
         fullBlockShape(state, pos) ?: state.getShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, pos)
 
@@ -327,13 +264,11 @@ object SimonSaysPractice {
         }
     }
 
-    /** Light grey wool behind the selected RNG button, black behind the others. */
     private fun markRng() {
         val p = placed ?: return
         for (level in -1..2) p.set(rngButton(level).east(), if (level == rngLevel) Blocks.WOOL.lightGray().defaultBlockState() else Blocks.WOOL.black().defaultBlockState())
     }
 
-    /** Picks a pattern tightness; it counts from the next sequence on. */
     private fun pressRng(level: Int) {
         val p = placed ?: return
         rngLevel = level
@@ -344,10 +279,6 @@ object SimonSaysPractice {
         after(2) { placed?.set(rngButton(level), BUTTON) }
     }
 
-    /**
-     * The start presses a restart (a left click on the grid, or a wrong press) plays again, in ticks from the
-     * first: the last run's that got through, or at first three.
-     */
     private var lastStart: List<Long> = listOf(0L, 2L, 4L)
 
     private fun restart(sound: Boolean = true) {
@@ -365,14 +296,7 @@ object SimonSaysPractice {
         }
     }
 
-    // ------------------------------------------------------------------ Inf mode
-
-    /**
-     * Inf mode (the button below the start one): every button up, no lights, and always three to
-     * press, highlighted green, gold, red like the solver. The order comes in bags of all 16, so each
-     * button comes up once before any again; a new bag starts with [Inf.FRESH] buttons that
-     * aren't highlighted (nor just pressed). Its own object, so its state is set up when first used.
-     */
+    // Buttons come in bags of all 16, so each comes up once before any again. An object so its state is set up on first use.
     private object Inf {
         const val SHOWN = 3
         const val FRESH = 6
@@ -395,7 +319,6 @@ object SimonSaysPractice {
         playSoundSettings(CORRECT_SOUND)
     }
 
-    /** Ends Inf mode (by any other start, a restart, removing the device), with its pace in chat. */
     private fun stopInf() {
         if (!Inf.on) return
         Inf.on = false
@@ -424,7 +347,6 @@ object SimonSaysPractice {
         Inf.queue += infPick()
     }
 
-    /** Light grey wool behind the button of the mode you're in (0 start, 1 Inf, 3-4 start on rN), black behind the others. */
     private fun markMode(mode: Int) {
         val p = placed ?: return
         val grey = Blocks.WOOL.lightGray().defaultBlockState(); val black = Blocks.WOOL.black().defaultBlockState()
@@ -433,13 +355,12 @@ object SimonSaysPractice {
         for (n in 3..4) p.set(fromButton(n).east(), if (mode == n) grey else black)
     }
 
-    /** A wall sign on the [side] (north: left, south: right) of the wool block [button] is on. */
     private fun sign(p: Placement, button: BlockPos, line1: String, line2: String, side: Direction = Direction.NORTH) {
         val real = button.east().relative(side)
         p.set(real, Blocks.OAK_WALL_SIGN.defaultBlockState().setValue(net.minecraft.world.level.block.WallSignBlock.FACING, side))
         val pos = p.at(real)
         val be = net.minecraft.world.level.block.entity.SignBlockEntity(pos, p.blocks[pos] ?: return)
-        // Its level is only read for drawing (the renderer skips one without); it isn't added to it.
+        // The renderer skips a block entity without a level, but it isn't added to it.
         be.setLevel(p.level)
         p.signs[pos] = be
         be.setText(net.minecraft.world.level.block.entity.SignText.EMPTY.asMutable()
@@ -447,14 +368,6 @@ object SimonSaysPractice {
             .setLine(2, net.minecraft.network.chat.Component.literal(line2)).asImmutable(), net.minecraft.world.level.block.entity.SignTextSlot.FRONT)
     }
 
-    // ------------------------------------------------------------------ Start on r3 / r4
-
-    /**
-     * Start-on-round mode (the buttons above the start one): rounds [fromRound] to 4, over and
-     * over, a new sequence each time; round n shows the sequence's first n lights, the buttons back
-     * 10 ticks after the last goes out, as in the game. The next run starts 6 ticks after your last
-     * press (a wrong press: at once). Each run's rounds go in chat. 0: not in this mode.
-     */
     private var fromRound = 0
 
     private fun startFrom(n: Int, sound: Boolean = true) {
@@ -471,7 +384,6 @@ object SimonSaysPractice {
         device.showRound(fromRound)
     }
 
-    /** One finished run in start-on-round mode: a line a round, vs the top healers' medians. */
     private fun fromDone() {
         for (i in rounds.indices) {
             val r = fromRound + i
@@ -502,10 +414,6 @@ object SimonSaysPractice {
         after(2) { placed?.set(EXTRA, BUTTON) }
     }
 
-    /**
-     * The start button, as in the game (a toggle, through your limiter). From another mode, or with the device
-     * done, it first goes back to a dark device, so it starts a new run.
-     */
     private fun pressStart() {
         val p = placed ?: return
         if (Inf.on || fromRound > 0 || device.done) reset()
@@ -520,7 +428,6 @@ object SimonSaysPractice {
         after(2) { placed?.set(START, BUTTON) }
     }
 
-    /** Trigger Bot: the button under the crosshair, pressed as soon as it's the next one. Only the practice device. */
     private fun trigger() {
         val p = placed ?: return
         if (mc.gui.screen() != null) return
@@ -556,13 +463,11 @@ object SimonSaysPractice {
                 val n = device.round
                 rounds += (tick + 6 - roundUp) / 20.0
                 splits += roundClicks.toList()
-                // As at 1x: what Show Speed took off this round's show.
                 shownFaster += 8 * n - showTick(n)
             }
             SimonSaysDevice.Press.WRONG -> {
                 playSoundSettings(WRONG_SOUND)
                 fails++
-                // A wrong press: the run starts over at once, with the last run's start presses.
                 val f = fails
                 restart(sound = false)
                 fails = f
@@ -571,28 +476,23 @@ object SimonSaysPractice {
         }
     }
 
-    /** The device is done. */
     private fun onDone() {
         if (fromRound > 0) {
-            // The next run 6 ticks after the last press, which is now.
             fromDone()
             fromRun()
             return
         }
         running = false
         if (firstLight == 0L) return
-        // As at 1x: the time Show Speed saved added back.
         val total = (tick + shownFaster - firstLight) / 20.0
         val speed = if (Devices.instantShow) " §8(instant, as at 1x)" else if (Devices.showSpeed != 1.0) " §8(${fmt(Devices.showSpeed).trimEnd('0').trimEnd('.')}x, as at 1x)" else ""
         report(total, rounds, splits, (if (fails > 0) " §c$fails wrong" else "") + speed)
     }
 
-    /** The top healers' median clicking for round [n] (2-4), or null. */
     private fun topFor(n: Int): Double? = TOP_ROUNDS.getOrNull(n - 2)
 
-    /** A run's chat lines (practice or the real device): the total, then a line a round with each press. */
     private fun report(total: Double, rounds: List<Double>, splits: List<List<Double>>, suffix: String) {
-        // First light to done: green, dark green (under the 12 s death tick), yellow, red, dark red.
+        // Green, dark green (under the 12 s death tick), yellow, red, dark red.
         val colour = when {
             total <= 11.6 -> "§a"
             total <= 11.95 -> "§2"
@@ -601,8 +501,7 @@ object SimonSaysPractice {
             else -> "§4"
         }
         EngineerClient.msg("§7SS took: $colour${fmt(total)}s$suffix")
-        // One line a round: its clicking time (vs the top healers' median), then each press, the first from when
-        // its button came up, the rest from the press before. A run's first round past round 1 came from a skip.
+        // A run's first round past round 1 came from a skip.
         for (i in rounds.indices) {
             val presses = splits.getOrNull(i).orEmpty()
             val skip = i == 0 && presses.size >= 2
@@ -614,10 +513,7 @@ object SimonSaysPractice {
         }
     }
 
-    /**
-     * A press's colour: the first of a round (from its button coming up) by reaction, the rest by
-     * the move between buttons. The skip round's stay grey: when its buttons come up is too random.
-     */
+    // The skip round's presses stay grey: when its buttons come up is too random.
     private fun pressColour(skip: Boolean, index: Int, t: Double) = when {
         skip -> "§7"
         index == 0 -> if (t <= 0.10) "§a" else if (t <= 0.20) "§e" else "§c"
@@ -626,21 +522,13 @@ object SimonSaysPractice {
 
     private fun fmt(v: Double) = String.format(Locale.ROOT, "%.2f", v)
 
-    /** The click you'd hear from the real button, in your own ears only. */
     private fun click(pos: BlockPos) {
         val p = placed
         val w = if (p == null) Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) else view(p, 1f).toWorld(Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5))
         mc.level?.playLocalSound(w.x, w.y, w.z, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 0.3f, 0.6f, false)
     }
 
-    // ------------------------------------------------------------------ where it's drawn
-
-    /**
-     * Where the device is right now. It's kept (blocks, hitboxes, solver boxes) as it was summoned, in
-     * front of [Placement.eye]; it's drawn [s] times as big about the eye, turned [k] quarter turns
-     * clockwise and moved to [eye] - with Follow You, your eye now, and turned around (k 2) once you turn around.
-     * Seen from the eye it looks as it did at summon, at any size.
-     */
+    // Kept as summoned and drawn scaled about the eye, so from the eye it looks as it did at summon at any size.
     private class View(val p: Placement, val eye: Vec3, val k: Int, val s: Double) {
         private fun turn(x: Double, z: Double, steps: Int): Pair<Double, Double> {
             var a = x; var b = z
@@ -657,41 +545,28 @@ object SimonSaysPractice {
         }
         fun dirToDevice(v: Vec3): Vec3 { val (x, z) = turn(v.x, v.z, (4 - k) % 4); return Vec3(x, v.y, z) }
         fun box(b: AABB) = AABB(toWorld(Vec3(b.minX, b.minY, b.minZ)), toWorld(Vec3(b.maxX, b.maxY, b.maxZ)))
-        /** Where it takes its light from: around your head, or where it was summoned. */
         val lightPos: BlockPos get() = BlockPos.containing(eye)
     }
 
-    /**
-     * The device's view this frame ([partialTicks] for your eye between ticks). Drawing in first
-     * person passes the camera as [eye], which is exactly where it draws from (sneaking included).
-     */
     private fun view(p: Placement, partialTicks: Float, eye: Vec3? = null): View {
         val player = mc.player
         if (!Devices.followYou || player == null) return View(p, p.eye, 0, Devices.practiceSize)
-        // It only turns around: once you face more than [TURN_AROUND] degrees away from it, it goes behind
-        // you, in front again (past 90, so looking along its side doesn't flip it back and forth).
+        // Past 90 degrees, so looking along its side doesn't flip it back and forth.
         val facing = Direction.from2DDataValue(p.forward.get2DDataValue() + turned)
         if (Math.abs(net.minecraft.util.Mth.wrapDegrees(player.yRot - facing.toYRot())) > TURN_AROUND) turned = (turned + 2) % 4
         return View(p, eye ?: player.getEyePosition(partialTicks), turned, Devices.practiceSize)
     }
 
-    /** Follow You: quarter turns the device has made from how it was summoned (0, or 2 once turned around). */
     private var turned = 0
     private const val TURN_AROUND = 100.0
 
-    // ------------------------------------------------------------------ drawing
-
-    /**
-     * A block drawn as a falling block is (all of its model, no world needed), lit from the
-     * device's [Placement.lightPos], so one summoned into a wall or the ground isn't drawn dark.
-     */
+    // Lit from where it was summoned, so one summoned into a wall or the ground isn't drawn dark.
     private class DeviceBlock(var lightPos: BlockPos) : net.minecraft.client.renderer.block.MovingBlockRenderState() {
         override fun getBrightness(layer: net.minecraft.world.level.LightLayer, pos: BlockPos): Int =
             lightEngine.getLayerListener(layer).getLightValue(lightPos)
         override fun getRawBrightness(pos: BlockPos, darkening: Int): Int = lightEngine.getRawBrightness(lightPos, darkening)
     }
 
-    /** The device: its blocks, its signs (text and all), and the outline of the one you look at, as the game outlines a block. */
     private fun draw(p: Placement, v: View, context: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) {
         val pose = context.poseStack()
         val out = context.submitNodeCollector()
@@ -727,7 +602,6 @@ object SimonSaysPractice {
 
     private val TURNS = Array(4) { org.joml.Matrix4f().rotateY(Math.toRadians(-90.0 * it).toFloat()) }
 
-    /** Pushes the pose to draw the device's block at [pos] where [v] puts it; the caller pops it. */
     private fun push(pose: com.mojang.blaze3d.vertex.PoseStack, v: View, pos: BlockPos, cam: Vec3) {
         var a = pos.x - v.p.eye.x; var b = pos.z - v.p.eye.z
         repeat(v.k) { val t = a; a = -b; b = t }
@@ -737,24 +611,15 @@ object SimonSaysPractice {
         if (v.s != 1.0) pose.scale(v.s.toFloat(), v.s.toFloat(), v.s.toFloat())
     }
 
-    // ------------------------------------------------------------------ input (from the mixin)
-
-    /** The device block you're looking at, from the last [afterPick]. */
     private var hit: BlockHitResult? = null
 
-    /** The block you're looking at, if it's part of the practice device. */
     private fun target(): BlockPos? {
         val p = placed ?: return null
         return hit?.blockPos?.takeIf { it in p.blocks }
     }
 
-    /**
-     * After the game's pick (each frame and tick): the device's blocks raycast within your block
-     * reach. One hit wins over the world's blocks (as if the space in front of it were clear) and
-     * over players (clicks go through them), but not over a nearer other entity. The game's own
-     * pick then becomes a miss with no entity under the crosshair, so it neither outlines nor acts
-     * on the real block or player in front.
-     */
+    // A device hit wins over world blocks and players, not over a nearer other entity. The game's pick then becomes a miss
+    // so it neither outlines nor acts on what's behind.
     @JvmStatic
     fun afterPick(partialTicks: Float) {
         hit = null
@@ -763,7 +628,7 @@ object SimonSaysPractice {
         val player = mc.player ?: return
         if (mc.cameraEntity !== player) return
         EngineerClient.safely("ss practice pick") {
-            // The ray in the device's own frame, as long as your reach there (so it reaches as at 1x).
+            // As long as your reach in the device's frame, so it reaches as at 1x.
             val v = view(p, partialTicks)
             val worldEye = player.getEyePosition(partialTicks)
             val eye = v.toDevice(worldEye)
@@ -787,15 +652,8 @@ object SimonSaysPractice {
         }
     }
 
-    // ------------------------------------------------------------------ the real device's sounds
-
-    /**
-     * A right click on F7's real Simon Says in P3: the correct sound for the start button and the
-     * button the solution has next (Devices' Simon Says; your own press counts as soon as you click), the wrong one for any
-     * other, and for any press Block Wrong Clicks stopped ([blocked]: it never reached the device, so it isn't timed either).
-     * Devices' Custom Click Sounds is turned off so the two don't play together.
-     * The presses also go into the real device's round times ([Real]).
-     */
+    // Devices' Custom Click Sounds is turned off so the two don't play together. A press Block Wrong Clicks stopped never
+    // reached the device, so it sounds wrong and isn't timed.
     private fun realClick(pos: BlockPos, blocked: Boolean) {
         if (placed != null) return
         if (DungeonUtils.getF7Phase() != M7Phases.P3) return
@@ -814,11 +672,7 @@ object SimonSaysPractice {
         Real.press(right, last = right && i == order.size - 1, System.currentTimeMillis())
     }
 
-    /**
-     * The real device's run, timed like the practice one: first light to done, and per round its
-     * clicking and each press (the first from when the round's buttons came up). Your presses are
-     * timed when you click; the device's lights and buttons when their block changes arrive.
-     */
+    // Your presses are timed when you click; the device's lights and buttons when their block changes arrive.
     private object Real {
         var firstLight = 0L
         var roundUp = 0L
@@ -838,10 +692,9 @@ object SimonSaysPractice {
             if (pos.y !in 120..123 || pos.z !in 92..95) return
             val now = System.currentTimeMillis()
             when (pos.x) {
-                // The first light of a run (one left over from over 30 s ago: a new run).
+                // One left over from over 30 s ago starts a new run.
                 111 -> if (new.block == Blocks.SEA_LANTERN && old.block != Blocks.SEA_LANTERN && (firstLight == 0L || now - firstLight > 30_000)) { reset(); firstLight = now }
                 110 -> when {
-                    // The round's buttons coming up: its first press is timed from here.
                     new.block is ButtonBlock && old.block !is ButtonBlock && !buttonsUp -> {
                         buttonsUp = true; roundUp = now; lastPress = now; presses.clear()
                     }
@@ -853,7 +706,6 @@ object SimonSaysPractice {
         fun press(right: Boolean, last: Boolean, now: Long) {
             if (firstLight == 0L || roundUp == 0L) return
             if (!right) {
-                // The device starts the sequence over: so do the rounds.
                 fails++; rounds.clear(); splits.clear(); presses.clear()
                 return
             }
@@ -870,7 +722,6 @@ object SimonSaysPractice {
         }
     }
 
-    /** Right click. True: it was on the device, handled here, and the game must not use it. */
     @JvmStatic
     fun onUse(): Boolean {
         val pos = target() ?: return false
@@ -885,31 +736,26 @@ object SimonSaysPractice {
             else if (from != null) pressFrom(from)
             else (0 until 16).firstOrNull { p.at(buttonAt(it)) == pos }?.let { press(it) }
         }
-        // Your arm moves for a button, as in the game; not for the obsidian or wool. Nothing is sent.
+        // Nothing is sent.
         if (button) mc.player?.let { it.swing(InteractionHand.MAIN_HAND, it.mainHandItem.interactAnimation, false) }
         (mc as MinecraftAccessor).`ec$setRightClickDelay`(4) // holding right click repeats like the game's own
         return true
     }
 
-    /** Left click on the device: nothing (like the real one), and nothing sent. */
     @JvmStatic
     fun onAttack(): Boolean {
         val pos = target() ?: return false
         val p = placed ?: return false
-        // A left click on the grid (obsidian, lantern or button) restarts: a new run, started as the last one was.
         if ((0 until 16).any { p.at(lampAt(it)) == pos || p.at(buttonAt(it)) == pos }) EngineerClient.safely("ss practice restart") { restart() }
         mc.player?.let { it.swing(InteractionHand.MAIN_HAND, it.mainHandItem.attackAnimation, false) }
         return true
     }
 
-    /** Holding left click on the device: no mining. */
     @JvmStatic
     fun blocksContinueAttack(): Boolean = target() != null
 
-    /** The section was on last tick: switching it off takes the device away. */
     private var wasOn = false
 
-    /** The Summon Keybind: puts the device up, or takes it away. With Infinileap in your hand: /termsim inf. */
     fun summonKey() {
         if (!Devices.ssPracticeOn) return
         if (!LeapNumbersSim.open()) summonOrRemove()
@@ -928,7 +774,7 @@ object SimonSaysPractice {
                 jobs.removeAll(due.toSet())
                 for (j in due) if (j.gen == gen) EngineerClient.safely("ss practice") { j.run() }
             }
-            // The device's tick, after this tick's presses (yours come between ticks, a restart's just above).
+            // After this tick's presses: yours come between ticks.
             EngineerClient.safely("ss practice device") { device.tick() }
         }
         on<RenderExtractEvent> {
@@ -945,33 +791,28 @@ object SimonSaysPractice {
                 }
                 return@on
             }
-            // The newest show's lamps as they light, as the solver reads them on the real device.
             val shown = device.shown
             val next = device.next
             for (i in next until shown.size) {
                 val colour = when (i) { next -> FIRST; next + 1 -> SECOND; else -> THIRD }
-                // ADM's box: on the grid's face where the button sits, in the real device's frame.
                 val lamp = lampAt(shown[i])
                 drawStyledBox(v.box(solverBox(p, lamp)), colour, BoxStyle.FILLED_OUTLINE, true)
             }
         }
-        // The real device: the same sounds as here, right or wrong, read off ADM's solution. After
-        // ADM's own listener (priority -1) and even when it cancelled the press (ignoreCancelled
-        // here means "skip cancelled ones"), so a press Block Wrong Clicks stopped still sounds wrong.
+        // Runs after ADM's listener even when it cancelled, so a press Block Wrong Clicks stopped still sounds wrong.
         on<BlockInteractEvent>(priority = -1) { if (Devices.ssPracticeOn) EngineerClient.safely("ss real sounds") { realClick(pos, isCancelled) } }
         on<BlockUpdateEvent> {
             if (!Devices.ssPracticeOn || placed != null || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
             EngineerClient.safely("ss real times") { Real.block(pos, old, updated) }
         }
         on<LevelEvent.Load> { Real.reset() }
-        // The terminals start countdown (Storm dying; Goldor's first line if that was missed): the practice device goes away.
+        // Storm dying, or Goldor's first line if that was missed.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val msg = it.chatText
             if (msg != STORM_DEAD && msg != GOLDOR_START) return@onReceive
             mc.execute { if (placed != null) EngineerClient.safely("ss practice countdown") { remove(); EngineerClient.msg("§7SS Practice: removed (terminals starting).") } }
         }
-        // A new world has none of it: nothing to put back.
         on<LevelEvent.Unload> { placed = null; hit = null; gen++; jobs.clear(); device.clear(); running = false }
         SubscribeWhile.add(this, { Real.reset() }, { remove(); wasOn = false }) { Devices.ssPracticeOn }
     }

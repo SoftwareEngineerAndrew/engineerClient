@@ -64,7 +64,6 @@ object DungeonUtils {
     inline val dungeonTime: String
         get() = DungeonListener.dungeonStats.elapsedTime
 
-    /** The tab list's clock has counted: the run is under way. */
     val clockRunning: Boolean
         get() = dungeonTime.any { it in '1'..'9' }
 
@@ -155,21 +154,10 @@ object DungeonUtils {
                 ).toInt()
             } ?: 0
 
-    /**
-     * Checks if the current dungeon floor number matches any of the specified options.
-     *
-     * @param options The floor number options to compare with the current dungeon floor.
-     * @return `true` if the current dungeon floor matches any of the specified options, otherwise `false`.
-     */
     fun isFloor(vararg options: Int): Boolean {
         return floor?.floorNumber?.let { it in options } ?: false
     }
 
-    /**
-     * Gets the current phase of floor 7 boss.
-     *
-     * @return The current phase of floor 7 boss, or `null` if the player is not in the boss room.
-     */
     fun getF7Phase(): M7Phases {
         if ((floor?.floorNumber != 7 || !inBoss) && !LocationUtils.isCurrentArea(Island.SinglePlayer)) return M7Phases.Unknown
 
@@ -189,11 +177,6 @@ object DungeonUtils {
         else 1 - 0.25 - (floor(currentDungeonPlayer.clazzLvl / 2.0) / 100) * if (dungeonTeammates.count { it.clazz == DungeonClass.MAGE } == 1) 2 else 1
     }
 
-    /**
-     * Gets the new ability cooldown after mage cooldown reductions.
-     * @param baseSeconds The base cooldown of the ability in seconds. Eg 10
-     * @return The new time
-     */
     fun getAbilityCooldown(baseSeconds: Long): Long {
         return (baseSeconds * getMageCooldownMultiplier()).roundToLong()
     }

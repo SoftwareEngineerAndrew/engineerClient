@@ -2,77 +2,45 @@ package com.engineerclient.waterboard
 
 import kotlin.math.ln
 
-/**
- * The Water Board's water, exactly as Hypixel's server moves it: Minecraft 1.8's BlockDynamicLiquid / BlockStaticLiquid with the
- * world's scheduled ticks, on the board's vertical plane (room z=26; the glass in front and the wall behind never let water by).
- *
- * Time is server ticks. One [step] is one server tick, in the order the server does it:
- *  1. a water-lever flip, which Hypixel handles after the previous tick's block packets went out (its packet comes with this
- *     tick's), so its source schedules its first flow 4 ticks after that packet, not 5;
- *  2. the due scheduled water ticks, oldest first (all water ticks are 5 apart, so a queue per tick is the server's order);
- *  3. outlets: water newly in an outlet pit toggles that colour's gate (Hypixel opens a closed one and closes an open one);
- *  4. the tick's block packets would go out here;
- *  5. block events: the levers flipped this tick move their pistons (a pulled block leaves its cell at once; a pushed one turns
- *     the cell into a moving piston, destroying water there, and lands [LAND] ticks later).
- *
- * Random ticks the packets show are put in with [randomTick]. Where Hypixel isn't vanilla 1.8: a block that dries up leaves
- * nothing below it. Not deterministic: flowing water gets random ticks, so from flips alone the water is
- * exact only until the first one, and then a few ticks early at most (never late); the [Tracker] places them from the packets.
- *
- * The order 1.8 visits east/west/north/south in matters (which update reads which), and in room terms it depends on how the
- * room is turned: [Geometry.of] takes the rotation.
- */
+// Exactly as Hypixel's server moves it: 1.8's liquid blocks with scheduled ticks, on the board's plane (room z=26).
+// A lever flip is handled after the previous tick's packets went out, so its source first flows 4 ticks after, not 5.
+// Water newly in an outlet toggles that colour's gate. Random ticks only ever move water sooner; [Tracker] places them.
+// 1.8's east/west/north/south visit order matters, so [Geometry.of] takes the room's rotation.
 class WaterSim private constructor(
     val geo: Geometry,
-    /** Per cell: [AIR], [SOLID], or a water level 0..15 (8+ falling) plus [DYN] when it is flowing (has a tick to come). */
+    // AIR, SOLID, or a water level 0..15 (8+ falling) plus DYN when it has a tick to come.
     val cells: IntArray,
-    /** Per cell: the tick its scheduled update is due, or [NONE]. One per cell, as the server's (pos, block) entries are. */
+    // One per cell, as the server's (pos, block) entries are.
     private val due: IntArray,
     private val queue: Array<IntArray>,
     private val queueLen: IntArray,
-    /** Per slot: its block is in the board (blocks water). */
     val slotIn: BooleanArray,
-    /** Per slot: the tick its pushed block lands, or [NONE]. */
     private val landAt: IntArray,
 ) {
     var time: Int = 0; private set
-    /** The water lever's source is in. */
     var sourceOn: Boolean = false; private set
-    /** Gates closed, a bit per [Geometry.OUTLET_X] colour. 0: every gate open. */
     var closed: Int = 0
-    /**
-     * Ticks every gate has to stay open at once to count as solved (1: the moment they are). The chest needs a while:
-     * water reaching another outlet a tick later closes a gate again.
-     */
+    // Water reaching another outlet a tick later closes a gate again, so the chest needs them open a while.
     var hold: Int = 1
-    /** The tick the current run of every-gate-open began, or [NONE] while one is closed. */
     var openSince: Int = NONE; internal set
-    /** The first tick of the first run of every gate open that lasted [hold] ticks, or [NONE]. */
     var solvedAt: Int = NONE
-    /** Outlets with water in them now. */
     var wet: Int = 0; private set
-    /** Gate toggles so far: arrivals at outlets whose gate was open (each closes it again). */
     var wrongHits: Int = 0; private set
-    /** Every arrival at an outlet: (tick shl 3) or outlet. Off unless asked for (planning doesn't need it). */
+    // (tick shl 3) or outlet; off unless asked for.
     var arrivals: IntArrayList? = null
-    /** Called on every block write (cell, phase): the server sends each written block to the client. Validation only. */
+    // Validation only: the server sends each written block to the client.
     var onWrite: ((Int, Int) -> Unit)? = null
-    /** Called where the tick's block packets go out (after the water updates and outlets, before block events). Validation only. */
+    // Validation only.
     var onSend: (() -> Unit)? = null
-    /** 0 while the tick's water updates run, 1 after the block packets went out (block events, landings). */
+    // 0 during water updates, 1 after the block packets went out.
     var phase: Int = 0; private set
 
     private var adj = 0
-    /** Scheduled updates waiting, and pushed blocks still to land. */
     private var queued = 0
     private var landing = 0
-    /** A cell was written since the outlets were last looked at. */
     private var touched = true
 
-    /**
-     * Monte Carlo: random ticks drawn from [rng], each flowing cell with probability [randomRate] a tick. Off while null (the
-     * deterministic board). Not copied by [copy] / [setFrom]: each trial sets its own.
-     */
+    // Not copied by copy/setFrom: each trial sets its own.
     var rng: Lcg? = null
     var randomRate = 0.0
 
@@ -84,7 +52,6 @@ class WaterSim private constructor(
         return s
     }
 
-    /** Copies another state of the same board into this one (no allocation): the planner's scratch. */
     fun setFrom(o: WaterSim) {
         require(o.geo === geo)
         System.arraycopy(o.cells, 0, cells, 0, cells.size)
@@ -101,10 +68,7 @@ class WaterSim private constructor(
         arrivals = o.arrivals?.copy()
     }
 
-    /**
-     * One server tick. [flips]: a bit per lever ([Geometry.LEVERS] order, the water lever included) flipped so that its packet
-     * comes with this tick's; the water lever acts at the start, the others' pistons at the end.
-     */
+    // The water lever acts at the start of the tick, the others' pistons at the end.
     fun step(flips: Int = 0, random: IntArray? = null) {
         time++
         if (flips and WATER_BIT != 0) { time--; phase = 1; setSource(!sourceOn); time++ }
@@ -113,18 +77,15 @@ class WaterSim private constructor(
         if (random != null) for (c in random) randomTick(c)
         val r = rng
         if (r != null && randomRate > 0.0) {
-            // each flowing cell is random-ticked with probability [randomRate]: geometric gaps over the cells
             val gaps = Gaps.of(randomRate, cells.size)
             var c = gaps.next(r)
             while (c < cells.size) { randomTick(c); c += 1 + gaps.next(r) }
         }
-        // an outlet only fills by a write
         if (touched) { touched = false; outlets() }
         onSend?.invoke()
         phase = 1
         if (flips and BLOCK_LEVERS != 0) for (k in geo.slotCell.indices) if (flips and (1 shl geo.slotLever[k]) != 0) toggle(k)
         if (landing != 0) for (k in landAt.indices) if (landAt[k] == time) { landAt[k] = NONE; landing--; set(geo.slotCell[k], SOLID, true) }
-        // solved once every gate has been open [hold] ticks running
         if (closed != 0) openSince = NONE
         else {
             if (openSince == NONE) openSince = time
@@ -132,10 +93,7 @@ class WaterSim private constructor(
         }
     }
 
-    /** Water may still move: a scheduled update is waiting, a piston is moving, or the source is in. */
     fun moving(): Boolean = sourceOn || queued != 0 || landing != 0
-
-    // ---- the server's world -------------------------------------------------------------------------------------------------
 
     private fun setSource(on: Boolean) {
         sourceOn = on
@@ -149,8 +107,8 @@ class WaterSim private constructor(
             set(c, AIR, true)                                                   // pulled back: open at once
         } else {
             if (cells[c] >= 0) set(c, AIR, true)                               // pushed into water: the water is destroyed
-            // the moving piston, placed with flag 4 (BlockPistonBase.doMove): not sent. The client sees it only when the water
-            // destroyed there had marked the cell (then as moving_piston); otherwise the cell stays air until the block lands.
+            // Placed with flag 4 (BlockPistonBase.doMove), so not sent: the client sees it only if the destroyed water had marked
+            // the cell; otherwise the cell stays air until the block lands.
             cells[c] = SOLID
             touched = true
             landAt[k] = time + LAND
@@ -182,7 +140,7 @@ class WaterSim private constructor(
     private fun set(c: Int, v: Int, notify: Boolean) {
         val before = cells[c]
         write(c, v)
-        // A new flowing block schedules itself (onBlockAdded): not one that was flowing already.
+        // Only a new flowing block schedules itself (onBlockAdded).
         if (v >= 0 && v and DYN != 0 && !(before >= 0 && before and DYN != 0)) schedule(c)
         if (notify) notify(c)
     }
@@ -197,7 +155,7 @@ class WaterSim private constructor(
         queued++
     }
 
-    /** A block changed at [c]: its still water neighbours start flowing (BlockStaticLiquid.updateLiquid). */
+    // BlockStaticLiquid.updateLiquid.
     private fun notify(c: Int) {
         for (d in geo.notifyOrder) {
             val q = c + d
@@ -211,7 +169,7 @@ class WaterSim private constructor(
         val n = queueLen[b]
         queued -= n
         val list = queue[b]
-        // All due entries leave the queue before any runs (WorldServer.tickUpdates); new ones are 5 ticks out, another bucket.
+        // All due entries leave the queue before any runs (WorldServer.tickUpdates).
         var m = 0
         for (i in 0 until n) { val c = list[i]; if (due[c] == time) { due[c] = NONE; list[m++] = c } }
         queueLen[b] = 0
@@ -233,7 +191,6 @@ class WaterSim private constructor(
         return if (cur >= 0 && i >= cur) cur else i
     }
 
-    /** BlockDynamicLiquid.updateTick. */
     private fun update(c: Int) {
         var i = cells[c] and 15
         if (i > 0) {
@@ -263,8 +220,7 @@ class WaterSim private constructor(
         } else {
             write(c, i)
         }
-        // Vanilla 1.8 carries on with the new level when the block just dried up (i = -1) and drops a level-7 block into air
-        // below it. Hypixel's server doesn't: the dried block goes to air and nothing is written below it.
+        // Vanilla 1.8 drops a level-7 block below a dried-up one; Hypixel's server leaves nothing below.
         if (i < 0) return
         val below = c - geo.w
         if (cells[below] == AIR) {
@@ -277,12 +233,8 @@ class WaterSim private constructor(
         }
     }
 
-    /**
-     * A random tick (WorldServer.updateBlocks, after the scheduled ticks): flowing water is randomly ticked in 1.8 (BlockLiquid
-     * sets tickRandomly; only BlockStaticLiquid of water turns it off), and a random tick is a whole updateTick. It can only
-     * move water sooner, never later. Hypixel's random ticks can't be predicted; [Tracker] places them from the packets.
-     * Measured on Hypixel: about 1 per 350 flowing-water ticks (3 seen in 1116; vanilla randomTickSpeed 3 would be 1/1365).
-     */
+    // Flowing water is randomly ticked in 1.8 and a random tick is a whole updateTick. Measured on Hypixel: about 1 per 350
+    // flowing-water ticks (3 in 1116), not vanilla's 1/1365.
     fun randomTick(c: Int) {
         val v = cells[c]
         if (v >= 0 && v and DYN != 0) update(c)
@@ -331,15 +283,12 @@ class WaterSim private constructor(
         const val SOLID = -2
         const val DYN = 16
         const val NONE = Int.MIN_VALUE
-        /** Water's tick rate. */
         const val RATE = 5
-        /** A pushed block lands this many ticks after its piston's block event. */
         const val LAND = 2
         const val WATER_LEVER = 6
         const val WATER_BIT = 1 shl WATER_LEVER
         const val BLOCK_LEVERS = (1 shl 6) - 1
 
-        /** A board at rest: [open] cells air, slots per [Geometry], [slotIn] which blocks are in; gates [closed]. */
         fun fresh(geo: Geometry, slotIn: BooleanArray, closed: Int, time: Int = 0): WaterSim {
             val cells = IntArray(geo.w * geo.h) { SOLID }
             for (c in geo.open) cells[c] = AIR
@@ -351,23 +300,20 @@ class WaterSim private constructor(
             return s
         }
 
-        /**
-         * A board as seen mid-flow: [water] per cell is a level or -1, all of it taken as still (the server's flowing/still split
-         * and its pending ticks can't be seen; still water wakes up as soon as anything near it changes). [sourceOn]: the inlet.
-         */
+        // The server's flowing/still split can't be seen, so all water is taken as still; still water wakes as soon as
+        // anything near it changes.
         fun observed(geo: Geometry, slotIn: BooleanArray, closed: Int, water: IntArray, sourceOn: Boolean, wet: Int, time: Int): WaterSim {
             val s = fresh(geo, slotIn, closed, time)
             for (c in water.indices) if (water[c] >= 0 && s.cells[c] == AIR) s.cells[c] = water[c]
             if (sourceOn) { s.cells[geo.source] = 0; s.sourceOn = true }
             s.wet = wet
-            // everything that could move next is woken: a still block that is wrong for its neighbours recomputes in 5 ticks
+            // A still block wrong for its neighbours recomputes in 5 ticks.
             for (c in s.cells.indices) if (s.cells[c] >= 0) { s.cells[c] = s.cells[c] or DYN; s.schedule(c) }
             return s
         }
     }
 }
 
-/** java.util.Random's generator, number for number, without its locking. */
 class Lcg(seed: Long = 0L) {
     private var s = 0L
     init { seed(seed) }
@@ -387,7 +333,6 @@ class Lcg(seed: Long = 0L) {
         while (true) { r = u % bound; if (u - r + m >= 0) return r; u = next(31) }
     }
 
-    /** nextDouble's 53 bits, before they are scaled to 0..1. */
     fun next53(): Long = (next(26).toLong() shl 27) + next(27)
 
     private companion object {
@@ -396,10 +341,7 @@ class Lcg(seed: Long = 0L) {
     }
 }
 
-/**
- * The geometric gap between random-ticked cells, floor(ln(1 - u) / ln(1 - rate)) for a uniform u, without the logarithm: it only
- * steps up as u's 53 bits do, so the draw each gap starts at is found once and looked up. Gaps past [cap] come back as [cap].
- */
+// floor(ln(1 - u) / ln(1 - rate)) steps up only as u's 53 bits do, so each gap's start is found once and looked up.
 class Gaps private constructor(private val rate: Double, private val cap: Int) {
     private val from = LongArray(cap + 1)
     private val coarse = IntArray(1 shl BITS)
@@ -439,7 +381,6 @@ class Gaps private constructor(private val rate: Double, private val cap: Int) {
     }
 }
 
-/** A growable int list without boxing. */
 class IntArrayList(cap: Int = 16) {
     var a = IntArray(cap); private set
     var size = 0; private set

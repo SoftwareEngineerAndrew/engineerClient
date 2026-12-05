@@ -16,34 +16,18 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/**
- * The other four of the party: one bot per class you're not, named after its class, in leap menu
- * slots 1-4 ([P3Plan.botOrder]).
- *
- * In P3 the plan runs ([Roles]): every job that isn't a player's is done at the preset's time, exactly (a bot not
- * there by then is put there; with the Bots setting off nobody's shown and the jobs are still done on time). The bots
- * are only the look of it: the early enterer goes to its spot after its last job, the others pre-leap onto it
- * (onto you once you're at yours) and walk on to their next terminals; a section's last job waits
- * for you if you're early-entering the next one; at the core, everyone leaps in at once.
- */
+// Every job that isn't a player's is done at the preset's time exactly; a bot not there by then is put there.
+// The bots are only the look of it.
 object Party {
-    /** Hypixel's five classes, in their usual order. */
     val CLASSES by lazy { listOf(DungeonClass.HEALER, DungeonClass.BERSERK, DungeonClass.ARCHER, DungeonClass.TANK, DungeonClass.MAGE) }
 
-    /**
-     * Bot walking speed, blocks a tick: teammates' sustained 1 s ground speed in P3 is 0.60 / 0.85 /
-     * 1.21 (p10 / median / p90, measured from recorded runs).
-     */
+    // Teammates' sustained ground speed in P3: 0.60 / 0.85 / 1.21 (p10 / median / p90 from recorded runs).
     private const val WALK = 0.85
-    /**
-     * A Hyperion blink, 10 blocks along the look. The few teleports teammates make in P3 that aren't
-     * leaps are these (Hyperion held, ~10 blocks): nearly all their distance is
-     * walked or leapt. A bot blinks only where it can't walk (a wall, a climb) or is late.
-     */
+    // Teammates' non-leap teleports in P3 are Hyperion blinks; a bot blinks only where it can't walk or is late.
     private const val BLINK = 10.0
-    /** Mining through to the core ([digCore]), blocks a tick: a sprint with the Dungeonbreaker out. */
+    // A sprint with the Dungeonbreaker out.
     private const val DIG = 0.6
-    /** The core's S2 side (CORE_BOX's north edge), and where the core early enterer starts mining in, just north of it at x 54.5. */
+    // The core's S2 side; the core early enterer starts mining just north of it at x 54.5.
     private const val CORE_N = 118.0
 
     class Bot(val clazz: DungeonClass, val slot: Int) {
@@ -52,91 +36,61 @@ object Party {
         var pos: Vec3 = Vec3.ZERO
         var yaw = 0f
         var pitch = 0f
-        /** Which way it turns once it's where it's going (an early-enter spot's), or null: as it walked. */
         var face: Pair<Float, Float>? = null
-        /** Where it's walking to (null: standing), from n = [goAt]. */
         var to: Vec3? = null
         var goAt = 0
-        /** When it must be there (n; -1: no hurry): it goes faster to make it, like etherwarping. */
+        // -1: no hurry.
         var due = -1
-        /** At this terminal doing it (others see "already using"). */
+        // Others see "already using".
         var working: Station? = null
-        /** The section it's in (pre-leapt into the next one: that one). */
         var inSection = 0
-        /** Stays where it is until its section starts ("hold"). */
         var hold = false
-        /** Vertical speed while falling, blocks a tick. */
         var vy = 0.0
-        /** The next tick it may blink; when it last blinked and leapt (what it holds follows them). */
         var blinkReady = 0
         var blinkAt = -100
         var leaptAt = -100
-        /** What it holds ([setHeld]'s key): the stack is only replaced when that changes. */
+        // The stack is only replaced when this changes.
         var heldKey = ""
-        /** Playing your best run as this class instead of the bot's role (P3 from S1 only). */
         var ghost: GhostPlayer? = null
-        /** Ticks before [due] it wants to be there (a terminal: time to do it). */
         var lead = 0
-        /** Going as a real player went ([Routes]): the route to [routeTo] and how far along it is (ticks at a player's pace); null: none (it walks). */
         var route: Routes.Route? = null
         var routeTo: Vec3? = null
         var routeT = 0.0
-        /** What the route has it hold (a Bonzo staff, a Superboom...) until n = [routeHeldUntil]. */
         var routeHeld: String? = null
         var routeHeldUntil = -1
-        /** Mining through to these, in order ([digCore]: the core early enterer's way in from S2); null: not. */
         var dig: ArrayDeque<Vec3>? = null
-        /** Where it set off for in the lead-in ([startLeadIn]); null: it didn't. */
         var leadTo: Vec3? = null
-        /** The lead-in as you moved in it, a frame a tick ([legLead]); null: it walks to [leadTo]. */
         var leadFrames: List<GhostRun.Frame>? = null
-        /** Moving as you did: your best run as its class, timed to the plan ([legTick]); null: it moves on its own. */
         var legs: Legs? = null
     }
 
-    /**
-     * One piece of a bot's legs ([Legs]): [type] "move" (your movement, [frames], into [id]: the anchor it ends at), "job"
-     * ([id]: held there till it's done), "leap" ([id]: onto that class), "ee" (on early-enter spot [k] till everyone's leapt
-     * on) or "sec" (held till section [k] starts). A move that ended in the air has [land]: how you came down after it,
-     * played while the bot holds at what comes next.
-     */
+    // type: "move" (into anchor id), "job", "leap" (onto class id), "ee" (spot k) or "sec" (held till section k).
+    // [land] plays how you came down after a move that ended in the air.
     class Piece(val type: String, val frames: List<GhostRun.Frame>, val id: String, val k: Int, val land: List<GhostRun.Frame> = emptyList())
 
-    /**
-     * A bot's role played as you move: the fastest of each of your movements between its anchors (from every recorded run,
-     * standing still cut out), one after another ([legTick]). [i]: the piece it's on; [t]: how far into a move piece (ticks);
-     * [from]: where the bot was as that piece began (blended out over its first ticks); [leaptOnto]: the classes it's leapt onto.
-     */
+    // The fastest of each of your recorded movements between anchors, standing still cut out.
     class Legs(val pieces: List<Piece>) {
         var i = 0
         var t = 0.0
         var from: Vec3? = null
-        /** How far into the last move's [Piece.land] it is. */
         var land = 0
         val leaptOnto = HashSet<String>()
-        /** Still has a leap onto class [c] to come. */
         fun expectsLeap(c: String) = pieces.drop(i).any { it.type == "leap" && it.id == c }
     }
 
-    /** An early enter as this run has it: whose (a ghost's: as in its run, on its spot), where. [into] 6: the recore. */
     class Ee(val into: Int, val label: String, val spot: Vec3, val yaw: Float, val pitch: Float, val owner: DungeonClass?) {
-        /** A player's (yours, or a party player's: no bot does it). */
         val byYou get() = owner != null && Players.isPlayerClass(owner)
-        /** The player doing it, if a player is. */
         val player get() = Players.playerOf(owner)
     }
 
-    /** One of the party as a player sees it: another player, or a bot. */
     class Mate(val name: String, val clazz: DungeonClass, val player: net.minecraft.server.level.ServerPlayer?, val bot: Bot?) {
         val pos: Vec3 get() = player?.position() ?: bot!!.pos
         val yaw: Float get() = player?.yRot ?: bot!!.yaw
         val pitch: Float get() = player?.xRot ?: bot!!.entity?.xRot ?: bot!!.pitch
-        /** There to leap to: a player, or a bot standing in the fight. */
         val here: Boolean get() = player != null || bot?.entity != null
         val profile: GameProfile get() = player?.gameProfile ?: profile(bot!!)
     }
 
-    /** Everyone but [viewer], players and bots, in [viewer]'s leap order (slots 1-4). */
     fun mates(viewer: net.minecraft.server.level.ServerPlayer?): List<Mate> {
         // Not yet in (no class until their hello): everyone, in class order.
         val classless = viewer != null && !Players.hasClass(viewer)
@@ -149,7 +103,6 @@ object Party {
         }
     }
 
-    /** A player joined or left, or took a class: the bots follow at once (one a player took leaves the fight). */
     fun rosterChanged() {
         bots()
         // P1's carriers and P2's pad roles: whoever's left takes over a removed bot's part.
@@ -163,10 +116,8 @@ object Party {
         adoptOrphans(ph)
     }
 
-    /** The P3 the bots were made for (null: none, or bots were off then). */
     private var botsFor: GoldorPhase? = null
 
-    /** Every job left undone that no player has and no bot holds: its picked or role's bot, else the least busy. */
     private fun adoptOrphans(phase: GoldorPhase) {
         val ghostJobs = bots.flatMap { it.ghost?.jobs.orEmpty() }.toSet()
         // Not one holding on an early-enter spot (its jobs wait for the release, and might never come).
@@ -190,17 +141,12 @@ object Party {
         }
     }
 
-    /** The players' classes' positions: who stands where. */
     private fun posOf(c: DungeonClass?): Vec3? = Players.playerOf(c)?.position()
     private val ees = arrayOfNulls<Ee>(7)
 
-    /** Who early-enters into [into] this run, and where (null: nobody). */
     fun eeOf(into: Int): Ee? = ees.getOrNull(into)
 
-    /**
-     * The plan's early enters, but a ghost's are its run's: a ghost that early-entered somewhere does
-     * it again (unless it's yours now); a ghost whose class the plan has there but that didn't, doesn't.
-     */
+    // A ghost early-enters where its run did, not where the plan says.
     private fun resolveEes() {
         val plan = P3Plan.plan()
         for (into in 2..6) {
@@ -228,19 +174,16 @@ object Party {
 
     private val bots = ArrayList<Bot>()
 
-    /** The tick of the section in progress, for debug lines. */
     private var dbgN = 0
     private var dbgS = 0
     private var curPhase: GoldorPhase? = null
 
-    /** A debug line (the menu's Debug bots): section and seconds into it first. */
     private fun dbg(text: String) {
         val sec = (dbgN - sectionN[dbgS.coerceIn(0, 5)]) / 20.0
         val line = "§8[bots S$dbgS %.2f] §7$text".format(sec)
         if (P3Sim.debugBots) Sim.chat(line) else Recorder.event(line)
     }
 
-    /** The bots' state for [Recorder]. */
     fun record(o: com.google.gson.JsonObject) {
         fun v(p: Vec3?) = p?.let { com.google.gson.JsonArray().apply { add(Recorder.r(it.x)); add(Recorder.r(it.y)); add(Recorder.r(it.z)) } }
         o.add("bots", com.google.gson.JsonArray().apply {
@@ -260,7 +203,6 @@ object Party {
 
     private fun Vec3.short() = "%.1f %.1f %.1f".format(x, y, z)
 
-    /** Off to [to] (from n = [at], there by [due] less [lead] ticks; -1: a player's pace), for [why]. */
     private fun go(b: Bot, to: Vec3, at: Int, due: Int, why: String, face: Pair<Float, Float>? = null, lead: Int = 0) {
         if (b.legs != null) return
         b.face = face
@@ -269,11 +211,7 @@ object Party {
         b.to = to; b.goAt = at; b.due = due
     }
 
-    /**
-     * The bots, in leap slot order (rebuilt when your class or the order changes): one per class no player plays. A
-     * player taking a class mid-fight takes its bot's place at once (the bot and its jobs go); a class a player left gets
-     * its bot back at the next start.
-     */
+    // A player taking a class mid-fight takes its bot's place at once; a class a player left gets its bot back next start.
     fun bots(): List<Bot> {
         val order = P3Plan.botOrder()
         val want = order.filter { !Players.isPlayerClass(it) }
@@ -294,10 +232,6 @@ object Party {
         return bots
     }
 
-    /**
-     * A player left mid-P3 ([theirs]: the jobs they had): their class's bot is back where they stood, at once, and does
-     * what they left undone (this section's now, later ones on the plan's times).
-     */
     fun takeOver(phase: GoldorPhase, c: DungeonClass, at: Vec3?, theirs: Set<String>) {
         if (!planOn || botsFor !== phase || Players.isPlayerClass(c)) return
         // Its bot may be there already without a body (a full party's roster change makes one).
@@ -316,8 +250,7 @@ object Party {
             if (into <= phase.section) released[into] = true
         }
         val plan = P3Plan.plan()
-        // Not a player's, nor a job some bot already has.
-        // (The one leaving is still listed while they go: theirs count as nobody's.)
+        // The one leaving is still listed while they go: theirs count as nobody's.
         val others = Sim.players().filter { Players.classOf(it) != c }
         val todo = theirs.filter { j -> others.none { j in Players.jobsOf(it) } && jobs.none { it.job == j } && phase.stations.firstOrNull { it.id == j }?.done != true }
         put(b, at ?: todo.firstOrNull { (phase.stations.firstOrNull { s -> s.id == it }?.section ?: 0) == phase.section }?.let { spotOf(it) } ?: Sim.host?.position() ?: CORE_SPOT)
@@ -339,7 +272,7 @@ object Party {
     fun bot(slot: Int) = bots().getOrNull(slot - 1)
     private fun botOf(c: DungeonClass?) = bots.firstOrNull { it.clazz == c }
 
-    /** Bumped by every clear: anything queued before a restart is dropped. */
+    // Anything queued before a restart is dropped.
     private var generation = 0
 
     fun clear() {
@@ -353,16 +286,9 @@ object Party {
         leadIn = false
     }
 
-    /** Storm's death to "Who dares" ([StormEnd]): the bots are off from the landing to where they start P3. */
     private var leadIn = false
 
-    /**
-     * The lead-in began, [ticks] before P3 does: each bot sets off from the SS landing, as players do, for its first
-     * S1 job's spot, or its early enter's when that comes first (the EE2 bot: straight to its spot), there by P3's
-     * start. A ghost, and the i4 bot (on the S4 device from the start), stay as they were.
-     * With Real Bot Movement and a lead-in of yours as its class in the skill's legs file ([legLead]), it moves as you did
-     * instead, from where you started.
-     */
+    // A ghost and the i4 bot (on the S4 device from the start) stay as they were.
     fun startLeadIn(ticks: Int) {
         if (!botsOn) return
         leadIn = true
@@ -386,15 +312,10 @@ object Party {
         }
     }
 
-    /** The S4 device's plate stand, and where its 3x3 board is (x64-68, y126-130, z50). */
     private val I4_STAND get() = STANDS.getValue("S4 Target")
     private var i4Shot = 0
 
-    /**
-     * The i4 bot does the device as a player does: on the plate (the board runs for it), Terminator out, shooting at
-     * the lit target a few ticks after it shows; nothing lit, a stray shot at the board now and then. Its job's time
-     * still finishes it if the board hasn't by then.
-     */
+    // Its job's time still finishes the device if the board hasn't by then.
     private fun i4Bot(phase: GoldorPhase) {
         val n = phase.n
         val target = phase.devices.target
@@ -419,14 +340,10 @@ object Party {
         Bows.launch(eye, eye.add(v), v)
     }
 
-    /** The SS start button and its 4x4 of buttons (x 110, facing west). */
     private val SS_START = Vec3(110.9, 121.5, 91.5)
     private var ssClick = 0
 
-    /**
-     * The SS bot looks like it's doing it (it's only for show: the device is left alone): at the device, the start
-     * button first, then a button of the grid every few ticks, looked at and clicked, until its job's done.
-     */
+    // Only for show: the device is left alone.
     private fun ssBot(phase: GoldorPhase) {
         val n = phase.n
         val st = phase.stations.firstOrNull { it.id == "S1 SS" }
@@ -439,7 +356,6 @@ object Party {
         ssClick = n + if (n < 10) 4 else if (Random.nextInt(5) == 0) 15 + Random.nextInt(15) else 4 + Random.nextInt(6)
     }
 
-    /** [b] faces [at] from its eyes. */
     private fun lookAt(b: Bot, at: Vec3) {
         val d = at.subtract(b.pos.add(0.0, 1.62, 0.0))
         b.yaw = Math.toDegrees(Math.atan2(-d.x, d.z)).toFloat()
@@ -447,10 +363,8 @@ object Party {
         place(b)
     }
 
-    /** A lead-in tick ([t]: ticks since Storm's death line). */
     fun tickLeadIn(t: Int) { if (leadIn) for (b in bots) { if (b.leadFrames != null) leadFrame(b, t) else { move(b, t); hold(b, t) } } }
 
-    /** [b] where you were [t] ticks into your lead-in (its last frame after), holding what you held. */
     private fun leadFrame(b: Bot, t: Int) {
         val fr = b.leadFrames ?: return
         val f = fr[t.coerceIn(0, fr.size - 1)]
@@ -459,10 +373,8 @@ object Party {
         place(b)
     }
 
-    /** A later section's device done from S1's start (i3, i4): its bot starts on it, as its player does. */
     private val EARLY_DEVICES get() = setOf("S3 Arrows", "S4 Target")
 
-    /** [b]'s first job, when it's a later section's device done in S1 (as startP3 starts it on it); null: it isn't. */
     private fun earlyDevice(b: Bot, plan: Roles.Plan): String? {
         fun time(j: String) = plan.times[j] ?: (sectionOf(j) to 5.0)
         val mine = P3Plan.allJobs().filter { j -> !Players.isPlayerJob(j) &&
@@ -486,70 +398,50 @@ object Party {
         return spotOf(first)
     }
 
-    /** Everyone (the bots) inside [box]. */
     fun allIn(box: AABB) = !botsOn || bots.all { it.entity == null || box.contains(it.pos) }
 
-    // ------------------------------------------------------------------ P3
-
-    /** A bot's job: [job] (a station id or "gate k") done [sec] s into section [timeSection]; [at]: that n, once the section has started. */
     private class Job(val job: String, val bot: Bot, val timeSection: Int, var sec: Double) { var at = -1 }
 
     private val jobs = ArrayList<Job>()
-    /** Leaps queued: [bot] onto whoever [onto] is at n = [at]; [youAt]: a leap onto you at your early-enter spot, which waits while you're not on it. */
+    // A leap onto you at your early-enter spot waits while you're not on it.
     private class Leap(val bot: Bot, val at: Int, val youAt: Vec3? = null, val onto: () -> Target?)
-    /** Who a leap lands on, and where: by who it is, not by who stands there (leapers land on the same spot). */
+    // By who it is, not who stands there: leapers land on the same spot.
     private class Target(val pos: Vec3, val name: String? = null, val yaw: Float? = null)
     private fun Bot.asTarget() = Target(pos, name, yaw)
     private fun net.minecraft.server.level.ServerPlayer.asTarget() = Target(position(), gameProfile.name, yRot)
     private val leaps = ArrayList<Leap>()
-    /** The plan's "2 onto 1" moves of the sections begun: a leap onto someone at their terminal instead of the early enterer. */
     private val ontoLeaps = ArrayList<Roles.Move>()
     private var planned = 0
-    /** Per section entered early (5 = core): you're on your spot; the bot's on its; when the pre-leap is due; the job whose bot holds. */
     private val youArrived = BooleanArray(6)
     private val eeArrived = BooleanArray(6)
     private val preleapAt = IntArray(6)
     private val eeSpotBy = IntArray(6)
     private val holdJob = arrayOfNulls<String>(6)
-    /** Whose leaps each early enterer waits for before moving on ("1" = that section's T1's doer, "ee3"...); null: everyone free. */
     private val waitsFor = arrayOfNulls<List<String>>(6)
-    /** You've been on the early enterer (leapt onto it). */
     private val youOn = Array(6) { HashSet<DungeonClass>() }
     private val holdNoted = BooleanArray(6)
-    /** The early enterer into each section has moved on (everyone it waited for leapt). */
     private val released = BooleanArray(6)
-    /** When everyone was first on each early enterer (-1: not yet). */
     private val readyAt = IntArray(6) { -1 }
-    /** Ticks an early enterer waits after the last leap before moving on (0.3 s). */
+    // 0.3 s, as a player reacts.
     private const val RELEASE_DELAY = 6
-    /**
-     * An early enterer's section has begun and everyone it waits for is in it, but not all by leaping onto it (a leap onto
-     * someone else, a walk in): it moves on after this long anyway.
-     */
+    // Everyone is in the section but not all by leaping onto it: it moves on after this long anyway.
     private const val IN_GRACE = 40
     private var lastLeap = 0
     private val sectionN = IntArray(6)
-    /** n each early enterer got on its spot (bot or ghost), and you on yours (-1: not yet); n you left yours. */
     private val eeArrivedN = IntArray(6) { -1 }
     private val youArrivedN = IntArray(6) { -1 }
     private val youLeftN = IntArray(6) { -1 }
-    /** n the core early enterer stood on the recore in the core (you: were in the core), -1: not yet. */
     private var recoredN = -1
-    /** n you were first in the core once it was open. */
     private var youInCoreN = -1
-    /** Everyone's leaping onto the core early enterer by the core (the core open). */
     private var coreEeLeaps = false
 
-    /** Bots in P3: the setting, never in practice (only your part is left there). */
+    // Never in practice: only your part is left there.
     private val botsOn get() = P3Sim.bots && !Practice.active
-    /** The plan runs (every job no player has, done at its time; shown by bots or not): any P3 but practice. */
     private val planOn get() = !Practice.active
 
-    /** [b] at [at]: a body only with the Bots setting on (off: its jobs are still done on time, nobody shown). */
     private fun put(b: Bot, at: Vec3) { if (P3Sim.bots) spawn(b, at) else { b.pos = at; b.entity = null } }
 
     fun startP3(phase: GoldorPhase) {
-        // From the lead-in: where each bot got to, and where it was going.
         val walked = if (leadIn && phase.arrived && phase.from == 1) bots.filter { it.leadTo != null }.associate { it.clazz to (it.pos to it.leadTo!!) } else emptyMap()
         clear()
         youArrived.fill(false); eeArrived.fill(false); preleapAt.fill(-1); eeSpotBy.fill(-1); holdJob.fill(null); waitsFor.fill(null); youOn.forEach { it.clear() }; holdNoted.fill(false); released.fill(false); readyAt.fill(-1); coreIn = false
@@ -620,7 +512,6 @@ object Party {
         }
         // Helper: bots help on your stacks (both try; whoever's first).
         if (P3Plan.helper) for (h in P3Plan.preset().helps) {
-            // Whoever has these jobs (the host or a joiner).
             if (h.section < from || Sim.players().none { pl -> Players.jobsOf(pl).let { js -> h.yours in js && h.jobs.all { it in js } } }) continue
             val c = P3Plan.doer(h.by)?.takeIf { !Players.isPlayerClass(it) } ?: continue
             val bot = botOf(c)?.takeIf { it.ghost == null } ?: continue
@@ -635,7 +526,6 @@ object Party {
             // A ghost: where you stood at Goldor's first line.
             val g = b.ghost
             if (g != null) { val f = g.run.frame(0); b.yaw = f.yaw; b.pitch = f.pitch; spawn(b, f.p.vec()); g.tick(phase.n); place(b); continue }
-            // Your legs as its class: from where the first one starts.
             val lg = legsFor(b, from)
             val f = lg?.pieces?.firstOrNull { it.frames.isNotEmpty() }?.frames?.first()
             // Its lead-in ended near there: on from where it got to (blended onto your route).
@@ -664,7 +554,6 @@ object Party {
         }
     }
 
-    /** The bots that play your best runs instead (the menu's Plan tab), P3 from S1 with a run saved for this skill. */
     private fun startGhosts(phase: GoldorPhase) {
         val names = ArrayList<String>()
         for (b in bots) {
@@ -679,7 +568,6 @@ object Party {
     private fun P.vec() = Vec3(x, y, z)
     private fun Vec3.p() = P(x, y, z)
 
-    /** The live fight as a ghost sees it ([GhostPlayer.World]). */
     private class GhostWorld(val b: Bot, val phase: GoldorPhase) : GhostPlayer.World {
         override fun sectionStart(s: Int) = if (s <= phase.section) (if (s <= 1) 0 else sectionN[s]) else null
         override fun stationDone(id: String) = phase.stations.firstOrNull { it.id == id }?.done ?: true
@@ -707,7 +595,6 @@ object Party {
             posOf(Players.classByName(who))?.p() ?: bots.firstOrNull { it.clazz.name == who }?.pos?.p()
     }
 
-    /** What a ghost does, done as the bots do it ([GhostPlayer.Body]). */
     private class GhostBody(val b: Bot, val phase: GoldorPhase) : GhostPlayer.Body {
         override fun move(p: P, yaw: Float, pitch: Float, held: String) {
             b.pos = p.vec(); b.yaw = yaw; b.pitch = pitch; b.to = null
@@ -721,7 +608,6 @@ object Party {
         }
         override fun gate(s: Int) { if (phase.blowGate(s, b.name)) dbg("§d${b.name}§7 (ghost) blew gate $s") }
         override fun leap(who: String, at: P) {
-            // Onto [who] (a class: its player, else its bot), where it stands now.
             val c = Players.classByName(who)
             val onto = Players.playerOf(c)?.asTarget() ?: botOf(c)?.asTarget()
             leapTo(b, Target(at.vec(), onto?.name, onto?.yaw), phase.n)
@@ -753,7 +639,6 @@ object Party {
         }
     }
 
-    /** [b] (a bot or a ghost) is on its early-enter spot into [into]: the party can leap onto it. */
     private fun arrivedOnEe(b: Bot, into: Int, n: Int) {
         eeArrived[into] = true
         if (eeArrivedN[into] < 0) eeArrivedN[into] = n
@@ -769,10 +654,6 @@ object Party {
         }
     }
 
-    /**
-     * Where you are, for the ghosts and your recording: on your early-enter spots (and off them
-     * again), in the core once it's open.
-     */
     private fun trackYou(phase: GoldorPhase) {
         val n = phase.n
         for (into in 2..5) {
@@ -793,7 +674,6 @@ object Party {
         }
     }
 
-    /** A bot with several jobs at one time does them evenly spread since its previous one (in role order). */
     private fun spread(plan: Roles.Plan) {
         for (b in bots) for (ts in 1..5) {
             val role = plan.jobsOf[b.clazz].orEmpty()
@@ -838,7 +718,6 @@ object Party {
         }
         beaten.filter { b -> leaps.none { it.bot === b } }.forEach { walkOn(it, n) }
         youAtEarlyEnter(phase)
-        // Leaps that are due.
         leaps.filter { n >= it.at }.forEach { l ->
             // Onto you at your early enter: only while you're in position.
             if (l.youAt != null && Sim.players().none { it.position().distanceTo(l.youAt) <= 3.0 }) return@forEach
@@ -896,10 +775,6 @@ object Party {
         }
     }
 
-    /**
-     * [b]'s legs ([Legs]) from the skill's legs file, P3 from S1 only; null: Real Movement is off, or there are none for its
-     * class (it moves on its own).
-     */
     private fun legsFor(b: Bot, from: Int): Legs? {
         if (!P3Sim.realMoves || !botsOn || from != 1) return null
         val pieces = legPieces(b.clazz.name)?.takeIf { it.isNotEmpty() } ?: return null
@@ -908,18 +783,12 @@ object Party {
         return Legs(pieces)
     }
 
-    /** The skill's legs file read ("file@modified" -> pieces and lead-in by class), kept till the file changes. */
     private var legsRead: Pair<String, Map<String, Pair<List<Piece>, List<GhostRun.Frame>>>>? = null
 
-    /**
-     * Class [clazz]'s pieces from `config/engineerclient/p3sim-legs/<skill>.json` (built from your recorded runs outside the
-     * game): `{"classes": {"MAGE": {"pieces": [...], "lead": [...]}}}`, each piece `{"t": "move", "to": "job S2 T4", "f":
-     * [[x, y, z, yaw, pitch, held], ...]}`, `{"t": "job", "id": "S2 T4"}`, `{"t": "leap", "onto": "BERSERK"}`, `{"t": "ee",
-     * "k": 3}` or `{"t": "sec", "k": 3}`; "lead": your lead-in ([legLead]).
-     */
+    // config/engineerclient/p3sim-legs/<skill>.json, built from recorded runs outside the game:
+    // {"classes": {"MAGE": {"pieces": [...], "lead": [...]}}}
     private fun legPieces(clazz: String): List<Piece>? = legsFile()?.get(clazz)?.first
 
-    /** Class [clazz]'s lead-in from the legs file: where you were each tick from Storm's death line to P3; null: none. */
     private fun legLead(clazz: String): List<GhostRun.Frame>? = legsFile()?.get(clazz)?.second?.takeIf { it.isNotEmpty() }
 
     private fun legsFile(): Map<String, Pair<List<Piece>, List<GhostRun.Frame>>>? {
@@ -950,14 +819,9 @@ object Party {
         return read?.second
     }
 
-    /** Ticks a piece blends from where the bot really is onto its recorded start (a leap landing elsewhere, the piece before's end). */
+    // A leap landing elsewhere blends onto the piece's recorded start over these ticks.
     private const val LEG_BLEND = 6.0
 
-    /**
-     * A tick of [b] playing its legs: a move piece at your pace (faster when its next job's time needs it), then whatever
-     * holds it: a job (stood on till it's done at the plan's time), its early-enter spot (till everyone it waits for has
-     * leapt on: [releaseEarlyEnterers]), a section start, or a leap (once whoever it's onto is on their early-enter spot).
-     */
     private fun legTick(b: Bot, phase: GoldorPhase) {
         val lg = b.legs ?: return
         val n = phase.n
@@ -1021,10 +885,7 @@ object Party {
         place(b)
     }
 
-    /**
-     * [b] holding (a job, its early-enter spot, a section start, a leap) is never stood still in mid-air: your landing after
-     * the move before plays out first (you did the job falling, or mid-bonzo), then it falls at vanilla gravity onto the floor.
-     */
+    // Never held in mid-air: your landing plays out first, then it falls at vanilla gravity.
     private fun settle(b: Bot, lg: Legs) {
         val f = lg.pieces.getOrNull(lg.i - 1)?.takeIf { it.type == "move" }?.land?.getOrNull(lg.land)
         if (f != null) { lg.land++; b.vy = f.p.y - b.pos.y; b.pos = f.p.vec(); b.yaw = f.yaw; b.pitch = f.pitch; return }
@@ -1032,7 +893,6 @@ object Party {
         if (g != null && g < b.pos.y - 0.01) fall(b, b.pos.x, b.pos.z, g) else b.vy = 0.0
     }
 
-    /** A leap onto [c] can go: they aren't an early enterer still to get on their spot (the leap waits for them there). */
     private fun leapReady(c: DungeonClass, phase: GoldorPhase): Boolean {
         // Only the next section's (onto the core early enterer in S2: onto them where they are, not held till the core).
         val into = (phase.section..minOf(5, phase.section + 1)).firstOrNull { eeOf(it)?.owner == c && !released[it] } ?: return true
@@ -1041,10 +901,6 @@ object Party {
         return if (Players.isPlayerClass(c)) ee.player?.position()?.let { it.distanceTo(ee.spot) <= 3.0 } == true else eeArrived[into]
     }
 
-    /**
-     * How far through its pieces [b] goes this tick: 1 (your pace), more when the job it's heading for (with only moves and
-     * leaps before it) is due before it would get there at your pace.
-     */
     private fun legSpeed(b: Bot, lg: Legs, n: Int): Double {
         var left = (lg.pieces[lg.i].frames.size - 1) - lg.t
         for (k in lg.i + 1 until lg.pieces.size) {
@@ -1064,7 +920,6 @@ object Party {
         return 1.0
     }
 
-    /** [b] where [p] is at [lg]'s point in it: between its frames, blended in from where the bot was when it began. */
     private fun showFrame(b: Bot, lg: Legs, p: Piece, n: Int) {
         val i = lg.t.toInt().coerceIn(0, p.frames.size - 1)
         val f0 = p.frames[i]
@@ -1079,11 +934,7 @@ object Party {
         if (n - b.leaptAt > 15) setHeld(b, f0.held.ifEmpty { "breaker" })
     }
 
-    /**
-     * The ghosts play on. One whose run ended outside the core (it shouldn't: runs are kept once
-     * you're in) walks in as a bot would; once the core's open, everyone leaps onto a core early
-     * enterer ghost that's on its spot.
-     */
+    // A run shouldn't end outside the core (they're kept once you're in); one that does walks in as a bot would.
     private fun ghosts(phase: GoldorPhase) {
         val n = phase.n
         for (b in bots) {
@@ -1097,7 +948,6 @@ object Party {
         if (phase.section >= 5 && !coreEeLeaps && !coreIn) coreBot()?.takeIf { it.ghost != null && eeArrived[5] && !released[5] }?.let { leapOntoCoreEe(it, n) }
     }
 
-    /** Section [s] began: its times start, its moves are set; anyone not in it leaps onto whoever early-entered it, or walks. */
     private fun sectionStarted(phase: GoldorPhase, s: Int) {
         val n = phase.n
         val plan = P3Plan.plan()
@@ -1155,20 +1005,16 @@ object Party {
         }
     }
 
-    /** [b] early-enters section [s] (in progress) and isn't on its spot yet. */
     private fun lateForEe(b: Bot, s: Int): Boolean {
         if (s > 4 || eeArrived[s]) return false
         val ee = eeOf(s)?.takeIf { !it.byYou } ?: return false
         return botOf(ee.owner) === b && b.ghost == null
     }
 
-    /** A job its early enterer into [into] does before going to its spot (one of the sections before, or timed in them: a pre-done device). */
     private fun before(j: Job, into: Int) = sectionOf(j.job) < into || j.timeSection < into
 
-    /** "ee2" -> 2, "core" -> 5. */
     private fun into(token: String) = if (token == "core") 5 else token.removePrefix("ee").toIntOrNull()
 
-    /** The bot early-entering into section [into] walks to its spot once its jobs before are done; it's in when it's there. */
     private fun earlyEnterBots(phase: GoldorPhase) {
         val s = phase.section
         // Each bot to its earliest early enter only (the mage's EE2 before its core); different bots go at once (the core
@@ -1194,20 +1040,14 @@ object Party {
                 continue
             }
             if (into == 5 && digCore(b, ee, phase)) continue
-            // Straight there once free, at etherwarp pace: on the spot (ready for leaps) as early as it can be.
-            // By the preset's "spot" time if it has one, else at a player's pace (the old walker: etherwarp pace).
+            // Straight there once free: by the preset's spot time if it has one, else etherwarp pace.
             if (b.to != ee.spot) go(b, ee.spot, phase.n, if (P3Sim.realMoves) eeSpotBy[into] else phase.n, "its ${ee.label} spot", ee.yaw to ee.pitch)
         }
     }
 
-    /** [b] is the core early enterer with nothing left before the core: on its way there (from S2, through the core), never leapt into S3/S4. */
     private fun onWayToCore(b: Bot) = eeOf(5)?.let { !it.byYou && it.owner == b.clazz } == true && b.inSection < 5 && jobs.none { it.bot === b && before(it, 4) }
 
-    /**
-     * The core early enterer goes in from S2, never by S3: to the core's S2-side wall, then mines straight into the core,
-     * through its middle and out of its door to its spot in S4. Only from S1/S2 (or the gap north of the core); one already
-     * in S3 or S4 goes as it would. True: it's on that way.
-     */
+    // Goes in from S2, never by S3: mines straight through the core and out its door to its S4 spot.
     private fun digCore(b: Bot, ee: Ee, phase: GoldorPhase): Boolean {
         if (b.dig != null) return true
         val zone = GoldorPhase.dtZone(b.pos)
@@ -1227,7 +1067,6 @@ object Party {
         return true
     }
 
-    /** A tick of mining on along [way]: straight at its next point, through whatever's there (broken as it goes, back after the regen). */
     private fun digOn(b: Bot, way: ArrayDeque<Vec3>, n: Int) {
         var left = DIG * (if (b.due in 0..n) 2.0 else 1.0)
         while (left > 1e-6 && way.isNotEmpty()) {
@@ -1259,7 +1098,6 @@ object Party {
         if (way.isEmpty()) { b.dig = null; b.face?.let { b.yaw = it.first; b.pitch = it.second } }
     }
 
-    /** The pre-leap onto the early enterer of the next section: everyone free, one after another; the busy ones after their last job. */
     private fun preleaps(phase: GoldorPhase) {
         val n = phase.n
         val into = phase.section + 1
@@ -1281,10 +1119,8 @@ object Party {
         }
     }
 
-    /** [c]'s "onto" move into section [into] ("2 onto 1": that section's T2 doer leaps onto its T1 doer), if it has one. */
     private fun ontoFor(c: DungeonClass, into: Int) = ontoLeaps.firstOrNull { it.section + 1 == into && whoFor(it.who, into) == c }
 
-    /** Whoever [m] leaps onto, once they're at their terminal (within 3 blocks of its stand); null: not there yet. */
     private fun ontoTarget(m: Roles.Move): Target? {
         val into = m.section + 1
         val t = m.args.firstOrNull() ?: return null
@@ -1294,7 +1130,6 @@ object Party {
         return botOf(c)?.takeIf { it.pos.distanceTo(stand) <= 3.0 }?.asTarget()
     }
 
-    /** "2 onto 1": the leaper (a bot, done with its jobs before that section) leaps once whoever it's onto is at their terminal. */
     private fun ontoLeapsTick(phase: GoldorPhase) {
         for (m in ontoLeaps) {
             val into = m.section + 1
@@ -1308,10 +1143,7 @@ object Party {
         }
     }
 
-    /**
-     * An early enterer (a bot) moves on from its spot once everyone it waits for has leapt onto it
-     * (the preset's "waits"; else everyone, you included); at the latest 10 s into the section it entered.
-     */
+    // Moves on once everyone it waits for has leapt on, at the latest 10 s into the section.
     private fun releaseEarlyEnterers(phase: GoldorPhase) {
         val n = phase.n
         val s = phase.section
@@ -1372,7 +1204,6 @@ object Party {
         }
     }
 
-    /** [b] (the core early enterer) to the recore: the core still shut (S4), it turns round and mines back in through the door, as it came out. */
     private fun toRecore(b: Bot, recore: Ee, s: Int, n: Int) {
         b.hold = true
         if (s >= 5) { go(b, recore.spot, n, -1, "the recore (in the core)", recore.yaw to recore.pitch); return }
@@ -1381,10 +1212,6 @@ object Party {
         dbg("§e${b.name}§7 mines back into the core to the recore (${recore.spot.short()})")
     }
 
-    /**
-     * The core early enterer with S4 jobs of its own (Near Optimal's mage: its 4th) does them once the leaps onto it as S4
-     * starts are in (or once their time came), then recores.
-     */
     private fun recoreAfterJobs(phase: GoldorPhase) {
         if (coreIn || phase.section < 4) return
         val b = coreBot()?.takeIf { it.ghost == null && it.legs == null && eeArrived[5] && !it.hold && it.to == null && it.dig == null } ?: return
@@ -1394,17 +1221,14 @@ object Party {
         toRecore(b, recore, phase.section, phase.n)
     }
 
-    /** When everyone an early enterer waits for was first in its section without all having leapt onto it (-1: not). */
     private val allInAt = IntArray(7) { -1 }
 
-    /** [c] (a player, else its bot) is in section [into] or past it now (into 5: in the core). */
     private fun inSectionNow(c: DungeonClass?, into: Int): Boolean {
         val p = posOf(c) ?: botOf(c)?.takeIf { it.entity != null }?.pos ?: return false
         if (into >= 5) return GoldorPhase.CORE_BOX.contains(p)
         return GoldorPhase.dtZone(p) >= into
     }
 
-    /** Debug: who an early enterer has (+) and hasn't (-) had leap onto it. */
     private fun waitStatus(b: Bot, into: Int): String {
         val waits = waitsFor[into]
         val who = (waits?.mapNotNull { whoFor(it, into) } ?: bots.filter { it !== b }.map { it.clazz }) + Players.playerClasses()
@@ -1414,7 +1238,6 @@ object Party {
         } + if (waits != null) " (list: ${waits.joinToString(" ")})" else " (everyone)"
     }
 
-    /** Debug, every 2 s: what each bot is doing, and who the holding early enterers wait for. */
     private fun dbgHolds(phase: GoldorPhase) {
         for (b in bots) {
             val ee = (1..5).firstOrNull { eeOf(it)?.owner == b.clazz }
@@ -1428,16 +1251,10 @@ object Party {
         }
     }
 
-    /** "3" -> who does S[into] T3; "ee3" / "core" -> who early-enters there. */
     private fun whoFor(token: String, into: Int): DungeonClass? =
-        // A terminal: the player doing it (anyone's own jobs), else its bot.
         if (token.all { it.isDigit() }) "S$into T$token".let { j -> Players.playerDoing(j)?.let(Players::classOf) ?: P3Plan.doer(j)?.takeIf { !Players.isPlayerClass(it) } ?: P3Plan.roleDoerBot(j) }
         else eeOf(into(token) ?: return null)?.owner
 
-    /**
-     * [c] has leapt onto [onto] (you: been within 3 blocks of it). A ghost: it's on it, or leapt onto
-     * it since it got there, or its run has no leap onto it there to wait for.
-     */
     private fun leapt(c: DungeonClass?, onto: Bot, into: Int): Boolean = when {
         c == null || c == onto.clazz -> true
         Players.isPlayerClass(c) -> c in youOn[into]
@@ -1454,7 +1271,6 @@ object Party {
 
     private fun preleapOpen(into: Int, n: Int) = n >= (if (preleapAt[into] >= 0) preleapAt[into] else 0)
 
-    /** You're at your early enter: the party leaps onto you (pre-leaps() does it). */
     private fun youAtEarlyEnter(phase: GoldorPhase) {
         val into = phase.section + 1
         if (into > 4) return
@@ -1466,7 +1282,6 @@ object Party {
         Sim.asPlayer(p) { Sim.note("§aAt your ${ee.label}§7: the party leaps to you.") }
     }
 
-    /** Is a section's last job held for you (you early-enter the next one and aren't there yet). */
     private fun holding(phase: GoldorPhase): Boolean {
         if (!P3Plan.waitForYou) return false
         val ee = eeOf(phase.section + 1)?.takeIf { it.byYou && it.into <= 4 } ?: return false
@@ -1478,18 +1293,10 @@ object Party {
         return true
     }
 
-    /** Everyone leapt into the core (onto the recore). */
     private var coreIn = false
 
-    /** The core early enterer is a bot (null: you, or nobody). */
     private fun coreBot() = eeOf(5)?.takeIf { !it.byYou }?.let { botOf(it.owner) }
 
-    /**
-     * The core opened. The core early enterer (a bot) still holding by the core: everyone not on it
-     * leaps onto it first; once all are (you too) it goes in (recore, [releaseEarlyEnterers]) and then
-     * they leap in onto it ([intoCoreWhenRecored]). Else straight in. A ghost there: as above once
-     * it's on its spot ([ghosts]); in once it's in (it recored).
-     */
     private fun core(phase: GoldorPhase) {
         val n = phase.n
         coreIn = false
@@ -1501,7 +1308,6 @@ object Party {
         if (cb == null || !eeArrived[5] || recored(cb)) leapIntoCore(phase)
     }
 
-    /** Everyone not on the core early enterer [cb] leaps onto it, by the core. */
     private fun leapOntoCoreEe(cb: Bot, n: Int) {
         coreEeLeaps = true
         var i = 0
@@ -1513,10 +1319,7 @@ object Party {
         dbg("core open: everyone leaps onto §e${cb.name}§7 by the core first, then it recores")
     }
 
-    /**
-     * In the core (section 5): once the core bot has gone in and stands on the recore, everyone leaps
-     * onto it (a ghost: once it was in the core, as you were; 20 s on, in anyway).
-     */
+    // 20 s on, in anyway.
     private fun intoCoreWhenRecored(phase: GoldorPhase) {
         if (coreIn || phase.section < 5) return
         val cb = coreBot() ?: return
@@ -1527,10 +1330,8 @@ object Party {
         }
     }
 
-    /** The core early enterer is on the recore (holding there, not on its way or at its S4 jobs). */
     private fun recored(cb: Bot) = cb.hold && cb.to == null && cb.dig == null
 
-    /** Everyone leaps in at once onto whoever's in the core (the core early enterer), or walks in. Ghosts go as you did. */
     private fun leapIntoCore(phase: GoldorPhase) {
         coreIn = true
         val n = phase.n
@@ -1556,10 +1357,8 @@ object Party {
 
     private fun next(b: Bot, of: (Job) -> Boolean = { true }) = jobs.filter { it.bot === b && of(it) }.minWithOrNull(compareBy<Job> { it.timeSection }.thenBy { it.sec })
 
-    /** Has a job due in the section in progress (or earlier). */
     private fun busy(b: Bot) = jobs.any { it.bot === b && it.at >= 0 }
 
-    /** Off to the next job if it can be got to now (its time has started, or its section is where the bot is), unless holding. */
     private fun walkOn(b: Bot, n: Int) {
         if (b.ghost != null || b.hold) return
         // Late for its early enter: only to a job from before that keeps it from going there (then earlyEnterBots sends it).
@@ -1569,16 +1368,12 @@ object Party {
         if (j.at >= 0 || sectionOf(j.job) <= b.inSection) go(b, spotOf(j.job), n, j.at, "${j.job}${if (j.at < 0) " (its section not started)" else ""}", presetStand(j.job)?.let { it.yaw to it.pitch }, lead = leadOf(j.job))
     }
 
-    /**
-     * How long before its time a job's doer is there: a terminal ~2 s (players reach theirs a median
-     * 46 ticks before its line, p25 35), a lever or device as it's done (medians 2-4 ticks).
-     */
+    // Players reach a terminal a median 46 ticks before its line (p25 35); levers and devices 2-4 ticks.
     private fun leadOf(job: String) = if (job.length == 5 && job.startsWith("S") && job[3] == 'T') TERMINAL_LEAD else 2
     private const val TERMINAL_LEAD = 40
-    /** The least time at its terminal a bot takes (a fast solver) before it hurries instead. */
     private const val MIN_LEAD = 12
 
-    /** Near enough to do [job]: on its stand, or for a gate within 10 blocks of its wall (a Superboom's throw). */
+    // A gate counts within 10 blocks of its wall (a Superboom's throw).
     private fun inReach(b: Bot, job: String): Boolean {
         val g = job.removePrefix("gate ").toIntOrNull()
         return if (g != null) GoldorPhase.GATE_BOXES.getOrNull(g)?.let { it.distanceToSqr(b.pos) <= 100.0 } ?: false
@@ -1589,17 +1384,10 @@ object Party {
 
     private fun spotOf(job: String): Vec3 = presetStand(job)?.let { Vec3(it.x, it.y, it.z) } ?: STANDS[job] ?: job.removePrefix("gate ").toIntOrNull()?.let { GATES.getOrNull(it) } ?: CORE_SPOT
 
-    /** The skill's own stand for [job] (Roles' "stand/<job>"), with how the bot faces there. */
     private fun presetStand(job: String): Spots.Spot? = P3Plan.preset().defaults["stand/$job"]
 
-    /**
-     * A tick of getting there, as teammates do: walking on the
-     * blocks at [WALK] (up steps and 1-block climbs, falling off edges), and a Hyperion [BLINK]
-     * toward it where walking can't (a wall, somewhere higher, lava) - every 8 ticks - or won't make
-     * it in time - every 4, every 2 (Hyperion's own limit) once it's due already. P3's floors are
-     * islands over lava that players cross with jumps and Bonzo/Jerry boosts (rises of 1-1.6 a tick);
-     * the blinks stand in for those (no walking path exists between most job spots on the sim's arena).
-     */
+    // P3's floors are islands over lava crossed with jumps and boosts; blinks stand in for those, as most job spots have
+    // no walking path in the sim. A blink every 8 ticks, 4 when late, 2 (Hyperion's limit) once due.
     private fun move(b: Bot, n: Int) {
         b.dig?.let { way -> digOn(b, way, n); place(b); return }
         val to = b.to
@@ -1632,16 +1420,9 @@ object Party {
         place(b)
     }
 
-    /** The fastest a route plays: to be at a job by its time at all (later than that: the job's late). */
     private const val HURRY = 4.0
-    /** What a route shows the bot holding where the player held it (anything else: what it holds anyway). */
     private val ROUTE_ITEMS = setOf("STARRED_BONZO_STAFF", "BONZO_STAFF", "JERRY_STAFF", "SUPERBOOM_TNT", "HYPERION", "ASPECT_OF_THE_VOID", "ENDER_PEARL")
 
-    /**
-     * A tick along the way a real player went to [to] ([Routes]: sprints, jumps, lava bounces, boosts,
-     * stonks), found when it sets off; false: Real Movement is off or there's no route (it walks). At a
-     * player's pace ([pace]), faster only when that would be late.
-     */
     private fun follow(b: Bot, to: Vec3, n: Int): Boolean {
         if (!P3Sim.realMoves) return false
         if (b.routeTo != to) {
@@ -1674,11 +1455,6 @@ object Party {
         return true
     }
 
-    /**
-     * Route ticks to play this tick, [left] still to go: a player's pace if that gets it there [Bot.lead]
-     * before its time, or at least [MIN_LEAD] (a terminal: a fast solve); else as fast as it must for
-     * that (up to [HURRY]).
-     */
     private fun pace(b: Bot, left: Double, n: Int): Double {
         if (b.due < 0 || left <= 0) return 1.0
         val min = minOf(b.lead, MIN_LEAD)
@@ -1687,7 +1463,6 @@ object Party {
         return if (by <= 0) HURRY else (left / by).coerceIn(1.0, HURRY)
     }
 
-    /** An opening bots can't go through yet (by [Routes] id): a gate standing, a door or the core shut. */
     private fun closed(id: Int): Boolean {
         // The lead-in: every gate, door and the core still shut.
         if (leadIn) return true
@@ -1699,7 +1474,6 @@ object Party {
         }
     }
 
-    /** To ([x], [z]) on floor [g]: up onto it at once (a step or jump), down to it at vanilla gravity. */
     private fun fall(b: Bot, x: Double, z: Double, g: Double) {
         if (g >= b.pos.y - 0.01) { b.pos = Vec3(x, g, z); b.vy = 0.0; return }
         b.vy = (b.vy - 0.08) * 0.98
@@ -1712,7 +1486,6 @@ object Party {
         b.face?.let { b.yaw = it.first; b.pitch = it.second }
     }
 
-    /** A Hyperion blink toward [to]: 10 blocks, onto the floor if one's just under where it ends (else it falls from there). */
     private fun blink(b: Bot, to: Vec3, n: Int, gap: Int) {
         b.blinkReady = n + gap
         b.blinkAt = n
@@ -1724,12 +1497,7 @@ object Party {
         b.pos = if (g != null && g >= q.y - 3) Vec3(q.x, g, q.z) else q
     }
 
-    /**
-     * The floor a body at height [y] would stand on at ([x], [z]): stepping up to 1.25 (a jump) or
-     * dropping any way down, with 1.8 of room above it, under any part of its feet (a body is 0.6
-     * wide: the terminal spots are on stair edges). Null: a wall (no room at that height) or nothing
-     * to stand on within 40 blocks.
-     */
+    // Steps up 1.25 (a jump), needs 1.8 of room, under any part of its 0.6-wide feet (terminal spots are on stair edges).
     private fun ground(x: Double, z: Double, y: Double): Double? {
         var best: Double? = null
         for (cx in setOf(Math.floor(x - 0.29).toInt(), Math.floor(x + 0.29).toInt()))
@@ -1741,10 +1509,8 @@ object Party {
         return best
     }
 
-    /** [ground]'s answer for "a wall here". */
     private const val WALL = Double.MAX_VALUE
 
-    /** One block column's floor for a body at [y] ([WALL]: no room there; null: nothing below). */
     private fun column(bx: Int, bz: Int, y: Double): Double? {
         val level = Sim.level
         var cy = Math.floor(y + 1.25).toInt()
@@ -1758,7 +1524,6 @@ object Party {
             if (!shape.isEmpty) {
                 val top = cy + shape.max(net.minecraft.core.Direction.Axis.Y)
                 if (top > y + 1.25) return WALL
-                // Room for the body above it.
                 for (hy in Math.floor(top + 0.01).toInt()..Math.floor(top + 1.79).toInt()) {
                     if (hy == cy) continue
                     val hp = net.minecraft.core.BlockPos(bx, hy, bz)
@@ -1772,7 +1537,6 @@ object Party {
         return null
     }
 
-    /** [b] leaps onto [to]: lands there facing as whoever it leapt to; their mod says so in party chat a tick later. */
     private fun leapTo(b: Bot, to: Target, n: Int) {
         val at = to.pos
         b.pos = at; b.to = null; b.vy = 0.0; b.leaptAt = n; b.route = null; b.routeTo = null
@@ -1786,16 +1550,13 @@ object Party {
         Fight.later(1, "leap announce") { if (gen == generation) Sim.chat(partyLine(b, "Leaped to $name!")) }
     }
 
-    /** A bot's party chat line, as Hypixel shows one (the bots are MVP+, as the leap lines colour them). */
+    // The bots are MVP+, as the leap lines colour them.
     fun partyLine(b: Bot, text: String) = "§9Party §8> §b[MVP§c+§b] ${b.name}§f: $text"
 
     private fun swing(b: Bot) { b.entity?.let { it.swing(net.minecraft.world.InteractionHand.MAIN_HAND, it.mainHandItem.interactAnimation, false) } }
 
-    /**
-     * What a bot holds, as teammates do: in P3 the Dungeonbreaker (teammates' rest
-     * slot: 37-67% of P3 by class), the Infinileap from ~0.5 s before a leap to 1 s after (the head
-     * comes out a median 8-19 ticks before), a Hyperion after a blink.
-     */
+    // Measured: the Dungeonbreaker is the rest slot (37-67% of P3 by class); the Infinileap comes out a median 8-19 ticks
+    // before a leap.
     private fun hold(b: Bot, n: Int) {
         val key = when {
             leaps.any { it.bot === b && it.at - n in 0..10 } || n - b.leaptAt < 20 -> "leap"
@@ -1828,31 +1589,20 @@ object Party {
         })
     }
 
-    /**
-     * What each class holds standing about outside P3, its most-held item there (measured):
-     * P1 the Archer's Terminator, the Healer's Dungeonbreaker, everyone else's Hyperion;
-     * P2 the same; P4 Hyperion but the Healer's Dungeonbreaker.
-     */
+    // Measured from recorded runs.
     private fun restingItem(c: DungeonClass): String = when {
         c == DungeonClass.HEALER -> "breaker"
         c == DungeonClass.ARCHER && Fight.phase !is P4Necron -> "terminator"
         else -> "hyperion"
     }
 
-    // ------------------------------------------------------------------ outside P3
-
-    /** The bots standing still at [spots] (P1, P2: leap targets). */
     fun standAt(spots: List<Vec3>) {
         clear()
         if (!botsOn) return
         bots().forEachIndexed { i, b -> spawn(b, spots[i % spots.size]); place(b) }
     }
 
-    /**
-     * P4: where teammates stand once they're down at Necron (measured 10 s in):
-     * on the floor at y 64 around (45-62, 104-120), the Mage often right at (54, 101). From P3 they
-     * drop in from the core over ~3 s (at 3 s most are still at y 69-75), so they land one by one.
-     */
+    // Measured 10 s in: on the floor at y 64 around (45-62, 104-120). From P3 they drop in from the core over ~3 s.
     fun startP4(fromP3: Boolean) {
         if (!botsOn) return
         leaps.clear(); jobs.clear(); bots.forEach { it.ghost = null }
@@ -1893,12 +1643,7 @@ object Party {
         setHeld(b, if (Fight.phase is GoldorPhase || Fight.phase is StormEnd) "breaker" else restingItem(b.clazz))
     }
 
-    /**
-     * Teammates' gear in P3 (measured from recorded runs): a mask on the head (mostly the Spirit Mask,
-     * then Bonzo's Mask) and dyed leather - each player's own dyes,
-     * mostly Storm's blues (chest #1793c4 / legs #17a8c4) with #8969c8 or #1cd4e4 boots. Each class
-     * wears one set seen on that class.
-     */
+    // Measured from recorded runs: each class wears one set seen on that class.
     private fun dress(m: Mannequin, c: DungeonClass) {
         m.setItemSlot(EquipmentSlot.HEAD, if (c == DungeonClass.BERSERK) Masks.BONZO_MASK else Masks.SPIRIT_MASK)
         val (chest, legs, boots) = when (c) {
@@ -1915,7 +1660,6 @@ object Party {
         m.setItemSlot(EquipmentSlot.FEET, dyed(Items.LEATHER_BOOTS, boots))
     }
 
-    /** A bot's profile: its skin (and its head in the leap menu). */
     fun profile(b: Bot) = GameProfile(UUID.nameUUIDFromBytes("p3sim:${b.name}".toByteArray()), b.name)
 
     private val hideMethod by lazy { Mannequin::class.java.getDeclaredMethod("setHideDescription", Boolean::class.javaPrimitiveType).apply { isAccessible = true } }
@@ -1934,13 +1678,8 @@ object Party {
         else -> STRIP.add(Random.nextDouble(-4.0, 4.0), 0.0, 0.0)
     }
 
-    // ------------------------------------------------------------------ places
-
-    /**
-     * Where a player stands to do each job: the most central of the spots players were on when its line
-     * came (ADR runs, all five players). Levers are pulled mid-jump on the way past; a lever's is
-     * the most-used floor spot in reach of it (eyes within 4 of the lever).
-     */
+    // The most central spot players stood on when the job's line came (ADR runs). Levers: the most-used floor spot
+    // within 4 of the lever.
     val STANDS: Map<String, Vec3> = mapOf(
         "S1 T1" to Vec3(110.56, 113.0, 75.07), "S1 T2" to Vec3(108.91, 119.0, 79.53), "S1 T3" to Vec3(92.45, 112.0, 92.74), "S1 T4" to Vec3(92.99, 122.0, 100.87),
         "S1 east lever" to Vec3(106.74, 122.0, 111.7), "S1 west lever" to Vec3(94.46, 122.0, 111.43), "S1 SS" to Vec3(108.3, 120.0, 94.0),

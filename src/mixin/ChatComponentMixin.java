@@ -16,12 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/**
- * The chat hider's one hook: the private funnel every visible chat line passes through on its
- * way into the chat GUI (player, server-system and client-system messages alike). Cancelling
- * here drops the line from the screen only — every mod that parses chat has already seen it
- * upstream, and the game log still records it.
- */
+// Every visible chat line passes through here. Cancelling only drops it from the screen: chat
+// parsers have already seen it upstream and the log still records it.
 @Mixin(ChatComponent.class)
 public class ChatComponentMixin {
     @Shadow @Final private List<GuiMessage> allMessages;
@@ -36,7 +32,7 @@ public class ChatComponentMixin {
         try {
             if (ChatHider.INSTANCE.hides(contents, allMessages, trimmedMessages)) ci.cancel();
         } catch (Throwable t) {
-            // a broken rule must never eat the chat
+            // A broken rule must never eat the chat.
         }
     }
 }

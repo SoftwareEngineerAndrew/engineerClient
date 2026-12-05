@@ -121,7 +121,6 @@ object CommandAliases : Module(
 
     private fun find(full: String) = slots.firstOrNull { it.live() && it.words.joinToString(" ") == full }
 
-    /** Where the alias ends in [typed], or -1 when [typed] doesn't start with it. */
     private fun aliasEnd(slot: Slot, typed: String): Int {
         var at = 0
         for (word in slot.words) {

@@ -3,10 +3,6 @@ package io.github.aeterna.gpu;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Common interface for settled world objects (entities and static skull block entities) owned by a
- * {@link GpuRegionBatchManager.RegionCell}.
- */
 public interface ResidentEntry {
    long sectionKey();
 

@@ -14,10 +14,6 @@ import com.adm.utils.modMessage
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.reflect.full.hasAnnotation
 
-/**
- * Class that represents a module. And handles all the settings.
- * @author Aton
- */
 abstract class Module(
     val name: String,
     val key: Int? = InputConstants.UNKNOWN.value,
@@ -26,35 +22,16 @@ abstract class Module(
     toggled: Boolean = false,
 ) {
 
-    /**
-     * Map containing all settings for the module,
-     * where the key is the name of the setting.
-     *
-     * Since the map is a [LinkedHashMap], order is preserved.
-     */
     val settings: LinkedHashMap<String, Setting<*>> = linkedMapOf()
 
-    /**
-     * Category for this module.
-     */
     @Transient
     val category: Category = category ?: getCategoryFromPackage(this::class.java)
 
-    /**
-     * Flag for if the module is enabled/disabled.
-     *
-     * When true, it is registered to the [EventBus].
-     * When false, it is unregistered, unless the module has the [AlwaysActive] annotation.
-     */
     var enabled: Boolean by SettingState(toggled)
         private set
 
     protected inline val mc get() = AdmMod.mc
 
-    /**
-     * Indicates if the module has the annotation [AlwaysActive],
-     * which keeps the module registered to the eventbus, even if disabled
-     */
     @Transient
     val alwaysActive = this::class.hasAnnotation<AlwaysActive>()
 
@@ -68,37 +45,19 @@ abstract class Module(
         }
     }
 
-    /**
-     * Invoked when module is enabled.
-     *
-     * It is recommended to call super so it can properly subscribe to the eventbus
-     */
     open fun onEnable() {
         if (!alwaysActive) EventBus.subscribe(this)
     }
 
-    /**
-     * Invoked when module is disabled.
-     *
-     * It is recommended to call super so it can properly subscribe to the eventbus
-     */
     open fun onDisable() {
         if (!alwaysActive) EventBus.unsubscribe(this)
     }
 
-    /**
-     * Invoked when the main keybind is pressed.
-     *
-     * By default, it toggles the module.
-     */
     open fun onKeybind() {
         toggle()
         if (ClickGUIModule.enableNotification) modMessage("$name ${if (enabled) "§aenabled" else "§cdisabled"}.")
     }
 
-    /**
-     * Toggles the module and invokes [onEnable]/[onDisable].
-     */
     fun toggle() {
         enabled = !enabled
         if (enabled) onEnable()
@@ -106,9 +65,6 @@ abstract class Module(
         com.adm.events.core.SubscribeWhile.changed()
     }
 
-    /**
-     * Registers a [Setting] to this module and returns itself.
-     */
     fun <K : Setting<*>> registerSetting(setting: K): K {
         settings[setting.name] = setting
         if (setting is com.adm.clickgui.settings.impl.HUDSetting && setting !in ModuleManager.hudSettingsCache) ModuleManager.hudSettingsCache.add(setting)
@@ -117,10 +73,7 @@ abstract class Module(
 
     operator fun <K : Setting<*>> K.unaryPlus(): K = registerSetting(this)
 
-    /**
-     * Registers a HUD widget. Provide a zero-allocation [stateHash] (or chain [HUDSetting.withStateHash])
-     * so Retained HUD Caching only redraws when this widget's displayed data changes (returning `0L` when idle).
-     */
+    // Pass a zero-allocation stateHash so the widget only redraws when its data changes (0L when idle).
     @Suppress("FunctionName")
     fun HUD(
         name: String,

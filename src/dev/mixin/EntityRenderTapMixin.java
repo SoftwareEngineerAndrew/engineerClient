@@ -9,10 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Dungeon Recorder: an entity the level renderer is about to draw (it passed culling), with its
- * name tag and outline as they will be drawn: what the player could actually see. Read only.
- */
+// Past culling, so this is what the player could actually see. Read only.
 @Mixin(EntityRenderDispatcher.class)
 public class EntityRenderTapMixin {
 

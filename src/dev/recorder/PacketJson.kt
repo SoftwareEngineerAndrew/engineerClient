@@ -47,26 +47,14 @@ import java.util.OptionalLong
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Any object (a packet, mostly) as JSON, read by reflection, losing nothing: every instance field by
- * its real name (26.1 is unobfuscated, so names are Mojang's), each reflected object tagged with its
- * concrete class ("@c"), and the game's own types written through [RichJson] - text with its styles,
- * items through the item codec, particles with their options, registry entries by id, NBT as SNBT,
- * bytes as base64. Numbers are exact (shortest round-trip doubles; longs past 2^53 as strings).
- *
- * There are no caps on lists, strings or depth: one odd packet may make a long line, which is the
- * point. Only a real cycle ("@cycle") or a 64-deep nest ("@depth") stops the walk. A field that
- * fails to read takes back what it wrote and leaves `{"@error":...}`, so a line is always valid JSON.
- *
- * Packets holding ItemStacks or other mutable state are written in full on the thread that taps them
- * ([capture]); everything else is written later on the recorder's writer thread.
- */
+// No caps on lists, strings or depth: only a real cycle or a 64-deep nest stops the walk. A field that fails to read
+// takes back what it wrote and leaves {"@error":...}, so a line is always valid JSON.
 object PacketJson {
 
     private const val SAFETY_DEPTH = 64
     private const val MAX_SAFE = 1L shl 53
 
-    /** Server cookies may hold session tokens: their bytes are written only when this is on ('Cookie Payloads'). */
+    // Server cookies may hold session tokens.
     @Volatile var cookiePayloads = false
 
     private class ClassInfo(val fields: List<Field>, val inaccessible: Boolean)
@@ -74,29 +62,22 @@ object PacketJson {
     private val notedEnums = ConcurrentHashMap.newKeySet<Class<*>>()
     private val hasByteBuf = ConcurrentHashMap<Class<*>, Boolean>()
 
-    /** A packet's type: its protocol id, e.g. `minecraft:move_entity_pos`. */
     fun type(p: Packet<*>): String =
         runCatching { p.type().id().toString() }.getOrElse { p.javaClass.simpleName }
 
-    // ------------------------------------------------------------------ capture
-
-    /**
-     * The body of a packet line (its "f" object, decoded extras included) as a builder. Called on the
-     * thread that taps the packet (network thread inbound, the sender outbound). Packets that hold
-     * ItemStacks, entity data or a ByteBuf are written now, on this thread, before the game applies
-     * (and mutates) them; the rest return a builder that runs later on the writer thread. Never throws.
-     */
+    // Packets holding ItemStacks, entity data or a ByteBuf are written now, before the game applies and mutates them;
+    // the rest run later on the writer thread.
     fun capture(p: Packet<*>): () -> String {
         val dec = try { PacketDecode.capture(p) } catch (t: Throwable) { PacketDecode.failed(t) }
         if (freezes(p)) {
             val s = body(p, dec)
-            // A finished string held in the queue: the memory cap must count all of it.
+            // The memory cap must count the whole held string.
             return Sized(2 * s.length) { s }
         }
         return { body(p, dec) }
     }
 
-    /** Whether [p] must be written on the tapping thread. ServerboundContainerClickPacket is left lazy: its HashedStacks are immutable. */
+    // ServerboundContainerClickPacket stays lazy: its HashedStacks are immutable.
     fun freezes(p: Any): Boolean = when (p) {
         is ClientboundContainerSetContentPacket, is ClientboundContainerSetSlotPacket, is ClientboundSetCursorItemPacket,
         is ClientboundSetPlayerInventoryPacket, is ClientboundSetEquipmentPacket, is ClientboundSetEntityDataPacket,
@@ -114,17 +95,14 @@ object PacketJson {
         return sb.toString()
     }
 
-    // ------------------------------------------------------------------ generic writer
-
     fun writeNow(v: Any?): String = StringBuilder().also { write(it, v, 0) }.toString()
 
-    /** [v] at nesting [depth], appended to [sb]. Never leaves half a value: a failure becomes `{"@error":...}`. */
     fun write(sb: StringBuilder, v: Any?, depth: Int) {
         val mark = sb.length
         try { Writer(sb).value(v, depth) } catch (t: Throwable) { sb.setLength(mark); error(sb, t) }
     }
 
-    /** One walk: the stack of objects being written, for the cycle guard (a DAG's shared parts are written each time). */
+    // A DAG's shared parts are written each time; only a real cycle is cut.
     private class Writer(val sb: StringBuilder) {
         private val path: MutableSet<Any> = java.util.Collections.newSetFromMap(IdentityHashMap())
 
@@ -192,7 +170,6 @@ object PacketJson {
             try { body() } finally { path.remove(v) }
         }
 
-        /** One element, field or map value: on failure, what it wrote is taken back and an error left in its place. */
         fun element(v: Any?, depth: Int) {
             val mark = sb.length
             try { value(v, depth) } catch (t: Throwable) { sb.setLength(mark); error(sb, t) }
@@ -256,14 +233,9 @@ object PacketJson {
             sb.append("]}")
         }
 
-        /**
-         * A reflected object: `{"@c":"<class>",field:value,...}`. With [dec] (a packet's top level) the
-         * fields it replaces are left out and its decoded members are added at the end.
-         */
         fun obj(v: Any, depth: Int, dec: PacketDecode.Decoded?) {
             val c = v.javaClass
-            // Objects that are not data: codecs and lambdas say what they are; the game's live objects
-            // (a level, an entity, the client) would drag the whole game into one line.
+            // Codecs and lambdas aren't data, and live game objects would drag the whole game into one line.
             if (c.name.startsWith("com.mojang.serialization.") || c.isSynthetic || c.isHidden || v is Level || v is Minecraft || v is Entity) {
                 sb.append("{\"@c\":"); str(sb, simpleName(c))
                 if (v is Entity) sb.append(",\"id\":").append(v.id)
@@ -301,7 +273,6 @@ object PacketJson {
             }
         }
 
-        /** Bytes that are not written as themselves: the login crypto handshake, and cookies unless allowed. */
         private fun special(owner: Any, b: ByteArray): Boolean {
             when (owner) {
                 is ClientboundHelloPacket, is ServerboundKeyPacket -> sb.append("{\"len\":").append(b.size).append(",\"withheld\":\"crypto\"}")
@@ -315,11 +286,7 @@ object PacketJson {
         }
     }
 
-    /**
-     * Every instance field up the class chain (Object and, for game classes, the JDK classes they
-     * extend are left out), skipping codecs and the packet-type marker; cached per class and noted
-     * for schema.json. A JDK class whose fields the module system will not open is "inaccessible".
-     */
+    // A JDK class whose fields the module system won't open is "inaccessible".
     private fun info(c: Class<*>): ClassInfo = classes.getOrPut(c) {
         val out = ArrayList<Field>()
         val jdk = isJdk(c)
@@ -341,12 +308,8 @@ object PacketJson {
 
     private fun isJdk(c: Class<*>) = c.name.let { it.startsWith("java.") || it.startsWith("javax.") || it.startsWith("jdk.") || it.startsWith("sun.") || it.startsWith("kotlin.") }
 
-    /** The binary name after the last '.', e.g. `ClientboundGameEventPacket$Type`. */
     fun simpleName(c: Class<*>): String = c.name.substringAfterLast('.')
 
-    // ------------------------------------------------------------------ scalars
-
-    /** A JSON string literal, every character kept (lone surrogates as \u escapes). */
     fun str(sb: StringBuilder, s: String) {
         sb.append('"')
         var i = 0
@@ -376,11 +339,7 @@ object PacketJson {
         sb.append("\\u"); repeat(4 - h.length) { sb.append('0') }; sb.append(h)
     }
 
-    /**
-     * A number, exactly: doubles and floats in their shortest round-trip form, NaN and the infinities
-     * as strings ("NaN", "Infinity", "-Infinity"), longs beyond 2^53 (where JSON readers start rounding)
-     * as strings.
-     */
+    // Longs past 2^53 go as strings, where JSON readers start rounding.
     fun num(sb: StringBuilder, n: Number) {
         when (n) {
             is Double -> num(sb, n)
@@ -419,7 +378,6 @@ object PacketJson {
         if (l > MAX_SAFE || l < -MAX_SAFE) sb.append('"').append(l).append('"') else sb.append(l)
     }
 
-    /** `{"@error":"<exception>"}`. */
     fun error(sb: StringBuilder, t: Throwable) {
         sb.append("{\"@error\":"); str(sb, t.toString()); sb.append('}')
     }

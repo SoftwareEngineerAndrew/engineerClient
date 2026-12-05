@@ -7,22 +7,21 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import java.io.File
 
-/** Other mods' settings and what they are in Engineer Client. No game classes here: [com.engineerclient.ModTakeover] reads it before the game loads. */
+// No game classes here: ModTakeover reads it before the game loads.
 object ImportTables {
-    /** Where [com.engineerclient.ModTakeover] keeps copies of the other mods' configs, under config; [PENDING] is there until they're imported. */
+    // [PENDING] is there until they're imported.
     const val IMPORTED = "engineerclient/imported"
     const val PENDING = "pending"
 
     /** "Module" turns the module on; "Module>Setting" also turns that switch or HUD on. */
     internal class Odin(val to: String, val renames: Map<String, String> = emptyMap())
 
-    /** Turns [to] on, or sets it to [value]; [loose] skips it where the module has no such setting. */
+    // [loose] skips it where the module has no such setting.
     internal class Step(val to: String, val value: JsonElement? = null, val loose: Boolean = false)
 
-    /** A module of ours that is several Odin modules, each one of its switches: the ones that were off in Odin stay off. */
+    // The ones that were off in Odin stay off.
     private val PARTS = mapOf("LD WD Pet Keybinds" to listOf("Wardrobe Keybinds", "Loadout Keybinds", "Pet Keybinds"))
 
-    /** What to turn on (and the keybinds to take) from the copies in [dir]. */
     internal fun plan(dir: File): List<Step> {
         val steps = ArrayList<Step>()
         val odinOn = HashSet<String>()

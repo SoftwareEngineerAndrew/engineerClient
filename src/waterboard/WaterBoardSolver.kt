@@ -43,22 +43,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.random.Random
 
-/**
- * Water Board solver that plans from what is really on the board, on ADM's Puzzle Solvers: a flip late, early, wrong, extra
- * or missed, a server freeze, water already flowing when you walk in, and the plan is worked out again from there.
- *
- * The board is read from the room's blocks ([Geometry]); the server's block packets keep a simulation of it in step with
- * the server, tick for tick ([Tracker], on [WaterSim], Hypixel's 1.8 water); a planner ([Planner]) searches lever flips on
- * that simulation for the soonest all-gates-open, spaced so a person can do them, in the background, again whenever what
- * happened isn't what the plan said. A solve counts once every gate stays open [Planner.HOLD] ticks (the chest needs them
- * open a while). Each lever's coming flips are drawn over it, "CLICK ME!" when due, with a tracer to the next lever and on
- * to the one after.
- *
- * The plan's clock starts at the first lever press, not when you walk in: until a lever moves nothing on a dry board can
- * change (the simulation runs the same whenever it starts), so a plan made before then is only each flip's offset from the
- * first. It is [held] with its first flip due now ("CLICK ME!", the others at their offsets, not counting down) and starts
- * on the tick that press comes back on; from there it counts down, and re-plans when something goes differently.
- */
+// Hypixel's 1.8 water is simulated tick for tick from block packets, and the plan is searched again whenever the board
+// differs from it. Until the first lever press nothing on a dry board can change, so a plan is only offsets from that
+// press: it is held with its first flip due and starts counting on the tick the press comes back.
 object WaterBoardSolver {
     private val dropdown = DropdownSetting("Water Board", desc = "Shows settings for the water board puzzle solver.")
     private val on = BooleanSetting("Water Board Solver", true,
@@ -77,26 +64,22 @@ object WaterBoardSolver {
 
     private const val ROOM = "Water Board"
 
-    // ---- what the network thread hands over ---------------------------------------------------------------------------------
     private class Ev(val ms: Double, val kind: Int, val a: Int, val b: Int)
     private const val CELL = 0; private const val LEVER = 1; private const val GATE = 2
     private val inbox = ConcurrentLinkedQueue<Ev>()
     @Volatile private var frame: RoomFrame? = null
     private val leverPowered = arrayOfNulls<Boolean>(7)
 
-    // ---- the client thread's ------------------------------------------------------------------------------------------------
     private var room: DungeonRoom? = null
     private var geo: Geometry? = null
     private var tracker: Tracker? = null
     private var todo: MutableList<Flip> = ArrayList()
     private var solveAt = WaterSim.NONE
-    /** Per planned flip, how early/late (ticks) it can be and still solve about as soon. */
+    // How early or late (ticks) each flip can be and still solve about as soon.
     private var windowOf: Map<Flip, IntRange> = emptyMap()
-    /** Lever packets when the running job was started: if more came, its base is out of date. */
+    // If more came since, the job's base is out of date.
     private var jobArrivals = 0
-    /** The plan waits for the first press (see the class comment): its first flip is kept on the tick a click now would land. */
     private var held = false
-    /** The running job was started on an untouched board: its plan, and the one it is compared with, are offsets from a press. */
     private var jobUntouched = false
     private var lastGates = -1
     private var seenFlips = 0
@@ -105,22 +88,19 @@ object WaterBoardSolver {
     private var jobCommitted: List<Flip> = emptyList()
     private var dirty = true
     private var lastPlanMs = 0.0
-    /** Searches in a row that found nothing that solves: past two it waits for a lever or the water source to change. */
+    // Past two failed searches it waits for a lever or the water source to change.
     private var failedSearches = 0
     private var failedSource = false
-    /** Which of [PlanTable]'s boards this is (-1: none), and the objective the plan is for. */
     private var layout = -1
     private var planFor: Objective? = null
-    /** The flip the click sound last played for. */
     private var dinged: Flip? = null
-    /** Ticks from a click to its lever packet coming back with a server tick's packets (measured on our own clicks). */
+    // Measured on our own clicks.
     private var clickTicks = -1.0
     private val clickMs = DoubleArray(7) { Double.NaN }
     private val spacing = Planner.Spacing()
     private val planner = Planner(spacing)
     private val coordinator = Executors.newSingleThreadExecutor { r -> Thread(r, "ec-waterboard").apply { isDaemon = true } }
 
-    /** A search's plan, and the plan it was started with ([rest]) scored from the same board, to choose between. */
     private class Planned(val plan: Plan, val rest: List<Flip>, val old: Plan?)
 
     fun install() {
@@ -136,17 +116,12 @@ object WaterBoardSolver {
         SubscribeWhile.add(this, { if (offIn.get() !== mc.level) newWorld() }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) { PuzzleSolvers.enabled }
     }
 
-    /** The world it was switched off in: a world load missed since then starts over. */
+    // A world load missed since then starts over.
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     private fun newWorld() { reset(); timed = false }
 
-    /**
-     * ADM's Water Board solver stays quiet while this draws: once it has a plan, and from the first flip on (ADM's table no
-     * longer fits the board then, and would show its leftover flips once this has none left).
-     */
-
-
+    // ADM's solver stays quiet while this draws: its table no longer fits once a flip is made.
     private fun active(): Boolean = on.value && PuzzleSolvers.enabled && DungeonUtils.inDungeons && !solved()
 
     private var timed = false
@@ -161,13 +136,8 @@ object WaterBoardSolver {
         clickMs.fill(Double.NaN); layout = -1; planFor = null; dinged = null; held = false; jobUntouched = false
     }
 
-    /**
-     * No lever pressed since the board was read, no water on it and nothing moving: the board stays exactly as it is until the
-     * first press, so a plan from it is only offsets from that press.
-     */
     private fun untouched(tr: Tracker): Boolean = tr.arrivals.isEmpty() && !tr.head.moving() && tr.head.cells.none { it >= 0 }
 
-    /** The plan moved [d] ticks as a whole, its windows and solve with it. */
     private fun shift(d: Int) {
         if (d == 0 || todo.isEmpty()) return
         todo = todo.mapTo(ArrayList()) { Flip(it.tick + d, it.lever) }
@@ -175,11 +145,8 @@ object WaterBoardSolver {
         if (solveAt != WaterSim.NONE) solveAt += d
     }
 
-    /** [flips] moved so the first is at [t] (offsets kept). */
     private fun startingAt(flips: List<Flip>, t: Int): List<Flip> =
         if (flips.isEmpty()) flips else flips.map { Flip(it.tick - flips[0].tick + t, it.lever) }
-
-    // ---- network thread -----------------------------------------------------------------------------------------------------
 
     private fun packet(f: RoomFrame, pos: BlockPos, state: BlockState) {
         val x = f.roomX(pos); val y = pos.y; val z = f.roomZ(pos)
@@ -208,8 +175,6 @@ object WaterBoardSolver {
         else -> WaterSim.SOLID
     }
 
-    // ---- client thread ------------------------------------------------------------------------------------------------------
-
     private fun tick() {
         // the chest's block event doesn't always reach the puzzle timer: the tab list's tick does
         if (!timed && DungeonUtils.inDungeons && solved()) { timed = true; PuzzleSolvers.onPuzzleComplete(ROOM) }
@@ -222,7 +187,6 @@ object WaterBoardSolver {
         val f = frame ?: return
         val level = mc.level ?: return
         if (tracker == null) {
-            // the lever states the packets will be compared with
             for (i in Geometry.LEVER_POS.indices) {
                 val st = level.getBlockState(f.toWorld(Geometry.LEVER_POS[i]))
                 leverPowered[i] = if (st.block == Blocks.LEVER) st.getValue(LeverBlock.POWERED) else null
@@ -257,7 +221,7 @@ object WaterBoardSolver {
         ding(tr)
     }
 
-    /** The click sound: once per flip, on the tick a click must be made for it to come back on its tick. */
+    // Once per flip, on the tick a click must be made to come back on its tick.
     private fun ding(tr: Tracker) {
         // the first press is whenever you get there: nothing to time
         if (!clickSound.value || held) return
@@ -268,7 +232,6 @@ object WaterBoardSolver {
 
     private fun leverPacket(tr: Tracker, e: Ev) {
         tr.lever(e.ms, e.a)
-        // our own click came back: how long that takes, in server ticks
         val c = clickMs[e.a]
         if (!c.isNaN() && e.ms - c in 0.0..1500.0) {
             val d = tr.now(e.ms) - tr.now(c).toDouble()
@@ -283,19 +246,13 @@ object WaterBoardSolver {
         for (i in Geometry.LEVER_POS.indices) if (Geometry.LEVER_POS[i].contentEquals(r)) clickMs[i] = nowMs()
     }
 
-    /** Ticks from clicking to the server's tick it lands on: measured, else from the ping. */
     private fun latencyTicks(): Double = if (clickTicks >= 0) clickTicks else ServerUtils.averagePing / 50.0 + 1.0
 
-    /**
-     * The server tick a click made now would come back on: the tracker's server tick (the water's clock, which stops when the
-     * server freezes) plus the click's latency, in whole ticks. The countdown counts these, so it moves one tick at a time.
-     */
+    // The water's clock stops when the server freezes; the countdown counts these, so it moves a tick at a time.
     private fun clickTick(tr: Tracker): Int = tr.now(nowMs()) + Math.round(latencyTicks()).toInt()
 
-    /** Whole ticks as seconds, two decimals (one tick is 0.05 s). */
     private fun seconds(ticks: Int): String { val c = ticks * 5; return "${c / 100}.${c / 10 % 10}${c % 10}" }
 
-    /** A board as Hypixel built it, untouched: its precomputed plan, offsets from the first press as every plan is until then. */
     private fun fromTable(tr: Tracker, now: Double) {
         val obj = objective.value
         val p = PlanTable.lookup(layout, tr.geo.rotation, tr.head.closed, obj)?.at(clickTick(tr)) ?: return
@@ -329,7 +286,6 @@ object WaterBoardSolver {
                 if (solveAt == WaterSim.NONE) { failedSearches++; failedSource = base.sourceOn } else failedSearches = 0
             }
         }
-        // nothing pressed yet: the plan waits for it, its first flip on the tick a click now would land
         val untouched = untouched(tr)
         if (untouched && todo.isEmpty() && job == null) fromTable(tr, now)
         held = untouched && todo.isNotEmpty()
@@ -375,7 +331,6 @@ object WaterBoardSolver {
         }
     }
 
-    /** A new plan replaces the old one only if the old one no longer works from here or the new one is clearly sooner. */
     private fun adopt(planned: Planned, base: WaterSim) {
         val p = planned.plan
         // the flips that were due before the plan's start stay; those the player has done since are gone from [todo]
@@ -392,7 +347,7 @@ object WaterBoardSolver {
         windowOf = committed.associateWith { -2..2 } + pick.flips.zip(pick.window).toMap()
     }
 
-    /** The board's rows from the world (null while a piston is moving or the room isn't loaded), its lever blocks, and its water. */
+    // Rows are null while a piston is moving or the room isn't loaded.
     private fun readBoard(f: RoomFrame): Pair<Geometry, WaterSim>? {
         val level = mc.level ?: return null
         fun st(x: Int, y: Int, z: Int) = level.getBlockState(f.toWorld(intArrayOf(x, y, z)))
@@ -439,15 +394,13 @@ object WaterBoardSolver {
         else -> null
     }
 
-    /** Gates closed, from their wool (ADM's check: anything in the middle of the corridor at y=56). */
+    // ADM's check: anything in the middle of the corridor at y=56.
     private fun readGates(f: RoomFrame): Int {
         val level = mc.level ?: return 0
         var c = 0
         for (o in Geometry.GATE_Z.indices) if (!level.getBlockState(f.toWorld(intArrayOf(15, 56, Geometry.GATE_Z[o]))).isAir) c = c or (1 shl o)
         return c
     }
-
-    // ---- drawing ------------------------------------------------------------------------------------------------------------
 
     private fun render(event: RenderExtractEvent) {
         if (!active() || DungeonUtils.currentRoomName != ROOM) return
@@ -493,7 +446,7 @@ object WaterBoardSolver {
         }
     }
 
-    /** Room coordinates (ADM's frame: rotated about the room's clay block) to the world and back. */
+    // ADM's frame: rotated about the room's clay block.
     private class RoomFrame(val rotation: String, private val cx: Int, private val cz: Int) {
         fun toWorld(r: IntArray): BlockPos {
             val (x, y, z) = Triple(r[0], r[1], r[2])

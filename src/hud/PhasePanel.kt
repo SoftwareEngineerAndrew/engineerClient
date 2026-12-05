@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** The HUD editor's "show during" panel for one HUD's phases. */
 class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private val set: (Int) -> Unit) {
     var x = 0
     var y = 0
@@ -16,7 +15,6 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
     val width = PAD * 2 + COLS * col
     val height = PAD * 2 + ROW + ROWS * ROW
 
-    /** Beside its HUD, on the left if the right is off screen, kept on screen. */
     fun place(hudX: Int, hudY: Int, hudW: Int, screenW: Int, screenH: Int) {
         val right = hudX + hudW + GAP
         x = (if (right + width <= screenW) right else hudX - GAP - width).coerceIn(0, maxOf(0, screenW - width))
@@ -34,7 +32,6 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
 
     fun contains(mx: Int, my: Int) = mx >= x && my >= y && mx < x + width && my < y + height
 
-    /** Whether the click was the panel's. */
     fun click(mx: Int, my: Int): Boolean {
         if (!contains(mx, my)) return false
         val i = at(mx, my)
@@ -66,7 +63,6 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
     enum class Action { Panel, Close, Open, Pass }
 
     companion object {
-        /** What a click does: [open] is the HUD whose panel is up, [onPanel] whether the click is on it, [hit] the HUD under it. */
         fun action(open: Any?, onPanel: Boolean, hit: Any?, right: Boolean): Action = when {
             right && open != null && (onPanel || hit === open || hit == null) -> Action.Close
             right -> if (hit != null) Action.Open else Action.Pass

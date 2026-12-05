@@ -35,7 +35,6 @@ import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
 import kotlin.math.abs
 
-/** Hypixel closing your terminal's window as a terminal is activated: the one you had open is done, whoever did it. */
 internal class TermWindow {
     private var open = -1
     private var closedAt = NEVER
@@ -43,7 +42,7 @@ internal class TermWindow {
 
     fun opened(id: Int) { open = id; closedAt = NEVER }
 
-    /** True if that made it done; so does [line]. They come in either order, at most a tick apart. */
+    // The close and the line come in either order, at most a tick apart.
     fun closed(id: Int, tick: Int): Boolean {
         if (id != open) return false
         open = -1
@@ -65,7 +64,6 @@ internal class TermWindow {
     private companion object { const val NEVER = Int.MIN_VALUE }
 }
 
-/** Which terminals are done, and by whom once that's known: each is told once, whatever says it first. */
 internal class DoneList(size: Int, private val told: (Int, String) -> Unit) {
     private val done = BooleanArray(size)
     private val by = arrayOfNulls<String>(size)
@@ -83,20 +81,14 @@ internal class DoneList(size: Int, private val told: (Int, String) -> Unit) {
     fun clear() { done.fill(false); by.fill(null) }
 }
 
-/** P3's 17 terminals, by their index in [all]: which one you have, which are done, and the section that's live. Game thread. */
 object P3Terminals {
-    /** A terminal is done and [name] did it. */
     class DoneBy(val terminal: Int, val name: String) : Event
 
-    /**
-     * As the P3 Sim places them (Hypixel's stand spots): Hypixel's "Inactive Terminal" stand spawns on [Station.at] and
-     * settles 0.02 above it, its "CLICK HERE" stand 0.355 below it.
-     */
+    // Hypixel's "Inactive Terminal" stand settles 0.02 above [Station.at], its "CLICK HERE" stand 0.355 below.
     val all by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL } }
 
     private val done = DoneList(17) { i, name -> DoneBy(i, name).postAndCatch() }
     private var lastClicked = -1
-    /** The terminal clicked last as a window opened: that window's. */
     private var opened = -1
     private val window = TermWindow()
 
@@ -108,26 +100,18 @@ object P3Terminals {
 
     fun mark(i: Int, name: String? = null) = done.mark(i, name)
 
-    /** A new P3 or world. From [TermInfo]. Your window stays: after a rejoin your own line can be what starts P3. */
+    // Your window stays: after a rejoin your own line can be what starts P3.
     fun reset() = done.clear()
 
-    /** The terminal whose stand [e] is, or -1. */
     fun of(e: Entity): Int {
         if (e !is ArmorStand) return -1
         return all.indexOfFirst { abs(e.x - it.at.x) < 0.01 && abs(e.z - it.at.z) < 0.01 && e.y > it.at.y - 0.5 && e.y < it.at.y + 0.1 }
     }
 
-    // ------------------------------------------------------------------ the live section
-
-    /** A block in the bottom row of each section door's barrier wall: S1→S2, S2→S3, S3→S4. */
     private val DOOR_PROBES = listOf(BlockPos(100, 115, 122), BlockPos(18, 115, 132), BlockPos(8, 115, 50))
 
-    /**
-     * The live section by the doors, without chat: Hypixel takes a door's 152 barriers away in one tick (two at most)
-     * once its section is over (last task and gate both in), in all 225 section ends of 72 recorded runs, 0-3 ticks after
-     * the chat says so. 1 + the doors open, in order. Not barrier rather than air (a head was once placed in an open
-     * one), and only loaded (an unloaded chunk reads as air).
-     */
+    // Hypixel removes a door's barriers in one tick once its section is over, 0-3 ticks after the chat (all 225 section ends
+    // of 72 runs). Checks for not-barrier rather than air, and only loaded chunks: unloaded reads as air.
     private fun doorSection(level: Level): Int {
         var s = 1
         for (p in DOOR_PROBES) {
@@ -137,10 +121,7 @@ object P3Terminals {
         return s
     }
 
-    /**
-     * The section whose terminals open now, 0 while terminals don't run. On Hypixel the chat count is backed by the world,
-     * so a missed line or a world reload mid-P3 can't hold it back.
-     */
+    // On Hypixel the chat count is backed by the world, so a missed line or a world reload mid-P3 can't hold it back.
     fun liveSection(): Int {
         val chat = TermInfo.liveSection()
         if (P3Sim.localSim) return chat
@@ -150,13 +131,9 @@ object P3Terminals {
         return if (TermInfo.coreOpened || chat == 0 && doneBound == 0) 0 else maxOf(chat, doneBound, doorSection(level))
     }
 
-    // ------------------------------------------------------------------ the stands
-
     private val STANDS = EntityTypeTest.forClass<Entity, ArmorStand>(ArmorStand::class.java)
     private val SEARCH by lazy { all.map { AABB(it.at.x - 0.1, it.at.y - 0.5, it.at.z - 0.1, it.at.x + 0.1, it.at.y + 0.1, it.at.z + 0.1) } }
-    /** Each terminal's stands, found once a tick. */
     val stands = Array(17) { ArrayList<ArmorStand>(2) }
-    /** In the boss or the sim, and in P3 unless the chat already says so. */
     var tracking = false
         private set
 
@@ -174,18 +151,14 @@ object P3Terminals {
         }
     }
 
-    /**
-     * Hypixel's stands come and go with tracking range, so a done one is remembered. Done: the top stand drops 0.375 onto
-     * the bottom one's height (at any distance, unlike the names), or reads "Terminal Active", up to a second late.
-     */
+    // Hypixel's stands come and go with tracking range, so a done one is remembered. Done: the top stand drops 0.375
+    // (seen at any distance, unlike the names) or reads "Terminal Active", up to a second late.
     private fun readsDone(stands: List<ArmorStand>): Boolean {
         if (stands.any { it.customName?.string?.contains("Terminal Active") == true }) return true
         return stands.size >= 2 && stands.maxOf { it.y } - stands.minOf { it.y } < 0.1
     }
 
     private object Stands
-
-    // ------------------------------------------------------------------ your window
 
     private val TITLE = Regex("^(Click in order!|Select all the .+ items!|What starts with: '.+'\\?|Correct all the panes!|Change all to same color!|Click the button on time!)$")
 

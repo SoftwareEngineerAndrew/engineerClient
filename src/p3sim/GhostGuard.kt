@@ -6,20 +6,16 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.world.level.block.state.BlockState
 
-/**
- * The host's game checked against the sim's server around you: a block your game shows differently from the
- * server for two checks in a row (0.75 s, past any hit still on its way) is a ghost, sent again and logged.
- */
+// A block your game shows differently from the server for two checks in a row (0.75 s, past any hit still on its
+// way) is a ghost: sent again and logged.
 object GhostGuard {
     private val mc get() = Minecraft.getInstance()
     private const val EVERY = 15
     private const val R = 5
     private var ticks = 0
 
-    /** Server thread: last check's differences, by the state your game showed. */
     private var suspects: Map<BlockPos, BlockState>? = null
 
-    /** Client tick: your game's blocks around you, compared on the server's thread. */
     fun clientTick() {
         if (!P3Sim.inSim || SimServer.level == null) return
         if (++ticks % EVERY != 0) return

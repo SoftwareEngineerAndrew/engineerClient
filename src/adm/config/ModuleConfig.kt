@@ -12,16 +12,8 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/**
- * # ModuleConfig
- *
- * This class handles saving Modules, and their settings, into a JSON format.
- */
 class ModuleConfig internal constructor(file: File) {
 
-    /**
-     * Main constructor for Addons. (config/core/addons/{fileName})
-     */
     constructor(fileName: String) : this(File(AdmMod.configFile, "addons/$fileName"))
 
     // key is module name in lowercase
@@ -36,9 +28,7 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    /**
-     * Loads configuration from file, into [modules]. A bad module or setting is skipped, not the rest of the file.
-     */
+    // A bad module or setting is skipped, not the rest of the file.
     fun load() {
         DiskWrites.flush()
         val json = readFile() ?: return
@@ -62,15 +52,12 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    /**
-     * Saves configuration to files, from [modules]. Modules and settings in the file that aren't registered
-     * (yet) are kept, so an early save or another build can't wipe them.
-     */
+    // Unregistered modules and settings in the file are kept, so an early save or another build can't wipe them.
     fun save() = save(modules.values)
 
     fun saveModule(module: Module) = save(listOf(module))
 
-    /** The settings are read here, the file is read and written off the game thread. */
+    // Settings are read here; the file is read and written off the game thread.
     private fun save(changed: Collection<Module>) {
         val entries = changed.map(::entry)
         DiskWrites.write {
@@ -108,7 +95,7 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    /** The file's modules; null when empty or missing. A file that can't be read is copied aside before anything overwrites it. */
+    // A file that can't be read is copied aside before anything overwrites it.
     private fun readFile(): JsonArray? {
         val text = try { if (file.isFile) file.readText(Charsets.UTF_8) else return null } catch (e: Exception) { logger.error("Error reading module config", e); return null }
         if (text.isBlank()) return null
@@ -127,7 +114,6 @@ class ModuleConfig internal constructor(file: File) {
 
         private fun key(entry: JsonObject) = entry.get("name")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()
 
-        /** [file] with [entries] in it: each one's settings over its old ones, everything else as it was. */
         fun merge(file: JsonArray, entries: List<JsonObject>): JsonArray {
             val old = file.filterIsInstance<JsonObject>().associateBy(::key)
             for (new in entries) {

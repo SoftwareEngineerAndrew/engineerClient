@@ -35,14 +35,12 @@ internal fun takesDamage(phase: M7Phases, shield: Boolean, coreOpen: Boolean) = 
 
 private val ABILITY_HIT = Regex("^Your (.+) hit \\d+ enem(?:y|ies) for ([\\d,.]+) damage\\.$")
 
-/** A line for damage you dealt yourself: not your Witherborn's, and not a hit for nothing. */
 internal fun abilityHit(line: String): Boolean {
     if (!line.startsWith("Your ")) return false
     val (ability, damage) = ABILITY_HIT.matchEntire(line)?.destructured ?: return false
     return ability != "Witherborn" && damage.any { it in '1'..'9' }
 }
 
-/** [look] from [eye] passes within [spread] blocks per block of distance of [box]. */
 internal fun aimedAt(eye: Vec3, look: Vec3, box: AABB, range: Double, spread: Double): Boolean {
     val wide = box.inflate(eye.distanceTo(box.center) * spread)
     return wide.contains(eye) || wide.clip(eye, eye.add(look.scale(range))).isPresent
@@ -50,7 +48,6 @@ internal fun aimedAt(eye: Vec3, look: Vec3, box: AABB, range: Double, spread: Do
 
 private const val BEAM_RANGE = 40.0
 
-/** How far your beam goes before a wall. */
 internal fun beamReach(p: LocalPlayer): Double {
     val eye = p.eyePosition
     val end = eye.add(p.lookAngle.scale(BEAM_RANGE))

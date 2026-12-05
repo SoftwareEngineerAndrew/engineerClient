@@ -22,12 +22,11 @@ object DevgineerClient : ClientModInitializer {
 
     override fun onInitializeClient() {
         safely("launch timeline") { com.devgineerclient.misc.LaunchTimeline.install() }
-        // Odin's addon path: own ClickGUI panel, own config file (config/odin/addons/devgineerclient.json).
         val modules = arrayOf(DungeonRecorder, BetterRecorder, BossRecorder, MaxorCrystals, DungeonSplits, com.devgineerclient.practice.I4Aims, FastLaunch, com.devgineerclient.misc.RenderTweaks, com.devgineerclient.misc.SoundCollector, com.devgineerclient.misc.SoundRecorder)
         ModuleManager.registerModules(ModuleConfig("devgineerclient.json"), *modules)
         // A module made with toggled = true would start on but off Odin's event bus.
         safely("subscribe enabled") { com.engineerclient.EngineerClient.subscribeEnabled(modules.asList()) }
-        // On by default, existing installs included (once: turning it off sticks). After registration, so saved settings are read.
+        // Once: turning it off sticks. Run after registration so saved settings are read.
         safely("fast launch default") { FastLaunch.enableByDefault() }
         safely("perf monitor default") { com.engineerclient.visual.Performance.enableMonitorByDefault() }
         safely("maxor crystals default") { MaxorCrystals.enableByDefault() }
@@ -43,7 +42,7 @@ object DevgineerClient : ClientModInitializer {
         com.engineerclient.devices.DevArrows.aimsReplaced = { com.devgineerclient.practice.I4Aims.replacesOdinAims() }
     }
 
-    /** Every handler that runs inside Odin's bus or a coroutine must not be able to take Odin down with it. */
+    // A handler on Odin's bus or a coroutine must never take Odin down with it.
     inline fun safely(what: String, block: () -> Unit) {
         try {
             block()
@@ -60,10 +59,8 @@ object DevgineerClient : ClientModInitializer {
         mc.schedule { mc.gui.hud.chat.addClientSystemMessage(msg) }
     }
 
-    /** What every line the mod says in chat starts with. */
     const val PREFIX = "§8[§6DC§8] "
 
-    /** A line from the mod, with its [PREFIX]. Anything the mod says goes through here. */
     fun msg(text: String) = chat(PREFIX + text)
 
     fun msg(text: Component) = chat(Component.literal(PREFIX).append(text))

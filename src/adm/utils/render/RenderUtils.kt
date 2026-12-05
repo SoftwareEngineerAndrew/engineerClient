@@ -115,14 +115,12 @@ fun RenderExtractEvent.drawWireFrameBox(aabb: AABB, rgba: Int, thickness: Float 
     wireFrameBox(aabb, rgba, rgba.isFullyOpaque(), thickness, depth)
 }
 
-// One-off boxes from every feature, drawn together once the frame's handlers are done.
 private val frameBoxes = BoxBatch()
 
 @Suppress("UnusedReceiverParameter")
 private fun RenderExtractEvent.wireFrameBox(aabb: AABB, rgba: Int, opaque: Boolean, thickness: Float, depth: Boolean) =
     frameBoxes.add(aabb, rgba, opaque, depth, thickness, true)
 
-/** Draws the boxes the frame's handlers left with [drawFilledBox], [drawWireFrameBox] and [drawStyledBox]. */
 fun RenderExtractEvent.flushFrameBoxes() {
     if (frameBoxes.size == 0) return
     drawBoxes(frameBoxes)
@@ -159,7 +157,7 @@ fun RenderExtractEvent.drawStyledBox(
     }
 }
 
-/** Boxes gathered over a frame and drawn with [drawBoxes]: one submit per render type instead of one per box. */
+// Batched so each render type submits once per frame, not once per box.
 class BoxBatch {
     internal var size = 0
         private set
@@ -216,7 +214,7 @@ class BoxBatch {
     }
 }
 
-/** Same vertices in the same order as drawing each box on its own; the batch can be cleared and refilled right after. */
+// Same vertex order as drawing each box alone; the batch can be refilled right after.
 fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     val n = batch.size
     if (n == 0) return
@@ -434,7 +432,6 @@ object PrimitiveRenderer {
         vertex(minX, maxY, minZ)
     }
 
-    /** From (ax, ay, az) to (bx, by, bz). */
     fun renderSegment(
         pose: PoseStack.Pose,
         buffer: VertexConsumer,

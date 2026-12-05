@@ -4,9 +4,6 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Target execution phases matching {@code FeatureRenderDispatcher.PreparedFrame}.
- */
 public enum GpuPassPhase {
    SOLID,
    WATER_MASK,
@@ -18,10 +15,7 @@ public enum GpuPassPhase {
       return 1 << this.ordinal();
    }
 
-   /**
-    * Classifies a {@link RenderType} into its target GPU render phase, or {@code null} if
-    * per-frame quad sorting is still required under classic transparency.
-    */
+   // null when per-frame quad sorting is still needed under classic transparency.
    public static @Nullable GpuPassPhase classify(RenderType renderType, boolean useImprovedTransparency) {
       if (renderType == RenderTypes.waterMask()) {
          return WATER_MASK;

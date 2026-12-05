@@ -193,7 +193,6 @@ object ItemProtection : Module(
         if (slotLocking && (isLocked(slot) || input == ContainerInput.SWAP && button in lockedSlots)) { lockAlert(); return true }
         // A drag starts and ends with an outside click; neither drops anything.
         if (slotId == AbstractContainerMenu.SLOT_CLICKED_OUTSIDE && input != ContainerInput.QUICK_CRAFT && isProtected(screen.menu.carried)) { dropAlert(screen.menu.carried); return true }
-        // Dragging or placing the carried item into the menu's own slots.
         if ((input == ContainerInput.QUICK_CRAFT || input == ContainerInput.PICKUP) && slot != null && slot.container !is Inventory) {
             val carried = screen.menu.carried
             if (!carried.isEmpty && isProtected(carried)) {

@@ -10,16 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: every particle that will actually exist, and every tracking emitter (the crit
- * and enchanted-hit bursts that follow an entity for a few ticks).
- *
- * add() is where every particle enters the engine, whether it came through the level (createParticle
- * calls it), a block breaking, or a mod constructing particles itself. The particle's constructor
- * has run by then, so its position, motion and lifetime are set.
- *
- * Optional (require = 0): if a target ever moves, the recorder only loses those rows.
- */
+// add() is where every particle enters the engine (level, block breaking, mods); its constructor has run by then.
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineTapMixin {
 
@@ -28,7 +19,6 @@ public abstract class ParticleEngineTapMixin {
         try {
             EffectsCapture.spawned(particle);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -42,7 +32,6 @@ public abstract class ParticleEngineTapMixin {
         try {
             EffectsCapture.emitter(entity, options, -1);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -56,7 +45,6 @@ public abstract class ParticleEngineTapMixin {
         try {
             EffectsCapture.emitter(entity, options, lifetime);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 }

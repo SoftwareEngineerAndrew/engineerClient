@@ -5,11 +5,7 @@ import com.mojang.blaze3d.platform.VideoMode;
 import com.mojang.blaze3d.platform.Window;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Auto-detects the active monitor's refresh rate and staggers per-entity animation/billboard
- * updates across frames so high-FPS rendering avoids redundant rebuilds without causing
- * simultaneous frame spikes.
- */
+// Staggers per-entity animation updates so high FPS skips redundant rebuilds without frame spikes.
 public final class RefreshRatePacer {
    private static final float DEFAULT_HZ = 60.0F;
    private static final float MIN_HZ = 30.0F;
@@ -43,16 +39,10 @@ public final class RefreshRatePacer {
       return intervalNs;
    }
 
-   /**
-    * Returns whether an entity's animation/billboard state should update this frame.
-    */
    public static boolean shouldUpdate(long lastUpdateNs) {
       return !Aeterna.refreshRateCap || shouldUpdate(lastUpdateNs, frameNowNs, intervalNs);
    }
 
-   /**
-    * Computes the timestamp to record after an entity animation/billboard update.
-    */
    public static long nextTimestamp(int entityId, long lastUpdateNs) {
       return nextStaggeredTimestamp(entityId, lastUpdateNs, frameNowNs, intervalNs);
    }
@@ -66,8 +56,7 @@ public final class RefreshRatePacer {
          return nowNs;
       }
       if (lastUpdateNs == 0L) {
-         // Seed initial timestamp with a deterministic per-entity phase offset so entities
-         // spawned together do not all expire and rebuild on the exact same frame.
+         // Per-entity phase offset so entities spawned together don't all rebuild on the same frame.
          long bucket = (entityId * 0x9E3779B9L) & 0xFFL;
          long offset = (bucket * intervalNs) >>> 8;
          return nowNs - offset;

@@ -25,11 +25,6 @@ import net.minecraft.world.phys.Vec3
 import java.util.Collections
 import java.util.IdentityHashMap
 
-/**
- * Secrets' Items section: dropped dungeon items worth picking up are drawn as a box through walls instead of as the item.
- * Red out of reach, gold while still too fresh to pick up, green once it can be taken; nothing past 20 blocks.
- * [com.engineerclient.mixin.OwnArrowsHideMixin] asks [hides].
- */
 object ItemHighlight {
     private val dropdown = DropdownSetting("Items", desc = "Boxes dropped secret items.")
     private val on = BooleanSetting("Item Highlight", false, desc = "Boxes keys, revive stones, leaps and other dropped dungeon items through walls.").withDependency { dropdown.value }
@@ -49,7 +44,6 @@ object ItemHighlight {
 
     private fun active() = SecretClicked.enabled && on.value
 
-    /** True when [item] is boxed instead of drawn. */
     fun isHideEnabled(): Boolean = active()
 
     fun hides(item: ItemEntity): Boolean = active() && item in boxed

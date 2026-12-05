@@ -9,12 +9,6 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import kotlin.math.abs
 
-/**
- * Unified dungeon visibility solver shared across Chunk Culling, Entity Culling, and Particle Culling.
- *
- * Computes the 36-bit visible tile mask at most once per frame using live world block state ([Links]),
- * instant block-update invalidation ([onBlockChanged]), and zero-allocation 3D portal-frustum BFS ([PortalRule]).
- */
 object DungeonCullEngine {
     private const val GAP_MS = 1000L
     private const val OPEN_MS = 10_000L
@@ -26,7 +20,7 @@ object DungeonCullEngine {
     private var brokenIn: ClientLevel? = null
     private var graphVersion = 1L
 
-    // Per-frame deduplication across Sodium, Vanilla, and Aeterna extract hooks
+    // Sodium, vanilla and Aeterna extract hooks can each ask in the same frame.
     private var lastLevel: ClientLevel? = null
     private var lastBx = Int.MIN_VALUE
     private var lastBy = Int.MIN_VALUE
@@ -48,10 +42,7 @@ object DungeonCullEngine {
         CullState.clear()
     }
 
-    /**
-     * Instant 0 ms invalidation when a doorway block opens/closes or a player breaks a wall block
-     * across a tile boundary (Stonk / Dungeonbreaker).
-     */
+    // Also covers a wall broken across a tile boundary (Stonk / Dungeonbreaker).
     @JvmStatic
     fun onBlockChanged(x: Int, y: Int, z: Int, oldSolid: Boolean, newSolid: Boolean) {
         if (x !in -201..-9 || z !in -201..-9) return
@@ -107,9 +98,6 @@ object DungeonCullEngine {
         update(level, pos.x, pos.y, pos.z, camera.yRot(), camera.xRot(), fov, aspect)
     }
 
-    /**
-     * Recomputes visible dungeon tiles when needed. Returns `true` if the chunk [CullMask] changed.
-     */
     @JvmStatic
     fun update(
         level: ClientLevel?,
@@ -199,7 +187,7 @@ object DungeonCullEngine {
         return mask.count { cx, cz -> level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false) == null }
     }
 
-    /** Per-world cached slot links + doorway sealing + broken-wall tracking. Render thread. */
+    // Render thread.
     private class LinkCache(val level: ClientLevel) : Columns, DoorBlocks {
         private val link = arrayOfNulls<Link>(Links.COUNT)
         private val readAt = LongArray(Links.COUNT)

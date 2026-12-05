@@ -284,7 +284,6 @@ class RetainedArchitectureTest {
       long intervalNs = 1_000_000_000L / 144;
       long t0 = 10_000_000_000L;
 
-      // First frame always updates immediately and seeds distinct staggered timestamps.
       assertTrue(RefreshRatePacer.shouldUpdate(0L, t0, intervalNs));
       long s1 = RefreshRatePacer.nextStaggeredTimestamp(1, 0L, t0, intervalNs);
       long s2 = RefreshRatePacer.nextStaggeredTimestamp(2, 0L, t0, intervalNs);
@@ -294,7 +293,6 @@ class RetainedArchitectureTest {
       long t1 = t0 + 2_000_000L;
       assertFalse(RefreshRatePacer.shouldUpdate(t0, t1, intervalNs));
 
-      // Once a full refresh interval elapses, update is due again.
       long t2 = t0 + intervalNs;
       assertTrue(RefreshRatePacer.shouldUpdate(t0, t2, intervalNs));
    }
@@ -451,7 +449,6 @@ class RetainedArchitectureTest {
       state.bindDynamicTransforms(pass, slice1);
       state.bindIndexBuffer(pass, ib1, IndexType.SHORT);
 
-      // Consecutive manager with identical state must skip all 4 bindings.
       state.bindPipeline(pass, p1);
       state.bindTextures(pass, rt1, access);
       state.bindDynamicTransforms(pass, slice1);
@@ -472,7 +469,6 @@ class RetainedArchitectureTest {
       assertEquals(2, setUniformCalls.get());
       assertEquals(3, setIndexCalls.get());
 
-      // reset() clears all cached state.
       state.reset();
       state.bindPipeline(pass, p2);
       state.bindTextures(pass, rt1, access);
@@ -512,7 +508,6 @@ class RetainedArchitectureTest {
       b[posOffset + 12] ^= 1;
       assertFalse(VertexReplay.sameVertices(a, b, stride, posOffset, ranges, 1, 2.0F, -0.5F, -4.0F));
 
-      // Verify LWJGL MemoryUtil.memCopy off-heap <-> byte[] with non-zero offsets.
       long ptr = MemoryUtil.nmemAlloc(stride);
       try {
          byte[] roundTrip = new byte[stride + 8];
@@ -528,7 +523,6 @@ class RetainedArchitectureTest {
 
    @Test
    void bodyLosCacheExtendsWhenStationaryAndInvalidatesOnMoveTeleportOrBlockChange() {
-      // Uninitialized & tick rollback
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(-1L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 9L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
 
@@ -542,7 +536,6 @@ class RetainedArchitectureTest {
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.26, 0, 0, 5, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5.26, 5, 5));
 
-      // Expired at age >= 8
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 18L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
 
       // Block geometry epoch change invalidates immediately even at age 0
@@ -924,13 +917,10 @@ class RetainedArchitectureTest {
 
    @Test
    void hologramSliceOrderingGroupsPipelineTextureSlabThenDrawOrder() {
-      // Different pipeline sorts first
+      // Sort keys: pipeline, renderType, slab, then back-to-front drawOrder.
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 50, 50, 99, 2, 1, 1, 0) < 0);
-      // Same pipeline, different renderType sorts second
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 2, 50, 99, 1, 5, 1, 0) < 0);
-      // Same pipeline and renderType, different slab sorts third
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 2, 3, 99, 1, 2, 7, 0) < 0);
-      // Same pipeline, renderType, and slab preserves back-to-front drawOrder
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 2, 3, 4, 1, 2, 3, 9) < 0);
       assertEquals(0, HologramGpuBatchManager.compareSliceOrder(1, 2, 3, 4, 1, 2, 3, 4));
    }
@@ -965,7 +955,6 @@ class RetainedArchitectureTest {
       VirtualGuiCursor.exitToGrab();
       assertFalse(VirtualGuiCursor.isDeferredOsRelease());
 
-      // Simulate beginning deferred release via step logic by testing wait/cancel invariants
       assertFalse(VirtualGuiCursor.stepDeferredRelease(true, true, false));
 
       VirtualGuiCursor.cancelDeferredRelease();

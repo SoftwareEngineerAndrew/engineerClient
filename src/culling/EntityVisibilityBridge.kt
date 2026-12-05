@@ -20,11 +20,7 @@ import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 
-/**
- * Zero-allocation bridge between EngineerClient's visibility rules and Aeterna's fast paths
- * so hidden damage numbers, 0 HP tags, dying stands, and mob dialogue never leak through
- * Aeterna's hologram/entity fast paths, while starred mobs and teammates can be preserved.
- */
+// Keeps Aeterna's hologram and entity fast paths from drawing what our visibility rules hide.
 object EntityVisibilityBridge {
     private const val FLAG_DEATH_ANIM = 1 shl 0
     private const val FLAG_BLAZE = 1 shl 1

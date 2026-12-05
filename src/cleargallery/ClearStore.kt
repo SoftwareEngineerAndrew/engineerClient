@@ -19,13 +19,12 @@ object ClearStore {
         worker.execute { runCatching(block).onFailure { EngineerClient.logger.warn("[ec] clears: $it") } }
     }
 
-    /** On ADR's writer thread, before the run's upload can ask for this file. */
+    // Runs on ADR's writer thread, before the upload can ask for this file.
     fun save(c: Clear) {
         Files.createDirectories(dir)
         Files.writeString(fileOf(c.recording), ClearFile.write(c))
     }
 
-    /** Every clear, newest first, read off the game thread and handed back on it. */
     fun load(done: (List<Clear>) -> Unit) = worker.execute {
         val list = runCatching { readAll() }.getOrElse { EngineerClient.logger.warn("[ec] clears: $it"); emptyList() }
         EngineerClient.mc.execute { done(list) }

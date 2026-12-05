@@ -5,7 +5,6 @@ import com.adm.features.ModuleManager
 import com.engineerclient.misc.DiskWrites
 import java.io.File
 
-/** Named copies of every module config, saved and loaded whole. */
 object Profiles {
     private val dir = File(AdmMod.configFile, "profiles")
     private val validName = Regex("[A-Za-z0-9_-]{1,32}")
@@ -25,7 +24,6 @@ object Profiles {
         }
     }
 
-    /** False when there is no such profile. */
     fun load(name: String): Boolean {
         val source = File(dir, name)
         if (!source.isDirectory) return false

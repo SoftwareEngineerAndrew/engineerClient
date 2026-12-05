@@ -5,10 +5,7 @@ import io.github.aeterna.gui.RetainedHudCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Prevents mid-frame dirty HUD layer flushes from prematurely recycling or closing pooled GUI vertex buffers;
- * the final end-of-frame {@code GuiRenderer.render()} runs {@code endFrame} normally.
- */
+// Mid-frame HUD flushes must not recycle pooled buffers; the end-of-frame render still does.
 @Mixin(targets = "net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool")
 abstract class GpuBufferPoolHudMixin {
    @ModifyExpressionValue(method = "endFrame", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z"))

@@ -8,7 +8,6 @@ import net.minecraft.client.gui.screens.Screen
 import kotlin.math.floor
 import kotlin.math.min
 
-/** The Noamm and Soshimee solver looks: both on the terminal's own grid (Numbers 2x5), drawn from each handler's looks. */
 internal object TermStyles {
     private const val SLOT = 16f
 
@@ -30,7 +29,7 @@ internal object TermStyles {
         fun slotX(slot: Int) = (slot % 9 - b[1]) * pitch
         fun slotY(slot: Int) = (slot / 9 - b[0]) * pitch
 
-        /** Noamm counts the gap after a slot as part of it. */
+        // The gap after a slot counts as part of it.
         fun slotAt(mx: Double, my: Double): Int {
             val bx = (mx - x) / scale
             val by = (my - y) / scale
@@ -45,7 +44,7 @@ internal object TermStyles {
     private fun grid(screen: Screen, t: TerminalHandler): Grid {
         val b = bounds(t)
         return if (Terminals.style == Terminals.Style.NOAMM) {
-            // Noamm lays out on a 960x540 reference screen at 3x.
+            // Laid out on a 960x540 reference screen at 3x.
             val scale = min(screen.width / 960f, screen.height / 540f) * 3f * Terminals.noammScale
             val pitch = SLOT + Terminals.noammGap
             val w = b[3] * pitch - Terminals.noammGap
@@ -61,7 +60,6 @@ internal object TermStyles {
 
     fun slotAt(screen: Screen, t: TerminalHandler, mx: Double, my: Double) = grid(screen, t).slotAt(mx, my)
 
-    /** Draws [t] and returns the slot under the mouse. */
     fun draw(g: GuiGraphicsExtractor, screen: Screen, t: TerminalHandler, mouseX: Int, mouseY: Int): Int {
         val grid = grid(screen, t)
         val hoveredNow = grid.slotAt(mouseX.toDouble(), mouseY.toDouble())
@@ -110,7 +108,6 @@ internal object TermStyles {
         return hoveredNow
     }
 
-    /** The answer column down all three lanes, the moving pane, and every button: this lane's green, the rest wrong. */
     private fun melody(g: GuiGraphicsExtractor, grid: Grid, t: MelodyHandler, noamm: Boolean, hoveredNow: Int) {
         if (t.column >= 0) slot(g, grid.slotX(9 + t.column % 9), 0f, SLOT, grid.h, Terminals.melodyColumn, noamm)
         if (t.pointer >= 0) slot(g, grid.slotX(t.pointer), grid.slotY(t.pointer), SLOT, SLOT, Terminals.melodyPointer, noamm)

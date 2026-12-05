@@ -7,21 +7,10 @@ import com.google.gson.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 
-/*
- * The "Layout pool" data pack, version 1 (FORMAT-layouts.md): recorded dungeon layouts to replay. Rooms are placed by
- * the rooms pack's law from (design, rotation, tiles); doors come with their final kinds and the entrance -> blood path.
- * Filled by the skeleton, owned by the layout work item afterwards.
- */
+// Recorded dungeon layouts to replay (FORMAT-layouts.md).
 
-
-/**
- * One room of a recorded layout (FORMAT-layouts 5.1). `design` null means the family has several builds and nothing
- * picked one: the builder picks one deterministically from the seed (FORMAT-layouts 11.4). `rot` null means unresolved:
- * the layout cannot be built (refuse with a chat message, offer another).
- *
- * The `t*` fields are the FIRST tick (relative to the run's `t0`, 10-tick resolution) the room showed that check mark in
- * the one recorded run; null = not observed. They are one sample, not a distribution.
- */
+// design null: the builder picks a build from the seed. rot null: unresolved, the layout can't be built.
+// t* fields are the first tick (from t0, 10-tick resolution) the room showed that check, from one recorded run.
 data class LayoutRoom(
     val i: Int,
     val name: String,
@@ -46,39 +35,35 @@ data class LayoutRoom(
     val tRed: Int?,
 )
 
-/** FORMAT-layouts 6.1. `a` is the west (E) or north (S) tile, `b` the other; `(axis, a)` is the slot id. */
+// a is the west (E) or north (S) tile; (axis, a) is the slot id.
 data class LayoutDoor(
     val axis: Char, val a: Tile, val b: Tile, val ra: Int, val rb: Int,
     val read: String?, val kind: DoorKind, val fix: Boolean,
-    /** Tick (relative to `t0`) the door started falling in the recorded run; null for plain doors and doors never seen to fall. */
+    // null for plain doors and doors never seen to fall.
     val tOpen: Int?,
 ) {
-    /** World (x, z) of the door's centre. */
     val spot: Pair<Int, Int> get() = DungeonFrame.doorSpot(axis, a.x, a.z)
 }
 
-/** FORMAT-layouts 8: a Wither or Blood Key stand seen in the recorded run. `room` is the room it came from. */
 data class LayoutKey(val kind: String, val tSpawn: Int?, val x: Double, val z: Double, val room: Int?, val tPickup: Int?, val tGone: Int?)
 
-/** One recorded layout (FORMAT-layouts 5). */
 class Layout(
     val id: String,
-    /** `F7` or `M7` (v1 builds F7 only). */
+    // v1 builds F7 only.
     val floor: String,
     val date: String?,
     val source: String?,
     val rooms: List<LayoutRoom>,
     val doors: List<LayoutDoor>,
     val doorsComplete: Boolean,
-    /** Room indices entrance -> blood along connected doors; null unless [doorsComplete]. */
+    // null unless [doorsComplete].
     val path: List<Int>?,
     val keys: List<LayoutKey>,
-    /** Names of the rooms with `type == "puzzle"`, in `rooms` order. */
     val puzzles: List<String>,
     val secretsTotal: Int,
     val t0Basis: String?,
     val endTick: Int?,
-    /** Class names of the recorded party (`MAGE ARCHER ...`); no names. */
+    // Classes only, no names.
     val party: List<String>,
     val buildable: Boolean?,
     val playable: Boolean?,
@@ -88,25 +73,20 @@ class Layout(
     private val tileRoom: Map<Tile, LayoutRoom> = buildMap { for (r in rooms) for (t in r.tiles) put(t, r) }
     private val doorBySlot: Map<Triple<Char, Int, Int>, LayoutDoor> = doors.associateBy { Triple(it.axis, it.a.x, it.a.z) }
 
-    /** The room that covers world tile (tx, tz); null for an empty tile. */
     fun roomAt(tx: Int, tz: Int): LayoutRoom? = tileRoom[Tile(tx, tz)]
 
-    /** The door record for slot (axis, tx, tz); null when the slot separates a room from itself or has no record (FORMAT-layouts 6.2). */
+    // null when the slot separates a room from itself or has no record.
     fun doorAt(axis: Char, tx: Int, tz: Int): LayoutDoor? = doorBySlot[Triple(axis, tx, tz)]
 
-    /** World (x, z) of a slot's centre (FORMAT-layouts 2). */
     fun doorSpot(axis: Char, tx: Int, tz: Int): Pair<Int, Int> = DungeonFrame.doorSpot(axis, tx, tz)
 
-    /** The entrance room, the blood room and the Fairy room (null if the layout lacks one). */
     val entrance: LayoutRoom? get() = rooms.firstOrNull { it.type == "entrance" }
     val blood: LayoutRoom? get() = rooms.firstOrNull { it.type == "blood" }
     val fairy: LayoutRoom? get() = rooms.firstOrNull { it.type == "fairy" }
 
-    /** The default pool of FORMAT-layouts 9: playable, not a duplicate, F7. */
     val inDefaultPool: Boolean get() = playable == true && dupOf == null && floor == "F7"
 }
 
-/** The loaded layout pool. */
 class LayoutPack internal constructor(
     val version: Int,
     val roomsPackVersion: Int?,
@@ -119,13 +99,9 @@ class LayoutPack internal constructor(
 
     fun layout(id: String): Layout? = byId[id]
 
-    /** The layouts that pass [filter], in id order. */
     fun pool(filter: (Layout) -> Boolean = DEFAULT_FILTER): List<Layout> = layouts.filter(filter)
 
-    /**
-     * The seed's layout: `kotlin.random.Random(seed)` picks an index into the filtered list sorted by id, so the same
-     * seed and the same pack give the same layout (FORMAT-layouts 11.2). Null when the pool is empty.
-     */
+    // Same seed and pack give the same layout.
     fun pick(seed: Long, filter: (Layout) -> Boolean = DEFAULT_FILTER): Layout? {
         val pool = pool(filter)
         if (pool.isEmpty()) return null
@@ -137,17 +113,11 @@ class LayoutPack internal constructor(
         const val FORMAT = "ads-layouts"
         const val SUPPORTED_VERSION = 1
 
-        /** FORMAT-layouts 9: `playable && dupOf == null && floor == "F7"`. */
         val DEFAULT_FILTER: (Layout) -> Boolean = { it.inDefaultPool }
 
-        /**
-         * Loads `layouts.json.gz` from [dir]. Null, with the reason in [report], when it is missing, unreadable or the
-         * wrong format/version. [roomPack]: when given, a different `roomsPackVersion` is a warning, not a failure.
-         * Never throws.
-         */
+        // Never throws: null with the reason in [report]. A different roomsPackVersion is a warning, not a failure.
         fun load(dir: Path, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? = load(PackSource.ofDir(dir), roomPack, report)
 
-        /** [load] from a resolved [PackSource] (the jar's copy or the override folder's). */
         fun load(source: PackSource, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? {
             val path = source.file(FILE)
             if (path == null) { report.error("The layout pool ${FILE} is missing from ${source.missingFrom}."); return null }
@@ -157,7 +127,6 @@ class LayoutPack internal constructor(
             return fromJson(root, roomPack, report)
         }
 
-        /** Builds the pool from a parsed file (tests, tools). */
         fun fromJson(root: JsonObject, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? {
             if (!checkHeader(root, FORMAT, SUPPORTED_VERSION, FILE, report)) return null
             val rv = root.int("roomsPackVersion")

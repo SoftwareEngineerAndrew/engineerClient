@@ -9,11 +9,7 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * The f7 launcher's handle on a running game: $XDG_RUNTIME_DIR/f7-ctl/<pid>.sock, one line in and one line out.
- *  state   running
- *  quit    the game closes the normal way (as Quit Game would)
- */
+// Control socket for the f7 launcher: $XDG_RUNTIME_DIR/f7-ctl/<pid>.sock, one line in ("state" or "quit"), one line out.
 object F7Control {
     fun install() {
         val runtime = System.getenv("XDG_RUNTIME_DIR") ?: return
@@ -36,11 +32,8 @@ object F7Control {
     }
 }
 
-/**
- * dtmap's map image watcher (a non-daemon "DTM-ImageLoader" thread) never ends on its own, so after Quit Game the
- * process lingered until Minecraft's shutdown watchdog killed it (~16 s, and a "Client shutdown from post-main"
- * crash report every time). Interrupting it ends its loop.
- */
+// dtmap's non-daemon DTM-ImageLoader thread never ends, so after Quit Game the process hung until the shutdown
+// watchdog killed it (~16 s, plus a crash report). Interrupting it ends its loop.
 object FastExit {
     fun install() {
         ClientLifecycleEvents.CLIENT_STOPPING.register {

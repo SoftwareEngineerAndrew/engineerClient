@@ -14,12 +14,10 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
 
-/** Your own terminal click and completion sounds in place of Hypixel's ding. */
 object TermSounds {
     private var lastPlayed = 0L
     private var totalClicks = 0
 
-    /** Click sounds replace the terminal's own (the simulator's too). */
     @JvmStatic val replacesClicks get() = Terminals.soundsOn && Terminals.clickSounds
 
     @JvmStatic val silencesClicks get() = replacesClicks || Terminals.mutesClicks

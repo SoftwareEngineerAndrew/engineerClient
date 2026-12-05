@@ -8,14 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Dungeon Recorder: the actions the game starts from your keys (attack, use, held attack, pick
- * block), at HEAD and at RETURN. A start without its return means something cancelled it before it
- * ran (see {@link InputCapture#actHead}). Priority 1 so HEAD runs ahead of other mods' HEAD
- * injections, which may cancel. Whether a cancelled call skips the RETURN callback depends on how
- * the other mixin was applied; check the done flag against the outbound packets.
- * Observe-only and optional (require = 0).
- */
+// Priority 1 so HEAD runs before other mods' HEAD injections, which may cancel: a HEAD without its RETURN means one did.
 @Mixin(value = Minecraft.class, priority = 1)
 public class MinecraftActionTapMixin {
 

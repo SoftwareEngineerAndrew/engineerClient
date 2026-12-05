@@ -63,7 +63,6 @@ object DoorHighlight : Module(
     private var bloodKey = false
     private var bloodOpened = false
 
-    /** The key stand on the ground and which key it is ([WITHER_KEY] or [BLOOD_KEY]). */
     private var keyStand: ArmorStand? = null
     private var keyName: String? = null
     private val keyNames = NameMemo { name -> name.string.takeIf { it == WITHER_KEY || it == BLOOD_KEY } }
@@ -249,7 +248,6 @@ object DoorHighlight : Module(
 
     private fun roomAt(tile: Int): DungeonRoom? = DungeonScan.tiles.getOrNull(tile)?.room
 
-    // The doors out of your room worth showing, worked out again only when the doors, your room or a checkmark change.
     private fun findExits() {
         val here = DungeonUtils.currentRoom
         val graph = DoorGraph.links()
@@ -287,7 +285,6 @@ object DoorHighlight : Module(
         }
     }
 
-    /** A room is worth going through while it, or a room only reachable past it, isn't green. */
     private fun leadsSomewhere(room: DungeonRoom): Boolean {
         if (room.type == RoomType.ENTRANCE) return false
         if (room.checkmark != MapCheckmark.GREEN) return true

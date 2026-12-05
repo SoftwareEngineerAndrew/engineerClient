@@ -296,7 +296,6 @@ object Arrows : Module(
 
     fun hidesOwnArrowsEnabled() = enabled && hideOwnArrows
 
-    /** [arrow] is one the local player shot, still in flight ([inGround] false), within 5 blocks of them. */
     fun hidesOwnArrow(arrow: AbstractArrow, inGround: Boolean): Boolean {
         if (!enabled || !hideOwnArrows || inGround) return false
         val me = mc.player ?: return false

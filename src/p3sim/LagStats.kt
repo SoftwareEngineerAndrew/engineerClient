@@ -1,36 +1,26 @@
 package com.engineerclient.p3sim
 
-/**
- * What the server's ticks actually looked like, recorded from the time of each tick: the evidence that the lag layer makes the
- * freeze-then-burst shape (`/ads dev lag`). Pure: [record] takes the time, so the tests drive it with invented ones.
- *
- * A freeze is a gap between two ticks of at least [FREEZE_MS]; the burst after it is the run of ticks that follow closer together
- * than [BURST_MS] (normal ticks are 50 ms apart, a 2x catch-up 25 ms), within [BURST_WINDOW_MS] of the freeze's end.
- */
+// A freeze is a tick gap of at least FREEZE_MS; its burst is the ticks after closer than BURST_MS (normal 50 ms, 2x catch-up 25 ms).
 class LagStats(private val keep: Int = 100_000) {
     private val times = ArrayList<Long>()
 
-    /** Records that a server tick ran at [nanos] (monotonic). */
     fun record(nanos: Long) { times += nanos; if (times.size > keep) times.subList(0, keep / 10).clear() }
 
     fun clear() = times.clear()
 
     val count: Int get() = times.size
 
-    /** One freeze and the burst that followed it. */
     class Freeze(
         val gapMs: Double, val missedTicks: Double, val burstTicks: Int,
-        /** Ticks the burst ran beyond the normal pace: each burst tick that came `d` ms after the one before counts `1 - d / 50`. */
+        // Each burst tick `d` ms after the one before counts `1 - d / 50`.
         val recoveredTicks: Double,
     )
 
     class Report(
         val ticks: Int, val seconds: Double, val freezes: List<Freeze>,
-        /** Ticks the server should have run in [seconds] at 20 a second, minus the ticks it did: the net loss. */
         val lostTicks: Double,
     )
 
-    /** The last [lastSeconds] seconds (all of it when 0), or null with fewer than two ticks. */
     fun report(lastSeconds: Double = 0.0): Report? {
         if (times.size < 2) return null
         val end = times.last()

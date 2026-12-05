@@ -37,14 +37,8 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style as TextStyle
 
-/**
- * ADM's Mob Highlight, as the only mob highlight: it lives in ADM's Highlight module, saved with it. Each kind
- * in its own colour, filled, outlined or both: starred mobs, tanks, minibosses, Fels, Shadow Assassins, secret
- * bats and boss withers. A mob is found from its name tag: by entity id (the mob is spawned just before its tag, one
- * id less, three for a Withermancer), checked to stand under the tag, else the only mob under it. Boxes are depth tested,
- * so only what you can see is drawn.
- * Shadow Assassins have no tag: they are the fake players holding "Silent Death" in leather boots.
- */
+// A mob is found from its name tag by entity id (spawned just before its tag: one id less, three for a Withermancer),
+// checked to stand under the tag, else the only mob under it. Shadow Assassins have no tag: fake players holding "Silent Death".
 object HighlightLook {
 
     private enum class Style { OUTLINE, FILLED, BOTH }
@@ -90,13 +84,13 @@ object HighlightLook {
 
     private val found = HashMap<Int, Pair<Entity, Kind>>()
     private val claimedTags = it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Kind>()
-    /** Each found mob's tag: a mob that unloads frees its tag, so the pair is matched again when they load back in. */
+    // A mob that unloads frees its tag, so the pair is matched again when they load back in.
     private val tagOf = HashMap<Int, Int>()
     private val pending = HashMap<Int, Pair<ArmorStand, Kind>>()
     // Tags the rescan just found no mob for: nothing moves before match() runs, so it would find none either.
     private val missed = IntOpenHashSet()
     private var rescanning = false
-    /** Mobs boxed from their spawn spot alone, with the tick they were: dropped when no starred tag claims them in time. */
+    // Boxed from their spawn spot alone; dropped when no starred tag claims them in time.
     private val seeded = it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap()
     private var ticks = 0
     private const val SEED_TICKS = 100
@@ -129,7 +123,6 @@ object HighlightLook {
         return box
     }
 
-    /** Decoys are fake players like the starred ones: "Decoy #id". */
     private fun isDecoy(p: Player) = p.name.string.startsWith("Decoy #")
 
     private fun under(tag: Entity, m: Entity?): Boolean =
@@ -145,7 +138,6 @@ object HighlightLook {
 
     private fun unclaimed(e: Entity) = e.id !in found || seeded.containsKey(e.id)
 
-    /** A mob just spawned on a known starred spot: boxed now, before its tag. */
     private fun seed(e: Entity) {
         if (e !is LivingEntity || e is ArmorStand || e.id in found || !DungeonUtils.inClear) return
         if (e is Player && (e.uuid.version() != 2 || isDecoy(e))) return
@@ -162,7 +154,6 @@ object HighlightLook {
 
     private fun active(): Boolean = Highlight.enabled && mobHighlight.value && DungeonUtils.inDungeons
 
-    /** One entity, when it comes in or its name, health or gear changes: starred tags wait in [pending] for their mob. */
     private fun consider(e: Entity) {
         if (e.id in found) return
         when (e) {
@@ -196,7 +187,7 @@ object HighlightLook {
         }
     }
 
-    /** A mob that unloaded (not one that died: its tag still floats there a moment) gives its tag back. */
+    // Not one that died: its tag still floats there a moment.
     private fun unclaim(id: Int, mob: Entity) {
         val tag = tagOf.remove(id) ?: return
         if (mob is LivingEntity && mob.isDeadOrDying) return
@@ -228,7 +219,7 @@ object HighlightLook {
         found.entries.removeIf { (id, v) -> (!v.first.isAlive || v.first.isRemoved).also { if (it) { unclaim(id, v.first); seeded.remove(id) } } }
     }
 
-    /** Adds the settings to ADM's Highlight; before SplitsLook.install, which re-reads ADM's config. */
+    // Before SplitsLook.install, which re-reads ADM's config.
     fun install() {
         val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, tags, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
         for (s in all) Highlight.registerSetting(s)

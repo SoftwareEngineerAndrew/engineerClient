@@ -11,7 +11,7 @@ data class RunFacts(
     val reachedBoss: Boolean, val players: Int, val wholeRun: Boolean,
 )
 
-/** Hypixel's score, as the run would have it at the boss door with every bonus taken; skipped puzzles and trap cost nothing. */
+// Scored as at the boss door with every bonus taken; skipped puzzles and trap cost nothing.
 object ClearRules {
     private fun hasMimic(f: RunFacts) = f.floor in 6..7
 

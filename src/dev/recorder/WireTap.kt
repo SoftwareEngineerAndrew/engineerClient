@@ -30,32 +30,13 @@ import net.minecraft.network.protocol.login.ClientboundHelloPacket
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket
 import net.minecraft.network.protocol.login.ServerboundKeyPacket
 
-/**
- * The game connection as the wire sees it: which connection is the game's, what protocol phase it
- * is in, the raw bytes of every frame both ways, and the session lifecycle that follows from it.
- *
- * Everything here runs on the connection's netty thread (the decoder, encoder and Connection's own
- * channelRead0 all fire on it, one after another), so it only copies bytes and pushes onto queues.
- *
- * Which connection: the first one to reach LOGIN is the game's, until another one does. The
- * server-list pinger never leaves STATUS, and the integrated server's own channels are told apart
- * by flow (it decodes serverbound and encodes clientbound packets), so neither is recorded.
- *
- * Between worlds (a new connection's login and configuration, or a reconfiguration) no session
- * exists yet, so lines and frames go to [cache] and are replayed into the session the next
- * ClientboundLoginPacket opens: the registries, tags, resource packs and known packs the world is
- * built from are part of the recording.
- *
- * Raw frames: the decoder hook ([decodeFrame]) copies each inbound frame (after decryption and
- * decompression, so it is `[packet id varint][payload]`) into a per-thread list that the next
- * [tap] drains; a bundle's delimiters and sub-packets all arrive before the one channelRead0 that
- * carries the bundle, so they land on the bundle's line. The encoder hook ([encodedFrame]) copies
- * each outbound frame as it is written and says so in a `wire_out` line: proof the packet left,
- * where the `out` line (from Odin's send event) is only what was attempted.
- */
+// All of this runs on the connection's netty thread, so it only copies bytes and pushes onto queues.
+// The first connection to reach LOGIN is the game's: the server-list pinger never leaves STATUS.
+// Between worlds there's no session yet, so lines go to [cache] and are replayed into the next one.
+// A bundle's frames all decode before its one channelRead0, so they land on the bundle's line.
 object WireTap {
 
-    /** The raw sidecar's phase byte. Fixed here rather than enum ordinals, so ids never move with the game. */
+    // Fixed values rather than enum ordinals, so ids never move with the game.
     fun phaseId(p: ConnectionProtocol): Int = when (p) {
         ConnectionProtocol.HANDSHAKING -> 0
         ConnectionProtocol.STATUS -> 1
@@ -66,31 +47,27 @@ object WireTap {
 
     fun phaseName(p: ConnectionProtocol): String = p.name.lowercase()
 
-    /** The game's connection, learned at its first LOGIN (or CONFIGURATION, or from the client when recording starts mid-world). */
     @Volatile var gameConn: Connection? = null
         private set
 
-    /** After a login or reconfiguration started and before the world's login packet: lines go to [cache]. */
     @Volatile private var betweenWorlds = false
 
-    /** The server kicked the client (a disconnect packet arrived): the next disconnect is the server's. */
     @Volatile private var kicked = false
-    /** An exception closed the connection: the next disconnect is an error's. */
     @Volatile private var errored = false
-    /** One disconnect line per connection (Connection.disconnect may run more than once). */
+    // Connection.disconnect may run more than once.
     @Volatile private var disconnectWritten: Connection? = null
 
-    /** Lines and frames held while no session exists, replayed into the next one (64 MB, oldest first out). */
+    // 64 MB, oldest first out.
     val cache = ConfigCache(64L shl 20)
 
     private class Frame(val seq: Long, val phase: Int, val bytes: ByteArray)
     private val pending = ThreadLocal.withInitial { ArrayList<Frame>(4) }
 
-    /** The handshake frame goes out before the connection is known to be the game's; held until it is. */
+    // The handshake goes out before the connection is known to be the game's.
     private class Handshake(val conn: Connection, val seq: Long, val ms: Long, val bytes: ByteArray)
     @Volatile private var handshake: Handshake? = null
 
-    /** The decoder and encoder only see a ChannelHandlerContext; the Connection is a handler in the same pipeline. */
+    // The codec hooks only see a ChannelHandlerContext; the Connection is a handler in the same pipeline.
     private class CtxConn(val ctx: ChannelHandlerContext, val conn: Connection?)
     @Volatile private var lastCtx: CtxConn? = null
 
@@ -101,15 +78,8 @@ object WireTap {
         return c
     }
 
-    /** The phase the game connection is in now ("play" when unknown), for `out` lines. */
     fun phase(): String = gameConn?.packetListener?.protocol()?.let(::phaseName) ?: "play"
 
-    // ------------------------------------------------------------------ which connection
-
-    /**
-     * Learns the game connection. A connection entering LOGIN is a new game connection: whatever was
-     * being recorded ends, and the cache starts over for the new connection's login.
-     */
     private fun adopt(conn: Connection, proto: ConnectionProtocol) {
         if (conn === gameConn) return
         if (proto == ConnectionProtocol.LOGIN) {
@@ -129,18 +99,13 @@ object WireTap {
         }
     }
 
-    /** The client's current game connection, adopted when recording starts on the game thread (enabled mid-world). */
     fun adoptCurrent() {
         val c = DevgineerClient.mc.connection?.connection ?: return
         if (gameConn !== c) { gameConn = c; kicked = false; errored = false }
     }
 
-    /** Frames on [conn] are worth copying: it is the game's, and a session or the cache will take them. */
     private fun recording(conn: Connection?): Boolean = conn != null && conn === gameConn && (Rec.active || betweenWorlds)
 
-    // ------------------------------------------------------------------ inbound
-
-    /** PacketDecoderTapMixin, at decode HEAD: copies the frame about to be decoded. Never keeps the buffer. */
     fun decodeFrame(ctx: ChannelHandlerContext, info: ProtocolInfo<*>, buf: ByteBuf) {
         if (!DungeonRecorder.rawOn()) return
         if (info.flow() != PacketFlow.CLIENTBOUND) return
@@ -152,16 +117,11 @@ object WireTap {
         pending.get().add(Frame(Rec.nextSeq(), phaseId(proto), ByteBufUtil.getBytes(buf, buf.readerIndex(), buf.readableBytes())))
     }
 
-    /** Drops frames held for a channelRead0 that will not be recorded (module off). Cheap. */
     fun clearPending() {
         val l = pending.get()
         if (l.isNotEmpty()) l.clear()
     }
 
-    /**
-     * Every packet the game connection receives, from ConnectionTapMixin on the netty thread, ahead of
-     * every mod that could cancel it: the lifecycle it implies, then its raw frames and its line.
-     */
     fun tap(conn: Connection, packet: Packet<*>) {
         val held = pending.get()
         val frames: List<Frame> = if (held.isEmpty()) emptyList() else ArrayList(held).also { held.clear() }
@@ -189,8 +149,7 @@ object WireTap {
                     packet.hardcore(), packet.enforcesSecureChat(), null)
             }
             is ClientboundRespawnPacket -> {
-                // A server switch (or an end-portal trip): the same recording carries on; one that
-                // was dropped (an unwanted lobby) starts again here, so the new world's packets are kept.
+                // A server switch keeps the same recording; a dropped one (unwanted lobby) starts again here.
                 RecorderLifecycle.onRespawn()
                 if (Rec.session == null) RecorderLifecycle.beginWorld("respawn", conn.packetListener, PacketDecode.selfId)
                 if (Rec.active) {
@@ -223,10 +182,7 @@ object WireTap {
         }
     }
 
-    /**
-     * `world`: the dimension the server put the player in, from the login or respawn packet alone (the client
-     * has not built the level yet, so nothing is read from it).
-     */
+    // The client hasn't built the level yet, so this reads only the packet.
     private fun world(via: String, selfId: Int, spawn: CommonPlayerSpawnInfo, chunkRadius: Int?, simDist: Int?,
                       hardcore: Boolean?, secureChat: Boolean?, dataToKeep: Byte?) {
         val sb = StringBuilder(256)
@@ -250,15 +206,8 @@ object WireTap {
         Rec.emit("world", sb.toString())
     }
 
-    // ------------------------------------------------------------------ outbound
-
-    /** PacketEncoderTapMixin, at encode HEAD: whether to remember where this frame starts. */
     fun wantOut(): Boolean = DungeonRecorder.enabled
 
-    /**
-     * PacketEncoderTapMixin, at encode RETURN: [out] holds the frame from [start] (packet id and
-     * payload, before compression and encryption).
-     */
     fun encodedFrame(ctx: ChannelHandlerContext, info: ProtocolInfo<*>, packet: Packet<*>, out: ByteBuf, start: Int) {
         if (!DungeonRecorder.enabled) return
         if (info.flow() != PacketFlow.SERVERBOUND) return
@@ -269,7 +218,7 @@ object WireTap {
         if (len < 0) return
         val rawOn = DungeonRecorder.rawOn()
         if (proto == ConnectionProtocol.HANDSHAKING) {
-            // Every connection says hello first, the pinger's too; kept until one turns out to be the game's.
+            // Every connection says hello first, the pinger's too.
             if (rawOn) handshake = Handshake(conn, Rec.nextSeq(), System.currentTimeMillis(), ByteBufUtil.getBytes(out, start, len))
             return
         }
@@ -301,9 +250,7 @@ object WireTap {
         }
     }
 
-    // ------------------------------------------------------------------ disconnects
-
-    /** ConnectionEndTapMixin, at Connection.disconnect HEAD (every disconnect path ends there). */
+    // Every disconnect path ends here.
     fun disconnected(conn: Connection, details: DisconnectionDetails) {
         if (!DungeonRecorder.enabled || conn !== gameConn || disconnectWritten === conn) return
         disconnectWritten = conn
@@ -318,7 +265,6 @@ object WireTap {
         line("disconnect", sb.toString())
     }
 
-    /** ConnectionEndTapMixin, at Connection.exceptionCaught HEAD: what broke the connection (it disconnects next). */
     fun connectionError(conn: Connection, error: Throwable) {
         if (!DungeonRecorder.enabled || conn !== gameConn) return
         errored = true
@@ -326,9 +272,6 @@ object WireTap {
         line("conn_error", "\"error\":${RecorderFiles.q(error.toString())},\"stack\":${RecorderFiles.q(error.stackTraceToString())}")
     }
 
-    // ------------------------------------------------------------------ lines
-
-    /** A line into the session, or into the cache between worlds (else nowhere: nothing is being recorded). */
     private fun line(kind: String, body: String) {
         if (Rec.active) Rec.emit(kind, body)
         else if (betweenWorlds) cacheLine(kind, kind, body)
@@ -338,7 +281,6 @@ object WireTap {
         cache.add(ConfigCache.Line(Rec.nextSeq(), Rec.tick, Rec.serverTicks, System.currentTimeMillis(), System.nanoTime(), kind, type, body))
     }
 
-    /** Called when a session opens: everything held since the login started goes in first, with its original seq and time. */
     fun replay(s: RecorderSession) {
         val taken = cache.take()
         for (e in taken.entries) when (e) {
@@ -349,12 +291,10 @@ object WireTap {
         taken.dropped?.let { d -> Rec.emit("gap", d.json()) }
     }
 
-    /** Every serverbound packet that carries text the player typed. */
     val TYPED_TEXT_PACKETS: Set<Class<*>> = setOf(
         ServerboundChatPacket::class.java, ServerboundChatCommandPacket::class.java, ServerboundChatCommandSignedPacket::class.java,
         ServerboundCommandSuggestionPacket::class.java, ServerboundSignUpdatePacket::class.java, ServerboundRenameItemPacket::class.java,
         ServerboundEditBookPacket::class.java,
-        // Creative-mode text fields: typed too.
         net.minecraft.network.protocol.game.ServerboundSetCommandBlockPacket::class.java,
         net.minecraft.network.protocol.game.ServerboundSetCommandMinecartPacket::class.java,
         net.minecraft.network.protocol.game.ServerboundSetStructureBlockPacket::class.java,
@@ -362,11 +302,6 @@ object WireTap {
         net.minecraft.network.protocol.game.ServerboundSetTestBlockPacket::class.java,
     )
 
-    /**
-     * Why [p]'s text is left out, or null when it carries none or may be written: "typed_chat"
-     * (Typed Chat off) or "private" (a private message, Hide Private Chats on). The packet line, the
-     * raw frame and the config cache all follow it.
-     */
     fun typedReason(p: Packet<*>): String? {
         if (p.javaClass !in TYPED_TEXT_PACKETS) return null
         if (!Rec.typedChat) return "typed_chat"
@@ -380,11 +315,7 @@ object WireTap {
         return if (private) "private" else null
     }
 
-    /**
-     * The "f" of an outbound packet whose text is left out ([typedReason]), or null to write it in
-     * full. A command keeps its name (which command was run is not private), a chat message its
-     * length and signing data, a sign its line lengths, an anvil name its length, a book its page count.
-     */
+    // Which command was run is not private, so a command keeps its name; other text keeps only its length.
     fun typedRedaction(p: Packet<*>): String? {
         val why = typedReason(p) ?: return null
         val sb = StringBuilder(128)
@@ -412,10 +343,6 @@ object WireTap {
         return sb.toString()
     }
 
-    /**
-     * A command with Typed Chat off: `{"command":root,"args":"<redacted>"}`. Which command was run is
-     * not private; what followed it may be. args is null for a command typed without any.
-     */
     fun redactedCommand(command: String): String {
         val c = command.trim()
         val root = c.substringBefore(' ')
@@ -423,23 +350,17 @@ object WireTap {
         return "{\"command\":${RecorderFiles.q(root)},\"args\":$args}"
     }
 
-    /** The module was turned off: nothing held is wanted any more. */
     fun reset() {
         cache.clear()
         handshake = null
     }
 }
 
-/**
- * Lines and raw frames held while no session exists (a login or reconfiguration in progress),
- * bounded by an estimate of the bytes held. Past [capBytes] the oldest go first, counted, and the
- * replay says what is missing in a `gap` line. Thread-safe.
- */
+// Past capBytes the oldest go first and the replay notes the loss in a `gap` line. Thread-safe.
 class ConfigCache(private val capBytes: Long) {
 
     sealed class Entry(val seq: Long, val ms: Long, val type: String) { abstract val cost: Long }
 
-    /** A finished line body (members after the envelope); the envelope is rebuilt on replay from these values. */
     class Line(seq: Long, val t: Int, val n: Int, ms: Long, val nanoTime: Long, val kind: String, type: String, val body: String) : Entry(seq, ms, type) {
         override val cost: Long get() = 96L + 2L * body.length
     }
@@ -483,7 +404,6 @@ class ConfigCache(private val capBytes: Long) {
         resetDropped()
     }
 
-    /** Everything held, oldest first, and what was dropped; the cache is empty afterwards. */
     @Synchronized fun take(): Taken {
         val d = if (dLines > 0) Dropped(dSeqA, dSeqB, dLines, dMsA, dMsB, LinkedHashMap(dTypes)) else null
         val out = entries.toList()

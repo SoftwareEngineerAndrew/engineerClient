@@ -7,12 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: the end of one drain of the game thread's packet queue (Minecraft.runTick calls
- * processQueuedPackets once a frame, before the tick), so {@link PacketFate} writes one `applied`
- * line per drain, its time taken right as the packets took effect. Optional (require = 0): without
- * it the batch is written at the next tick end instead.
- */
+// processQueuedPackets runs once a frame before the tick, so one `applied` line goes out per drain.
+// Without this mixin the batch is written at the next tick end.
 @Mixin(PacketProcessor.class)
 public class PacketProcessorDrainMixin {
 

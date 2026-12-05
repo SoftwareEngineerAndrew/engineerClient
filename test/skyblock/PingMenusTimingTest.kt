@@ -10,7 +10,6 @@ class PingMenusTimingTest {
 
     @Test
     fun defaultModeFirstClickWaitsForRealGuiAndEnforces50msMinimum() {
-        // Real server GUI hasn't arrived yet: MUST block regardless of 50ms elapsing.
         assertEquals(
             Long.MAX_VALUE,
             PingMenus.computeFirstClickDispatchAt(
@@ -20,7 +19,6 @@ class PingMenusTimingTest {
             ),
         )
 
-        // High ping (150ms) -> waits until server GUI arrives at 1150L.
         assertEquals(
             1150L,
             PingMenus.computeFirstClickDispatchAt(
@@ -30,7 +28,6 @@ class PingMenusTimingTest {
             ),
         )
 
-        // Low ping (30ms) -> holds until 50ms after menu open request (1050L).
         assertEquals(
             1050L,
             PingMenus.computeFirstClickDispatchAt(
@@ -43,7 +40,6 @@ class PingMenusTimingTest {
 
     @Test
     fun defaultModeSubsequentClicksWaitForServerResponseAnd100msMinimum() {
-        // Awaiting server response to previous click -> MUST block.
         assertEquals(
             Long.MAX_VALUE,
             PingMenus.computeNextClickDispatchAt(
@@ -53,7 +49,6 @@ class PingMenusTimingTest {
             ),
         )
 
-        // Slow server response (+140ms) -> waits for server response (2140L > 2100L).
         assertEquals(
             2140L,
             PingMenus.computeNextClickDispatchAt(
@@ -63,7 +58,6 @@ class PingMenusTimingTest {
             ),
         )
 
-        // Fast server response (+40ms) -> holds until 100ms after previous click (2100L).
         assertEquals(
             2100L,
             PingMenus.computeNextClickDispatchAt(
@@ -76,7 +70,6 @@ class PingMenusTimingTest {
 
     @Test
     fun warningModePreSendsOn50msAnd100msScheduleWithoutWaitingForLoad() {
-        // First click fires at +50ms even before server GUI arrives.
         assertEquals(
             1050L,
             PingMenus.computeFirstClickDispatchAt(
@@ -86,7 +79,6 @@ class PingMenusTimingTest {
             ),
         )
 
-        // Subsequent clicks fire at +100ms even before server click response arrives.
         assertEquals(
             2100L,
             PingMenus.computeNextClickDispatchAt(
@@ -124,25 +116,21 @@ class PingMenusTimingTest {
 
     @Test
     fun closeActionDropsQueueByDefaultAndHoldsOnlyWhenQueueCloseEnabled() {
-        // Default (queueClose = false): always close immediately and drop remaining queued clicks.
         assertEquals(
             PingMenus.CloseAction.CLOSE_NOW_DROP_QUEUE,
             PingMenus.decideCloseAction(queueCloseEnabled = false, hasQueuedClicks = true, alreadyHoldingClose = false),
         )
 
-        // With queueClose = true and queued clicks waiting: hold open until drained.
         assertEquals(
             PingMenus.CloseAction.HOLD_OPEN_UNTIL_DRAINED,
             PingMenus.decideCloseAction(queueCloseEnabled = true, hasQueuedClicks = true, alreadyHoldingClose = false),
         )
 
-        // Second Esc/Close while already holding close: force-abort immediately.
         assertEquals(
             PingMenus.CloseAction.CLOSE_NOW_DROP_QUEUE,
             PingMenus.decideCloseAction(queueCloseEnabled = true, hasQueuedClicks = true, alreadyHoldingClose = true),
         )
 
-        // No queued clicks: always close immediately.
         assertEquals(
             PingMenus.CloseAction.CLOSE_NOW_DROP_QUEUE,
             PingMenus.decideCloseAction(queueCloseEnabled = true, hasQueuedClicks = false, alreadyHoldingClose = false),
@@ -244,7 +232,6 @@ class PingMenusTimingTest {
 
     @Test
     fun emptyInitialLoadIsHiddenUntilContentArrives() {
-        // Uncached first open waiting for items: hide empty chest render.
         assertTrue(
             PingMenus.shouldHideInitialEmptyScreen(
                 awaitingOpen = false,
@@ -255,7 +242,6 @@ class PingMenusTimingTest {
                 screenContainerId = 12,
             ),
         )
-        // Once items arrive, show immediately.
         assertFalse(
             PingMenus.shouldHideInitialEmptyScreen(
                 awaitingOpen = false,
@@ -266,7 +252,6 @@ class PingMenusTimingTest {
                 screenContainerId = 12,
             ),
         )
-        // Stale display (previous populated menu) stays visible while realId loads in background.
         assertFalse(
             PingMenus.shouldHideInitialEmptyScreen(
                 awaitingOpen = false,

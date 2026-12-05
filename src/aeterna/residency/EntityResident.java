@@ -24,10 +24,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Unified per-entity state machine replacing fragmented extraction/submit/vertex caches.
- * Tracks culling bounds, hologram-only text state, legacy fallback state, and GPU region residency.
- */
 public final class EntityResident implements ResidentEntry {
    public enum Mode {
       DYNAMIC,
@@ -102,10 +98,6 @@ public final class EntityResident implements ResidentEntry {
       this.sectionKey = SectionPos.asLong(entity.blockPosition());
    }
 
-   /**
-    * Drops GPU region membership immediately (retiring buffers safely behind fences on rebuild)
-    * while returning the entity to {@link Mode#DYNAMIC} with zero frame delay.
-    */
    public void invalidateGeometry() {
       if (this.cell != null) {
          GpuRegionBatchManager.unregisterResident(this, this.cell);
@@ -146,8 +138,7 @@ public final class EntityResident implements ResidentEntry {
    }
 
    public void onNameDataChanged() {
-      // Intentionally do NOT reset CacheHolder.aeterna$starredKnown(): in Hypixel Skyblock a mob's
-      // starred (✯) status is immutable for its lifetime; name updates are HP/status changes only.
+      // starredKnown stays: on Hypixel a mob's star never changes, name updates are only HP/status.
       this.dirtyName = true;
       if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) {
          this.legacyEntry = null;

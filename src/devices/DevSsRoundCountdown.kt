@@ -26,7 +26,6 @@ import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import kotlin.math.min
 
-/** Over the first button of Simon Says rounds 2-4: the time until the buttons show for you. Clicks Early holds clicks made before then. */
 object DevSsRoundCountdown {
     private const val TICK_NS = 50_000_000L
     private const val GO_NS = 1_000_000_000L
@@ -40,12 +39,9 @@ object DevSsRoundCountdown {
     private var lamps = 0
     private var expected = 0
     private var firstLamp: BlockPos? = null
-    /** When the buttons show for you; 0 for no countdown. */
     @Volatile private var shownAt = 0L
-    /** When a click sent lands the tick after they're back. */
     @Volatile private var clickAt = 0L
     @Volatile private var button: BlockPos? = null
-    /** The show took the buttons away and they haven't come back yet. */
     private var buttonsGone = false
 
     fun install() {
@@ -103,10 +99,7 @@ object DevSsRoundCountdown {
         update()
     }
 
-    /**
-     * The buttons come back 18 after the last lamp and show as that tick's ping arrives. A click has to land the tick after
-     * (sent a round trip before the next tick's ping), and the lowest ping is taken so it is never early.
-     */
+    // The buttons come back 18 ticks after the last lamp; a click must land the tick after, so the lowest ping is taken to never be early.
     private fun update() {
         if (!buttonsGone && showStart >= 0) return
         if (showStart < 0) { shownAt = 0L; clickAt = 0L; return }
@@ -140,10 +133,7 @@ object DevSsRoundCountdown {
 
     @Synchronized private fun waiting() = buttonsGone && showStart >= 0
 
-    /**
-     * When tick [at]'s ping should arrive. Ticks run at their measured length, never faster than 50 ms, from the newest few:
-     * an old tick projected at 50 ms runs early whenever the server is behind.
-     */
+    // Ticks run at their measured length, never under 50 ms: an old tick projected at 50 ms runs early when the server is behind.
     private fun tickArrival(at: Long): Long? {
         val (newest, newestNs) = arrivals.lastOrNull() ?: return null
         val (oldest, oldestNs) = arrivals.first()

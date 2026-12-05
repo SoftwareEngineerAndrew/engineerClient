@@ -9,14 +9,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: where a block change came from. Every change the client applies reaches
- * LevelChunk.setBlockState (Odin's BlockUpdateEvent, which the recorder writes as `blk`); the ones
- * made between HEAD and RETURN of these two methods are the server's: a block or section update
- * ("server") or the server settling blocks you predicted ("ack"). Anything else is the client's own.
- *
- * Optional (require = 0): if a target ever moves, the recorder only loses the source label.
- */
+// Changes applied between HEAD and RETURN of these methods are the server's (an update, or an ack of
+// predicted blocks); anything else is the client's own. require = 0: a moved target only loses the label.
 @Mixin(ClientLevel.class)
 public class BlockChangeSourceMixin {
 

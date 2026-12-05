@@ -42,7 +42,6 @@ object SlotBinds : Module(
 
     private const val NO_SLOT = -1
 
-    // First slot of a bind being made, waiting for the second key press.
     private var pending = NO_SLOT
 
     // Set from mouse press to release, so only the click under the cursor can swap.
@@ -59,7 +58,7 @@ object SlotBinds : Module(
     private var migrated: Map<Int, Int>? = null
 
     private fun migrate(map: MutableMap<Int, Int>) {
-        // Binds used to be stored in the order they were made; turn those that start on the hotbar around.
+        // Old configs stored binds in creation order; flip those that start on the hotbar.
         val flip = map.entries.filter { isHotbar(it.key) && !isHotbar(it.value) && it.value !in map }
         if (flip.isEmpty()) return
         for ((hotbar, slot) in flip) {

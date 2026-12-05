@@ -7,14 +7,6 @@ import com.adm.features.ModuleManager
 class PersonalBest(private val module: Module, name: String) {
 
     private val mapSetting = module.registerSetting(MapSetting(name, mutableMapOf<String, Float>()))
-    /**
-     * Updates the personal best for a specific puzzle
-     * 
-     * @param name The name of the puzzle
-     * @param time The new time achieved
-     * @param unit The unit of measurement for display
-     * @param message The message prefix to display
-     */
     fun time(name: String, time: Float, unit: String = "s§7!", message: String, sendMessage: Boolean = true) {
         val oldPB = mapSetting.value[name] ?: 9999f
 

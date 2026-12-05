@@ -19,7 +19,6 @@ import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
 import java.util.Optional
 
-/** Secrets' counter: the room's found/total as a HUD, red to yellow to green, in place of the action bar's. */
 object SecretCounter {
     private val dropdown = DropdownSetting("Counter", desc = "The room's secret count as a HUD.")
     private val show = BooleanSetting("Show Counter", true, desc = "The room's secrets found and total; the action bar's count goes while it's on.").withDependency { dropdown.value }
@@ -66,7 +65,6 @@ object SecretCounter {
         return without(c, SECRETS)
     }
 
-    /** [c] with the text [cut] matches taken out, each remaining piece keeping its style. */
     private fun without(c: Component, cut: Regex): Component {
         val parts = ArrayList<Pair<Style, String>>()
         c.visit({ style, text -> parts += style to text; Optional.empty<Unit>() }, Style.EMPTY)

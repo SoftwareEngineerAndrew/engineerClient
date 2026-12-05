@@ -7,13 +7,6 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
-/**
- * 3D portal-frustum BFS over the dungeon's 6x6 tile grid. Pure and allocation-free on the hot path.
- *
- * Starting from ALL tiles of the camera's current room(s), keeps the entire current room unconditionally
- * and traverses OPEN_DOOR / UNKNOWN / broken-wall edges, clipping a 2D NDC screen rect through each
- * doorway's padded 3D bounding box.
- */
 object PortalRule {
     const val ROOF_Y = 105.0
     const val MAX_STEPS = 5
@@ -27,7 +20,6 @@ object PortalRule {
     private val DX = intArrayOf(1, -1, 0, 0)
     private val DZ = intArrayOf(0, 0, 1, -1)
 
-    /** Reusable scratch buffers for zero-allocation per-frame portal solving on the render thread. */
     class Solver {
         private val rx0 = FloatArray(DungeonFrame.TILE_COUNT)
         private val ry0 = FloatArray(DungeonFrame.TILE_COUNT)

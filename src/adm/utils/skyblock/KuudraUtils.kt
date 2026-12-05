@@ -21,7 +21,6 @@ object KuudraUtils {
 
     inline val inKuudra get() = LocationUtils.isCurrentArea(Island.Kuudra)
 
-    /** Player name to the time their Fresh Tools started; entries stay for the whole run. */
     val freshers = LinkedHashMap<String, Long>()
     val giantZombies = ArrayList<Giant>()
     val buildingPiles = ArrayList<ArmorStand>()

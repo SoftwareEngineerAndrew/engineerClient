@@ -33,7 +33,6 @@ internal fun miniHealth(tag: String): Double? {
 
 internal enum class Damage { HIT, FIRE, VENOM }
 
-/** A floating damage number with its § codes: fire is gold, Venomous dark green. */
 internal fun damageNumber(text: String): Pair<Damage, Double>? {
     val amount = NUMBER.matchEntire(text.noControlCodes)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return null
     val kind = when {
@@ -44,10 +43,7 @@ internal fun damageNumber(text: String): Pair<Damage, Double>? {
     return kind to amount
 }
 
-/**
- * What fire and Venomous will still do to one miniboss. Both tick every second: fire for 4 s at what its first number
- * said, Venomous for 5 s at a number that only comes up to a second after the beam.
- */
+// Both tick every second: fire for 4 s at its first number, Venomous for 5 s at a number that shows up to a second after the beam.
 internal class Burn {
     private var beamAt = 0
     private var fire = 0.0
@@ -79,12 +75,12 @@ internal class Burn {
         const val FIRE_TICKS = 80
         const val VENOM_TICKS = 100
         const val FIRE_PER_LEVEL = 0.03
-        /** The least a beam added to a Venomous number in recorded F7 runs, until the real one shows. */
+        // The least a beam added to a Venomous number in recorded F7 runs.
         const val VENOM_PER_BEAM = 0.06
     }
 }
 
-/** The health a beam left: the tag's own once it has changed, which can be a tick or two after the damage shows. */
+// The tag's health can change a tick or two after the damage shows.
 internal fun healthAfter(before: Double, tag: Double, dealt: Double) = if (tag != before) tag else before - dealt
 
 object MiniWarning : Module(
@@ -96,10 +92,8 @@ object MiniWarning : Module(
     private val title by BooleanSetting("Title", true, desc = "A title telling you to beam it again.")
     private val sound = SoundOption(this, "block.note_block.pling", 1.5f)
 
-    /** Longest a beam takes to show its damage. */
     private const val BEAM_TICKS = 15
     private const val WATCH_TICKS = 100
-    /** Clicks that aren't a beam hit for less. */
     private const val LEAST_BEAM = 100_000.0
 
     private class Watch(val tag: ArmorStand, var health: Double) {
@@ -184,7 +178,6 @@ object MiniWarning : Module(
     private fun near(number: ArmorStand, tag: ArmorStand) =
         abs(number.x - tag.x) < 2.0 && abs(number.z - tag.z) < 2.0 && number.y - tag.y in -3.5..1.5
 
-    /** Judges a beam on the tick it hits. True once there's nothing more to watch. */
     private fun done(watch: Watch): Boolean {
         val tag = watch.tag
         val health = tag.customName?.let { healths[tag, it] } ?: return true

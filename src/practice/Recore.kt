@@ -17,14 +17,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.Entity
 
-/**
- * F7/M7 core leap (was Term Info's Core Leap, then Sub Splits'). Paste Last In Core is set here and sent by
- * DungeonSplits, whose Goldor tracking times everyone into the core (it runs for this with Sub Splits off). Core Leap Highlight: once S3 is done, the side of the screen where the first teammate
- * inside the core will be in ADM's Leap Menu, in gold, so you're already flicking there when you open the menu.
- * Highlight All Players In Core: every teammate who got to the core before you, each in their own part of the
- * screen. Behind terminals too: only ever drawn as part of the HUD, which every screen draws over, so it never
- * covers or recolours a slot.
- */
+// DungeonSplits' Goldor tracking times everyone into the core and runs for this even with Sub Splits off.
+// Drawn only as part of the HUD, which every screen draws over, so it shows behind terminals without covering a slot.
 object Recore : Module(
     name = "Recore",
     category = Category.custom("Engineer Client", 860, 10),
@@ -39,27 +33,21 @@ object Recore : Module(
         Color(255, 170, 0, 121 / 255f))
     private val hideInCore by BooleanSetting("Hide When In Core", true, desc = "Off for the rest of the run once you've been in the core yourself (after S3), even if you step back out.").withDependency { look.open }
 
-    /** S3 done: watching for teammates in the core, until Necron or a new world. */
     @Volatile private var coreWatch = false
-    /** You've been in the core since watching started: it stays off until the next run. */
     private var selfBeenInCore = false
 
-    /**
-     * The P3 sim starting at section [section] (2-4: the earlier ones done, no Goldor line; 5 the core):
-     * counts from that section, as if this had seen the run so far.
-     */
+    // 2-4: the earlier sections done, no Goldor line; 5: the core.
     @JvmStatic
     fun simStart(section: Int) {
         reset()
         coreWatch = section == 4 || section == 5
     }
 
-    /** Teammates inside the core box, by name, with when they were first seen there (ms). */
     private val inCoreSince = LinkedHashMap<String, Long>()
 
     private fun inCore(p: Entity) = F7Boss.inCore(p.x, p.y, p.z)
 
-    /** Your own P3 sim in S4 (straight off the sim, as Term Info has it: a restart or later start has no chat). */
+    // Straight off the sim: a restart or later start has no chat.
     private fun simS4(): Boolean {
         if (!com.engineerclient.p3sim.P3Sim.localSim) return false
         return (com.engineerclient.p3sim.Fight.phase as? com.engineerclient.p3sim.GoldorPhase)?.section == 4
@@ -67,7 +55,6 @@ object Recore : Module(
 
     private fun watchingCore() = coreWatch || simS4()
 
-    /** Keeps [inCoreSince] up to date: teammates in the core box, by when they were first seen there. */
     private fun trackCore() {
         if (!coreLeap || !watchingCore()) { inCoreSince.clear(); return }
         val level = mc.level ?: return
@@ -87,10 +74,6 @@ object Recore : Module(
     private fun highlighting() = enabled && coreLeap && look.screenAllows() &&
         (look.preview || inCoreSince.isNotEmpty() && watchingCore() && !(hideInCore && selfBeenInCore))
 
-    /**
-     * The part of the screen where the first teammate seen in the core (or each one, with Highlight All Players In Core) sits
-     * in ADM's Leap Menu, so the flick is already on its way when the menu opens ([LeapHighlightLook]).
-     */
     private fun drawRecore(gfx: GuiGraphicsExtractor) {
         val self = mc.player ?: return
         val targets = if (look.preview) {

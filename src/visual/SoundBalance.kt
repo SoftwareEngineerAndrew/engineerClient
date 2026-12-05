@@ -173,9 +173,8 @@ object SoundBalance {
         } catch (_: Throwable) { emptyMap() }
     }
 
-    // Only turns sounds down, by half of how much louder they are than the typical sound, so alerts still stand out. A
-    // quiet file can still be loud in game (fire plays from every block around you), so nothing is turned up unless it
-    // was marked too quiet. Each mark halves or doubles.
+    // Only turns sounds down, by half their excess over the typical sound, so alerts still stand out. A quiet
+    // file can still be loud in game (fire plays from every block around you), so nothing goes up unless marked.
     fun compute(): Map<String, Float> {
         loadCache()
         val recorded = recorded()

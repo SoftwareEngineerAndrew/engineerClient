@@ -13,16 +13,11 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/**
- * Runs before any mod reads its settings. On a fresh install Odin's, Devonian's and Blade Addons' configs are copied to
- * config/engineerclient/imported for [com.engineerclient.misc.ModImport], and Odin's settings for ADM's modules become ADM's. On a fresh
- * install or a new Engineer Client version, what Engineer Client also does is switched off in those mods' configs; nothing else in them changes.
- */
+// Pre-launch so other mods' configs are imported and overlapping features switched off before those mods read them.
 object ModTakeover : PreLaunchEntrypoint {
     private val logger = LoggerFactory.getLogger("engineerclient")
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
-    /** Odin modules with the same name and settings as ADM's. */
     private val ADM_NAMES = setOf(
         "Better Party Finder", "Blessing Display", "Blood Camp", "Camera", "Chat Commands",
         "Command Keybinds", "Croesus", "Door Highlight", "Dungeon Map", "Etherwarp", "Gyro Wand",
@@ -89,7 +84,6 @@ object ModTakeover : PreLaunchEntrypoint {
         stamp.writeText(version)
     }
 
-    /** Copies [from] to [to] unless [to] is already there; true when [to] is there afterwards. */
     private fun keep(from: File, to: File): Boolean {
         if (to.isFile) return true
         if (!from.isFile) return false

@@ -81,7 +81,6 @@ object SecretPing : Module(
     private val interact by BooleanSetting("50 Ping Interact", true, desc = "Chests, levers and essence look and sound clicked after 50 ms, whatever your ping.")
     private val boomSound by BooleanSetting("0 Ping Superboom Sound", true, desc = "Superboom TNT booms as you click. Silent if Sounds mutes it.")
 
-    /** A secret that hasn't come yet, and what stands in for it. */
     private class Spawn(val room: DungeonRoom, val pos: BlockPos, val watch: SpawnWatch, val look: BlockEntityRenderState, val reach: Int?, val shape: VoxelShape)
 
     private class Target(val kind: ClickEcho.Kind, val locked: Boolean, val lever: BlockPos?)
@@ -199,7 +198,7 @@ object SecretPing : Module(
         anyComing = false
     }
 
-    /** Nothing spawns before the run; one joined halfway has its time in the tab list. */
+    // One joined halfway has its time in the tab list.
     private fun hasStarted(): Boolean {
         if (!started) started = DungeonUtils.clockRunning
         return started
@@ -244,7 +243,7 @@ object SecretPing : Module(
         return state
     }
 
-    /** Optional OBE compatibility: attaches a forced-entity dummy BlockEntity to synthetic states so OBE doesn't NPE. */
+    // OBE NPEs on synthetic states without a BlockEntity.
     private object ObeCompat {
         private val setBlockEntity: MethodHandle?
         private val dummyChest: EnderChestBlockEntity?
@@ -283,7 +282,6 @@ object SecretPing : Module(
         }
     }
 
-    /** What stands where a secret hasn't come yet: air or iron bars. */
     private fun empty(level: ClientLevel, pos: BlockPos): Boolean {
         val state = level.getBlockState(pos)
         return state.isAir || state.block === Blocks.IRON_BARS

@@ -384,7 +384,6 @@ private fun GuiGraphicsExtractor.pixelMarker(rows: Array<String>, color: Int) {
     }
 }
 
-/** Your own map marker in the chosen style, centred on the pose's origin. */
 fun GuiGraphicsExtractor.selfArrow(color: Int) {
     when (DungeonMap.pointerStyle) {
         DungeonMap.PointerStyle.VANILLA -> return pixelMarker(vanillaMarker, color)

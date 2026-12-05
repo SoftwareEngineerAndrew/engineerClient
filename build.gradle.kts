@@ -22,15 +22,13 @@ base {
     archivesName.set("engineerclient")
 }
 
-// Code in src/ (package folders without the com/engineerclient root), resources in src/resources/.
 sourceSets.main {
     java.setSrcDirs(listOf("src"))
     kotlin.setSrcDirs(listOf("src"))
     resources.setSrcDirs(listOf("src/resources"))
 }
 
-// A few headless tests in test/ (same flat layout as src/): the wire formats other players' games read, the config
-// migration and the update check. Run only by CI (release.yml), never as part of a local build.
+// Headless tests, run only by CI (release.yml), never in a local build.
 sourceSets.test {
     java.setSrcDirs(listOf("test"))
     kotlin.setSrcDirs(listOf("test"))
@@ -55,12 +53,10 @@ dependencies {
     implementation("net.fabricmc:fabric-language-kotlin:1.14.1+kotlin.2.4.20")
     implementation("net.fabricmc.fabric-api:fabric-api:0.162.0+26.3")
 
-    // xz (LZMA2) for ADR recordings: about half the size of gzip. Pure Java, shipped inside
-    // the mod jar.
+    // xz (LZMA2) for ADR recordings: about half the size of gzip.
     implementation("org.tukaani:xz:1.10")
     "include"("org.tukaani:xz:1.10")
 
-    // Hypixel Mod API (MIT): the Fabric mod ships inside the jar and nests net.hypixel:mod-api itself.
     implementation("net.hypixel:mod-api:1.0.2")
     implementation("maven.modrinth:hypixel-mod-api:1.0.2+build.1+mc26.1")
     "include"("maven.modrinth:hypixel-mod-api:1.0.2+build.1+mc26.1")
@@ -90,7 +86,7 @@ extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI>("loom") {
     accessWidenerPath.set(file("src/resources/adm.accesswidener"))
 }
 
-// The same jar without the Devgineer Client (com.devgineerclient): what players who don't develop the mod download.
+// The same jar without the Devgineer Client, for players who don't develop the mod.
 val noDevModJson = layout.buildDirectory.file("nodev/fabric.mod.json")
 val noDevMeta by tasks.registering {
     // From the built jar: Loom only adds the nested jars ("jars") to its fabric.mod.json there.

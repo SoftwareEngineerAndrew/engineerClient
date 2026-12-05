@@ -19,7 +19,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.world.item.ItemStack
 import java.util.Optional
 
-/** Equipping a loadout swaps the pet without naming it in chat: each loadout's pet, from its lore in the Loadouts menu. */
+// Loadouts swap the pet without naming it in chat, so each loadout's pet is read from its lore.
 internal class LoadoutPets {
     private val pets = HashMap<String, String>()
 
@@ -30,19 +30,15 @@ internal class LoadoutPets {
         if (pet == null) pets.remove(loadout) else pets[loadout] = pet
     }
 
-    /** The pet a "You equipped Phoenix terms!" line put out; null for any other line, or a loadout with no pet. */
     fun equipped(message: String): String? =
         if (message.startsWith("You equipped ") && message.endsWith("!")) pets[message.substring(13, message.length - 1).trim()] else null
 
     companion object {
-        /** The pet you have out, in the Loadouts menu. */
         const val WORN_SLOT = 21
     }
 }
 
-/** The pet you have out, whichever features are on. */
 object ActivePet {
-    /** With its colours and level when known, like "§7[Lvl 100] §6Golden Dragon"; null for none, or none seen yet. */
     @Volatile var name: String? = null
         private set(value) {
             field = value
@@ -105,7 +101,6 @@ object ActivePet {
         if (slot == LoadoutPets.WORN_SLOT) name = petIn(item.hoverName) else loadouts.see(item)
     }
 
-    /** The "[Lvl 100] Phoenix" in [line], coloured; null if there's none. */
     internal fun petIn(line: Component): String? {
         val text = line.legacy()
         val at = text.indexOf("[Lvl ")
@@ -117,7 +112,6 @@ object ActivePet {
         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
     )
 
-    /** [name] with the colour it has in [component]. */
     private fun colored(component: Component, name: String): String {
         // The colour comes either as the style or as § codes inside the text
         val plain = StringBuilder()

@@ -2,7 +2,6 @@ package com.engineerclient.render
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** The screen's edges glowing in a colour, fading toward the middle. */
 object Vignette {
     fun draw(gfx: GuiGraphicsExtractor, rgb: Int, maxAlpha: Int) {
         val w = gfx.guiWidth(); val h = gfx.guiHeight()

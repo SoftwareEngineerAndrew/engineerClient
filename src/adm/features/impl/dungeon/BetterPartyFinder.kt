@@ -360,7 +360,6 @@ object BetterPartyFinder : Module(
         }).also { p.missingLine = it; p.missingFor = mine; p.missingHex = hex }
     }
 
-    /** Returns [lines] itself when there is nothing to change. */
     fun decorateTooltip(screen: AbstractContainerScreen<*>, stack: ItemStack, lines: List<Component>): List<Component> {
         if (!listing(screen, stack)) return lines
         val p = parse(stack, lines)

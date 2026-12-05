@@ -16,37 +16,16 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/**
- * Teammates' views over Cloudflare's TURN (turn.cloudflare.com), for [PoseShare]: each game allocates a relayed address at
- * its own nearest Cloudflare location (anycast), and sends to a teammate's relayed address through it, so a frame crosses
- * Cloudflare's network on the shortest path between those two players, and neither ever learns the other's own address:
- * the relay hands each pair only the other's relayed address (Cloudflare's) and a fresh key. This socket only ever talks
- * to the TURN server it allocated at.
- *
- * Each frame, inside TURN's ChannelData (4 bytes): [sender slot << 4 | kind][counter, low 24 bits][AES-GCM of the body, tag
- * 12 bytes, the least Java's GCM takes]. The header is the associated data; the nonce is the slot plus the whole counter (worked out from its low bits
- * and the last one heard), so the two directions never share one. A counter heard before is dropped (replays), and so is
- * one behind the newest unless its kind is in [anyOrder] (then up to 64 back, once each: [Peer.fresh]). Kinds: [PING], [PONG]
- * (each with the sender's one-way time to the pose relay, for picking the faster way), [MISSING] and PoseShare's (its D_ ones).
- *
- * Two ways a link in trouble is noticed quickly: a teammate not heard from for [SURE_MS], or one that says it isn't hearing
- * us ([MISSING]), isn't [Peer.sure], and what goes to it goes by the relay too; and every teammate quiet at once, or the
- * server seeing us at another address (a NAT that moved us), gets a new allocation rather than waiting for its renewal.
- *
- * TURN (RFC 8656), as little of it as this needs: Allocate (long-term credentials, MESSAGE-INTEGRITY), Refresh, ChannelBind
- * per teammate (which also gives the permission), Binding now and then to keep the NAT's mapping open and time the server.
- */
+// Each game allocates at its nearest Cloudflare TURN location and sends to a teammate's relayed address, so neither learns the
+// other's own address. Frames are AES-GCM sealed with the header as associated data; the nonce is the slot plus the whole counter,
+// so the two directions never share one. Repeats are dropped, and late frames too unless their kind is in [anyOrder].
+// A teammate quiet for [SURE_MS] or saying it misses us gets frames by the relay too; everyone quiet at once means a new allocation.
 class TurnLink(
-    /** A frame from linked teammate [slot] (any thread). */
     private val sink: (slot: Int, kind: Int, body: ByteArray) -> Unit,
-    /** Something worth a log line. */
     private val log: (String) -> Unit,
     private val host: String = "turn.cloudflare.com",
     private val port: Int = 3478,
-    /**
-     * Kinds that are still worth having when they come late, behind a later frame (poses: [PoseTrack] puts each in its
-     * place by its own time). Any other kind that comes late is dropped, as a replay would be, so it can never undo a newer one.
-     */
+    // Late frames of other kinds are dropped like replays, so they can never undo a newer one.
     private val anyOrder: Set<Int> = emptySet(),
 ) {
     enum class State { OFF, ALLOCATING, READY, FAILED }
@@ -57,31 +36,25 @@ class TurnLink(
         @Volatile var heard = 0L
         @Volatile var heardAt = 0L
         @Volatile var rttMs = -1.0
-        /** Their one-way time to the pose relay (ms), from their pings; -1 until heard. */
         @Volatile var theirRelayMs = -1
         @Volatile var bound = false
         var bindAt = 0L
         var lastOut = 0L
         val pings = ConcurrentHashMap<Int, Long>()
-        /** Frames in and out, and frames that never came (gaps in the counter), for the debug info. */
         @Volatile var framesIn = 0L
         @Volatile var lost = 0L
-        /** Which of the 64 counters up to [heard] have come (bit i: heard - i), so a late one is taken once and a replay never. */
+        // Bit i: heard - i, so a late one is taken once and a replay never.
         var seen = 0L
         fun live(now: Long) = now - heardAt < LIVE_MS
-        /** Heard from lately enough that what's sent is surely getting there: past this, the relay carries it too. */
         fun sure(now: Long) = now - heardAt < SURE_MS && now - missedAt >= MISSED_FOR_MS
-        /** When they last said they aren't hearing us ([MISSING]). */
         @Volatile var missedAt = Long.MIN_VALUE / 2
 
-        /** Whether counter [ctr] may be opened: past the newest, or (when [late] is fine) one of the last 64 not yet heard. */
         fun fresh(ctr: Long, late: Boolean): Boolean {
             if (ctr > heard) return true
             val d = heard - ctr
             return late && d in 1..63 && (seen ushr d.toInt()) and 1L == 0L
         }
 
-        /** Counter [ctr] has come (opened and checked). */
         fun mark(ctr: Long) {
             if (ctr > heard) {
                 val shift = ctr - heard
@@ -98,17 +71,12 @@ class TurnLink(
     private class Tx(val method: Int, val slot: Int, val sentAt: Long, val tries: Int)
 
     @Volatile var state = State.OFF; private set
-    /** Why it last failed, for the debug info. */
     @Volatile var problem: String? = null; private set
-    /** Round trip to the TURN server (ms, smoothed); -1 until measured. */
     @Volatile var serverRttMs = -1.0; private set
     @Volatile var relayed: String? = null; private set
     @Volatile var lifetimeS = 0; private set
-    /** The credentials were turned down (expired): new ones are needed before trying again. */
     @Volatile var needsCredentials = false; private set
-    /** Your one-way time to the pose relay (ms), told to teammates in pings; set by [PoseShare]. */
     @Volatile var myRelayMs = -1
-    /** Frames sent and received (all peers), for the debug info's rates. */
     val framesOut = AtomicLong()
     val bytesOut = AtomicLong()
     val bytesIn = AtomicLong()
@@ -138,7 +106,7 @@ class TurnLink(
     val running get() = state != State.OFF
     val ready get() = state == State.READY
 
-    /** Allocates with these credentials (once signed in to the relay: [slot] is ours); the same ones again just keep it. */
+    // The same credentials again just keep the allocation.
     @Synchronized
     fun start(user: String, pass: String, slot: Int) {
         mySlot = slot
@@ -184,7 +152,7 @@ class TurnLink(
         runCatching { s?.close() }
     }
 
-    /** Down until a retry; [now]: at once (the network under it changed, which a new allocation fixes), not after the backoff. */
+    // [now]: the network under it changed, which a new allocation fixes.
     @Synchronized
     private fun fail(why: String, now: Boolean = false) {
         log("TURN: $why")
@@ -198,7 +166,7 @@ class TurnLink(
         if (!now) backoff = (backoff * 2).coerceAtMost(120_000L)
     }
 
-    /** Our address as the TURN server sees it (its Binding answers): another one means the NAT moved us, and the allocation is lost. */
+    // Another one means the NAT moved us and the allocation is lost.
     @Volatile private var mapped: InetSocketAddress? = null
     private var quietCheckAt = 0L
 
@@ -218,7 +186,7 @@ class TurnLink(
     fun live(slot: Int) = peers[slot]?.live(System.currentTimeMillis()) == true
     fun rttMs(slot: Int) = peers[slot]?.rttMs ?: -1.0
 
-    /** "a.b.c.d:port", as the relay writes them: a literal IPv4 address only, never a name to look up. */
+    // A literal IPv4 address only, never a name to look up.
     private fun parse(a: String): InetSocketAddress? = runCatching {
         val i = a.lastIndexOf(':')
         val host = a.substring(0, i)
@@ -227,11 +195,6 @@ class TurnLink(
         InetSocketAddress(InetAddress.ofLiteral(host), p)
     }.getOrNull()
 
-    /**
-     * Every tick: retries and renewals (the allocation, each teammate's channel), a Binding now and then (keeps the NAT's
-     * mapping to the server open, and times it), pings to teammates (a second apart once live, quicker until then), and the
-     * relayed address to [report] whenever it changes ("" when there is none).
-     */
     fun tick(report: (String) -> Unit) {
         val now = System.currentTimeMillis()
         val addr = relayed ?: ""
@@ -282,11 +245,7 @@ class TurnLink(
 
     private fun pingBody(n: Int) = ByteBuffer.allocate(6).putInt(n).putShort(myRelayMs.coerceIn(-1, 65534).toShort()).array()
 
-    /**
-     * A [kind] of frame to each live teammate in [to] (all when null); the slots it surely reached ([Peer.sure]: heard from
-     * lately). One that's live but not sure still gets it, and the caller sends it through the relay as well: TURN going
-     * quiet costs well under a second, not [LIVE_MS].
-     */
+    // One live but not sure still gets it and the caller sends by the relay too: TURN going quiet costs under a second, not [LIVE_MS].
     fun broadcast(kind: Int, body: ByteArray, to: Set<Int>? = null): Set<Int> {
         val s = socket ?: return emptySet()
         if (state != State.READY) return emptySet()
@@ -296,10 +255,8 @@ class TurnLink(
         return out
     }
 
-    /** Whether frames to [slot] surely get there this way ([Peer.sure]). */
     fun sure(slot: Int) = peers[slot]?.let { it.bound && it.sure(System.currentTimeMillis()) } == true
 
-    /** A frame to [p]: [channel][length], then the sealed frame. */
     private fun frame(s: DatagramSocket, p: Peer, kind: Int, body: ByteArray) {
         runCatching {
             val ctr = p.sent.incrementAndGet()
@@ -322,8 +279,6 @@ class TurnLink(
     private fun nonce(slot: Int, ctr: Long) = ByteBuffer.allocate(12).putInt(slot).putLong(ctr).array()
 
     private fun send(s: DatagramSocket, bytes: ByteArray) { s.send(DatagramPacket(bytes, bytes.size)); bytesOut.addAndGet(bytes.size + 28L) }
-
-    // ------------------------------------------------------------------ in
 
     private fun read(s: DatagramSocket) {
         val buf = ByteArray(1500)
@@ -364,7 +319,6 @@ class TurnLink(
         synchronized(this) { answered(t, m, now) }
     }
 
-    /** A sealed frame from [p] at [d][off, off + n): opened, checked, and handed on. */
     private fun opened(p: Peer, d: ByteArray, off: Int, n: Int, now: Long) {
         if (n < HEAD + TAG || n > MAX_PACKET) return
         val slot = (d[off].toInt() and 255) ushr 4
@@ -397,7 +351,6 @@ class TurnLink(
         }
     }
 
-    /** A request's answer (under the lock). */
     private fun answered(t: Tx, m: Message, now: Long) {
         if (m.cls == ERROR) {
             when (m.error) {
@@ -441,9 +394,6 @@ class TurnLink(
         }
     }
 
-    // ------------------------------------------------------------------ STUN/TURN messages
-
-    /** Sends a [method] request (signed once the server's realm is known); [slot]: the teammate a ChannelBind is for. */
     private fun request(method: Int, slot: Int = 0, tries: Int = 0) {
         val s = socket ?: return
         val bytes = when (method) {
@@ -556,15 +506,14 @@ class TurnLink(
     companion object {
         const val PING = 0
         const val PONG = 1
-        /** "Nothing from you for [the u16, ms]": sent with each ping while it's so, past [MISS_MS] (older games ignore the kind). */
+        // Sent with each ping while silent past [MISS_MS]; older games ignore the kind.
         const val MISSING = 2
-        /** Silent this long is worth saying: past a ping's gap and some jitter. */
+        // Past a ping's gap and some jitter.
         const val MISS_MS = 450L
-        /** A teammate isn't [Peer.sure] for this long after it said it misses us (it says so every [KEEP_MS] while it does). */
+        // Not sure this long after a teammate says it misses us; it repeats every [KEEP_MS].
         const val MISSED_FOR_MS = 700L
         private const val HEAD = 4
 
-        /** A frame's whole counter from its low 24 bits and the last one heard (the nearest that fits). */
         fun counter(heard: Long, low: Long): Long {
             var ctr = (heard and 0xFFFFFFL.inv()) or low
             if (ctr < heard - 0x800000) ctr += 0x1000000 else if (ctr > heard + 0x800000 && ctr >= 0x1000000) ctr -= 0x1000000
@@ -572,17 +521,16 @@ class TurnLink(
         }
         private const val TAG = 12
         private const val MAX_PACKET = 300
-        /** Pings to a teammate: this often until it's live, and this often once it is (each side's keep the other's [SURE_MS]). */
+        // Each side's pings keep the other's [SURE_MS].
         const val PUNCH_MS = 200L
         const val KEEP_MS = 250L
-        /** A teammate heard from within this is live: frames go to it this way. */
         const val LIVE_MS = 2500L
-        /** ... and heard from within this, surely getting them (a few pings lost in a row is a link in trouble). */
+        // A few pings lost in a row is a link in trouble.
         const val SURE_MS = 700L
-        /** Every live teammate silent this long: the allocation is checked at once (a NAT that dropped its mapping loses it). */
+        // A NAT that dropped its mapping loses the allocation.
         private const val QUIET_MS = 3000L
         private const val RETRY_MS = 250L
-        /** Channels last 10 minutes and the permission they bring 5: renewed well inside. */
+        // Channels last 10 minutes and the permission they bring 5: renewed well inside.
         private const val BIND_MS = 120_000L
         private const val BINDING_MS = 10_000L
         private const val COOKIE = 0x2112A442

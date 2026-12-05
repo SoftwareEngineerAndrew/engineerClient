@@ -126,7 +126,7 @@ object Croesus : Module(
         val rewardLines = Array(rewards.size) { "  §7${rewards[it].name}: §a${"%,.0f".format(rewards[it].price)}" }
     }
 
-    // What a run's head in the Croesus menu says, read once per stack instead of every frame.
+    // Read once per stack, not every frame.
     private class RunHead(val claimed: Boolean, val keyUsed: Boolean, val stateColor: Int, val kismetUsed: Boolean)
     private val NOT_A_RUN = RunHead(false, false, 0, false)
 

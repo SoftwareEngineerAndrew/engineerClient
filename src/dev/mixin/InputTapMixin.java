@@ -9,13 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: every key event and (with Typed Chat on) every typed character, as the game
- * gets them from GLFW (re-posted to the game thread), before anything can cancel or consume them.
- *
- * Priority 1 so these HEAD callbacks run ahead of other mixins' HEAD injections. Observe-only and
- * optional (require = 0): if a target ever moves, the recorder only loses these lines.
- */
+// Priority 1 so these HEAD callbacks run before other mixins can cancel or consume the input.
 @Mixin(value = KeyboardHandler.class, priority = 1)
 public class InputTapMixin {
 

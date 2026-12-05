@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Camera's Zoom: narrows the world's FOV (not the hand's) while the Zoom Key is held. */
 @Mixin(net.minecraft.client.Camera.class)
 public class ZoomFovMixin {
 

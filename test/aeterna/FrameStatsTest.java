@@ -42,7 +42,6 @@ class FrameStatsTest {
          now += 400_000L;
          FrameStats.recordFrameAt(now);
       }
-      // Make last frame 2 ms
       now += 2_000_000L;
       FrameStats.recordFrameAt(now);
 
@@ -56,10 +55,8 @@ class FrameStatsTest {
    void evictsHitchesOlderThanFiveSeconds() {
       long now = 1_000_000_000L;
       FrameStats.recordFrameAt(now);
-      // Early 50 ms hitch
       now += 50_000_000L;
       FrameStats.recordFrameAt(now);
-      // Follow with 5.1 seconds of steady 1 ms frames
       for (int i = 0; i < 5100; i++) {
          now += 1_000_000L;
          FrameStats.recordFrameAt(now);

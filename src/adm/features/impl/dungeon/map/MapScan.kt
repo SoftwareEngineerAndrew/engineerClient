@@ -31,7 +31,6 @@ object MapScan {
     @Volatile
     private var located = false
 
-    /** The dungeon map's last pixels, for drawing Hypixel's own check marks. */
     @Volatile
     var pixels: ByteArray? = null
         private set

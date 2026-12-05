@@ -13,20 +13,9 @@ import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 import net.minecraft.network.protocol.login.ServerboundKeyPacket
 
-/**
- * Better Recorder's copy of the wire: every frame of the game connection both ways, as raw bytes (packet id and payload,
- * after decompression on the way in, before compression on the way out), from BrecDecoderMixin and BrecEncoderMixin on
- * the connection's netty thread. Only copies bytes and takes a lock held for a list append.
- *
- * Three places a frame can go:
- *  - the prelude: the configuration phase (registries, tags, known packs, both ways) and the play login packet, kept per
- *    connection so a recording that starts mid-world can still be decoded (the login phase, with its keys, is never kept);
- *  - the world buffer: the play frames since this world began (login or respawn), while [buffering] (Hypixel), so the
- *    chunks and entities sent before ADR knows it's a dungeon run are in the recording; capped at [WORLD_CAP], newest
- *    dropped past it (counted);
- *  - the live session, once [goLive] has written the prelude and the world buffer into it.
- * Each frame takes its sequence number ([Rec.nextSeq]), its time and the client tick as it is copied.
- */
+// Raw copy of every game-connection frame both ways, on the netty thread; the lock is only held for a list append.
+// The prelude (configuration phase and play login) is kept per connection so a mid-world recording still decodes.
+// The world buffer keeps play frames since the world began, so chunks sent before ADR knows it's a run are recorded.
 object BrecWire {
     class Frame(val seq: Long, val ns: Long, val tick: Int, val dir: Int, val phase: Int, val bytes: ByteArray?, val len: Int)
 
@@ -35,25 +24,18 @@ object BrecWire {
     private var preludeBytes = 0L
     private val world = ArrayList<Frame>()
     private var worldBytes = 0L
-    /** Frames the world buffer had no room for since it began. */
     var worldDropped = 0L; private set
     private var lastPhase: ConnectionProtocol? = null
-    /** The last inbound play frame copied (the one being decoded, when [decoded] runs). */
     private var lastIn: Frame? = null
 
-    /** Copy frames at all (the module is on). Written by the game thread. */
     @Volatile var on = false
-    /** Keep the world buffer (on Hypixel). Written by the game thread. */
     @Volatile var buffering = false
-    /** The client tick frames are stamped with. Written by the game thread. */
     @Volatile var tick = 0
 
     private var live: RecorderSession? = null
-    /** Live frames' (seq, ns) since the last [drainTimes], for the tick line. */
     private var times = LongArray(1024)
     private var timesN = 0
 
-    /** BrecDecoderMixin, at PacketDecoder.decode HEAD. */
     fun inbound(info: ProtocolInfo<*>, buf: ByteBuf) {
         if (!on || info.flow() != PacketFlow.CLIENTBOUND) return
         val phase = info.id()
@@ -61,12 +43,10 @@ object BrecWire {
         frame(0, phase, buf, buf.readerIndex(), buf.readableBytes(), false)
     }
 
-    /** BrecDecoderMixin, at PacketDecoder.decode RETURN: [out] holds what the frame copied at HEAD decoded to. */
     fun decoded(out: List<Any?>) {
         if (on && out.lastOrNull() is ClientboundRespawnPacket) respawned()
     }
 
-    /** BrecEncoderMixin, at PacketEncoder.encode RETURN: [out] holds the frame from [start]. */
     fun outbound(info: ProtocolInfo<*>, packet: Packet<*>, out: ByteBuf, start: Int) {
         if (!on || info.flow() != PacketFlow.SERVERBOUND) return
         val phase = info.id()
@@ -78,7 +58,6 @@ object BrecWire {
         frame(1, phase, out, start, len, withheld)
     }
 
-    /** Copies [len] bytes of [buf] from [at] (none when [withheld]), only once it is known the frame is kept. */
     private fun frame(dir: Int, phase: ConnectionProtocol, buf: ByteBuf, at: Int, len: Int, withheld: Boolean) {
         synchronized(lock) {
             val was = lastPhase
@@ -128,7 +107,6 @@ object BrecWire {
         times[timesN++] = f.seq; times[timesN++] = f.ns
     }
 
-    /** A respawn packet was just decoded (from the last inbound frame): the world buffer starts again from it. */
     private fun respawned() {
         synchronized(lock) {
             clearWorld()
@@ -137,11 +115,7 @@ object BrecWire {
         }
     }
 
-    /**
-     * Writes the prelude and the world buffer into [s] and sends every frame from now on straight to it, all under the
-     * frame lock so nothing is missed or reordered. Returns the frames written (for the `pre` line) and how many the world
-     * buffer dropped.
-     */
+    // All under the frame lock so nothing is missed or reordered between the buffers and live frames.
     fun goLive(s: RecorderSession): Pair<List<Frame>, Long> = synchronized(lock) {
         val out = ArrayList<Frame>(prelude.size + world.size)
         out += prelude; out += world
@@ -153,16 +127,12 @@ object BrecWire {
         out to dropped
     }
 
-    /** Stops sending frames to [s] (if it is the live one). */
     fun stopLive(s: RecorderSession) = synchronized(lock) { if (live === s) { live = null; timesN = 0 } }
 
-    /** The live frames' (seq, ns) pairs since the last call. */
     fun drainTimes(): LongArray = synchronized(lock) { times.copyOf(timesN).also { timesN = 0 } }
 
-    /** Off Hypixel: the world buffer is not wanted. */
     fun dropWorld() { if (worldBytes > 0) synchronized(lock) { if (live == null) clearWorld() } }
 
-    /** The module was turned off: nothing held is wanted. */
     fun reset() = synchronized(lock) { clearPrelude(); clearWorld(); lastPhase = null; lastIn = null; live = null; timesN = 0 }
 
     private fun addPrelude(f: Frame) {

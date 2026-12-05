@@ -13,34 +13,13 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Drops the enchantment glint from item rendering for the No Enchant Glint setting in
- * {@link Visibility}.
- *
- * <p>These two {@code ItemModel} implementations are the only things in the game that call
- * {@code LayerRenderState.setFoilType}, and both reach it the same way: {@code stack.hasFoil()}
- * picks {@code SPECIAL}/{@code STANDARD}, and a false answer skips the call entirely, leaving the
- * layer on the {@code NONE} it was cleared to. So a redirect that answers false is exactly a
- * glint-less item, with no second render path to keep in step.
- *
- * <p>The redirect captures {@code update}'s own parameters, which is where the
- * {@link ItemDisplayContext} comes from — it is what separates an item in a GUI slot from one in
- * a hand or on the ground, and the glint settings let those be switched independently.
- *
- * <p>Only the drawing changes. {@code hasFoil()} still answers honestly everywhere else, so
- * ADM's terminal solvers — which read the glint component, not the screen — are untouched.
- *
- * <p>The identity element is not decoration. GUI items are not redrawn per frame: they are baked
- * into {@code GuiItemAtlas}, whose slots are keyed by the model identity {@code update} builds,
- * and the foil type is not part of that key. Without a marker, one cached image would serve both
- * answers — so an item first drawn glint-less would stay glint-less when a terminal opened and
- * {@code Glint: Keep In Terminals} asked for it back. Appending on the hidden branch alone gives the two
- * states separate slots and leaves the vanilla key untouched when the setting is off.
- */
+// A false hasFoil() here skips setFoilType entirely, so only drawing changes; terminal solvers read the component, not the screen.
+// GUI items are baked into GuiItemAtlas keyed by model identity without the foil type, so the hidden branch adds a marker
+// to give glint-less items their own slot (otherwise Glint: Keep In Terminals couldn't bring the glint back).
 @Mixin({CuboidItemModelWrapper.class, SpecialModelWrapper.class})
 public class ItemFoilMixin {
 
-    /** Cache key marker for "this layer was drawn without its glint"; see the class docs. */
+    // Atlas key marker for a layer drawn without its glint.
     private static final String EC_GLINT_HIDDEN = "engineerclient:glint_hidden";
 
     @Redirect(

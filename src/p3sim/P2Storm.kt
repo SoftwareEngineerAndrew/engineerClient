@@ -14,27 +14,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 import net.minecraft.world.level.block.Blocks as B
 
-// ====================================================================== P2
-
-/**
- * P2, Storm, as measured on Hypixel: his diamond route at 0.40, parked at (102.375, 183, 52.375) from
- * ~424, a Lightning Fireball every ~44 ticks on the way (each impact may seed a Static Field); pads
- * (you or a bot on the square) read on the 20-tick checks (t 19 mod 20), each read steps its pillar
- * 5 blocks, one per 4 ticks; the floor cycle (28 wait, drawn up to 189, 24, back to 186 armed); a
- * step onto his hitbox pushes him down; lightning at 548 with Giga Lightning at +10/+19-20
- * for everyone (a 40-bolt ring round a pillar you hide under, else 31 bolts around you; again at
- * +940, strikes +36/+46); he leaves at lightning + [LEAVE] chasing the 3D-closest player; a check with
- * him in a pillar's zone, head at its bottom and the pillar stepped within 60 crushes him. A crush
- * pins him until a Mage beam (a Hyperion at him, or the party's Mage bot); 2-3 after
- * the enrage line he flies to Yellow (Purple crush) or chases slower, skulls in pairs every 5
- * ticks; the pillar resets 20 after and is spent. Crush 2 pins for good, dead 0-30 later, and
- * his body and its lightning storm go on into P3 ([StormCorpse]). Taunts from ~847.
- *
- * Since Hypixel's boss update (main from 2026-10-05/06) he leaves the parking spot 40 ticks sooner
- * (lightning + 99-100 in 120 post-update recordings, + 139-140 in 61 before), so crush 1 comes on
- * the t 659 check (699 before) and his taunts ~45 ticks sooner; his lines and the lightning itself
- * are where they were.
- */
+// Measured on Hypixel. Since the boss update (main from 2026-10-05/06) he leaves the parking spot 40 ticks sooner
+// (lightning + 99-100 in 120 recordings, + 139-140 in 61 before), so crush 1 is on the t 659 check (699 before).
 class P2Storm : Fight.Phase("P2") {
     override val restart get() = Fight.Start.P2
     private lateinit var storm: BossWither
@@ -89,16 +70,12 @@ class P2Storm : Fight.Phase("P2") {
     /** A second line ~940 after the first if he lives, strikes at +36/+46. */
     private val lightning2At get() = lightningAt + 940
     private var chasing = false
-    /** After the flight (or a Yellow/Green crush): the slower chase. */
     private var laterChase = false
-    /** When his current chase began (for the bots' fallback). */
     private var chaseSince = -1
-    /** His body went on to [StormCorpse]: this phase doesn't remove it. */
     private var handed = false
     /** One roll per run (1,783-18,194, median 9,350), both strikes alike. */
     private var gigaDamage = 9350.0
     private var nextTaunt = -1
-    /** His taunt pool, full texts as Hypixel sends them. */
     private val TAUNTS = listOf(
         "BEGONE PILLAR!", "No more adventurers, no more heroes, death and thunder!", "FINALLY! This took way too long.",
         "Not just your land, but every kingdom will soon be ruled by our army of undead!",
@@ -165,7 +142,6 @@ class P2Storm : Fight.Phase("P2") {
         beamed = false
     }
 
-    /** After the death line is due: the line, Storm's corpse, then the hand-off to Goldor. */
     private fun dead() {
         when (t - deadAt) {
             0 -> { line("I should have known that I stood no chance."); handed = true; StormCorpse(storm).start() }
@@ -177,7 +153,6 @@ class P2Storm : Fight.Phase("P2") {
 
     private var beamed = false
 
-    /** You used a Hyperion (or swung one) at him. */
     fun beam() { if (lookingAt(storm.pos.add(0.0, 2.0, 0.0), 6.0, 45.0)) beamed = true }
 
     /** Crush -> enrage with a Mage: median 10, ~40% at 0-4, a bump at 21-25 (24 most), tail to ~60. */
@@ -250,7 +225,6 @@ class P2Storm : Fight.Phase("P2") {
             if (pl.pad != null && pl.resting() && on.any { pl.pad.contains(it) }) pl.steps = 5
             if (pl.pad != null && pl.steps > 0 && pl.nextStep < 0) pl.nextStep = t
         }
-        // Crush.
         if (deadAt >= 0 || pinnedUntilBeam) return
         for (pl in pillars) {
             if (pl.spent) continue
@@ -345,15 +319,9 @@ class P2Storm : Fight.Phase("P2") {
         for ((dx, dz) in footprint) Blocks.set(BlockPos(pl.minX + dx, y, pl.minZ + dz), st)
     }
 
-    // ------------------------------------------------------------------ lightning and attacks
-
     private fun everyone(): List<Vec3> = Sim.players().map { it.position() } + Party.bots().filter { it.entity != null }.map { it.pos }
 
-    /**
-     * Giga Lightning: for whoever hides under a pillar, a ring of 40 bolts of radius 7
-     * round (minX + 4, minZ + 4); for anyone else 31 bolts within ±8 of them, one on them; with
-     * Hypixel's own thunder (2, 1.4). Only you take the hit, unless you're under a pillar.
-     */
+    // Under a pillar: a ring of 40 bolts of radius 7 round (minX + 4, minZ + 4); else 31 bolts within ±8, one on you.
     private fun giga() {
         val rings = HashSet<Pillar>()
         for (p in everyone()) {
@@ -367,7 +335,6 @@ class P2Storm : Fight.Phase("P2") {
             StormFx.bolt(pl.minX + 4 + 7 * cos(a), pl.minZ + 4 + 7 * sin(a), 169.0)
         }
         Sim.sound(SoundEvents.LIGHTNING_BOLT_THUNDER, 2f, 1.4f)
-        // Each player takes it unless under a pillar.
         Sim.forEachPlayer { p ->
             if (pillars.none { it.under(p.position()) } && !SimItems.cloaked) StormFx.hit("Giga Lightning", gigaDamage, trueDamage = true)
         }
@@ -377,14 +344,8 @@ class P2Storm : Fight.Phase("P2") {
     private var nextSkull = -1
     private val frenzyPhase = Random.nextInt(10)
 
-    /**
-     * His other attacks. On the opening route (t ~75-424): a Lightning Fireball at a random player
-     * every 37-70 ticks (median 44); its impact hits you for 75,000 near it and, about half the
-     * time, seeds a Static Field there. From 6-47 after the enrage until crush 2:
-     * a pair of wither skulls from his side heads every 5 ticks at the closest player.
-     * While he's free after crush 1: his Frenzy hits you
-     * within 6.3 blocks, about every 10 ticks (mostly ~2,000-2,200).
-     */
+    // A fireball every 37-70 ticks (median 44) on the opening route; about half its impacts seed a Static Field.
+    // Skulls in pairs every 5 ticks from enrage + 6-47; Frenzy within 6.3 blocks about every 10 ticks while free.
     private fun attacks() {
         if (leg < ROUTE.size && t >= nextFireball && nextFireball >= 0) {
             fireball()
@@ -438,13 +399,8 @@ class P2Storm : Fight.Phase("P2") {
         }
     }
 
-    /**
-     * A Static Field: 4 bolts on the spot, then 6 rings of 4 at ±1.8·k,
-     * all X (corners) or all + (axes), at +3, 7, 12, 16, 21, 25. You take 10,800 once when a bolt
-     * lands within 3 blocks of you, in that tick.
-     */
+    // 4 bolts, then 6 rings of 4 at ±1.8·k at +3, 7, 12, 16, 21, 25; 10,800 once for a bolt within 3 blocks.
     private inner class Field(val c: Vec3, val plus: Boolean, val start: Int) {
-        /** Who it has hit (once each). */
         val hit = HashSet<String>()
 
         fun tick(): Boolean {
@@ -473,14 +429,9 @@ class P2Storm : Fight.Phase("P2") {
 
     private val fields = ArrayList<Field>()
 
-    // ------------------------------------------------------------------ boss bar
-
     private val barPhase = Random.nextInt(20)
 
-    /**
-     * Hypixel resends the bar about once a second (changes land 0-24 ticks after the event): 1.0 from his first line; from crush 1 his health falls from ~0.95 to 0.45, where the
-     * enrage comes; 0.45 while free; from crush 2 ~0.40 down to 0 at the death line.
-     */
+    // Hypixel resends the bar about once a second; changes land 0-24 ticks after the event.
     private fun bar() {
         if (t % 20 != barPhase && !(t == 0 && Fight.previous !is P1Maxor)) return
         val v = when {
@@ -494,25 +445,14 @@ class P2Storm : Fight.Phase("P2") {
         BossBar.show("§c§lStorm", v)
     }
 
-    // ------------------------------------------------------------------ the party
-
     private val botTo = HashMap<Party.Bot, Vec3>()
     private val role = HashMap<String, Party.Bot>()
-    /** The fallback when he isn't crushed: the pillar being worked, and where the bait stands. */
     private var stuck: Pillar? = null
     private var yellowPress = -1
 
     private fun live() = Party.bots().filter { it.entity != null }
 
-    /**
-     * The bots play a real party's P2: Archer on
-     * Yellow's pad, Tank on Purple's for the opening drop; the Healer pre-devs in P3; Berserk and
-     * Mage about mid. They hide under Yellow and Purple for the lightning, then the lure stands
-     * 35-45 out south of Purple, the Purple pad is held for the t 599 check (186 -> 181, crush 1
-     * at 659) and Yellow's for the two checks from ~enrage + 35 (-> 171), with the bait on Yellow
-     * at (46, 170, 66). A job of your class goes to the next bot in line, so P2 plays out whoever
-     * you are.
-     */
+    // A job of your class goes to the next bot in line, so P2 plays out whoever you are.
     private fun startBots() {
         if (!P3Sim.bots) return
         val bots = Party.bots()
@@ -534,7 +474,6 @@ class P2Storm : Fight.Phase("P2") {
 
     private fun send(key: String, to: Vec3) { role[key]?.let { botTo[it] = to } }
 
-    /** A bot left the fight (a player took its class): a free bot takes its pad role, going where it was going. */
     fun botsChanged() {
         if (!P3Sim.bots) return
         for (key in role.keys.toList()) {
@@ -586,15 +525,9 @@ class P2Storm : Fight.Phase("P2") {
         yellowPress = c
     }
 
-    /** Who baits him at Yellow: the Mage, or the lure when you're the Mage. */
     private fun baitKey() = if (role.containsKey("other")) "other" else "lure"
 
-    /**
-     * When he's been chasing 60 ticks without a crush (you took the aggro, a press was missed),
-     * the party works the next unspent pillar: a bait on its far side holds him in its zone and
-     * someone stays on its pad, stepping it down onto him every check until the floor pins him
-     * (a pillar stepped onto him pushes him down, to the floor if it keeps going).
-     */
+    // After 60 ticks of chase without a crush the party works the next unspent pillar.
     private fun fallback() {
         if (deadAt >= 0 || pinnedUntilBeam || flyingToYellow || !(chasing || laterChase) || t - chaseSince < 60) return
         if (stuck == null) {
@@ -616,7 +549,6 @@ class P2Storm : Fight.Phase("P2") {
     companion object {
         /** Where crushed pillars hang from their reset on (Blocks.prepare's P3 world). */
         const val RESET_BOTTOM = 183
-        /** The Healer's pre-dev spot in P3. */
         val PREDEV = Vec3(56.5, 114.0, 95.5)
         /** The lure: 35-45 from his parking spot on a line through Purple's zone. */
         val LURE = Vec3(94.5, 165.0, 92.0)
@@ -624,7 +556,6 @@ class P2Storm : Fight.Phase("P2") {
         val PURPLE_WAIT = Vec3(116.0, 170.0, 103.0)
         /** Yellow's presser waiting just off the square (z < 91). */
         val YELLOW_WAIT = Vec3(32.5, 170.0, 88.5)
-        /** The bait at crush 2: standing on Yellow. */
         val BAIT_ON = Vec3(46.0, 170.0, 66.0)
         val RING_T = listOf(0, 3, 7, 12, 16, 21, 25)
     }

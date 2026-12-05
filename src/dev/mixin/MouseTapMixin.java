@@ -8,11 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: mouse buttons, scrolls and cursor moves, as the window reports them (re-posted to the
- * game thread). Priority 1 so the scroll is seen before Engineer Client's wand scroll or anything else
- * cancels it. Observe-only and optional (require = 0).
- */
+// Priority 1 so the scroll is seen before the wand scroll or anything else cancels it.
 @Mixin(value = MouseHandler.class, priority = 1)
 public class MouseTapMixin {
 
@@ -22,7 +18,6 @@ public class MouseTapMixin {
             MouseHandler self = (MouseHandler) (Object) this;
             InputCapture.button(info, action, self.xpos(), self.ypos());
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -31,7 +26,6 @@ public class MouseTapMixin {
         try {
             InputCapture.scroll(xOffset, yOffset);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -41,7 +35,6 @@ public class MouseTapMixin {
         try {
             InputCapture.move(x, y, ((MouseHandler) (Object) this).isMouseGrabbed());
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 }

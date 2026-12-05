@@ -47,7 +47,6 @@ object PlayerSize : Module(
         if (x == 1f && y == 1f && z == 1f) return
         if (y < 0) matrix.translate(0f, y * 2, 0f)
         matrix.scale(x, y, z)
-        // The nametag follows the head.
         state.nameTagAttachment?.let { state.nameTagAttachment = Vec3(it.x, (it.y + 0.15) * abs(y), it.z) }
     }
 

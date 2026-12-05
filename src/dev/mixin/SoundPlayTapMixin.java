@@ -11,19 +11,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Dungeon Recorder (and Sound Collector): every sound the engine is asked to play, with how it went, and every stop.
- *
- * play() is the one funnel for the server's sounds, the client's own and every mod's (SoundManager
- * and the delayed queue both end here). Its RETURN sees each outcome, including the early
- * NOT_STARTED returns (sound off, unknown event, empty sound) that never reach the engine's
- * listeners. The stops are hooked here rather than on SoundManager (which only delegates) so the
- * engine's own stops (a tickable sound that asked to stop, each instance a stop(id, source)
- * matched) are kept too.
- *
- * Optional (require = 0): if a target ever moves, the recorder only loses these lines. Every body
- * returns at once inside EffectsCapture when nothing is recording.
- */
+// play() is the one funnel for every sound, and its RETURN sees the early NOT_STARTED returns the engine's listeners miss.
+// Stops are hooked here rather than on SoundManager so the engine's own stops are kept too.
 @Mixin(SoundEngine.class)
 public abstract class SoundPlayTapMixin {
 

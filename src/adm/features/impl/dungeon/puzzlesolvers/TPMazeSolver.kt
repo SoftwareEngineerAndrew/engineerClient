@@ -112,7 +112,6 @@ object TPMazeSolver {
         return minX < pad.x + 1 + grow && maxX > x0 && minY < pad.y + 1.0 && maxY > pad.y.toDouble() && minZ < pad.z + 1 + grow && maxZ > z0
     }
 
-    // Whether a 32 block look ray from the landing spot crosses one of the box's four sides, in X/Z only.
     private fun lookCrosses(minX: Double, minZ: Double, maxX: Double, maxZ: Double, p: Vec3, yaw: Float, pitch: Float): Boolean {
         val flat = -cos(-pitch * 0.017453292f).toDouble()
         val lx = sin(-yaw * 0.017453292f - 3.1415927f) * flat

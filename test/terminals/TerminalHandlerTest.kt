@@ -43,7 +43,7 @@ class TerminalHandlerTest {
 
     private fun inPanes(i: Int) = i / 9 in 1..3 && i % 9 in 2..6
 
-    // 2026-12-03 16:29: slots 0-13 came one client tick before the rest, and only those four were ever drawn.
+    // Slots 0-13 came one client tick before the rest, and only those four were ever drawn.
     @Test fun aWindowSplitOverTicksIsWhole() {
         val w = Window(RubixHandler({ false }, { false }))
         val colors = mapOf(12 to DyeColor.RED, 13 to DyeColor.BLUE, 14 to DyeColor.BLUE, 21 to DyeColor.BLUE, 22 to DyeColor.BLUE,
@@ -56,7 +56,7 @@ class TerminalHandlerTest {
         assertEquals(listOf(12), w.term.solution)
     }
 
-    // 2026-12-03 16:52: the server froze for four seconds on the last click, which came back five times.
+    // The server froze for four seconds on the last click, which came back five times.
     @Test fun aFrozenServerUndoesNothing() {
         val w = panes(setOf(20))
         w.term.predict(20, TerminalHandler.LEFT)

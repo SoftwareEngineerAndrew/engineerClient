@@ -13,10 +13,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Dungeon Recorder: what each interaction came to on the client (the InteractionResult of an item
- * use or an entity interaction) and every attack. Observe-only and optional (require = 0).
- */
 @Mixin(value = MultiPlayerGameMode.class, priority = 1)
 public class GameModeTapMixin {
 

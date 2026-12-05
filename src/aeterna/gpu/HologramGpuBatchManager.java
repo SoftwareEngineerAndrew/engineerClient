@@ -24,14 +24,6 @@ import org.joml.Matrix3fc;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * GPU-retained batch manager for static nametags and Skyblock holograms.
- *
- * <p>Glyph and background quads are shifted to capture-anchor local space and uploaded once to
- * device-local VRAM via {@link GpuRetainedPool}. Each frame, visible holograms are drawn directly
- * in {@code PreparedFrame} using a per-hologram billboard {@code DynamicTransforms} matrix,
- * eliminating per-frame CPU {@code VertexReplay.replayTransformed} loops and staging uploads.
- */
 public final class HologramGpuBatchManager {
    private static final int SLAB_CAPACITY = 262144;
    private static final List<HologramMesh> ALL_MESHES = new ArrayList<>(256);
@@ -137,10 +129,6 @@ public final class HologramGpuBatchManager {
       return fresh;
    }
 
-   /**
-    * Uploads a static hologram's captured parts into shared stride-keyed GPU vertex slabs in
-    * anchor-local space. Returns {@code null} if any part has an unsupported vertex layout.
-    */
    public static @Nullable HologramMesh uploadMesh(
       List<PartSource> parts, float anchorX, float anchorY, float anchorZ, boolean useOit
    ) {
@@ -280,10 +268,8 @@ public final class HologramGpuBatchManager {
 
       Matrix4f baseMv = RenderSystem.getModelViewStack();
 
-      // Draw in two passes matching vanilla TextFeatureRenderer: all background quads first (slice 0
-      // when >1 slice), then all glyph quads (slices 1..N). Within each pass, group by
-      // (pipeline, renderType, slab) so redundant pipeline/texture/vertex-buffer binds drop sharply
-      // while preserving back-to-front drawOrder within each group.
+      // Vanilla TextFeatureRenderer order: all backgrounds, then all glyphs. Grouped by pipeline, renderType and slab
+      // to cut binds while keeping drawOrder within each group.
       flushGroupedPass(phase, oitStage, pass, passState, baseMv, true);
       flushGroupedPass(phase, oitStage, pass, passState, baseMv, false);
    }

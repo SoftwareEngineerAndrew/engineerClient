@@ -11,12 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Random Stuff's Clean Loading Screen: the "Loading terrain" screen opened on joining or changing
- * world is closed as soon as it opens, so the world shows while it loads in. The screen only
- * displays progress: the level load itself is tracked and reported to the server by
- * ClientPacketListener.tick, with or without it.
- */
+// The screen only displays progress: ClientPacketListener.tick tracks and reports the level load either way.
 @Mixin(ClientPacketListener.class)
 public abstract class SkipLoadingScreenMixin {
     @Inject(method = "startWaitingForNewLevel", at = @At("TAIL"))

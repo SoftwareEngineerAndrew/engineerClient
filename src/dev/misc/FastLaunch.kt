@@ -4,10 +4,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.features.Category
 import com.adm.features.Module
 
-/**
- * The switches for this client's launch-speed pieces (EarlyJoin, FastExit, LaunchTimeline). Each piece asks
- * here when it would act, so turning one off takes effect from the next launch (or at once where it can).
- */
+// Each piece asks here when it would act, so turning one off takes effect from the next launch (or at once where it can).
 object FastLaunch : Module(
     name = "Fast Launch",
     key = null,
@@ -19,7 +16,7 @@ object FastLaunch : Module(
     private val timelineSetting by BooleanSetting("Launch Timeline", true, desc = "Write each launch's timings to logs/launch-timeline.log.")
     private val buildChatSetting by BooleanSetting("Build In Chat", true, desc = "On reaching Skyblock, a chat line with the build you're on and how long the launch took.")
 
-    /** Whether the module has had its one-time switch-on (on by default, existing installs too). */
+    // One-time switch-on, so existing installs get it on too.
     private var switchedOn by BooleanSetting("Switched On", false, desc = "").hide()
 
     val earlyJoin get() = enabled && earlyJoinSetting

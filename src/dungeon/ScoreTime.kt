@@ -8,11 +8,10 @@ import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 
-/** Clear Info's Score Time: the run time when it reaches S (270) and the S+ secrets. */
 object ScoreTime {
     private var saidS = false
     private var saidSecrets = false
-    /** The world it was switched off in: a world load missed since then starts over. */
+    // A world load missed while off starts it over.
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     fun install() {
@@ -51,7 +50,6 @@ object ScoreTime {
         ClearInfo.scoreSound.play()
     }
 
-    // "1h 2m 3s" style; -1 when there is no number followed by h, m or s.
     private fun runSeconds(time: String): Int {
         var total = 0
         var value = 0

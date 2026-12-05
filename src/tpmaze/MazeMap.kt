@@ -6,20 +6,12 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-/**
- * The Teleport Maze's pads in the room's own frame: ADM's pad order and its relative coordinates (TPMazeSolver's list), so a pad's
- * number is the same on every client however the room is turned. 28 pads in seven cells of four, then the end pad (28) and the
- * start pad (29). A pad drops you on the middle of the far corner of its 2x2 slab patch, its landing cell.
- *
- * What every maze does (tools/tpmaze, a week of public ADR runs): pads are two-way pairs (A drops you beside B, B beside A), never
- * inside one cell; the start pad pairs with a cell pad; one pad, the final pad, leads to the end and nothing ever drops you beside it;
- * every landing turns you to look at the middle of the final pad's landing cell; no pad of the cell the start leads into goes into
- * the final pad's cell; and nothing else is fixed: a fresh layout every run.
- */
+// Pad numbers follow ADM's order in the room's frame, so they match on every client however the room is turned.
+// Seen in every recorded maze: pads are two-way pairs never inside one cell; the start pairs with a cell pad; one final
+// pad leads to the end and nothing drops you beside it; every landing faces the final pad's landing cell.
 object MazePads {
     const val END = 28
     const val START = 29
-    /** A player's region that is no cell: the start pad's corridor, the end pad's room. */
     const val START_AREA = 7
     const val END_AREA = 8
 
@@ -30,7 +22,6 @@ object MazePads {
         intArrayOf(26, 12), intArrayOf(26, 6), intArrayOf(20, 12), intArrayOf(20, 6), intArrayOf(15, 14), intArrayOf(15, 12),
     )
 
-    /** Each pad's landing cell: one across and one along from its frame, into its patch. */
     val LAND: Array<IntArray> = Array(30) { i ->
         val (x, z) = FRAMES[i].let { it[0] to it[1] }
         intArrayOf(x + if (i == END || x % 8 == 4) 1 else -1, z + if (z % 8 == 6) 1 else -1)
@@ -39,20 +30,17 @@ object MazePads {
     private val CELL_X0 = intArrayOf(4, 4, 4, 12, 20, 20, 20)
     private val CELL_Z0 = intArrayOf(6, 14, 22, 22, 22, 14, 6)
 
-    /** The cell of pad [p] (0-6), [START_AREA] for the start pad, [END_AREA] for the end pad. */
     fun cell(p: Int): Int = when { p < 28 -> p / 4; p == START -> START_AREA; else -> END_AREA }
 
-    /** The pads of cell [c]. */
     fun padsOf(c: Int): IntRange = c * 4 until c * 4 + 4
 
-    /** "1NW".."7SE" (cell 1-7 around the U from the start's left; N is the start's side, W is -x), "END", "START". */
+    // Cell 1-7 around the U from the start's left; N is the start's side, W is -x.
     fun label(p: Int): String = when (p) {
         END -> "END"
         START -> "START"
         else -> "${cell(p) + 1}${if (FRAMES[p][1] == CELL_Z0[cell(p)]) 'N' else 'S'}${if (FRAMES[p][0] == CELL_X0[cell(p)]) 'W' else 'E'}"
     }
 
-    /** Where a player at (x, z) is: a cell 0-6, [START_AREA], [END_AREA], or -1 (a wall, outside the room). */
     fun regionAt(x: Double, z: Double): Int {
         for (c in 0 until 7) if (x >= CELL_X0[c] && x < CELL_X0[c] + 7 && z >= CELL_Z0[c] && z < CELL_Z0[c] + 7) return c
         if (x >= 11 && x < 20 && z >= 4 && z < 13.5) return START_AREA
@@ -60,25 +48,20 @@ object MazePads {
         return -1
     }
 
-    /** The pad whose landing cell's middle (x, z) is, or -1. */
     fun landingAt(x: Double, z: Double): Int {
         for (i in 0 until 30) if (abs(x - LAND[i][0] - 0.5) < 0.05 && abs(z - LAND[i][1] - 0.5) < 0.05) return i
         return -1
     }
 
-    /** The pad a player at (x, z) stands on: the nearest frame of their own cell (or corridor) within [reach] of its middle, or -1. */
     fun padUnder(x: Double, z: Double, reach: Double = 1.5): Int {
         val pads = when (val r = regionAt(x, z)) { in 0 until 7 -> padsOf(r).toList(); START_AREA -> listOf(START); END_AREA -> listOf(END); else -> return -1 }
         return pads.minByOrNull { hypot(x - FRAMES[it][0] - 0.5, z - FRAMES[it][1] - 0.5) }?.takeIf { hypot(x - FRAMES[it][0] - 0.5, z - FRAMES[it][1] - 0.5) <= reach } ?: -1
     }
 
-    /** MC yaw (0 looks along +z, 90 along -x) from (x, z) to the middle of pad [p]'s landing cell. */
+    // MC yaw: 0 looks along +z, 90 along -x.
     fun yawTo(x: Double, z: Double, p: Int): Double = Math.toDegrees(atan2(-(LAND[p][0] + 0.5 - x), LAND[p][1] + 0.5 - z))
 
-    /**
-     * The cell pads whose landing cells lie on the line of sight from pad [land]'s landing cell at [yaw] (within [tol] degrees,
-     * ahead of it): where the final pad can be after that landing. Empty: the yaw looks at no pad, so it was no pad's teleport.
-     */
+    // Empty: the yaw looks at no pad, so it was no pad's teleport.
     fun aim(land: Int, yaw: Double, tol: Double = 0.5): List<Int> {
         val lx = LAND[land][0] + 0.5; val lz = LAND[land][1] + 0.5
         val dx = -sin(Math.toRadians(yaw)); val dz = cos(Math.toRadians(yaw))
@@ -91,37 +74,24 @@ object MazePads {
     }
 }
 
-/**
- * What a party knows of one Teleport Maze: the pad pairs anyone used, the final pad, and every landing's look (which pins the
- * final pad). Everything is in pad numbers ([MazePads]), so knowledge from any client merges as is. Not thread-safe: the client
- * thread owns it.
- */
+// Everything is in pad numbers, so knowledge from any client merges as is. Client thread only.
 class MazeMap {
     private val partner = IntArray(30) { -1 }
-    /** The pair was read off a player's own client (theirs or ours); otherwise seen from outside, which an exact read replaces. */
+    // An exact read off a player's own client replaces one seen from outside.
     private val sure = BooleanArray(30)
-    /** The pad into the end, once someone took it (or the looks leave one pad). */
     private var exitPad = -1
-    /** Pads that can still be the final pad: every landing's line of sight so far, no partner, never landed beside. */
     private val candidate = BooleanArray(28) { true }
     private val looks = LinkedHashMap<Int, Double>()
 
-    /** The pad [p] is paired with, or null while nobody has used either. */
     fun partnerOf(p: Int): Int? = partner[p].takeIf { it >= 0 }
 
     fun known(p: Int): Boolean = partner[p] >= 0 || p == exitPad
 
-    /** Every pair known, each once (smaller pad first); [sureOnly]: just those read off a player's own client. */
     fun links(sureOnly: Boolean = false): List<IntArray> = (0 until 30).filter { partner[it] > it && (!sureOnly || sure[it]) }.map { intArrayOf(it, partner[it]) }
 
-    /** Every landing's look, as landing pad to yaw (the room's frame). */
     fun looks(): Map<Int, Double> = looks
 
-    /**
-     * Someone stood on [from] and landed beside [to]: [from] and [to] are a pair (or [from] is the final pad, for the end). True if
-     * new. [exact]: read off the player's own client; a pair seen from outside (a teammate's teleport packet) is a guess that an exact
-     * read replaces. A pad has one partner: otherwise a different one is a misread and the first stays.
-     */
+    // A pad has one partner: a different one later is a misread, and the first stays.
     fun link(from: Int, to: Int, exact: Boolean = true): Boolean {
         if (from == to || from !in 0 until 30 || to !in 0 until 30 || from == MazePads.END) return false
         if (to == MazePads.END) {
@@ -141,14 +111,9 @@ class MazeMap {
         return true
     }
 
-    /**
-     * A player at room (ox, oz) was put on pad [land]'s landing cell looking [yaw] (the room's frame). True if the map changed.
-     *
-     * A pad's teleport starts in the maze, and no pad leads into its own cell, so a "landing" where you already were (a setback, a
-     * position resync) is no pad's; a setback elsewhere keeps your own yaw, which looks at no pad. The corridor is the exception: it
-     * has one pad and nothing else takes you out of it, so leaving it onto a landing cell is that pad, wherever you were read and
-     * whatever the yaw (5% of the recorded start-pad teleports keep the player's own look).
-     */
+    // No pad leads into its own cell, so a landing where you already were is a setback, not a pad. The corridor's one pad
+    // is the exception: leaving it onto a landing cell is that pad whatever the yaw (5% of recorded start-pad teleports keep
+    // your own look).
     fun teleport(ox: Double, oz: Double, land: Int, yaw: Double, exact: Boolean, reach: Double = 1.2): Boolean {
         val origin = MazePads.regionAt(ox, oz)
         if (origin < 0 || hypot(ox - MazePads.LAND[land][0] - 0.5, oz - MazePads.LAND[land][1] - 0.5) < 1.5 || origin == MazePads.cell(land)) return false
@@ -162,7 +127,6 @@ class MazeMap {
         return changed
     }
 
-    /** A landing beside pad [land] looking [yaw] (the room's frame). False when it looks at no pad, or at none still possible. */
     fun look(land: Int, yaw: Double): Boolean {
         if (land !in 0 until 28 && land != MazePads.START) return false
         val on = MazePads.aim(land, yaw).toSet()
@@ -174,17 +138,13 @@ class MazeMap {
         return true
     }
 
-    /** The final pad, once known. */
     val final: Int?
         get() = exitPad.takeIf { it >= 0 } ?: candidates().singleOrNull()
 
-    /** Pads that may be the final pad (just it, once known). */
     fun candidates(): List<Int> = if (exitPad >= 0) listOf(exitPad) else if (looks.isEmpty()) emptyList() else (0 until 28).filter { candidate[it] && partner[it] < 0 }
 
-    /** The cells the final pad may be in (empty while nobody has landed yet). */
     fun finalCells(): Set<Int> = candidates().mapTo(HashSet()) { MazePads.cell(it) }
 
-    /** Merges a teammate's map in (their exact pairs, the final pad, their looks); true if anything was new. */
     fun merge(links: List<IntArray>, exit: Int?, looks: Map<Int, Double>): Boolean {
         var changed = false
         for (l in links) if (l.size == 2) changed = link(l[0], l[1]) or changed
@@ -196,26 +156,19 @@ class MazeMap {
     val exit: Int? get() = exitPad.takeIf { it >= 0 }
 }
 
-/**
- * Where each player should go next, the same on every client that knows the same: players in a cell split its unused pads between
- * them (by name, so nobody needs to agree on anything), pads the looks still allow come first, then a known way to them, and a player
- * with nothing left to try in their cell goes by known pads to the nearest cell that has some.
- */
+// The same answer on every client with the same knowledge: players in a cell split its pads by name, so nobody needs
+// to agree on anything.
 object MazePlan {
     enum class Kind {
-        /** Step on the final pad. */ FINAL,
-        /** Known pads lead to the final pad's cell: take the first. */ ROUTE,
-        /** An unused pad: nobody knows where it goes. */ EXPLORE,
-        /** Nothing unused here for you: known pads to a cell with some. */ DETOUR,
-        /** In the corridor: the start pad. */ START,
+        FINAL,
+        ROUTE,
+        EXPLORE,
+        DETOUR,
+        START,
     }
 
     class Advice(val pad: Int, val kind: Kind, val steps: Int)
 
-    /**
-     * Every listed player's next pad. [where]: each player's region ([MazePads.regionAt]); players outside the maze are left out.
-     * Order in a cell is by name, so every client gives the same answer for the same knowledge and positions.
-     */
     fun plan(map: MazeMap, where: Map<String, Int>): Map<String, Advice> {
         val out = HashMap<String, Advice>()
         val fin = map.final
@@ -265,13 +218,9 @@ object MazePlan {
         return out
     }
 
-    /** A way by known pads: its first pad, how many teleports, and the cell it ends in. */
     class Way(val pad: Int, val steps: Int, val cell: Int)
 
-    /**
-     * The fewest-teleport way from cell [from] by known pairs to a cell where [goal] holds; null if none. The corridor counts as a
-     * stop: a pad back to it costs the start pad too.
-     */
+    // The corridor counts as a stop: a pad back to it costs the start pad too.
     fun route(map: MazeMap, from: Int, goal: (Int) -> Boolean): Way? {
         val dist = HashMap<Int, Int>(); val first = HashMap<Int, Int>()
         val queue = ArrayDeque<Int>()
@@ -292,31 +241,23 @@ object MazePlan {
     }
 }
 
-/**
- * The room's frame against the world's, from where ADM puts three of the room's blocks (relative (0, 0), (1, 0) and (0, 1)):
- * positions and yaws both ways. [ox], [oz]: the world block of relative (0, 0); ([axX], [axZ]) and ([azX], [azZ]): the world step
- * of one block along the room's x and z. A block's middle maps to a block's middle.
- */
+// From where ADM puts three of the room's blocks; a block's middle maps to a block's middle.
 class RoomFrame(private val ox: Int, private val oz: Int, private val axX: Int, private val axZ: Int, private val azX: Int, private val azZ: Int) {
-    /** Room (x, z) of world (x, z). */
     fun toRoom(x: Double, z: Double): DoubleArray {
         val dx = x - ox - 0.5; val dz = z - oz - 0.5
         return doubleArrayOf(dx * axX + dz * axZ + 0.5, dx * azX + dz * azZ + 0.5)
     }
 
-    /** World (x, z) of room (x, z). */
     fun toWorld(x: Double, z: Double): DoubleArray =
         doubleArrayOf(ox + 0.5 + axX * (x - 0.5) + azX * (z - 0.5), oz + 0.5 + axZ * (x - 0.5) + azZ * (z - 0.5))
 
-    /** The room's yaw for world yaw [yaw] (MC's: 0 looks along +z, 90 along -x). */
     fun yawToRoom(yaw: Double): Double {
         val dx = -sin(Math.toRadians(yaw)); val dz = cos(Math.toRadians(yaw))
         return Math.toDegrees(atan2(-(dx * axX + dz * axZ), dx * azX + dz * azZ))
     }
 
-    /** The same room (ADM found the same corner and turn). */
     fun sameAs(o: RoomFrame) = ox == o.ox && oz == o.oz && axX == o.axX && axZ == o.axZ && azX == o.azX && azZ == o.azZ
 
-    /** The room's block (0, 0) in the world: what teammates' messages are checked against. */
+    // What teammates' messages are checked against.
     val anchor: IntArray get() = intArrayOf(ox, oz)
 }

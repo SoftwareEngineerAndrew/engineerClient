@@ -2,11 +2,7 @@ package io.github.aeterna.latency;
 
 import org.jspecify.annotations.Nullable;
 
-/**
- * Tracks the last known SDL relative-mouse-mode state per window handle so redundant
- * {@code SDL_SetWindowRelativeMouseMode} Win32k calls (e.g. from multi-call mixin hooks)
- * are skipped without changing behavior.
- */
+// Skips redundant SDL_SetWindowRelativeMouseMode calls; hooks can fire it several times.
 public final class MouseModeState {
    private static long trackedHandle;
    private static @Nullable Boolean relativeMode;

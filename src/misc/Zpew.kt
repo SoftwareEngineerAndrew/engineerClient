@@ -27,15 +27,8 @@ import net.minecraft.world.entity.Pose
 import net.minecraft.world.phys.Vec3
 import kotlin.math.floor
 
-/**
- * Legit Zpew: as you click an etherwarp or a blink (AOTE, AOTV, Hyperion), the camera goes to where the server will put
- * you, a round trip early. Only the view moves (ZpewCameraMixin); the player waits for the server's teleport.
- *
- * Every rule is alldata's (content/11-items): where it lands [TeleportLaw], the look it's cast with
- * (#items.teleport-look), clicks on blocks that act (#items.teleport-door-click), the rooms that refuse
- * (#items.room-refusals) and Wither Impact's 100 ms recast gate (run/server). Clicks waiting on the server are a
- * [ZpewQueue], so spam at high ping chains and corrects itself on each real landing.
- */
+// The camera goes to where the server will put you, a round trip early; the player waits for the real teleport.
+// Rules follow alldata (content/11-items); waiting clicks are a [ZpewQueue], so spam at high ping corrects on each landing.
 object Zpew {
     private val enabled get() = LegitZpew.enabled
     private val etherwarp get() = LegitZpew.etherwarp
@@ -67,7 +60,6 @@ object Zpew {
 
     private val started = java.util.Collections.synchronizedSet(HashSet<java.nio.file.Path>())
 
-    /** Each launch starts the file over; the last launch's is kept beside it as .old. */
     private fun fresh(path: java.nio.file.Path) {
         if (!started.add(path)) return
         java.nio.file.Files.createDirectories(path.parent)
@@ -81,11 +73,10 @@ object Zpew {
     private fun fmt(p: DoubleArray?) = p?.joinToString(",") { "%.3f".format(it) } ?: "-"
     private fun fmt(p: Vec3?) = p?.let { fmt(doubleArrayOf(it.x, it.y, it.z)) } ?: "-"
 
-    /** [from]: where the chain had you when you clicked (the camera); [cells]: the blocks around the ray then, when Capture Misses is on. */
     private class Click(val ether: Boolean, val yaw: Float, val pitch: Float, val sneaking: Boolean, val distance: Double, val witherImpact: Boolean = false, val swimming: Boolean = false) {
         val eye get() = if (swimming) TeleportLaw.SWIM_EYE else if (ether || sneaking) TeleportLaw.SNEAK_EYE else TeleportLaw.STAND_EYE
         var from: DoubleArray? = null
-        /** Where the law put it as it went out: the world can change before it's dropped. */
+        // Set as it went out: the world can change before it's dropped.
         var predicted: DoubleArray? = null
         var cells: String? = null
         var player: DoubleArray? = null
@@ -97,19 +88,18 @@ object Zpew {
     private val queue = ZpewQueue<Click>(::land)
     @Volatile private var camera: Vec3? = null
     private var ticks = 0L
-    /** Server ticks as they reach us (counted on the network thread): they stop while the server lags. */
+    // Counted on the network thread: they stop while the server lags.
     private val serverTicks = java.util.concurrent.atomic.AtomicLong()
     private var lastWitherImpactTick = -10L
     private var lastWitherImpactMs = 0L
 
-    /** The last move packet's look: a block click is cast with it. */
+    // A block click is cast with the last move packet's look.
     private var moveYaw = Float.NaN
     private var movePitch = Float.NaN
-    /** The last wire position sent in a MovePlayerPacket or accepted in a PositionPacket. */
     private var lastSentX = Double.NaN
     private var lastSentY = Double.NaN
     private var lastSentZ = Double.NaN
-    /** This tick's block click: null, false (an ordinary block), or true (a block that acts, so no teleport). */
+    // null, false (an ordinary block), or true (a block that acts, so no teleport).
     private var blockClick: Boolean? = null
     private var clickedBlockPos: BlockPos? = null
     private var clickedBlock = "-"
@@ -117,7 +107,7 @@ object Zpew {
     private val WITHER_BLADES = setOf("NECRON_BLADE", "SCYLLA", "HYPERION", "VALKYRIE", "ASTRAEA")
     val ACTS = Regex("^(chest|trapped_chest|ender_chest|lever|barrier)$|_button$|_sign$|_fence_gate$|(_head|_skull)$")
     private val NO_TELEPORT = setOf("Teleport Maze", "Boulder")
-    /** Maximum distance from pre-TP position for a non-centered movement sync / lagback. */
+    // Max distance from the pre-TP position for a non-centred sync or lagback.
     private const val NEAR_SYNC = 6.0
     private const val TAB = "\t"
     private const val NL = "\n"
@@ -127,19 +117,15 @@ object Zpew {
         "A mystical force in this room prevents you from using that ability!",
     )
 
-    /** Feet; ZpewCameraMixin adds the eye height. */
+    // Feet; ZpewCameraMixin adds the eye height.
     @JvmStatic fun cameraPos(): Vec3? = com.adm.features.impl.dungeon.LeapMenu.visualPos() ?: if (enabled) camera else null
 
-    /** ZpewTeleportMixin: the game has just moved you for a server teleport. */
-    /** Where you were just before the server's position packet ([ZpewTeleportMixin] HEAD), or null. */
+    // Set at ZpewTeleportMixin HEAD, before the server's position packet.
     private var before: DoubleArray? = null
 
     @JvmStatic fun beforeTeleport(x: Double, y: Double, z: Double) { before = doubleArrayOf(x, y, z) }
 
-    /**
-     * Distinguishes a non-teleport movement sync / lagback from a real centered Hypixel teleport landing
-     * (even when the moving player walks within 1 block of the landing or rubberbands >1 block while sprinting).
-     */
+    // Tells a sync or lagback from a real centred landing, even walking within a block of it or rubberbanding while sprinting.
     internal fun isMovementSync(tp: DoubleArray, was: DoubleArray): Boolean {
         val distSq = (0..2).sumOf { (tp[it] - was[it]).let { d -> d * d } }
         if (distSq >= NEAR_SYNC * NEAR_SYNC) return false
@@ -155,12 +141,7 @@ object Zpew {
         return dx * dx + dy * dy + dz * dz <= maxReach * maxReach
     }
 
-    /**
-     * Hybrid Wither Impact recast gate:
-     * - Requires >= 2 client ticks (prevents adjacent-tick casts and fixes 98-99 ms timer-jitter phase-flips).
-     * - Requires >= 85 ms wall-clock elapsed (prevents client hitch catch-up loops from sending 2 ticks in 1 ms
-     *   and falsely predicting a recast that lands in the same server tick).
-     */
+    // At least 2 client ticks (98-99 ms timer jitter flips phase) and 85 ms wall time (a hitch catch-up can send 2 ticks in 1 ms).
     internal fun canRecastWitherImpact(ticks: Long, lastTick: Long, nowMs: Long, lastMs: Long): Boolean =
         (ticks - lastTick >= 2L) && (nowMs - lastMs >= 85L)
 
@@ -206,11 +187,7 @@ object Zpew {
         }
     }
 
-    /**
-     * Capture Misses: one line per wrong prediction (and per right one, "hit", with Capture Hits), tab-separated: kind, ether|blink,
-     * sneaking, distance, from, yaw pitch, predicted, actual, the blocks around the ray as "x y z id top state" joined by ';', ms since
-     * the last teleport, and where you were (from is the chain's start).
-     */
+    // Capture Misses: one tab-separated line per wrong prediction, and per hit with Capture Hits.
     private fun miss(kind: String, c: Click, predicted: DoubleArray?, actual: DoubleArray?) {
         // other servers' teleports aren't Hypixel's, so their misses would mislead the law
         if (!capture || !com.engineerclient.adr.ADR.onHypixel()) return
@@ -226,7 +203,6 @@ object Zpew {
         } catch (_: Throwable) {}
     }
 
-    /** Every block within a block of the ray (and up to 3 above it), as the law sees them plus the full state. */
     private fun snapshot(from: DoubleArray, c: Click): String? {
         val level = mc.level ?: return null
         val look = TeleportLaw.look(c.yaw, c.pitch)
@@ -264,7 +240,6 @@ object Zpew {
         clickedBlock = "-"
     }
 
-    /** Off: the waiting clicks are dropped, as when the module was switched off. */
     private fun live(): Boolean {
         val on = enabled
         if (wasEnabled && !on) reset()
@@ -280,7 +255,7 @@ object Zpew {
             return if (shape.isEmpty) 0.0 else shape.max(Direction.Axis.Y)
         }
 
-        /** The 1.8 server's collision boxes (TeleportLaw.shapes): the blink's line check passes beside walls, fences and stairs. */
+        // The 1.8 server's collision boxes: the blink's line check passes beside walls, fences and stairs.
         override fun boxes(x: Int, y: Int, z: Int): List<DoubleArray> {
             val state = level.getBlockState(pos.set(x, y, z))
             return SHAPES.getOrPut(state) {
@@ -294,7 +269,6 @@ object Zpew {
     /** Block states are shared, so their shapes are worked out once. */
     private val SHAPES = java.util.IdentityHashMap<net.minecraft.world.level.block.state.BlockState, List<DoubleArray>>()
 
-    /** Where [c] lands cast from [from], or null when the server won't move you. */
     private fun land(from: DoubleArray, c: Click): DoubleArray? {
         val cells = LevelCells(mc.level ?: return null)
         if (nearRoom(from) { it.type == RoomType.TRAP || it.data?.name in NO_TELEPORT }) return null
@@ -303,7 +277,7 @@ object Zpew {
         return to?.takeUnless { nearRoom(it) { r -> r.data?.name in NO_TELEPORT } }
     }
 
-    /** In, or a block from, a scanned room [test] picks: the server's room reaches into the doorway. Tile t spans -200 + 32t, 31 wide. */
+    // The server's room reaches into the doorway. Tile t spans -200 + 32t, 31 wide.
     private fun nearRoom(p: DoubleArray, test: (DungeonRoom) -> Boolean): Boolean {
         val tiles = HashSet<Long>()
         for (dx in -1..1) for (dz in -1..1)
@@ -311,7 +285,6 @@ object Zpew {
         return DungeonScan.rooms.any { room -> test(room) && room.tiles.any { it.data in tiles } }
     }
 
-    /** Where a right click with the held AOTE, AOTV or wither blade would blink you, or null when it doesn't. */
     fun blinkLanding(): Vec3? {
         val p = mc.player ?: return null
         val stack = p.mainHandItem
@@ -326,7 +299,6 @@ object Zpew {
         return land(doubleArrayOf(p.x, p.y, p.z), c)?.let { Vec3(it[0], it[1], it[2]) }
     }
 
-    /** The click as the server will cast it, or null when it isn't a teleport we show. */
     private fun click(packet: ServerboundUseItemPacket): Click? {
         val p = mc.player ?: return null
         val sneaking = p.lastSentInput.shift()

@@ -2,7 +2,6 @@ package com.engineerclient.pov
 
 import java.util.Random
 
-/** A design's unturned box ([w] x [d], y [y0] up [h]) in 16³ pieces: piece i is at ([lx], [ly], [lz]). */
 class PieceGrid(val w: Int, val d: Int, val y0: Int, val h: Int) {
     val nx = (w + 15) shr 4; val nz = (d + 15) shr 4; val ly0 = y0 shr 4; val ny = ((y0 + h - 1) shr 4) - ly0 + 1
     val size = nx * ny * nz
@@ -13,17 +12,12 @@ class PieceGrid(val w: Int, val d: Int, val y0: Int, val h: Int) {
     fun of(x: Int, y: Int, z: Int) = index(x shr 4, y shr 4, z shr 4)
 }
 
-/**
- * What can be seen from where inside one room, worked out once when its bundle is built: from a few open cells of each piece,
- * rays every way through the room's own blocks until they hit one that hides what's behind it (or leave the box: the rooms
- * beyond are [PovVisibility]'s). Then widened by a piece each way for what the rays missed. Pure (no game), for tests.
- */
+// Worked out once per bundle; widened by a piece each way for what the rays missed.
 object RoomSight {
     private const val SOURCES = 24
     private const val RAYS = 64
     private const val REACH = 128
 
-    /** The pieces seen from piece [from] of [g], as a bitset over the pieces (bit i of byte i / 8). */
     fun from(g: PieceGrid, from: Int, opaque: (Int, Int, Int) -> Boolean, seed: Long): ByteArray {
         val seen = BooleanArray(g.size)
         val x0 = g.lx(from) shl 4; val x1 = minOf(x0 + 15, g.w - 1)
@@ -37,7 +31,6 @@ object RoomSight {
             if (opaque(sx, sy, sz)) continue
             sources++
             for (r in 0 until RAYS) {
-                // A way picked evenly over the sphere.
                 val u = rnd.nextDouble() * 2 - 1; val a = rnd.nextDouble() * Math.PI * 2; val s = Math.sqrt(1 - u * u)
                 cast(g, sx + rnd.nextDouble(), sy + rnd.nextDouble(), sz + rnd.nextDouble(), s * Math.cos(a), u, s * Math.sin(a), opaque, seen)
             }
@@ -57,7 +50,6 @@ object RoomSight {
         return out
     }
 
-    /** One ray from (px, py, pz) along (dx, dy, dz), cell by cell, marking the piece of each cell it passes or stops in. */
     private fun cast(g: PieceGrid, px: Double, py: Double, pz: Double, dx: Double, dy: Double, dz: Double, opaque: (Int, Int, Int) -> Boolean, seen: BooleanArray) {
         var x = Math.floor(px).toInt(); var y = Math.floor(py).toInt(); var z = Math.floor(pz).toInt()
         val sx = if (dx > 0) 1 else -1; val sy = if (dy > 0) 1 else -1; val sz = if (dz > 0) 1 else -1

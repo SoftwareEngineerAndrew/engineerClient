@@ -14,18 +14,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * [Links.read] on real dungeons: every recorded layout of the bundled layout pool, built block for block from the room
- * library and the door pack the way ADS builds it, against what the layout says stands in each of its 60 slots.
- */
+// Every recorded layout, built from the room library and door pack the way ADS builds it.
 class LinksPackTest {
     private val dir = Path.of("src/resources/assets/engineerclient/dungeonpack/packs")
     private val rooms = RoomPack.load(dir)!!
     private val layouts = LayoutPack.load(Path.of("test/resources/packs"), rooms)!!
 
-    /** A layout's blocks: the pasted rooms, then the edits over them (the last one on a cell stands). */
     private class Built(val rooms: List<RoomInstance>, edits: List<Edit>) : Columns {
-        /** Columns of the gaps that a room's own wall stands in (the door pack's gap walls: one entrance design's). */
         val walled: Set<Pair<Int, Int>> = buildSet {
             for (r in rooms) for (c in DoorPack.bundled.gapWalls[r.design.id].orEmpty()) r.placement.toWorld(c.x, c.y, c.z).let { add(it.x to it.z) }
         }
@@ -62,7 +57,6 @@ class LinksPackTest {
         return Built(instances, RegionEdits.build(instances, doors, 0L))
     }
 
-    /** What the layout itself says stands in a slot. */
     private fun truth(layout: Layout, axis: Char, tx: Int, tz: Int): Link {
         val (a, b) = DungeonFrame.slotTiles(axis, tx, tz)
         val ra = layout.roomAt(a.x, a.z); val rb = layout.roomAt(b.x, b.z)

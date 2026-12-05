@@ -11,7 +11,6 @@ import com.adm.utils.playSoundSettings
 import com.adm.utils.render.text
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** Says which terminal or device is a section's last, from what's done already. */
 object LastWarning {
     // A done terminal's stand can take 20 ticks to say so.
     private const val WAIT = 25

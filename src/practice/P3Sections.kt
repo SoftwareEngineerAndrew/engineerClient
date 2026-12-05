@@ -1,20 +1,10 @@
 package com.engineerclient.practice
 
-/**
- * Where the four phase-3 sections are in the world.
- *
- * The F7/M7 boss room always generates at the same coordinates, so these need no calibration.
- * The boxes are taken from the FatesLeap mod's `PhaseTracker` and have not been independently
- * re-measured — if a leap cue fires in the wrong section, these are
- * the first thing to check.
- *
- * This is only ever used for display timing: whether the person you are leaping to has actually
- * arrived. Role assignment stays entirely chat-driven, so a wrong box can make a highlight early
- * or late but can never desync who holds what.
- */
+// Boxes from FatesLeap's PhaseTracker, not re-measured. Only used for display timing; roles stay chat-driven,
+// so a wrong box can make a highlight early or late but never desync who holds what.
 object P3Sections {
 
-    /** Two opposite corners per section, in section order: x1 y1 z1 x2 y2 z2. */
+    // x1 y1 z1 x2 y2 z2 per section.
     private val BOXES = arrayOf(
         doubleArrayOf(113.0, 160.0, 48.0, 89.0, 100.0, 122.0),
         doubleArrayOf(91.0, 160.0, 145.0, 19.0, 100.0, 121.0),
@@ -22,7 +12,6 @@ object P3Sections {
         doubleArrayOf(17.0, 160.0, 27.0, 90.0, 100.0, 50.0),
     )
 
-    /** Which section (1-4) contains this point, or 0 for none of them. */
     fun sectionAt(x: Double, y: Double, z: Double): Int {
         BOXES.forEachIndexed { i, b ->
             if (within(x, b[0], b[3]) && within(y, b[1], b[4]) && within(z, b[2], b[5])) return i + 1

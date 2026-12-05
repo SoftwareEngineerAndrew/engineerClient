@@ -12,10 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * No Drop Animation in {@link com.engineerclient.render.Visibility}: after a rejected drop the
- * first-person hand keeps the dropped stack drawn fully raised, until the held item or slot changes.
- */
+// After a rejected drop the hand keeps the dropped stack drawn raised until the held item changes.
 @Mixin(FirstPersonHandsAndItems.class)
 public abstract class FirstPersonDropAnimationMixin {
     @Shadow

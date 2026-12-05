@@ -76,7 +76,6 @@ object PetDisplay : Module(
         }
     }
 
-    /** The pet you have out, from last time until one is seen. */
     val current: String? get() = ActivePet.name ?: savedPet.takeIf { it.isNotEmpty() }
 
     fun remember(pet: String) {
@@ -92,7 +91,6 @@ object PetDisplay : Module(
         if (autopetHud.enabled) autopetSound.play()
     }
 
-    /** The slot count text for a pet: its candy used, or vanilla's when none. */
     @JvmStatic
     fun countText(stack: ItemStack, vanilla: String?): String? {
         if (vanilla != null || !enabled || !candyOverlay || !LocationUtils.isInSkyblock) return vanilla
@@ -100,7 +98,6 @@ object PetDisplay : Module(
         return if (candy > 0) "§c$candy" else vanilla
     }
 
-    /** The candy used on a pet; null if it isn't one. */
     private fun candyUsed(stack: ItemStack): Int? {
         val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null
         val name = stack.hoverName

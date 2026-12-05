@@ -7,14 +7,6 @@ import com.adm.utils.IVec2
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.player.PlayerSkin
 
-/**
- * Data class representing a player in a dungeon, including their name, class, skin location, and associated player entity.
- *
- * @property name The name of the player.
- * @property clazz The player's class, defined by the [DungeonClass] enum.
- * @property playerSkin The resource location of the player's skin.
- * @property isDead The player's death status. Defaults to `false`.
- */
 data class DungeonPlayer(
     val name: String,
     var clazz: DungeonClass,
@@ -29,12 +21,6 @@ data class DungeonPlayer(
     val renderYaw get() = entity?.getYRot(mc.deltaTracker.getGameTimeDeltaPartialTick(true)) ?: yaw
 }
 
-/**
- * Enumeration representing puzzles in a dungeon.
- *
- * @property displayName The display name of the puzzle.
- * @property status The current status of the puzzle. Defaults to `null`.
- */
 enum class Puzzle(
     val displayName: String,
     val timeToBeat: Int,
@@ -58,17 +44,6 @@ enum class PuzzleStatus {
     Completed, Failed, Incomplete
 }
 
-/**
- * Enumeration representing player classes in a dungeon setting.
- *
- * Each class is associated with a specific code and color used for formatting in the game. The classes include Archer,
- * Mage, Berserk, Healer, and Tank.
- *
- * @property color The color associated with the class.
- * @property defaultQuadrant The default quadrant for the class.
- * @property priority The priority of the class.
- *
- */
 enum class DungeonClass(
     val defaultQuadrant: Int,
     var priority: Int,
@@ -101,26 +76,11 @@ enum class Blessing(
     }
 }
 
-/**
- * Enumeration representing different floors in a dungeon.
- *
- * This enum class defines various floors, including both regular floors (F1 to F7) and master mode floors (M1 to M7).
- * Each floor has an associated floor number and an indicator of whether it is a master mode floor.
- *
- * @property floorNumber The numerical representation of the floor, where E represents the entrance floor.
- * @property isMM Indicates whether the floor is a master mode floor (M1 to M7).
- * @property requiredPercentage The percentage of secrets required.
- */
 enum class Floor(val requiredPercentage: Float = 1f) {
     E(0.3f),
     F1(0.3f), F2(0.4f), F3(0.5f), F4(0.6f), F5(0.7f), F6(0.85f), F7,
     M1, M2, M3, M4, M5, M6, M7;
 
-    /**
-     * Gets the numerical representation of the floor.
-     *
-     * @return The floor number. E has a floor number of 0, F1 to F7 have floor numbers from 1 to 7, and M1 to M7 have floor numbers from 1 to 7.
-     */
     inline val floorNumber: Int
         get() {
             return when (this) {
@@ -135,11 +95,6 @@ enum class Floor(val requiredPercentage: Float = 1f) {
             }
         }
 
-    /**
-     * Indicates whether the floor is a master mode floor.
-     *
-     * @return `true` if the floor is a master mode floor (M1 to M7), otherwise `false`.
-     */
     inline val isMM: Boolean
         get() {
             return when (this) {

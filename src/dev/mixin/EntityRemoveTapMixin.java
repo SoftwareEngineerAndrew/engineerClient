@@ -8,11 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: an entity removed from the client level by id (remove_entities and the like),
- * with the reason, while it can still be looked up. Fabric's unload event that follows is the same
- * removal and is not written twice.
- */
+// Written while the entity can still be looked up; Fabric's unload event after it is the same removal.
 @Mixin(ClientLevel.class)
 public class EntityRemoveTapMixin {
 

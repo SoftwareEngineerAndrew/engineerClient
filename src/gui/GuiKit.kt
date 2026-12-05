@@ -39,7 +39,6 @@ object Theme {
 fun blend(from: Int, to: Int, t: Float): Int = if (t <= 0f) from else if (t >= 1f) to else ARGB.srgbLerp(t, from, to)
 fun Color.hoverTint(t: Float, factor: Float = 1.3f): Int = blend(rgba, brighter(factor).rgba, t)
 
-/** A 0..1 value that walks toward its target over [ms]; read once a frame. */
 class Anim(private val ms: Float, start: Boolean = false, private val easing: Easing = Easing.EASE_IN_OUT) {
     private var raw = if (start) 1f else 0f
     private var last = System.nanoTime()
@@ -58,7 +57,6 @@ class Anim(private val ms: Float, start: Boolean = false, private val easing: Ea
     }
 }
 
-/** Smoothly follows a number (scroll offsets, slider fills). */
 class Follow(var value: Float) {
     private var last = System.nanoTime()
     fun update(target: Float, rate: Float = 18f): Float {
@@ -76,10 +74,9 @@ class Rect(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
     fun intersect(o: Rect) = Rect(max(x0, o.x0), max(y0, o.y0), min(x1, o.x1), min(y1, o.y1))
 }
 
-/** Something clickable drawn this frame; the screen checks the newest first. */
+// The screen checks the newest first.
 class Hit(val rect: Rect, val owner: Any?, val onPress: (button: Int, x: Double, y: Double) -> Boolean)
 
-/** One frame's drawing: the graphics, where the mouse is and what can be clicked. */
 class Ui(val g: GuiGraphicsExtractor, val mouseX: Double, val mouseY: Double, val hits: MutableList<Hit>) {
     private val clips = ArrayDeque<Rect>()
     var hoverEnabled = true
@@ -130,7 +127,6 @@ class Ui(val g: GuiGraphicsExtractor, val mouseX: Double, val mouseY: Double, va
     }
 }
 
-/** A one-line text box: typing, Backspace (Ctrl: all of it), Ctrl+V / Ctrl+C. */
 class TextField(
     var maxLength: Int,
     private val allowed: (Char) -> Boolean = { true },

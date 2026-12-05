@@ -9,35 +9,23 @@ import org.joml.Matrix4f
 import org.joml.Vector4f
 import java.util.BitSet
 
-/**
- * What one view draws, worked out from a snapshot so it can run off the game thread ([PosePov] runs it on a worker a frame
- * ahead, and keeps each answer while the view stays close to where it was worked out for):
- *  - which rooms show at all: from the eye's room through each opening between rooms (a door, over the walls, a wall
- *    something broke), each opening narrowing the view for what's past it ([Portals]);
- *  - of those rooms, the arena and the world sections, the pieces in the view and within the view distance, less what the
- *    eye's piece can't see (RoomSight); per piece, the groups that face the eye, and whether it's far enough for the big faces only;
- *  - nearest first, so the GPU can skip what's hidden behind what it drew already.
- * Every test leaves [MARGIN] blocks and [ANGLE_MARGIN]° of room, so the answer still holds for an eye up to that far off.
- */
+// Worked out from a snapshot so it can run off the game thread a frame ahead. Rooms show through each opening between rooms,
+// each narrowing the view; every test leaves [MARGIN] blocks and [ANGLE_MARGIN]° so the answer holds for a nearby eye.
 object PovCull {
     const val MARGIN = 1.0
     const val ANGLE_MARGIN = 5f
-    /** Pieces out of view but this close (squared) are put on the GPU too, so turning doesn't find them missing. */
+    // Pieces this close but out of view go on the GPU too, so turning doesn't find them missing.
     private const val AROUND2 = 48.0 * 48.0
     private const val DOOR_Y0 = DungeonFrame.DOOR_Y_MIN.toDouble()
     private const val DOOR_Y1 = DungeonFrame.DOOR_Y_MAX + 1.0
-    /** Openings crossed at most (rooms this many apart in a straight line are past any view distance). */
+    // Rooms this many apart in a straight line are past any view distance.
     private const val MAX_STEPS = 6
 
     const val ROOM = 0
     const val ARENA = 1
     const val WORLD = 2
 
-    /**
-     * A piece to draw (or, in [Result.around], only to have ready): a room's piece ([lx] [ly] [lz] of [bundle], [piece] in it, -1
-     * when it has none: then only this run's own geometry can stand there), an arena section ([section], [piece] in the arena's
-     * bundle) or a world section; how far, which sides of it face the eye, whether it's past the detail distance.
-     */
+    // [piece] -1: the room has none, so only this run's own geometry can stand there.
     class Ref(
         val kind: Int, val room: KnownWorld.Room?, val bundle: MeshBundles.Bundle?, val piece: Int, val rot: Rot, val w: Int, val d: Int,
         val lx: Int, val ly: Int, val lz: Int, val section: Long, val dist2: Double, val faces: Int, val far: Boolean,
@@ -45,18 +33,16 @@ object PovCull {
 
     class Result(val refs: List<Ref>, val around: List<Ref>, val rooms: Set<KnownWorld.Room>?, val eyePiece: Long)
 
-    /** What a view needs from the game thread, taken there. */
     class Input(
         val ex: Double, val ey: Double, val ez: Double,
-        /** The view's projection times view, widened by [ANGLE_MARGIN] (world coordinates). */
+        // Widened by [ANGLE_MARGIN], world coordinates.
         val viewProj: Matrix4f,
         val viewDist: Double, val lodDist: Double,
         val rooms: List<KnownWorld.Room>, val portals: Portals?, val clusters: BitSet?, val arena: MeshBundles.Bundle?, val world: LongArray,
-        /** Every way at once (no view: [viewProj] unused), the openings not narrowing anything: what could show from there at all. */
         val wide: Boolean = false,
     )
 
-    /** Which room and piece the eye is in, as a number (an answer is for one); 0 outside the rooms. */
+    // An answer is for one piece; 0 outside the rooms.
     fun eyePiece(ex: Double, ey: Double, ez: Double): Long {
         val x = Math.floor(ex).toInt(); val z = Math.floor(ez).toInt()
         val r = KnownWorld.roomAt(x, z) ?: return 0L
@@ -130,13 +116,12 @@ object PovCull {
         b[0] = sx shl 4; b[1] = sy shl 4; b[2] = sz shl 4; b[3] = b[0] + 15; b[4] = b[1] + 15; b[5] = b[2] + 15
     }
 
-    /** How far (squared) the eye is from the box [b] (cells, inclusive). */
     fun away(ex: Double, ey: Double, ez: Double, b: IntArray): Double {
         val dx = maxOf(b[0] - ex, 0.0, ex - b[3] - 1); val dy = maxOf(b[1] - ey, 0.0, ey - b[4] - 1); val dz = maxOf(b[2] - ez, 0.0, ez - b[5] - 1)
         return dx * dx + dy * dy + dz * dz
     }
 
-    /** Which sides of faces in box [b] (Direction order, a bit each) can face an eye within [MARGIN] of (ex, ey, ez). */
+    // Direction order, a bit each.
     fun faces(b: IntArray, ex: Double, ey: Double, ez: Double): Int {
         var m = 0
         if (ey < b[4] + 1 + MARGIN) m = m or 1
@@ -148,21 +133,18 @@ object PovCull {
         return m
     }
 
-    /** Whether group [g] of a piece is drawn, for its [faces] and whether it's [far]. */
     fun drawn(g: Int, faces: Int, far: Boolean): Boolean {
         if (far && g >= CompactMesh.FAR_GROUPS) return false
         val d = CompactMesh.groupDir(g)
         return d < 0 || (faces shr d) and 1 != 0
     }
 
-    // --- portals ------------------------------------------------------------------------------------------------------------
-
     // Tile steps: east, west, south, north (+x, -x, +z, -z).
     private val DX = intArrayOf(1, -1, 0, 0)
     private val DZ = intArrayOf(0, 0, 1, -1)
     private val OPPOSITE = intArrayOf(1, 0, 3, 2)
 
-    /** The edge between tile (tx, tz) and its neighbour in [dir]: one number for both sides (0..59). */
+    // One number for both sides (0..59).
     fun edge(tx: Int, tz: Int, dir: Int): Int = when (dir) {
         0 -> tz * 5 + tx
         1 -> tz * 5 + tx - 1
@@ -170,22 +152,13 @@ object PovCull {
         else -> 30 + tx * 5 + tz - 1
     }
 
-    /**
-     * The dungeon's rooms as tiles joined by openings, for [visible]: the room on each tile, how high each room's wall stands
-     * along each side of each of its tiles (its lowest column: anything over that can be seen over), and the edges a block
-     * change broke through (open all the way). Every edge between two rooms has a door's opening in its middle, known door or
-     * not. Made on the game thread, read from any.
-     */
+    // Every edge between two rooms has a door's opening in its middle, known door or not. Made on the game thread, read from any.
     class Portals private constructor(
         private val tiles: Array<KnownWorld.Room?>,
         private val tops: IntArray,
         private val broken: BooleanArray,
     ) {
-        /**
-         * The rooms an eye can see, or null for all of them (not inside a placed room). From the eye's room, through each
-         * opening in view, each opening narrowing the view (a rect on screen) for what's past it. A tile with no room yet passes
-         * everything on (the world's blocks are drawn there, whatever they are).
-         */
+        // Null for all rooms when not inside a placed room. A tile with no room yet passes everything on.
         fun visible(ex: Double, ey: Double, ez: Double, vp: Matrix4f?): Set<KnownWorld.Room>? {
             val start = KnownWorld.roomAt(Math.floor(ex).toInt(), Math.floor(ez).toInt()) ?: return null
             if (ey < start.y0 - 1 || ey > start.y1 + 1 || tiles.none { it === start }) return null
@@ -222,7 +195,6 @@ object PovCull {
             return seen
         }
 
-        /** What of [rect] the openings between tile (tx, tz) and (nx, nz) let through, as a rect on screen; null for nothing. */
         private fun opening(tx: Int, tz: Int, nx: Int, nz: Int, dir: Int, here: KnownWorld.Room?, there: KnownWorld.Room?, rect: FloatArray, vp: Matrix4f?, v: Vector4f): FloatArray? {
             val m = MARGIN
             // Across the edge: the gap column between the tiles and the wall each side; along it, the tile's 31 blocks.
@@ -245,10 +217,9 @@ object PovCull {
         }
 
         companion object {
-            /** Each placed room's wall heights per tile side, worked out the first time an edge to another room needs one. */
             private val roomTops = java.util.WeakHashMap<KnownWorld.Room, IntArray>()
 
-            /** The portals as the rooms and this run's changes stand now ([old]'s walls kept when the rooms are the same). Game thread. */
+            // [old]'s walls are kept when the rooms are the same. Game thread.
             fun build(old: Portals?, changed: Collection<Long>): Portals {
                 val tiles = Array(36) { KnownWorld.tile(it) }
                 val tops = if (old != null && old.tiles.contentEquals(tiles)) old.tops else IntArray(36 * 4) { i ->
@@ -271,10 +242,7 @@ object PovCull {
                 return Portals(tiles, tops, broken)
             }
 
-            /**
-             * A change at ([across], [along]) from the grid's corner ([axis] 0: across is x, the edges between tiles east and
-             * west; 1: across is z) within 2 blocks of an edge's gap column, and not in its door, breaks that edge open.
-             */
+            // A change within 2 blocks of an edge's gap column, and not in its door, breaks that edge open.
             fun mark(broken: BooleanArray, across: Int, along: Int, y: Int, axis: Int) {
                 val t = Math.floorDiv(across - 15, DungeonFrame.PITCH)
                 if (t !in 0..4 || across - (t * DungeonFrame.PITCH + 31) !in -2..2) return
@@ -284,7 +252,7 @@ object PovCull {
                 broken[if (axis == 0) ta * 5 + t else 30 + ta * 5 + t] = true
             }
 
-            /** How high [r]'s wall stands along side [dir] of its tile (tx, tz): the lowest of its columns' highest opaque block. */
+            // The lowest of its columns' highest opaque block: anything over that can be seen over.
             private fun wallTop(r: KnownWorld.Room, tx: Int, tz: Int, dir: Int): Int {
                 val x0 = DungeonFrame.tileMin(tx); val z0 = DungeonFrame.tileMin(tz)
                 var low = Int.MAX_VALUE
@@ -301,7 +269,7 @@ object PovCull {
         }
     }
 
-    /** The box's corners on screen as a rect, cut to [clip]; null when nothing of it is left. A corner behind the eye: all of [clip]. */
+    // A corner behind the eye gives all of [clip].
     private fun project(vp: Matrix4f?, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, clip: FloatArray, v: Vector4f): FloatArray? {
         if (vp == null) return clip
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE

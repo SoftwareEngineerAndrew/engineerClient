@@ -5,7 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
-/** Small file writes off the game thread, one at a time in the order asked; whatever is queued is written before the game exits. */
+// Whatever is queued is written before the game exits.
 object DiskWrites {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-disk-writes").apply { isDaemon = true } }
 
@@ -24,7 +24,6 @@ object DiskWrites {
         }
     }
 
-    /** Queued after everything before it, and waited for. */
     fun writeNow(task: () -> Unit) {
         try {
             executor.submit { run(task) }.get(5, TimeUnit.SECONDS)
@@ -35,7 +34,6 @@ object DiskWrites {
         }
     }
 
-    /** Waits for the writes queued so far, for reading what they wrote. */
     fun flush() = writeNow {}
 
     private fun run(task: () -> Unit) {

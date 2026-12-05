@@ -10,14 +10,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Optional;
 
-/**
- * Dungeon Recorder: every move the client applies to an entity through moveOrInterpolateTo. The
- * three other overloads end up in this one; whether the entity then snaps or interpolates is its own
- * choice (items and arrows snap). The handlers' moves that skip it (a far or non-ticking position
- * sync's snapTo, a non-interpolated teleport's setPos) are EntitySnapTapMixin's. Fires thousands of
- * times a second, so the hook returns on a plain flag when the recorder is off and otherwise only
- * stores a few numbers.
- */
+// The other three overloads end up here; snapTo/setPos moves are EntitySnapTapMixin's.
+// Fires thousands of times a second, so it returns on a plain flag when the recorder is off.
 @Mixin(Entity.class)
 public class EntityMoveTapMixin {
 

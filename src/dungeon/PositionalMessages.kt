@@ -77,7 +77,6 @@ object PositionalMessages : Module(
     private val colorCache = HashMap<String, Color>()
     private val HEX = Regex("^#?([A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$")
 
-    /** ARGB, or null for a name or hex this doesn't know. */
     fun parseColor(text: String): Int? {
         HEX.matchEntire(text.trim())?.let { m ->
             val hex = m.groupValues[1]

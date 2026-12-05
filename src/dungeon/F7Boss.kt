@@ -101,7 +101,7 @@ object F7Boss {
 
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, P3Progress.Task?>>()
 
-    /** Reads the lines taken so far. 26.x handles chat packets in their own queue, which can run before the one [take] posts to. */
+    // 26.x handles chat packets in their own queue, which can run before the one take() posts to.
     fun drain() {
         while (true) {
             val (text, task) = pending.poll() ?: return

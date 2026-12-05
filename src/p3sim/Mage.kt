@@ -17,39 +17,23 @@ import net.minecraft.world.phys.Vec3
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * The Mage's two in the sim (playing as Mage), as measured on Hypixel:
- *
- * Mage Beam: a left click with a sword fires a beam along your look (FIREWORK particles; up to ~40 blocks, stopped
- * by blocks). It lands at most once every 4 ticks; a hit plays the victim's hurt sound at your feet a tick later.
- *
- * Guided Sheep (the regular ability): Ctrl+Q ("Used Guided Sheep!"), or a burst of 3 beam clicks 2-5 ticks apart
- * (a tick after the third, no line). A white sheep from your feet (+0.78, ghast.shoot 0.3 at you) flies exactly
- * 1 block a tick along your look (its positions; the motion Hypixel sends with it, ~0.9 a little below the look,
- * isn't what it does), with a 3-block surge at ticks 4-6 (13 blocks out at 10 ticks, 28 at 25); it explodes on
- * a block or a boss (generic.explode, the hit line)
- * or after 60 ticks, and is gone a tick later. Ready again 139 ticks on ("Guided Sheep is now available!").
- */
+// Measured on Hypixel. Beam: up to ~40 blocks, at most once every 4 ticks. Guided Sheep: 1 block a tick
+// along your look (not the motion Hypixel sends with it), 2 at ticks 4-6, explodes after 60 ticks, ready 139 ticks on.
 object Mage {
-    /** What fires a beam: the swords and the Bonzo Staff. */
     private val BEAM_ITEMS = setOf("HYPERION", "WITHER_CLOAK", "STARRED_BONZO_STAFF", "BONZO_STAFF")
 
     const val BEAM_RANGE = 40.0
     private const val BEAM_GAP = 4
     private const val SHEEP_COOLDOWN = 139
     private const val SHEEP_SPEED = 1.0
-    /** The ticks of the sheep's life it covers 2 blocks instead of 1. */
     private val SHEEP_SURGE = 4..6
     private const val SHEEP_LIFE = 60
 
-    // Each player's own ([perPlayer]): their beam, sheep and cooldowns.
     private var beamReady by perPlayer { 0 }
-    /** The server ticks of the last beam clicks (for the sheep's burst). */
     private val clicks: ArrayDeque<Int> by perPlayer { ArrayDeque() }
     private var sheepReady by perPlayer { 0 }
     private var readyNoted by perPlayer { true }
 
-    /** A sheep that can't push you, be pushed or be aimed at. */
     class GhostSheep(level: net.minecraft.world.level.Level) : Sheep(EntityTypes.SHEEP, level) {
         override fun isPickable() = false
         override fun isPushable() = false
@@ -60,7 +44,6 @@ object Mage {
     private class Flying(val e: Sheep, val at: Int) { var boomAt = -1 }
     private val sheep: ArrayList<Flying> by perPlayer { ArrayList() }
 
-    /** Mage, or any class with Mage Beam On All Classes: the beam and Guided Sheep are yours. */
     fun isMage() = P3Sim.myClass == DungeonClass.MAGE || P3Sim.mageAll
 
     fun beamItem(id: String?) = id in BEAM_ITEMS
@@ -70,12 +53,12 @@ object Mage {
         sheep.forEach { it.e.discard() }; sheep.clear()
     }
 
-    /** A left click with a beam item (server thread, after the ping). */
+    // Server thread, after the ping.
     fun click(p: ServerPlayer) {
         if (!isMage()) return
         val now = Fight.serverTick
         if (now >= beamReady) { beamReady = now + BEAM_GAP; beam(p) }
-        // The sheep's burst: three clicks, each 2-5 ticks after the one before.
+        // Three clicks, each 2-5 ticks after the one before, fire the sheep.
         clicks.addLast(now)
         while (clicks.size > 3) clicks.removeFirst()
         if (clicks.size == 3 && clicks.zipWithNext().all { (a, b) -> b - a in 2..5 } && now >= sheepReady) {
@@ -84,7 +67,6 @@ object Mage {
         }
     }
 
-    /** Ctrl+Q as Mage. */
     fun ability(p: ServerPlayer) {
         if (!isMage()) return
         val now = Fight.serverTick
@@ -98,7 +80,6 @@ object Mage {
         return Vec3(-sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch))
     }
 
-    /** What a ray from [from] to [to] hits first: a boss or mob (not you, the bots, stands). */
     private fun firstMob(from: Vec3, to: Vec3, p: ServerPlayer): Pair<LivingEntity, Vec3>? {
         val box = AABB(from, to).inflate(1.0)
         return Sim.level.getEntitiesOfClass(LivingEntity::class.java, box) {
@@ -114,7 +95,6 @@ object Mage {
         var end = if (block.type == HitResult.Type.BLOCK) block.location else far
         val mob = firstMob(eye, end, p)
         if (mob != null) end = mob.second
-        // The beam: firework sparks every half block, from just in front of you to where it stops.
         val start = eye.add(0.0, -0.2, 0.0).add(dir.scale(0.6))
         val len = end.distanceTo(start)
         var d = 0.0
@@ -123,11 +103,10 @@ object Mage {
             Sim.level.sendParticles(ParticleTypes.FIREWORK, at.x, at.y, at.z, 1, 0.0, 0.0, 0.0, 0.0)
             d += 0.5
         }
-        // P2: a beam at Storm frees him from a pin.
         (Fight.phase as? P2Storm)?.beam()
         mob?.first?.let { e ->
             p.connection.send(net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket(e))
-            // Hypixel's hit sound: the victim's hurt sound at your feet, a tick later.
+            // Hypixel plays the victim's hurt sound at the shooter's feet, a tick later.
             Fight.later(1, "beam hit") {
                 val s = if (e is net.minecraft.world.entity.boss.wither.WitherBoss) SoundEvents.WITHER_HURT else SoundEvents.GENERIC_HURT
                 Sim.sound(s, 1f, 1f, p.position(), SoundSource.HOSTILE)
@@ -143,7 +122,6 @@ object Mage {
         spawnSheep(p)
     }
 
-    /** The sheep itself, with no cooldown of its own. */
     internal fun spawnSheep(p: ServerPlayer) {
         val e = GhostSheep(Sim.level)
         e.setNoAi(true); e.setNoGravity(true); e.isPermanentlyInvulnerable = true; e.isSilent = true
@@ -164,7 +142,6 @@ object Mage {
             val e = f.e
             if (e.isRemoved) { it.remove(); continue }
             if (f.boomAt >= 0) { if (now > f.boomAt) { e.discard(); it.remove() }; continue }
-            // Steered along your look, 1 a tick (2 in the surge).
             val v = (p?.let { look(it) } ?: e.deltaMovement.normalize()).scale(SHEEP_SPEED * (if (now - f.at in SHEEP_SURGE) 2 else 1))
             val from = e.position()
             val to = from.add(v)

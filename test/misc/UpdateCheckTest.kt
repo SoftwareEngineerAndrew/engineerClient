@@ -5,7 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** UpdateCheck's reading of update.json and how hard each older version is told. */
 class UpdateCheckTest {
     private fun u(v: String, hard: String = "", now: String = "") = UpdateCheck.Update(v, "", hard, now)
 

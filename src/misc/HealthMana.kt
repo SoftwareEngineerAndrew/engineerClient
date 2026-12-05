@@ -15,12 +15,6 @@ import com.adm.utils.skyblock.ActionBarListener
 import com.adm.utils.skyblock.LocationUtils
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/**
- * Health and mana: bar versions of ADM's Health HUD and Mana HUD, in the colours set in ADM's
- * Player Display, and an option to hide ADM's text HUDs and these bars until the stat runs low.
- * Each bar is its own HUD so it can be placed and toggled on its own; unlike the text, a bar stays
- * up at 0 as an empty bar.
- */
 object HealthMana {
     private val dropdown = DropdownSetting("Health & Mana Bars", desc = "Shows settings for the health and mana bars.")
     private val hideUnlessLowSetting = BooleanSetting("Hide Health/Mana Above %", false, desc = "Hides the health and mana HUDs and bars until the stat drops below the threshold.").withDependency { dropdown.value }
@@ -68,17 +62,12 @@ object HealthMana {
     private val manaBarWidth = NumberSetting("Mana Bar Width", 60, 20..200, 5, desc = "Width of the mana bar.").withDependency { dropdown.value }
     private val manaBarHeight = NumberSetting("Mana Bar Height", 8, 2..30, 1, desc = "Height of the mana bar.").withDependency { dropdown.value }
 
-    /** Adds the bars and the low-stat hiding to ADM's Player Display. */
     fun install() {
         healthBar.value.enabled = false; manaBar.value.enabled = false
         for (s in listOf(dropdown, hideUnlessLowSetting, thresholdSetting, healthBar, healthBarWidth, healthBarHeight, manaBar, manaBarWidth, manaBarHeight)) PlayerDisplay.registerSetting(s)
     }
 
-    /**
-     * Whether ADM's own Health HUD or Mana HUD should be skipped this frame: Hide Health/Mana Above
-     * % is on and the stat is above the threshold. Read by CoreHuds for every ADM HUD element; only
-     * those two are ever skipped.
-     */
+    // Read by CoreHuds for every ADM HUD element; only Health and Mana are ever skipped.
     fun hidesCoreHud(hud: HudElement): Boolean {
         if (!PlayerDisplay.enabled || !hideUnlessLow) return false
         return when {
@@ -96,7 +85,6 @@ object HealthMana {
     private fun playerDisplayColor(name: String, fallback: Color): Color =
         (PlayerDisplay.settings[name] as? ColorSetting)?.value ?: fallback
 
-    /** A bar filled to [current]/[max] over a dark background. */
     private fun GuiGraphicsExtractor.statBar(current: Int, max: Int, color: Color, width: Int, height: Int): Pair<Int, Int> {
         val pct = if (max <= 0) 0f else (current.toFloat() / max).coerceIn(0f, 1f)
         fill(0, 0, width, height, Colors.BLACK.withAlpha(0.6f).rgba)

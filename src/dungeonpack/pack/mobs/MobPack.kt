@@ -6,86 +6,67 @@ import com.google.gson.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 
-/*
- * The "Mob tables" data pack, version 1 (FORMAT-mobs.md): mob archetypes, name modifiers, the per-run HP scale, per-room
- * spawn data and the player damage tables. Coordinates are the rooms pack's canonical room frame with absolute y.
- * This file is the model and the loader only. The pure functions of FORMAT-mobs 11.3 (formatHp, nametagLegacy,
- * legacyToComponent, rollRoom, sampleMelee, drawHpScale, uuidV2) belong to the mobs work item (the rebuild).
- * Nothing here is blood-camp data: the pack carries none.
- */
+// Coordinates are the rooms pack's room frame with absolute y. The pack carries no blood-camp data.
 
-/** FORMAT-mobs 3: a skin to give a disguised body. `value` is the base64 textures property, null when the pack lacks it. */
 data class MobSkin(val id: String, val value: String?, val signature: String?, val slim: Boolean = false, val variants: List<MobSkin> = emptyList())
 
-/** FORMAT-mobs 3.3: how the nametag stand is placed and written. `head` is the legacy-coded prefix (ends in the star part). */
+// `head` ends in the star part.
 data class MobTag(
     val idOffset: Int, val dy: Double, val head: String, val nameColor: String, val bold: Boolean,
-    /** The modifier is written as its own segment (the trap-room Deathmite): `head + modColor + Word + " §r" + §8§l + name` (FORMAT-mobs 3.3). */
+    // Written as its own segment (the trap-room Deathmite).
     val modSplit: Boolean = false,
 )
 
-/** FORMAT-mobs 9: a sleeper (Fels) wakes when a player body enters a sphere of [radius] blocks. */
 data class MobWake(val radius: Double, val trigger: String)
 
-/** Equipment worn by an archetype (Shadow Assassin). */
 data class MobEquipment(val mainhand: String?, val mainhandName: String?, val feet: String?)
 
-/** FORMAT-mobs 3. `index` is the position in [MobPack.archetypes]; rooms refer to archetypes by it. */
+// Rooms refer to archetypes by `index`.
 class MobArchetype(
     val index: Int,
     val id: String,
     val name: String,
-    /** `clear`, `miniboss` or `special`. */
     val cls: String,
-    /** Body entity type id, `minecraft:zombie` ... `minecraft:player` for a disguise. */
     val entity: String,
     val disguise: Boolean,
     val skin: MobSkin?,
     val bodyName: String?,
     val equipment: MobEquipment?,
-    /** Base HP per floor key (`F7`, `M7`). */
     val hp: Map<String, Long>,
     val star: Boolean,
     val tag: MobTag?,
-    /** `static`, `sleeper`, `patrol` or `teleport`. */
     val movement: String,
     val wake: MobWake?,
-    /** Per-archetype override of the global modifier weights; null = use the global table. */
+    // null = the global table.
     val modifierWeights: Map<String, Double>?,
     val seen: Map<String, Int>,
 ) {
 }
 
-/** FORMAT-mobs 3.6: a name prefix word ("" = none) with its weight, HP factor and colours. `weight` null for a floor = reuse F7. */
+// `weight` null for a floor = reuse F7.
 data class MobModifier(
     val id: String, val weight: Map<String, Double?>, val hpFactor: Double, val nameColor: String?, val hpColor: String?,
-    /** False for Flaming: the head loses its trailing `§r`, so the word inherits the star's gold (FORMAT-mobs 3.3 and 3.6). */
+    // False for Flaming: the head loses its trailing §r, so the word inherits the star's gold.
     val headReset: Boolean = true,
-    /** Plain row only: the HP colour once hurt (`e`) and the share of max HP at or below which it applies (0.5). */
     val hpColorHurt: String? = null,
     val hpThreshold: Double? = null,
 )
 
-/** FORMAT-mobs 4: the per-run multiplier on every base HP: draw `values[i]` with probability `counts[i] / n`. */
+// Draw values[i] with probability counts[i] / n.
 class HpScaleTable(val n: Int, val values: DoubleArray, val counts: IntArray)
 
-/** FORMAT-mobs 5: count statistics of mobs per recorded visit. */
 data class CountStats(val mean: Double, val p50: Double, val p90: Double, val max: Double, val hist: Map<Int, Int>)
 
-/** One independent-roll spawn cell: "in `occ` of the visits, a mob of [arch] stood at ([x], [y], [z])" (FORMAT-mobs 5.1). */
 data class MobCell(val x: Int, val y: Int, val z: Int, val arch: Int, val star: Boolean, val occ: Int)
 
-/** One mob of a recorded visit (FORMAT-mobs 5.2). */
 data class MobSpawn(val x: Int, val y: Int, val z: Int, val arch: Int, val star: Boolean)
 
-/** One recorded visit: the full list of mobs seen in a room. `fl` is `F7`, `M7` or `?` (matches both). */
+// fl `?` matches both floors.
 class MobLayout(val src: String, val fl: String, val mobs: List<MobSpawn>)
 
-/** FORMAT-mobs 5: everything the pack knows about one room, keyed by the room's in-game name. */
 class RoomMobs(
     val name: String,
     val designs: List<String>,
-    /** `mob`, `miniboss` or `none`: how the room is cleared. */
     val clear: String,
     val visitsAdr: Int,
     val visitsCd: Int,
@@ -93,39 +74,32 @@ class RoomMobs(
     val unstarred: CountStats?,
     val cells: List<MobCell>,
     val layouts: List<MobLayout>,
-    /** Other spellings of the room's name (FORMAT-mobs 1, 5); the join tries `name`, then each of these, then `norm`. */
+    // The join tries name, then each alias, then norm.
     val aliases: List<String> = emptyList(),
-    /** The design type word (`normal`, `puzzle`, `trap`, ...) or null. */
     val type: String? = null,
 ) {
-    /** Visits behind the numbers (`n` of FORMAT-mobs 5.1). */
     val visits: Int get() = visitsAdr + visitsCd
 }
 
-/** FORMAT-mobs 8: a room cleared by killing a miniboss, with its spawn cell and closed patrol loop (feet cells). */
 data class Miniboss(val room: String, val arch: Int, val cell: Pos?, val src: String?, val hpFactor: Double?, val loop: List<Pos>?)
 
-/** FORMAT-mobs 7: a melee-hit table. `quantiles` are percentiles 0..100 of the hit size (percent of max HP), `atoms` exact values with their probability. */
+// Hit sizes are percent of max HP.
 class MeleeTable(val n: Int, val perMinute: Double, val quantiles: java.util.SortedMap<Double, Double>, val atoms: List<Atom>, val provisional: Boolean) {
     data class Atom(val value: Double, val p: Double)
 }
 
-/** Percentile summary of one archetype's hits (`meleeByArchetype`, `projectile`). */
 data class HitQuantiles(val n: Int, val p10: Double, val p50: Double, val p90: Double)
 
-/** FORMAT-mobs 7. */
 class PlayerDamageTable(
     val unit: String?,
-    /** Hits closer together than this many ticks are ignored (10, measured). */
+    // Closer hits are ignored (measured).
     val immunityTicks: Int,
-    /** Pooled melee table per floor key. */
     val melee: Map<String, MeleeTable>,
-    /** Floor key -> archetype id -> table; overrides the pooled table when present (n >= 30 only). */
+    // Only present with n >= 30.
     val meleeByArchetype: Map<String, Map<String, HitQuantiles>>,
     val projectile: Map<String, HitQuantiles>,
 )
 
-/** The loaded mob tables. */
 class MobPack internal constructor(
     val version: Int,
     val archetypes: List<MobArchetype>,
@@ -144,11 +118,7 @@ class MobPack internal constructor(
     fun archetype(index: Int): MobArchetype? = archetypes.getOrNull(index)
     fun byName(name: String): MobArchetype? = byArchetypeName[name]
 
-    /**
-     * The spawn data of a room by name: exact (after stripping U+200B), then through [aliasOf] (the rooms pack's alias
-     * table, applied to the name), then the normalised key of FORMAT-mobs 1 (`norm`). Null when the room has none
-     * (the sim then spawns nothing there and logs one line).
-     */
+    // Null when the room has none: the sim then spawns nothing there and logs one line.
     fun room(name: String, aliasOf: ((String) -> String?)? = null): RoomMobs? {
         val n = name.replace("​", "")
         byRoomName[n]?.let { return it }
@@ -161,13 +131,10 @@ class MobPack internal constructor(
         const val FORMAT = "ads-mobs"
         const val SUPPORTED_VERSION = 1
 
-        /** FORMAT-mobs 1 fallback join key. */
         fun norm(n: String): String = n.replace("​", "").replace(" ", "_").replace("-", "_")
 
-        /** Loads `mobs.json.gz` from [dir]. Null, with the reason in [report], when missing/unreadable/wrong format. Never throws. */
         fun load(dir: Path, report: PackReport = PackReport()): MobPack? = load(PackSource.ofDir(dir), report)
 
-        /** [load] from a resolved [PackSource] (the jar's copy or the override folder's). */
         fun load(source: PackSource, report: PackReport = PackReport()): MobPack? {
             val path = source.file(PackFiles.MOBS)
             if (path == null) { report.error("The mob tables ${PackFiles.MOBS} are missing from ${source.missingFrom}."); return null }

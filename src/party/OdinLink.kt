@@ -13,17 +13,14 @@ import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 
-/**
- * Websocket messages (melody progress, map sync, Team TP Maze) over ADM's party link first, the way Pose POV shares: straight
- * to teammates over TURN, `[14][channel][JSON]`. Odin's socket still carries them to anyone the link didn't reach, plain Odin
- * users included, and whatever comes either way goes to the same handlers, which take repeats fine.
- */
+// Sent over ADM's party link first, straight to teammates over TURN; Odin's socket still carries them to anyone the
+// link didn't reach, and the handlers take repeats fine.
 object OdinLink {
     private const val KIND = 14
     // TURN packets are 300 bytes; less its 16 of header and tag, the reliable seq and kind, and the channel.
     private const val MAX_JSON = 280
 
-    /** A channel's socket, the field naming who sent a message, and other listeners on the same lobby channel. Index = wire channel. */
+    // Index = wire channel.
     private class Channel(val socket: WebSocketConnection, val nameField: String, val also: List<WebSocketConnection> = emptyList())
 
     private val channels: List<Channel> by lazy {
@@ -39,10 +36,7 @@ object OdinLink {
         PoseShare.onExtra(KIND) { sender, b -> EngineerClient.safely("odin link") { heard(sender, b) } }
     }
 
-    /**
-     * Sends over the link, and true when every teammate is linked: then the socket only carries it to whoever didn't ack.
-     * False sends it over the socket at once too (someone isn't linked), and the handlers take the repeat.
-     */
+    // True when every teammate is linked: then the socket only carries it to whoever didn't ack.
     private fun send(channel: Int, json: String): Boolean {
         val body = json.toByteArray(StandardCharsets.UTF_8)
         if (body.size > MAX_JSON || PoseShare.linkedCount == 0) return false
@@ -67,7 +61,7 @@ object OdinLink {
         }
     }
 
-    /** One top-level string field, read without building the tree the handlers parse again; null if the key comes twice (they keep the last). */
+    // Read without building the tree; null if the key comes twice (the handlers keep the last).
     private fun field(json: String, name: String): String? {
         val r = JsonReader(StringReader(json))
         r.beginObject()

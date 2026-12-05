@@ -13,7 +13,6 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
 import net.minecraft.world.inventory.ContainerInput
 
-/** The terminal you have open, from its window's title to its close. */
 object TerminalUtils {
     @JvmStatic var currentTerm: TerminalHandler? = null
         private set

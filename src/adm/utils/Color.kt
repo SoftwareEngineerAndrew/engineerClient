@@ -43,20 +43,9 @@ class Color(hue: Float, saturation: Float, brightness: Float, alpha: Float = 1f)
             needsUpdate = true
         }
 
-    /**
-     * Used to tell the [rgba] value to update when the HSBA values are changed.
-     *
-     * @see rgba
-     */
     @Transient
     private var needsUpdate = true
 
-    /**
-     * RGBA value from a color.
-     *
-     * Gets recolored when the HSBA values are changed.
-     * @see needsUpdate
-     */
     var rgba: Int = 0
         get() {
             if (needsUpdate) {
@@ -79,10 +68,6 @@ class Color(hue: Float, saturation: Float, brightness: Float, alpha: Float = 1f)
         else hexString.substring(2)
     }
 
-    /**
-     * Checks if color isn't visible.
-     * Main use is to prevent rendering when the color is invisible.
-     */
     inline val isTransparent: Boolean
         get() = this.alpha == 0
 
@@ -145,11 +130,10 @@ class Color(hue: Float, saturation: Float, brightness: Float, alpha: Float = 1f)
             return Color(red, green, blue, (alphaFloat * factor).coerceIn(0f, 1f))
         }
 
-        /** [multiplyAlpha]'s rgba without making the colour (RGB to HSB and back is exact for 8-bit channels). */
+        // RGB to HSB and back is exact for 8-bit channels.
         fun Color.multiplyAlphaRgba(factor: Float): Int =
             (rgba and 0x00FFFFFF) or (((alphaFloat * factor).coerceIn(0f, 1f) * 255).toInt() shl 24)
 
-        /** [withAlpha] without a new [Color]. */
         fun Color.withAlphaRgba(alpha: Float): Int =
             (rgba and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
 

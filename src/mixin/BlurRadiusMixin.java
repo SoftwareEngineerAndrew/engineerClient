@@ -7,18 +7,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Gives "Blur In GUI" its own strength, independent of vanilla's accessibility slider.
- *
- * <p>There is no radius argument anywhere in the blur path: {@code box_blur.fsh} reads
- * {@code MenuBlurRadius} out of the global settings uniform, and this one call in
- * {@code extractOptions} is where that number comes from. Without the redirect the feature would
- * inherit Menu Background Blur — and do nothing at all for anyone who has it at 0, or who picked a
- * graphics preset that set it there.
- *
- * <p>Only the frames EC is blurring are touched; every other frame gets the player's own setting,
- * so vanilla's menus keep blurring exactly as they were told to.
- */
+// box_blur.fsh reads MenuBlurRadius from the global uniform and this call is its only source; without the redirect
+// the blur would do nothing for anyone with Menu Background Blur at 0. Only EC's own blur frames are touched.
 @Mixin(GameRenderer.class)
 public class BlurRadiusMixin {
 

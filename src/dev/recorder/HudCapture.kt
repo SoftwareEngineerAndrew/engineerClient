@@ -23,20 +23,8 @@ import net.minecraft.world.scores.Scoreboard
 import java.util.Base64
 import java.util.UUID
 
-/**
- * What the HUD showed, for the Dungeon Recorder: chat as the chat box got it (offered, shown,
- * deleted, cleared, and what mods dropped before it got there), titles and the action bar as set
- * (by the server or by a mod), toasts, the tab list as drawn, every scoreboard display slot with its
- * styled lines, and the boss bars (with whether a mod hid them).
- *
- * The packets already hold what the server sent; these lines are what a player actually saw after
- * every mod had changed, added or hidden things, which is what a mod built from a recording has to
- * reproduce.
- *
- * Lines: chatui, chatdel, chatclear, chat.dropped, hud, toast, tab, board, kfboard, bars. The tab
- * list, boards and bars are polled every tick and written when they change; a keyframe writes all
- * of them in full (tagged "kf"). Game thread throughout.
- */
+// What players saw after every mod changed, added or hid things, which the packets alone can't reproduce.
+// Tab, boards and bars are polled per tick and written on change; a keyframe writes them whole.
 object HudCapture {
 
     private var installed = false
@@ -60,8 +48,6 @@ object HudCapture {
         Rec.onKeyframe("hud") { keyframe() }
         EventBus.subscribe(this)
     }
-
-    // ------------------------------------------------------------------ chat (ChatDisplayTapMixin)
 
     fun chatOffered(c: Component, sig: MessageSignature?, src: GuiMessageSource?, tag: GuiMessageTag?) {
         if (!Rec.active) return
@@ -102,11 +88,8 @@ object HudCapture {
         return sb.toString()
     }
 
-    /** A message signature as base64, which is how chatdel lines point back at the line they delete. */
     private fun sig(s: MessageSignature?): String =
         if (s == null) "null" else RecorderFiles.q(Base64.getEncoder().encodeToString(s.bytes()))
-
-    // ------------------------------------------------------------------ titles and action bar (GuiTitleTapMixin)
 
     /** Hypixel re-sends the same action bar many times a second; identical ones are counted, not repeated. */
     private val actionBars = RepeatCounter<Pair<Component, Boolean>>()
@@ -138,8 +121,6 @@ object HudCapture {
         Rec.emit("hud", "\"what\":${RecorderFiles.q(what)}")
     }
 
-    // ------------------------------------------------------------------ toasts (ToastTapMixin)
-
     fun toast(t: Toast) {
         if (!Rec.active) return
         val sb = StringBuilder(128)
@@ -149,8 +130,6 @@ object HudCapture {
         RichJson.member(sb, "h") { sb.append(t.height()); true }
         Rec.emit("toast", sb.toString())
     }
-
-    // ------------------------------------------------------------------ per tick: tab, boards, bars
 
     private val tabRows = RowDiff()
     private var tabHeader: Component? = null
@@ -176,7 +155,7 @@ object HudCapture {
         actionBars.reset()
     }
 
-    /** One failing part (a mod's odd tab entry, say) must not stop the others; each logs and carries on. */
+    // One failing part (a mod's odd tab entry, say) must not stop the others.
     private inline fun guarded(what: String, block: () -> Unit) {
         try { block() } catch (t: Throwable) {
             DevgineerClient.logger.error("[dc] recorder $what failed", t)
@@ -186,21 +165,16 @@ object HudCapture {
 
     private fun kf(full: Boolean) = if (full) "\"kf\":${Rec.keyframeId}," else ""
 
-    /**
-     * What a tab row is made of (the shown name is built from the display name, or the team's
-     * decoration of the profile name, and the game mode): equal keys make the same row, so its JSON
-     * (a codec encode, about 8 µs) is built only when one of these changed.
-     */
+    // A row's JSON (a codec encode, about 8 µs) is built only when one of these changes.
     private class TabKey(val disp: Any?, val team: Any?, val prefix: Any?, val suffix: Any?, val color: Any?,
                          val latency: Int, val mode: Any?, val order: Int, val name: String) {
         fun same(o: TabKey) = disp === o.disp && team === o.team && prefix == o.prefix && suffix == o.suffix && color == o.color &&
             latency == o.latency && mode == o.mode && order == o.order && name == o.name
     }
     private class TabRow(val key: TabKey, val json: String)
-    /** The last row built for each PlayerInfo shown (game thread). */
     private var tabCache = java.util.IdentityHashMap<Any, TabRow>()
 
-    /** The tab list rows in drawn order; only changed rows are written ([i, ...]) with the row count "count" (not "n": that is the envelope's server tick). */
+    // "count", not "n": that is the envelope's server tick.
     private fun tab(full: Boolean) {
         val mc = DevgineerClient.mc
         if (mc.player == null) return
@@ -247,18 +221,14 @@ object HudCapture {
         Rec.emit("tab", sb.toString())
     }
 
-    /** As `Gui.displayScoreboardSidebar` draws them: hidden holders dropped, highest score first, ties on the name, 15 lines. */
+    // Same as Gui.displayScoreboardSidebar: hidden holders dropped, highest score first, ties on the name, 15 lines.
     private fun sidebarEntries(board: Scoreboard, obj: Objective): List<PlayerScoreEntry> =
         board.listPlayerScores(obj)
             .filter { !it.isHidden }
             .sortedWith(compareByDescending<PlayerScoreEntry> { it.value() }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.owner() })
             .take(15)
 
-    /**
-     * Every display slot that has an objective: its title and lines as drawn. The sidebar uses the
-     * same entries, order and 15-line cap the renderer does ([sidebarEntries]); the other slots list
-     * every score. A slot that loses its objective is written once with obj null.
-     */
+    // A slot that loses its objective is written once with obj null.
     private fun boards(full: Boolean) {
         val board = DevgineerClient.mc.level?.scoreboard ?: return
         if (full) boardKeys.clear()
@@ -292,7 +262,7 @@ object HudCapture {
         }
     }
 
-    /** Boss bars as held by the HUD (progress as drawn, mid-animation), and whether Odin's listeners let it draw. */
+    // Progress as drawn mid-animation, and whether other mods' listeners let it draw.
     private fun bars(full: Boolean) {
         val events = (DevgineerClient.mc.gui.hud.bossOverlay as RecBossOverlayAccessor).`dc$recEvents`()
         drawn.keys.retainAll(events.keys)
@@ -313,8 +283,6 @@ object HudCapture {
         Rec.emit("bars", kf(full) + "\"d\":[$now]")
     }
 
-    // ------------------------------------------------------------------ keyframe
-
     private fun keyframe() {
         guarded("kf hud") { hudState() }
         guarded("kf tab") { tab(full = true) }
@@ -323,7 +291,6 @@ object HudCapture {
         guarded("kf bars") { bars(full = true) }
     }
 
-    /** What the title and action bar show right now, with their timers. */
     private fun hudState() {
         val g = DevgineerClient.mc.gui.hud as RecGuiAccessor
         val sb = StringBuilder(256)
@@ -336,7 +303,7 @@ object HudCapture {
         Rec.emit("hud", sb.toString())
     }
 
-    /** The whole scoreboard: every objective, every team and every score, for a reader starting mid-file. */
+    // In full, for a reader starting mid-file.
     private fun boardState() {
         val board = DevgineerClient.mc.level?.scoreboard ?: return
         val sb = StringBuilder(4096)
@@ -375,11 +342,7 @@ object HudCapture {
     private fun comp(sb: StringBuilder, c: Component?) { if (c == null) sb.append("null") else RichJson.component(sb, c) }
 }
 
-/**
- * Which rows of a list changed since the last call: indices whose row differs (or is new), and
- * whether the count changed (rows past the new count are gone). The first call after [reset]
- * reports every row. Pure, for the tab list.
- */
+// The first call after [reset] reports every row; rows past a smaller count are gone.
 internal class RowDiff {
     class Result(val changed: List<Int>, val countChanged: Boolean)
 
@@ -396,10 +359,6 @@ internal class RowDiff {
     }
 }
 
-/**
- * Collapses identical consecutive values: [offer] returns null for a repeat of the last value (and
- * counts it), or, for a new value, how many repeats the previous one had. Pure, for the action bar.
- */
 internal class RepeatCounter<T> {
     private var last: Any? = NONE
     private var repeats = 0

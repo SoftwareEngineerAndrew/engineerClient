@@ -35,15 +35,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * The scoreboard line hider's one hook: the sidebar renderer asking the scoreboard which score
- * entries it has to draw. Handing back a shorter list is the whole mechanism — the renderer then
- * measures and boxes only the lines that are left, so a hidden line leaves no gap and the sidebar
- * shrinks around it.
- *
- * Nothing else sees this. The scoreboard itself is untouched, so ADM's area detection and
- * anything else reading the sidebar still get every line; they just are not drawn.
- */
+// A shorter entry list makes the renderer shrink the sidebar with no gaps, and the scoreboard itself stays whole
+// for area detection and anything else reading it.
 @Mixin(Hud.class)
 public abstract class ScoreboardSidebarMixin {
 
@@ -119,11 +112,7 @@ public abstract class ScoreboardSidebarMixin {
         }
     }
 
-    /**
-     * The sidebar's title ("SKYBLOCK") is drawn from the objective rather than from a score entry,
-     * so filtering the lines cannot reach it. Handing back an empty component removes the text
-     * without touching the objective itself.
-     */
+    // The title is drawn from the objective, not an entry, so it is blanked here without touching the objective.
     @Redirect(
         method = "displayScoreboardSidebar",
         at = @At(

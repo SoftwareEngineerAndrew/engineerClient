@@ -16,7 +16,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.entity.player.Inventory
 
-/** Draws the open terminal's solution and turns your clicks into the terminal's clicks. */
 object TermSolver {
     private const val CELL = 24
     private var hovered = -1
@@ -76,7 +75,7 @@ object TermSolver {
 
     private fun mouseButton(button: Int) = if (button == InputConstants.MOUSE_BUTTON_RIGHT) RIGHT else LEFT
 
-    /** Ctrl and the drop key held: a vanilla-style slot click that is Ctrl + Q. */
+    // Ctrl + drop key: a vanilla-style Ctrl + Q slot click.
     private fun ctrlDrop(): Boolean {
         val drop = InputConstants.getKey(mc.options.keyDrop.saveString())
         return drop.type == InputConstants.Type.KEYBOARD && InputConstants.isKeyDown(drop.value) &&
@@ -85,7 +84,6 @@ object TermSolver {
 
     private fun customActive() = Terminals.style != Terminals.Style.VANILLA && term != null && mc.gui.screen() is AbstractContainerScreen<*>
 
-    /** The terminal slot under the mouse, in the custom grid or the window; -1 for none. */
     fun slotUnderMouse(screen: AbstractContainerScreen<*>, t: TerminalHandler): Int =
         if (customActive()) hovered else screen.hoveredSlot?.takeIf { it.container !is Inventory }?.index?.takeIf { it < t.area } ?: -1
 
@@ -218,7 +216,6 @@ object TermSolver {
         hoverClick(screen, mouseX, mouseY)
     }
 
-    /** Simulator's Hover Terms: the slot under the mouse is clicked as soon as it's the one to click. */
     private fun hoverClick(screen: net.minecraft.client.gui.screens.Screen?, mouseX: Int, mouseY: Int) {
         if (!Terminals.hoverTerms || screen !is com.engineerclient.terminals.sim.TermSimGUI) return
         val t = TerminalUtils.currentTerm ?: return
@@ -233,7 +230,6 @@ object TermSolver {
 
     private val CHEST = net.minecraft.resources.Identifier.withDefaultNamespace("textures/gui/container/generic_54.png")
 
-    /** Open GUI Instantly's screen before Hypixel's window is in: [type]'s empty grid, or its empty chest. */
     fun drawBlank(g: GuiGraphicsExtractor, width: Int, height: Int, type: TerminalTypes) {
         if (Terminals.solverOn && Terminals.style == Terminals.Style.CUSTOM) {
             val melody = type == TerminalTypes.MELODY

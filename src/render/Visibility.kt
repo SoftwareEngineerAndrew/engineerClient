@@ -241,7 +241,6 @@ object Visibility : Module(
     private val removePing by BooleanSetting("Remove Tab Ping", false, desc = "Hides the ping bars next to each name.").withDependency { tabDropdown }
     private val removeHeads by BooleanSetting("Remove Useless Tab Heads", false, desc = "Hides the gray heads Hypixel puts on its info lines.").withDependency { tabDropdown }
 
-    // The time the sky and fog are being drawn at, or -1 outside that or with Time Changer off.
     @JvmField var skyTime = -1L
 
     private const val TENTACLE_TEXTURE = "ewogICJ0aW1lc3RhbXAiIDogMTcxOTg1NzI3NzI0OSwKICAicHJvZmlsZUlkIiA6ICIxODA1Y2E2MmM0ZDI0M2NiOWQxYmY4YmM5N2E1YjgyNCIsCiAgInByb2ZpbGVOYW1lIiA6ICJSdWxsZWQiLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMzdkODM2NzQ5MjZiODk3MTRlNmI1YTU1NDcwNTAxYzA0YjA2NmRkODdiZjZjMzM1Y2RkYzZlNjBhMWExYTVmNSIKICAgIH0KICB9Cn0="
@@ -656,7 +655,6 @@ object Visibility : Module(
         (flags and PARTICLE_HIDE_ANY) != 0 &&
             (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle)
 
-    /** Pre-construction particle filter: skips creating Particle instances before Sprite/physics allocation. */
     @JvmStatic
     fun hidesParticleOptions(options: net.minecraft.core.particles.ParticleOptions): Boolean {
         if ((flags and PARTICLE_HIDE_ANY) == 0) return false
@@ -715,7 +713,7 @@ object Visibility : Module(
     private val INVISIBLE = Regex("§.|[\\s\u00A0\u200B-\u200D\u2800\uFEFF]")
     private fun blank(s: String) = INVISIBLE.replace(s, "").isEmpty()
 
-    /** A message's wrapped lines without the blank ones (the gaps inside Hypixel's multi-line messages). */
+    // Drops the blank gaps inside Hypixel's multi-line messages.
     @JvmStatic
     fun dropBlankLines(lines: List<FormattedCharSequence>): List<FormattedCharSequence> {
         if (!enabled || !hideEmpty || lines.size < 2) return lines
@@ -725,10 +723,6 @@ object Visibility : Module(
 
     fun compactOn(): Boolean = enabled && compactChat
 
-    /**
-     * A message seen within the last [STACK_RANGE] messages: the older copy goes and this one says how many there have been,
-     * so spam stays one line.
-     */
     fun compact(contents: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Component {
         val key = ChatFormatting.stripFormatting(contents.string) ?: ""
         if (blank(key)) return contents
@@ -860,14 +854,14 @@ object Visibility : Module(
     // Three mixins read this in the same extract pass, so they agree: the game throws if one frame blurs twice.
     fun blursGui(): Boolean = enabled && blurInGui && mc.gui.screen() != null && mc.level != null
 
-    /** Set by GuiBlurMixin while the frame's GUI is built (render thread only). */
+    // Render thread only.
     var buildingGui = false
 
     fun blursAfterReset(): Boolean = buildingGui && blursGui()
 
     fun blurRadius(): Int = blurStrength.toInt()
 
-    /** Mod Menu's mod list over [parent], or null without Mod Menu (the Esc menu's Options then stays full width). */
+    // Without Mod Menu the Esc menu's Options stays full width.
     fun modsScreen(parent: Screen): Screen? = runCatching {
         Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen::class.java).newInstance(parent) as Screen
     }.getOrNull()

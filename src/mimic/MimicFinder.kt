@@ -46,10 +46,6 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sign
 
-/**
- * The Mimic on F6, F7, M6 and M7: each room's and split's chance from the chest sites nobody has ruled out, chests seen by
- * any linked player (through glass, bars and the like), and the room once it's certain.
- */
 object MimicFinder {
     private val dropdown = DropdownSetting("Mimic Prediction", desc = "The chance each room and split holds the Mimic.")
     private val enabled = BooleanSetting("Mimic Chances", true, desc = "Colours a room likely to hold the Mimic and adds its chance to split labels.").withDependency { dropdown.value }
@@ -63,14 +59,13 @@ object MimicFinder {
     private const val SENT: Byte = 5
     private const val RANGE = 80.0
     private const val NEAR = 10.0
-    /** Each sender in line waits this long for the one before (party chat or a linked "sent"). */
+    // Each sender waits this long for the one before (party chat or a linked "sent").
     private const val TURN_TICKS = 30
-    /** Rooms with a trapped chest of their own design. */
     private val OWN_TRAPPED = setOf("Buttons", "Dueces", "Slime", "Redstone Key")
 
     private val seen = ConcurrentHashMap<BlockPos, Byte>()
     @Volatile private var found: BlockPos? = null
-    /** The Mimic's room once certain, kept red for the rest of the clear. */
+    // Kept red for the rest of the clear.
     @Volatile private var mimicRoom: DungeonRoom? = null
     @Volatile private var run = 0
     private var mortTick = -1L
@@ -122,7 +117,6 @@ object MimicFinder {
 
     val active: Boolean get() = enabled.value && DungeonUtils.inClear && (DungeonUtils.floor?.floorNumber ?: 0) >= 6 && !DungeonUtils.mimicKilled
 
-    /** The Mimic Room colour when [room] is at least Mimic Chance likely (or certain) to hold it. */
     fun roomColor(room: DungeonRoom): Color? {
         if (!enabled.value || !DungeonUtils.inClear || (DungeonUtils.floor?.floorNumber ?: 0) < 6) return null
         val known = mimicRoom ?: found?.let { f -> tileOf(f)?.let(::roomAt) }?.also { mimicRoom = it }
@@ -132,7 +126,6 @@ object MimicFinder {
         return if (p * 100 >= threshold.value - 1e-6) DungeonMap.mimicRoomColor else null
     }
 
-    /** The split behind the unknown tile [tile]'s chance. */
     fun splitChance(tile: Int): Double? = if (active) splitOdds[tile] else null
 
     private fun tick() {
@@ -179,7 +172,7 @@ object MimicFinder {
         pending = sites.values.any { it == null }
     }
 
-    /** What this player can see of the chest sites now: a plain chest rules its site out, a trapped chest is the Mimic. */
+    // A plain chest rules its site out; a trapped chest is the Mimic.
     private fun look(level: ClientLevel, eye: Vec3, sites: Map<DungeonRoom, List<SecretWaypoints.ChestSite>?>) {
         looks++
         for ((room, list) in sites) for (s in list ?: continue) {
@@ -240,7 +233,6 @@ object MimicFinder {
         PoseShare.shareReliable(b.array())
     }
 
-    /** A linked teammate's frame (after its kind and subtype). */
     fun heard(b: ByteBuffer) {
         if (b.remaining() != 13) return
         val what = b.get()
@@ -254,7 +246,7 @@ object MimicFinder {
         }
     }
 
-    /** A clear line from [eye] to [target] (a few points on its block): glass, panes, bars, barriers and the like let it through. */
+    // Glass, panes, bars, barriers and the like let the line through.
     private fun visible(level: Level, eye: Vec3, target: BlockPos): Boolean {
         val x = target.x.toDouble(); val y = target.y.toDouble(); val z = target.z.toDouble()
         for (p in arrayOf(Vec3(x + .5, y + .5, z + .5), Vec3(x + .15, y + .8, z + .15), Vec3(x + .85, y + .8, z + .85), Vec3(x + .15, y + .8, z + .85), Vec3(x + .85, y + .8, z + .15)))
@@ -357,10 +349,7 @@ object MimicFinder {
         }
     }
 
-    /**
-     * Once certain: the linked players in name order each wait their turn for the message from the one before, so one
-     * says it even when someone has Mimic Message off.
-     */
+    // Linked players take turns in name order, so one says it even when someone has Mimic Message off.
     private fun announce(level: Level, room: String) {
         if (sent) return
         if (certainAt < 0) certainAt = level.gameTime
@@ -388,10 +377,7 @@ object MimicFinder {
         }
     }
 
-    /**
-     * For the name guesses, a snapshot: how much each name's chest sites fit the Mimic not being found yet (1 for no
-     * change); null when Mimic Steers Names has nothing to say.
-     */
+    // 1 for no change; null when Mimic Steers Names has nothing to say.
     fun nameFactors(): Map<String, Double>? {
         if (!steerNames.value || !active || found != null) return null
         val avg = PoolSites.get() ?: return null
@@ -404,10 +390,8 @@ object MimicFinder {
 
     private operator fun DoubleArray.component4() = this[3]
 
-    /** "mob", "miniboss" or "none" for a room name, from the rooms pack. */
     fun clearOf(name: String): String? = SecretWaypoints.pack?.designsByName(name)?.firstOrNull()?.clear
 
-    /** Each name pool's chest sites, weighted by how often each name comes up. */
     class PoolSites(val locked: DoubleArray, val plain: DoubleArray, val byName: Map<String, Pair<Int, Int>>) {
         private val bigLocked: Double
         private val bigPlain: Double

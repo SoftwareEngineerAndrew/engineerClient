@@ -69,7 +69,6 @@ class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
     }
 
     companion object {
-        /** /termsim inf: its own endless order instead of the panes'. */
         @JvmStatic var orderOverride: (() -> List<Int>?)? = null
         private const val MAX_COUNT = 100
     }
@@ -97,7 +96,7 @@ class RubixHandler(
     private var routeMask = -1L
     private var routeFrom = -1
 
-    /** Fewest clicks; then fewest right clicks; then fewest panes touched. With left clicks only no two colors ever tie (9 panes). */
+    // With left clicks only no two colours ever tie (9 panes).
     override fun onReady() {
         val panes = (0 until area).filter { keys[it] >= 0 }
         if (panes.isEmpty()) return
@@ -108,10 +107,7 @@ class RubixHandler(
         ))
     }
 
-    /**
-     * Least Movement: the order to click [slots] in for the shortest mouse path, from the pane last clicked (first if it still
-     * needs clicks) or, before any click, from whichever pane makes it shortest. Exact, over subsets (9 panes at most).
-     */
+    // Exact over subsets: 9 panes at most.
     private fun shortestRoute(slots: List<Int>, from: Int): List<Int> {
         if (slots.size <= 1) return slots
         val nodes = if (from >= 0 && from !in slots) listOf(from) + slots else slots
@@ -189,7 +185,6 @@ class RubixHandler(
         val ORDER = listOf(DyeColor.RED, DyeColor.ORANGE, DyeColor.YELLOW, DyeColor.GREEN, DyeColor.BLUE)
     }
 
-    /** Least Movement's tables, for up to 9 panes plus the pane last clicked. */
     private object Tables {
         const val MAX = 10
         val best = Array(1 shl MAX) { DoubleArray(MAX) }
@@ -289,7 +284,6 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         prevMetronomePointer = -1
     }
 
-    /** Each row's answer column as it was shown, for the staircase. */
     private val rowColumns = IntArray(BUTTONS.size) { -1 }
 
     /** The pane is lined up on row 1's first slot, or on a staircase: one slot right of the row before. */
@@ -300,7 +294,6 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         return if (row == 0) col == FIRST_SLOT else row > 0 && rowColumns[row - 1] >= 0 && col == rowColumns[row - 1] + direction
     }
 
-    /** Row 1's pane lined up on its first slot. */
     fun firstClick() = aligned() && BUTTONS.indexOf(button) == 0 && column % 9 == FIRST_SLOT
 
     private fun aligned() = pointer >= 0 && column >= 0 && button >= 0 && pointer % 9 == column % 9

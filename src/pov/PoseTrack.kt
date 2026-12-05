@@ -3,58 +3,41 @@ package com.engineerclient.pov
 import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
 
-/**
- * One shared teammate's poses as heard ([heard]) and where to draw them now ([drawn]), for [PoseShare]: no game state, only
- * the times given, so test/pov/sim can run it through any network it likes.
- */
+// No game state, only the times given, so test/pov/sim can run it through any network.
 class PoseTrack(private val tuning: Tuning = Tuning()) {
-    /**
-     * How the position buffer follows how late ticks come ([tickLate]): [rise] of a later one is taken each tick, and it
-     * eases back down by [ease] a tick. Taken all at once (rise 1), one late tick put the drawing time back by its lateness
-     * in a frame, so they were seen to run backwards (up to a block at speed 500), and with 0.99 it then stayed that far
-     * behind for seconds. test/pov/sim (PoseTuningTest) measured these as the best: rewinds 28 -> 2 and 16 ms less delay
-     * across its hard networks (49 ms on 4G), for a few more small corrections on the worst ones.
-     */
+    // Taking a late tick all at once (rise 1) made poses run backwards; PoseTuningTest measured these as best
+    // (rewinds 28 -> 2, 16 ms less delay on its hard networks).
     data class Tuning(val rise: Double = 0.25, val ease: Double = 0.97, val posBufferMaxNs: Long = POS_BUFFER_MAX_NS)
 
     class Sample(val seq: Long, val time: Long, val arrived: Long, val pos: Vec3, val yaw: Float, val pitch: Float, val flags: Int, val item: Int, val delayMs: Int, val direct: Boolean)
 
-    /** Where to draw them now: [item] a registry id (0 for none); [delayMs] the buffer plus the way here as known. */
     class Drawn(val pos: Vec3, val yaw: Float, val pitch: Float, val item: Int, val swingAt: Long, val sneaking: Boolean, val via: String?, val direct: Boolean, val delayMs: Int, val bufferNs: Long, val timed: Boolean)
 
     val samples = ArrayDeque<Sample>()
-    /** The smallest (arrival - send tick time) seen: arrival at the best latency so far; a sample's time is its tick plus this. */
+    // A sample's time is its tick plus this.
     var offset = Long.MAX_VALUE
     var lastSeq = -1L
-    /**
-     * Its poses come over TURN, timed in ms: [samples] are then looks only (from every frame and tick), and [ticks] the
-     * positions (time, where), with the held item and sneaking from the newest tick.
-     */
     var timed = false
-    /** Positions keyed by when their game drew them there: a tick after the tick was due (see [heard]). */
+    // Keyed by when their game drew them: a tick after the tick was due.
     val ticks = ArrayDeque<Pair<Long, Vec3>>()
-    /** The newest ticks' ms past each 50: a tick runs at the first frame after it's due, so the earliest of these is when they're due. */
+    // A tick runs at the first frame after it's due, so the earliest of these is when they're due.
     val phases = IntArray(16)
     var phaseN = 0
     var item = 0
     var sneaking = false
     var lastArrived = 0L
-    /** Smoothed: how late a pose comes past the best so far, and the gap between poses while they flow (ns). */
     var jitter = 3_000_000.0
     var gap = TICK_NS.toDouble()
     var buffer = 70_000_000L
-    /** How far past its due time (their clock, at the best latency so far) a tick arrives: rising towards the worst lately, easing down ([Tuning], ns). */
     var tickLate = 30_000_000.0
     fun posBuffer() = maxOf(buffer, (tickLate + 3_000_000).toLong()).coerceAtMost(tuning.posBufferMaxNs)
     var source = 0
     var via: String? = null
     var swingAt = 0L
-    /** Poses heard (for the debug info's rate). */
     var arrivals = 0L
     @Volatile var gui: PoseShare.Gui? = null
     fun at(s: Sample) = s.time + offset
 
-    /** When the tick their game ran at [ms] was due: on the 50 ms grid where the newest ticks' lateness starts (the end of the widest gap). */
     fun due(ms: Long): Long {
         phases[phaseN++ % phases.size] = Math.floorMod(ms, 50L).toInt()
         val n = minOf(phaseN, phases.size)
@@ -66,12 +49,10 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
 
     fun reset() { samples.clear(); ticks.clear(); offset = Long.MAX_VALUE; lastSeq = -1; phaseN = 0 }
 
-    /** When they said (over TURN, [PoseWire.D_ROUTE]) that their frames go by the relay from now. */
     var turnLeftAt = 0L
     var leftTurn = false
     fun turnLeft(now: Long) = synchronized(this) { turnLeftAt = now; leftTurn = true }
 
-    /** Where to draw them at [now] (System.nanoTime's clock), or null when nothing recent enough has come. */
     fun drawn(now: Long): Drawn? = synchronized(this) {
         val t = this
         val last = t.samples.lastOrNull() ?: return null
@@ -91,10 +72,8 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         }
         var itemId = b.item; var sneaking = b.flags and 2 != 0
         if (t.timed) {
-            // Where they are: between the two ticks either side (as their game drew them), or past the newest by its move.
-            // Drawn [posBuffer] behind rather than the looks' [buffer]: a tick comes up to a frame after it was due, and drawn
-            // sooner the next one often wasn't there yet, so the move was run on and pulled back when it came (jitter whenever
-            // they changed direction). The looks stay as close as they come.
+            // Drawn [posBuffer] behind, not the looks' [buffer]: a tick comes up to a frame late, and drawn sooner the next
+            // often wasn't there yet, which jittered on every change of direction.
             val atPos = now - t.posBuffer()
             val p1 = t.ticks.lastOrNull() ?: return null
             val p0 = t.ticks.lastOrNull { it.first < p1.first }
@@ -113,11 +92,7 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         return Drawn(pos, yaw, pitch, itemId, t.swingAt, sneaking, t.via, b.direct, delay, t.buffer, t.timed)
     }
 
-    /**
-     * A pose heard at [now]: [raw] the sender's tick (relayed) or its ms (over TURN, [timed]), both 16 bits; [pos] null for a
-     * look alone; [item] -1 when it didn't come; [delayMs] how long it took to come, as far as known. False when it was
-     * dropped (another source still fresh, the relay's ticks while TURN comes, or one older than the newest).
-     */
+    // False when dropped: another source still fresh, the relay's ticks while TURN comes, or older than the newest.
     fun heard(via: String?, source: Int, now: Long, direct: Boolean, timed: Boolean, raw: Long, pos: Vec3?, yaw: Float, pitch: Float, flags: Int, item: Int, delayMs: Int): Boolean = synchronized(this) {
         val t = this
         val fresh = t.samples.lastOrNull()?.let { now - it.arrived <= STALE_NS } == true
@@ -126,9 +101,7 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
             if (fresh) return false
             t.source = source; reset()
         }
-        // TURN over the relay's ticks: while it comes, the same pose a tick at a time (relayed for others) is
-        // skipped, unless they said their frames go by the relay from now ([turnLeft]: no waiting for TURN to go stale,
-        // the view held still meanwhile); it starting (or ticks after it stopped) starts the timing over.
+        // While TURN comes the relay's ticks are skipped, unless they said frames go by the relay from now ([turnLeft]).
         if (t.timed != timed) {
             val left = t.leftTurn && now - t.turnLeftAt < SWITCH_NS
             if (!timed && fresh && !left) return false
@@ -170,9 +143,8 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         t.samples.add(i, sample)
         while (t.samples.size > 32) t.samples.removeFirst()
         if (timed && pos != null) {
-            // Their game draws them between their last two ticks by how far it is into the next, so a tick's position is
-            // where they're drawn a tick after it was due; and it's timed by when it was due, not when it ran (the first
-            // frame after, up to a frame late, which made their speed surge and drop).
+            // Their game draws them a tick behind, so a tick's position is timed by when it was due, not when it ran (which
+            // made their speed surge and drop).
             val due = t.due(s)
             val key = (due + 50) * 1_000_000L
             // How late this one came after it was due: rising towards a later one over about half a second, easing down over about two.
@@ -195,16 +167,13 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
 
     companion object {
         const val TICK_NS = 50_000_000L
-        /** How far behind the newest pose a shared player is drawn (to ride out uneven arrival): each track's own, from how often
-         *  and how evenly its poses come, within these. */
+        // Each track's buffer, from how often and how evenly its poses come, stays within these.
         const val BUFFER_MIN_NS = 6_000_000L
         const val BUFFER_MAX_NS = 90_000_000L
-        /** The most a shared position is drawn behind its due time (see [posBuffer]). */
         const val POS_BUFFER_MAX_NS = 120_000_000L
         const val EXTRAPOLATE_NS = 100_000_000L
-        /** How far past a peer's newest tick its position is carried on by that tick's move. */
         const val CARRY_NS = 60_000_000L
-        /** A shared view older than this isn't shown: an old frame would pass for where they are now. */
+        // An old frame would pass for where they are now.
         const val STALE_NS = 300_000_000L
         /** After [turnLeft]: the relay's ticks are taken at once for this long, and TURN's (late ones) not for [LATE_NS]. */
         const val SWITCH_NS = 2_000_000_000L

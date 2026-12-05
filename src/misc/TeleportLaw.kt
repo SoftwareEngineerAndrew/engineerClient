@@ -9,28 +9,18 @@ import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sin
 
-/**
- * Where a Hypixel teleport lands, from alldata (content/11-items/01-teleports.md; analyses/items-teleports-br.mjs). Both
- * take the look as a yaw and pitch, so a click can be worked out again later from another start (Zpew's re-prediction).
- * No Minecraft here: the world is read through [Cells].
- */
+// Hypixel teleport landings, measured in alldata (content/11-items/01-teleports.md). Takes yaw and pitch so Zpew can re-predict a click from another start.
 object TeleportLaw {
     const val STAND_EYE = 1.62
     const val SNEAK_EYE = 1.27
     /** Swimming (or crawling): the server casts from this eye whatever the sneak key. */
     const val SWIM_EYE = 0.4
 
-    /** One cell of the world: its block id (no "minecraft:") and the top of its collision shape (0 when it has none). */
     interface Cells {
         fun id(x: Int, y: Int, z: Int): String
         fun top(x: Int, y: Int, z: Int): Double
 
-        /**
-         * The cell's collision boxes, each (minX, minY, minZ, maxX, maxY, maxZ) relative to the cell (the blink's line check).
-         * Default: one box over the whole cell up to [top], exact for full blocks and bottom slabs only. A world that has the
-         * block states should give [shapes]: a wall or fence as a whole cell 1.5 high ends a blink that passes beside it
-         * (2026-11-12 misses: two AOTV blinks past cobblestone walls and stairs refused by the law, moved by the server).
-         */
+        // The default (one box up to [top]) is exact only for full blocks and bottom slabs: walls and fences beside the path end a blink.
         fun boxes(x: Int, y: Int, z: Int): List<DoubleArray> {
             val t = top(x, y, z)
             return if (t > 0.0) listOf(doubleArrayOf(0.0, 0.0, 0.0, 1.0, t, 1.0)) else emptyList()
@@ -47,11 +37,7 @@ object TeleportLaw {
     private val OPP = mapOf("north" to "south", "south" to "north", "east" to "west", "west" to "east")
     private fun inter(a: DoubleArray, b: DoubleArray) = DoubleArray(6) { if (it < 3) max(a[it], b[it]) else min(a[it], b[it]) }
 
-    /**
-     * A solid block's collision boxes on Hypixel's 1.8 server, relative to the cell (alldata query/world.mjs boxesOf, the shapes
-     * the blink's line check was measured with): [id] without "minecraft:", [prop] a property of its modern state ("facing",
-     * "half", "north", ...). Not-solid blocks get none: the line check only looks at solid ones.
-     */
+    // Collision boxes on Hypixel's 1.8 server (alldata query/world.mjs boxesOf). Non-solid blocks get none: the line check skips them.
     fun shapes(id: String, prop: (String) -> String?): List<DoubleArray> {
         if (!isSolid(id)) return emptyList()
         fun on(k: String) = prop(k).let { it != null && it != "none" && it != "false" }
@@ -144,31 +130,14 @@ object TeleportLaw {
         }
     }
 
-    /** The look vector for a yaw and pitch in degrees (Minecraft's). */
     fun look(yaw: Float, pitch: Float): DoubleArray {
         val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(pitch.toDouble())
         return doubleArrayOf(-sin(y) * cos(p), -sin(p), cos(y) * cos(p))
     }
 
-    /**
-     * The blink (AOTE, AOTV, Wither Impact): #items.blink-ray and #items.blink-refusal, LAW = tall + body + exact. 92.7%
-     * exactly right over 13,443 BR casts (items-teleports-br's "line between steps checked exactly" row: 31 more blinks and
-     * 14 more refusals right than without the line check).
-     *
-     * - From the eye (feet + 1.62 standing, 1.27 sneaking) along the look, whole-block steps p_i = eye + i·look, i = 1..D.
-     * - The line from the step before (p_0 the eye) to the step must not enter a solid block's collision box: a corner the
-     *   ray grazes between two steps ends the walk.
-     * - A step whose cell is solid (1.8 material) or sits on a block taller than a cell ends the walk.
-     * - A step you fit in is a landing: feet in the cell under the step's cell, or the step's cell itself when the one under
-     *   is solid or tall; the feet cell and the one above it not solid, and the feet cell not on a tall block. A step you
-     *   don't fit in is passed over and the walk goes on (alldata ends the walk there): four blinks through a one-high gap in
-     *   an iron bar wall went through it (2026-11-12 misses), and none in that capture stopped at one.
-     * - You land on the last landing at (x.5, feet, z.5). None: refused.
-     * - A landing in your own column is refused when it's your spot, under 1.5 straight up, or under 0.55 straight down.
-     * - [eye]: another eye height to cast from (a test's variant); null is [sneaking]'s. A click right after letting go of sneak
-     *   still casts from 1.62: two such blinks did (2026-11-12 misses), against two that landed where 1.27's steps stop, so the
-     *   client can't tell which pose the server has and keeps alldata's.
-     */
+    // 92.7% exact over 13,443 BR casts. A step you don't fit in is passed over, not the end of the walk as alldata has it:
+    // blinks went through one-high gaps in iron bar walls. A click right after letting go of sneak can cast from either
+    // eye height, and the client can't tell which pose the server has, so [sneaking]'s is used.
     fun blink(fx: Double, fy: Double, fz: Double, yaw: Float, pitch: Float, sneaking: Boolean, distance: Int, w: Cells, eye: Double? = null): DoubleArray? {
         val d = look(yaw, pitch)
         val ey = fy + (eye ?: if (sneaking) SNEAK_EYE else STAND_EYE)
@@ -193,7 +162,6 @@ object TeleportLaw {
         return to
     }
 
-    /** Whether the segment [a] -> [b] enters the collision box of a solid block (items-teleports-br's lineHits). */
     private fun lineHits(a: DoubleArray, b: DoubleArray, w: Cells): Boolean {
         for (x in floor(min(a[0], b[0])).toInt()..floor(max(a[0], b[0])).toInt())
             for (y in floor(min(a[1], b[1])).toInt()..floor(max(a[1], b[1])).toInt())
@@ -217,19 +185,8 @@ object TeleportLaw {
         return false
     }
 
-    /**
-     * Etherwarp: #items.etherwarp-ray and #items.etherwarp-landing (the law: stop = 'page', free = 'noColl'). 98.1% exact
-     * over 3,451 BR warps.
-     *
-     * - From the eye along the look, every cell the line passes through in order, up to [distance]. The eye is feet + [eye]:
-     *   1.27 (the sneaking eye, #items.etherwarp-ray). A sneak sent the tick before the click doesn't change it: in a 120 ms
-     *   log three such etherwarps landed from 1.62, but in the 2026-11-12 misses four did from 1.27 (one of them refused, as
-     *   1.27's ray is), so whether the server has the sneak's pose yet is timing the client can't see.
-     * - The first cell that stops the ray is the target: any block with a collision box (carpets and lily pads too) and
-     *   signs, banners, tripwire hooks and pressure plates; never heads, ladders, flower pots, buttons or levers.
-     * - A sign or tripwire hook is no floor: refused; a wall banner is one. Else you land on top (x.5, y + 1.05, z.5), a cell
-     *   higher on a block taller than a cell, when the two cells there have no collision (a chest counts as free).
-     */
+    // 98.1% exact over 3,451 BR warps. The sneaking eye (1.27) by default: whether the server has a sneak sent the
+    // tick before yet is timing the client can't see. A sign or tripwire hook stops the ray but is no floor.
     fun etherwarp(fx: Double, fy: Double, fz: Double, yaw: Float, pitch: Float, distance: Double, w: Cells, eye: Double = SNEAK_EYE): DoubleArray? {
         val d = look(yaw, pitch)
         val e = doubleArrayOf(fx, fy + eye, fz)
@@ -262,10 +219,7 @@ object TeleportLaw {
     }
     private fun free(id: String, top: Double) = top <= 0.0
 
-    /**
-     * Hypixel 1.8 materials that aren't solid (alldata query/world.mjs NOT_SOLID), by block id without "minecraft:".
-     * Anything else counts as solid.
-     */
+    // Hypixel 1.8 materials that aren't solid (alldata query/world.mjs NOT_SOLID); anything else counts as solid.
     private val NOT_SOLID = listOf(
         Regex("^(air|cave_air|void_air|water|lava|fire|soul_fire|nether_portal|end_portal|end_gateway)$"),
         Regex("(^|_)(torch|wall_torch)$"), Regex("^lever$"), Regex("_button$"), Regex("(^|_)rail$"), Regex("^redstone_wire$"),

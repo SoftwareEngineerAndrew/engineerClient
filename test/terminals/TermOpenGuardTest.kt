@@ -7,7 +7,6 @@ class TermOpenGuardTest {
 
     @Test
     fun allowsFirstClickAndBlocksRepeatClicksUntilUnlockedOrTimedOut() {
-        // First click on undone terminal #2 in live section 1 -> allow & lock
         assertEquals(
             TermOpenGuard.ClickDecision.ALLOW_AND_LOCK,
             TermOpenGuard.decideClick(
@@ -22,7 +21,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // Spam click 250ms later on same terminal #2 while locked -> blocked
         assertEquals(
             TermOpenGuard.ClickDecision.BLOCK,
             TermOpenGuard.decideClick(
@@ -37,7 +35,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // After server opens terminal (unlocked to -1) and player closes & clicks again -> allowed
         assertEquals(
             TermOpenGuard.ClickDecision.ALLOW_AND_LOCK,
             TermOpenGuard.decideClick(
@@ -52,7 +49,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // After safety timeout expires without opening -> allowed again
         assertEquals(
             TermOpenGuard.ClickDecision.ALLOW_AND_LOCK,
             TermOpenGuard.decideClick(
@@ -70,7 +66,6 @@ class TermOpenGuardTest {
 
     @Test
     fun allowsClickingDifferentTerminalAndIgnoresDoneOrWrongSectionOrNonTerminal() {
-        // Different active terminal #3 while #2 is locked -> allowed
         assertEquals(
             TermOpenGuard.ClickDecision.ALLOW_AND_LOCK,
             TermOpenGuard.decideClick(
@@ -85,7 +80,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // Already completed terminal -> ignore
         assertEquals(
             TermOpenGuard.ClickDecision.IGNORE,
             TermOpenGuard.decideClick(
@@ -100,7 +94,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // Wrong section -> ignore
         assertEquals(
             TermOpenGuard.ClickDecision.IGNORE,
             TermOpenGuard.decideClick(
@@ -115,7 +108,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // Non-terminal entity -> ignore
         assertEquals(
             TermOpenGuard.ClickDecision.IGNORE,
             TermOpenGuard.decideClick(
@@ -130,7 +122,6 @@ class TermOpenGuardTest {
             ),
         )
 
-        // Outside P3 -> ignore
         assertEquals(
             TermOpenGuard.ClickDecision.IGNORE,
             TermOpenGuard.decideClick(

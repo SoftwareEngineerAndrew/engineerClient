@@ -38,11 +38,7 @@ import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
 
-/**
- * The leap menu, opened the moment you use a Spirit Leap instead of when the server's menu comes. A pick before then
- * waits and is clicked as soon as the server's menu has its heads; meanwhile only the view goes to the player you
- * picked, you stay where you are until the server moves you.
- */
+// Opens the moment you use a Spirit Leap, before the server's menu comes: a pick waits and is clicked once its heads arrive.
 object LeapMenu : Module(
     name = "Leap Menu",
     description = "Renders a custom leap menu when in the Spirit Leap gui.",
@@ -95,17 +91,15 @@ object LeapMenu : Module(
     private const val MENU_WAIT = 30
     private const val ARRIVE_WAIT = 24
 
-    /** The player picked, waiting for the server's menu, then for the leap. */
     private var pending: DungeonPlayer? = null
     private var clickedAt = 0L
-    /** When the leap was used: our menu is up, the server's is on its way. */
     private var usedAt = 0L
     private var leapedAt = 0L
     @Volatile private var serverTicks = 0
     private var pickedTick = 0
     private var clickedTick = 0
     private var usedTick = 0
-    /** Closed before the server's menu came: it closes again as it opens. */
+    // Closed before the server's menu came: it closes again as it opens.
     private var dismissed = false
     @Volatile private var moved = false
 
@@ -129,7 +123,6 @@ object LeapMenu : Module(
         return screen
     }
 
-    /** Where the picked player is and looks: your game's copy of them, else the pose a teammate with ADM shares. */
     private class View(val pos: Vec3, val yaw: Float, val pitch: Float)
 
     private fun view(partial: Float): View? {
@@ -141,27 +134,23 @@ object LeapMenu : Module(
         return View(s.pos, s.yaw, s.pitch)
     }
 
-    /** Not following theirs: their look when the view first finds them, then turned by your mouse. */
     private var startLook: FloatArray? = null
     private var turnedYaw = 0f
     private var turnedPitch = 0f
 
-    /** A leap is being shown before it lands: you can't move, turn or change slot until it does. */
+    // You can't move, turn or change slot until a shown leap lands.
     @JvmStatic
     fun locked(): Boolean = enabled && instant && moveView && pending != null
 
-    /** The mouse while [locked]: it turns the view only. */
     @JvmStatic
     fun turn(xo: Double, yo: Double) {
         turnedYaw += (xo * 0.15).toFloat()
         turnedPitch += (yo * 0.15).toFloat()
     }
 
-    /** Where the view is while a picked leap is on its way: with the player picked. */
     @JvmStatic
     fun visualPos(): Vec3? = view(mc.deltaTracker.getGameTimeDeltaPartialTick(false))?.pos
 
-    /** Its look: theirs, or theirs then turned freely: yaw, pitch. */
     @JvmStatic
     fun visualLook(partialTicks: Float): FloatArray? {
         val v = view(partialTicks) ?: return null
@@ -172,7 +161,7 @@ object LeapMenu : Module(
         return floatArrayOf(start[0] + turnedYaw, pitch)
     }
 
-    /** Arrived: you go on looking where the view was, not back where you were before the leap. */
+    // Arrived: you keep looking where the view was, not where you were before the leap.
     private fun takeLook() {
         val look = visualLook(1f) ?: return
         val me = mc.player ?: return
@@ -223,8 +212,8 @@ object LeapMenu : Module(
                 return true
             },
             render = fun ScreenEvent.Render.(): Any {
-                // the server's menu for a leap already picked: clicked as soon as its heads are in, never shown;
-                // one more after the click, from a use before it, is closed
+                // The server's menu for a leap already picked is clicked once its heads are in, never shown; one more
+                // after the click, from an earlier use, is closed.
                 if (pending != null && screen !is LeapScreen && (clickedAt == 0L || usedAt == 0L)) {
                     if (clickedAt != 0L) mc.player?.closeContainer() else tryClick()
                     return true
@@ -279,14 +268,12 @@ object LeapMenu : Module(
         on<ScreenCloseEvent> { titleScreen = null; titleMatches = false }
     }
 
-    /** The server's menu that's open is for a leap already clicked: nothing in it to pick. */
     private fun busy() = pending != null && clickedAt != 0L && usedAt == 0L && mc.gui.screen() !is LeapScreen
 
-    /** The leap used: our menu up at once, unless something else is open or there's no one to leap to. */
     private fun open(itemId: String) {
         if (!enabled || !instant || itemId !in LEAPS || !DungeonUtils.inDungeons) return
         if (mc.gui.screen() != null) return
-        // The server won't open its menu while the leap cools down, so ours stays shut too
+        // The server won't open its menu while the leap cools down, so ours stays shut too.
         val cooldown = DungeonUtils.getAbilityCooldown(if (itemId == "SPIRIT_LEAP") 5000L else 2000L)
         if (System.currentTimeMillis() - leapedAt < cooldown) return
         if (leapTeammates.isEmpty() || leapTeammates.all { it == EMPTY }) return
@@ -303,7 +290,6 @@ object LeapMenu : Module(
         pick(player)
     }
 
-    /** [player] picked: the view goes to them; the click waits for the server's menu if it isn't here yet. */
     private fun pick(player: DungeonPlayer) {
         pending = player
         startLook = null; turnedYaw = 0f; turnedPitch = 0f
@@ -315,7 +301,6 @@ object LeapMenu : Module(
         tryClick()
     }
 
-    /** The server's menu is open with the picked player's head in it: clicked, and closed. */
     private fun tryClick() {
         val p = pending ?: return
         if (clickedAt != 0L) return
@@ -339,7 +324,6 @@ object LeapMenu : Module(
         moved = false
     }
 
-    /** [povOpacity] in percent, null without the views behind. */
     internal fun boxFillRgba(fill: Color, povOpacity: Int?): Int =
         if (povOpacity != null) fill.withAlphaRgba(povOpacity / 100f) else fill.rgba
 
@@ -396,23 +380,17 @@ object LeapMenu : Module(
         }
     }
 
-    /** Ours until the server's menu replaces it; titled as the server's so everything that looks for the leap menu finds it. */
+    // Titled as the server's so everything that looks for the leap menu finds it.
     private class LeapScreen : Screen(Component.literal("Spirit Leap")) {
         override fun isPauseScreen() = false
 
         override fun onClose() {
-            // closed without a pick while the server's menu is still coming
+            // Closed without a pick while the server's menu is still coming.
             if (pending == null && usedAt != 0L) dismissed = true
             super.onClose()
         }
     }
 
-    /**
-     * Sorts the list of players based on their default quadrant and class priority.
-     * The function first tries to place each player in their default quadrant. If the quadrant is already occupied,
-     * the player is added to a second round list. After all players have been processed, the function fills the remaining
-     * empty quadrants with the players from the second round list.
-     */
     fun coreSorting(players: List<DungeonPlayer>): Array<DungeonPlayer> {
         if (fixedCorners) return fixedSorting(players)
         val result = Array(4) { EMPTY }
@@ -438,11 +416,8 @@ object LeapMenu : Module(
         return result
     }
 
-    /**
-     * Every class in its own corner, a corner with no one for it left empty. Two for one corner (a duplicate class, or
-     * Mage and Tank): class priority, then name, wins it; the others go to your own class's corner, which no teammate
-     * needs, then to the free corners in order.
-     */
+    // Ties for a corner go by class priority, then name; the losers go to your own class's corner, which no teammate needs,
+    // then to the free corners in order.
     private fun fixedSorting(players: List<DungeonPlayer>): Array<DungeonPlayer> {
         val result = Array(4) { EMPTY }
         val extra = ArrayList<DungeonPlayer>()

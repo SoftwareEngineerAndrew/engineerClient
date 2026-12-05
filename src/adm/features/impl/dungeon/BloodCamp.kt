@@ -86,7 +86,6 @@ object BloodCamp : Module(
     private const val START_SAMPLES = 5
     private val SPAWN_Y = doubleArrayOf(71.75, 75.75, 79.75)
 
-    // Each spawning mob is a head on an armor stand that slides from its start towards where it lands.
     private class Spawn(val start: Vec3, var startedMs: Long, val firstWave: Boolean, var step: Int) {
         // Each step's own start estimate, averaged so one late or early packet doesn't set it.
         var samples = 1

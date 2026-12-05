@@ -21,7 +21,7 @@ object TerracottaTimer : Module(
         var text = ""
     }
 
-    // Written by block updates on the client thread and counted down on the network thread, so it is only ever swapped whole.
+    // Written on the client thread, counted down on the network thread: only ever swapped whole.
     @Volatile
     private var pots = emptyArray<Pot>()
     private var giants = false

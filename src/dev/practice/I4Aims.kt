@@ -34,25 +34,7 @@ import java.util.concurrent.Executors
 import kotlin.math.atan
 import kotlin.math.tan
 
-/**
- * i4 (the Arrows Device): paints the screen pixels where putting your crosshair lands every arrow of the aim to fire
- * NOW (#00FF00), and the aim to move to NEXT (cyan, a pre-aim), for your bow (held, else the first in your hotbar,
- * else the last one seen) and Terror (Hydra Strike) stacks.
- *
- * Three parts:
- * - [I4Geometry]: every aim's spots for where you stand, what you hold and your mouse (a stance), worked out off the
- *   client thread when the stance changes (one worker thread splitting the work over a pool of [PARTS]; the other
- *   sneak stance next, and the last few kept, so a sneak or a stack flicker costs nothing); the old one stays drawn
- *   until the new one is in.
- * - [I4Solver] and [I4Arrows]: the board as you can know it, every arrow on its way to it (from its packets, the
- *   tick it spawns), and NOW and NEXT picked from the stance's aims, on the client thread at each event, on the
- *   board's clock ([clock]).
- * - [I4Paint]: NOW and NEXT drawn in the world pass, over every block and under every screen.
- *
- * Auto Zoom narrows the FOV while you look at the board from the plate. The server aims a shortbow shot with the
- * newest look it has when the shot fires, so hold the spot until the arrows are out. Odin's own aim cubes are hidden
- * while this is on (ArrowsDeviceAimMixin).
- */
+// The server aims a shortbow shot with the newest look it has when it fires: hold the spot until the arrows are out.
 object I4Aims : Module(
     name = "i4 Aim",
     category = Category.custom("Devgineer Client", 860, 10),
@@ -71,42 +53,32 @@ object I4Aims : Module(
     private val DEVICE_LINE = Regex("^(.{1,16}) completed a device! \\(\\d/\\d\\)$")
     private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
 
-    /**
-     * Hydra Strike stacks, from the action bar (Hypixel's and P3 Sim's: `N⁑` every 10 ticks while you have any).
-     * Other action bars leave it; Hypixel sends a blank one now and then even at 10, so 0 is when no `N⁑` came for
-     * [STACKS_GONE] ticks (P3 Sim's blank one at 0 is taken at once).
-     */
+    // Hypixel sends a blank action bar now and then even at 10 stacks, so 0 only after STACKS_GONE ticks without one.
     private var stacks = 0
     private var stacksAt = Int.MIN_VALUE / 2
     private const val STACKS_GONE = 40
 
     private val solver = I4Solver()
     private val arrows = I4Arrows(solver)
-    /** Arrows spawned in front of the board (entity id to client tick), so motion packets of others are dropped on the network thread. */
+    // Filled on the network thread so other players' arrow motion packets are dropped there.
     private val tracked = ConcurrentHashMap<Int, Int>()
 
     private var ticks = 0
     private var awayTicks = 0
     private var board: Board? = null
 
-    /**
-     * The board's clock: Hypixel's server ticks (its unbundled pings, one a tick: Odin's server tick), counted on the
-     * client thread in the order they came with the board's and the arrows' packets, so lag stretches nothing; client
-     * ticks only while no ping has come for [NO_PINGS] ticks (P3 Sim pings every server tick too).
-     */
+    // Server ticks from Hypixel's per-tick pings, counted in packet order so lag stretches nothing; client ticks once pings stop.
     private var clock = 0
     private var pingAt = Int.MIN_VALUE / 2
     private const val NO_PINGS = 100
 
-    /** Runs [f] on the client thread: at once when already there (a bundle's packets keep their place), else queued behind what came before. */
+    // Already on the client thread inside a bundle: run at once so packets keep their order.
     private inline fun onClient(crossinline f: () -> Unit) { if (mc.isSameThread) f() else mc.execute { f() } }
 
-    /** Read by ArrowsDeviceAimMixin: Odin's aim cubes are hidden while this draws its own. */
     @JvmStatic fun replacesOdinAims(): Boolean = enabled
 
     private var lastBow = "TERMINATOR"
 
-    /** The bow the volley is worked out for: the one you hold, else the first in your hotbar, else the last one found. */
     private fun bow(): String {
         val p = mc.player ?: return lastBow
         val found = p.mainHandItem.itemId.takeIf { it in BOWS }
@@ -115,58 +87,44 @@ object I4Aims : Module(
         return lastBow
     }
 
-    // ------------------------------------------------------------------ the stance
-
-    /** Everything a stance's geometry depends on (position in mm, held still 2 ticks). */
+    // Position in mm, held still 2 ticks.
     private data class StanceKey(val board: Int, val bow: String, val stacks: Int, val crouch: Boolean, val x: Long, val y: Long, val z: Long,
                                  val step: Double, val min: Double, val yaw0: Double, val pitch0: Double)
 
-    /** The last few stances worked out (a sneak or a 10/9/10 stack flicker costs nothing). */
+    // A sneak or a 10/9/10 stack flicker hits this cache instead of recomputing.
     private val cache = object : LinkedHashMap<StanceKey, StanceGeometry>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StanceKey, StanceGeometry>) = size > 6
     }
-    /** The geometry drawn and picked from (client thread). */
     private var geo: StanceGeometry? = null
 
-    /** A stance being worked out: the one you need, or one worked out ahead ([ahead]: the other sneak stance, or a warm-up) that gives way to it. */
     private class Job(val key: StanceKey?, val ahead: Boolean) { @Volatile var cancelled = false }
-    /** The job on the worker (one at a time; client thread). */
     private var job: Job? = null
     private val finished = ConcurrentLinkedQueue<Pair<Job, StanceGeometry>>()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ec-i4-geometry").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
-    /**
-     * The stance's rows are split over this many threads, busy only while a stance is worked out. Offline on the
-     * game's JRE: one thread takes about 80-350 ms (Mosquito 0 to Terminator 10); four bring a warm stance to about
-     * 20-100 ms, but in about 4 JVM sessions in 10 the JIT settles on slower code (150-170 ms for a Terminator at 10
-     * stacks); six keep that under about 130 ms. The first one of a session runs cold (about 200 ms for a Terminator at
-     * 10 stacks), so one is worked out ahead at Goldor's start ([warm]).
-     */
+    // One thread takes 80-350 ms; four sometimes JIT into slower code, six stay under ~130 ms.
+    // The first stance of a session runs cold, hence warm().
     private const val PARTS = 6
     private val parts = Executors.newFixedThreadPool(PARTS) { Thread(it, "ec-i4-geometry-part").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 
-    /** The mouse lattice: kept while your look stays on it (whole counts), moved when it drifts off. */
     private var lattice: Lattice? = null
     private var lastPos: Triple<Long, Long, Long>? = null
     private var stillTicks = 0
     private var stablePos: Triple<Long, Long, Long>? = null
-    /** Client ticks since you were last on the plate. */
     private var offPlateTicks = 0
     private val PLATE_BLOCK = BlockPos(63, 127, 35)
 
-    /** You stand on the plate: your box over its block, feet on it (as I4Complete). */
     private fun onPlate(): Boolean {
         val b = mc.player?.boundingBox ?: return false
         return b.maxX > PLATE_BLOCK.x && b.minX < PLATE_BLOCK.x + 1 && b.maxZ > PLATE_BLOCK.z && b.minZ < PLATE_BLOCK.z + 1 &&
             b.minY >= PLATE_BLOCK.y - 0.01 && b.minY < PLATE_BLOCK.y + 0.25
     }
 
-    /** How far (in counts, 0-0.5) your look sits off [l]: whole mouse counts keep it on. */
     private fun offLattice(l: Lattice, yaw: Float, pitch: Float): Double {
         fun off(d: Double) = Math.abs(d - Math.rint(d))
         return maxOf(off(Mth.wrapDegrees(yaw - l.yaw0) / l.step), off((pitch - l.pitch0) / l.step))
     }
 
-    /** Takes the worker's finished stances in (every tick, at the board or not, so the worker is free again). */
+    // Every tick, at the board or not, so the worker is free again.
     private fun drain() {
         while (true) {
             val (j, g) = finished.poll() ?: break
@@ -180,7 +138,6 @@ object I4Aims : Module(
         }
     }
 
-    /** The current stance is looked up, and the next one needed is started. */
     private fun updateStance() {
         val p = mc.player ?: return
         val b = board ?: return
@@ -219,10 +176,7 @@ object I4Aims : Module(
         }
     }
 
-    /**
-     * Works one stance out and throws it away, so the geometry code is compiled before you reach the plate (cold,
-     * the first stance takes about twice as long): at Goldor's start, for the plate's middle with the bow you have.
-     */
+    // Compiles the geometry code before you reach the plate: a cold first stance takes about twice as long.
     private fun warm() {
         drain()
         if (job != null) return
@@ -232,16 +186,12 @@ object I4Aims : Module(
         start(Job(null, ahead = true), I4Geometry.DEFAULT, shooter, Lattice(look.first, look.second, step), minChance / 100.0)
     }
 
-    // ------------------------------------------------------------------ picking and drawing
-
     private var pick = I4Solver.Pick(null, null)
-    /** What is drawn, and what it was built for (its geometry, null when nothing is drawn, and its NOW and NEXT). */
     private var mesh: I4Paint.Mesh? = null
     private var meshGeo: StanceGeometry? = null
     private var meshNow: I4Geometry.Aim? = null
     private var meshNext: I4Geometry.Aim? = null
 
-    /** NOW and NEXT for how the board is; the paint is rebuilt when they change. */
     private fun replan() {
         val t0 = System.nanoTime()
         val g = geo
@@ -254,7 +204,6 @@ object I4Aims : Module(
         mesh = drawn?.let { I4Paint.build(it.lattice, p.now, p.next) }
     }
 
-    /** Draw and pick timings, for the log ([clear] after each line). */
     private class Timings {
         var since = 0; var frames = 0; var drawNs = 0L; var drawMax = 0L; var plans = 0; var planNs = 0L; var planMax = 0L; var volleys = 0
         fun frame(ns: Long) { frames++; drawNs += ns; if (ns > drawMax) drawMax = ns }
@@ -263,7 +212,6 @@ object I4Aims : Module(
         override fun toString() = "draw %d frames max %.3f ms mean %.3f ms; pick max %d us mean %d us".format(frames, drawMax / 1e6,
             if (frames > 0) drawNs / 1e6 / frames else 0.0, planMax / 1000, if (plans > 0) planNs / 1000 / plans else 0)
     }
-    /** Over the attempt (its summary line), and over the last 10 s at the board (a line of its own). */
     private val attempt = Timings()
     private val rolling = Timings()
     private object Stats {
@@ -272,7 +220,6 @@ object I4Aims : Module(
     }
     private val stats = Stats
 
-    /** One line for an attempt that ended ([c]: its counts), with its draw and pick timings. */
     private fun summary(why: String, c: I4Solver.Counts) {
         if (c.lights > 0 || attempt.volleys > 0) DevgineerClient.logger.info(
             "[dc] i4 attempt %s: %.1fs, %d lights %d blues, %d volleys %d strikes %d missed; %s; stance %s".format(why, (ticks - attempt.since) / 20.0,
@@ -280,7 +227,6 @@ object I4Aims : Module(
         attempt.clear()
     }
 
-    /** The solver's attempt that a restart just ended, if any, logged. */
     private fun ended() { solver.ended?.let { solver.ended = null; summary("ended (a new one started)", it) } }
 
     private fun reset() {
@@ -288,7 +234,6 @@ object I4Aims : Module(
         solver.reset(); arrows.clear(); tracked.clear(); pick = I4Solver.Pick(null, null); mesh = null; meshGeo = null; meshNow = null; meshNext = null
     }
 
-    /** Everything read or worked out, as on a new world (the module was off: its events weren't seen). */
     private fun forget() {
         reset(); board = null; geo = null; cache.clear(); lattice = null; stablePos = null; lastPos = null; stillTicks = 0
         job?.cancelled = true
@@ -298,7 +243,6 @@ object I4Aims : Module(
     override fun onEnable() { forget(); super.onEnable() }
     override fun onDisable() { super.onDisable(); forget() }
 
-    /** You're at the plate with the board there (all 9 cells blue terracotta or emerald). */
     private fun atBoard(): Boolean {
         val p = mc.player ?: return false
         val level = mc.level ?: return false
@@ -306,7 +250,6 @@ object I4Aims : Module(
         return I4Geometry.CELLS.all { val s = level.getBlockState(it); s.`is`(Blocks.DYED_TERRACOTTA.blue()) || s.`is`(Blocks.EMERALD_BLOCK) }
     }
 
-    /** The board's real blocks: every collision box from x 62-70, y 124-132, z 49-51. */
     private fun readBoard(): Board {
         val level = mc.level ?: return I4Geometry.DEFAULT
         val boxes = ArrayList<AABB>(); val cellOf = ArrayList<Int>()
@@ -336,7 +279,6 @@ object I4Aims : Module(
         } else if (solver.counts.strikes != strikes) logOther(id)
     }
 
-    /** Another arrow's (a teammate's, or a Duplex copy's) strike, once known. */
     private fun logOther(id: Int) {
         DevgineerClient.logger.info("[dc] i4 arrow id=$id t=$clock -> now=${pick.now} next=${pick.next} ${solver.describe()}")
     }
@@ -436,9 +378,7 @@ object I4Aims : Module(
             }
         }
 
-        // The world's pass, after everything in it (translucent blocks and particles too): over every block, under
-        // every screen. With Fabulous graphics (improved transparency) translucent blocks, particles and weather are
-        // composited after this pass and would tint it; the default and Fancy modes draw them before.
+        // After translucent blocks and particles; with Fabulous graphics those composite later and would tint it.
         LevelRenderEvents.END_MAIN.register { ctx ->
             val m = mesh ?: return@register
             if (!enabled || !mc.options.cameraType.isFirstPerson || mc.cameraEntity !== mc.player) return@register
@@ -455,10 +395,7 @@ object I4Aims : Module(
     private var zoomAt = 0L
     private var zoomed = false
 
-    /**
-     * Camera.calculateFov's result, narrowed by up to [zoom] while you're on the plate looking at
-     * the board (with a margin, wider once zoomed so the edge doesn't flicker). Eased in and out over [ZOOM_SECONDS].
-     */
+    // The margin widens once zoomed so the edge doesn't flicker.
     @JvmStatic fun zoomFov(fov: Float): Float {
         val now = System.nanoTime()
         val dt = if (zoomAt == 0L) 0f else ((now - zoomAt) / 1e9f).coerceAtMost(0.1f)
@@ -470,7 +407,6 @@ object I4Aims : Module(
         return Math.toDegrees(2 * atan(tan(Math.toRadians(fov / 2.0)) / k)).toFloat()
     }
 
-    /** Your crosshair's ray meets the board's face within [margin] blocks of the cells (x 64-69, y 126-131). */
     private fun lookingAtBoard(margin: Double): Boolean {
         val p = mc.player ?: return false
         val eye = p.eyePosition

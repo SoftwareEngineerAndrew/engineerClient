@@ -1,40 +1,16 @@
 package com.engineerclient.splits
 
-/**
- * How good each boss sub split was, as a colour: six bands cut from the recorded F7 runs, gold for
- * a personal best, light gray for a filler step that never varies.
- *
- *     §2 dark green   §a green   §e yellow   §c red   §4 dark red   §0 black
- *
- * Every step is graded on the clock its own mechanics run on: the server's ticks, except the
- * terminal sections (players, so lag is part of it), which are graded on real time.
- *
- * Nothing here touches Minecraft, so it tests headlessly.
- */
+// Six bands cut from recorded F7 runs. Steps are graded on server ticks, except terminal sections (players, so lag counts) on real time.
 object SubSplitGrades {
 
     enum class Clock { TICKS, REAL }
 
-    /**
-     * One step's bands: [limits] are the five upper bounds (inclusive) of dark green, green, yellow,
-     * red and dark red, in ticks or milliseconds; slower is black. Null limits mark a filler step.
-     * [floor] is the fastest the recordings allow; anything faster is a missed moment, not a time,
-     * and never becomes a best.
-     *
-     * [fromStart]: graded on the ticks since the split started rather than the step's own length
-     * (Maxor's Lure: what matters is the tick his first hit lands on, not how long after the laser
-     * line). [lateAfter]: a filler step that turns dark red once it ends this many ticks after the
-     * split started (Necron's locks, when ARGH missed its first grid tick).
-     */
+    // floor: the fastest the recordings allow; faster is a missed moment, never a best.
+    // fromStart: graded from the split's start (Maxor's Lure is about the tick his first hit lands).
     class Bands(val clock: Clock, val limits: LongArray?, val floor: Long, val fromStart: Boolean = false, val lateAfter: Long? = null)
 
-    /**
-     * Color Based Off Time (ADM's Splits, set by SplitsLook): off, nothing is graded - every
-     * time is drawn in its split's own colour again, as before the bands.
-     */
     @JvmStatic var byTime: () -> Boolean = { true }
 
-    /** Show PB (SplitsLook): off, a best is not picked out in gold, just graded like any other time. */
     @JvmStatic var showBest: () -> Boolean = { false }
 
     val COLOURS = listOf("§2", "§a", "§e", "§c", "§4", "§0")
@@ -45,33 +21,18 @@ object SubSplitGrades {
     private fun real(floor: Long, vararg l: Long) = Bands(Clock.REAL, l, floor)
     private fun filler() = Bands(Clock.TICKS, null, 0)
 
-    /** A grid step: on time up to [onTime], then one colour down per [step] missed. */
     private fun stepped(clock: Clock, floor: Long, onTime: Long, step: Long, fromStart: Boolean = false) =
         Bands(clock, longArrayOf(onTime, onTime, onTime + step, onTime + 2 * step, onTime + 3 * step), floor, fromStart)
 
-    /**
-     * Per step id (SubSplitTracker's). Fixed numbers, hard-coded and the same for everyone; not
-     * recomputed from anything the client sees.
-     *
-     * Cut from recorded F7 runs since Hypixel's boss update (5 Oct 2026), each step timed the way
-     * SubSplitTracker / SplitTracker time it. The ranges below are the recorded min-max.
-     *
-     * Continuous steps: floor is the fastest recorded, then the runs' p5 / p25 / p50 / p75 / p90.
-     * Steps locked to a check grid are graded by checks missed instead, since a percentile cut
-     * would split identical outcomes: the whole on-time step is dark green, the tick or two it
-     * jitters by included, then each missed check one colour down (yellow, red, dark red, black) -
-     * [stepped].
-     */
+    // Cut from recorded F7 runs since Hypixel's 5 Oct 2026 boss update: floor, then p5/p25/p50/p75/p90.
+    // Steps locked to a check grid are graded by checks missed, since percentiles would split identical outcomes.
     val BANDS: Map<String, Bands> = mapOf(
         // First line to "handle this": 229-516.
         "watcher.dialogue" to ticks(229, 255, 294, 307, 324, 355),
-        // "handle this" to the Watcher seen moving: 45-692 (runs with him in view). The long tail is
-        // him coming into view already moving, not slow play, so dark red stops at 200 rather than
-        // its p90 of 455.
+        // 45-692 with him in view; the long tail is him coming into view already moving, so dark red stops at 200, not p90 455.
         "watcher.wait" to ticks(45, 63, 78, 114, 155, 200),
-        // Camp's bands predate Hypixel's boss update: the camp now has 12-14 named mobs, not 19, so
-        // the 19th player entity that ends Camp is another room's mob, often before "handle this".
-        // The last named mob to "proven yourself" was 0-337 (p5 1, p25 6, p50 10, p75 20, p90 49).
+        // Camp's bands predate the boss update: the camp now has 12-14 named mobs, not 19, so the 19th entity is often another room's mob.
+        // Last named mob to "proven yourself" was 0-337.
         "watcher.camp" to ticks(485, 520, 560, 600, 640, 670),
         "watcher.clear" to ticks(0, 2, 6, 10, 16, 25),
 
@@ -124,9 +85,7 @@ object SubSplitGrades {
         // on a 20-tick check, so 161-169 is one check late, 271-384 a second trip.
         "necron.kill" to stepped(Clock.TICKS, 140, 155, 20),
 
-        // The run's own splits (ADM's), F7, all but the terminals in ticks.
-        // Open: Mort's line to the blood door, 8 / 14 / 19 / 25 / 32 s; the floor (5 s) only keeps a
-        // missed moment from standing as a best.
+        // The run's own splits (ADM's); Open is 8/14/19/25/32 s and the 5 s floor only keeps a missed moment from being a best.
         "split.open" to ticks(100, 160, 280, 380, 500, 640),
         // Blood (camp): the Watcher's first line to "proven yourself", 907-1370.
         // The limits from here down are hand-picked, not percentiles.
@@ -149,10 +108,7 @@ object SubSplitGrades {
         "split.necron" to ticks(409, 425, 436, 447, 490, 540),
     )
 
-    /**
-     * M7's own, cut from 753 cleared M7 runs since the boss update (one per run, however many of its
-     * party recorded it). Only these are banded on M7; every other step there is gold and gray only.
-     */
+    // M7's own, from 753 cleared M7 runs since the boss update; every other step there is gold and gray only.
     val BANDS_M7: Map<String, Bands> = mapOf(
         // ARGH! to the TNT burst he dies in, on a 20-tick check: 99-104, then 118-127, 139-149,
         // 159-170, 180-190 (p25 121, median 141, p75 162). A band per check.
@@ -166,7 +122,6 @@ object SubSplitGrades {
         "split.dragons" to ticks(523, 533, 547, 566, 591, 623),
     )
 
-    /** [id]'s bands on [floor]: F7's, or M7's own (none where M7 has none); null anywhere else. */
     fun bands(id: String, floor: String?): Bands? = when (floor) {
         "F7" -> BANDS[id]
         "M7" -> BANDS_M7[id]
@@ -175,7 +130,6 @@ object SubSplitGrades {
 
     private fun anyBands(id: String, floor: String?) = bands(id, floor) ?: BANDS[id] ?: BANDS_M7[id]
 
-    /** ADM's split names (colour codes stripped) to their ids here. */
     val MAIN_SPLITS = mapOf(
         "Blood Open" to "split.open", "Blood Clear" to "split.blood", "Portal Entry" to "split.portal", "Boss Entry" to "split.enter", "Maxor" to "split.maxor", "Storm" to "split.storm",
         "Terminals" to "split.terms", "Goldor" to "split.goldor", "Necron" to "split.necron",
@@ -183,10 +137,6 @@ object SubSplitGrades {
         "Cleared" to "split.dragons",
     )
 
-    /**
-     * The value a step is graded on: ticks, or milliseconds of real time; for a step graded from its
-     * split's start, [fromStartTicks].
-     */
     fun value(id: String, realMs: Long, ticks: Long, fromStartTicks: Long = ticks): Long {
         val b = BANDS[id] ?: return ticks
         return when {
@@ -198,12 +148,7 @@ object SubSplitGrades {
 
     fun clock(id: String): Clock = BANDS[id]?.clock ?: Clock.TICKS
 
-    /**
-     * The colour for [value] of step [id] on [floor]. A finished step at or under [best] is gold (a
-     * best ties count: it is the run that set it). Where [floor] has no bands for it (off F7, and on
-     * M7 all but [BANDS_M7]), only the gold and the filler gray apply, and [fallback] (the step's own
-     * colour) the rest.
-     */
+    // A best ties count as gold: it is the run that set it.
     fun colour(id: String, value: Long, finished: Boolean, best: Long?, floor: String?, fallback: String): String {
         if (!byTime()) return fallback
         val banded = bands(id, floor) != null
@@ -216,16 +161,14 @@ object SubSplitGrades {
         return COLOURS[if (i < 0) COLOURS.lastIndex else i]
     }
 
-    /** Whether a finished [value] can stand as a best on [floor]: banded (not filler) and not under the floor. */
     fun canBeBest(id: String, value: Long, floor: String? = "F7"): Boolean {
         val b = anyBands(id, floor) ?: return false
         return b.limits != null && value >= b.floor
     }
 
-    /** Bests as stored in the config: `id=value` pairs, comma separated. */
     fun parseBests(text: String): MutableMap<String, Long> = HashMap(bestsView(text))
 
-    /** Parsed once per text (the splits HUD asks for bests every frame); read only. */
+    // Parsed once per text: the splits HUD asks every frame.
     fun bestsView(text: String): Map<String, Long> {
         lastBests?.let { (t, m) -> if (t === text) return m }
         val m = text.split(',').mapNotNull { e ->

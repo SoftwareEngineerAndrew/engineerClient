@@ -130,8 +130,7 @@ public final class RenderStateCache {
             holder.aeterna$setEntry(null);
             return null;
          }
-         // Sub-refresh frame for a moving mob: keep its cached limb pose and slide world
-         // coordinates smoothly every frame so movement has zero camera/strafe judder.
+         // Between refreshes keep the cached limb pose but slide the position every frame, so movement doesn't judder.
          state.x = Mth.lerp(partialTick, entity.xOld, entity.getX());
          state.y = Mth.lerp(partialTick, entity.yOld, entity.getY());
          state.z = Mth.lerp(partialTick, entity.zOld, entity.getZ());
@@ -413,12 +412,8 @@ public final class RenderStateCache {
          && !(entity instanceof Vex);
    }
 
-   /**
-    * Continuously-animated living mobs (Bat, Squid, Blaze, WitherBoss, Phantom, Ghast, Breeze,
-    * Allay, Vex) rebuild animation state even while hovering or resting, so they must always take
-    * {@code movingPaced} (sliding world position per frame while refreshing animation at monitor Hz)
-    * and never enter static-pose caching or GPU residency. Guardians stay excluded for their laser.
-    */
+   // These animate even while resting, so they never take the static cache or GPU residency.
+   // Guardians stay excluded for their laser.
    public static boolean isContinuouslyAnimatedPaced(
       boolean refreshRateCap, boolean verifierActive, boolean isLiving, boolean isStaticPose, boolean isGuardian
    ) {

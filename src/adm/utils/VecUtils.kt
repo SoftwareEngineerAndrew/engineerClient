@@ -17,11 +17,6 @@ operator fun Vec3.unaryMinus(): Vec3 = Vec3(-x, -y, -z)
 fun Vec3.addVec(x: Number = 0.0, y: Number = 0.0, z: Number = 0.0): Vec3 =
     Vec3(this.x + x.toDouble(), this.y + y.toDouble(), this.z + z.toDouble())
 
-/**
- * Rotates a BlockPos around the given rotation.
- * @param rotation The rotation to rotate around
- * @return The rotated BlockPos
- */
 fun BlockPos.rotateAroundNorth(rotation: RoomRotation): BlockPos =
     when (rotation) {
         RoomRotation.NORTH -> BlockPos(-this.x, this.y, -this.z)
@@ -38,11 +33,6 @@ fun Vec3.rotateAroundNorth(rotation: RoomRotation): Vec3 =
         RoomRotation.EAST ->  Vec3(this.z, this.y, -this.x)
     }
 
-/**
- * Rotates a BlockPos to the given rotation.
- * @param rotation The rotation to rotate to
- * @return The rotated BlockPos
- */
 fun BlockPos.rotateToNorth(rotation: RoomRotation): BlockPos =
     when (rotation) {
         RoomRotation.NORTH -> BlockPos(-this.x, this.y, -this.z)

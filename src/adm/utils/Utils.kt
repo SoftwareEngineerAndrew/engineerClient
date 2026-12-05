@@ -43,35 +43,15 @@ inline val String?.noControlCodes: String
         return String(out, 0, outPos)
     }
 
-/**
- * Checks if the current string contains at least one of the specified strings.
- *
- * @param options List of strings to check.
- * @param ignoreCase If comparison should be case-sensitive or not.
- * @return `true` if the string contains at least one of the specified options, otherwise `false`.
- */
 fun String.containsOneOf(vararg options: String, ignoreCase: Boolean = false): Boolean =
     containsOneOf(options.toList(), ignoreCase)
 
-/**
- * Checks if the current string contains at least one of the specified strings.
- *
- * @param options List of strings to check.
- * @param ignoreCase If comparison should be case-sensitive or not.
- * @return `true` if the string contains at least one of the specified options, otherwise `false`.
- */
 fun String.containsOneOf(options: Collection<String>, ignoreCase: Boolean = false): Boolean =
     options.any { this.contains(it, ignoreCase) }
 
 fun String.startsWithOneOf(vararg options: String, ignoreCase: Boolean = false): Boolean =
     options.any { this.startsWith(it, ignoreCase) }
 
-/**
- * Checks if the current object is equal to at least one of the specified objects.
- *
- * @param options List of other objects to check.
- * @return `true` if the object is equal to one of the specified objects.
- */
 fun Any?.equalsOneOf(vararg options: Any?): Boolean =
     options.any { this == it }
 

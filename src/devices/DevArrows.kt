@@ -16,7 +16,6 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/** The Arrows Device (i4): blocks already hit and the one to hit, and where to aim (Terminator cubes). */
 object DevArrows {
     fun reset() {
         markedPositions.fill(false)
@@ -24,7 +23,6 @@ object DevArrows {
         optimalAimPositions = 0
     }
 
-    /** A new attempt (the P3 Sim's restore): as reset, and not done. */
     fun restart() { reset(); isDeviceComplete = false }
 
     // Nine targets on the wall at z 50: x 68/66/64 by y 130/128/126, numbered row by row from the top left.
@@ -120,7 +118,6 @@ object DevArrows {
         return dy / 2 * 3 + dx / 2
     }
 
-    /** Bits of the pair's targets not hit yet. */
     private fun open(p: Int): Int {
         val left = pairLeft(p)
         return (if (markedPositions[left]) 0 else 1 shl left) or (if (markedPositions[left + 1]) 0 else 1 shl (left + 1))

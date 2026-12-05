@@ -11,7 +11,6 @@ import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.Vec3
 
-/** Hypixel's terminal, lever, device and gate titles in your own format. */
 object TermTitles {
     private val gateOpens = Regex("^The gate will open in (\\d+) seconds?!$")
     private val revived = Regex("^You will be revived in \\ds$")

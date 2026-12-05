@@ -35,15 +35,10 @@ object AdmMod : ClientModInitializer {
     @JvmStatic
     val mc: Minecraft = Minecraft.getInstance()
 
-    /**
-     * Main config file location.
-     * @see com.adm.config.ModuleConfig
-     * @see com.adm.config.DungeonWaypointConfig
-     */
     val configFile: File = File(mc.gameDirectory, "config/adm/").apply {
         try {
             moveOldConfig(this)
-            if (isFile) delete() // Delete old bugged files that prevent creating the directory
+            if (isFile) delete() // Old bugged files block creating the directory
             if (!exists()) mkdirs()
         } catch (e: Exception) {
             println("Error initializing module config\n${e.message}")
@@ -56,7 +51,7 @@ object AdmMod : ClientModInitializer {
     val version: Version by lazy { FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow().metadata.version }
     val scope = CoroutineScope(SupervisorJob() + EmptyCoroutineContext)
 
-    /** Settings from before the file was adm-config.json. Odin's are imported once by EngineerClient's ModTakeover. */
+    // Pre-adm-config.json settings; Odin's are imported once by ModTakeover.
     private fun moveOldConfig(dir: File) {
         val file = File(dir, "adm-config.json")
         if (!file.exists()) File(dir, "config.json").takeIf { it.isFile }?.renameTo(file)

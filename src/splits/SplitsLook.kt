@@ -29,11 +29,7 @@ import com.adm.utils.skyblock.kuudraT5SplitsGroup
 import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/**
- * The splits HUD: ADM's Splits, drawn in ADM's look with ADM's Pace and Lag, and a switch for
- * every split. Its settings live in ADM's Splits module, so ADM saves them and its HUDs keep their
- * place; `HudElementMixin` asks [render] for what to draw. Which splits there are stays ADM's.
- */
+// Settings live in ADM's Splits module so ADM saves them and its HUDs keep their place.
 object SplitsLook {
 
     private enum class PaceFloor { F7, M7 }
@@ -54,13 +50,12 @@ object SplitsLook {
     private val showPace = toggle("Pace", "The projected finish.")
     private val show300 = BooleanSetting("Show 300", false, desc = "The run time when the score reached 300.").withDependency { shownSplits.value }
 
-    /** One switch per split: the clear and floor 7 by ADM's names, F1-F6 bosses and Kuudra by ADM's. */
     private val runToggles = listOf("Open", "Blood", "Portal", "Enter", "Maxor", "Storm", "Terms", "Goldor", "Necron", "Dragons")
         .associateWith { toggle(it, "The $it split.") }
 
     private val separate = BooleanSetting("Separate Splits", false, desc = "Each split is its own HUD, placed and linked in the HUD editor.")
 
-    /** With Separate Splits, a HUD per split; any line without one (other floors) stays in Splits Display. */
+    // Any line without its own HUD (other floors) stays in Splits Display.
     private val SEPARATE = listOf("Lag", "Pace", "Open", "Blood", "Portal", "Enter", "Maxor", "Storm", "Terms", "Goldor", "Necron", "Dragons", "Total")
     private val separateHuds = SEPARATE.mapIndexed { i, name ->
         name to Splits.HUD("$name Split", "The $name split on its own.", false, 10, 10 + i * 10, 1f) { example -> drawOne(this, name, example) }
@@ -90,7 +85,6 @@ object SplitsLook {
         else -> runToggles[name]?.value ?: true
     }
 
-    /** First time on: each split's HUD under the last, linked to it, where Splits Display is. */
     private fun stackSeparate() {
         if (separateHuds.values.any { it.value.link != null }) return
         val display = (Splits.settings["Splits Display HUD"] as? HUDSetting)?.value ?: return
@@ -137,14 +131,8 @@ object SplitsLook {
         fillFromPbs()
     }.withDependency { pace.value }
 
-    /**
-     * Adds the settings to ADM's Splits. ADM read its config before any of them existed, so it is
-     * read again now to pick up what was saved for them; reading is idempotent (a module is only
-     * toggled if its saved state differs), so nothing else changes.
-     *
-     * Also rearranges Splits' settings: Look first and no Keybind (taken
-     * out of the cache ADM fires keybinds from as well, so a saved key can't toggle Splits).
-     */
+    // ADM read its config before these settings existed, so it's read again; reading is idempotent.
+    // The Keybind is also taken out of ADM's keybind cache, so a saved key can't toggle Splits.
     fun install() {
         dragonsOnRelics()
         SubSplitGrades.byTime = { colourByTime.value }
@@ -170,15 +158,8 @@ object SplitsLook {
         ModuleManager.loadConfigurations()
     }
 
-    // --- Necron's end ----------------------------------------------------------------------------
-
-    /**
-     * M7 only. ADM's splits end Necron's split and start "Cleared" (the Dragons) on "[BOSS] Necron:
-     * All this, for nothing...", which he stopped saying with Hypixel's boss update of 5 Oct 2026, so
-     * the Dragons never started. ADM's floor 7 splits are a public list: its last split is made to
-     * start on the Wither King's first line instead, said once every relic is placed - Necron's split
-     * runs through the relics, as Sub Splits' does. F7 never says it: Necron runs to the run's end.
-     */
+    // Necron stopped saying "All this, for nothing..." with Hypixel's 5 Oct 2026 boss update, so ADM's Dragons split
+    // never started. M7 now starts it on the Wither King's first line, said once every relic is placed.
     private fun dragonsOnRelics() {
         val i = floor7SplitGroup.indexOfFirst { it.regex.pattern.contains("All this, for nothing") }
         if (i < 0) return
@@ -198,14 +179,9 @@ object SplitsLook {
         EngineerClient.msg(if (filled == 0) "§7No ${if (master) "M7" else "F7"} PBs yet - finish a run first." else "§aFilled §f$filled §atargets from your ${if (master) "M7" else "F7"} PBs.")
     }
 
-    // --- drawing -----------------------------------------------------------------------------
-
     private var failed = false
 
-    /**
-     * What ADM's [hud] draws instead, if it is one of Splits' two: its size, as ADM's own drawing
-     * returns it. Null lets ADM draw it - any other HUD, or (once, logged) an error here.
-     */
+    // Null lets ADM draw it: any other HUD, or after a logged error here.
     @JvmStatic
     fun render(hud: HudElement, g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         if (failed) return null
@@ -231,7 +207,6 @@ object SplitsLook {
         showLag = showLag.value,
     )
 
-    /** Where the rows are from, and whether it is master mode. */
     private fun place(): Pair<EngineerLook.Place, Boolean> {
         if (LocationUtils.currentArea != Island.Dungeon) return EngineerLook.Place.OTHER to false
         val floor = DungeonUtils.floor ?: return EngineerLook.Place.DUNGEON to false
@@ -239,10 +214,7 @@ object SplitsLook {
         return (if (floor.floorNumber == 7) EngineerLook.Place.FLOOR7 else EngineerLook.Place.DUNGEON) to master
     }
 
-    /**
-     * The targets for the floor, as seconds; null off floor 7. A blank box (or one that isn't a
-     * time) follows the ADM PB for that split, live, so it keeps up as the PB improves.
-     */
+    // A blank box follows the ADM PB live, so it keeps up as the PB improves.
     private fun targets(place: EngineerLook.Place, master: Boolean): List<Double?>? {
         if (place != EngineerLook.Place.FLOOR7) return null
         return (if (master) m7 else f7).indices.map { i ->
@@ -250,32 +222,22 @@ object SplitsLook {
         }
     }
 
-    /**
-     * Split [i]'s Pace target ([EngineerLook.targetLabels] order) on F7 or M7: its box, else the PB
-     * for it, else null.
-     */
     private fun target(i: Int, master: Boolean): SplitPace.Clocks? {
         (if (master) m7 else f7).getOrNull(i)?.let { box -> EngineerLook.parseSeconds(box.value)?.let { return secs(it) } }
         return pb(i, master)
     }
 
-    /** [label]'s (SplitTracker's) Pace target for SplitPace: its box, else the PB, else null (its dark green). */
     fun paceTarget(label: String, master: Boolean): SplitPace.Clocks? =
         SplitPace.ORDER.indexOf(label).takeIf { it >= 0 }?.let { typical(it, master) ?: target(it, master) }
 
-    /** With Pace From Recent Runs, split [i]'s typical time (the median of your recent ones), else null. */
     private fun typical(i: Int, master: Boolean): SplitPace.Clocks? {
         if (paceFrom.value != PaceFrom.RECENT) return null
         val label = SplitPace.ALL.getOrNull(i) ?: return null
         return DungeonSplits.typical(if (master) "M7" else "F7", label)
     }
 
-    /**
-     * The PB for split [i]: the faster of the best kept by Sub Splits (timed by its own tracker, on
-     * the split's own clock) and ADM's PB, each only if it is a real time - not under the split's
-     * floor. ADM's F7 PBs can't be taken as they are: its F7 Necron split never ends (it waits for
-     * a line Necron no longer says), and old configs can carry a 0.01 s Portal.
-     */
+    // ADM's F7 PBs can't be taken as they are: its Necron split never ends (it waits for a line Necron no longer says),
+    // and old configs can carry a 0.01 s Portal.
     private fun pb(i: Int, master: Boolean): SplitPace.Clocks? {
         val floor = if (master) "M7" else "F7"
         val id = SplitPace.ALL.getOrNull(i)?.let { SplitPace.SPLIT_IDS[it] }
@@ -286,7 +248,6 @@ object SplitsLook {
         return listOfNotNull(ours, core).minByOrNull { it.ms }
     }
 
-    /** F7's dark green for split [i] (SplitPace), what Pace counts it as with no box and no PB; none on M7. */
     private fun darkGreen(i: Int, master: Boolean): SplitPace.Clocks? =
         if (master) null else SplitPace.ORDER.getOrNull(i)?.let { SplitPace.ref(it) }
 
@@ -294,10 +255,7 @@ object SplitsLook {
 
     private val placeholderField = runCatching { StringSetting::class.java.getDeclaredField("placeholder").apply { isAccessible = true } }.getOrNull()
 
-    /**
-     * Grays each blank target box's stand-in into it: the PB, or (F7 without one) the dark green
-     * time. Run as the Click GUI opens, so it is current whenever the boxes show.
-     */
+    // Run as the Click GUI opens, so it is current whenever the boxes show.
     @JvmStatic
     fun refreshPlaceholders() {
         val field = placeholderField ?: return
@@ -308,7 +266,6 @@ object SplitsLook {
         }
     }
 
-    /** The F7 Pace target for the ADM split named [name] (seconds; a blank box the PB), null with neither. */
     fun f7Target(name: String): Double? {
         val i = PB_NAMES.indexOf(name).takeIf { it >= 0 } ?: return null
         return targets(EngineerLook.Place.FLOOR7, false)?.getOrNull(i)
@@ -317,10 +274,6 @@ object SplitsLook {
     /** ADM keys a PB by the split's name as it has it, colour codes included. */
     private val PB_NAMES by lazy { listOf("§2Blood Open", "§bBlood Clear", "§dPortal Entry") + floor7SplitGroup.map { it.name } }
 
-    /**
-     * A floor 7 split's time colour (SubSplitGrades): bands from the recorded F7 runs, gold for a
-     * best (kept with the sub splits' bests), on M7 gold only.
-     */
     private fun grade(name: String, ms: Long, ticks: Long, over: Boolean, master: Boolean): String? {
         val id = SubSplitGrades.MAIN_SPLITS[strip(name)] ?: return null
         val floor = if (master) "M7" else "F7"
@@ -342,7 +295,6 @@ object SplitsLook {
     private fun rows(): List<EngineerLook.Row> =
         SplitsManager.currentRows().map { EngineerLook.Row(it.name, it.time, it.tickTime, it.isCurrent) }
 
-    /** A floor 7 run part way through Goldor, for the HUD editor. */
     private fun exampleRows(): List<EngineerLook.Row> {
         val names = listOf("§2Blood Open", "§bBlood Clear", "§dPortal Entry") + floor7SplitGroup.map { it.name } + "§1Total"
         val secs = listOf(59.0, 30.1, 4.2, 25.5, 45.9, 35.0, 3.1, 0.0, 0.0, 0.0)
@@ -367,7 +319,6 @@ object SplitsLook {
 
     fun hash(): Long = if (!SplitsManager.showing) 0L else EngineerHudCache.countWhile(SplitsManager.counting) { state() }
 
-    /** What the lines are made of besides the time now. */
     private fun state(): Long {
         val h = EngineerHudCache.mix(SplitsManager.timesHash(), DungeonUtils.floor?.ordinal ?: -1)
         return EngineerHudCache.mixLong(h, DungeonSplits.lag() ?: -1L)
@@ -390,7 +341,6 @@ object SplitsLook {
     private var at300: EngineerLook.Line? = null
     private var at300Level: Any? = null
 
-    /** The run time when the score first reached 300, kept for the rest of the run. */
     private fun line300(rows: List<EngineerLook.Row>, opts: EngineerLook.Options): EngineerLook.Line? {
         val level = EngineerClient.mc.level
         if (level !== at300Level) { at300Level = level; at300 = null }
@@ -431,7 +381,6 @@ object SplitsLook {
         g.text(layout.times[i], layout.width - layout.timeWs[i], y, Colors.WHITE)
     }
 
-    /** ADM's look: the name in its colour on the left, real time in green and server time in gray on the right. */
     private fun drawDisplay(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val layout = layout(example) ?: return 0 to 0
         val split = separate.value

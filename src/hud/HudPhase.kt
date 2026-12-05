@@ -22,7 +22,6 @@ object HudPhaseRules {
 
     private val SECTIONS = intArrayOf(HudPhase.S1.bit, HudPhase.S2.bit, HudPhase.S3.bit, HudPhase.S4.bit)
 
-    /** Every phase the run may be in now, 0 for none. */
     fun possible(split: String?, section: Int?, inDungeon: Boolean, inBoss: Boolean, f7: Boolean, m7: Boolean, sim: Boolean): Int = when {
         !inDungeon && !sim -> 0
         split == SplitTracker.GOLDOR -> HudPhase.Goldor.bit
@@ -48,7 +47,7 @@ object HudPhaseRules {
     const val SHOWN = 1
     const val HIDDEN = 2
 
-    /** For the HUD cache: a HUD on Always takes its old path and never reads the phase. */
+    // A HUD on Always takes its old path and never reads the phase.
     fun gate(rule: Int, possible: Int): Int = when {
         rule == ALWAYS -> ALWAYS_PATH
         shows(rule, possible) -> SHOWN

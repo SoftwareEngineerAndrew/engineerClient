@@ -15,11 +15,8 @@ import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import java.nio.ByteBuffer
 
-/**
- * A warning when a chosen P3 terminal is done. Hypixel's chat says who, not which: the which comes from that player's
- * game, as an event over the party link ([KIND]: [15][1][terminal 0-16], sent by whoever finished it) or else from the
- * terminal their Term Progress last said they had open.
- */
+// Hypixel's chat says who finished, not which terminal: that comes over the party link from their game, or else from
+// the terminal their Term Progress last said they had open.
 object TermDoneWarning {
     const val KIND = 15
     private const val TERMINAL_DONE = 1

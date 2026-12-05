@@ -11,10 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Skips Sodium Extra's per-frame {@code FrameCounter.onFrame()} allocation and 500 ms percentile
- * stream-sorting when Sodium Extra's own FPS overlay and F3 debug overlay are both hidden.
- */
+// Skips Sodium Extra's per-frame FrameCounter work while its FPS overlay and F3 are both hidden.
 @Pseudo
 @Mixin(targets = "me.flashyreese.mods.sodiumextra.client.FrameCounter", remap = false)
 abstract class SodiumExtraFrameCounterMixin {

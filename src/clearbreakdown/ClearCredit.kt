@@ -1,30 +1,17 @@
 package com.engineerclient.clearbreakdown
 
-/** A room's checkmark, as far as clearing goes: ADM's other map states are all [OTHER]. */
 enum class Mark { WHITE, GREEN, RED, OTHER }
 
-/** One room a player helped clear: [solo] when nobody else helped. */
 data class Clear(val room: String, val solo: Boolean)
 
-/**
- * Who cleared which room. A player helps clear a room by spending more than [helpTicks] in it
- * (added up over every visit) while it is still uncleared, or by being in it when it gets its
- * checkmark. The room is credited at its first white or green checkmark, once, to every helper;
- * it is a solo clear when there was only one.
- *
- * A failed puzzle's red X credits nobody and throws away the time spent on the failed attempt:
- * ADM never says when a reset puzzle is back to normal (it stays red until it turns white or
- * green), so the time after the red X is what counts toward the attempt that clears it.
- *
- * Fed each tick's presence (player name to room key) and the checkmarks of the room types that count.
- */
+// Helping = over [helpTicks] in the room while uncleared, or being in it at its checkmark. A red X credits nobody and
+// drops the time so far, since ADM never says when a reset puzzle is back to normal.
 class ClearCredit(private val helpTicks: Int = 40) {
     private val ticks = HashMap<String, HashMap<String, Int>>()
     private val credited = HashSet<String>()
     private val order = ArrayList<Pair<String, Set<String>>>()
     private var present: Map<String, String?> = emptyMap()
 
-    /** One client tick: player name -> the room key they are in (absent or null: none, or dead). */
     fun tick(presence: Map<String, String?>) {
         present = presence
         for ((player, room) in presence) {
@@ -34,7 +21,6 @@ class ClearCredit(private val helpTicks: Int = 40) {
         }
     }
 
-    /** A room's checkmark changed. Called only for the room types that count as clears. */
     fun onCheckmark(roomKey: String, roomName: String, mark: Mark) {
         if (roomKey in credited) return
         when (mark) {
@@ -51,7 +37,6 @@ class ClearCredit(private val helpTicks: Int = 40) {
         }
     }
 
-    /** Each player's clears, in the order the rooms got their checkmark (only players with any). */
     fun clears(): Map<String, List<Clear>> {
         val out = LinkedHashMap<String, MutableList<Clear>>()
         for ((room, helpers) in order) for (p in helpers) out.getOrPut(p) { ArrayList() } += Clear(room, helpers.size == 1)

@@ -15,7 +15,6 @@ import com.adm.utils.Color
 import com.adm.utils.IVec2
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** A saved clear as the Dungeon Map draws it, its rooms and doors built once. */
 class ClearMap(c: Clear) {
     private val rooms: List<DungeonRoom> = c.rooms.mapNotNull { r ->
         val type = enumOrNull<RoomType>(r.type) ?: return@mapNotNull null

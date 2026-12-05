@@ -24,42 +24,23 @@ import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.phys.Vec3
 import java.util.Optional
 
-/**
- * Every entity as the client holds it, on the game thread: what packets alone cannot say.
- *
- *  - espawn: an entity entering the client level (from a packet or made by the client), in full,
- *    then once more at the tick's end, after the rest of its spawn bundle (data, equipment) applied.
- *  - ent: per tick, a row for every rendered entity whose numbers changed: position, previous
- *    position (render lerps between them), rotations, motion, the codec base, health, interpolation.
- *  - emove: each move the client applied (moveOrInterpolateTo, and the handlers' direct snaps and
- *    teleports), whatever asked for it, and whether it snaps (items, arrows) or interpolates.
- *  - egone: removal with its reason; edata / eeq: data and equipment after the game applied them.
- *  - kfent: at each keyframe, every entity in full, spread over ticks (about a millisecond a tick); it also seeds
- *    [EntityMirror] with the bases of entities that spawned before the recording.
- *  - drawn: which entities were actually rendered this tick, with name tags and outlines as drawn.
- *
- * Everything is frozen to a string here, on the thread that owns the entities. Nothing runs when
- * the recorder is off: each hook checks a flag first.
- */
+// Entity state as the client holds it, which packets alone can't show. Each hook checks a flag first, so nothing runs while the recorder is off.
 object EntityCapture {
 
-    /** Hot-path switches, refreshed every tick (the move and render hooks fire thousands of times a second). */
+    // Refreshed every tick: the move and render hooks fire thousands of times a second.
     @JvmField @Volatile var movesOn = false
     @JvmField @Volatile var drawnOn = false
 
     private val rows = EntRows()
     private val drawn = DrawnTracker<Component>()
-    /** This tick's applied moves (game thread), as numbers: formatted on the writer thread. */
     private val moves = MoveBuffer()
-    /** This tick's changed entity rows (game thread): ids and [EntRows.WIDTH] numbers each. */
     private var entIds = IntArray(256)
     private var entData = DoubleArray(256 * EntRows.WIDTH)
     private val resnap = ArrayList<Entity>()
     private var lastSession: Any? = null
-    /** The id ClientLevel.removeEntity is removing right now: its unload event is the same removal. */
+    // The unload event fired inside removeEntity is the same removal.
     private var levelRemoving = Int.MIN_VALUE
 
-    // Keyframe in progress: the entities still to write, a few each tick (a time budget, at most 100 a line).
     private var kfList: List<Entity> = emptyList()
     private var kfIndex = 0
     private var kfChunk = 0
@@ -94,8 +75,6 @@ object EntityCapture {
         }
     }
 
-    // ------------------------------------------------------------------ spawn and removal
-
     private fun onLoad(e: Entity) {
         if (!Rec.active) return
         val src = if (EntityMirror.packetSpawned.remove(e.id)) "packet" else "client"
@@ -106,7 +85,6 @@ object EntityCapture {
         resnap.add(e)
     }
 
-    /** ClientLevel.removeEntity (EntityRemoveTapMixin), before the entity is gone: game thread. */
     @JvmStatic
     fun onLevelRemove(level: ClientLevel, id: Int, reason: Entity.RemovalReason?) {
         if (!Rec.active) return
@@ -134,12 +112,6 @@ object EntityCapture {
         drawn.forget(id)
     }
 
-    // ------------------------------------------------------------------ applied moves
-
-    /**
-     * Entity.moveOrInterpolateTo (EntityMoveTapMixin, HEAD): every move the client applies, from any
-     * packet or mod. A row appended to one buffer, flushed as a single emove line at the tick's end.
-     */
     @JvmStatic
     fun onMove(e: Entity, pos: Optional<Vec3>, yRot: Optional<Float>, xRot: Optional<Float>) {
         if (!movesOn) return
@@ -149,17 +121,13 @@ object EntityCapture {
             if (p != null) flags = flags or MoveBuffer.POS
             if (y != null) flags = flags or MoveBuffer.YROT
             if (x != null) flags = flags or MoveBuffer.XROT
-            if (e.interpolation !== net.minecraft.world.entity.InterpolationHandler.NO_OP) flags = flags or MoveBuffer.INTERP // 26.3: never null
+            if (e.interpolation !== net.minecraft.world.entity.InterpolationHandler.NO_OP) flags = flags or MoveBuffer.INTERP
             record(e.id, p?.x ?: 0.0, p?.y ?: 0.0, p?.z ?: 0.0, y ?: 0f, x ?: 0f, flags)
         } catch (t: Throwable) {
             DevgineerClient.logger.error("[dc] recorder emove failed", t)
         }
     }
 
-    /**
-     * A move a packet handler applied without moveOrInterpolateTo (EntitySnapTapMixin, after it): a
-     * far or non-ticking position sync's snap, a teleport set directly. Where it landed, snap flag on.
-     */
     @JvmStatic
     fun onSnap(e: Entity) {
         if (!movesOn) return
@@ -182,9 +150,6 @@ object EntityCapture {
         moves.add(id, x, y, z, yRot, xRot, flags)
     }
 
-    // ------------------------------------------------------------------ rendered set
-
-    /** EntityRenderDispatcher.extractEntity (EntityRenderTapMixin, RETURN): an entity about to be drawn. */
     @JvmStatic
     fun onExtract(dispatcher: EntityRenderDispatcher, e: Entity, state: EntityRenderState?) {
         if (!drawnOn || state == null) return
@@ -198,8 +163,6 @@ object EntityCapture {
         }
     }
 
-    // ------------------------------------------------------------------ the tick
-
     private fun onTick() {
         val active = Rec.active
         movesOn = active && DungeonRecorder.entityTicks
@@ -209,7 +172,6 @@ object EntityCapture {
         if (s !== lastSession) { clearAll(); lastSession = s }
 
         if (moves.count > 0) {
-            // The numbers are copied out here; turning them into text is the writer's job.
             val taken = moves.take()
             Rec.emitLazy("emove", 32 + taken.count * 90, "emove") {
                 val sb = StringBuilder(taken.count * 90 + 16).append("\"d\":[")
@@ -244,10 +206,6 @@ object EntityCapture {
 
     private val row = DoubleArray(EntRows.WIDTH)
 
-    /**
-     * One ent line for all rendered entities whose numbers moved since the last row written. The
-     * comparison is here; the changed rows' numbers are copied out and written as text on the writer thread.
-     */
     private fun entityRows(level: ClientLevel) {
         var n = 0
         val w = EntRows.WIDTH
@@ -309,12 +267,8 @@ object EntityCapture {
         Rec.emit("drawn", head.append(']').append(sb).append(outlines).toString())
     }
 
-    // ------------------------------------------------------------------ keyframes
-
-    /** Keyframe contributor: every entity the level holds, written over the next ticks. */
     private fun startKeyframe() {
-        // An unfinished one is closed (the entities it did not reach listed as "cut"; the new one
-        // has them all again) rather than written out at once, which could stall the tick.
+        // Close an unfinished keyframe as "cut" rather than writing it out at once, which could stall the tick.
         if (kfIndex < kfList.size) {
             val cut = (kfIndex until kfList.size).joinToString(",", "[", "]") { kfList[it].id.toString() }
             Rec.emit("kfent", "\"kf\":$kfId,\"i\":$kfChunk,\"total\":${kfList.size},\"last\":true,\"d\":[],\"cut\":$cut")
@@ -325,13 +279,11 @@ object EntityCapture {
         kfIndex = 0
         kfChunk = 0
         kfId = Rec.keyframeId
-        // The next tick writes every row in full and the drawn set's tags and outlines again.
         rows.clear(); drawn.clear()
         if (kfList.isEmpty()) Rec.emit("kfent", "\"kf\":$kfId,\"i\":0,\"total\":0,\"last\":true,\"d\":[]")
         else keyframeChunk()
     }
 
-    /** The next line of a keyframe: entities until about a millisecond is spent (at least a few, at most [KF_PER_TICK]). */
     private fun keyframeChunk() {
         val i = kfChunk++
         val t0 = System.nanoTime()
@@ -362,15 +314,9 @@ object EntityCapture {
         Rec.emit("kfent", sb.toString())
     }
 
-    // ------------------------------------------------------------------ one entity in full
-
     private fun typeId(e: Entity): String = BuiltInRegistries.ENTITY_TYPE.getKey(e.type).toString()
 
-    /**
-     * The members describing [e] (no braces), starting with "id". [full] adds what only keyframes
-     * carry: effects and attributes. Each member is guarded on its own, so one odd getter (a modded
-     * entity) costs only that member, written as an error.
-     */
+    // Each member is guarded on its own so one odd modded getter costs only that member.
     private fun entity(sb: StringBuilder, e: Entity, full: Boolean) {
         sb.append("\"id\":").append(e.id)
         RichJson.member(sb, "uuid") { PacketJson.str(sb, e.uuid.toString()); true }
@@ -453,18 +399,10 @@ object EntityCapture {
     }
 }
 
-/**
- * The per-tick entity rows: the last row written per id, so only entities whose numbers changed get
- * a new one. Compared bit for bit (NaN equals NaN, -0.0 differs from 0.0), never rounded.
- *
- * Row: `[id, x,y,z, xo,yo,zo, yRot,xRot,yHeadRot,yBodyRot, vx,vy,vz, onGround, interp, baseX,baseY,baseZ, hp]`
- * plus `ix,iy,iz` (the interpolation target) when interp is 1. Not-living entities have null body
- * rotation and hp.
- */
+// Compared bit for bit (NaN equals NaN, -0.0 differs from 0.0), never rounded.
 internal class EntRows {
     private val cache = Int2ObjectOpenHashMap<DoubleArray>()
 
-    /** True (and remembered) when [r] differs from the last row of [id]. */
     fun changed(id: Int, r: DoubleArray): Boolean {
         val last = cache.get(id)
         if (last != null) {
@@ -482,10 +420,8 @@ internal class EntRows {
 
     companion object {
         const val WIDTH = 22
-        /** Columns that hold floats (rotations, health): written as the float they came from. */
         private val FLOAT_COLS = booleanArrayOf(false, false, false, false, false, false, true, true, true, true, false, false, false, false, false, false, false, false, true)
 
-        /** Row [id]'s numbers, [r] from [off] on (several rows may share one array). */
         fun append(sb: StringBuilder, id: Int, r: DoubleArray, off: Int = 0) {
             sb.append('[').append(id)
             for (i in 0 until 19) {
@@ -506,11 +442,7 @@ internal class EntRows {
     }
 }
 
-/**
- * The entities drawn since the last tick (several frames per tick are one set), and their name tags
- * and outlines, written only when they change. A tag or outline stays known while the entity is
- * out of view; drawn again without one, it is written as null / NO_OUTLINE.
- */
+// A tag or outline stays known while the entity is out of view.
 internal class DrawnTracker<T : Any> {
     private val ids = IntArrayList()
     private val seen = IntOpenHashSet()
@@ -519,14 +451,12 @@ internal class DrawnTracker<T : Any> {
     private val tagLast = Int2ObjectOpenHashMap<T>()
     private val outlineLast = Int2LongOpenHashMap().also { it.defaultReturnValue(Long.MIN_VALUE) }
 
-    /** One draw of [id]; the last draw in a tick wins. */
     fun add(id: Int, tag: T?, outline: Int, glowing: Boolean) {
         if (seen.add(id)) ids.add(id)
         if (tag != null) tagNow.put(id, tag) else tagNow.remove(id)
         outlineNow.put(id, (outline.toLong() shl 1) or (if (glowing) 1L else 0L))
     }
 
-    /** The ids drawn since the last flush (null: none), reporting changed tags; call [flushOutlines] after. */
     fun flush(onTag: (Int, T?) -> Unit): IntArray? {
         if (ids.isEmpty) return null
         val out = ids.toIntArray()
@@ -539,7 +469,6 @@ internal class DrawnTracker<T : Any> {
         return out
     }
 
-    /** Changed outlines of the ids drawn since the last flush, as (id, rgb, glowing); then starts the next tick. */
     fun flushOutlines(onOutline: (Int, Int, Boolean) -> Unit) {
         for (i in 0 until ids.size) {
             val id = ids.getInt(i)
@@ -549,7 +478,6 @@ internal class DrawnTracker<T : Any> {
         ids.clear(); seen.clear(); tagNow.clear(); outlineNow.clear()
     }
 
-    /** An entity gone: its tag and outline are no longer known. */
     fun forget(id: Int) { tagLast.remove(id); outlineLast.remove(id) }
 
     fun clear() {
@@ -557,10 +485,6 @@ internal class DrawnTracker<T : Any> {
     }
 }
 
-/**
- * Applied moves as numbers (game thread): `[id,x,y,z,yRot,xRot,interp]` rows, and a trailing 1
- * for a snap, written as text only when [appendRows] runs (on the writer thread, after [take]).
- */
 internal class MoveBuffer {
     var count = 0
         private set
@@ -581,7 +505,6 @@ internal class MoveBuffer {
         count++
     }
 
-    /** A copy holding this buffer's rows (for the writer thread); this one starts over. */
     fun take(): MoveBuffer {
         val out = MoveBuffer()
         out.count = count
@@ -595,7 +518,6 @@ internal class MoveBuffer {
         if (ids.size > 1 shl 14) { ids = IntArray(64); pos = DoubleArray(64 * 3); rot = FloatArray(64 * 2); flags = ByteArray(64) }
     }
 
-    /** The rows, comma-separated: null where the move left that part alone. */
     fun appendRows(sb: StringBuilder) {
         for (i in 0 until count) {
             if (i > 0) sb.append(',')

@@ -10,10 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Zpew: a server teleport, the moment the game has moved you (game thread, same frame), so the camera's hand-off never
- * shows a frame at your old spot.
- */
+// Runs the frame the game moves you, so the camera never shows a frame at your old spot.
 @Mixin(ClientPacketListener.class)
 public abstract class ZpewTeleportMixin {
 
@@ -35,7 +32,6 @@ public abstract class ZpewTeleportMixin {
         try {
             Zpew.onTeleportApplied(p.getX(), p.getY(), p.getZ());
         } catch (Throwable ignored) {
-            // Never let the camera break teleports.
         }
     }
 }

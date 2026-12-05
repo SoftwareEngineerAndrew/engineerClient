@@ -28,7 +28,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 
-class InputEvent(val key: InputConstants.Key) : CancellableEvent() // better mixin is prob ideal no need for cancellable
+class InputEvent(val key: InputConstants.Key) : CancellableEvent()
 
 class BlockUpdateEvent(val pos: BlockPos, val old: BlockState, val updated: BlockState) : Event
 
@@ -52,7 +52,7 @@ open class MessageEvent(val message: String, open val component: Component) : Ca
 class MessageSentEvent(val message: String) : CancellableEvent()
 class RenderBossBarEvent(val bossBar: BossEvent) : CancellableEvent()
 
-interface SecretPickupEvent : Event { // all are currently packet based but can probably use mixins
+interface SecretPickupEvent : Event {
     class Interact(val blockPos: BlockPos, val blockState: BlockState) : SecretPickupEvent
     class Item(val entity: ItemEntity) : SecretPickupEvent
     class Bat(val packet: ClientboundSoundPacket) : SecretPickupEvent
@@ -74,7 +74,7 @@ abstract class PartyEvent(val members: List<String>) : Event {
     class Leave(members: List<String>) : PartyEvent(members)
 }
 
-abstract class PacketEvent(val packet: Packet<*>) : CancellableEvent() { // ideally used less
+abstract class PacketEvent(val packet: Packet<*>) : CancellableEvent() {
     class Receive(packet: Packet<*>) : PacketEvent(packet) {
         // System chat only.
         val chatText: String get() = EventDispatcher.chatText(packet as ClientboundSystemChatPacket)

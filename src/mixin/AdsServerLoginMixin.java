@@ -7,11 +7,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * ADS on the server: while your sim is listed there, everyone else comes in through the ADS proxy, which has
- * already checked their account with Mojang and forwards who they are ([AdsServer] reads that). So their login
- * here skips the game's own Mojang check (the encryption request), as on any server behind a Velocity proxy.
- */
+// The ADS proxy already checked the account with Mojang and forwards who they are, so the login
+// skips the game's own check, as behind a Velocity proxy.
 @Mixin(ServerLoginPacketListenerImpl.class)
 public class AdsServerLoginMixin {
     @Redirect(method = "handleHello", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;usesAuthentication()Z"))

@@ -27,9 +27,8 @@ abstract class LevelExtractorMixin {
    private void aeterna$remember(Entity entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
       EntityRenderState state = (EntityRenderState)cir.getReturnValue();
       if (state instanceof SubmitHolder holder && !holder.aeterna$nametagChecked()) {
-         // EntityCulling's extractEntityRedir (renderNametagsThroughWalls) returns a dummy state
-         // without calling EntityRenderer.finalizeRenderState; enforce Instant Hide on it and do
-         // not cache the stripped dummy state in RenderStateCache.
+         // EntityCulling's extractEntityRedir returns a dummy state without finalizeRenderState:
+         // enforce Instant Hide on it and don't cache it.
          holder.aeterna$setNametagVisible(
             state.nameTag == null || state.outlineColor != 0 || NameTagVisibility.isEntityNametagVisible(entity, state.nameTag)
          );

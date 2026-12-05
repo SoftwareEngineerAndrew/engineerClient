@@ -4,35 +4,23 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.random.Random
 
-/*
- * The lag layer's model (FORMAT-runstate 12, measured on Hypixel's main network): a server that LOSES ticks, as freeze then burst.
- * A stall of `g` ms skips `g / 50 - 1` server ticks; the server then runs a catch-up burst and recovers only part of what it
- * missed (a gap of 1 to 3 s misses 38.6 ticks and gets 9.9 back within 5 s), so the ticks that are never recovered are the net loss
- * the presets quote (ticks lost per minute: 14.5 / 30.3 / 56.6, an instance slot above 200 about 1.8 times the typical one).
- *
- * This file is pure (no Minecraft): [LagGenerator] decides WHEN a freeze starts and how long it is; `LagRuntime` makes the server thread
- * stall and forget the unrecovered ticks. Pack durations are lag-free "sim ticks": this layer stretches wall time and never `Run.t`.
- */
+// Measured on Hypixel: a stall of g ms skips g / 50 - 1 ticks and the catch-up burst recovers only part of it
+// (1-3 s gaps miss 38.6 and get 9.9 back); what's never recovered is the net loss the presets quote.
 
-/** One freeze: the gap between two ticks, the ticks it missed, and how many of them the catch-up burst recovers (the rest are lost for good). */
 data class LagEvent(val gapMs: Double, val missedTicks: Int, val recoveredTicks: Int) {
     val lostTicks: Int get() = missedTicks - recoveredTicks
 }
 
-/** The numbers the model is built from; [DEFAULTS] are the measured ones. */
 class LagParams(
-    /** Freezes of at least `gapMs`, per hour, ascending by gap (`freezes.exceedPerHour`). */
     val exceedPerHour: List<Pair<Double, Double>>,
-    /** `(missedTicks, recoveredTicks)` points of the catch-up curve, ascending; linear between them, flat after the last (`freezes.catchup.byGap`). */
+    // Linear between points, flat after the last.
     val recovery: List<Pair<Double, Double>>,
-    /** Share of freeze onsets that start within 5 s of another (`freezes.clustering.within5sFrac`). */
     val within5sFrac: Double,
-    /** Share a random (memoryless) process would put within 5 s (`randomExpected`); kept from the pack, the model works it out from its own rate. */
+    // Kept from the pack; the model works it out from its own rate.
     val randomWithin5s: Double,
-    /** The longest freeze the model draws (the last bin is open-ended in the data). */
+    // The data's last bin is open-ended.
     val maxGapMs: Double = 12_000.0,
 ) {
-    /** Ticks recovered from a freeze that missed [missed]. */
     fun recovered(missed: Double): Double {
         if (missed <= 0) return 0.0
         val pts = recovery
@@ -46,7 +34,7 @@ class LagParams(
     }
 
     companion object {
-        /** The measured tables (hypixel-lag, main network, Oct 2026). */
+        // Measured on Hypixel's main network, Oct 2026.
         val DEFAULTS = LagParams(
             exceedPerHour = listOf(100.0 to 1230.25, 250.0 to 111.24, 500.0 to 36.09, 1000.0 to 23.1, 2000.0 to 16.33, 5000.0 to 0.72),
             // byGap: gaps of 0.25-0.5 s recover nothing, 0.5-1 s 6.4 of 12.2, 1-3 s 9.9 of 38.6, 3 s and more 8.6 of 78.2.
@@ -56,17 +44,8 @@ class LagParams(
     }
 }
 
-/**
- * Draws freezes so that the net loss is [lossPerMinute] ticks per minute on average: the measured size mix (many short freezes,
- * a few long ones), their clustering, and the partial recovery. Call [nextTick] once per server tick that runs.
- *
- * How the loss is hit exactly: the size mix and the recovery curve are fixed by the data, so the average lost ticks per freeze is a
- * known number `e`; the freezes then arrive at the rate `lossPerMinute / e` per minute. (A preset is the data's table run faster or
- * slower, not a different shape.)
- * Clustering (a freeze is more likely to be followed by another within 5 s than chance says) applies to the freezes of
- * [CLUSTER_FROM_MS] or more, the ones whose chance rate the measured 16.7 % corresponds to; the many short ones arrive independently.
- * Gaps under 100 ms, the tick-to-tick jitter of a healthy server, are not simulated.
- */
+// Freezes arrive at lossPerMinute / e, e being the mean ticks lost per freeze from the fixed size mix and recovery curve.
+// Only freezes of CLUSTER_FROM_MS or more cluster; gaps under 100 ms are healthy jitter and not simulated.
 class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val random: Random = Random.Default) {
     private class Bin(val lo: Double, val hi: Double, val weight: Double)
 
@@ -81,7 +60,7 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     private val big = bins.filter { it.lo >= CLUSTER_FROM_MS }
     private val totalPerHour = bins.sumOf { it.weight }
 
-    /** The mean ticks lost per freeze, and the mean ticks missed (integrated over each bin's log-uniform gap). */
+    // Integrated over each bin's log-uniform gap.
     private val meanLost: Double
     val meanMissed: Double
     init {
@@ -100,27 +79,22 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
         meanMissed = if (totalPerHour > 0) missed / totalPerHour else 0.0
     }
 
-    /** Freezes per minute at this preset. */
     val freezesPerMinute: Double = if (meanLost > 0) lossPerMinute / meanLost else 0.0
 
     private val bigShare = if (totalPerHour > 0) big.sumOf { it.weight } / totalPerHour else 0.0
 
-    /**
-     * Chance that a clustered freeze is followed by another inside 5 s. Chosen so that, with the chance arrivals of this preset's own rate
-     * added, [LagParams.within5sFrac] (31.3 %) of these freezes start within 5 s of another: `share = follow + (1 - follow) * r`, r being the
-     * chance a Poisson process of the same rate puts one inside 5 s.
-     */
+    // Chosen so that with this rate's chance arrivals added, within5sFrac of these freezes start within 5 s of another:
+    // share = follow + (1 - follow) * r.
     private val follow: Double = run {
         val perMinute = freezesPerMinute * bigShare
         val r = 1.0 - exp(-perMinute * 5.0 / 60.0)
         ((params.within5sFrac - r) / (1.0 - r)).coerceIn(0.0, 0.9)
     }
-    /** Per server tick: a short freeze starts; a fresh (unchained) clustered freeze starts (the chained ones come on top, so the total rate is the table's). */
+    // Chained follow-ups come on top, so the total rate is the table's.
     private val pSmall: Double = freezesPerMinute * (1.0 - bigShare) / (60.0 * TICKS_PER_SECOND)
     private val pBig: Double = freezesPerMinute * bigShare * (1.0 - follow) / (60.0 * TICKS_PER_SECOND)
 
     private var chainIn = -1
-    /** Server ticks that ran so far (for tests and reports). */
     var ticks = 0L
         private set
     var lost = 0L
@@ -128,11 +102,9 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     var events = 0
         private set
 
-    /** One server tick is about to run: the freeze that starts now, or null. */
     fun nextTick(): LagEvent? {
         ticks++
         var ev: LagEvent? = null
-        // A chained follow-up comes due, or a fresh clustered freeze starts by chance.
         if (chainIn > 0) chainIn--
         else if (chainIn == 0) { chainIn = -1; ev = draw(big) }
         if (ev == null && pBig > 0 && random.nextDouble() < pBig) ev = draw(big)
@@ -160,30 +132,20 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     companion object {
         const val TICK_MS = 50.0
         const val TICKS_PER_SECOND = 20
-        /** Freezes from this long on arrive in clusters (the share the data's "within 5 s of another" is measured on). */
+        // The share the data's "within 5 s of another" is measured on.
         const val CLUSTER_FROM_MS = 250.0
 
-        /** The ticks a gap of [gapMs] between two ticks skips: at least one. */
         fun missedFor(gapMs: Double): Int = Math.round(gapMs / TICK_MS - 1).toInt().coerceAtLeast(1)
     }
 }
 
-/**
- * The catch-up burst's pacing, pure: after a freeze the server runs the recovered ticks faster than 20 a second, at [rate] times the tick
- * rate (UNMEASURED: the data has the recovered count, not the speed; default [DEFAULT_RATE]). [sleepMs] is how long to wait after a tick
- * that ended [sinceLastMs] after the previous one.
- */
 object LagBurst {
-    /** UNMEASURED: how many times the normal tick rate the catch-up runs at. A named constant and the "Lag Burst Rate" setting. */
+    // UNMEASURED: the data has the recovered count, not the speed.
     const val DEFAULT_RATE = 2.0
 
     fun sleepMs(sinceLastMs: Double, rate: Double): Double = (LagGenerator.TICK_MS / rate.coerceAtLeast(1.0) - sinceLastMs).coerceAtLeast(0.0)
 
-    /**
-     * How many ticks the burst runs to make up [recovered] ticks at [rate] times the tick rate: each one gains `1 - 1/rate` of a tick on the
-     * normal pace, so 10 recovered ticks at 2x take 20 burst ticks (10 normal periods, 500 ms). At a rate of 1 or less there is no pacing
-     * and the recovered ticks simply run one after another.
-     */
+    // Each burst tick gains 1 - 1/rate of a tick, so 10 recovered ticks at 2x take 20 burst ticks.
     fun ticksFor(recovered: Int, rate: Double): Int = if (rate <= 1.0001) recovered else Math.ceil(recovered * rate / (rate - 1.0)).toInt()
 }
 

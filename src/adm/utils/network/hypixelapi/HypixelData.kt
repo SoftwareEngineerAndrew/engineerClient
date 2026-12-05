@@ -42,7 +42,6 @@ object HypixelData {
 
     private val gson = GsonBuilder().registerTypeAdapter(Inventory::class.java, InventoryAdapter).create()
 
-    /** The first selected profile's [uuid] member, slimmed, read straight off the stream: other profiles, members and bags are skipped. */
     internal fun readSelected(reader: JsonReader, uuid: String): Selected {
         var cause: String? = null
         var any = false
@@ -146,7 +145,6 @@ object HypixelData {
 
         val inventoryApi get() = cachedInventoryApi ?: (inventory?.eChestContents?.data?.isNotEmpty() == true)
 
-        /** This member with magical power worked out and the inventory blobs dropped. */
         internal fun slim(): MemberData {
             val mp = magicalPower
             val api = inventoryApi

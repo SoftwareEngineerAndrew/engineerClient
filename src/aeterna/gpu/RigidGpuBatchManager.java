@@ -28,14 +28,7 @@ import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * GPU-retained per-entity rigid mesh manager for translating/bobbing/Y-rotating entities
- * (e.g., invisible ArmorStands wearing skulls or holding items, ItemDisplays).
- *
- * <p>Meshes are captured once in entity-local space, deduplicated in VRAM by content hash,
- * and drawn with per-frame {@code DynamicTransforms} matrices on the GPU—eliminating
- * per-frame CPU {@code VertexReplay} transforms and renderer extraction.
- */
+// Meshes captured once in entity-local space, deduplicated by content hash, and moved by per-frame GPU transforms.
 public final class RigidGpuBatchManager {
    private static final int PHASE_COUNT = GpuPassPhase.values().length;
    private static final Int2ObjectOpenHashMap<List<RigidMesh>> MESH_CACHE = new Int2ObjectOpenHashMap<>(256);
@@ -259,9 +252,6 @@ public final class RigidGpuBatchManager {
       DRAW_QUEUE.clear();
    }
 
-   /**
-    * Converts camera-relative capture bytes to entity-local coordinates around {@code (entityX, entityY, entityZ)}.
-    */
    public static byte[] toEntityLocal(
       byte[] src,
       VertexFormat format,

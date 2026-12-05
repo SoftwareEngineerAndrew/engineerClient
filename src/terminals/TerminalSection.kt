@@ -13,7 +13,6 @@ import com.engineerclient.party.TermProgress
 import com.engineerclient.terminals.roles.StackClass
 import com.engineerclient.terminals.roles.StackSet
 
-/** Floor 7 P3 terminal section features: progress, status, times, gate/done warnings, titles, and hitboxes. */
 object TerminalSection : Module(
     name = "Terminal Section",
     key = null,
@@ -21,7 +20,6 @@ object TerminalSection : Module(
     description = "Floor 7 P3 terminal section: progress, status, times, gate/done warnings, titles, and hitboxes.",
     toggled = true,
 ) {
-    // ------------------------------------------------------------------ Times
     private val timesDrop by DropdownSetting("Times", false, desc = "Terminal times and section splits.")
     val times by BooleanSetting("Enable Times", true, desc = "Times terminals and sections.").withDependency { timesDrop }
     val chatTimes by BooleanSetting("Chat Times", true, desc = "Each terminal's time and PB in chat.").withDependency { timesDrop }
@@ -33,7 +31,6 @@ object TerminalSection : Module(
         modMessage("§6Terminal PBs §fhave been reset.")
     }.withDependency { timesDrop }
 
-    // ------------------------------------------------------------------ Progress
     private val progressDrop by DropdownSetting("Progress", false, desc = "Teammates' terminals and Simon Says as they do them.")
     val progress by BooleanSetting("Enable Progress", true, desc = "Shows teammates' terminal and Simon Says progress (shared over the party link).").withDependency { progressDrop }
     val progressLabels by BooleanSetting("Terminal Labels", true, desc = "Over each terminal a teammate has open: who, and the countdown.").withDependency { progressDrop }
@@ -45,7 +42,6 @@ object TerminalSection : Module(
     private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }
         .withStateHash { p3TickToken() }
 
-    // ------------------------------------------------------------------ Status
     private val statusDrop by DropdownSetting("Status", false, desc = "Inactive terminals, devices and levers, and section progress.")
     val status by BooleanSetting("Enable Status", false, desc = "Marks what's left in P3 and counts each section.").withDependency { statusDrop }
     private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }
@@ -63,7 +59,6 @@ object TerminalSection : Module(
     val waypointNumbers by BooleanSetting("Terminal Numbers", false, desc = "Each terminal's number on its waypoint: 1 is nearest the section's entrance.").withDependency { statusDrop && waypoints }
     val hideDefaultNames by BooleanSetting("Hide Default Names", true, desc = "Hides Hypixel's names over inactive ones.").withDependency { statusDrop }
 
-    // ------------------------------------------------------------------ Gate Warning
     private val gateDrop by DropdownSetting("Gate Warning", false, desc = "A warning when a section is nearly done and its gate is still up.")
     val gateWarning by BooleanSetting("Enable Gate Warning", true, desc = "Warns in sections 1-3 when the gate isn't blown near the end.").withDependency { gateDrop }
     val gateWarningLeft by NumberSetting("Tasks Left", 2, 1..6, 1, desc = "Warns with this many tasks left (2: 5/7, 6/8).").withDependency { gateDrop }
@@ -73,7 +68,6 @@ object TerminalSection : Module(
     val gateWarningSound by BooleanSetting("Gate Warning Sound", true, desc = "A sound with the warning.").withDependency { gateDrop }
     val gateSound = createSoundSettings("Gate Sound", "block.note_block.pling") { gateDrop && gateWarningSound }
 
-    // ------------------------------------------------------------------ Done Warning
     private val doneDrop by DropdownSetting("Done Warning", false, desc = "A warning when a chosen terminal is done (needs that teammate on ADM).")
     val doneWarning by BooleanSetting("Enable Done Warning", false, desc = "Warns when the terminal picked for a section is done.").withDependency { doneDrop }
     private val doneS1 by SelectorSetting("Section 1", TermDoneWarning.Pick.Off, "Which section 1 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
@@ -86,7 +80,6 @@ object TerminalSection : Module(
     val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
     val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
 
-    // ------------------------------------------------------------------ Last Warning
     private val lastDrop by DropdownSetting("Last Warning", false, desc = "A warning saying which terminal or device is the section's last.")
     val lastWarning by BooleanSetting("Enable Last Warning", false, desc = "Names the last terminal or device left in a section (levers aside).").withDependency { lastDrop }
     val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
@@ -101,7 +94,6 @@ object TerminalSection : Module(
 
     fun donePick(section: Int) = when (section) { 1 -> doneS1; 2 -> doneS2; 3 -> doneS3; 4 -> doneS4; else -> TermDoneWarning.Pick.Off }
 
-    // ------------------------------------------------------------------ Titles
     private val titlesDrop by DropdownSetting("Titles", false, desc = "Custom completion titles.")
     val titles by BooleanSetting("Enable Titles", false, desc = "Replaces Hypixel's terminal, lever and device titles.").withDependency { titlesDrop }
     val selfOnly by BooleanSetting("Self Only", false, desc = "Only your own.").withDependency { titlesDrop }
@@ -119,7 +111,6 @@ object TerminalSection : Module(
     val customTitle by StringSetting("Custom Title", "&6{name} &8[&c{current}&8/&a{total}&8]", 128,
         "{name}, {class}, {action}, {type}, {current}, {total}; & color codes.", placeholder = "&6{name} &8[&c{current}&8/&a{total}&8]").withDependency { titlesDrop }
 
-    // ------------------------------------------------------------------ Melody Stack
     private val stackDrop by DropdownSetting("Melody Stack", false, desc = "Tells you what to stack when melody lands on a terminal your role covers.")
     val stackAlert by BooleanSetting("Stack Alert", false, desc = "Alerts from your role once melody's terminal is known.").withDependency { stackDrop }
     val stackSet by SelectorSetting("Role Set", StackSet.PF, desc = "The roles to follow.").withDependency { stackDrop && stackAlert }
@@ -129,7 +120,6 @@ object TerminalSection : Module(
     val stackRepeat by NumberSetting("Stack Repeat", 20, 0..40, 1, desc = "Again this often until it's done (0: once).", unit = " ticks").withDependency { stackDrop && stackAlert }
     val stackSoundSettings = createSoundSettings("Stack Alert Sound", "block.note_block.pling", 3.0) { stackDrop && stackAlert && stackSound }
 
-    // ------------------------------------------------------------------ Hitboxes
     private val hitboxesDrop by DropdownSetting("Hitboxes", false, desc = "Each terminal's clickable box.")
     val hitboxes by BooleanSetting("Enable Hitboxes", true, desc = "Outlines each P3 terminal's clickable box while terminals run.").withDependency { hitboxesDrop }
     val aimColor by ColorSetting("Section Aiming", Color(0, 255, 0, 1f), true, desc = "This section's, crosshair on it.").withDependency { hitboxesDrop }
@@ -153,7 +143,7 @@ object TerminalSection : Module(
     val hitboxesOn get() = enabled && hitboxes
     val stackAlertOn get() = enabled && stackAlert
 
-    /** Section-side subsystems; called once from EngineerClient after [Terminals.install] (P3Terminals/TerminalUtils must exist first). */
+    // After [Terminals.install]: P3Terminals/TerminalUtils must exist first.
     fun install() {
         TermTimes.install()
         TermStatus.install()

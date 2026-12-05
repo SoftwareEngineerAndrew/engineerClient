@@ -48,19 +48,8 @@ import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Event-driven 4-layer retained HUD cache for Minecraft 26.3 / Vulkan.
- *
- * <p>Splits the HUD into four independent offscreen {@link TextureTarget} layers and only redraws
- * each layer when its own underlying state actually changes:
- * <ul>
- *   <li>{@link #LAYER_HOTBAR_BARS}: hotbar, selected item name, health, armor, food, air, XP/info bar (instant on slot/HP/item change).</li>
- *   <li>{@link #LAYER_THIRD_PARTY_MOD_HUDS}: third-party Fabric mod HUDs (strict 20 FPS cap on client ticks).</li>
- *   <li>{@link #LAYER_ENGINEER_HUDS}: EngineerClient HUDs (event-driven via {@code EngineerHudCache}, with live Dungeon Map player markers drawn separately).</li>
- *   <li>{@link #LAYER_STATIC_PACKETS}: scoreboard, boss bar, status effects, actionbar, titles, chat (updates only on packet/state change).</li>
- * </ul>
- * Crosshair, camera overlays, tab list, subtitles, and held hands stay live every frame.
- */
+// Four offscreen HUD layers, each redrawn only when its own state changes. Crosshair, camera
+// overlays, tab list, subtitles and hands stay live every frame.
 public final class RetainedHudCache {
    public static final int LAYER_NONE = -1;
    public static final int LAYER_HOTBAR_BARS = 0;
@@ -69,7 +58,7 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   /** Enough ring-buffer slots for up to 4 dirty HUD layer flushes + 1 main frame per frame, across 2 frames in flight. */
+   // Up to 4 dirty layer flushes + 1 main frame per frame, across 2 frames in flight.
    public static final int RING_BUFFER_SLOTS = 10;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
@@ -188,10 +177,6 @@ public final class RetainedHudCache {
       return !hasContent || sleeping || hudTick != lastTick;
    }
 
-   /**
-    * Called at {@code @At("HEAD")} of {@code Hud.extractRenderState} when {@code guiRenderState} is empty.
-    * Evaluates per-layer state fingerprints and captures any dirty layers into offscreen targets.
-    */
    public static void beginMainHudFrame(Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       if (shouldBypass(mc, hud)) {

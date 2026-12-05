@@ -5,7 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** Better Recorder: whether an arrow is stuck in the ground as the client has it, and for how many ticks. */
 @Mixin(AbstractArrow.class)
 public interface BrecArrowAccessor {
     @Invoker("isInGround")

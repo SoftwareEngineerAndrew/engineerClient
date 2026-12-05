@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Entity
 
-/** Open GUI Instantly: a blank screen the moment you click a terminal, so the mouse is free before Hypixel's window arrives. */
+// A blank screen on click frees the mouse before Hypixel's window arrives.
 object InstantGui {
     enum class Size(private val label: String, val type: TerminalTypes) {
         PANES("Correct Panes", TerminalTypes.PANES), RUBIX("Rubix", TerminalTypes.RUBIX), NUMBERS("Numbers", TerminalTypes.NUMBERS),
@@ -26,7 +26,6 @@ object InstantGui {
     private const val COMPLETED = "This Terminal has already been completed!"
     private const val UNRESPONSIVE = "This Terminal doesn't seem to be responsive at the moment."
     private var openedAt = 0L
-    /** The terminal the blank screen is for. */
     private var terminal = -1
 
     private class WaitScreen : Screen(Component.literal("")) {

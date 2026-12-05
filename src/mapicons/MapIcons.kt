@@ -9,11 +9,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.resources.Identifier
 
-/**
- * Toggles for the icons on ADM's Dungeon Map: the room check marks (green, white, red cross) and the "?" on
- * guess tiles. ADM's map asks these before drawing either; LCM Style's check marks and Room
- * Prediction's "?" are drawn here and ask the same settings.
- */
 object MapIcons {
     private val checkmarks = BooleanSetting("Show Checkmarks", true,
         desc = "The check marks on rooms (green, white, the red cross for a failed puzzle), in ADM's look and LCM Style. Added by engineerClient.")
@@ -33,7 +28,6 @@ object MapIcons {
 
     val showQuestionMarks: Boolean get() = questionMarks.value
 
-    /** [mark]'s icon centred on ([x], [z]). */
     fun drawCheckmark(g: GuiGraphicsExtractor, mark: MapCheckmark, x: Int, z: Int) {
         if (!checkmarks.value) return
         val look = style.value

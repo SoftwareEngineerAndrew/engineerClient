@@ -1,6 +1,6 @@
 package com.engineerclient.terminals.roles
 
-/** One stack alert per section: what to show each tick. Nothing here touches Minecraft. */
+// Nothing here touches Minecraft.
 class StackTracker {
     fun interface Done { fun done(n: Int): Boolean }
 
@@ -16,10 +16,9 @@ class StackTracker {
         section = 0; found = null; stack = null; alerted = false; ticks = 0
     }
 
-    /** Whether to look for melody this tick: not once alerted, nor once a strong source has said where it is. */
     fun needsFind(sec: Int) = sec != section || !alerted && found?.strong != true
 
-    /** The stack to show this tick, else null. [mine] null: your class isn't known yet, so it waits. */
+    // [mine] null: your class isn't known yet, so it waits.
     fun tick(sec: Int, find: MelodyStack.Found?, mine: SectionRole?, done: Done, repeat: Int): String? {
         if (sec == 0) { reset(); return null }
         if (sec != section) { reset(); section = sec }

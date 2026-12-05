@@ -13,7 +13,7 @@ object MelodyStack {
         else -> null
     }
 
-    /** The link's terminal, else the first one the caller's role does that isn't done: doing them out of order is playing the role wrong. */
+    // Doing them out of order is playing the role wrong.
     fun melodyTerminal(linked: Int?, callerRole: SectionRole?, done: StackTracker.Done): Int? {
         if (linked != null) return linked
         val terminals = callerRole?.terminals ?: return null
@@ -28,7 +28,6 @@ object MelodyStack {
 
     fun interface ClassOf { fun of(name: String): DungeonClass? }
 
-    /** The melody terminal from the first teammate in [names] (not [self]) whose class gives a role here. */
     fun byRole(names: Iterable<String>, self: String, classOf: ClassOf, set: RoleSet, sec: Int, done: StackTracker.Done): Int? {
         for (name in names) {
             if (name.equals(self, true)) continue

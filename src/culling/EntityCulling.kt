@@ -15,10 +15,6 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.entity.BlockEntity
 
-/**
- * Hides mobs, armor stands, and items inside unseen dungeon rooms (via [DungeonCullEngine])
- * and behind solid walls everywhere (via Aeterna's spatial culling).
- */
 object EntityCulling : Module(
     name = "Entity Culling",
     category = Category.custom("Performance", 10, 230),
@@ -79,7 +75,6 @@ object EntityCulling : Module(
     @JvmStatic
     fun isDungeonActive(): Boolean = enabled && dungeonEntityCulling && DungeonUtils.inDungeons && !DungeonUtils.inBoss
 
-    /** Fast O(1) GPU-cell cull for Aeterna's 16x16x16 static batches (boundary-chunk safe). */
     @JvmStatic
     fun cullsCell(sectionKey: Long, hasNamedOrGlowing: Boolean): Boolean {
         if (hasNamedOrGlowing || !dungeonCullActive) return false
@@ -90,7 +85,6 @@ object EntityCulling : Module(
         return false
     }
 
-    /** Fast O(1) per-block-entity cull for unseen dungeon rooms (boundary-chunk & global block entities). */
     @JvmStatic
     fun cullsBlockEntity(blockEntity: BlockEntity): Boolean {
         if (!dungeonCullActive || CullState.visibleTiles == 0L) return false
@@ -100,7 +94,6 @@ object EntityCulling : Module(
         return true
     }
 
-    /** Fast O(1) per-entity cull in LevelExtractor before frustum and rendering work. */
     @JvmStatic
     fun cullsEntity(entity: Entity): Boolean {
         if (!dungeonCullActive || CullState.visibleTiles == 0L) return false

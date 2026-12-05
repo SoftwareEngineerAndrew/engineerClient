@@ -18,7 +18,7 @@ public abstract class LeapViewMixin {
         float[] look = LeapMenu.visualLook(partialTicks);
         LocalPlayer player = Minecraft.getInstance().player;
         if (look == null || player == null) { original.call(camera, yRot, xRot); return; }
-        // the third-person front view turns the camera round to face you: kept so
+        // The third-person front view turns the camera round to face you; keep that.
         boolean front = Math.abs(xRot - player.getViewXRot(partialTicks)) > 0.01f || Math.abs(yRot - player.getViewYRot(partialTicks)) > 0.01f;
         if (front) original.call(camera, look[0] + 180f, -look[1]);
         else original.call(camera, look[0], look[1]);

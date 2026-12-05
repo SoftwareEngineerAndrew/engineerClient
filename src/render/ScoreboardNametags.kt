@@ -12,7 +12,6 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import java.util.Optional
 import net.minecraft.world.scores.Objective
 
-/** The scoreboard and nametag parts of [Visibility]: its settings, this state and the hooks the mixins call. */
 object ScoreboardNametags {
     private val mc: Minecraft get() = Minecraft.getInstance()
     private val v = Visibility

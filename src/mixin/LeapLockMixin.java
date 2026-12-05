@@ -8,7 +8,6 @@ import net.minecraft.world.entity.player.Inventory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** While a leap is shown before it lands, the hotbar stays on the slot it was. */
 @Mixin(Minecraft.class)
 public abstract class LeapLockMixin {
     @WrapOperation(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V"))

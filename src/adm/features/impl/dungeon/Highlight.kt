@@ -45,7 +45,7 @@ object Highlight : Module(
     @JvmStatic
     fun hidesNonStarred(): Boolean = enabled && hideNonNames
 
-    /** Only not drawn: removing the tag would also lose a ✯ it gets later, and the mob highlight finds mobs by their tags. */
+    // Only hidden: removing the tag would lose a later ✯, and the mob highlight finds mobs by their tags.
     @JvmStatic
     fun hidesTag(entity: Entity): Boolean {
         if (enabled && com.engineerclient.misc.HighlightLook.hidesTag(entity)) return true
@@ -54,7 +54,6 @@ object Highlight : Module(
         return plainMobTag[entity, name]
     }
 
-    /** The vanilla tag goes while the class name is drawn above them. */
     @JvmStatic
     fun hidesTeammateName(entity: Entity): Boolean {
         if (!enabled || !teammateName || entity !is Player || !DungeonUtils.inDungeons || entity === mc.player) return false

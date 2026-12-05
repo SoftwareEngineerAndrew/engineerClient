@@ -8,7 +8,6 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
-/** Today's runs read back from ADR's own recordings (config/engineerclient/adr/runs), for /runslog ... today. */
 object AdrDayRuns {
     private val dir: Path get() = EngineerClient.mc.gameDirectory.toPath().resolve("config").resolve("engineerclient").resolve("adr").resolve("runs")
 
@@ -17,10 +16,10 @@ object AdrDayRuns {
     private val SECRETS = Regex("""^\s*Secrets Found: (\d+)""")
     private val DIED = Regex("""^ ☠ .+ (?:died|was killed)""")
 
-    /** Parsed files by name and size, so a recording still being written is read again. */
+    // Keyed by name and size, so a recording still being written is read again.
     private val cache = ConcurrentHashMap<String, Pair<Long, RunsLogger.Run?>>()
 
-    /** Today's finished runs, oldest first. Reads the files; call off the game thread. */
+    // Reads files: call off the game thread.
     fun today(): List<RunsLogger.Run> {
         if (!Files.isDirectory(dir)) return emptyList()
         val day = LocalDate.now().toString()

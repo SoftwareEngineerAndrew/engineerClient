@@ -26,25 +26,10 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 
-/**
- * Block Instaclear: holds back a left or right click on a wither door while the room behind it would instaclear.
- *
- * What an instaclear is (tools/instaclear, 1708 recorded wither doors): Hypixel makes a room's mobs only once a player
- * has stood in the map tile in front of it, 0-11 ticks later. A wither door opened before then finds the room empty and
- * clears it on the spot; its mobs still come, but the key never drops. The rush has to restart.
- *
- * The door is let through once either is true:
- *  - a mob (a mob entity, or a "✯ Name 1.2M❤" stand) is loaded inside the room behind: its mobs are made. Of 772
- *    doors opened with one seen there, none instacleared;
- *  - a teammate (you included) has stood in the tile in front of the door for [waitTicks]: the room has had its
- *    check, for a room whose mobs are all out of your tracking range. Under 15 ticks there 2.7-59% instacleared,
- *    at 15+ 0.2%.
- * Together they would have held 24 of 25 instaclears and 3 of 788 safe opens. Doors into fairy and blood are never held.
- *
- * Hypixel opens a door on a swing aimed at it (from the swing alone, up to about 6 blocks: 450 of 701 recorded own
- * opens had no block click) as well as a right click on it, so the aim is our own raycast to [REACH], not the
- * crosshair's (the game's block reach is shorter). The click is cancelled before the game sends anything.
- */
+// Hypixel makes a room's mobs 0-11 ticks after a player stands in the tile in front of it; a wither door opened before
+// that clears the room on the spot and the key never drops (1708 recorded doors). Let through once a mob is loaded
+// behind it (0 of 772 instacleared) or a teammate stood in front for [waitTicks] (15+ ticks: 0.2%).
+// Hypixel also opens a door on a swing aimed at it, so the aim is our own raycast to [REACH], not the crosshair's.
 object BlockInstaclear : Module(
     name = "Block Instaclear",
     key = null,
@@ -65,7 +50,7 @@ object BlockInstaclear : Module(
 
     private fun sound() = Triple(soundId.value, soundVolume.value, soundPitch.value)
 
-    /** How far a swing or a click opens a door: Hypixel answered swings at a door up to about 6 blocks away. */
+    // Hypixel answered swings at a door up to about 6 blocks away.
     private const val REACH = 6.5
     /** One alert per click burst, not one per click. */
     private const val ALERT_GAP = 10
@@ -91,18 +76,14 @@ object BlockInstaclear : Module(
         }
     }
 
-    /** A door the click would open, and the rooms either side of it. */
     private class Door(val near: Int, val behind: Int)
 
-    /** Left click (swing): true holds it back. From the Minecraft.startAttack mixin. */
     @JvmStatic
     fun onAttack(): Boolean = hold(alert = true)
 
-    /** Holding left click: held back silently while it's on such a door. */
     @JvmStatic
     fun blocksContinueAttack(): Boolean = hold(alert = false)
 
-    /** Right click: true holds it back. From the Minecraft.startUseItem mixin. */
     @JvmStatic
     fun onUse(): Boolean = hold(alert = true)
 
@@ -122,7 +103,6 @@ object BlockInstaclear : Module(
         return held
     }
 
-    /** The wither door your look meets within [REACH], first thing in the way, or null. */
     private fun aimedDoor(): Door? {
         val player = mc.player ?: return null
         val level = mc.level ?: return null
@@ -135,10 +115,7 @@ object BlockInstaclear : Module(
         return doorAt(pos, player)
     }
 
-    /**
-     * The door [pos] is part of: wither doors are 3x3 blocks, 4 high from y 69, centred on a door spot (the gap between
-     * two tiles, -169 + 32t, halfway along a tile, -185 + 32t). The room behind is the side away from [viewer].
-     */
+    // Wither doors are 3x3, 4 high from y 69, centred on a door spot (gap -169 + 32t, mid-tile -185 + 32t).
     private fun doorAt(pos: BlockPos, viewer: Entity): Door? {
         if (pos.y !in 68..73) return null
         val gx = Math.floorDiv(pos.x + 169 + 16, 32); val gz = Math.floorDiv(pos.z + 169 + 16, 32)
@@ -159,14 +136,11 @@ object BlockInstaclear : Module(
         }
     }
 
-    /** Whether the room behind [door] has had its mobs made, or isn't a room that drops a key. */
     private fun safe(door: Door): Boolean {
         val room = DungeonScan.tiles.getOrNull(door.behind)?.room
         if (room != null && room.type in setOf(RoomType.FAIRY, RoomType.BLOOD, RoomType.ENTRANCE)) return true
-        // Stood in long enough: the room has had its check.
         val since = firstIn[door.near]
         if (since >= 0 && ticks - since >= waitTicks) return true
-        // Its mobs are here.
         val tiles = if (room == null) listOf(door.behind) else (0 until 36).filter { DungeonScan.tiles.getOrNull(it)?.room === room }.ifEmpty { listOf(door.behind) }
         val level = mc.level ?: return true
         for (e in level.entitiesForRendering()) {
@@ -181,7 +155,6 @@ object BlockInstaclear : Module(
         return false
     }
 
-    /** The map tile (x + z * 6) a point is in, or null in the gap between tiles or off the map. */
     private fun tileAt(x: Double, z: Double): Int? {
         val ox = Math.floorMod(Math.floor(x).toInt() + 200, 32); val oz = Math.floorMod(Math.floor(z).toInt() + 200, 32)
         if (ox > 30 || oz > 30) return null

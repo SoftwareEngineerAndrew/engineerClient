@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Camera's Scroll To Zoom: while zoomed, the wheel changes the zoom instead of the slot. */
 @Mixin(MouseHandler.class)
 public class ZoomScrollMixin {
 

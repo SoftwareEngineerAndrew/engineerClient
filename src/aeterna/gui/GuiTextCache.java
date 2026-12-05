@@ -12,18 +12,12 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.FormattedCharSink;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Caches shaped {@link FormattedCharSequence}s for raw strings and {@link Font.PreparedText} glyph layouts
- * for GUI/HUD text so static labels in chests, terminals, scoreboards, and mod HUDs do not re-run
- * shaping and glyph layout every frame.
- */
 public final class GuiTextCache {
    private static final int MAX_STRING_ENTRIES = 2048;
    private static final int MAX_PREPARED_ENTRIES = 2048;
    private static final FormattedCharSequence OBFUSCATED_STRING = sink -> true;
 
-   // accessOrder = true (LRU) keeps persistent HUD labels (scoreboard, coords, hotbar) resident
-   // when transient chat or tooltip strings churn through the cache.
+   // LRU so persistent HUD labels survive chat and tooltip churn.
    private static final LinkedHashMap<String, FormattedCharSequence> STRING_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<String, FormattedCharSequence> eldest) {
@@ -75,8 +69,7 @@ public final class GuiTextCache {
          return null;
       }
       FormattedCharSequence visual = Language.getInstance().getVisualOrder(FormattedText.of(text));
-      // When Polydium's PreparedTextCache is active, return the raw immutable lambda directly so
-      // Polydium's identity-based seen() fast-path hits without wrapping overhead.
+      // Polydium's seen() fast path matches by identity, so hand it the raw lambda.
       cached = ModCompat.HAS_POLYDIUM_TEXT_CACHE ? visual : new SafeCharSequence(visual);
       STRING_CACHE.put(text, cached);
       return cached;
@@ -92,9 +85,7 @@ public final class GuiTextCache {
       boolean includeEmpty,
       int backgroundColor
    ) {
-      // Polydium's MixinPreparedTextCache already caches Font.prepareText by content + identity
-      // with FontGeneration invalidation and obfuscation rejection. Yielding avoids double-caching
-      // and prevents ObfuscationSniffSequence from breaking Polydium's seen() identity fast-path.
+      // Polydium already caches prepareText; caching here too would break its identity fast path.
       if (!Aeterna.enabled || !Aeterna.guiTextCache || ModCompat.HAS_POLYDIUM_TEXT_CACHE) {
          return null;
       }
@@ -124,8 +115,7 @@ public final class GuiTextCache {
          return prepared;
       }
 
-      // Single-pass obfuscation check: Font.prepareText invokes accept() synchronously and does not
-      // retain the FormattedCharSequence reference, so sniffing during prepareText avoids a pre-walk.
+      // prepareText calls accept() synchronously and keeps no reference, so sniff during it instead of walking twice.
       ObfuscationSniffSequence sniffer = SNIFF_SEQUENCE;
       FormattedCharSequence prevTarget = sniffer.target;
       boolean prevObfuscated = sniffer.obfuscated;

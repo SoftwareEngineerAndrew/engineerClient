@@ -91,7 +91,7 @@ object Dungeonbreaker : Module(
 
     private fun holding() = mc.player?.mainHandItem?.itemId == "DUNGEONBREAKER"
 
-    /** The server breaks with the slot it was last told about, not the one on screen. */
+    // The server breaks with the slot it was last told about, not the one on screen.
     private fun synced(): Boolean = (mc.gameMode as? CarriedSlotAccessor)?.carriedIndex() == mc.player?.inventory?.selectedSlot
 
     private var alphaIp: String? = null
@@ -139,7 +139,7 @@ object Dungeonbreaker : Module(
     )
     private val REDSTONE_KEY = UUID.fromString("fed95410-aba1-39df-9b95-1d4f361eb66e")
 
-    /** Blocks the Dungeon Breaker can take; anything else the server puts back, so it isn't hit at all. */
+    // Anything else the server puts back, so it isn't hit at all.
     private fun canInstantMine(level: BlockGetter, pos: BlockPos, state: BlockState): Boolean {
         if (pos in P3_LEVERS || (state.`is`(Blocks.PLAYER_HEAD) && isRedstoneKey(level, pos))) return true
         val b = state.block

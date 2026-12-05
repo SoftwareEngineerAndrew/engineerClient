@@ -6,10 +6,6 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.pow
 
-/**
- * Pure computation and rendering helpers for Terminals -> Research-Backed Speed Aids.
- * All visual & audio aids work identically in real F7/M7 terminals and /termsim.
- */
 object TermSpeedAids {
     val CONTRAST_N1 = Color(0xFF, 0xEE, 0x33, 1f)
     val CONTRAST_N2 = Color(0x22, 0xE5, 0xFF, 1f)
@@ -17,7 +13,6 @@ object TermSpeedAids {
     val CONTRAST_N4 = Color(0x7A, 0x52, 0xCC, 0.67f)
     val DARK_TEXT_RGBA = 0xFF111111.toInt()
 
-    /** The fill of the [n]th next pane in Numbers, null for none. */
     fun contrastColor(n: Int): Color? = if (Terminals.threeNumberColors) when (n) {
         1 -> Terminals.contrast1
         2 -> Terminals.contrast2
@@ -36,7 +31,6 @@ object TermSpeedAids {
         return contrastColor(kind - TerminalHandler.NUMBER_1 + 1)?.let { darkReadsBetter(it.rgba) } == true
     }
 
-    /** Whether [DARK_TEXT_RGBA] has more WCAG contrast than white on [rgba]. */
     internal fun darkReadsBetter(rgba: Int): Boolean {
         val fill = luminance(rgba) + 0.05
         return fill * fill > 1.05 * (luminance(DARK_TEXT_RGBA) + 0.05)
@@ -50,7 +44,6 @@ object TermSpeedAids {
         return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
-    /** Computes up to [maxLen] target slots for path-line lookahead. */
     internal fun computePath(slots: List<Int>, ordered: Boolean, anchorSlot: Int, maxLen: Int = 3): IntArray {
         if (slots.isEmpty() || maxLen <= 0) return IntArray(0)
         if (ordered) {
@@ -85,7 +78,7 @@ object TermSpeedAids {
         return out.toIntArray()
     }
 
-    /** Primary highlighted slot for Hick-Hyman pop-out: never fights the player's hovered valid target. */
+    // Never fights the player's hovered valid target.
     internal fun primaryTarget(slots: List<Int>, ordered: Boolean, hoveredSlot: Int, lastClicked: Int): Int {
         if (slots.isEmpty()) return -1
         if (!ordered && hoveredSlot >= 0 && hoveredSlot in slots) return hoveredSlot
@@ -100,7 +93,6 @@ object TermSpeedAids {
         return primaryTarget(slots, ordered, hoveredSlot, t.lastClicked)
     }
 
-    /** Number of 500ms Melody steps until pointer (1..5) reaches [targetCol] (1..5). */
     internal fun melodyStepsUntilAligned(pointerCol: Int, direction: Int, targetCol: Int): Int {
         if (pointerCol !in 1..5 || targetCol !in 1..5) return -1
         if (pointerCol == targetCol) return 0
@@ -116,7 +108,6 @@ object TermSpeedAids {
         return if (p == targetCol) steps else -1
     }
 
-    /** Scales RGB down and slightly reduces alpha to dim future targets cleanly. */
     internal fun dimRgba(rgba: Int): Int {
         val a = (((rgba ushr 24) and 0xFF) * 0.70f).toInt().coerceIn(0, 255)
         val r = (((rgba ushr 16) and 0xFF) * 0.45f).toInt().coerceIn(0, 255)
@@ -125,7 +116,6 @@ object TermSpeedAids {
         return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
-    /** Pitch curve for Rising Progress Click Pitch, peaking with a crisp 1.9f chime at 1 click left. */
     internal fun risingPitch(remainingAfterClick: Int, totalClicks: Int): Float {
         if (remainingAfterClick == 1) return 1.9f
         val done = (totalClicks - remainingAfterClick).coerceAtLeast(0)

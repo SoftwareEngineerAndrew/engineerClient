@@ -386,7 +386,6 @@ class ConfigMigrationTest {
         val g = guisMod.getAsJsonObject("settings")
         val s = sectionMod.getAsJsonObject("settings")
 
-        // Terminal GUIs checks (toggles, selectors, timeouts, sounds, colors, simulator)
         assertEquals(false, g["Enable Solver"].asBoolean)
         assertEquals("NOAMM", g["Solver Style"].asString)
         assertEquals(275, g["Resync Timeout"].asInt)
@@ -405,7 +404,6 @@ class ConfigMigrationTest {
         assertEquals(true, g["Worst RNG"].asBoolean)
         assertEquals(1.42f, g.getAsJsonObject("TermsimPBs")["PANES"].asFloat)
 
-        // Terminal Section checks (times, progress, status, warnings + sounds, titles, hitboxes)
         assertEquals(false, s["Enable Times"].asBoolean)
         assertEquals(true, s["Two Decimals"].asBoolean)
         assertEquals(2.34f, s.getAsJsonObject("TerminalPBs")["NUMBERS"].asFloat)
@@ -441,7 +439,6 @@ class ConfigMigrationTest {
         assertEquals(true, s["Terminal Fill"].asBoolean)
         assertEquals(false, s["Terminals Through Walls"].asBoolean)
 
-        // Ensure no setting leaked or was dropped across modules
         val expectedSectionKeys = setOf(
             "Enable Times", "Chat Times", "Section Splits", "Real Time", "Two Decimals", "TerminalPBs",
             "Enable Progress", "Terminal Labels", "Label Size", "Chat Melody", "Countdown", "Terminal Progress", "Simon Says Progress",
@@ -462,7 +459,6 @@ class ConfigMigrationTest {
         assertEquals(89, g.size())
         assertFalse(g.keySet().any { it in expectedSectionKeys })
 
-        // Relinked HUD links in both engineerclient.json and adm-config.json
         val otherHud = modules.single { it["name"].asString == "Other Module" }.getAsJsonObject("settings").getAsJsonObject("Custom HUD")
         assertEquals("Terminal Section/Term Info", otherHud["link"].asString)
         val coreHud = JsonParser.parseString(afterFirstCore).asJsonArray.single().asJsonObject.getAsJsonObject("settings").getAsJsonObject("CoreHud")

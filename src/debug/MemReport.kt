@@ -7,22 +7,12 @@ import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/**
- * `/adm memreport`: who holds LWJGL's native memory - Minecraft's MemoryUtil, backed here by LWJGL's
- * jemalloc, which rendering, fonts, textures and LWJGL's bundled C libraries (NanoVG, stb) all use.
- * Every allocation still live, grouped by the code that made it, largest total first, written to
- * `logs/engineerclient/memreport-<stamp>.txt`; the top few are said in chat.
- *
- * LWJGL only records allocations when the game was started with
- * `-Dorg.lwjgl.util.DebugAllocator=true` (add `-Dorg.lwjgl.util.DebugAllocator.internal=true` to
- * include LWJGL's own and its C libraries'). That records a stack trace per allocation and costs
- * frame time, so it is for a diagnostic session only.
- */
+// LWJGL only records allocations with -Dorg.lwjgl.util.DebugAllocator=true (add .internal=true for
+// its own C libraries). It costs frame time, so it's for a diagnostic session only.
 object MemReport {
 
     private const val FRAMES = 14
 
-    /** Writes the report off the game thread; [say] gets the result lines. */
     fun write(say: (String) -> Unit) {
         if (!Configuration.DEBUG_MEMORY_ALLOCATOR.get(false)) {
             say("§cnot tracking native memory: start the game with §f-Dorg.lwjgl.util.DebugAllocator=true§c (and §f-Dorg.lwjgl.util.DebugAllocator.internal=true§c)")

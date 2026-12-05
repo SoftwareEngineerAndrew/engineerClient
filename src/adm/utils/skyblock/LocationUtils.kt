@@ -68,7 +68,7 @@ object LocationUtils {
         }
 
         onReceive<ClientboundSetPlayerTeamPacket> (EventPriority.LOW) {
-            // Not tied to the area: the Mod API usually knows it before the sidebar comes. The longest id is kept: the line can come cut short first.
+            // The Mod API usually knows it before the sidebar comes. Keep the longest id: the line can arrive cut short.
             val text = parameters.getOrNull()?.let { it.playerPrefix.string.plus(it.playerSuffix.string).noControlCodes } ?: return@onReceive
 
             val id = lobbyRegex.find(text)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() } ?: return@onReceive

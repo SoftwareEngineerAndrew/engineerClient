@@ -10,7 +10,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** POV Previews' frames byte for byte, the rules for when they go, the route choice, and the receiving track's basics. */
 class PoseWireTest {
     private fun near(a: Double, b: Double, tol: Double) = assertTrue(abs(a - b) <= tol, "$a vs $b")
     private fun angle(a: Float, b: Float): Float { var d = (a - b) % 360f; if (d > 180) d -= 360; if (d < -180) d += 360; return abs(d) }
@@ -204,12 +203,7 @@ class PoseWireTest {
         assertTrue(TurnLink.counter(100, 99) <= 100)
     }
 
-    /**
-     * The relay allows a game 100 frames a second (adr src/pose.js RATE). The most one can send it: its own pose every
-     * tick (20), each of up to three teammates it sees who don't share (20 each, a party of five with one other sharer:
-     * without one, nobody is linked and nothing is sent), a terminal while clicking (each change, at most a few a second,
-     * and once a second), rooms (one every 1.1 s), and pings (one every 2 s).
-     */
+    // The relay allows 100 frames a second (adr src/pose.js RATE); this adds up the most one game can send.
     @Test fun relayRateBudget() {
         val s = PoseWire.Sender()
         var own = 0

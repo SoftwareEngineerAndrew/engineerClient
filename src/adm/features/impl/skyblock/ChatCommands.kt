@@ -167,8 +167,6 @@ object ChatCommands : Module(
             "location" -> if (location) channelMessage("Current Location: ${LocationUtils.currentArea.displayName}", name, channel)
             "holding" -> if (holding) channelMessage("Holding: ${mc.player?.mainHandItem?.hoverName?.string?.noControlCodes ?: "Nothing :("}", name, channel)
 
-            // party commands
-
             "warp", "w" ->
                 if (channel == ChatChannel.PARTY && partyWarp && PartyUtils.isLeader()) sendCommand("party warp")
 
@@ -223,8 +221,6 @@ object ChatCommands : Module(
                     sendCommand("p invite $name")
                 }
             }
-
-            // private commands
 
             "invite", "inv" -> if (invite && channel == ChatChannel.PRIVATE) {
                 if (autoConfirm) return sendCommand("p invite $name")

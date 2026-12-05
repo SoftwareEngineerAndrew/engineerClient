@@ -9,7 +9,6 @@ import com.adm.events.core.listen
 import com.adm.events.core.on
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 
-/** Terminal keys: E as a right click, and a held key counting once. */
 object TermKeys {
     private val held = HashSet<Int>()
 

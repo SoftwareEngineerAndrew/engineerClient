@@ -41,7 +41,6 @@ object QuizSolver {
     private val shortest = answers.keys.minOfOrNull { it.length } ?: 0
     private var triviaAnswers: List<String>? = null
 
-    // Answer stands ⓐ ⓑ ⓒ, the block under each, and which are right.
     private val triviaOptions = arrayOfNulls<BlockPos>(3)
     private val below = arrayOfNulls<BlockPos>(3)
     private val belowBox = arrayOfNulls<AABB>(3)
@@ -121,7 +120,6 @@ object QuizSolver {
 
     private fun isRight(msg: String) = triviaAnswers?.any { msg.endsWith(it) } == true
 
-    // the right option's line in green, as it comes in
     fun recolor(msg: String): Component? {
         if (slotOf(msg.trim()) < 0 || !isRight(msg) || !nearQuiz()) return null
         return Component.literal("§a$msg")
@@ -129,7 +127,6 @@ object QuizSolver {
 
     private fun quizRoom(): DungeonRoom? = DungeonScan.rooms.firstOrNull { it.name == "Quiz" }
 
-    // in Quiz, or in the room its door opens into
     private fun nearQuiz(): Boolean {
         val here = DungeonUtils.currentRoom ?: return false
         if (here.name == "Quiz") return true

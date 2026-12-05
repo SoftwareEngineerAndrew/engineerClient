@@ -56,7 +56,6 @@ object SpringBoots : Module(
     private var labelSize = 0 to 0
     private val NONE = 0 to 0
 
-    // Jump height in blocks for each charge step heard while sneaking.
     private val HEIGHTS = floatArrayOf(
         0.0f, 3.0f, 6.5f, 9.0f, 11.5f, 13.5f, 16.0f, 18.0f, 19.0f,
         20.5f, 22.5f, 25.0f, 26.5f, 28.0f, 29.0f, 30.0f, 31.0f, 33.0f,

@@ -12,18 +12,12 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.shapes.VoxelShape
 
-/**
- * Clicks on a block Hypixel is about to place (a secret chest as you arrive, Simon Says' buttons as they come back). It
- * isn't in your world yet, so its spot is raycast after the game's pick, and the click is held and sent to land the
- * tick after the block is placed.
- */
+// Clicks on a block Hypixel is about to place. It isn't in your world yet, so its spot is raycast after the game's
+// pick and the click is held to land the tick after the block is placed.
 object EarlyClick {
     interface Spots {
-        /** The spots a click can go to now, with their shapes. */
         fun spots(out: MutableMap<BlockPos, VoxelShape>)
-        /** When a click on [pos] sent then lands the tick after its block is placed; null: not known yet. */
         fun sendAt(pos: BlockPos): Long?
-        /** Whether a click on [pos] is wanted, with [held] of these spots' clicks waiting already. */
         fun takes(pos: BlockPos, held: Int): Boolean = true
     }
 
@@ -47,7 +41,6 @@ object EarlyClick {
         on<LevelEvent.Load> { held.clear(); hit = null; hitFrom = null }
     }
 
-    /** After the game's pick, each frame and tick: a spot in front of what the game picked wins; held clicks due go out. */
     @JvmStatic
     fun afterPick(partialTicks: Float) {
         hit = null; hitFrom = null
@@ -79,7 +72,6 @@ object EarlyClick {
         mc.crosshairPickEntity = null
     }
 
-    /** A right click on a spot: held, and nothing else happens. */
     @JvmStatic
     fun onUse(): Boolean {
         val b = hit ?: return false

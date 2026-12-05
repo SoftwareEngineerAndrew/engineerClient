@@ -13,7 +13,6 @@ import com.adm.utils.PersonalBest
 import com.adm.utils.createSoundSettings
 import net.minecraft.world.inventory.Slot
 
-/** Floor 7 terminal GUI features: solver, speed aids, terminal open guard, sounds, and simulator. */
 object Terminals : Module(
     name = "Terminal GUIs",
     key = null,
@@ -21,7 +20,6 @@ object Terminals : Module(
     description = "Floor 7 terminal GUIs: solver, research-backed speed aids, terminal open guard, sounds, and simulator.",
     toggled = true,
 ) {
-    // ------------------------------------------------------------------ Solver
     private val solverDrop by DropdownSetting("Solver", true, desc = "The terminal solver.")
     val solver by BooleanSetting("Enable Solver", true, desc = "Shows what to click and only lets the right clicks through.").withDependency { solverDrop }
     val style by SelectorSetting("Solver Style", Style.CUSTOM, desc = "Odin, Noamm and Soshimee draw their own grid; Vanilla marks the slots in the normal window.").withDependency { solverDrop }
@@ -76,7 +74,6 @@ object Terminals : Module(
     val melodyWrong by ColorSetting("Melody Wrong Button", Colors.MINECRAFT_RED, true, desc = "Noamm and Soshimee: the buttons not to press.").withDependency { colors() }
     val melodyFirstBackground by ColorSetting("Melody First Click Background", Colors.gray38, true, desc = "The lanes and the buttons while row 1 slot 1 can be clicked.").withDependency { colors() }
 
-    // ------------------------------------------------------------------ Research-Backed Speed Aids
     private val researchDrop by DropdownSetting(
         "Research-Backed Speed Aids",
         false,
@@ -143,7 +140,6 @@ object Terminals : Module(
         desc = "Shows a 5-segment bar under the terminal tracking Hypixel's 5 clicks per 500ms server cap. Why: seeing how many clicks are left in your 500ms window prevents rhythm-breaking dead clicks on Panes, Select All, and Starts With. Works in /termsim.",
     ).withDependency { researchDrop }
 
-    // ------------------------------------------------------------------ Sounds
     private val soundsDrop by DropdownSetting("Sounds", false, desc = "Terminal sounds.")
     val sounds by BooleanSetting("Enable Sounds", false, desc = "Replaces terminal sounds.").withDependency { soundsDrop }
     val muteClicks by BooleanSetting("Mute Click Sounds", false, desc = "No sound at all when you click in a terminal.").withDependency { soundsDrop }
@@ -157,7 +153,6 @@ object Terminals : Module(
     val melodyRepeat by NumberSetting("Melody Alert Repeat", 2, 1..10, 1, desc = "While it can be clicked, the sound plays again this often.", unit = " ticks").withDependency { soundsDrop && melodyAlert }
     val melodySound = createSoundSettings("Melody Alert Sound", "block.note_block.pling", 3.0) { soundsDrop && melodyAlert }
 
-    // ------------------------------------------------------------------ Terminal Open
     private val termOpenDrop by DropdownSetting("Terminal Open", false, desc = "Plays a sound when your click will open a P3 terminal and optionally blocks repeat clicks until it opens.")
     val termOpen by BooleanSetting("Enable Terminal Open", true, desc = "Detects clicks that will open an active P3 terminal.").withDependency { termOpenDrop }
     val termOpenSoundOn by BooleanSetting("Custom Sound", false, desc = "Plays a customizable sound on the click that will open a P3 terminal (toggle off for no sound).").withDependency { termOpenDrop && termOpen }
@@ -165,13 +160,11 @@ object Terminals : Module(
     val termOpenBlockClicks by BooleanSetting("Block Repeat Clicks", true, desc = "Blocks additional clicks that would reopen the same terminal until it opens (re-enables after closing it).").withDependency { termOpenDrop && termOpen }
     val termOpenTimeout by NumberSetting("Unlock Timeout", 1500, 400..5000, 100, unit = "ms", desc = "Unlocks automatically if a dropped packet never opens the terminal.").withDependency { termOpenDrop && termOpen && termOpenBlockClicks }
 
-    /** Whether Open GUI Instantly is set to skip terminal [n] of [section]. */
     fun instantSkips(section: Int, n: Int): Boolean {
         val list = when (section) { 1 -> instantOffS1; 2 -> instantOffS2; 3 -> instantOffS3; 4 -> instantOffS4; else -> return false }
         return list.split(',', ' ').any { it.trim().removePrefix("T").removePrefix("t").toIntOrNull() == n }
     }
 
-    // ------------------------------------------------------------------ Simulator
     private val simDrop by DropdownSetting("Simulator", false, desc = "The terminal simulator (/termsim).")
     val simPing by NumberSetting("Simulator Ping", 0, 0..500, 10, desc = "Delay before the simulator answers a click.", unit = "ms").withDependency { simDrop }
     val hoverTerms by BooleanSetting("Hover Terms", false, desc = "Hovering the slot to click clicks it (simulator only).").withDependency { simDrop }
@@ -197,7 +190,6 @@ object Terminals : Module(
         return term.type == TerminalTypes.NUMBERS && slot.index < term.type.windowSize && !showsTerminalNumber(slot.index, term.solution)
     }
 
-    /** Whether [slotIndex] is one of the next Show Next Numbers clicks in [solution]. */
     @JvmStatic
     fun showsTerminalNumber(slotIndex: Int, solution: List<Int>): Boolean = solution.indexOf(slotIndex) in 0 until numbersShown
 
@@ -216,11 +208,7 @@ object Terminals : Module(
         override fun toString() = label
     }
 
-    /**
-     * GUI-side subsystems only. Section-side ones (times, status, warnings, party progress) are installed by
-     * [TerminalSection.install]. Terminal Hitboxes stays here: its armour-stand tracking also feeds Open GUI
-     * Instantly and Terminal Open, which are GUI features, even though its outline settings live in Terminal Section.
-     */
+    // Terminal Hitboxes stays here: its armour-stand tracking also feeds Open GUI Instantly and Terminal Open.
     fun install() {
         TerminalUtils.install()
         P3Terminals.install()

@@ -7,7 +7,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RelayCodecTest {
-    /** What the site sends on: the client's frame with the sender added. */
     private fun relayed(frame: String, from: String) = JsonParser.parseString(frame).asJsonObject.apply { addProperty("from", from) }.toString()
 
     @Test fun roundTrip() {

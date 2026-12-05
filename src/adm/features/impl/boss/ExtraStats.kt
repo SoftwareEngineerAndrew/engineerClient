@@ -11,7 +11,6 @@ import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 
-/** Clear Info's Extra Stats: Hypixel's end of run stats as one message. */
 object ExtraStats {
     enum class TeamStats(val personal: Boolean = false, val team: Boolean = false) {
         OFF,
@@ -21,7 +20,6 @@ object ExtraStats {
     }
 
     private const val SHOW_EXTRA_STATS = "                             > EXTRA STATS <"
-    // Every stats line starts, after its indent, with one of these.
     private const val LEADS = "☠T+MCS▬ADE"
 
     private val defeated = Regex("^\\s*☠ Defeated (.+) in 0?([\\dhms ]+?)\\s*(\\(NEW RECORD!\\))?$")
@@ -45,7 +43,7 @@ object ExtraStats {
     )
 
     private val run = RunStats()
-    /** How many summaries have printed: Clear Breakdown posts after this run's. */
+    // Clear Breakdown posts after this run's summary.
     @Volatile var summaries = 0
         private set
 

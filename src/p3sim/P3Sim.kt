@@ -27,27 +27,14 @@ import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
 import com.mojang.blaze3d.platform.InputConstants
 
-/**
- * ADS (Advanced Dungeon Simulator, once P3 Sim): F7's boss fight in a singleplayer world of its own ("p3sim"), to
- * practice it alone. The code, files and world keep the p3sim name (saved runs, plans and settings stay where they are).
- *
- * The world is the real arena at Hypixel's coordinates; the fight runs on the world's own
- * (integrated) server ([SimServer], [Fight]): Goldor, terminals, levers, devices, gates, death
- * ticks, and Maxor/Storm/Necron around it. The menu ([SimRestartScreen]: the keybind, `/p3sim`, or the
- * SkyBlock Menu star in the hotbar) starts any phase or section and teleports anywhere.
- *
- * Nothing of it exists anywhere else: every piece checks [inSim] (the client) or
- * [SimServer.isSim] (the server), both of which are only true in that one singleplayer world.
- */
+// Every piece checks [inSim] or [SimServer.isSim], true only in the one singleplayer "p3sim" world.
 object P3Sim : Module(
     name = "ADS",
     category = Category.custom("Engineer Client", 860, 10),
     description = "Advanced Dungeon Simulator: F7's boss in a singleplayer world of its own. /ads (or the title screen button) opens it. Only ever active in that world.",
     key = null,
 ) {
-    /** The short name, on buttons and in chat. */
     const val NAME = "ADS"
-    /** The full name. */
     const val FULL_NAME = "Advanced Dungeon Simulator"
 
     val menuKey by KeybindSetting("Menu Keybind", InputConstants.UNKNOWN, "Opens the ADS menu (a big Restart) in the sim world, as /ads and the SkyBlock Menu star in your hotbar do; the full menu is in Esc. Outside it, opens the sim.").onPress { openMenuOrSim() }
@@ -99,7 +86,6 @@ object P3Sim : Module(
     val lagBurstS = +NumberSetting("Lag Burst Rate", LagBurst.DEFAULT_RATE, 1.0..6.0, 0.5, desc = "How many times faster than normal the server runs the ticks it catches up after a freeze. Not measured on Hypixel (only how many ticks come back is), so this is a guess; 2 is the default.")
     val showTimesS = +BooleanSetting("Section Times", true, desc = "Each section's time in chat as it ends, and a summary at the core.")
 
-    /** Practice: each task's time as you do it (like the Simon Says sim's). */
     private val practiceHud by HUD("Practice Splits", "In practice (the menu's Practice tab): the time, and each of your tasks with the time it was done.", true, 10, 210, 1.5f) { example ->
         val lines = if (example) listOf("§6Practice S2 §f6.45", "§7Lights §a2.10", "§7T3 §a4.85", "§7EE3 §e...")
         else {
@@ -120,14 +106,12 @@ object P3Sim : Module(
         h
     }
 
-    /** Practice: the final time, large, as Term Info's section times look. */
     private val practiceTimeHud by HUD("Practice Time", "A practice's final time, large (as Term Info's Section Time), for 4 seconds.", true, 420, 300, 5f) { example ->
         val t = if (example) "§514.35" else Practice.endTicks.takeIf { inSim && Practice.active && it >= 0 && System.currentTimeMillis() - Practice.endMs < 4000 }?.let { "§5${Practice.secs(it)}" } ?: return@HUD 0 to 0
         text(t, 0, 0, com.adm.utils.Colors.WHITE, shadow = true)
         mc.font.width(t) to 10
     }.withStateHash { if (inSim && Practice.active && Practice.endTicks >= 0 && System.currentTimeMillis() - Practice.endMs < 4000) Practice.endTicks + 1L else 0L }
 
-    /** Practice: the start timer counting down, large. */
     private val practiceStartHud by HUD("Practice Start Timer", "A practice's start timer counting down, large, until terminals and the rest are up.", true, 440, 250, 4f) { example ->
         val t = if (example) "§e2.4" else Practice.ticks.takeIf { inSim && Practice.active && it < 0 }?.let { "§e${"%.1f".format(java.util.Locale.ROOT, -it / 20.0)}" } ?: return@HUD 0 to 0
         text(t, 0, 0, com.adm.utils.Colors.WHITE, shadow = true)
@@ -135,28 +119,23 @@ object P3Sim : Module(
     }.withStateHash { EngineerHudCache.tickWhile(inSim && Practice.active && Practice.ticks < 0) }
 
     init {
-        // Shown by default (ADM starts a toggleable HUD hidden); a saved config still decides.
+        // ADM starts a toggleable HUD hidden; a saved config still decides.
         practiceHud.enabled = true; practiceTimeHud.enabled = true; practiceStartHud.enabled = true
     }
 
     val autoStart: Boolean get() = autoStartS.value
     val showTimes: Boolean get() = mine("showTimes", { showTimesS.value }) { it.asBoolean }
 
-    /**
-     * A personal setting ([PartySettings.PERSONAL]) for the player it's about: on the sim's server, while a party's
-     * joiner acts ([Sim.asPlayer]), theirs as their game sent it; else (the host, any game's own menu) this game's.
-     */
+    // On the sim's server, while a joiner acts, theirs as their game sent it; else this game's.
     private inline fun <T> mine(key: String, own: () -> T, read: (com.google.gson.JsonElement) -> T): T =
         Players.joiner()?.vals?.get(key)?.let { runCatching { read(it) }.getOrNull() } ?: own()
 
-    /** This game's own class (its menu's). */
     val ownClass: DungeonClass get() = Party.CLASSES[classS.index.coerceIn(0, 4)]
-    /** The class of the player it's about: a party's joiner while they act, else this game's own. */
     val myClass: DungeonClass get() = Sim.acting?.takeIf { !Sim.isHost(it) }?.let { Players.classOf(it) } ?: ownClass
     val speed: Int get() = mine("speed", { speedS.value.toInt() }) { it.asDouble.toInt() }
     val bots: Boolean get() = botsS.value
     val deathTicks: Int get() = deathTicksS.index
-    /** The simulated ping; a joiner's real round trip to the host already counts towards theirs. */
+    // A joiner's real round trip to the host already counts towards theirs.
     val ping: Int get() {
         val v = mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() }
         val j = Sim.acting?.takeIf { Players.joiner() != null } ?: return v
@@ -167,7 +146,7 @@ object P3Sim : Module(
     val p3Only: Boolean get() = p3OnlyS.value
     val termsOnly: Boolean get() = (termsOnlyS as BooleanSetting?)?.value == true
 
-    /** Stop After Terms and Stop After Goldor: at most one on (turning one on turns the other off). */
+    // At most one on.
     fun toggleStopAfter(terms: Boolean) {
         val (it, other) = if (terms) (termsOnlyS as BooleanSetting?) to p3OnlyS else p3OnlyS to (termsOnlyS as BooleanSetting?)
         it ?: return
@@ -175,7 +154,6 @@ object P3Sim : Module(
         if (it.value) other?.value = false
     }
     val shortbowCooldown: Int get() = mine("shortbow", { shortbowCooldownS.value.toInt() }) { it.asDouble.toInt() }
-    /** Terror armor pieces worn right now (TERROR_* ids in the four armour slots, helmet included): 0 to 4. Hydra Strike follows it. */
     val terrorPieces: Int get() = Sim.player?.let { p ->
         listOf(net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
             net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET)
@@ -184,8 +162,7 @@ object P3Sim : Module(
     val hydraStart: Int get() = mine("hydra", { hydraStartS.value.toInt() }) { it.asDouble.toInt() }
     val lava: Boolean get() = lavaS.value
     val noMelodies: Boolean get() = noMelodiesS.value
-    /** Terminal Luck, -1 to 1 (null-safe: a hotswapped field starts null). */
-    /** SS Luck, -1 to 1. */
+    // Null-safe: a hotswapped field starts null.
     val ssLuck: Double get() = ((ssLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
     val termLuck: Double get() = ((termLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
     val mageAll: Boolean get() = mine("mageAll", { (mageAllS as BooleanSetting?)?.value == true }) { it.asBoolean }
@@ -194,11 +171,9 @@ object P3Sim : Module(
     val debugBots: Boolean get() = debugBotsS.value
     val record: Boolean get() = recordS.value
 
-    /** Visibility's Hide Players (with its Hide All / Distance settings); in the sim its rule hides the bots too. */
     val hidePlayers: Boolean get() = com.engineerclient.render.Visibility.hidesSimPlayers()
     fun toggleHidePlayers() = com.engineerclient.render.Visibility.toggleHidePlayers()
 
-    /** A bot (a mannequin in the sim) Hide Players would hide if it were a player. Client thread. */
     @JvmStatic
     fun hideBot(e: net.minecraft.world.entity.Entity): Boolean {
         if (!hidePlayers || !inSim || e !is net.minecraft.world.entity.decoration.Mannequin) return false
@@ -213,10 +188,8 @@ object P3Sim : Module(
     fun toggleBreakerPerma() { (breakerPermaS as BooleanSetting?)?.let { it.value = !it.value } }
     val realMasks: Boolean get() = mine("realMasks", { realMasksS.value }) { it.asBoolean }
     val phoenix: Boolean get() = mine("phoenix", { phoenixS.value }) { it.asBoolean }
-    /** Real Masks' worn mask, 0 Spirit / 1 Bonzo, for the player it's about. */
     val wornMask: Int get() = mine("wornMask", { wornMaskS.index }) { it.asInt }
 
-    /** Sets the pet of the player it's about (a joiner's: theirs, and their game's menu follows). */
     fun setPhoenix(on: Boolean) = setMine("phoenix", com.google.gson.JsonPrimitive(on)) { phoenixS.value = on }
     fun setWornMask(i: Int) = setMine("wornMask", com.google.gson.JsonPrimitive(i)) { wornMaskS.index = i }
 
@@ -237,7 +210,6 @@ object P3Sim : Module(
     fun toggleBlackCatAtStart() { (blackCatS as BooleanSetting?)?.let { it.value = !it.value } }
     val forcedTerminal: Terminals.Type? get() = terminalS.index.let { if (it == 0) null else Terminals.Type.entries[it - 1] }
 
-    /** True only in the p3sim singleplayer world, your own (client side). */
     @JvmStatic
     val localSim: Boolean
         get() {
@@ -245,7 +217,6 @@ object P3Sim : Module(
             return mc.hasSingleplayerServer() && mc.singleplayerServer === s && mc.level != null
         }
 
-    /** True in a P3 Sim: your own, or a party's you joined ([P3Party]) (client side). */
     @JvmStatic
     val inSim: Boolean
         get() = localSim || (P3Party.joined && mc.level != null)
@@ -257,20 +228,16 @@ object P3Sim : Module(
         SimServer.register()
         P3Plan.load()
         Practice.load()
-        // /p3sim: the menu in the sim (or opens the sim); /p3sim <start> starts it; /p3sim rebuild remakes the world.
-        // /stats: Hypixel's equipment window, here to swap masks. On the sim's own server only (a
-        // server command, so Hypixel's /stats is never touched).
+        // /stats runs only on the sim's own server, so Hypixel's /stats is never touched.
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
             dispatcher.register(net.minecraft.commands.Commands.literal("stats")
                 .requires { it.server === SimServer.server }
                 .executes { ctx -> ctx.source.player?.let { p -> Sim.asPlayer(p) { Masks.openStats(p) } }; 1 })
-            // /loadouts: Hypixel's Loadouts window, same sim-server-only rule.
             dispatcher.register(net.minecraft.commands.Commands.literal("loadouts")
                 .requires { it.server === SimServer.server }
                 .executes { ctx -> ctx.source.player?.let { p -> Sim.asPlayer(p) { Loadouts.open(p) } }; 1 })
         }
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
-            // /ads, and /p3sim as before.
             for (name in listOf("ads", "p3sim")) {
                 val cmd = ClientCommands.literal(name).executes { openMenuOrSim(); 1 }
                 for (s in Fight.Start.entries) cmd.then(ClientCommands.literal(s.name.lowercase()).executes {
@@ -280,11 +247,10 @@ object P3Sim : Module(
                 cmd.then(ClientCommands.literal("rebuild").executes { SimWorld.rebuild(); 1 })
                 dispatcher.register(cmd)
             }
-            // /pos: where you stand and look (and the block you look at), copied, to set spots from.
             dispatcher.register(ClientCommands.literal("pos").executes { pos(); 1 })
         }
-        // ADM scans a room once, when its centre chunk loads, and queues every chunk that loads before it believes it is in a dungeon (and never
-        // flushes the queue, since the sim posts no location change). So the area and floor are set at join, before the first chunk packet.
+        // ADM queues chunks that load before it thinks it's in a dungeon and never flushes them here,
+        // so area and floor are set at join, before the first chunk packet.
         EngineerClient.safely("ads join hook") {
             net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ ->
                 if (inSim) EngineerClient.safely("ads join area") { setArea(Island.Dungeon); DungeonListener.floor = Floor.F7 }
@@ -298,8 +264,6 @@ object P3Sim : Module(
             EngineerClient.safely("p3sim ghost guard") { GhostGuard.clientTick() }
         }
         ScreenEvents.AFTER_INIT.register { _, screen, w, _ ->
-            // The title screen: ADS above Singleplayer, the same size; the Minecraft Realms button becomes Join Hypixel.
-            // No Singleplayer button (another mod's menu): a small ADS button in the corner.
             if (screen is TitleScreen) EngineerClient.safely("ads title button") {
                 val widgets = Screens.getWidgets(screen)
                 fun key(b: Button) = (b.message.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key
@@ -314,9 +278,7 @@ object P3Sim : Module(
                 widgets.add(Button.builder(Component.literal("Join Hypixel")) { com.engineerclient.misc.RandomStuff.joinHypixel(screen) }
                     .bounds(realms.x, realms.y, realms.width, realms.height).build())
             }
-            // In the sim, Esc's ADS Menu takes Open to LAN's place (right under Save and Quit if that
-            // isn't there), and the whole menu shifts so the cursor, which opening it puts in the middle of
-            // the screen, is already on it.
+            // The menu shifts so the cursor, which opening it centres, is already on the ADS button.
             if (screen is net.minecraft.client.gui.screens.PauseScreen && inSim) EngineerClient.safely("p3sim pause button") {
                 val widgets = Screens.getWidgets(screen)
                 val buttons = widgets.filterIsInstance<Button>()
@@ -338,12 +300,9 @@ object P3Sim : Module(
         }
     }
 
-    /** The Esc menu's Save and Quit button (Disconnect if it's shown that way). */
     private val QUIT_KEYS = setOf("menu.returnToMenu", "menu.disconnect")
-    /** Open to LAN: vanilla's, or Clean Menus' multiplayer options in its place. */
     private val LAN_KEYS = setOf("menu.shareToLan", "menu.multiplayerOptions.button")
 
-    /** Your position (y to the hundredth, as spots are set), yaw and pitch, and the block you look at: in chat and copied. */
     private fun pos() {
         val p = mc.player ?: return
         val f = { v: Double -> String.format(java.util.Locale.ROOT, "%.2f", v) }
@@ -360,15 +319,9 @@ object P3Sim : Module(
         if (inSim) mc.execute { mc.gui.setScreen(SimRestartScreen()) } else SimWorld.open()
     }
 
-    // ------------------------------------------------------------------ ADM
-
     private var bridged = false
 
-    /**
-     * Tells ADM it is in F7's boss with a party of five, every tick while in the sim (ADM clears
-     * it all on each world load). ADM's dungeon features (terminal solver, leap menu, Simon Says,
-     * splits...) then work in the sim as they do on Hypixel.
-     */
+    // ADM clears this on each world load, so it's set every tick.
     private fun bridge() {
         if (!inSim) {
             if (bridged) { bridged = false; unbridge() }
@@ -381,8 +334,7 @@ object P3Sim : Module(
         setArea(Island.Dungeon)
         DungeonListener.floor = Floor.F7
         DungeonListener.inBoss = true
-        // The party as the sim's server has it (players and bots, in your leap order); none until it says (the server's
-        // own lists aren't this thread's to read).
+        // The server's own lists aren't this thread's to read.
         val sent = PartyClient.team.takeIf { PartyClient.me != null && it.isNotEmpty() } ?: return
         val names = sent.joinToString { "${it.name}/${it.clazz}" }
         val mine = PartyClient.me ?: return
@@ -391,7 +343,6 @@ object P3Sim : Module(
             roster = names
             val team = arrayListOf(DungeonPlayer(me, mine, 50, mc.player?.skin))
             sent.forEach { m ->
-                // A player's skin from their entity here, when it's loaded.
                 val skin = if (m.player) mc.level?.players()?.firstOrNull { it.gameProfile.name == m.name }?.let { (it as? net.minecraft.client.player.AbstractClientPlayer)?.skin } else null
                 team += DungeonPlayer(m.name, m.clazz, 50, skin)
             }

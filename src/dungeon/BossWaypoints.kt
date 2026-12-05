@@ -26,7 +26,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.CopyOnWriteArrayList
 
-// Subscribed while Waypoints is on.
 object BossWaypoints {
     private var editMode = false
 

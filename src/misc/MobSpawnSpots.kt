@@ -18,7 +18,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import java.util.concurrent.CompletableFuture
 
-/** The blocks starred mobs spawn on in the scanned rooms, from the mob tables, placed as each room is found and turned. */
 internal object MobSpawnSpots {
     @Volatile private var ownRooms: RoomPack? = null
     @Volatile private var ownMobs: MobPack? = null
@@ -35,7 +34,6 @@ internal object MobSpawnSpots {
         for (room in DungeonScan.rooms) runCatching { add(room, rooms, mobs) }
     }
 
-    /** The archetype spawning on or next to block (x, y, z), or null. */
     fun near(x: Int, y: Int, z: Int): MobArchetype? {
         if (spots.isEmpty()) return null
         for (dx in -1..1) for (dz in -1..1) spots.get(BlockPos.asLong(x + dx, y, z + dz))?.let { return it }
@@ -70,7 +68,7 @@ internal object MobSpawnSpots {
         CompletableFuture.runAsync {
             ownMobs = runCatching { BundledPacks.JAR.open(PackFiles.MOBS)?.use { MobPack.fromJson(readGzipJson(it)) } }.getOrNull()
             if (KnownWorld.roomPack == null) {
-                // the same files as Secret Waypoints, so both share one unpacked copy
+                // Same files as Secret Waypoints, so both share one unpacked copy.
                 val dir = PackFiles.defaultDir()
                 ownRooms = RoomPack.load(PackSource.resolve(dir, BundledPacks.JAR, PackFiles.cacheRootFor(dir), PackReport(), listOf(PackFiles.ROOMS_INDEX, PackFiles.ROOMS_BLOCKS)))
             }

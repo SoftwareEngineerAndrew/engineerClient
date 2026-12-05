@@ -4,9 +4,6 @@ package com.adm.features
 data class Category private constructor(val name: String, val x: Int, val y: Int) {
     companion object {
 
-        /**
-         * Map containing all the categories, with the key being the name.
-         */
         val categories: LinkedHashMap<String, Category> = linkedMapOf()
 
         @JvmField
@@ -20,12 +17,6 @@ data class Category private constructor(val name: String, val x: Int, val y: Int
         @JvmField
         val NETHER = custom("Nether",690, 10)
 
-        /**
-         * Returns a category with name provided.
-         *
-         * If a category with the same name has already been made, it won't reallocate.
-         * Otherwise, it will be added to [categories].
-         */
         fun custom(name: String, x: Int, y: Int): Category = categories.getOrPut(name) { Category(name, x, y) }
     }
 }

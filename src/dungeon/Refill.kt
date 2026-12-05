@@ -37,7 +37,7 @@ object Refill : Module(
         Item("twap", "Twilight Arrow Poison", "TWILIGHT_ARROW_POISON", "twilight_arrow_poison", 64, false),
     )
 
-    /** Hypixel drops a /gfs sent too soon after another: one at a time, the next once the last is answered. */
+    // Hypixel drops a /gfs sent too soon after another, so one at a time.
     private const val GAP = 10
     private const val TIMEOUT = 40
     private class Pending(val item: Item, val amount: Int, var tries: Int = 0)
@@ -112,7 +112,6 @@ object Refill : Module(
         return have
     }
 
-    /** Queues a top-up for what's missing; false if nothing is. */
     private fun refill(item: Item, amount: Int, say: Boolean): Boolean {
         if (say && off()) return false
         val have = have(item)

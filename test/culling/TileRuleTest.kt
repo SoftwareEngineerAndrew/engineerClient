@@ -35,7 +35,6 @@ class TileRuleTest {
             door = "S 1,0  E 0,1  S 1,2 S 1,3  E 2,2 S 2,2 E 3,3",
         )
         assertTiles(tiles(1 to 1, 2 to 1, 1 to 2, 2 to 2, 1 to 0, 0 to 1, 1 to 3, 1 to 4), TileRule.relevant(1, 1, map))
-        // from the room's south-east tile the lines are that tile's: its own doors, east and south
         assertTiles(tiles(1 to 1, 2 to 1, 1 to 2, 2 to 2, 3 to 2, 2 to 3), TileRule.relevant(2, 2, map))
     }
 
@@ -109,12 +108,9 @@ class TileRuleTest {
     @Test fun aTileKeepsTheChunksItTouches() {
         val m = CullMask(tiles(2 to 3))
         assertEquals(9, m.kept)
-        // its own chunk and the one either side that it shares with the next tile
         for (cx in -9..-7) for (cz in -7..-5) assertTrue(m.keeps(cx, cz), "$cx,$cz")
         assertFalse(m.keeps(-10, -6)); assertFalse(m.keeps(-6, -6)); assertFalse(m.keeps(-8, -8)); assertFalse(m.keeps(-8, -4))
-        // nothing off the grid: the boss arena, the void around the dungeon
         assertFalse(m.keeps(0, 0)); assertFalse(m.keeps(-14, -6)); assertFalse(m.keeps(-8, 5))
-        // counting among the kept ones: all of them, and the row nearest the next tile south
         assertEquals(9, m.count { _, _ -> true })
         assertEquals(3, m.count { _, cz -> cz == -5 })
         assertEquals(0, m.count { cx, _ -> cx > -7 })
@@ -126,7 +122,6 @@ class TileRuleTest {
             val set = rnd.nextLong() and rnd.nextLong() and ((1L shl 36) - 1)
             val m = CullMask(set)
             for (cz in -16..2) for (cx in -16..2) {
-                // by blocks: the chunk's 16 against each tile's room and the gap column either side of it
                 fun touches(c: Int, t: Int) = c * 16 + 15 >= DungeonFrame.tileMin(t) - 1 && c * 16 <= DungeonFrame.tileMin(t) + 31
                 val want = (0 until 36).any { t -> set and (1L shl t) != 0L && touches(cx, t % 6) && touches(cz, t / 6) }
                 assertEquals(want, m.keeps(cx, cz), "chunk $cx,$cz of ${names(set)}")
@@ -135,7 +130,6 @@ class TileRuleTest {
     }
 
     @Test fun aSlotReadsFromItsGapColumns() {
-        // slot E 1,2: the gap column x = -137, along z from -136; its middle z = -121
         val (x, z) = Links.cell('E', 1, 2, Links.MIDDLE)
         assertEquals(DungeonFrame.doorSpot('E', 1, 2), x to z)
         val blocks = HashSet<Pair<Int, Int>>()
@@ -159,7 +153,6 @@ class TileRuleTest {
         blocks.clear(); blocks += Links.cell('E', 1, 2, 22); blocks += Links.cell('E', 1, 2, 23); blocks += Links.cell('E', 1, 2, 8)
         assertEquals(Link.GAP, Links.read('E', 1, 2, world))
         assertEquals(Link.UNKNOWN, Links.read('E', 1, 2) { _, _ -> null })
-        // every column a slot is read from is in one chunk
         for (axis in "ES") for (t in 0 until 5) {
             val cells = (Links.BESIDE.toList() + Links.MIDDLE).map { Links.cell(axis, t, 5 - t, it) }
             assertEquals(1, cells.map { (cx, cz) -> (cx shr 4) to (cz shr 4) }.distinct().size, "$axis $t")
@@ -174,7 +167,6 @@ class TileRuleTest {
             if (i >= 0) assertTrue(seen.add(i) && i < Links.COUNT)
         }
         assertEquals(Links.COUNT, seen.size)
-        // the same slot from either side
         assertEquals(Links.index('E', 2, 3), Links.between(2, 3, 1, 0)); assertEquals(Links.index('E', 2, 3), Links.between(3, 3, -1, 0))
         assertEquals(Links.index('S', 2, 3), Links.between(2, 3, 0, 1)); assertEquals(Links.index('S', 2, 3), Links.between(2, 4, 0, -1))
         assertEquals(-1, Links.between(0, 3, -1, 0)); assertEquals(-1, Links.between(5, 3, 1, 0)); assertEquals(-1, Links.between(2, 0, 0, -1)); assertEquals(-1, Links.between(2, 5, 0, 1))

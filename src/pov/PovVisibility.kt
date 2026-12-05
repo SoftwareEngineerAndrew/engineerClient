@@ -10,14 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 
-/**
- * What a feed's eye could possibly see in the boss, worked out ahead so a frame only looks it up ([PovCull] picks the rest; in
- * clear its portals between rooms do this). Always on the safe side: anything it can't be sure of is drawn.
- * Which arena clusters can be seen from anywhere in the section the eye is in, by rays through the shipped arena with every
- * cell a recorded run ever saw change (gates, crushers, devices: boss-dynamic.bin.gz) counted as open, then widened by a
- * cluster each way for what the rays missed. Worked out off the game thread the first time an eye is in a section, and kept
- * on disk: after that, never again. A section not worked out yet draws everything in view.
- */
+// Rays through the shipped arena with every cell a recorded run saw change counted open, widened a cluster each way.
+// Worked out off-thread once per section and kept on disk; anything not known yet is drawn.
 object PovVisibility {
     private const val FAR = 156.0
     private const val SOURCES = 32
@@ -34,16 +28,12 @@ object PovVisibility {
     private const val AY0 = -64
     private const val AY = 384
 
-    // --- boss -------------------------------------------------------------------------------------------------------------
-
     private val known = ConcurrentHashMap<Long, BitSet>()
-    /** How many sections' visibility is known (one more changes what a feed there draws). */
     val knownCount get() = known.size
     private val asked = ConcurrentHashMap.newKeySet<Long>()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "pose pov visibility").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     @Volatile private var solid: BitSet? = null
 
-    /** Whether the arena cluster [key] ([BlockMesh.cluster]) can show from where [eye] is, or null for everything (not known). */
     fun clusters(eye: Vec3): BitSet? {
         if (!KnownWorld.bossFloor() || eye.x < 0 || eye.z < 0 || eye.x >= AX || eye.z >= AZ) return null
         val s = SectionPos.asLong(Math.floor(eye.x).toInt() shr 4, Math.floor(eye.y).toInt() shr 4, Math.floor(eye.z).toInt() shr 4)
@@ -107,7 +97,6 @@ object PovVisibility {
         return g[((y - AY0) * AZ + z) * AX + x]
     }
 
-    /** Whether nothing solid stands between the two cells' middles (stepping cell to cell along the line). */
     private fun clear(g: BitSet, x0: Int, y0: Int, z0: Int, x1: Int, y1: Int, z1: Int): Boolean {
         val dx = (x1 - x0).toDouble(); val dy = (y1 - y0).toDouble(); val dz = (z1 - z0).toDouble()
         var x = x0; var y = y0; var z = z0
@@ -124,7 +113,6 @@ object PovVisibility {
         return true
     }
 
-    /** The arena's solid cells, less every cell known to change. */
     private fun buildSolid(): BitSet {
         val a = Arena.data
         val g = BitSet(AX * AZ * AY)

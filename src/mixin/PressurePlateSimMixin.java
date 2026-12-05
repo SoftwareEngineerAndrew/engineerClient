@@ -11,10 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * P3 Sim: S4's target plate (63, 127, 35) clicks silently, as on Hypixel (which plays no pressure-plate sound for it).
- * Only that plate in the sim's own world; every other plate, and every other world, plays vanilla's click.
- */
+// Hypixel plays no sound for S4's target plate. Only that plate, only in the sim world.
 @Mixin(BasePressurePlateBlock.class)
 public class PressurePlateSimMixin {
     private static final BlockPos EC$S4_PLATE = new BlockPos(63, 127, 35);

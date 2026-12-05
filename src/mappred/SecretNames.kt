@@ -1,13 +1,7 @@
 package com.engineerclient.mappred
 
-/**
- * Names for the rooms nobody has named yet, from the dungeon's secret total: every name comes up at most
- * once a map ([MapStats.NAMES]), so the unnamed rooms take different names from their pools, and their
- * secrets have to add up to what the named rooms leave of the total ([targets]: each total the tab list
- * allows, less the named rooms' secrets). [missing]: names the floor never has ([FloorRules.missingNames]).
- */
+// Every name comes up at most once a map, so unnamed rooms take different names whose secrets add up to what the named ones leave.
 class SecretNames @JvmOverloads constructor(used: Set<String>, private val targets: IntArray, missing: Set<String> = emptySet(), private val factor: (RoomName) -> Double = { 1.0 }) {
-    /** Names still free in each pool. */
     val avail: Array<List<RoomName>> = run {
         // one Blaze a map: Lower or Higher
         val taken = if (used.any { it in BLAZES }) used + BLAZES else used
@@ -15,21 +9,13 @@ class SecretNames @JvmOverloads constructor(used: Set<String>, private val targe
     }
     private fun weight(n: RoomName) = MapStats.rate(n) * factor(n)
     private val poolWeight = DoubleArray(MapStats.POOLS) { p -> avail[p].sumOf { weight(it) } }
-    /** [solve]'s answers by pools. */
     private class Box(val result: Result?)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Box>()
     private val maxT = targets.maxOrNull() ?: -1
 
-    /**
-     * [likelihood]: the chance names drawn from the pools hit a target (0: this set of rooms can't be the
-     * map). [byPool]: for a room of each pool, each free name's chance (in [avail] order).
-     */
+    // likelihood 0: this set of rooms can't be the map.
     class Result(val likelihood: Double, val byPool: Map<Int, DoubleArray>)
 
-    /**
-     * For unnamed rooms of these [pools], any number of them: worked out exactly, pool by pool, by the secrets each
-     * set of free names adds up to (rooms of one pool take different names), then the pools together.
-     */
     fun solve(pools: IntArray): Result? {
         if (targets.isEmpty()) return null
         val sorted = pools.sortedArray()
@@ -39,11 +25,7 @@ class SecretNames @JvmOverloads constructor(used: Set<String>, private val targe
         return cache.getOrPut(key) { Box(res) }.result
     }
 
-    /**
-     * Each name drawn as often as it comes up in its pool, the rooms in turn, never one name twice: a pool's [k] rooms
-     * take an ordered set of k names, weighed by their product; its weight by secrets is k! times the sum, over the
-     * sets of k names adding up to those secrets, of their products ([sets]).
-     */
+    // A pool's k rooms take an ordered set of k names, weighed by their product: k! times the sum over sets adding up to those secrets.
     private fun count(pools: IntArray): Result {
         if (pools.isEmpty()) return Result(if (0 in targets) 1.0 else 0.0, emptyMap())
         val byPool = pools.toList().groupingBy { it }.eachCount()
@@ -75,7 +57,6 @@ class SecretNames @JvmOverloads constructor(used: Set<String>, private val targe
         return Result(total, out)
     }
 
-    /** For each secret count below [top], the sum over sets of [k] names (but name [skip]) adding up to it of their weights' product. */
     private fun sets(w: DoubleArray, sec: IntArray, k: Int, skip: Int, top: Int): DoubleArray {
         val e = Array(k + 1) { DoubleArray(top) }
         e[0][0] = 1.0
@@ -98,10 +79,7 @@ class SecretNames @JvmOverloads constructor(used: Set<String>, private val targe
     companion object {
         val BLAZES = setOf("Lower Blaze", "Higher Blaze")
 
-        /**
-         * Totals the tab list allows: [found] secrets shown as [percent]% (rounded, to 1 or 2 places).
-         * Empty when nothing is found yet.
-         */
+        // The tab rounds the percent to 1 or 2 places, so several totals can fit.
         fun totals(found: Int, percent: Float): IntArray {
             if (found <= 0 || percent <= 0f) return IntArray(0)
             if (percent >= 100f) return intArrayOf(found)

@@ -16,7 +16,6 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/** Arrow Align: how many clicks each frame needs, and wrong clicks blocked. */
 object DevArrowAlign {
     private const val WALL_X = -2
     private const val BOTTOM_Y = 120
@@ -31,7 +30,6 @@ object DevArrowAlign {
     private var targetSolution: IntArray? = null
 
     private val rotations = IntArray(FRAMES)
-    /** Each frame's rotation as the server last sent it (-1 for no arrow), and our clicks it hasn't echoed yet. */
     private val serverRot = IntArray(FRAMES) { -1 }
     private val pending = IntArray(FRAMES)
     private val frames = arrayOfNulls<ItemFrame>(FRAMES)

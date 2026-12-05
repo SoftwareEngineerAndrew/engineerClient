@@ -51,7 +51,6 @@ object WebUtils {
             .map { response -> response.body().byteInputStream() }
             .onFailure { logger.warn("Failed to get input stream from $url: ${it.message} ${it.cause}") }
 
-    /** Hands [read] the body as it downloads, so a large response is never held whole. */
     suspend fun <T> fetchReader(url: String, read: (Reader) -> T): Result<T> = runCatching {
         val request = createGetRequest(url)
         logger.info("Making request to ${request.uri()}")

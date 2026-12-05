@@ -542,14 +542,13 @@ object PingMenus : Module(
             val player = mc.player ?: return@guard
             val curScreen = mc.gui.screen()
             if (p.fake != null) {
-                // Keep FakeScreen visible until real contents arrive (eliminates the ~220ms empty-chest flash).
+                // Keep FakeScreen up until real contents arrive, avoiding a ~220 ms empty-chest flash.
                 p.pendingScreenSwap = true
                 p.staleDisplayId = -1
                 player.containerMenu = packet.type.create(packet.containerId, player.inventory)
                 cancel = true
             } else if (curScreen is ContainerScreen && curScreen.menu.containerId != packet.containerId) {
-                // Same-kind refresh (e.g. /stats or /loadouts re-opening after a click): keep the populated screen
-                // visible while the new container fills in the background, then swap atomically on contentReady.
+                // Same-kind refresh (/stats or /loadouts reopening after a click): keep the filled screen until the new one is ready.
                 p.pendingScreenSwap = true
                 p.staleDisplayId = curScreen.menu.containerId
                 player.containerMenu = packet.type.create(packet.containerId, player.inventory)
@@ -791,8 +790,7 @@ object PingMenus : Module(
                 p.lastClickSentAt = now
                 p.since = now
                 if (c.petClose) {
-                    // Wait for Hypixel's ClientboundContainerClosePacket so the player can never move while
-                    // Hypixel still thinks /pets is open (keep petsLocked = true to block repeat clicks).
+                    // Wait for Hypixel's close packet so you can't move while it still thinks /pets is open.
                     p.awaitingClickResponse = true
                     p.clickResponseArrivedAt = -1L
                     return

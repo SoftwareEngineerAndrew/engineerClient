@@ -8,44 +8,21 @@ import com.adm.events.core.onReceive
 import net.minecraft.network.protocol.Packet
 import java.util.IdentityHashMap
 
-/**
- * What became of every recorded server packet, and when it took effect.
- *
- * An `in` line is stamped when the packet is decoded on the network thread, but most packets only
- * change the game later, when the game thread drains its packet queue - and some never do: a mod
- * cancels them at channelRead0 (Odin's bus, chat filters), the listener rejects them (disconnecting),
- * or their handler throws. This keeps the packet -> seq map that lets those moments refer back to
- * the `in` line and writes:
- *
- *  - `applied` `{"on":"game","seqs":[..],"dur"}`: the packets one queue drain applied (seq ranges as
- *    [first,last]), with the envelope's t/ns taken right after the drain; `dur` is the nanoseconds
- *    spent in their handlers. `{"on":"netty","seqs":[S]}`: a packet handled on the network thread.
- *  - `fate` `{"seqs","p","fate"}` with fate `cancelled_odin` (cancelled on Odin's bus),
- *    `cancelled_read0` (another mod cancelled channelRead0), `rejected` (the listener refused it,
- *    `at` read0 or game), `error` (its handler threw, `err` the stack trace) or `expired` (nothing
- *    was seen of it for 30 s - never silently dropped).
- *
- * A bundle is one task on the game thread: its sub-packets are applied together, under one entry.
- * Threads: the read state is per network thread (a ThreadLocal), the applied batch per draining
- * thread; the map itself is an IdentityHashMap under a lock, touched once or twice per packet.
- */
+// Most packets only take effect when the game thread drains its queue, and some never do (cancelled at channelRead0,
+// rejected by the listener, or their handler throws): the packet to seq map lets those moments refer back to the `in` line.
 object PacketFate {
 
-    /** One remembered packet: its seqs (several for a bundle), when it was remembered, a bundle's sub-packets. */
     private class Entry(val seqs: LongArray, val bornNs: Long, val subs: List<Packet<*>>? = null)
 
     private val lock = Any()
     private val map = IdentityHashMap<Packet<*>, Entry>()
-    /** The session the map belongs to: a new one starts it over (the old seqs mean nothing in it). */
+    // A new session starts the map over: old seqs mean nothing in it.
     private var mapSession: RecorderSession? = null
 
     private const val MAX_AGE_NS = 30_000_000_000L
     /** Past this many outstanding packets the age limit drops to 5 s, so the map stays bounded. */
     private const val SOFT_CAP = 200_000
 
-    // ------------------------------------------------------------------ remembering
-
-    /** A packet line was just written with [seq] (DungeonRecorder.packetLine, network thread or bundle recursion). */
     fun remember(p: Packet<*>, seq: Long) {
         if (!Rec.active) return
         try {
@@ -54,7 +31,7 @@ object PacketFate {
         } catch (t: Throwable) { fail("remember", t) }
     }
 
-    /** After a bundle's sub-packets were remembered: the bundle carries all their seqs, as it is applied as one. */
+    // A bundle is applied as one, so it carries all its sub-packets' seqs.
     fun rememberBundle(bundle: Packet<*>, subs: Iterable<Packet<*>>) {
         if (!Rec.active) return
         try {
@@ -75,12 +52,8 @@ object PacketFate {
 
     private fun lookup(p: Packet<*>): Entry? = synchronized(lock) { map[p] }
 
-    /** Forgets [p] (and a bundle's sub-packets) once its fate is written. */
     private fun forget(p: Packet<*>) = synchronized(lock) { map.remove(p)?.subs?.forEach { map.remove(it) } }
 
-    // ------------------------------------------------------------------ channelRead0 (network thread)
-
-    /** How far one channelRead0 got (ConnectionTapMixin's tap, then ConnectionReadEndMixin's points). */
     private class Read {
         var packet: Packet<*>? = null
         var stage = STAGE_TAPPED
@@ -89,23 +62,17 @@ object PacketFate {
     }
 
     const val STAGE_TAPPED = 0
-    /** Reached the method's own first call (Channel.isOpen): no HEAD callback cancelled it. */
     const val STAGE_BODY = 1
-    /**
-     * Passed the vanilla checks (open channel, shouldHandleMessage) and reached the genericsFtw call,
-     * marked by the first callback there (ConnectionTapMixin, priority 1), ahead of any mod that
-     * cancels at that point (Odin 0.3.4 does).
-     */
+    // Marked by ConnectionTapMixin at priority 1, ahead of any mod that cancels there (Odin 0.3.4 does).
     const val STAGE_PASSED = 2
-    /** Reached genericsFtw past every other callback there: handed to the listener (run here or queued for the game thread). */
     const val STAGE_DISPATCHED = 3
 
     private val read = ThreadLocal.withInitial { Read() }
-    /** Whether the in-method points ever fired; until then a missing one must not read as a cancel. */
+    // Until the in-method points have fired once, a missing one must not read as a cancel.
     @Volatile private var dispatchSeen = false
     @Volatile private var returnSeen = false
 
-    /** channelRead0 HEAD, after DungeonRecorder.tap remembered the packet: settles the previous read if its end was never seen. */
+    // Settles the previous read if its end was never seen.
     fun readBegin(p: Packet<*>) {
         try {
             val r = read.get()
@@ -115,7 +82,6 @@ object PacketFate {
         } catch (t: Throwable) { fail("read", t) }
     }
 
-    /** channelRead0 reached [stage] for [p] (ConnectionReadEndMixin). */
     fun readStage(p: Packet<*>, stage: Int) {
         if (stage == STAGE_DISPATCHED) dispatchSeen = true
         if (!Rec.active) return
@@ -123,14 +89,12 @@ object PacketFate {
         if (r.packet === p && stage > r.stage) r.stage = stage
     }
 
-    /** A ListenerAndPacket was made for [p]: it waits in the game thread's queue (PacketApplyTapMixin). */
     fun queued(p: Packet<*>) {
         if (!Rec.active) return
         val r = read.get()
         if (r.packet === p) r.queued = true
     }
 
-    /** channelRead0 returned normally (ConnectionReadEndMixin, RETURN). */
     fun readEnd(p: Packet<*>) {
         returnSeen = true
         if (!Rec.active) return
@@ -160,12 +124,6 @@ object PacketFate {
         } catch (t: Throwable) { fail("settle", t) }
     }
 
-    /**
-     * What one channelRead0 means for its packet: null (nothing to write: already written as an
-     * Odin cancel, or the hooks are not known to work), "wait" (queued for the game thread),
-     * "netty" (applied on the network thread), or a fate. [atReturn]: settled at the method's
-     * RETURN rather than by the next packet's tap.
-     */
     fun readOutcome(stage: Int, queued: Boolean, odin: Boolean, atReturn: Boolean, dispatchSeen: Boolean, returnSeen: Boolean): String? = when {
         queued -> "wait"
         stage >= STAGE_DISPATCHED -> if (atReturn || !returnSeen) "netty" else "error"
@@ -178,9 +136,6 @@ object PacketFate {
         else -> if (dispatchSeen) "cancelled_read0" else null
     }
 
-    // ------------------------------------------------------------------ Odin's bus
-
-    /** Registers the Odin listener and the tick flush; once, from DungeonRecorder's init. */
     fun install() {
         // Last of all listeners, cancelled or not: sees whether anyone on Odin's bus cancelled it.
         // On the network thread for top-level packets, on the game thread for a bundle's sub-packets.
@@ -203,9 +158,6 @@ object PacketFate {
         fateLine(p, e, "cancelled_odin", "")
     }
 
-    // ------------------------------------------------------------------ the game thread's queue
-
-    /** The packet being handled on this thread, and the batch since the last drain ended. */
     private class Apply {
         var packet: Packet<*>? = null
         var entry: Entry? = null
@@ -217,7 +169,6 @@ object PacketFate {
 
     private val apply = ThreadLocal.withInitial { Apply() }
 
-    /** ListenerAndPacket.handle HEAD. */
     fun handleStart(p: Packet<*>) {
         if (!Rec.active) return
         try {
@@ -230,10 +181,8 @@ object PacketFate {
         } catch (t: Throwable) { fail("handle", t) }
     }
 
-    /** The listener refused it (shouldHandleMessage false: disconnecting). */
     fun handleRejected(p: Packet<*>) = handleFailed(p, "rejected", ",\"at\":\"game\"")
 
-    /** Its handler threw [ex] (PacketListener.onPacketError is about to report it). */
     fun handleError(p: Packet<*>, ex: Throwable) =
         handleFailed(p, "error", ",\"at\":\"game\",\"err\":${RecorderFiles.q(runCatching { ex.stackTraceToString() }.getOrElse { ex.toString() })}")
 
@@ -248,7 +197,6 @@ object PacketFate {
         } catch (t: Throwable) { fail("handle fate", t) }
     }
 
-    /** ListenerAndPacket.handle RETURN: applied, unless it was rejected or threw. */
     fun handleEnd(p: Packet<*>) {
         if (!Rec.active) return
         try {
@@ -263,7 +211,6 @@ object PacketFate {
         } catch (t: Throwable) { fail("handle end", t) }
     }
 
-    /** One `applied` line for what this thread's drain applied (PacketProcessor.processQueuedPackets RETURN, and each tick end). */
     fun flushApplied() {
         if (!Rec.active) return
         try {
@@ -275,11 +222,9 @@ object PacketFate {
         } catch (t: Throwable) { fail("flush", t) }
     }
 
-    // ------------------------------------------------------------------ housekeeping
-
     private var lastPruneNs = 0L
 
-    /** Once a second (game thread): packets nothing was seen of for 30 s get an `expired` fate, so none vanish unrecorded. */
+    // Expired packets still get a fate, so none vanish unrecorded.
     private fun prune() {
         val now = System.nanoTime()
         if (now - lastPruneNs < 1_000_000_000L) return
@@ -309,7 +254,7 @@ object PacketFate {
 
     private fun fail(what: String, t: Throwable) = DevgineerClient.logger.error("[dc] recorder fate $what failed", t)
 
-    /** Seqs as a JSON array, runs of three or more consecutive ones as [first,last]: `[4,[7,12],15]`. */
+    // Runs of three or more consecutive seqs become [first,last]: `[4,[7,12],15]`.
     fun seqRanges(seqs: LongArray): String {
         val sb = StringBuilder("[")
         var i = 0

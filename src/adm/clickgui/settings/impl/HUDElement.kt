@@ -129,7 +129,6 @@ open class HudElement(
     var contentWidth: Int = 0
         private set
     private var widest = 0
-    /** The editor example's width, saved: a HUD in the middle third stays centred on the box it was placed as. */
     private var placedWidth = 0
     private val anchorWidth: Int get() = if (placedWidth > 0) placedWidth else widest
 

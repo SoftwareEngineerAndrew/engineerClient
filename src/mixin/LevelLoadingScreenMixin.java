@@ -9,10 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Hides the "Loading terrain" screen visually while keeping it as the active screen so movement
- * and ServerboundPlayerLoadedPacket timing stay identical to vanilla unless Allow Early Movement is enabled.
- */
+// Hidden but kept as the active screen so movement and ServerboundPlayerLoadedPacket timing stay vanilla.
 @Mixin(LevelLoadingScreen.class)
 public class LevelLoadingScreenMixin {
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)

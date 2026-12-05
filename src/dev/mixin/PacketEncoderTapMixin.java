@@ -14,13 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Dungeon Recorder: the exact bytes of every frame the client sends, as the encoder wrote them
- * (packet id and payload, before compression and encryption). Where the frame starts is noted at
- * HEAD and the bytes copied at RETURN; an encoder belongs to one channel and encodes one packet at a
- * time on its event loop, so a field is enough. Targets the Packet overload by its full descriptor,
- * not the bridge method. require = 0: a changed target only loses the raw bytes, never the game.
- */
+// An encoder belongs to one channel and encodes one packet at a time, so a field is enough.
 @Mixin(PacketEncoder.class)
 public abstract class PacketEncoderTapMixin {
 

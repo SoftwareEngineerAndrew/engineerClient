@@ -27,20 +27,9 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/**
- * F7/M7 phase 1: how long Maxor's energy crystals took to place, cycle by cycle, in server ticks.
- *
- * The first cycle is timed from the pylons opening, the later ones from the crystals coming back on
- * the top platforms (40 ticks after a hit). Each line says when each pylon got its crystal and who
- * placed it (the picker nearest the pylon - a guess), which 10-tick check the laser was charged
- * for and which it fired on, and how early both crystals had to be in to make the earliest check
- * the cycle could make (the beacon, or the previous hit + 70). The rules are the Alpha server's
- * fight, which the main server has run since Hypixel's boss update (Oct 2026): pylons open at
- * s0 + 79-83, beacon at 118-122, kill to Storm 61-64. The bookkeeping is [CrystalCycles].
- *
- * Everything is read off the network ahead of every other mod (ConnectionTapMixin), and timed by
- * its own count of the server's top-level pings - as Odin counts server ticks.
- */
+// The first cycle is timed from the pylons opening, later ones from the crystals' return (40 ticks after a hit).
+// Since the Oct 2026 boss update the main server runs the Alpha fight: pylons open at s0 + 79-83, beacon at 118-122,
+// kill to Storm 61-64. The placer is a guess: the picker nearest the pylon.
 object MaxorCrystals : Module(
     name = "Maxor Crystals",
     key = null,
@@ -53,7 +42,6 @@ object MaxorCrystals : Module(
     private val phaseSummary by BooleanSetting("Phase Summary", true, desc = "At Storm's first line: the whole phase in ticks - first hit after the beacon, ticks between hits, kill after the last hit, Storm after the kill.")
     private val partyReport by BooleanSetting("Party Report", false, desc = "Also sends each cycle's crystal times, and the phase summary, to party chat.")
 
-    /** Whether the module has had its one-time switch-on (on by default, existing installs too). */
     private var switchedOn by BooleanSetting("Switched On", false, desc = "").hide()
 
     fun enableByDefault() {
@@ -100,7 +88,7 @@ object MaxorCrystals : Module(
         }
     }
 
-    /** Every inbound packet, on the network thread, from ConnectionTapMixin. Never modifies anything. */
+    // Never modifies anything.
     fun tap(packet: Packet<*>) {
         if (!enabled) return
         DevgineerClient.safely("maxor crystals tap") { collect(packet, inBundle = false) }
@@ -163,8 +151,6 @@ object MaxorCrystals : Module(
         }
     }
 
-    // ---- reports (built on the network thread, said on the main thread) --------------------------
-
     private fun onCycle(r: CrystalCycles.Report) {
         DevgineerClient.mc.execute {
             DevgineerClient.safely("maxor crystals report") {
@@ -223,7 +209,7 @@ object MaxorCrystals : Module(
         }
     }
 
-    /** The picker (else any player) nearest the pylon, as the client sees them now. Main thread. */
+    // Main thread only.
     private fun nearest(side: Side, pickers: List<String>): String? {
         val c = PYLONS.getValue(side)
         val players = DevgineerClient.mc.level?.players() ?: return null

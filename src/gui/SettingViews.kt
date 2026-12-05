@@ -20,7 +20,6 @@ import net.minecraft.resources.Identifier
 import kotlin.math.PI
 import kotlin.math.roundToInt
 
-/** How one setting is drawn and used; [height] may grow while something of it is open. */
 abstract class SettingView(base: RenderableSetting<*>) {
     open val setting: RenderableSetting<*> = base
     // Subclasses override setting, which is still null while this constructor runs.

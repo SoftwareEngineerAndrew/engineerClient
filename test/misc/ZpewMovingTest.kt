@@ -41,7 +41,6 @@ class ZpewMovingTest {
     fun queueExpiryWaitsForServerTicksDuringTpsStallUpToHardCap() {
         val queue = ZpewQueue<String> { from, _ -> doubleArrayOf(from[0], from[1], from[2] + 10.0) }
         val now0 = 1_000_000L
-        // Cannot inject explicit timestamp into Waiting, so call click() and test using relative now
         val before = System.currentTimeMillis()
         queue.click("blink", tick = 50L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 100L)
 
@@ -70,7 +69,7 @@ class ZpewMovingTest {
 
     @Test
     fun witherImpactHybridCooldownAcceptsNormalTwoTickClicksAndBlocksCatchUpBursts() {
-        // 2 client ticks + 98 ms normal timer jitter: allowed (fixes 98-99 ms phase-flip).
+        // 2 client ticks + 98 ms of normal timer jitter: allowed.
         assertTrue(Zpew.canRecastWitherImpact(ticks = 12L, lastTick = 10L, nowMs = 1098L, lastMs = 1000L))
         // Exact 85 ms boundary with 2 ticks: allowed.
         assertTrue(Zpew.canRecastWitherImpact(ticks = 12L, lastTick = 10L, nowMs = 1085L, lastMs = 1000L))

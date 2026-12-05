@@ -10,24 +10,11 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.nio.file.Files
 
-/**
- * Random Stuff's Clean Chat: hides chat lines its rules mark Block — at the very last step, when the chat GUI is about to
- * add the line to its list (see ChatComponentMixin).
- *
- * That placement is the point. Everything else that reads chat — ADM's parsers, this mod's
- * own rotation, other mods, anything on Fabric's message events or the packet —
- * runs before the GUI, and none of it is touched: a hidden line is still received, still parsed
- * by every mod, still written to latest.log, it just never appears on screen. Cancelling a chat
- * event or the packet would have silenced the other mods too.
- *
- * Rules come from `chat/hidden.json` in the jar. `config/engineerclient/chat-hider.json`, of the same shape, holds only the
- * player's own rules, which go ahead of the built-in ones (Reload Rules picks it up).
- */
+// Hidden at the last step, as the chat GUI adds the line: every mod, parser and latest.log still sees it.
+// The player's rules in chat-hider.json go ahead of the built-in chat/hidden.json.
 object ChatHider {
-    /** Clean Chat's Reload Rules. */
     fun reload() = load(announce = true)
 
-    /** /adm chathide: a block rule added to the player's own rules. */
     fun addRule(regex: String) {
         try { java.util.regex.Pattern.compile(regex) } catch (e: java.util.regex.PatternSyntaxException) {
             return EngineerClient.msg("§cInvalid regex: ${e.description}")
@@ -45,7 +32,6 @@ object ChatHider {
         reload()
     }
 
-    /** /adm chathide list: the player's own rules, numbered for remove. */
     fun listRules() {
         val own = try { ownEntries() } catch (t: Throwable) { return EngineerClient.msg("§cCould not read ${userFile.fileName}.") }
         if (own.isEmpty()) return EngineerClient.msg("§7clean chat: you have no rules of your own.")
@@ -56,7 +42,6 @@ object ChatHider {
         }
     }
 
-    /** /adm chathide remove: drops the player's own rule [index] (1-based, as listed). */
     fun removeRule(index: Int) {
         try {
             val root = if (Files.exists(userFile)) JsonParser.parseString(Files.readString(userFile)).asJsonObject else JsonObject()
@@ -89,7 +74,7 @@ object ChatHider {
         Files.writeString(userFile, GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root))
     }
 
-    // Older builds copied every built-in rule into the file; only the player's own stay, so later built-in changes reach them.
+    // Only the player's own rules are stored, so later built-in changes reach them.
     private fun ownRules(text: String, bundled: ChatRules): ChatRules {
         val root = JsonParser.parseString(text).asJsonObject
         var dropped = false
@@ -137,7 +122,7 @@ object ChatHider {
         return i < s.length && s[i].isWhitespace()
     }
 
-    /** True = do not display. Hypixel frames messages with blank lines: those around a hidden one go with it. */
+    // Hypixel frames messages with blank lines: those around a hidden one go with it.
     fun hides(message: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Boolean {
         if (inSection && com.engineerclient.render.Visibility.cleansChat()) {
             if (blank(message)) { inSection = false; afterHidden = true; return true }

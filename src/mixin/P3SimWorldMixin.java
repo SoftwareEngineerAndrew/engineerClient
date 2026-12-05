@@ -19,10 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * P3 Sim: the sim world's void generator builds the F7 boss arena into each new chunk. Only while
- * the sim's own server runs ({@link SimServer#getServer()}); every other flat world is untouched.
- */
+// Only while the sim's own server runs; every other flat world is untouched.
 @Mixin(FlatLevelSource.class)
 public class P3SimWorldMixin {
 
