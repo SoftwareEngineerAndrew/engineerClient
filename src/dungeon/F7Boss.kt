@@ -25,6 +25,7 @@ object F7Boss {
     val STORM_LIGHTNING = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
     val STORM_CRUSHED = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
     const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
+    const val GOLDOR_DEAD = "[BOSS] Goldor: ...."
     const val GATE = "The gate has been destroyed!"
     const val CORE_OPEN = "The Core entrance is opening!"
     val NECRON_START = setOf(

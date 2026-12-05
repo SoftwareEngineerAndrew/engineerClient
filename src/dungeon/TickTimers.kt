@@ -97,7 +97,7 @@ object TickTimers : Module(
         if (example) timer(25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(act(crystalsAt, CRYSTALS_BACK) != null) }.withDependency { maxorDropdown }
 
-    private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Giga Lightning, Storm Stuck and Storm Death Time.")
+    private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Pad Ticks, Giga Lightning, Storm Stuck and Storm Death Time.")
     private val stormOn by BooleanSetting("Storm Timer", true, desc = "Time since Storm's first line, until he dies.").withDependency { stormDropdown }
     private val stormDown by BooleanSetting("Storm Tick Down", false, desc = "Counts down the last 5 s to 29 s instead of up.").withDependency { stormDropdown && stormOn }
     private val stormColor by ColorSetting("Storm Color", Color(0xFF00F9DD.toInt()), false, desc = "Colour of the Storm timer.").withDependency { stormDropdown && stormOn }
@@ -109,6 +109,9 @@ object TickTimers : Module(
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
         if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
+    private val padTickHud by HUD("Pad Ticks", "Counts down to Storm's next pad tick; pads are read every 1 s through his phase.", true, 10, 250, 1.5f) { example ->
+        padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
+    }.withStateHash { EngineerHudCache.tickWhile(padTicks() != null) }.withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
         if (example) timer(54, gigaTotal()) else act(gigaStrike(), gigaTotal())?.let { timer(it, gigaTotal()) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(act(gigaStrike(), gigaTotal()) != null) }.withDependency { stormDropdown }
@@ -196,6 +199,7 @@ object TickTimers : Module(
     private const val CRYSTALS_BACK = 40
     private const val NECRON_DPS = 89
     private const val PAD_LEAD = 41
+    private const val PAD_EVE = 1
     private const val PURPLE_AFTER_LIGHTNING = 109
     private const val GIGA_STEP = 25
     private const val GIGA_AFTER_ONE = 20
@@ -343,6 +347,20 @@ object TickTimers : Module(
         return reads
     }
 
+    // pad reads 1t before each crush check, 1 ping early -> standing there lands on the read
+    private fun padTicks(): Int? {
+        if (!enabled || phase != 2 || stormDead || stormHurt) return null
+        val start = stormStart ?: return null
+        return Math.floorMod(start - PAD_EVE - ServerUtils.pingTicks - serverTicks, StormCrush.CHECK_PERIOD)
+    }
+
+    private fun GuiGraphicsExtractor.padTick(left: Int): Pair<Int, Int> {
+        val s = colour(left, StormCrush.CHECK_PERIOD) + left + "t"
+        val box = maxOf(mc.font.width("${StormCrush.CHECK_PERIOD}t"), mc.font.width(s))
+        text(s, (box - mc.font.width(s)) / 2, 0, Colors.WHITE, shadow = true)
+        return box to 9
+    }
+
     private fun padLeft(reads: List<Int>): Int? {
         if (!enabled) return null
         return reads.firstOrNull { it >= serverTicks }?.let { it - serverTicks }
@@ -480,7 +498,7 @@ object TickTimers : Module(
     init {
         clearHud.enabled = true; portalHud.enabled = true
         maxorMoveHud.enabled = true; crystalHud.enabled = true
-        necronHud.enabled = true; purplePadHud.enabled = true; gigaHud.enabled = true; stuckHud.enabled = true; stormDeathHud.enabled = true; sectionHud.enabled = true
+        necronHud.enabled = true; purplePadHud.enabled = true; padTickHud.enabled = true; gigaHud.enabled = true; stuckHud.enabled = true; stormDeathHud.enabled = true; sectionHud.enabled = true
 
         on<MessageEvent.Chat> { chat(message) }
 
