@@ -76,7 +76,7 @@ internal object TermStyles {
             if (Terminals.noammBorder.alpha > 0) border(g, -pad, -pad, grid.w + pad * 2, grid.h + pad * 2, Terminals.noammBorder.rgba)
         } else {
             rect(g, -2f, -2f, grid.w + 4f, grid.h + 4f, Terminals.backgroundColor.rgba)
-            if (Terminals.soshimeeTitle) g.text(mc.font, "§8[§bADM Terminal§8] §a${name(t.type)}", 0, -mc.font.lineHeight - 3, -1, true)
+            if (Terminals.soshimeeTitle) g.text(mc.font, "§8[§bADM§8] §a${name(t.type)}", 0, -mc.font.lineHeight - 3, -1, true)
         }
         if (t.ready || t.early) {
             if (t is MelodyHandler) melody(g, grid, t, noamm, hoveredNow)

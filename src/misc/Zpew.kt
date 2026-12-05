@@ -399,7 +399,7 @@ object Zpew {
             clickedBlock = "-"
             if (c == null) return@onSend
             c.own = "$yRot $xRot"
-            c.block = usedBlock
+            c.block = (mc.hitResult as? net.minecraft.world.phys.EntityHitResult)?.entity?.let { "entity:" + BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path } ?: usedBlock
             val p = mc.player ?: return@onSend
             var counts = true
             if (c.witherImpact) {
@@ -429,7 +429,7 @@ object Zpew {
                 if (land(from, c) != null) EtherSound.played(sound)
             }
             queue.click(c, serverTicks.get(), serverFrom, counts, ticks)
-            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
+            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
             sync("click")
         }
         SubscribeWhile.add(this, { reset(); wasEnabled = false }) { enabled }
