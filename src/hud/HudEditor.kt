@@ -36,6 +36,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private var categoryIndex = 0
     private var swappedTime = System.currentTimeMillis()
     private var panel: PhasePanel? = null
+    private var panelHud: HUDSetting? = null
 
     init {
         editorOpen = true
@@ -69,13 +70,13 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val x = event.x().toInt()
         val y = event.y().toInt()
         val hit = huds.lastOrNull { val h = it.hud; x in h.x..h.x + boxW(it) && y in h.y..h.y + boxH(it) }
-        panel?.let {
-            if (it.click(x, y)) return true
-            panel = null
-        }
-        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
-            if (hit != null) open(hit)
-            return true
+        val right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT
+        val p = panel
+        when (PhasePanel.action(panelHud, p != null && p.contains(x, y), hit, right)) {
+            PhasePanel.Action.Panel -> { p?.click(x, y); return true }
+            PhasePanel.Action.Close -> { close(); return true }
+            PhasePanel.Action.Open -> { open(hit ?: return true); return true }
+            PhasePanel.Action.Pass -> { close(); if (right) return true }
         }
         val from = selected
         if (linking && from != null) {
@@ -132,7 +133,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val shift = event.modifiers() and InputConstants.MOD_SHIFT != 0
         val key = event.key()
         if (key == InputConstants.KEY_ESCAPE && panel != null) {
-            panel = null
+            close()
             return true
         }
         when {
@@ -204,6 +205,12 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         p.x = (if (right + p.width <= w) right else hud.x - MARGIN - p.width).coerceIn(0, maxOf(0, w - p.width))
         p.y = hud.y.coerceIn(0, maxOf(0, h - p.height))
         panel = p
+        panelHud = s
+    }
+
+    private fun close() {
+        panel = null
+        panelHud = null
     }
 
     // ADM's grid runs out from the screen's centre.

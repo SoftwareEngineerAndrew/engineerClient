@@ -55,7 +55,17 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
         }
     }
 
+    enum class Action { Panel, Close, Open, Pass }
+
     companion object {
+        /** What a click does: [open] is the HUD whose panel is up, [onPanel] whether the click is on it, [hit] the HUD under it. */
+        fun action(open: Any?, onPanel: Boolean, hit: Any?, right: Boolean): Action = when {
+            right && open != null && (onPanel || hit === open || hit == null) -> Action.Close
+            right -> if (hit != null) Action.Open else Action.Pass
+            onPanel -> Action.Panel
+            else -> Action.Pass
+        }
+
         const val PRESET_CELLS = 4
         private const val COLS = 4
         private const val ROWS = 4

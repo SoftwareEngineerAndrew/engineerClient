@@ -39,4 +39,15 @@ class PhasePanelTest {
     }
 
     @Test fun insideGapIsTaken() = assertTrue(panel.click(panel.x + 1, panel.y + 1))
+
+    private val a = Any()
+    private val b = Any()
+
+    @Test fun rightClickOnItsHudCloses() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, false, a, right = true))
+    @Test fun rightClickOnPanelCloses() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, true, null, right = true))
+    @Test fun rightClickOnAnotherHudMoves() = assertEquals(PhasePanel.Action.Open, PhasePanel.action(a, false, b, right = true))
+    @Test fun rightClickOnHudOpens() = assertEquals(PhasePanel.Action.Open, PhasePanel.action(null, false, a, right = true))
+    @Test fun rightClickOnNothing() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, false, null, right = true))
+    @Test fun leftClickOnPanel() = assertEquals(PhasePanel.Action.Panel, PhasePanel.action(a, true, null, right = false))
+    @Test fun leftClickOutside() = assertEquals(PhasePanel.Action.Pass, PhasePanel.action(a, false, b, right = false))
 }
