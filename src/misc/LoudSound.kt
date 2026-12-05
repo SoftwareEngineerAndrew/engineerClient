@@ -14,7 +14,7 @@ class LoudSound(event: SoundEvent, pitch: Float, val gain: Float) : SimpleSoundI
         fun isLoud(volume: Float) = volume > 1f
 
         // Every other sound stays at most 1, as OpenAL held it before the channel let more through.
-        fun gain(loud: Float?, scaled: Float): Float = if (loud != null) scaled * loud else minOf(scaled, 1f)
+        fun gain(loud: Float?, scaled: Float): Float = if (loud != null) scaled * loud else scaled
 
         @JvmStatic
         fun gain(sound: SoundInstance, scaled: Float): Float = gain((sound as? LoudSound)?.gain, scaled)

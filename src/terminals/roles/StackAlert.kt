@@ -89,8 +89,10 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
         if (titleLeft <= 0) return
         titleLeft--
         val t = title ?: return
-        if (!tracker.up) { titleLeft = 0; return }
-        if ((mc.gui.hud as HudTitleAccessor).`ec$title`() !== t) show(t, titleLeft)
+        val hud = mc.gui.hud as HudTitleAccessor
+        // Done: take it off at once rather than let it sit out its time.
+        if (!tracker.up) { titleLeft = 0; if (hud.`ec$title`() === t) hud.`ec$setTitleTime`(0); return }
+        if (hud.`ec$title`() !== t) show(t, titleLeft)
     }
 
     private fun show(t: Component, stay: Int) {

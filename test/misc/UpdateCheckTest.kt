@@ -33,4 +33,21 @@ class UpdateCheckTest {
         assertNull(UpdateCheck.parse("""{"version":"1.0.14","hard":"x"}"""))
         assertNull(UpdateCheck.parse("not json"))
     }
+
+    @Test fun engineerBuildsParse() = assertEquals("2026.12.5+f1042d6", UpdateCheck.parse("""{"version":"2026.12.5+f1042d6"}""")?.version)
+
+    @Test fun engineerBuilds() {
+        assertEquals(Level.NONE, UpdateCheck.level("2026.12.5+f1042d6", u("2026.12.5+f1042d6")))
+        assertEquals(Level.HARD, UpdateCheck.level("2026.12.4+aaaaaaa", u("2026.12.5+f1042d6")))
+        // Same day, another push: the release is always the newest main.
+        assertEquals(Level.HARD, UpdateCheck.level("2026.12.5+3dc123d", u("2026.12.5+f1042d6")))
+        // A release older than what you have (the check raced a push) says nothing.
+        assertEquals(Level.NONE, UpdateCheck.level("2026.12.6+bbbbbbb", u("2026.12.5+f1042d6")))
+    }
+
+    @Test fun blockLines() {
+        val lines = UpdateCheck.block("2026.12.4+aaaaaaa", u("2026.12.5+f1042d6"))
+        assertEquals(true, lines.any { "out of date" in it })
+        assertEquals(true, lines.any { "2026.12.4+aaaaaaa" in it && "2026.12.5+f1042d6" in it })
+    }
 }
