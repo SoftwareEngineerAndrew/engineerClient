@@ -225,7 +225,12 @@ object PartySettings {
     private fun bool(key: String, s: () -> BooleanSetting?) = Opt(key, { JsonPrimitive(s()?.value == true) }, { v -> s()?.let { it.value = v.asBoolean } })
     @Suppress("UNCHECKED_CAST")
     private fun num(key: String, s: () -> NumberSetting<*>?) = Opt(key, { JsonPrimitive(s()?.value?.toDouble() ?: 0.0) }, { v ->
-        s()?.let { n -> val cur = n.value; (n as NumberSetting<Number>).value = when (cur) { is Int -> Math.round(v.asDouble).toInt(); is Float -> v.asFloat; is Long -> v.asLong; else -> v.asDouble } }
+        s()?.let { n -> when (n.value) {
+            is Int -> (n as NumberSetting<Int>).value = Math.round(v.asDouble).toInt()
+            is Float -> (n as NumberSetting<Float>).value = v.asFloat
+            is Long -> (n as NumberSetting<Long>).value = v.asLong
+            else -> (n as NumberSetting<Double>).value = v.asDouble
+        } }
     })
 
     val SHARED: List<Opt> by lazy { listOf(

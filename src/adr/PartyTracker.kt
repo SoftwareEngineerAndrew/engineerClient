@@ -35,7 +35,7 @@ object PartyTracker {
     private val SEPARATOR = Regex("""^-{10,}$""")
 
     // Hypixel doesn't re-announce party on join; server switch keeps it known
-    fun onJoin() = synchronized(state) {
+    fun onJoin(): Unit = synchronized(state) {
         onHypixel = ADR.onHypixel()
         if (connected) return
         connected = true
@@ -66,7 +66,7 @@ object PartyTracker {
         hide
     }
 
-    fun tick() = synchronized(state) {
+    fun tick(): Unit = synchronized(state) {
         val now = System.currentTimeMillis()
         if (answerBy != 0L && now > answerBy) {
             answerBy = 0L
@@ -88,7 +88,7 @@ object PartyTracker {
     }
 
     // for screens needing party; <=1/10s; needs ADR on (it reads answer)
-    fun askIfUnknown() = synchronized(state) {
+    fun askIfUnknown(): Unit = synchronized(state) {
         val now = System.currentTimeMillis()
         if (state.known || !onHypixel || EngineerClient.mc.player == null || now - lastAsk < 10_000L) return
         ask(now, "asked for")
