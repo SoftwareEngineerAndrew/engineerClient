@@ -42,6 +42,20 @@ repositories {
     maven("https://maven.terraformersmc.com/") { content { includeGroup("com.terraformersmc") } }
     maven("https://api.modrinth.com/maven") { content { includeGroup("maven.modrinth") } }
     maven("https://repo.hypixel.net/repository/Hypixel/") { content { includeGroup("net.hypixel") } }
+    // Per-MC jars differ only by classifier: fetch the file, skip Gradle module metadata.
+    maven("https://maven.teamresourceful.com/repository/maven-public/") {
+        content { includeGroup("me.owdding") }
+        metadataSources { artifact() }
+    }
+}
+
+// Local converter benchmark vs SkyBlockPV's item-data-fixer; never part of build, test or the jar.
+val bench: SourceSet by sourceSets.creating {
+    java.setSrcDirs(listOf("bench"))
+    kotlin.setSrcDirs(listOf("bench"))
+    resources.setSrcDirs(emptyList<String>())
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+    runtimeClasspath += sourceSets.main.get().output + sourceSets.main.get().runtimeClasspath
 }
 
 val bundled: Configuration by configurations.creating
@@ -75,6 +89,8 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    "benchImplementation"("me.owdding:item-data-fixer:1.0.15:26.3-dev")
 }
 
 configurations.named("include") {
@@ -143,6 +159,17 @@ tasks {
     test {
         useJUnitPlatform()
         testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
+
+    named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileBenchKotlin") {
+        compilerOptions.jvmTarget = JvmTarget.JVM_25
+    }
+
+    register<JavaExec>("pvBench") {
+        classpath = bench.runtimeClasspath
+        mainClass.set("com.engineerclient.bench.PvBenchKt")
+        args(file("test/resources/pv/profile.json.gz").absolutePath)
+        jvmArgs("-Xms2g", "-Xmx2g")
     }
 
     compileJava {

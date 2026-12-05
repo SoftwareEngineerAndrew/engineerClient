@@ -74,19 +74,21 @@ private fun buildClassLevelsLine(dungeons: HypixelData.DungeonsData) =
 
 private fun buildFloorHover(dungeonType: HypixelData.DungeonTypeData, title: String, floorPrefix: String) =
     Component.literal(title).apply {
-        (1..7).forEach { floor ->
-            val key = "$floor"
-            val sPlusMs = dungeonType.fastestTimeSPlus[key]?.toLong() ?: 0
-            val bestMs = dungeonType.fastestTimes[key]?.toLong() ?: 0
-            val comps = dungeonType.tierComps[key]?.toInt() ?: 0
-            val timeStr = when {
-                sPlusMs > 0 -> "§a${formatTime(sPlusMs, 2)}"
-                bestMs > 0 -> "§7${formatTime(bestMs, 2)}"
-                else -> "§8None"
-            }
-            append(Component.literal("\n$floorPrefix$floor: $timeStr §8(§b$comps§8)"))
-        }
+        (1..7).forEach { floor -> append(Component.literal("\n" + floorLine(dungeonType, floor, floorPrefix))) }
     }
+
+fun floorLine(type: HypixelData.DungeonTypeData, floor: Int, prefix: String): String {
+    val key = "$floor"
+    val sPlusMs = type.fastestTimeSPlus[key]?.toLong() ?: 0
+    val bestMs = type.fastestTimes[key]?.toLong() ?: 0
+    val comps = type.tierComps[key]?.toInt() ?: 0
+    val timeStr = when {
+        sPlusMs > 0 -> "§a${formatTime(sPlusMs, 2)}"
+        bestMs > 0 -> "§7${formatTime(bestMs, 2)}"
+        else -> "§8None"
+    }
+    return "$prefix$floor: $timeStr §8(§b$comps§8)"
+}
 
 private fun buildFloorTimesLine(types: HypixelData.DungeonTypes, member: HypixelData.MemberData) =
     Component.literal("§7Floors: ")
