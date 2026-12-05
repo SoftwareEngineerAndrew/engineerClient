@@ -9,6 +9,7 @@ import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.terminals.Terminals
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.drawFilledBox
+import com.adm.utils.render.drawText
 import com.adm.utils.render.drawWireFrameBox
 import net.minecraft.world.entity.player.Player
 
@@ -18,6 +19,8 @@ import net.minecraft.world.entity.player.Player
 // for distance (max 2.90 from eyes, 3.39 feet) -> client pick decides: crosshair on stand box within entity reach 3 from eyes,
 // before any block (375 hits, max 2.998). Done/live section from P3Terminals.
 object TerminalHitboxes {
+    private val numbers by lazy { P3Terminals.all.map { it.label.removePrefix("T") } }
+
     private fun RenderExtractEvent.drawTerminals() {
         if (!P3Terminals.tracking || !P3Terminals.inFight()) return
         val level = mc.level ?: return
@@ -42,6 +45,7 @@ object TerminalHitboxes {
                 else { if (aimed) TerminalSection.idleAimColor else if (near) TerminalSection.idleNearColor else TerminalSection.idleColor }
             if (TerminalSection.hitboxFill) drawFilledBox(box, color.withAlpha(color.alphaFloat * 0.2f), depth = !TerminalSection.hitboxWalls)
             drawWireFrameBox(box, color, depth = !TerminalSection.hitboxWalls)
+            if (TerminalSection.hitboxNumbers) drawText(numbers[i], net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, box.maxY + 0.3, (box.minZ + box.maxZ) / 2), TerminalSection.hitboxNumberSize, !TerminalSection.hitboxWalls)
         }
     }
 

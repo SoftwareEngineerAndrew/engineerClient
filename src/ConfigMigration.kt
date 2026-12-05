@@ -1941,7 +1941,7 @@ object ConfigMigration {
         "Done Warning", "Enable Done Warning", "Section 1", "Section 2", "Section 3", "Section 4", "Done Warning Duration", "Done Warning HUD", "Done Warning Sound",
         "Last Warning", "Enable Last Warning", "Last Warning Duration", "Last Warning HUD", "Last Warning Sound",
         "Titles", "Enable Titles", "Self Only", "Hide Others", "Hide At Pre4", "Hide At SS", "Title Duration", "Use Subtitle", "Replace Terminal", "Replace Lever", "Replace Device", "Replace Gate", "Phase Done", "Progress Color", "Custom Title",
-        "Hitboxes", "Enable Hitboxes", "Section Aiming", "Section In Range", "Section Out Of Range", "Other Section Aiming", "Other Section In Range", "Other Section Out Of Range", "Terminal Fill", "Terminals Through Walls",
+        "Hitboxes", "Enable Hitboxes", "Section Aiming", "Section In Range", "Section Out Of Range", "Other Section Aiming", "Other Section In Range", "Other Section Out Of Range", "Terminal Fill", "Terminals Through Walls", "Hitbox Numbers", "Hitbox Number Size",
     )
 
     private val TERMINAL_DROPPED = setOf(

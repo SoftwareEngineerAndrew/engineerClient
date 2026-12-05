@@ -130,6 +130,8 @@ object TerminalSection : Module(
     val idleColor by ColorSetting("Other Section Out Of Range", Color(255, 128, 0, 1f), true, desc = "Another section's, out of reach.").withDependency { hitboxesDrop }
     val hitboxFill by BooleanSetting("Terminal Fill", false, desc = "Fills the boxes faintly.").withDependency { hitboxesDrop }
     val hitboxWalls by BooleanSetting("Terminals Through Walls", true, desc = "Drawn over blocks in the way.").withDependency { hitboxesDrop }
+    val hitboxNumbers by BooleanSetting("Hitbox Numbers", false, desc = "Each terminal's number above its box: 1 is nearest the section's entrance.").withDependency { hitboxesDrop }
+    val hitboxNumberSize by NumberSetting("Hitbox Number Size", 1.5f, 0.5..4.0, 0.25f, desc = "Size of the hitbox numbers.").withDependency { hitboxesDrop && hitboxNumbers }
 
     val terminalPBs = PersonalBest(this, "TerminalPBs")
 
