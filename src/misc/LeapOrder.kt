@@ -38,6 +38,7 @@ import java.util.Optional
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import net.minecraft.client.resources.DefaultPlayerSkin
+import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.util.Util
 import net.minecraft.world.entity.player.PlayerSkin
 
@@ -100,11 +101,16 @@ object LeapOrder {
                 for (node in nodes) COMMAND.set(node, com.mojang.brigadier.Command<FabricClientCommandSource> { open(); 1 })
                 if (nodes.isEmpty()) EngineerClient.logger.info("[ec] leap order: no /adm leaporder here, /lo only")
             }
+            fun member(i: Int) = argument("member$i", StringArgumentType.word()).suggests { ctx, b ->
+                val used = (1 until i).map { StringArgumentType.getString(ctx, "member$it") }
+                val names = members().ifEmpty { tabNames() }
+                SharedSuggestionProvider.suggest(names.filter { n -> used.none { it.equals(n, ignoreCase = true) } }, b)
+            }
             dispatcher.register(literal("lo").executes { open(); 1 }
-                .then(argument("member1", StringArgumentType.word())
-                    .then(argument("member2", StringArgumentType.word())
-                        .then(argument("member3", StringArgumentType.word())
-                            .then(argument("member4", StringArgumentType.word()).executes { ctx ->
+                .then(member(1)
+                    .then(member(2)
+                        .then(member(3)
+                            .then(member(4).executes { ctx ->
                                 val names = (1..4).map { StringArgumentType.getString(ctx, "member$it") }
                                 set(names.map { it.lowercase(Locale.ROOT) })
                                 EngineerClient.msg("§aLeap order set: §f${names.joinToString(" §7> §f")}")
@@ -138,6 +144,20 @@ object LeapOrder {
 
     // No setter: ADM's node gets the bare run in place.
     private val COMMAND by lazy { com.mojang.brigadier.tree.CommandNode::class.java.getDeclaredField("command").apply { isAccessible = true } }
+
+    // Dungeon teammates (tab list) in a run, else party; includes self.
+    fun members(): List<String> {
+        val team = DungeonUtils.dungeonTeammates.map { it.name }
+        if (DungeonUtils.inDungeons && team.isNotEmpty()) return team
+        val tracked = synchronized(PartyTracker.state) {
+            PartyTracker.state.members.values.map { it.name }.takeIf { PartyTracker.state.known }
+        }
+        return (tracked ?: PartyUtils.members).distinct()
+    }
+
+    // Skyblock tab has fake entries ("!A-a" etc.) -> valid IGNs only.
+    private fun tabNames(): List<String> = mc.connection?.onlinePlayers.orEmpty().map { it.profile.name }.filter { IGN.matches(it) }.distinct()
+    private val IGN = Regex("[A-Za-z0-9_]{3,16}")
 
     private fun open() = mc.schedule { mc.gui.setScreen(LeapOrderScreen()) }
 
@@ -280,21 +300,12 @@ class LeapOrderScreen : Screen(Component.literal("Leap Order")) {
     private fun fill() {
         partyVersion = PartyTracker.state.version
         val me = mc.player?.name?.string
-        val party = party().filter { !it.equals(me, ignoreCase = true) }
+        val party = LeapOrder.members().filter { !it.equals(me, ignoreCase = true) }
         val order = DungeonUtils.customLeapOrder.take(4)
         val shown = if (party.isEmpty()) order
             else order.mapNotNull { n -> party.firstOrNull { it.equals(n, ignoreCase = true) } } +
                 party.filter { p -> order.none { it.equals(p, ignoreCase = true) } }
         for (i in 0 until 4) names[i] = shown.getOrElse(i) { "" }
-    }
-
-    private fun party(): List<String> {
-        val team = DungeonUtils.dungeonTeammates.map { it.name }
-        if (DungeonUtils.inDungeons && team.isNotEmpty()) return team
-        val tracked = synchronized(PartyTracker.state) {
-            PartyTracker.state.members.values.map { it.name }.takeIf { PartyTracker.state.known }
-        }
-        return (tracked ?: PartyUtils.members).distinct()
     }
 
     override fun isPauseScreen() = false
