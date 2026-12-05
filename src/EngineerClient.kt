@@ -80,7 +80,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
             com.engineerclient.misc.ColorPalette,
-            com.engineerclient.dungeon.ClearInfo, com.engineerclient.dungeon.SalvageOverlay, com.engineerclient.dungeon.LagWarning, com.engineerclient.dungeon.ClassWarning, com.engineerclient.dungeon.MaskWarning, com.engineerclient.dungeon.MiniWarning, com.engineerclient.secretping.SecretPing, com.engineerclient.misc.LegitZpew, com.engineerclient.cleargallery.ClearGallery, com.engineerclient.dungeon.ExplosiveShot,
+            com.engineerclient.dungeon.ClearInfo, com.engineerclient.dungeon.CritHighlights, com.engineerclient.dungeon.SalvageOverlay, com.engineerclient.dungeon.LagWarning, com.engineerclient.dungeon.ClassWarning, com.engineerclient.dungeon.MaskWarning, com.engineerclient.dungeon.MiniWarning, com.engineerclient.secretping.SecretPing, com.engineerclient.misc.LegitZpew, com.engineerclient.cleargallery.ClearGallery, com.engineerclient.dungeon.ExplosiveShot,
             com.engineerclient.dungeon.TickTimers, com.engineerclient.dungeon.PositionalMessages, com.engineerclient.dungeon.Relics,
             com.engineerclient.skyblock.ItemTweaks,
             com.engineerclient.skyblock.EnchantColors,
