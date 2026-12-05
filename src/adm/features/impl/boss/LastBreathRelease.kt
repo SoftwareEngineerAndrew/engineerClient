@@ -18,13 +18,8 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-// Hypixel full-draw arrow: from eye-0.1, slightly right, vel 3x look; moves same tick, then vel x0.99, y -0.05 /t.
 // Duplex's 2 extra follow same path 3t and 4t behind. Release timed for max arrows in dragon box (vanilla 16x8) on spawn tick.
 object LastBreathRelease {
-    private const val SPEED = 3.0
-    private const val G = 0.05
-    private const val RIGHT = 0.01745
-    private const val MAX_TICKS = 160
     private val DUPLEX = intArrayOf(3, 4)
 
     // Ticks to best release; null: no dragon coming / no arrow reaches.
@@ -36,10 +31,7 @@ object LastBreathRelease {
     private var target: WitherDragonsEnum? = null
     val aiming get() = target != null
 
-    private val xs = DoubleArray(MAX_TICKS + 1)
-    private val ys = DoubleArray(MAX_TICKS + 1)
-    private val zs = DoubleArray(MAX_TICKS + 1)
-    private var flown = 0
+    private val path = ArrowFlight(160)
 
     fun tick(ding: Boolean, bunch: Boolean) {
         if (DungeonUtils.getF7Phase() != M7Phases.P5) {
@@ -59,7 +51,7 @@ object LastBreathRelease {
         // release reaches server +ping/2; local timer is ping/2 behind server
         val need = dragon.timeToSpawn - ServerUtils.averagePing / 50.0
         val before = releaseIn
-        fly(player.x, eye, player.z, player.yRot, player.xRot, box.minY)
+        path.fly(player.x, eye, player.z, player.yRot, player.xRot, box.minY)
         val best = best(box)
         releaseIn = best?.let { need - it.first }
         arrows = best?.second ?: 0
@@ -76,7 +68,7 @@ object LastBreathRelease {
         var most = 0; var off = Double.MAX_VALUE
         var pitch = -89f
         while (pitch <= 30f) {
-            fly(player.x, eye, player.z, aimYaw, pitch, box.minY)
+            path.fly(player.x, eye, player.z, aimYaw, pitch, box.minY)
             val n = inside(box, r)
             if (n > 0) {
                 val o = best(box)?.let { abs(it.first - need) } ?: Double.MAX_VALUE
@@ -126,34 +118,20 @@ object LastBreathRelease {
 
     private fun inside(box: AABB, r: Int): Int {
         var n = 0
-        if (r in 1..flown && box.contains(xs[r], ys[r], zs[r])) n++
-        for (d in DUPLEX) { val k = r - d; if (k in 1..flown && box.contains(xs[k], ys[k], zs[k])) n++ }
+        if (r in 1..path.flown && box.contains(path.xs[r], path.ys[r], path.zs[r])) n++
+        for (d in DUPLEX) { val k = r - d; if (k in 1..path.flown && box.contains(path.xs[k], path.ys[k], path.zs[k])) n++ }
         return n
     }
 
     private fun best(box: AABB): Triple<Int, Int, Int>? {
         var most = 0; var from = -1; var to = -1
         var r = 1
-        while (r <= flown + DUPLEX.last()) {
+        while (r <= path.flown + DUPLEX.last()) {
             val n = inside(box, r)
             if (n > most) { most = n; from = r; to = r }
             else if (n == most && n > 0 && to == r - 1) to = r
             r++
         }
         return if (most == 0) null else Triple((from + to) / 2, most, (to - from) / 2)
-    }
-
-    private fun fly(px: Double, eye: Double, pz: Double, yaw: Float, pitch: Float, floor: Double) {
-        val yr = Math.toRadians(yaw.toDouble()); val pr = Math.toRadians(pitch.toDouble())
-        val cy = cos(yr); val sy = sin(yr); val cp = cos(pr)
-        var vx = -sy * cp * SPEED; var vy = -sin(pr) * SPEED; var vz = cy * cp * SPEED
-        xs[0] = px - cy * RIGHT; ys[0] = eye - 0.1; zs[0] = pz - sy * RIGHT
-        flown = 0
-        for (k in 1..MAX_TICKS) {
-            xs[k] = xs[k - 1] + vx; ys[k] = ys[k - 1] + vy; zs[k] = zs[k - 1] + vz
-            flown = k
-            vx *= 0.99; vy = vy * 0.99 - G; vz *= 0.99
-            if (vy < 0 && ys[k] < floor) break
-        }
     }
 }

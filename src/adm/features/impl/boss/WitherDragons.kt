@@ -65,6 +65,7 @@ object WitherDragons : Module(
     val sendSpawned by BooleanSetting("Send Dragon Spawned", true, desc = "Sends a message when a dragon has spawned.").withDependency { dragonAlerts }
     val sendSpray by BooleanSetting("Send Ice Sprayed", true, desc = "Sends a message when a dragon has been ice sprayed.").withDependency { dragonAlerts }
     val arrowHits by BooleanSetting("Arrow Hits", false, desc = "Counts your bow hits on each dragon, the one you aim at, for its death message.").withDependency { dragonAlerts }
+    val partyArrowHits by BooleanSetting("Party Arrow Hits", false, desc = "Counts every party member's arrows into each dragon, sent when it dies.").withDependency { dragonAlerts }
 
     private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.")
 
@@ -83,6 +84,18 @@ object WitherDragons : Module(
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
+
+    private val stackDropDown by DropdownSetting("Arrow Stack Dropdown", desc = "Times a run at the next dragon so your arrows land together on its spawn.", label = "Arrow Stack")
+    private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your next dragon.").withDependency { stackDropDown }
+    private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and when to release in solo.").withDependency { stackDropDown && arrowStack }
+    private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Release a Last Breath first, then run with the bow.").withDependency { stackDropDown && arrowStack }
+    private val stackCircle by BooleanSetting("Aim Target", true, desc = "Where to aim for the most arrows in the dragon, ping and distance included.").withDependency { stackDropDown && arrowStack }
+    private val stackColor by ColorSetting("Target Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the aim target.").withDependency { stackDropDown && arrowStack && stackCircle }
+    private val stackHud by HUD("Arrow Stack Countdown", "Seconds to release and to start running, ping included.", true, 400, 300, 3f) { example ->
+        if (example) return@HUD textDim("§eRUN 0.65", 0, 0, Colors.WHITE)
+        if (!arrowStack) return@HUD 0 to 0
+        ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
+    }.withStateHash { EngineerHudCache.tickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }
 
     // spawn packets + server ticks: netty thread; deaths: client thread
     val spawnOrder: MutableList<WitherDragonsEnum> = CopyOnWriteArrayList()
@@ -110,7 +123,17 @@ object WitherDragons : Module(
         }
 
         on<EntityEvent.Add> {
-            if (DungeonUtils.getF7Phase() == M7Phases.P5 && entity.type == EntityTypes.ENDER_DRAGON) DragonCheck.dragonSpawn(this)
+            if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
+            if (entity.type == EntityTypes.ENDER_DRAGON) DragonCheck.dragonSpawn(this)
+            else if (partyArrowHits) DragonArrowHits.add(entity)
+        }
+
+        on<EntityEvent.Remove> {
+            if (partyArrowHits && DungeonUtils.getF7Phase() == M7Phases.P5) DragonArrowHits.remove(entity)
+        }
+
+        on<TickEvent.End> {
+            if (partyArrowHits && DungeonUtils.getF7Phase() == M7Phases.P5) DragonArrowHits.tick()
         }
 
         on<EntityEvent.SetData> {
@@ -130,12 +153,14 @@ object WitherDragons : Module(
             }
             currentTick++
             if (lastBreath) LastBreathRelease.tick(lastBreathDing, lastBreathBunch)
+            if (arrowStack) mc.execute { ArrowStack.tick(stackDing, stackSolo) }
         }
 
         on<RenderExtractEvent> {
             if (DungeonUtils.getF7Phase() == M7Phases.P5) {
                 drawDragons()
                 if (lastBreath && lastBreathBunch) LastBreathRelease.render(this, lastBreathColor)
+                if (arrowStack && stackCircle) ArrowStack.render(this, stackColor)
             }
         }
 
@@ -154,6 +179,7 @@ object WitherDragons : Module(
         on<LevelEvent.Load> {
             runOver = false
             DragonCheck.clear()
+            DragonArrowHits.clear()
             WitherDragonsEnum.reset()
         }
     }
