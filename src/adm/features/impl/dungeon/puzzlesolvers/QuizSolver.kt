@@ -95,7 +95,8 @@ object QuizSolver {
                 }
             }
         }
-        if (!nearQuiz()) return
+        // Not nearQuiz: chat can beat the room switch (question came in while still in the room before Quiz).
+        if (!DungeonUtils.inClear) return
         placeIfNeeded()
 
         val line = msg.trim()
@@ -121,7 +122,7 @@ object QuizSolver {
     private fun isRight(msg: String) = triviaAnswers?.any { msg.endsWith(it) } == true
 
     fun recolor(msg: String): Component? {
-        if (slotOf(msg.trim()) < 0 || !isRight(msg) || !nearQuiz()) return null
+        if (slotOf(msg.trim()) < 0 || !isRight(msg)) return null
         return Component.literal("§a$msg")
     }
 
