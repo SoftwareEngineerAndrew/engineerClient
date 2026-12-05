@@ -4,22 +4,23 @@ import com.devgineerclient.DevgineerClient
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.item.ItemStack
 
-// The me line is never deduplicated: an unchanged line is information too, and values stay exact.
-// The key map is mostly constant, so it goes only when it changed (and in keyframes).
+// Lines: `me` (pos, last pos, rotations, motion, collisions, input, item use, swing, health, food, xp, abilities, camera, keys),
+// `effects`, `inv` (changed slots), `cd`. `me` every tick, never deduped (unchanged = info), exact doubles/floats; key map only
+// on change + keyframes. Game thread from DungeonRecorder tick after Rec.tick++. Gated by "Client State" (enabled).
 object PlayerState {
 
     @Volatile var enabled = true
 
     private val slots = SlotTracker<ItemStack>(ItemStack::matches, ItemStack::copy)
-    // A new session starts the trackers over.
+    // New session resets trackers.
     private var forSession: Any? = null
     private var loggedFailure = false
-    // To tell a restarted cooldown from one counting down.
+    // % left per slot last tick: restarted vs counting-down cooldown.
     private val cdLeft = HashMap<Int, Float>()
     private var cdRestarts = 0
 
     fun install() {
-        // A keyframe is self-contained: a reader starting there needs nothing before it.
+        // Keyframe self-contained: full inv, effects, cd, key map.
         Rec.onKeyframe("player") { _ -> if (enabled && Rec.active) DevgineerClient.mc.player?.let { full(it) } }
     }
 
@@ -29,7 +30,7 @@ object PlayerState {
         val s = Rec.session
         if (s !== forSession) { forSession = s; slots.reset() }
         guard("me") { me(p) }
-        // Deduplicated on what does not count down by itself, so a running effect or cooldown is not a line every tick.
+        // Dedup key excludes self-decrementing values -> running effect/cooldown isn't a line per tick.
         guard("effects") { val (e, key) = effects(p); if (Rec.changed("pl.effects", key)) Rec.emit("effects", "\"d\":$e") }
         guard("inv") { inventory(p) }
         guard("cd") { val (c, key) = cooldowns(p); if (Rec.changed("pl.cd", key)) Rec.emit("cd", "\"s\":$c") }
@@ -62,7 +63,7 @@ object PlayerState {
             sb.append("{\"item\":").append(RichJson.itemNow(p.useItem)).append(",\"left\":").append(p.useItemRemainingTicks)
                 .append(",\"hand\":").append(RecorderFiles.q(p.usedItemHand.name)).append('}')
         } else sb.append("null")
-        // 26.3: the swing lives in a SwingState; swingTime is its ticks since the start (0, not -1).
+        // 26.3: swing in SwingState; swingTime = ticks since start (0, not -1).
         val swing = (p as com.devgineerclient.mixin.RecLivingEntityAccessor).`dc$recSwingState`() as com.devgineerclient.mixin.RecSwingStateAccessor
         sb.append(",\"swing\":").append(p.isSwinging)
         sb.append(",\"swingArm\":").append(RecorderFiles.q(p.currentSwing?.hand?.name))
@@ -103,7 +104,7 @@ object PlayerState {
         return sb.append('}').toString()
     }
 
-    // [[id, amplifier, duration (-1 infinite), ambient, visible, showIcon]]
+    // -> ([[id, amp, duration(-1 inf), ambient, visible, showIcon]], dedup key with end tick).
     private fun effects(p: LocalPlayer): Pair<String, String> {
         val sb = StringBuilder(128).append('[')
         val key = StringBuilder(128)
@@ -125,7 +126,7 @@ object PlayerState {
 
     private fun inventory(p: LocalPlayer) {
         val changed = slots.diff(stacks(p))
-        // The selected slot moving on its own is in `me`; here it goes along with slot changes.
+        // Selected slot alone is in `me`; here only alongside slot changes.
         if (changed.isEmpty()) return
         val sel = p.inventory.selectedSlot
         val inv = p.inventory
@@ -137,6 +138,7 @@ object PlayerState {
         Rec.emit("inv", sb.append(']').toString())
     }
 
+    // -> ([[slot, group, %left]], key without %).
     private fun cooldowns(p: LocalPlayer): Pair<String, String> {
         val cds = p.cooldowns
         val inv = p.inventory
@@ -172,7 +174,7 @@ object PlayerState {
         }
         guard("effects.full") { val (e, key) = effects(p); Rec.changed("pl.effects", key); Rec.emit("effects", "\"kf\":$kf,\"d\":$e") }
         guard("cd.full") { val (c, key) = cooldowns(p); Rec.changed("pl.cd", key); Rec.emit("cd", "\"kf\":$kf,\"s\":$c") }
-        // The key map goes out with this tick's me line (keyframes run just before it).
+        // Key map rides this tick's me line (keyframes run just before).
         Rec.changed("pl.keys", "")
     }
 
@@ -191,7 +193,7 @@ object PlayerState {
     private fun n(sb: StringBuilder, f: Float) = PacketJson.num(sb, f)
 }
 
-// Compared by contents, not identity: stacks change in place, and a fresh equal stack is no change.
+// Compare by contents (same=ItemStack.matches) vs a copy, not identity: stacks mutate in place; fresh equal stack = no change. Game thread.
 class SlotTracker<T : Any>(private val same: (T, T) -> Boolean, private val copy: (T) -> T) {
     private var copies = ArrayList<T?>()
 

@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import kotlin.math.abs
 
+// shared visibility for Chunk/Entity/Particle Culling: 36-bit visible tile mask <=1/frame from live blocks (Links), block-change invalidation, portal-frustum BFS (PortalRule)
 object DungeonCullEngine {
     private const val GAP_MS = 1000L
     private const val OPEN_MS = 10_000L
@@ -20,7 +21,7 @@ object DungeonCullEngine {
     private var brokenIn: ClientLevel? = null
     private var graphVersion = 1L
 
-    // Sodium, vanilla and Aeterna extract hooks can each ask in the same frame.
+    // Sodium, vanilla, Aeterna extract hooks may each ask same frame
     private var lastLevel: ClientLevel? = null
     private var lastBx = Int.MIN_VALUE
     private var lastBy = Int.MIN_VALUE
@@ -42,7 +43,7 @@ object DungeonCullEngine {
         CullState.clear()
     }
 
-    // Also covers a wall broken across a tile boundary (Stonk / Dungeonbreaker).
+    // doorway open/close + wall broken across tile boundary (Stonk/Dungeonbreaker)
     @JvmStatic
     fun onBlockChanged(x: Int, y: Int, z: Int, oldSolid: Boolean, newSolid: Boolean) {
         if (x !in -201..-9 || z !in -201..-9) return
@@ -98,6 +99,7 @@ object DungeonCullEngine {
         update(level, pos.x, pos.y, pos.z, camera.yRot(), camera.xRot(), fov, aspect)
     }
 
+    // true if chunk CullMask changed
     @JvmStatic
     fun update(
         level: ClientLevel?,
@@ -187,7 +189,7 @@ object DungeonCullEngine {
         return mask.count { cx, cz -> level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false) == null }
     }
 
-    // Render thread.
+    // render thread
     private class LinkCache(val level: ClientLevel) : Columns, DoorBlocks {
         private val link = arrayOfNulls<Link>(Links.COUNT)
         private val readAt = LongArray(Links.COUNT)

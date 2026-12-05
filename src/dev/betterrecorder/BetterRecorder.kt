@@ -33,7 +33,9 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.nio.file.Files
 import java.nio.file.Path
 
-// Records whole Hypixel dungeon runs losslessly for fidelity replay; FORMAT.md next to this file describes the output.
+// Lossless Hypixel dungeon runs for ADS fidelity replay; local only, default on. While ADR records: raw packets both ways (BrecWire, incl config +
+// pre-run world packets), per-client-tick changed non-wire state, profile snapshot. Via RecorderSession (writer thread, bounded queue, gap lines,
+// raw sidecar, crash recovery). Output format: FORMAT.md beside this file (+ FORMAT_NOTE).
 object BetterRecorder : Module(
     name = "Better Recorder",
     key = null,
@@ -44,6 +46,7 @@ object BetterRecorder : Module(
         DevgineerClient.safely("better recorder folder") { Files.createDirectories(dir); com.mojang.blaze3d.Blaze3D.openPath(dir) }
     }
 
+    // one-time default enable done (existing installs too)
     private var switchedOn by BooleanSetting("Switched On", false, desc = "").hide()
 
     fun enableByDefault() {
@@ -62,12 +65,12 @@ object BetterRecorder : Module(
     }
 
     private var session: Session? = null
-    // Stopped itself (disk nearly full): not started again.
+    // run whose session self-stopped (disk nearly full): not restarted
     private var stoppedRun: RunRecorder? = null
     private var clientTick = 0
     private val clicks = IntArray(3)
     private var keyBits = 0
-    // Hypixel sends these lines as you join SkyBlock.
+    // from chat "Profile ID: ..." / "You are playing on profile: ...", sent by Hypixel on SkyBlock join
     @Volatile private var profileId: String? = null
     @Volatile private var profileName: String? = null
 
@@ -124,7 +127,7 @@ object BetterRecorder : Module(
 
     private fun tickEnd() {
         BrecWire.on = enabled
-        // World packets are buffered on every server so a manual /brec start has the chunks and entities sent before it.
+        // world packets buffered on every server: manual /brec start gets earlier chunks/entities
         BrecWire.buffering = enabled
         if (!BrecWire.buffering) BrecWire.dropWorld()
         val manual = session?.let { it.run == null } == true
@@ -166,7 +169,7 @@ object BetterRecorder : Module(
             out.append('"').append(key).append("\":").append(value)
         }
         put("k", keyBits.toString())
-        // Presses are events, not state: written whenever there are any.
+        // presses are events not state: written whenever any
         if (clicks[0] or clicks[1] or clicks[2] != 0) {
             if (out.isNotEmpty()) out.append(',')
             out.append("\"c\":[").append(clicks[0]).append(',').append(clicks[1]).append(',').append(clicks[2]).append(']')
@@ -283,7 +286,7 @@ object BetterRecorder : Module(
         sb.append(",\"hp\":").append(p.health).append(",\"maxHp\":").append(p.maxHealth).append(",\"abs\":").append(p.absorptionAmount)
             .append(",\"food\":").append(p.foodData.foodLevel).append(",\"sat\":").append(p.foodData.saturationLevel)
             .append(",\"xp\":[").append(p.experienceLevel).append(',').append(p.experienceProgress).append(']')
-        // Slots 0-8 hotbar, 9-35 inventory, 36-39 armour, 40 offhand.
+        // slots 0-8 hotbar, 9-35 inv, 36-39 armour (feet->head), 40 offhand; all components
         sb.append(",\"inv\":[")
         val inv = p.inventory
         for (i in 0 until inv.containerSize) {

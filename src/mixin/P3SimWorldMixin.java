@@ -19,11 +19,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
-// Only while the sim's own server runs; every other flat world is untouched.
+// P3 Sim: void flat generator builds F7 arena into each new chunk (Arena.fill), only while SimServer.getServer() runs; other flat worlds untouched.
 @Mixin(FlatLevelSource.class)
 public class P3SimWorldMixin {
 
-    // 26.3 renamed fillFromNoise to buildTerrain (chunk first, plus the biome inputs).
+    // 26.3 renamed fillFromNoise -> buildTerrain (chunk first, + biome inputs).
     @Inject(method = "buildTerrain", at = @At("HEAD"))
     private void ec$arena(ChunkAccess chunk, Blender blender, RandomState random, StructureManager structures, BiomeManager biomes,
                           WorldGenRegion region, Set<Holder<Biome>> possibleBiomes, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {

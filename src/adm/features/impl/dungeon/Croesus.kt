@@ -126,7 +126,7 @@ object Croesus : Module(
         val rewardLines = Array(rewards.size) { "  §7${rewards[it].name}: §a${"%,.0f".format(rewards[it].price)}" }
     }
 
-    // Read once per stack, not every frame.
+    // Parsed once per stack, not per frame.
     private class RunHead(val claimed: Boolean, val keyUsed: Boolean, val stateColor: Int, val kismetUsed: Boolean)
     private val NOT_A_RUN = RunHead(false, false, 0, false)
 
@@ -250,7 +250,7 @@ object Croesus : Module(
         }
 
         onReceive<ClientboundPlayerInfoUpdatePacket> {
-            // Unknown: the tab list can come before the location on joining.
+            // Unknown: tab list can precede location on join.
             val area = LocationUtils.currentArea
             if (area !== Island.Dungeon && area !== Island.DungeonHub && area !== Island.Unknown && area !== Island.SinglePlayer) return@onReceive
             val actions = actions()
@@ -269,7 +269,7 @@ object Croesus : Module(
                 countedThisRun = true
                 setChestCount(openedChests + 1)
             } else if (message == WIPE_LINE && countedThisRun) {
-                // A wiped run gives no chest.
+                // Wiped run -> no chest.
                 countedThisRun = false
                 setChestCount(openedChests - 1)
             }
@@ -444,7 +444,7 @@ object Croesus : Module(
         TextColor.DARK_PURPLE.value to "EPIC", TextColor.GOLD.value to "LEGENDARY", TextColor.LIGHT_PURPLE.value to "MYTHIC",
     )
 
-    // A pet's tier is only in the colour of its name.
+    // Pet tier only in name colour.
     private fun petTier(line: Component): String? {
         var color: Int? = null
         line.visit(FormattedText.StyledContentConsumer<Unit> { style, piece ->

@@ -27,9 +27,10 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.ConcurrentLinkedQueue
 
-// The first cycle is timed from the pylons opening, later ones from the crystals' return (40 ticks after a hit).
-// Since the Oct 2026 boss update the main server runs the Alpha fight: pylons open at s0 + 79-83, beacon at 118-122,
-// kill to Storm 61-64. The placer is a guess: the picker nearest the pylon.
+// F7/M7 P1 crystal placement per cycle, server ticks. Cycle 1 from pylons opening, later from crystals' return (40t after hit).
+// Per line: pylon times, placer (guess: nearest picker), 10t laser check charged/fired, how early both needed for earliest
+// possible check (beacon, or prev hit +70). Since Oct 2026 boss update main = Alpha fight: pylons s0+79-83, beacon 118-122,
+// kill->Storm 61-64. Logic in CrystalCycles. Read via ConnectionTapMixin before other mods; ticks = own count of top-level pings (as Odin).
 object MaxorCrystals : Module(
     name = "Maxor Crystals",
     key = null,
@@ -56,12 +57,12 @@ object MaxorCrystals : Module(
     private val PICKED = Regex("""^(\w+) picked up an Energy Crystal!$""")
     private val CONTROL_CODES = Regex("§.")
 
-    /** Pylons' centres; a placed crystal sits on one at y 224.4, fresh ones on the top platforms at 238.4. */
+    // Placed crystal on pylon at y224.4; fresh ones on top platforms y238.4.
     private val PYLONS = mapOf(Side.W to doubleArrayOf(52.5, 224.0, 41.5), Side.E to doubleArrayOf(94.5, 224.0, 41.5))
     private val SLOT = BlockPos(73, 221, 73)
     private val SLOT_TOP = BlockPos(73, 222, 73)
 
-    /** Maxor's synced health is 1 while he cannot be hurt and 1000 while a laser stun lets him be. */
+    // Maxor synced health: 1 invulnerable, 1000 during laser stun.
     private const val HEALTH_INDEX = 9
     private const val DAMAGEABLE = 500f
 
@@ -71,7 +72,7 @@ object MaxorCrystals : Module(
     private val withers = HashSet<Int>()
     private val health = HashMap<Int, Float>()
 
-    // Placements waiting a few ticks for the placer to be where the client can see him (main thread).
+    // Main thread; waits a few ticks so placer is visible client-side.
     private data class Pending(val cycle: Int, val side: Side, val tick: Int, val pickers: List<String>)
     private val pending = ConcurrentLinkedQueue<Pending>()
     private val placers = HashMap<Pair<Int, Side>, String>()
@@ -88,7 +89,7 @@ object MaxorCrystals : Module(
         }
     }
 
-    // Never modifies anything.
+    // ConnectionTapMixin, network thread; read-only.
     fun tap(packet: Packet<*>) {
         if (!enabled) return
         DevgineerClient.safely("maxor crystals tap") { collect(packet, inBundle = false) }
@@ -97,12 +98,12 @@ object MaxorCrystals : Module(
     private fun collect(p: Packet<*>, inBundle: Boolean) {
         when (p) {
             is ClientboundBundlePacket -> p.subPackets().forEach { collect(it, inBundle = true) }
-            // Server ticks as Odin counts them: top-level pings only (the anticheat's bundled pairs are not ticks).
+            // Ticks as Odin counts: top-level pings only (anticheat's bundled pairs aren't ticks).
             is ClientboundPingPacket -> if (p.id != 0 && !inBundle) ticks++
             is ClientboundLoginPacket, is ClientboundRespawnPacket -> { model?.end(null); model = null; withers.clear(); health.clear() }
             is ClientboundSystemChatPacket -> if (!p.overlay) p.content.string.let { chat(if (it.indexOf('§') < 0) it else it.replace(CONTROL_CODES, "")) }
             is ClientboundAddEntityPacket -> {
-                // Not a Witherborn wither (full Storm armor): it is never Maxor.
+                // Witherborn wither (full Storm armor) is never Maxor.
                 if (p.type == EntityTypes.WITHER && !Witherborn.onSpawn(p.id, p.x, p.y, p.z)) withers += p.id
                 val m = model ?: return
                 if (p.type != EntityTypes.END_CRYSTAL) return
@@ -154,7 +155,7 @@ object MaxorCrystals : Module(
     private fun onCycle(r: CrystalCycles.Report) {
         DevgineerClient.mc.execute {
             DevgineerClient.safely("maxor crystals report") {
-                // Placers whose few ticks have not passed yet (a report at the very end): guess now.
+                // Pending placers at report time: guess now.
                 for ((side, _) in r.placedAt) if ((r.cycle to side) !in placers) nearest(side, emptyList())?.let { placers[r.cycle to side] = it }
                 say(r)
             }
@@ -184,8 +185,7 @@ object MaxorCrystals : Module(
         fun check(v: Int) = if (firstCycle) (if (v == 0) "the beacon" else "beacon+$v") else "+$v"
         val ready = r.readyFor?.let { "§7 → ready for §f${check(it)}" } ?: ""
         val hit = r.hitAt?.let { " §7· hit §f${check(it)}" } ?: if (r.readyFor != null) " §7· §cno hit" else ""
-        // Since Hypixel's boss update (Oct 2026) the main server runs the Alpha fight: no 10 s laser
-        // cooldown (hit 1 to hit 2 can be as quick as ~79 ticks), so +70 is always the target.
+        // Since Oct 2026 boss update (Alpha fight): no 10s laser cooldown (hit1->hit2 as quick as ~79t) -> +70 always target.
         val target = r.best?.let { b -> " §8(" + (if (firstCycle) "the beacon" else "+70") + ": both by +$b)" } ?: ""
         val line = "§dCrystals ${r.cycle} §8$from§7: $coloured$missing$picks$ready$hit$target"
         if (chatReport) DevgineerClient.msg(line)
@@ -209,7 +209,7 @@ object MaxorCrystals : Module(
         }
     }
 
-    // Main thread only.
+    // Nearest picker (else any player) to pylon, client view. Main thread.
     private fun nearest(side: Side, pickers: List<String>): String? {
         val c = PYLONS.getValue(side)
         val players = DevgineerClient.mc.level?.players() ?: return null

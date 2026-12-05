@@ -183,7 +183,7 @@ object PlayerDisplay : Module(
     private const val VITALITY = "♨"
     private const val SPEED = "✦"
 
-    // Each HUD keeps its last line and size; they are rebuilt only when a number or a setting it shows changes.
+    // Each HUD caches last line+size; rebuilt only when a shown number/setting changes.
     private class Readout {
         private var a = 0
         private var b = 0
@@ -232,7 +232,7 @@ object PlayerDisplay : Module(
         }
     }
 
-    // The bar's own coloured text; measured again only when the bar hands over a new string.
+    // Bar's coloured text; remeasured only on new string.
     private class BarText {
         private var text: String? = null
         private var size = 0 to 0

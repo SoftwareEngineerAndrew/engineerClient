@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Every mutator calls ensureMapOwnership() before changing the patch map (checked against 26.3 bytecode).
+// monotonic version counter on mutation. 26.3 bytecode: every mutator (set, remove, applyPatch, restorePatch, clearPatch, setAll) calls ensureMapOwnership() first
 @Mixin(PatchedDataComponentMap.class)
 abstract class PatchedDataComponentMapMixin implements ComponentVersionHolder {
    @Shadow

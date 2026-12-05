@@ -11,19 +11,23 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-// Catalogues never change once published; one that can't be fetched is skipped and the run uploads without it.
+// Site template catalogues (see Templates): <section>-<version>.json.xz at site /adr/cat/, built by site tools/catalogue.mjs from its own runs; immutable once published. Consts below = versions this build emits (viewer has all). Fetched once into dir; unfetchable/broken -> skipped, run uploads without it.
 class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Skulls? = null, val dict: Dict? = null) {
 
+    // blocks-N.json.xz: {pieces:[Templates piece key], next:[[pieceIdx] most-likely-first], ends:[{boxes,min,near,rule,cells}]} (Templates.ends)
     class Blocks(val version: Int, val pieces: List<String>, val next: List<IntArray>, val ends: List<Templates.End>) {
         val id = HashMap<String, Int>(pieces.size * 2).apply { pieces.forEachIndexed { i, k -> putIfAbsent(k, i) } }
     }
 
+    // values-N.json.xz: {fields:{field:[value|null]}} (gear, head skins, names, poses, types); lookup by canon().
     class Values(val version: Int, val fields: Map<String, Map<String, Int>>, val lists: Map<String, List<com.google.gson.JsonElement>> = emptyMap())
 
+    // skulls-N.json.xz: {tex:[skin], spots:[[space,a,y,b,texIdx]]}; key = skullKey() in Templates.Frame coords.
     class Skulls(val version: Int, val id: Map<String, Int>)
 
-    // Uploads are packed after this shared text; [packed] is the part of the xz stream an upload leaves out.
+    // Shared dictionary text (site's own runs, no player data); uploads are packed after it to back-reference it (UploadPacker). packed = its LZMA2 prefix, omitted from uploads; site+viewer have it.
     class Dict(val version: Int, val text: ByteArray, val packed: ByteArray) {
+        // Whether this build packs text to exactly packed; set once by UploadPacker.
         @Volatile var usable: Boolean? = null
     }
 
@@ -37,7 +41,7 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
         private val log = LoggerFactory.getLogger("engineerclient")
         private var cached: SoftReference<Catalogue>? = null
 
-        // Soft-cached: an upload after a run would otherwise read it all again.
+        // SoftReference: post-run upload would otherwise reread all.
         @Synchronized fun load(dir: Path, fetch: (String) -> ByteArray?): Catalogue {
             cached?.get()?.let { if (it.blocks != null && it.values != null && it.skulls != null && it.dict != null) return it }
             val blocks = section(dir, "blocks-$BLOCKS.json.xz", fetch) { readBlocks(it, BLOCKS) }
@@ -45,6 +49,7 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
             val skulls = section(dir, "skulls-$SKULLS.json.xz", fetch) { readSkulls(it, SKULLS) }
             val dict = section(dir, "dict-$DICT.bin", fetch, raw = true) { readDict(it, DICT) }
             val current = setOf("blocks-$BLOCKS.json.xz", "values-$VALUES.json.xz", "skulls-$SKULLS.json.xz", "dict-$DICT.bin")
+            // Delete versions this build no longer emits.
             runCatching { Files.list(dir).use { l -> l.filter { it.fileName.toString().let { n -> (n.endsWith(".json.xz") || n.endsWith(".bin")) && n !in current } }.toList() }.forEach(Files::deleteIfExists) }
             return Catalogue(blocks, values, skulls, dict).also { cached = SoftReference(it) }
         }
@@ -61,7 +66,7 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
                 }
                 return Files.newInputStream(file).use { read(if (raw) it.buffered() else XZInputStream(it.buffered(), 32768)) }
             } catch (e: Exception) {
-                // a broken file is fetched again next time
+                // deleted -> refetched next time
                 log.warn("[ec] adr: catalogue $name couldn't be had, uploading without it: $e")
                 runCatching { Files.deleteIfExists(file) }
                 return null
@@ -94,20 +99,21 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
             val lists = HashMap<String, List<com.google.gson.JsonElement>>()
             for ((f, list) in o.getAsJsonObject("fields").entrySet()) {
                 val m = HashMap<String, Int>()
-                list.asJsonArray.forEachIndexed { i, v -> if (!v.isJsonNull) m.putIfAbsent(canon(v), i) } // null: a removed entry
+                list.asJsonArray.forEachIndexed { i, v -> if (!v.isJsonNull) m.putIfAbsent(canon(v), i) } // null = removed entry
                 fields[f] = m; lists[f] = list.asJsonArray.toList()
             }
             if (fields.isEmpty()) throw IllegalStateException("no fields")
             return Values(version, fields, lists)
         }
 
+        // dict-N.bin: "ADRD", int32 BE text len, then LZMA2 chunks (no end marker).
         fun readDict(input: InputStream, version: Int): Dict {
             val all = Capped(input, MAX_BYTES.toLong()).readAllBytes()
             if (all.size < 9 || String(all, 0, 4, Charsets.US_ASCII) != "ADRD") throw IllegalStateException("not a dictionary")
             val len = java.nio.ByteBuffer.wrap(all, 4, 4).int
             if (len !in 1..DICT_TEXT) throw IllegalStateException("dictionary of $len")
             val packed = all.copyOfRange(8, all.size)
-            // the trailing 0 ends the LZMA2 stream
+            // + 0 byte = LZMA2 end marker
             val text = org.tukaani.xz.LZMA2InputStream(java.io.ByteArrayInputStream(packed + 0.toByte()), DICT_WINDOW).use { Capped(it, len.toLong() + 1).readAllBytes() }
             if (text.size != len) throw IllegalStateException("dictionary text ${text.size} of $len")
             return Dict(version, text, packed)
@@ -128,7 +134,7 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
         }
         fun skullKey(space: String, a: Int, y: Int, b: Int, tex: String) = "$space|$a,$y,$b|$tex"
 
-        // -10.0 and -10 must match, as the viewer has them.
+        // Canonical text so -10.0 == -10, as viewer does.
         fun canon(e: com.google.gson.JsonElement): String = when {
             e is com.google.gson.JsonArray -> e.joinToString(",", "[", "]") { canon(it) }
             e is com.google.gson.JsonPrimitive && e.isNumber -> runCatching { java.math.BigDecimal(e.asString).stripTrailingZeros().toPlainString() }.getOrDefault(e.asString).let { if (it == "-0") "0" else it }

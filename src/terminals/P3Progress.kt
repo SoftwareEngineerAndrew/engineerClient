@@ -56,7 +56,7 @@ object P3Progress {
     private var lastLine: String? = null
     private var lastTask: Task? = null
 
-    // For the same line's later chat events (ModifyChat).
+    // For same line's later chat events (ModifyChat).
     fun taskOf(s: String): Task? = lastTask?.takeIf { lastLine == s }
 
     fun line(s: String, task: Task?) {
@@ -74,7 +74,7 @@ object P3Progress {
                 val t = task ?: return
                 lastLine = s; lastTask = t
                 if (!running) start()
-                // A count going back is the next section's: its gate line was missed.
+                // Count went back = next section (gate line missed).
                 if (t.done < count) end()
                 count = t.done
                 Done(t).postAndCatch()
@@ -95,7 +95,7 @@ object P3Progress {
         SectionEnd(ended).postAndCatch()
     }
 
-    // The P3 Sim starting at section n, without the lines before it.
+    // P3 Sim start at section n without prior lines.
     fun simStart(n: Int) {
         running = n in 1..4
         section = n.coerceIn(1, 5); gate = false; last = false; count = 0

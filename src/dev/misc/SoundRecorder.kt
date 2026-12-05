@@ -73,7 +73,7 @@ object SoundRecorder : Module(
         dirty = true
     }
 
-    // The game's linear falloff: none for sounds at you, else 1 at the sound down to 0 at its range.
+    // Vanilla linear falloff: relative/no-attenuation = 1, else 1 at source -> 0 at range.
     private fun falloff(inst: SoundInstance, volume: Float): Float {
         if (inst.isRelative || inst.attenuation == SoundInstance.Attenuation.NONE) return 1f
         val range = inst.sound?.getAttenuationDistance(volume) ?: return 1f
@@ -86,7 +86,7 @@ object SoundRecorder : Module(
         return (1f - distance / range).coerceIn(0f, 1f)
     }
 
-    // The gain 90% of plays stay under: how loud the sound is when it's near you.
+    // p90 gain = loudness when near.
     private fun loudest(gains: IntArray, plays: Int): Double {
         var seen = 0
         val stop = (plays * 0.9).toInt()

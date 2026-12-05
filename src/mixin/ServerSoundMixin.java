@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Each handler first runs on the network thread only to hand itself to the game thread.
+// handlers first run on network thread only to re-dispatch to game thread
 @Mixin(ClientPacketListener.class)
 public abstract class ServerSoundMixin {
     @Inject(method = {"handleSoundEvent", "handleSoundEntityEvent"}, at = @At("HEAD"))

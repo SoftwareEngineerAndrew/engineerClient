@@ -2,17 +2,16 @@ package com.engineerclient.adr
 
 import com.google.gson.JsonArray
 
-// Mirrors the site's public/adr/tpl.js line for line: a change here is a change there.
+// Run-invariant content sent as catalogue indices (Catalogue); site builds catalogues (tools/catalogue.mjs), viewer restores. MUST mirror site public/adr/tpl.js line for line.
 object Templates {
 
-    // Frames: the boss arena keeps world coords; a room (only one of its kind in the run) is turned to face SOUTH,
-    // keyed by its library name without rotation; doorways and the rest have no frame.
+    // Frames: boss -> "boss", world coords; room present once in run (dupes would share a frame) -> rotated to face SOUTH, states rotated too, space = library key minus rotation ("Name"|"Name|core"); doorways etc: no frame.
     private val ROT = listOf("SOUTH", "WEST", "NORTH", "EAST")
     private val DIR = listOf("north", "east", "south", "west")
     private fun inGrid(x: Int, z: Int) = x >= -200 && x < -8 && z >= -200 && z < -8
     private fun gap(x: Int, z: Int) = (x + 200) % 32 == 31 || (z + 200) % 32 == 31
 
-    // [q] quarter turns anticlockwise from above (north -> west).
+    // q quarter turns CCW seen from above (north -> west).
     fun turn(s: String, q0: Int): String {
         val q = ((q0 % 4) + 4) % 4
         if (q == 0 || !s.contains('[')) return s
@@ -35,6 +34,7 @@ object Templates {
 
     class Framed(val space: String, val a: Int, val y: Int, val b: Int, val state: String)
 
+    // From run's roomsAll list.
     class Frame(rooms: JsonArray?) {
         private class Room(val space: String, val q: Int, val x0: Int, val z0: Int, val w: Int, val d: Int)
         private val byTile = HashMap<Long, Room>()
@@ -87,8 +87,7 @@ object Templates {
 
     class Piece(val t: Int, val key: String, val idx: IntArray) { var id = -1 }
 
-    // Pieces: per tick, changes that touch (26 neighbours) in one frame. Key: each "da,dy,db" from the change before
-    // (the first from 0,0,0), then "=state" where it differs from the one before ("minecraft:" left off).
+    // Input = upload order (tick, then y,z,x; same block+tick in arrival order). Piece = one tick's 26-connected changes in one frame. Key = space+"\n"+changes sorted a,y,b: "da,dy,db" from previous (first from 0,0,0) + "=state" when it differs from previous (no "minecraft:"); space-separated.
     fun pieces(changes: List<Change>, frame: Frame): List<Piece> {
         val fr = changes.map { frame.fwd(it.x, it.y, it.z, it.state) }
         val out = ArrayList<Piece>()
@@ -151,6 +150,7 @@ object Templates {
         return cells.map { (p, s) -> val (w, st) = frame.inv(space, p[0], p[1], p[2], s) ?: return null; Change(t, w[0], w[1], w[2], st) }
     }
 
+    // Pieces touching any same framed cell = one device, tick order; catalogue `next` predicts the following piece.
     fun streams(pieces: List<Piece>): List<List<Int>> {
         val par = IntArray(pieces.size) { it }
         fun find(i0: Int): Int { var i = i0; while (par[i] != i) { par[i] = par[par[i]]; i = par[i] }; return i }
@@ -171,8 +171,7 @@ object Templates {
 
     class End(val boxes: List<IntArray>, val min: Int, val near: Int, val all: Boolean, val cells: List<IntArray>)
 
-    // Floors that drop at once (end of P1, Goldor's at end of P3): all their cells go at the tick most of them did,
-    // since some go a tick or two off and some are never recorded going.
+    // Boss floors dropping at once (P1-end platforms, Goldor floor at P3 end). Drop tick = tick w/ most AIR in boxes (needs >= min). AIR changes to cells within near t removed; then all cells -> AIR at drop tick (appended) if all || most went, else none. Real drops land ±1-2t or go unrecorded.
     fun ends(changes: List<Change>, ends: List<End>): List<Change> {
         var out = changes
         for (e in ends) {

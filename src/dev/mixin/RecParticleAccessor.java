@@ -4,6 +4,7 @@ import net.minecraft.client.particle.Particle;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
+// Recorder: protected spawn pos/velocity/lifetime, read once when particle added to engine
 @Mixin(Particle.class)
 public interface RecParticleAccessor {
 

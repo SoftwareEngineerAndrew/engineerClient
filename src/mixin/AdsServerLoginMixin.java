@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-// The ADS proxy already checked the account with Mojang and forwards who they are, so the login
-// skips the game's own check, as behind a Velocity proxy.
+// ADS proxy already Mojang-verified joiners and forwards identity (AdsServer reads it) -> skip encryption request, like Velocity
 @Mixin(ServerLoginPacketListenerImpl.class)
 public class AdsServerLoginMixin {
     @Redirect(method = "handleHello", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;usesAuthentication()Z"))

@@ -1,6 +1,7 @@
 package com.engineerclient.p3sim
 
-// A freeze is a tick gap of at least FREEZE_MS; its burst is the ticks after closer than BURST_MS (normal 50 ms, 2x catch-up 25 ms).
+// Server tick timing evidence for lag layer freeze-then-burst (`/ads dev lag`). Pure: record() takes time (tests inject).
+// Freeze = tick gap >= FREEZE_MS; burst = following ticks closer than BURST_MS (normal 50 ms, 2x catch-up 25 ms) within BURST_WINDOW_MS of freeze end.
 class LagStats(private val keep: Int = 100_000) {
     private val times = ArrayList<Long>()
 
@@ -12,7 +13,7 @@ class LagStats(private val keep: Int = 100_000) {
 
     class Freeze(
         val gapMs: Double, val missedTicks: Double, val burstTicks: Int,
-        // Each burst tick `d` ms after the one before counts `1 - d / 50`.
+        // ticks beyond normal pace: each burst tick `d` ms after previous counts `1 - d / 50`
         val recoveredTicks: Double,
     )
 

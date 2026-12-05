@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+// Dungeon Recorder: break stages as client draws them, own + others' (server block_destruction and own mining both land here).
 @Mixin(value = ClientLevel.class, priority = 1)
 public class DestroyProgressTapMixin {
 

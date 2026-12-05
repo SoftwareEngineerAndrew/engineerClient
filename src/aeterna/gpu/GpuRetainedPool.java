@@ -14,7 +14,7 @@ import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
-// Retired buffers close only after their fence, so an in-flight Vulkan frame never sees one freed.
+// GpuBuffer allocator; retired buffers close only after their GPU fence -> no in-flight Vulkan frame sees one freed/overwritten.
 public final class GpuRetainedPool {
    private static final int BUFFER_ALIGNMENT = 4096;
    private static final List<PendingRetire> PENDING_RETIRE = new ArrayList<>();
@@ -102,6 +102,7 @@ public final class GpuRetainedPool {
       io.github.aeterna.Diagnostics.notePendingRetire(PENDING_RETIRE.size());
    }
 
+   // Once/frame, non-blocking.
    public static void pollRetired() {
       if (PENDING_RETIRE.isEmpty()) {
          return;
@@ -127,6 +128,7 @@ public final class GpuRetainedPool {
       }
    }
 
+   // World exit/close: force-complete everything incl. staging.
    public static void closeAll() {
       for (int i = 0, n = PENDING_RETIRE.size(); i < n; i++) {
          PendingRetire pending = PENDING_RETIRE.get(i);
@@ -150,6 +152,7 @@ public final class GpuRetainedPool {
       return Math.max(BUFFER_ALIGNMENT, ((bytes + BUFFER_ALIGNMENT - 1) / BUFFER_ALIGNMENT) * BUFFER_ALIGNMENT);
    }
 
+   // Pure; unit-testable w/o Vulkan device.
    static int drainCompleted(List<PendingRetireEntry> queue, LongSupplier waitZeroNs, java.util.function.Consumer<Object> closer) {
       int closed = 0;
       Iterator<PendingRetireEntry> it = queue.iterator();

@@ -39,7 +39,7 @@ object MageBeam : Module(
     private const val LINES = 32
     private const val MERGE_TICKS = 5
 
-    // Network thread fills the queue and marks where each server tick ends; the game thread drains it.
+    // network thread fills queue + marks server-tick ends; game thread drains
     private val queued = arrayOfNulls<ClientboundLevelParticlesPacket>(QUEUE)
     @Volatile private var queueHead = 0
     @Volatile private var queueTail = 0
@@ -98,7 +98,7 @@ object MageBeam : Module(
             for (i in 0 until lines) drawLine(linePoints[i]!!, from, to, true, width)
         }
 
-        // no pings coming: drain once a tick so cancelled particles still turn into lines
+        // no pings: drain 1/tick so cancelled particles still become lines
         on<TickEvent.End> {
             if (++sincePing < 3 || markTail != markHead) return@on
             tick++
@@ -190,7 +190,7 @@ object MageBeam : Module(
         return sqrt(dx * dx + dy * dy + dz * dz)
     }
 
-    // b lies on the segment a..c when going through it adds no length.
+    // b on segment a..c iff detour adds no length
     private fun between(a: Int, b: Int, c: Int, slack: Double): Boolean =
         dist(a, b) + dist(b, c) <= dist(a, c) + slack
 
@@ -205,7 +205,7 @@ object MageBeam : Module(
         return false
     }
 
-    // Beams can come interleaved, so look for a free pair behind this point at any stride up to MAX_STRIDE.
+    // beams interleave -> search free pair behind at any stride <= MAX_STRIDE
     private fun openRun(k: Int) {
         if (runs == RUN_SLOTS) return
         for (s in 1..MAX_STRIDE) {

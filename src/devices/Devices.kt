@@ -14,6 +14,7 @@ import com.adm.utils.Colors
 import com.adm.utils.createSoundSettings
 import com.adm.utils.render.BoxStyle
 
+// Settings only; logic in DevSimonSays, SimonSaysPractice, DevArrowAlign, DevArrows.
 object Devices : Module(
     name = "Devices",
     key = null,

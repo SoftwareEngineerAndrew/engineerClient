@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Your own hits and the server's for teammates both play here.
+// Sounds > Mute Block Hit Sounds: own hits and server-sent teammate hits both play here
 @Mixin(ClientLevel.class)
 public class BlockHitSoundMixin {
     @Inject(method = "playBreakingSound", at = @At("HEAD"), cancellable = true)

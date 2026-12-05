@@ -25,12 +25,13 @@ object MapScan {
     private const val SIDE = 128
     private const val BLANK: Byte = 0
     private const val ENTRANCE: Byte = 30
-    // In marker units (half a map pixel): more than a walk between map updates, under half a room.
+    // marker units (½ map px): > walk between map updates, < ½ room
     private const val MATCH_RANGE = 24
 
     @Volatile
     private var located = false
 
+    // last map pixels; used to draw Hypixel's own checkmarks
     @Volatile
     var pixels: ByteArray? = null
         private set
@@ -38,7 +39,7 @@ object MapScan {
     init {
         on<LevelEvent.Load> { located = false; pixels = null }
 
-        // Read on the client thread so the map and the rooms are never seen half updated.
+        // handled on client thread -> map+rooms never seen half-updated
         onReceive<ClientboundMapItemDataPacket> {
             if (!DungeonUtils.inClear || mapId().id and 1000 != 0) return@onReceive
             val marks = decorations().orElse(null)
@@ -67,7 +68,7 @@ object MapScan {
             var end = i
             while (end < pixels.size && pixels[end] == ENTRANCE) end++
             val run = end - i
-            // any start inside the run counts, so a long run is read from the start that leaves 18 (or 16) after it
+            // any start in run counts -> long run read from start leaving 18 (or 16) after it
             val size = if (run >= 18) 18 else if (run >= 16) 16 else 0
             if (size != 0) {
                 val start = end - size
@@ -86,7 +87,7 @@ object MapScan {
 
     private fun placeTeammates(marks: List<MapDecoration>) {
         val frame = MapDecorationTypes.FRAME.value()
-        // Markers come in teammate order, so a count that doesn't match would put names on the wrong heads.
+        // markers arrive in teammate order; count mismatch -> names on wrong heads, so fall back to nearest
         if (marks.count { it.type.value() != frame } != DungeonUtils.dungeonTeammatesNoSelf.count { !it.isDead }) return placeNearest(marks, frame)
         val mates = DungeonUtils.dungeonTeammatesNoSelf.iterator()
         for (mark in marks) {
@@ -101,7 +102,7 @@ object MapScan {
         }
     }
 
-    /** Each living teammate takes the marker nearest where theirs last was, closest pairs first; one with none near stays put. */
+    // each living mate takes marker nearest its last, closest pairs first; none near -> stays
     private fun placeNearest(marks: List<MapDecoration>, frame: MapDecorationType) {
         val free = marks.filterTo(ArrayList()) { it.type.value() != frame }
         val mates = DungeonUtils.dungeonTeammatesNoSelf.filterTo(ArrayList()) { !it.isDead }
@@ -184,7 +185,7 @@ object MapScan {
         }
     }
 
-    /** Queues [next] when it's the same type as [at] and the gap after tile ([gapCol], [gapRow]) is filled in. */
+    // queue next if same type as at and gap after tile (gapCol,gapRow) is filled
     private fun join(
         pixels: ByteArray, types: Array<RoomType?>, seen: BooleanArray, group: IntArray, size: Int,
         type: RoomType, at: Int, next: Int, gapCol: Int, gapRow: Int, across: Boolean,
@@ -249,7 +250,7 @@ object MapScan {
         }
     }
 
-    // Between two rooms the map shows, the map is right about doors.
+    // between two map-shown rooms, map is authoritative on doors
     private fun dropMissingDoors(pixels: ByteArray, types: Array<RoomType?>) {
         val gap = DungeonScan.roomGap
         val half = DungeonScan.roomSize / 2

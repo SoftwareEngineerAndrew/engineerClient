@@ -42,12 +42,13 @@ object Mimic : Module(
     private const val BAT_LINE = "A Bat has been slain. +1 Bonus Score"
 
     private val chests = HashMap<BlockPos, AABB>()
-    // Boxed on arrival, before the room's chest spots can confirm them.
+    // boxed on BE arrival, before room chest spots can confirm secret
     private val unconfirmed = HashSet<BlockPos>()
     private class RoomSpots(val tiles: Int, val rotation: RoomRotation?, val clay: BlockPos?, val spots: List<BlockPos>)
     private val roomSpots: MutableMap<DungeonRoom, RoomSpots> = IdentityHashMap()
-    // A trapped chest arriving here later comes through the block entity hook.
+    // spots already scanned while loaded; later trapped chest here comes via BE hook
     private val checked = HashSet<BlockPos>()
+    // all rooms' spots scanned -> only BE-hook arrivals left to confirm
     private var settled = false
     private var ticks = 0
     private var batX = 0.0
@@ -92,18 +93,18 @@ object Mimic : Module(
         }
     }
 
-    // Secret bats squeak at a tenth of the usual volume.
+    // secret bats squeak at 0.1x usual volume
     fun isSecretBat(p: ClientboundSoundPacket): Boolean {
         if (p.volume != 0.1f) return false
         val sound = p.sound.value()
         return sound == SoundEvents.BAT_HURT || sound == SoundEvents.BAT_DEATH
     }
 
-    // This client's own "Bat Killed!" echo: the bat it calls is already credited from the line.
+    // own "Bat Killed!" echo: its bat already credited from the line
     fun ownBatCall(name: String): Boolean =
         enabled && System.currentTimeMillis() - batLineAt < 5000 && name == mc.player?.gameProfile?.name
 
-    // The line doesn't name the killer, so it goes to whoever stood closest to the last bat that died.
+    // line omits killer -> credit player nearest last dead bat
     private fun batKiller(): String? {
         if (System.currentTimeMillis() - batAt > 3000) return null
         val me = mc.player ?: return null
@@ -189,7 +190,7 @@ object Mimic : Module(
         }
     }
 
-    // An empty spot list only means "no secret chests" once the room and its rotation are known.
+    // empty spot list = no secret chests only once room+rotation known
     private fun identified(room: DungeonRoom): Boolean =
         room.data != null && room.rotation != null && (room.shape != RoomShape.OneByOne || room.clayPos != null || room.data?.name == "Fairy")
 

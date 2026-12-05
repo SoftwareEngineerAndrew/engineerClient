@@ -36,7 +36,7 @@ class PortalRuleTest {
         val solver = PortalRule.Solver()
         val cx = DungeonFrame.tileCentre(1).toDouble()
         val cz = DungeonFrame.tileCentre(1).toDouble()
-        // Looking south-east from (1,1) covers both (2,1)->(3,1) and (1,2)->(1,3)
+        // looking SE from (1,1) covers (2,1)->(3,1) and (1,2)->(1,3)
         val mask = solver.relevantAt(
             cx, 70.6, cz,
             yawDeg = -45f, pitchDeg = 0f, fovDeg = 110f, aspect = 16f / 9f,

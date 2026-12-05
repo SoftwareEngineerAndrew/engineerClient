@@ -143,7 +143,7 @@ object TerminalSection : Module(
     val hitboxesOn get() = enabled && hitboxes
     val stackAlertOn get() = enabled && stackAlert
 
-    // After [Terminals.install]: P3Terminals/TerminalUtils must exist first.
+    // Called once from EngineerClient after Terminals.install (P3Terminals/TerminalUtils must exist).
     fun install() {
         TermTimes.install()
         TermStatus.install()

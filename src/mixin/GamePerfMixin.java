@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// All optional: a phase that doesn't match just isn't shown.
+// Performance > Record Performance: game-thread frame phases (packets, tasks, ticks; renderFrame waits: image, extract, render, submit, present, fps limiter). nanoTime when monitor on, else field read. All optional: unmatched phase just not shown
 @Mixin(Minecraft.class)
 public class GamePerfMixin {
     @Inject(method = "runTick(Z)V", at = @At("HEAD"), require = 0, expect = 0)

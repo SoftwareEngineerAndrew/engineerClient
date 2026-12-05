@@ -6,16 +6,18 @@ import net.minecraft.world.scores.PlayerScoreEntry
 import net.minecraft.world.scores.PlayerTeam
 import net.minecraft.world.scores.Scoreboard
 
-// A line is team prefix + entry display name (or holder name) + team suffix, as Gui.displayScoreboardSidebar builds it.
-// Use getPlayersTeam (membership), not getPlayerTeam (by name): Hypixel's teams are named team_0 etc., so that misses.
+// sidebar hider (date/time, season, dungeon Keys/Cleared...). line = team prefix + entry display (or holder name) + suffix,
+// mirroring Gui.displayScoreboardSidebar: PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(owner), ownerName()).
+// getPlayersTeam (membership), NOT getPlayerTeam (by team name): Hypixel teams named team_0.. -> always misses
 object ScoreboardLines {
 
+    // hideLines/hideAll written each tick by Random Stuff module (setting && module on); hideAll = no sidebar
     @JvmField var hideLines: Boolean = false
 
     @JvmField var hideAll: Boolean = false
 
-    // Kinds seen in recorded dungeon runs and lobbies. A line matching none is left alone: an unknown line is more
-    // likely wanted than not.
+    // kinds = all lines seen in recorded dungeon runs + lobbies (boss/other islands not covered). patterns match plain():
+    // codes+salt stripped, trimmed. unmatched line kept (unknown more likely wanted)
 
     enum class Kind {
         BLANK, DATE, SEASON, CLOCK, LOCATION_CATACOMBS, LOCATION_OTHER, PURSE, BITS, OBJECTIVE,
@@ -23,11 +25,12 @@ object ScoreboardLines {
         TIME_ELAPSED, KEYS, CLEARED,
     }
 
+    // the 3 kinds w/ own Random Stuff setting; rest fixed
     @JvmField var hideCatacombsLocation: Boolean = false
     @JvmField var hideTimeElapsed: Boolean = true
     @JvmField var hideCleared: Boolean = true
 
-    /** Hidden whenever Hide Scoreboard Lines is on. Purse, Bits and both teammate kinds stay. */
+    // hidden whenever hideLines; Purse, Bits, both teammate kinds stay
     private val ALWAYS_HIDDEN = setOf(
         Kind.BLANK, Kind.DATE, Kind.SEASON, Kind.CLOCK, Kind.LOCATION_OTHER, Kind.OBJECTIVE,
         Kind.OBJECTIVE_TASK, Kind.HYPE, Kind.PROTOTYPE_LOBBY, Kind.FOOTER, Kind.STARTING, Kind.SOLO,
@@ -36,12 +39,12 @@ object ScoreboardLines {
 
     private const val NUM = """\d[\d,.]*"""
 
-    /** First match wins, so the Catacombs location sits ahead of every other location. */
+    // first match wins -> Catacombs location before other locations
     private val KINDS: List<Pair<Kind, Regex>> = listOf(
         Kind.DATE to Regex("""^\d{2}/\d{2}/\d{2}\s+\S+.*$"""),
         Kind.SEASON to Regex("""^(?:Early |Late )?(?:Spring|Summer|Autumn|Winter) \d{1,2}(?:st|nd|rd|th)$"""),
         Kind.CLOCK to Regex("""^\d{1,2}:\d{2}(?:am|pm)(?: [☀☽])?$"""),
-        // Locations lead with Hypixel's location glyph (U+E067), which is how they are told apart.
+        // locations start w/ Hypixel location glyph U+E067
         Kind.LOCATION_CATACOMBS to Regex("""^\W*The Catacombs \((?:[FM][1-7]|E)\)$"""),
         Kind.LOCATION_OTHER to Regex("""^\uE067 .+$"""),
         Kind.PURSE to Regex("""^(?:Purse|Piggy): $NUM(?: \(\+$NUM\))?$"""),
@@ -59,7 +62,7 @@ object ScoreboardLines {
         Kind.CLEARED to Regex("""^Cleared: $NUM% \($NUM\)$"""),
     )
 
-    // The objective's task is free text, known only by sitting right under "Objective".
+    // objective task is free text: known only by being right under "Objective"
     internal fun kindOf(text: String, previous: Kind?): Kind? {
         val t = text.trim()
         if (t.isEmpty()) return Kind.BLANK
@@ -75,23 +78,24 @@ object ScoreboardLines {
         else -> kind in ALWAYS_HIDDEN
     }
 
-    /** Vanilla's sidebar order: highest score first, ties by holder name. */
+    // vanilla order: score desc, ties by holder name
     private val DISPLAY_ORDER = compareByDescending<PlayerScoreEntry> { it.value() }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.owner() }
 
     internal fun lineText(scoreboard: Scoreboard, entry: PlayerScoreEntry): Component =
         PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(entry.owner()), entry.ownerName())
 
-    // Called per line, per frame.
+    // per line per frame
     fun shouldHide(line: Component): Boolean = hideLines && hides(plain(line))
 
-    // The renderer draws the title separately, so it needs its own hook (ScoreboardSidebarMixin).
+    // title drawn separately -> own hook in ScoreboardSidebarMixin
     fun hidesTitle(): Boolean = hideLines
 
+    // pure (testable); single line w/o context; objective task only recognised in visibleEntries
     internal fun hides(raw: String, previous: Kind? = null): Boolean =
         hidesKind(kindOf(raw, previous))
 
-    // Filtered here, not at the draw call, so the box shrinks around the lines left instead of leaving gaps.
+    // used by ScoreboardSidebarMixin; filter here not at draw -> box shrinks, no gaps
     fun visibleEntries(scoreboard: Scoreboard, objective: Objective): Collection<PlayerScoreEntry> {
         val all = scoreboard.listPlayerScores(objective)
         if (!hideLines) {
@@ -133,6 +137,7 @@ object ScoreboardLines {
             (if (hideTimeElapsed) 4 else 0) or
             (if (hideCleared) 8 else 0)
 
+    // scoreboard pkt applied (client thread) -> next draw rebuilds
     @JvmStatic
     fun markDirty() {
         dirty = true
@@ -141,7 +146,7 @@ object ScoreboardLines {
 
     internal fun plain(component: Component): String = component.string.replace(FORMATTING, "").trim()
 
-    // Every § plus the next char: Hypixel salts each line with § and a non-legacy letter, often mid-word ("19§wth"),
-    // to keep lines unique. "§j" alone is a blank spacer.
+    // strip every §+char, not just legacy codes: Hypixel salts lines w/ § + non-legacy letter for uniqueness, often mid-word
+    // ("Early Summer 19§wth", "The Catac§uombs (F7)"). "§j" alone = blank spacer
     private val FORMATTING = Regex("§.")
 }

@@ -28,8 +28,13 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 
-// Room and arena geometry is built ahead in 16³ pieces and kept; a piece this run changed is rebuilt alone and drawn in its place.
-// Builds run on builder threads from copied chunk sections, so the game thread only copies and uploads.
+// Pose POV geometry, prebuilt + kept; a frame only picks what to draw.
+// rooms: design's unturned box in 16³ pieces (MeshBundles: disk, site, or built here once), turned on GPU upload; only pieces a feed could show (PiecePool).
+//   variant bundle = only pieces it changes. piece this run changed (door edit, block change) built for that room alone, drawn in its place.
+// arena: one bundle of its sections; section changed this run drawn as world one. world: rest from KnownWorld.stateAt (cells rooms draw excluded), per section, this run only.
+// piece faces grouped by facing; frame skips groups facing away. faces textured+shaded at build (side + per-corner AO) -> drawing is lookup.
+// builds on builder threads from copied chunk sections (Snapshot); game thread only copies (few arrays) + uploads; re-arriving chunk checked there too.
+// render thread only, except dirty() (packets) and building.
 object BlockMesh {
     class Mesh(val res: PiecePool.Resident, val ox: Int, val oz: Int) {
         val buffer get() = res.buffer
@@ -41,6 +46,7 @@ object BlockMesh {
     const val ARENA = "arena"
 
     private val world = HashMap<Long, Mesh?>()
+    // this run's own geometry (CompactMesh form) in shared pools (PiecePool.putOwn), frame corner at world (ox,0,oz)
     private val roomOwn = HashMap<String, Mesh?>()
     private val touchedRoom = HashSet<String>()
     private val touchedRooms = HashSet<String>()
@@ -48,25 +54,29 @@ object BlockMesh {
     private val dirtyAt = ConcurrentHashMap<Long, Long>()
     private val dirtyRoom = HashMap<String, Long>()
     private var ownMost = 0
+    // bumped when this run's own geometry changes (world sections, room own pieces)
     var changes = 0L; private set
     val mostIndices: Int get() = maxOf(ownMost, PiecePool.mostIndices)
+    // last pump's finished near list: same again + nothing dirty = nothing to do
     private var nearDone: List<Long>? = null
 
-    // A tick for the game to apply the change, counted from the first of a run of changes.
+    // packet -> rebuild delay: 1t for game to apply, counted from first of a run of changes
     private const val DIRTY_DELAY_MS = 50L
     private const val LOAD_BUDGET_NS = 3_000_000L
 
-    private val SHADE = floatArrayOf(0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f) // the game's side shades: down, up, north, south, west, east
+    private val SHADE = floatArrayOf(0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f) // game's side shades: D U N S W E
     private val DX = intArrayOf(0, 0, 0, 0, -1, 1)
     private val DY = intArrayOf(-1, 1, 0, 0, 0, 0)
     private val DZ = intArrayOf(0, 0, -1, 1, 0, 0)
 
     private fun inArena(sx: Int, sz: Int) = sx in KnownWorld.ARENA_SX && sz in KnownWorld.ARENA_SZ && KnownWorld.bossFloor()
+    // arena cluster = sections >> 1 each axis
     fun cluster(sectionKey: Long) = SectionPos.asLong(SectionPos.x(sectionKey) shr 1, SectionPos.y(sectionKey) shr 1, SectionPos.z(sectionKey) shr 1)
 
     private val grids = ConcurrentHashMap<String, PieceGrid>()
     fun grid(r: KnownWorld.Room): PieceGrid = r.inst.design.let { d -> grids.getOrPut(d.id) { PieceGrid(d.w, d.d, d.y0, d.h) } }
 
+    // piece (lx,ly,lz) of unturned box as placed-box cells -> out: x0 y0 z0 x1 y1 z1 inclusive
     fun pieceBox(r: KnownWorld.Room, g: PieceGrid, lx: Int, ly: Int, lz: Int, out: IntArray) {
         val a0 = lx shl 4; val a1 = minOf(a0 + 15, g.w - 1); val b0 = lz shl 4; val b1 = minOf(b0 + 15, g.d - 1)
         out[1] = maxOf(ly shl 4, g.y0); out[4] = minOf((ly shl 4) + 15, g.y0 + g.h - 1)
@@ -82,6 +92,7 @@ object BlockMesh {
     fun bundleNames(r: KnownWorld.Room): Array<String> =
         r.variant?.let { arrayOf(r.inst.design.id, "${r.inst.design.id}@$it") } ?: arrayOf(r.inst.design.id)
 
+    // cell's world section (+ neighbour if on edge) needs rebuild; any thread (packets)
     fun dirty(x: Int, y: Int, z: Int) {
         val now = System.currentTimeMillis()
         val sx = x shr 4; val sy = y shr 4; val sz = z shr 4
@@ -91,7 +102,7 @@ object BlockMesh {
     private val MID = intArrayOf(0); private val LOW = intArrayOf(0, -1); private val HIGH = intArrayOf(0, 1)
     private fun edge(v: Int) = when (v and 15) { 0 -> LOW; 15 -> HIGH; else -> MID }
 
-    // Moving about the dungeon reloads the same chunks over and over, so an arriving chunk only rebuilds sections whose blocks differ.
+    // check false: room placed over column; true: chunk arrived -> rebuild only sections whose blocks differ (dungeon reloads same chunks constantly)
     fun dirtyColumn(cx: Int, cz: Int, minSy: Int, maxSy: Int, check: Boolean = false) {
         val now = System.currentTimeMillis()
         for (sy in minSy..maxSy) {
@@ -102,8 +113,10 @@ object BlockMesh {
     }
 
     private val chunkOnly = ConcurrentHashMap.newKeySet<Long>()
+    // section -> levelHash it was built from
     private val builtFrom = HashMap<Long, Int>()
 
+    // section blocks as one number (1 = all air/unloaded: no copy); any thread
     private fun sectionHash(states: PalettedContainer<BlockState>?): Int {
         if (states == null) return 1
         var h = 17
@@ -118,7 +131,7 @@ object BlockMesh {
             val x = BlockPos.getX(k); val y = BlockPos.getY(k); val z = BlockPos.getZ(k)
             dirty(x, y, z)
             if (inArena(x shr 4, z shr 4)) touchedArena += SectionPos.asLong(x shr 4, y shr 4, z shr 4)
-            // A room's outer wall, left out of its pieces, can show through a hole here (RoomCut), so the room across the gap is touched too.
+            // room's outer wall (excluded from its pieces) can show through a hole here (RoomCut) -> room across gap touched too; next to sealed pocket, that room's pockets drawn from now on
             var seen: KnownWorld.Room? = null
             for (dx in NEAR_ROOMS) for (dz in NEAR_ROOMS) {
                 val r = KnownWorld.roomAt(x + dx, z + dz) ?: continue
@@ -138,15 +151,17 @@ object BlockMesh {
         val (cx, cz) = r.p.toCanonical(x, z) ?: return
         for (dx in edge(cx)) for (dy in edge(y)) for (dz in edge(cz)) {
             val key = r.pieceKey((cx shr 4) + dx, (y shr 4) + dy, (cz shr 4) + dz)
-            // Keep the first change's time: a wall mined block by block mustn't delay the rebuild, or an eye in the new tunnel sees through the old wall.
+            // keep first change's time: wall mined block by block (change every 1-2t) mustn't defer rebuild, else eye in new tunnel sees through old wall
             touchedRoom += key; dirtyRoom.putIfAbsent(key, now)
         }
         touchedRooms += r.key
     }
 
+    // uploads pieces last frame's feeds asked for, then builds <= budgetNs: rebuilds, local bundles, near (eye sections nearest first), then if everything rest of dungeon.
+    // sprite numbers baked from CompactMesh sprite table
     fun pump(level: ClientLevel, budgetNs: Long, near: List<Long>, everything: Boolean) {
         pumpStart = System.nanoTime(); pumpBudget = budgetNs
-        // A resource pack change moves every texture: what's on the GPU points at the old atlas.
+        // resource pack change moves every texture: GPU data points at old atlas
         if (MeshDisk.check()) dropShared()
         KnownWorld.roomPack?.let { MeshBundles.version = "$BUNDLE_FORMAT-${it.version}" }
         PiecePool.load(minOf(budgetNs, LOAD_BUDGET_NS))
@@ -158,7 +173,7 @@ object BlockMesh {
         for ((key, at) in dirtyRoom.entries.toList()) {
             if (now - at < DIRTY_DELAY_MS) continue
             dirtyRoom.remove(key)
-            // What's built stays drawn until its rebuild comes back (no gap while it's on a builder).
+            // built stays drawn until rebuild returns (no gap while on builder)
             if (key in roomOwn) staleOwn += key
             ownPending.remove(key)
             changes++
@@ -216,7 +231,8 @@ object BlockMesh {
     private var allDone = false
 
     private var prebuiltAt = 0L
-    // The whole dungeon is up before anyone opens the menu; once a second, and only while the pools are under 70%.
+    // every placed room's pieces requested (after view wants, nearest first), resident ones kept from idling -> whole dungeon on GPU before menu opens.
+    // once/s, only while pools <70% (above: only what views ask)
     private fun prebuildRooms() {
         val now = System.currentTimeMillis()
         if (now - prebuiltAt < 1000 || PiecePool.usedBytes > PiecePool.CAP_BYTES * 7 / 10) return
@@ -256,13 +272,14 @@ object BlockMesh {
     private val built = java.util.concurrent.ConcurrentLinkedQueue<Built>()
     private var building = 0
     private var tokens = 0
-    // A result whose token isn't here any more is stale.
+    // per world section / changed room piece: result whose token isn't here anymore is stale. IN_FLIGHT caps concurrent builds (each holds a cell copy)
     private val worldPending = HashMap<Long, Int>()
     private val ownPending = HashMap<String, Int>()
     private val bundlesPending = HashSet<String>()
     private val stale = HashSet<Long>()
     private val staleOwn = HashSet<String>()
 
+    // level chunk sections around a build, copied on game thread (null = air/unloaded/out of world); builder reads via KnownWorld.known + these
     private class Snapshot(val sx0: Int, val sy0: Int, val sz0: Int, val nx: Int, val ny: Int, val nz: Int, val sections: Array<PalettedContainer<BlockState>?>) {
         fun section(sx: Int, sy: Int, sz: Int): PalettedContainer<BlockState>? {
             val i = sx - sx0; val j = sy - sy0; val k = sz - sz0
@@ -298,7 +315,7 @@ object BlockMesh {
         }
     }
 
-    // Two cells around the box: the corner shading looks that far.
+    // box + 2 cells around: corner shading looks that far
     private inline fun cells(xs: IntRange, ys: IntRange, zs: IntRange, at: (Int, Int, Int) -> BlockState): Cells {
         val c = Cells(xs.first - 2, ys.first - 2, zs.first - 2, xs.last - xs.first + 5, ys.last - ys.first + 5, zs.last - zs.first + 5)
         var n = 0
@@ -349,7 +366,7 @@ object BlockMesh {
         return res?.let { Mesh(it, b.ox, b.oz) }
     }
 
-    // An empty result on failure, so nothing is asked again forever.
+    // failure -> empty result, so it's never re-requested forever
     private fun submit(failed: Built, job: () -> Built) {
         building++
         builder.execute {
@@ -426,12 +443,12 @@ object BlockMesh {
             val p = places[i]
             val x0 = MeshBundles.placeX(p) shl 4; val z0 = MeshBundles.placeZ(p) shl 4; val ly = MeshBundles.placeY(p)
             val ys = maxOf(ly shl 4, g.y0)..minOf((ly shl 4) + 15, g.y0 + g.h - 1)
-            // Placed at the dungeon's corner for tints and model picks that go by position.
+            // placed at dungeon corner: tints + model picks depend on position
             mesher.encoded(mesher.mesh(level, x0..minOf(x0 + 15, g.w - 1), ys, z0..minOf(z0 + 15, g.d - 1), DungeonFrame.ORIGIN, DungeonFrame.ORIGIN, cell, { _, _, _ -> false }), names)
         }
     }
 
-    // Within 2 cells of a changed cell: a face and its corner shading look that far.
+    // pieces within 2 cells of a changed cell (face + corner shading reach)
     private fun changedPieces(base: RoomVolume, v: RoomVolume, g: PieceGrid): IntArray {
         val same = IntArray(v.palette.size) { base.palette.indexOf(v.palette[it]) }
         val hit = BooleanArray(g.size)
@@ -449,7 +466,8 @@ object BlockMesh {
     private var exportTotal = 0
     private val exportDir get() = FabricLoader.getInstance().configDir.resolve("engineerclient").resolve("pov-export").resolve(MeshBundles.version)
 
-    // Fetches every missing bundle in the background, smallest rooms first, so by the first dungeon every room is on disk.
+    // once pack + disk ready (title screen; render thread, opens disk): bundle version (address + disk key), drop other versions from disk,
+    // prefetch every missing bundle (MeshBundles.prefetch): designs smallest first, then variants, then arena -> all on disk by first dungeon
     fun prepare() {
         val pack = KnownWorld.roomPack ?: return
         if (!MeshDisk.ready) { MeshDisk.check(); return }
@@ -465,6 +483,7 @@ object BlockMesh {
     }
     var prepared = false; private set
 
+    // builds every bundle to files (for undonecoffee.com); queued count or -1 w/o pack. exportStep: (done, of) while running, then null once
     fun startExport(): Int {
         val pack = KnownWorld.roomPack ?: return -1
         MeshBundles.version = "$BUNDLE_FORMAT-${pack.version}"
@@ -521,6 +540,8 @@ object BlockMesh {
         }
     }
 
+    // drawn in shared frame at world corner if corners fit compact range (dungeon + arena do), else own frame.
+    // expect (chunk re-arrived: hash built from): builder checks first, builds only if differs
     private fun buildWorld(level: ClientLevel, sx: Int, sy: Int, sz: Int, key: Long, expect: Int? = null) {
         val x0 = sx shl 4; val y0 = sy shl 4; val z0 = sz shl 4
         if (sy < level.minSectionY || sy > level.maxSectionY || !KnownWorld.mayHaveBlocks(level, sx, sy, sz)) {
@@ -596,6 +617,7 @@ object BlockMesh {
     private val random = RandomSource.create()
     private var cellAt: (Int, Int, Int) -> BlockState = { _, _, _ -> KnownWorld.AIR }
 
+    // block's baked model: quads w/ atlas texture + tint, full bright, side shade + corner AO; side culled if neighbour hides it. liquid = textured cube
     private fun block(bb: BufferBuilder, level: ClientLevel, state: BlockState, world: BlockPos, x: Int, y: Int, z: Int) {
         if (state.block is LiquidBlock) {
             val sprite = mc().modelManager.blockStateModelSet.getParticleMaterial(state).sprite()
@@ -626,8 +648,8 @@ object BlockMesh {
         }
     }
 
-    // Smooth lighting's corner rule at full brightness: average of the face cell, the two beside the corner and the diagonal,
-    // solid counting 0.2, else 1; the diagonal counts as solid when both sides are.
+    // game's smooth-lighting corner AO at full bright: avg of face cell, 2 beside corner, diagonal, in layer face looks into (own layer if face inside block);
+    // solid = 0.2 else 1; diagonal solid when both sides are
     private fun corner(d: Direction, x: Int, y: Int, z: Int, px: Float, py: Float, pz: Float): Float {
         val nx = d.stepX; val ny = d.stepY; val nz = d.stepZ
         val along = when (d.axis) { Direction.Axis.X -> px; Direction.Axis.Y -> py; else -> pz }
@@ -664,6 +686,7 @@ object BlockMesh {
     @Volatile private var worldKeys: LongArray? = null
     fun worldSections(): LongArray = worldKeys ?: world.entries.filter { it.value != null }.map { it.key }.toLongArray().also { worldKeys = it }
 
+    // drops this run's pieces; shared design/arena ones stay
     fun newRun() {
         changes++
         world.values.forEach { it?.let { m -> PiecePool.release(m.res) } }; world.clear(); worldKeys = null
@@ -679,7 +702,7 @@ object BlockMesh {
     }
 
     private fun dropShared() {
-        // This run's own geometry lives in the pools too: built again with the new textures.
+        // this run's own geometry lives in pools too: rebuilt with new textures
         world.clear(); worldKeys = null; roomOwn.clear(); worldPending.clear(); ownPending.clear(); builtFrom.clear(); stale.clear(); staleOwn.clear(); changes++
         PiecePool.clear()
         CompactMesh.SpriteTable.clear()

@@ -17,6 +17,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 object Placement {
+    // kept out of panels, opened on their own
     val HIDDEN = setOf("POV Previews")
 
     val PANELS = listOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance", "AscentClient", "Devgineer Client", "Ashley Client")
@@ -38,6 +39,7 @@ object Placement {
 
     private val byName: Map<String, String> = lists.flatMap { (panel, names) -> names.map { it to panel } }.toMap()
 
+    // panels in list order, else widest name first (rank 0)
     private val ORDERED = setOf("Dungeons", "Clear", "F7/M7 Boss", "Skyblock", "Render", "Inventory", "Performance")
 
     fun rank(module: Module): Int {
@@ -48,7 +50,7 @@ object Placement {
     private val order: List<String> by lazy { lists.flatMap { it.second } }
 
     fun of(module: Module): String {
-        // The addons' modules keep their own panel, named by the category each gives them.
+        // addon modules: own panel named by their category
         when (module.category.name) {
             "Ascent Client" -> return "AscentClient"
             "Devgineer Client", "Ashley Client" -> return module.category.name
@@ -107,7 +109,7 @@ class ModuleView(val module: Module) {
         match(query)
         shownP = shown.update(nameMatch || settingMatch.isNotEmpty())
         expandP = expand.update(views.isNotEmpty() && (expanded || (openMatches && settingMatch.isNotEmpty())))
-        // Collapsed and settled: the settings add no height, so their animations can wait until it opens.
+        // collapsed+settled: settings add no height, defer their animations until open
         if (expandP > 0f || settingsHeight < 0) {
             settingsHeight = 0
             for (i in views.indices) {
@@ -145,7 +147,7 @@ class ModuleView(val module: Module) {
         val t = toggled.update(module.enabled)
         val h = hover.update(ui.hovered(x, y, x + Theme.WIDTH, y + Theme.MODULE))
         val accent = Theme.accent.rgba
-        // The colour only moves while an animation runs or the accent changes.
+        // colour changes only during animation or accent change
         if (t != headerT || h != headerH || accent != headerAccent) {
             headerT = t; headerH = h; headerAccent = accent
             var color = blend(Theme.background.rgba, accent, t)
@@ -253,7 +255,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
 
         fun build(views: (Module) -> ModuleView): List<Panel> {
             val grouped = LinkedHashMap<String, MutableList<Module>>()
-            // Places saved before the panels were renamed or narrowed would pile them up.
+            // positions saved before panel rename/narrowing would pile them up
             if ("Six Wide" !in ClickGUIModule.panelSetting) { ClickGUIModule.panelSetting.clear(); ClickGUIModule.panelSetting["Six Wide"] = ClickGUIModule.PanelData(0, 0) }
             for (name in Placement.PANELS) grouped[name] = mutableListOf()
             for (m in ModuleManager.modules.values) if (m.name !in Placement.HIDDEN) grouped.getOrPut(Placement.of(m)) { mutableListOf() }.add(m)

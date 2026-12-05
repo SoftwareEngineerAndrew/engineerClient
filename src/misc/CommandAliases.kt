@@ -40,12 +40,12 @@ object CommandAliases : Module(
     }
 
     private val slots = ArrayList<Slot>()
-    // Aliases being expanded right now, so a chain that comes back to one of them stops there.
+    // aliases mid-expansion: cycle stops here
     private val active = ArrayList<Slot>()
     private var suggesting = false
     private var lastTyped = ""
     private var lastRunAt = 0L
-    // Every live alias and each of its leading words, so nodes of a removed or renamed alias stop matching.
+    // live aliases + their leading words; nodes of removed/renamed aliases stop matching
     private var livePrefixes = HashSet<String>()
     private val ownRoots = HashSet<String>()
     private var ownRootsIn: CommandDispatcher<FabricClientCommandSource>? = null
@@ -65,7 +65,7 @@ object CommandAliases : Module(
 
         ClientSendMessageEvents.ALLOW_COMMAND.register { typed -> !(enabled && run(typed)) }
 
-        // Registered as client commands only for tab completion.
+        // client commands registered only for tab completion
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ -> recompute(); register(dispatcher) }
 
         on<TickEvent.End> {
@@ -89,7 +89,7 @@ object CommandAliases : Module(
         livePrefixes = prefixes
     }
 
-    // Brigadier can't drop nodes, so stale ones stay behind their requirement and the tree is resent for completion.
+    // Brigadier can't remove nodes: stale ones gated by requirement; tree resent for completion
     private fun reregister() {
         val dispatcher = ClientCommands.getActiveDispatcher() ?: return
         if (mc.connection == null) return
@@ -134,7 +134,7 @@ object CommandAliases : Module(
 
     private fun target(slot: Slot) = com.engineerclient.EngineerClient.admCommand(slot.command.value.trim().removePrefix("/"))
 
-    // Completes the target command with what was typed after the alias, then moves the results back under the alias.
+    // complete target cmd with text after alias, then shift results back under alias
     private fun suggest(slot: Slot, builder: SuggestionsBuilder): CompletableFuture<Suggestions> {
         val connection = mc.connection ?: return builder.buildFuture()
         if (suggesting) return builder.buildFuture()
@@ -166,7 +166,7 @@ object CommandAliases : Module(
         val rest = typed.substring(end).trim()
         if (slot in active || active.size >= MAX_DEPTH) return true
         if (active.isEmpty()) {
-            // The send hook and the client command can both see one typed alias.
+            // send hook and client command can both see one typed alias (dedupe)
             val now = System.currentTimeMillis()
             if (typed == lastTyped && now - lastRunAt < 100) return true
             lastTyped = typed

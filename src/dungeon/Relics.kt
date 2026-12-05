@@ -87,7 +87,7 @@ object Relics : Module(
     private val placed = HashMap<Relic, Int>()
     private var sent = false
     private val inBoxSince = LinkedHashMap<String, Long>()
-    /** Server ticks until the relics appear: 0 with none coming, -1 once they're due this run. */
+    // Server ticks to relic spawn; 0 none coming, -1 already due this run.
     @Volatile private var spawnIn = 0
     private val spawnTexts = FormatCache(4) { "§dRelics: §a${String.format(Locale.ROOT, "%.2f", it / 20.0)}s" }
     private val bareSpawnTexts = FormatCache(4) { "§a${String.format(Locale.ROOT, "%.2f", it / 20.0)}s" }
@@ -155,7 +155,7 @@ object Relics : Module(
             val relic = currentRelic ?: return@on
             val clicked = relicAt(pos) ?: return@on
             val name = mc.player?.mainHandItem?.hoverName?.string ?: ""
-            // The held item can lag behind the pickup, so the SkyBlock Menu and arrows still count as the relic.
+            // Held item lags pickup -> SkyBlock Menu/arrows still count as relic.
             val holdingRelic = name.contains("Relic") || name.contains("SkyBlock Menu", true) || name.contains("Arrow")
             if (blockWrong && !(holdingRelic && clicked == relic)) {
                 cancel()
@@ -178,8 +178,8 @@ object Relics : Module(
             }
         }
 
-        // His death throes open with this sound at the arena's middle; the relics appear on his death, 59 ticks after it.
-        // Players are often already down on the relic floor by then, so the sound's height tells it from Storm's, not the player's phase.
+        // Necron death throes start with this sound at arena middle; relics spawn 59t later.
+        // Players often already on relic floor -> distinguish from Storm's by sound height, not player phase.
         onReceive<ClientboundSoundPacket> {
             if (spawnIn != 0 || volume != 15f || pitch != 1f || y > THROES_MAX_Y || sound.value() != SoundEvents.WITHER_HURT) return@onReceive
             if (DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss) spawnIn = THROES_TO_RELICS
@@ -188,7 +188,7 @@ object Relics : Module(
         on<TickEvent.Server> {
             if (spawnIn > 0) { spawnIn--; if (spawnIn == 0) spawnIn = -1 }
             if (DungeonUtils.getF7Phase() == M7Phases.P5 && relicPlaceTick >= 0) relicPlaceTick++
-            // Relics are M7 only: on F7 nothing would ever end the scan.
+            // M7 only: on F7 nothing ends the scan.
             if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = F7Boss.ticks
         }
 

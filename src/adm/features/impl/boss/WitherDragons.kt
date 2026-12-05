@@ -84,11 +84,11 @@ object WitherDragons : Module(
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
-    // Spawn packets and server ticks land on the netty thread, deaths on the client thread.
+    // spawn packets + server ticks: netty thread; deaths: client thread
     val spawnOrder: MutableList<WitherDragonsEnum> = CopyOnWriteArrayList()
     val priorityDragon: WitherDragonsEnum? get() = spawnOrder.firstOrNull()
     var currentTick = 0L
-    // Hypixel starts one more spawn as the boss dies; it never comes.
+    // Hypixel starts one extra spawn as boss dies; never arrives
     @Volatile var runOver = false
 
     val dragonPBs = PersonalBest(this, "DragonPBs")
@@ -100,7 +100,7 @@ object WitherDragons : Module(
             if (DungeonUtils.getF7Phase() == M7Phases.P5) handleSpawnPacket(this)
         }
 
-        // Hypixel's hit ding goes only to the shooter.
+        // Hypixel hit ding sent only to shooter
         onReceive<ClientboundSoundPacket> {
             if (arrowHits && sound.value() == SoundEvents.ARROW_HIT_PLAYER && DungeonUtils.getF7Phase() == M7Phases.P5) mc.execute(countHit)
         }
@@ -192,7 +192,7 @@ object WitherDragons : Module(
         drawTracer(spawnCenters[target.ordinal], target.color, true)
     }
 
-    // The ding plays at the shooter, not the dragon, so the hit goes to the alive dragon nearest your aim.
+    // ding plays at shooter not dragon -> credit alive dragon nearest aim
     private val countHit = Runnable {
         val player = mc.player ?: return@Runnable
         if (player.mainHandItem.item !is BowItem) return@Runnable

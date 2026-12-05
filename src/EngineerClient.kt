@@ -42,12 +42,12 @@ object EngineerClient : ClientModInitializer {
             .apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
-    // Once is enough: the attribute sticks.
+    // once suffices: attr sticks
     private var windowKept = false
 
     private var exclusiveChecked = false
 
-    // Exclusive fullscreen on Wayland goes through Xwayland, and KDE never shows the window again after it loses focus.
+    // Wayland exclusive FS goes via Xwayland; KDE never reshows window after focus loss. Borderless looks same, doesn't break. 26.3+: option applies live
     private fun noExclusiveFullscreen() {
         exclusiveChecked = true
         if (System.getenv("XDG_SESSION_TYPE") != "wayland") return
@@ -58,13 +58,13 @@ object EngineerClient : ClientModInitializer {
         logger.info("[ec] exclusive fullscreen off (it breaks on Wayland once the game loses focus)")
     }
 
-    // On KDE Wayland a fullscreen window that auto-minimizes on focus loss comes back blank. Elsewhere
-    // leaving it on is needed, or the window stays in front of whatever you Alt-Tab to.
+    // KDE Wayland: FS window auto-minimized on focus loss returns blank (game never sees restore, skips frames).
+    // Wayland only: elsewhere (Windows) non-minimizing FS stays in front on Alt-Tab.
     private fun keepWindowUp() {
         if (System.getenv("XDG_SESSION_TYPE") != "wayland") { windowKept = true; return }
         val h = mc.window.handle()
         if (h == 0L) return
-        // 26.3 windows are SDL3: auto-minimize is a hint, read at every focus loss.
+        // 26.3 = SDL3: auto-minimize is a hint, read each focus loss
         org.lwjgl.sdl.SDLHints.SDL_SetHint(org.lwjgl.sdl.SDLHints.SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0")
         if ((org.lwjgl.sdl.SDLVideo.SDL_GetWindowFlags(h) and org.lwjgl.sdl.SDLVideo.SDL_WINDOW_MINIMIZED) != 0L) org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(h)
         windowKept = true
@@ -106,11 +106,11 @@ object EngineerClient : ClientModInitializer {
         val firstRun = EcConfig.load()
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce() }
 
+        // ADM addon path: own ClickGUI panel "Engineer Client", config config/core/addons/engineerclient.json
         ModuleManager.registerModules(ModuleConfig("engineerclient.json"), *MODULES.toTypedArray())
         safely("subscribe enabled") { subscribeEnabled(MODULES) }
 
-        // ADM module additions go in before anything saves the configs, which would drop saved values
-        // for settings that don't exist yet.
+        // settings added to ADM modules (e.g. SplitsLook on ADM Splits) must exist before any config save, else saved values dropped
         safely("ss solver") { com.engineerclient.practice.SimonSaysTracker.install() }
         safely("masks used") { com.engineerclient.misc.MasksUsed.install() }
         safely("chat melody") { com.engineerclient.misc.MelodyChat.install() }
@@ -130,7 +130,7 @@ object EngineerClient : ClientModInitializer {
         safely("term info") { com.engineerclient.practice.TermInfo.init() }
         safely("hud phases") { com.engineerclient.hud.HudPhases.install() }
         safely("stack alert") { com.engineerclient.terminals.roles.StackAlert.install() }
-        // ADM's configs are read again after these so the added settings get their saved values.
+        // these add settings to ADM modules (Room Prediction/LCM Style keep Ascent Client names -> saved values carry); ADM configs re-read after (read never writes)
         safely("lcm style") { com.engineerclient.lcm.LcmStyle.install() }
         safely("locked chests") { com.engineerclient.lcm.LockedChests.install() }
         safely("map prediction") { com.engineerclient.mappred.MapPrediction.install() }
@@ -169,7 +169,7 @@ object EngineerClient : ClientModInitializer {
         safely("runs logger") { com.engineerclient.skyblock.RunsLogger.install() }
         safely("p3sim") { com.engineerclient.p3sim.P3Sim.init() }
 
-        // Modules default off and only a config load turns them on, so a fresh install turns these on once.
+        // modules default off, only config load toggles -> fresh install enables these once
         if (firstRun) {
             for (m in listOf(
                 AgroSphere,
@@ -189,7 +189,7 @@ object EngineerClient : ClientModInitializer {
         }
         safely("mod import") { com.engineerclient.misc.ModImport.run(mc.gameDirectory) }
 
-        // Keybinds and commands change settings without a screen that saves on close.
+        // keybinds/commands change settings w/o a screen that saves on close
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register { safely("save on exit") { ModuleManager.saveConfigurations(); com.engineerclient.misc.DiskWrites.flush() } }
 
         on<LevelEvent.Load> { safely("levelLoad") { ClassDetect.reset() } }
@@ -201,7 +201,7 @@ object EngineerClient : ClientModInitializer {
         }) { PosePov.enabled || com.engineerclient.secretping.SecretPing.enabled || com.engineerclient.dungeon.SecretWaypoints.packWanted }
         EventBus.subscribe(this)
 
-        // ADM keeps the teammate list fresh from packets, so once a second is plenty.
+        // own-class poll 1/s; ADM keeps teammate list fresh from packets
         ClientTickEvents.END_CLIENT_TICK.register {
             if (++tickCounter % 20 == 0) safely("classPoll") { ClassDetect.poll() }
             if (!windowKept) safely("window") { keepWindowUp() }
@@ -216,7 +216,7 @@ object EngineerClient : ClientModInitializer {
         EcLog.open(mc.gameDirectory.toPath(), listOf(
             "engineerclient ${FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("?")}",
         ))
-        // The player is not known until they log in.
+        // player unknown until login
         ClientTickEvents.END_CLIENT_TICK.register(object : ClientTickEvents.EndTick {
             var done = false
             override fun onEndTick(client: Minecraft) {
@@ -230,8 +230,8 @@ object EngineerClient : ClientModInitializer {
         logger.info("[ec] initialized — class stash=${EcConfig.data.lastKnownClass}")
     }
 
-    // ADM only subscribes a module on toggle, so one saved as enabled stays unsubscribed until toggled
-    // off and on again (ADM 0.4.0). Subscribing twice is harmless.
+    // ADM subscribes a module only on toggle (onEnable) or alwaysActive: toggled=true + saved "enabled" -> never subscribed,
+    // handlers dead until off/on (ADM 0.4.0, 2026-11-07). Call right after registerModules; double subscribe harmless.
     fun subscribeEnabled(modules: Iterable<com.adm.features.Module>) {
         val fixed = modules.filter { it.enabled && !it.alwaysActive && it !in EventBus.activeSubscribers }
         for (m in fixed) EventBus.subscribe(m)
@@ -254,7 +254,7 @@ object EngineerClient : ClientModInitializer {
         mc.schedule { mc.gui.hud.chat.addClientSystemMessage(msg) }
     }
 
-    // promote.sh sets this false for the public build, which hides the unfinished ADS buttons.
+    // promote.sh flips to false for public ADM build -> hides unfinished ADS buttons (full run, GUI)
     const val BETA = true
 
     const val PREFIX = "§8[§6EC§8] "
@@ -263,8 +263,10 @@ object EngineerClient : ClientModInitializer {
 
     fun msg(text: Component) = chat(Component.literal(PREFIX).append(text))
 
+    // other files add subcommands under these
     val COMMANDS = listOf("adm", "ADM", "advanceddungeonsmod", "eclient", "ea", "eec", "em")
 
+    // other files append lines
     val HELP = mutableListOf(
         "${PREFIX}§7commands:",
         "§f /adm keybinds§7 — Command Keybinds",
@@ -281,6 +283,7 @@ object EngineerClient : ClientModInitializer {
         return if (FLOOR.matches(rest)) rest.lowercase() else "adm $rest".trim()
     }
 
+    // extra lines stamped under /adm log mark; other files add
     val markLines = mutableListOf<() -> List<String>>()
 
     private fun mark(note: String) {
@@ -307,7 +310,7 @@ object EngineerClient : ClientModInitializer {
                 .executes { mc.schedule { type.simulator().open(com.engineerclient.terminals.Terminals.simPing.toLong()) }; 1 }
                 .then(sim { type.simulator().open(it) }))
             dispatcher.register(termsim)
-            // Built fresh per alias: a bare redirect would not run the root's executes on the alias itself.
+            // tree built fresh per alias (Brigadier literals case-sensitive): bare redirect skips root executes on alias
             val core = com.mojang.brigadier.CommandDispatcher<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource>()
                 .also { com.adm.commands.mainCommand.register(it) }.root.getChild("adm").children
             for (name in COMMANDS) dispatcher.register(

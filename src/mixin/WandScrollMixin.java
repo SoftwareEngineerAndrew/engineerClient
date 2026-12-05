@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+// BrWaypoints2 wand: face selected -> scroll moves face, not hotbar (would switch off wand)
 @Mixin(MouseHandler.class)
 public class WandScrollMixin {
 

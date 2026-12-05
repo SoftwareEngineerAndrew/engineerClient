@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-// Fallback when Sodium isn't installed; idle while Sodium's hooks are active.
+// Chunk Culling via vanilla SectionOcclusionGraph when Sodium 0.9 absent; idle while CullState.sodiumHook.
 @Mixin(SectionOcclusionGraph.class)
 public class VanillaChunkCullingMixin {
     @Shadow @Final private AtomicBoolean needsFrustumUpdate;

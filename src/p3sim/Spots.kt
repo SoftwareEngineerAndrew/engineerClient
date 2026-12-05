@@ -1,6 +1,6 @@
 package com.engineerclient.p3sim
 
-// The section starts stand on the walkway's gray carpet (1/16 high), not in it.
+// Named standable spots (checked vs built arena) for starts + menu teleports. Section starts stand on walkway gray carpet (1/16 high), not in it.
 object Spots {
     class Spot(val name: String, val x: Double, val y: Double, val z: Double, val yaw: Float, val pitch: Float = 0f)
 
@@ -23,9 +23,10 @@ object Spots {
     val RED_PAD = Spot("Red pad", 114.5, 170.0, 12.5, 90f)
     val LIGHTS = Spot("Lights device", 60.5, 132.0, 140.0, 0f)
 
-    // Fast parties leap into S1 before Goldor speaks, so [from] 1 starts on your first S1 terminal or job.
+    // from 1: your spawn (Roles for skill+class, else P3Plan.defaultSpot), else first S1 terminal in role order (Tank 21: T2, Archer 43: T4), else first S1 job spot (target plate if yours); fast parties leap into S1 before Goldor speaks. 2-4: section door; 5: core.
     fun p3Start(from: Int): Spot = when (from) {
         2 -> S2; 3 -> S3; 4 -> S4; 5 -> CORE
+        // Party joiner: own spawn (plan's, else class default).
         else -> Sim.acting?.takeIf { !Sim.isHost(it) }?.let { Players.spotOf(it, "spawn") } ?: P3Plan.customSpot("spawn") ?: run {
             val first = if (P3Plan.isMine("S4 Target")) "S4 Target"
                 else if (P3Plan.isMine("S3 Arrows") && P3Plan.plan().times["S3 Arrows"]?.first == 1) "S3 Arrows"
@@ -39,6 +40,7 @@ object Spots {
     fun startLook(job: String): Pair<Float, Float> = when (job) {
         "S1 east lever", "S1 west lever" -> 10f to -19f
         "S4 Target" -> 283f to 19f
+        // On 3rd device facing arrow frames (as Hypixel).
         "S3 Arrows" -> 89.7f to 3.2f
         "S1 T4" -> 40f to 1f
         "S1 T2" -> 179f to 48f

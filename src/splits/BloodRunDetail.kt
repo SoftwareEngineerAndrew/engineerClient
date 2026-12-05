@@ -1,11 +1,14 @@
 package com.engineerclient.splits
 
-// A room runs from the door into it starting to fall to the door out of it starting to fall, so rooms tile end to end.
-// Rooms are named from the door's two map rooms, so it works whoever rushes; fairy is spotted by its own door out.
-// Minecraft has no kill attribution, so the last mob is timed but never credited.
+// blood rush per room, rebuilt per frame (live). room = door-in starts falling -> door-out starts falling (rooms tile);
+// all times from room start. real run (server t): 128 Mort line; 131 36 door blocks -> barrier (start door falls: room 1);
+// 144 barriers -> air (joins Entrance+Pipes); 292 "Wither Key" stand appears (last mob died); 304 "... has obtained Wither Key!";
+// 306 "<p> opened a WITHER door!" (room 1 ends, room 2 starts); 319 barriers -> air; ... 680 "The BLOOD DOOR has been opened!" (end).
+// rooms named from door's 2 map rooms (works whoever rushes); fairy = falling door is fairy's door out. no MC kill attribution
+// -> last mob timed, never credited
 class BloodRunDetail {
 
-    // [id] tells two rooms of one name apart.
+    // id disambiguates same-name rooms
     data class MapRoom(val id: String, val name: String, val fairy: Boolean, val entrance: Boolean)
 
     private class Room(var start: Stamp) {
@@ -19,6 +22,7 @@ class BloodRunDetail {
         var doorOpened: Stamp? = null
         var doorBy = ""
 
+        // how each moment found (Debug); keySeenAt = key dist from you if seen; pickupAnonymous = "A Wither Key was picked up!"
         var startFrom = "the door line"
         var keySeenAt: Double? = null
         var pickupAnonymous = false
@@ -33,10 +37,12 @@ class BloodRunDetail {
         rooms.clear(); room = null; started = false; done = false
     }
 
+    // Mort -> blood door; only window to watch doors/keys
     val active: Boolean get() = started && !done
     val over: Boolean get() = done
 
-    // Every later door starts falling on the same tick as its chat line, so only the start door matters here.
+    // door blocks -> barrier = falling. later doors fall same tick as chat line -> only start door matters (moves room 1 start
+    // from Mort line to door)
     fun onDoorStart(at: Stamp, a: MapRoom?, b: MapRoom?) {
         val r = room ?: return
         if (rooms.isEmpty() && r.doorFell == null && (a?.entrance == true || b?.entrance == true)) {
@@ -45,13 +51,13 @@ class BloodRunDetail {
         }
     }
 
+    // barriers -> air = door down; a/b = rooms either side
     fun onDoorDown(at: Stamp, a: MapRoom?, b: MapRoom?) {
         val r = room ?: return
         if (r.doorFell != null) return
         val sides = listOfNotNull(a, b)
         if (rooms.isEmpty()) {
-            // At the start other doors fall too (fairy's, for one); the first room's is the one
-            // out of Entrance.
+            // at start other doors fall too (fairy's); room 1 = door out of Entrance
             if (sides.none { it.entrance }) return
         } else if (r.doorOpened == null && at.realMs < r.start.realMs) return
 
@@ -59,19 +65,18 @@ class BloodRunDetail {
         val previous = rooms.lastOrNull()
         val fairy = sides.firstOrNull { it.fairy }
         if (fairy != null && sides.any { it.id == previous?.mapId }) {
-            // A door straight from the last room into fairy: this stretch of the rush is fairy.
+            // door from last room into fairy: this stretch = fairy
             r.name = fairy.name; r.mapId = fairy.id
             previous?.toFairy = true
             return
         }
         val next = sides.firstOrNull { !it.entrance && !it.fairy && it.id != previous?.mapId }
         if (next != null) { r.name = next.name; r.mapId = next.id }
-        // The door out of fairy, which the rush walked into through fairy's own open door: the
-        // room before this one is the one that led there.
+        // door out of fairy (entered via fairy's own open door): previous room led there
         if (fairy != null && previous != null && previous.mapId != fairy.id) previous.toFairy = true
     }
 
-    // The mob holding it just died.
+    // "Wither Key"/"Blood Key" stand appeared at distance -> holder mob just died
     fun onKeySpawned(at: Stamp, distance: Double) {
         val r = room ?: return
         if (r.mobKilled == null) { r.mobKilled = at; r.keySeenAt = distance }
@@ -90,7 +95,7 @@ class BloodRunDetail {
                 r.keyPicked = at
                 r.keyBy = key.groupValues[1]
                 r.pickupAnonymous = r.keyBy.isEmpty()
-                // The key never seen on the ground (out of render distance): the best we know.
+                // key never seen (out of render dist): best estimate
                 if (r.mobKilled == null) r.mobKilled = at
             }
             return
@@ -122,8 +127,9 @@ class BloodRunDetail {
         Level.DEBUG -> debug(now)
     }
 
-    // Key: door down to key picked up, dark red if the pickup itself took over SLOW_PICKUP_MS.
-    // Door: key to door opened, shown only over SLOW_DOOR_MS; quicker is just the click.
+    // row per room R->L: door, key, name, total: `0.40s | 8.70s Pipes: 9.45s`. key = door fully down -> pickup (last mob + pickup),
+    // §c, §4 if pickup (ground->hand) > SLOW_PICKUP_MS. door = pickup -> opened, §7, only if > SLOW_DOOR_MS (else just click).
+    // key/door count up live; total waits for room end
     private fun compact(now: Stamp, totalRow: Boolean): List<String> {
         val out = mutableListOf<String>()
         for (r in all()) {
@@ -137,7 +143,7 @@ class BloodRunDetail {
         return out
     }
 
-    // From the room's start if the door was never seen down.
+    // door fully down -> pickup; from room start if door never seen down
     private fun keySpan(r: Room, live: Stamp?): Pair<Long, Long>? {
         val from = r.doorFell ?: r.start.takeIf { r.keyPicked != null }
         return span(from, r.keyPicked ?: live)?.let { maxOf(it.first, 0L) to maxOf(it.second, 0L) }
@@ -146,7 +152,8 @@ class BloodRunDetail {
     private fun pickupSpan(r: Room, live: Stamp?) = span(r.mobKilled, r.keyPicked ?: live)
     private fun doorSpan(r: Room, live: Stamp?) = span(r.keyPicked, r.doorOpened ?: live)
 
-    // Tab-separated cells, a missing one left empty, so the HUD's table keeps every time in its column.
+    // tab-separated cells (door+bar, key, name, total), missing = empty, each w/ trailing space; HUD lays out as table,
+    // times right-aligned -> columns align across rows
     private fun row(name: String, key: Pair<Long, Long>?, pickup: Pair<Long, Long>?, door: Pair<Long, Long>?, total: Pair<Long, Long>?): String {
         val keyColour = if (pickup != null && pickup.first > SLOW_PICKUP_MS) SLOW_KEY else KEY
         val cells = listOf(
@@ -171,6 +178,7 @@ class BloodRunDetail {
         return out
     }
 
+    // per room 7 lines (FULL_LABELS) w/ who did what, then averages
     private fun debug(now: Stamp): List<String> {
         val out = mutableListOf<String>()
         for (r in all()) {
@@ -188,7 +196,10 @@ class BloodRunDetail {
         return out
     }
 
-    // Door down and the key drop are only seen within render distance; the chat lines always are.
+    // Debug 2nd half: sources + error risks. start: door-open line (falls that tick) or room 1 start door seen falling (else Mort).
+    // door down: 36 blocks -> air, render dist only; unseen -> key time from room start incl. fall. key drop: stand appears
+    // (last mob death), render dist only; unseen -> last mob at pickup line. pickup/opened: chat, always. name: door's 2 map rooms
+    // (unseen door -> unnamed). lag: server clock behind real over room
     private fun how(r: Room): List<String> {
         val out = mutableListOf<String>()
         out += "§8· start: ${r.startFrom}"
@@ -208,10 +219,12 @@ class BloodRunDetail {
         return out
     }
 
+    // (real ms, server ticks)
     private fun span(from: Stamp?, to: Stamp?): Pair<Long, Long>? =
         if (from == null || to == null) null else (to.realMs - from.realMs) to (to.tick - from.tick).toLong()
 
-    // The total isn't live: a room's time means nothing until it's over.
+    // door fell, last mob, pickup delta, opened delta, total. in current room next pending one counts up to now; total not live
+    // (meaningless until over). last mob timed from door fully down, counts from then; door unseen -> room start once mob dead
     private fun stats(r: Room, now: Stamp): List<Pair<Long, Long>?> {
         val live = if (r === room) now else null
         val killFrom = r.doorFell ?: r.start.takeIf { r.mobKilled != null }
@@ -237,7 +250,7 @@ class BloodRunDetail {
         )
     }
 
-    // Only once the rush is over: a running average of one room is noise.
+    // only after rush: running avg of 1 room = noise
     private fun averages(): List<Pair<Long, Long>?>? {
         if (!done || rooms.isEmpty()) return null
         val cols = (0..4).map { i -> rooms.mapNotNull { stats(it, it.doorOpened!!)[i] } }
@@ -249,6 +262,7 @@ class BloodRunDetail {
     private fun labelled(colour: String, label: String, s: Pair<Long, Long>) =
         "$colour$label §b> $colour" + SplitFormat.seconds(s.first) + " §8(§7" + SplitFormat.seconds(s.second * 50L) + "§8)"
 
+    // §5, §d for room leading into fairy
     private fun name(r: Room) = (if (r.toFairy) FAIRY else NAME) + r.name
 
     private fun by(who: String) = if (who.isEmpty()) "" else " §7$who"
@@ -265,6 +279,7 @@ class BloodRunDetail {
         const val SLOW_PICKUP_MS = 350L
         const val SLOW_DOOR_MS = 250L
 
+        // columns + colours: door fell §8, last mob §7, then compact row's
         val LABELS = listOf("door fell", "last mob", "pickup", "opened", "room total")
         val COLOURS = listOf("§8", "§7", "§c", "§4", "§6")
 
@@ -273,7 +288,7 @@ class BloodRunDetail {
 
         const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
         const val BLOOD_DOOR = "The BLOOD DOOR has been opened!"
-        // Verified against recorded runs; unranked players have no rank prefix.
+        // verified vs recorded runs; rank prefix optional (unranked)
         val KEY_PICKED = Regex("""^(?:\[[^\]]+] )?(\w+) has obtained (?:Wither|Blood) Key!$|^A (?:Wither|Blood) Key was picked up!$""")
         val WITHER_DOOR = Regex("""^(\w+) opened a WITHER door!$""")
     }

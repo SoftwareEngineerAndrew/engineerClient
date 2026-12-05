@@ -4,7 +4,7 @@ import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-// Read on the network thread.
+// Head-turn packet's entity id; read on network thread (cf. MoveEntityPacketAccessor).
 @Mixin(ClientboundRotateHeadPacket.class)
 public interface RotateHeadPacketAccessor {
 

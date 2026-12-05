@@ -2,7 +2,7 @@ package com.engineerclient.p3sim
 
 object Stats {
     private var from = 1
-    // Practice keeps its own bests.
+    // section practice: times said, never kept as run PBs (Practice keeps own)
     private var practice = false
     private val sections = IntArray(5) { -1 }
     private val mine = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -38,7 +38,7 @@ object Stats {
 
     fun p3(n: Int) {
         val parts = (1..4).filter { sections[it] >= 0 }.joinToString(" §8|§7 ") { "S$it ${s(sections[it])}" }
-        // The host's PB only with their Section Times on.
+        // host's PB only w/ their Section Times on
         val best = if (from == 1 && !practice && P3Sim.showTimesS.value) best("P3", n) else ""
         val total = if (from == 1) " §8|§f P3 ${s(n)}" else ""
         for (p in Sim.players()) Sim.asPlayer(p) {

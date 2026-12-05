@@ -9,7 +9,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Priority 1 so these HEAD callbacks run before other mixins can cancel or consume the input.
+// Dungeon Recorder: keys + typed chars (Typed Chat) from GLFW, before anything cancels/consumes.
+// priority 1 -> HEAD before other mixins' HEAD. observe-only, require=0: moved target only loses lines
 @Mixin(value = KeyboardHandler.class, priority = 1)
 public class InputTapMixin {
 
@@ -18,7 +19,6 @@ public class InputTapMixin {
         try {
             InputCapture.key(action, event);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -27,7 +27,6 @@ public class InputTapMixin {
         try {
             InputCapture.charTyped(event);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 }

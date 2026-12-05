@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Early join: vanilla's quick play connect after the resource load is skipped when EarlyJoin already connected. */
+// Skip vanilla quick-play connect after resource load when EarlyJoin already connected.
 @Mixin(QuickPlay.class)
 public class EarlyJoinQuickPlayMixin {
 

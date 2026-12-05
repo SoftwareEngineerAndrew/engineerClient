@@ -2,14 +2,15 @@ package com.engineerclient.dungeonpack.pack
 
 import java.nio.file.Path
 
-// Nothing here touches Minecraft, so the pack package runs in headless unit tests.
+// No MC deps: whole pack package runs in headless unit tests.
 
+// world tile (tx,tz) 0..5, or canonical room tile (ix,iz)
 data class Tile(val x: Int, val z: Int)
 
-// In the rooms pack: canonical room-frame (x, z) with absolute y.
+// rooms pack: canonical room-frame (x,z), absolute y
 data class Pos(val x: Int, val y: Int, val z: Int)
 
-// [q]: clockwise quarter turns from the canonical SOUTH frame (FORMAT-rooms 4.1).
+// ADM rotation words. q = CW quarter turns from canonical SOUTH frame (rooms pack placement law, FORMAT-rooms 4.1).
 enum class Rot(val q: Int) {
     SOUTH(0), WEST(1), NORTH(2), EAST(3);
 
@@ -18,7 +19,7 @@ enum class Rot(val q: Int) {
     }
 }
 
-// FAIRY is the free wither door into the Fairy room (no key, no chat line).
+// FORMAT-layouts 6.1 final door kind. FAIRY = free wither door into Fairy room (no key, no chat line).
 enum class DoorKind {
     NONE, NORMAL, WITHER, BLOOD, ENTRANCE, FAIRY, UNKNOWN;
 
@@ -29,7 +30,7 @@ enum class DoorKind {
     }
 }
 
-// Loaders run off-thread and in tests, so they never throw or chat: they report lines here for the caller to show.
+// Loaders run off-thread + in tests: never throw or chat; report lines here, caller shows them.
 class PackReport {
     private val lines = ArrayList<Line>()
 
@@ -45,7 +46,7 @@ class PackReport {
     @Synchronized fun warnings(): List<String> = lines.filter { it.level == Level.WARNING }.map { it.text }
 }
 
-// A copy in the packs folder overrides the bundled one, file by file.
+// Packs bundled in jar; copy in packs folder overrides per file. Rooms library = 2 files.
 object PackFiles {
     const val ROOMS_INDEX = "rooms.index.json.gz"
     const val ROOMS_BLOCKS = "rooms.blocks.bin"
@@ -56,13 +57,14 @@ object PackFiles {
 
     const val RESOURCE_ROOT = "assets/engineerclient/dungeonpack/packs"
 
-    // One sub-folder per content hash.
+    // <gameDir>/config/engineerclient/ads/packs-bundled/<content hash>/
     fun cacheRootFor(packsDir: Path): Path = packsDir.resolveSibling("packs-bundled")
 
     fun dirFor(gameDir: Path): Path = gameDir.resolve("config").resolve("engineerclient").resolve("ads").resolve("packs")
 
-    // Only where the game is running; tests pass a folder to the loaders directly.
+    // game runtime only; tests pass a folder to loaders directly
     fun defaultDir(): Path = dirFor(net.fabricmc.loader.api.FabricLoader.getInstance().gameDir)
 }
 
+// malformed file; loaders catch -> PackReport line
 class PackFormatException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

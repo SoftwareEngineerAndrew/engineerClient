@@ -63,8 +63,8 @@ object Ragnarock : Module(
         return if (lead > 0) "§6Rag in §f${(lead / 20f).toFixed(2)}s" else "§aRag now!"
     }
 
-    // Hypixel only starts a cast it takes (off cooldown, with the mana), and then clicks a lever at you on that tick
-    // and each second after; it lands with a wolf's death 60 ticks after the first lever.
+    // Hypixel: cast starts only if accepted (off cd + mana); lever click sound at player that tick + every 20t;
+    // lands w/ wolf death 60t after first lever
     private const val LEVER_PITCH = 2f
     private const val LEVER_VOLUME = 0.55f
     private const val CAST_PITCH = 1.4920635f
@@ -110,7 +110,7 @@ object Ragnarock : Module(
 
         onReceive<ClientboundSoundPacket> {
             if (abs(pitch - LEVER_PITCH) < 0.01f && abs(volume - LEVER_VOLUME) < 0.01f && sound.value().location().path == "block.lever.click" && near(x, y, z, 2.0)) {
-                // the first lever comes back within a round trip of the click; later ones, or anyone else's, don't start one
+                // first lever returns within 1 RTT of click; later levers / other players' don't start a cast
                 val trip = ServerUtils.averagePing / 50 + 1
                 if (castStart < 0 && clicked >= 0 && tick - clicked <= trip + 3) castStart = tick
                 return@onReceive

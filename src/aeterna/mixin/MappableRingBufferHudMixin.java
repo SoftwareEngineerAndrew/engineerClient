@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
-// 8 slots instead of 3 with retained HUD, so dirty layer flushes and the frame draw can rotate in one frame without stalling.
+// retainedHud: ring 3->8 slots so ≤3 dirty HUD layer flushes + frame draw rotate in one frame w/o stall
 @Mixin(MappableRingBuffer.class)
 abstract class MappableRingBufferHudMixin {
    @ModifyConstant(method = {"<init>", "rotate", "close"}, constant = @Constant(intValue = 3))

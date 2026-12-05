@@ -82,6 +82,7 @@ import org.joml.Vector4f
 import java.util.Optional
 import java.util.OptionalDouble
 
+// each teammate's view in their quarter of ADM's leap menu, from only pos/look/held: own flat-coloured meshes (BlockMesh) from their eye + nearby entities. no world render
 object PosePov : Module(
     name = "POV Previews",
     category = Category.custom("Engineer Client", 860, 10),
@@ -91,7 +92,7 @@ object PosePov : Module(
     private const val FEEDS = 4
     private const val NEAR = 0.05f
     private const val FAR = 128f
-    // Building in a menu frame or tick is kept small: those are the spikes.
+    // build budget in a menu frame (prerender should've done it) / tick outside: kept small, those are the spikes
     private const val DRAW_BUDGET_NS = 1_000_000L
     private const val PRERENDER_BUDGET_NS = 350_000L
     private const val RADIUS_XZ = 5
@@ -114,6 +115,7 @@ object PosePov : Module(
     private val PIPELINE = PoseShader.PIPELINE
     private val CULLED = PoseShader.CULLED
 
+    // per view: nearest ENTITY_CAP within ENTITY_FULL drawn full, rest boxes; name tags + name-only armour stands past NAME_RANGE dropped
     private const val ENTITY_CAP = 32
     private const val ENTITY_FULL = 40.0
     private const val NAME_RANGE = 16.0
@@ -126,7 +128,8 @@ object PosePov : Module(
     private val places get() = buildList { if (onlyBloodRush) add(ShowIn.Place.BLOOD_RUSH); if (onlyTerms) add(ShowIn.Place.GOLDOR) }
     private enum class HudsOver { NONE, MOD_HUDS, ALL }
     private val hudsOver by com.adm.clickgui.settings.impl.SelectorSetting("HUDs Over Views", HudsOver.MOD_HUDS, desc = "What's drawn over the views. None: just the views. Mod HUDs: every mod's HUD (the HUD editor's timers, Term Progress..., other mods' HUDs, and titles such as alerts), one that turns up while the menu is open too, but not ADM's Dungeon Map or the rest of vanilla's HUD (hotbar, health, chat, scoreboard...). All: everything, maps and vanilla's HUD too. The leap menu's own boxes and names stay on top either way.")
-    // Views go under the whole GUI, so every mod's HUD draws over them.
+    // All/Mod HUDs: views go under whole GUI (PosePovUnderGuiMixin) so every mod's HUD (incl ones appearing while open) draws over.
+    // Mod HUDs: vanilla HUD (except titles) + ADM Dungeon Map hidden while views cover screen (hidesVanilla, hidesHud)
     private val showHuds get() = hudsOver != HudsOver.NONE
     private val modHuds get() = hudsOver == HudsOver.MOD_HUDS
     private val NOT_OVER_VIEWS = setOf("Dungeon Map")
@@ -135,17 +138,22 @@ object PosePov : Module(
     private val viewDistance by NumberSetting("View distance", 96, 32..160, 8, unit = " blocks", desc = "How far the views draw, fading into the sky over the last stretch. Lower is faster; past half of it only the bigger faces are drawn.")
     private val debugInfo by BooleanSetting("Debug info", false, desc = "Over the views: the relay and TURN connections, each teammate's route and one-way delays both ways, frames a second, losses and buffering. Also written to the log every 10 seconds.")
 
+    // multiDraw: glMultiDrawElementsBaseVertex-style; indirect: glMultiDrawElementsIndirect -> view's blocks one call per buffer
     private var multiFailed = false
     private val multiDraw by lazy { runCatching { RenderSystem.getDevice().deviceInfo.features().multiDrawDirectSeparate() }.getOrDefault(false) }
     private var indirectFailed = false
     private val indirect by lazy { runCatching { RenderSystem.getDevice().deviceInfo.features().multiDrawIndirect() }.getOrDefault(false) }
-    // A view drawn again clears only its quarter, so a still one's picture stays.
+    // all views in one target, quarter each (feed i: col i%2, row i/2, row 0 top); blocks in one pass, one pipeline+texture bind.
+    // redrawn view clears only its quarter -> still one's picture stays
     private var allViews: TextureTarget? = null
     private data class FeedSig(val target: TextureTarget, val eye: Vec3, val yaw: Float, val pitch: Float, val swing: Float, val held: Int, val world: Long)
+    // lastSig: last blocks+own-hand-only draw. lastCam/lastDrawnAt: camera+world at last draw with entities (see STILL_NS)
     private val lastSig = arrayOfNulls<FeedSig>(FEEDS)
     private val lastCam = arrayOfNulls<FeedSig>(FEEDS)
     private val lastDrawnAt = LongArray(FEEDS)
+    // unmoved camera redrawn for entities alone at most this often (20/s)
     private const val STILL_NS = 50_000_000L
+    // per view, written once/frame; blocks pass binds all four
     private val viewProjections by lazy { Array(FEEDS) { ProjectionMatrixBuffer("pov previews $it") } }
     private val projection = Projection()
     private val view = Matrix4f()
@@ -159,7 +167,7 @@ object PosePov : Module(
             VanillaHudElements.OVERLAY_MESSAGE, VanillaHudElements.CHAT, VanillaHudElements.PLAYER_LIST)) {
             HudElementRegistry.replaceElement(id) { original -> HudElement { g, dt -> if (!hidesVanilla(id)) original.extractRenderState(g, dt) } }
         }
-        // Only when the under-GUI hook didn't draw this frame (it can't have matched): on top of the HUD then, but still there.
+        // only if under-GUI hook didn't draw this frame (couldn't match): drawn over HUD instead, but still drawn
         on<ScreenEvent.Render>(EventPriority.HIGHEST + 100) {
             EngineerClient.safely("pose pov") {
                 if (!drewUnderGui && wants()) {
@@ -171,10 +179,11 @@ object PosePov : Module(
         }
         ClientTickEvents.END_CLIENT_TICK.register {
             EngineerClient.safely("pose pov release") { if (!wants()) releaseFeeds() }
-            // Swings are kept only as long as one lasts (the packet comes for every entity in sight).
+            // swings kept only one swing long (packet comes for every entity in sight)
             EngineerClient.safely("pose pov swings") { val now = System.nanoTime(); swings.values.removeIf { now - it > SWING_NS } }
             EngineerClient.safely("pose pov look") { if (enabled && DungeonUtils.inDungeons) sampleLooks() }
-            // Sharing runs for everyone in a dungeon; with this on you watch the whole dungeon so a view never starts stale.
+            // sharing runs for everyone in dungeon (module on or not), sends only while a linked teammate watches. module on: watch whole dungeon
+            // (menu open or not, regardless of Only In) so a view never starts stale
             EngineerClient.safely("pose share") {
                 watchingSoon = enabled && DungeonUtils.inDungeons && (wants() || mc.player?.mainHandItem?.itemId.equalsOneOf("SPIRIT_LEAP", "INFINITE_SPIRIT_LEAP"))
                 PoseShare.watching = enabled && DungeonUtils.inDungeons && useShared
@@ -186,12 +195,14 @@ object PosePov : Module(
             EngineerClient.safely("pose pov warm up") { if (watchingSoon && !wants()) warmUp() }
             EngineerClient.safely("pose pov prerender") { if (enabled && prerender && DungeonUtils.inDungeons && !wants()) build(PRERENDER_BUDGET_NS, emptyList()) }
             EngineerClient.safely("pose pov export") { exportTick() }
-            // Fetched from the title screen so every room is on disk before the first dungeon.
+            // from title screen once textures loaded: room pack, disk cache, all room geometry fetched in background -> on disk before first dungeon. retried each s until started
             EngineerClient.safely("pose pov prefetch") {
                 if (enabled && mc.isGameLoadFinished && mc.gui.overlay() == null && ++prefetchTicks % 20 == 1 && !BlockMesh.prepared) { KnownWorld.load {}; BlockMesh.prepare() }
             }
         }
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            // /posepov trace: 6 s of every view's camera + nearest entities per frame to a file (debug shaking)
+            // /posepov export: every room/variant/arena built + written out for undonecoffee.com to serve
             dispatcher.register(literal("posepov").then(literal("trace").executes {
                 mc.execute { traceStart() }
                 1
@@ -206,6 +217,7 @@ object PosePov : Module(
                 1
             }))
         }
+        // this run's block changes on top of known rooms + arena (KnownWorld)
         onReceive<ClientboundBlockUpdatePacket> { KnownWorld.change(pos, blockState) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> KnownWorld.change(pos, state) } }
         onReceive<ClientboundLevelChunkWithLightPacket> {
@@ -213,9 +225,10 @@ object PosePov : Module(
             BlockMesh.dirtyColumn(x, z, level.minSectionY, level.maxSectionY, check = true)
             RoomEdges.chunk(x, z)
         }
-        // An unloaded chunk keeps what was built from it until it comes back.
-        // Swings are timed from the packet: the game's own swing state sticks for some remote players.
+        // unloaded chunk keeps what was built from it (best available) until it returns, checked then.
+        // swings timed from packet: game's own swing state sticks for some remote players (like their head yaw)
         onReceive<ClientboundSwingAnimationPacket> { if (hand() == InteractionHand.MAIN_HAND) swings[entityId()] = System.nanoTime() }
+        // blood rush ends at blood door, read straight off network (ShowIn)
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { if (!overlay) ShowIn.onChat(content.string) }
         on<LevelEvent.Load> { for (g in ghosts.values) g.real = null; KnownWorld.reset(); ShowIn.reset(); BlockMesh.newRun(); portals = null; for (c in culls) c.reset() }
     }
@@ -226,7 +239,7 @@ object PosePov : Module(
         BlockMesh.clear()
     }
 
-    // Logged every 10 s while the feeds show: frame cost on the game thread, for testers' logs.
+    // logged every 10 s while feeds show: prepare+draw cost on game thread + amount drawn (testers' logs: cost on their machine)
     private var perfFrames = 0
     private var perfPrep = 0L
     private var perfRender = 0L
@@ -251,21 +264,24 @@ object PosePov : Module(
         perfFrames = 0; perfPrep = 0; perfRender = 0; perfWorst = 0; perfDraws = 0; perfEntities = 0; perfReused = 0; perfAt = now
     }
 
+    // called by PosePovUnderGuiMixin at GUI start each frame, before any HUD element; sets covering
     fun drawUnderGui(gfx: GuiGraphicsExtractor) {
         covering = false
-        // Without "Show HUDs": left to the screen's render instead (ScreenEvent.Render above), after the HUD, so it's covered.
+        // HUDs Over Views = None: drawn in screen render (ScreenEvent.Render above) after HUD instead, covering it
         if (!showHuds) return
         EngineerClient.safely("pose pov") { if (wants()) { timed(true) { draw(gfx) }; drewUnderGui = true; covering = true } }
     }
     private var drewUnderGui = false
     private var covering = false
 
-    // Titles stay: mods' alerts are titles.
+    // vanilla HUD element hidden this frame (Mod HUDs + views under it). titles stay: mods' alerts use them
     fun hidesVanilla(id: Identifier): Boolean = covering && modHuds && id !in KEEP_VANILLA
     private val KEEP_VANILLA = setOf(VanillaHudElements.TITLE_AND_SUBTITLE, VanillaHudElements.SUBTITLES)
 
+    // ADM HUD hidden this frame (read by CoreHuds): map, under Mod HUDs
     fun hidesHud(name: String): Boolean = covering && modHuds && name in NOT_OVER_VIEWS
 
+    // Mod HUDs: every enabled HUD-editor HUD redrawn over views where ADM puts it (not map)
     private fun redrawModHuds(gfx: GuiGraphicsExtractor) {
         for (hud in com.adm.features.ModuleManager.hudSettingsCache) {
             if (!hud.isEnabled || hud.name in NOT_OVER_VIEWS) continue
@@ -273,8 +289,10 @@ object PosePov : Module(
         }
     }
 
+    // views fill screen -> world under them not drawn (PosePovRenderMixin)
     fun coversWorld(): Boolean = allViews != null && wants()
 
+    // leap menu box opacity % while views behind it, else null
     fun boxOpacity(): Int? = if (wants()) menuOpacity else null
 
     private fun wants(): Boolean {
@@ -283,7 +301,8 @@ object PosePov : Module(
         return LeapMenu.isLeapScreen(mc.gui.screen())
     }
 
-    // A fast move or teleport reaches the shared pose and the game at different moments; switching cameras each time stuttered.
+    // shared pose stands for teammate game also has within 4 blocks, and for 1 s after up to 30 off: fast move/teleport reaches both at
+    // different moments; switching to game camera and back (with blend) stuttered on every big move
     private val agreedAt = HashMap<String, Long>()
     private fun agrees(name: String, d2: Double, now: Long): Boolean {
         if (d2 < 16.0) { agreedAt[name] = now; return true }
@@ -323,8 +342,8 @@ object PosePov : Module(
         for (i in 0 until FEEDS) {
             val slot = DungeonUtils.leapTeammates.getOrNull(i)?.takeIf { it.name != "Empty" } ?: continue
             val p = slot.entity?.takeIf { !it.isRemoved } ?: level.players().firstOrNull { it.gameProfile.name() == slot.name }
-            // In clear a shared pose far from the map icon is someone lying, and isn't used.
-            // Peer-to-peer poses are drawn even in range: smoother than the game's 20 a second.
+            // eye: teammate's own if loaded, else camera behind map icon pos. out of range: shared pose (theirs or relayed), else map guess.
+            // in clear, shared pose far from map icon = spoofed, ignored. p2p poses used even in range (smoother than game's 20/s); relayed ones = server pos (few blocks lead)
             val d = if (useShared && p != null && !slot.isDead) PoseShare.pose(slot.name, now)?.takeIf { it.direct && agrees(slot.name, it.pos.distanceToSqr(p.position()), now) } else null
             val s = d ?: if (useShared && p == null && !slot.isDead) PoseShare.pose(slot.name, now)?.takeIf { DungeonUtils.inBoss || slot.mapPos.data == 0L || near(slot, it.pos) } else null
             val e = if (p != null && d == null) {
@@ -336,15 +355,15 @@ object PosePov : Module(
                 shared[i] = s
                 if (p != null) players[i] = p
                 val raw = Eye(s.pos.add(0.0, if (s.sneaking) 1.27 else 1.62, 0.0), s.yaw, s.pitch, null)
-                // Relayed server positions come 20 a second, unevenly spaced, so they're eased; timed frames are smooth already.
+                // teammate w/o mod relayed by one with: 20 server pos/s, uneven -> eased like game-seen entities; own timed frames already smooth
                 val real = if (s.timed) raw else eased(slot.name, raw, now)
                 ghosts.getOrPut(slot.name) { Ghost() }.seen(real, now)
                 real
-            // (In boss the map stops: its icon would put them back where they were in clear.)
+            // nothing newer + no map (boss / not on it yet): last real view dimmed up to HOLD_NS. in boss map stops: icon would put them back in clear
             } else if (!slot.isDead && slot.mapPos.data != 0L && !DungeonUtils.inBoss) ghostEye(level, slot, now)
             else ghosts[slot.name]?.takeIf { !slot.isDead && it.real != null && now - it.realAt < HOLD_NS }?.let { heldFor[i] = now - it.realAt; it.real }
             if (e != null) eyes[i] = ghosts.getOrPut(slot.name) { Ghost() }.blended(e, now)
-            // A NaN camera draws a view smeared into streaks.
+            // NaN camera draws view smeared into streaks: skipped (logged every few s)
             eyes[i]?.let { c ->
                 if (!(c.pos.x.isFinite() && c.pos.y.isFinite() && c.pos.z.isFinite() && c.yaw.isFinite() && c.pitch.isFinite())) {
                     eyes[i] = null
@@ -367,7 +386,8 @@ object PosePov : Module(
         for (en in level.entitiesForRendering()) {
             val closest = near.minOfOrNull { it.pos.distanceToSqr(en.position()) } ?: break
             if (closest >= range2) continue
-            // Hypixel's markers are invisible armour stands with nothing on; dropped items past TINY_RANGE are a few pixels at most.
+            // entities near any eye extracted once for all feeds, full bright, no outlines, no name tag past NAME_RANGE of every eye; per-entity room/cluster/box computed once.
+            // skip: Hypixel markers (invisible stand/mob, nothing on, no visible name near); items/orbs past TINY_RANGE (few px)
             val bare = en.isInvisible && en is LivingEntity && !en.isCurrentlyGlowing && EquipmentSlot.entries.all { en.getItemBySlot(it).isEmpty }
             if (bare && (!en.isCustomNameVisible || closest > NAME_RANGE * NAME_RANGE)) continue
             if ((en is ItemEntity || en is ExperienceOrb) && closest > TINY_RANGE * TINY_RANGE) continue
@@ -376,7 +396,7 @@ object PosePov : Module(
                 s.x = at.x; s.y = at.y; s.z = at.z
                 s.lightCoords = LightCoordsUtil.FULL_BRIGHT; s.outlineColor = 0
                 if (closest > NAME_RANGE * NAME_RANGE) s.nameTag = null
-                // From our own last two samples: the game's previous values are stale for some remote entities.
+                // head/body/pitch lerped between our own last 2 samples (turns): game's prev values stale for some remote entities
                 if (s is net.minecraft.client.renderer.entity.state.LivingEntityRenderState && en !is ArmorStand) turns[en.id]?.takeIf { it.tick == ticks }?.let { t ->
                     val body = Mth.rotLerp(pt, t.bodyO, t.body)
                     s.bodyRot = body; s.yRot = Mth.wrapDegrees(Mth.rotLerp(pt, t.headO, t.head) - body); s.xRot = Mth.lerp(pt, t.pitchO, t.pitch)
@@ -388,7 +408,7 @@ object PosePov : Module(
         }
         if (now - smoothPruned > 2_000_000_000L) { smoothPruned = now; smooth.values.removeIf { now - it.at > 2_000_000_000L } }
 
-        // Rebuilt only when an eye moves into another section; the same list tells the builder nothing new is wanted.
+        // sections around every eye, nearest first, built (within budget) before drawing; list remade only when an eye changes section (same list = nothing new)
         val me = mc.player?.position()
         val order = eyes.filterNotNull().sortedBy { if (me == null) 0.0 else it.pos.distanceToSqr(me) }
         val sections = LongArray(order.size) { SectionPos.asLong(SectionPos.blockToSectionCoord(Mth.floor(order[it].pos.x)), SectionPos.blockToSectionCoord(Mth.floor(order[it].pos.y)), SectionPos.blockToSectionCoord(Mth.floor(order[it].pos.z))) }
@@ -458,17 +478,17 @@ object PosePov : Module(
                 val s = x.state
                 if (s != null && x.d2 <= ENTITY_FULL * ENTITY_FULL && seen.size < ENTITY_CAP) { seen += s; continue }
                 if (x.bare || x.en is ArmorStand && x.en.isInvisible) continue
-                // Smoothed position: the last tick's would make boxes step 20 times a second.
+                // smoothed draw pos, not last tick's (boxes would step 20/s)
                 val b = x.box
                 boxes += Box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, x.rgb)
             }
             val swing = p?.let { swingOf(it.id, now) } ?: sh?.let { swingFrom(it.swingAt + it.bufferNs, now) } ?: 0f
             val others = bodies.filter { it.slot != i }
-            // A shared pose's stack is made fresh each call, so compare its item, not the stack.
+            // nothing moved + nothing new (teammate still): keep last picture. shared pose's stack is fresh each call -> compare item, not stack
             val held = sh?.item?.let { System.identityHashCode(it.item) * 31 + it.count } ?: p?.mainHandItem?.let { System.identityHashCode(it) * 31 + it.count } ?: 0
             val cam = FeedSig(target, e.pos, e.yaw, e.pitch, swing, held, BlockMesh.changes + PiecePool.version + MeshBundles.count * 1_000_003L + System.identityHashCode(KnownWorld.rooms) * 7L + PovVisibility.knownCount * 131L + culls[i].generation * 1_000_033L + viewDistance.toLong() * 7919L)
             val sig = if (seen.isEmpty() && others.isEmpty() && boxes.isEmpty()) cam else null
-            // Entities still move 20 times a second, so a still camera redraws every STILL_NS.
+            // entities present, camera+world unchanged: redraw only every STILL_NS (server moves them 20/s)
             val still = sig == null && cam == lastCam[i] && now - lastDrawnAt[i] < STILL_NS
             if ((sig == null || sig != lastSig[i]) && !still) {
                 queued += Job(i, target, e.pos, e.yaw, e.pitch, w, h, item, if (right) 1f else -1f, swing, seen, others, boxes)
@@ -483,7 +503,7 @@ object PosePov : Module(
                     TextureSetup.singleTexture(colorView, sampler),
                     pose,
                     x0, y0, x1, y1,
-                    // u0, u1, v0, v1 in that order (u0 v0 u1 v1 smeared the views); a render target's row 0 is the bottom.
+                    // quarter of shared target: args u0,u1,v0,v1 in that order (u0 v0 u1 v1 smeared TL/BR views into streaks); target row 0 = image bottom
                     col * 0.5f, col * 0.5f + 0.5f, 1f - row * 0.5f, 0.5f - row * 0.5f,
                     -1,
                     null,
@@ -596,12 +616,13 @@ object PosePov : Module(
         pose.popMatrix()
     }
 
-    // The game's previous head yaw isn't kept up for every remote player (one stayed 85° stale), so it's sampled here every tick.
+    // teammate head yaw/pitch at end of last 2 ticks: game's prev head yaw not maintained for every remote player (one stayed 85° stale for ticks),
+    // lerping from it swung view across gap each tick -> sampled here every tick
     private class Look(var yawO: Float, var yaw: Float, var pitchO: Float, var pitch: Float, var tick: Long,
                        var outYaw: Float = yaw, var outPitch: Float = pitch, var outAt: Long = 0L)
     private val looks = HashMap<String, Look>()
     private var ticks = 0L
-    // Same reason as Look: stale previous values spun heads in the views.
+    // every mob's head yaw, body yaw, pitch over last 2 ticks; same reason as Look (stale prev values spun heads)
     private class Turn(var headO: Float, var head: Float, var bodyO: Float, var body: Float, var pitchO: Float, var pitch: Float, var tick: Long)
     private val turns = HashMap<Int, Turn>()
 
@@ -614,7 +635,7 @@ object PosePov : Module(
             val name = p.gameProfile.name()
             if (name !in names) continue
             val l = looks[name]
-            // A gap (they were out of range) starts over rather than turning across it.
+            // gap (out of range) restarts rather than turning across it
             if (l == null || l.tick != ticks - 1) looks[name] = Look(p.yHeadRot, p.yHeadRot, p.xRot, p.xRot, ticks)
             else { l.yawO = l.yaw; l.yaw = p.yHeadRot; l.pitchO = l.pitch; l.pitch = p.xRot; l.tick = ticks }
         }
@@ -627,7 +648,7 @@ object PosePov : Module(
         if (ticks % 100 == 0L) turns.values.removeIf { ticks - it.tick > 20 }
     }
 
-    // Lightly eased so a flick over 20 updates a second reads as a turn, not a jump.
+    // loaded teammate eye: pos + look lerped between last 2 samples (shortest turn), lightly eased so flick over 20 updates/s reads as turn not jump
     private fun look(name: String, p: Player, pt: Float, now: Long): Eye {
         val eye = smoothed(p, pt, now).add(0.0, p.eyeHeight.toDouble(), 0.0)
         val l = looks[name] ?: return Eye(eye, p.yHeadRot, p.xRot, null)
@@ -641,10 +662,11 @@ object PosePov : Module(
         return Eye(eye, l.outYaw, l.outPitch, null)
     }
 
-    // Hypixel's position updates come unevenly (none one tick, two the next); from a teammate's eye every entity shook against it.
-    // The eye and entities share the easing so things moving with the teammate stay put.
+    // entity draw pos = interpolated pos eased over SMOOTH_S. Hypixel pos updates uneven (none one tick, two next); game hides it (you never ride
+    // another entity's pos) but from teammate's eye every entity shook. eye + entities share easing -> co-moving things stay put. jumps > SMOOTH_SNAP not eased
     private class Smooth(var x: Double, var y: Double, var z: Double, var at: Long) { var x1 = x; var y1 = y; var z1 = z }
 
+    // relayed teammate camera eased like smoothed (pos) + look (yaw/pitch); jumps > SMOOTH_SNAP not
     private class Eased(var x: Double, var y: Double, var z: Double, var yaw: Float, var pitch: Float, var at: Long)
     private val eased = HashMap<String, Eased>()
     private fun eased(name: String, e: Eye, now: Long): Eye {
@@ -660,7 +682,7 @@ object PosePov : Module(
         m.yaw += Mth.wrapDegrees(e.yaw - m.yaw) * kl; m.pitch += (e.pitch - m.pitch) * kl
         return Eye(Vec3(m.x, m.y, m.z), m.yaw, m.pitch, null)
     }
-    // Relayed looks come 20 a second in 1.4° steps, so they're eased a little more.
+    // relayed look = head rotation 20/s in 1.4° steps: eased a bit more than game-seen
     private const val RELAYED_LOOK_S = 0.05
     private val smooth = HashMap<Int, Smooth>()
     private var smoothPruned = 0L
@@ -677,7 +699,7 @@ object PosePov : Module(
         val dx = tx - m.x; val dy = ty - m.y; val dz = tz - m.z
         if (dt > 0.25 || dx * dx + dy * dy + dz * dz > SMOOTH_SNAP * SMOOTH_SNAP) { m.x = tx; m.y = ty; m.z = tz; m.x1 = tx; m.y1 = ty; m.z1 = tz }
         else {
-            // Two easings in a row: one alone jumps in speed at every uneven step and shakes against a smooth camera.
+            // two easings chained: one alone jumps in speed at every uneven step (still tick, then double) -> shakes vs smooth camera
             val k = 1 - Math.exp(-dt / SMOOTH_S)
             m.x1 += (tx - m.x1) * k; m.y1 += (ty - m.y1) * k; m.z1 += (tz - m.z1) * k
             m.x += (m.x1 - m.x) * k; m.y += (m.y1 - m.y) * k; m.z += (m.z1 - m.z) * k
@@ -732,7 +754,7 @@ object PosePov : Module(
         var real: Eye? = null; var realAt = 0L
 
         fun seen(e: Eye, now: Long) {
-            // The game's limb swing advances about 4 per block.
+            // walk for body drawn from shared poses; game limb swing ~4 per block
             if (!x.isNaN() && at > 0L) {
                 val moved = Math.hypot(e.pos.x - x, e.pos.z - z); val dt = ((now - at) / 1e9).coerceIn(0.0, 0.25)
                 if (moved < 2.0) { walkPos += (moved * 4).toFloat(); if (dt > 0) walkSpeed += (((moved / dt) / 5).coerceAtMost(1.0).toFloat() - walkSpeed) * (1 - Math.exp(-dt * 6)).toFloat() }
@@ -742,7 +764,7 @@ object PosePov : Module(
         }
 
         fun blended(e: Eye, now: Long): Eye {
-            // Only from a camera drawn just now: reopening the menu starts clean.
+            // only from camera drawn just now: reopening menu starts clean
             val prev = last?.takeIf { now - lastAt < 200_000_000L }
             if (prev != null && (prev.subject == null) != (e.subject == null)) { from = prev; fromAt = now }
             val f = from
@@ -756,16 +778,17 @@ object PosePov : Module(
     }
     private val ghosts = HashMap<String, Ghost>()
 
-    // The map icon moves in about one-block steps and turns in 22.5° steps, so the spot eases toward it.
+    // out-of-range teammate from map icon, seen from behind+above. icon moves ~1 block steps, turns 22.5° -> spot eases toward it; while moving
+    // heading follows travel not arrow. stands on floor under spot in known blocks (level nearest last seen); camera backs off along heading as far as blocks allow, looks down
     private fun ghostEye(level: net.minecraft.client.multiplayer.ClientLevel, slot: DungeonPlayer, now: Long): Eye {
         val tx = ((slot.mapPos.x + 128) / 2.0 - DungeonScan.startX) * 32.0 / DungeonScan.roomGap - 200
         val tz = ((slot.mapPos.z + 128) / 2.0 - DungeonScan.startY) * 32.0 / DungeonScan.roomGap - 200
         val g = ghosts.getOrPut(slot.name) { Ghost() }
-        // First sight, or a leap / teleport: no gliding across the map.
+        // first sight / leap / teleport: no gliding across map
         if (g.x.isNaN() || Math.hypot(tx - g.x, tz - g.z) > 24.0) { g.x = tx; g.z = tz; g.yaw = slot.yaw; g.trail.clear(); g.at = now }
         val dt = ((now - g.at) / 1e9).coerceIn(0.0, 0.25); g.at = now
 
-        // A single map step only says x or z, so a diagonal walk would swing between the two.
+        // heading over last TRAIL_NS: one map step only says x or z, diagonal walk would swing between them
         if (g.trail.isEmpty() || g.trail.last()[1] != tx || g.trail.last()[2] != tz) g.trail.addLast(doubleArrayOf(now.toDouble(), tx, tz))
         while (g.trail.size > 2 && now - g.trail.first()[0] > TRAIL_NS) g.trail.removeFirst()
         val first = g.trail.first(); val last = g.trail.last()
@@ -779,13 +802,13 @@ object PosePov : Module(
         val px = g.x; val pz = g.z
         g.x += (spot.x - g.x) * k; g.z += (spot.z - g.z) * k
         g.yaw += Mth.wrapDegrees(heading - g.yaw) * (1 - Math.exp(-dt * 3)).toFloat()
-        // The game's limb swing advances about 4 per block walked.
+        // guessed body walk: game limb swing ~4 per block walked
         val moved = Math.hypot(g.x - px, g.z - pz)
         g.walkPos += (moved * 4).toFloat()
         val speed = if (dt > 0) moved / dt else 0.0
         g.walkSpeed += ((speed / 5).coerceAtMost(1.0).toFloat() - g.walkSpeed) * (1 - Math.exp(-dt * 6)).toFloat()
         g.eyeY = if (g.eyeY.isNaN() || Math.abs(spot.y + 1.62 - g.eyeY) > 6) spot.y + 1.62 else g.eyeY + (spot.y + 1.62 - g.eyeY) * (1 - Math.exp(-dt * 10))
-        // A body is 0.6 wide: kept that far off the walls beside it, so it never sinks into one.
+        // body 0.6 wide: kept that far off side walls so it never sinks in
         val feetY = Mth.floor(g.eyeY - 1.62 + 0.01)
         val cx = Mth.floor(g.x); val cz = Mth.floor(g.z)
         fun wall(x: Int, z: Int) = KnownWorld.stateAt(level, scratch, x, feetY, z).isSolid || KnownWorld.stateAt(level, scratch, x, feetY + 1, z).isSolid
@@ -850,7 +873,8 @@ object PosePov : Module(
 
     private class Spot(val x: Double, val z: Double, val y: Double)
 
-    // Needs a ceiling so it's never the top of a wall or the roof.
+    // stand spot near (x,z): column with player room under a ceiling (never wall top/roof), else middle of nearest such column within 3;
+    // height nearest eyeY (lowest if unknown). fallback: (x,z) at last height or usual dungeon floor
     private fun spotAt(level: net.minecraft.client.multiplayer.ClientLevel, x: Double, z: Double, eyeY: Double): Spot {
         val pos = net.minecraft.core.BlockPos.MutableBlockPos()
         val bx = Mth.floor(x); val bz = Mth.floor(z)
@@ -881,7 +905,7 @@ object PosePov : Module(
         return Spot(x, z, if (eyeY.isNaN()) 69.0 else eyeY - 1.62)
     }
 
-    // The icon is only ever a block or two out.
+    // pos within a room's width of map icon (icon only 1-2 blocks out)
     private fun near(slot: DungeonPlayer, pos: Vec3): Boolean {
         val tx = ((slot.mapPos.x + 128) / 2.0 - DungeonScan.startX) * 32.0 / DungeonScan.roomGap - 200
         val tz = ((slot.mapPos.z + 128) / 2.0 - DungeonScan.startY) * 32.0 / DungeonScan.roomGap - 200
@@ -946,7 +970,7 @@ object PosePov : Module(
         val at = swings[id] ?: return 0f
         val t = (now - at).toFloat() / SWING_NS
         if (t >= 1f) { swings.remove(id); return 0f }
-        // A swing heard after this frame's time (the packet thread): not started yet, rather than a negative one (NaN arm).
+        // swing stamped after this frame's time (packet thread): not started yet, not negative (NaN arm)
         return t.coerceAtLeast(0f)
     }
 
@@ -978,7 +1002,8 @@ object PosePov : Module(
         val rooms: List<KnownWorld.Room>, val eyePiece: Long, val inputs: Long,
     )
 
-    // Recomputed on cullWorker once the eye has moved half the margin, so the game thread only waits when it jumps.
+    // feed's last cull, kept while eye within PovCull.MARGIN and look within ANGLE_MARGIN° of its origin (same room piece, rooms, size, view dist);
+    // recomputed on cullWorker once eye moved half that -> game thread waits only on jumps
     private class Cull {
         var result: PovCull.Result? = null
         var at: At? = null
@@ -1034,7 +1059,7 @@ object PosePov : Module(
     private fun cullFor(i: Int, eye: Vec3, yaw: Float, pitch: Float, w: Int, h: Int, fov: Float, dist: Int): PovCull.Result {
         val c = culls[i]
         val rooms = KnownWorld.rooms
-        // An eye in a room's sealed pocket (a teleport, a stonk): that room's pockets are drawn from now on.
+        // eye in room's sealed pocket (teleport, stonk): that room's pockets drawn from now on
         KnownWorld.roomAt(Mth.floor(eye.x), Mth.floor(eye.z))?.let { r ->
             if (r.cutPockets && r.inPocket(Mth.floor(eye.x), Mth.floor(eye.y), Mth.floor(eye.z))) { r.cutPockets = false; BlockMesh.roomChanged() }
         }
@@ -1105,7 +1130,7 @@ object PosePov : Module(
             }
         }
         val complete = PiecePool.asked == asked
-        // Debug info: a draw over pool space nothing was put in draws its zeros as faces stretched to one far corner (streaks).
+        // draw over unfilled pool space renders zeros as faces stretched to one far corner (streaks)
         if (debugInfo) for (byBuffer in out.values) for ((buf, cmds) in byBuffer) for (m in cmds) {
             if (PiecePool.allUsed(buf, m.first, m.count / 6 * 4) == false && System.nanoTime() - badDrawAt > 5_000_000_000L) {
                 badDrawAt = System.nanoTime()
@@ -1118,7 +1143,8 @@ object PosePov : Module(
         return out
     }
 
-    // While a leap is in hand, ask for pieces near each teammate every half second so opening the menu finds them on the GPU.
+    // leap in hand, menu not open: every 0.5 s request pieces within 64 blocks of each teammate through surrounding openings (any look dir),
+    // after view wants -> on GPU when menu opens
     private var warmTicks = 0
     private var warmSlotIdx = 0
     private var prefetchTicks = 0
@@ -1141,12 +1167,11 @@ object PosePov : Module(
         if (!prerender) PiecePool.load(350_000L)
     }
 
-    // Drawn in the render phase where the game's own passes run, not while the screen is extracted.
+    // from end of world render (PosePovRenderMixin): before GUI showing them, in render phase where game passes run, not during screen extraction
     fun renderQueued() {
         if (queued.isEmpty()) return
         EngineerClient.safely("pose pov render") { timed(false) {
-            // One index buffer for every feed, asked for once at the largest size: growing it between feeds would replace it
-            // under the passes already recorded.
+            // one index buffer for all feeds, sized once at max: growing between feeds would replace it under already-recorded passes
             val most = maxOf(BlockMesh.mostIndices, BOX_INDICES)
             val quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
             val indices = quadIndices.getBuffer(most)
@@ -1200,10 +1225,10 @@ object PosePov : Module(
         return n * 6
     }
 
-    // GL's pixels: from the bottom left.
+    // feed i's quarter in target px (GL: bottom-left origin)
     private fun quarter(i: Int, w: Int, h: Int) = com.mojang.renderpearl.api.commands.RenderPass.RenderArea((i % 2) * w, (1 - i / 2) * h, w, h)
 
-    // The viewport is always the whole target.
+    // squeeze p into quarter (viewport always whole target)
     private fun intoQuarter(i: Int, p: Matrix4f): Matrix4f = Matrix4f().translate((i % 2) - 0.5f, 0.5f - i / 2, 0f).scale(0.5f, 0.5f, 1f).mul(p)
 
     private class Batch(val frame: Long, val buffer: com.mojang.renderpearl.api.buffers.GpuBuffer, val cmds: List<Cmd>, val offset: Long)
@@ -1255,8 +1280,8 @@ object PosePov : Module(
             val boxQuads = boxQuads(job.feed, job.boxes, ox, oz)
             projection.setupPerspective(NEAR, dist.toFloat(), fov, w.toFloat(), h.toFloat())
             val proj = viewProjections[job.feed].getBuffer(intoQuarter(job.feed, projection.getMatrix(Matrix4f())))
-            // Fresh matrices: the uniform storage keeps them by reference and skips a write equal to the last, so a reused one drew stale.
-            // The fog's start and end ride in the model offset.
+            // fresh matrices: uniform storage keeps by reference + skips write equal to last -> reused view matched prev write, drew stale slice.
+            // fog start/end ride in model offset (shader has no other use for it)
             fun transform(x: Int, z: Int) = RenderSystem.getDynamicUniforms().writeTransform(
                 Matrix4f(view).translate(x.toFloat(), 0f, z.toFloat()), Vector4f(1f, 1f, 1f, 1f), org.joml.Vector3f(dist * 0.7f, dist.toFloat(), 0f), Matrix4f())
             val transforms = draws.keys.associateWith { k -> transform((k shr 32).toInt(), k.toInt()) }
@@ -1312,7 +1337,7 @@ object PosePov : Module(
                         }
                     }
                 }
-                // Entity boxes are seen from inside too (a box around the camera): not culled.
+                // entity boxes seen from inside too (box around camera): not culled
                 var boxes = false
                 for (p in prepared) {
                     val bt = p.boxTransform ?: continue
@@ -1359,14 +1384,14 @@ object PosePov : Module(
             poses.pushPose()
             poses.translate(b.feet.x - job.eye.x, b.feet.y - job.eye.y, b.feet.z - job.eye.z)
             poses.rotateDegrees(Axis.YP, 180f - b.yaw)
-            // The living renderer's flip, and a player's 15/16 scale.
+            // living renderer's flip + player 15/16 scale
             poses.scale(-0.9375f, -0.9375f, 0.9375f)
             poses.translate(0f, -1.501f, 0f)
             handSubmits.submitModel(model, bodyState, poses, b.skin.body().texturePath(), LightCoordsUtil.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0)
             poses.popPose()
         }
 
-        // The blocks' own far plane, so the depth they left means the same here.
+        // blocks' far plane, so their depth means the same here
         figureProjection.setupPerspective(NEAR, viewDistance.toFloat(), mc.options.fov().get().toFloat(), job.w.toFloat(), job.h.toFloat())
         RenderSystem.backupProjectionMatrix()
         val modelView = RenderSystem.getModelViewStack()
@@ -1419,7 +1444,7 @@ object PosePov : Module(
                 RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                     RenderPassDescriptor.builder { "pov previews hand" }
                         .withColorAttachment(colorView, Optional.empty())
-                        // Cleared within its quarter only (the render area is the scissor the clear keeps to).
+                        // cleared within quarter only (render area = scissor the clear respects)
                         .withDepthAttachment(depthView, OptionalDouble.of(0.0))
                         .withRenderArea(quarter(job.feed, job.w, job.h))
                         .build()

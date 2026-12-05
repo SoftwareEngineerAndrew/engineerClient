@@ -32,7 +32,7 @@ object ExtraStats {
     private val deathsLine = Regex("^\\s*(Deaths: (\\d+))$")
     private val secretsLine = Regex("^\\s*(Secrets Found: (\\d+))$")
 
-    // Hidden but not read.
+    // Hidden, not parsed.
     private val hiddenOnly = arrayOf(
         Regex("^\\s*(Master Mode)? ?(?:The)? Catacombs - (Entrance|Floor .{1,3})$"),
         Regex("^▬+$"),
@@ -43,7 +43,7 @@ object ExtraStats {
     )
 
     private val run = RunStats()
-    // Clear Breakdown posts after this run's summary.
+    // Read by Clear Breakdown: posts after this run's summary.
     @Volatile var summaries = 0
         private set
 
@@ -60,7 +60,7 @@ object ExtraStats {
         EventBus.subscribe(this)
     }
 
-    // Java's \s: these six, nothing else.
+    // = Java regex \s: exactly these six.
     private fun mayBeStatsLine(s: String): Boolean {
         for (c in s) {
             if (c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r') continue
@@ -101,7 +101,7 @@ object ExtraStats {
         }
         killsLine.find(line)?.let {
             run.enemyKill = (it.groupValues[2].toIntOrNull() ?: 0).toString() + pb(it.groupValues[3])
-            // after the damage line when Hypixel sent one
+            // after damage line if Hypixel sent one
             run.combatStats.add(minOf(1, run.combatStats.size), "§b${it.groupValues[1]}")
             return it.value.length == line.length
         }

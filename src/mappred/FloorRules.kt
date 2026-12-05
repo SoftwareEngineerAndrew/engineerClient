@@ -1,6 +1,6 @@
 package com.engineerclient.mappred
 
-// On F4-F6 the column east of the main grid holds only 1x1 puzzle dead ends, each behind one door from the west.
+// Main grid (tiles from NW corner): F1 4x5, F2-F4 5x5, F5-F6 5x6, F7 6x6 (F and M same). F4-F6: extra column east = only 1x1 puzzle dead ends, one door from west. Lower floors lack some rooms ([missingNames]).
 class FloorRules(
     val floor: Int,
     val w: Int,

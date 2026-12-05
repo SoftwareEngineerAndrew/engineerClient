@@ -13,9 +13,10 @@ import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 import net.minecraft.network.protocol.login.ServerboundKeyPacket
 
-// Raw copy of every game-connection frame both ways, on the netty thread; the lock is only held for a list append.
-// The prelude (configuration phase and play login) is kept per connection so a mid-world recording still decodes.
-// The world buffer keeps play frames since the world began, so chunks sent before ADR knows it's a run are recorded.
+// Raw frames both ways (id+payload; post-decompress in, pre-compress out) from BrecDecoderMixin/BrecEncoderMixin on netty thread; lock only for list append.
+// Sinks: prelude (config phase: registries/tags/known packs, + play login; per connection; login phase w/ keys never kept) -> mid-world recording decodes;
+// world buffer (play frames since login/respawn, while buffering=Hypixel; WORLD_CAP, newest dropped+counted) -> pre-ADR-detect chunks/entities kept;
+// live session after goLive. Each frame stamped Rec.nextSeq, ns, client tick at copy.
 object BrecWire {
     class Frame(val seq: Long, val ns: Long, val tick: Int, val dir: Int, val phase: Int, val bytes: ByteArray?, val len: Int)
 
@@ -28,6 +29,7 @@ object BrecWire {
     private var lastPhase: ConnectionProtocol? = null
     private var lastIn: Frame? = null
 
+    // on/buffering/tick: written by game thread.
     @Volatile var on = false
     @Volatile var buffering = false
     @Volatile var tick = 0
@@ -36,6 +38,7 @@ object BrecWire {
     private var times = LongArray(1024)
     private var timesN = 0
 
+    // BrecDecoderMixin @ PacketDecoder.decode HEAD; decoded = its RETURN. outbound = BrecEncoderMixin @ PacketEncoder.encode RETURN.
     fun inbound(info: ProtocolInfo<*>, buf: ByteBuf) {
         if (!on || info.flow() != PacketFlow.CLIENTBOUND) return
         val phase = info.id()
@@ -53,7 +56,7 @@ object BrecWire {
         if (phase == ConnectionProtocol.STATUS || phase == ConnectionProtocol.HANDSHAKING) return
         val len = out.writerIndex() - start
         if (len < 0) return
-        // The encryption key and cookies are left out (their length kept); everything else is the record.
+        // Encryption key + cookies withheld (length kept).
         val withheld = packet is ServerboundKeyPacket || packet is ServerboundCookieResponsePacket
         frame(1, phase, out, start, len, withheld)
     }
@@ -63,18 +66,18 @@ object BrecWire {
             val was = lastPhase
             lastPhase = phase
             if (phase == ConnectionProtocol.LOGIN) {
-                // A new connection: nothing from the last one applies.
+                // New connection: drop all from last.
                 if (was != ConnectionProtocol.LOGIN) { clearPrelude(); clearWorld() }
                 return
             }
-            // A play frame nobody wants (not live, the world buffer off or full) is not even copied.
+            // Unwanted play frame (not live, world buffer off/full) not copied.
             val s = live
             if (phase == ConnectionProtocol.PLAY && was == ConnectionProtocol.PLAY && s == null) {
                 if (dir == 0) lastIn = null
                 if (!buffering) return
                 if (worldBytes + len > WORLD_CAP) {
                     worldDropped++
-                    // Still kept aside if small: it may be the respawn that starts the next world (warping from a full hub).
+                    // Small inbound kept aside: may be respawn starting next world (warp from full hub).
                     if (dir == 0 && len <= 1024) lastIn = Frame(Rec.nextSeq(), System.nanoTime(), tick, 0, WireTap.phaseId(phase), ByteBufUtil.getBytes(buf, at, len), len)
                     return
                 }
@@ -82,14 +85,14 @@ object BrecWire {
             val bytes = if (withheld) null else ByteBufUtil.getBytes(buf, at, len)
             val f = Frame(Rec.nextSeq(), System.nanoTime(), tick, dir, WireTap.phaseId(phase), bytes, len)
             if (phase == ConnectionProtocol.CONFIGURATION) {
-                // A reconfiguration starts the prelude over.
+                // Reconfiguration restarts prelude.
                 if (was == ConnectionProtocol.PLAY) { clearPrelude(); clearWorld() }
                 addPrelude(f)
                 if (s != null) toLive(s, f, withheld)
                 return
             }
             if (was == ConnectionProtocol.CONFIGURATION) {
-                // The first play frame is the login packet: the world starts with it.
+                // First play frame = login packet = world start.
                 addPrelude(f)
                 clearWorld()
                 if (s != null) toLive(s, f, withheld)
@@ -115,7 +118,7 @@ object BrecWire {
         }
     }
 
-    // All under the frame lock so nothing is missed or reordered between the buffers and live frames.
+    // All under frame lock -> no loss/reorder between buffers and live. Returns (frames for `pre` line, world dropped).
     fun goLive(s: RecorderSession): Pair<List<Frame>, Long> = synchronized(lock) {
         val out = ArrayList<Frame>(prelude.size + world.size)
         out += prelude; out += world

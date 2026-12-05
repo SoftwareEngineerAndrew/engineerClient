@@ -18,11 +18,11 @@ import java.nio.file.StandardCopyOption
 
 
 
-// Pure file work, so it tests without the game.
+// Pure file I/O; testable w/o game.
 
 object ConfigMigration {
 
-    // adm in the public build (promote.sh).
+    // Settings/files dir name; promote.sh rewrites to "adm" for public build.
 
     private const val NAME = "engineerclient"
 
@@ -30,7 +30,7 @@ object ConfigMigration {
 
 
 
-    // The public build is ADM: on its first start Engineer Client's settings file and config folder move over, before anything reads either.
+    // Public build = ADM (ex-Engineer Client): first start moves EC settings json + config/<OLD>/ (ADR runs, P3 Sim saves, stats) to NAME, before anything reads them. No-op when NAME==OLD.
 
     fun rename(gameDir: Path) {
 
@@ -42,7 +42,7 @@ object ConfigMigration {
 
         val newJson = addons.resolve("$NAME.json")
 
-        // Copied through a temp file: a half-written copy would pass the run-once check and never be repaired.
+        // Via temp file: half-written copy would pass run-once check, never repaired.
 
         if (Files.exists(oldJson) && !Files.exists(newJson)) {
 
@@ -82,7 +82,7 @@ object ConfigMigration {
         return c
     }
 
-    // Each move only happens while its target is still missing, so it runs once.
+    // One-time renames/folds in <coreDir>/addons/engineerclient.json before ADM reads it. Each gated on target missing -> runs once (old key removed). true = rewritten.
     fun run(coreDir: Path): Boolean {
 
         val file = coreDir.resolve("addons").resolve("engineerclient.json")
@@ -117,7 +117,7 @@ object ConfigMigration {
 
         }
 
-        // P3 Sim -> P3 Sim Beta -> ADS (Advanced Dungeon Simulator): its settings keep under the new name.
+        // P3 Sim -> P3 Sim Beta -> ADS (Advanced Dungeon Simulator); settings kept.
 
         for (old in listOf("P3 Sim Beta", "P3 Sim")) module(modules, old)?.let {
 
@@ -135,7 +135,7 @@ object ConfigMigration {
 
 
 
-        // Zpew -> Legit Zpew: its settings keep under the new name.
+        // Zpew -> Legit Zpew; settings kept.
 
         module(modules, "Zpew")?.let {
 
@@ -143,7 +143,7 @@ object ConfigMigration {
 
         }
 
-        // Legit Zpew's Teleport became AOTE / AOTV and Hyperion: both take its value.
+        // Legit Zpew's Teleport -> AOTE / AOTV + Hyperion, both get its value.
 
         module(modules, "Legit Zpew")?.let {
 
@@ -159,7 +159,7 @@ object ConfigMigration {
 
 
 
-        // Gate Warning's HUD shared the dropdown's name, so the warning couldn't be switched on.
+        // Gate Warning HUD shared dropdown's name -> warning couldn't be enabled.
         module(modules, "Terminals")?.let {
             val s = settings(it)
             val hud = s["Gate Warning"]?.takeIf { it.isJsonObject }?.asJsonObject ?: return@let
@@ -172,7 +172,7 @@ object ConfigMigration {
 
 
 
-        // Done Warning's did too.
+        // Same for Done Warning.
         module(modules, "Terminals")?.let {
             val s = settings(it)
             val hud = s["Done Warning"]?.takeIf { it.isJsonObject } ?: return@let
@@ -183,7 +183,7 @@ object ConfigMigration {
 
 
 
-        // Goldor In Death Ticks and Goldor Tick Up are Goldor Count.
+        // Goldor In Death Ticks + Goldor Tick Up -> Goldor Count.
         module(modules, "Tick Timers")?.let {
             val s = settings(it)
             val ticks = s.remove("Goldor In Death Ticks") ?: return@let
@@ -194,7 +194,7 @@ object ConfigMigration {
 
 
 
-        // Dungeon Breaker Torch Guard and ADM's Breaker Display are Dungeonbreaker's Torch Guard and Charges Display.
+        // Dungeon Breaker Torch Guard + ADM Breaker Display -> Dungeonbreaker's Torch Guard / Charges Display.
 
         run {
 
@@ -232,7 +232,7 @@ object ConfigMigration {
 
 
 
-        // 2 was a wrong default (shots every 2 ticks): it becomes the recorded 5.
+        // ADS Shortbow Cooldown -> Shortbow Shot Cooldown; 2 (wrong default 2026-10-07, shot every 2t) -> recorded 5, else kept.
 
         module(modules, "ADS")?.let(::settings)?.let { ads ->
 
@@ -246,7 +246,7 @@ object ConfigMigration {
 
 
 
-        // ADR's Private Runs is Unlisted Runs; the once-per-install site check that would restore a lost choice is marked done.
+        // ADR Private Runs -> Unlisted Runs (2026-10-30, ADM 1.0.10); marks ADR.checkUnlisted's once-per-install restore done.
 
         module(modules, "ADR")?.let(::settings)?.let { adr ->
 
@@ -264,7 +264,7 @@ object ConfigMigration {
 
 
 
-        // Dupe Class Warning is Class Warning's Duplicate Class: each warns only if it did before.
+        // Dupe Class Warning -> Class Warning's Duplicate Class; on only if it was.
         module(modules, "Dupe Class Warning")?.let { dupe ->
             val dupes = dupe["enabled"]?.asBoolean ?: false
             val solo = module(modules, "Class Warning")?.get("enabled")?.asBoolean ?: false
@@ -281,7 +281,7 @@ object ConfigMigration {
             changed = true
         }
 
-        // POV Previews' Sharing FPS is its Sharing FPS ❗.
+        // POV Previews' Sharing FPS -> Sharing FPS ❗ (2026-11-11); value kept.
 
         module(modules, "POV Previews")?.let(::settings)?.let { pov ->
 
@@ -303,7 +303,7 @@ object ConfigMigration {
 
 
 
-        // Modules that became Random Stuff settings: on/off and the settings kept; the module entry goes.
+        // Modules folded into Random Stuff settings: on/off + settings kept, module entry removed.
 
         fun fold(name: String, enabledKey: String, keys: Map<String, String>) {
 
@@ -371,7 +371,7 @@ object ConfigMigration {
 
 
 
-        // Agro Leaderboard is Agro Sphere: the list went, so it's on only if its sphere was.
+        // Agro Leaderboard -> Agro Sphere; list gone, so on only if Sphere Mode was.
 
         module(modules, "Agro Leaderboard")?.let {
 
@@ -393,7 +393,7 @@ object ConfigMigration {
 
 
 
-        // BR Roles' Doorer Kills checkbox is its Door Kills choice.
+        // BR Roles' Doorer Kills checkbox -> Door Kills choice (on=Always, off=Never).
 
         module(modules, "BR Roles")?.let(::settings)?.let { br ->
 
@@ -405,7 +405,7 @@ object ConfigMigration {
 
         }
 
-        // Aeterna -> Render Engine: keep enabled state and migrate renamed settings.
+        // Aeterna -> Render Engine: keep enabled, migrate renamed settings.
         module(modules, "Aeterna")?.let { mod ->
             if (module(modules, "Render Engine") != null) return@let
             mod.addProperty("name", "Render Engine")
@@ -432,7 +432,7 @@ object ConfigMigration {
 
 
 
-        // Timers' Necron Drop countdown became Necron DPS: the HUD keeps its place.
+        // Timers' Necron Drop -> Necron DPS; HUD keeps position, on/off.
 
         module(modules, "Timers")?.let(::settings)?.let { t ->
 
@@ -446,7 +446,7 @@ object ConfigMigration {
 
 
 
-        // The Blood Rush Sub Splits HUD is the BR Sub Split.
+        // Sub Splits' Blood Rush Sub Splits HUD -> BR Sub Split.
 
         module(modules, "Sub Splits")?.let(::settings)?.let { sub ->
 
@@ -460,7 +460,7 @@ object ConfigMigration {
 
 
 
-        // Storm Phase's crush hitbox moved to Sub Splits as Show Crush Info: it drew only with Storm Phase on.
+        // Storm Phase crush hitbox -> Sub Splits' Show Crush Info (+ hitbox settings); on only if Storm Phase was.
 
         module(modules, "Storm Phase")?.let { sp ->
 
@@ -484,7 +484,7 @@ object ConfigMigration {
 
 
 
-        // Sub Splits' "Off" level was a way of hiding the HUD, so it becomes the HUD switched off; "Extreme" is "Debug".
+        // Sub Splits detail "Off" (hid HUD) -> HUD off + level Compact; "Extreme" -> "Debug".
 
         module(modules, "Sub Splits")?.let(::settings)?.let { sub ->
 
@@ -514,7 +514,7 @@ object ConfigMigration {
 
 
 
-        // POV Previews' one Show In choice became a checkbox per place.
+        // POV Previews' Show In choice -> Only In checkbox per place (Everywhere: none ticked).
 
         module(modules, "POV Previews")?.let(::settings)?.let { pov ->
 
@@ -530,7 +530,7 @@ object ConfigMigration {
 
 
 
-        // Term Info is gone: its HUD is ADM's Terminals Status, Section Time a Timers HUD, Core Leap Highlight Recore's.
+        // Term Info removed: HUD -> ADM Terminals Status (on where ours was and ADM's wasn't), Section Time -> Timers HUD (on only if Section Times was), Core* -> Recore (minus "Core ").
 
         module(modules, "Term Info")?.let { ti ->
 
@@ -586,7 +586,7 @@ object ConfigMigration {
 
                 if (!tss.has("Simple Mode")) tss.addProperty("Simple Mode", bool("Simple Mode", false))
 
-                // Ours was showing and ADM's wasn't: ADM's on, where ours was.
+                // Ours showing, ADM's not -> ADM's on at our position.
 
                 val coresShowing = ts["enabled"]?.asBoolean == true && tss["Term Info"]?.takeIf { it.isJsonObject }?.asJsonObject?.get("enabled")?.asBoolean == true
 
@@ -610,7 +610,7 @@ object ConfigMigration {
 
 
 
-        // Core Leap Highlight and Paste Last In Core went from Sub Splits to Recore (on if either was in use there).
+        // Sub Splits' Core Leap Highlight + Paste Last In Core -> Recore (on if either used).
 
         module(modules, "Sub Splits")?.let { ss ->
 
@@ -624,7 +624,7 @@ object ConfigMigration {
 
             val subOn = ss["enabled"]?.asBoolean ?: true
 
-            // Made by the Term Info move just above (an install from before Sub Splits had them) or by Recore itself: kept as it is.
+            // Made by Term Info move above (pre-Sub-Splits install) or Recore itself: keep.
 
             val recore = module(modules, "Recore") ?: ensure("Recore").also {
 
@@ -664,10 +664,12 @@ object ConfigMigration {
 
             }
 
+            // Player Display's HP/Mana Bar HUDs (ADM config) -> Health & Mana, which now provides them.
             copy("Player Display", "Health & Mana", listOf("Health Bar HUD", "Health Bar Width", "Health Bar Height", "Mana Bar HUD", "Mana Bar Width", "Mana Bar Height"))
 
 
 
+            // Old EC Splits HUD on -> ADM Splits Look=ENGINEER_SPLITS (ADM config); look settings read once they exist (SplitsLook.install).
             val oldSplitsHud = module(modules, "Sub Splits")?.let(::settings)?.get("Splits")
 
             val used = oldSplitsHud?.takeIf { it.isJsonObject }?.asJsonObject?.get("enabled")?.asBoolean == true
@@ -688,7 +690,7 @@ object ConfigMigration {
 
 
 
-        // Engineer Client's Terminals Status is gone (ADM's own, in core-config.json, is another module).
+        // EC Terminals Status removed (2026-11-06); ADM's own (core-config.json) is a different module.
 
         val gone = module(modules, "Terminals Status")
 
@@ -696,7 +698,7 @@ object ConfigMigration {
 
 
 
-        // Sound Manager and Mono Audio are Sounds: on if either was, volumes only from an enabled Sound Manager.
+        // Sound Manager + Mono Audio -> Sounds: on if either; volumes only from enabled Sound Manager.
 
         val soundManager = module(modules, "Sound Manager")
 
@@ -724,7 +726,7 @@ object ConfigMigration {
 
 
 
-        // Name Changer, Server ID Hider and Nametag Tweaks are Scoreboard and Nametags, on if any was.
+        // Name Changer, Server ID Hider, Nametag Tweaks -> Scoreboard and Nametags; on if any.
 
         run {
 
@@ -756,9 +758,7 @@ object ConfigMigration {
 
 
 
-        // Goldor Helper is Positional Messages; Melody Alert, Current Section and Section Progress go to Melody Message and
-
-        // Terminals Status, which turns on for them with its waypoints off.
+        // Goldor Helper -> Positional Messages; Melody Alert -> Melody Message; Current Section + Section Progress -> Terminals Status (turned on, waypoints off, if it was off).
 
         module(modules, "Goldor Helper")?.let { gh ->
 
@@ -806,7 +806,7 @@ object ConfigMigration {
 
 
 
-        // Freeze Display is Lag Warning, its HUD too.
+        // Freeze Display -> Lag Warning, HUD too.
 
         module(modules, "Freeze Display")?.let { fd ->
 
@@ -822,7 +822,7 @@ object ConfigMigration {
 
 
 
-        // POV Previews is a section of Leap Menu: its settings move there and its switch is Show POV Previews.
+        // POV Previews -> Leap Menu section; switch = Show POV Previews.
 
         module(modules, "POV Previews")?.let { pov ->
 
@@ -846,7 +846,7 @@ object ConfigMigration {
 
 
 
-        // Highlight is Mob Highlight.
+        // Highlight -> Mob Highlight.
 
         if (Files.exists(coreFile)) {
 
@@ -860,7 +860,7 @@ object ConfigMigration {
 
 
 
-        // Puzzle Solvers is Puzzles; Creeper Beams Ding and Puzzle Overlay are its settings.
+        // Puzzle Solvers -> Puzzles; Creeper Beams Ding + Puzzle Overlay become its settings.
 
         if (Files.exists(coreFile)) {
 
@@ -932,7 +932,7 @@ object ConfigMigration {
 
 
 
-        // Sound Tweaks is Sounds settings, each on only if the module was; Sounds turns on with it.
+        // Sound Tweaks -> Sounds settings, each on only if module was; Sounds turned on.
 
         module(modules, "Sound Tweaks")?.let { st ->
 
@@ -960,7 +960,7 @@ object ConfigMigration {
 
 
 
-        // Bonzo Sound is a Sounds setting; Sounds turns on with it.
+        // Bonzo Sound -> Sounds setting; Sounds turned on.
 
         module(modules, "Bonzo Sound")?.let { b ->
 
@@ -986,7 +986,7 @@ object ConfigMigration {
 
 
 
-        // Arrow Fix, Arrow Swap Title, Arrow Hit Sound, Quiver Display and other modules' arrow settings are Arrows, on only if their module was.
+        // Arrow Fix, Arrow Swap Title, Arrow Hit Sound, ADM Quiver Display, Render Cleanup/Random Stuff arrow settings -> Arrows; each on only if its module was.
 
         run {
 
@@ -1050,9 +1050,7 @@ object ConfigMigration {
 
 
 
-        // Screen Tweaks, Render Cleanup, Chat Tweaks and Tab Tweaks are Visibility; a module that was off has its switches
-
-        // go off, so nothing shows up that wasn't.
+        // Screen Tweaks, Render Cleanup, Chat Tweaks, Tab Tweaks -> Visibility (on if any); switches of an off module go off -> nothing newly shown.
 
         run {
 
@@ -1086,7 +1084,7 @@ object ConfigMigration {
 
 
 
-        // Party Finder Classes is Better Party Finder's Show Missing List; if that module was off it turns on without join messages.
+        // Random Stuff Party Finder Classes -> Better Party Finder Show Missing List (ADM config); BPF off -> turned on w/o join messages.
 
         module(modules, "Random Stuff")?.let { rs ->
 
@@ -1124,7 +1122,7 @@ object ConfigMigration {
 
 
 
-        // Mob Highlight's Teammate Class Glow goes.
+        // Mob Highlight's Teammate Class Glow removed (ADM config).
 
         if (Files.exists(coreFile)) {
 
@@ -1136,7 +1134,7 @@ object ConfigMigration {
 
 
 
-        // Phase Timers, Timers and ADM's Tick Timers are Tick Timers; the timers of one that was off go off, and linked HUDs follow.
+        // Phase Timers, Timers, ADM Tick Timers (Fire Freeze Hud + look) -> Tick Timers (on if any); timers of an off one go off; linked HUDs follow.
 
         run {
 
@@ -1200,7 +1198,7 @@ object ConfigMigration {
 
 
 
-        // ADM's terminal modules, Term Progress and Terminal Hitboxes are Terminals' sections, each on if its module was.
+        // ADM terminal modules, Term Progress, Terminal Hitboxes -> Terminals sections, each on if its module was.
 
         run {
 
@@ -1264,7 +1262,7 @@ object ConfigMigration {
 
 
 
-        // Dungeon, Boss and Temporary Waypoints are Waypoints; Party Waypoints is Temporary Waypoints' From Party Chat.
+        // Dungeon/Boss/Temporary Waypoints -> Waypoints (on if any); Party Waypoints -> Temporary Waypoints' From Party Chat.
 
         run {
 
@@ -1298,7 +1296,7 @@ object ConfigMigration {
 
 
 
-        // SS Practice is Devices' SS Practice section, on if it was (its Size is Practice Size).
+        // SS Practice -> Devices' SS Practice section, on if it was (Size -> Practice Size).
 
         module(modules, "SS Practice")?.let { ssp ->
 
@@ -1316,7 +1314,7 @@ object ConfigMigration {
 
 
 
-        // ADM's Simon Says, Arrow Align and Arrows Device are Devices' sections, each on if its module was.
+        // ADM Simon Says, Arrow Align, Arrows Device -> Devices sections, each on if module was.
 
         run {
 
@@ -1356,7 +1354,7 @@ object ConfigMigration {
 
 
 
-        // Secret Clicked, Item Highlight, Close Chest On Key and Secret Waypoints are Secrets; what was off stays off.
+        // Secret Clicked, Item Highlight, Close Chest On Key, Waypoints' Secret Waypoints -> Secrets (on if any); each switch = was on.
 
         run {
 
@@ -1416,7 +1414,7 @@ object ConfigMigration {
 
 
 
-        // Mob Highlight is Highlights.
+        // Mob Highlight -> Highlights.
 
         if (Files.exists(coreFile)) {
 
@@ -1430,9 +1428,8 @@ object ConfigMigration {
 
 
 
-        // Map Info, Extra Stats, Score Time, Room Alerts and Clear Breakdown are Clear Info's sections, each on if its module was.
-
-        // Map Info's Full Hud is its Map Info HUD; the two sounds and Score Time's Alert get the section's name.
+        // ADM Map Info, Extra Stats, Score Time, Room Alerts, Clear Breakdown -> Clear Info sections, each on if module was.
+        // Map Info's Full Hud -> Map Info HUD; the two sounds + Score Time's Alert get section-name prefix.
 
         run {
 
@@ -1498,7 +1495,7 @@ object ConfigMigration {
 
 
 
-        // Health & Mana is a section of ADM's Player Display; its bars and hiding stay off where the module was off.
+        // Health & Mana -> section of ADM Player Display; bars/hiding stay off where module was off.
 
         module(modules, "Health & Mana")?.let { hm ->
 
@@ -1536,9 +1533,7 @@ object ConfigMigration {
 
 
 
-        // Random Stuff's visibility settings go to Visibility and its terminal numbers to Terminals. A target that was off comes
-
-        // on only for a switch that was on, with its own switches off, so nothing shows up that wasn't.
+        // Random Stuff visibility settings -> Visibility, terminal numbers -> Terminals. RS off -> its switches off; off target turns on only for a switch that was on, own switches off.
 
         module(modules, "Random Stuff")?.let { rs ->
 
@@ -1594,7 +1589,7 @@ object ConfigMigration {
 
 
 
-        // LCM Melee Warning is a Mage Beam setting; Mage Beam turns on with it.
+        // LCM Melee Warning -> Mage Beam setting; Mage Beam turned on.
 
         module(modules, "LCM Melee Warning")?.let { lcm ->
 
@@ -1626,7 +1621,7 @@ object ConfigMigration {
 
 
 
-        // Scoreboard and Nametags is Visibility's Scoreboard and Nametags sections; its switches stay off where it was off.
+        // Scoreboard and Nametags -> Visibility sections; switches stay off where it was off.
 
         module(modules, "Scoreboard and Nametags")?.let { sn ->
 
@@ -1658,7 +1653,7 @@ object ConfigMigration {
 
 
 
-        // Hide Portal Overlay is Visibility's.
+        // Hide Portal Overlay -> Visibility.
 
         if (Files.exists(coreFile)) run {
 
@@ -1682,7 +1677,7 @@ object ConfigMigration {
 
 
 
-        // Puzzles' Draft prompt is Draft (Prompt or Auto).
+        // Puzzles' Draft prompt -> Draft (Prompt|Auto).
 
         if (Files.exists(coreFile)) run {
 
@@ -1700,7 +1695,7 @@ object ConfigMigration {
 
 
 
-        // LCM Style draws in the Dungeon Map's own colours: where it was on, its own ones carry over.
+        // LCM Style now uses Dungeon Map colours; where it was on, its colours carry over.
 
         if (Files.exists(coreFile)) run {
 
@@ -1734,7 +1729,7 @@ object ConfigMigration {
 
 
 
-        // Etherwarp's Legit Zpew setting is its own module again, on where both were.
+        // Etherwarp's Legit Zpew setting (ADM config) -> own module again; on where both were.
 
         if (Files.exists(coreFile)) run {
 
@@ -1766,7 +1761,7 @@ object ConfigMigration {
 
         }
 
-        // Legit Zpew's In Ice Fill is In Puzzles.
+        // Legit Zpew In Ice Fill -> In Puzzles.
 
         module(modules, "Legit Zpew")?.let(::settings)?.let { s ->
 
@@ -1778,7 +1773,7 @@ object ConfigMigration {
 
         }
 
-        // Secret waypoint colours still on the old defaults take ADM's.
+        // Secret waypoint colours still on old defaults -> ADM's.
         if (Files.exists(coreFile)) run {
             val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
             val s = module(core, "Secrets")?.let(::settings) ?: return@run
@@ -1806,7 +1801,7 @@ object ConfigMigration {
             if (old != null && module(core, "LD WD Pet Keybinds") == null) { old.addProperty("name", "LD WD Pet Keybinds"); write(coreFile, core) }
         }
 
-        // Terminals split into "Terminal GUIs" and "Terminal Section".
+        // Terminals split -> "Terminal GUIs" + "Terminal Section" (2026-12-03).
         run {
             val old = module(modules, "Terminals") ?: return@run
             val oldEnabled = old["enabled"]?.asBoolean ?: true
@@ -1909,6 +1904,7 @@ object ConfigMigration {
 
 
 
+    // (old module, its Terminals switch or null=always on, lived in ADM config)
     private val TERMINAL_SECTIONS = listOf<Triple<String, String?, Boolean>>(
 
         Triple("Terminal Solver", "Enable Solver", true), Triple("Terminal Times", "Enable Times", true),
@@ -1958,6 +1954,7 @@ object ConfigMigration {
 
 
 
+    // "Core Style" -> "Style"; Core Leap Highlight keeps name.
     private fun recoreKey(key: String) = if (key == "Core Leap Highlight" || !key.startsWith("Core ")) key else key.removePrefix("Core ")
 
 
@@ -2058,7 +2055,7 @@ object ConfigMigration {
 
 
 
-    // A crash mid-write can't leave the user's settings truncated.
+    // temp file + atomic move: crash mid-write can't truncate settings.
 
     private fun write(file: Path, json: JsonArray) {
 

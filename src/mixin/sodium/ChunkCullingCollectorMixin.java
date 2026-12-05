@@ -8,7 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// A culled section is left off the render list but stays in Sodium's tree: still built, updated and counted as visible.
+// Sodium render-list add (from section tree, or FallbackVisibleChunkCollector w/o tree). ChunkCulling-culled section not listed ->
+// not drawn, but stays in Sodium's tree: still built, updated, counted visible.
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.lists.VisibleChunkCollector", remap = false)
 public class ChunkCullingCollectorMixin {

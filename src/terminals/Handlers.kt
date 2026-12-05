@@ -39,7 +39,7 @@ class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
     private val slotOf = IntArray(MAX_COUNT)
     private val clicked = BooleanArray(MAX_COUNT)
 
-    /** Still filling, the order runs from 1 only as far as each number has arrived, red or already lime. */
+    // while filling: order from 1 only up to contiguous arrived numbers (red or already lime)
     override fun buildSolution(out: ArrayList<Int>) {
         order.clear()
         val forced = orderOverride?.invoke()
@@ -69,6 +69,7 @@ class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
     }
 
     companion object {
+        // /termsim inf: own endless order instead of panes'
         @JvmStatic var orderOverride: (() -> List<Int>?)? = null
         private const val MAX_COUNT = 100
     }
@@ -96,7 +97,7 @@ class RubixHandler(
     private var routeMask = -1L
     private var routeFrom = -1
 
-    // With left clicks only no two colours ever tie (9 panes).
+    // min clicks, then min right clicks, then min panes touched; left-only: no colour ties (9 panes)
     override fun onReady() {
         val panes = (0 until area).filter { keys[it] >= 0 }
         if (panes.isEmpty()) return
@@ -107,7 +108,8 @@ class RubixHandler(
         ))
     }
 
-    // Exact over subsets: 9 panes at most.
+    // Least Movement: click order for shortest mouse path from last clicked pane (first if still needs clicks) or, pre-click,
+    // best start. exact over subsets (<=9 panes)
     private fun shortestRoute(slots: List<Int>, from: Int): List<Int> {
         if (slots.size <= 1) return slots
         val nodes = if (from >= 0 && from !in slots) listOf(from) + slots else slots
@@ -153,7 +155,7 @@ class RubixHandler(
         else {
             var mask = 0L
             for (i in 0 until area) if (need(i) != 0) mask = mask or (1L shl i)
-            // The route only depends on which panes still need clicks and where the mouse starts.
+            // route depends only on remaining panes + start pane
             if (mask != routeMask || lastClicked != routeFrom) {
                 routeMask = mask; routeFrom = lastClicked
                 route.clear()
@@ -233,7 +235,7 @@ class StartsWithHandler(private val letter: String) : TerminalHandler(TerminalTy
     }
 }
 
-/** Melody: lanes in rows 1-3 (columns 1-5), a button at column 7 of each, the column to hit marked in rows 0 and 4. */
+// Melody: lanes rows 1-3 (cols 1-5), button at col 7 each row, target column marked in rows 0 + 4
 class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
     var column = -1
         private set
@@ -271,7 +273,7 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         }
     }
 
-    /** Which way the pane is going (1 right, -1 left): a staircase follows it, down to the right and back. */
+    // pane dir (1 right, -1 left); staircase follows it, down-right and back
     private var direction = 1
     private var lastPointer = -1
     private var prevMetronomePointer = -1
@@ -284,9 +286,10 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         prevMetronomePointer = -1
     }
 
+    // each row's answer column as shown, for staircase
     private val rowColumns = IntArray(BUTTONS.size) { -1 }
 
-    /** The pane is lined up on row 1's first slot, or on a staircase: one slot right of the row before. */
+    // aligned: on row 1 first slot, or staircase = 1 slot right of previous row
     fun alerting(): Boolean {
         if (!aligned()) return false
         val row = BUTTONS.indexOf(button)

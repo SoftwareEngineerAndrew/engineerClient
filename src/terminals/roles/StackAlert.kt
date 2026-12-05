@@ -35,7 +35,7 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
     }
 
     private fun tick() {
-        // Backed by the world, so a rejoin mid-P3 doesn't leave it a section behind.
+        // World-backed: rejoin mid-P3 doesn't lag a section.
         val sec = P3Terminals.liveSection()
         section = sec
         val find = if (sec != 0 && tracker.needsFind(sec)) findMelody(sec) else null
@@ -52,7 +52,7 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
             if (t != null && t.section == sec) return MelodyStack.pick(MelodyStack.numberOf(t.label), null, null)
         }
         val set = TerminalSection.stackSet.set
-        // Chat from another section can still be there for a tick until it clears.
+        // Other section's chat may linger 1t.
         val chat = MelodyChat.section == sec
         val strong = MelodyStack.byRole(MelodyMessage.socketMelody(), self, this, set, sec, this)
             ?: if (chat) MelodyStack.byRole(MelodyChat.going(), self, this, set, sec, this) else null
@@ -77,20 +77,20 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
     private fun fire(s: String) {
         if (TerminalSection.stackTitle) {
             val repeat = TerminalSection.stackRepeat
-            // Lasts until the next repeat, so a slow repeat doesn't leave gaps.
+            // Lasts until next repeat -> slow repeats leave no gap.
             titleLeft = if (repeat > 0) maxOf(repeat + TITLE_FADE, TITLE_STAY) else TITLE_STAY
             title = Component.literal("§6Stack §f$s").also { show(it, titleLeft) }
         }
         if (TerminalSection.stackSound) playSoundSettings(TerminalSection.stackSoundSettings(), loud = true)
     }
 
-    // Terminal completion titles can take its place; it comes back while it should still show.
+    // Terminal completion titles can replace it; re-shown while still due.
     private fun holdTitle() {
         if (titleLeft <= 0) return
         titleLeft--
         val t = title ?: return
         val hud = mc.gui.hud as HudTitleAccessor
-        // Done: take it off at once rather than let it sit out its time.
+        // Done: remove now, don't let it time out.
         if (!tracker.up) { titleLeft = 0; if (hud.`ec$title`() === t) hud.`ec$setTitleTime`(0); return }
         if (hud.`ec$title`() !== t) show(t, titleLeft)
     }

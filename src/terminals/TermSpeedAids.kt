@@ -64,7 +64,7 @@ object TermSpeedAids {
         } else if (anchorSlot >= 0) {
             remaining.minBy { dist(anchorSlot, it) }
         } else {
-            // Grid center (row 2, col 4 -> slot 22) when no cursor/lastClicked anchor exists.
+            // no cursor/lastClicked anchor: grid centre (row 2, col 4 = slot 22)
             remaining.minBy { dist(22, it) }
         }
         out += cur
@@ -78,7 +78,7 @@ object TermSpeedAids {
         return out.toIntArray()
     }
 
-    // Never fights the player's hovered valid target.
+    // Hick-Hyman pop-out target; never overrides player's hovered valid target
     internal fun primaryTarget(slots: List<Int>, ordered: Boolean, hoveredSlot: Int, lastClicked: Int): Int {
         if (slots.isEmpty()) return -1
         if (!ordered && hoveredSlot >= 0 && hoveredSlot in slots) return hoveredSlot
@@ -93,6 +93,7 @@ object TermSpeedAids {
         return primaryTarget(slots, ordered, hoveredSlot, t.lastClicked)
     }
 
+    // Melody pointer moves 1 col / 500 ms; cols 1..5
     internal fun melodyStepsUntilAligned(pointerCol: Int, direction: Int, targetCol: Int): Int {
         if (pointerCol !in 1..5 || targetCol !in 1..5) return -1
         if (pointerCol == targetCol) return 0

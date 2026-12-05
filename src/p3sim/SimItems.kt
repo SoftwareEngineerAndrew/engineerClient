@@ -60,8 +60,10 @@ import kotlin.math.floor
 import kotlin.math.sign
 import kotlin.math.sin
 
-// Teleports follow Hypixel's measured rules: etherwarp is a voxel DDA from the sneak eye over 61 blocks onto a block with room
-// above (+0.5, +1.05, +0.5); blinks step whole blocks (AOTV 12, Hyperion 10) checking every quarter; look kept, velocity zeroed.
+// F7 boss hotbar as on Hypixel: 1 Superboom (Hyperion outside P3), 2 Bonzo, 3 Spirit Shortbow, 4 Dungeonbreaker, 5 Pet Rod, 6 Infinileap,
+// 7 Jerry-chine, 8 Wither Cloak, 9 SkyBlock Menu (opens sim menu); inventory: Hyperion, AOTV (etherwarp merged), Terminator.
+// Teleports per Hypixel measured rules: etherwarp = voxel DDA from sneak eye over 61 blocks onto block w/ room above (+0.5, +1.05, +0.5);
+// blinks whole-block steps (AOTV 12, Hyperion 10) checking every 1/4; look kept, velocity zeroed.
 object SimItems {
     private fun item(base: Item, id: String, name: String, lore: List<String> = emptyList(), glint: Boolean = false, extra: (CompoundTag) -> Unit = {}): ItemStack {
         val s = ItemStack(base)
@@ -77,12 +79,12 @@ object SimItems {
         return s
     }
 
-    // {UXXXX} stands for a private-use glyph, {T}/{SEC} for Terror's piece count and stack seconds.
+    // Hypixel item text as recorded. {UXXXX} = private-use glyph; {T}/{SEC} = Terror piece count / stack seconds.
     object Lore {
         private val GLYPH = Regex("\\{U([0-9A-F]{4})\\}")
         fun u(t: String) = GLYPH.replace(t) { it.groupValues[1].toInt(16).toChar().toString() }
         private fun lines(raw: String) = raw.trim('\n').split('\n').map { u(it) }
-        // Sent on every item (the Dungeonbreaker's has 14).
+        // Component-hiding list Hypixel sends on every item (Dungeonbreaker's has 14).
         val HIDDEN = listOf("minecraft:jukebox_playable", "minecraft:painting/variant", "minecraft:map_id", "minecraft:fireworks", "minecraft:attribute_modifiers", "minecraft:unbreakable",
             "minecraft:written_book_content", "minecraft:banner_patterns", "minecraft:trim", "minecraft:potion_contents", "minecraft:dyed_color", "minecraft:charged_projectiles")
         val HIDDEN_BREAKER = listOf("minecraft:painting/variant", "minecraft:fireworks", "minecraft:attribute_modifiers", "minecraft:enchantments", "minecraft:stored_enchantments", "minecraft:trim",
@@ -692,14 +694,14 @@ object SimItems {
         return s
     }
 
-    // On Hypixel about 63% green, 33% aqua, 4% gold; fixed per name.
+    // Hypixel ~63% green, 33% aqua, 4% gold; fixed per name.
     fun rankColour(name: String): String { val h = Math.floorMod(name.hashCode(), 100); return if (h < 63) "§a" else if (h < 96) "§b" else "§6" }
 
     fun etherPuff(at: Vec3) = Sim.level.sendParticles(ParticleTypes.WITCH, at.x, at.y + 1.0, at.z, 25, 0.25, 1.0, 0.25, 0.0)
 
-    // About 15 puffs, each with its own BLOCKS-source sound.
+    // Destroyed gate: ~15 puffs at random gate-block corners, each w/ own BLOCKS-source sound.
     fun gatePuffs(centre: Vec3, box: net.minecraft.world.phys.AABB) {
-        // The blasts sit on random blocks across the whole gate (5-16 blocks from its centre, y115-134), not within 3 of the middle.
+        // Random blocks across whole gate (5-16 from centre, y115-134), not within 3 of middle.
         val alongX = box.xsize >= box.zsize
         repeat(8 + Random.nextInt(8) + Random.nextInt(8)) {
             val a = if (alongX) Random.nextInt(box.minX.toInt() + 2, box.maxX.toInt() - 2) else Random.nextInt(box.minZ.toInt() + 2, box.maxZ.toInt() - 2)
@@ -731,11 +733,10 @@ object SimItems {
         return s
     }
 
-    // Superboom is paper with Hypixel's item model: no BlockItem, so the client never
-    // "places" it (no place sound, swing or resend). Still infinite (never consumed) and needs a block target.
+    // Paper w/ Hypixel model: no BlockItem -> client never "places" (no place sound/swing/resend). Infinite; needs block target.
     val SUPERBOOM get() = item(Items.PAPER, "SUPERBOOM_TNT", Lore.SUPERBOOM_TNT_NAME, Lore.SUPERBOOM_TNT, glint = true).also { it.count = 64; hy(it, "uncategorized/superboom_tnt", "rare", unbreakable = false) }
     val HYPERION get() = item(Items.IRON_SWORD, "HYPERION", Lore.HYPERION_NAME, Lore.HYPERION, glint = true).also { hy(it, "uncategorized/hyperion", "mythic") }
-    // Lore stats are one real item's.
+    // Glyph + "Heroic" name, epic, fragged model, glint; lore stats from one real item.
     val BONZO get() = item(Items.BLAZE_ROD, "STARRED_BONZO_STAFF", "§5\uE068 Heroic Bonzo's Staff §6✪✪✪✪✪", listOf(
         "§7Gear Score: §d845 §8(1,213)", "§7Damage: §c+250 §8(+1,350)", "§7Strength: §c+185 §8(+550)", "§7Intelligence: §a+300 §8(+700)", "",
         "§9Ferocity: §a+10", "", "§7§8This item can be reforged!", "",
@@ -747,8 +748,8 @@ object SimItems {
     val SPIRIT_BOW get() = item(Items.BOW, "ITEM_SPIRIT_BOW", "§5Spirit Shortbow", listOf("§7Shortbow: instantly shoots!"), glint = true)
     val DUNGEONBREAKER get() = item(Items.DIAMOND_PICKAXE, "DUNGEONBREAKER", "§cDungeonbreaker", breakerLore(charges), glint = true).also {
         hy(it, null, "special", unbreakable = false, hidden = Lore.HIDDEN_BREAKER)
-        // As main sends it: tool {default_mining_speed:1024, rules:[]} and Efficiency X + Unbreaking X, hidden.
-        // The sim's mining never reads them: a breaker hit is DungeonbreakerSimMixin's (SimItems.clientHitBlock), not vanilla's.
+        // As main: tool {default_mining_speed:1024, rules:[]}, Efficiency X + Unbreaking X hidden. Never read: breaker hit =
+        // DungeonbreakerSimMixin -> SimItems.clientHitBlock, not vanilla mining.
         it.set(DataComponents.TOOL, net.minecraft.world.item.component.Tool(emptyList(), 1024f, 1, true))
         SimServer.level?.registryAccess()?.lookup(net.minecraft.core.registries.Registries.ENCHANTMENT)?.orElse(null)?.let { reg ->
             val e = net.minecraft.world.item.enchantment.ItemEnchantments.Mutable(net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY)
@@ -758,7 +759,7 @@ object SimItems {
         }
     }
 
-    // The Charges line changes with every charge.
+    // Charges line changes per charge (item re-sent on each change).
     private fun breakerLore(n: Int) = listOf("§7Speed: §f+20", "", "§6Ability: Dungeon Breaker §e§lDIG",
         "§7While in §cThe Catacombs§7, consume §e1§c\u2e15", "§7charge to break a block. §320§7 blocks can", "§7be broken at a time, and re-appear after", "§a10s§7. §e2§c\u2e15§7 charges are regenerated each", "§7second.", "",
         "§7Charges: §e$n§7/§e$MAX_CHARGES§c\u2e15", "", "§8§l* §8Co-op Soulbound §8§l*", "§c§lSPECIAL DUNGEON PICKAXE")
@@ -780,10 +781,11 @@ object SimItems {
 
     private var breakerHeld: Boolean? by perPlayer { null }
 
-    // Block protection doesn't lean on the fatigue: the server refuses every vanilla break and a breaker hit never starts one.
+    // Main: Haste 0 + Mining Fatigue 255 (flags 3, no icon) unless Dungeonbreaker held; toggled on held-slot change. Night vision = Fight.setup's.
+    // Block protection independent: server refuses every vanilla break (Sim.guardBlocks), breaker hit never starts one (DungeonbreakerSimMixin).
     fun miningEffects(p: ServerPlayer, force: Boolean = false) {
         val held = idOf(p.mainHandItem) == "DUNGEONBREAKER"
-        // The cache alone would miss a fresh ServerPlayer (a void respawn) that has neither effect.
+        // Cache alone misses fresh ServerPlayer (void respawn) w/o either effect.
         if (!force && held == breakerHeld && (held || p.hasEffect(net.minecraft.world.effect.MobEffects.HASTE))) return
         breakerHeld = held
         if (held) {
@@ -795,7 +797,7 @@ object SimItems {
         }
     }
 
-    // Starts at a typical recorded count.
+    // Typical recorded count (2769); -1 per shot.
     private var quiverArrows by perPlayer { QUIVER_START }
     private const val QUIVER_START = 2769
 
@@ -803,6 +805,7 @@ object SimItems {
 
     private var quiverCache: Pair<Int, ItemStack>? = null
 
+    // Main: slot 9 while bow held = Flint Arrow feather, custom_data {quiver_arrow:"true"}.
     private fun quiverPreview(): ItemStack {
         quiverCache?.let { (n, s) -> if (n == quiverArrows) return s }
         val s = ItemStack(Items.FEATHER)
@@ -820,6 +823,7 @@ object SimItems {
 
     private val MAGICAL_MAP by lazy { magicalMap() }
 
+    // Main: slot 9 while Infinileap held; map_id 1024, custom_data {id:"MAP",dontSaveToProfile:1,dontUpdateStack:1}.
     private fun magicalMap(): ItemStack {
         val s = ItemStack(Items.FILLED_MAP)
         s.set(DataComponents.CUSTOM_NAME, Component.literal("Magical Map").withStyle { it.withItalic(false).withColor(net.minecraft.ChatFormatting.AQUA) })
@@ -832,10 +836,10 @@ object SimItems {
     private fun isQuiverPreview(s: ItemStack) = s.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("quiver_arrow", "") == "true"
     private fun isMagicalMap(s: ItemStack) = idOf(s) == "MAP" && s.get(DataComponents.CUSTOM_DATA)?.copyTag()?.contains("dontUpdateStack") == true
 
-    // HotbarLayout saves any of slot 9's three faces as the menu.
+    // SkyBlock Menu / quiver preview / Magical Map: HotbarLayout saves any as the menu.
     fun isSlot9(s: ItemStack) = idOf(s) == "SKYBLOCK_MENU" || isQuiverPreview(s) || isMagicalMap(s)
 
-    // Only when slot 9 holds one of them (a saved layout may have moved the menu), never in the ghost kit.
+    // Quiver preview if bow held, Magical Map if Infinileap, else menu. Only when slot 9 holds one (layout may move it); never ghost kit.
     private fun tickSlot9(p: ServerPlayer) {
         if (Masks.ghost) return
         val inv = p.inventory
@@ -856,10 +860,11 @@ object SimItems {
     val TERMINATOR get() = item(Items.BOW, "TERMINATOR", Lore.TERMINATOR_NAME, Lore.TERMINATOR, glint = true).also { hy(it, "slayer/enderman/weapons/terminator", "mythic") }
     val MOSQUITO get() = item(Items.BOW, "MOSQUITO_BOW", Lore.MOSQUITO_BOW_NAME, Lore.MOSQUITO_BOW, glint = true).also { hy(it, "slayer/spider/weapons/mosquito_shortbow", "legendary") }
 
-    // Hypixel's quiver means it needs no arrows.
+    // Drawn bow w/ Duplex; Hypixel quiver -> no arrows needed (quiverArrow).
     val LAST_BREATH get() = item(Items.BOW, Bows.LAST_BREATH, "§6Last Breath", listOf("§9Duplex I", "§7Shoot an extra arrow dealing §a4%§7 of the",
         "§7first arrow's damage.", "", "§7Draw and release, like a vanilla bow.", "", "§6§lLEGENDARY BOW"), glint = true)
 
+    // Hypixel EXPLOSIVE_BOW: epic, 100 dmg, 20 str; drawn; arrow explodes (Bows.explode).
     val EXPLOSIVE_BOW get() = item(Items.BOW, Bows.EXPLOSIVE, "§5Explosive Bow", listOf("§7Damage: §c+100", "§7Strength: §c+20", "",
         "§6Ability: Explosive Shot", "§7Your arrows explode on impact, dealing", "§7damage to nearby enemies.", "",
         "§7Draw and release, like a vanilla bow.", "", "§5§lEPIC BOW"))
@@ -876,7 +881,7 @@ object SimItems {
         }
 
     private fun terror(base: Item, id: String, rgb: Int): ItemStack {
-        val n = 3 + (if (terrorHelmet) 1 else 0) // a Terror Helmet on the head makes 4/4, a mask 3/4
+        val n = 3 + (if (terrorHelmet) 1 else 0) // Terror Helmet -> 4/4, mask -> 3/4
         val sec = when { n >= 4 -> 10; n == 3 -> 7; else -> 4 }
         val dmg = when { n >= 4 -> 6; n == 3 -> 4; else -> 2 }
         val lore = (when (id) { "TERROR_CHESTPLATE" -> Lore.TERROR_CHESTPLATE; "TERROR_LEGGINGS" -> Lore.TERROR_LEGGINGS; else -> Lore.TERROR_BOOTS })
@@ -931,22 +936,22 @@ object SimItems {
         wear(p, net.minecraft.world.entity.EquipmentSlot.HEAD, h)
     }
 
-    // Skips onEquipItem: Hypixel's loadout and armour equips play no equip sound.
+    // Skips LivingEntity.onEquipItem: Hypixel loadout/armour equips play no equip sound.
     fun wear(p: ServerPlayer, slot: net.minecraft.world.entity.EquipmentSlot, s: ItemStack) = p.inventory.setItem(slot.getIndex(36), s)
 
-    // Laid out as you left them, else your saved layout ([HotbarLayout]); a phase change keeps the pet you have.
+    // As left, else saved layout (HotbarLayout), else default. start (start/Reset Items) also lays out pet; phase change keeps current pet.
     fun giveHotbar(p: ServerPlayer, p3: Boolean = true, start: Boolean = false) {
         val inv = p.inventory
-        // What they did with their items since the last reset stays.
+        // Item moves since last reset persist.
         HotbarLayout.keep(p)
         val pet = P3Sim.phoenix
         inv.clearContent()
         val bar = listOf(if (p3) SUPERBOOM else HYPERION, BONZO, TERMINATOR, DUNGEONBREAKER, PET_ROD, LEAP, JERRY, CLOAK, MENU)
-        // 9: the spare mask (Masks.equip, Real Masks).
+        // 9: spare mask (Masks.equip, Real Masks).
         val extras = listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
         val (items, held) = HotbarLayout.arrange(bar.mapIndexed { i, s -> i to s } + extras, p3)
         items.forEach { (slot, s) -> inv.setItem(slot, s) }
-        Loadouts.applySaved(p, p3)  // your gear and pet as left or saved, else the defaults: Maxor + mask
+        Loadouts.applySaved(p, p3)  // gear+pet as left/saved, else Maxor + mask
         if (!start && P3Sim.phoenix != pet) { P3Sim.setPhoenix(pet); Fight.applySpeed(p) }
         if (p3 && P3Sim.terrorAtTerms) Loadouts.wearTerror(p)
         HotbarLayout.gave(p3, held)
@@ -956,13 +961,13 @@ object SimItems {
         p.inventoryMenu.broadcastChanges()
     }
 
-    // The Spirit Sceptre is BAT_WAND inside (packdisabler draws it by that id).
+    // Spirit Sceptre = BAT_WAND internally (packdisabler draws it by that id).
     const val SCEPTRE = "STARRED_BAT_WAND"
 
     // Blocks; unmeasured.
     private const val SCEPTRE_RANGE = 24.0
 
-    // Simplified: bursts at the first wall, flight not shown.
+    // Guided Bat simplified: bursts at first wall (<= SCEPTRE_RANGE), flight not shown.
     private fun sceptre(p: ServerPlayer) {
         val eye = p.eyePosition
         val look = p.lookAngle
@@ -983,13 +988,12 @@ object SimItems {
             val stack = player.getItemInHand(hand)
             val id = idOf(stack) ?: return@register InteractionResult.PASS
             if (simClient(level)) {
-                // The menu opens here (client side); everything else is the server's.
+                // Menu opens client side; all else server's.
                 if (id == "SKYBLOCK_MENU") { mc.execute { mc.gui.setScreen(SimRestartScreen()) }; return@register InteractionResult.FAIL }
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
-            // Hypixel's click model: a block-aimed click fired from use_item_on; the client's own MAIN-hand use_item
-            // for the same item, in the same or the next server tick, is that click's follow-up and does nothing.
+            // Hypixel click model: block-aimed click fires from use_item_on; client's MAIN-hand use_item for same item same/next server t = follow-up, no-op.
             Sim.asPlayer(player) {
                 blockFired?.let { (bid, t) -> if (bid == id && Fight.serverTick - t in 0..1) { blockFired = null; return@asPlayer InteractionResult.SUCCESS } }
                 var result: InteractionResult = InteractionResult.PASS
@@ -1007,7 +1011,7 @@ object SimItems {
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
             var result: InteractionResult = InteractionResult.PASS
             EngineerClient.safely("p3sim use block") { result = Sim.asPlayer(player) { useBlock(player, hit.blockPos, id, hit.direction) } }
-            // The client already placed what it held (an Infinileap is a head); as on Hypixel the server sends the held stack back.
+            // Client already placed held block item (Infinileap = head) -> server re-sends held stack, as Hypixel. Staffs' resend is their own (Bonzo ~77%).
             if (player.mainHandItem.item is net.minecraft.world.item.BlockItem) player.connection.send(net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket(player.inventory.selectedSlot, player.mainHandItem.copy()))
             result
         }
@@ -1041,7 +1045,7 @@ object SimItems {
             val age = clientTicks - v.first
             val now = level.getBlockState(pos)
             if (!now.isAir) {
-                // Not the server's block too: a server level read off its thread waits on the server (and can hang a quit).
+                // Not reading server level: off-thread read waits on server, can hang quit.
                 EngineerClient.logger.info("[p3sim] breaker: {},{},{} ({}) back in the game {} ticks after the hit as {}", pos.x, pos.y, pos.z, v.second, age,
                     now.block.descriptionId.substringAfterLast('.'))
                 it.remove()
@@ -1049,7 +1053,7 @@ object SimItems {
         }
     }
 
-    // Held on a block with the Dungeonbreaker it keeps swinging: our cancelled break gives vanilla nothing to swing for.
+    // Held on block w/ Dungeonbreaker keeps swinging: cancelled break gives vanilla nothing to swing for.
     @JvmStatic
     fun clientTick() {
         EngineerClient.safely("p3sim breaker watch") { watchPredicted() }
@@ -1060,31 +1064,30 @@ object SimItems {
         if (mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, player.mainHandItem.attackAnimation, false)
     }
 
-    // Adventure mode drops the hit before Fabric's callback, hence the mixin.
+    // DungeonbreakerSimMixin: adventure mode drops hit before Fabric callback. true = handled.
     @JvmStatic
     fun clientHitBlock(pos: BlockPos, face: net.minecraft.core.Direction): Boolean {
         val player = mc.player ?: return false
         val level = mc.level ?: return false
         if (!simClient(level)) return false
         val at = pos.immutable()
-        // The client hits a block twice in the press tick (startAttack, then continueAttack restarting the cancelled
-        // break) and again every tick the button is held; main sees one start_destroy per press. Once per press, per block.
+        // Client hits twice on press t (startAttack, continueAttack restarting cancelled break) + every held t; main sees 1 start_destroy/press -> once per press per block.
         val again = at == hitHeld
         hitHeld = at
-        // The server decides; the client only predicts.
+        // Server decides (serverHit, joiner's as theirs); client only predicts.
         val held = idOf(player.mainHandItem)
-        // A practice's first 0.15 s: the Dungeonbreaker breaks nothing (not even on screen).
+        // Practice first 0.15s: breaker breaks nothing (not even on screen).
         if (held == "DUNGEONBREAKER" && Practice.noBreaking()) return true
         val state = level.getBlockState(at)
         val lever = state.block is LeverBlock
         if (!again || held == "DUNGEONBREAKER") SimNet.send("hit", "${at.x},${at.y},${at.z},${face.ordinal},${if (again) 1 else 0}")
-        // Superboom: a left click on a gate blows it too.
+        // Superboom: left click on gate blows it too.
         if (held == "SUPERBOOM_TNT") return true
-        // A left click on a lever credits it, toggling nothing.
+        // Left click on lever credits it, no toggle. W/ breaker also reaches mining refusal ("digging there" in S4 device).
         if (lever && held != "DUNGEONBREAKER") return true
         if (held != "DUNGEONBREAKER") return false
         if (state.isAir) return true
-        // The client breaks it at once (as Hypixel's do); the server keeps it or sends it back.
+        // Client breaks instantly (as Hypixel); server keeps or sends back.
         if (state.getDestroySpeed(level, at) >= 0) { predicted[at] = clientTicks to state.block.descriptionId.substringAfterLast('.'); level.destroyBlock(at, false) }
         return true
     }
@@ -1095,24 +1098,23 @@ object SimItems {
         val at = BlockPos(v[0].toIntOrNull() ?: return, v[1].toIntOrNull() ?: return, v[2].toIntOrNull() ?: return)
         val face = net.minecraft.core.Direction.entries.getOrNull(v[3].toIntOrNull() ?: return) ?: return
         val again = v[4] == "1"
-        // Remembered for a restore's re-send (a reset can drop the hit). A hit that breaks nothing sends the server's block
-        // back when it's decided (never on a timer of its own: one landing before the break put broken blocks back).
+        // Kept for restore re-send (reset can drop hit). No-break hit sends server block back when decided, never own timer (one landing pre-break restored broken blocks).
         Blocks.clientHit(at)
         val held = idOf(p.mainHandItem)
         fun sendBack() { if (!p.isRemoved) p.connection.send(net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(Sim.level, at)) }
         if (p.position().distanceTo(Vec3.atCenterOf(at)) > 12.0) { if (held == "DUNGEONBREAKER") sendBack(); return }
         (Fight.phase as? GoldorPhase)?.let { ph -> if (ph.leverAt(at) != null || ph.devices.lights.isLever(at)) { if (!again) ph.devices.leftClick(at); if (held != "DUNGEONBREAKER") return } }
-        // As its right click: the gate's blast.
+        // Same as its right click: gate blast.
         if (held == "SUPERBOOM_TNT") {
             if (!again) Fight.afterPing("superboom") { Fight.later(1, "superboom") { superboom(p, at, face) } }
             return
         }
-        // Broken as the hit arrives, before the moves your game sends after it: never a block you already walked into.
+        // Broken on hit arrival, before your later moves: never a block you already walked into.
         if (held == "DUNGEONBREAKER") mine(p, at)
         else Fight.afterPing("hit ignored") { sendBack() }
     }
 
-    // Hypixel draws from your quiver, so Last Breath draws with no arrows in your inventory.
+    // QuiverSimMixin (Player.getProjectile, client+server): Hypixel draws from quiver -> Last Breath w/o inventory arrows. null elsewhere.
     @JvmStatic
     fun quiverArrow(p: Player, weapon: ItemStack): ItemStack? {
         if (idOf(weapon) !in Bows.DRAWN) return null
@@ -1121,7 +1123,7 @@ object SimItems {
         return if (sim) ItemStack(Items.ARROW) else null
     }
 
-    // Null: not ours, vanilla goes on.
+    // LastBreathSimMixin (BowItem.releaseUsing): vanilla power, then Bows fires Hypixel arrows (Duplex, Terror). null = not ours, vanilla continues.
     @JvmStatic
     fun releaseBow(stack: ItemStack, level: Level, entity: net.minecraft.world.entity.LivingEntity, remainingTime: Int): Boolean? {
         val bow = idOf(stack)?.takeIf { it in Bows.DRAWN } ?: return null
@@ -1132,31 +1134,31 @@ object SimItems {
         return true
     }
 
-    // The shortbows shoot on a left click too, as on Hypixel (the Mosquito's is Nasty Bite).
+    // ShortbowSimMixin: shortbows shoot on left click too (Mosquito's = Nasty Bite).
     @JvmStatic
     fun clientLeftClick() {
         val player = mc.player ?: return
         val level = mc.level ?: return
         if (!simClient(level)) return
-        // Practice: a left click with the Infinileap starts it again; once it's done (0.25 s on), a left click with anything.
+        // Practice: left click w/ Infinileap restarts; once done (0.25s on), any left click.
         val id = idOf(player.mainHandItem)
-        // With what the game holds: a swap just before the click may not have reached the server yet.
+        // Uses game-held item: swap just before click may not have reached server.
         if (id != null || Practice.active || Practice.clickRestarts()) SimNet.send("left", id ?: "")
     }
 
     fun serverLeftClick(p: ServerPlayer, held: String = "") {
         val id = idOf(p.mainHandItem)
-        // The host's practice: their clicks only. The Infinileap as the game held it (its swap can still be on the way).
+        // Host's practice, own clicks only; Infinileap as game held it (swap may be in flight).
         if (Sim.isHost(p) && (Practice.clickRestarts() || Practice.active && (id == "INFINITE_SPIRIT_LEAP" || held == "INFINITE_SPIRIT_LEAP"))) { Practice.restart(); return }
-        // Stopped (no phase running): the Bonzo's Staff's left click is the AOTV's, to get around the arena (sneaking: an etherwarp, else a 12-block teleport).
-        // Never in a clear: Hypixel's does nothing there (DR: 71 lone left clicks of a Bonzo's Staff in the clears, not one teleport).
+        // Stopped (no phase): Bonzo left click = AOTV (sneak etherwarp, else 12-block TP) to move around arena.
+        // Never in clears: Hypixel's does nothing there (DR: 71 lone Bonzo left clicks in clears, 0 TPs).
         if (Fight.phase == null && id == "STARRED_BONZO_STAFF") { val sneak = p.isShiftKeyDown; asClicked(p, "bonzo aotv") { if (sneak) etherwarp(p) else blink(p, 12) }; return }
-        // As Mage, a sword's left click is a Mage Beam (and three quick ones a Guided Sheep).
+        // Mage: sword left click = Mage Beam (3 quick = Guided Sheep).
         if (Mage.isMage() && Mage.beamItem(id)) { Fight.afterPing("mage beam") { Mage.click(p) }; return }
         if (id in Bows.SHORTBOWS) Bows.click(p, id!!, left = true)
     }
 
-    // Never drops an item. Plain Q is the ultimate (Rapid Fire), not in the sim.
+    // ArcherDropSimMixin: never drops; Archer Ctrl+Q = Explosive Shot (volley), Mage = Guided Sheep. Plain Q = ultimate (Rapid Fire), not simmed. true = cancel.
     @JvmStatic
     fun clientDrop(fullStack: Boolean): Boolean {
         val player = mc.player ?: return false
@@ -1173,7 +1175,7 @@ object SimItems {
     }
 
     private fun asClicked(p: ServerPlayer, what: String, prior: Boolean = false, run: () -> Unit) {
-        // [prior]: the last move packet's rotation, not the use_item's own (Jerry-chine); a block click never passes it.
+        // prior: last move packet's rotation (Fight.lastRot at handleUseItem head), not use_item's (Jerry-chine); block click (use_item_on has no rotation) never passes it.
         val xRot = if (prior) Fight.lastRot.first else p.xRot
         val yRot = if (prior) Fight.lastRot.second else p.yRot
         val pos = p.position()
@@ -1182,8 +1184,7 @@ object SimItems {
             if (p.isRemoved) return@afterPing
             val nowX = p.xRot; val nowY = p.yRot
             p.xRot = xRot; p.yRot = yRot
-            // A teleport of an item since the click moved the server's player: the click starts from there, as Hypixel's server does with a
-            // click sent before the client heard of it (DR: AOTV clicks a tick apart, the second teleports on from the first's landing).
+            // Item TP since click moved server player -> click starts there, as Hypixel w/ click sent before client heard (DR: AOTV clicks 1t apart, 2nd TPs from 1st's landing).
             clickPos = if ((itemTpAt[p.uuid] ?: Int.MIN_VALUE) >= at) p.position() else pos
             try { run() } finally { p.xRot = nowX; p.yRot = nowY; clickPos = null }
         }
@@ -1193,7 +1194,7 @@ object SimItems {
 
     private val itemTpAt = HashMap<java.util.UUID, Int>()
 
-    // Sim.tp's absolute rotation snaps the camera back with any latency; Hypixel marks it relative, so a 0 delta keeps each client's own.
+    // Sim.tp absolute rotation snaps camera back under latency; Hypixel marks rotation relative -> 0 delta keeps client's look.
     private fun tpKeepLook(p: ServerPlayer, x: Double, y: Double, z: Double) {
         itemTpAt[p.uuid] = Fight.serverTick
         p.teleportTo(Sim.level, x, y, z, Relative.ROTATION, 0f, 0f, false)
@@ -1219,33 +1220,33 @@ object SimItems {
             "ASPECT_OF_THE_VOID" -> { val sneak = p.isShiftKeyDown; asClicked(p, "aotv") { if (sneak) etherwarp(p) else blink(p, 12) } }
             "HYPERION" -> { val cast = replayCast?.invoke(); asClicked(p, "hype") {
                 if (cast?.also { if (it) lastHype = Fight.serverTick } ?: hypeReady()) {
-                    // The boss never teleports a cast (the clear's 10-block blink is the rebuild's).
+                    // Boss never teleports a cast (clear's 10-block blink is rebuild's).
                     implode(p)
                 }
             } }
-            // The boss room refuses a pearl: one off the stack, red line, no entity.
+            // Boss room refuses pearl: -1 stack, red line, no entity.
             "ENDER_PEARL" -> { p.mainHandItem.shrink(1); Sim.chat("§cA mystical force in this room prevents you from using that ability!") }
             "STARRED_BONZO_STAFF" -> asClicked(p, "bonzo") { bonzo(p) }
             "JERRY_STAFF" -> asClicked(p, "jerry", prior = !fromBlock) { jerry(p) }
             "WITHER_CLOAK" -> asClicked(p, "cloak") { cloak(p) }
             SCEPTRE -> asClicked(p, "sceptre") { sceptre(p) }
             ClearItems.INFINILEAP, ClearItems.SPIRIT_LEAP -> openLeap(p, id)
-            // The secret items whose ability is not simulated: eat the click so vanilla never throws, spawns or splashes anything.
+            // Unsimulated secret items: eat click so vanilla throws/spawns/splashes nothing.
             in ClearItems.INERT -> inertItem(p, id)
             "HAUNT_ABILITY" -> openHaunt(p)
-            // A right click in the air does nothing: Hypixel needs a block target.
+            // Air right click no-op: Hypixel needs block target.
             "SUPERBOOM_TNT" -> {}
             in Bows.SHORTBOWS -> Bows.click(p, id, left = false)
-            // Main: the cast lands one tick after the use_item, stand, splash, abilities, Autopet line and bobber together.
+            // Main: cast lands 1t after use_item; stand, splash, abilities, Autopet line, bobber together.
             "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast") { if (!p.isRemoved) castRod(p) } }
             else -> return InteractionResult.PASS
         }
-        // Keep the client's copy of the stack (the Infinileap is a head, a block item it may think it placed).
+        // Re-sync client stack (Infinileap = head, client may think it placed it).
         p.containerMenu.broadcastChanges()
         return InteractionResult.SUCCESS
     }
 
-    // An item the client used in its own prediction has one fewer there than the server's.
+    // Client-predicted use leaves it 1 fewer than server.
     private fun resyncHeld(p: ServerPlayer) {
         p.connection.send(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(0, p.inventoryMenu.incrementStateId(), 36 + p.inventory.selectedSlot, p.mainHandItem.copy()))
     }
@@ -1253,7 +1254,7 @@ object SimItems {
     private var inertNoteAt: Map<String, Int> by perPlayer { emptyMap() }
 
     private fun inertItem(p: ServerPlayer, id: String) {
-        // The client counted a potion off its stack as if it had thrown it: nothing was thrown, so it gets the real stack back.
+        // Client counted a potion as thrown; nothing was -> real stack back.
         resyncHeld(p)
         val now = Fight.serverTick
         if (now - (inertNoteAt[id] ?: -ClearItems.INERT_NOTE_GAP) < ClearItems.INERT_NOTE_GAP) return
@@ -1276,24 +1277,24 @@ object SimItems {
             if (phase.devices.use(pos)) return InteractionResult.SUCCESS
             if (id == "SUPERBOOM_TNT") {
                 Fight.afterPing("superboom") { Fight.later(1, "superboom") { superboom(p, pos, hitFace) } }
-                // Paper (no BlockItem): the client follows this use_item_on with a use_item, swallowed like the staffs'.
+                // Paper (no BlockItem): client follows use_item_on w/ use_item, swallowed like staffs'.
                 blockFired = id to Fight.serverTick
                 return InteractionResult.SUCCESS
             }
         }
         val state = Sim.level.getBlockState(pos)
-        // A stray lever before its section is vanilla's toggle with the click sound, no chat.
+        // Stray lever before its section: vanilla toggle + click sound, no chat, no credit.
         if (state.block is LeverBlock) { Fight.afterPing("lever") { vanillaLeverToggle(pos) }; return InteractionResult.SUCCESS }
         if (state.block is ButtonBlock) return InteractionResult.SUCCESS
         if (id == null) return InteractionResult.SUCCESS
-        // A block that takes the click itself: the item does nothing (DR clears: chests, hoppers, crafting tables, anvils, buttons and
-        // cauldrons answered nothing; dirt, stone bricks, cobblestone and a fence gate fired the AOTV or Hyperion).
+        // Block takes click itself -> item no-op (DR clears, no use_item after: chest 5/5, hopper, crafting table, anvil, button 2/2, cauldron answered nothing;
+        // dirt, stone bricks, cobble, fence gate fired AOTV/Hyperion 9/9).
         if (takesClick(state)) return InteractionResult.SUCCESS
-        // Fired here from use_item_on: the client sends no use_item after a click its own useItemOn took, and when it does
-        // [blockFired] swallows it (one Jerry shot per block click, not 2).
+        // Fired from use_item_on (Hypixel model): client sends no use_item after a click its own useItemOn took (sneak AOTV pathing dirt);
+        // follow-up use_item, if any, swallowed by blockFired (1 Jerry shot/block click, not 2). Block items (Infinileap/Haunt heads, Superboom) have no follow-up.
         val r = use(p, id, fromBlock = true)
         if (r != InteractionResult.PASS && p.mainHandItem.item !is net.minecraft.world.item.BlockItem) blockFired = id to Fight.serverTick
-        // Its SUCCESS keeps vanilla's block use off (the world stays as built); the client's flow doesn't read it.
+        // SUCCESS blocks vanilla block use (world stays as built); client flow ignores it.
         return r
     }
 
@@ -1309,7 +1310,7 @@ object SimItems {
 
     private fun useEntity(p: ServerPlayer, e: net.minecraft.world.entity.Entity, left: Boolean = false): InteractionResult {
         if (e is net.minecraft.world.entity.boss.enderdragon.EndCrystal) { (Fight.phase as? P1Maxor)?.useCrystal(e); return InteractionResult.SUCCESS }
-        // P1's crystal and pylon stands ("CLICK HERE"): pick up / place.
+        // P1 crystal/pylon stands ("CLICK HERE"): pick up / place.
         if (e is ArmorStand && (Fight.phase as? P1Maxor)?.useCrystal(e) == true) return InteractionResult.SUCCESS
         if (left && idOf(p.mainHandItem) == "HYPERION") (Fight.phase as? P2Storm)?.beam()
         val phase = Fight.phase as? GoldorPhase
@@ -1318,7 +1319,7 @@ object SimItems {
             if (e is ArmorStand) {
                 val st = phase.stations.firstOrNull { it.owns(e) }
                 if (st != null && st.kind == Station.Kind.TERMINAL) {
-                    // One response per terminal per server tick: attack+interact or repeated interacts in the same tick (as on Hypixel).
+                    // 1 response/terminal/server t: attack+interact or repeated interacts same t (as Hypixel).
                     if (termClickTick[st] != Fight.serverTick) {
                         termClickTick[st] = Fight.serverTick
                         Fight.afterPing("terminal") { phase.useTerminal(st) }
@@ -1369,9 +1370,8 @@ object SimItems {
     }
 
     fun etherwarp(p: ServerPlayer, range: Double = 61.0) {
-        // Cast from where you clicked: Hypixel reads the use packet after the move packets sent before it, never after the ones that
-        // follow. A client that moves you at once (ADM's zero-ping etherwarp) has already sent the landing spot when the delayed cast
-        // runs, so a position taken then was a second warp from there.
+        // Cast from click pos: Hypixel reads use packet after preceding move packets, never following ones. Client moving you instantly (ADM zero-ping
+        // etherwarp) has already sent landing when delayed cast runs -> pos taken then = second warp.
         val seen = clickPos ?: p.position()
         val eye = Vec3(seen.x, seen.y + 1.27, seen.z)
         val dir = look(p)
@@ -1380,14 +1380,14 @@ object SimItems {
         val (x, y, z) = hit
         val s = state(x, y, z)
         val above = state(x, y + 1, z)
-        // A standing banner is a floor to warp onto (2026-10-03_02-36-19 k1770: onto a black banner, landing on its cell + 1.05).
+        // Standing banner = floor to warp onto (2026-10-03_02-36-19 k1770: black banner, lands cell + 1.05).
         val banner = s.block is net.minecraft.world.level.block.BannerBlock
         val bad = (stopsAnyway(s) && !banner) || s.block is SkullBlock || s.block is LadderBlock || s.block is FlowerPotBlock ||
             above.block is SkullBlock || above.block is WallSkullBlock || above.block is LadderBlock || above.block is FlowerPotBlock || (top(x, y, z) < 0.03 && !banner)
         val need = if (top(x, y, z) > 1.0) 3 else 2
-        // A chest is room enough to warp into (2026-10-03_01-39-09 k1239, 2026-10-16_22-15-09 k337: onto the block under one; no refusal seen).
+        // Chest = room to warp into (2026-10-03_01-39-09 k1239, 2026-10-16_22-15-09 k337: onto block under; no refusal seen).
         fun room(cy: Int) = bodyPasses(x, cy, z) || state(x, cy, z).block is net.minecraft.world.level.block.ChestBlock
-        // A refused warp is silent: of 578 sneaking AOTV clicks that did not warp (ADR and the Dungeon Recorder, 139 F7 runs), 576 said nothing.
+        // Refused warp silent: 576/578 non-warping sneak AOTV clicks (ADR + Dungeon Recorder, 139 F7 runs) said nothing.
         val why = when {
             bad -> "the target ${s.block.descriptionId.substringAfterLast('.')} or above it ${above.block.descriptionId.substringAfterLast('.')}"
             (1..need).any { !room(y + it) } -> "no room above ${s.block.descriptionId.substringAfterLast('.')}: " + (1..need).joinToString { state(x, y + it, z).block.descriptionId.substringAfterLast('.') }
@@ -1397,7 +1397,7 @@ object SimItems {
         if (why != null) { etherwarpRefused?.invoke("$why at $x $y $z"); return }
         etherPuff(p.position())
         tpKeepLook(p, x + 0.5, y + 1.05, z + 0.5)
-        // Etherwarp is ender_dragon.hurt 1/0.54 only, HOSTILE; enderman.teleport is the blink's.
+        // Etherwarp = ender_dragon.hurt 1/0.54 only, HOSTILE; enderman.teleport is blink's.
         Sim.sound(SoundEvents.ENDER_DRAGON_HURT, 1f, 0.54f, p.position(), net.minecraft.sounds.SoundSource.HOSTILE)
     }
 
@@ -1451,12 +1451,11 @@ object SimItems {
             if (cx != px && cz != pz && blinkBlocks(px, cy, cz) && blinkBlocks(cx, cy, pz)) { cut = true; break }
             last = i; px = cx; pz = cz
         }
-        // A landing needs room for the whole body: under a 1-high roof (a hole one block tall) the server stops at the sample before it
-        // (PrecisionSnipes' blink lab, "roof1": both casts short of the roofed cell).
+        // Landing needs whole-body room: under 1-high roof server stops at prior sample (PrecisionSnipes blink lab "roof1": both casts short).
         fun feetAt(i: Int): Int { val c = eye.add(dir.scale(i.toDouble())); val cx = floor(c.x).toInt(); val cy = floor(c.y).toInt(); val cz = floor(c.z).toInt(); return if (feetPass(cx, cy - 1, cz)) cy - 1 else cy }
         fun roomy(i: Int): Boolean {
             val c = eye.add(dir.scale(i.toDouble())); val cx = floor(c.x).toInt(); val cz = floor(c.z).toInt(); val f = feetAt(i)
-            // The head's part of the body (feet + 1 to + 1.8, 0.6 wide) clear of every collision.
+            // Head part of body (feet+1..+1.8, 0.6 wide) clear of all collision.
             return Sim.level.noCollision(p, AABB(cx + 0.2, f + 1.0, cz + 0.2, cx + 0.8, f + 1.8, cz + 0.8).deflate(1e-3))
         }
         while (last > 0 && !roomy(last)) { last--; cut = true }
@@ -1472,13 +1471,14 @@ object SimItems {
         Sim.sound(SoundEvents.ENDERMAN_TELEPORT, 1f, 1f, p.position(), net.minecraft.sounds.SoundSource.HOSTILE)
     }
 
-    // Wither Impact casts at most every other server tick; a click the tick after a cast is discarded. Over 598 recorded click
-    // clusters "2 ticks apart" fits best; the rest is Hypixel's ticks drifting from yours.
+    // Wither Impact <=1 cast/2 server t; click t after cast discarded (blink + Implosion; AOTV answers every t). DR: click-every-t runs cast every
+    // other (72..75 -> 73, 76); 598 clusters of 1-3t-apart clicks: "2t apart" misses 149 casts, "each t" 245, "3t" 236. Rest = tick drift.
     private var lastHype by perPlayer { -100 }
 
-    // Which of two clicks a tick apart Hypixel takes depends on how its ticks fell against yours, which only a replay can read.
+    // Replay hook: did Hypixel cast for this click (recorded explode at you), null = rule. Which of 2 clicks 1t apart wins depends on tick phase; only replay knows.
     @Volatile var replayCast: (() -> Boolean?)? = null
 
+    // Replay hook: why an etherwarp didn't warp.
     @Volatile var etherwarpRefused: ((String) -> Unit)? = null
 
     private fun hypeReady(): Boolean {
@@ -1488,16 +1488,16 @@ object SimItems {
         return true
     }
 
-    // No damage model in the sim; real one-enemy lines are ~30-43M (median ~34M).
+    // No damage model; real 1-enemy lines ~30-43M (median ~34M; 2 enemies 64-84M).
     private const val IMPLOSION_DAMAGE = 34_000_000.0
 
     private var lastCure by perPlayer { -1000 }
 
-    /** Wither Shield: absorption back to 16 two ticks on; every ~5 s the cure sound and a ring of 16 witch particles. */
+    // Wither Shield: absorption -> 16 after 2t; every ~5s cure sound + ring of 16 witch particles.
     private fun witherShield(p: ServerPlayer) {
         Fight.later(2, "wither shield") {
             if (p.isRemoved) return@later
-            // 26.1.2 clamps absorption to MAX_ABSORPTION: make room for the 16 first.
+            // 26.1.2 clamps absorption to MAX_ABSORPTION: raise first.
             p.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_ABSORPTION)?.let { if (it.baseValue < 16.0) it.baseValue = 16.0 }
             p.absorptionAmount = 16f
         }
@@ -1517,26 +1517,26 @@ object SimItems {
         }
     }
 
-    // Every mob within ±6 x/z, +7 up and -6 down of your eye, through walls; with none in the box there is no message.
+    // Implosion at final pos: every mob hitbox within ±6 x/z, +7 up, -6 down of eye, through walls, full dmg each; none -> no message.
     private fun implode(p: ServerPlayer) {
-        // Main's Implosion puff: 8 explosion at your feet, speed 8, no spread, override limiter + always show.
+        // Main's puff: 8 explosion at feet, speed 8, no spread, override limiter + always show.
         Sim.level.sendParticles(ParticleTypes.EXPLOSION, true, true, p.x, p.y, p.z, 8, 0.0, 0.0, 0.0, 8.0)
         Sim.sound(SoundEvents.GENERIC_EXPLODE, 1f, 1f, p.position(), net.minecraft.sounds.SoundSource.BLOCKS)
         witherShield(p)
-        // A P3 cast never hits Goldor on Hypixel (no hit line, even with him in range).
+        // P3 cast never hits Goldor on Hypixel (no hit line even in range).
         if (Fight.phase is GoldorPhase) return
         val box = net.minecraft.world.phys.AABB(p.x - 6, p.eyeY - 6, p.z - 6, p.x + 6, p.eyeY + 7, p.z + 6)
         val n = Sim.level.getEntitiesOfClass(net.minecraft.world.entity.boss.wither.WitherBoss::class.java, box) { it.isAlive }.size
         if (n == 0) return
-        // The hit's ding (experience_orb.pickup 1.0/1.492 on the tp tick).
+        // Hit ding: experience_orb.pickup 1.0/1.492 on TP t.
         Sim.sound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1.492f, p.position(), net.minecraft.sounds.SoundSource.PLAYERS)
-        // Hypixel's exact line: "§7Your Implosion hit §r§c1 §r§7enemy for §r§c32,710,591.3 §r§7damage.", a whole number without ".0".
+        // Exact line: "§7Your Implosion hit §r§c1 §r§7enemy for §r§c32,710,591.3 §r§7damage."; whole numbers w/o ".0".
         val dmg = (1..n).sumOf { IMPLOSION_DAMAGE * (0.9 + Random.nextDouble() * 0.25) }
         val shown = "%,.1f".format(java.util.Locale.ROOT, dmg).removeSuffix(".0")
         Sim.chat("§7Your Implosion hit §r§c$n §r§7${if (n == 1) "enemy" else "enemies"} for §r§c$shown §r§7damage.")
     }
 
-    // Sent at the end of this tick: hurtMarked would wait for the next tick's entity tracker. Several pushes in one tick send the last.
+    // SET motion (as Hypixel), sent at end of this Fight.tick (burst t): hurtMarked would wait for next tracker t. Multiple pushes/t -> 1 packet w/ last.
     private fun push(p: ServerPlayer, v: Vec3) {
         p.deltaMovement = v
         pendingMotion[p] = v
@@ -1550,25 +1550,22 @@ object SimItems {
         pendingMotion.clear()
     }
 
-    // As measured on Hypixel: a hidden projectile at 0.75 a tick bursts on the first impassable lattice point, and that tick your
-    // motion is replaced by 1.5 flat away and 0.5 up if it's within 3.5 of feet+1.5.
+    // Bonzo (measured): hidden projectile from feet+1.0+0.2d at 0.75/t, no gravity, drawn as marker stand 1.5 below; firework bursts at first
+    // 0.75-lattice point w/ impassable cell, k+1 t after stand; that t motion REPLACED by 1.5 flat away + 0.5 up iff within 3.5 of feet+1.5. Burst sound client's.
     private fun bonzo(p: ServerPlayer) {
-        // Hard 4-tick gate: never 1-3 ticks apart; a refused click sets nothing.
+        // Hard 4t gate: never 1-3t apart; refused click sets nothing.
         val gap = Fight.serverTick - bonzoLast
         if (gap < 4) { EngineerClient.logger.info("[ec] bonzo: refused, {} ticks after the last (4-tick gate)", gap); return }
-        // The held item is sent again on ~77% of accepted clicks, by idle time: ~50% under 8 ticks since the last
-        // balloon, ~81% over 10. First, before the stand bundle.
+        // Held item re-sent on ~77% of accepted clicks by idle: ~50% <8t since last balloon, ~81% >10t. First, before stand bundle.
         val resend = when { gap < 8 -> 0.5; gap > 10 -> 0.81; else -> 0.65 }
         bonzoLast = Fight.serverTick
         if (Random.nextDouble() < resend) p.connection.send(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(0, p.inventoryMenu.incrementStateId(), 36 + p.inventory.selectedSlot, p.getItemInHand(InteractionHand.MAIN_HAND).copy()))
-        // P = the last move packet's position (the server's at the click, asClicked), d = the look the click aims with:
-        // a block click's is the last move packet's (use_item_on has none), an air click's the use_item's.
+        // P = last move packet pos (server's at click, asClicked); d = aim look: block click -> last move packet's (use_item_on has none), air click -> use_item's.
         val pos = clickPos ?: p.position()
         val dir = look(p)
-        // Projectile pos(k) = P + (0,1,0) + 0.2d + 0.75k d, feet+1.0 sneaking too.
+        // pos(k) = P + (0,1,0) + 0.2d + 0.75k d; feet+1.0 sneaking too.
         val o = pos.add(0.0, 1.0, 0.0).add(dir.scale(0.2))
-        // Stand S0 = floor32(P + 0.2d - 0.5y) = pos(0) - 1.5y, a marker (flags 32/18),
-        // rotated to the look the server used.
+        // Stand S0 = floor32(P + 0.2d - 0.5y) = pos(0) - 1.5y, marker (flags 32/18), rotated to server's look.
         val s0 = floor32(pos.add(dir.scale(0.2)).add(0.0, -0.5, 0.0))
         val stand = ArmorStand(Sim.level, s0.x, s0.y, s0.z)
         stand.isInvisible = true
@@ -1579,23 +1576,21 @@ object SimItems {
         stand.yRot = p.yRot; stand.xRot = p.xRot
         stand.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, balloonHead())
         Sim.spawn(stand)
-        // Then the ghast sound, at P (after the bundle, same tick).
+        // Ghast sound at P, after bundle, same t.
         Sim.sound(SoundEvents.GHAST_AMBIENT, 1f, (88 + Random.nextInt(26)) / 63f, pos, net.minecraft.sounds.SoundSource.HOSTILE)
-        // First k >= 1 whose cell isn't passable (k = 2 when pos(0)'s cell is already solid). Each cell is tested in its own flight
-        // tick, so a block that changes mid-flight counts.
+        // First k>=1 w/ impassable cell (k=2 if pos(0) cell solid, e.g. inside ghost block). Each cell tested on own flight t -> mid-flight changes (gate, breaker hole) count.
         val startsInside = bonzoSolid(o)
         fun fly(j: Int) {
             Fight.later(1, "bonzo flight") {
                 if (stand.isRemoved) return@later
-                // Step k = j - 1 bursts in tick j: k+1 ticks after the stand (no clamp).
+                // Step k = j-1 bursts in t j: k+1 t after stand (no clamp).
                 val k = j - 1
                 if (k >= 1 && k <= BONZO_STEPS && (if (startsInside) k == 2 else bonzoSolid(o.add(dir.scale(BONZO_SPEED * k))))) {
                     bonzoBurst(p, o.add(dir.scale(BONZO_SPEED * k)), stand); return@later
                 }
-                // No block within ~128: the stand flies on and goes with no burst.
+                // No block within ~128: stand flies on, gone, no burst.
                 if (j > BONZO_STEPS) { EngineerClient.logger.info("[ec] bonzo: no block within reach, no burst"); stand.discard(); return@later }
-                // Drawn 1.5 below the projectile (the vanilla tracker sends updates on its 3-tick cadence, the
-                // first about spawn+4, as Hypixel's).
+                // Drawn 1.5 below projectile (vanilla tracker 3t cadence, first ~spawn+4, as Hypixel).
                 val q = o.add(dir.scale(BONZO_SPEED * j))
                 stand.setPos(q.x, q.y - 1.5, q.z)
                 fly(j + 1)
@@ -1610,9 +1605,8 @@ object SimItems {
         rocket.set(DataComponents.FIREWORKS, net.minecraft.world.item.component.Fireworks(0, listOf(net.minecraft.world.item.component.FireworkExplosion(
             net.minecraft.world.item.component.FireworkExplosion.Shape.SMALL_BALL, it.unimi.dsi.fastutil.ints.IntArrayList(intArrayOf(colours(), colours())), it.unimi.dsi.fastutil.ints.IntArrayList(), false, false))))
         val b32 = floor32(bTrue)
-        // The rocket is packets to you only, never a level entity: a firework's tracking range (64) dropped far
-        // bursts, and a ticking one launches and explodes by itself. Add (zero motion), its item, event 17 exactly once
-        // (the client draws the burst and plays the blast itself), and gone with the stand at burst+1.
+        // Rocket = packets to you only, never level entity (firework tracking range 64 dropped far bursts; ticking one self-launches/explodes).
+        // Add (zero motion), item, entity_event 17 exactly once (client draws burst + blast sound), removed w/ stand at burst+1. Boost from unquantised point.
         val fw = net.minecraft.world.entity.projectile.FireworkRocketEntity(Sim.level, b32.x, b32.y, b32.z, rocket)
         val conn = p.connection
         conn.send(net.minecraft.network.protocol.game.ClientboundAddEntityPacket(fw.id, fw.uuid, b32.x, b32.y, b32.z, 0f, 0f,
@@ -1621,25 +1615,26 @@ object SimItems {
         conn.send(net.minecraft.network.protocol.game.ClientboundEntityEventPacket(fw, 17.toByte()))
         liveRockets += fw.id
         Fight.later(1, "bonzo cleanup") { liveRockets.rem(fw.id); conn.send(net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(fw.id)); stand.discard() }
-        // The server's position of you (from the move packets that arrived), for the gate and the push.
+        // Server's pos of you (arrived move packets), for gate + push.
         val pos = Fight.seenPos(p)
-        // Boost iff the burst is within 3.5 of feet+1.5 (no random roll).
+        // Boost iff burst within 3.5 of feet+1.5 (no roll).
         val dist = bTrue.distanceTo(pos.add(0.0, 1.5, 0.0))
         EngineerClient.logger.info("[ec] bonzo: burst at {} {} {}, {} from you (seen {} {} {}, live {} {} {}): {}",
             "%.2f".format(bTrue.x), "%.2f".format(bTrue.y), "%.2f".format(bTrue.z), "%.2f".format(dist),
             "%.2f".format(pos.x), "%.2f".format(pos.y), "%.2f".format(pos.z), "%.2f".format(p.x), "%.2f".format(p.y), "%.2f".format(p.z),
             if (dist > 3.5) "no boost (over 3.5)" else "boost")
         if (dist > 3.5) return
-        // SET 1.5 * unit(P.xz - B.xz), vy 0.5; exactly over it: (0, 0.5, 0).
+        // SET 1.5*unit(P.xz - B.xz), vy 0.5; directly over: (0, 0.5, 0).
         val dx = pos.x - bTrue.x; val dz = pos.z - bTrue.z
         val h = Math.sqrt(dx * dx + dz * dz)
         push(p, if (h > 0.0) Vec3(1.5 * dx / h, 0.5, 1.5 * dz / h) else Vec3(0.0, 0.5, 0.0))
     }
 
-    // The 1/32 grid Hypixel's packets put stand and firework on.
+    // floor(v*32)/32: 1/32 grid Hypixel packets put stand + firework on.
     private fun floor32(v: Vec3) = Vec3(floor(v.x * 32) / 32, floor(v.y * 32) / 32, floor(v.z * 32) / 32)
 
-    // Cell level, so stairs, slabs and walls are solid; glass panes stop it in their whole cell.
+    // Cell level: stairs/slabs/walls solid; panes whole cell. Passable: air, liquids, fire, levers, buttons, signs, torches, tripwire, plates, carpet,
+    // heads, grass, light, ladders, vines (TNT, plants, doors, bars unresolved).
     private fun bonzoSolid(at: Vec3): Boolean {
         val s = state(floor(at.x).toInt(), floor(at.y).toInt(), floor(at.z).toInt())
         val b = s.block
@@ -1651,7 +1646,7 @@ object SimItems {
         return true
     }
 
-    // The balloon and the Jerry bullet stop in a pane's whole cell, not just its thin post.
+    // Balloon + Jerry bullet stop in pane's whole cell, not just post.
     private fun isGlassPane(s: BlockState) =
         s.block is net.minecraft.world.level.block.IronBarsBlock && net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.block).path.endsWith("glass_pane")
 
@@ -1671,26 +1666,24 @@ object SimItems {
     }
 
     private var bonzoLast by perPlayer { -100 }
-    // A stop drops their cleanup, so [reset] removes them.
+    // Packet-only rockets; a stop drops their cleanup -> reset removes.
     private val liveRockets = it.unimi.dsi.fastutil.ints.IntArrayList()
     private const val BONZO_SPEED = 0.75
-    // ~127.5 blocks with no block: no burst.
+    // ~170 steps (127.5 blocks) w/o block: no burst.
     private const val BONZO_STEPS = 170
 
-    // As measured on Hypixel: the bullet bursts at the first B_k inside a block (or k = 30), then replaces your motion with vy 0.6 and
-    // 0.5 x the flat unit vector to your eye if within 4.0 of feet+1.62. Nothing is random but the pitch.
+    // Jerry-chine (measured): invisible bullet O=F+1.1 along last move packet look, B_k = O + (0.25+0.75k)u at t k; bursts at first B_k in a block
+    // (or k=30): villager.yes, then motion REPLACED: vy 0.6 + 0.5*flat unit(eye - B) iff within 4.0 of feet+1.62; then 1 poof. Only pitch random.
     private fun jerry(p: ServerPlayer) {
-        // At most 3 bullets a server tick (a 4-click tick still fires 3).
+        // <=3 bullets/server t (4-click t fires 3).
         if (jerryTick != Fight.serverTick) { jerryTick = Fight.serverTick; jerryShots = 0 }
         if (++jerryShots > 3) return
-        // F = the last move packet's position (asClicked's click position), u = its look (asClicked prior on a
-        // use_item, the player's own on a block click).
+        // F = last move packet pos (asClicked click pos); u = its look (asClicked prior on use_item; player's own on block click).
         val f = clickPos ?: p.position()
         val u = look(p)
         val o = f.add(0.0, 1.1, 0.0)
         fun bullet(k: Int) = o.add(u.scale(0.25 + 0.75 * k))
-        // The bullet's visual: invisible silent marker stand, Villager head, head pose = pitch, at F + u - 0.5y = B_1 - 1.6y;
-        // shared flags 33 (invisible + bit 0) and armor-stand flags 18, as Hypixel's.
+        // Visual: invisible silent marker stand, Villager head, head pose = pitch, at F + u - 0.5y = B_1 - 1.6y; shared flags 33, armor-stand flags 18 (as Hypixel).
         val stand = JerryStand(Sim.level, f.x + u.x, f.y + u.y - 0.5, f.z + u.z)
         stand.isInvisible = true
         stand.setSharedFlagOnFire(true)
@@ -1702,7 +1695,7 @@ object SimItems {
         stand.setHeadPose(net.minecraft.core.Rotations(p.xRot, 0f, 0f))
         stand.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, villagerHead())
         Sim.spawn(stand)
-        // villager.trade NEUTRAL 0.5, pitch k/63 for k = 88..113, at your feet in the click tick, after the stand bundle.
+        // villager.trade NEUTRAL 0.5, pitch k/63 k=88..113, at feet on click t, after stand bundle.
         Sim.sound(SoundEvents.VILLAGER_TRADE, 0.5f, (88 + Random.nextInt(26)) / 63f, f, net.minecraft.sounds.SoundSource.NEUTRAL)
         rapidFire(p)
         fun fly(k: Int) {
@@ -1722,21 +1715,19 @@ object SimItems {
         fly(1)
     }
 
-    // The last burst of a tick wins.
+    // Last burst of a t wins.
     private fun jerryBurst(p: ServerPlayer, b: Vec3) {
-        // villager.yes MASTER 0.35 pitch 1 at floor(B)+0.5, out of range too: straight to you,
-        // as a level sound at volume 0.35 reaches only 5.6 blocks and far bursts were silent.
+        // villager.yes MASTER 0.35 pitch 1 at floor(B)+0.5, sent straight to you: level sound at 0.35 reaches only 5.6 blocks (far bursts were silent).
         p.connection.send(net.minecraft.network.protocol.game.ClientboundSoundPacket(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.VILLAGER_YES),
             net.minecraft.sounds.SoundSource.MASTER, floor(b.x) + 0.5, floor(b.y) + 0.5, floor(b.z) + 0.5, 0.35f, 1f, Random.nextLong()))
-        // d = (feet + 1.62) - B, the eye constant sneaking too; boost iff |d| <= 4.0.
-        // Feet = the server's position of you at the burst.
+        // d = (feet+1.62) - B, eye const even sneaking; boost iff |d| <= 4.0. Feet = server's pos of you at burst.
         val d = Fight.seenPos(p).add(0.0, 1.62, 0.0).subtract(b)
         val len = d.length()
         if (len <= 4.0 && len > 0.0) push(p, Vec3(0.5 * d.x / len, 0.6, 0.5 * d.z / len))
         Sim.level.sendParticles(ParticleTypes.POOF, true, true, b.x, b.y, b.z, 1, 0.0, 0.0, 0.0, 0.0)
     }
 
-    // Hypixel's exact solidity rule is unverified.
+    // In block collision shape or anywhere in pane cell; Hypixel's exact rule unverified.
     private fun jerrySolid(b: Vec3): Boolean {
         val pos = BlockPos.containing(b)
         val s = Sim.level.getBlockState(pos)
@@ -1759,23 +1750,23 @@ object SimItems {
     private var rapidShots by perPlayer { 0 }
     private var rapidLast by perPlayer { -1000 }
 
-    // 14 x the shot in the burst, reset after 4 s idle.
+    // Rapid-fire action bar: 14 x shot in burst, reset after 4s idle.
     private fun rapidFire(p: ServerPlayer) {
         val now = Fight.serverTick
         if (now - rapidLast > 80) rapidShots = 0
         rapidShots++; rapidLast = now
-        // A system_chat overlay, as Hypixel sends it, not a set_action_bar_text.
+        // system_chat overlay as Hypixel, not set_action_bar_text.
         p.connection.send(net.minecraft.network.protocol.game.ClientboundSystemChatPacket(
             Component.literal("§b-${14 * rapidShots} Mana (§6Rapid-fire§b)"), true))
     }
 
-    // Hypixel's keeps shared flag bit 0 (33 = invisible + 1) for its whole life; vanilla's baseTick would clear it.
+    // Hypixel keeps shared flag bit 0 (33 = invisible+1) all life; vanilla baseTick would clear it.
     class JerryStand(level: Level, x: Double, y: Double, z: Double) : ArmorStand(level, x, y, z) {
         override fun setSharedFlagOnFire(onFire: Boolean) = super.setSharedFlagOnFire(true)
     }
 
-    // No 10 s expiry despite the lore: it stays until you right-click again, run out of vitality (122, 30 a hit) or die.
-    // It does NOT stop death ticks. Cooldown ~5 s from the end.
+    // Creeper Veil (Hypixel): no 10s expiry despite lore; ends on right-click again, vitality out (122, 30/hit; <30 left -> "Not enough vitality!"), or death.
+    // Does NOT stop death ticks (GoldorPhase.deathTick). CD ~5s from end.
     var cloakUntil by perPlayer { 0 }
         private set
     private var cloakReady by perPlayer { 0 }
@@ -1785,7 +1776,7 @@ object SimItems {
     private const val VEIL_HIT = 30
     private const val VEIL_COOLDOWN = 100
 
-    // A hexagon, radius 1.5, ~3 degrees a tick, at your feet.
+    // 6 invisible powered creepers: hexagon r1.5, ~3 deg/t, at feet.
     private val veil: ArrayList<net.minecraft.world.entity.monster.Creeper> by perPlayer { ArrayList() }
     private var veilAngle by perPlayer { 0.0 }
 
@@ -1807,9 +1798,9 @@ object SimItems {
         for (i in 0 until 6) {
             val e = VeilCreeper(Sim.level)
             e.setNoAi(true); e.isSilent = true; e.isPermanentlyInvulnerable = true; e.setNoGravity(true); e.isInvisible = true
-            // Vanilla clears a mob's invisible flag without the effect: a permanent effect keeps it (no particles).
+            // Vanilla clears mob invisible flag w/o effect: permanent effect keeps it (no particles).
             e.addEffect(net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, -1, 0, false, false))
-            // Powered, as on Hypixel: the lightning hit sets the flag; its fire is put out again.
+            // Powered as Hypixel: lightning hit sets flag; fire put out.
             e.thunderHit(Sim.level, net.minecraft.world.entity.LightningBolt(net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT, Sim.level))
             e.clearFire()
             val g = veilPos(p, i)
@@ -1820,7 +1811,7 @@ object SimItems {
 
     private fun discardVeil() { veil.forEach { it.discard() }; veil.clear() }
 
-    // [chat] null = ended by death (no line).
+    // Hurt sound at you, creepers gone 2t after chat. chat null = ended by death (no line).
     private fun endVeil(p: ServerPlayer?, chat: String?, soundNow: Boolean = false) {
         val now = Fight.serverTick
         cloakUntil = now; cloakReady = now + VEIL_COOLDOWN; vitality = 0
@@ -1841,7 +1832,7 @@ object SimItems {
 
     private fun tickVeil(p: ServerPlayer) {
         if (!cloaked) { if (veil.isNotEmpty() && veil.none { !it.isRemoved }) veil.clear(); return }
-        // Dead (a death tick goes through the veil): it ends a tick later with the sound only.
+        // Dead (death tick passes veil): ends 1t later, sound only.
         if (Masks.ghost) { endVeil(p, null, soundNow = true); return }
         veilAngle += 3.0
         veil.forEachIndexed { i, e -> val g = veilPos(p, i); e.snapTo(g.x, g.y, g.z, 0f, 0f) }
@@ -1856,7 +1847,8 @@ object SimItems {
         spawnVeil(p)
     }
 
-    // The bobber is gone ~6 ticks on (2..11 measured).
+    // Main: invisible stand at bobber start, silent splash (you only), player_abilities w/ new pet walk speed, Autopet line (Masks.swapPet),
+    // fishing_bobber thrown 1.5 along look (motion sent w/ it), gone ~6t (2..11 measured).
     private fun castRod(p: ServerPlayer) {
         val hook = net.minecraft.world.entity.projectile.FishingHook(p, Sim.level, 0, 0)
         hook.deltaMovement = p.lookAngle.scale(1.5)
@@ -1876,7 +1868,7 @@ object SimItems {
 
     private fun superboom(p: ServerPlayer, on: BlockPos?, face: net.minecraft.core.Direction) {
         val phase = Fight.phase as? GoldorPhase ?: return
-        // Infinite (never consumed), and no gate or explosion without a block target.
+        // Infinite; no gate/explosion w/o block target. Blows gate used on (or near look within 5) once its section started.
         val at = on?.let { Vec3.atCenterOf(it) } ?: return
         boomFx(Vec3.atCenterOf(on.relative(face)))
         val gate = phase.gateNear(at, 1.5)
@@ -1894,8 +1886,9 @@ object SimItems {
     private const val NO_CHARGES = "§cYou don't have enough charges to break this block right now!"
     const val MAX_CHARGES = 20
 
-    // The only gold you can mine.
+    // Core entrance gold door: only mineable gold.
     private val CORE_DOOR = AABB(52.0, 115.0, 54.0, 57.0, 122.0, 55.0)
+    // S4_DEVICE lamps/levers/bedrock and SS_DEVICE (SS board) buttons/emerald/lamps/sea lanterns refuse "digging there".
     private val S4_DEVICE = AABB(55.0, 132.0, 142.0, 65.0, 137.0, 148.0)
     private val SS_DEVICE = AABB(109.0, 119.0, 90.0, 112.0, 125.0, 96.0)
 
@@ -1919,25 +1912,25 @@ object SimItems {
         for (d in net.minecraft.core.Direction.Plane.HORIZONTAL) {
             val n = level.getBlockState(pos.relative(d))
             val nb = n.block
-            // Wall things face away from the block holding them.
+            // Wall things face away from holding block.
             val wall = nb is net.minecraft.world.level.block.WallTorchBlock || nb is net.minecraft.world.level.block.RedstoneWallTorchBlock || nb is net.minecraft.world.level.block.WallSkullBlock ||
                 nb is net.minecraft.world.level.block.WallSignBlock || nb is net.minecraft.world.level.block.WallBannerBlock || nb is net.minecraft.world.level.block.LadderBlock ||
                 nb is net.minecraft.world.level.block.TripWireHookBlock ||
                 (nb is net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock && n.getValue(face) == net.minecraft.world.level.block.state.properties.AttachFace.WALL)
             if (wall && n.hasProperty(facing) && n.getValue(facing) == d) return true
-            // Fire and vines name the faces they're on.
+            // Fire/vines name faces they're on.
             val side = net.minecraft.world.level.block.PipeBlock.PROPERTY_BY_DIRECTION[d.opposite]
             if ((nb is net.minecraft.world.level.block.FireBlock || nb is net.minecraft.world.level.block.VineBlock) && side != null && n.hasProperty(side) && n.getValue(side)) return true
         }
         return false
     }
 
-    // A chat line, "" (silently), or null (it breaks).
+    // Hypixel refusal: chat line, "" silent, null = breaks.
     private fun refusal(p: ServerPlayer, pos: BlockPos, s: BlockState): String? {
         val b = s.block
         val c = Vec3.atCenterOf(pos)
-        // No mining rule for "leaving the inner chamber": it is a walking boundary on Hypixel (GoldorPhase.innerChamber).
-        // S4's device area (x55-64, y132-136, z142-147) says "digging there" for its lamps, levers and bedrock; the same levers elsewhere say "that block".
+        // No rule for leaving inner chamber: walking boundary on Hypixel (GoldorPhase.innerChamber). S4 device area (x55-64, y132-136, z142-147):
+        // lamps/levers/bedrock say "digging there"; same levers elsewhere "that block".
         if (SS_DEVICE.contains(c) && (b is ButtonBlock || b == net.minecraft.world.level.block.Blocks.EMERALD_BLOCK || b == net.minecraft.world.level.block.Blocks.REDSTONE_LAMP || b == net.minecraft.world.level.block.Blocks.SEA_LANTERN)) return THERE
         if (S4_DEVICE.contains(c) && (b is LeverBlock || b is ButtonBlock || b == net.minecraft.world.level.block.Blocks.REDSTONE_LAMP || b == net.minecraft.world.level.block.Blocks.BEDROCK)) return THERE
         if (s.getDestroySpeed(Sim.level, pos) < 0) return THAT_BLOCK
@@ -1945,31 +1938,31 @@ object SimItems {
         if (b is net.minecraft.world.level.block.CommandBlock) return THAT_BLOCK
         if (b == net.minecraft.world.level.block.Blocks.GOLD_BLOCK && !CORE_DOOR.contains(c)) return THAT_BLOCK
         if (b is LeverBlock || b is ButtonBlock) return THAT_BLOCK
-        // Pistons and granite never break, nor does any block something is attached to (a carpet, fire, a button, a torch...).
+        // Pistons, granite, and any block something is attached to (carpet, fire, button, torch...) never break.
         if (b is net.minecraft.world.level.block.piston.PistonBaseBlock || b is net.minecraft.world.level.block.piston.PistonHeadBlock || b is net.minecraft.world.level.block.piston.MovingPistonBlock) return THAT_BLOCK
         if (b == net.minecraft.world.level.block.Blocks.GRANITE || b == net.minecraft.world.level.block.Blocks.POLISHED_GRANITE) return THAT_BLOCK
         if (holdsSomething(pos)) return THAT_BLOCK
-        // S4's redstone lamps are always refused with "digging there"; the emerald blocks behind the levers with "that block".
+        // S4 redstone lamps always "digging there"; emerald blocks behind levers "that block".
         if (b == net.minecraft.world.level.block.Blocks.REDSTONE_LAMP) return THERE
         if (b == net.minecraft.world.level.block.Blocks.EMERALD_BLOCK) return THAT_BLOCK
-        // Out of reach (4.5 from the eyes): the server just puts it back.
+        // Out of reach (4.5 from eyes; 5.2 tolerance): server silently puts it back.
         if (p.eyePosition.distanceTo(c) > 5.2) return ""
         return null
     }
 
     private var chargesNow by perPlayer { MAX_CHARGES }
     var charges: Int get() = chargesNow; private set(v) { if (chargesNow != v) { chargesNow = v; refreshBreakerLore() } }
-    private var refillStep by perPlayer { 0 } // main: irregular +2 steps, not a batch per second
+    private var refillStep by perPlayer { 0 } // main: irregular +2 steps, not 1 batch/s
     private val refillRng = java.util.Random()
     private class Broken(val pos: BlockPos, val state: BlockState, val at: Int) { var restoreAt = Int.MAX_VALUE }
     private val brokenBy = perPlayer { ArrayDeque<Broken>() }
     private val broken: ArrayDeque<Broken> by brokenBy
     private val window: ArrayDeque<Broken> by perPlayer { ArrayDeque() }
-    private var refusedSaidAt by perPlayer { -100 } // one 20-tick throttle shared by the refusal and no-charges lines
+    private var refusedSaidAt by perPlayer { -100 } // shared 20t throttle: refusal + no-charges lines
 
     private fun resetBreaker() {
         charges = MAX_CHARGES; refillStep = 0; window.clear(); refusedSaidAt = -100
-        // Perma Break: the blocks stay broken through a restart ([rebreak] after the world is rebuilt).
+        // Perma Break: blocks stay broken through restart (rebreak after rebuild).
         if (!P3Sim.breakerPerma) broken.clear()
     }
 
@@ -1986,12 +1979,12 @@ object SimItems {
 
     fun unPerma() { broken.forEach { restore(it) }; broken.clear(); window.clear() }
 
-    // The client already broke it, as on Hypixel; a refusal sends it back.
+    // Server side after ping: break for a charge (max 20), or refuse + send back (client already broke it, as Hypixel).
     private fun mine(p: ServerPlayer, pos: BlockPos) {
         val level = Sim.level
         val s = level.getBlockState(pos)
         if (s.isAir) return
-        // A practice's first 0.15 s: nothing breaks (the game's block put right).
+        // Practice first 0.15s: nothing breaks (block restored).
         if (Practice.noBreaking()) { p.connection.send(net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(level, pos)); return }
         val now = Fight.serverTick
         val why = refusal(p, pos, s)
@@ -2006,7 +1999,7 @@ object SimItems {
         if (!P3Sim.breakerInfinite) charges--
         breakerSet(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
         broken.addLast(Broken(pos, s, now))
-        // The 21st block broken brings the oldest back 41 ticks later, never past the regen timer.
+        // Keeps last 20; 21st break brings oldest back 41t later, never past regen timer.
         val b = broken.last()
         window.addLast(b)
         if (window.size > MAX_CHARGES) { val o = window.removeFirst(); if (!P3Sim.breakerPerma) o.restoreAt = minOf(o.restoreAt, now + 41) }
@@ -2014,7 +2007,7 @@ object SimItems {
 
     private fun restore(b: Broken) {
         EngineerClient.logger.info("[p3sim] breaker: {},{},{} back on the server (regen) at tick {}", b.pos.x, b.pos.y, b.pos.z, Fight.serverTick)
-        breakerSet(b.pos, b.state) // over whatever is there, the core-door barrier too
+        breakerSet(b.pos, b.state) // overwrites anything, incl. core-door barrier
     }
 
     private fun breakerSet(pos: BlockPos, state: BlockState) = Blocks.set(pos, state)
@@ -2028,7 +2021,7 @@ object SimItems {
 
     private fun tickBreaker() {
         val now = Fight.serverTick
-        // Main refills ~6/s as +2 steps (sometimes +1) at irregular 1-20 tick gaps; the rate setting scales the gap.
+        // Main refills ~6/s as +2 steps (sometimes +1) at irregular 1-20t gaps; rate setting scales gap.
         if (charges >= MAX_CHARGES) refillStep = 0
         else {
             if (refillStep == 0) refillStep = now + 1 + refillRng.nextInt(2 * Math.max(1, (36 / P3Sim.breakerRefill)) - 1)
@@ -2037,11 +2030,10 @@ object SimItems {
                 refillStep = 0
             }
         }
-        // The regen setting (221 ticks on main, as the client sees it; [restoreBroken]); ping is added on top by the
-        // delayed block update. Perma Break: nothing comes back (until it's turned off: [unPerma]).
+        // Regen setting (221t on main, client view; restoreBroken); ping added via delayed block update. Perma Break: nothing returns until off (unPerma).
     }
 
-    // Every 22 s; Bows' arrows, so they count for i4 too.
+    // Archer Ctrl+Q: 3 arrows from your middle at Terminator's +-5.5 deg, every 22s; Bows arrows (count for i4); blow gates they hit.
     private var volleyReady by perPlayer { 0 }
 
     private fun volley(p: ServerPlayer) {
@@ -2069,13 +2061,13 @@ object SimItems {
         Sim.sound(SoundEvents.ARROW_SHOOT, 1f, 0.8f, p.position())
     }
 
-    // [SimArrow]s handle their own hits; the rest are traced for the i4 target.
+    // Non-SimArrow arrows (SimArrows self-handle), traced vs blocks for i4.
     private val arrows = ArrayList<AbstractArrow>()
     private val lastMotion = HashMap<AbstractArrow, Vec3>()
 
     fun tick() {
         val level = SimServer.level ?: return
-        // Each player's own: charges, veil, Mage's sheep, slot 9, the held slot's effects.
+        // Per player: charges, veil, Mage sheep, slot 9, held-slot effects.
         Sim.forEachPlayer { p ->
             tickBreaker()
             EngineerClient.safely("p3sim veil") { tickVeil(p) }
@@ -2084,8 +2076,7 @@ object SimItems {
             EngineerClient.safely("p3sim mining effects") { miningEffects(p) }
         }
         restoreBroken()
-        // Vanilla bow arrows (anything shot that isn't one of Bows'). Each one's path since last tick (and a
-        // little on), traced against the blocks: the first block on it is what it hit.
+        // Vanilla bow arrows (not Bows'): path since last t (+ a bit) traced vs blocks; first block = hit.
         level.getEntitiesOfClass(AbstractArrow::class.java, AABB(-20.0, 0.0, -20.0, 160.0, 256.0, 160.0)) { it.owner is Player && it !is SimArrow && it !in arrows }.forEach { arrows += it }
         val it = arrows.iterator()
         while (it.hasNext()) {
@@ -2112,24 +2103,24 @@ object SimItems {
 
     private var leapReady by perPlayer { 0 }
 
-    // Each item keeps its own, as an ability's cooldown is per item.
+    // Per item (ability CD per item): InfiniLeap 2s, floor Spirit Leap 5s.
     private var pearlLeapReady by perPlayer { 0 }
 
     private fun leapReadyAt(id: String): Int = if (id == ClearItems.SPIRIT_LEAP) pearlLeapReady else leapReady
 
     private fun openLeap(p: ServerPlayer, id: String = ClearItems.INFINILEAP) {
-        // The floor item is an ender pearl to the client, which counts one off the stack as if it had thrown it: the stack is only used up by a leap.
+        // Floor item = ender pearl to client, which counts one off as thrown; stack only consumed by a leap.
         if (id == ClearItems.SPIRIT_LEAP) resyncHeld(p)
         val now = Fight.serverTick
         val ready = leapReadyAt(id)
         if (now < ready) {
-            // Cooldown: enderman.teleport HOSTILE vol 8.0 pitch 0.0 at you, then the chat line.
+            // CD: enderman.teleport HOSTILE vol 8.0 pitch 0.0 at you, then chat line.
             Sim.sound(SoundEvents.ENDERMAN_TELEPORT, 8f, 0f, p.position(), net.minecraft.sounds.SoundSource.HOSTILE)
             Sim.chat("§cThis ability is on cooldown for ${(ready - now + 19) / 20}s."); return
         }
-        // Practice: no bots, but every class is there to leap to (Practice.leapSpot). In a party: the players and bots.
+        // Practice: no bots, every class leapable (Practice.leapSpot). Party: players + bots.
         val mates = Party.mates(p).filter { Practice.active || it.here }.map { LeapRow.of(it) }
-        // The menu opens one RTT after the use.
+        // Menu opens 1 RTT after use.
         Fight.afterPing("leapOpen") { p.openMenu(SimpleMenuProvider({ windowId, inv, _ -> LeapMenu(windowId, inv, mates, id) }, Component.literal("Spirit Leap"))) }
     }
 
@@ -2179,15 +2170,15 @@ object SimItems {
         override fun stillValid(p: Player) = true
     }
 
-    // A click leaps in 8 ticks, as measured.
+    // Hypixel Spirit Leap window: heads in slots 11-15; click leaps in 8t (measured).
     class LeapMenu(id: Int, inv: Inventory, val bots: List<LeapRow>, private val item: String = ClearItems.INFINILEAP) : ChestMenu(MenuType.GENERIC_9x4, id, inv, SimpleContainer(36), 4) {
         private val owner = inv.player
         init {
             for (i in 0 until 36) container.setItem(i, Terminals.FILLER)
-            // In the plan's leap slot order: slots 1-4 = chest slots 11, 12, 14, 15.
+            // Plan's leap slot order: slots 1-4 = chest 11, 12, 14, 15.
             bots.forEachIndexed { i, b ->
                 val h = ItemStack(Items.PLAYER_HEAD)
-                // The teammate's own head (the menu shows each one's skin): the bot's profile, a player's own.
+                // Teammate's own head skin: bot profile / player's own.
                 h.set(DataComponents.PROFILE, ResolvableProfile.createResolved(b.profile))
                 val colour = net.minecraft.ChatFormatting.getByCode(b.nameColour[1]) ?: net.minecraft.ChatFormatting.GREEN
                 h.set(DataComponents.CUSTOM_NAME, Component.literal(b.name).withStyle { it.withItalic(false).withColor(colour) })
@@ -2209,29 +2200,27 @@ object SimItems {
             inClick = true
             try {
                 Fight.afterPing("leap") {
-                    // At no ping this runs inside the click's own packet handler, which then hands the click's cursor to
-                    // whatever window is open: leaping there would close onto the inventory and draw a set_cursor_item.
-                    // Run it at the head of the next server tick instead (the same tick for the client).
+                    // At 0 ping this runs inside click's packet handler, which then hands click's cursor to open window: leaping there closes onto inventory
+                    // + set_cursor_item. So run at head of next server t (same t for client).
                     if (inClick) Fight.later(0, "leap") { leap(sp, bot) } else leap(sp, bot)
                 }
             } finally { inClick = false }
         }
 
-        /** Main's tail: container_close(N), player_position, the sound, the chat line, then container_close(0). */
+        // Main's tail: container_close(N), player_position, sound, chat line, container_close(0).
         private var leapt = false
 
         private fun leap(sp: ServerPlayer, bot: LeapRow) {
-            // A second click (a double click, or another head): nothing. A window the client closed right after its click still leaps, as on Hypixel.
+            // Second click (double, another head): nothing. Window client closed right after click still leaps (as Hypixel).
             if (sp.isRemoved || leapt) return
             leapt = true
             if (sp.containerMenu === this) sp.closeContainer()
             val e = bot.pos
-            // The cooldown is the item's own (2 s for the InfiniLeap, 5 s for the floor item); the floor item is used up by the leap.
+            // Item's own CD (InfiniLeap 2s, floor 5s); floor item consumed by leap.
             val cooldownEnd = Fight.serverTick + ClearItems.leapCooldownTicks(item, mage = false, doubled = false)
             if (item == ClearItems.SPIRIT_LEAP) pearlLeapReady = cooldownEnd else leapReady = cooldownEnd
             if (ClearItems.leapConsumes(item)) useUpLeapItem(sp)
-            // You land on them exactly, facing as they face. Practice: where that class normally is in this section; a custom
-            // practice's leap waypoint for that class's quadrant (top left, top right, bottom left, bottom right) first.
+            // Land exactly on them, facing as they face. Practice: class's usual spot this section; custom practice's quadrant leap waypoint first (TL, TR, BL, BR).
             val ps = if (Practice.active && bot.clazz != null) Practice.leapWaypoint(P3Plan.botOrder().indexOf(bot.clazz)) ?: Practice.leapSpot(bot.clazz) else null
             if (ps != null) Sim.tp(sp, ps.x, ps.y, ps.z, ps.yaw, ps.pitch)
             else Sim.tp(sp, e.x, e.y, e.z, bot.yaw, bot.pitch)
@@ -2253,7 +2242,7 @@ object SimItems {
         sp.inventoryMenu.broadcastChanges()
     }
 
-    // Hypixel sends the Spirit Leap and Loadouts windows one container_set_slot per slot, not vanilla's container_set_content.
+    // Hypixel sends Spirit Leap + Loadouts windows as 1 container_set_slot/slot (stateId counting up), not vanilla container_set_content.
     class PerSlotSync(private val base: net.minecraft.world.inventory.ContainerSynchronizer, private val sp: ServerPlayer) : net.minecraft.world.inventory.ContainerSynchronizer by base {
         override fun sendInitialData(container: net.minecraft.world.inventory.AbstractContainerMenu, slotItems: List<ItemStack>, carried: ItemStack, dataSlots: IntArray) {
             for ((i, s) in slotItems.withIndex()) sp.connection.send(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(container.containerId, container.incrementStateId(), i, s))

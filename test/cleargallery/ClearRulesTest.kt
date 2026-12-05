@@ -74,7 +74,7 @@ class ClearRulesTest {
         assertEquals("1 secret", ClearRules.skipped(base.copy(secrets = needed() - 1)).last())
     }
 
-    // roomsDone is the tab's completed rooms: blood and the boss room come on top, as the run would have them at the boss door.
+    // roomsDone = tab's completed rooms; + blood + boss room, as run has them at boss door
     @Test fun fullRoomsGiveFullScore() = assertEquals(308, ClearRules.score(base, 50))
 
     @Test fun oneRoomLeftCosts() = assertTrue(ClearRules.score(base.copy(roomsDone = 27), 50) < 308)

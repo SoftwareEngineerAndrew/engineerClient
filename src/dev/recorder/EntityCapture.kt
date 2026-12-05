@@ -24,10 +24,15 @@ import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.phys.Vec3
 import java.util.Optional
 
-// Entity state as the client holds it, which packets alone can't show. Each hook checks a flag first, so nothing runs while the recorder is off.
+// Recorder: entities as client holds them (game thread; not derivable from packets). Lines:
+// espawn: entity entering level (packet or client-made), full, + again at tick end after spawn bundle (data, equipment) applied.
+// ent: per tick, row per rendered entity whose numbers changed (EntRows). emove: each applied move (MoveBuffer), snap (items, arrows) or interp.
+// egone: removal + reason; edata/eeq: data/equipment after applied. kfent: each keyframe every entity in full, spread over ticks (~1 ms/t); seeds EntityMirror
+// with bases of pre-recording entities. drawn: entities actually rendered this tick + name tags/outlines as drawn.
+// Frozen to strings on owning thread. Each hook checks a flag first: zero cost while recorder off.
 object EntityCapture {
 
-    // Refreshed every tick: the move and render hooks fire thousands of times a second.
+    // refreshed per tick: move/render hooks fire 1000s/s
     @JvmField @Volatile var movesOn = false
     @JvmField @Volatile var drawnOn = false
 
@@ -38,7 +43,7 @@ object EntityCapture {
     private var entData = DoubleArray(256 * EntRows.WIDTH)
     private val resnap = ArrayList<Entity>()
     private var lastSession: Any? = null
-    // The unload event fired inside removeEntity is the same removal.
+    // id ClientLevel.removeEntity is removing now: unload event inside it = same removal
     private var levelRemoving = Int.MIN_VALUE
 
     private var kfList: List<Entity> = emptyList()
@@ -86,6 +91,7 @@ object EntityCapture {
     }
 
     @JvmStatic
+    // EntityRemoveTapMixin: ClientLevel.removeEntity, before entity gone; game thread
     fun onLevelRemove(level: ClientLevel, id: Int, reason: Entity.RemovalReason?) {
         if (!Rec.active) return
         try {
@@ -113,6 +119,7 @@ object EntityCapture {
     }
 
     @JvmStatic
+    // EntityMoveTapMixin @ HEAD of Entity.moveOrInterpolateTo: every applied move from any packet/mod; buffered, 1 emove line at tick end
     fun onMove(e: Entity, pos: Optional<Vec3>, yRot: Optional<Float>, xRot: Optional<Float>) {
         if (!movesOn) return
         try {
@@ -129,6 +136,7 @@ object EntityCapture {
     }
 
     @JvmStatic
+    // EntitySnapTapMixin: move a handler applied w/o moveOrInterpolateTo (far/non-ticking sync snap, direct teleport); snap flag on
     fun onSnap(e: Entity) {
         if (!movesOn) return
         try {
@@ -140,7 +148,7 @@ object EntityCapture {
 
     private fun record(id: Int, x: Double, y: Double, z: Double, yRot: Float, xRot: Float, flags: Int) {
         if (Thread.currentThread() !== Rec.gameThread) {
-            // Not the game thread (another mod): its own line, never the shared buffer.
+            // off game thread (another mod): own line, never shared buffer
             val one = MoveBuffer().also { it.add(id, x, y, z, yRot, xRot, flags) }
             val sb = StringBuilder(96).append("\"d\":[")
             one.appendRows(sb)
@@ -151,10 +159,11 @@ object EntityCapture {
     }
 
     @JvmStatic
+    // EntityRenderTapMixin @ RETURN of EntityRenderDispatcher.extractEntity
     fun onExtract(dispatcher: EntityRenderDispatcher, e: Entity, state: EntityRenderState?) {
         if (!drawnOn || state == null) return
         try {
-            // Other passes (the POV preview) render from another camera; only the player's view counts.
+            // other passes (POV preview) use another camera; only player's view counts
             val cam = dispatcher.camera ?: return
             if (cam.entity() !== DevgineerClient.mc.player) return
             drawn.add(e.id, state.nameTag, state.outlineColor, state.appearsGlowing())
@@ -268,7 +277,7 @@ object EntityCapture {
     }
 
     private fun startKeyframe() {
-        // Close an unfinished keyframe as "cut" rather than writing it out at once, which could stall the tick.
+        // unfinished keyframe closed with "cut" ids (new one has them all) rather than flushed at once (would stall tick)
         if (kfIndex < kfList.size) {
             val cut = (kfIndex until kfList.size).joinToString(",", "[", "]") { kfList[it].id.toString() }
             Rec.emit("kfent", "\"kf\":$kfId,\"i\":$kfChunk,\"total\":${kfList.size},\"last\":true,\"d\":[],\"cut\":$cut")
@@ -316,7 +325,7 @@ object EntityCapture {
 
     private fun typeId(e: Entity): String = BuiltInRegistries.ENTITY_TYPE.getKey(e.type).toString()
 
-    // Each member is guarded on its own so one odd modded getter costs only that member.
+    // members after "id", no braces; full adds effects+attributes (keyframes only). each member guarded: odd modded getter costs only it (error member)
     private fun entity(sb: StringBuilder, e: Entity, full: Boolean) {
         sb.append("\"id\":").append(e.id)
         RichJson.member(sb, "uuid") { PacketJson.str(sb, e.uuid.toString()); true }
@@ -399,7 +408,9 @@ object EntityCapture {
     }
 }
 
-// Compared bit for bit (NaN equals NaN, -0.0 differs from 0.0), never rounded.
+// Last row per id; new row only on change, compared bit for bit (NaN==NaN, -0.0!=0.0), never rounded.
+// row: [id, x,y,z, xo,yo,zo (render lerps between), yRot,xRot,yHeadRot,yBodyRot, vx,vy,vz, onGround, interp, baseX,baseY,baseZ, hp]
+// + ix,iy,iz (interp target) when interp=1. non-living: bodyRot, hp null.
 internal class EntRows {
     private val cache = Int2ObjectOpenHashMap<DoubleArray>()
 
@@ -442,7 +453,8 @@ internal class EntRows {
     }
 }
 
-// A tag or outline stays known while the entity is out of view.
+// entities drawn since last tick (several frames = one set) + tags/outlines, written only on change. tag/outline stays known while
+// out of view; drawn again without one -> null / NO_OUTLINE. call flush then flushOutlines.
 internal class DrawnTracker<T : Any> {
     private val ids = IntArrayList()
     private val seen = IntOpenHashSet()
@@ -485,6 +497,8 @@ internal class DrawnTracker<T : Any> {
     }
 }
 
+// applied moves as numbers (game thread): rows [id,x,y,z,yRot,xRot,interp] + trailing 1 for snap; null where move left part alone.
+// text only in appendRows on writer thread after take()
 internal class MoveBuffer {
     var count = 0
         private set

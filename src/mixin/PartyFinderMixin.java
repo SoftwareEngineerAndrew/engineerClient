@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
+// Better Party Finder overlay: fill behind each listing, text over head, tooltip lines rewritten.
 @Mixin(AbstractContainerScreen.class)
 public class PartyFinderMixin {
 
@@ -41,7 +42,7 @@ public class PartyFinderMixin {
         try {
             replaced = BetterPartyFinder.INSTANCE.decorateTooltip((AbstractContainerScreen<?>) (Object) this, itemStack, original);
         } catch (Throwable t) {
-            return; // a broken tooltip is worse than a missing line
+            return; // broken tooltip worse than missing line
         }
         if (replaced != original) cir.setReturnValue(replaced);
     }

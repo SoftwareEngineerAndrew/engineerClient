@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Nothing of the ADS world is saved (AdsEngineNoSaveMixin).
+// Leaving ADS says "Leaving ADS", not "Saving world": nothing saved (AdsEngineNoSaveMixin).
 @Mixin(Minecraft.class)
 public abstract class AdsEngineLeaveScreenMixin {
     @Shadow @Nullable private IntegratedServer singleplayerServer;

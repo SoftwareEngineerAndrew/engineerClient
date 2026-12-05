@@ -17,7 +17,7 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
     "What starts with: '$letter'?",
     TerminalTypes.STARTS_WITH.windowSize
 ) {
-    // Items that always glint can't show being picked, so those picks are remembered by slot.
+    // always-glint items can't show picked -> remember picks by slot
     private val pickedGlinting = HashSet<Int>()
     private val first = letter[0]
 
@@ -55,7 +55,7 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
     companion object {
         val letters = listOf("A", "B", "C", "G", "D", "M", "N", "R", "S", "T", "W")
 
-        /** Hypixel's ultra-rare measured max is 12 matching items spread across the 3x7 grid. */
+        // Hypixel ultra-rare measured max 12 matches, spread over 3x7 grid
         internal fun worstStartsSlots(): Set<Int> = setOf(10, 12, 14, 16, 20, 22, 24, 28, 30, 32, 34, 19)
 
         val alwaysGlint: Set<Item> by lazy {
@@ -65,7 +65,7 @@ class StartsWithSim(private val letter: String = letters.random()) : TermSimGUI(
         private val pools = HashMap<Char, Pair<List<Item>, List<Item>>>()
         private var poolsLanguage: Language? = null
 
-        // Split by the name the player reads, which is what the terminal asks about; panes are left out as they fill the frame.
+        // split by displayed name (what term asks); panes excluded (fill frame)
         fun pools(letter: Char): Pair<List<Item>, List<Item>> {
             val language = Language.getInstance()
             if (language !== poolsLanguage) {

@@ -8,7 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TileRuleTest {
-    /** A dungeon's slots, every one a gap but those named: "E 1,1" is the slot east of tile (1, 1), "S 1,1" the one south of it. */
+    // all slots GAP except named: "E 1,1" = slot east of tile (1,1), "S 1,1" = south of it
     private fun links(join: String = "", door: String = "", unknown: String = ""): (Int) -> Link {
         val all = Array(Links.COUNT) { Link.GAP }
         fun put(names: String, link: Link) {
@@ -27,9 +27,8 @@ class TileRuleTest {
     private fun assertTiles(want: Long, got: Long) = assertEquals(names(want), names(got))
 
     @Test fun theRoomYouAreInAndTheFourLinesToTheFirstGap() {
-        // The map this was drawn on: a 2x2 room on (1,1)..(2,2), the camera on its north-west tile. North a door to a
-        // room at the grid's edge; west a door into one tile of a tall room (0,0)..(0,3); east the room's own tile, then
-        // a gap; south its own tile, a door, a room, a door, a room, a gap.
+        // 2x2 room (1,1)..(2,2), camera on NW tile. N: door -> room at grid edge; W: door -> one tile of tall room (0,0)..(0,3);
+        // E: own tile, gap; S: own tile, door, room, door, room, gap
         val map = links(
             join = "E 1,1 S 1,1 E 1,2 S 2,1  S 0,0 S 0,1 S 0,2",
             door = "S 1,0  E 0,1  S 1,2 S 1,3  E 2,2 S 2,2 E 3,3",

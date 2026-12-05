@@ -26,16 +26,17 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import java.util.concurrent.ConcurrentHashMap
 
+// end-of-run post: per-player run secrets from Hypixel API (TOTALS) or + rooms/secret spots (FULL, RoomTracker); own count from stats box when shown
 object ClearBreakdown {
     enum class Mode(private val label: String) { TOTALS("Secret Totals"), FULL("Full Breakdown"); override fun toString() = label }
 
     class Member(val name: String, val clazz: DungeonClass)
 
-    // Looked up during the boss so the post never waits on the API.
+    // polled during boss (first at FIRST_POLL_MS, then POLL_MS) so post never waits on API
     private const val FIRST_POLL_MS = 15_000L
     private const val POLL_MS = 30_000L
     private const val END_WAIT_MS = 5_000L
-    // Without a boss the API lags the run end, so an unmoved total is asked again after this.
+    // bossless run: API lags end -> re-ask unmoved total after this
     private const val LAGGED_RETRY_MS = 3_000L
 
     private const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
@@ -43,7 +44,7 @@ object ClearBreakdown {
     private val ownLine = Regex("^\\s*Secrets Found: (\\d+)$")
     private val deathLine = Regex("☠ (\\w{1,16}) (.+) and became a ghost\\.$")
 
-    // Fresh each run, so a late API answer lands in its own run.
+    // fresh per run: late API answer lands in own run
     private class Run {
         val members = LinkedHashMap<String, Member>()
         val before = ConcurrentHashMap<String, Long>()
@@ -75,10 +76,10 @@ object ClearBreakdown {
     val roster: Map<String, Member> get() = run?.members ?: emptyMap()
 
     init {
-        // A run that just ended still posts after its world goes.
+        // just-ended run still posts after world unload
         on<LevelEvent.Load> { EngineerClient.safely("clear breakdown reset") { val e = ending; reset(); ending = e } }
 
-        // Off the network, as Splits takes it: a chat cleaner can't hide the run's lines.
+        // read from network like Splits: chat cleaners can't hide run lines
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay || !DungeonUtils.inDungeons) return@onReceive
             val text = it.chatText
@@ -127,7 +128,7 @@ object ClearBreakdown {
     private fun tick() {
         val r = run
         if (active && r != null && DungeonUtils.inDungeons) {
-            // Teammates the tab list hadn't listed yet at Mort.
+            // teammates tab list lacked at Mort
             if (++tickCount % 20 == 0) for (p in DungeonUtils.dungeonTeammates) join(r, p.name, p.clazz)
             if (DungeonUtils.inBoss) pollTotals(r)
         }

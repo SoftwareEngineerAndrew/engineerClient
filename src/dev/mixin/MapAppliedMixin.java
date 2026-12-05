@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// handleMapItemData hops to the game thread first, so TAIL runs there with the patch applied.
-// require = 0: if the target moves, only this line is lost; the packet line still has the patch.
+// Recorder `mapfull`. handleMapItemData hops to game thread first (ensureRunningOnSameThread throws on net thread), so TAIL = game thread w/ patch applied.
+// require=0: if target moves only this line lost; packet line still has the patch.
 @Mixin(ClientPacketListener.class)
 public class MapAppliedMixin {
 
@@ -23,7 +23,7 @@ public class MapAppliedMixin {
         try {
             WorldCapture.mapApplied(packet);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
+            // never let recorder break the game
         }
     }
 }

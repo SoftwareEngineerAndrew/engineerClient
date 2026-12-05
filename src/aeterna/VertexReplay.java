@@ -148,8 +148,8 @@ public final class VertexReplay {
    public static boolean beginModel(Object renderer, Submit<?> submit) {
       captureEntry = null;
       captureSkull = null;
-      // ModelFeatureRendererMixin runs ItemGpuBatchManager.tryBeginModel first; if it armed a capture,
-      // skip VertexReplay so we don't steal the draw and leave ItemGpuBatchManager's capture dangling.
+      // ModelFeatureRendererMixin runs ItemGpuBatchManager.tryBeginModel first; if it armed a capture, skip here
+      // or we steal the draw and leave its capture dangling.
       if (!Aeterna.enabled
          || !Aeterna.vertexReplay
          || ItemGpuBatchManager.isCapturing()
@@ -209,8 +209,7 @@ public final class VertexReplay {
    }
 
    private static boolean fixedShape(Object state) {
-      // Static ArmorStands are marked staticPose=true by RenderStateCache; do not capture
-      // moving/animating ArmorStands that lack a staticPose SubmitHolder flag.
+      // RenderStateCache sets staticPose on static ArmorStands; skip ones without the SubmitHolder flag (moving).
       return state == Unit.INSTANCE
          || state instanceof Float
          || state instanceof State
@@ -225,9 +224,8 @@ public final class VertexReplay {
       }
 
       VertexReplay.Hint hint = ((HintHolder)(Object)submit).aeterna$hint();
-      // When SubmitReplay is active, all static/settled entity items carry a non-null Hint;
-      // items with hint == null belong to moving/animating entities or first-person hands and
-      // would miss every frame. Animated hints also change every frame.
+      // With SubmitReplay active, static entity items carry a Hint; null hint = moving entity or 1st-person hand,
+      // would miss every frame. Animated hints change every frame too.
       if ((hint == null && Aeterna.submitReplay) || (hint != null && isAnimatedHint(hint))) {
          return false;
       }
@@ -289,7 +287,7 @@ public final class VertexReplay {
             linkLruTail(entry);
          }
          if (entry.lastFrame < frame - 1) {
-            // Ensure LOOKUP_KEY is populated before falling through to allocEntry(LOOKUP_KEY, frame).
+            // LOOKUP_KEY must be populated before falling through to allocEntry(LOOKUP_KEY, frame).
             LOOKUP_KEY.set(source, model, renderType, light, overlay, tint, tints, pose);
          } else if (DEBUG_HINT) {
             hintHits++;

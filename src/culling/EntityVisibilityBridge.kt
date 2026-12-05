@@ -20,7 +20,7 @@ import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 
-// Keeps Aeterna's hologram and entity fast paths from drawing what our visibility rules hide.
+// Zero-alloc bridge: our visibility rules -> Aeterna hologram/entity fast paths (hidden damage nums, 0HP tags, dying stands, mob dialogue never leak; starred mobs/teammates kept)
 object EntityVisibilityBridge {
     private const val FLAG_DEATH_ANIM = 1 shl 0
     private const val FLAG_BLAZE = 1 shl 1

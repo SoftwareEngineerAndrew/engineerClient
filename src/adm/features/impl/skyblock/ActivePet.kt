@@ -19,7 +19,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.world.item.ItemStack
 import java.util.Optional
 
-// Loadouts swap the pet without naming it in chat, so each loadout's pet is read from its lore.
+// Loadout equip swaps pet w/o naming it in chat -> each loadout's pet read from its lore in Loadouts menu.
 internal class LoadoutPets {
     private val pets = HashMap<String, String>()
 
@@ -83,7 +83,7 @@ object ActivePet {
             for (i in 0 until menu.slots.size - 36) loadoutSlot(i, menu.slots[i].item)
         }
 
-        // The tab list's Pet widget line, " [Lvl 100] Golden Dragon", gives the pet and its level without a summon.
+        // Tab Pet widget line " [Lvl 100] Golden Dragon" gives pet+level w/o a summon.
         onReceive<ClientboundPlayerInfoUpdatePacket> {
             if (!LocationUtils.isInSkyblock || !actions().contains(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME)) return@onReceive
             for (entry in entries()) {
@@ -113,7 +113,7 @@ object ActivePet {
     )
 
     private fun colored(component: Component, name: String): String {
-        // The colour comes either as the style or as § codes inside the text
+        // colour = style or § codes in text
         val plain = StringBuilder()
         val codes = ArrayList<String>()
         component.visit(FormattedText.StyledContentConsumer<Unit> { style, piece ->

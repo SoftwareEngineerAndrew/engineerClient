@@ -6,13 +6,15 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
 import java.util.concurrent.ConcurrentHashMap
 
-// Reset order: your saved hotbar for this part and class, else items as you left them, else the sim's default.
-// P1/P2 and P3 have different items, so each part has its own. The spare mask always goes in Masks.SPARE_SLOT.
+// Sim item placement on every hotbar reset (start/restart, phase start, Reset Items) via SimItems.giveHotbar. Priority:
+// 1 saved hotbar per part+class, all skills ("Save Hotbar"; file config/engineerclient/p3sim-hotbar.json; leaving sim also saves). Old per-skill layouts used on their skill until re-saved.
+// 2 as left (keep(), each reset + on leave, persisted in file `live`). Black Cat At Start / Terror At Terms still apply. 3 sim default ("Default Hotbar" forgets saved).
+// P1/P2 vs P3 differ (Hyperion vs Superboom) -> per part. Masks excluded: spare always in Masks.SPARE_SLOT. Unplaced item -> default slot or first free.
 object HotbarLayout {
 
-    // null in older files.
+    // worn = armour+pet; null in older files (use Saved.worn)
     private class Layout(val slots: Map<String, Int> = emptyMap(), val selected: Int = 3, val worn: Loadouts.Worn? = null)
-    // Older files keyed per skill ("Normal PF/P3/ARCHER"); [p12]/[p3]/[worn] predate per-class layouts.
+    // roles key "P3/ARCHER" (all skills); older "Normal PF/P3/ARCHER" per skill. p12/p3/worn: pre per-class. live: items as last left (keep), survives relaunch.
     private data class Saved(val p12: Layout? = null, val p3: Layout? = null, val worn: Loadouts.Worn? = null, val roles: Map<String, Layout>? = null,
                              val live: Map<String, Layout>? = null)
 
@@ -57,7 +59,7 @@ object HotbarLayout {
         val slots = LinkedHashMap<String, Int>()
         for (i in 0..35) {
             val s = inv.getItem(i)
-            // Slot 9's quiver preview / Magical Map are the SkyBlock Menu's other faces (SimItems.tickSlot9); P1's crystal is held in its slot.
+            // slot 9 quiver preview / Magical Map = SkyBlock Menu faces (SimItems.tickSlot9); P1 crystal held in its slot
             val id = (if (SimItems.isSlot9(s)) "SKYBLOCK_MENU" else SimItems.idOf(s)?.let { if (it == "MAXOR_ENERGY_CRYSTAL") "SKYBLOCK_MENU" else it }) ?: continue
             if (id.endsWith("_MASK")) continue
             slots.putIfAbsent(id, i)
@@ -66,25 +68,25 @@ object HotbarLayout {
     }
 
     fun keep(p: ServerPlayer, save: Boolean = false) {
-        // A ghost's kit isn't theirs (their own comes back with them).
+        // ghost kit isn't theirs (own returns with them)
         if (Masks.ghost) return
         val (k, held) = given[owner()] ?: return
         val was = lives()[k]
-        // Terror At Terms put that on (it does again): what they wore before stays.
+        // Terror At Terms re-applies its loadout: keep prior worn
         val worn = if (k.contains("/P3/") && P3Sim.terrorAtTerms) was?.worn else Loadouts.capture(p)
-        // The slot held is the layout's (a restart mid-swing shouldn't start you on that item).
+        // held slot = layout's (restart mid-swing mustn't start you on that item)
         val l = capture(p, worn, held) ?: return
         lives()[k] = l
         if (!save) return keepLives()
         val s = saved()
-        // Older per-skill ones of this part and class go, as with Save Hotbar.
+        // drop older per-skill ones of this part+class, as Save Hotbar
         val part = k.substringBefore('/') == "P3"
         write(s.copy(roles = s.roles.orEmpty().filterKeys { !isSkillKey(it, part) } + (k to l), live = lives().toMap()))
     }
 
     fun gave(p3: Boolean, held: Int) { given[owner()] = key(p3) to held }
 
-    // The run's clear kit: the next reset must not take it as the last layout's items.
+    // non-boss kit (run's clear) went on: next reset mustn't treat it as last layout's items
     fun forgetGiven() { given.remove(owner()) }
 
     fun dropLive(p3: Boolean) { lives().remove(key(p3)); given.remove(owner()); keepLives() }

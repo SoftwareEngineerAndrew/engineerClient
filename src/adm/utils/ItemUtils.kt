@@ -20,7 +20,7 @@ import java.util.*
 const val ID = "id"
 const val UUID_STRING = "uuid"
 
-// The component's own tag, not a copy: read only, never mutate it.
+// Component's own tag, not a copy: read-only.
 inline val ItemStack.customData: CompoundTag
     get() =
         getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).tag

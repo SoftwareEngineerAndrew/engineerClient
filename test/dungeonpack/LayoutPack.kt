@@ -7,10 +7,12 @@ import com.google.gson.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 
-// Recorded dungeon layouts to replay (FORMAT-layouts.md).
+// "Layout pool" data pack v1 (FORMAT-layouts.md): recorded layouts to replay. rooms placed by rooms-pack law from
+// (design, rotation, tiles); doors w/ final kinds + entrance->blood path
 
-// design null: the builder picks a build from the seed. rot null: unresolved, the layout can't be built.
-// t* fields are the first tick (from t0, 10-tick resolution) the room showed that check, from one recorded run.
+// FORMAT-layouts §5.1. design null = family has several builds, none picked -> builder picks from seed (§11.4);
+// rot null = unresolved -> unbuildable (refuse w/ chat msg, offer another)
+// t* = first tick (rel t0, 10t resolution) room showed that check mark in the one recorded run; null = unobserved; 1 sample
 data class LayoutRoom(
     val i: Int,
     val name: String,
@@ -18,9 +20,9 @@ data class LayoutRoom(
     val design: String?,
     val designBy: String?,
     val core: Int?,
-    /** `normal puzzle rare yellow trap fairy entrance blood`. */
+    // normal|puzzle|rare|yellow|trap|fairy|entrance|blood
     val type: String,
-    /** `1x1 1x2 1x3 1x4 2x2 L`. */
+    // 1x1|1x2|1x3|1x4|2x2|L
     val shape: String,
     val tiles: List<Tile>,
     val rot: Rot?,
@@ -35,35 +37,37 @@ data class LayoutRoom(
     val tRed: Int?,
 )
 
-// a is the west (E) or north (S) tile; (axis, a) is the slot id.
+// §6.1. a = west (E) or north (S) tile, b other; (axis, a) = slot id
 data class LayoutDoor(
     val axis: Char, val a: Tile, val b: Tile, val ra: Int, val rb: Int,
     val read: String?, val kind: DoorKind, val fix: Boolean,
-    // null for plain doors and doors never seen to fall.
+    // tick (rel t0) door started falling; null for plain doors / never seen falling
     val tOpen: Int?,
 ) {
     val spot: Pair<Int, Int> get() = DungeonFrame.doorSpot(axis, a.x, a.z)
 }
 
+// §8: Wither/Blood Key stand seen in recorded run; room = room it came from
 data class LayoutKey(val kind: String, val tSpawn: Int?, val x: Double, val z: Double, val room: Int?, val tPickup: Int?, val tGone: Int?)
 
 class Layout(
     val id: String,
-    // v1 builds F7 only.
+    // F7|M7; v1 builds F7 only
     val floor: String,
     val date: String?,
     val source: String?,
     val rooms: List<LayoutRoom>,
     val doors: List<LayoutDoor>,
     val doorsComplete: Boolean,
-    // null unless [doorsComplete].
+    // room indices entrance -> blood via connected doors; null unless doorsComplete
     val path: List<Int>?,
     val keys: List<LayoutKey>,
+    // names of type=="puzzle" rooms, rooms order
     val puzzles: List<String>,
     val secretsTotal: Int,
     val t0Basis: String?,
     val endTick: Int?,
-    // Classes only, no names.
+    // class names (MAGE ARCHER ...) only, no player names
     val party: List<String>,
     val buildable: Boolean?,
     val playable: Boolean?,
@@ -75,7 +79,7 @@ class Layout(
 
     fun roomAt(tx: Int, tz: Int): LayoutRoom? = tileRoom[Tile(tx, tz)]
 
-    // null when the slot separates a room from itself or has no record.
+    // null if slot inside one room or no record (§6.2)
     fun doorAt(axis: Char, tx: Int, tz: Int): LayoutDoor? = doorBySlot[Triple(axis, tx, tz)]
 
     fun doorSpot(axis: Char, tx: Int, tz: Int): Pair<Int, Int> = DungeonFrame.doorSpot(axis, tx, tz)
@@ -84,6 +88,7 @@ class Layout(
     val blood: LayoutRoom? get() = rooms.firstOrNull { it.type == "blood" }
     val fairy: LayoutRoom? get() = rooms.firstOrNull { it.type == "fairy" }
 
+    // §9 default pool: playable && dupOf == null && F7
     val inDefaultPool: Boolean get() = playable == true && dupOf == null && floor == "F7"
 }
 
@@ -92,7 +97,7 @@ class LayoutPack internal constructor(
     val roomsPackVersion: Int?,
     val aliases: Map<String, String>,
     val stats: JsonObject?,
-    /** Sorted by id ascending (string order). */
+    // sorted by id asc (string order)
     val layouts: List<Layout>,
 ) {
     private val byId = layouts.associateBy { it.id }
@@ -101,7 +106,7 @@ class LayoutPack internal constructor(
 
     fun pool(filter: (Layout) -> Boolean = DEFAULT_FILTER): List<Layout> = layouts.filter(filter)
 
-    // Same seed and pack give the same layout.
+    // Random(seed) picks index into filtered id-sorted list -> same seed+pack = same layout (§11.2); null if empty
     fun pick(seed: Long, filter: (Layout) -> Boolean = DEFAULT_FILTER): Layout? {
         val pool = pool(filter)
         if (pool.isEmpty()) return null
@@ -115,7 +120,8 @@ class LayoutPack internal constructor(
 
         val DEFAULT_FILTER: (Layout) -> Boolean = { it.inDefaultPool }
 
-        // Never throws: null with the reason in [report]. A different roomsPackVersion is a warning, not a failure.
+        // loads layouts.json.gz; never throws: null + reason in report if missing/unreadable/wrong format/version.
+        // roomsPackVersion mismatch w/ roomPack = warning only
         fun load(dir: Path, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? = load(PackSource.ofDir(dir), roomPack, report)
 
         fun load(source: PackSource, roomPack: RoomPack? = null, report: PackReport = PackReport()): LayoutPack? {

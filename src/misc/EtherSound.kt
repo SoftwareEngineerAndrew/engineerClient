@@ -6,8 +6,8 @@ import com.adm.utils.playSoundSettings
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
 
-// Etherwarp is ender dragon hurt at 34/63 (the sound ADM's Etherwarp swaps), AOTE/AOTV enderman teleport 1/1,
-// Hyperion that plus explode 1/1. Server sounds that never come (a refusal) are forgotten after [KEEP_MS].
+// 0-ping tp sounds: play on camera tp, swallow server's later copy. Etherwarp = ender_dragon.hurt pitch 34/63 (what ADM Etherwarp
+// swaps); AOTE/AOTV = enderman.teleport 1/1; Hyperion = that + explode 1/1 (Implosion). Owed sounds never arriving (refusal) dropped after KEEP_MS
 object EtherSound {
     private const val PITCH = 34f / 63f
     private const val KEEP_MS = 3000L
@@ -20,7 +20,7 @@ object EtherSound {
         EXPLODE({ it.sound.value() == SoundEvents.GENERIC_EXPLODE.value() && it.volume == 1f && it.pitch == 1f }),
     }
 
-    // Filled on the game thread, swallowed on the network thread.
+    // filled game thread, consumed network thread: hold lock
     private val owed = Server.entries.associateWith { ArrayDeque<Long>() }
 
     private fun owe(server: Server, at: Long) = synchronized(owed) { owed.getValue(server).addLast(at) }
@@ -64,7 +64,7 @@ object EtherSound {
         }
     }
 
-    // ADM's Etherwarp settings have no public getters.
+    // ADM Etherwarp settings: no public getters
     private fun coreSounds(): Boolean =
         Etherwarp.enabled && Etherwarp::class.java.getMethod("access\$getSounds", Etherwarp::class.java).invoke(null, Etherwarp) as Boolean
 

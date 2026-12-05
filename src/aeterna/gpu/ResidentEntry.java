@@ -3,6 +3,7 @@ package io.github.aeterna.gpu;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
+// Settled entity or static skull block entity owned by a GpuRegionBatchManager.RegionCell.
 public interface ResidentEntry {
    long sectionKey();
 

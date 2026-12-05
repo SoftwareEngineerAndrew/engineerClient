@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// The sim's party are mannequins, not players, so Hide Players never sees them.
+// P3 Sim half of Visibility Hide Players: sim party are mannequins, not players -> P3Sim.hideBot applies same rule. Sim only.
 @Mixin(EntityRenderDispatcher.class)
 public class HideBotsSimMixin {
     @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)

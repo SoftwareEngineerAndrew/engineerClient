@@ -16,8 +16,9 @@ import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.InventoryMenu
 import net.minecraft.world.item.ItemStack
 
-// Not recorded: the menu's remote slot copies. Only the server's synchronizer fills them, so on the client they're
-// empty; what the server confirmed is in the container packets.
+// On-screen state (vs packets): screen layout w/ slot positions, slot items incl. client prediction, carried, hover, drag, tooltip as drawn after mods, per-frame mouse.
+// Lines: screen (open/close), slots, carried, hover, drag, tooltip, gmouse. Game thread; stacks frozen via RichJson.itemNow before queue.
+// Menu remote slot copies not recorded: client never fills them; server-confirmed state is in container_set_content/slot packets.
 object ScreenCapture {
 
     private var installed = false
@@ -29,6 +30,7 @@ object ScreenCapture {
     private var lastHover: Int? = -2
     private var lastDrag = ""
 
+    // [ns,x,y] triples, flushed as one gmouse line per tick.
     private val mouse = StringBuilder()
     private var mouseCount = 0
 
@@ -67,6 +69,7 @@ object ScreenCapture {
         current = screen
         if (!reinit) resetDiff(screen)
         Rec.emit("screen", openBody(screen, w, h, reinit))
+        // Thumbnail of first frame showing it (Frame Thumbnails setting).
         if (!reinit) ThumbCapture.request("screen")
     }
 
@@ -188,8 +191,10 @@ object ScreenCapture {
         (screen as? AbstractContainerScreen<*>)?.let { containerState(it, full = true) }
     }
 
+    // TooltipTapMixin, every frame; written when lines change or reappear after a tick without, with hovered slot.
     fun tooltip(lines: List<Component>, x: Int, y: Int) = tooltip(lines, x, y, seq = false)
 
+    // FormattedCharSequence tooltips (widgets, buttons, mods) rebuilt into styled runs; "seq":true.
     fun tooltipSeq(lines: List<FormattedCharSequence>, x: Int, y: Int) {
         if (!Rec.active) return
         var h = lines.size

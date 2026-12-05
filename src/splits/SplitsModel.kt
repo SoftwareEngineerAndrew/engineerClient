@@ -3,12 +3,16 @@ package com.engineerclient.splits
 import com.engineerclient.dungeon.F7Boss
 import java.util.Locale
 
-// Necron's split ends at EXTRA STATS on F7 (no end animation since the Oct 2026 boss update); on M7 at the Wither
-// King's first line, said once every relic is placed, and Dragons run from there to EXTRA STATS.
+// Pure (headless-testable): feed chat + clock stamps, read splits. Splits (start line -> next split's): Open run start ->
+// Watcher's first line; Blood -> "You have proven yourself"; Portal -> Maxor first line; Maxor; Storm; Terms -> core opening;
+// Goldor -> Necron first line; Necron -> EXTRA STATS on F7 (no end animation since 5 Oct 2026 boss update; no "All this, for
+// nothing..."), on M7 -> Wither King "You... again?" (all relics placed); Dragons (M7) -> EXTRA STATS.
+// Derived: Pace = all so far, Enter = Open+Blood+Portal. A split appears only once started.
 
+// Real ms + server tick count.
 data class Stamp(val realMs: Long, val tick: Int)
 
-// [stop] is null while running; the HUD counts it up to now.
+// stop null while running; HUD counts to now.
 data class Split(val label: String, val start: Stamp, val stop: Stamp?)
 
 object SplitFormat {
@@ -16,13 +20,14 @@ object SplitFormat {
     fun seconds(ms: Long): String = String.format(Locale.ROOT, "%.2f", ms / 1000.0) + "s"
 
     fun minutes(ms: Long): String {
-        // Rounded to the tenth before splitting, so 119.97 s carries to 2m 0.0s, not 1m 60.0s.
+        // Round to tenth first: 119.97s -> 2m 0.0s, not 1m 60.0s.
         val tenths = Math.round(ms / 100.0)
         val secs = String.format(Locale.ROOT, "%.1f", tenths % 600 / 10.0) + "s"
         return if (tenths < 600) secs else "${tenths / 600}m $secs"
     }
 }
 
+// onChat with colour codes stripped; reset on world load.
 class SplitTracker {
 
     private var start: Stamp? = null
@@ -41,7 +46,8 @@ class SplitTracker {
 
     private var pending: Pending? = null
 
-    // Earlier phases are filled in back from the start so Pace and Enter read as if they had been played.
+    // P3 Sim: run starts at label's phase; earlier phases backfilled as before() long so Pace/Enter read as played. now -> starts
+    // then (no own line), head already into it; else on its usual line.
     fun startAt(label: String, before: (String) -> Clock, now: Stamp? = null, head: Clock = Clock(0, 0)) {
         reset()
         val i = PHASES.indexOfFirst { it.label == label }.takeIf { it >= 0 } ?: return
@@ -106,7 +112,7 @@ class SplitTracker {
     private class Phase(val label: String, val starts: (String) -> Boolean)
 
     companion object {
-        // Mort's line starts the first; -1 needs no run start, so a rejoined run still reads.
+        // Phase msg starts; Mort's line = first; -1 none. No run start needed -> rejoined run still reads.
         fun phaseOf(msg: String): Int {
             if (msg == MORT) return 0
             for (i in PHASES.size - 1 downTo 1) if (PHASES[i].starts(msg)) return i
@@ -127,12 +133,12 @@ class SplitTracker {
         const val NECRON = "&cNecron"
         const val DRAGONS = "&dDragons"
 
-        // Comes 64-69 ticks after the last relic goes in (180 recorded M7 runs); the rest of his opening is scripted (+62, +124, +310).
+        // M7: 64-69t after last relic placed (180 recorded M7 runs); rest of his opening scripted (+62, +124, +310).
         const val RELICS_PLACED = "[BOSS] Wither King: You... again?"
 
         val EXTRA_STATS = Regex("^ +> EXTRA STATS <$")
 
-        // The Watcher's greeting varies, so any line of his opens Blood; the one-shot guard in [onChat] makes it the first.
+        // Watcher greeting varies -> any line of his opens Blood (onChat one-shot guard = first). Other lines verified vs recorded F7 runs.
         private val PHASES = listOf(
             Phase(OPEN) { false },
             Phase(BLOOD) { it.startsWith("[BOSS] The Watcher: ") },
@@ -141,8 +147,7 @@ class SplitTracker {
             Phase(STORM) { it == F7Boss.STORM_START },
             Phase(TERMS) { it == F7Boss.GOLDOR_START },
             Phase(GOLDOR) { it == F7Boss.CORE_OPEN },
-            // "Finally, I heard so much about you." is never said on F7; Necron's first line there
-            // is always this one.
+            // F7 never says "Finally, I heard so much about you."; this is always Necron's first line there.
             Phase(NECRON) { it == "[BOSS] Necron: You went further than any human before, congratulations." },
             Phase(DRAGONS) { it == RELICS_PLACED },
         )

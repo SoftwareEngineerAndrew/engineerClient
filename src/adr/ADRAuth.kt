@@ -12,8 +12,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Duration
 
-// Signs in the way a server join does (Mojang session join on SHA-1(challenge)) so the site can verify uploads.
-// No token just means the upload goes without one.
+// Site verification of uploads: site gives challenge -> client Mojang session join with serverId=SHA-1(challenge) -> site asks Mojang hasJoined -> 30d token.
+// Token in config/engineerclient/adr/auth.json, sent as header X-ADR-Auth. No token (offline acct, Mojang/site down) -> upload goes without it.
 object ADRAuth {
     private const val AUTH_URL = "https://${ADR.SITE}/adr/api/auth"
     private const val RENEW_MS = 2 * 86_400_000L
@@ -26,7 +26,7 @@ object ADRAuth {
     private var loaded = false
     private var failedAt = 0L
 
-    // Only for runs recorded by the signed-in account. Off the game thread: it talks to Mojang.
+    // Only if signed-in acct == self (Upload Missing Runs may send other accounts' runs). Off game thread: may hit Mojang+site.
     @Synchronized
     fun headerFor(self: String): String? = try {
         val name = EngineerClient.mc.user.name
@@ -50,7 +50,7 @@ object ADRAuth {
 
     private fun signIn(name: String): Token? {
         val user = EngineerClient.mc.user
-        // (Offline and dev accounts have no real access token: Mojang turns them away below anyway.)
+        // Offline/dev accounts have no real access token; Mojang rejects them below anyway.
         val access = user.accessToken
         if (access.isNullOrBlank() || access.length < 20) return null
         val c = get("$AUTH_URL/challenge")?.get("c")?.asString ?: return null

@@ -71,7 +71,7 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
             else -> Action.Pass
         }
 
-        // Both change which HUDs are picked, so the panel would be left on the old one.
+        // Both change HUD selection -> panel would stay on old one.
         fun closesOn(key: Int, ctrl: Boolean) = key == InputConstants.KEY_TAB || key == InputConstants.KEY_T && ctrl
 
         const val PRESET_CELLS = 4

@@ -18,10 +18,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// 26.x kicks for a second position packet in one server tick or a teleport accept with none waiting. The sim's lag layer
-// releases held packets together, and the ADS world gets the same from a client catching up after a load hitch.
-// No "moved wrongly" snap back either: the sim's world differs from the client's in places, and a snap back in an
-// etherwarp's tick caused a double etherwarp. NaN, out-of-world and "moved too quickly" still apply.
+// Sim server + ADS world only (Hypixel never kicks/snaps for these; ADS mod has own copy). 26.x kicks "Invalid move player packet received" on 2nd position in same server tick or accept w/ no teleport waiting:
+// sim lag layer releases held packets together (etherwarp accept + following pos hit both); ADS: client catching up after load hitch sends 2 pos/tick, kicked within 2s of join (2026-10-27).
+// -> 2nd pos/tick taken like first (pre-26.x), stale accept dropped. No "moved wrongly" snap: sim world != client's (client-only blocks, puzzle/door blocks a tick apart);
+// snap in etherwarp tick caused double etherwarp. Position taken as sent; NaN/out-of-world still disconnect, "moved too quickly" still snaps.
 @Mixin(ServerGamePacketListenerImpl.class)
 public class SimMoveGuardMixin {
     @Shadow public ServerPlayer player;

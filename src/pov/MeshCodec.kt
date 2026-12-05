@@ -11,16 +11,17 @@ import java.nio.ByteOrder
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.Inflater
 
-// Quads are grouped by facing so a frame can leave out groups facing away from the eye. Rooms are stored unturned;
-// a turned side's shade is redone (the game shades north/south 0.8, west/east 0.6).
+// Piece quads <-> atlas-free form. Per quad: texture idx (bundle names), shaded side; per corner xyz (1/128 block from -64),
+// uv in texture (1/65535), colour. Grouped by facing (D U N S W E, rest) so frames skip back-facing groups.
+// Rooms stored unturned, rotated on read; shade redone for new facing (game: N/S 0.8, W/E 0.6).
 object MeshCodec {
-    // POSITION_TEX_COLOR: x y z u v as floats, then the colour's 4 bytes.
+    // POSITION_TEX_COLOR: x y z u v floats + 4 colour bytes.
     const val VERTEX = 24
     const val GROUPS = 7
     private const val QUAD = 3 + 4 * 14
     private val SHADE = floatArrayOf(0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f)
 
-    // A 512 x 512 grid of who covers each cell.
+    // Atlas sprites by coords: 512x512 cell-owner grid.
     class Sprites(val list: List<TextureAtlasSprite>, private val atlas: TextureAtlas) {
         private val grid = HashMap<Int, ArrayList<TextureAtlasSprite>>()
         init {
@@ -44,7 +45,7 @@ object MeshCodec {
     private fun q(p: Float) = ((p + 64f) * 128f + 0.5f).toInt().coerceIn(0, 65535)
     private fun local(f: Float, a: Float, b: Float) = if (b <= a) 0 else ((f - a) / (b - a) * 65535f + 0.5f).toInt().coerceIn(0, 65535)
 
-    // 6 when it isn't square to an axis (plants, rotated parts).
+    // Direction ordinal; 6 if not axis-aligned (plants, rotated parts).
     fun facing(b: ByteBuffer, at: Int): Int {
         fun c(k: Int, o: Int) = b.getFloat(at + k * VERTEX + o)
         val ax = c(1, 0) - c(0, 0); val ay = c(1, 4) - c(0, 4); val az = c(1, 8) - c(0, 8)
@@ -60,7 +61,7 @@ object MeshCodec {
         }
     }
 
-    // Null when a texture isn't in the atlas.
+    // Deflated; textures indexed into names. Null if texture missing from atlas.
     fun encode(vertices: ByteBuffer, shades: ByteArray, names: MutableMap<String, Int>): ByteArray? {
         val sp = sprites() ?: return null
         val b = vertices.duplicate().order(ByteOrder.nativeOrder())
@@ -162,7 +163,7 @@ object MeshCodec {
 
     private fun shaded(c: Int, k: Float): Int {
         val native = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
-        // In memory the bytes are r g b a: as a little-endian int, a in the top byte and r in the bottom.
+        // Bytes r g b a in memory: LE int, a top byte, r bottom.
         fun ch(v: Int) = ((v and 255) * k + 0.5f).toInt().coerceIn(0, 255)
         return if (native) (c and 0xFF000000.toInt()) or (ch(c shr 16) shl 16) or (ch(c shr 8) shl 8) or ch(c)
         else (ch(c ushr 24) shl 24) or (ch(c shr 16) shl 16) or (ch(c shr 8) shl 8) or (c and 255)

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-// Hypixel plays no sound for S4's target plate. Only that plate, only in the sim world.
+// P3 Sim: S4 target plate (63,127,35) silent as on Hypixel; only that plate in sim world
 @Mixin(BasePressurePlateBlock.class)
 public class PressurePlateSimMixin {
     private static final BlockPos EC$S4_PLATE = new BlockPos(63, 127, 35);

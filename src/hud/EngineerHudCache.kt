@@ -15,7 +15,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import org.joml.Matrix3x2f
 import org.joml.Matrix3x2fc
 
-// Each HUD hashes its own state and 0 when idle skips redraws. The Dungeon Map's grid is cached, its live markers drawn here.
+// fingerprints for RetainedHudCache.LAYER_ENGINEER_HUDS. each HUD gives zero-alloc stateHash (HUDSetting.withStateHash);
+// 0 when idle -> no redraw. Dungeon Map: static grid cached, live player markers drawn here
 object EngineerHudCache {
     private const val LIVE_NONE = 0
     private const val LIVE_ADM = 1
@@ -32,21 +33,21 @@ object EngineerHudCache {
 
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
 
-    // Changes 60 times a second while counting; [idle] changes only with what's shown.
+    // 60/s while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
     fun frameToken(): Long = currentFrame
 
     fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
-    // For a hash too slow to work out every frame.
+    // hash computed once/tick for slow hashes
     fun oncePerTick(hash: () -> Long): () -> Long {
         var tick = Int.MIN_VALUE
         var last = 0L
         return {
             if (tick != currentHudTick) {
                 tick = currentHudTick
-                // The map can change under it: drawn again then, and next tick.
+                // map may change under it: redraw then + next tick
                 last = try { hash() } catch (_: RuntimeException) { tickToken() }
             }
             last
@@ -56,6 +57,7 @@ object EngineerHudCache {
     private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
     private val overlays = ArrayList<Overlay>()
 
+    // fullscreen under HUDs; redrawn on hash change; 0 = nothing
     fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
         overlays += Overlay(name, hash, draw)
     }
@@ -112,7 +114,7 @@ object EngineerHudCache {
         val screen = mc.gui.screen()
         val editing = screen is HudEditor
         h = mix(h, if (screen === HudManager) 1 else 0)
-        // While ClickGUI is open, refresh at 20 Hz so live color/option tweaks preview immediately behind it.
+        // ClickGUI open -> 20Hz refresh so option tweaks preview behind it
         if (screen is AdmClickGui) h = mix(h, hudTick)
         h = mix(h, if (LocationUtils.isInSkyblock) 1 else 0)
         val inDungeons = DungeonUtils.inDungeons

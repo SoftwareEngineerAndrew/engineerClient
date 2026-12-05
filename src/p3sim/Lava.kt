@@ -8,9 +8,12 @@ import net.minecraft.tags.FluidTags
 import net.minecraft.world.phys.Vec3
 import kotlin.random.Random
 
-// Hypixel's lava bounce, as recorded: every 2 ticks the server checks the 1.8 lava box (feet below 106.6 on the P3
-// floor) and, at most once per 4 ticks, sets motion to (0, 2.25, 0), or (0, 3.0375, 0) at [HIGH_PITCH] or above.
-// No random delay: contact to bounce is a round trip plus the wait for the next check. No health lost.
+// Hypixel lava bounce (recorded from boss packets + per-tick dungeon runs):
+// - Server checks every 2t, 1.8 rule: box x/z +-0.2, feet +0.4..+1.4 overlaps any lava block (any level). P3 floor: feet < 106.6.
+// - If hit and no bounce in last 4t: motion = exactly (0,2.25,0), or (0,3.0375,0) if server-side pitch <= HIGH_PITCH (looking up).
+// - No random delay: contact->bounce = RTT + wait for next check (Hypixel ~33ms -> avg RTT+1t). Sim: server sees player half ping late, bounce arrives half ping later -> Simulated Ping = RTT.
+// - Client physics does the rest: from y106.00 -> 108.25, 110.03 (110.025 not sprinting), 111.69...; jump held in lava +0.04 (108.29).
+// - No health lost; hurt tilt/sound presence not in packets, only frequency ([silentChance]).
 object Lava {
     private const val HIGH_PITCH = -40.7f
     private const val VY = 2.25
@@ -26,12 +29,13 @@ object Lava {
     fun tick(p: ServerPlayer) {
         if (p.isSpectator || p.isCreative) { reset(); return }
         val now = Fight.serverTick
-        // Vanilla lava would light you every tick you touch it.
+        // Never on fire in sim; vanilla lava ignites every touching tick.
         if (p.remainingFireTicks > 0) p.clearFire()
         val nowNs = System.nanoTime()
         seen.addLast(Seen(nowNs, inLava(p), p.xRot))
         while (seen.size > 40) seen.removeFirst()
         if (now % 2 != 0) return
+        // Server's view: pos + look half RTT ago.
         val half = P3Sim.ping / 2.0
         val target = nowNs - (half * 1e6).toLong()
         val s = seen.lastOrNull { it.ns <= target } ?: seen.first()
@@ -53,8 +57,7 @@ object Lava {
         return false
     }
 
-    // As recorded: 3 in 4 within 10 ticks of the last hurt; otherwise by time since the last bounce, since you burn for
-    // 300 ticks after one: 7% within 50, 16% within 150, 20% within 200, 32% within 250, about half after.
+    // P(no tilt/sound), recorded: 3/4 within 10t of last hurt; else by t since last bounce (Hypixel burn lasts 300t, bounces while burning mostly loud): 7% <50, 16% <150, 20% <200, 32% <250, ~50% after or first touch.
     private fun silentChance(sinceLast: Int, sinceHurt: Int) = when {
         sinceHurt < 10 -> 0.75
         sinceLast < 50 -> 0.07

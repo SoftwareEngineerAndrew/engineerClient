@@ -148,7 +148,7 @@ class UiHost(content: @Composable () -> Unit) {
     }
 
     companion object {
-        // Above 0 while a composition may run, the only time setting reads need to be tracked.
+        // >0 while a composition may run; only then are setting reads tracked
         @JvmField
         var composing = 0
     }

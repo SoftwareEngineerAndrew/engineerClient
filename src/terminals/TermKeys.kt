@@ -9,6 +9,7 @@ import com.adm.events.core.listen
 import com.adm.events.core.on
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 
+// E = right click; held key counts once
 object TermKeys {
     private val held = HashSet<Int>()
 
@@ -30,9 +31,9 @@ object TermKeys {
             cancel()
         }
 
-        // Held keys repeat their press: one counts until the key is let go.
+        // held keys repeat press: counted once until release
         on<ScreenEvent.KeyRelease> { held.remove(input.key()) }
-        // A key let go with no screen open sends no release.
+        // release w/o screen open sends no KeyRelease -> poll
         on<TickEvent.End> { if (held.isNotEmpty()) held.removeIf { !InputConstants.isKeyDown(it) } }
     }
 }

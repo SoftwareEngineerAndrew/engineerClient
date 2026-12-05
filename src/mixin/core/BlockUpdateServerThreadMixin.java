@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// In singleplayer (P3 Sim) setBlockState also runs on the integrated server thread, so each change reached ADM twice,
-// the server's copy early and off-thread (confusing the Simon Says and arrows solvers).
+// ADM BlockUpdateEvent fires from LevelChunk.setBlockState; in SP (P3 Sim) also on integrated server thread -> every change
+// twice, server copy early + off client thread (breaks Simon Says/arrows solvers). pass client's only; no-op on Hypixel
 @Pseudo
 @Mixin(targets = "com.adm.events.BlockUpdateEvent", remap = false)
 public class BlockUpdateServerThreadMixin {

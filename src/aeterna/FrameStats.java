@@ -2,7 +2,7 @@ package io.github.aeterna;
 
 import java.util.Arrays;
 
-// Rolling frame times for average, 1% and 0.1% low; allocation-free, render thread only.
+// Rolling avg / 1% / 0.1% low FPS; primitive rings, zero alloc in recordFrame/updateIfDue; render thread only.
 public final class FrameStats {
    private static final int CAPACITY = 8192;
    private static final int MASK = CAPACITY - 1;
@@ -104,7 +104,7 @@ public final class FrameStats {
       int k1 = Math.max(1, (int) Math.ceil(n * 0.01));
       int k01 = Math.max(1, (int) Math.ceil(n * 0.001));
 
-      // O(N) top-K min-heap of the k1 slowest frames (avoids sorting all N ~3,700+ frames).
+      // O(N) top-K min-heap of k1 slowest frames; avoids sorting all N (~3700+).
       int filled = 0;
       idx = (head - 1) & MASK;
       for (int i = 0; i < n; i++) {

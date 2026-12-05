@@ -43,7 +43,7 @@ object SecretClicked : Module(
     private val lockedSound by BooleanSetting("Locked Sound", false, desc = "Plays a sound when a chest is locked.").withDependency { clickedDropdown }
     private val lockedSoundSettings = createSoundSettings("Locked Chest Sound", "entity.villager.no") { clickedDropdown && lockedSound }
 
-    // Not a data class: each box removes itself, not an equal one from a later run.
+    // Not data class: removal by identity, not equality with a later run's box.
     private class Secret(val aabb: AABB, var locked: Boolean = false)
     private val clickedSecretsList = CopyOnWriteArrayList<Secret>()
     private var lastInteract: BlockPos? = null
@@ -55,7 +55,7 @@ object SecretClicked : Module(
         on<SecretPickupEvent.Interact> {
             secretBox(blockPos)
             lastInteract = blockPos
-            // posted once per hand on one click
+            // Posted once per hand per click.
             if (chimedThisClick) return@on
             chimedThisClick = true
             secretChime()

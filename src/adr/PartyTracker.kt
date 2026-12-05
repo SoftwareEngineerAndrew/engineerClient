@@ -4,27 +4,27 @@ import com.engineerclient.EngineerClient
 import com.adm.utils.sendCommand
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 
-// /p list is sent only when chat leaves the party in doubt, and its answer is hidden. An unanswered
-// one pauses asking for FAIL_PAUSE_MS; a second stops it for the rest of the game.
+// party for ADR Online: PartyState from Hypixel chat + dungeon teammates. /p list only on unresolved doubt (after Hypixel join,
+// PF join, inconsistent chat), <=1/min, answer hidden from chat. Unanswered -> pause FAIL_PAUSE_MS; 2nd -> stop until game close.
 object PartyTracker {
     val state = PartyState { EngineerClient.mc.user.name }
 
-    // Hypixel's own join messages settle first.
+    // after Hypixel join: its join msgs settle first
     private const val JOIN_WAIT_MS = 4_000L
-    // More of the same may follow, e.g. Party Finder joins.
+    // after doubt: more may follow (PF joins)
     private const val DOUBT_WAIT_MS = 2_500L
     private const val ASK_GAP_MS = 60_000L
     private const val HIDE_MS = 4_000L
     private const val FAIL_PAUSE_MS = 30 * 60_000L
 
-    // Kept across servers.
+    // kept across servers
     private var failures = 0
-    private var answerBy = 0L
+    private var answerBy = 0L // deadline of outstanding /p list; 0 = none/answered
     private var pausedUntil = 0L
 
     private var joinedAt = 0L
     private var onHypixel = false
-    // Stays true across Hypixel server switches: same connection.
+    // stays true across Hypixel server switches (same connection)
     private var connected = false
     private var doubtSince = 0L
     private var lastAsk = 0L
@@ -34,7 +34,7 @@ object PartyTracker {
     private val NOT_IN_PARTY = Regex("""^You are not (?:currently )?in a party\.$""")
     private val SEPARATOR = Regex("""^-{10,}$""")
 
-    // Hypixel doesn't announce the party again on join; a server switch keeps it as known.
+    // Hypixel doesn't re-announce party on join; server switch keeps it known
     fun onJoin() = synchronized(state) {
         onHypixel = ADR.onHypixel()
         if (connected) return
@@ -87,7 +87,7 @@ object PartyTracker {
         ask(now, doubt)
     }
 
-    // Needs ADR on: it reads the answer.
+    // for screens needing party; <=1/10s; needs ADR on (it reads answer)
     fun askIfUnknown() = synchronized(state) {
         val now = System.currentTimeMillis()
         if (state.known || !onHypixel || EngineerClient.mc.player == null || now - lastAsk < 10_000L) return

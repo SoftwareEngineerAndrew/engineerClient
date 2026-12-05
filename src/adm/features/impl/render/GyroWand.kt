@@ -29,7 +29,7 @@ object GyroWand : Module(
     private val cooldownColor by ColorSetting("Cooldown Color", Colors.MINECRAFT_RED.withAlpha(0.5f), true, desc = "The color of the cooldown of the Gyrokinetic Wand.").withDependency { showCooldown }
     private val depthCheck by BooleanSetting("Depth Check", true, desc = "Whether or not the cylinder should have a depth check.")
 
-    // The cast is five still witch particles at one height within 120 ms.
+    // cast = 5 still witch particles, same y, within 120ms
     private var groupStart = 0L
     private var groupY = 0.0
     private var groupSize = 0
@@ -42,7 +42,7 @@ object GyroWand : Module(
         on<ParticleEvent> {
             if (xd != 0.0 || yd != 0.0 || zd != 0.0 || particle !== ParticleTypes.WITCH) return@on
             val now = System.currentTimeMillis()
-            // Only a burst shortly after your own click: another player's gyro makes the same one.
+            // only bursts shortly after own click: other players' gyro emits same
             if (cooling(now) || now - usedAt > 200L + ServerUtils.averagePing) return@on
             if (groupSize == 0 || now - groupStart > 120L || y - groupY > 0.02 || groupY - y > 0.02) {
                 groupStart = now

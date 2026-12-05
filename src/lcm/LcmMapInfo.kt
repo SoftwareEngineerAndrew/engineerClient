@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.ceil
 import kotlin.math.floor
 
+// Clear Info Map Info HUD: secrets found/needed for 300/total, unknown secrets, score, missing bonus (deaths, Mimic, Prince, bats, crypts); 1 line under map if fits else 2.
 object LcmMapInfo {
 
     private val EXAMPLE = listOf("§b10§7-§e49§7-§c55     §a300", "§7D: §c1  §7M: §c✖  §7P: §c✖  §7B: §c✖  §c0§7/§a5")
@@ -22,6 +23,7 @@ object LcmMapInfo {
 
     private var failed = false
 
+    // Text rebuilt only when one changes.
     private val state = IntArray(STATE_SIZE)
     private val built = IntArray(STATE_SIZE) { Int.MIN_VALUE }
     private var lines: List<String> = emptyList()
@@ -57,7 +59,7 @@ object LcmMapInfo {
         }
     }
 
-    // The HUD is placed by its left edge, so it is map-wide and each line is centred on the map's middle.
+    // Placed by left edge -> map-wide, lines centred on map middle.
     private fun draw(g: GuiGraphicsExtractor, text: List<String>, gap: Int, width: Int): Pair<Int, Int> {
         val step = mc.font.lineHeight + gap
         for (i in text.indices) g.centeredText(mc.font, text[i], width / 2, i * step, -1)
@@ -154,7 +156,7 @@ object LcmMapInfo {
         else -> 1f
     }
 
-    // A Prince may be left until every main-grid room but blood is open and none of them is a Prince room.
+    // Prince possible until all main-grid rooms but blood open and none is a Prince room.
     private fun princeLeft(floorNumber: Int): Boolean {
         val rooms = DungeonScan.rooms
         for (i in 0 until rooms.size) {

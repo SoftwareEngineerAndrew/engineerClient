@@ -25,8 +25,9 @@ import com.adm.utils.skyblock.LocationUtils
 import com.engineerclient.terminals.TerminalHandler
 import net.minecraft.core.registries.BuiltInRegistries
 
-// Odin's bus dispatches by exact class, so each concrete class registers on its own. Listeners run last and also
-// see cancelled events, so "cancelled" is every mod's final verdict.
+// Odin events as lines {"k":"ev","e":Name,"thr":"main"|"net","cancelled"?,...}: when Odin saw room/secret/terminal/score etc, not just packets.
+// Odin bus dispatches by exact class -> each concrete class registered. Listeners at Int.MIN_VALUE + see cancelled -> "cancelled" = all mods' final verdict.
+// Values copied on posting thread; items via RichJson.itemNow.
 object OdinEvents {
 
     fun install() {
@@ -115,6 +116,7 @@ object OdinEvents {
         EventBus.subscribe(this)
     }
 
+    // Built on posting thread; throwing payload keeps line w/ @error.
     private inline fun ev(name: String, cancelled: Boolean? = null, fill: OdinJs.() -> Unit) {
         if (!Rec.active) return
         DevgineerClient.safely("recorder odin event $name") {
@@ -141,7 +143,7 @@ object OdinEvents {
         j.arr("solution", t.solution.toList()) { out, x -> OdinJs.num(out, x) }
     }
 
-    // The text only with Typed Chat on; otherwise a command's root word, or a chat line's length.
+    // Sent chat/command: full text only w/ Typed Chat; else command root word or chat line length.
     internal fun sent(j: OdinJs, text: String) {
         when {
             Rec.typedAllowed(text, text.startsWith("/")) -> j.s("text", text)

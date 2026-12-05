@@ -148,7 +148,7 @@ class PosMsgScreen(private val previous: Screen?) : Screen(Component.literal("Po
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontal: Double, vertical: Double): Boolean {
-        // Touchpads and smooth wheels send fractions of a row: they add up.
+        // touchpads/smooth wheels send fractional rows: accumulate
         scrollLeft += vertical
         val steps = scrollLeft.toInt()
         scrollLeft -= steps

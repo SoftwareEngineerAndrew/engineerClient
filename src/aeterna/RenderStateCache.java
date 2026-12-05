@@ -130,7 +130,7 @@ public final class RenderStateCache {
             holder.aeterna$setEntry(null);
             return null;
          }
-         // Between refreshes keep the cached limb pose but slide the position every frame, so movement doesn't judder.
+         // Sub-refresh frame: keep cached limb pose, lerp pos every frame -> no camera/strafe judder.
          state.x = Mth.lerp(partialTick, entity.xOld, entity.getX());
          state.y = Mth.lerp(partialTick, entity.yOld, entity.getY());
          state.z = Mth.lerp(partialTick, entity.zOld, entity.getZ());
@@ -412,8 +412,7 @@ public final class RenderStateCache {
          && !(entity instanceof Vex);
    }
 
-   // These animate even while resting, so they never take the static cache or GPU residency.
-   // Guardians stay excluded for their laser.
+   // Bat/Squid/Blaze/WitherBoss/Phantom/Ghast/Breeze/Allay/Vex animate even at rest -> always movingPaced (pos lerp/frame, anim at monitor Hz), never static cache/GPU residency. Guardians excluded (laser).
    public static boolean isContinuouslyAnimatedPaced(
       boolean refreshRateCap, boolean verifierActive, boolean isLiving, boolean isStaticPose, boolean isGuardian
    ) {

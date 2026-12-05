@@ -54,7 +54,7 @@ object ItemTweaks : Module(
 
     enum class QualityStyle(private val label: String) { FRACTION("Out of 50"), PERCENT("Percent"); override fun toString() = label }
 
-    // Master Mode drops share item_tier 4-7 with F4-F7; their Catacombs requirement is the tell.
+    // MM drops share item_tier 4-7 w/ F4-F7; Catacombs requirement distinguishes
     private fun floorOf(tier: Int, req: String): String {
         if (tier <= 0) return "E"
         if (tier >= 8) return "M${tier - 3}"
@@ -68,7 +68,7 @@ object ItemTweaks : Module(
 
     private val hoverNames = IdentityHashMap<Component, Component>()
 
-    // Every item name goes through here, so each name is rewritten once, not every frame.
+    // hot path: every item name; cache rewrite per name
     @JvmStatic
     fun hoverName(name: Component): Component {
         if (!enabled || !oldMasterStars) return name
@@ -80,7 +80,7 @@ object ItemTweaks : Module(
         return shown
     }
 
-    /** "✪✪✪✪✪➋" as it looked before: the first two stars red, no number. */
+    // "✪✪✪✪✪➋" old look: first two stars red, no number
     private fun redStars(name: Component): Component? {
         val chars = StringBuilder()
         val styles = ArrayList<Style>()
@@ -153,7 +153,7 @@ object ItemTweaks : Module(
     @JvmStatic
     fun lockHotbarWheel(): Boolean = enabled && noHotbarScroll
 
-    /** In dungeons a shovel (AOTV and the like) right-clicked on grass makes no path on your side; the click still goes out. */
+    // dungeons: shovel (AOTV etc) right-click on grass makes no client path; click still sent
     @JvmStatic
     fun noShovelPath(stack: net.minecraft.world.item.ItemStack): Boolean =
         enabled && shovelPath && com.adm.utils.skyblock.dungeon.DungeonUtils.inDungeons && stack.`is`(net.minecraft.tags.ItemTags.SHOVELS)

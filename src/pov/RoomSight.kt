@@ -2,6 +2,7 @@ package com.engineerclient.pov
 
 import java.util.Random
 
+// design's unrotated box (w x d, y0 up h) in 16³ pieces; piece i at (lx,ly,lz)
 class PieceGrid(val w: Int, val d: Int, val y0: Int, val h: Int) {
     val nx = (w + 15) shr 4; val nz = (d + 15) shr 4; val ly0 = y0 shr 4; val ny = ((y0 + h - 1) shr 4) - ly0 + 1
     val size = nx * ny * nz
@@ -12,7 +13,8 @@ class PieceGrid(val w: Int, val d: Int, val y0: Int, val h: Int) {
     fun of(x: Int, y: Int, z: Int) = index(x shr 4, y shr 4, z shr 4)
 }
 
-// Worked out once per bundle; widened by a piece each way for what the rays missed.
+// Per-room visibility, computed once per bundle build: rays from a few open cells per 16³ piece, every direction, through room's own blocks until occluder or box exit (beyond = PovVisibility).
+// then widened 1 piece each way for misses. Pure, for tests. Result bitset: bit i of byte i/8.
 object RoomSight {
     private const val SOURCES = 24
     private const val RAYS = 64
@@ -35,7 +37,7 @@ object RoomSight {
                 cast(g, sx + rnd.nextDouble(), sy + rnd.nextDouble(), sz + rnd.nextDouble(), s * Math.cos(a), u, s * Math.sin(a), opaque, seen)
             }
         }
-        // A piece with no open cell: an eye in it is in a wall, and sees whatever it can.
+        // piece w/o open cell: eye in wall, sees whatever it can
         if (sources == 0) seen.fill(true)
         seen[from] = true
         val wide = BooleanArray(g.size)

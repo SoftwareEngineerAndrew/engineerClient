@@ -1,10 +1,12 @@
 package com.engineerclient.poi
 
-// Each box is the spot's standable ground from the boss's own blocks plus the air above, not where recorded leaps went.
-// Every box was checked by dropping a player through it: all land on the spot.
-// EE3_HIGH is a niche, pre-agreed strategy, so it only counts with its own setting.
+// F7/M7 boss team spots (early enters: stand in next P3 section before gate opens, others leap). id goes over party link (PoiWire): never reuse.
+// Box = standable ground from boss blocks (P3 Sim arena.bin) + air above; not recorded leap targets (people mis-leap). Verified: player dropped across each box lands on spot, never lava/lower.
+// EE2: quartz platform before S2 device (Lights), feet 132. Not S2 floor by 3rd terminal (ruled not an EE). EE3: walkway over lava at S2/S3 corner, feet 109; not the entry walkway z 111-112 x 8-9 (not an EE).
+// EE3_HIGH: slab ledge S3 east wall, feet 121.5; niche pre-agreed strat -> counted only w/ own EE Highlight setting. EE4: walkway S4 corridor -> core door, feet 115, ends z 54 where Recore core box starts.
+// SS: before S1 device (Simon Says), feet 120, leapt to during S1.
 object PointsOfInterest {
-    // Inclusive, except the far z side, so EE4 stops where the core starts.
+    // feet-position box, corners any order; inclusive except far z (EE4 stops where core starts)
     class Box(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, private val label: String) {
         val minX = minOf(x0, x1); val maxX = maxOf(x0, x1)
         val minY = minOf(y0, y1); val maxY = maxOf(y0, y1)
@@ -13,6 +15,7 @@ object PointsOfInterest {
         override fun toString() = label
     }
 
+    // opens: section (1-4) standing here gets you into; during: section it's leapt to in
     class Poi(val id: Int, val key: String, val label: String, val opens: Int, val during: Int, val boxes: List<Box>) {
         constructor(id: Int, key: String, label: String, opens: Int, boxes: List<Box>) : this(id, key, label, opens, opens - 1, boxes)
         fun contains(x: Double, y: Double, z: Double) = boxes.any { it.contains(x, y, z) }
@@ -45,7 +48,7 @@ object PointsOfInterest {
     val ALL: List<Poi> = listOf(EE2, EE3, EE3_HIGH, EE4, SS)
 
     init {
-        // A number on the wire means one spot for good (6 up are free; 1-5 taken).
+        // wire id = one spot forever (1-5 taken, 6+ free)
         check(ALL.map { it.id }.toSet().size == ALL.size && ALL.none { it.id == 0 || it.id > 255 })
     }
 

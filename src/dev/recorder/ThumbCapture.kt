@@ -19,21 +19,23 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 
-// The only record of what other mods drew. A picture can't be redacted, so none is taken while you type with Typed Chat off.
-// The render thread only starts an async GPU copy and bulk-reads it back; scaling and JPEG encoding run on one daemon thread.
-// Frames that can't be taken are counted and reported on the next thumb line as skipped.
+// Opt-in JPEG of full screen few/s + on screen open/title. Only record of what other mods drew (HUDs, ESP, custom term GUIs); can't be
+// redacted -> none taken while typing (chat/sign/book/text field) with Typed Chat off. Render thread (onFrameEnd via RecThumbFrameMixin):
+// async GPU copy only; callback = 1 bulk memcpy + `thumb` line. Flip/RGB order/scale/JPEG/write on 1 daemon thread ->
+// <recording>/thumbs/partNNNN/<seq>.jpg. Skipped frames (GPU busy, encoder behind, typing) counted -> next thumb line "skipped".
 object ThumbCapture {
 
+    // Pushed by DungeonRecorder settings each tick.
     @Volatile var on = false
     @Volatile var fps = 1.0
 
-    // At a quarter of the screen this keeps a frame around 15-40 KB.
+    // 1/4 screen -> ~15-40 KB/frame.
     const val QUALITY = 0.75f
 
     private const val MAX_IN_FLIGHT = 3
-    // Lost device or resize mid-copy: stop waiting after this.
+    // Lost device / resize mid-copy: stop waiting after this.
     private const val IN_FLIGHT_TIMEOUT_MS = 5_000L
-    // Full-size frames (8 MB at 1080p), so only a few.
+    // Full-size frames (8 MB @1080p) -> few.
     private const val QUEUE_FRAMES = 4
 
     private val requests: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -61,7 +63,7 @@ object ThumbCapture {
         EventBus.subscribe(this)
     }
 
-    // Served at the end of the next whole frame: the one being drawn may predate the change.
+    // Any thread (ScreenCapture: "screen"). Served at end of next whole frame: current one may predate change.
     fun request(why: String) {
         if (!on || !Rec.active) return
         requests += why
@@ -79,7 +81,7 @@ object ThumbCapture {
         if (!due && requests.isEmpty()) return
         if (inFlight.get() >= MAX_IN_FLIGHT) {
             if (System.currentTimeMillis() - inFlightSinceMs < IN_FLIGHT_TIMEOUT_MS) {
-                // Requests stay pending; the timer frame is the one skipped.
+                // Requests stay pending; timer frame is the skipped one.
                 if (due) { lastNs = now; skippedGpu.incrementAndGet() }
                 return
             }
@@ -89,7 +91,7 @@ object ThumbCapture {
         requests.toList().forEach { if (requests.remove(it)) whys += it }
         if (due) whys += "fps"
         lastNs = now
-        // Typed Chat off: a picture of a text field being typed into would show what is redacted everywhere else.
+        // Typed Chat off: picture of typed text would leak what's redacted elsewhere.
         if (InputCapture.redactKeys(DevgineerClient.mc.gui.screen())) { skippedTyping.incrementAndGet(); return }
 
         val session = Rec.session ?: return
@@ -107,7 +109,7 @@ object ThumbCapture {
 
         if (inFlight.getAndIncrement() == 0) inFlightSinceMs = System.currentTimeMillis()
         try {
-            // What Screenshot.takeScreenshot does, without its per-pixel loop on the render thread.
+            // = Screenshot.takeScreenshot minus its per-pixel loop on render thread.
             val device = RenderSystem.getDevice()
             val buf = device.createBuffer({ "Recorder thumbnail" }, GpuBuffer.USAGE_MAP_READ or GpuBuffer.USAGE_COPY_DST, fw.toLong() * fh * 4)
             try {
@@ -122,6 +124,7 @@ object ThumbCapture {
         }
     }
 
+    // Readback is ABGR, bottom row first; per-pixel work left to encoder.
     private fun delivered(buf: GpuBuffer, session: RecorderSession, seq: Long, env: String, ms: Long,
                           rel: String, why: String, fw: Int, fh: Int, ow: Int, oh: Int) {
         inFlight.updateAndGet { if (it > 0) it - 1 else 0 }
@@ -187,8 +190,7 @@ object ThumbCapture {
         }
     }
 
-    // The directory is renamed once the recording is confirmed, so a write mid-rename retries at the new path.
-    // The recording's own directory is never created here: if it's gone, the frame goes too.
+    // Dir renamed once recording confirmed -> mid-rename write retries at new path. Never creates recording dir: gone (abandoned) -> frame dropped.
     private fun write(job: Job, bytes: ByteArray) {
         for (attempt in 0 until 20) {
             if (job.session.isAbandoned) return
@@ -196,11 +198,11 @@ object ThumbCapture {
             if (Files.isDirectory(dir)) {
                 try {
                     writeInto(dir, job.rel, bytes)
-                    // abandon() is set before its directory is deleted: a write that raced the delete is undone here.
+                    // abandon() set before dir delete: write that raced delete undone here.
                     if (job.session.isAbandoned) runCatching { RecorderFiles.deleteRecursively(dir) }
                     return
                 } catch (_: NoSuchFileException) {
-                    // renamed under us (or deleted); try the new name
+                    // Renamed/deleted under us; retry new name.
                 }
             } else if (!job.session.running && attempt > 0) return
             Thread.sleep(100)

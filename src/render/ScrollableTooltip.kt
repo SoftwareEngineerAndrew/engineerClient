@@ -34,7 +34,7 @@ object ScrollableTooltip : Module(
     private var shownFor: Slot? = null
     private var shownAt = 0L
 
-    // Taken before the screen sees it, so a scrollable menu under the tooltip stays put.
+    // consumed before the screen sees it -> scrollable menu under tooltip stays put
     private val onScroll = ScreenMouseEvents.AllowMouseScroll { _, _, _, horizontalAmount, verticalAmount ->
         if (!enabled || System.currentTimeMillis() - shownAt >= SCROLL_WINDOW_MS) return@AllowMouseScroll true
         !nudge(horizontalAmount, verticalAmount)

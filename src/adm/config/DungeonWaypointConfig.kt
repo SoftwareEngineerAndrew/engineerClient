@@ -64,7 +64,7 @@ object DungeonWaypointConfig {
         }
     }
 
-    // Older saves used intermediary and legacy field names for the box corners.
+    // Old saves: intermediary/legacy field names for box corners.
     private val boxKeys = arrayOf(
         arrayOf("minX", "minY", "minZ", "maxX", "maxY", "maxZ"),
         arrayOf("field_1323", "field_1322", "field_1321", "field_1320", "field_1325", "field_1324"),

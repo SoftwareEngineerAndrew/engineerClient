@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Last Breath on the sim server fires Hypixel's arrows through Bows instead of vanilla's single arrow.
+// P3 Sim server only: Last Breath fires Hypixel arrows (Duplex, Terror Hydra Strike) via Bows, not vanilla single arrow
 @Mixin(BowItem.class)
 public class LastBreathSimMixin {
     @Inject(method = "releaseUsing", at = @At("HEAD"), cancellable = true)

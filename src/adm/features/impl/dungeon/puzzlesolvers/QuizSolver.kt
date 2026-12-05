@@ -29,7 +29,7 @@ object QuizSolver {
         (JsonResourceLoader.loadJson<MutableMap<String, List<String>>>(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/quiz-answers.json")) ?: mutableMapOf())
             .also { it.putAll(extraAnswers()) }
 
-    // config/adm/quiz-answers.json, same shape as the bundled file, adds or replaces questions without an update.
+    // config/adm/quiz-answers.json (bundled-file shape) adds/replaces questions w/o update.
     private fun extraAnswers(): Map<String, List<String>> = try {
         val file = File(AdmMod.configFile, "quiz-answers.json")
         if (!file.exists()) emptyMap()
@@ -46,7 +46,7 @@ object QuizSolver {
     private val belowBox = arrayOfNulls<AABB>(3)
     private val correct = BooleanArray(3)
 
-    // Ticks left, ticks the stage started with, stage 1..3.
+    // [t left, stage start t, stage 1..3]
     private val timer = IntArray(3)
 
     private var shownKey = -1L
@@ -90,7 +90,7 @@ object QuizSolver {
                 }
                 if ("answered Question #" in msg) {
                     correct.fill(false)
-                    // Oruo's remark comes 40 ticks after a right answer (39 before "One more question!"), so the timer starts here.
+                    // Oruo remark = right answer +40t (39t before "One more question!") -> timer starts here.
                     if ("Question #1 " in msg) startTimer(QUESTION_TICKS + 40, 2) else startTimer(QUESTION_TICKS + 39, 3)
                 }
             }

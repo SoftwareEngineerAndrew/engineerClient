@@ -55,7 +55,7 @@ object BlockOverlay : Module(
         }
     }
 
-    // The shape's own boxes and edges, so stairs, fences and hoppers are outlined as they are.
+    // shape's own boxes+edges -> stairs/fences/hoppers outlined as-is
     private var cachedState: BlockState? = null
     private val cachedPos = BlockPos.MutableBlockPos()
     private var boxes: List<AABB> = emptyList()

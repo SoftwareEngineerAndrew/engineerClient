@@ -11,9 +11,11 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import kotlin.math.abs
 
-// Roles are set per room, entry door and killer count on undonecoffee.com/brroles; Door Kills plans are kept apart there, keyed
-// by entry and wither door, with the door runner as the last role. Party chat claims ("!3br 2", "!br d") override the settings
-// for one dungeon, for pickup groups.
+// Blood rush roles from undonecoffee.com/brroles (brroles.json): per room x entry door x killers (2-4), separate M7 set. Role = boxes in kill order + stack (boxes helped after own done).
+// Door runner always extra, kills nothing; w/ Door Kills kills too via separate doorer plans (M7 + other floors), keyed entry door + room's wither door, door runner = last role.
+// Door Kills After Fairy: door runner kills only in rooms reached after fairy ("late"); + Drop Bottom After Fairy: highest-numbered killer leaves rush there (quad w/ non-killing door -> trio w/ killing door).
+// Settings: killers (duo/trio/quad) + own role, for fixed teams. Party chat overrides for one dungeon (pugs): "!3br 2" = 3 killing, I'm role 2; "!br 2" = at current size; "!br d"/"!3br d" = door.
+// All mod users track claims; unroled players offered free roles as clickable buttons (/brrole).
 object BrRoles {
 
     class Plan(val roles: List<List<Int>>, val stacks: List<List<Int>>)
@@ -21,17 +23,19 @@ object BrRoles {
     sealed interface Look {
         data class Mine(val order: Int) : Look
         data object Stack : Look
-        // role 0: only in other roles' stacks.
+        // role 0 = only in other roles' stacks
         data class Theirs(val role: Int) : Look
     }
 
     const val MAX_KILLING = 4
 
+    // room -> entry door (room x,z) -> killers -> plan; + M7
     @Volatile private var plans: Map<String, Map<Pair<Int, Int>, Map<Int, Plan>>> = emptyMap()
     @Volatile private var m7Plans: Map<String, Map<Pair<Int, Int>, Map<Int, Plan>>> = emptyMap()
+    // doorer: room -> (entry door, wither door) -> all killing incl. door runner -> plan; + M7
     @Volatile private var doorerPlans: Map<String, Map<Pair<Pair<Int, Int>, Pair<Int, Int>>, Map<Int, Plan>>> = emptyMap()
     @Volatile private var doorerM7Plans: Map<String, Map<Pair<Pair<Int, Int>, Pair<Int, Int>>, Map<Int, Plan>>> = emptyMap()
-    // Miniboss rooms have one mob: every role kills every box there, from any door.
+    // miniboss rooms (one mob): every role kills every box, any door
     @Volatile private var mini: Set<String> = emptySet()
 
     fun isMini(room: String) = room in mini
@@ -60,7 +64,7 @@ object BrRoles {
 
     @Volatile var classRoles = ClassRoles.MASTER_MODE
 
-    // None when someone else in the party plays your class too: the setting decides then.
+    // class role (1 Archer, 2 Mage, 3 Berserk, 4 Tank, 0 Healer=door) when classRoles allows; null if a teammate shares your class (setting decides)
     private val classRole: Int?
         get() {
             if (classRoles == ClassRoles.OFF || (classRoles == ClassRoles.MASTER_MODE && !master)) return null
@@ -83,7 +87,7 @@ object BrRoles {
     private var chatCount: Int? = null
     private var chatMine: Int? = null
 
-    // 0 (roles off) for All Boxes, or a role the team size doesn't have.
+    // chat's count else setting's; 0 (roles off) for All Boxes or role > team size
     val count: Int
         get() = if (solo) 0 else chatCount ?: baseRole.let { if (it == null || it > settingKilling) 0 else settingKilling }
 
@@ -105,7 +109,7 @@ object BrRoles {
     private val taken = LinkedHashMap<String, Int>()
     private var doorClaim: String? = null
 
-    // The rank bracket is absent for players without one.
+    // "Party > [MVP+] name: !3br 2" | "!br d" | "!3br d"; rank bracket absent for rankless
     private val CLAIM = Regex("""^Party > (?:\[[^]]*] )?(\w{1,16}): !([2-4])?br ([1-4]|d)$""")
 
     private val me get() = mc.player?.gameProfile?.name()
@@ -119,7 +123,7 @@ object BrRoles {
         val n = m.groupValues[2].toIntOrNull()
         val what = m.groupValues[3]
         val you = name.equals(me, ignoreCase = true)
-        // A different count is a new sync: everyone picks again.
+        // different count = new sync: everyone re-picks
         if (n != null && n != count) { taken.clear(); chatMine = null }
         if (n != null) chatCount = n
         if (what == "d") {
@@ -161,7 +165,7 @@ object BrRoles {
         it.withClickEvent(ClickEvent.RunCommand(command)).withHoverEvent(HoverEvent.ShowText(Component.literal(hover)))
     }
 
-    // Said in party chat, which everyone (you too) reads back.
+    // says it in party chat; everyone (you too) reads it back via onChat
     fun claim(n: Int, role: Int) {
         if (n !in 2..MAX_KILLING || role !in 1..n) return EngineerClient.msg("§c2 to $MAX_KILLING kill (the door runner is extra): /brrole 3 2")
         sendCommand("pc !${n}br $role")
@@ -188,22 +192,22 @@ object BrRoles {
         }
     }
 
-    // Claims last until the dungeon they were for is over, so one made before warping in still counts once you're in.
+    // chat claims last until their dungeon ends (dungeonOver) -> claim made before warping in still counts inside
     fun newRun(dungeonOver: Boolean) {
         if (dungeonOver) { taken.clear(); chatCount = null; chatMine = null; doorClaim = null }
     }
 
     @Volatile private var fetched = false
 
-    // Once a launch: they change rarely. Until a fetch works each dungeon entered tries again.
+    // fetched once per launch (rarely changes; picked up next start). Until success, each dungeon entry retries
     fun pull() {
         if (fetched) return
-        // Parsed off the render thread so dungeon entry never stalls.
+        // parse on virtual worker thread, publish via @Volatile -> dungeon entry never stalls render thread
         BoxSync.pullRoles { body -> adopt(body) }
     }
 
     private fun adopt(body: String) {
-        // All read before any is taken, so a malformed document leaves the roles as they were.
+        // all parsed before any adopted (and fetch counted done): malformed doc leaves roles unchanged, next dungeon retries
         val got = runCatching {
             val doc = JsonParser.parseString(body).asJsonObject
             val rooms = read(doc["rooms"]?.takeIf { it.isJsonObject }?.asJsonObject ?: return)
@@ -252,7 +256,7 @@ object BrRoles {
         return out
     }
 
-    // The door the site has nearest, if within a few blocks. Null before the party has synced, or with no doorer plan for a late room.
+    // plan for room entered via door (room coords), current killers; nearest site door within a few blocks. Door runner kills (late = past fairy) -> doorer plan for door + room wither door (null wither = no plan). Null if none / party not synced
     fun planFor(room: String, door: Pair<Int, Int>, wither: Pair<Int, Int>?, late: Boolean): Plan? {
         if (count == 0) return null
         val n = planCount(late)
@@ -261,7 +265,7 @@ object BrRoles {
             if (master) doorerIn(doorerM7Plans, room, door, wither, n)?.let { return it }
             return doorerIn(doorerPlans, room, door, wither, n)
         }
-        // Rooms with no M7 set yet fall back to the other floors'.
+        // MM -> M7 roles; room w/o M7 set falls back to other floors'
         if (master) planIn(m7Plans, room, door, n)?.let { return it }
         return planIn(plans, room, door, n)
     }
@@ -281,6 +285,7 @@ object BrRoles {
         return doors[near]?.get(n)
     }
 
+    // what box number is to you in plan (late = past fairy); null if plan omits it
     fun look(plan: Plan, number: Int, late: Boolean): Look? {
         val role = playing(late)
         if (role != null) {

@@ -20,10 +20,10 @@ import java.nio.file.StandardCopyOption
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
 
-// A room's edge loads before its middle: columns hashed like ADM's core are matched against every design to place it early,
-// only until ADM or a teammate names the room.
+// Place rooms before their middle loads: every design column hashed as ADM core (RoomCore), indexed once from room pack, cached on disk.
+// Uncovered tile read column by column as chunks arrive (edge before middle); design+turn+place most columns agree on and rest don't contradict wins. Only until ADM/teammate names room.
 object RoomEdges {
-    /** A hash found at more places than this says nothing (plain walls and floors). */
+    // hash at > this many places = uninformative (plain walls/floors)
     private const val COMMON = 48
     private const val VOTES = 12
     private const val STEP_MS = 200L
@@ -31,7 +31,7 @@ object RoomEdges {
 
     class Found(val design: RoomDesign, val rot: Rot, val tiles: List<Tile>)
 
-    // The index: column hashes sorted, and beside each, where it is (design index << 16 | x << 8 | z).
+    // index: sorted column hashes, parallel places (design idx << 16 | x << 8 | z); COMMON hashes dropped
     @Volatile private var hashes: IntArray? = null
     @Volatile private var places: IntArray? = null
     private var designs: List<RoomDesign> = emptyList()
@@ -50,6 +50,7 @@ object RoomEdges {
         }
     }
 
+    // render thread, 1 tile per STEP_MS max; taken(tile): already has a room
     fun step(level: ClientLevel, pack: RoomPack, taken: (Int) -> Boolean): Found? {
         val now = System.currentTimeMillis()
         if (now - stepAt < STEP_MS) return null
@@ -80,7 +81,7 @@ object RoomEdges {
     }
 
     internal fun identify(cols: List<IntArray>, pack: RoomPack, hs: IntArray, ps: IntArray, designs: List<RoomDesign>, taken: (Int) -> Boolean): Found? {
-        // Each column votes for every design, turn and grid-aligned place it could be.
+        // each column votes for every design/turn/grid-aligned place it could be
         val votes = HashMap<Long, Int>()
         for ((wx, wz, h) in cols) {
             var i = lowerBound(hs, h)
@@ -106,7 +107,7 @@ object RoomEdges {
         val otx = ((best.key / 16) % 16).toInt() - 8; val otz = (best.key % 16).toInt() - 8
         val tiles = runCatching { Placement.tilesFor(d.shape, rot, otx, otz) }.getOrNull() ?: return null
         if (tiles.any { it.x !in 0..5 || it.z !in 0..5 || taken(it.z * 6 + it.x) }) return null
-        // Checked against every column read: most agree, few say otherwise.
+        // verify vs all columns read: most agree, few contradict
         val placed = runCatching { d.place(rot, tiles) }.getOrNull() ?: return null
         val vol = pack.volume(d) ?: return null
         var agree = 0; var disagree = 0

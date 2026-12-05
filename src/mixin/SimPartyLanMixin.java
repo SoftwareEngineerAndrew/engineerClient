@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.net.InetAddress;
 
-// Open to LAN bound to 127.0.0.1 and not announced; the relay brings joiners in.
+// P3 Sim party host: Open to LAN bound to 127.0.0.1, not announced; relay (P3Party) brings joiners. Normal Open to LAN unchanged.
 @Mixin(IntegratedServer.class)
 public class SimPartyLanMixin {
     @ModifyArg(method = "publishServer(Lnet/minecraft/server/MinecraftServer$MultiplayerScope;I)Z",

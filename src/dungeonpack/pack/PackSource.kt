@@ -8,8 +8,9 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-// A pack file in the config packs folder overrides the jar's. Loaders read real files (room blocks by offset),
-// so bundled files are unpacked once into a cache folder named by their content hash.
+// jar bundles all 6 packs (BRIEF decision 7); same-name file in <config>/packs overrides (dev testing w/o rebuild).
+// loaders need real files (room blocks read by offset) -> bundled unpacked once into cache dir named by content hash,
+// reused until jar data changes. no MC refs
 
 enum class PackOrigin { OVERRIDE, JAR }
 
@@ -17,6 +18,7 @@ interface BundledPacks {
     fun open(name: String): InputStream?
 
     companion object {
+        // jar path assets/engineerclient/dungeonpack/packs/
         val JAR: BundledPacks = object : BundledPacks {
             override fun open(name: String): InputStream? = BundledPacks::class.java.classLoader.getResourceAsStream("${PackFiles.RESOURCE_ROOT}/$name")
         }
@@ -30,11 +32,11 @@ interface BundledPacks {
 class PackSource private constructor(
     val overrideDir: Path?,
     private val resolved: Map<String, Pair<Path, PackOrigin>>,
-    // So "missing" means missing from the jar too.
+    // jar consulted -> "missing" = also missing from jar
     private val bundledLooked: Boolean = false,
     val unpackFailedIn: Path? = null,
 ) {
-    // A file the bundle doesn't carry is looked up in the override folder alone.
+    // file not in bundle (optional extra) -> override dir only
     fun file(name: String): Path? =
         resolved[name]?.first ?: overrideDir?.resolve(name)?.takeIf { Files.isRegularFile(it) }
 
@@ -47,7 +49,8 @@ class PackSource private constructor(
     companion object {
         fun ofDir(dir: Path): PackSource = PackSource(dir, emptyMap())
 
-        // Never throws: a bundled file that can't be read or unpacked is left out, with the reason in [report].
+        // override dir wins; rest from bundle unpacked into cacheRoot/<hash of all bundled content>; older hash dirs removed.
+        // never throws: unreadable/unpackable bundled file omitted, reason in report
         fun resolve(
             overrideDir: Path, bundled: BundledPacks, cacheRoot: Path, report: PackReport,
             names: List<String> = PackFiles.BUNDLED,
@@ -63,7 +66,7 @@ class PackSource private constructor(
                 try {
                     unpack(bundled, names, need, cacheRoot, report)?.also { dir -> for (n in need) if (Files.isRegularFile(dir.resolve(n))) found[n] = dir.resolve(n) to PackOrigin.JAR }
                 } catch (e: Exception) {
-                    // The exception's own message is often only the path (a file-system exception), so the class name says what went wrong.
+                    // FS exception message often just the path -> include class name
                     report.error("ADS could not unpack its bundled data packs into $cacheRoot: ${e.javaClass.simpleName}: ${e.message ?: "no details"}. Check that this folder is writable and the disk is not full.")
                     failedIn = cacheRoot
                 }
@@ -72,7 +75,7 @@ class PackSource private constructor(
         }
 
         private fun unpack(bundled: BundledPacks, all: List<String>, need: List<String>, cacheRoot: Path, report: PackReport): Path? {
-            // The folder's name is the hash of every bundled file (name, size, SHA-256), so a rebuilt pack gets a fresh folder.
+            // dir name = hash over all bundled (name, size, SHA-256) -> rebuilt pack gets fresh dir
             val sizes = HashMap<String, Long>()
             val hashes = HashMap<String, String>()
             val outer = MessageDigest.getInstance("SHA-256")
@@ -104,8 +107,8 @@ class PackSource private constructor(
             return dir
         }
 
-        // A rename, not a replace-existing move, so another game unpacking the same jar never finds the file missing.
-        // If it's refused but the file there is intact, another game got there first.
+        // atomic rename, not REPLACE_EXISTING move (deletes first -> gap) -> concurrent game never sees file missing.
+        // rename refused but target intact -> other game won, same bytes
         private fun place(tmp: Path, target: Path, size: Long, sha256: String) {
             try {
                 try { Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE) }
@@ -115,7 +118,7 @@ class PackSource private constructor(
             }
         }
 
-        // The size alone would keep a damaged file of the same length; hashing ~3.5 MB per load is cheap.
+        // size + SHA-256; size alone keeps same-length corrupt file; ~3.5MB total hash per load is cheap
         private fun isIntact(file: Path, size: Long, sha256: String): Boolean = try {
             if (!Files.isRegularFile(file) || Files.size(file) != size) false
             else {
@@ -125,11 +128,11 @@ class PackSource private constructor(
             }
         } catch (_: IOException) { false }
 
-        // The jar can't change while the game runs, and an unpacked file only by a new write: each is hashed once per launch.
+        // jar immutable while running; unpacked file changes only via new write -> hash each once per launch
         private val jarDigests = HashMap<String, Pair<Long, String>>()
         private val intact = HashSet<String>()
 
-        // Best effort: a folder another game still uses stays until it's free.
+        // best effort: dir in use by other game stays until free
         private fun removeOlder(cacheRoot: Path, keep: String, report: PackReport) {
             try {
                 Files.list(cacheRoot).use { s ->

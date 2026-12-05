@@ -36,8 +36,7 @@ abstract class EntityRendererNameDisplayMixin {
             ci.cancel();
             return;
          }
-         // Render depth-clipped only (seeThrough=false) when partially occluded, and restore
-         // the entity's baseline isDiscrete once it returns to full view.
+         // Partially occluded -> depth-clipped only (seeThrough=false); fully visible -> entity's baseline isDiscrete.
          state.isDiscrete = holder.aeterna$nametagPartial() || holder.aeterna$baseIsDiscrete();
       }
    }

@@ -6,7 +6,8 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.level.GameType
 import java.util.IdentityHashMap
 
-// Unlike ADM's list, every line keeps its place, "???" included, so a puzzle found later doesn't move down.
+// tab list puzzle section in tab draw order: "Puzzles: (3)" then " Ice Fill: [✦]" / " ???: [✦]" per puzzle.
+// unlike ADM's list (named only, learn order) every line keeps place incl "???", so a later-found puzzle doesn't move down
 object TabPuzzles {
     enum class Status { INCOMPLETE, COMPLETED, FAILED }
 
@@ -23,7 +24,7 @@ object TabPuzzles {
             val line = memo[info]?.takeIf { it.name === name } ?: lineOf(info, name).also { memo[info] = it }
             if (line.counts || line.slot != null) hits += line
         }
-        // Sorting only the puzzle lines keeps them in the full list's order: the sort is stable.
+        // stable sort: puzzle lines keep full-list order
         hits.sortWith(LINE_ORDER)
         var count: Int? = null
         val slots = ArrayList<Slot>()
@@ -34,7 +35,7 @@ object TabPuzzles {
         return Section(count, slots)
     }
 
-    // A tab line's parse, kept while its display name is the same Component (a new name always arrives as a new one).
+    // parse cached while display name is same Component instance (new name = new instance)
     private class Line(val info: PlayerInfo, val name: Component, val counts: Boolean, val count: Int?, val slot: Slot?)
 
     private val memo = IdentityHashMap<PlayerInfo, Line>()
@@ -51,6 +52,7 @@ object TabPuzzles {
         return Slot(m.groupValues[1].takeUnless { it == "???" }, status, m.groupValues[3].ifEmpty { null })
     }
 
+    // Puzzle Overlay: header (null=white), tab lines (COMPLETED green, else red), then "???" up to header count
     fun overlayLines(s: Section): List<Pair<String, Status?>> {
         val count = maxOf(s.count ?: s.slots.size, s.slots.size)
         val out = ArrayList<Pair<String, Status?>>()
@@ -60,7 +62,7 @@ object TabPuzzles {
         return out
     }
 
-    // Mirrors PlayerTabOverlay's order.
+    // = PlayerTabOverlay order
     private val TAB_ORDER = compareByDescending<PlayerInfo> { it.tabListOrder }
         .thenBy { it.gameMode == GameType.SPECTATOR }
         .thenBy { it.team?.name ?: "" }

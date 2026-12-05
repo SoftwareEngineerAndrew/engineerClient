@@ -37,7 +37,7 @@ object SpecialColumn {
 
     private val gridWidth: Int get() = if (DungeonScan.startX == 5) 6 else 5
 
-    // trap rooms only come on F3 and above
+    // trap rooms only F3+
     private val hasTrap: Boolean get() = (DungeonUtils.floor?.floorNumber ?: 7) >= 3
 
     private fun specialCount(puzzles: Int) = puzzles + if (hasTrap) 2 else 1
@@ -136,7 +136,7 @@ object SpecialColumn {
         else -> DungeonMap.puzzleRoomColor
     }
 
-    // the types an unknown 1x1 may be, in order, two bits each, with the count from bit 6
+    // possible types of unknown 1x1, in order, 2 bits each; count from bit 6
     internal fun guessCode(inColumn: Boolean): Int {
         var champions = 0
         var traps = 0
@@ -162,7 +162,7 @@ object SpecialColumn {
             (if (traps == 0 && hasTrap) 1 shl TRAP else 0) or
             (if (puzzles < puzzleTotal) 1 shl PUZZLE else 0)
 
-        // one special room left unopened: it is whichever kind is still missing
+        // one special room unopened -> it's the missing kind
         if (puzzleTotal > 0 && champions + traps + puzzles == specialCount(puzzleTotal) - 1) return narrow(allowed, CHAMPION, TRAP, PUZZLE)
 
         val inSpecial = if (column != -1 && columnRoomCount == 0) 1 else columnRoomCount

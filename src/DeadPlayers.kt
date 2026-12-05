@@ -8,8 +8,7 @@ import com.adm.utils.skyblock.dungeon.DungeonPlayer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 
-// The tab list only shows DEAD on its next refresh; the death and revive chat lines are instant.
-// Dead players are ghosts that can be anywhere, so anything waiting on everyone's position skips them.
+// Dead = chat death/revive line (instant) OR ADM tab DEAD (lags to next tab refresh). Ghosts roam -> position waits (e.g. core) skip dead.
 object DeadPlayers {
 
     private val DIED = Regex("""^ ☠ (\w{1,16}) (?:.*became a ghost\.|was killed by .*)$""")

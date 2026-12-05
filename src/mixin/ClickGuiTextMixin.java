@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-// At a non-integer scale each pixel-font pixel lands on 1 or 2 screen pixels, so menu text at such scales samples bilinearly.
+// Random Stuff Click GUI Size: at non-integer scale (1.5) pixel-font pixels land on 1-2 screen px -> uneven; ADM menu text at such scales samples bilinearly. Integer scales + outside menu keep nearest.
 @Mixin(GlyphRenderState.class)
 public abstract class ClickGuiTextMixin {
     @Shadow public abstract Matrix3x2fc pose();

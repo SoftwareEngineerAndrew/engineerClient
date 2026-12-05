@@ -14,12 +14,15 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
-// His position is the last the server sent; the drawn wither trails it by the three ticks the game takes to slide him.
+// Sub Splits > Show Crush Info: from Storm's lightning, at each 20t crush check with Storm within RANGE of a pillar, his hitbox as the check had it
+// (hitbox from recorded runs, StormCrush) for a few s: green fit (in pillar square, head up into pillar) else red, + margin.
+// pos = last server-sent (positionCodec.base); drawn wither trails it by the 3t the game takes to slide him
 class StormCrushView {
 
-    // The boss rooms stack up; Storm's floor is between y 150 and 215.
+    // boss rooms stack vertically; Storm's floor y 150-215
     private val arena = AABB(0.0, 150.0, 0.0, 140.0, 215.0, 145.0)
 
+    // server tick each pillar last stepped down
     private val lastStep = HashMap<StormCrush.Pillar, Int>()
 
     private class Snapshot(val box: AABB, val verdict: StormCrush.Verdict, val bottom: Int?, val armed: Boolean, val at: Long)
@@ -31,6 +34,7 @@ class StormCrushView {
 
     fun onStep(pillar: StormCrush.Pillar, tick: Int) { lastStep[pillar] = tick }
 
+    // now = server tick; -> verdict + whether pillar was lowered (armed), or null
     fun check(now: Int): Pair<StormCrush.Verdict, Boolean>? {
         val level = mc.level ?: return null
         val storm = level.entitiesForRendering().filterIsInstance<WitherBoss>()
@@ -68,6 +72,7 @@ class StormCrushView {
         }
     }
 
+    // pillar's lowest block: down piston column from top to first air
     private fun bottomOf(level: ClientLevel, p: StormCrush.Pillar): Int? {
         val pos = BlockPos.MutableBlockPos(p.columnX, StormCrush.TOP, p.columnZ)
         if (level.getBlockState(pos).isAir) return null

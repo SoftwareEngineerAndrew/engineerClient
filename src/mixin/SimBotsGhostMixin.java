@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+// P3 Sim mannequins: no push either way; crosshair, clicks, arrows pass through. Client + integrated server; sim only.
 @Mixin(LivingEntity.class)
 public class SimBotsGhostMixin {
     private boolean ec$simBot() {

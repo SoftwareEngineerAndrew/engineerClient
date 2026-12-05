@@ -28,7 +28,7 @@ object DevSimonSays {
     val clickInOrder = ArrayList<BlockPos>()
     var clickNeeded = 0
     private var startClickCounter = 0
-    /** Before the device's buttons first come up: the start button may be spammed only then; a fail's restart arms it again. */
+    // pre-first-buttons phase: start button spammable only now; fail's restart re-arms
     private var firstPhase = true
     private var stopped = true
 
@@ -40,7 +40,7 @@ object DevSimonSays {
         on<BlockUpdateEvent> {
             if (!Devices.simonSaysOn || !Devices.blockWrongStart) return@on
             if (pos == startButton) {
-                // Only a press that starts a new attempt arms it; a start press on a running device is itself a fail.
+                // only a press starting new attempt arms it; start press on running device = fail
                 if (stopped && updated.block is ButtonBlock && updated.getValue(BlockStateProperties.POWERED)) { firstPhase = true; stopped = false }
             } else if (onBoard(pos) && updated.block is ButtonBlock && old.block !is ButtonBlock) {
                 stopped = false

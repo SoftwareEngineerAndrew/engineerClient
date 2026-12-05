@@ -33,7 +33,7 @@ object BossBar : Module(
     private val shown by SelectorSetting("Show", Shown.PERCENT, desc = "Percentage left, or the boss's health.")
     private val hideOthers by BooleanSetting("Hide Useless Bars", false, desc = "Only dungeon boss, Watcher and Kuudra bars are shown.")
 
-    // The Watcher's camp: his mobs as a boss bar, emptying as they die (F7/M7 15, F6/M6 14, one fewer each floor down).
+    // Watcher's camp as a boss bar, emptying as mobs die (F7/M7 15, F6/M6 14, -1 per floor down).
     private val watcherBar by HUD("Watcher Bar", "A boss bar for the Watcher's mobs left in the blood camp.", true, 389, 20, 1f) { example ->
         val total = if (example) 15 else campTotal() ?: return@HUD 0 to 0
         val left = if (example) 9 else (total - killed).coerceAtLeast(0)
@@ -79,7 +79,7 @@ object BossBar : Module(
     @JvmStatic
     fun hidesAny(): Boolean = enabled && hideOthers && !DungeonUtils.inBoss && !LocationUtils.isCurrentArea(Island.Kuudra)
 
-    // Hypixel names the Watcher's bar in the clear; every other bar there or off a boss is an ad or an event.
+    // Hypixel names Watcher's bar in clear; any other bar there or off a boss = ad/event.
     @JvmStatic
     fun hides(event: BossEvent): Boolean = !DungeonUtils.inClear || "The Watcher" !in event.name.string
 
@@ -101,14 +101,14 @@ object BossBar : Module(
         val c = cache[event]
         if (c != null && c.progress == progress && (c.text != null || now - c.at < 1000)) return c.text
         val named = known(ChatFormatting.stripFormatting(event.name.string) ?: "", progress)
-        // The bar eases for a while after every change, so the entities are looked through at most 5 times a second.
+        // bar eases for a while after each change -> entity scan at most 5×/s
         if (named == null && c != null && now - c.at < 200) return c.text
         val text = named ?: scan(progress)
         if (c == null) { if (cache.size > 8) cache.clear(); cache[event] = Cached(progress, now, text) } else { c.progress = progress; c.at = now; c.text = text }
         return text
     }
 
-    // Hypixel never sends a dungeon boss's real HP, so its known max times the bar stands in for it.
+    // Hypixel never sends dungeon bosses' real HP: known max × bar fraction stands in.
     private fun known(name: String, progress: Float): String? {
         val floor = DungeonUtils.floor ?: return null
         val mm = floor.isMM
@@ -126,7 +126,7 @@ object BossBar : Module(
 
     private fun count(progress: Float, total: Int) = "${(progress * total).roundToInt()}/$total"
 
-    // Outside the table the boss in view whose health is at the bar's fraction gives the number.
+    // Not in table: boss in view whose health matches bar fraction gives the number.
     private fun scan(progress: Float): String? {
         val level = mc.level ?: return null
         val me = mc.player ?: return null

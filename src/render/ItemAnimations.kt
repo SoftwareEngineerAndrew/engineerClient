@@ -122,7 +122,7 @@ object ItemAnimations : Module(
     private fun swingHidden(held: ItemStack?): Boolean =
         disableSwing || (disableTermSwing && held != null && holdingTerminator(held))
 
-    // Mirrors LivingEntity.getModifiedSwingDuration for the default swing.
+    // mirrors LivingEntity.getModifiedSwingDuration (default swing)
     private fun swingLength(): Int {
         val base = SwingAnimation.DEFAULT.duration()
         if (ignoreEffects) return base

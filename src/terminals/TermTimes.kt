@@ -69,6 +69,7 @@ object TermTimes {
 
     private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)") as String
 
+    // style as Hypixel sent: first piece's style, or its leading § codes
     private fun nameOf(original: Component, name: String): Component {
         val (style, text) = original.visit({ style, text -> if (text.isEmpty()) Optional.empty() else Optional.of(style to text) }, Style.EMPTY)
             .orElse(null) ?: return Component.literal("§6$name")

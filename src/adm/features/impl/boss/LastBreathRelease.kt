@@ -18,9 +18,8 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-// A full draw's arrow as Hypixel flies it: from your eye - 0.1, a hair right, at 3 x your look; it moves that tick,
-// then x0.99 and -0.05 a tick. Duplex's two follow the same path 3 and 4 ticks behind. A shot is timed for the most
-// of its arrows inside the dragon's box (vanilla's, 16 x 8) on the tick it spawns.
+// Hypixel full-draw arrow: from eye-0.1, slightly right, vel 3x look; moves same tick, then vel x0.99, y -0.05 /t.
+// Duplex's 2 extra follow same path 3t and 4t behind. Release timed for max arrows in dragon box (vanilla 16x8) on spawn tick.
 object LastBreathRelease {
     private const val SPEED = 3.0
     private const val G = 0.05
@@ -28,7 +27,7 @@ object LastBreathRelease {
     private const val MAX_TICKS = 160
     private val DUPLEX = intArrayOf(3, 4)
 
-    // null: no dragon coming or no arrow gets there.
+    // Ticks to best release; null: no dragon coming / no arrow reaches.
     private var releaseIn: Double? = null
     private var arrows = 0
     private var slack = 0
@@ -57,7 +56,7 @@ object LastBreathRelease {
         target = dragon
         val box = box(dragon)
         val eye = player.y + if (player.isCrouching) 1.27 else 1.62
-        // a release now reaches the server half a ping on, and the timer here is half a ping behind it
+        // release reaches server +ping/2; local timer is ping/2 behind server
         val need = dragon.timeToSpawn - ServerUtils.averagePing / 50.0
         val before = releaseIn
         fly(player.x, eye, player.z, player.yRot, player.xRot, box.minY)
@@ -72,7 +71,7 @@ object LastBreathRelease {
         if (!bunch) return
         val c = dragon.spawnPos
         aimYaw = Math.toDegrees(atan2(-(c.x - player.x), c.z - player.z)).toFloat()
-        // the aim that, released now, gets the most arrows in; of those the one nearest the middle of its window
+        // aim maximizing arrows if released now; tie -> nearest window middle
         val r = Math.round(need).toInt()
         var most = 0; var off = Double.MAX_VALUE
         var pitch = -89f

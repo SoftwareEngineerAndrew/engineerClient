@@ -39,7 +39,7 @@ object ClassColors : Module(
         DungeonClass.EMPTY -> empty
     }
 
-    // For chat text that goes through hexText.
+    // §x hex form, for chat via hexText
     fun hexCode(clazz: DungeonClass): String {
         val c = color(clazz)
         val rgb = (c.red shl 16) or (c.green shl 8) or c.blue

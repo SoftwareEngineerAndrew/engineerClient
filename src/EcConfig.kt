@@ -5,14 +5,15 @@ import net.minecraft.client.Minecraft
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+// EC settings outside ADM module config: own P3 start role, class stash.
 object EcConfig {
 
     data class Data(
-        // Kept so the class is known outside a dungeon.
+        // DungeonClass name from tab; lets class be known outside dungeon.
         var lastKnownClass: String? = null,
-        // Each client knows only its own role; the team's binding is built from what each announces in party chat.
+        // Section-1 role id. Own only; team binding assembled on every client from party-chat announcements.
         var myStartingRole: String? = null,
-        // Legacy whole-team map, kept only to migrate the own-role entry.
+        // Legacy whole-team map; only to migrate own entry.
         var roleBindings: MutableMap<String, String>? = null,
         var hudGrid: Boolean = true,
     )
@@ -38,7 +39,7 @@ object EcConfig {
         return true
     }
 
-    // Fabric can start the mod before the account is known; with no name yet the old map is kept and this runs again on join.
+    // Fabric may init before account known; no name -> old map kept, reruns on join.
     fun migrateRoleBindings() {
         val old = data.roleBindings ?: return
         val me = Minecraft.getInstance().user?.name ?: return

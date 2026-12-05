@@ -8,7 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Hooks the setters, not the packets, so titles set by mods are caught too.
+// Dungeon Recorder (HudCapture): title/subtitle/action bar. Setters not packets -> also catches mod-set ones (Odin, ours).
+// read only; catch-all never breaks HUD; require=0 so changed target can't block startup
 @Mixin(Hud.class)
 public class GuiTitleTapMixin {
 

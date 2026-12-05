@@ -36,7 +36,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** Superboom TNT goes off in the middle of a block, at 50 to 62 sixty-thirds; nothing else that explodes does both. */
+// Superboom TNT explodes at block centre, pitch 50-62/63; no other explosion does both
 internal fun superboom(x: Double, y: Double, z: Double, volume: Float, pitch: Float): Boolean {
     fun middle(v: Double) = v - floor(v) == 0.5
     return volume == 1f && pitch * 63f in 49.9f..62.1f && middle(x) && middle(y) && middle(z)
@@ -100,7 +100,7 @@ object Sounds : Module(
         fun test(p: ClientboundSoundPacket): Boolean
     }
 
-    // first may drop before the boss rules, after always runs; spam is a pitch range muted at volume 0.5 in the boss.
+    // first may drop before boss rules; after always runs; spam = pitch range muted at vol 0.5 in boss
     private class Route {
         var first: Drop? = null
         var after: Drop? = null
@@ -115,7 +115,7 @@ object Sounds : Module(
 
         of(SoundEvents.NOTE_BLOCK_HARP.value()).first = Drop { muteBlessing && jingleNote(it) }
         of(SoundEvents.GENERIC_EXPLODE.value()).first = Drop {
-            // Hyperion's Implosion is the only explosion played at volume 1, pitch 1.
+            // Hyperion Implosion: only explosion at vol 1, pitch 1
             muteExplosions && !(keepHype && it.volume == 1f && it.pitch == 1f) && !(keepBoom && superboom(it.x, it.y, it.z, it.volume, it.pitch))
         }
         for (e in MOB_DEATHS) of(e).first = Drop { customDeath(it) }
@@ -164,8 +164,8 @@ object Sounds : Module(
         return true
     }
 
-    // The jingle: harp at volume 1 from one spot, 50, 56, 63, 69 and 75 sixty-thirds about 5 ticks apart. Other harps
-    // (Ice Fill's notes, players' own items) differ in volume, pitch or spot.
+    // jingle: harp vol 1, one spot, pitches 50,56,63,69,75 /63 ~5t apart; other harps (Ice Fill, player items) differ in
+    // vol/pitch/spot
     private val jingleSteps = floatArrayOf(50f, 56f, 63f, 69f, 75f)
     private const val JINGLES = 4
     private val jingleX = DoubleArray(JINGLES)
@@ -174,7 +174,7 @@ object Sounds : Module(
     private val jingleNext = IntArray(JINGLES)
     private val jingleAt = LongArray(JINGLES)
 
-    // The staff's firework bursts as it spawns; any other flies first. Two ticks for packets that come apart.
+    // staff firework bursts on spawn; others fly first. 2t window for split pkts
     @JvmStatic
     fun mutesFirework(age: Int) = enabled && muteBonzoStaff && age <= 2
 
@@ -274,14 +274,14 @@ object Sounds : Module(
     @JvmStatic
     fun monoActive(): Boolean = enabled && monoAudio
 
-    // Straight ahead at the sound's real distance: it keeps its falloff but loses its direction.
+    // straight ahead at real distance: keeps falloff, loses direction
     @JvmStatic
     fun centre(source: Int, pos: Vec3, relative: Boolean) {
         val distance = if (relative) pos.length() else pos.distanceTo(mc.soundManager.listenerTransform.position())
         AL10.alSource3f(source, AL10.AL_POSITION, 0f, 0f, -distance.toFloat())
     }
 
-    // Tickable sounds ask for their volume every tick, so each id's string is built once.
+    // tickable sounds query volume per tick -> id string built once
     private val idStrings = ConcurrentHashMap<Identifier, String>()
 
     @JvmStatic
@@ -293,13 +293,14 @@ object Sounds : Module(
             idStrings[key] = it
         }
         val multiplier = volumes[id] ?: return gain
-        // Balance Sounds is for what the server sends: alerts the client plays itself keep their volume.
+        // Balance Sounds = server sounds only; client alerts keep volume
         if (balanced[id] == multiplier && sound !in serverSounds) return gain
         return if (multiplier != 1f) gain * multiplier else gain
     }
 
     @JvmField var fromServer = false
 
+    // client sound replacing server's: Balance Sounds treats as server
     inline fun asServer(play: () -> Unit) {
         fromServer = true
         try { play() } finally { fromServer = false }
@@ -318,7 +319,7 @@ object Sounds : Module(
             EngineerClient.msg("§7Balancing sounds...")
             SoundBalance.run { result ->
                 if (!balance) return@run
-                // Sounds you set yourself keep your volume.
+                // user-set sounds keep user volume
                 for ((id, v) in result) if (id !in volumes) { volumes[id] = v; balanced[id] = v }
                 ModuleManager.saveConfigurations()
                 EngineerClient.msg("§aBalanced ${balanced.size} sounds. §7Raise Master Volume if it's all quieter now.")

@@ -43,7 +43,7 @@ object Camera : Module(
     private const val POSE_ID = 6
 
     init {
-        // The one turned on last stays on.
+        // last-enabled one stays on
         SubscribeWhile.watch {
             if (instantSneak && fastSneak) { if (wasFast) fastSneak = false else instantSneak = false }
             wasFast = fastSneak
@@ -69,6 +69,7 @@ object Camera : Module(
     private var shownFactor = 1.0
     private var scrollMul = 1.0
 
+    // true = wheel step consumed by zoom; hotbar doesn't scroll
     @JvmStatic fun onZoomScroll(amount: Double): Boolean {
         if (!zooming || !scrollZoom || amount == 0.0) return false
         val step = if (amount > 0) 1.25 else 0.8
@@ -77,7 +78,7 @@ object Camera : Module(
     }
     private var lastFrame = 0L
 
-    // Eases toward the target with a 60 ms time constant, once per frame.
+    // eases to target, 60 ms time const, once/frame
     @JvmStatic fun zoomFov(fov: Float): Float {
         val target = if (zooming) zoomFactor * scrollMul else 1.0
         val now = System.nanoTime()

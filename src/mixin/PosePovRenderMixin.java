@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// While the feeds fill the screen the world under the leap menu can't be seen, so it isn't drawn at all.
+// Pose POV feeds drawn after world, before GUI showing them (PosePov.renderQueued). Feeds fill screen -> world under leap menu invisible -> skipped entirely
 @Mixin(GameRenderer.class)
 public class PosePovRenderMixin {
     @Inject(method = "renderLevel()V", at = @At("HEAD"), cancellable = true)

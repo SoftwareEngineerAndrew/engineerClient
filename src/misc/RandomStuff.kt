@@ -57,19 +57,18 @@ object RandomStuff : Module(
             ServerAddress.parseString(HYPIXEL_ADDRESS),
             ServerData("Hypixel", HYPIXEL_ADDRESS, ServerData.Type.OTHER),
             false,
-            // null, not an empty TransferState: any non-null value tells the server this is a transfer,
-            // which it rejects with "you cannot transfer to this server".
+            // must be null, not empty TransferState: ConnectScreen$1.run() null-checks it for transferConnection flag; any non-null -> server rejects "you cannot transfer to this server"
             null,
         )
     }
 
     private const val HYPIXEL_ADDRESS = "hypixel.net"
-    // A retry sent while the transfer is under way gets "Please don't spam the command!", so they're far apart.
+    // retry during transfer gets "Please don't spam the command!" -> spaced 3s apart
     private const val RETRY_TICKS = 60
     private const val TRANSFER_TICKS = 60   // a server switch mid-way means the transfer is happening
     private const val MAX_ATTEMPTS = 5
 
-    // Smooth sampling only in ADM's menu, and only where a font pixel doesn't land on whole screen pixels.
+    // smooth text sampling (ClickGuiTextMixin): only in ADM menu, only where font px isn't whole screen px
     fun inClickGui(): Boolean = mc.gui.screen() === com.engineerclient.gui.AdmClickGui
 
     fun smoothsGuiText(scale: Float): Boolean {
@@ -77,7 +76,7 @@ object RandomStuff : Module(
         return kotlin.math.abs(px - kotlin.math.round(px)) > 0.01f
     }
 
-    // Skyblock only: every sign edit screen there is a search box, never a sign you're writing four lines on.
+    // read by SignEnterMixin. Skyblock only = safety: every sign screen there is a search box (Bazaar, AH...), never a 4-line sign. Arrow keys still move lines
     fun signEnterFinishes(key: Int): Boolean =
         enabled && signEnterConfirms && LocationUtils.isInSkyblock &&
             (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER)
@@ -89,19 +88,18 @@ object RandomStuff : Module(
             hadScreen = open
         }
         on<MessageEvent.Chat> {
-            // Rate limited: a party filling and emptying would otherwise get you muted for spam.
+            // rate limited (BLESS_COOLDOWN_MS): party churn would get you muted for spam
             if (blessOnLeave && partyLeaveRegex.matches(message) && System.currentTimeMillis() - lastBless >= BLESS_COOLDOWN_MS) {
                 lastBless = System.currentTimeMillis(); PartyChat.say("bless")
             }
         }
 
-        // Hypixel moves you to Skyblock through the configuration phase, which fires JOIN again on the same
-        // connection: that's the transfer, not a new connection.
+        // Auto Join Skyblock: new Hypixel connection starts countdown. Hypixel moves you to SB via config phase (resource pack then) -> JOIN fires again on same connection = transfer, not new connection
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
             val ip = client.currentServer?.ip?.lowercase().orEmpty()
             val wasPending = pendingSkyblockJoin
             val countdown = ticksUntilSkyblock
-            // A countdown cut short by a disconnect must not carry on into the next world.
+            // any new connection drops pending countdown: must not carry into next world
             pendingSkyblockJoin = false
             ticksUntilSkyblock = -1
             if (!enabled || !autoJoinSkyblock || !ip.contains("hypixel")) return@register
@@ -117,7 +115,7 @@ object RandomStuff : Module(
             pendingSkyblockJoin = true
             attempts = 0
             ticksUntilSkyblock = (skyblockDelay * 20).toInt()
-            // Sent as a packet: Fabric's client commands aren't set up this early and would swallow it.
+            // immediate, as packet: Fabric client commands not set up this early, would swallow it
             if (ticksUntilSkyblock == 0) {
                 attempts = 1
                 handler.send(net.minecraft.network.protocol.game.ServerboundChatCommandPacket("skyblock"))
@@ -125,14 +123,13 @@ object RandomStuff : Module(
             }
         }
 
-        // Lobby to Skyblock is the same dimension, so no LevelEvent.Load comes, only the respawn packet.
+        // post-/skyblock server switch = transfer; lobby->SB same dimension so no LevelEvent.Load, only respawn packet
         onReceive<net.minecraft.network.protocol.game.ClientboundRespawnPacket> {
             if (!enabled || !autoJoinSkyblock || !pendingSkyblockJoin || attempts == 0) return@onReceive
             ticksUntilSkyblock = TRANSFER_TICKS
         }
 
-        // The lobby can ignore a command sent before it's ready, so /skyblock is retried every 3 s. Raw client ticks
-        // because ADM's TickEvent.End needs a world, and they also run with the module off to end the countdown.
+        // lobby may ignore early cmd -> /skyblock after skyblockDelay, then every 3s until ADM sees SB scoreboard. Raw client ticks: ADM TickEvent.End needs a world; also run w/ module off -> turning off ends countdown
         ClientTickEvents.END_CLIENT_TICK.register { client ->
             if (!pendingSkyblockJoin || ticksUntilSkyblock < 0) return@register
             if (!enabled || !autoJoinSkyblock || LocationUtils.isInSkyblock || attempts >= MAX_ATTEMPTS) { pendingSkyblockJoin = false; ticksUntilSkyblock = -1; return@register }

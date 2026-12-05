@@ -27,7 +27,8 @@ import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
 import com.mojang.blaze3d.platform.InputConstants
 
-// Every piece checks [inSim] or [SimServer.isSim], true only in the one singleplayer "p3sim" world.
+// ADS (ex P3 Sim): F7 boss in own singleplayer world "p3sim" (code/files/world keep p3sim name so saved data stays). Real arena at
+// Hypixel coords; fight on integrated server (SimServer, Fight). Every piece gates on [inSim] (client) / [SimServer.isSim] (server).
 object P3Sim : Module(
     name = "ADS",
     category = Category.custom("Engineer Client", 860, 10),
@@ -49,7 +50,7 @@ object P3Sim : Module(
     enum class TerminalOption { RANDOM, ORDER, PANES, RUBIX, STARTS_WITH, SELECT, MELODY }
     enum class MaskOption { SPIRIT, BONZO }
 
-    // Kept as objects (not delegates) so the sim's own menu can change them.
+    // objects not delegates: sim menu changes them
     val classS = +SelectorSetting("Your Class", ClassOption.ARCHER, desc = "Your dungeon class (ADM's party list and leap menu). The four bots are the other classes. What you do in P3 is the menu's Plan tab.")
     val speedS = +NumberSetting("Speed", 500, 100..750, 10, desc = "Your Skyblock speed without Black Cat. Black Cat adds 100 (and 100 to the speed cap), so 450 is 550 with it out, as in recorded P3 starts (1.55 blocks a tick sprinting); Phoenix out has no Black Cat bonus.")
     val botsS = +BooleanSetting("Party Bots", true, desc = "The rest of the party's terminals, levers, devices and gates are always done at the plan's times; on, four bots show it (a late one is put on its job). Off: nobody's shown, the plan still runs.")
@@ -90,7 +91,7 @@ object P3Sim : Module(
         val lines = if (example) listOf("§6Practice S2 §f6.45", "§7Lights §a2.10", "§7T3 §a4.85", "§7EE3 §e...")
         else {
             val mode = Practice.mode
-            // Nothing during the start timer.
+            // hidden during start timer
             if (!inSim || mode == null || Practice.ticks < 0 || Practice.tasks.isEmpty()) return@HUD 0 to 0
             val next = Practice.tasks.firstOrNull { it.at < 0 }
             listOf("§6Practice $mode ${if (Practice.endTicks >= 0) "§a" else "§f"}${Practice.secs(Practice.ticks)}") +
@@ -119,14 +120,14 @@ object P3Sim : Module(
     }.withStateHash { EngineerHudCache.tickWhile(inSim && Practice.active && Practice.ticks < 0) }
 
     init {
-        // ADM starts a toggleable HUD hidden; a saved config still decides.
+        // ADM starts toggleable HUDs hidden; saved config still wins
         practiceHud.enabled = true; practiceTimeHud.enabled = true; practiceStartHud.enabled = true
     }
 
     val autoStart: Boolean get() = autoStartS.value
     val showTimes: Boolean get() = mine("showTimes", { showTimesS.value }) { it.asBoolean }
 
-    // On the sim's server, while a joiner acts, theirs as their game sent it; else this game's.
+    // personal setting: sim server + joiner acting (Sim.asPlayer) -> joiner's sent value; else this game's
     private inline fun <T> mine(key: String, own: () -> T, read: (com.google.gson.JsonElement) -> T): T =
         Players.joiner()?.vals?.get(key)?.let { runCatching { read(it) }.getOrNull() } ?: own()
 
@@ -135,7 +136,7 @@ object P3Sim : Module(
     val speed: Int get() = mine("speed", { speedS.value.toInt() }) { it.asDouble.toInt() }
     val bots: Boolean get() = botsS.value
     val deathTicks: Int get() = deathTicksS.index
-    // A joiner's real round trip to the host already counts towards theirs.
+    // simulated ping; joiner's real RTT to host subtracted
     val ping: Int get() {
         val v = mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() }
         val j = Sim.acting?.takeIf { Players.joiner() != null } ?: return v
@@ -146,7 +147,7 @@ object P3Sim : Module(
     val p3Only: Boolean get() = p3OnlyS.value
     val termsOnly: Boolean get() = (termsOnlyS as BooleanSetting?)?.value == true
 
-    // At most one on.
+    // Stop After Terms / Goldor: mutually exclusive
     fun toggleStopAfter(terms: Boolean) {
         val (it, other) = if (terms) (termsOnlyS as BooleanSetting?) to p3OnlyS else p3OnlyS to (termsOnlyS as BooleanSetting?)
         it ?: return
@@ -154,6 +155,7 @@ object P3Sim : Module(
         if (it.value) other?.value = false
     }
     val shortbowCooldown: Int get() = mine("shortbow", { shortbowCooldownS.value.toInt() }) { it.asDouble.toInt() }
+    // TERROR_* in 4 armour slots; Hydra Strike scales on it
     val terrorPieces: Int get() = Sim.player?.let { p ->
         listOf(net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
             net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET)
@@ -162,7 +164,7 @@ object P3Sim : Module(
     val hydraStart: Int get() = mine("hydra", { hydraStartS.value.toInt() }) { it.asDouble.toInt() }
     val lava: Boolean get() = lavaS.value
     val noMelodies: Boolean get() = noMelodiesS.value
-    // Null-safe: a hotswapped field starts null.
+    // null-safe: hotswapped field starts null. luck -1..1
     val ssLuck: Double get() = ((ssLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
     val termLuck: Double get() = ((termLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
     val mageAll: Boolean get() = mine("mageAll", { (mageAllS as BooleanSetting?)?.value == true }) { it.asBoolean }
@@ -174,6 +176,7 @@ object P3Sim : Module(
     val hidePlayers: Boolean get() = com.engineerclient.render.Visibility.hidesSimPlayers()
     fun toggleHidePlayers() = com.engineerclient.render.Visibility.toggleHidePlayers()
 
+    // Visibility Hide Players rule applied to bots (Mannequins). client thread
     @JvmStatic
     fun hideBot(e: net.minecraft.world.entity.Entity): Boolean {
         if (!hidePlayers || !inSim || e !is net.minecraft.world.entity.decoration.Mannequin) return false
@@ -181,7 +184,7 @@ object P3Sim : Module(
     }
     val breakerRefill: Int get() = breakerRefillS.value.toInt()
     val breakerRegen: Double get() = breakerRegenS.value.toDouble()
-    // Null-safe: a hotswapped game has new settings null until it is relaunched.
+    // null-safe: hotswap leaves new settings null until relaunch
     val breakerInfinite: Boolean get() = mine("infinite", { (breakerInfiniteS as BooleanSetting?)?.value == true }) { it.asBoolean }
     val breakerPerma: Boolean get() = (breakerPermaS as BooleanSetting?)?.value == true
     fun toggleBreakerInfinite() { (breakerInfiniteS as BooleanSetting?)?.let { it.value = !it.value } }
@@ -195,13 +198,13 @@ object P3Sim : Module(
 
     private fun setMine(key: String, v: com.google.gson.JsonElement, own: () -> Unit) {
         val p = Sim.acting?.takeIf { !Sim.isHost(it) }
-        // The server changed it itself (a loadout, /stats, the Pet Rod): not a menu change to act on again.
+        // host: server changed it itself (loadout, /stats, Pet Rod) -> not a menu change to re-act on
         if (p == null) { own(); Sim.player?.let { PartyServer.notePersonal(it) }; return }
         Players.profile(p).vals[key] = v
         SimNet.send(p, "set", com.google.gson.JsonObject().also { it.add(key, v) }.toString())
         PartyServer.notePersonal(p)
     }
-    // Null-safe: a hotswapped game has the setting null until it is relaunched (off till then).
+    // null-safe: null until relaunch after hotswap (off till then)
     val realMoves: Boolean get() = (realMovesS as BooleanSetting?)?.value != false
     fun toggleRealMoves() { (realMovesS as BooleanSetting?)?.let { it.value = !it.value } }
     val terrorAtTerms: Boolean get() = mine("terror", { (terrorAtTermsS as BooleanSetting?)?.value == true }) { it.asBoolean }
@@ -228,7 +231,7 @@ object P3Sim : Module(
         SimServer.register()
         P3Plan.load()
         Practice.load()
-        // /stats runs only on the sim's own server, so Hypixel's /stats is never touched.
+        // /stats, /loadouts: server commands on sim server only -> Hypixel's untouched
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
             dispatcher.register(net.minecraft.commands.Commands.literal("stats")
                 .requires { it.server === SimServer.server }
@@ -249,15 +252,15 @@ object P3Sim : Module(
             }
             dispatcher.register(ClientCommands.literal("pos").executes { pos(); 1 })
         }
-        // ADM queues chunks that load before it thinks it's in a dungeon and never flushes them here,
-        // so area and floor are set at join, before the first chunk packet.
+        // ADM scans a room once on centre-chunk load and queues chunks loaded before it thinks it's in a dungeon, never flushing
+        // (sim posts no location change) -> set area+floor at join, before first chunk packet
         EngineerClient.safely("ads join hook") {
             net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ ->
                 if (inSim) EngineerClient.safely("ads join area") { setArea(Island.Dungeon); DungeonListener.floor = Floor.F7 }
             }
         }
         ClientTickEvents.START_CLIENT_TICK.register {
-            // Each on its own: ADM drift breaking the bridge must not stop the party's hello and roster.
+            // separate safely: ADM drift breaking bridge must not stop party hello/roster
             EngineerClient.safely("p3sim bridge") { bridge() }
             EngineerClient.safely("p3sim client items") { SimItems.clientTick() }
             EngineerClient.safely("p3sim party client") { PartyClient.tick() }
@@ -278,7 +281,7 @@ object P3Sim : Module(
                 widgets.add(Button.builder(Component.literal("Join Hypixel")) { com.engineerclient.misc.RandomStuff.joinHypixel(screen) }
                     .bounds(realms.x, realms.y, realms.width, realms.height).build())
             }
-            // The menu shifts so the cursor, which opening it centres, is already on the ADS button.
+            // Esc menu: ADS button replaces Open to LAN (or under Save and Quit); menu shifted so centred cursor is on it
             if (screen is net.minecraft.client.gui.screens.PauseScreen && inSim) EngineerClient.safely("p3sim pause button") {
                 val widgets = Screens.getWidgets(screen)
                 val buttons = widgets.filterIsInstance<Button>()
@@ -321,20 +324,20 @@ object P3Sim : Module(
 
     private var bridged = false
 
-    // ADM clears this on each world load, so it's set every tick.
+    // tells ADM: F7 boss, 5-party -> ADM dungeon features work in sim. ADM clears on world load -> set every tick
     private fun bridge() {
         if (!inSim) {
             if (bridged) { bridged = false; unbridge() }
             return
         }
         bridged = true
-        // On in the sim, so its HUDs (practice) show: the module's switch does nothing else.
+        // module on in sim so practice HUDs show; switch does nothing else
         if (!enabled) toggle()
         val me = mc.player?.name?.string ?: return
         setArea(Island.Dungeon)
         DungeonListener.floor = Floor.F7
         DungeonListener.inBoss = true
-        // The server's own lists aren't this thread's to read.
+        // party as sim server sent it (players+bots, leap order); server lists not readable from this thread
         val sent = PartyClient.team.takeIf { PartyClient.me != null && it.isNotEmpty() } ?: return
         val names = sent.joinToString { "${it.name}/${it.clazz}" }
         val mine = PartyClient.me ?: return
@@ -350,7 +353,7 @@ object P3Sim : Module(
             val others = team.filter { it.name != me }
             DungeonListener.dungeonTeammates = team
             DungeonListener.dungeonTeammatesNoSelf = others
-            // ADM's leap menu quadrants in the plan's leap slot order (slot 1 = top left ... 4 = bottom right).
+            // ADM leap menu quadrants in plan leap-slot order (1 TL .. 4 BR)
             DungeonListener.leapTeammates = others
         }
     }
@@ -368,7 +371,7 @@ object P3Sim : Module(
         setArea(Island.Unknown)
     }
 
-    // Resolved once: if ADM renames them, the bridge stays off instead of failing every tick.
+    // resolved once: ADM rename -> bridge off, not failing every tick
     private val areaField = runCatching { LocationUtils::class.java.getDeclaredField("currentArea").apply { isAccessible = true } }.getOrNull()
     private val skyblockField = runCatching { LocationUtils::class.java.getDeclaredField("isInSkyblock").apply { isAccessible = true } }.getOrNull()
 
@@ -376,7 +379,7 @@ object P3Sim : Module(
         val areaField = areaField ?: return
         val skyblockField = skyblockField ?: return
         if (LocationUtils.currentArea != area) areaField.set(null, area)
-        // SinglePlayer (the clear of a full run) counts as SkyBlock too: it is the dungeon as far as ADM's gates go.
+        // SinglePlayer (full run's clear) counts as SkyBlock for ADM gates
         val skyblock = area == Island.Dungeon || area == Island.SinglePlayer
         if (skyblockField.getBoolean(null) != skyblock) skyblockField.setBoolean(null, skyblock)
     }

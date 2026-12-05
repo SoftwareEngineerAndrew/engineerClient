@@ -30,7 +30,7 @@ abstract class Setting<T>(
     }
 }
 
-// Game code reads the plain field (no snapshot lookup); only composition reads the state, so the GUI still recomposes on changes.
+// game code reads plain field (no snapshot lookup); only composition reads state -> GUI still recomposes
 class SettingState<T>(initial: T) : ReadWriteProperty<Any?, T> {
     @Volatile
     private var plain = initial
@@ -51,7 +51,6 @@ abstract class RenderableSetting<T>(name: String, description: String) : Setting
 
     val isVisible: Boolean
         get() = !hidden && visibilityDependency?.invoke() != false
-
 
     fun hide(): Setting<T> {
         hidden = true

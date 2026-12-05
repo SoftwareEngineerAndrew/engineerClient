@@ -58,8 +58,11 @@ import java.io.File
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 
-// A mob is claimed by the box it overlapped most where first seen, else the nearest box in its room within 5 blocks.
-// Boxes are saved relative to the room, so they come back in any run and rotation.
+// BR Roles: boxes grouping a room's starred mobs, made on undonecoffee.com/brroles, pulled from there (BoxSync). Saved room-relative -> any run/rotation.
+// Mob claimed by box it overlapped most where first seen, else nearest box in its room within CLAIM_REACH. Purple; only current room; hidden when all its mobs dead or map shows cleared (never deleted).
+// Roles (BrRoles): party chat "!3br 2" -> rooms rush enters via a door the site has a plan for show your boxes green numbered in kill order, your stack gold, others' hidden. Door runner ("!br d") sees none unless Door Kills.
+// Door Kills After Fairy: rooms reached after fairy use doorer plans. Fairy reached = wither door into/out of fairy falls, or walking into fairy on rush.
+// Mixin entry points: onDrop/onAttack/blocksContinueAttack/onUse/onScroll forward to wandUser.
 object BrWaypoints2 : Module(
     name = "BR Roles",
     category = Category.custom("Engineer Client", 860, 10),
@@ -75,6 +78,7 @@ object BrWaypoints2 : Module(
         fun onUse(): Boolean
     }
 
+    // /posmsg editor when installed (`/posmsg wand` sets wand): ticked + offered every wand click/scroll/drop; true = consumed
     @Volatile var wandUser: WandUser? = null
 
     private enum class Killers { DUO, TRIO, QUAD }
@@ -103,7 +107,7 @@ object BrWaypoints2 : Module(
     private var wand by StringSetting("Wand", "", 256, desc = "The wand's identity.", placeholder = "").hide()
 
     class Box(val c: IntArray, val room: String?) {
-        // A box placed before ADM has worked out its room waits to be written.
+        // written to file; box placed before ADM resolves its room waits
         var saved = false
 
         val bb = AABB(c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble())
@@ -114,18 +118,18 @@ object BrWaypoints2 : Module(
     // bumped whenever boxes changes; mobs' claims are kept until it does
     private var boxesVer = 0L
 
-    // Room coordinates rotated to north, as ADM's waypoints are: x1 y1 z1 x2 y2 z2.
+    // per room name: x1 y1 z1 x2 y2 z2 in room coords rotated to north (as ADM waypoints)
     private val savedFile = lazy { read() }
     private val saved: MutableMap<String, MutableList<IntArray>> by savedFile
     private val loadedRooms = HashMap<String, String>()
 
     private class Mob(val spawn: AABB, val x: Double, val y: Double, val z: Double, val room: String?, var entity: Entity?, var tag: Entity?) {
         var dead = false
-        // The same tick as the mob's removal means it died.
+        // tag removal tick; same tick as mob removal = died
         var tagGoneAt: Int? = null
         var claim: Box? = null
         var claimVer = -1L
-        // flat on the floor, lifted a hair so it does not flicker into the block
+        // flat on floor, +0.02 to avoid z-fight
         val marker = AABB(x - 0.5, y + 0.02, z - 0.5, x + 0.5, y + 0.02, z + 0.5)
     }
 
@@ -150,7 +154,7 @@ object BrWaypoints2 : Module(
 
     private const val CLAIM_REACH = 5.0
 
-    // How far off a mob can vanish and still count as killed; see [watchDeaths].
+    // max removal distance still counted as kill; see watchDeaths
     private const val DIES_WITH_TAG = 48.0
     private const val DIES_ALONE = 32.0
 
@@ -165,16 +169,14 @@ object BrWaypoints2 : Module(
             beforeFairy = null; witherSeen = false
         }
 
-        // Chat straight off the network, before any mod can hide it: the rush starts with the
-        // dungeon, each wither door starts falling on its line, and it ends at the blood door.
+        // raw network chat, before mods can hide it: rush starts w/ dungeon, each wither door falls on its line, ends at blood door
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val text = it.chatText
             mc.execute { if (!BrRoles.onChat(text)) onChat(text) }
         }
 
-        // A door starting to fall: its blocks all turn to barrier on one tick — sometimes before its
-        // chat line, so every burst on the rush counts, not only those just after a line.
+        // door falling: all its blocks -> barrier in one tick, sometimes before its chat line -> count every burst during rush
         on<BlockUpdateEvent> {
             if (rushing && updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
         }
@@ -194,7 +196,7 @@ object BrWaypoints2 : Module(
             barriers.clear()
             if (ticks % 10 == 0) mapPath()
             trackMyDoor()
-            // Walking into fairy on the rush: it has been reached, whether its doors were seen falling or not.
+            // walked into fairy on rush = reached, doors seen or not
             if (rushing && beforeFairy == null) DungeonUtils.currentRoom?.takeIf { it.type == RoomType.FAIRY && onRush(it.name) }?.let { reachFairy() }
             if (debug && (rushing || allRooms)) DungeonUtils.currentRoom?.name?.let { if (it != lastRoom) { lastRoom = it; debugRoom(it) } }
             if (debug) traceRoom()
@@ -240,7 +242,7 @@ object BrWaypoints2 : Module(
         val out = ArrayList<Shape>()
         for ((box, colour, label, next, done) in drawn()) {
             out += if (done && recolorDone) Shape(box, fill(doneColor, opacity), doneColor, greyed.getOrPut(label) { "§7" + label.replace(CONTROL_CODES, "") })
-            // the faces faint enough to walk through, the next one of yours to kill filled in more
+            // faint faces (walk-through); your next box filled more
             else Shape(box, fill(colour, if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), colour, label)
         }
         shapes = out
@@ -268,14 +270,14 @@ object BrWaypoints2 : Module(
         val level = mc.level ?: return
         for (tag in level.entitiesForRendering()) {
             if (tag !is ArmorStand || !tag.isAlive) continue
-            // already over a mob in view: nothing new to find
+            // tag already bound to visible mob
             val bound = byTag[tag.id]
             if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) continue
             if (!starredTag[tag, tag.name]) continue
             val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: continue
             val known = byId[mob.id]
             if (known != null) {
-                // Back in view: Hypixel keeps a mob's id when it comes back into range.
+                // back in view: Hypixel keeps entity id on re-entering range
                 if (known.entity == null && !known.dead) known.entity = mob
                 if (known.tag !== tag) { known.tag = tag; known.tagGoneAt = null }
                 byTag[tag.id] = known
@@ -288,8 +290,8 @@ object BrWaypoints2 : Module(
         }
     }
 
-    // Hypixel sends no death: mob and tag are just removed on the same tick. Going out of view removes them too but further off,
-    // and a tag vanishes alone from ~16 blocks. So dead: removed within 48 blocks on the same tick as its tag, or within 32 at all.
+    // From recorded runs: Hypixel sends no death (no anim, no 0 hp, tag never 0❤); mob+tag removed same tick. Out-of-view removal is farther; tag alone vanishes from ~16 blocks.
+    // Dead = removed within 48 same tick as tag, or within 32 at all. Farther = out of view: keeps state, re-bound on return.
     private fun watchDeaths() {
         val player = mc.player ?: return
         for (mob in mobs) {
@@ -307,7 +309,7 @@ object BrWaypoints2 : Module(
         }
     }
 
-    // Hidden is only hidden: the box stays saved and comes back with its room next run.
+    // current room (+ next on rush); w/o All Rooms only rush-path rooms. None if room cleared; box hides once all claimed mobs known dead (shown before any seen). Hidden != deleted.
     private fun shown(): List<Box> {
         val rooms = shownRooms()
         if (rooms.isEmpty()) return emptyList()
@@ -325,17 +327,17 @@ object BrWaypoints2 : Module(
         .distinctBy { it.name }
         .filter { (allRooms || onRush(it.name)) && !cleared(it) }
 
-    // white or green check: every mob is dead, even ones killed out of sight, so nothing of the room draws
+    // white/green check: all mobs dead incl. unseen kills -> draw nothing
     private fun cleared(room: DungeonRoom) = room.checkmark == MapCheckmark.WHITE || room.checkmark == MapCheckmark.GREEN
 
     private var rushing = false
     private var rushRoom: String? = null
-    // So a door's far side can be told from its near.
+    // rooms rush passed: tells door's far side from near
     private val rushed = HashSet<String>()
-    /** Waiting for the start door: the first rush door, the one out of Entrance. */
+    // awaiting start door (first rush door, out of Entrance)
     private var startDoor = false
     private val barriers = mutableListOf<Pair<Int, Int>>()
-    // Fairy's own door falls at the start, so only doors after a wither door's line are the rush's.
+    // fairy's own door falls at start -> only doors after a wither door line are rush's
     private var witherSeen = false
     private var beforeFairy: Set<String>? = null
 
@@ -353,10 +355,9 @@ object BrWaypoints2 : Module(
     private fun onChat(msg: String) {
         if (!DungeonUtils.inDungeons) return
         when {
-            // The dungeon starting is the start door coming down.
+            // dungeon start = start door falling
             msg == MORT -> { rushing = true; rushRoom = null; rushed.clear(); startDoor = true; beforeFairy = null; witherSeen = false }
-            // A wither door means the start door has been and gone, whether its blocks were seen or not.
-            // Its blocks can fall a tick before the line: a door into fairy already taken is fairy reached.
+            // wither door line: start door done, seen or not. Blocks can fall 1t before line: door into fairy already taken = fairy reached.
             rushing && WITHER_DOOR.matches(msg) -> {
                 startDoor = false
                 witherSeen = true
@@ -366,21 +367,21 @@ object BrWaypoints2 : Module(
         }
     }
 
-    // Past fairy the rush walks through fairy's own open door, so it never has a wither door into it.
+    // Start door = out of Entrance; after: whichever side rush hasn't been, incl. past fairy (entered via fairy's open door, no wither door into it).
     private fun doorFalling(a: DungeonRoom?, b: DungeonRoom?, door: DoorBlocks.Door) {
         val sides = listOfNotNull(a, b)
         if (startDoor) {
-            // At the start other doors come down too (fairy's); the rush's is the one out of Entrance.
+            // at start other doors fall too (fairy's); rush's = out of Entrance
             val entrance = sides.firstOrNull { it.type == RoomType.ENTRANCE } ?: return
             rushed += entrance.name ?: return
             startDoor = false
         }
-        // A wither door into or out of fairy: the rooms from here on are past it.
+        // wither door into/out of fairy: later rooms are past fairy
         if (witherSeen && beforeFairy == null && sides.any { it.type == RoomType.FAIRY }) reachFairy()
         val next = sides.filter { it.name != null && it.name !in rushed }.minByOrNull { if (it.type == RoomType.FAIRY) 1 else 0 } ?: return
         rushRoom = next.name
         rushed += next.name!!
-        // The door sits halfway between its two tiles (tiles 32 blocks apart, the first centred at -185).
+        // door at midpoint of its two tiles (32 apart, first centred -185)
         entryDoors[next.name!!] = (-185 + 16 * (door.a.first + door.b.first)) to (-185 + 16 * (door.a.second + door.b.second))
     }
 
@@ -396,7 +397,8 @@ object BrWaypoints2 : Module(
 
     private fun onRush(name: String?) = name != null && (name in path || name in rushed)
 
-    // Rooms join as a tree and every wither door is on the way from Entrance to Blood, so the rush's rooms are those on the way to each door.
+    // Rooms form a tree; every wither door + blood door lie on Entrance->Blood path -> rush rooms = rooms on path to each such door (+ Blood), entered by Entrance-side door.
+    // Others not on it however early walked into. Doors from world (worldDoors: whole dungeon as loaded) + ADM map.
     private fun mapPath() {
         val links = HashMap<DungeonRoom, MutableList<Pair<DungeonRoom, Pair<Int, Int>>>>()
         worldDoors(links)
@@ -434,8 +436,8 @@ object BrWaypoints2 : Module(
         entrances = back.entries.mapNotNull { (r, b) -> r.name?.let { it to b.second } }.toMap()
     }
 
-    // Open at head height on both sides of the gap (air or door blocks) is a doorway, as the site's door map tests.
-    // Coal or red terracotta there is a wither or blood door.
+    // Doorway at midpoint between different-room adjacent tile centres if both rows beside gap open at head height (air or door blocks) = site door map's test.
+    // Coal = wither door, red terracotta = blood door. Unloaded chunks left to map.
     private fun worldDoors(links: HashMap<DungeonRoom, MutableList<Pair<DungeonRoom, Pair<Int, Int>>>>) {
         val level = mc.level ?: return
         val p = doorProbe
@@ -526,7 +528,7 @@ object BrWaypoints2 : Module(
     private val walkedIn = HashMap<String, Pair<Int, Int>>()
     private var myTile: Pair<Int, Int>? = null
 
-    // A jump of more than one tile (a leap, a pearl) is no door.
+    // own steps: tile -> adjacent tile of another room = through their (only) shared doorway. >1 tile jump (leap, pearl) = no door.
     private fun trackMyDoor() {
         val p = mc.player ?: return
         val t = Math.floorDiv(p.blockX + 201, 32) to Math.floorDiv(p.blockZ + 201, 32)
@@ -548,12 +550,12 @@ object BrWaypoints2 : Module(
         numberAll()
         val out = ArrayList<Drawn>()
         val live = shown()
-        // With Recolor Done Boxes, the rooms' done boxes too, marked done; else only the live ones.
+        // Recolor Done Boxes: include done boxes marked done; else live only
         val all = if (recolorDone) shownRooms().mapTo(HashSet()) { it.name }.let { names -> boxes.filter { it.room in names } } else live
         val liveSet = live.toHashSet()
         for ((room, list) in all.groupBy { it.room }) {
             val late = late(room)
-            // Dropped off the rush to clear: roles are off for you there.
+            // dropped off rush to clear: roles off for you there
             val plan = if (!BrRoles.active || BrRoles.youDropped(late)) null else planOf(room)
             if (plan == null) {
                 list.mapTo(out) { Drawn(it, PURPLE, "§d" + numbered(it), false, it !in liveSet) }
@@ -570,10 +572,11 @@ object BrWaypoints2 : Module(
         return out
     }
 
+    // plan for (door rush entered by, killer count). None if rush didn't enter; entered but no plan -> chat once, all boxes show.
     private fun planOf(name: String?): BrRoles.Plan? {
         name ?: return null
         val late = late(name)
-        // A miniboss room (one mob, marked on the site): everyone kills its box, from any door.
+        // miniboss room (1 mob, flagged on site): everyone kills it, any door
         if (BrRoles.isMini(name)) {
             val all = boxes.filter { it.room == name }.map { numbered(it) }
             val n = maxOf(1, BrRoles.planCount(late))
@@ -593,7 +596,7 @@ object BrWaypoints2 : Module(
     private fun tileRoom(t: Pair<Int, Int>): DungeonRoom? =
         if (t.first !in 0..5 || t.second !in 0..5) null else DungeonScan.tiles[t.first + t.second * 6].room
 
-    // a mob's box depends only on where it spawned and on the boxes
+    // claim depends only on spawn pos + boxes (boxesVer)
     private fun cachedClaim(mob: Mob): Box? {
         if (mob.claimVer != boxesVer) { mob.claim = claimOf(mob); mob.claimVer = boxesVer }
         return mob.claim
@@ -625,8 +628,7 @@ object BrWaypoints2 : Module(
         return if (x > 0 && y > 0 && z > 0) x * y * z else 0.0
     }
 
-    // A Fel is an enderman named "Dinnerbone" ~3 blocks under its tag, invisible but its head until it wakes;
-    // ADM skips invisible mobs, so an enderman counts whether seen or not.
+    // = ADM Highlight rule except Fels: enderman "Dinnerbone" (upside down) ~3 blocks under tag, invisible but head until awake; ADM skips invisible -> endermen count regardless.
     private fun isMob(e: Entity): Boolean = when (e) {
         is ArmorStand -> false
         is WitherBoss -> false
@@ -641,26 +643,26 @@ object BrWaypoints2 : Module(
     @JvmStatic
     fun onAttack(): Boolean = wandUser?.onMove(+1) == true
 
-    // Swallowed while a face is selected, so the block behind is not mined.
+    // held left click swallowed while face selected (no mining behind)
     @JvmStatic
     fun blocksContinueAttack(): Boolean = wandUser?.blocksContinueAttack() == true
 
     @JvmStatic
     fun onUse(): Boolean = wandUser?.onUse() == true
 
-    // True keeps the hotbar from switching off the wand.
+    // up = push out, down = pull in; true blocks hotbar switch
     @JvmStatic
     fun onScroll(y: Double): Boolean = y != 0.0 && wandUser?.onMove(if (y > 0) +1 else -1) == true
 
-    // Tiles are 32 blocks apart, the first centred at -185.
+    // tiles 32 apart, first centred -185
     private fun roomAt(x: Double, z: Double): DungeonRoom? {
         val tx = Math.floorDiv(Math.floor(x).toInt() + 200, 32)
         val tz = Math.floorDiv(Math.floor(z).toInt() + 200, 32)
         return if (tx !in 0..5 || tz !in 0..5) null else DungeonScan.tiles[tx + tz * 6].room
     }
 
-    // Until the whole room is in, ADM reads a big room as a 1x1 and guesses its rotation from that: Pipes, Pit, Waterfall,
-    // Hallway and Quartz Knight can read NORTH and turn WEST up to ~180 ticks later.
+    // usable only w/ rotation + clay + all tiles found: until whole room in, ADM reads big room as 1x1 and guesses rotation
+    // (Pipes, Pit, Waterfall, Hallway, Quartz Knight can read NORTH then WEST up to ~180t later) -> boxes would rotate wrong.
     private fun placed(name: String): DungeonRoom? = DungeonScan.rooms.firstOrNull { r ->
         r.name == name && r.rotation != null && r.clayPos != null &&
             r.tiles.size == (r.data?.shape?.tileAmount ?: r.tiles.size)
@@ -679,10 +681,10 @@ object BrWaypoints2 : Module(
     private val placedNow = HashMap<String, DungeonRoom>()
     private val roomNames = LinkedHashSet<String>()
 
-    // ADM can change its mind about a room, so boxes are placed again when it does.
+    // place saved boxes once ADM resolves room; re-place if ADM changes its mind; boxes placed before resolve kept + saved then
     private var roomsSig = 0L
 
-    // everything loadRooms reads of DungeonScan's rooms
+    // all loadRooms reads from DungeonScan rooms
     private fun roomsKey(): Long {
         var h = 1L + DungeonScan.rooms.size
         for (r in DungeonScan.rooms) {
@@ -729,7 +731,7 @@ object BrWaypoints2 : Module(
     private fun save(name: String?): Boolean {
         if (name == null) return false
         val room = placed(name) ?: return false
-        // Not yet put back by this room's current placement: [loadRooms] saves it once it has.
+        // not yet re-placed under current placement: loadRooms saves it later
         if (loadedRooms[name] != transform(room)) return false
         val mine = boxes.filter { it.room == name }
         val list = mine.mapIndexed { i, box ->
@@ -746,7 +748,7 @@ object BrWaypoints2 : Module(
     private val file get() = File(mc.gameDirectory, "config/engineerclient/brwaypoints2.json")
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
-    // 1, 2, 3... with no gaps: deleting one moves the ones after it down.
+    // 1-based creation order within room, no gaps (delete shifts later ones)
     private fun number(box: Box) = boxes.filter { it.room == box.room }.indexOf(box) + 1
 
     private val numbers = IdentityHashMap<Box, Int>()
@@ -771,7 +773,7 @@ object BrWaypoints2 : Module(
         rooms(JsonParser.parseString(file.readText())).mapValues { it.value.orEmpty().filterNotNull().toMutableList() }.toMutableMap()
     }.onFailure { if (file.exists()) EngineerClient.logger.info("[ec] brboxes: file unreadable: $it") }.getOrNull() ?: mutableMapOf()
 
-    // By hand: Gson can't make an int[] inside a generic List (26.3's Gson calls it an abstract class).
+    // manual parse: Gson reflective can't build int[] in generic List (26.3 Gson: "abstract class")
     private fun rooms(json: JsonElement?): Map<String, List<IntArray?>?> {
         val obj = json?.takeIf { it.isJsonObject }?.asJsonObject ?: return emptyMap()
         return obj.entrySet().associate { (name, list) ->
@@ -799,7 +801,7 @@ object BrWaypoints2 : Module(
     private var pulledAt = 0L
     private const val PULL_EVERY = 5 * 60_000L
 
-    // Boxes are only edited on the site; this file keeps them for when it can't be reached.
+    // site is source of truth; local file = offline fallback. Pulled on dungeon entry, <= 1 per PULL_EVERY, off game thread.
     private fun pull() {
         val now = System.currentTimeMillis()
         if (pulledAt != 0L && now - pulledAt < PULL_EVERY) return
@@ -819,7 +821,7 @@ object BrWaypoints2 : Module(
     private fun adopt(at: Long, rooms: MutableMap<String, MutableList<IntArray>>?) {
         val log = EngineerClient.logger
         if (at != 0L && at <= siteVersion) return log.info("[ec] brboxes: already have $at")
-        savedFile.value // load this file's boxes before its age is compared with the site's
+        savedFile.value // load local boxes before comparing age w/ site's
         if (at == 0L) return log.info("[ec] brboxes: the site's copy has no date")
         rooms ?: return
         log.info("[ec] brboxes: took the site's ${rooms.size} rooms, ${rooms.values.sumOf { it.size }} boxes")
@@ -827,14 +829,14 @@ object BrWaypoints2 : Module(
         saved.clear(); saved.putAll(rooms)
         val f = file
         io.execute { runCatching { f.parentFile.mkdirs(); f.writeText(gson.toJson(rooms)); f.setLastModified(at) } }
-        // Put the boxes back from the new copy; ones placed here and not saved yet stay.
+        // re-place from new copy; unsaved local ones stay
         boxes.removeAll { it.saved }
         boxesVer++
         loadedRooms.clear()
         roomsSig = 0L
     }
 
-    // Bounded so a bad copy can't put huge boxes in the world or fill memory.
+    // sanity filter: <= SITE_MAX_SIZE across, sane room names, <= SITE_MAX_BOXES total
     private fun siteBoxes(rooms: Map<String, List<IntArray?>?>): MutableMap<String, MutableList<IntArray>> {
         val out = HashMap<String, MutableList<IntArray>>()
         var n = 0
@@ -850,6 +852,7 @@ object BrWaypoints2 : Module(
     private const val SITE_MAX_SIZE = 64
     private const val SITE_MAX_BOXES = 5000
 
+    // wand identity: SkyBlock uuid > SkyBlock id > vanilla item + name
     private fun identity(stack: ItemStack): String = when {
         stack.isEmpty -> ""
         stack.itemUUID.isNotEmpty() -> "uuid:" + stack.itemUUID

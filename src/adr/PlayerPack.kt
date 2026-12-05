@@ -6,11 +6,16 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import java.util.TreeMap
 
-// Thins other players' rows the way MobPlan does mobs: a row is dropped when the viewer's slide still lands near every tick.
-// The recording player's rows are kept far finer, and their look comes from the camera frames where those exist.
+// Thins "p" rows like MobPlan (UploadPacker; viewer's unfoldPlayers restores). Viewer lerps row->row up to MobPlan.LERP_GAP t apart (further: holds);
+// keep row where lerp strays from true pos any tick, incl. standing still (row added where they stood until).
+// Players: PLAYER_STEP grid, 5° ang step, tol PLAYER_TOL/PLAYER_ANG°, rest tol PLAYER_STEP (else ~1/3 of stops slid on, up to 0.35).
+// NPCs (Hypixel's are players, uuid v2) coarser, yaw = walk dir (MobPlan.walkYaw). Row where held item/crouch (fields after pitch) changes always kept.
+// Self: SELF far finer ("sthin" in meta; rest 0.02 else view drifted after stop); where cam frame in [t-CAM_BEFORE, t+CAM_AFTER]
+// yaw/pitch = prev row's, viewer takes look from frames ("selfcam").
 internal class PlayerPlan private constructor(private val rows: TreeMap<Int, JsonArray>) {
     private val kindRe = Regex("""^\{"k":"(\w+)","t":(\d+)""")
 
+    // emits plan's "p" lines in place of recording's, injected ahead of each line
     fun put(line: String, out: (String) -> Unit) {
         val head = kindRe.find(line)
         val t = head?.groupValues?.get(2)?.toInt()
@@ -60,7 +65,7 @@ internal class PlayerPlan private constructor(private val rows: TreeMap<Int, Jso
                 }
             }
             stretches += open.values
-            // Where the camera frames have the look, repeat the row before's (no change to send).
+            // cam frames have look: repeat prev row's yaw/pitch (no change sent)
             var look: Pair<com.google.gson.JsonElement, com.google.gson.JsonElement>? = null
             for ((t, d) in selfRows) for (e in d) {
                 val r = e.asJsonArray
@@ -97,7 +102,7 @@ internal class PlayerPlan private constructor(private val rows: TreeMap<Int, Jso
                 pts += Pt(t, v, r, i == 0 || e != extra)
                 extra = e
             }
-            // Standing still: a slide past this spot could carry them up to tol away, so a stopped player kept sliding.
+            // standing still: last-move->next-move lerp passes up to tol off; without this a stopped player kept sliding
             fun same(p: Pt, q: Pt) = p.v[0] == q.v[0] && p.v[1] == q.v[1] && p.v[2] == q.v[2]
             for ((i, p) in pts.withIndex()) p.rest = (i > 0 && same(p, pts[i - 1])) || (i + 1 < pts.size && same(p, pts[i + 1]))
             fun fits(a: Int, c: Int): Boolean {
@@ -109,7 +114,7 @@ internal class PlayerPlan private constructor(private val rows: TreeMap<Int, Jso
                     val f = if (span > MobPlan.LERP_GAP) 0.0 else (pj.t - pa.t) / span
                     val tol = if (pj.rest) k.restTol else k.tol
                     for (i in 0..2) if (Math.abs(pa.v[i] + (pc.v[i] - pa.v[i]) * f - pj.v[i]) > tol) return false
-                    // NPCs face the way they walk between rows, as the viewer's walkyaw has them.
+                    // NPCs face walk dir between rows (viewer "walkyaw")
                     val walk = if (k === NPC && span <= MobPlan.LERP_GAP) walkDir(pa.v, pc.v, span) else null
                     val yaw = if (walk != null) MobPlan.walkYaw(pa.v[3], walk, pc.v[3], (pj.t - pa.t).toDouble(), span) else pa.v[3] + MobPlan.turn(pc.v[3] - pa.v[3]) * f
                     if (Math.abs(MobPlan.turn(yaw - pj.v[3])) > k.ang) return false

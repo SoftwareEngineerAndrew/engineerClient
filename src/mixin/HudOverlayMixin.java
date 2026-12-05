@@ -23,7 +23,7 @@ public class HudOverlayMixin {
         return Visibility.drawsVignette();
     }
 
-    // Vanilla asks for the 0.3 (lines) background first, then the 0.4 (title) one.
+    // vanilla requests 0.3 (lines) bg first, then 0.4 (title)
     @ModifyExpressionValue(method = "displayScoreboardSidebar", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getBackgroundColor(F)I", ordinal = 0))
     private int ec$sidebarBody(int color) {
         return Visibility.sidebarBack(color, false);

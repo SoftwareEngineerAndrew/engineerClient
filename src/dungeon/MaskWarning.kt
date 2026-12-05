@@ -25,7 +25,7 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/** Maxor and Storm take damage with their shield down, Goldor once the core opens, Necron with his shield always up. */
+// Damageable: Maxor/Storm shield down; Goldor once core open; Necron always (shield up).
 internal fun takesDamage(phase: M7Phases, shield: Boolean, coreOpen: Boolean) = when (phase) {
     M7Phases.P1, M7Phases.P2 -> !shield
     M7Phases.P3 -> coreOpen
@@ -35,12 +35,14 @@ internal fun takesDamage(phase: M7Phases, shield: Boolean, coreOpen: Boolean) = 
 
 private val ABILITY_HIT = Regex("^Your (.+) hit \\d+ enem(?:y|ies) for ([\\d,.]+) damage\\.$")
 
+// Damage line for your own hit: not your Witherborn's, not a zero hit.
 internal fun abilityHit(line: String): Boolean {
     if (!line.startsWith("Your ")) return false
     val (ability, damage) = ABILITY_HIT.matchEntire(line)?.destructured ?: return false
     return ability != "Witherborn" && damage.any { it in '1'..'9' }
 }
 
+// look from eye passes within spread blocks per block of distance of box.
 internal fun aimedAt(eye: Vec3, look: Vec3, box: AABB, range: Double, spread: Double): Boolean {
     val wide = box.inflate(eye.distanceTo(box.center) * spread)
     return wide.contains(eye) || wide.clip(eye, eye.add(look.scale(range))).isPresent
@@ -48,6 +50,7 @@ internal fun aimedAt(eye: Vec3, look: Vec3, box: AABB, range: Double, spread: Do
 
 private const val BEAM_RANGE = 40.0
 
+// Beam length before a wall.
 internal fun beamReach(p: LocalPlayer): Double {
     val eye = p.eyePosition
     val end = eye.add(p.lookAngle.scale(BEAM_RANGE))
@@ -67,9 +70,9 @@ object MaskWarning : Module(
     private val sound = SoundOption(this, "block.note_block.pling", 0.5f)
 
     private const val ARROW_RANGE = 100.0
-    /** An arrow lands after you may have turned, and a Terminator's fly apart. */
+    // Arrow lands after you may have turned; Terminator arrows spread.
     private const val ARROW_SPREAD = 0.2
-    /** Past an Implosion's reach: a boss is wide and moves. */
+    // Beyond Implosion reach: boss wide + moving.
     private const val ABILITY_REACH = 12.0
 
     private var warnedAt = 0L
@@ -80,7 +83,7 @@ object MaskWarning : Module(
             hit { it.id == id }
         }
 
-        // A Mage's left click is a beam when nothing is in reach to hit.
+        // Mage left click w/ sword = beam when nothing in reach.
         onSend<ServerboundPunchPacket> {
             val p = mc.player ?: return@onSend
             if (DungeonUtils.currentDungeonPlayer.clazz != DungeonClass.MAGE || !p.mainHandItem.`is`(ItemTags.SWORDS)) return@onSend

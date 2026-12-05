@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Priority 1 so the scroll is seen before the wand scroll or anything else cancels it.
+// Priority 1: see scroll before EC wand scroll or anything cancels it. Observe-only, require=0.
 @Mixin(value = MouseHandler.class, priority = 1)
 public class MouseTapMixin {
 
@@ -29,7 +29,7 @@ public class MouseTapMixin {
         }
     }
 
-    // 26.3 (SDL) also passes the relative motion; the absolute position is still what is recorded.
+    // 26.3 (SDL) also passes relative motion; absolute pos recorded.
     @Inject(method = "onMove(JDDDD)V", at = @At("HEAD"), require = 0, expect = 0)
     private void dc$recMove(long window, double x, double y, double xRel, double yRel, CallbackInfo ci) {
         try {

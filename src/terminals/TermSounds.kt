@@ -25,7 +25,7 @@ object TermSounds {
     private val replacing get() = replacesClicks && TerminalUtils.currentTerm != null
 
     fun install() {
-        // Melody: the alert repeats for as long as the lined up pane can be clicked.
+        // melody alert repeats while lined-up pane clickable
         var melodyTicks = 0
         listen({ Terminals.soundsOn || Terminals.melodyAlert || Terminals.mutesClicks || Terminals.researchRisingPitch || Terminals.researchClickGauge }, { melodyTicks = 0; totalClicks = 0 }) {
             on<TickEvent.End> {
@@ -41,7 +41,7 @@ object TermSounds {
                     com.engineerclient.render.Vignette.draw(graphics, c.rgba, (c.alphaFloat * 255).toInt())
                 }
             }
-            // Every init and resize gives the screen fresh events, so this registers again each time.
+            // every init/resize gives screen fresh events -> re-register each time
             ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
                 if (screen is AbstractContainerScreen<*>) ScreenEvents.afterExtract(screen).register(glow)
             }
@@ -77,7 +77,7 @@ object TermSounds {
 
             onReceive<ClientboundSoundPacket> {
                 if (!silencesClicks || TerminalUtils.currentTerm == null) return@onReceive
-                // Hypixel's own click sound (the orb), and its completion pling.
+                // Hypixel's click (orb) + completion pling; replaced incl. simulator's
                 if (sound.value() == SoundEvents.EXPERIENCE_ORB_PICKUP ||
                     replacesClicks && sound.value() == SoundEvents.NOTE_BLOCK_PLING.value() && volume == 8f && pitch == 4.047619f) it.cancel()
             }

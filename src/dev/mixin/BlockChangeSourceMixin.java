@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Changes applied between HEAD and RETURN of these methods are the server's (an update, or an ack of
-// predicted blocks); anything else is the client's own. require = 0: a moved target only loses the label.
+// Recorder `blk` source label. All client block changes hit LevelChunk.setBlockState (Odin BlockUpdateEvent -> `blk`); those inside HEAD..RETURN here = server ("server" update, "ack" of predicted blocks), else client's own. require=0: moved target only loses label.
 @Mixin(ClientLevel.class)
 public class BlockChangeSourceMixin {
 
@@ -24,7 +23,6 @@ public class BlockChangeSourceMixin {
         try {
             WorldCapture.sourceEnter("server");
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 

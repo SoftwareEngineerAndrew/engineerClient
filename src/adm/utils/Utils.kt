@@ -93,7 +93,7 @@ fun String.capitalizeWords(): String = split(" ").joinToString(" ") { word ->
 fun Number.toFixed(decimals: Int = 2): String =
     "%.${decimals}f".format(Locale.US, this)
 
-/** Remembers the last few texts [format] made, for HUD text drawn every frame from values that change per tick. Render thread only. */
+// ring cache of last few format() results; HUD text redrawn every frame from per-tick values. Render thread only.
 class FormatCache(size: Int = 4, private val format: (Double) -> String) {
     private val keys = LongArray(size)
     private val texts = arrayOfNulls<String>(size)

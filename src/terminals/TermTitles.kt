@@ -18,7 +18,7 @@ object TermTitles {
     private val colorCode = Regex("&([0-9A-FK-ORa-fk-or])")
     private val ssPosition = Vec3(108.0, 119.0, 94.0)
 
-    // Hypixel sends the progress with a blank title or subtitle beside it, which would wipe ours.
+    // Hypixel sends progress w/ blank title/subtitle alongside -> would wipe ours
     private var replacedAt = 0L
 
     @JvmStatic

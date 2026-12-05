@@ -1,8 +1,8 @@
 package com.engineerclient.mappred
 
-// From 4494 complete F7/M7 maps on ADR (Sep-Oct 2026); other floors' rooms are among them with the same secrets.
+// From 4494 complete F7/M7 maps on ADR (Sep-Oct 2026); other floors' rooms included w/ same secrets.
 object MapStats {
-    /** Name pools: the big normal shapes in [Shape] order, then normal 1x1s and the special types. */
+    // Pools: big normal shapes in Shape order, then normal 1x1s, then special types.
     const val POOL_1X1 = 5
     const val POOL_PUZZLE = 6
     const val POOL_TRAP = 7
@@ -13,8 +13,8 @@ object MapStats {
     const val POOL_ENTRANCE = 12
     const val POOLS = 13
 
-    // A name comes up at most once a map, and about equally often within a pool.
-    // 4494 complete F7/M7 maps: name, pool, secrets, times seen
+    // Name <=1/map; ~uniform within pool (except yellow Default 2x, New Trap 2x Old Trap).
+    // row: name, pool, secrets, maps seen
     val NAMES = listOf(
         RoomName("Bridges", 0, 6, 509),
         RoomName("Gold", 0, 1, 504),
@@ -158,7 +158,8 @@ object MapStats {
         RoomName("Entrance", 12, 0, 4494),
     )
 
-    // A pool whose counts differ by no more than sampling noise uses its mean, so 912 maps to 903 doesn't pick one.
+    // Pool w/ spread within noise (chi-square < dof + 3 sd) -> pool mean (912 vs 903 not a pick); real-difference pools
+    // (1x1s, puzzles, trap, yellow) keep counts.
     fun rate(n: RoomName): Double = rates[n.name] ?: n.seen.toDouble()
 
     private val rates: Map<String, Double> by lazy {
@@ -174,7 +175,7 @@ object MapStats {
         out
     }
 
-    // A pool [skip] empties keeps its average over every name.
+    // Per-pool avg secrets excl. skip (names on map / never on floor), weighted by rate; pool emptied by skip keeps all-name avg.
     fun meanSecrets(skip: Set<String> = emptySet()): DoubleArray = DoubleArray(POOLS) { p ->
         val left = NAMES.filter { it.pool == p && it.name !in skip }.ifEmpty { NAMES.filter { it.pool == p } }
         val seen = left.sumOf { it.seen.toDouble() }

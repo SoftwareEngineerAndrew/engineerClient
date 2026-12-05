@@ -42,14 +42,14 @@ object F7Boss {
     @Volatile var coreOpen = false; private set
     @Volatile var ended = false; private set
 
-    // A tick early: his crush checks count from there.
+    // 1t early: crush checks count from there
     val stormStart: Int? get() = stormAt?.takeIf { goldorAt == null }?.minus(1)
 
     private val steps = HashMap<StormCrush.Pillar, Int>()
 
     fun lastStep(pillar: StormCrush.Pillar): Int? = steps[pillar]
 
-    // The floor is y 115; below 110 is the drop to Necron, which a wipe can put people in.
+    // core floor y115; <110 = drop to Necron (wipe can put players there)
     fun inCore(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
 
     private fun reset() {
@@ -79,7 +79,7 @@ object F7Boss {
         }
     }
 
-    // By identity: the wire tap and the packet event can both deliver one.
+    // identity dedupe: wire tap + packet event can both deliver same pkt
     private val taken = arrayOfNulls<ClientboundSystemChatPacket>(32)
     private var takenAt = 0
 
@@ -101,7 +101,7 @@ object F7Boss {
 
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, P3Progress.Task?>>()
 
-    // 26.x handles chat packets in their own queue, which can run before the one take() posts to.
+    // 26.x: chat pkts on own queue, may run before take()'s posted task
     fun drain() {
         while (true) {
             val (text, task) = pending.poll() ?: return
@@ -109,8 +109,8 @@ object F7Boss {
         }
     }
 
-    // Ahead of other mods' channelRead0 hooks, where chat cleaners drop the task and gate lines; queued before the
-    // packet's own handling, so chat handlers already see the new state.
+    // before other mods' channelRead0 hooks (chat cleaners drop task/gate lines); queued before pkt handling -> chat
+    // handlers see new state
     @JvmStatic
     fun tap(packet: Packet<*>) {
         EngineerClient.safely("f7 boss tap") {
@@ -125,7 +125,7 @@ object F7Boss {
     fun init() {
         on<LevelEvent.Load> { reset(); P3Progress.reset() }
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { take(this) }
-        // Stepping down moves its layers through moving pistons; going back up doesn't.
+        // stepping down moves layers via moving pistons; going up doesn't
         on<BlockUpdateEvent> {
             if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
             val pillar = StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ } ?: return@on

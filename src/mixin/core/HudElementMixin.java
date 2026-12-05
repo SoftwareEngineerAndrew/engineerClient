@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Wrapping each HUD's draw function as it is made reaches ADM's own modules' elements without touching those modules.
+// ADM HUDs made by Module.HUD from draw fn (Compose HUD layer calls to draw+size). Swapped for CoreHuds wrapper at creation -> Hide Health/Mana Above % + Engineer Splits look reach ADM modules' elements untouched
 @Mixin(value = Module.class, remap = false)
 public class HudElementMixin {
 

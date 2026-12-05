@@ -16,8 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-// Every visible chat line passes through here. Cancelling only drops it from the screen: chat
-// parsers have already seen it upstream and the log still records it.
+// chat hider hook: every visible line (player/server/client system) funnels here. cancel = screen only; parsers saw it upstream, log keeps it
 @Mixin(ChatComponent.class)
 public class ChatComponentMixin {
     @Shadow @Final private List<GuiMessage> allMessages;
@@ -32,7 +31,7 @@ public class ChatComponentMixin {
         try {
             if (ChatHider.INSTANCE.hides(contents, allMessages, trimmedMessages)) ci.cancel();
         } catch (Throwable t) {
-            // A broken rule must never eat the chat.
+            // broken rule must never eat chat
         }
     }
 }

@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-// Mounted, the partial-tick view angles trail the vehicle by a frame; the current angles don't.
+// mounted: partial-tick view angles trail vehicle by 1 frame; current angles don't
 @Mixin(net.minecraft.client.Camera.class)
 public class CameraRideMixin {
     @Shadow private Entity entity;

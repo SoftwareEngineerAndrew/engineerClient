@@ -94,7 +94,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        // 26.3 only sends typed characters while text input is on.
+        // MC 26.3 sends typed chars only while text input on
         (focus as? TextField)?.let { mc.textInputManager().startTextInput(it) }
         val mx = mouseX / scale.toDouble()
         val my = mouseY / scale.toDouble()
@@ -143,7 +143,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        // A keybind waiting for its key takes any mouse button, wherever it's pressed.
+        // keybind awaiting key takes any mouse button anywhere
         (focus as? KeybindView)?.let { if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) { it.bindMouse(event.button()); return true } }
         val x = event.x() / scale
         val y = event.y() / scale
@@ -202,7 +202,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
             return true
         }
         if (hoveredView?.key(event, true) == true) {
-            // The same press still sends a character event, which must not reach the search box.
+            // same press also sends char event; must not reach search box
             swallowChar = true
             return true
         }

@@ -7,19 +7,19 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import java.io.File
 
-// No game classes here: ModTakeover reads it before the game loads.
+// Other mods' settings -> EC equivalents. No game classes: ModTakeover reads before game load.
 object ImportTables {
-    // [PENDING] is there until they're imported.
+    // ModTakeover's copies of other mods' configs (under config); PENDING exists until imported.
     const val IMPORTED = "engineerclient/imported"
     const val PENDING = "pending"
 
-    /** "Module" turns the module on; "Module>Setting" also turns that switch or HUD on. */
+    // "Module" enables module; "Module>Setting" also enables that switch/HUD.
     internal class Odin(val to: String, val renames: Map<String, String> = emptyMap())
 
-    // [loose] skips it where the module has no such setting.
+    // loose: skip if module lacks the setting.
     internal class Step(val to: String, val value: JsonElement? = null, val loose: Boolean = false)
 
-    // The ones that were off in Odin stay off.
+    // EC module = several Odin modules as switches; ones off in Odin stay off.
     private val PARTS = mapOf("LD WD Pet Keybinds" to listOf("Wardrobe Keybinds", "Loadout Keybinds", "Pet Keybinds"))
 
     internal fun plan(dir: File): List<Step> {

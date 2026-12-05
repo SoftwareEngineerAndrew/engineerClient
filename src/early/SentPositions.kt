@@ -1,5 +1,6 @@
 package com.engineerclient.early
 
+// ring of last sent positions w/ send time (ns) = where server has you
 class SentPositions(private val size: Int = 40) {
     private val ns = LongArray(size)
     private val xs = DoubleArray(size)
@@ -14,6 +15,7 @@ class SentPositions(private val size: Int = 40) {
 
     fun clear() { count = 0 }
 
+    // send time of oldest kept pos w/ feet within r of block corner; null = none
     fun firstWithin(bx: Int, by: Int, bz: Int, r: Int): Long? {
         for (k in minOf(count, size) downTo 1) {
             val i = (count - k) % size
@@ -23,6 +25,7 @@ class SentPositions(private val size: Int = 40) {
         return null
     }
 
+    // newest pos sent at/before `at` -> out; false = none
     fun at(at: Long, out: DoubleArray): Boolean {
         for (k in 1..minOf(count, size)) {
             val i = (count - k) % size

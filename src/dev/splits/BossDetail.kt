@@ -5,9 +5,10 @@ import com.engineerclient.dungeon.F7Boss.MAXOR_START
 import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import com.engineerclient.terminals.P3Progress
 
-// "1/2 Energy Crystals are now active!" says 1/2 for both, so the placed crystal appearing is what counts.
-// Since the Oct 2026 boss update "Necron, forgive me." ends Goldor's death 50-54 ticks after his death line.
-// Hits on Goldor and Necron arrive with no attacker, so they're timed but uncredited.
+// Watcher/Portal/boss split detail beyond named steps, filed under split it occurs in.
+// Maxor crystals: 2 spawn upper platforms (y238) at start, "X picked up an Energy Crystal!", reappear placed on lower (y224). Chat "1/2 Energy Crystals are now active!" says 1/2 for both -> placed crystal appearing counts; nearest player placed it.
+// Goldor dies on "[BOSS] Goldor: ...."; "Necron, forgive me." 50-54t later (since Oct 2026 boss update) ends death anim. Simon Says presses = buttons going powered; nearest player pressed.
+// Impossible: who hit Goldor/Necron (hits have no attacker), Storm crushers (silent block moves). Hit times recorded uncredited.
 class BossDetail(private val detail: SplitDetail) {
 
     private val pickedAt = HashMap<String, Stamp>()
@@ -75,7 +76,7 @@ class BossDetail(private val detail: SplitDetail) {
     fun onMobSpawn(at: Stamp, name: String, distance: Double) =
         detail.add(SplitTracker.BLOOD, at, "§fspawn $name", note = "seen " + blocks(distance) + " away - ones out of view are missed")
 
-    // Hypixel sends no death, only the mob leaving, and it also leaves by walking out of view.
+    // Hypixel sends no death, only mob leaving; also leaves by walking out of view -> far gone != dead
     fun onMobGone(at: Stamp, name: String, lifeMs: Long, distance: Double) =
         detail.add(SplitTracker.BLOOD, at, "§fkilled $name §7(" + SplitFormat.seconds(lifeMs) + ")",
             note = "gone " + blocks(distance) + " away" + if (distance > 32) " - maybe out of view, not killed" else "")
@@ -99,7 +100,7 @@ class BossDetail(private val detail: SplitDetail) {
 
         private val CRYSTAL_PICKUP = Regex("""^(\w+) picked up an Energy Crystal!$""")
         private val CRYSTALS_ACTIVE = Regex("""^\d+/\d+ Energy Crystals are now active!$""")
-        // "Slowing me down..." is one of his random taunts, not this.
+        // Storm breaking pin. "Slowing me down..." is a random taunt, not this
         private val STORM_FREE = setOf("⚠ Storm is enraged! ⚠")
     }
 }

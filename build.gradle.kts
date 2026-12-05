@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.zip.ZipFile
 
-// Fabric Loom is only on Fabric's maven, so it is loaded here rather than through a settings file.
+// Loom only on Fabric's maven -> loaded here, not via settings file.
 buildscript {
     repositories { maven("https://maven.fabricmc.net/"); mavenCentral(); gradlePluginPortal() }
     dependencies { classpath("net.fabricmc:fabric-loom:1.16-SNAPSHOT") }
@@ -15,7 +15,7 @@ plugins {
 apply(plugin = "net.fabricmc.fabric-loom")
 
 group = "com.engineerclient"
-// The release workflow sets EC_VERSION (2026.10.8+abc1234); local builds (ec-build) use GITHUB_REF_NAME.
+// EC_VERSION from release workflow (2026.10.8+abc1234); local builds (ec-build) use GITHUB_REF_NAME.
 version = providers.environmentVariable("EC_VERSION").orElse(providers.environmentVariable("GITHUB_REF_NAME").map { it.removePrefix("v") }).getOrElse("dev")
 
 base {
@@ -28,7 +28,7 @@ sourceSets.main {
     resources.setSrcDirs(listOf("src/resources"))
 }
 
-// Headless tests, run only by CI (release.yml), never in a local build.
+// Headless tests (wire formats other players' games read, config migration, update check); CI only (release.yml), never local build.
 sourceSets.test {
     java.setSrcDirs(listOf("test"))
     kotlin.setSrcDirs(listOf("test"))
@@ -53,15 +53,16 @@ dependencies {
     implementation("net.fabricmc:fabric-language-kotlin:1.14.1+kotlin.2.4.20")
     implementation("net.fabricmc.fabric-api:fabric-api:0.162.0+26.3")
 
-    // xz (LZMA2) for ADR recordings: about half the size of gzip.
+    // xz (LZMA2) for ADR recordings: ~half gzip size; shipped in jar.
     implementation("org.tukaani:xz:1.10")
     "include"("org.tukaani:xz:1.10")
 
+    // Hypixel Mod API (MIT): Fabric mod shipped in jar, nests net.hypixel:mod-api itself.
     implementation("net.hypixel:mod-api:1.0.2")
     implementation("maven.modrinth:hypixel-mod-api:1.0.2+build.1+mc26.1")
     "include"("maven.modrinth:hypixel-mod-api:1.0.2+build.1+mc26.1")
 
-    // Odin's code lives in src/odin (BSD 3-Clause); these are its own dependencies.
+    // Odin code in src/odin (BSD 3-Clause); its own deps.
     implementation("com.github.stivais:Commodore:1.0.1")
     "include"("com.github.stivais:Commodore:1.0.1")
     bundled("androidx.compose.runtime:runtime-desktop:1.10.0") {
@@ -86,10 +87,10 @@ extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI>("loom") {
     accessWidenerPath.set(file("src/resources/adm.accesswidener"))
 }
 
-// The same jar without the Devgineer Client, for players who don't develop the mod.
+// Same jar minus Devgineer Client (com.devgineerclient): player download.
 val noDevModJson = layout.buildDirectory.file("nodev/fabric.mod.json")
 val noDevMeta by tasks.registering {
-    // From the built jar: Loom only adds the nested jars ("jars") to its fabric.mod.json there.
+    // From built jar: Loom adds nested "jars" to fabric.mod.json only there.
     val full = tasks.named<Jar>("jar")
     dependsOn(full)
     val src = full.flatMap { it.archiveFile }
@@ -120,8 +121,7 @@ tasks.named("assemble") { dependsOn(noDevJar) }
 
 tasks {
     processResources {
-        // The version is expanded into fabric.mod.json: without it as an input, a version bump alone
-        // leaves the processed resources "up to date" and the jar keeps the old version.
+        // Version expanded into fabric.mod.json; without it as input a version bump alone leaves resources up-to-date -> stale version.
         val v = version.toString()
         inputs.property("version", v)
         filesMatching("fabric.mod.json") {
@@ -137,7 +137,7 @@ tasks {
         }
     }
 
-    // `build` never runs (or compiles) the tests: CI asks for `gradle test` on its own.
+    // `build` never runs/compiles tests; CI runs `gradle test` separately.
     named("build") { setDependsOn(listOf("assemble", "validateAccessWidener")) }
 
     test {

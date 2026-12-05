@@ -8,13 +8,15 @@ import com.engineerclient.terminals.TerminalTypes
 import net.fabricmc.loader.api.FabricLoader
 import java.nio.file.Files
 
-// A player's own median once they have MIN_RUNS of it; otherwise everyone's, scaled by how much faster or slower
-// they are on that terminal type when known.
+// config/engineerclient/party-skill.json (tools/partyskill/build.py over ADR runs): per term type open->done ("t"),
+// first click ("f"), click gap ("c"); SS first start->done + press gap ("press"). arrays = [median ms, count].
+// own median if >= MIN_RUNS, else everyone's scaled by player speed on that type when known. reread on file change
 object PartySkill {
     private const val MIN_RUNS = 3
     private val file by lazy { FabricLoader.getInstance().configDir.resolve("engineerclient").resolve("party-skill.json") }
     @Volatile private var table: JsonObject? = null
     private var readAt = -1L
+    // file mtime checked at most every CHECK_MS
     private var checkedAt = 0L
     private const val CHECK_MS = 5000L
 

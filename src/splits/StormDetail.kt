@@ -11,8 +11,11 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
-// Server ticks from the phase start (his wither appears a tick before "Pathetic Maxor"), as Tick Timers counts them.
-// Giga Lightning was 519-521 into the phase in 662 F7 and 371 M7 recordings.
+// Storm sub-split moments beyond SubSplitTracker steps; server ticks from phase start (wither appears 1t before "Pathetic Maxor, just like expected."), as Tick Timers counts. MC-free; fed by Sub Splits module.
+// - Giga Lightning: 33t after "I'd be happy to show you what that's like!" (519-521 into phase in 662 F7 + 371 M7 recordings; 520 if line missed); ENERGY/THUNDER line 29t after.
+// - Leaving spot after it; reaching Yellow after breaking free. Each pad read = pillar step down (layers via moving pistons).
+// - Each crush by nearest pillar + how many 20t checks after first possible: Purple first check from 109t after lightning line; Yellow from 87t after break free (84 M7).
+// - Show Crush Info: every check near a pillar, in/out of zone + margin ([StormCrush]).
 class StormDetail {
 
     class Moment(val tick: Int, val text: String)
@@ -44,6 +47,7 @@ class StormDetail {
 
     val active get() = start != null && !ended
 
+    // Lightning line until death.
     val checking get() = active && lightning != null && !dead
 
     fun phase(tick: Int): Int? = start?.let { tick - it }
@@ -144,7 +148,7 @@ class StormDetail {
     companion object {
         const val HAPPY = "[BOSS] Storm: I'd be happy to show you what that's like!"
 
-        // 33 ticks after "I'd be happy to show you...".
+        // Phase tick; 33t after "I'd be happy to show you...".
         const val LIGHTNING_STRIKE = 520
         const val STRIKE_AFTER_HAPPY = 33
         // Purple's zone counts from the first check this long after his lightning line.
@@ -152,7 +156,7 @@ class StormDetail {
         // Yellow's from the first check this long after he breaks free (84 on M7).
         const val YELLOW_AFTER_ENRAGE = 87
         const val YELLOW_AFTER_ENRAGE_M7 = 84
-        /** Ticks a crush line can trail its check by. */
+        // Ticks a crush line can trail its check by.
         const val CHECK_SLACK = 5
         const val STEP_SPAN = 18
 

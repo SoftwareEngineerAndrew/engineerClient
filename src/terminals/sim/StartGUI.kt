@@ -69,7 +69,7 @@ class StartGUI private constructor() : TermSimGUI("Terminal Simulator", 27) {
         private const val RANDOM_SLOT = 13
         private const val CONFIRM_TICKS = 60
 
-        // Slot to terminal; the random button sits in the middle of them.
+        // slot -> terminal; random button in the middle
         private val menuSlots = intArrayOf(10, 11, 12, 14, 15, 16)
         private val menuTypes = arrayOf(TerminalTypes.PANES, TerminalTypes.RUBIX, TerminalTypes.NUMBERS, TerminalTypes.STARTS_WITH, TerminalTypes.SELECT, TerminalTypes.MELODY)
         private val menuIcons: Array<Item> = Items.DYE.let { arrayOf(it.lime(), it.red(), it.cyan(), it.pink(), it.brown(), it.purple()) }

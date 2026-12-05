@@ -8,9 +8,10 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-// The last 20 runs are kept. Server thread only.
+// Record runs -> config/engineerclient/p3sim-runs/, 1 JSON line/server tick: player (pos, look, window, held), section,
+// remaining, bots (pos, heading, held, jobs), early-enter state; events = sim chat + bot debug lines. keeps last 20. server thread only
 object Recorder {
-    // Turning it back on starts the count again.
+    // max consecutive runs, then auto-off (announced); re-enable resets count
     private const val IN_A_ROW = 50
     private var inRow = 0
     private var out: BufferedWriter? = null

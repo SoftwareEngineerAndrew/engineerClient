@@ -51,7 +51,7 @@ object PositionalMessages : Module(
         mc.schedule { mc.gui.setScreen(PosMsgScreen(previous)) }
     }.withDependency { customOn }
 
-    /** A spot within [distance] of x y z, or with x2 y2 z2 the box between the corners. Delay in ms. */
+    // Sphere radius distance at xyz, or box xyz..x2y2z2 if set. delay ms.
     class PosMsg(
         var x: Double, var y: Double, var z: Double,
         var x2: Double? = null, var y2: Double? = null, var z2: Double? = null,
@@ -122,7 +122,7 @@ object PositionalMessages : Module(
         }
     }.withStateHash { if (locationAlerts && alertTicksLeft > 0) EngineerHudCache.mix(1L, System.identityHashCode(alert)) else 0L }
 
-    // Bit 0 of [phases] is "Storm or terminals", bit n is terminal section n.
+    // phases bit0 = Storm or terminals, bit n = section n.
     private class Place(val call: String, val box: AABB, val phases: Int, vararg val names: String) {
         var heard = true
         var said = true
@@ -166,7 +166,7 @@ object PositionalMessages : Module(
         for (p in PLACES) { p.heard = value; p.said = value }
     }
 
-    // The most specific name wins, so "high ee2" is High EE2 and not EE2.
+    // Most specific name wins ("high ee2" -> High EE2, not EE2).
     private fun placeIn(text: String): Place? {
         var best: Place? = null
         var bestLength = 0

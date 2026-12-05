@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// ADM thinks the sim is F7's boss, so its times would be saved as real PBs; they still show but are never stored.
+// ADM believes P3 Sim = F7 boss -> splits/terminal times would save as PBs; shown, never stored.
 @Pseudo
 @Mixin(targets = "com.adm.utils.PersonalBest", remap = false)
 public class PersonalBestSimMixin {
@@ -31,7 +31,7 @@ public class PersonalBestSimMixin {
         if (P3Sim.getInSim()) ci.cancel();
     }
 
-    // With nothing stored every sim run would print "New PB"; capping its PB at this run's time reads "(this time)".
+    // Nothing stored -> every faster sim run prints "(New PB) Old PB was X"; PB capped at this run -> "(this time)".
     @ModifyVariable(method = "time(Ljava/lang/String;FLjava/lang/String;Ljava/lang/String;Z)V", at = @At("STORE"), ordinal = 0, remap = false)
     private float ec$noNewPb(float old, String name, float time) {
         return P3Sim.getInSim() ? Math.min(old, time) : old;

@@ -1,5 +1,6 @@
 package com.adm.events.core
 
+// Subscriber on EventBus only while want(); re-evaluated on every changed() (any module/setting toggle).
 object SubscribeWhile {
     private class Gate(val subscriber: Any, val off: (() -> Unit)?, val want: () -> Boolean, val on: (() -> Unit)? = null)
 
@@ -12,6 +13,7 @@ object SubscribeWhile {
         update(gate)
     }
 
+    // Runs now + on every changed(); for recomputing flags read per frame.
     fun watch(action: () -> Unit) {
         watchers += action
         action()

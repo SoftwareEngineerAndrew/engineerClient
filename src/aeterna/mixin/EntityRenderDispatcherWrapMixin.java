@@ -10,7 +10,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-// Skipped by AeternaMixinPlugin when Polydium is installed (its renderer cache does the same).
+// wraps EntityRenderDispatcher.getRenderer; AeternaMixinPlugin skips it when Polydium present (MixinEntityRendererCache does same)
 @Mixin(EntityRenderDispatcher.class)
 abstract class EntityRenderDispatcherWrapMixin {
    @WrapOperation(

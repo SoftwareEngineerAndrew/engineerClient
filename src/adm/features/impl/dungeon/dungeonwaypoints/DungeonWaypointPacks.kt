@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal typealias PackRooms = MutableMap<String, MutableList<DungeonWaypoint>>
 
-// Merged room lists hold the pack objects themselves; a click lives on them until the next load or clearClicks.
+// merged room lists hold pack objects themselves; click state lives on them until next load/clearClicks
 internal object WaypointStore {
     @Volatile private var packs: MutableMap<String, PackRooms> = LinkedHashMap()
     @Volatile private var merged: HashMap<String, ArrayList<DungeonWaypoint>> = HashMap()

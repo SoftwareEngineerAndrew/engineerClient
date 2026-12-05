@@ -116,7 +116,7 @@ object Arrows : Module(
         }
     }
 
-    // Recounted once per tick at most, and only after the inventory changed.
+    // recount <=1/tick, only after inventory change
     private var poisonDirty = true
 
     private fun countPoison() {
@@ -214,7 +214,7 @@ object Arrows : Module(
             if (!poisonDirty && slots.getOrNull(slotIndex)?.container is Inventory) poisonDirty = true
         }
 
-        // A warp or join sends the whole inventory at once, not slot by slot.
+        // warp/join sends full inventory at once, not per slot
         onReceive<ClientboundContainerSetContentPacket> {
             poisonDirty = true
             if (containerId() != 0 || (!quiverDisplay && lowArrows <= 0)) return@onReceive
@@ -296,6 +296,7 @@ object Arrows : Module(
 
     fun hidesOwnArrowsEnabled() = enabled && hideOwnArrows
 
+    // own arrow, in flight, within 5 blocks
     fun hidesOwnArrow(arrow: AbstractArrow, inGround: Boolean): Boolean {
         if (!enabled || !hideOwnArrows || inGround) return false
         val me = mc.player ?: return false

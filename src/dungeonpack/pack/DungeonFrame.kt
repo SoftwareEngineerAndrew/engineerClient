@@ -1,25 +1,27 @@
 package com.engineerclient.dungeonpack.pack
 
-// Hypixel's real coordinates, so ADM's scanner works unmodified.
+// Hypixel real coords (ADM scanner works unmodified). 6x6 grid from x,z=-200, pitch 32; room 31 blocks, 1-block gap column
+// between tiles = doors. +x east, +z south, y absolute. Pure. Boss arena at positive coords.
 object DungeonFrame {
     const val ORIGIN = -200
     const val PITCH = 32
-    // The 32nd column is the door gap.
+    // 32nd column = door gap.
     const val TILE_SIZE = 31
     const val TILES = 6
-    const val TILE_COUNT = TILES * TILES
+    const val TILE_COUNT = TILES * TILES // 36 units, FORMAT-runstate 6.3
 
-    const val DUNGEON_MAX = ORIGIN + PITCH * (TILES - 1) + TILE_SIZE - 1
+    const val DUNGEON_MAX = ORIGIN + PITCH * (TILES - 1) + TILE_SIZE - 1 // -10
 
+    // Doors 3w x 4h (69..72, frame top 73) x 3 deep (FORMAT-layouts 2).
     const val DOOR_Y_MIN = 69
     const val DOOR_Y_MAX = 72
 
     fun tileMin(t: Int): Int = ORIGIN + PITCH * t
 
-    // The column ADM hashes to name a room.
+    // -185 + 32t; column ADM hashes to name a room.
     fun tileCentre(t: Int): Int = tileMin(t) + 15
 
-    // null in a gap column (a door, not a room).
+    // null outside grid or in gap column (door).
     fun roomTileIndexOrNull(v: Double): Int? {
         val b = Math.floor(v).toInt()
         val t = Math.floorDiv(b - ORIGIN, PITCH)
@@ -33,7 +35,7 @@ object DungeonFrame {
         return Tile(tx, tz)
     }
 
-    // 'E' joins (tx, tz) and (tx+1, tz), 'S' joins (tx, tz) and (tx, tz+1); 60 slots.
+    // 'E' joins (tx,tz)-(tx+1,tz) at (-169+32tx, -185+32tz); 'S' joins (tx,tz)-(tx,tz+1) at (-185+32tx, -169+32tz). 60 slots (FORMAT-layouts 2).
     fun doorSpot(axis: Char, tx: Int, tz: Int): Pair<Int, Int> = when (axis) {
         'E' -> (ORIGIN + 31 + PITCH * tx) to (tileCentre(tz))
         'S' -> tileCentre(tx) to (ORIGIN + 31 + PITCH * tz)

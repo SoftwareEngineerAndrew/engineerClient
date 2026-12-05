@@ -83,8 +83,7 @@ abstract class EntityRenderDispatcherMixin implements FastRendererAccess {
          return holder.aeterna$cachedRenderer();
       }
 
-      // Check ClientAvatarEntity only on cache miss (players/mannequins are never cached on EntityType
-      // because their renderer depends on wide/slim skin model).
+      // avatars checked only on miss: never cached per EntityType since renderer depends on wide/slim skin
       if (entity instanceof net.minecraft.client.entity.ClientAvatarEntity avatar) {
          AvatarRenderer<?> cached = this.aeterna$avatarRenderer(avatar.getSkin().model());
          if (cached != null) {

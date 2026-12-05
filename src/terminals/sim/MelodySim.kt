@@ -8,7 +8,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import kotlin.random.Random
 
-/** Rows 1-3 are lanes (columns 1-5) with a button in column 7; the column to hit is marked in rows 0 and 4. */
+// Rows 1-3 = lanes (cols 1-5), button col 7; target col marked in rows 0, 4.
 class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY.windowSize) {
     private val marker = unnamed(Items.STAINED_GLASS_PANE.magenta())
     private val pointer = unnamed(Items.STAINED_GLASS_PANE.lime())

@@ -19,6 +19,7 @@ public class ScreenTweaksInventoryEffectsMixin {
         return !Visibility.INSTANCE.hideInventoryEffects();
     }
 
+    // list hidden -> inventory stays centred
     @ModifyReturnValue(method = "canSeeEffects", at = @At("RETURN"))
     private boolean ec$effectsRoom(boolean original) {
         return original && !Visibility.INSTANCE.hideInventoryEffects();

@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Priority 1 runs before other mods' channelRead0 hooks, which may cancel chat lines. Read only; never cancels.
+// first look at every inbound packet: priority 1 runs before other dungeon mods' channelRead0 hooks, which rewrite/drop system chat (terminal lines);
+// first canceller hides it from the rest. read only, never cancels. consumers: F7Boss (boss + terminal chat), P3 Terminals (window), Click Limit (plings, completion lines, server ticks)
 @Mixin(value = Connection.class, priority = 1)
 public class TerminalTapMixin {
 

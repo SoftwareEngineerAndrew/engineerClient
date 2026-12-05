@@ -157,6 +157,7 @@ public final class Aeterna {
          );
    }
 
+   // called on disconnect, world swap, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
    public static void clearAllCaches() {
       RenderStateCache.invalidateAll();
       TextLayoutCache.clear();
@@ -331,7 +332,7 @@ public final class Aeterna {
    }
 
    public static void save() {
-      // Settings are persisted by EngineerClient's Aeterna module; no separate properties file is written.
+      // persisted by EngineerClient Aeterna module; no own props file
       notifySettingsChanged();
    }
 }

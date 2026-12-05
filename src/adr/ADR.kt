@@ -56,7 +56,8 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.zip.GZIPInputStream
 
-// A session starts on every world load; RunRecorder keeps it only if the world turns out to be a dungeon.
+// Replay recorder for browser viewer (undonecoffee.com/adr); runs -> config/engineerclient/adr/runs/.
+// Session starts every world load; RunRecorder keeps it only if world is a dungeon.
 object ADR : Module(
     name = "ADR",
     category = Category.custom("Engineer Client", 860, 10),
@@ -67,13 +68,13 @@ object ADR : Module(
     private val hidePrivateChats by BooleanSetting("Hide Private Chats", true, desc = "Leaves private messages, guild, officer and co-op chat, friend requests and friends coming online out of recordings, so they are never saved (they are never uploaded either way).")
     private val hideInventory by BooleanSetting("Hide Inventory", false, desc = "Leaves every window you open out of recordings except terminals: your inventory, chests, menus and what's in them (and your clicks and mouse there) are never saved. Terminals are still recorded, so the viewer can show them.")
     private val hidePartyChat by BooleanSetting("Hide Party Chat", false, desc = "Leaves party chat out of recordings and uploads. Off, the viewer shows what your party said during the run.")
-    // The chat lines each run brings. Errors (a failed upload or save) always show.
+    // Per-run chat lines; errors (failed upload/save) always show.
     val runsLogger by BooleanSetting("Runs Logger", true, desc = "Saves every finished run; /runslog <floor> shows your stats, /runslog today reads today's from your recordings.")
     val savedMessage by BooleanSetting("Saved Message", true, desc = "Says \"saved run\" in chat, with the file's size, when a run's recording is saved.")
     private val uploadedMessage by BooleanSetting("Uploaded Message", true, desc = "Says in chat, with the link, when a run has been uploaded. A failed upload is always said.")
-    // Sent with every upload so the site can list this player's runs, unlisted ones included.
-    // Whether the site was asked once if the "Private Runs" rename reset this player's choice.
+    // Site asked once (runs/relist) whether "Private Runs" rename reset this choice.
     private var unlistedChecked by BooleanSetting("Unlisted Runs Checked", false, desc = "").hide()
+    // Secret sent with every upload; site lists this install's runs (unlisted incl.) to holder = /adr link. Made on first use.
     private var ownerToken by StringSetting("Owner Token", "", 64, desc = "Identifies your uploads for /adr's link.", placeholder = "").hide()
 
     @Synchronized
@@ -98,7 +99,7 @@ object ADR : Module(
 
     private var session: RunRecorder? = null
 
-    // By address: a dungeon copy can fake everything in game but not that. Alpha's runs aren't the live game's.
+    // By typed address (hypixel.net/.io or subdomain): copy servers can fake scoreboard/chat/bosses, not address. alpha.* excluded: test network.
     fun onHypixel(): Boolean {
         if (EngineerClient.mc.hasSingleplayerServer()) return false
         val host = EngineerClient.mc.currentServer?.ip?.trim()?.lowercase()?.substringBefore(':')?.trimEnd('.') ?: return false
@@ -115,7 +116,7 @@ object ADR : Module(
             EngineerClient.safely("adr start") {
                 session?.finish()
                 RoomKeys.reset()
-                // The ADS world and dungeon copies are not Hypixel runs.
+                // ADS world + dungeon copies != Hypixel runs.
                 session = if (onHypixel()) RunRecorder(runsDir, true, ::upload) else null
             }
         }
@@ -137,13 +138,13 @@ object ADR : Module(
             if (s.abandoned) session = null
         }
 
-        // Every frame, so POV replays show exactly what you saw.
+        // Own camera every frame -> POV replay exact.
         on<RenderExtractEvent> {
             val s = session ?: return@on
             val player = EngineerClient.mc.player ?: return@on
             val pt = EngineerClient.mc.deltaTracker.getGameTimeDeltaPartialTick(true)
             EngineerClient.safely("adr frame") { s.onFrame(pt, player.yRot, player.xRot) }
-            // The mouse over an open container, relative to its window (GUI pixels).
+            // Mouse over container, relative to window (GUI px).
             trackedScreen()?.let { screen ->
                 EngineerClient.safely("adr gui mouse") {
                     val mc = EngineerClient.mc
@@ -153,13 +154,13 @@ object ADR : Module(
             }
         }
 
-        // After ADM, so blocked clicks are known.
+        // Simon Says clicks, after ADM so blocked ones are known.
         on<BlockInteractEvent>(priority = -1) {
             val s = session ?: return@on
             if (s.isSsButton(pos)) EngineerClient.safely("adr ss click") { s.onSsClick(pos, isCancelled) }
         }
         on<BlockUpdateEvent> { EngineerClient.safely("adr block") { session?.onBlockUpdate(pos, updated) } }
-        // Server ticks fall behind 20/s when the server lags; split and tick timers use them.
+        // Server ticks (ADM, per-tick ping): lag behind 20/s when server lags; split/tick timers use them.
         on<TickEvent.Server> { EngineerClient.safely("adr server tick") { session?.onServerTick() } }
         onReceive<ClientboundPlayerPositionPacket> {
             val player = EngineerClient.mc.player
@@ -170,7 +171,7 @@ object ADR : Module(
         // Secret bats squeak quieter than any other bat.
         onReceive<ClientboundSoundPacket> {
             val sound = getSound().value()
-            // And every sound at the Simon Says device: the start button's presses don't show as a block change.
+            // All sounds at Simon Says device: start-button presses cause no block change.
             if (getX() in 105.0..116.0 && getY() in 116.0..127.0 && getZ() in 87.0..99.0) {
                 val id = sound.location().toString(); val x = getX(); val y = getY(); val z = getZ(); val v = getVolume(); val p = getPitch()
                 EngineerClient.mc.execute { EngineerClient.safely("adr ss sound") { session?.onSsSound(id, x, y, z, v, p) } }
@@ -183,12 +184,12 @@ object ADR : Module(
             val item = getItemId(); val by = getPlayerId()
             EngineerClient.mc.execute { EngineerClient.safely("adr pickup") { session?.onPickup(item, by) } }
         }
-        // Off the network, before chat cleaners hide the terminal/device/gate messages the report needs.
+        // Raw off network, before chat cleaners hide terminal/device/gate lines report needs. Overlay = action bar.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) { val c = content; EngineerClient.mc.execute { EngineerClient.safely("adr action bar") { session?.let { it.hud.actionBar(it.currentTick, c) } } }; return@onReceive }
             val text = it.chatText
             val colored = legacyText(content)
-            // The answer to a /p list ADR sent itself: read, and kept out of chat.
+            // Reply to ADR's own /p list: consumed, hidden.
             var hide = false
             EngineerClient.safely("adr party") { hide = PartyTracker.onChat(text, colored) }
             if (hide) it.cancel()
@@ -197,7 +198,7 @@ object ADR : Module(
             val n = session?.serverTickCount
             EngineerClient.mc.execute { EngineerClient.safely("adr chat") { session?.onChat(text, colored, n) } }
         }
-        // The lid's block event counts players with it open, so the viewer can open looted chests.
+        // Chest lid block event b1 = players with it open -> viewer animates looted chests.
         onReceive<ClientboundBlockEventPacket> {
             if (b0 != 1 || (block != Blocks.CHEST && block != Blocks.TRAPPED_CHEST && block != Blocks.ENDER_CHEST)) return@onReceive
             val at = pos.immutable(); val open = b1
@@ -213,14 +214,14 @@ object ADR : Module(
         }
         on<RoomEnterEvent> { EngineerClient.safely("adr room") { session?.onRoomEnter(room?.name) } }
 
-        // For exact terminal times.
+        // Container screens (terminals incl.) for exact terminal times.
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen !is AbstractContainerScreen<*> || !tracked(screen)) return@register
             EngineerClient.safely("adr gui") {
                 val s = session ?: return@safely
                 val menu = screen.menu
                 val box = screen as ContainerScreenAccessor
-                // Your own inventory's menu has no registered type.
+                // InventoryMenu has no registered type.
                 val type = if (menu is InventoryMenu) "inventory" else runCatching { BuiltInRegistries.MENU.getKey(menu.type)?.toString() }.getOrNull() ?: "unknown"
                 recordedScreen = screen
                 s.onContainerOpen(screen.title.string, type, box.adrImageWidth(), box.adrImageHeight(), menu.slots.map { intArrayOf(it.x, it.y) })
@@ -240,23 +241,26 @@ object ADR : Module(
         }
     }
 
+    // Called by GameModeRecordMixin for every sent slot click.
     fun onSlotClick(slot: Int, button: Int, type: String) = EngineerClient.safely("adr slot click") {
-        if (hideInventory && trackedScreen() == null) return@safely // (a hidden window, or none: an inventory key)
+        if (hideInventory && trackedScreen() == null) return@safely // hidden window or none (inventory key)
         session?.onSlotClick(slot, button, type)
     }
 
+    // Hide Inventory records only these.
     private val TERMINAL_TITLE = Regex("^(Click in order!|Select all the .+ items!|What starts with: '.+'\\?|Correct all the panes!|Change all to same color!|Click the button on time!)$")
 
     private fun tracked(screen: AbstractContainerScreen<*>) = !hideInventory || TERMINAL_TITLE.matches(screen.title.string)
 
-    // Only the window whose "gui" line was written gets slots, mouse and clicks, even if Hide Inventory changes.
+    // Only window whose "gui" line was written gets slots/mouse/clicks, even if Hide Inventory toggles.
     private var recordedScreen: AbstractContainerScreen<*>? = null
 
     private fun trackedScreen() = (EngineerClient.mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it === recordedScreen }
 
+    // Called by GameModeRecordMixin.
     fun onBlockUse(pos: BlockPos) = EngineerClient.safely("adr use") { session?.onBlockUse(pos) }
 
-    // Colours outside the 16 chat colours are written as §#rrggbb.
+    // Viewer format: colour (nearest of 16 legacy, else §#rrggbb) then §l§o§n§m§k, re-emitted on each style change; existing § kept.
     internal fun legacyText(message: Component): String {
         val sb = StringBuilder()
         var last = ""
@@ -291,21 +295,20 @@ object ADR : Module(
         return if (legacy != null) legacy else "§#" + String.format(java.util.Locale.ROOT, "%06x", color.value and 0xFFFFFF)
     }
 
-    // The site stores files as-is, so the summary rides in a header.
-    // Low priority: xz packing shouldn't compete with loading the next world.
     fun runUrl(id: String) = "https://$SITE/adr/$id"
 
     fun mineUrl() = "https://$SITE/adr/?mine=${token()}"
 
     fun uploadNow(file: Path, then: (String?) -> Unit) = upload(file, then)
 
+    // Site stores files as-is (never unpacks) -> summary in header. MIN_PRIORITY: xz pack = seconds of CPU, mustn't slow next world load.
     private fun upload(file: Path, then: ((String?) -> Unit)? = null) {
         Thread.ofPlatform().name("engineerclient-adr-upload").daemon(true).priority(Thread.MIN_PRIORITY).start {
             try {
-                // Party members take turns so the first one's recording is on the site when the next look for it.
+                // Party uploaders take turns so first one's run is on site for next (waitForSibling).
                 val scan = UploadPacker.scan(file, privateRuns)
                 val sibling = waitForSibling(scan.summary)
-                // Dropped connections are retried twice (10 s, 1 min); if the first did arrive, "already uploaded" counts as done.
+                // Dropped conn (Cloudflare reset, offline) retried 2x (+10s, +1min); "already uploaded" after retry = done.
                 var id: String? = null
                 for ((i, wait) in listOf(0L, 10_000L, 60_000L).withIndex()) {
                     if (wait > 0) Thread.sleep(wait)
@@ -327,7 +330,7 @@ object ADR : Module(
                 then?.let { cb -> EngineerClient.mc.execute { cb(null) } }
                 if (t !is Refused) EngineerClient.logger.error("[ec] adr upload failed", t)
                 else EngineerClient.logger.warn("[ec] adr upload refused: ${t.message}")
-                // Said once until an upload goes through again; Upload Missing Runs sends them later.
+                // Said once until an upload succeeds; Upload Missing Runs resends later.
                 if (!uploadFailSaid) {
                     uploadFailSaid = true
                     EngineerClient.msg("§cADR: upload ${if (t is Refused) "refused (${t.message})" else "failed - the site can't be reached"}. Runs are still saved here; §fUpload Missing Runs§c sends them later.")
@@ -338,7 +341,7 @@ object ADR : Module(
 
     private class Refused(message: String) : Exception(message)
 
-    // The first uploader in the party goes at once; the others wait up to STAGGER_MS for each one before them.
+    // Party member's run already on site (id) or null. First uploader (site-sorted) goes at once; others wait <=STAGGER_MS per earlier one, polling POLL_MS.
     private fun waitForSibling(summary: JsonObject): String? {
         val self = summary["self"]?.asString?.lowercase() ?: return null
         var until = 0L
@@ -346,7 +349,7 @@ object ADR : Module(
             val (id, uploaders) = askSibling(summary) ?: return null
             if (id != null) return id
             if (until == 0L) {
-                // A site that doesn't say who uploads: everyone in the party.
+                // Site didn't list uploaders: assume whole party.
                 val names = uploaders ?: summary["party"]?.asJsonArray?.mapNotNull { runCatching { it.asJsonArray[0].asString }.getOrNull() } ?: return null
                 val ahead = names.map { it.lowercase() }.distinct().count { it < self }
                 if (ahead == 0) return null
@@ -360,6 +363,7 @@ object ADR : Module(
     private const val STAGGER_MS = 20_000L
     private const val POLL_MS = 2_500L
 
+    // -> (earlier party upload id?, party uploaders? null=unknown); null if unreachable.
     private fun askSibling(summary: JsonObject): Pair<String?, List<String>?>? = runCatching {
         val res = http.send(HttpRequest.newBuilder(URI.create("$RUNS_URL/sibling")).header("Content-Type", "application/json")
             .timeout(Duration.ofSeconds(30)).POST(HttpRequest.BodyPublishers.ofString(summary.toString())).build(), HttpResponse.BodyHandlers.ofInputStream())
@@ -372,12 +376,12 @@ object ADR : Module(
     }.onFailure { EngineerClient.logger.warn("[ec] adr: sibling lookup failed", it) }.getOrNull()
 
     private fun siblingBytes(id: String): ByteArray? {
-        // Anyone's upload: size-capped, and UploadPacker trusts nothing in it.
+        // Untrusted upload: size-capped; UploadPacker trusts nothing in it.
         return runCatching {
             val got = http.send(HttpRequest.newBuilder(URI.create("$RUNS_URL/$id")).timeout(Duration.ofMinutes(2)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
             got.body().use { s ->
                 if (got.statusCode() != 200) return null
-                // (the request's timeout is only until the headers: one sent a byte a minute isn't waited out)
+                // request timeout covers headers only; slow-drip body not covered
                 val bytes = java.util.concurrent.CompletableFuture.supplyAsync({ s.readNBytes(SIBLING_MAX + 1) }, { Thread.ofVirtual().start(it) })
                     .get(2, java.util.concurrent.TimeUnit.MINUTES)
                 if (bytes.size > SIBLING_MAX) { EngineerClient.logger.warn("[ec] adr: a party member's upload is over ${SIBLING_MAX shr 20} MB, nothing left out"); return null }
@@ -391,13 +395,13 @@ object ADR : Module(
         got.body().use { s -> if (got.statusCode() != 200) null else s.readNBytes(16 shl 20) }
     }.onFailure { EngineerClient.logger.warn("[ec] adr: catalogue download failed", it) }.getOrNull()
 
-    // A real one is a few MB.
+    // Real ones ~few MB.
     private const val SIBLING_MAX = 16 shl 20
     private val RUN_ID = Regex("""[A-Za-z0-9_-]{1,64}""")
 
     private fun send(file: Path, scan: UploadPacker.Scan = UploadPacker.scan(file, privateRuns), siblingId: String? = askSibling(scan.summary)?.first): String {
         val summary = scan.summary
-        // Mobs a party member's upload already has are left out.
+        // xz; mobs already in sibling upload dropped (UploadPacker); catalogue numbers replace known entries (Catalogue).
         val cat = runCatching { Catalogue.load(catDir, ::catalogueBytes) }.onFailure { EngineerClient.logger.warn("[ec] adr: no catalogue", it) }.getOrNull()
         val (packed, left) = UploadPacker.pack(file, scan, siblingId?.let(::siblingBytes), hideParty = hidePartyChat, cat = cat)
         if (left > 0) EngineerClient.logger.info("[ec] adr: $left mobs left out, already uploaded by a party member")
@@ -409,7 +413,7 @@ object ADR : Module(
     }
 
     private fun sendPacked(file: Path, summary: JsonObject): String {
-        // The site rate-limits uploads; signed in when possible, which marks the run verified.
+        // Site checks + rate-limits/hour (more for solo). Signed in as recorder (ADRAuth) if possible -> verified.
         val auth = summary["self"]?.asString?.let(ADRAuth::headerFor)
         val req = HttpRequest.newBuilder(URI.create(RUNS_URL))
             .header("X-Run-Summary", summary.toString())
@@ -430,13 +434,13 @@ object ADR : Module(
     private const val KEEP_DAYS = 30L
     private val PART_NAME = Regex("""^recording-(.+)\.jsonl\.gz\.part$""")
 
-    // Crash-left .part files are saved as runs; runs older than KEEP_DAYS that the site has are deleted.
+    // Once/game, background: crash-left .part -> salvaged run; runs > KEEP_DAYS that site has (by recorder+start) deleted.
     private fun tidyRunsFolder() {
         Thread.ofPlatform().name("engineerclient-adr-tidy").daemon(true).priority(Thread.MIN_PRIORITY).start {
             try {
                 if (!Files.isDirectory(runsDir)) return@start
                 val now = System.currentTimeMillis()
-                // (one still being written is touched every few seconds)
+                // live .part is touched every few s
                 val parts = Files.list(runsDir).use { s -> s.filter { PART_NAME.matches(it.fileName.toString()) }.toList() }
                 for (part in parts) if (now - Files.getLastModifiedTime(part).toMillis() > 30 * 60_000L) salvage(part)
                 val old = Files.list(runsDir).use { s ->
@@ -474,7 +478,7 @@ object ADR : Module(
                     }
                 }
             } catch (_: java.io.IOException) {
-                // (where the crash cut it off)
+                // truncated where crash cut it
             }
         }
         if (!meta || lines < 2) { Files.deleteIfExists(temp); Files.deleteIfExists(part); return }
@@ -498,7 +502,7 @@ object ADR : Module(
         }
     }
 
-    // "Private Runs" became "Unlisted Runs" and the saved choice didn't carry over; the site knows who had it off.
+    // Once/install: "Private Runs" -> "Unlisted Runs" (2026-10-30, ADM 1.0.10) lost saved choice; site knows who had it off.
     private fun checkUnlisted() {
         if (unlistedChecked) return
         Thread.ofVirtual().name("adr-unlisted-check").start {
@@ -522,23 +526,23 @@ object ADR : Module(
 
     @Volatile private var uploadFailSaid = false
 
-    // Unlisted runs are only reported to their owner, so the owner token goes with the question.
-    // Auto resends recent runs: closing the game right after a run kills that run's own upload.
+    // Site has a run = same recorder+start; unlisted reported only to owner -> token sent. .part never picked. Ignores Upload Runs.
+    // auto: once/game, last AUTO_DAYS, quiet. Run's upload dies with game; 2026-10-28/29 most missing runs saved 1-3s before close.
     private fun uploadMissing(auto: Boolean = false) {
 
         if (catchingUp) return if (auto) Unit else EngineerClient.msg("§7ADR: already uploading missing runs.")
         catchingUp = true
         Thread.ofVirtual().name("adr-catch-up").start {
             try {
-                // (after the world's first seconds, and the folder tidied)
+                // after world's first seconds + folder tidy
                 if (auto) Thread.sleep(30_000L)
-                // Asks by name: the run list leaves unlisted runs off.
                 if (auto && !Files.isDirectory(runsDir)) return@start
                 val since = System.currentTimeMillis() - AUTO_DAYS * 86_400_000L
                 val local = Files.list(runsDir).use { s -> s.filter { it.fileName.toString().endsWith(".jsonl.gz") && (!auto || Files.getLastModifiedTime(it).toMillis() > since) }.sorted().toList() }
                 if (auto && local.isEmpty()) return@start
                 val keys = local.associateWith { runKey(it) }
                 val ask = JsonArray().also { arr -> keys.values.filterNotNull().forEach { arr.add(it) } }
+                // Ask by key: run list omits unlisted runs.
                 val have = http.send(HttpRequest.newBuilder(URI.create("$RUNS_URL/have")).header("Content-Type", "application/json").header("X-Run-Owner", token())
                     .timeout(Duration.ofSeconds(30)).POST(HttpRequest.BodyPublishers.ofString(ask.toString())).build(), HttpResponse.BodyHandlers.ofString())
                 if (have.statusCode() != 200) throw Refused("run check ${have.statusCode()}")
@@ -553,9 +557,9 @@ object ADR : Module(
                         done++
                         if (!auto) EngineerClient.msg("§7ADR: uploaded ${i + 1}/${missing.size} §8(${f.fileName})")
                     } catch (t: Throwable) {
-                        // Already there (the site has it from another install, or it was deleted there): done.
+                        // 409: already there (other install, or deleted there) = done.
                         if (t is Refused && t.message?.startsWith("409") == true) continue
-                        // The site takes a limited number an hour: the rest another time.
+                        // 429 hourly limit: rest later.
                         if (t is Refused && t.message?.startsWith("429") == true) {
                             if (auto) { if (done > 0) EngineerClient.msg("§7ADR: uploaded $done run${if (done == 1) "" else "s"} that didn't finish uploading last time."); return@start }
                             EngineerClient.msg("§eADR: $done uploaded - that's the hourly limit. Use Upload Missing Runs again later for the other ${missing.size - done}.")
@@ -578,6 +582,7 @@ object ADR : Module(
 
     private const val AUTO_DAYS = 3L
 
+    // "recorder|startMs" from meta line; null if unreadable.
     private fun runKey(file: Path): String? = runCatching {
         BufferedReader(InputStreamReader(GZIPInputStream(Files.newInputStream(file)), Charsets.UTF_8)).use { r ->
             val meta = JsonParser.parseString(r.readLine() ?: return null).asJsonObject

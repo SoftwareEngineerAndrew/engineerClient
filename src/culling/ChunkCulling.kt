@@ -52,6 +52,7 @@ object ChunkCulling : Module(
         CullState.vanillaDirty = true
     }
 
+    // Called by Sodium RenderSectionManager.prepareFrame (render thread); also vanilla SectionOcclusionGraph path.
     @JvmStatic
     fun frame(x: Double, y: Double, z: Double): Boolean {
         CullState.newFrame()

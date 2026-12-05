@@ -6,23 +6,22 @@ import com.engineerclient.dungeonpack.pack.secrets.SecretPack
 object RegionEdits {
     private const val AIR = "minecraft:air"
 
-    // The builder's marker signs are Hypixel build metadata, not content: FORMAT-rooms 7.4 says never place them.
+    // builder marker signs (rooms pack `marker: true`) = Hypixel build metadata; FORMAT-rooms 7.4: never place/render -> air
     fun markerRemovals(rooms: List<RoomInstance>): List<Edit> = buildList {
         for (r in rooms) for (b in r.design.blockEntities) {
             if (!b.marker) continue
             if (!r.volume.contains(b.pos.x, b.pos.y, b.pos.z) || r.volume.isAir(b.pos.x, b.pos.y, b.pos.z)) continue
-            // A tile's centre column is what ADM hashes to name the room: nothing in it is ever changed.
+            // tile centre column = what ADM hashes for room name: never changed
             if (b.pos.x % 32 == 15 && b.pos.z % 32 == 15) continue
             val w = r.placement.toWorld(b.pos.x, b.pos.y, b.pos.z)
             add(Edit(w.x, w.y, w.z, AIR))
         }
     }
 
-    // ADM reads a Fairy room's turn from this terracotta in one roof corner.
+    // ADM reads Fairy room rotation from this roof-corner terracotta
     const val CLAY = "minecraft:blue_terracotta"
 
-    // The recorded capture has no clay, so ADM would fall back to the doors and read the room as turned West.
-    // On Hypixel it sits at the roof on the room's canonical corner (0, 0).
+    // capture lacks clay -> ADM falls back to doors, reads West. Hypixel: y=roofY at canonical (0,0) (NW tile corner when turned South)
     fun fairyMarkers(rooms: List<RoomInstance>): List<Edit> = buildList {
         for (r in rooms) {
             if (!r.design.type.equals("fairy", ignoreCase = true) || r.design.roofY <= 0) continue
@@ -31,7 +30,7 @@ object RegionEdits {
         }
     }
 
-    // Secrets come by the run's events, so one baked into a capture must not stand before its spawn.
+    // secrets spawn by run events -> baked ones (at site pos + pack's old pos of moved) -> air; Secrets module places them
     private val SECRET_BLOCKS = setOf("chest", "trapped_chest", "lever", "player_head", "player_wall_head")
 
     fun secretRemovals(rooms: List<RoomInstance>, secrets: SecretPack = SecretPack.bundled): List<Edit> = buildList {
@@ -48,8 +47,8 @@ object RegionEdits {
         }
     }
 
-    // These hooks keep one world facing whatever the room's turn (every rotation in 140 matched F7 runs);
-    // all other hooks turn with their room.
+    // tripwire hooks w/ fixed WORLD facing regardless of turn (DR, 140 matched F7 runs); others turn with room. canonical cell -> facing.
+    // evidence: Entrance_Closed 96/96 placements, 3 rots; Red_Green 8, 3; Ritual 13, 2; Purple_Flags 13, 2; Deathmite 26, 2
     val FIXED_HOOKS: Map<String, List<Pair<IntArray, String>>> = mapOf(
         "Entrance_Closed" to listOf(intArrayOf(14, 76, 23) to "north", intArrayOf(16, 76, 23) to "north"),
         "Red_Green" to listOf(intArrayOf(16, 83, 12) to "south", intArrayOf(16, 83, 18) to "north"),
@@ -67,6 +66,7 @@ object RegionEdits {
         }
     }
 
+    // design's blocks in adjacent gap column (DoorPack.gapWalls), turned with room
     fun gapWalls(rooms: List<RoomInstance>, pack: com.engineerclient.dungeonpack.pack.doors.DoorPack = com.engineerclient.dungeonpack.pack.doors.DoorPack.bundled): List<Edit> = buildList {
         for (r in rooms) for (c in pack.gapWalls[r.design.id].orEmpty()) {
             val w = r.placement.toWorld(c.x, c.y, c.z)

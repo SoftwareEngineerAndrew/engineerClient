@@ -52,7 +52,7 @@ object SecretWaypoints {
         WaypointStore.changed()
     }
 
-    /** [reach] is a squared block distance; 0 means the exact block. */
+    // reach = squared block dist; 0 = exact block
     internal fun onPickup(pos: BlockPos, reach: Int) {
         mc.execute { pickup(pos, reach) }
     }

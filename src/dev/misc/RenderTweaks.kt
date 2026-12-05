@@ -4,7 +4,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.features.Category
 import com.adm.features.Module
 
-// Persistent buffers are read when the graphics device is created, so a change needs a restart.
+// persistentBuffers read once at GlDevice creation (RenderTweaksBufferStorageMixin) -> restart needed. fastParticles: MixinParticleFastMove.
 object RenderTweaks : Module(
     name = "Render Tweaks",
     key = null,

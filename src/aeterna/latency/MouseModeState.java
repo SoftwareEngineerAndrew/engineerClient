@@ -2,7 +2,7 @@ package io.github.aeterna.latency;
 
 import org.jspecify.annotations.Nullable;
 
-// Skips redundant SDL_SetWindowRelativeMouseMode calls; hooks can fire it several times.
+// Last SDL relative-mouse state per window; skips redundant SDL_SetWindowRelativeMouseMode (Win32k) calls from multi-call hooks.
 public final class MouseModeState {
    private static long trackedHandle;
    private static @Nullable Boolean relativeMode;

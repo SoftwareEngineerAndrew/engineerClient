@@ -14,8 +14,10 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 
-// Chat comes in the tick of the last hit; the stand's "Active" rename is on a 20-tick grid, so up to a second later.
-// No guess from the board going dark: the next emerald takes 1-10 ticks, so that fired before the device was done.
+// title when own 4th device (i4, S4 target) done, only while on plate (63,127,35). part of Random Stuff; Hypixel + P3 Sim.
+// signals, first wins: chat "<you> completed a device! (n/7)" (same tick as last hit); stand renamed "Active" (20t grid, <=1s later).
+// no board-dark guess: next emerald 1-10 server t after count (+1t client slack) fired before done.
+// also Simon Says: title on own device line while within 5 blocks
 object I4Complete {
     private const val TITLE = "§a§li4 Complete!"
     private const val SS_TITLE = "§a§lSS Complete!"
@@ -76,7 +78,7 @@ object I4Complete {
                 .any { it.customName?.string?.replace(CONTROL_CODES, "") == "Active" }
             val was = tagWasActive
             tagWasActive = active
-            // Only the change counts: stepping onto the plate of a device done earlier shows nothing.
+            // only transition counts: stepping onto already-done plate shows nothing
             if (active && was == false) done()
         }
     }

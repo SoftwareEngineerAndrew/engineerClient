@@ -11,7 +11,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 object ScoreTime {
     private var saidS = false
     private var saidSecrets = false
-    // A world load missed while off starts it over.
+    // World it was switched off in; a world load missed since -> restart.
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     fun install() {
@@ -19,7 +19,7 @@ object ScoreTime {
             saidS = false
             saidSecrets = false
         }
-        // The secret count, the secrets needed and the boss state all move the score, so a score change is when to look.
+        // Secrets, needed secrets, boss state all move score -> score change = check trigger. S = 270.
         on<ScoreUpdateEvent> {
             if (!saidS && score >= 270 && ClearInfo.showS && DungeonUtils.inDungeons) {
                 saidS = true
@@ -50,6 +50,7 @@ object ScoreTime {
         ClearInfo.scoreSound.play()
     }
 
+    // "1h 2m 3s"; -1 if no number+h/m/s.
     private fun runSeconds(time: String): Int {
         var total = 0
         var value = 0

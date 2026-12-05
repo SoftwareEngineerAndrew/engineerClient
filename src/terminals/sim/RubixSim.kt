@@ -9,7 +9,7 @@ import net.minecraft.world.item.Items
 import kotlin.random.Random
 
 class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.windowSize) {
-    // A left click moves a pane one color along this cycle, a right click one back.
+    // LMB: pane +1 along cycle; RMB -1.
     private val cycle: Array<Item> = Items.STAINED_GLASS_PANE.let { arrayOf(it.orange(), it.yellow(), it.green(), it.blue(), it.red()) }
     private val grid = intArrayOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
 
@@ -31,7 +31,7 @@ class RubixSim : TermSimGUI(TerminalTypes.RUBIX.termName, TerminalTypes.RUBIX.wi
     }
 
     companion object {
-        // Balanced (2, 2, 2, 2, 1), rotated and shuffled: at most 10 optimal clicks.
+        // Balanced (2,2,2,2,1), rotated+shuffled -> max 10 optimal clicks.
         internal fun worstColorIndices(rng: Random = Random): IntArray {
             val offset = rng.nextInt(5)
             val list = ArrayList<Int>(9)

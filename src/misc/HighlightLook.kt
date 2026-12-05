@@ -37,8 +37,9 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style as TextStyle
 
-// A mob is found from its name tag by entity id (spawned just before its tag: one id less, three for a Withermancer),
-// checked to stand under the tag, else the only mob under it. Shadow Assassins have no tag: fake players holding "Silent Death".
+// ADM Mob Highlight (only mob highlight; lives in/saved with ADM Highlight). Kinds: starred, tanks, minibosses, Fels, SAs, secret bats,
+// boss withers. Mob from name tag by entity id (spawned just before tag: id-1, Withermancer id-3), verified under tag, else only mob
+// under it. Depth-tested. Shadow Assassins have no tag: fake players holding "Silent Death" in leather boots.
 object HighlightLook {
 
     private enum class Style { OUTLINE, FILLED, BOTH }
@@ -64,7 +65,7 @@ object HighlightLook {
         val outline = ColorSetting("$kind Outline", Color(outline), true, desc = "$kind outline colour.").withDependency { mobHighlight.value && on.value && style.value != Style.FILLED }
     }
 
-    // In Kind order.
+    // Kind order.
     private val colours = arrayOf(
         Colours("Starred", 0xFF00FF00.toInt(), 0xFF00FF00.toInt()),
         Colours("Tank", 0xFFFF0000.toInt(), 0xFFFF0000.toInt()),
@@ -84,13 +85,13 @@ object HighlightLook {
 
     private val found = HashMap<Int, Pair<Entity, Kind>>()
     private val claimedTags = it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Kind>()
-    // A mob that unloads frees its tag, so the pair is matched again when they load back in.
+    // mob -> tag; unload frees tag so pair rematches on reload.
     private val tagOf = HashMap<Int, Int>()
     private val pending = HashMap<Int, Pair<ArmorStand, Kind>>()
-    // Tags the rescan just found no mob for: nothing moves before match() runs, so it would find none either.
+    // Tags rescan found no mob for: nothing moves before match(), so skip.
     private val missed = IntOpenHashSet()
     private var rescanning = false
-    // Boxed from their spawn spot alone; dropped when no starred tag claims them in time.
+    // Boxed from spawn spot alone (-> tick); dropped if no starred tag claims in time.
     private val seeded = it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap()
     private var ticks = 0
     private const val SEED_TICKS = 100
@@ -123,12 +124,13 @@ object HighlightLook {
         return box
     }
 
+    // Decoys = fake players named "Decoy #id".
     private fun isDecoy(p: Player) = p.name.string.startsWith("Decoy #")
 
     private fun under(tag: Entity, m: Entity?): Boolean =
         m is LivingEntity && m !is ArmorStand && m.isAlive && (m !is Player || m !== mc.player && !isDecoy(m) && DungeonUtils.dungeonTeammates.none { it.name == m.name.string }) && abs(m.x - tag.x) < 1.5 && abs(m.z - tag.z) < 1.5 && tag.y - m.y in -1.0..4.5
 
-    // Mobs come in packs, so the nearest mob or a nearby id is often a plain neighbour: only take one that is surely the tag's own.
+    // Mobs come in packs: nearest mob/nearby id often a neighbour; only take one surely the tag's.
     private fun mobUnder(level: ClientLevel, tag: ArmorStand, offset: Int): Entity? {
         val own = level.getEntity(tag.id - offset)
         if (own != null && under(tag, own)) return own
@@ -138,6 +140,7 @@ object HighlightLook {
 
     private fun unclaimed(e: Entity) = e.id !in found || seeded.containsKey(e.id)
 
+    // Mob spawned on known starred spot: boxed now, before its tag.
     private fun seed(e: Entity) {
         if (e !is LivingEntity || e is ArmorStand || e.id in found || !DungeonUtils.inClear) return
         if (e is Player && (e.uuid.version() != 2 || isDecoy(e))) return
@@ -154,6 +157,7 @@ object HighlightLook {
 
     private fun active(): Boolean = Highlight.enabled && mobHighlight.value && DungeonUtils.inDungeons
 
+    // On spawn / name/health/gear change; starred tags wait in pending for their mob.
     private fun consider(e: Entity) {
         if (e.id in found) return
         when (e) {
@@ -187,7 +191,7 @@ object HighlightLook {
         }
     }
 
-    // Not one that died: its tag still floats there a moment.
+    // Unload only; on death tag still floats briefly.
     private fun unclaim(id: Int, mob: Entity) {
         val tag = tagOf.remove(id) ?: return
         if (mob is LivingEntity && mob.isDeadOrDying) return
@@ -219,12 +223,12 @@ object HighlightLook {
         found.entries.removeIf { (id, v) -> (!v.first.isAlive || v.first.isRemoved).also { if (it) { unclaim(id, v.first); seeded.remove(id) } } }
     }
 
-    // Before SplitsLook.install, which re-reads ADM's config.
+    // Adds settings to ADM Highlight. Must run before SplitsLook.install (re-reads ADM config).
     fun install() {
         val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, tags, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
         for (s in all) Highlight.registerSetting(s)
 
-        // Each entity is judged as it changes; every few ticks, everything again, for what came in before the dungeon or boss was known.
+        // Per-entity on change; full rescan every few t for entities loaded before dungeon/boss known.
         on<TickEvent.End> {
             if (!active()) return@on
             if (spawnSpots.value && ticks % 20 == 0 && DungeonUtils.inClear) MobSpawnSpots.refresh()
@@ -269,7 +273,7 @@ object HighlightLook {
 
         on<LevelEvent.Load> { reset() }
 
-        // Listening only while it can draw: off, nothing here runs for any entity.
+        // Registered only while it can draw: off -> no per-entity work.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
             val want = active()
             val on = this in EventBus.activeSubscribers
@@ -288,7 +292,7 @@ object HighlightLook {
     @JvmStatic fun tagsModeOrdinal(): Int = tags.value.ordinal
     @JvmStatic fun hidesTag(entity: Entity): Boolean = tags.value == Tags.HIDDEN && boxedTag(entity)
 
-    // The health is the tag's last word: "✯ Zombie Lord 1.2M❤".
+    // Health = tag's last word: "✯ Zombie Lord 1.2M❤".
     private val healths = NameMemo { name ->
         val parts = ArrayList<Pair<TextStyle, String>>()
         name.visit({ style, text -> parts += style to text; java.util.Optional.empty<Unit>() }, TextStyle.EMPTY)

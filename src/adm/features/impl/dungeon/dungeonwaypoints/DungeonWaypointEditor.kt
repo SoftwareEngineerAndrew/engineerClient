@@ -50,7 +50,7 @@ internal object WaypointView {
         this.room = room
         builtRevision = revision
         val source = WaypointStore.roomWaypoints(room)
-        // A set, so the same waypoint in two packs is drawn once.
+        // set: same waypoint in two packs drawn once
         val set = LinkedHashSet<DungeonWaypoint>()
         source?.mapTo(set) { it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
         room.waypoints = set

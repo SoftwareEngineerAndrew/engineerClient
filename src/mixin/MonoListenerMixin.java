@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class MonoListenerMixin {
     @Shadow @Final private ChannelAccess channelAccess;
 
-    // Queued right after the new listener position, so every centred source uses it.
+    // queued right after new listener position -> every centred source uses it
     @WrapOperation(method = "updateSource", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngineExecutor;execute(Ljava/lang/Runnable;)V"))
     private void ec$listenerMoved(SoundEngineExecutor executor, Runnable task, Operation<Void> original) {
         original.call(executor, task);

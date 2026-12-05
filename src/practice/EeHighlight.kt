@@ -25,8 +25,11 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-// Only when sure: a wrong highlight sends you leaping to someone who isn't there, worse than none.
-// Every current reading must agree; out of view with no fresh frame is no highlight, and party messages don't count.
+// Recore Core Leap Highlight for EEs (PointsOfInterest): S1-S3, highlight ADM Leap Menu slot of teammates on next section's EE. Looks: LeapHighlightLook.
+// Only when sure (PoiPresence): wrong highlight worse than none. All current readings must agree+settle: in view this tick, shared pose, own game via Pose POV party link
+// (kind 13, PoiWire; every game sends in S1-S3 on change + 4/s, module on or not, like Term Progress), <= 0.7 s old. Out of view w/o fresh frame = none; party chat ("at ee3!") ignored.
+// Leap Count: on a spot in boss, teammates arrived (server pos, counts on arrival, stays counted if stepped off) / expected per spot; red until all-but-one, then blue; title+sound when all.
+// P3 end logs: frames out, max teammates reached over TURN, what came in, who highlighted where by which sources; + each source disagreement.
 object EeHighlight : Module(
     name = "EE Highlight",
     category = Category.custom("Engineer Client", 860, 10),
@@ -58,9 +61,9 @@ object EeHighlight : Module(
         Color(0, 200, 255, 121 / 255f))
     private val showSpots by BooleanSetting("Show Spots", false, desc = "Draws the early enter spots' boxes in the boss, through walls: where standing counts.")
 
-    /** Your own frame at least this often in S1-S3: with [PoiPresence.SHARE_FRESH_MS], one lost and teammates still have it. */
+    // own frame resend period S1-S3; vs PoiPresence.SHARE_FRESH_MS one may be lost
     private const val RESEND_MS = 250L
-    /** Frames on a change no closer than this (someone along a box's edge would send one a tick). */
+    // min gap between change frames (box-edge jitter would send one per tick)
     private const val CHANGE_GAP_MS = 100L
     private val SPOT_COLOR = Color(0, 200, 255, 0.9f)
 
@@ -114,7 +117,7 @@ object EeHighlight : Module(
     private var sentPoi = -1
     private var sentAt = 0L
     private var seq = 0
-    // To tell a leap's drag from standing there.
+    // teammate last shared pose pos + ms: detect leap drag vs standing
     private val lastPose = HashMap<String, Pair<Vec3, Long>>()
 
     private fun tick() {
@@ -127,8 +130,7 @@ object EeHighlight : Module(
         if (sec !in 1..3 && !(inBoss && enabled && leapCount)) { leapMax = 0; leapNow = 0; return }
         val now = System.currentTimeMillis()
 
-        // Yourself, for teammates: whether or not this is on (as Term Progress does), unless Pose POV's sharing is off. On a
-        // leap's drag, or dead, you're on no spot.
+        // own frame for teammates regardless of enabled (as Term Progress), unless Pose POV sharing off. Leap drag or dead -> no spot.
         val dead = me.isSpectator || com.engineerclient.DeadPlayers.isDead(me.name.string)
         val moving = LeapTeammates.inFlight(me)
         val myPoi = if (dead || moving) 0 else poiAt(me.x, me.y, me.z)
@@ -143,10 +145,10 @@ object EeHighlight : Module(
         if (!enabled) return
 
         val opens = sec + 1
-        // Hiding is the safe way to be wrong, so for yourself anywhere in the next section counts.
+        // hiding is safe-wrong: self anywhere in next section counts
         if (!dead && !moving && (opensOf(myPoi) == opens || P3Sections.sectionAt(me.x, me.y, me.z) == opens)) selfThere = true
 
-        // Teammates in view, else by their shared pose, every tick: out of view with no pose is no reading at all.
+        // teammates: in view, else shared pose, each tick; neither -> no reading
         for (m in DungeonUtils.leapTeammates) {
             if (m.name == "Empty") continue
             val key = m.name.lowercase()
@@ -159,7 +161,7 @@ object EeHighlight : Module(
                 if (pose != null) {
                     val p = pose.pos
                     val last = lastPose.put(key, p to now)
-                    // A leap's drag: more than 2 blocks a tick since the last one.
+                    // leap drag: > 2 blocks/t since last
                     val dragged = last != null && now - last.second < 200 &&
                         last.first.distanceToSqr(p) > (2.0 * ((now - last.second) / 50.0).coerceAtLeast(1.0)).let { it * it }
                     presence.seen(key, if (dragged) 0 else poiAt(p.x, p.y, p.z), now, PoiPresence.Source.POSE)
@@ -272,7 +274,7 @@ object EeHighlight : Module(
             if (i > 3 || m.name == "Empty") return@mapNotNull null
             val w = presence.sureAt(m.name.lowercase(), now) ?: return@mapNotNull null
             val poi = PointsOfInterest.byId(w.poi)?.takeIf { it.during == section && poiOn(it) } ?: return@mapNotNull null
-            // Whoever got there first goes first; each fades in from when it's sure.
+            // first arrived first; each fades in from when sure
             w.since to LeapHighlightLook.Target(i, m.name, m.clazz.name.lowercase(), m.playerSkin ?: self.skin, w.sureFrom, poi.label)
         }.sortedBy { it.first }.map { it.second }
         return if (all) on else on.take(1)

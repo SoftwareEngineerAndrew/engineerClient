@@ -39,7 +39,7 @@ object DungeonListener {
     var roomTotal = 0
         private set
 
-    // the blood room and the room counted on entering boss score from the start, until the tab has them
+    // Blood + boss-entry room count for score from start, until tab has them.
     val scoreRooms: Int
         get() = dungeonStats.completedRooms + (if (dungeonStats.bloodDone) 0 else 1) + (if (bossRoomCounted) 0 else 1)
     var dungeonStats = DungeonStats()
@@ -152,7 +152,7 @@ object DungeonListener {
                 }?.let { it.deaths++ }
             }
             if (!dungeonStats.mimicKilled && DungeonUtils.isFloor(6, 7) && message.contains(MIMIC_CHARMED)) mimicFound()
-            // A Charm kill sends only its CHARM line, not "A Prince falls".
+            // Charm kill sends only CHARM line, no "A Prince falls".
             if (!dungeonStats.princeKilled && DungeonUtils.inClear && (message == PRINCE_FALLS || message.contains(PRINCE_CHARMED))) princeFound()
 
             if (!message.startsWith("Party > ")) return@on
@@ -175,7 +175,7 @@ object DungeonListener {
             DungeonUtils.updateScore()
         }
 
-        // The Mimic dies as a baby zombie; its death event counts for the score whether or not the Mimic module is on.
+        // Mimic dies as baby zombie; death counts for score regardless of Mimic module.
         on<EntityEvent.Event> {
             if (id != 3.toByte() || dungeonStats.mimicKilled || !DungeonUtils.isFloor(6, 7) || !DungeonUtils.inClear) return@on
             if ((entity as? Zombie)?.isBaby == true) mimicFound()
@@ -204,7 +204,7 @@ object DungeonListener {
         Mimic.announcePrince()
     }
 
-    // the tab counts the blood room 61-110 server ticks after the Watcher's line, and it and the boss room within 20 ticks of entering boss
+    // Tab counts blood room 61-110 server t after Watcher line; blood+boss room within 20t of boss entry.
     private const val BLOOD_WAIT = 60
     private const val BOSS_ROOM_WAIT = 40
 
@@ -219,7 +219,7 @@ object DungeonListener {
         updateRoomTotal()
     }
 
-    // the sidebar's Cleared % and the tab's Completed Rooms can update a second apart; only a pair from the same tick gives the total
+    // Sidebar Cleared % vs tab Completed Rooms can update ~1s apart; only same-tick pair gives total.
     private fun updateRoomTotal() {
         val done = dungeonStats.completedRooms
         val cleared = dungeonStats.percentCleared

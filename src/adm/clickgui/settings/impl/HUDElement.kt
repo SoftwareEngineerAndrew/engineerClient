@@ -14,7 +14,7 @@ open class HudElement(
     var scale: Float,
     enabled: Boolean = true,
 ) {
-    // Kept as a share of the screen so the HUD stays put across window and GUI scale changes; pixels until the window has a size.
+    // screen fraction -> stable across window/GUI scale changes; px until window has a size
     private var shareX = Double.NaN
     private var shareY = Double.NaN
     private var pixelX = x
@@ -132,9 +132,8 @@ open class HudElement(
     private var placedWidth = 0
     private val anchorWidth: Int get() = if (placedWidth > 0) placedWidth else widest
 
-    // A HUD in the middle third centres what it draws on its placed box, wider or narrower than it.
-    // Drawn before it's measured, so a HUD's first frame goes by the last width shown (kept while hidden).
-    // Lists that read down a left edge (icons then text) stay left-aligned wherever they are placed.
+    // middle-third HUD centres content on placed box (placedWidth = editor example width, saved). First frame drawn
+    // before measure -> uses last shown width (kept while hidden). leftAlign: icon+text lists stay left anywhere.
     var leftAlign = false
     val centerOffset: Int get() = if (!leftAlign && inMiddle()) (anchorWidth - contentWidth) / 2 else 0
 

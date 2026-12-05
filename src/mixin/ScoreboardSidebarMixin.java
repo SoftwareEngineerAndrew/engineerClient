@@ -35,8 +35,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
-// A shorter entry list makes the renderer shrink the sidebar with no gaps, and the scoreboard itself stays whole
-// for area detection and anything else reading it.
+// Scoreboard line hider's sole hook: returning fewer entries makes renderer measure/box only those -> no gaps, sidebar shrinks. Scoreboard untouched -> ADM area detection etc. still see all lines.
 @Mixin(Hud.class)
 public abstract class ScoreboardSidebarMixin {
 
@@ -107,12 +106,12 @@ public abstract class ScoreboardSidebarMixin {
         try {
             return ScoreboardLines.INSTANCE.visibleEntries(scoreboard, objective);
         } catch (Throwable t) {
-            // a broken pattern must never cost you the sidebar mid-run
+            // broken pattern must never cost the sidebar mid-run
             return scoreboard.listPlayerScores(objective);
         }
     }
 
-    // The title is drawn from the objective, not an entry, so it is blanked here without touching the objective.
+    // Title ("SKYBLOCK") drawn from objective, not entries -> blanked here as empty component, objective untouched.
     @Redirect(
         method = "displayScoreboardSidebar",
         at = @At(

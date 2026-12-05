@@ -32,7 +32,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.player.PlayerSkin
 import java.util.IdentityHashMap
 
-// The icons are under their own licence (assets/engineerclient/dtmap/LICENSE-dtMap.txt).
+// LCM look over ADM Dungeon Map's rooms/guesses/names. Icons (dtMap) own licence: assets/engineerclient/dtmap/LICENSE-dtMap.txt.
 object LcmStyle {
 
     private val style = BooleanSetting("LCM Style", false,
@@ -87,6 +87,7 @@ object LcmStyle {
     @JvmStatic
     fun active(): Boolean = style.value
 
+    // Called by DungeonMap HUD instead of ADM draw. Returns size; null -> ADM draws this frame.
     @JvmStatic
     fun render(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         if (!example && (!DungeonUtils.inDungeons || (disableInBoss() && DungeonUtils.inBoss))) return NONE
@@ -110,7 +111,7 @@ object LcmStyle {
                 }
             }
         } catch (t: Throwable) {
-            // ADM fills rooms from map packets as they come, so this frame may be half drawn: ADM only takes over from the next one.
+            // CME: ADM fills rooms from map packets live; frame half drawn -> ADM takes over from next frame only.
             if (t is ConcurrentModificationException) {
                 io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
             } else {
@@ -199,10 +200,10 @@ object LcmStyle {
 
     internal fun opened(room: DungeonRoom?): Boolean = room != null && room.isViewable && room.checkmark != MapCheckmark.QUESTION_MARK
 
-    // ADM knows the name from the core once scanned, but only shows it after someone walks in.
+    // Name once opened, not only once walked in (ADM shouldShowName): ADM knows it from core once scanned, just withholds it.
     internal fun knownName(room: DungeonRoom): String? = room.name?.takeIf { room.shouldShowName || opened(room) }
 
-    // The middle of a 2x2 too, never an L's missing corner.
+    // tiles + gaps between neighbouring tiles (2x2 middle too, never L's missing corner)
     private fun fillTiles(g: GuiGraphicsExtractor, room: DungeonRoom, color: Int) {
         val tiles = room.tiles
         for (t in tiles) {
@@ -298,7 +299,7 @@ object LcmStyle {
         g.pose().popMatrix()
     }
 
-    // 7 x 7 like the crown: beside it when there is one, else in its corner.
+    // 7x7 like crown: beside crown if any, else in its corner (room's last tile, bottom right)
     private fun drawLock(g: GuiGraphicsExtractor, room: DungeonRoom, crowned: Boolean) {
         val last = room.tiles.maxByOrNull { it.x * 1000 + it.z } ?: return
         val x = last.x * TILE + if (crowned) 2 else 9
@@ -314,6 +315,8 @@ object LcmStyle {
     private const val LOCK_BODY = 0xFFFFB300.toInt()
     private const val LOCK_HOLE = 0xFF3A2A00.toInt()
 
+    // = ADM renderPathHints restyled: door-target tile of unopened room dark grey, blood dark red, known 1x1 special-column guess;
+    // + like ADM, guess on every tile of a known unopened 1x1 not yet behind a door.
     private fun drawUnopened(g: GuiGraphicsExtractor, hints: Collection<DungeonTile>) {
         codeInColumn = -1
         codeElsewhere = -1
@@ -336,7 +339,7 @@ object LcmStyle {
         }
     }
 
-    // Scratch arrays for guessTile, which only reads them during the call.
+    // scratch arrays; guessTile reads them only during the call
     private val singleColor = IntArray(1)
     private val guessColors = arrayOf(IntArray(0), IntArray(1), IntArray(2), IntArray(3))
     private val guessTypes = arrayOfNulls<RoomType>(3)
@@ -348,6 +351,7 @@ object LcmStyle {
         return singleColor
     }
 
+    // darkened: puzzle outside (or top), trap, yellow middle (or below)
     private fun specialGuess(column: Int): IntArray {
         val code = if (column == SpecialColumn.column) {
             if (codeInColumn < 0) codeInColumn = SpecialColumn.guessCode(true)
@@ -378,6 +382,7 @@ object LcmStyle {
         else -> 3
     }
 
+    // 1 colour: fill; 2: top/bottom halves; 3: L + opposite corner + middle square
     fun guessTile(g: GuiGraphicsExtractor, x: Int, z: Int, colors: IntArray) {
         when (colors.size) {
             0 -> {}
@@ -426,7 +431,7 @@ object LcmStyle {
         return when (door.type) {
             DoorType.Blood -> if (noInfo) darker(BLOOD) else BLOOD
             DoorType.Wither -> WITHER
-            // an unlocked fairy door: black until the room behind it is open
+            // unlocked fairy door: black until room behind open
             DoorType.Fairy -> if (noInfo) WITHER else if (special(a, b, fairy = true) == RoomType.FAIRY) FAIRY else NORMAL
             else -> if (noInfo) UNOPENED else when (special(a, b, fairy = false)) {
                 RoomType.ENTRANCE -> ENTRANCE
@@ -452,7 +457,7 @@ object LcmStyle {
         if (!place(label, room)) return
         val cx = label.cx
         val cz = label.cz
-        // Room Text, as on ADM's map: the check mark until the name is known, or when the room has nothing else to show
+        // as ADM Room Text: checkmark until name known, or when nothing else to show
         val words = words(label, room)
         if (words == null) {
             com.engineerclient.mapicons.MapIcons.drawCheckmark(g, room.checkmark, cx, cz)
@@ -510,7 +515,7 @@ object LcmStyle {
 
     private fun worldX(v: Double): Float = ((v + 201.0) / (32.0 / TILE)).toFloat()
 
-    // Map item markers, for players too far away to see.
+    // map item decoration coords (players out of render range)
     private fun decorationX(x: Int): Float = ((x + 128) / 2f - DungeonScan.startX) * TILE / DungeonScan.roomGap.toFloat()
     private fun decorationZ(z: Int): Float = ((z + 128) / 2f - DungeonScan.startY) * TILE / DungeonScan.roomGap.toFloat()
 
@@ -526,7 +531,7 @@ object LcmStyle {
             g.pose().popMatrix()
         }
         g.pose().rotate(Math.toRadians(180.0 + yaw).toFloat())
-        // yours: the marker with no class square, unless Own Player Head is on
+        // own: marker w/o class square unless Own Player Head
         if (own && !DungeonMap.playerHead) g.selfArrow(ownMarkerColor.value.rgba)
         else {
             val back = if (own) 5 + DungeonMap.playerHeadBackgroundScale else 6

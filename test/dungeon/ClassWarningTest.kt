@@ -30,7 +30,7 @@ class ClassWarningTest {
         assertTrue(r.due(mages, false).isEmpty())
         assertEquals(mages, r.due(mages, true))
         assertTrue(r.due(mages, true).isEmpty())
-        // Someone unreadied and the countdown starts over.
+        // unready -> countdown restarts
         assertTrue(r.due(mages, false).isEmpty())
         assertEquals(mages, r.due(mages, true))
     }

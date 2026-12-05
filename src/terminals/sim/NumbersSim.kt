@@ -36,7 +36,7 @@ class NumbersSim : TermSimGUI(TerminalTypes.NUMBERS.termName, TerminalTypes.NUMB
     }
 
     companion object {
-        // Alternates opposite corners to maximise cursor travel.
+        // 1..10 alternating opposite corners/rows of 2x5 grid -> max cursor travel
         internal fun worstOrder(
             flipX: Boolean = Random.nextBoolean(),
             flipY: Boolean = Random.nextBoolean(),

@@ -11,7 +11,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// handle() has one RETURN, reached after the packet was applied, refused or threw; the last two are caught on the way and marked failed.
+// Dungeon Recorder: when a queued server packet takes effect on game thread (PacketFate). ensureRunningOnSameThread wraps it in ListenerAndPacket
+// (ctor on network thread -> also tells channelRead0 tracking it was queued, not lost); processQueuedPackets calls handle().
+// handle() has one RETURN: after applied, refused (shouldHandleMessage, "Ignoring packet due to disconnection") or threw (onPacketError);
+// last two caught en route -> marked failed. All injections require=0: moved target only loses these lines.
 @Mixin(targets = "net.minecraft.network.PacketProcessor$ListenerAndPacket")
 public abstract class PacketApplyTapMixin {
 
@@ -27,7 +30,7 @@ public abstract class PacketApplyTapMixin {
         try {
             PacketFate.INSTANCE.queued(packet);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
+            // never let recorder break game
         }
     }
 

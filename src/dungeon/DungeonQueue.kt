@@ -145,7 +145,7 @@ object DungeonQueue : Module(
         on<MessageEvent.Chat> {
             val kicked = message == KICKED_JOINING || message == KICKED_INSTANCE
             if (kicked && System.currentTimeMillis() - kickedAt > 60_000) kickedAt = System.currentTimeMillis()
-            // entering a run restarts the 30s even inside a warp's 4s
+            // entering a run restarts 30 s, even inside a warp's 4 s
             if (message.contains(" Catacombs, ") && instanceRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 30_000L
             else if (endTime <= System.currentTimeMillis() && message.startsWith("Sending to server ") && warpRegex.containsMatchIn(message)) endTime = System.currentTimeMillis() + 4_000L
             when {
@@ -259,14 +259,14 @@ object DungeonQueue : Module(
         sendCommand(cmd)
     }
 
-    // A party whose leader is unknown (joined before launch) still requeues.
+    // Unknown leader (joined before launch) still requeues.
     private fun canRequeue(): Boolean {
         if (!PartyUtils.isInParty) return requeueMinParty <= 1
         if (PartyUtils.partyLeader != null && !PartyUtils.isLeader()) return false
         return PartyUtils.members.size >= requeueMinParty
     }
 
-    // alpha has no requeue cooldown
+    // alpha.hypixel.net: no requeue cooldown
     private fun onAlpha(): Boolean {
         if (mc.hasSingleplayerServer()) return false
         val host = mc.currentServer?.ip?.trim()?.lowercase()?.substringBefore(':')?.trimEnd('.') ?: return false
@@ -282,7 +282,7 @@ object DungeonQueue : Module(
 
     private fun onReply(msg: String) {
         if (command == null) return
-        // player lines always carry "name: ", Hypixel's own replies never do
+        // player lines contain "name: "; Hypixel replies never do
         if (msg.contains(": ") && !msg.startsWith("Command Failed: ")) return
         if (QUEUED.matches(msg)) {
             command = null; retryAt = 0L

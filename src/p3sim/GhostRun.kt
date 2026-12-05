@@ -11,9 +11,10 @@ data class P(val x: Double, val y: Double, val z: Double) {
     fun dist(o: P) = Math.sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z))
 }
 
-// events: done a=station; gate k=gate; leap a=class (you onto them); landed a=class (they onto you);
-// ee k=into a=class (on their early-enter spot); left/back k=into (over 3 blocks off it / back within 2 s);
-// recore a=class; core (in it, open); swing. sectionN: n each section started (5 = core opened), -1 if not.
+// Own P3 run for GhostPlayer; n = server t from Goldor first line. time = sectionN[5] (core open n).
+// events: done a=station (term/lever/device); gate k; leap a=class (you onto them); landed a=class (they onto you);
+// ee k=into a=class (on early-enter spot, you too); left k a=your class (>3 blocks off spot); back k (within 2 s, wasn't leaving);
+// recore a=class (core EE on recore, in core; you: in it); core (you in open core); swing. sectionN[1..4] section start n, [5] core open; -1 not reached.
 class GhostRun(
     val clazz: String,
     val skill: String,
@@ -40,7 +41,7 @@ class GhostRun(
         o.addProperty("time", time)
         o.addProperty("date", date)
         o.add("sections", JsonArray().apply { sectionN.forEach { add(it) } })
-        // Frames: x y z yaw pitch, rounded (1/100 block, 1/10 degree); held items as changes.
+        // JSON {v,class,skill,time,date,sections[],frames:[x,y,z,yaw,pitch]* (1/100 block, 1/10 deg), held:[[i,id]] changes only, events:[[n,type,a,k]]}
         val f = JsonArray()
         var held = ""
         val heldAt = JsonArray()
@@ -62,6 +63,7 @@ class GhostRun(
         private fun r(d: Double) = Math.round(d * 100) / 100.0
         private fun r1(d: Double) = Math.round(d * 10) / 10.0
 
+        // null: other version, truncated, not JSON
         fun fromJson(text: String): GhostRun? = runCatching {
             val o = JsonParser.parseString(text).asJsonObject
             if (o.get("v")?.asInt != VERSION) return null

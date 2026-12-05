@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 
+// mirrors Odin's /posmsg: add at|in|atself, remove, clear, list, colors; bare -> manager
 object PosMsgCommand {
     private typealias Ctx = CommandContext<FabricClientCommandSource>
     private typealias Node = ArgumentBuilder<FabricClientCommandSource, *>

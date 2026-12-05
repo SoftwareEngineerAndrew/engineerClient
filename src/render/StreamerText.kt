@@ -226,7 +226,7 @@ object StreamerText {
     }
 }
 
-// what SERVER_ID needs to match: dd/dd/dd then a space, m or M and a digit
+// SERVER_ID shape: dd/dd/dd + space + m|M + digit.
 private const val SID_LEN = 11
 
 private fun sidAt(c: (Int) -> Char): Boolean {
@@ -264,7 +264,7 @@ internal fun failTable(p: String): IntArray {
     return f
 }
 
-// Streams the drawn text and stops at the first spot a rewrite would change, without keeping it.
+// Streams drawn text, stops at first spot a rewrite would change; no buffer kept.
 internal class TextScan : FormattedCharSink, FormattedText.ContentConsumer<Unit> {
     private var froms: Array<String> = emptyArray()
     private var fails: Array<IntArray> = emptyArray()

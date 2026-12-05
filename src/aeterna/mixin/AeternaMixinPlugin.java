@@ -7,7 +7,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-// Turns off mixins that installed performance mods already cover.
+// Disables mixins fully superseded by installed perf mods (e.g. Polydium) at classload; avoids MixinExtras lambda bridge overhead on hot paths.
 public final class AeternaMixinPlugin implements IMixinConfigPlugin {
    private static final boolean HAS_POLYDIUM = FabricLoader.getInstance().isModLoaded("polydium");
    private static final boolean HAS_SODIUM_EXTRA = FabricLoader.getInstance().isModLoaded("sodium-extra");

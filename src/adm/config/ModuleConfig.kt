@@ -16,7 +16,7 @@ class ModuleConfig internal constructor(file: File) {
 
     constructor(fileName: String) : this(File(AdmMod.configFile, "addons/$fileName"))
 
-    // key is module name in lowercase
+    // key = module name lowercase
     internal val modules: HashMap<String, Module> = hashMapOf()
 
     internal val file: File = file.apply {
@@ -28,7 +28,7 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    // A bad module or setting is skipped, not the rest of the file.
+    // bad module/setting skipped; rest of file still loads
     fun load() {
         DiskWrites.flush()
         val json = readFile() ?: return
@@ -52,12 +52,12 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    // Unregistered modules and settings in the file are kept, so an early save or another build can't wipe them.
+    // unregistered modules/settings in file kept -> early save or other build can't wipe them
     fun save() = save(modules.values)
 
     fun saveModule(module: Module) = save(listOf(module))
 
-    // Settings are read here; the file is read and written off the game thread.
+    // settings read on caller thread; file IO off game thread
     private fun save(changed: Collection<Module>) {
         val entries = changed.map(::entry)
         DiskWrites.write {
@@ -95,7 +95,7 @@ class ModuleConfig internal constructor(file: File) {
         }
     }
 
-    // A file that can't be read is copied aside before anything overwrites it.
+    // unreadable file copied aside before any overwrite
     private fun readFile(): JsonArray? {
         val text = try { if (file.isFile) file.readText(Charsets.UTF_8) else return null } catch (e: Exception) { logger.error("Error reading module config", e); return null }
         if (text.isBlank()) return null

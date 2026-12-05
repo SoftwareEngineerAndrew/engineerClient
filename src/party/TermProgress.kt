@@ -27,12 +27,14 @@ import net.minecraft.world.phys.Vec3
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
-// The countdown runs each step (PartySkill) in real time, waits at its end until done, and never goes up unless the
-// task goes back. Kind 7: [7][terminal 0-16, 255 closed][type][clicks left][clicks in all][tenths open]; kind 8:
-// [8][rounds done 0-4][presses into the next][tenths since first start, u16]. Values that can't be real are dropped.
+// Teammates' P3 terminals + Simon Says over Pose POV party link (PoseShare.shareExtra): label per terminal + 2 HUDs.
+// Countdown: per step (first click, each click; SS shows+presses), step length from PartySkill; runs real-time, waits at
+// step end until done, never rises unless task regresses (SS fail). Every P3 client sends (regardless of this toggle) on change + 1/s:
+// kind 7: [7][terminal 0-16, 255 closed][ADM type][clicks left][clicks total][tenths open] (Melody: 0,0);
+// kind 8: [8][rounds done 0-4][presses into next][tenths since first start, u16]. Impossible values dropped; never shown as text.
 object TermProgress {
     private const val STALE_NS = 2_500_000_000L
-    /** A melody percent heard in the party chat is shown this long after the last message. */
+    // Melody % from party chat shown this long after last msg.
     private const val CHAT_MELODY_NS = 10_000_000_000L
     private const val RESEND_MS = 1000L
     private const val REACH = 6.0
@@ -41,13 +43,13 @@ object TermProgress {
     private const val SS_ROUNDS = 4
     private const val SS_PRESSES = 10  // 1 + 2 + 3 + 4
     private const val TICK_MS = 50.0
-    /** Everyone's gap between Simon Says presses when the table has none. */
+    // Default SS press gap when table has none.
     private const val PRESS_MS = 300.0
 
-    // In Station's order (section by section).
+    // 17 terminal positions, Station order (by section).
     private val TERMINALS by lazy { P3Terminals.all.map { it.at } }
 
-    // Times are on our clock.
+    // openedAt/stepAt on our clock.
     private class Term(val terminal: Int, val type: TerminalTypes, val left: Int, val total: Int, val openedAt: Long, val stepAt: Long, val at: Long) {
         val done get() = total - left
     }
@@ -79,7 +81,7 @@ object TermProgress {
     private var ssFrame: ByteArray? = null
     private var ssAt = 0L
 
-    // For the log line at P3's end: whether this works with a party.
+    // P3-end log: frames out, max teammates reached direct/linked, received per sender.
     private var inP3 = false
     private var framesOut = 0
     private var mostDirect = 0
@@ -114,7 +116,7 @@ object TermProgress {
         if (TermInfo.deviceDone(1)) sses.clear()
         countdowns.keys.removeIf { k -> if (k.startsWith("t:")) !terms.containsKey(k.substring(2)) else !sses.containsKey(k.substring(2)) }
 
-        // Your terminal: the one you're by while ADM has one open.
+        // Own terminal = nearest while ADM has one open.
         val term = TerminalUtils.currentTerm
         val near = TERMINALS.indices.minByOrNull { TERMINALS[it].distanceToSqr(me.position()) }?.takeIf { TERMINALS[it].distanceTo(me.position()) <= REACH }
         if (term != null && near != null && me.containerMenu !== me.inventoryMenu) {
@@ -131,11 +133,11 @@ object TermProgress {
             share(byteArrayOf(7, 255.toByte(), 0, 0, 0, 0))
         }
 
-        // Simon Says progress from the solver while section 1's device isn't done.
+        // SS progress from EC solver while S1 device not done.
         if (!TermInfo.deviceDone(1) && SimonSaysTracker.active() && me.position().distanceTo(SS_DEVICE) <= SS_RANGE) {
             val shown = SimonSaysTracker.shownRound
             val pressed = SimonSaysTracker.pressedInRound
-            // The round's lights went (or a new show began) before all of it was pressed: a fail or a restart.
+            // Lights gone / new show before all pressed = fail or restart.
             if (shown < ssShown && ssPressed < ssShown) ssRounds = 0
             if (shown > 0) {
                 if (ssStart == 0L) ssStart = nowMs
@@ -151,7 +153,7 @@ object TermProgress {
         }
     }
 
-    // From PoseShare's threads.
+    // Kind 7/8 frame from linked sender (lower case), b past kind byte; PoseShare threads.
     fun heard(sender: String, kind: Int, b: ByteBuffer) {
         val now = System.nanoTime()
         heardFrom.merge(sender, 1, Int::plus)
@@ -188,7 +190,7 @@ object TermProgress {
 
     private inline fun <T : Any> put(map: ConcurrentHashMap<String, T>, name: String, make: (T?) -> T) { map[name] = make(map[name]) }
 
-    // The same terminal keeps its first frame's open time, since later frames arrive late.
+    // Same terminal keeps first frame's open time (later frames arrive late).
     private fun termOf(terminal: Int, type: TerminalTypes, left: Int, total: Int, openedAt: Long, was: Term?, now: Long): Term {
         val same = was?.takeIf { it.terminal == terminal && it.type == type && kotlin.math.abs(it.openedAt - openedAt) < 1_500_000_000L }
         val opened = same?.openedAt ?: openedAt
@@ -212,7 +214,7 @@ object TermProgress {
         return Ss(rounds, pressed, started, stepAt, now)
     }
 
-    // [id] tells a new task from the one before (another terminal, or Simon Says started over).
+    // Steps ms (from PartySkill, once). id distinguishes new task (other terminal / SS restart).
     private class Countdown(val id: String, val steps: DoubleArray) {
         var shownMs = Double.MAX_VALUE
         var done = 0
@@ -232,7 +234,7 @@ object TermProgress {
         return c.shownMs to waiting
     }
 
-    // Melody isn't clicks: one step.
+    // First click, then each click; Melody = one step.
     private fun termSteps(name: String, t: Term): DoubleArray {
         val solve = PartySkill.solveMs(name, t.type) ?: 2000.0
         if (t.type == TerminalTypes.MELODY || t.total == 0) return doubleArrayOf(solve)
@@ -241,8 +243,8 @@ object TermProgress {
         return DoubleArray(t.total) { if (it == 0) first else click }
     }
 
-    // Round 1's show starts 4 ticks after the start press, later ones 6 after the last press; a lamp every 8 ticks,
-    // the buttons back 10 after the last.
+    // SS device timing: round 1 show +4t after start press, later +6t after last press; lamp every 8t; buttons back +10t after last lamp.
+    // Step = show + first press, then each press.
     private fun ssSteps(name: String): DoubleArray {
         val press = PartySkill.pressMs(name) ?: PRESS_MS
         val out = ArrayList<Double>(SS_PRESSES)
@@ -262,7 +264,7 @@ object TermProgress {
 
     private fun clock(c: Pair<Double, Boolean>) = (if (c.second) "§6" else "§e") + String.format(java.util.Locale.ROOT, "%.1f", c.first / 1000.0)
 
-    // What's heard is lower case.
+    // Game's spelling; heard names are lower case.
     private fun shown(name: String): String = DungeonUtils.dungeonTeammates.firstOrNull { it.name.equals(name, true) }?.name ?: name
 
     private fun drawLabels(ev: RenderExtractEvent) {
@@ -302,7 +304,7 @@ object TermProgress {
         if (!example && !TerminalSection.progressOn) return 0 to 0
         if (example) return rows(gfx, listOf(Triple("§bSoloF7", 0.6, "§e0.9"), Triple("§bTheBadOne", 0.3, "§63.2")))
         val now = System.nanoTime()
-        // Melody for teammates with no frame of their own: Odin's socket, else the party chat. No countdown, which rows() leaves out for null.
+        // Melody for teammates without frames: Odin socket, else party chat. No countdown (rows() omits null).
         val fromSocket = MelodyMessage.socketProgress().filterKeys { name -> terms.keys.none { it.equals(name, ignoreCase = true) } }
         val fromChat = if (!TerminalSection.progressChatMelody) emptyList() else MelodyChat.heard().entries
             .filter { (name, h) -> now - h.at <= CHAT_MELODY_NS && terms.keys.none { it.equals(name, ignoreCase = true) } && fromSocket.keys.none { it.equals(name, ignoreCase = true) } }
@@ -314,7 +316,7 @@ object TermProgress {
             val c = if (TerminalSection.progressCountdown) termCountdown(name, t, now) else null
             val fraction = when {
                 t.total > 0 -> t.done.toDouble() / t.total
-                // Melody isn't clicks: how far through the time it usually takes.
+                // Melody: fraction of usual duration.
                 else -> (now - t.openedAt) / 1e6 / (PartySkill.solveMs(name, t.type) ?: 5000.0)
             }
             Triple("§b${shown(name)}", fraction, c?.let { clock(it) })

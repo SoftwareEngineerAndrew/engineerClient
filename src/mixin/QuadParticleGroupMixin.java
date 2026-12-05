@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+// Culls already-living particles in unseen dungeon rooms before vertex extraction (ParticleCulling).
 @Mixin(QuadParticleGroup.class)
 public class QuadParticleGroupMixin {
     @WrapOperation(

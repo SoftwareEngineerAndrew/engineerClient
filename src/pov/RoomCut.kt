@@ -3,8 +3,10 @@ package com.engineerclient.pov
 import com.engineerclient.dungeonpack.pack.DungeonFrame
 import java.util.BitSet
 
-// Faces nobody ever sees: the floor's underside, walls' outer sides (they face the gap or the void; a
-// broken wall's rebuild brings back what shows), and faces into sealed pockets. Pure, for tests.
+// never-seen faces of a room design, culled during MeshCodec.decode, in unturned box (w x d, y0 up h): floor underside, wall outer
+// sides (face gap/void; broken-wall rebuild in BlockMesh restores), except near door slots and roof top; faces into sealed pockets
+// ([hidden]: air unreachable from any door slot except through whole blocks). block change next to one or teammate eye inside
+// (tp, stonk) opens room's pockets for rest of run (KnownWorld.Room.cutPockets). pure, for tests
 class RoomCut(val w: Int, val d: Int, val y0: Int, val h: Int, val hidden: BitSet?) {
 
     fun hiddenAt(x: Int, y: Int, z: Int): Boolean {
@@ -13,6 +15,7 @@ class RoomCut(val w: Int, val d: Int, val y0: Int, val h: Int, val hidden: BitSe
         return hid.get(((y - y0) * d + z) * w + x)
     }
 
+    // g = CompactMesh.groupDir side (6 = no axis); pos = 4 corners xyz, unturned box coords; pockets: count sealed pockets
     fun drops(g: Int, pos: FloatArray, pockets: Boolean): Boolean {
         val cx = (pos[0] + pos[3] + pos[6] + pos[9]) / 4f
         val cy = (pos[1] + pos[4] + pos[7] + pos[10]) / 4f
@@ -26,7 +29,7 @@ class RoomCut(val w: Int, val d: Int, val y0: Int, val h: Int, val hidden: BitSe
             5 -> if (all(0, w) && !nearDoor(cz, cy)) return true
         }
         if (!pockets || hidden == null) return false
-        // The cell the face looks into: the next one over for a face on a cell's side, its own for one inside it.
+        // looked-into cell: neighbour for side face, own for interior face
         var fx = Math.floor(cx.toDouble()).toInt(); var fy = Math.floor(cy.toDouble()).toInt(); var fz = Math.floor(cz.toDouble()).toInt()
         if (g < 6) {
             val axis = AXIS[g]
@@ -40,14 +43,14 @@ class RoomCut(val w: Int, val d: Int, val y0: Int, val h: Int, val hidden: BitSe
 
     companion object {
         private const val EPS = 1e-3f
-        // Direction order: down up north south west east.
+        // axis per side, Direction order: down up north south west east
         private val AXIS = intArrayOf(1, 1, 2, 2, 0, 0)
         private val DOOR_Y = (DungeonFrame.DOOR_Y_MIN - 2).toFloat()..(DungeonFrame.DOOR_Y_MAX + 4).toFloat()
 
         private fun nearDoor(along: Float, y: Float): Boolean =
             y in DOOR_Y && Math.floorMod(Math.floor(along.toDouble()).toInt(), DungeonFrame.PITCH) in 11..19
 
-        // Null when no door slot is open: nothing to go by.
+        // cells !opaque and unreachable from door slots (each tile side's 3 middle columns at door height). null if no door slot open
         fun pockets(w: Int, d: Int, y0: Int, h: Int, opaque: (Int, Int, Int) -> Boolean): BitSet? {
             val n = w * d * h
             if (n <= 0) return null

@@ -16,7 +16,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 
 object HudPhases {
-    // Its own: the splits' tracker runs only while Sub Splits is on and needs Mort's line, which a rejoin never sees.
+    // own tracking: splits tracker runs only w/ Sub Splits on + needs Mort's line, which a rejoin never sees
     @Volatile private var seen = -1
     private var dirty = true
     private var any = false

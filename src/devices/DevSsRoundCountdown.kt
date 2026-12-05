@@ -26,6 +26,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import kotlin.math.min
 
+// over 1st button of SS rounds 2-4: time until buttons show for you. Clicks Early holds clicks made before then.
 object DevSsRoundCountdown {
     private const val TICK_NS = 50_000_000L
     private const val GO_NS = 1_000_000_000L
@@ -39,6 +40,7 @@ object DevSsRoundCountdown {
     private var lamps = 0
     private var expected = 0
     private var firstLamp: BlockPos? = null
+    // shownAt: 0 = no countdown. clickAt: click sent now lands tick after buttons back. buttonsGone: show removed them, not back yet
     @Volatile private var shownAt = 0L
     @Volatile private var clickAt = 0L
     @Volatile private var button: BlockPos? = null
@@ -65,7 +67,7 @@ object DevSsRoundCountdown {
             }
             drawText(text, Vec3(lamp.x - 0.4, lamp.y + 0.75, lamp.z + 0.5), 0.8f, false)
         }
-        // The gate is only checked again on boss entry and setting changes, so it can't wait for P3 itself.
+        // gate rechecked only on boss entry/setting change -> can't gate on P3 itself
         EarlyClick.add(early)
         SubscribeWhile.add(this, ::reset, {}) { (Devices.ssRoundCountdownOn || Devices.ssEarlyClicksOn) && DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7 }
     }
@@ -74,13 +76,13 @@ object DevSsRoundCountdown {
         tick++
         arrivals.addLast(tick to System.nanoTime())
         while (arrivals.size > CLOCK_TICKS) arrivals.removeFirst()
-        // No lamp 8 after the last: the show is over, so the buttons come back 18 after it whatever the round was.
+        // no lamp 8t after last: show over -> buttons back 18t after it regardless of round
         if (showStart >= 0 && tick > lastLamp + 8) expected = lamps
         update()
     }
 
     @Synchronized private fun block(pos: BlockPos, state: BlockState) {
-        // A skip's overlapping shows bring the buttons back on the first one's timer: they're clickable now.
+        // skip's overlapping shows return buttons on first show's timer: clickable now
         if (DevSimonSays.onBoard(pos) && state.block is ButtonBlock) {
             if (buttonsGone && showStart >= 0 && tick > showStart) {
                 buttonsGone = false
@@ -90,7 +92,7 @@ object DevSsRoundCountdown {
         }
         if (!DevSimonSays.onBoard(pos, DevSimonSays.LAMPS_X) || state.block != Blocks.SEA_LANTERN || tick == lastLamp) return
         if (tick - lastLamp > 8) {
-            // Rounds go up by one; after a fail it is round 1 again, which the end of the show corrects.
+            // rounds +1; after fail it's round 1 again, corrected at show end
             expected = if (showStart >= 0 && lamps < 4) lamps + 1 else 1
             showStart = tick; lamps = 0; firstLamp = pos.immutable(); buttonsGone = true
         }
@@ -99,7 +101,8 @@ object DevSsRoundCountdown {
         update()
     }
 
-    // The buttons come back 18 ticks after the last lamp; a click must land the tick after, so the lowest ping is taken to never be early.
+    // buttons back 18t after last lamp, visible when that tick's ping arrives. click must land tick after (sent 1 RTT before next tick's ping);
+    // lowest ping used so never early
     private fun update() {
         if (!buttonsGone && showStart >= 0) return
         if (showStart < 0) { shownAt = 0L; clickAt = 0L; return }

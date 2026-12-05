@@ -18,6 +18,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.Vec3;
 
+// Invisible custom-named ArmorStand w/ empty equipment: skips ArmorStandRenderer extract/submit, humanoid layers, shadow probes.
 public final class HologramFastPath {
    private static final EquipmentSlot[] EQUIPMENT_SLOTS = {
       EquipmentSlot.HEAD,

@@ -39,7 +39,7 @@ object ClearCapture {
             val mates = DungeonUtils.dungeonTeammates
             for (i in mates.indices) players += mates[i].name
             if (lobby == null) lobby = LocationUtils.lobbyId
-            // Mort speaks as the timer starts, so a timer already running without him is a run joined again.
+            // Mort speaks as timer starts -> timer running without him = rejoined run.
             if (!checkedRejoin && !wholeRun && DungeonUtils.dungeonTime != "0s") lobby?.let { id ->
                 checkedRejoin = true
                 mc.level?.let { ClearStore.takeBack(id, it.gameTime, System.currentTimeMillis()) }
@@ -58,13 +58,14 @@ object ClearCapture {
         EventBus.subscribe(this)
     }
 
+    // Called by RunRecorder init (new ADR recording).
     fun begin() {
         players = LinkedHashSet(); startMs = 0L; wholeRun = false; reachedBoss = false; lastMark = 0L; marked = true
         facts = null; floor = ""; rooms = emptyList(); doors = emptyList(); lobby = null; gameTime = 0L
         checkedRejoin = false; ticks = 0; pending = null
     }
 
-    // Kept while the dungeon is loaded, so the last look survives the world's state resetting before ADR finishes.
+    // Snapshot kept while dungeon loaded: survives world state reset before ADR finishes.
     private fun refresh() {
         val f = DungeonUtils.floor ?: return
         if (DungeonScan.rooms.isEmpty()) return
@@ -91,6 +92,7 @@ object ClearCapture {
 
     private fun final(): RunFacts? = facts?.copy(reachedBoss = reachedBoss, players = players.size, wholeRun = wholeRun)
 
+    // (isClear, players); decided once as ADR finishes.
     fun verdict(): Pair<Boolean, Int> {
         if (DungeonUtils.inDungeons) refresh()
         val f = final() ?: return false to players.size
@@ -103,6 +105,7 @@ object ClearCapture {
         return clear to players.size
     }
 
+    // Recording got final name: its clear stored beside it.
     fun saved(recording: Path, clear: Clear?) {
         clear ?: return
         ClearStore.save(clear.copy(recording = recording.fileName.toString()))

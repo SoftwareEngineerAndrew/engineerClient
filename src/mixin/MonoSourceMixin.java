@@ -39,7 +39,7 @@ public abstract class MonoSourceMixin implements Sounds.MonoSource {
         Sounds.centre(source, ec$pos, ec$relative);
     }
 
-    // OpenAL caps a source at AL_MAX_GAIN, 1 by default, so a volume boost above 100% needs it raised.
+    // OpenAL caps source at AL_MAX_GAIN (default 1) -> raise for volume boost >100%
     @Inject(method = "setVolume", at = @At("HEAD"))
     private void ec$maxGain(float volume, CallbackInfo ci) {
         AL10.alSourcef(source, AL10.AL_MAX_GAIN, Math.max(1f, volume));

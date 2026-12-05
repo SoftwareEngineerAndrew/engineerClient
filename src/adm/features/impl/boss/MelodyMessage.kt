@@ -70,7 +70,7 @@ object MelodyMessage : Module(
             val update = try { gson.fromJson(message, UpdateMessage::class.java) } catch (_: Exception) { return@onMessage }
             val name = update.username
             val clazz = DungeonUtils.dungeonTeammates.find { it.name == name }?.clazz ?: return@onMessage
-            // the link or the socket outranks a row from chat
+            // link/socket row outranks chat row
             val data = melodies[name]?.takeIf { !it.chat } ?: MelodyData(null, null, null, clazz).also { melodies[name] = it }
             socketNames += name
             when (update.type) {
@@ -83,7 +83,7 @@ object MelodyMessage : Module(
     }
 
     private val melodies = ConcurrentHashMap<String, MelodyData>()
-    // Rows from the link or Odin's socket only: a chat row can be at 100% and the melody already done.
+    // link/Odin-socket rows only: chat row can read 100% with melody already done
     private val socketNames = ConcurrentHashMap.newKeySet<String>()
     private val sent = MelodyData(null, null, null, DungeonClass.EMPTY)
     private val preview = MelodyData(3, 1, 2, DungeonClass.ARCHER)
@@ -124,7 +124,7 @@ object MelodyMessage : Module(
         }
     }
 
-    // Ignored when the link or the socket already gives this teammate's row.
+    // party-chat % -> row; ignored if link/socket already has teammate
     fun chatProgress(name: String, percent: Int) {
         val have = melodies[name]
         if (have != null && !have.chat) return

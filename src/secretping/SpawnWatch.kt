@@ -1,6 +1,6 @@
 package com.engineerclient.secretping
 
-// On its way from the moment you're in range until the server places it or takes too long.
+// Secret spawning on approach (within reach of block corner) or with its room (reach null). Pending from in-range until placed or timeout.
 class SpawnWatch(private val x: Int, private val y: Int, private val z: Int, private val reach: Int?) {
     private enum class State { WAITING, COMING, LATE }
 
@@ -9,7 +9,7 @@ class SpawnWatch(private val x: Int, private val y: Int, private val z: Int, pri
 
     val coming get() = state == State.COMING
 
-    /** [px], [py], [pz] are your feet. */
+    // px/py/pz = feet.
     fun step(px: Double, py: Double, pz: Double, inRoom: Boolean, tick: Int) {
         val near = if (reach == null) inRoom else {
             val dx = px - x; val dy = py - y; val dz = pz - z
@@ -23,7 +23,7 @@ class SpawnWatch(private val x: Int, private val y: Int, private val z: Int, pri
     }
 
     companion object {
-        /** The server looks every 5 ticks, so this leaves a second and a quarter for ping and lag. */
+        // Server checks every 5t; leaves 1.25 s for ping+lag.
         const val LATE_TICKS = 30
     }
 }

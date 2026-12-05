@@ -1,23 +1,24 @@
 package com.engineerclient.waterboard
 
-// Read from the world, not a list of known boards. 1.8's neighbour visit order depends on the room's turn.
+// one Water Board plane in room coords (ADM frame, DungeonRoom.getRealCoords): open cells, lever-driven slots + their lever, outlets,
+// inlet; plus 1.8 neighbour visit orders (depend on room turn). parsed from world rows, not a known-board list
 class Geometry private constructor(
     val rotation: String,
-    val open: IntArray,
+    val open: IntArray, // water-able cells w/o block: board air, inlet column, channel, outlet pits
     val slotCell: IntArray,
-    val slotLever: IntArray,
+    val slotLever: IntArray, // per slot: index into LEVERS
 ) {
     val w = X1 - X0 + 1
     val h = Y1 - Y0 + 1
     val source = cell(15, 82)
-    // ADM's colour order: purple, orange, blue, green, red.
+    // outlet pits, ADM colour order: purple, orange, blue, green, red
     val outletCell = IntArray(OUTLET_X.size) { cell(OUTLET_X[it], 58) }
 
-    // 1.8's EnumFacing.Plane.HORIZONTAL order (N, E, S, W).
+    // 1.8 EnumFacing.Plane.HORIZONTAL order (N,E,S,W) as cell offsets on board axis (+1 = room +x)
     val horizontal: IntArray
-    // EnumSet order (N, S, W, E): the order water spreads to the directions it picked.
+    // EnumSet order (N,S,W,E): order water spreads to chosen dirs
     val setOrder: IntArray
-    // World.notifyNeighborsOfStateChange order (W, E, down, up, N, S).
+    // World.notifyNeighborsOfStateChange order (W,E,down,up,N,S), board's 4
     val notifyOrder: IntArray
 
     init {
@@ -37,20 +38,21 @@ class Geometry private constructor(
     fun turned(rot: String) = Geometry(rot, open, slotCell, slotLever)
 
     companion object {
-        // Padded by a solid ring so every neighbour exists.
+        // X0..Y1: plane padded w/ solid ring (every neighbour exists); BX/BY: board proper x5..25 (walls at ends) y57..80
         const val X0 = 4; const val X1 = 26; const val Y0 = 56; const val Y1 = 83
         const val BX0 = 5; const val BX1 = 25; const val BY0 = 57; const val BY1 = 80
         const val PLANE_Z = 26
         val OUTLET_X = intArrayOf(24, 20, 15, 10, 6)
         val COLORS = arrayOf("purple", "orange", "blue", "green", "red")
+        // gate wool by colour at (15, 56, z)
         val GATE_Z = intArrayOf(19, 18, 17, 16, 15)
         val LEVERS = arrayOf("quartz", "gold", "coal", "diamond", "emerald", "clay", "water")
         val LEVER_POS = arrayOf(intArrayOf(20, 61, 20), intArrayOf(20, 61, 15), intArrayOf(20, 61, 10), intArrayOf(10, 61, 20),
             intArrayOf(10, 61, 15), intArrayOf(10, 61, 10), intArrayOf(15, 60, 5))
-        // Upper case in the board, lower case pulled back.
+        // upper = slot in board, lower = pulled back
         const val SLOT_CHARS = "QGCDET"
 
-        // Rows top (y=80) first: '#' solid, '.' open, a [SLOT_CHARS] letter for a lever's block.
+        // rows top (y80) first, x5..25: '#' solid, '.' open, SLOT_CHARS letter = lever block. returns geometry + slots in
         fun parse(rows: List<String>, rotation: String): Pair<Geometry, BooleanArray> {
             require(rows.size == BY1 - BY0 + 1 && rows.all { it.length == BX1 - BX0 + 1 }) { "board rows" }
             val w = X1 - X0 + 1
@@ -66,7 +68,7 @@ class Geometry private constructor(
                     }
                 }
             }
-            // Only the column at x=15 above the board is part of the plane's water.
+            // inlet: only x=15 column above board is plane water
             for (y in 79..81) if (c(15, y) !in open) open += c(15, y)
             return Geometry(rotation, open.toIntArray(), slots.toIntArray(), levers.toIntArray()) to inn.toBooleanArray()
         }

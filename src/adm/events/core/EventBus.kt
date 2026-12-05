@@ -14,7 +14,7 @@ object EventBus {
     val activeSubscribers: MutableSet<Any> = ConcurrentHashMap.newKeySet()
     private val subscriberClasses = HashMap<Any, Class<*>>()
 
-    // Read from the network thread while toggles rebuild it: only ever swapped whole, never changed in place.
+    // Read on network thread while toggles rebuild: swap whole, never mutate in place.
     @Volatile
     private var invokers: Map<Class<out Event>, Invoker> = emptyMap()
 
@@ -112,7 +112,7 @@ object EventBus {
         @JvmField
         val checkCancelled = ignoreCancelled
 
-        // A listener that throws on every event would fill chat and the log; report it at most once a minute.
+        // Report throwing listener <=1/min, else chat+log spam.
         @Volatile private var lastErrorAt = 0L
         @Volatile private var errorsSince = 0
 
@@ -139,6 +139,7 @@ object EventBus {
         override fun invoke(event: Event) {}
     }
 
+    // Per packet class: own listeners + any-packet listeners, original order kept.
     private class PacketInvoker(private val profilerName: String, private val listeners: Array<EventListener<Event>>) : Invoker {
         private val byClass = ConcurrentHashMap<Class<*>, Invoker>()
 

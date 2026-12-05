@@ -7,11 +7,12 @@ import com.adm.utils.skyblock.dungeon.Floor
 import com.adm.utils.skyblock.floor7SplitGroup
 import java.util.Locale
 
-// Read by name off Odin's Splits module so this mod doesn't need Engineer Client.
+// Reads Engineer Client's Odin Splits settings (Pace target boxes, Color Based Off Time, Show PB) by name off Odin's Splits module -> no hard dep.
+// Without EC: boxes blank (PBs used), colour by time, bests not gold. Mirrors EC's SplitsLook.paceTarget minus the boxes' own settings.
 object PaceTargets {
     private val LABELS = listOf("Open", "Blood", "Portal", "Maxor", "Storm", "Terms", "Goldor", "Necron", "Dragons")
 
-    /** Odin keys a PB by the split's name as it has it, colour codes included. */
+    // Odin keys PBs by split name incl. colour codes
     private val PB_NAMES by lazy { listOf("§2Blood Open", "§bBlood Clear", "§dPortal Entry") + floor7SplitGroup.map { it.name } }
 
     fun install() {
@@ -21,6 +22,7 @@ object PaceTargets {
 
     private fun bool(name: String, default: Boolean) = (Splits.settings[name] as? BooleanSetting)?.value ?: default
 
+    // SplitTracker label -> SplitPace target: Pace From Recent Runs typical, else box, else PB, else null (dark green)
     fun paceTarget(label: String, master: Boolean): SplitPace.Clocks? {
         val i = SplitPace.ORDER.indexOf(label).takeIf { it >= 0 } ?: return null
         if ((Splits.settings["Pace From"] as? com.adm.clickgui.settings.impl.SelectorSetting<*>)?.value?.toString() == "Recent Runs")
@@ -30,6 +32,7 @@ object PaceTargets {
         return pb(i, master)
     }
 
+    // faster of kept best and Odin PB, each only if a real time
     private fun pb(i: Int, master: Boolean): SplitPace.Clocks? {
         val floor = if (master) "M7" else "F7"
         val id = SplitPace.ALL.getOrNull(i)?.let { SplitPace.SPLIT_IDS[it] }
@@ -45,6 +48,7 @@ object PaceTargets {
     private val MINUTES = Regex("""^(\d+)\s*[:m]\s*(\d+(?:\.\d+)?)?\s*s?$""")
     private val SECONDS = Regex("""^(\d+(?:\.\d+)?)\s*s?$""")
 
+    // "61.5" | "1:01.5"; null blank/invalid
     private fun parseSeconds(text: String): Double? {
         val t = text.trim().lowercase(Locale.ROOT)
         if (t.isEmpty()) return null

@@ -34,7 +34,9 @@ import java.util.concurrent.Executors
 import kotlin.math.atan
 import kotlin.math.tan
 
-// The server aims a shortbow shot with the newest look it has when it fires: hold the spot until the arrows are out.
+// i4 (Arrows Device): paints screen px where crosshair lands every arrow of NOW aim (#00FF00) and NEXT pre-aim (cyan), for bow + Terror (Hydra Strike) stacks.
+// I4Geometry: aims per stance, off client thread (1 worker, PARTS pool); I4Solver/I4Arrows: board + inbound arrows, pick NOW/NEXT on client thread on board clock; I4Paint: world pass draw.
+// Server aims shortbow shot w/ newest look it has at fire time: hold spot until arrows out.
 object I4Aims : Module(
     name = "i4 Aim",
     category = Category.custom("Devgineer Client", 860, 10),
@@ -53,28 +55,30 @@ object I4Aims : Module(
     private val DEVICE_LINE = Regex("^(.{1,16}) completed a device! \\(\\d/\\d\\)$")
     private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
 
-    // Hypixel sends a blank action bar now and then even at 10 stacks, so 0 only after STACKS_GONE ticks without one.
+    // Action bar `N⁑` every 10t while stacks>0 (Hypixel + P3 Sim). Hypixel sends occasional blank bar even at 10 -> 0 only after STACKS_GONE t w/o one; P3 Sim's blank at 0 taken at once.
     private var stacks = 0
     private var stacksAt = Int.MIN_VALUE / 2
     private const val STACKS_GONE = 40
 
     private val solver = I4Solver()
     private val arrows = I4Arrows(solver)
-    // Filled on the network thread so other players' arrow motion packets are dropped there.
+    // entity id -> client tick, arrows spawned in front of board; filled network thread so others' motion packets drop there.
     private val tracked = ConcurrentHashMap<Int, Int>()
 
     private var ticks = 0
     private var awayTicks = 0
     private var board: Board? = null
 
-    // Server ticks from Hypixel's per-tick pings, counted in packet order so lag stretches nothing; client ticks once pings stop.
+    // Board clock: server ticks from Hypixel's 1/tick unbundled pings (=Odin server tick), counted client thread in packet order -> lag stretches nothing.
+    // Client ticks only after NO_PINGS t w/o ping. P3 Sim pings every server tick too.
     private var clock = 0
     private var pingAt = Int.MIN_VALUE / 2
     private const val NO_PINGS = 100
 
-    // Already on the client thread inside a bundle: run at once so packets keep their order.
+    // On client thread (inside bundle): run now so packets keep order; else queue.
     private inline fun onClient(crossinline f: () -> Unit) { if (mc.isSameThread) f() else mc.execute { f() } }
 
+    // Read by ArrowsDeviceAimMixin: hides Odin's aim cubes.
     @JvmStatic fun replacesOdinAims(): Boolean = enabled
 
     private var lastBow = "TERMINATOR"
@@ -87,11 +91,11 @@ object I4Aims : Module(
         return lastBow
     }
 
-    // Position in mm, held still 2 ticks.
+    // pos in mm, held still 2t.
     private data class StanceKey(val board: Int, val bow: String, val stacks: Int, val crouch: Boolean, val x: Long, val y: Long, val z: Long,
                                  val step: Double, val min: Double, val yaw0: Double, val pitch0: Double)
 
-    // A sneak or a 10/9/10 stack flicker hits this cache instead of recomputing.
+    // Sneak or 10/9/10 stack flicker hits cache, no recompute.
     private val cache = object : LinkedHashMap<StanceKey, StanceGeometry>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StanceKey, StanceGeometry>) = size > 6
     }
@@ -101,8 +105,8 @@ object I4Aims : Module(
     private var job: Job? = null
     private val finished = ConcurrentLinkedQueue<Pair<Job, StanceGeometry>>()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ec-i4-geometry").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
-    // One thread takes 80-350 ms; four sometimes JIT into slower code, six stay under ~130 ms.
-    // The first stance of a session runs cold, hence warm().
+    // Measured offline, game JRE: 1 thread 80-350 ms (Mosquito 0 .. Terminator 10); 4 -> warm 20-100 ms but ~4/10 JVM sessions JIT slower (150-170 ms Term 10); 6 -> <~130 ms.
+    // First stance per session cold (~200 ms Term 10) -> warm() at Goldor start.
     private const val PARTS = 6
     private val parts = Executors.newFixedThreadPool(PARTS) { Thread(it, "ec-i4-geometry-part").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 
@@ -124,13 +128,13 @@ object I4Aims : Module(
         return maxOf(off(Mth.wrapDegrees(yaw - l.yaw0) / l.step), off((pitch - l.pitch0) / l.step))
     }
 
-    // Every tick, at the board or not, so the worker is free again.
+    // Every tick, at board or not, so worker frees up.
     private fun drain() {
         while (true) {
             val (j, g) = finished.poll() ?: break
             if (job === j) job = null
             val k = j.key ?: continue
-            // Given way before it was done (a finished one is kept, as is a failed one, so it isn't tried again and again).
+            // Cancelled unfinished -> drop; finished or failed kept (failed not retried).
             if (j.cancelled && g.evaluated == 0) continue
             cache[k] = g
             DevgineerClient.logger.info("[dc] i4 stance %.0fms%s %s %d stacks %s, %d volleys flown: %s".format(g.millis, if (j.ahead) " (ahead)" else "", k.bow, k.stacks,
@@ -156,7 +160,7 @@ object I4Aims : Module(
         cache[key]?.let { if (geo !== it) { geo = it; replan() } }
         val running = job
         if (running != null) {
-            // Something worked out ahead, or for a spot you already left, gives way to the stance you need.
+            // Ahead-of-time or stale-spot job yields to needed stance.
             if (running.key != key && key !in cache && (running.ahead || running.key != key.copy(crouch = !key.crouch))) running.cancelled = true
             return
         }
@@ -176,7 +180,7 @@ object I4Aims : Module(
         }
     }
 
-    // Compiles the geometry code before you reach the plate: a cold first stance takes about twice as long.
+    // JIT warm-up at Goldor start (plate middle, current bow): cold first stance ~2x slower.
     private fun warm() {
         drain()
         if (job != null) return
@@ -243,6 +247,7 @@ object I4Aims : Module(
     override fun onEnable() { forget(); super.onEnable() }
     override fun onDisable() { super.onDisable(); forget() }
 
+    // At plate w/ board present: all 9 cells blue terracotta or emerald.
     private fun atBoard(): Boolean {
         val p = mc.player ?: return false
         val level = mc.level ?: return false
@@ -285,7 +290,7 @@ object I4Aims : Module(
 
     init {
         on<LevelEvent.Load> { forget() }
-        // Its pipeline is registered with the game's own, before the shaders load.
+        // Pipeline must register w/ game's own, before shaders load.
         I4Paint.init()
 
         on<TickEvent.Server> { onClient { clock++; pingAt = ticks } }
@@ -309,7 +314,7 @@ object I4Aims : Module(
             }
         }
 
-        // Network thread (or the client's, inside a bundle): only arrows that can reach the board are passed on, in order.
+        // Network thread (client thread inside bundle): pass only arrows able to reach board, in order.
         onReceive<ClientboundAddEntityPacket>(ignoreCancelled = true) {
             if (type != EntityTypes.ARROW && type != EntityTypes.SPECTRAL_ARROW) return@onReceive
             if (!I4Arrows.watched(x, y, z)) return@onReceive
@@ -333,7 +338,7 @@ object I4Aims : Module(
         }
 
         on<BlockUpdateEvent> {
-            // P3 Sim's own server changes its chunks on its thread too: only the client's board counts.
+            // P3 Sim's integrated server edits chunks on its thread too: only client's board counts.
             if (!mc.isSameThread) return@on
             val i = I4Geometry.CELLS.indexOf(pos)
             if (i < 0) return@on
@@ -342,7 +347,7 @@ object I4Aims : Module(
                 else if (old.`is`(Blocks.EMERALD_BLOCK) && updated.`is`(Blocks.DYED_TERRACOTTA.blue())) solver.blue(i, clock)
                 else return@safely
                 ended()
-                // An attempt's summary covers it from its first light.
+                // Attempt summary starts at its first light.
                 if (solver.counts.lights == 1 && solver.counts.blues == 0 && updated.`is`(Blocks.EMERALD_BLOCK)) attempt.clear()
                 replan()
             }
@@ -356,7 +361,7 @@ object I4Aims : Module(
             if (!atBoard()) {
                 mesh = null; meshGeo = null
                 I4Paint.release()
-                // Away 2 s: the attempt is over (the board itself stays read until the world changes).
+                // Away 2 s -> attempt over (board stays read until world change).
                 if (++awayTicks > 40 && solver.started) reset()
                 return@on
             }
@@ -364,13 +369,13 @@ object I4Aims : Module(
             DevgineerClient.safely("i4 aims") {
                 if (board == null) { board = readBoard(); attempt.clear(); rolling.clear() }
                 if (stacks > 0 && ticks - stacksAt > STACKS_GONE) stacks = 0
-                // The plate lets go up to 10 server ticks after you step off (a little more for lag).
+                // Plate releases up to 10 server t after step-off (+lag margin).
                 offPlateTicks = if (onPlate()) 0 else offPlateTicks + 1
                 solver.offPlate = offPlateTicks in 1..15
                 updateStance()
                 solver.tick(clock)
                 replan()
-                // Every 10 s at the board: the draw and pick timings (the attempt's own counts wait for its end).
+                // Every 10 s at board: log draw/pick timings (attempt counts logged at its end).
                 if (ticks - rolling.since >= 200) {
                     DevgineerClient.logger.info("[dc] i4 at the board: %s; stance %s".format(rolling, geo?.let { "%.0fms".format(it.millis) } ?: "none"))
                     rolling.clear()
@@ -378,7 +383,7 @@ object I4Aims : Module(
             }
         }
 
-        // After translucent blocks and particles; with Fabulous graphics those composite later and would tint it.
+        // After translucents/particles: over every block, under every screen. Fabulous composites those after this pass -> would tint it.
         LevelRenderEvents.END_MAIN.register { ctx ->
             val m = mesh ?: return@register
             if (!enabled || !mc.options.cameraType.isFirstPerson || mc.cameraEntity !== mc.player) return@register
@@ -395,7 +400,7 @@ object I4Aims : Module(
     private var zoomAt = 0L
     private var zoomed = false
 
-    // The margin widens once zoomed so the edge doesn't flicker.
+    // Auto Zoom: FOV narrowed while on plate looking at board; margin wider once zoomed (no edge flicker); eased over ZOOM_SECONDS.
     @JvmStatic fun zoomFov(fov: Float): Float {
         val now = System.nanoTime()
         val dt = if (zoomAt == 0L) 0f else ((now - zoomAt) / 1e9f).coerceAtMost(0.1f)
@@ -407,6 +412,7 @@ object I4Aims : Module(
         return Math.toDegrees(2 * atan(tan(Math.toRadians(fov / 2.0)) / k)).toFloat()
     }
 
+    // Crosshair ray hits board face within margin of cells (x 64-69, y 126-131).
     private fun lookingAtBoard(margin: Double): Boolean {
         val p = mc.player ?: return false
         val eye = p.eyePosition

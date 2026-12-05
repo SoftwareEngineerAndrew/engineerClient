@@ -9,12 +9,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// In adventure mode the client gives up on a block hit before AttackBlockCallback fires, so the sim's hits are sent here.
+// P3 Sim runs in adventure mode: client drops block hits before Fabric AttackBlockCallback. In sim world w/ Dungeonbreaker in hand,
+// hit goes to sim server instead. no-op elsewhere
 @Mixin(MultiPlayerGameMode.class)
 public class DungeonbreakerSimMixin {
     @Inject(method = "startDestroyBlock", at = @At("HEAD"), cancellable = true)
     private void ec$dungeonbreakerInSim(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
-        // Other hits go on as vanilla; the server refuses them and sends the block back, as Hypixel does.
+        // only sim's own hits (Dungeonbreaker, levers, Superboom) stop here; others go vanilla, server refuses + resends block like Hypixel (Sim.guardBlocks)
         if (SimItems.clientHitBlock(pos, direction)) cir.setReturnValue(false);
     }
 }

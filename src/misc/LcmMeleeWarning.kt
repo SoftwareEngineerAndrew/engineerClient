@@ -14,8 +14,9 @@ import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.entity.boss.wither.WitherBoss
 
-// With a boss in melee reach a mage's left click lands as a melee hit instead of the beam.
-// Reach is the 3-block interaction range from your eyes to the wither's hitbox, the game's own test.
+// Left Click Mage: boss in melee reach -> left click lands as melee hit, Mage Staff beam dmg lost. Title on entering reach of wither boss
+// (Maxor/Storm/Goldor/Necron), Mage only, repeat every repeatTicks. reach = own entity interaction range (3) eye -> nearest hitbox point,
+// same test game uses before left-click hit. Witherborn withers + Wither Miners excluded.
 object LcmMeleeWarning {
     private val on = BooleanSetting("LCM Melee Warning", false, desc = "As Mage in boss: a title while a wither boss is in melee range.")
     private val playSoundSetting = BooleanSetting("Melee Warning Sound", true, desc = "Play the alert sound with the title.").withDependency { on.value }

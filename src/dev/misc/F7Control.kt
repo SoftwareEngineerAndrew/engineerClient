@@ -9,7 +9,7 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
 
-// Control socket for the f7 launcher: $XDG_RUNTIME_DIR/f7-ctl/<pid>.sock, one line in ("state" or "quit"), one line out.
+// f7 launcher control: unix socket $XDG_RUNTIME_DIR/f7-ctl/<pid>.sock; one line in, one out: "state"->"running", "quit"->normal Quit Game ->"ok".
 object F7Control {
     fun install() {
         val runtime = System.getenv("XDG_RUNTIME_DIR") ?: return
@@ -32,8 +32,7 @@ object F7Control {
     }
 }
 
-// dtmap's non-daemon DTM-ImageLoader thread never ends, so after Quit Game the process hung until the shutdown
-// watchdog killed it (~16 s, plus a crash report). Interrupting it ends its loop.
+// dtmap's non-daemon DTM-ImageLoader thread never ends -> after Quit Game process lingered until shutdown watchdog (~16 s + "Client shutdown from post-main" crash report). Interrupt ends its loop.
 object FastExit {
     fun install() {
         ClientLifecycleEvents.CLIENT_STOPPING.register {

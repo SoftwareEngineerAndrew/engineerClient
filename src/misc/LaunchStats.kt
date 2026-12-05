@@ -18,10 +18,12 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.time.Duration
 
-// Only on/off, numbers and choices are sent: text, keybinds, colours and hidden settings (the ADR owner token) stay here.
+// once/launch POST to site /adm/api/launch (admin page): player, enabled modules + settings, mod playtime.
+// only bool/number/choice settings sent; text, keybinds, colours, hidden (ADR owner token) stay local.
+// playtime counted on client ticks, saved 1/min -> total = up to end of last session. failed send dropped silently
 object LaunchStats {
     private const val URL = "https://${ADR.SITE}/adm/api/launch"
-    /** A gap longer than this between two ticks (the game frozen or the machine asleep) isn't counted. */
+    // tick gap > this (frozen/asleep) not counted
     private const val MAX_GAP_MS = 5_000L
     private const val SAVE_EVERY_MS = 60_000L
 
@@ -35,7 +37,7 @@ object LaunchStats {
         playtimeMs = runCatching { Files.readString(file).trim().toLong() }.getOrDefault(0L)
         ClientTickEvents.END_CLIENT_TICK.register { runCatching { count() } }
         ClientLifecycleEvents.CLIENT_STOPPING.register { DiskWrites.writeNow(saver()) }
-        // Started: ADM has read every module's settings by now.
+        // CLIENT_STARTED: ADM has loaded all module settings by now
         ClientLifecycleEvents.CLIENT_STARTED.register { runCatching { send() } }
     }
 

@@ -2,23 +2,27 @@ package com.engineerclient.splits
 
 import java.util.Locale
 
-// From S4's start nobody can leave the core box (Hypixel snaps you back), so the first look in is their way in for good.
-// Goldor sets off 0-2 ticks after the last one in (up to 7, 35 recorded F7 runs). Someone who dies while watched counts
-// as in from their death: they can't be waited for.
+// Goldor sub split: who entered core + when, Goldor setting off; server ticks from "The Core entrance is opening!".
+// watched from S4 start: nobody can leave inner chamber (core box z>=54, Hypixel snaps back) -> first seen in = in for good,
+// even pre-open (at door). Goldor waits for all alive, sets off 0-2t after last in (max 7; 35 recorded F7 runs); new entries
+// ignored from GRACE after. exact = in view tick before entering; in when watch started = no time (pre-S4).
+// death while watched = in from death (can't be waited for), marked dead. no MC refs (module feeds) -> headless tests
 class GoldorCore {
-    // [exact]: seen the tick before; [died]: their death, not a way in.
+    // tick = entry server tick; exact = seen tick before; beforeS4 = in at watch start; died = death, not way in
     class Entry(val tick: Int, val exact: Boolean, val beforeS4: Boolean, val died: Boolean = false)
 
-    // S4's start, or the core opening if S4's wasn't seen.
+    // watch start tick: S4 start, or core open if S4 unseen
     var startTick: Int? = null; private set
     var openTick: Int? = null; private set
+    // server ticks after core open
     var goldorMoved: Int? = null; private set
     var pasted = false
     private val inside = LinkedHashMap<String, Entry>()
-    // A look is a client tick, so server lag can't fake a gap.
+    // last look (round) each player in view; look = client tick -> server lag can't fake gap
     private val seen = HashMap<String, Int>()
     private val deadAtStart = HashSet<String>()
     private var round = 0
+    // Necron spoke: stop watching (display stays till run end)
     private var necron = false
 
     private var now = 0
@@ -36,6 +40,7 @@ class GoldorCore {
         openTick = tick
     }
 
+    // each client tick before its observe()s; true while watching
     fun look(tick: Int): Boolean {
         now = tick
         if (!watching) return false
@@ -43,19 +48,19 @@ class GoldorCore {
         return true
     }
 
-    // The first look in counts; once in, nothing takes them out.
+    // inCore null = out of view. first look in counts; once in, never out
     fun observe(name: String, inCore: Boolean?, tick: Int) {
         if (!watching || inCore == null) return
         val before = seen.put(name, round)
         if (!inCore || name in inside) return
-        // In at the first look: they were in before the watch started.
+        // in at first look = in before watch start
         val first = round == 1
         inside[name] = Entry(tick, exact = first || before == round - 1, beforeS4 = first)
     }
 
     fun onDeath(name: String, tick: Int) {
         if (!watching || name in inside || name in deadAtStart) return
-        // Dead at the first look: they died before S4, and aren't timed.
+        // dead at first look = died pre-S4, untimed
         if (round == 1) { deadAtStart += name; return }
         inside[name] = Entry(tick, exact = true, beforeS4 = false, died = true)
     }
@@ -76,12 +81,13 @@ class GoldorCore {
         return alive.map { it to inside.getValue(it) }.maxByOrNull { it.second.tick }
     }
 
-    // A leap together can tie.
+    // all alive in on lastIn tick (group leap ties)
     private fun lastNames(alive: Collection<String>): List<String> {
         val t = lastIn(alive)?.second?.tick ?: return emptyList()
         return alive.filter { inside.getValue(it).tick == t }
     }
 
+    // from core open; "in" pre-open, ~ = guess
     private fun time(e: Entry): String {
         val open = openTick
         return when {
@@ -91,6 +97,7 @@ class GoldorCore {
         }
     }
 
+    // arrival order, me white; green, teal pre-open, last-of-all gold, guess grey ~; missing alive listed w/ "..."
     fun lines(now: Int, me: String?, alive: Collection<String>): List<String> {
         if (startTick == null) return emptyList()
         val open = openTick
@@ -114,7 +121,7 @@ class GoldorCore {
         return out
     }
 
-    // Null while someone is out, any time is a guess, or the last one was in before S4.
+    // Paste Last In Core: last of all 5 + time; null if someone out, any guess, or last in pre-S4
     fun pasteLine(alive: Collection<String>): String? {
         val open = openTick ?: return null
         val e = lastIn(alive)?.second ?: return null
@@ -124,7 +131,7 @@ class GoldorCore {
     }
 
     companion object {
-        // His setting off is seen from his position, which can come up to 2 ticks before the last one's (35 recorded runs).
+        // ticks still watched after Goldor sets off: detected via his pos, can precede last entry by <=2t (35 recorded runs)
         const val GRACE = 10
         fun secs(ticks: Int): String = String.format(Locale.ROOT, "%.2fs", ticks / 20.0)
         private fun signed(ticks: Int) = (if (ticks >= 0) "+" else "-") + secs(Math.abs(ticks))

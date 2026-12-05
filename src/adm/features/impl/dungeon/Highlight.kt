@@ -31,7 +31,7 @@ object Highlight : Module(
     private val teammateBox by BooleanSetting("Teammate Highlight", false, desc = "Outlines dungeon teammates in their class colour, through walls.")
     private val teammateName by BooleanSetting("Teammate Class Name", false, desc = "Shows each teammate's name and class letter above them, through walls.")
 
-    // Minibosses stay: an unstarred one is still a fight worth seeing. Blood mob names share none of these words.
+    // Minibosses kept even unstarred. Blood mob names share none of these words.
     private val clearMobNames = arrayOf(
         "Lurker", "Dreadlord", "Souleater", "Zombie", "Skeleton", "Skeletor", "Sniper", "Super Archer", "Spider", "Fels",
         "Withermancer",
@@ -45,7 +45,7 @@ object Highlight : Module(
     @JvmStatic
     fun hidesNonStarred(): Boolean = enabled && hideNonNames
 
-    // Only hidden: removing the tag would lose a later ✯, and the mob highlight finds mobs by their tags.
+    // Hide, don't remove: tag may gain ✯ later; mob highlight finds mobs by tag.
     @JvmStatic
     fun hidesTag(entity: Entity): Boolean {
         if (enabled && com.engineerclient.misc.HighlightLook.hidesTag(entity)) return true
@@ -103,7 +103,7 @@ object Highlight : Module(
                 if (teammateBox) outlines.outline(p.renderBoundingBox, mate.clazz.color, depth = false)
                 if (teammateName) {
                     val pos = p.renderPos
-                    // Grows with distance so a far label stays readable.
+                    // Grows w/ distance: far label stays readable.
                     val scale = maxOf(2f, (eye.distanceTo(pos) * 0.12).toFloat())
                     drawText(labelOf(mate), pos.add(0.0, 2.75, 0.0), scale, false)
                 }

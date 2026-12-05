@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Passing on lets the right click go out as an item use.
+// No dirt path/flatten sound from shovel in dungeons; PASS lets right click go out as item use.
 @Mixin(Item.class)
 public class ShovelPathMixin {
     @Inject(method = "useOn", at = @At("HEAD"), cancellable = true)

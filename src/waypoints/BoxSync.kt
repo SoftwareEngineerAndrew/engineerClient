@@ -9,7 +9,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 
-// Edited on the site (undonecoffee.com/brroles); the mod only reads it.
+// BR Roles boxes, edited on site (undonecoffee.com/brroles); read-only here. One shared doc { rooms, lastId, updatedAt }, read whole. Callbacks get JSON off game thread.
 object BoxSync {
 
     private const val URL = "https://${ADR.SITE}/adr/api/brboxes"

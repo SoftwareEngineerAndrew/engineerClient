@@ -16,17 +16,20 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.entity.Entity
 import java.util.IdentityHashMap
 
-// Captures sounds and particles the client actually played, including client-predicted ones that never cross the wire.
-// Particles are kept as numbers here (thousands a second in boss fights) and turned into text on the writer thread.
+// Recorder: sounds/particles client actually played/drew (incl client-predicted, block-break, entity-event, emitter ones never on wire). Lines:
+// snd: 1 per SoundEngine.play, written at return; res STARTED|STARTED_SILENTLY|NOT_STARTED (incl early NOT_STARTED listeners never see); listener adds range+subtitle.
+// sndstop: each stop (one instance | all matching id/source | all). ptc: 1/tick: req, spawned, emit, opts (see ParticleBuffer).
+// All game thread. Sounds -> strings here; particles kept as numbers (1000s/s in boss) -> text on writer thread. Particle buf locked: other-thread spawners can't corrupt.
 object EffectsCapture {
 
+    // module's Played Sounds / Spawned Particles settings, pushed by DungeonRecorder
     @Volatile var sounds = true
     @Volatile var particles = true
 
     private var listening = false
 
     fun install() {
-        // The sound manager exists once the client has started; registering earlier could find it null.
+        // sound manager exists only after CLIENT_STARTED
         ClientLifecycleEvents.CLIENT_STARTED.register { _ -> DevgineerClient.safely("recorder sound listener") { listen() } }
         ClientTickEvents.END_CLIENT_TICK.register { _ ->
             DevgineerClient.safely("recorder effects tick") {
@@ -38,7 +41,7 @@ object EffectsCapture {
 
     private fun listen() {
         if (listening) return
-        // Annotated non-null, but still unset while the client is being built.
+        // annotated non-null but unset while client builds
         val sm: net.minecraft.client.sounds.SoundManager? = DevgineerClient.mc.soundManager
         if (sm == null) return
         sm.addListener(SoundEventListener { inst, weighed, range -> if (Rec.active && sounds) heard.set(Heard(inst, weighed, range)) })
@@ -49,6 +52,7 @@ object EffectsCapture {
     private val heard = ThreadLocal<Heard?>()
 
     @JvmStatic
+    // SoundPlayTapMixin @ every RETURN of SoundEngine.play
     fun played(inst: SoundInstance?, result: SoundEngine.PlayResult?) {
         if (!Rec.active || !sounds || inst == null) return
         try {
@@ -60,7 +64,7 @@ object EffectsCapture {
             RichJson.member(sb, "path") { val s = inst.sound ?: return@member false; PacketJson.str(sb, s.path.toString()); true }
             RichJson.member(sb, "src") { PacketJson.str(sb, inst.source.name); true }
             sb.append(",\"pos\":["); PacketJson.num(sb, inst.x); sb.append(','); PacketJson.num(sb, inst.y); sb.append(','); PacketJson.num(sb, inst.z); sb.append(']')
-            // Plays that return before resolve() (silent entities, reloads, no audio device) have no Sound, so no volume or pitch.
+            // plays returning before resolve() (silent entities, reload, no audio device) have no Sound -> no volume/pitch
             RichJson.member(sb, "vol") { if (inst.sound == null) return@member false; PacketJson.num(sb, inst.volume); true }
             RichJson.member(sb, "pitch") { if (inst.sound == null) return@member false; PacketJson.num(sb, inst.pitch); true }
             RichJson.member(sb, "att") { PacketJson.str(sb, inst.attenuation.name); true }
@@ -78,9 +82,11 @@ object EffectsCapture {
     }
 
     @JvmStatic
+    // lets mixin skip querying engine when off
     fun recordingSounds(): Boolean = Rec.active && sounds
 
     @JvmStatic
+    // SoundPlayTapMixin @ HEAD of stop(SoundInstance), stop(Identifier, SoundSource) (null = any), stopAll
     fun stopped(inst: SoundInstance?, active: Boolean) {
         if (!Rec.active || !sounds) return
         try {
@@ -122,6 +128,8 @@ object EffectsCapture {
     private val buf = ParticleBuffer { optsJson(it as ParticleOptions) }
 
     @JvmStatic
+    // ParticleTapMixin @ HEAD / requestDone @ RETURN of ClientLevel.doAddParticle; spawned: ParticleEngineTapMixin @ HEAD of ParticleEngine.add;
+    // emitter: @ HEAD of both createTrackingEmitter overloads (lifetime -1 = default)
     fun requested(opts: ParticleOptions?, force: Boolean, always: Boolean, x: Double, y: Double, z: Double, dx: Double, dy: Double, dz: Double) {
         if (!Rec.active || !particles || opts == null) return
         try {
@@ -162,7 +170,7 @@ object EffectsCapture {
         Rec.emitLazy("ptc", snap.est, "ptc") { snap.json() }
     }
 
-    // Cached so a burst of thousands does one registry lookup.
+    // cache: burst of 1000s = 1 registry lookup
     private val particleIds = java.util.concurrent.ConcurrentHashMap<Any, String>()
 
     private fun particleId(o: ParticleOptions): String = particleIds.getOrPut(o.type) {
@@ -177,13 +185,16 @@ object EffectsCapture {
 
     private var failures = 0
 
+    // error line (first few also logged), never throws into game
     private fun fail(what: String, t: Throwable) {
         if (failures++ < 5) DevgineerClient.logger.error("[dc] recorder $what capture failed", t)
         runCatching { Rec.emit("error", "\"p\":${RecorderFiles.q("effects:$what")},\"err\":${RecorderFiles.q(t.toString())}") }
     }
 }
 
-// Pure so it can be tested without a game; rows are kept as numbers and written as JSON on the writer thread.
+// One tick's particles; pure (headless tests). Game thread stores primitives only; Snapshot.json on writer thread. Rows:
+// req: [typeId,x,y,z,dx,dy,dz,force,always,o,made] (o = opts index; made = particles added, 0 filtered by option/distance, null never returned)
+// spawned: [class,x,y,z,xd,yd,zd,lifetime]; emit: [entityId,entityType,o,lifetime] (-1 default); opts: {type,opts} per distinct (immutable) options instance this tick
 class ParticleBuffer(private val optsJson: (Any) -> String) {
     private var reqD = DoubleArray(6 * 64)
     private var reqI = IntArray(REQ_INTS * 64)
@@ -289,6 +300,7 @@ class ParticleBuffer(private val optsJson: (Any) -> String) {
         }
     }
 
+    // null if nothing happened; starts next tick
     fun take(): Snapshot? {
         closeOpen()
         if (nReq == 0 && nSp == 0 && emitRows.isEmpty()) { clear(); return null }
@@ -307,8 +319,10 @@ class ParticleBuffer(private val optsJson: (Any) -> String) {
 
     companion object {
         private const val VANILLA = "net.minecraft.client.particle."
+        // per req: type str idx, force|always bits, opts idx, made (-1 never returned)
         private const val REQ_INTS = 4
 
+        // vanilla particle classes w/o package (nested keep $), others full binary name
         fun className(binaryName: String): String = if (binaryName.startsWith(VANILLA)) binaryName.substring(VANILLA.length) else binaryName
     }
 }

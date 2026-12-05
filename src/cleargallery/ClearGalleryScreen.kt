@@ -43,7 +43,7 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
             loading = false
             all = list
             for (c in list) runCatching { ClearMap(c) }.onSuccess { maps[c.recording] = it }
-            // M7, F7, M6, F6 ... E: highest floor first, Master Mode before its normal floor.
+            // M7, F7, M6, F6 ... E: floor desc, MM before normal.
             floors = list.map { it.floor }.distinct().sortedWith(compareByDescending<String> { it.drop(1).toIntOrNull() ?: 0 }.thenBy { it.first() != 'M' })
             floor = list.firstOrNull()?.floor
             fill()

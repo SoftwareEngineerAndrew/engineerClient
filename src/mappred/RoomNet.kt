@@ -96,7 +96,7 @@ class RoomNet(input: InputStream) {
         Kind.RARE -> Cls.RARE
     }
 
-    // The map shows every fairy-room door alike: the one in is a wither door (unless from the entrance), as is the way to blood.
+    // Map shows all fairy doors alike: entry is wither door (unless from entrance), so is way to blood; others plain.
     private fun fairySide(v: MapView, a: Int, b: Int, depth: IntArray): Int {
         val fa = v.roomAt[a] >= 0 && v.kinds[v.roomAt[a]] == Kind.FAIRY
         val here = if (fa) a else b
@@ -295,10 +295,10 @@ class RoomNet(input: InputStream) {
         private const val DOOR = 4
         private const val WITHER = 5
         private const val BLOOD = 6
-        // The net's shape order: 1x1, 1x2, 1x3, L, 1x4, 2x2.
+        // [Shape] ordinal -> net index (net order 1x1,1x2,1x3,L,1x4,2x2).
         private val SHAPE = intArrayOf(1, 2, 4, 5, 3, 0)
         private val SPLIT_SCALE = floatArrayOf(10f, 20f, 4f, 4f, 4f, 4f, 4f, 4f, 4f, 4f, 30f)
-        // 1x2, 1x3, 1x4 each across then down, 2x2, L without each corner.
+        // Tile offsets from bbox first tile: 1x2,1x3,1x4 (across, then down), 2x2, L minus each corner.
         private val BIG_TILES = arrayOf(intArrayOf(), intArrayOf(0, 1), intArrayOf(0, 6), intArrayOf(0, 1, 2), intArrayOf(0, 6, 12),
             intArrayOf(0, 1, 2, 3), intArrayOf(0, 6, 12, 18), intArrayOf(0, 1, 6, 7), intArrayOf(1, 6, 7), intArrayOf(0, 6, 7), intArrayOf(0, 1, 7), intArrayOf(0, 1, 6))
         private val NB = Array(N) { t ->
@@ -307,7 +307,7 @@ class RoomNet(input: InputStream) {
 
         @Volatile private var loaded: Pair<Size, RoomNet>? = null
 
-        // Loads from resources the first time: call it off the render thread.
+        // Lazy resource load: call off render thread.
         fun of(size: Size): RoomNet {
             loaded?.let { if (it.first == size) return it.second }
             val net = RoomNet::class.java.getResourceAsStream("/assets/engineerclient/mappred/rooms-${size.file}.bin")!!.use { RoomNet(it) }

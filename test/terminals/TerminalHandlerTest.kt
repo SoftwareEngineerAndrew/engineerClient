@@ -43,7 +43,7 @@ class TerminalHandlerTest {
 
     private fun inPanes(i: Int) = i / 9 in 1..3 && i % 9 in 2..6
 
-    // Slots 0-13 came one client tick before the rest, and only those four were ever drawn.
+    // Recorded 2026-12-03 16:29: slots 0-13 arrived 1 client tick before the rest; only those 4 ever drawn.
     @Test fun aWindowSplitOverTicksIsWhole() {
         val w = Window(RubixHandler({ false }, { false }))
         val colors = mapOf(12 to DyeColor.RED, 13 to DyeColor.BLUE, 14 to DyeColor.BLUE, 21 to DyeColor.BLUE, 22 to DyeColor.BLUE,
@@ -56,7 +56,7 @@ class TerminalHandlerTest {
         assertEquals(listOf(12), w.term.solution)
     }
 
-    // The server froze for four seconds on the last click, which came back five times.
+    // Recorded 2026-12-03 16:52: server froze 4 s on last click, which came back 5 times.
     @Test fun aFrozenServerUndoesNothing() {
         val w = panes(setOf(20))
         w.term.predict(20, TerminalHandler.LEFT)
@@ -75,7 +75,7 @@ class TerminalHandlerTest {
         assertEquals(listOf(20), w.term.solution)
     }
 
-    // Clicks taken in one server tick are answered in slot order, not click order.
+    // clicks in one server tick answered in slot order, not click order
     @Test fun answersInSlotOrderDropNothing() {
         val w = panes(setOf(11, 20))
         w.term.predict(20, TerminalHandler.LEFT)
@@ -96,7 +96,7 @@ class TerminalHandlerTest {
         assertEquals(listOf(20), w.term.solution)
     }
 
-    // A written book glints before and after its click, so only its own answer says it's done.
+    // written book glints before+after click -> only its own answer marks done
     @Test fun aGlintingItemStaysDone() {
         val w = Window(StartsWithHandler("W"))
         fun book() = ItemStack(Items.WRITTEN_BOOK).apply { set(DataComponents.CUSTOM_NAME, Component.literal("Written Book")) }

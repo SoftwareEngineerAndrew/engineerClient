@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// In the numbers terminal the 1-10 are stack sizes, and ADM's Normal render type leaves clicked slots to vanilla, so
-// their count is dropped here. The slot is captured on the way in since the redirected call isn't given it.
+// Hide Numbers part 2: numbers terminal's 1-10 are stack sizes; ADM Normal render type leaves clicked slots to vanilla ->
+// drop their count decoration (panes have no durability/cooldown). Slot captured at method entry (redirect lacks it); single-thread, never stale.
 @Mixin(AbstractContainerScreen.class)
 public class TerminalNumberMixin {
 
@@ -39,7 +39,7 @@ public class TerminalNumberMixin {
             Slot slot = ec$slot;
             if (slot != null && Terminals.hidesTerminalNumber(slot)) return;
         } catch (Throwable t) {
-            // never cost someone their inventory counts over this
+            // never lose inventory counts over this
         }
         String text = countText;
         try {

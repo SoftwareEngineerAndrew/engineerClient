@@ -18,8 +18,11 @@ import net.minecraft.resources.Identifier
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// 16 bytes a corner instead of the game's 24, with flat runs of the same face merged (greedy meshing).
-// Far away only the first six groups (big faces by side) are drawn.
+// Pose POV GPU geometry: 16 B/vertex (game's 24) + greedy meshing (flat same-face runs -> one quad, texture repeated).
+// vertex: x y z (1/64 block, from -256) + sprite-table index (4x u16); u v across sprite (1/2048 -> repeats <=32x; 2x u16); colour (shade+AO+tint baked; 4 B).
+// shader (PoseShader, assets/engineerclient/shaders/core/pose_pov) looks sprite's atlas rect up in SpriteTable, repeats via fract(), samples mip
+// the unrepeated coords call for (seams never drop to smallest mip). fog fades last stretch before view distance into sky.
+// groups: faces >= half block by side (D U N S W E), non-axis-aligned, then small ones same way. far: only first FAR_GROUPS (no torches/plants/slants/posts/buttons).
 object CompactMesh {
     const val VERTEX = 16
     const val GROUPS = 14
@@ -28,13 +31,16 @@ object CompactMesh {
     private const val POS_OFFSET = 256f
     private const val UV_SCALE = 2048f
     private const val EPS = 1e-3f
-    // u v stay inside their 16 bits.
+    // max merged cells each way: u v stay within 16 bits
     private const val MAX_RUN = 16
-    // 1/128 of a block so faces on slab tops and stair steps merge too.
+    // planes distinguished to 1/128 block: slab tops, stair steps merge too
     private const val PLANE_STEPS = 128f
 
+    // group's facing (Direction order), -1 = any
     fun groupDir(g: Int): Int = when { g < 6 -> g; g == 6 || g == 13 -> -1; else -> g - 7 }
 
+    // every block-atlas sprite rect (u0 v0 w h) as texel buffer + sprite -> index. render thread; of() any thread after ensure().
+    // generation bumps on rebuild (atlas change): indices baked on GPU are stale. of() -> 0 if absent
     object SpriteTable {
         @Volatile private var index: java.util.IdentityHashMap<TextureAtlasSprite, Int>? = null
         @Volatile var buffer: GpuBuffer? = null; private set
@@ -63,6 +69,7 @@ object CompactMesh {
         fun clear() { buffer?.close(); buffer = null; index = null }
     }
 
+    // pre-pack quads: per quad sprite index + side (0..5, 6 none); per corner xyz, uv (sprite-local), colour
     class Quads(capacity: Int = 256) {
         var n = 0; private set
         var sprite = IntArray(capacity); private set
@@ -83,13 +90,16 @@ object CompactMesh {
         }
     }
 
+    // native-order bytes + quads per group, groups in write order
     class Packed(val bytes: ByteBuffer, val counts: IntArray) { val quads get() = counts.sum() }
 
     private val AXIS_A = intArrayOf(0, 0, 0, 0, 2, 2)
     private val AXIS_B = intArrayOf(2, 2, 1, 1, 1, 1)
     private val AXIS_N = intArrayOf(1, 1, 2, 2, 0, 0)
 
-    // Corner shading that only darkens toward one edge merges along that edge, since the colour then changes exactly as across each cell.
+    // positions minus (ox,0,oz). flat face within one cell whose texture follows position like default block models (full side, slab top/side, stair step)
+    // merges w/ like neighbours (same side, plane, in-cell shape, sprite, corner colours, texture turn) into max rectangles along axes it fills + colour constant.
+    // AO darkening toward one edge only merges along that edge (colour across merged face changes exactly as per cell). else kept as-is.
     fun pack(q: Quads, ox: Float = 0f, oz: Float = 0f): Packed {
         class Run(val side: Int, val plane: Int, val sprite: Int, val colours: IntArray, val orient: Int, val pattern: IntArray, val frac: FloatArray) {
             val cells = HashSet<Long>()
@@ -106,7 +116,7 @@ object CompactMesh {
             val side = q.dir[i].toInt()
             if (side !in 0..5 || !cellFace(q, i, side, ox, oz, pattern, frac, cell)) { keep[i] = true; continue }
             for (k in 0 until 4) corners[pattern[k * 2] + 2 * pattern[k * 2 + 1]] = q.col[i * 4 + k]
-            // Shading that changes both ways can't be merged either way.
+            // shading varying both ways: no merge
             if (!(corners[0] == corners[1] && corners[2] == corners[3]) && !(corners[0] == corners[2] && corners[1] == corners[3])) { keep[i] = true; continue }
             val orient = orientation(q, i, pattern, frac)
             if (orient < 0) { keep[i] = true; continue }
@@ -167,6 +177,7 @@ object CompactMesh {
         return Math.sqrt((cx * cx + cy * cy + cz * cz).toDouble()).toFloat() / 2f
     }
 
+    // quad i = flat axis-aligned rect inside one cell? fills cell (a,b), frac (a0,a1,b0,b1 in 0..1), pattern (corner side: 0 low 1 high, a then b)
     private fun cellFace(q: Quads, i: Int, side: Int, ox: Float, oz: Float, pattern: IntArray, frac: FloatArray, cell: IntArray): Boolean {
         val na = AXIS_A[side]; val nb = AXIS_B[side]; val nn = AXIS_N[side]
         val plane = coord(q, i, 0, nn, ox, oz)
@@ -194,7 +205,7 @@ object CompactMesh {
         return true
     }
 
-    // -1 when the texture is stretched, shifted or turned: kept unmerged.
+    // u from a|b (flipped?), v from other, each = corner's in-cell place -> 0..7; -1 = stretched/shifted/turned: unmerged
     private fun orientation(q: Quads, i: Int, pattern: IntArray, frac: FloatArray): Int {
         for (o in 0 until 8) {
             var ok = true
@@ -210,6 +221,7 @@ object CompactMesh {
         return -1
     }
 
+    // rects (a,b,w,h) covering cells exactly, <= maxW x maxH: rows first, then as many whole rows as fit
     private fun greedy(cells: Set<Long>, maxW: Int, maxH: Int): List<IntArray> {
         val sorted = cells.sortedWith(compareBy({ (it and 0xFFFFFFFFL).toInt() }, { (it shr 32).toInt() }))
         val used = HashSet<Long>()
@@ -249,6 +261,8 @@ object CompactMesh {
         return f
     }
 
+    // POSITION_TEX_COLOR quads (BlockMesh's own geometry) -> into; sprite found by atlas position, uv made sprite-local (not in atlas: dropped).
+    // false before atlas readable
     fun fromVertices(vertices: ByteBuffer, into: Quads): Boolean {
         val sp = MeshCodec.sprites() ?: return false
         val b = vertices.duplicate().order(ByteOrder.nativeOrder())
@@ -272,7 +286,8 @@ object CompactMesh {
     }
 }
 
-// Kept apart from the packing so that runs anywhere.
+// CompactMesh pipeline: vertex format, sprite table binding, shaders (assets/engineerclient/shaders/core/pose_pov). registered when PosePov loads;
+// kept apart from packing so that runs anywhere
 object PoseShader {
     val FORMAT: VertexFormat = VertexFormat.builder(0)
         .addAttribute("Position", GpuFormat.RGBA16_UINT)
@@ -283,7 +298,7 @@ object PoseShader {
     private val SPRITES: BindGroupLayout = BindGroupLayout.builder().withUniform("PoseSprites", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT).build()
 
     val PIPELINE: RenderPipeline = pipeline("pose_pov_compact", cull = false)
-    // A block's model winds its faces the way the game culls them.
+    // blocks: back faces culled (block models wind faces as game culls)
     val CULLED: RenderPipeline = pipeline("pose_pov_compact_culled", cull = true)
 
     private fun pipeline(name: String, cull: Boolean): RenderPipeline = RenderPipelines.register(
@@ -300,7 +315,7 @@ object PoseShader {
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withColorTargetState(ColorTargetState.DEFAULT)
             .withCull(cull)
-            // Reversed Z: depth is cleared to 0 and nearer is greater.
+            // reversed Z: depth cleared to 0, nearer = greater
             .withDepthStencilState(DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true))
             .build()
     )

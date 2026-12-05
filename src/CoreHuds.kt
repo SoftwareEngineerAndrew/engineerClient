@@ -7,7 +7,9 @@ import com.adm.clickgui.settings.impl.HudElement
 import com.adm.clickgui.settings.impl.drawAtHud
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-// ADM draws HUDs through Compose with no per-element hook, so HudElementMixin wraps each HUD's draw function here.
+// HudElementMixin wraps every ADM Module.HUD draw (Compose has no per-element hook): wrap(block) then made(setting), paired via pending.
+// Gates (non-example only): HudPhases, Random Stuff Hide Health/Mana Above % (HealthMana), POV Previews Mod HUDs (PosePov),
+// P3 Sim practice (PRACTICE_HIDDEN). ADM's 2 Splits HUDs -> SplitsLook.render. redraw: POV Previews redraws kept HUDs above views.
 object CoreHuds {
 
     class Draw(private val block: (GuiGraphicsExtractor, Boolean) -> Pair<Int, Int>) : (GuiGraphicsExtractor, Boolean) -> Pair<Int, Int> {
@@ -24,7 +26,7 @@ object CoreHuds {
         }
     }
 
-    // Tick Timers' Section Time stays: the sim feeds it.
+    // Tick Timers' Section Time not hidden: sim feeds it.
     private val PRACTICE_HIDDEN = setOf("Term Info")
 
     private val draws = HashMap<HUDSetting, Draw>()

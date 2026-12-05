@@ -24,6 +24,8 @@ import org.joml.Matrix3fc;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
+// Static nametags/holograms: quads in capture-anchor-local space uploaded once via GpuRetainedPool; drawn per frame in PreparedFrame
+// w/ per-hologram billboard DynamicTransforms (replaces per-frame VertexReplay.replayTransformed + staging uploads).
 public final class HologramGpuBatchManager {
    private static final int SLAB_CAPACITY = 262144;
    private static final List<HologramMesh> ALL_MESHES = new ArrayList<>(256);
@@ -268,8 +270,8 @@ public final class HologramGpuBatchManager {
 
       Matrix4f baseMv = RenderSystem.getModelViewStack();
 
-      // Vanilla TextFeatureRenderer order: all backgrounds, then all glyphs. Grouped by pipeline, renderType and slab
-      // to cut binds while keeping drawOrder within each group.
+      // Vanilla TextFeatureRenderer order: all backgrounds (slice 0 if >1 slice), then glyphs (1..N). Group by
+      // (pipeline, renderType, slab) to cut binds; back-to-front drawOrder kept within group.
       flushGroupedPass(phase, oitStage, pass, passState, baseMv, true);
       flushGroupedPass(phase, oitStage, pass, passState, baseMv, false);
    }

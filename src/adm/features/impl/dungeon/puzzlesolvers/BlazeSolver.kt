@@ -27,7 +27,7 @@ import net.minecraft.world.phys.AABB
 object BlazeSolver {
     private class Target(val stand: ArmorStand, var hp: Int)
 
-    // In shooting order; a stand's blaze is the entity one id below it.
+    // shooting order; stand's blaze = entity id - 1
     private val blazes = ArrayList<Target>(10)
 
     val inBlazeRoom: Boolean
@@ -54,7 +54,7 @@ object BlazeSolver {
         return name == "Lower Blaze" || name == "Higher Blaze"
     }
 
-    // Tags only resend on a health change, so ones that came before the room was scanned are picked up once it is.
+    // tags resend only on hp change -> tags seen before room scan picked up after it
     fun onTick(solving: Boolean) {
         if (roomFound) return
         var found = false
@@ -80,7 +80,7 @@ object BlazeSolver {
         if (!inBlazeTile(stand)) return
         val hp = hpOf[stand, custom] ?: return
         val uuid = stand.uuid
-        // Some tags read a 600/600 placeholder for a few ticks before their real health
+        // some tags show 600/600 placeholder for a few ticks before real hp
         for (i in blazes.indices) {
             val known = blazes[i]
             if (known.stand.uuid != uuid) continue
@@ -93,7 +93,7 @@ object BlazeSolver {
         order(DungeonUtils.currentRoom?.data?.name)
     }
 
-    // "[Lv11] <icon> Blaze 120/1,200❤": the icon is a resource-pack glyph, so only the level, name and health are fixed
+    // tag "[Lv11] <icon> Blaze 120/1,200❤"; icon = resource-pack glyph, only level/name/hp fixed
     private fun maxHealth(tag: String): Int? {
         if (!tag.endsWith('❤') || !tag.startsWith("[Lv") || !tag.contains(" Blaze ")) return null
         val slash = tag.lastIndexOf('/')
@@ -133,7 +133,7 @@ object BlazeSolver {
         if (sendComplete) PartyChat.say("Blaze puzzle solved!")
     }
 
-    // The block most players stand on to shoot from (Higher: also where they etherwarp to), in the room's frame.
+    // common shoot-from block (Higher: also etherwarp target), room frame
     private val HIGHER_SPOT = BlockPos(9, 95, 18)
     private val LOWER_SPOT = BlockPos(21, 56, 15)
     private var spotRoom: DungeonRoom? = null
@@ -175,7 +175,7 @@ object BlazeSolver {
         event.drawTracer(box(blazes[0].stand).center, color, false)
     }
 
-    // Each blaze has to be hit after every one before it: arrows already flying count, and they land first only on an earlier tick.
+    // each blaze must be hit after all earlier ones: in-flight arrows count; land first only if earlier tick
     fun wantsShots() = PuzzleSolvers.enabled && PuzzleSolvers.blazeBlockWrong && DungeonUtils.inClear && blazes.isNotEmpty() && inBlazeRoom
 
     fun blocksShot(shot: List<PuzzleArrows.Flight>): Boolean {

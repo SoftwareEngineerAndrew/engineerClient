@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Not flat, sea level 63 like main (the void generator says flat, -63), so the client's horizon matches Hypixel.
+// P3 Sim level only: login/respawn info says not flat, sea 63 like main (void gen says flat, -63) -> client horizon at 63 as Hypixel
 @Mixin(ServerLevel.class)
 public class P3SimLevelInfoMixin {
     @Inject(method = "isFlat", at = @At("HEAD"), cancellable = true)

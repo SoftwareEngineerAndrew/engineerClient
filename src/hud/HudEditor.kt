@@ -30,7 +30,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private var grabX = 0
     private var grabY = 0
     private var linking = false
-    // Kept in the editor, in red, so Backspace turns them back on.
+    // Disabled via Backspace: kept in editor (red) so Backspace re-enables.
     private val offHere = LinkedHashSet<HUDSetting>()
     private var categoryIndex = 0
     private var swappedTime = System.currentTimeMillis()
@@ -212,7 +212,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         panelHud = null
     }
 
-    // ADM's grid runs out from the screen's centre.
+    // ADM grid originates at screen centre.
     private fun snap(pos: Int, center: Int) = center + ((pos - center).toFloat() / GRID).roundToInt() * GRID
 
     private fun scale(hud: HudElement, amount: Float) {
@@ -293,7 +293,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         }
     }
 
-    // On the grid's centre lines, which sit half a pixel back.
+    // Grid centre lines sit half a px back.
     private fun drawCrosshair(g: GuiGraphicsExtractor, cx: Int, cy: Int) {
         val pose = g.pose()
         pose.pushMatrix()
@@ -331,7 +331,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     companion object {
         @Volatile
         private var editorOpen = false
-        // Read by HUDSetting.isEnabled while ADM composes its HUDs, so a category switch recomposes them.
+        // Read by HUDSetting.isEnabled during ADM HUD composition -> category switch recomposes.
         private var filter by mutableStateOf<Category?>(null)
 
         @JvmStatic

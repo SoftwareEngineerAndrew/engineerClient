@@ -32,7 +32,12 @@ import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import com.mojang.blaze3d.platform.InputConstants
 
-// Each capture unit installs its own hooks and does nothing while no recording is open.
+// Lossless dungeon recorder (LLM mod-building context). Packets both ways field-by-field (PacketJson) + raw frames (WireTap,
+// RecorderLifecycle, PacketFate); world (ChunkCapture, WorldCapture); entities/tick (EntityMirror, EntityCapture); input,
+// player, camera, clock (InputCapture, PlayerState, FrameCapture, EnvOptions); screens/HUD (ScreenCapture, HudCapture);
+// sounds/particles (EffectsCapture); thumbs (ThumbCapture); Odin (OdinState, OdinEvents, OdinInternals).
+// This = settings + packet path; each unit installs own hooks, idle while no recording. Output <gamedir>/devgineerclient-recordings/,
+// dir per recording: gzipped JSONL parts + index, raw packet sidecar, manifest (RecorderSession, Rec).
 object DungeonRecorder : Module(
     name = "Dungeon Recorder",
     key = null,
@@ -82,12 +87,12 @@ object DungeonRecorder : Module(
     private val EFFECTS = setOf("minecraft:level_particles", "minecraft:sound", "minecraft:sound_entity")
 
     init {
-        // Opened at the login packet by RecorderLifecycle; joining a world without one (a missed login) opens it here.
+        // One recording per world, opened at login packet (RecorderLifecycle); missed login -> opened here.
         on<LevelEvent.Load> { DevgineerClient.safely("recorder world") { RecorderLifecycle.onJoin() } }
-        // Fabric's event says which connection left, so a late disconnect never ends the next world's recording.
+        // Fabric event (not Odin LevelEvent.Unload) names the connection -> late disconnect can't end next world's recording.
         ClientPlayConnectionEvents.DISCONNECT.register { handler, _ -> DevgineerClient.safely("recorder world end") { RecorderLifecycle.onDisconnect(handler) } }
         on<TickEvent.End> { DevgineerClient.safely("recorder tick") { onTick() } }
-        // Each unit is guarded on its own: one that fails to install leaves the rest, and the game, running.
+        // Each unit guarded separately: failed install (Odin/MC change) leaves rest + game running.
         DevgineerClient.safely("recorder world capture") { WorldCapture.install() }
         DevgineerClient.safely("recorder entities") { EntityCapture.install() }
         DevgineerClient.safely("recorder packet fate") { PacketFate.install() }
@@ -103,12 +108,12 @@ object DungeonRecorder : Module(
         DevgineerClient.safely("recorder odin internals") { OdinInternals.install() }
         DevgineerClient.safely("recorder thumbs") { ThumbCapture.install() }
 
-        // A crashed recording is cut back to its last whole member and renamed.
+        // Crashed recording truncated to last whole gzip member + renamed; off game thread.
         Thread({ DevgineerClient.safely("recorder recovery") {
             RecorderFiles.recover(net.fabricmc.loader.api.FabricLoader.getInstance().gameDir.resolve(FOLDER))
                 .forEach { DevgineerClient.logger.info("[dc] recorder: $it") }
         } }, "dc-recorder-recover").start()
-        // A recording never confirmed is deleted, not kept.
+        // End world (`end` line; unconfirmed recording deleted), then wait for all writing sessions.
         ClientLifecycleEvents.CLIENT_STOPPING.register {
             DevgineerClient.safely("recorder exit") { RecorderLifecycle.onExit() }
             RecorderSession.shutdownAll(3000)
@@ -121,12 +126,12 @@ object DungeonRecorder : Module(
                 })))
         }
 
-        // Last listener, cancelled sends included; whether it really left is WireTap's wire_out line.
+        // Last listener incl. cancelled sends ("cancelled" = some mod stopped it); actual send = WireTap's wire_out line.
         onSend<Packet<*>>(priority = Int.MIN_VALUE) { ev ->
             if (!Rec.active || !outbound) return@onSend
             val p = this
             DevgineerClient.safely("recorder out") {
-                // Odin's hook is on every Connection: the integrated server's sends are clientbound.
+                // Odin hooks every Connection: integrated server's sends are clientbound.
                 if (runCatching { p.type().flow() }.getOrNull() == PacketFlow.CLIENTBOUND) return@safely
                 val type = PacketJson.type(p)
                 packetLine("out", type, p, outBody(p), ",\"ph\":\"${WireTap.phase()}\",\"cancelled\":${ev.isCancelled}")
@@ -134,6 +139,7 @@ object DungeonRecorder : Module(
         }
     }
 
+    // Typed text redacted when Typed Chat off (or private msg + Hide Private Chats): WireTap.typedRedaction.
     internal fun outBody(p: Packet<*>): () -> String {
         val r = WireTap.typedRedaction(p) ?: return PacketJson.capture(p)
         return { r }
@@ -145,28 +151,28 @@ object DungeonRecorder : Module(
         source.sendFeedback(Component.literal("${DevgineerClient.PREFIX}§7recording marked" + (note?.let { ": §f$it" } ?: ".")))
     }
 
-    // Ahead of any mod that could cancel it (ConnectionTapMixin).
+    // Every connection's inbound packet, network thread, before any mod can cancel (ConnectionTapMixin); WireTap keeps game conn's, calls inbound.
     fun tap(conn: Connection, packet: Packet<*>) {
         if (!enabled) { WireTap.clearPending(); return }
         DevgineerClient.safely("recorder tap") { WireTap.tap(conn, packet); PacketFate.readBegin(packet) }
     }
 
-    // Read on the network thread.
+    // Raw Packets setting; read on network thread.
     internal fun rawOn(): Boolean = enabled && rawPackets
 
     internal fun hiddenPrivate(p: Packet<*>): Boolean = when (p) {
         is ClientboundBundlePacket -> p.subPackets().any { hiddenPrivate(it) }
         is ClientboundSystemChatPacket -> Rec.privateText(p.content.string)
-        // A signed whisper's body is only the message: its chat type says it is private.
+        // Signed whisper body = message only; chat type marks it private.
         is ClientboundPlayerChatPacket -> Rec.privateType(p.chatType()) || Rec.privateText(p.body.content)
         is ClientboundDisguisedChatPacket -> Rec.privateType(p.chatType()) || Rec.privateText(p.message().string)
         else -> false
     }
 
-    // A bundle gets a bundle line, and each packet in it its own line tagged with the bundle's seq and index.
+    // From WireTap.tap; ph = protocol phase, raw = seq range in raw sidecar. Bundle -> `bundle` line + per-packet lines tagged with bundle seq + index.
     internal fun inbound(p: Packet<*>, ph: String, raw: String?, rawLen: Int = 0) {
         if (!inbound) {
-            // No lines, but the mirror and height still follow every packet: captures read them and lines may come back mid-world.
+            // No lines, but mirror + world height still follow every packet: captures read them; lines may re-enable mid-world.
             val all: Iterable<Packet<*>> = if (p is ClientboundBundlePacket) p.subPackets() else listOf(p)
             all.forEach { follow(it) }
             return
@@ -186,7 +192,7 @@ object DungeonRecorder : Module(
     }
 
     private fun inboundOne(p: Packet<*>, extra: String, rawLen: Int) {
-        // Before any filter: the mirror must see every entity packet to keep its bases right.
+        // Before any filter: mirror must see every entity packet to keep bases right.
         val abs = follow(p)
         val type = PacketJson.type(p)
         if ((type in MOVEMENT && !movement) || (type in EFFECTS && !effects)) return
@@ -205,8 +211,8 @@ object DungeonRecorder : Module(
         return abs
     }
 
-    // Packets holding mutable state are already a finished string; the rest are built on the writer thread.
-    // The memory cap counts what the builder holds: its own size if Sized, else about 3x the frame.
+    // Envelope (seq, ticks, clock now on packet's thread), type, entities, fields. Mutable-state packets pre-stringified; rest built
+    // on writer thread. Queue memory cap: Sized -> own size, else ~3x rawLen.
     private fun packetLine(dir: String, type: String, p: Packet<*>, body: () -> String, extra: String, tail: String? = null, rawLen: Int = 0) {
         val seq = Rec.nextSeq()
         val env = Rec.envelope(dir, seq)
@@ -230,7 +236,7 @@ object DungeonRecorder : Module(
         Rec.tick++
         pushConfig()
         Rec.onTickEnd()
-        // Odin knows the area a second or two after the world loads; RecorderLifecycle confirms or gives up.
+        // Odin knows area ~1-2s after load; RecorderLifecycle confirms or gives up.
         RecorderLifecycle.onTick()
         PlayerState.tick()
     }
@@ -256,19 +262,19 @@ object DungeonRecorder : Module(
 
     internal fun settingsJson() = settingsSnapshot().entries.joinToString(",", "{", "}") { "${q(it.key)}:${q(it.value)}" }
 
-    // The raw sidecar keeps them all.
+    // Groups left out of lines; raw sidecar keeps all.
     internal fun filtersJson(): String {
         val off = ArrayList<String>()
         if (!inbound) off += "in"
         if (!outbound) off += "out"
         if (!movement) off += MOVEMENT
         if (!effects) off += EFFECTS
-        // "skip" stays in the format for readers but is always empty; groups go in "off".
+        // "skip" kept in format for readers, always empty; groups go in "off".
         return "{\"skip\":[],\"off\":${off.joinToString(",", "[", "]") { q(it) }}," +
             "\"chunkData\":$chunks,\"raw\":$rawPackets,\"typedChat\":$typedChat,\"hidePrivate\":$hidePrivate}"
     }
 
-    // The world's first packets are already gone.
+    // Enabled mid-world: records from here; first packets lost.
     override fun onEnable() {
         super.onEnable()
         DevgineerClient.safely("recorder on") { RecorderLifecycle.onEnable() }

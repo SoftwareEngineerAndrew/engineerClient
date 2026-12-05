@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// P3 Sim only: bows draw without arrows in the inventory, as Hypixel's quiver allows; both client and sim server.
+// P3 Sim only: drawn bow (Last Breath) finds arrows w/o any in inventory, like Hypixel's quiver; client (draw anim) + sim server.
 @Mixin(Player.class)
 public class QuiverSimMixin {
     @Inject(method = "getProjectile", at = @At("HEAD"), cancellable = true)

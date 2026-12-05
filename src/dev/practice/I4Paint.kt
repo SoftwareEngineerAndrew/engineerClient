@@ -22,9 +22,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 
-// Drawn in the world pass, not the HUD: Exordium can freeze the HUD, and this must sit over every block but under every screen.
-// Strips are cut every [CHORD] counts so their equal-pitch edges stay within 0.007 counts; rows overlap by [EPS] to avoid hairlines.
-// Its own pass right after the main one, like vanilla's see-through name tags: 26.3 has no immediate buffer source there.
+// i4 Aim paint: NOW (#00FF00) over NEXT (cyan), opaque, in world pass w/ frame camera: HUD can be frozen by Exordium; no depth test -> over all blocks, under all screens (pause blur blurs it w/ world).
+// spot (i,j) = looks whose nearest mouse count is (i,j): yaw0+(i±½)step, pitch0+(j±½)step; quads at D blocks, GPU-projected w/ real matrix (zoom, bobbing). Lattice-row run = strip,
+// cut every CHORD counts so equal-pitch edges stay within 0.007 counts; rows overlap EPS (no hairlines). Mesh built 1x/pick (build), uploaded 1x (upload);
+// own pass on main target colour (no depth) right after main pass, like vanilla see-through name tags: 26.3 has no immediate buffer source at end of main pass.
 object I4Paint {
     private val PIPELINE: RenderPipeline = RenderPipelines.register(
         RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
@@ -36,15 +37,17 @@ object I4Paint {
 
     const val GREEN = 0xFF00FF00.toInt()
     const val CYAN = 0xFF00FFFF.toInt()
+    // quad distance; any past near plane draws same
     private const val D = 2.0
     private const val CHORD = 16
     private const val EPS = 0.01
 
+    // forces object load -> registers pipeline
     fun init() {}
 
     class Mesh(val xyz: FloatArray, val argb: IntArray, val vertices: Int)
 
-    // NOW last so it is drawn over NEXT where they meet.
+    // NOW last -> drawn over NEXT where they meet
     fun build(l: Lattice, now: Aim?, next: Aim?): Mesh? {
         if (now == null && next == null) return null
         val xyz = FloatList(); val argb = IntList()
@@ -80,7 +83,7 @@ object I4Paint {
     private val turn = Quaternionf()
     private val to = Vector3f()
 
-    // The crosshair sprite sits 2 px up and left of centre at 4K, GUI scale 4, so the paint is turned by that much.
+    // crosshair sprite middle is 2px up-left of centre at 3840x2160 GUI 4 (((guiWidth-15)/2+7.5)*scale) -> paint turned by that much so crosshair-on-green = look on spot
     @Suppress("UNUSED_PARAMETER") fun draw(ctx: LevelRenderContext, m: Mesh) {
         val cam = mc.gameRenderer.mainCamera()
         val window = mc.window
@@ -99,7 +102,7 @@ object I4Paint {
         val vertices = gpuVertices ?: return
         val quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
         val indices = quadIndices.getBuffer(gpuIndexCount)
-        // The quads' pose (the crosshair offset turn) goes on the model-view matrix: the same as turning each vertex.
+        // crosshair-offset turn on model-view matrix = turning each vertex
         val transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy().mul(pose))
         val color = mc.gameRenderer.mainRenderTarget().colorTextureView ?: return
         val pass = RenderSystem.getDevice().createCommandEncoder()

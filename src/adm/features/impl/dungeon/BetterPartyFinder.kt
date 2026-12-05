@@ -92,7 +92,7 @@ object BetterPartyFinder : Module(
     private val classes = DungeonClass.entries.filter { it != DungeonClass.EMPTY }
     private val listingSlots = setOf(10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34)
 
-    /** What the tooltip shows of a member; PBs by floor number, NaN when none. */
+    // pb/pbMaster indexed by floor; NaN = none
     private class Stats(val cata: Int, val secrets: Long, val avgSecrets: Double, val mp: Int?, val pb: DoubleArray, val pbMaster: DoubleArray)
     private class Fetched(val stats: Stats?, val time: Long = System.currentTimeMillis())
 
@@ -190,7 +190,7 @@ object BetterPartyFinder : Module(
         screen.menu.slots.firstOrNull { it.item.hoverName.string == name }?.item?.lore
             ?.firstNotNullOfOrNull { it.string.noControlCodes.substringAfter("Currently Selected: ", "").takeIf(String::isNotEmpty) }
 
-    /** The Group Builder's confirm: its dungeon type, floor and a time in its note become the auto-kick requirements. */
+    // Group Builder confirm: dungeon type + floor + time in note -> auto-kick reqs
     private fun readListing(screen: AbstractContainerScreen<*>) {
         val type = selected(screen, "Select Dungeon Type") ?: return
         val number = selected(screen, "Select Floor")?.substringAfter("Floor ", "")?.takeIf { it.isNotEmpty() }?.let(::romanToInt) ?: return
@@ -221,7 +221,7 @@ object BetterPartyFinder : Module(
         return finderOpen
     }
 
-    // The Party Finder of other activities shares the title; only the dungeon one shows Combat Level nowhere on its nether star.
+    // other activities' PF share title "Party Finder"; dungeon PF = nether star lore lacks "Combat Level"
     private fun isDungeonFinder(screen: AbstractContainerScreen<*>, star: ItemStack?): Boolean {
         if (star == null || !star.`is`(Items.NETHER_STAR) || screen.title.string != "Party Finder") return false
         val line = star.lore.getOrNull(5)?.string ?: return false
@@ -331,7 +331,7 @@ object BetterPartyFinder : Module(
     }
     private var parsed: Parsed? = null
 
-    // The tooltip asks every frame; a listing's lines only change with its stack.
+    // tooltip queries every frame; cache per stack
     private fun parse(stack: ItemStack, lines: List<Component>): Parsed {
         parsed?.let { if (it.stack === stack && it.size == lines.size) return it }
         var floor = 0
@@ -394,7 +394,7 @@ object BetterPartyFinder : Module(
         }
     }
 
-    // One name lookup for the whole party before its profile requests.
+    // one batched name->uuid lookup per party before profile reqs
     private fun requestStats(p: Parsed) {
         val names = p.members.mapNotNull { m -> m?.name?.takeIf { fresh(it.lowercase()) == null && pending.add(it.lowercase()) } }
         if (names.isEmpty()) return

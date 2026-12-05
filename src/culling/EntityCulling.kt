@@ -76,6 +76,7 @@ object EntityCulling : Module(
     fun isDungeonActive(): Boolean = enabled && dungeonEntityCulling && DungeonUtils.inDungeons && !DungeonUtils.inBoss
 
     @JvmStatic
+    // Aeterna 16^3 static GPU batches.
     fun cullsCell(sectionKey: Long, hasNamedOrGlowing: Boolean): Boolean {
         if (hasNamedOrGlowing || !dungeonCullActive) return false
         if (CullState.cullsChunkColumn(SectionPos.x(sectionKey), SectionPos.z(sectionKey))) {
@@ -95,6 +96,7 @@ object EntityCulling : Module(
     }
 
     @JvmStatic
+    // Called from LevelExtractor before frustum/render work.
     fun cullsEntity(entity: Entity): Boolean {
         if (!dungeonCullActive || CullState.visibleTiles == 0L) return false
         if (entity === framePlayer || entity === frameCameraEntity) return false

@@ -86,8 +86,9 @@ object BloodCamp : Module(
     private const val START_SAMPLES = 5
     private val SPAWN_Y = doubleArrayOf(71.75, 75.75, 79.75)
 
+    // spawning mob = head on armor stand sliding from start toward landing spot
     private class Spawn(val start: Vec3, var startedMs: Long, val firstWave: Boolean, var step: Int) {
-        // Each step's own start estimate, averaged so one late or early packet doesn't set it.
+        // per-step start estimate, averaged: one late/early packet can't set it
         var samples = 1
         var startSum = startedMs
         var last: Vec3 = start
@@ -164,7 +165,7 @@ object BloodCamp : Module(
 
     private fun msUntilSpawn(spawn: Spawn) = (if (spawn.firstWave) 2000 else 0) + (tick * 50) - (serverMs - spawn.startedMs) + offset
 
-    // Only on the bus while the Watcher is known: every other entity move would return at once.
+    // on bus only while Watcher known; else every entity move returns immediately
     private object Spawns {
         init {
             on<EntityEvent.Move> {
@@ -328,7 +329,7 @@ object BloodCamp : Module(
         return AABB(minX, minY, minZ, size + minX, size + minY, size + minZ)
     }
 
-    // A head first seen mid-flight: walk its last step back to a wall spawn to find when it left.
+    // head first seen mid-flight: walk last step back to wall spawn -> departure time
     private fun newSpawn(prev: Vec3, next: Vec3, now: Long): Spawn {
         val dx = next.x - prev.x
         val dy = next.y - prev.y
@@ -366,7 +367,7 @@ object BloodCamp : Module(
         return lastBarIsWatcher
     }
 
-    // Hypixel's name stays on the bar; only the drawn text carries the count, read from the bar's target instead of its lerp.
+    // Hypixel name stays on bar; count only in drawn text, from bar target not lerp
     @JvmStatic
     fun barName(event: LerpingBossEvent, name: Component): Component {
         if (!enabled || !watcherBar || !DungeonUtils.inClear || !isWatcherBar(name)) return name

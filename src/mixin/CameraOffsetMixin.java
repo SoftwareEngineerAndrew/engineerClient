@@ -34,7 +34,7 @@ public abstract class CameraOffsetMixin {
         else if (offset > 0f) move(ec$maxForward(offset), 0f, 0f);
     }
 
-    // Vanilla's getMaxZoom looking ahead instead of behind, so a forward offset stops short of a wall.
+    // Vanilla getMaxZoom but looking ahead -> forward offset stops short of walls.
     private float ec$maxForward(float distance) {
         for (int i = 0; i < 8; i++) {
             float x = (i & 1) * 2 - 1, y = (i >> 1 & 1) * 2 - 1, z = (i >> 2 & 1) * 2 - 1;

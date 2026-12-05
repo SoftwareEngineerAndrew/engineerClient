@@ -8,21 +8,24 @@ import com.adm.events.core.onReceive
 import net.minecraft.network.protocol.Packet
 import java.util.IdentityHashMap
 
-// Most packets only take effect when the game thread drains its queue, and some never do (cancelled at channelRead0,
-// rejected by the listener, or their handler throws): the packet to seq map lets those moments refer back to the `in` line.
+// `in` line stamped at netty decode; effect comes later at game-thread queue drain, or never (cancelled at channelRead0, rejected, handler throws). packet->seq map links back.
+// Lines: `applied` {"on":"game","seqs":[..],"dur":ns in handlers} per drain (t/ns taken after drain) | {"on":"netty","seqs":[S]} handled on network thread.
+// `fate` {"seqs","p","fate"}: cancelled_odin | cancelled_read0 | rejected (+"at":"read0"|"game") | error (+"err" stack) | expired (unseen 30 s; never silently dropped).
+// Bundle = one game task: subs applied together, one entry. Threads: read state ThreadLocal per netty thread; applied batch per draining thread; map = IdentityHashMap under lock.
 object PacketFate {
 
     private class Entry(val seqs: LongArray, val bornNs: Long, val subs: List<Packet<*>>? = null)
 
     private val lock = Any()
     private val map = IdentityHashMap<Packet<*>, Entry>()
-    // A new session starts the map over: old seqs mean nothing in it.
+    // New session resets map: old seqs meaningless.
     private var mapSession: RecorderSession? = null
 
     private const val MAX_AGE_NS = 30_000_000_000L
     /** Past this many outstanding packets the age limit drops to 5 s, so the map stays bounded. */
     private const val SOFT_CAP = 200_000
 
+    // Called from DungeonRecorder.packetLine (network thread or bundle recursion).
     fun remember(p: Packet<*>, seq: Long) {
         if (!Rec.active) return
         try {
@@ -31,7 +34,7 @@ object PacketFate {
         } catch (t: Throwable) { fail("remember", t) }
     }
 
-    // A bundle is applied as one, so it carries all its sub-packets' seqs.
+    // Bundle applied as one -> carries all subs' seqs.
     fun rememberBundle(bundle: Packet<*>, subs: Iterable<Packet<*>>) {
         if (!Rec.active) return
         try {
@@ -61,18 +64,19 @@ object PacketFate {
         var odin = false
     }
 
+    // TAPPED: readBegin (DungeonRecorder.tap). BODY/DISPATCHED/readEnd: ConnectionReadEndMixin.
     const val STAGE_TAPPED = 0
     const val STAGE_BODY = 1
-    // Marked by ConnectionTapMixin at priority 1, ahead of any mod that cancels there (Odin 0.3.4 does).
+    // vanilla checks ok, reached genericsFtw; marked by ConnectionTapMixin priority 1, before mods cancelling there (Odin 0.3.4).
     const val STAGE_PASSED = 2
     const val STAGE_DISPATCHED = 3
 
     private val read = ThreadLocal.withInitial { Read() }
-    // Until the in-method points have fired once, a missing one must not read as a cancel.
+    // Until in-method points fire once, missing one != cancel.
     @Volatile private var dispatchSeen = false
     @Volatile private var returnSeen = false
 
-    // Settles the previous read if its end was never seen.
+    // channelRead0 HEAD, after DungeonRecorder.tap; settles previous read if its end unseen.
     fun readBegin(p: Packet<*>) {
         try {
             val r = read.get()
@@ -89,6 +93,7 @@ object PacketFate {
         if (r.packet === p && stage > r.stage) r.stage = stage
     }
 
+    // PacketApplyTapMixin: ListenerAndPacket created -> waits in game queue.
     fun queued(p: Packet<*>) {
         if (!Rec.active) return
         val r = read.get()
@@ -124,21 +129,20 @@ object PacketFate {
         } catch (t: Throwable) { fail("settle", t) }
     }
 
+    // null (nothing to write: already Odin cancel, or hooks unproven) | "wait" (queued) | "netty" (applied on network thread) | fate.
     fun readOutcome(stage: Int, queued: Boolean, odin: Boolean, atReturn: Boolean, dispatchSeen: Boolean, returnSeen: Boolean): String? = when {
         queued -> "wait"
         stage >= STAGE_DISPATCHED -> if (atReturn || !returnSeen) "netty" else "error"
         odin -> null
-        // Passed the checks, then a mod's callback at genericsFtw cancelled it.
+        // passed checks, mod callback at genericsFtw cancelled
         stage == STAGE_PASSED -> if (dispatchSeen) "cancelled_read0" else null
         stage == STAGE_BODY -> "rejected"
-        // Never got into the method body: a HEAD callback cancelled it. Only trusted once the
-        // in-method points have been seen to work, so a target that failed to apply is not read as a cancel.
+        // never reached body: HEAD cancel. Trusted only once in-method points seen working (failed injection != cancel).
         else -> if (dispatchSeen) "cancelled_read0" else null
     }
 
     fun install() {
-        // Last of all listeners, cancelled or not: sees whether anyone on Odin's bus cancelled it.
-        // On the network thread for top-level packets, on the game thread for a bundle's sub-packets.
+        // Last listener, ignores cancel: detects Odin-bus cancels. Network thread for top-level, game thread for bundle subs.
         onReceive<Packet<*>>(priority = Int.MIN_VALUE) { ev ->
             if (!Rec.active || !ev.isCancelled) return@onReceive
             DevgineerClient.safely("recorder fate odin") { odinCancelled(this) }
@@ -169,6 +173,7 @@ object PacketFate {
 
     private val apply = ThreadLocal.withInitial { Apply() }
 
+    // handleStart/Rejected/Error/End: ListenerAndPacket.handle HEAD / shouldHandleMessage false / handler threw / RETURN.
     fun handleStart(p: Packet<*>) {
         if (!Rec.active) return
         try {
@@ -211,6 +216,7 @@ object PacketFate {
         } catch (t: Throwable) { fail("handle end", t) }
     }
 
+    // PacketProcessor.processQueuedPackets RETURN + each tick end.
     fun flushApplied() {
         if (!Rec.active) return
         try {
@@ -224,7 +230,7 @@ object PacketFate {
 
     private var lastPruneNs = 0L
 
-    // Expired packets still get a fate, so none vanish unrecorded.
+    // 1/s, game thread: unseen MAX_AGE_NS -> `expired` fate; none vanish unrecorded.
     private fun prune() {
         val now = System.nanoTime()
         if (now - lastPruneNs < 1_000_000_000L) return
@@ -239,11 +245,11 @@ object PacketFate {
                 val (p, e) = it.next()
                 if (now - e.bornNs > maxAge) { gone += p to e; it.remove() }
             }
-            // A bundle that expired takes its sub-packets with it (they are written under the bundle).
+            // expired bundle takes subs (written under bundle)
             for ((_, e) in gone.toList()) e.subs?.forEach { s -> map.remove(s)?.let { gone += s to it } }
         }
         if (gone.isEmpty()) return
-        // Sub-packets also listed under an expired bundle are written once, under the bundle.
+        // subs under expired bundle written once, under bundle
         val underBundle = gone.flatMap { it.second.subs.orEmpty() }.toHashSet()
         val seqs = gone.filter { it.first !in underBundle }.flatMap { it.second.seqs.asList() }.sorted()
         Rec.emit("fate", "\"seqs\":${seqRanges(seqs.toLongArray())},\"fate\":\"expired\"")
@@ -254,7 +260,7 @@ object PacketFate {
 
     private fun fail(what: String, t: Throwable) = DevgineerClient.logger.error("[dc] recorder fate $what failed", t)
 
-    // Runs of three or more consecutive seqs become [first,last]: `[4,[7,12],15]`.
+    // JSON array; runs of >=3 consecutive -> [first,last]: `[4,[7,12],15]`.
     fun seqRanges(seqs: LongArray): String {
         val sb = StringBuilder("[")
         var i = 0

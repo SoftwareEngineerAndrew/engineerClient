@@ -15,7 +15,7 @@ import com.adm.utils.render.roundedOutline
 import com.adm.utils.render.roundedRect
 import com.adm.utils.ui.compose.*
 
-// One label array per enum class, by ordinal: names are fixed, so each is worked out once.
+// per-enum-class label cache by ordinal, filled lazily
 private val enumLabels = object : ClassValue<Array<String?>>() {
     override fun computeValue(type: Class<*>): Array<String?> = arrayOfNulls(type.enumConstants?.size ?: 0)
 }

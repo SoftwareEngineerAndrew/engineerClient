@@ -23,7 +23,7 @@ public class SlotHeadScaleMixin {
             original.call(self, owner, level, stack, x, y, seed);
             return;
         }
-        // 14px instead of 16, kept centred in the slot.
+        // 14px not 16, centred in slot
         pose.pushMatrix();
         pose.translate(x * 0.125f + 1f, y * 0.125f + 1f);
         pose.scale(0.875f);

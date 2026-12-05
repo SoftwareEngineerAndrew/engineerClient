@@ -2,7 +2,7 @@ package com.engineerclient.clearbreakdown
 
 data class LineParts(val name: String, val rooms: String, val roomsHover: String, val secrets: String, val secretsHover: String)
 
-// "Player: 3-5 12 secrets": solo clears - all clears, then the API's secrets ("?" if it didn't answer).
+// Line "Player: 3-5 12 secrets" = solo clears-all clears, API secrets ("?" no answer). Hovers: rooms in clear order; secrets per room ("~" estimate) + unknown. Legacy § colours.
 object BreakdownText {
     fun line(name: String, colour: String, clears: List<Clear>, secrets: PlayerSecrets?): LineParts {
         val rooms = "§f${clears.count { it.solo }}§7-§f${clears.size}"

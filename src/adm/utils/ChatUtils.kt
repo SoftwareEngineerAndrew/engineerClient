@@ -29,7 +29,7 @@ fun modMessage(message: Component, prefix: String = "§3ADM §8»§r ", chatStyl
 
 private val HEX_CODE = Regex("§x(?:§[0-9a-fA-F]){6}")
 
-// Legacy text with §x§r§r§g§g§b§b hex colours, which the font alone can't show.
+// Legacy §x§r§r§g§g§b§b hex colours; font alone can't render them.
 fun hexText(text: String): MutableComponent {
     if (!text.contains("§x")) return Component.literal(text)
     val out = Component.empty()

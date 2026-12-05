@@ -45,8 +45,8 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
-// Moving items skip static residency: their vertices are captured once, moved to item-local space and uploaded;
-// later frames draw that buffer with the per-frame pose.
+// moving items (held, worn skulls, bobbing drops) bypass static residency: verts from vanilla ItemFeatureRenderer captured once,
+// inverted to item-local space, uploaded; later frames draw buffer w/ per-frame pose
 public final class ItemGpuBatchManager {
    public static final int MIN_DYNAMIC_GPU_VERTICES = 256;
    private static final int MAX_MESHES = 512;
@@ -89,7 +89,7 @@ public final class ItemGpuBatchManager {
    private static int framePhaseMask;
    private static boolean preparedThisFrame;
    private static boolean frameUseOit;
-   // Exact SubmitNodeStorage owned by GameRenderer.renderItemInHand; see GpuRegionBatchManager.activeLevelStorage.
+   // SubmitNodeStorage of GameRenderer.renderItemInHand; cf GpuRegionBatchManager.activeLevelStorage
    private static @Nullable Object activeHandStorage;
    private static boolean preparingHandFrame;
    private static int activePoolIndex;
@@ -263,8 +263,7 @@ public final class ItemGpuBatchManager {
          return false;
       }
       VertexReplay.Hint hint = ((HintHolder)(Object)submit).aeterna$hint();
-      // Let settling/static entity items flow to VertexReplay so SubmitReplay can bake them into
-      // a static RegionCell, but promote animated-hint items (e.g. moving mobs' held weapons) to GPU.
+      // non-animated hint -> VertexReplay (SubmitReplay bakes into static RegionCell); animated (mob held weapons) -> GPU
       if (hint != null && !VertexReplay.isAnimatedHint(hint)) {
          return false;
       }
@@ -496,8 +495,7 @@ public final class ItemGpuBatchManager {
       for (int i = 0, n = list.size(); i < n; i++) {
          DrawItem item = list.get(i);
          ItemMesh mesh = item.mesh;
-         // ItemMesh.retire() is the sole path that closes mesh.buffer and clearAll() clears draw lists;
-         // checking mesh.retired still guards against mid-frame LRU eviction from MESH_CACHE.
+         // only ItemMesh.retire() closes buffer, clearAll() clears lists; retired check guards mid-frame LRU eviction from MESH_CACHE
          if (mesh.retired) {
             continue;
          }

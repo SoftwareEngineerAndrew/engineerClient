@@ -6,25 +6,27 @@ import net.minecraft.SharedConstants
 import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.network.PacketListener
 
-// A session opens at the login packet on the network thread so the first packets and the login
-// before it are in it; it stays pending until Odin says the place is worth recording.
-// A respawn (Hypixel server switch) doesn't end it, so one recording follows the player into the run.
-// Each session keeps its packet listener: the previous world's late disconnect must not end the new one.
+// session opens at login packet (network thread, before WireTap.tap writes it) -> first packets + cached login/config included.
+// Pending (`.pending-` dir) until Odin says place is wanted; deleted if never. Ends: reconfig/new login, leave world, close, module off.
+// Respawn (Hypixel server switch) doesn't end it: follows lobby -> run. Confirmed + respawn into unwanted place (hub/island) -> ends "left".
+// Session keeps its PacketListener: prev world's late disconnect (game thread) must not end new one.
 object RecorderLifecycle {
 
     private val lock = Any()
 
-    // null: unknown, so any disconnect ends it.
+    // null = unknown -> any disconnect ends it
     @Volatile private var owner: PacketListener? = null
     @Volatile private var confirmed = false
     @Volatile private var startedTick = 0
     @Volatile private var lastRespawnTick = -1
     @Volatile private var confirmedTick = 0
 
+    // 1 min w/o Odin recognising wanted place -> drop
     private const val GIVE_UP_TICKS = 20 * 60
-    // After a server switch Odin still reports the old area for a moment.
+    // after server switch Odin briefly still reports old area
     private const val SETTLE_TICKS = 200
 
+    // via: login/respawn (network thread), join/enable (game thread). Ends open session, replays cache. null if module off
     fun beginWorld(via: String, owner: PacketListener?, selfId: Int): RecorderSession? = synchronized(lock) {
         if (!DungeonRecorder.enabled) return null
         endLocked("replaced")
@@ -38,8 +40,7 @@ object RecorderLifecycle {
         Rec.begin(s)
         WireTap.replay(s)
         if (!onGame) {
-            // Server, settings and filters are read on the game thread; a part opened before they arrive
-            // gets them as a meta2 line.
+            // server/settings/filters read on game thread; part opened before -> base only, rest as meta2 line
             DevgineerClient.mc.execute {
                 DevgineerClient.safely("recorder meta") {
                     val more = gameMeta()
@@ -62,6 +63,7 @@ object RecorderLifecycle {
         confirmed = false
     }
 
+    // Odin LevelEvent.Load (game thread): catches worlds whose login was missed
     fun onJoin() {
         if (Rec.session != null || !DungeonRecorder.enabled) return
         WireTap.adoptCurrent()
@@ -69,12 +71,13 @@ object RecorderLifecycle {
         if (beginWorld("join", listener, PacketDecode.selfId) != null) Rec.requestKeyframe("join")
     }
 
+    // Fabric play-disconnect (game thread): ends only if session belongs to listener
     fun onDisconnect(listener: ClientPacketListener) = synchronized(lock) {
         val o = owner
         if (o == null || o === listener) endLocked("disconnect")
     }
 
-    // The world's first packets are gone, so this starts with a full snapshot.
+    // enabled mid-world: first packets gone -> full snapshot
     fun onEnable() {
         if (DevgineerClient.mc.level == null || Rec.session != null) return
         WireTap.adoptCurrent()
@@ -91,6 +94,7 @@ object RecorderLifecycle {
 
     fun onExit() = endWorld("exit")
 
+    // game thread: confirm pending once Odin knows place, or give up; end confirmed one switched to unwanted place
     fun onTick() {
         val s = Rec.session ?: return
         if (confirmed) {

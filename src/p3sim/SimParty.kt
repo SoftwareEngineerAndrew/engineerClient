@@ -24,7 +24,7 @@ import net.minecraft.server.level.ServerPlayer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-// The host's game uses the same channel as joiners, so everyone's input reaches the fight the same way.
+// Sim's own player<->sim-server channel: one payload (kind + text). Host uses it too (own game -> own server) -> joiner input reaches fight same as host's; handled as sender (Sim.asPlayer)
 object SimNet {
     class Msg(val kind: String, val data: String) : CustomPacketPayload {
         override fun type(): CustomPacketPayload.Type<Msg> = TYPE
@@ -63,7 +63,7 @@ object SimNet {
             val run = serverSide[m.kind] ?: return@registerGlobalReceiver
             EngineerClient.safely("p3sim net ${m.kind}") { Sim.asPlayer(p) { run(p, m.data) } }
         }
-        // Only on local sims or once the server advertises the channel, so public servers never see it in minecraft:register.
+        // register client receiver only on local singleplayer sims or once server advertises engineerclient:p3sim -> Hypixel/public servers never see channel in minecraft:register
         ClientPlayConnectionEvents.INIT.register { _, client ->
             if (client.hasSingleplayerServer()) registerClientChannel()
         }
@@ -84,18 +84,18 @@ object SimNet {
     fun sendAll(kind: String, data: String = "") = Sim.players().forEach { send(it, kind, data) }
 }
 
-// Each player has one class: the host's is their menu's, a joiner gets theirs unless someone has it.
+// Server-side party roster: one class each (host's = their menu; joiner gets theirs unless taken) + joiner's own settings (speed, pet, masks, ping...), hotbar, loadouts as sent. Host's read directly.
 object Players {
     class Profile {
         val vals = ConcurrentHashMap<String, JsonElement>()
         @Volatile var clazz: DungeonClass? = null
         @Volatile var asked: String? = null
         val files = ConcurrentHashMap<String, String>()
-        // null: their class's role.
+        // own jobs for this skill+class; null = class's role
         @Volatile var mine: Set<String>? = null
         @Volatile var mineFor: String? = null
         val spots = ConcurrentHashMap<String, Spots.Spot>()
-        // null: ADM's.
+        // leap order (other 4 classes, slots 1-4); null = ADM's
         @Volatile var order: List<DungeonClass>? = null
         @Volatile var stacks: Map<String, DungeonClass> = emptyMap()
     }
@@ -112,7 +112,7 @@ object Players {
 
     fun playerOf(c: DungeonClass?): ServerPlayer? = if (c == null) null else Sim.players().firstOrNull { hasClass(it) && classOf(it) == c }
 
-    // Any thread: a copy kept by the server's tick.
+    // any thread: copy kept by server tick
     @Volatile var joinerClasses: Set<DungeonClass> = emptySet()
         private set
 
@@ -128,7 +128,7 @@ object Players {
 
     fun jobsOf(p: ServerPlayer): Set<String> {
         if (Sim.isHost(p)) return P3Plan.mine()
-        // No class until their hello: nothing of theirs.
+        // no class until hello -> nothing of theirs
         if (!hasClass(p)) return emptySet()
         val c = classOf(p)
         val prof = profiles[p.uuid]
@@ -156,7 +156,7 @@ object Players {
         return got
     }
 
-    // A rejoin asks anew and holds nothing meanwhile.
+    // left: no class until they ask again; rejoin asks anew, holds nothing meanwhile
     fun left(p: ServerPlayer) { profiles[p.uuid]?.clazz = null; refresh(p) }
 
     fun hasClass(p: ServerPlayer) = Sim.isHost(p) || profiles[p.uuid]?.clazz != null
@@ -194,11 +194,12 @@ object Players {
 
     private fun setHostClass(c: DungeonClass) {
         hostClassSeen = c
-        // At once, since this thread reads it next.
+        // immediately (this thread reads next); saved on client
         P3Sim.classS.index = Party.CLASSES.indexOf(c).coerceAtLeast(0)
         mc.execute { com.adm.features.ModuleManager.saveConfigurations() }
     }
 
+    // host picked a class a joiner has (server tick) -> swap
     fun tick() {
         val now = P3Sim.ownClass
         val was = hostClassSeen
@@ -216,7 +217,8 @@ object Players {
     fun clear() { profiles.clear(); joinerClasses = emptySet(); hostClassSeen = null }
 }
 
-// Shared settings are the host's for everyone, and anyone's menu changes them for all. A joiner's game puts its own back when it leaves.
+// SHARED settings = fight's (death ticks, terminals, bots, lava...): host's for all, anyone's menu changes all. PERSONAL = per player (class, speed, pet, masks, ping...) sent as own.
+// joiner's game restores its own shared settings on leave.
 object PartySettings {
     class Opt(val key: String, val get: () -> JsonElement, val set: (JsonElement) -> Unit)
 
@@ -270,6 +272,7 @@ object PartySettings {
     fun diff(was: JsonObject?, now: JsonObject): JsonObject = JsonObject().also { d -> now.entrySet().forEach { (k, v) -> if (was?.get(k) != v) d.add(k, v) } }
 }
 
+// sim server side of party: settings, roster, fight state -> players' games
 object PartyServer {
     @Volatile var rosterDirty = true
     private var lastShared: String? = null
@@ -282,7 +285,7 @@ object PartyServer {
         "${P3Sim.speed}/${P3Sim.phoenix}/${P3Sim.realMasks}/${P3Sim.wornMaskS.index.takeIf { Sim.isHost(p) } ?: Players.profile(p).vals["wornMask"]}"
     }
 
-    // Taken as it stands, so the watcher below doesn't act on it again.
+    // server set p's personal setting itself: record as-is so watcher below doesn't re-act
     fun notePersonal(p: ServerPlayer) { if (SimServer.server?.isSameThread == true) lastPersonal[p.uuid] = personalOf(p) }
 
     private var lastOrder = ""
@@ -298,12 +301,13 @@ object PartyServer {
         SimNet.onServer("drop") { p, data -> SimItems.serverDrop(p, data == "1") }
     }
 
+    // hello (host's too): profile + needs. Joiner gets requested class if free (else keeps given, told), then own hotbar/gear/speed
     private fun hello(p: ServerPlayer, data: String) {
         lastShared = null; lastPlan = null; sentRoster.remove(p.uuid); rosterDirty = true
         if (!Sim.isHost(p)) {
             val o = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: JsonObject()
             val prof = Players.profile(p)
-            // The first hello was lost or late: set up as before, but not announced twice.
+            // repeat hello (first lost/late): set up again, not announced twice
             val again = prof.clazz != null
             o.getAsJsonObject("files")?.entrySet()?.forEach { (k, v) -> prof.files[k] = v.asString }
             Players.forgetFiles(p)
@@ -313,7 +317,7 @@ object PartyServer {
             val got = Players.request(p, want)
             if (want != got) SimNet.send(p, "set", JsonObject().also { it.addProperty("class", got.name) }.toString())
             Party.rosterChanged()
-            // A mid-run setup would reset their hotbar and health.
+            // mid-run setup would reset hotbar + health
             if (!again) { Fight.setup(p); BossBar.showTo(p) }
             val name = p.gameProfile.name
             if (!again) Sim.everyone { Sim.note("§e$name§7 joined the party as the §f${Roles.label(got)}§7.") }
@@ -329,13 +333,14 @@ object PartyServer {
         val prof = Players.profile(p)
         o.getAsJsonObject("files")?.let { f -> f.entrySet().forEach { (k, v) -> prof.files[k] = v.asString }; Players.forgetFiles(p) }
         o.getAsJsonObject("settings")?.entrySet()?.forEach { (k, v) -> prof.vals[k] = v }
-        // Not the class they came asking for and were refused: that one stays in their menu until the server's answer arrives.
+        // menu-picked class -> theirs, swapped w/ holder. Not the one they asked for at hello and were refused (still in their menu until server answer arrives)
         val want = o.getAsJsonObject("settings")?.get("class")?.asString?.let { Players.classByName(it) }
         if (prof.clazz == null) return
         if (want != null && want != prof.clazz && want.name != prof.asked) Players.changeClass(p, want)
         prof.asked = want?.name
     }
 
+    // shared setting changed by anyone: host's take it, everyone follows
     private fun shared(p: ServerPlayer, data: String) {
         if (Sim.isHost(p)) return
         val o = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: return
@@ -347,7 +352,7 @@ object PartyServer {
         if (what.isNotEmpty()) Sim.everyone { Sim.note("§f${p.gameProfile.name}§7 changed: $what") }
     }
 
-    // The shared parts (skill, the bots' options) are the party's.
+    // joiner plan: own jobs+spots; shared parts (skill, bot options) are party's
     private fun plan(p: ServerPlayer, data: String) {
         val o = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: return
         if (Sim.isHost(p)) return
@@ -379,6 +384,7 @@ object PartyServer {
     }
     private var lastPhase = ""
 
+    // server tick: host settings/plan -> joiners on change, roster, personal effects
     fun tick() {
         val joiners = Sim.players().filter { !Sim.isHost(it) }
         Players.tick()
@@ -402,17 +408,18 @@ object PartyServer {
                 if ((rm0 != rm1 || wm0 != wm1) && !Masks.ghost) Masks.equip(p)
             }
         }
-        // ADM's leap menus follow at once.
+        // leap order changed (anyone's): ADM leap menus follow at once
         val order = Sim.players().joinToString { p -> Party.mates(p).joinToString { it.name } }
         if (order != lastOrder) { lastOrder = order; rosterDirty = true }
         if (rosterDirty || Fight.serverTick % 20 == 0) { rosterDirty = false; Sim.players().forEach { roster(it) } }
     }
 
+    // party as p sees it: self, then others (players+bots) in p's leap order -> ADM party list + leap menu
     private fun roster(p: ServerPlayer, force: Boolean = false) {
         val me = Players.classOf(p)
         val a = JsonArray()
         for (m in Party.mates(p)) a.add(JsonObject().also { it.addProperty("n", m.name); it.addProperty("c", m.clazz.name); it.addProperty("p", m.player != null) })
-        // Before their hello is in, "me" is only the host's, a stand-in.
+        // "in" = hello received (has class); before that "me" is host's stand-in
         val o = JsonObject().also { it.addProperty("me", me.name); it.addProperty("in", Players.hasClass(p)); it.add("team", a); it.addProperty("party", Sim.players().size > 1) }
         val s = o.toString()
         if (!force && sentRoster[p.uuid] == s) return
@@ -425,6 +432,7 @@ object PartyServer {
     fun reset() { lastShared = null; lastPlan = null; sentRoster.clear(); lastPersonal.clear(); rosterDirty = true; lastPhase = "" }
 }
 
+// client side of party: settings+plan synced w/ server, roster
 object PartyClient {
     class Mate(val name: String, val clazz: DungeonClass, val player: Boolean)
 
@@ -463,7 +471,7 @@ object PartyClient {
         }
         SimNet.onClient("roster") { data ->
             val o = JsonParser.parseString(data).asJsonObject
-            // Until the server has us in, our hello may be lost: it's sent again while this is null.
+            // until server has us in, hello may be lost -> resent while null
             me = if (o.get("in")?.asBoolean != false) Players.classByName(o.get("me")?.asString) else null
             team = o.getAsJsonArray("team").mapNotNull { e -> val m = e.asJsonObject; Players.classByName(m.get("c").asString)?.let { Mate(m.get("n").asString, it, m.get("p").asBoolean) } }
             party = o.get("party")?.asBoolean == true
@@ -481,6 +489,7 @@ object PartyClient {
 
     private var restoredOwn = false
 
+    // quit/crash in party: restore own shared settings from copy kept then (once, configs loaded)
     private fun restoreOwn() {
         restoredOwn = true
         EngineerClient.safely("p3sim own settings restore") {
@@ -493,7 +502,7 @@ object PartyClient {
 
     private val ownFile get() = java.io.File(mc.gameDirectory, "config/engineerclient/p3sim-own-settings.json")
     private fun keepOwn(o: JsonObject) = EngineerClient.safely("p3sim own settings keep") { com.engineerclient.misc.DiskWrites.write { ownFile.parentFile.mkdirs(); ownFile.writeText(o.toString()) } }
-    // Only once the settings saved before it are on disk.
+    // only after settings saved before it are on disk
     private fun dropOwn() = com.engineerclient.misc.DiskWrites.write { ownFile.delete() }
 
     private fun fx(what: String) {
@@ -507,7 +516,7 @@ object PartyClient {
             }
             "splitsStop" -> {
                 EngineerClient.safely("p3sim splits stop") { com.engineerclient.splits.DungeonSplits.simStop() }
-                // ADM's i4 solver forgets the blocks it marked hit.
+                // also on stop + practice start: ADM i4 solver forgets marked-hit blocks
                 EngineerClient.safely("p3sim arrows device") { Fight.resetArrowsDevice() }
                 EngineerClient.safely("p3sim tick timers stop") { com.engineerclient.dungeon.TickTimers.stopAll() }
             }
@@ -519,12 +528,13 @@ object PartyClient {
         }
     }
 
-    // In order with the fight's packets.
+    // server side: fx on every sim game (or `to`'s), in order w/ fight packets
     fun send(fx: String, n: Int = 0, split: String? = null, to: ServerPlayer? = null) {
         val o = JsonObject().also { it.addProperty("fx", fx); it.addProperty("n", n); split?.let { s -> it.addProperty("split", s) } }.toString()
         if (to != null) SimNet.send(to, "fx", o) else SimNet.sendAll("fx", o)
     }
 
+    // client tick: hello once in sim; send settings+plan on change
     fun tick() {
         if (!restoredOwn && !P3Sim.inSim) restoreOwn()
         if (!P3Sim.inSim || mc.player == null) { if (helloSent) left(); return }
@@ -536,7 +546,7 @@ object PartyClient {
             helloTicks = 0
             return
         }
-        // The hello may have been sent before the channel was ready, so it goes again every 5 s.
+        // no roster yet: hello may predate channel readiness -> resend every 5s (100t)
         if (me == null && ++helloTicks % 100 == 0) { SimNet.send("hello", profileJson(withFiles = true)); if (joiner) sendPlan(force = true) }
         val prof = profileJson(withFiles = false)
         if (prof != lastProfile) { lastProfile = prof; SimNet.send("profile", prof) }
@@ -565,7 +575,7 @@ object PartyClient {
     private fun left() {
         if (gotShared) ownShared?.let {
             PartySettings.apply(PartySettings.SHARED, it)
-            // The party's were saved while in it; the crash copy is no longer needed.
+            // saved as theirs again (party's saved while in); crash copy no longer needed
             EngineerClient.safely("p3sim own settings back") { com.adm.features.ModuleManager.saveConfigurations() }
             dropOwn()
         }
@@ -575,6 +585,7 @@ object PartyClient {
     }
 }
 
+// player files server needs (hotbar layout, loadouts): host's on disk; joiner's from their hello (PartyClient), saved back to their game
 object PlayerFiles {
     const val HOTBAR = "p3sim-hotbar.json"
     const val LOADOUTS = "p3sim-loadouts.json"
@@ -589,7 +600,7 @@ object PlayerFiles {
         EngineerClient.safely("p3sim file $name") { writeAtomic(file(name), text) }
     }
 
-    // A copy is kept beside an unreadable file before a save writes over it.
+    // unreadable file -> copied to `<name>.corrupt` (1x/session) before save overwrites
     fun setAsideLocal(name: String) { if (owner() == null) setAside(file(name)) }
 
     private val setAside = HashSet<String>()
@@ -600,7 +611,7 @@ object PlayerFiles {
             .onSuccess { EngineerClient.logger.warn("[ec] p3sim: ${f.name} couldn't be read, kept as ${it.name}") }
     }
 
-    // Written beside and moved over, so a crash mid-write never leaves half a file.
+    // .tmp beside + move: crash mid-write never leaves half file
     fun writeAtomic(f: java.io.File, text: String) {
         f.parentFile.mkdirs()
         val tmp = java.io.File(f.path + ".tmp")
@@ -626,6 +637,7 @@ object PlayerFiles {
     fun owner(): UUID? = Sim.acting?.takeIf { !Sim.isHost(it) }?.uuid
 }
 
+// menu/key actions, run on sim server as chooser
 object SimActions {
     fun send(action: String, vararg args: Pair<String, Any?>) {
         val o = JsonObject()

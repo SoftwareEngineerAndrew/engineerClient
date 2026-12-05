@@ -2,8 +2,9 @@ package com.engineerclient.waterboard
 
 import com.google.gson.JsonParser
 
-// Matched exactly: a board someone already flipped isn't in the table, and the live planner takes it from there.
-// Ticks count from the fresh board's tick 0; [Entry.at] shifts them to start at the first lever press.
+// Precomputed Water Board plans (assets/engineerclient/waterboard/plans.json): {layouts:[{id, rows:[str]}], plans:[{layout, rotation, closed, objective, flips:[[tick,lever]], window:[[lo,hi]] per flip, solvedAt}]}.
+// Per Hypixel board (4) × rotation × closed-gate set × Objective: best plan from fresh board. Matched by Geometry.parse rows exactly: board already flipped isn't in table -> live planner.
+// Ticks from fresh board's tick 0 (first flip ≥1); Entry.at shifts to first lever press (fresh board runs same whenever started).
 object PlanTable {
     class Entry(private val flips: List<Flip>, private val solvedAt: Int, private val window: List<IntRange>) {
         fun at(start: Int): Plan {
@@ -37,9 +38,10 @@ object PlanTable {
         return Table(layouts, plans)
     }
 
-    // Read early so the first board doesn't wait for it.
+    // load early so first board doesn't wait
     fun load() { table }
 
+    // Board index for Geometry.parse rows (top first), or -1.
     fun layoutOf(rows: List<String>): Int = table?.layouts?.indexOfFirst { it == rows } ?: -1
 
     fun lookup(layout: Int, rotation: String, closed: Int, objective: Objective): Entry? =

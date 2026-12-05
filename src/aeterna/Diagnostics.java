@@ -31,7 +31,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 
-// Never touched per frame: only on rejections, invalidations or /aeterna report.
+// Zero per-frame cost: maps touched only on rejections/invalidations or /aeterna report.
 public final class Diagnostics {
    private static final Map<String, Long> GPU_REJECTIONS = new LinkedHashMap<>();
    private static final Map<String, Long> UNSUPPORTED_SUBMITS = new LinkedHashMap<>();

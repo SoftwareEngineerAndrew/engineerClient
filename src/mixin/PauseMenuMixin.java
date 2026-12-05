@@ -17,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Replaces the whole build so other injections don't land half-way through a layout we don't use; P3 Sim finds Disconnect by its key.
+// Random Stuff Clean Menus (Esc): Back to Game, Options|Mods, (World Options = 26.3 Open to LAN, SP), Disconnect; centred.
+// Replaces whole build so others' injections don't land mid-layout; P3 Sim's button added after init finds Disconnect by key.
 @Mixin(PauseScreen.class)
 public abstract class PauseMenuMixin extends Screen {
     @Shadow private Button disconnectButton;

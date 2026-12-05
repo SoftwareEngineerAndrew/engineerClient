@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Read before the game moves us; the first call, on the network thread, only hands it over.
+// Team TP Maze: own teleport read before game moves us; first call (network thread) only hands it over.
 @Mixin(ClientPacketListener.class)
 public abstract class TpMazeTeleportMixin {
     @Inject(method = "handleMovePlayer", at = @At("HEAD"))

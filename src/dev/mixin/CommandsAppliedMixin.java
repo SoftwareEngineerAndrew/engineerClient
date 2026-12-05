@@ -8,7 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// handleCommands hops to the game thread first, so RETURN runs once there with the dispatcher rebuilt.
+// Dungeon Recorder command tree. handleCommands hops to game thread first (ensureRunningOnSameThread throws on netty),
+// so RETURN runs once, on game thread, dispatcher rebuilt. require=0: target moving only loses this line.
 @Mixin(ClientPacketListener.class)
 public class CommandsAppliedMixin {
 
@@ -22,7 +23,7 @@ public class CommandsAppliedMixin {
         try {
             PacketDecode.commandsApplied((ClientPacketListener) (Object) this);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
+            // Never break the game.
         }
     }
 }

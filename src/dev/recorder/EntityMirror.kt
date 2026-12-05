@@ -18,17 +18,18 @@ import net.minecraft.world.phys.Vec3
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
-// move_entity deltas are against a per-entity codec base that the game thread applies later, so this mirrors
-// ClientPacketListener's base updates on the network thread in packet order (26.1: teleport_entity leaves the base alone).
-// The maps are network-thread only; the game thread reaches in only through [seed] and [packetSpawned].
+// Mirrors client position codecs on network thread in packet order so each relative-move line can state true position. move_entity = delta (1/4096 block) vs per-entity codec base, moved by add_entity, position sync, positioned moves; entity's own base unusable (game thread applies later, may be ahead/behind).
+// Updated exactly as ClientPacketListener (checked vs MC 26.1: teleport_entity leaves base alone -> relative tp only marks abs pending; EntityCapture emove holds landing). Also tracks type per id so set_entity_data lines (type-specific indices) are labelled.
+// Maps network-thread only; game thread only via seed / packetSpawned (concurrent).
 object EntityMirror {
 
     private val codecs = HashMap<Int, VecDeltaCodec>()
     private val types = HashMap<Int, String>()
 
+    // Ids from add_entity not yet seen loaded by game -> EntityCapture "src".
     val packetSpawned: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
-    // For entities spawned before the recording.
+    // Base + type from game thread (keyframes) for entities spawned before recording; queued, fills only unknown ids.
     class Seed(val id: Int, val type: String, val x: Double, val y: Double, val z: Double)
 
     private val seeds = ConcurrentLinkedQueue<Seed>()
@@ -39,7 +40,7 @@ object EntityMirror {
         codecs.clear(); types.clear(); packetSpawned.clear(); seeds.clear()
     }
 
-    // Also called for packets filtered out of the file, so the mirror never misses a step.
+    // Members appended to p's packet line (no leading comma), or null. Network thread, packet order; also called for packets filtered from file so mirror never misses a step.
     fun annotate(p: Packet<*>): String? {
         drainSeeds()
         return when (p) {
@@ -70,7 +71,7 @@ object EntityMirror {
         return abs(pos)
     }
 
-    // As ClientPacketListener.handleMoveEntity: the decoded position becomes the new base.
+    // = ClientPacketListener.handleMoveEntity: decode vs base, result becomes base.
     internal fun move(id: Int, p: ClientboundMoveEntityPacket): String? {
         val sb = StringBuilder(64)
         if (p.hasPosition()) {
@@ -89,10 +90,11 @@ object EntityMirror {
         return if (sb.isEmpty()) null else sb.toString()
     }
 
+    // head yaw = byte * 360/256, as game applies.
     internal fun rotateHead(p: ClientboundRotateHeadPacket): String =
         StringBuilder(24).append("\"deg\":[").also { PacketJson.num(it, p.yHeadRot) }.append(']').toString()
 
-    // An absolute teleport says where to; a relative one is resolved by emove.
+    // Base unchanged (26.1); absolute tp states dest, relative one resolved by emove.
     private fun teleport(p: ClientboundTeleportEntityPacket): String {
         val r = p.relatives()
         return if (Relative.X in r || Relative.Y in r || Relative.Z in r) "\"absPending\":true" else abs(p.change().position())
@@ -101,7 +103,7 @@ object EntityMirror {
     private fun drainSeeds() {
         while (true) {
             val s = seeds.poll() ?: return
-            // The network thread may already be past the keyframe's tick for this entity: never overwrite.
+            // network thread may already be past keyframe's tick for this entity: never overwrite
             if (s.id !in codecs) codecs[s.id] = VecDeltaCodec().also { it.setBase(Vec3(s.x, s.y, s.z)) }
             types.putIfAbsent(s.id, s.type)
         }

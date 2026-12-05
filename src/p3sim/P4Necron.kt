@@ -23,41 +23,47 @@ import kotlin.math.round
 import kotlin.math.sin
 import kotlin.random.Random
 
-// Hypixel's script since the 2026-10 boss update, measured on 176 F7 ADR recordings and 3 Boss Recorder files.
-// The sim has no boss health, so B1 and B2 are fast-run medians: every run is the fastest possible Necron.
+// P4 Necron = Hypixel script since 2026-10-05/06 boss update (1 stun, was 2); 176 post-update F7 ADR recordings + 3 Boss Recorder
+// files (server gameTime). Timeline: intro lines INTRO apart from 0; volley1 V1=20; off mid L1=80 (7t 0.25 b/t sidestep 45-75deg off
+// south, 3 held, then 0.49 b/t at closest player); tp back B1=98. Volley2 = V1+155 at platform that breaks V2+100; L2=V2+60 (skull
+// pair), B2=L2+5. ARGH = taunt+82 (270: 269-273), "Let's make some space!" +62; throes ARGH+40, 10 TNT +100, gone +119, end chat +146.
+// Frenzy pulses on 20t grid while waiting at mid (B1->V2, B2->throes). "All this, for nothing..." and "my master" removed.
+// No boss health in sim -> B1/B2 = fast-run medians: always fastest possible Necron.
 class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
     override val restart get() = Fight.Start.P4
     private lateinit var necron: BossWither
 
     companion object {
         private val MID = Vec3(54.0, 66.0, 76.0)
-        // 62 before the update.
+        // 62 pre-update
         private const val INTRO = 42
         private const val V1 = 20
         private const val L1 = 80; private const val B1 = L1 + 18
-        // 5 before the update.
+        // pulses n%20==FRENZY; 5 pre-update
         private const val FRENZY = 8
         private val TAUNT1 = max(3 * INTRO + 62, B1)
         private val ARGH1 = TAUNT1 + 82
         private val SPACE = ARGH1 + 62
-        // p10-p90 152-161; no longer tied to the ARGH.
+        // V1+155 (p10-p90 152-161); no longer tied to ARGH
         private const val V2 = V1 + 155
         private const val L2 = V2 + 60; private const val B2 = L2 + 5
-        // 100 server ticks after volley 2's first fireball.
+        // side platform breaks 100t after volley 2's first fireball
         private const val BREAK = V2 + 100
-        // 24 wither.hurt pulses 5 apart, an explosion on every other one.
+        // 24 wither.hurt pulses 5 apart from ARGH+40, explode every other
         private val THROES = ARGH1 + 40
         private val TNT = ARGH1 + 100
-        // Goldor's body goes in the same tick.
+        // Necron removed; Goldor's body same tick
         val GONE = ARGH1 + 119
         private val STATS = ARGH1 + 146
-        // Fireballs leave at 0.5 b/t and speed up as vanilla's do.
+        // fireballs from centre head (+2.97) at 0.5 b/t, pitched 11.8deg down, accelerate like vanilla
         const val HEAD_Y = 2.97
         val PITCH = Math.toRadians(11.8)
-        // Conjecture: only players near mid report Nuclear Frenzy.
+        // conjecture: only players near mid get Frenzy chat
         const val FRENZY_RANGE = 12.0
         val TAUNTS = listOf("Sometimes when you have a problem, you just need to destroy it all and start again.", "WITNESS MY RAW NUCLEAR POWER!")
+        // breakable platforms (never S), centres
         val PLATFORMS = mapOf("N" to Vec3(54.0, 63.0, 42.0), "NW" to Vec3(28.0, 63.0, 50.0), "NE" to Vec3(80.0, 63.0, 50.0), "SW" to Vec3(28.0, 63.0, 102.0), "SE" to Vec3(80.0, 63.0, 102.0))
+        // lava pillars (x, z, per-run fall odds); first is any
         val PILLARS = listOf(Triple(92, 76, 0.75), Triple(82, 48, 0.73), Triple(26, 48, 0.72), Triple(54, 38, 0.71), Triple(26, 104, 0.70), Triple(82, 104, 0.69), Triple(16, 76, 0.52))
         const val CLASSES = "Healer,Berserk,Archer,Tank,Mage"
     }
@@ -66,7 +72,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         .let { Vec3(-sin(it), Random.nextDouble(-0.9, 0.9), cos(it)) }
     private val taunt1 = TAUNTS.random()
     private val platform = PLATFORMS.keys.random()
-    // Hypixel sends the bar every ~20 ticks on its own phase.
+    // Hypixel sends bar every ~20t, own phase
     private val barPhase = Random.nextInt(20)
     private val spawned = ArrayList<Entity>()
     private var tnts = emptyList<Entity>()
@@ -117,7 +123,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         storm.tick(t)
     }
 
-    // From recorded runs: 0 through the intro, full when he leaves, 0.8 at B1, 0.05 by B2.
+    // bar from recordings: 0 intro, 1 on leaving, 0.8 at B1, 0.25 within ~15 of V2, 0.05 by B2, 0 at throes
     private fun health(): Float = when {
         t < L1 -> 0f
         t < B1 -> 1f - 0.2f * (t - L1) / (B1 - L1)
@@ -129,6 +135,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         else -> 0f
     }
 
+    // sidestep, hold, chase closest; tp to exact mid at B. faces south for V1, platform for V2
     private fun move() {
         val target = PLATFORMS.getValue(platform)
         when {
@@ -138,7 +145,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
             t in L2 until B2 -> necron.step(chase(), 0.63)
             t == B1 || t == B2 -> {
                 necron.moveTo(MID, closest(MID))
-                // The teleport back plays enderman.teleport (v10, pitch 31/63) at mid.
+                // tp back: enderman.teleport v10 p31/63 at mid
                 Sim.sound(SoundEvents.ENDERMAN_TELEPORT, 10f, 31 / 63f, MID)
             }
             t in V1 until V1 + 80 -> necron.moveTo(MID, MID.add(0.0, 0.0, 10.0))
@@ -153,13 +160,14 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
 
     private fun <T : Entity> spawn(e: T): T { Sim.spawn(e); spawned += e; return e }
 
-    // Gains vanilla's 0.1 a tick (inertia 0.95), as the recorded velocities show. No launch sound.
+    // yaw rad, 0=south. +0.1/t vanilla accel (inertia 0.95) per recorded velocities. no launch sound; block hit = r0 explosion, explode v4 p0.6-0.8
     private fun fire(yaw: Double) {
         val dir = Vec3(-sin(yaw) * cos(PITCH), -sin(PITCH), cos(yaw) * cos(PITCH))
         val from = necron.pos.add(0.0, HEAD_Y, 0.0)
         spawn(Fireball(Sim.level).apply { snapTo(from.x, from.y, from.z, 0f, 0f); deltaMovement = dir.scale(0.5) })
     }
 
+    // L2+0: wither skull pair from side heads at closest player
     private fun skulls() {
         val at = closest(necron.pos).add(0.0, 1.0, 0.0)
         val d = at.subtract(necron.pos)
@@ -175,7 +183,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         Data.platforms[platform]?.forEach { (pos, s) -> Blocks.set(pos, s) }
     }
 
-    // The chat line only reaches players near him; it isn't lethal on its own, so it skips Masks.
+    // pulse: explode v30 p31/63 + wither.ambient v30 p44/63 at him (all hear); chat only near him; non-lethal -> skips Masks
     private fun frenzy() {
         Sim.sound(SoundEvents.GENERIC_EXPLODE, 30f, 31 / 63f, necron.pos)
         Sim.sound(SoundEvents.WITHER_AMBIENT, 30f, 44 / 63f, necron.pos)
@@ -184,7 +192,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         }
     }
 
-    // The explosion particle with it is conjecture.
+    // throe i (ARGH+40..+155, past removal): wither.hurt v15 p1; even i + explode v15 p31/63 (particle = conjecture)
     private fun throe(i: Int) {
         Sim.sound(SoundEvents.WITHER_HURT, 15f, 1f, necron.pos)
         if (i % 2 == 0) {
@@ -194,7 +202,9 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         }
     }
 
-    // Each line is centred with spaces = ceil((160 - width / 2) / 4). Numbers are typical of recorded runs.
+    // two blocks at ARGH+146 and +3: summary w/ XP lines, then "Floor VII Stats". line centring: spaces = ceil((160 - width/2)/4).
+    // typical recorded numbers: score 298-311 S+, Cata XP 46-50k, class XP 0.76 of it, team bonus 1/4 of that, bits most runs.
+    // full-run time when sim knows it (started P1)
     private fun stats(first: Boolean) = Sim.forEachPlayer { p -> stats(first, p) }
 
     private fun stats(first: Boolean, p: net.minecraft.server.level.ServerPlayer) {
@@ -235,7 +245,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
 
     private fun xp(v: Double) = "%,.1f".format(java.util.Locale.US, v).removeSuffix(".0")
 
-    // Hypixel centres at 160 px, 4 px a space.
+    // §f + spaces: text middle at 160px, 4px/space
     private fun centre(text: String): String {
         var w = 0; var bold = false; var i = 0
         while (i < text.length) {
@@ -255,6 +265,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
 
     fun status() = if (t < GONE) "Necron ${t / 20}s" else "Necron dead"
 
+    // flies only: no explosion/entity hits, can't be deflected; gone after 5s
     private class Fireball(level: ServerLevel) : LargeFireball(EntityTypes.FIREBALL, level) {
         private var life = 100
         override fun tick() { super.tick(); if (--life <= 0) discard() }
@@ -270,6 +281,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         override fun hurtServer(level: ServerLevel, source: DamageSource, amount: Float) = false
     }
 
+    // flies only; puff on block, no explosion
     private class Skull(level: ServerLevel) : WitherSkull(EntityTypes.WITHER_SKULL, level) {
         private var life = 100
         override fun tick() { super.tick(); if (--life <= 0) discard() }
@@ -284,7 +296,9 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
     private lateinit var pillars: Pillars
     private lateinit var storm: Storm
 
-    // Frames are one recorded run's, mirrored onto the other pillars: the arena is symmetric about x = 54 and z = 76.
+    // source column falls from y85 at one random pillar ~L1+15 (1 block/~10t, lava flows round), then eats platform below; at L2 the
+    // rest start, 1/t, each by measured odds. frames = one recorded run (Blocks "p4": corner (82,48), side (16,76)), mirrored (arena
+    // symmetric about x=54, z=76); (54,38) gets falling column only
     private class Pillars(val frames: List<Triple<Int, BlockPos, BlockState>>) {
         private var next = 0
         fun tick(t: Int) {
@@ -318,8 +332,8 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         }
     }
 
-    // Frames and bolt times are one recorded run per column kind; where each bolt lands is random
-    // (median 8.6 blocks away).
+    // lightning from n~22 (61 pre-update): 30 bolts ~10t apart round one of 7 light columns (~equal odds); sea lanterns climb through
+    // iron until 13t after last bolt. frames + bolt times = one recorded run per column kind; landing random (median 8.6 blocks, y63)
     private class Storm(val bolts: List<Int>, val frames: List<Triple<Int, BlockPos, BlockState>>, val centre: Vec3) {
         private var nextBolt = 0; private var next = 0
         fun tick(t: Int) {
@@ -346,6 +360,7 @@ class P4Necron(val fromP3: Boolean = false) : Fight.Phase("P4") {
         }
     }
 
+    // p4-necron.json + "p4" anim pillar frames
     private object Data {
         class StormData(val bolts: List<Int>, val frames: List<Triple<Int, Int, BlockState>>)
 

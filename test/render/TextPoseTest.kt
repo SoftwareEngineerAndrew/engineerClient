@@ -12,7 +12,7 @@ class TextPoseTest {
     @Test
     fun glyphsSitClearlyInFrontOfTheirShadow() {
         val rotation = Quaternionf().rotateY(0.7f).rotateX(-0.3f)
-        // Straight ahead of a camera at the origin, as Camera.FORWARDS is local -z.
+        // ahead of camera at origin (Camera.FORWARDS = local -z)
         val ahead = rotation.transform(Vector3f(0f, 0f, -30f))
         for (scale in floatArrayOf(1f, 1.5f, 4f)) {
             val pose = textPose(Matrix4f(), Vec3(ahead.x.toDouble(), ahead.y.toDouble(), ahead.z.toDouble()), rotation, scale)

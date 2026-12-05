@@ -3,7 +3,7 @@ package com.engineerclient.terminals.roles
 import com.adm.utils.skyblock.dungeon.DungeonClass
 
 object MelodyStack {
-    /** [strong]: from the link, Odin's socket or a percent line, so it holds for the section; a bare "melody" in chat doesn't. */
+    // strong = from link, Odin socket or percent line (holds for section); bare "melody" in chat isn't
     data class Found(val terminal: Int, val strong: Boolean)
 
     fun pick(linked: Int?, strong: Int?, bare: Int?): Found? = when {
@@ -13,7 +13,7 @@ object MelodyStack {
         else -> null
     }
 
-    // Doing them out of order is playing the role wrong.
+    // link's terminal, else caller role's first undone one (out of order = role played wrong)
     fun melodyTerminal(linked: Int?, callerRole: SectionRole?, done: StackTracker.Done): Int? {
         if (linked != null) return linked
         val terminals = callerRole?.terminals ?: return null

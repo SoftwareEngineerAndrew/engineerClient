@@ -7,8 +7,9 @@ import com.engineerclient.dungeonpack.pack.DoorKind
 import kotlin.math.abs
 import kotlin.random.Random
 
-// Hypixel's door (ads-handoffs results/room-doors.md): one of six styles, 1 in 6 per door, over the gap and three planes each side,
-// then a floor at y 68. Cells are in the pack's S-axis frame; an E-axis door turns them three quarter turns (`z = min + 30 - a`).
+// Hypixel door as blocks (ads-handoffs results/room-doors.md): one UNIT pasted over gap column + 3 planes into each room (dd -3..3, a 13..17, y 66..73),
+// then floor y 68 under dd -2..2 x a 12..18. Unit = one of 6 ordinary styles, uniform 1/6 per door, independent; wither/fairy door writes style's key cells (heads) over it.
+// Entrance + blood have own units. Body fills opening (DoorGeometry.bodyEdits). Cells in pack's S-axis frame; E-axis door = 3 quarter turns (`z = min + 30 - a`).
 object DoorUnits {
     const val FLOOR_Y = 68
     const val DD_MAX = 3
@@ -22,7 +23,7 @@ object DoorUnits {
 
     fun turns(slot: Slot): Int = if (slot.axis == 'S') 0 else 3
 
-    // A seed gives the same dungeon every time.
+    // per-door rng; same seed -> same dungeon
     fun random(slot: Slot, seed: Long): Random = Random(seed xor ((slot.axis.code * 36 + slot.tx * 6 + slot.tz + 1).toLong() * -0x61c8864680b583ebL))
 
     fun unitFor(pack: DoorPack, kind: DoorKind, rnd: Random): DoorUnit = when (kind) {
@@ -31,7 +32,7 @@ object DoorUnits {
         else -> pack.styles[rnd.nextInt(pack.styles.size)]
     }
 
-    // [floorAt]: the rooms' block at y 68 as pasted; [keepAt]: the block without a door. Both null for air or no room.
+    // order: unit (+ key heads on wither/fairy), floor, body. floorAt: rooms' block at y 68 as pasted (open/closed look); keepAt: block w/o door (closed look). null = air/no room.
     fun edits(pack: DoorPack, slot: Slot, kind: DoorKind, seed: Long, keepAt: (Int, Int) -> Block? = { _, _ -> null },
               floorAt: (Int, Int) -> Block?): List<Edit> = buildList {
         val rnd = random(slot, seed)
@@ -49,14 +50,14 @@ object DoorUnits {
         addAll(DoorGeometry.bodyEdits(slot, kind))
     }
 
-    /** Chance that a cell of the floor's outer columns (a 12 and 18, all five planes) keeps the block already there, air in the gap (n 8,907, +-1.0 %). */
+    // P(outer column cell, a 12/18, all 5 planes, keeps existing block; air in gap). n 8,907, +-1.0%
     const val OUTER_KEEP = 0.535
-    /** Chance that a cell under the pillars (a 13 and 17, all five planes) is the style's floor block, [styleFloor] (n 20,254, +-0.7 %). */
+    // P(cell under pillars, a 13/17, all 5 planes, = styleFloor). n 20,254, +-0.7%
     const val PILLAR_STYLE = 0.29
-    /** Chance that an opening cell (a 14..16) in a room plane (dd +-1, +-2) keeps the room's own block (n 4,104, +-1.1 %); never in the gap. */
+    // P(opening cell, a 14..16, room plane dd +-1/+-2, keeps room's block). n 4,104, +-1.1%; never in gap
     const val OPEN_KEEP = 0.167
 
-    /** The block a style lays under its pillars: its own material; PA_SB polished andesite under the arch planes, stone bricks under the frame. */
+    // PA_SB: polished andesite under arch planes, stone bricks under frame
     fun styleFloor(unit: DoorUnit, dd: Int): String = "minecraft:" + when (unit.name) {
         "SPRUCE" -> "spruce_planks"
         "BLOOD" -> "nether_bricks"
@@ -65,8 +66,9 @@ object DoorUnits {
         else -> "stone_bricks"
     }
 
-    // Measured on 2,774 doors of 140 runs (ads-handoffs results/room-doors-floor.md): a drawn cell takes one of the distinct
-    // blocks of the six room cells in front of the opening, uniformly. Air or fluid sources were never seen; stone stands in.
+    // Floor y 68, dd -2..2 x a 12..18, per Hypixel (ads-handoffs results/room-doors-floor.md; 2,774 doors / 140 runs). Sources: 6 room cells a 14..16 at dd +-3.
+    // Drawn cell = uniform over DISTINCT source blocks; half slab -> full block; stair keeps facing (vanilla shapes it). Pre-draw: may keep (OUTER_KEEP, OPEN_KEEP) or take style (PILLAR_STYLE).
+    // Matches recordings as often as two draws of the rule agree (ratio 0.98-1.02 every cell class). UNMEASURED: air/fluid sources (skipped; stone if none left).
     fun floor(slot: Slot, unit: DoorUnit, rnd: Random, keepAt: (Int, Int) -> Block?, floorAt: (Int, Int) -> Block?): List<Edit> = buildList {
         val sources = buildList {
             for (dd in listOf(-DD_MAX, DD_MAX)) for (a in A_MIN + 1..A_MAX - 1) {
@@ -104,6 +106,7 @@ object DoorUnits {
         })
     }
 
+    // distinctness key: state minus stair shape; + turn only if state has a direction
     private fun Block.kind(): String {
         val s = state.replace(SHAPE, "")
         return if (DIRECTED.containsMatchIn(s)) "$s@${quarterTurns.mod(4)}" else s

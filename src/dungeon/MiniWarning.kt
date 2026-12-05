@@ -43,7 +43,7 @@ internal fun damageNumber(text: String): Pair<Damage, Double>? {
     return kind to amount
 }
 
-// Both tick every second: fire for 4 s at its first number, Venomous for 5 s at a number that shows up to a second after the beam.
+// remaining fire/Venomous on one miniboss; both tick 1/s: fire 4s at its first number, Venomous 5s at number showing up to 1s after beam
 internal class Burn {
     private var beamAt = 0
     private var fire = 0.0
@@ -75,12 +75,12 @@ internal class Burn {
         const val FIRE_TICKS = 80
         const val VENOM_TICKS = 100
         const val FIRE_PER_LEVEL = 0.03
-        // The least a beam added to a Venomous number in recorded F7 runs.
+        // min beam increment to Venomous number in recorded F7 runs, used until real one shows
         const val VENOM_PER_BEAM = 0.06
     }
 }
 
-// The tag's health can change a tick or two after the damage shows.
+// tag hp may update 1-2t after damage number shows
 internal fun healthAfter(before: Double, tag: Double, dealt: Double) = if (tag != before) tag else before - dealt
 
 object MiniWarning : Module(
@@ -92,8 +92,10 @@ object MiniWarning : Module(
     private val title by BooleanSetting("Title", true, desc = "A title telling you to beam it again.")
     private val sound = SoundOption(this, "block.note_block.pling", 1.5f)
 
+    // max t for beam damage to show
     private const val BEAM_TICKS = 15
     private const val WATCH_TICKS = 100
+    // non-beam clicks hit for less
     private const val LEAST_BEAM = 100_000.0
 
     private class Watch(val tag: ArmorStand, var health: Double) {
@@ -164,7 +166,7 @@ object MiniWarning : Module(
             if (e !is ArmorStand) continue
             val name = e.customName ?: continue
             val health = healths[e, name] ?: continue
-            // A little wide: it has moved on by the time the beam goes off.
+            // slightly wide: mob moved by the time beam fires
             val body = AABB(e.x - 0.6, e.y - 2.4, e.z - 0.6, e.x + 0.6, e.y, e.z + 0.6)
             if (!aimedAt(p.eyePosition, p.lookAngle, body, reach, 0.0)) continue
             val watch = watched.getOrPut(e.id) { Watch(e, health) }

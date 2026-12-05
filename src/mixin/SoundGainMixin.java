@@ -10,7 +10,7 @@ import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-// After the game caps a sound's volume at 1, so sounds sent louder than 1 can still be turned down.
+// Applied after vanilla caps volume at 1: Sounds.scaleGain can turn down sounds sent > 1; LoudSound gain can exceed 1.
 @Mixin(SoundEngine.class)
 public abstract class SoundGainMixin {
     @ModifyExpressionValue(method = "play", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(FLnet/minecraft/sounds/SoundSource;)F"))

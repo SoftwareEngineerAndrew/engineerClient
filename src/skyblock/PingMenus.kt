@@ -337,7 +337,7 @@ object PingMenus : Module(
                         active.lastInitSlotAt = -1L
                         active.realPageArrivedAt = -1L
                     }
-                    // The real menu took over from the one that was clicked.
+                    // real menu replaced the clicked one
                     if (containerId != active.realId) {
                         val p = mc.player
                         val gm = mc.gameMode
@@ -469,7 +469,7 @@ object PingMenus : Module(
         p.closeAfterDrain = false
         p.fake = null
         if (!p.awaitingOpen && p.realId >= 0) {
-            // Real server window already opened behind FakeScreen (multi-page chain): close it on the wire too.
+            // server window already open behind FakeScreen (multi-page chain): close on wire too
             pending = null
             closeHeadless(p.realId)
             if (mc.gui.screen() === screen) mc.gui.setScreen(null)
@@ -510,7 +510,7 @@ object PingMenus : Module(
             }
             if (!p.kind.match.matches(title)) { abort(p); return@guard }
             if (p.droppedBeforeOpen) {
-                // Player already closed the fake menu and dropped queued clicks: close server window cleanly.
+                // fake menu already closed + queued clicks dropped: close server window cleanly
                 mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
                 pending = null
                 cancel = true
@@ -542,13 +542,13 @@ object PingMenus : Module(
             val player = mc.player ?: return@guard
             val curScreen = mc.gui.screen()
             if (p.fake != null) {
-                // Keep FakeScreen up until real contents arrive, avoiding a ~220 ms empty-chest flash.
+                // keep FakeScreen until real contents arrive (avoids ~220 ms empty-chest flash)
                 p.pendingScreenSwap = true
                 p.staleDisplayId = -1
                 player.containerMenu = packet.type.create(packet.containerId, player.inventory)
                 cancel = true
             } else if (curScreen is ContainerScreen && curScreen.menu.containerId != packet.containerId) {
-                // Same-kind refresh (/stats or /loadouts reopening after a click): keep the filled screen until the new one is ready.
+                // same-kind refresh (/stats, /loadouts reopen after click): keep filled screen, swap atomically on contentReady
                 p.pendingScreenSwap = true
                 p.staleDisplayId = curScreen.menu.containerId
                 player.containerMenu = packet.type.create(packet.containerId, player.inventory)
@@ -790,7 +790,7 @@ object PingMenus : Module(
                 p.lastClickSentAt = now
                 p.since = now
                 if (c.petClose) {
-                    // Wait for Hypixel's close packet so you can't move while it still thinks /pets is open.
+                    // wait for Hypixel ClientboundContainerClosePacket: no moving while server thinks /pets open; petsLocked blocks repeat clicks
                     p.awaitingClickResponse = true
                     p.clickResponseArrivedAt = -1L
                     return
@@ -913,7 +913,7 @@ object PingMenus : Module(
         val menu = player.containerMenu as? ChestMenu ?: return
         val title = curTitle ?: return
         if (menu.containerId != curId || curId == FAKE_ID) return
-        // A clicked item is on the cursor until the server puts it back.
+        // clicked item on cursor until server returns it
         if (!menu.carried.isEmpty) return
         val key = title.string
         if (Kind.entries.none { it.match.matches(key) }) return

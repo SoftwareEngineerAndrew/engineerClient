@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
+// Recorder HudCapture: tab rows in drawn order (vanilla comparator, 80-row cap), header, footer, open state
 @Mixin(PlayerTabOverlay.class)
 public interface RecTabOverlayAccessor {
 

@@ -101,7 +101,7 @@ object EventDispatcher {
         }
     }
 
-    // Allow and modify both get the same message: flattened once.
+    // allow+modify share one message -> flatten once
     private var lastMessage: Component? = null
     private var lastPlain = ""
 
@@ -118,7 +118,7 @@ object EventDispatcher {
     @Volatile
     private var lastChat: ChatText? = null
 
-    // Same text as replace(Regex("§."), ""), worked out once per packet for every listener that reads it.
+    // = replace(Regex("§."), ""); cached per packet for all listeners
     @JvmStatic
     fun chatText(packet: ClientboundSystemChatPacket): String {
         lastChat?.let { if (it.packet === packet) return it.text }

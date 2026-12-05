@@ -47,7 +47,7 @@ object SecretCounter {
         SecretClicked.registerSetting(show)
         SecretClicked.registerSetting(hud)
         on<LevelEvent.Load> { count = null }
-        // Until the action bar carries a count, the scanned room's own numbers.
+        // scanned room's numbers until action bar has a count
         on<RoomEnterEvent> {
             val r = room
             val max = r?.data?.maxSecrets ?: 0

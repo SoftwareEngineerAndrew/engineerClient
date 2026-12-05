@@ -4,7 +4,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-// POV previews draw a teammate's head where the server last said, not where the 3-tick lerp has got to.
+// lerpYHeadRot = server's last head yaw, lerpHeadSteps = ticks left of 3t lerp. POV previews draw head at server value. rest is public
 @Mixin(LivingEntity.class)
 public interface LivingEntityAccessor {
 

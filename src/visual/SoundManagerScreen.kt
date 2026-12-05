@@ -28,7 +28,7 @@ class SoundManagerScreen(private val previous: Screen?) : Screen(Component.liter
         var fitted = label
     }
 
-    // A header's sounds are the rows after it up to [end].
+    // header's sounds = rows after it up to end
     private class Heading(val text: String) {
         var end = 0
     }
@@ -262,7 +262,7 @@ class SoundManagerScreen(private val previous: Screen?) : Screen(Component.liter
             return percentLabels[p] ?: "$p%".also { percentLabels[p] = it }
         }
 
-        // The sound registry is fixed once the game has started.
+        // sound registry fixed once game started
         val catalog: List<Entry> by lazy {
             BuiltInRegistries.SOUND_EVENT.entrySet().map { (key, event) ->
                 val id = key.identifier().toString()

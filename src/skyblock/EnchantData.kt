@@ -2,7 +2,7 @@ package com.engineerclient.skyblock
 
 internal class Ench(val ultimate: Boolean, val good: Int, val max: Int)
 
-// Name=<good><max>: good is the usual level, u marks an ultimate, X is 10.
+// entry Name=<good><max>: good = usual level, u = ultimate, X = 10
 private const val TABLE =
     "Absorb=0X;Angler=56;Aqua Affinity=11;Bane of Arthropods=57;Bank=u5;Big Brain=55;Blast Protection=57;" +
     "Blessing=56;Bobbin' Time=u5;Bug Blender=15;Caster=56;Cayenne=45;Champion=0X;Chance=35;Charm=46;Chimera=u5;" +

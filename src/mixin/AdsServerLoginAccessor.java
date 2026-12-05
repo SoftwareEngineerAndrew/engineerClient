@@ -6,6 +6,7 @@ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
+// ADS server side (AdsServer): proxied login's connection + set proxy-forwarded profile.
 @Mixin(ServerLoginPacketListenerImpl.class)
 public interface AdsServerLoginAccessor {
     @Accessor("connection")

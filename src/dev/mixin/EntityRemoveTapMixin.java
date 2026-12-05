@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Written while the entity can still be looked up; Fabric's unload event after it is the same removal.
+// remove-by-id + reason, written while entity still resolvable; Fabric unload event after = same removal, not written twice
 @Mixin(ClientLevel.class)
 public class EntityRemoveTapMixin {
 
@@ -19,7 +19,7 @@ public class EntityRemoveTapMixin {
         expect = 0
     )
     private void dc$recRemove(int id, Entity.RemovalReason reason, CallbackInfo ci) {
-        // The recorder must never break the game: whatever it hits stays here.
+        // recorder must never break game: swallow
         try {
             EntityCapture.onLevelRemove((ClientLevel) (Object) this, id, reason);
         } catch (Throwable ignored) {

@@ -4,7 +4,8 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 
-// Hypixel rejects a dropped dungeon item, so vanilla shows the held item vanish and rise again.
+// Visibility "No Drop Animation": Hypixel rejects dungeon item drop -> vanilla shows vanish + re-raise. While remembered,
+// FirstPersonDropAnimationMixin draws item fully raised until item/slot change, attack, or FIX_IN_TICKS
 object DropAnimation {
     private const val FIX_IN_TICKS = 20
 
@@ -21,7 +22,7 @@ object DropAnimation {
     @JvmStatic
     fun shouldProceed(): Boolean = com.engineerclient.render.Visibility.hidesDropAnimation() && DungeonUtils.inDungeons
 
-    // A drop of air has no animation to hide.
+    // air: no anim to hide
     @JvmStatic
     fun setDroppedData(stack: ItemStack, slot: Int) {
         if (stack.item == Items.AIR) return

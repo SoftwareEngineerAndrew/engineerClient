@@ -26,10 +26,11 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 
-// Hypixel makes a room's mobs 0-11 ticks after a player stands in the tile in front of it; a wither door opened before
-// that clears the room on the spot and the key never drops (1708 recorded doors). Let through once a mob is loaded
-// behind it (0 of 772 instacleared) or a teammate stood in front for [waitTicks] (15+ ticks: 0.2%).
-// Hypixel also opens a door on a swing aimed at it, so the aim is our own raycast to [REACH], not the crosshair's.
+// Hypixel spawns room mobs 0-11t after a player stands in tile in front; wither door opened before -> room clears instantly, mobs still
+// spawn, key never drops, rush restarts (tools/instaclear, 1708 doors). Let through once: mob (entity or "✯ Name 1.2M❤" stand) loaded
+// behind (0/772 instacleared) or teammate (incl. self) stood in front tile waitTicks (<15t: 2.7-59%; 15+t: 0.2%). Combined: would hold
+// 24/25 instaclears, 3/788 safe opens. Fairy/blood doors never held. Hypixel opens a door on a swing aimed at it (no block click in
+// 450/701 own opens, ~6 blocks) or right click -> aim = own raycast to REACH (game reach shorter). Cancelled before game sends.
 object BlockInstaclear : Module(
     name = "Block Instaclear",
     key = null,
@@ -50,13 +51,13 @@ object BlockInstaclear : Module(
 
     private fun sound() = Triple(soundId.value, soundVolume.value, soundPitch.value)
 
-    // Hypixel answered swings at a door up to about 6 blocks away.
+    // Hypixel answered door swings up to ~6 blocks.
     private const val REACH = 6.5
-    /** One alert per click burst, not one per click. */
+    // One alert per click burst.
     private const val ALERT_GAP = 10
 
     private var ticks = 0
-    /** Per map tile (x + z * 6): the tick a teammate first stood in it, -1 never. */
+    // Per tile (x + z*6): t a teammate first stood in it; -1 never.
     private val firstIn = IntArray(36) { -1 }
     private var lastAlert = Int.MIN_VALUE / 2
 
@@ -78,6 +79,7 @@ object BlockInstaclear : Module(
 
     private class Door(val near: Int, val behind: Int)
 
+    // Minecraft.startAttack / continueAttack / startUseItem mixins; true = cancel.
     @JvmStatic
     fun onAttack(): Boolean = hold(alert = true)
 
@@ -115,7 +117,7 @@ object BlockInstaclear : Module(
         return doorAt(pos, player)
     }
 
-    // Wither doors are 3x3, 4 high from y 69, centred on a door spot (gap -169 + 32t, mid-tile -185 + 32t).
+    // Wither door 3x3, 4 high from y69, centred on door spot (gap -169+32t, mid-tile -185+32t). Behind = side away from viewer.
     private fun doorAt(pos: BlockPos, viewer: Entity): Door? {
         if (pos.y !in 68..73) return null
         val gx = Math.floorDiv(pos.x + 169 + 16, 32); val gz = Math.floorDiv(pos.z + 169 + 16, 32)
@@ -123,7 +125,7 @@ object BlockInstaclear : Module(
         val gapX = -169 + 32 * gx; val gapZ = -169 + 32 * gz
         val midX = -185 + 32 * cx; val midZ = -185 + 32 * cz
         return when {
-            // A door in a gap running north-south: the tiles west and east of it.
+            // Gap running N-S: tiles W and E.
             kotlin.math.abs(pos.x - gapX) <= 1 && kotlin.math.abs(pos.z - midZ) <= 1 -> {
                 val west = index(gx, cz) ?: return null; val east = index(gx + 1, cz) ?: return null
                 if (viewer.x < gapX + 0.5) Door(west, east) else Door(east, west)

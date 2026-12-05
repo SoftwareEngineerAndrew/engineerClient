@@ -54,7 +54,7 @@ object ExplosiveShot : Module(
     private var shownText = ""
     private var shownWidth = 0
 
-    // 40s, 2s less per 5 Archer levels
+    // 40 s, -2 s per 5 Archer levels
     private fun cooldownMs(): Long {
         val lvl = DungeonUtils.currentDungeonPlayer.clazzLvl.coerceAtLeast(0)
         return (40 - 2 * (lvl / 5)).coerceAtLeast(20) * 1000L

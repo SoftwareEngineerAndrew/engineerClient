@@ -12,25 +12,28 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.io.InputStream
 
-// dd: 0 is the gap column, negative the north/west room; y is absolute.
+// S-axis frame: dd across gap column (0 = gap, <0 = N/W room), a along side, y absolute.
 class UnitCell(val dd: Int, val a: Int, val y: Int, val state: String)
 
+// One of 6 ordinary looks: 245 cells; keyCells = heads a wither/fairy door writes over them.
 class DoorUnit(val name: String, val cells: List<UnitCell>, val keyCells: List<UnitCell>)
 
+// Design canonical frame.
 class PatchCell(val x: Int, val y: Int, val z: Int, val state: String)
 
-// closedEstimated guesses a side never seen without a door whose base has one baked in. Null = not known.
+// vs base volume. open: built w/ door (unit+floor go over); closed: w/o; closedEstimated: guess for side never seen w/o door whose base bakes one in. null = unknown.
 class SidePatches(val open: List<PatchCell>?, val closed: List<PatchCell>?, val closedEstimated: List<PatchCell>?)
 
-// Measured from the chunks of 140 recorded F7 runs.
+// ads/packs/doors.json.gz, format ads-room-doors; from chunks of 140 recorded F7 runs (ads-handoffs results/room-doors.md). States have minecraft: prefix.
+// styles: 6, each 1/6 of normal/wither/fairy doors. entrance = COBBLE_SB normal. Heads: keyHead wither/fairy, bloodHead, plainHead SB_ACACIA normal.
 class DoorPack(
     val styles: List<DoorUnit>,
     val entrance: DoorUnit,
     val blood: DoorUnit,
     val keyHead: String, val bloodHead: String, val plainHead: String,
-    // By design id, then "tx,tz,side".
+    // design id -> "tx,tz,side" (canonical tile, side).
     private val rooms: Map<String, Map<String, SidePatches>>,
-    // Entrance__b3 walls up the gap by its entrance door (30 of 30 runs); the door unit goes over it.
+    // Blocks outside design box in gap column (canonical, z -1 = N side), by design id. Entrance__b3 walls gap by entrance door (30/30 runs); door unit over it.
     val gapWalls: Map<String, List<PatchCell>> = emptyMap(),
 ) {
     fun side(design: String, tx: Int, tz: Int, side: Char): SidePatches? = rooms[design]?.get("$tx,$tz,$side")

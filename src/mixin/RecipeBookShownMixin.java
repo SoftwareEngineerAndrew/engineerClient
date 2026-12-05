@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(RecipeBookComponent.class)
 public abstract class RecipeBookShownMixin {
-    // A book left open would still shift the screen and take clicks.
+    // Book left open would still shift screen + take clicks.
     @ModifyReturnValue(method = "isVisible", at = @At("RETURN"))
     private boolean ec$shown(boolean shown) {
         return shown && !Visibility.recipeBookHidden();

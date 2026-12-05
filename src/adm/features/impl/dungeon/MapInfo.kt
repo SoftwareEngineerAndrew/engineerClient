@@ -19,6 +19,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 
+// Clear Info's Map Info: 300-score alert + blood portal highlight; HUD = com.engineerclient.lcm.LcmMapInfo.
 object MapInfo {
     private var portalAABB: AABB? = null
     private var shownTitle = false
@@ -36,7 +37,7 @@ object MapInfo {
             if (portalAABB == null && room?.type == RoomType.BLOOD) portalAABB = portalOf(room)
         }
 
-        // The scanned map knows blood's place and rotation long before anyone walks in.
+        // Scanned map knows blood pos+rotation long before anyone enters.
         on<TickEvent.End> {
             if (portalAABB != null || ++ticks % 10 != 0 || !ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
             for (room in DungeonScan.rooms) if (room.type == RoomType.BLOOD) {

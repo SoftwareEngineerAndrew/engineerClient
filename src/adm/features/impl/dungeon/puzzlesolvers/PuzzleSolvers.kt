@@ -223,7 +223,7 @@ object PuzzleSolvers : Module(
             if (!DungeonUtils.inClear) return@on
             if (draft && isInPuzzle) failRegex.find(message)?.let {
                 val failer = it.groupValues[1].ifEmpty { it.groupValues[2] }
-                // Only your own fail pulls a draft from your sacks; a teammate's still gets the prompt.
+                // only own fail pulls draft from sacks; teammate's fail still prompts
                 if (draftMode == DraftMode.AUTO && failer == mc.player?.gameProfile?.name) sendCommand(DRAFT_COMMAND)
                 else modMessage("§7Click §ehere §7to fetch architect's draft", chatStyle = Style.EMPTY
                     .withClickEvent(ClickEvent.RunCommand(DRAFT_COMMAND))

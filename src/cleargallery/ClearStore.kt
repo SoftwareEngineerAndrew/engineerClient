@@ -12,19 +12,20 @@ object ClearStore {
 
     private fun fileOf(recording: String): Path = dir.resolve(recording.removeSuffix(".jsonl.gz") + ".json")
 
-    // One thread, so a viewer id written late can't bring back a clear a rejoin took away.
+    // single thread: late viewer-id write can't resurrect a clear a rejoin removed
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "engineerclient-clears").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
     private fun io(block: () -> Unit) {
         worker.execute { runCatching(block).onFailure { EngineerClient.logger.warn("[ec] clears: $it") } }
     }
 
-    // Runs on ADR's writer thread, before the upload can ask for this file.
+    // on ADR writer thread, before run upload can request this file
     fun save(c: Clear) {
         Files.createDirectories(dir)
         Files.writeString(fileOf(c.recording), ClearFile.write(c))
     }
 
+    // newest first; read off game thread, callback on it
     fun load(done: (List<Clear>) -> Unit) = worker.execute {
         val list = runCatching { readAll() }.getOrElse { EngineerClient.logger.warn("[ec] clears: $it"); emptyList() }
         EngineerClient.mc.execute { done(list) }
@@ -43,7 +44,7 @@ object ClearStore {
         Files.writeString(f, ClearFile.write(c.copy(viewer = id)))
     }
 
-    /** A dungeon joined again after its clear was saved: that clear was only part of the run. */
+    // dungeon rejoined after clear saved: that clear was only part of run
     fun takeBack(lobby: String, gameTime: Long, now: Long) = io {
         if (!Files.isDirectory(dir)) return@io
         val files = Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".json") }.toList() }
@@ -55,7 +56,7 @@ object ClearStore {
         }
     }
 
-    // Game time counts from when the server made the world, so a smaller one is a later dungeon on the same server.
+    // game time counts from server world creation: smaller = later dungeon on same server
     fun rejoins(c: Clear, savedAt: Long, lobby: String, gameTime: Long, now: Long): Boolean =
         c.lobby != null && c.lobby == lobby && gameTime >= c.gameTime && now - savedAt <= REJOIN_MS
 }

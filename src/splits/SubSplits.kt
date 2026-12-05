@@ -13,11 +13,14 @@ import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import com.engineerclient.dungeon.F7Boss.STORM_START
 import kotlin.math.hypot
 
-// Every step is either the game's own script or the party's time, never a mix, so a fixed step running long points
-// at lag and a controlled step over its floor is exactly what the party lost. A step runs until the next one starts.
+// Boss sub-splits, both clocks: Watcher camp, Maxor, Storm, 4 terminal sections, Goldor, Necron (+M7 relics). Pure; module feeds world.
+// Each step = game script (fixed) or party time, never mixed -> long fixed step = lag/missed tick; controlled step over floor =
+// party loss. Step runs until next starts. Triggers: chat (most); section door barriers -> air (or last completion + "The gate
+// has been destroyed!"); Maxor beacon -> bedrock, placed crystals vanish (+42t, silent hits); Storm leaves spot / reaches Yellow;
+// Necron leaves/returns mid, TNT death burst; Watcher move; camp's last mob; Storm leaves 99 server ticks after lightning line.
 class SubSplitTracker {
 
-    // A null label ends a split and isn't shown.
+    // id -> colour bands + best (SubSplitGrades). label null = ends split, hidden.
     private class Step(val split: String, val label: String?, val id: String = "")
 
     private val steps = SEQUENCE
@@ -28,10 +31,10 @@ class SubSplitTracker {
     private var ticks = 0
     private var lightning: Stamp? = null
 
-    // The 19th is the last.
+    // 19th = last.
     private var bloodMobs = 0
 
-    /** The gate and the last completion can arrive in either order; a section ends on the second. */
+    // Gate + last completion arrive in either order; section ends on second.
     private var gateBlown = false
     private var gateWaiting = false
 
@@ -65,7 +68,7 @@ class SubSplitTracker {
     fun idsForSplit(split: String): List<String> =
         steps.indices.filter { steps[it].split == split && steps[it].label != null && starts[it] != null }.map { steps[it].id }
 
-    // Storm leaves his spot a fixed 99 server ticks after his lightning line.
+    // ADM server tick; Storm leaves spot fixed 99 after lightning line.
     fun onServerTick() {
         ticks++
         val from = lightning ?: return
@@ -88,13 +91,13 @@ class SubSplitTracker {
         if (current in M_CRYSTALS until M_ANIMATION) jumpTo(M_ANIMATION, at)
     }
 
-    // He died 54 ticks earlier. Only when the beacon wasn't seen; before the last step a wither going is just him leaving view.
+    // Maxor wither gone nearby = died 54t earlier. Only if beacon unseen; before last step = just left view.
     fun onMaxorDead(at: Stamp) {
         if (current == M_KILL) jumpTo(M_ANIMATION, maxOf(at.minus(MAXOR_DESPAWN), starts[M_KILL]!!))
     }
 
-    // They return 41 ticks after a laser hit, which shows a hit whose stun line an ability held back. The placed ones
-    // vanishing at +42 fails for the second hit (the kill takes them first). The fresh pair at his start counts only from Lure on.
+    // Top crystals return 41t after laser hit -> detects hit whose stun line an ability suppressed. Placed ones vanishing +42 fails
+    // for hit 2 (kill takes them first). Initial fresh pair precedes laser line -> counted only from Lure.
     fun onTopCrystal(at: Stamp) {
         val hit = at.minus(CRYSTALS_BACK)
         when (current) {
@@ -114,8 +117,8 @@ class SubSplitTracker {
         }
     }
 
-    // He is put back exactly after his sidestep; hops during the lock (off at 235-244 ticks in, back 3-18 later) and a
-    // slow kill's second trip are part of the lock and the kill.
+    // Necron dist from mid (server). Put back exactly after sidestep; lock hops (off 235-244t in, back +3-18) and slow kill's
+    // 2nd trip belong to lock/kill.
     fun onNecronPosition(at: Stamp, fromMid: Double) {
         when (current) {
             N_INTRO -> if (fromMid > OFF_MID) jumpTo(N_TRIP1, at)
@@ -123,7 +126,7 @@ class SubSplitTracker {
         }
     }
 
-    // On F7 his fight runs to EXTRA STATS instead: no end animation since the boss update.
+    // M7: TNT burst death (3+ in 2 server ticks), then relics until Wither King's first line. F7: fight runs to EXTRA STATS (no end animation since boss update).
     fun onNecronDeath(at: Stamp) {
         if (current in N_INTRO until N_RELICS) jumpTo(N_RELICS, at)
     }
@@ -133,7 +136,7 @@ class SubSplitTracker {
         if (current == step) jumpTo(step + 1, at)
     }
 
-    // The P3 Sim's S2-S4 starts: no Goldor line comes.
+    // P3 Sim S2-S4 start: no Goldor line -> sections 1..section started back at starts.
     fun startTerms(section: Int, starts: List<Stamp>) {
         reset()
         for (s in 1..section.coerceAtMost(4)) jumpTo(T_S1 + s - 1, starts[s - 1])
@@ -147,19 +150,19 @@ class SubSplitTracker {
 
     fun onChat(msg: String, at: Stamp) {
         when {
-            // The Watcher: any line of his starts the camp, as it starts the Blood split.
+            // Any Watcher line starts camp (as Blood split).
             msg.startsWith(WATCHER) && current < W_DIALOGUE -> { reset(); jumpTo(W_DIALOGUE, at) }
             msg == WATCHER_HANDLE -> if (current == W_DIALOGUE) jumpTo(W_WAIT, at)
             msg == WATCHER_DONE -> if (current in W_DIALOGUE..W_CLEAR) jumpTo(W_END, at)
 
-            // A jump rather than a step, so a missed moment earlier cannot leave the rest misaligned.
+            // Jump, not step: missed earlier moment can't misalign rest.
             msg == MAXOR_START -> jumpTo(M_CRYSTALS, at)
             msg == STORM_START -> { lightning = null; jumpTo(S_OPENING, at) }
             msg == GOLDOR_START -> { gateBlown = false; gateWaiting = false; jumpTo(T_S1, at) }
             msg == CORE_OPEN -> if (current in T_S1..T_S4) { jumpTo(G_LEAPS, at); watchingCore = true }
             msg in NECRON_START -> { watchingCore = false; jumpTo(N_INTRO, at) }
             SplitTracker.EXTRA_STATS.matches(msg) -> if (current in N_INTRO until N_END) jumpTo(N_END, at)
-            // M7: every relic placed - Necron's split is over and the Dragons begin.
+            // M7 all relics placed: Necron over, Dragons begin.
             msg == SplitTracker.RELICS_PLACED -> if (current in N_INTRO until N_END) jumpTo(N_END, at)
 
             current < 0 -> return
@@ -167,23 +170,23 @@ class SubSplitTracker {
             msg == LASER_CHARGING -> if (current == M_CRYSTALS) jumpTo(M_LURE, at)
             msg in MAXOR_STUN -> when (current) {
                 M_CRYSTALS, M_LURE -> jumpTo(M_COOLDOWN, at)
-                // A held-back stun line after a silent hit is the same hit, not the next one.
+                // Late stun line after silent hit = same hit.
                 M_COOLDOWN -> if (at.tick - starts[M_COOLDOWN]!!.tick >= MIN_HIT_GAP) jumpTo(M_KILL, at)
             }
 
-            // Storm: the lightning arms the count to his leaving; crushes, the pin's end, the death.
+            // Storm: lightning arms leave count; crushes, pin end, death.
             msg in STORM_LIGHTNING -> if (current == S_OPENING && lightning == null) { lightning = at; ticks = 0 }
             msg in STORM_CRUSHED -> when (current) {
                 S_OPENING, S_CRUSH1 -> jumpTo(S_PIN, at)
                 S_CRUSH2 -> jumpTo(S_KILL, at)
-                // Crushed before he was seen within 2.4 blocks of Yellow (it happens): Crush is 0.
+                // Crushed before seen within 2.4 of Yellow (happens): Crush = 0.
                 S_FLIGHT -> { jumpTo(S_CRUSH2, at); jumpTo(S_KILL, at) }
             }
             msg == STORM_ENRAGED -> if (current == S_PIN) jumpTo(S_FLIGHT, at)
-            // Some deaths come with no second crush line: the death still ends whatever is running.
+            // Some deaths lack 2nd crush line: death ends whatever runs.
             msg == STORM_DEAD -> if (current in S_OPENING until S_ANIMATION) jumpTo(S_ANIMATION, at)
 
-            // Necron: his first ARGH! ends the lock on mid. A second (a slow kill) is part of the kill.
+            // Necron: first ARGH! ends lock; second (slow kill) is part of kill.
             msg == NECRON_ARGH -> if (current in N_INTRO..N_LOCK1) jumpTo(N_KILL, at)
 
             msg == GATE -> if (current in T_S1..T_S3) {
@@ -222,32 +225,30 @@ class SubSplitTracker {
 
         val MAXOR_STUN = setOf("[BOSS] Maxor: YOU TRICKED ME!", "[BOSS] Maxor: THAT BEAM! IT HURTS! IT HURTS!!")
 
-        /** The camp is always 19 mobs: 17 regulars, the Giant and one mini-boss. */
+        // Camp always 19: 17 regulars, Giant, 1 mini-boss.
         const val BLOOD_MOBS = 19
 
-        /**
-         * Maxor's top crystals come back 41-42 ticks after a hit (less when the stun line itself was
-         * held back). His wither goes 51-55 ticks after the kill (bedrock).
-         */
+        // Top crystals back 41-42t after hit (less vs a held-back stun line). Wither despawns 51-55t after kill (bedrock).
         const val CRYSTALS_BACK = 41
         const val MAXOR_DESPAWN = 54
-        // No cooldown between Maxor's hits: the second waits only on the crystals, so hits are at least 81 ticks apart.
-        // A held-back stun line trails its hit by up to ~41: closer than 60 is the same hit.
+        // No hit cooldown; hit 2 waits on crystals (back +41, placed, laser +27) -> hits >= 81t apart. Held-back stun line trails
+        // hit by <= ~41 -> < 60 = same hit.
         const val MIN_HIT_GAP = 60
 
-        // Leaves 99 ticks after his lightning line (98-102 in most recorded runs).
+        // Parks at (102.375, 183, 52.375), leaves 99t after lightning line (98-102 most recorded runs).
         const val STORM_LEAVES = 99
         const val STORM_SPOT_X = 102.375
         const val STORM_SPOT_Z = 52.375
-        /** He switches from his flight to chasing ~2.4 blocks from Yellow's point (46, 65). */
+        // Flight -> chase ~2.4 blocks from Yellow (46, 65).
         const val YELLOW_X = 46.0
         const val YELLOW_Z = 65.0
         const val YELLOW_REACHED = 2.4
 
-        /** Necron's mid: leaving it is a scripted sidestep, coming back a teleport to exactly mid. */
+        // Leaving mid = scripted sidestep; return = teleport to exact mid.
         const val OFF_MID = 0.5
         const val ON_MID = 0.05
 
+        // SEQUENCE indices.
         const val W_DIALOGUE = 0; const val W_WAIT = 1; const val W_CAMP = 2; const val W_CLEAR = 3; const val W_END = 4
         const val M_CRYSTALS = 5; const val M_LURE = 6; const val M_COOLDOWN = 7; const val M_KILL = 8; const val M_ANIMATION = 9
         const val S_OPENING = 10; const val S_CRUSH1 = 11; const val S_PIN = 12; const val S_FLIGHT = 13
@@ -256,9 +257,9 @@ class SubSplitTracker {
         const val G_LEAPS = 21; const val G_KILL = 22
         const val N_INTRO = 23; const val N_TRIP1 = 24; const val N_LOCK1 = 25; const val N_KILL = 26; const val N_RELICS = 27; const val N_END = 28
 
-        // Fixed steps (the game's script): Dialogue, Wait, Animation, Opening, Flight, Intro, Lock; the rest are the party's.
-        // Storm repeats a name on purpose: the second crush tells whether the first was slow. Necron's lock ends at ARGH!,
-        // always 269-273 ticks in.
+        // Fixed (script): Dialogue, Wait, Animation, Opening, Flight, Intro, Lock; rest party-controlled. Storm repeats a name on
+        // purpose: crush 2 shows whether crush 1 was slow. Necron: intro to sidestep off mid (81-84t), trip until back, lock until
+        // ARGH! (always 269-273t in), kill -> run end (F7, no end animation since Oct 2026) or TNT burst (M7); M7 relics -> Wither King.
         val SEQUENCE: List<Step> = listOf(
             Step(SplitTracker.BLOOD, "&7Dialogue", "watcher.dialogue"), Step(SplitTracker.BLOOD, "&5Wait", "watcher.wait"), Step(SplitTracker.BLOOD, "&cCamp", "watcher.camp"),
             Step(SplitTracker.BLOOD, "&aClear", "watcher.clear"), Step(SplitTracker.BLOOD, null),

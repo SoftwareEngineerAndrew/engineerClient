@@ -16,19 +16,20 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.ItemEntity
 
-/** Secret items fly to you as Hypixel takes them, not when it says so a ping later. */
+// Secret items fly to you when Hypixel takes them, not a ping later when it says so.
 object EarlyPickup {
-    /** Secret items can be picked up 5 ticks after they spawn. */
+    // Pickable 5t after spawn (since Minister update; alldata outdated).
     private const val PICKUP_DELAY = 5
-    /** Hypixel's pickup box is yours grown by 3, 1.5, 3. */
+    // Hypixel pickup box = player box grown 3, 1.5, 3.
     private const val GROW_XZ = 3.0
     private const val GROW_Y = 1.5
-    /** How long, on top of a round trip, an item stays gone without Hypixel taking it before it's shown again. */
+    // Beyond RTT: how long an item stays hidden without Hypixel taking it before reshown.
     private const val SLACK_NS = 250_000_000L
 
     private val taken = HashMap<Int, Long>()
     private val missed = HashSet<Int>()
 
+    // Hypixel has it taken by you now: old enough there + inside box around where it has you (~ping/2 ago).
     fun due(item: ItemEntity): Boolean {
         val player = mc.player ?: return false
         val halfMs = ServerUtils.averagePing / 2
@@ -41,6 +42,7 @@ object EarlyPickup {
     fun hides(entity: Entity): Boolean = entity.id in taken
 
     @JvmStatic
+    // Hypixel's take of one already shown: item just goes.
     fun takenAlready(packet: ClientboundTakeItemEntityPacket): Boolean {
         if (taken.remove(packet.itemId) == null) return false
         if (packet.playerId != mc.player?.id) return false

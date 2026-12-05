@@ -8,7 +8,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Priority 1 so HEAD runs before other mods' HEAD injections, which may cancel: a HEAD without its RETURN means one did.
+// Recorder: key-started actions (attack, use, held attack, pick block) at HEAD+RETURN; HEAD w/o RETURN = cancelled (InputCapture.actHead).
+// priority 1 -> HEAD before other mods' cancelling HEADs. Whether cancel skips RETURN depends on how other mixin applied: cross-check done flag vs outbound packets. Observe-only, require=0.
 @Mixin(value = Minecraft.class, priority = 1)
 public class MinecraftActionTapMixin {
 

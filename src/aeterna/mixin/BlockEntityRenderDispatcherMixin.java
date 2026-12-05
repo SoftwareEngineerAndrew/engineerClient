@@ -58,15 +58,14 @@ abstract class BlockEntityRenderDispatcherMixin {
       }
 
       if (!retainThisSkull) {
-         // Never leave a previously GPU-retained skull registered if OBE promotes it to baked TERRAIN
-         // or GPU retention is disabled, otherwise it would double-draw.
+         // Unregister GPU-retained skull if OBE promotes it to baked TERRAIN or retention off, else double-draw.
          if (resident.mode != Mode.DYNAMIC) {
             resident.invalidate();
          }
          if (ModCompat.isBakedByObe(skull)) {
             return;
          }
-         // Extract-cache fallback when GPU skull retention is off (or BBE owns rendering).
+         // Extract-cache fallback: GPU skull retention off or BBE owns rendering.
          if (resident.cachedExtractState != null && resident.cachedExtractEpoch == RenderStateCache.currentEpoch()) {
             if (skull.getBlockState() != resident.lastBlockState
                || !Objects.equals(skull.getOwnerProfile(), resident.cachedOwnerProfile)) {
@@ -134,8 +133,7 @@ abstract class BlockEntityRenderDispatcherMixin {
          return;
       }
 
-      // Wait until async custom skin textures finish resolving before caching or capturing into GPU,
-      // otherwise custom Skyblock heads would freeze with the default Steve/Alex texture.
+      // Wait for async custom skin resolve before cache/GPU capture, else SkyBlock heads freeze as Steve/Alex.
       ResolvableProfile profile = skull.getOwnerProfile();
       if (profile != null && !Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone()) {
          return;

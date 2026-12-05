@@ -9,18 +9,19 @@ import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sin
 
-// Hypixel teleport landings, measured in alldata (content/11-items/01-teleports.md). Takes yaw and pitch so Zpew can re-predict a click from another start.
+// Hypixel teleport landings from alldata (content/11-items/01-teleports.md; analyses/items-teleports-br.mjs). yaw/pitch input -> Zpew can re-predict click from another start. No MC deps: world via Cells.
 object TeleportLaw {
     const val STAND_EYE = 1.62
     const val SNEAK_EYE = 1.27
-    /** Swimming (or crawling): the server casts from this eye whatever the sneak key. */
+    // swimming/crawling: server casts from this eye regardless of sneak
     const val SWIM_EYE = 0.4
 
+    // cell: block id (no "minecraft:"), top = collision top (0 = none)
     interface Cells {
         fun id(x: Int, y: Int, z: Int): String
         fun top(x: Int, y: Int, z: Int): Double
 
-        // The default (one box up to [top]) is exact only for full blocks and bottom slabs: walls and fences beside the path end a blink.
+        // collision boxes rel. to cell (blink line check). Default (1 box up to top) exact only for full blocks + bottom slabs; provide shapes(): wall/fence = whole cell 1.5 high ends blink passing beside it (2026-11-12 misses: AOTV blinks past cobble walls/stairs)
         fun boxes(x: Int, y: Int, z: Int): List<DoubleArray> {
             val t = top(x, y, z)
             return if (t > 0.0) listOf(doubleArrayOf(0.0, 0.0, 0.0, 1.0, t, 1.0)) else emptyList()
@@ -37,7 +38,7 @@ object TeleportLaw {
     private val OPP = mapOf("north" to "south", "south" to "north", "east" to "west", "west" to "east")
     private fun inter(a: DoubleArray, b: DoubleArray) = DoubleArray(6) { if (it < 3) max(a[it], b[it]) else min(a[it], b[it]) }
 
-    // Collision boxes on Hypixel's 1.8 server (alldata query/world.mjs boxesOf). Non-solid blocks get none: the line check skips them.
+    // solid block collision boxes on Hypixel 1.8 server, rel. to cell (alldata query/world.mjs boxesOf = shapes blink check measured with). id w/o "minecraft:", prop = modern state prop. Non-solid -> none (line check skips)
     fun shapes(id: String, prop: (String) -> String?): List<DoubleArray> {
         if (!isSolid(id)) return emptyList()
         fun on(k: String) = prop(k).let { it != null && it != "none" && it != "false" }
@@ -135,9 +136,11 @@ object TeleportLaw {
         return doubleArrayOf(-sin(y) * cos(p), -sin(p), cos(y) * cos(p))
     }
 
-    // 92.7% exact over 13,443 BR casts. A step you don't fit in is passed over, not the end of the walk as alldata has it:
-    // blinks went through one-high gaps in iron bar walls. A click right after letting go of sneak can cast from either
-    // eye height, and the client can't tell which pose the server has, so [sneaking]'s is used.
+    // Blink (AOTE/AOTV/Wither Impact), alldata #items.blink-ray + #items.blink-refusal, LAW = tall+body+exact; 92.7% exact over 13,443 BR casts (line check: +31 blinks, +14 refusals right).
+    // steps p_i = eye + i*look, i=1..D; eye = feet+1.62 stand / 1.27 sneak. Segment p_{i-1}->p_i entering solid collision box ends walk (grazed corner). Step cell solid (1.8 material) or on >1-cell-tall block ends walk.
+    // fit = feet in cell under step's (or step's cell if under is solid/tall), feet cell + above not solid, feet cell not on tall block. Non-fit step skipped, walk continues (alldata ends; 4 blinks went through 1-high iron bar gaps, 2026-11-12).
+    // land at last fit (x.5, feet, z.5); none -> refused. Own-column landing refused if same spot, <1.5 up, or <0.55 down.
+    // eye: override (test variant); null = sneaking's. Click right after unsneak may still cast from 1.62 (2 seen vs 2 at 1.27): client can't know server pose, keeps alldata's.
     fun blink(fx: Double, fy: Double, fz: Double, yaw: Float, pitch: Float, sneaking: Boolean, distance: Int, w: Cells, eye: Double? = null): DoubleArray? {
         val d = look(yaw, pitch)
         val ey = fy + (eye ?: if (sneaking) SNEAK_EYE else STAND_EYE)
@@ -162,6 +165,7 @@ object TeleportLaw {
         return to
     }
 
+    // segment a->b enters a solid block's collision box (items-teleports-br lineHits)
     private fun lineHits(a: DoubleArray, b: DoubleArray, w: Cells): Boolean {
         for (x in floor(min(a[0], b[0])).toInt()..floor(max(a[0], b[0])).toInt())
             for (y in floor(min(a[1], b[1])).toInt()..floor(max(a[1], b[1])).toInt())
@@ -185,8 +189,10 @@ object TeleportLaw {
         return false
     }
 
-    // 98.1% exact over 3,451 BR warps. The sneaking eye (1.27) by default: whether the server has a sneak sent the
-    // tick before yet is timing the client can't see. A sign or tripwire hook stops the ray but is no floor.
+    // Etherwarp, alldata #items.etherwarp-ray + #items.etherwarp-landing (stop='page', free='noColl'); 98.1% exact over 3,451 BR warps.
+    // ray: every cell along look from eye up to distance; eye default 1.27. Sneak sent tick before click: 120ms log had 3 land from 1.62, 2026-11-12 misses 4 from 1.27 -> server pose timing invisible to client.
+    // target = first stopping cell: any collision box (incl. carpet, lily pad) + signs, banners, tripwire hooks, pressure plates; never heads, ladders, flower pots, buttons, levers.
+    // sign/tripwire hook -> refused (no floor); wall banner is floor. Else land on top (x.5, y+1.05, z.5), +1 cell on >1-tall block, if 2 cells there collision-free (chest counts free).
     fun etherwarp(fx: Double, fy: Double, fz: Double, yaw: Float, pitch: Float, distance: Double, w: Cells, eye: Double = SNEAK_EYE): DoubleArray? {
         val d = look(yaw, pitch)
         val e = doubleArrayOf(fx, fy + eye, fz)
@@ -219,7 +225,7 @@ object TeleportLaw {
     }
     private fun free(id: String, top: Double) = top <= 0.0
 
-    // Hypixel 1.8 materials that aren't solid (alldata query/world.mjs NOT_SOLID); anything else counts as solid.
+    // Hypixel 1.8 non-solid materials (alldata query/world.mjs NOT_SOLID), ids w/o "minecraft:"; else solid
     private val NOT_SOLID = listOf(
         Regex("^(air|cave_air|void_air|water|lava|fire|soul_fire|nether_portal|end_portal|end_gateway)$"),
         Regex("(^|_)(torch|wall_torch)$"), Regex("^lever$"), Regex("_button$"), Regex("(^|_)rail$"), Regex("^redstone_wire$"),
@@ -237,7 +243,7 @@ object TeleportLaw {
     private const val F_NO_FLOOR = 8
     private const val F_CHEST = 16
 
-    // Block ids are a fixed set, so each one's regex answers are worked out once.
+    // block ids fixed set -> regex flags cached per id
     private val FLAGS = ConcurrentHashMap<String, Int>()
 
     private fun flags(id: String): Int = FLAGS[id] ?: FLAGS.getOrPut(id) {

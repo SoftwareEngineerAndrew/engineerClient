@@ -69,7 +69,7 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
 
    @Override
    public GpuBufferSlice aeterna$writeDynamicTransforms(Matrix4f modelView) {
-      // Must copy: DynamicGpuDataStorageMapped retains the Matrix4f reference in lastData.
+      // must copy: DynamicGpuDataStorageMapped keeps Matrix4f ref in lastData
       return this.writeDynamicTransforms(new Matrix4f(modelView));
    }
 

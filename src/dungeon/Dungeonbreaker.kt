@@ -91,7 +91,7 @@ object Dungeonbreaker : Module(
 
     private fun holding() = mc.player?.mainHandItem?.itemId == "DUNGEONBREAKER"
 
-    // The server breaks with the slot it was last told about, not the one on screen.
+    // Server breaks with last-synced slot, not on-screen one.
     private fun synced(): Boolean = (mc.gameMode as? CarriedSlotAccessor)?.carriedIndex() == mc.player?.inventory?.selectedSlot
 
     private var alphaIp: String? = null
@@ -122,7 +122,7 @@ object Dungeonbreaker : Module(
         val block = state.block
         if (chargesGuard && maxCharges > 0 && charges == 0) return true
         if (zeroPing() && !canInstantMine(level, pos, state)) return true
-        // Boss levers (P3) are meant to be hit with the breaker.
+        // P3 boss levers are meant to be hit with breaker.
         val levers = !DungeonUtils.inBoss
         return (torchGuard && (block is BaseTorchBlock || holdsTorch(level, pos))) ||
             (secretGuard && (block is ChestBlock || (levers && (block is LeverBlock || holdsLever(level, pos))) || (block is AbstractSkullBlock && !isRedstoneKey(level, pos))))
@@ -139,7 +139,7 @@ object Dungeonbreaker : Module(
     )
     private val REDSTONE_KEY = UUID.fromString("fed95410-aba1-39df-9b95-1d4f361eb66e")
 
-    // Anything else the server puts back, so it isn't hit at all.
+    // Blocks Dungeon Breaker can take; server reverts others -> don't hit them.
     private fun canInstantMine(level: BlockGetter, pos: BlockPos, state: BlockState): Boolean {
         if (pos in P3_LEVERS || (state.`is`(Blocks.PLAYER_HEAD) && isRedstoneKey(level, pos))) return true
         val b = state.block

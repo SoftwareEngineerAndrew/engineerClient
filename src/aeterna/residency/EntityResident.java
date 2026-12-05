@@ -98,6 +98,7 @@ public final class EntityResident implements ResidentEntry {
       this.sectionKey = SectionPos.asLong(entity.blockPosition());
    }
 
+   // drops region membership now (buffers retired behind fences on rebuild); back to DYNAMIC same frame
    public void invalidateGeometry() {
       if (this.cell != null) {
          GpuRegionBatchManager.unregisterResident(this, this.cell);
@@ -138,7 +139,7 @@ public final class EntityResident implements ResidentEntry {
    }
 
    public void onNameDataChanged() {
-      // starredKnown stays: on Hypixel a mob's star never changes, name updates are only HP/status.
+      // starredKnown not reset: Hypixel mob star (✯) fixed for lifetime; name updates = HP/status only
       this.dirtyName = true;
       if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) {
          this.legacyEntry = null;

@@ -370,7 +370,7 @@ class ConfigMigrationTest {
         assertEquals(true, ConfigMigration.run(core))
         val afterFirst = Files.readString(file)
         val afterFirstCore = Files.readString(coreFile)
-        // Second run must be a complete no-op.
+        // 2nd run must be no-op
         assertFalse(ConfigMigration.run(core))
         assertEquals(afterFirst, Files.readString(file))
         assertEquals(afterFirstCore, Files.readString(coreFile))

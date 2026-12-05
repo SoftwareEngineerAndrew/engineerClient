@@ -15,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Both Component-list and the three FormattedCharSequence-list entry points; none calls another, so nothing is written twice.
+// Recorder (ScreenCapture) tooltip lines after all mods edited them (!= item lore). Hooks both Component-list (items) and 3 FormattedCharSequence-list
+// (widgets, single-Component overloads, mod text) entry points; none calls another -> no double write. require=0: never blocks startup.
 @Mixin(GuiGraphicsExtractor.class)
 public class TooltipTapMixin {
 

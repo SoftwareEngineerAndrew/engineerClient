@@ -16,7 +16,7 @@ fun animateFloatAsState(target: Float, durationMillis: Int = 150, easing: Easing
 fun animateProgress(target: Boolean, durationMillis: Int = 150, easing: Easing = Easing.LINEAR): Animatable =
     animateFloatAsState(if (target) 1f else 0f, durationMillis, easing)
 
-// Follows the condition at draw time instead of on recomposition, so hover and filters need no recompose.
+// Reads target at draw time, not recomposition -> hover/filter changes need no recompose.
 @Composable
 fun animateProgress(durationMillis: Int = 150, easing: Easing = Easing.LINEAR, target: () -> Boolean): Animatable {
     val condition = rememberUpdatedState(target)

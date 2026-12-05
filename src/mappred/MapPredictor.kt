@@ -4,7 +4,7 @@ import kotlin.math.roundToInt
 
 enum class Kind { NORMAL, ENTRANCE, PUZZLE, TRAP, YELLOW, BLOOD, FAIRY, RARE }
 
-// The five big shapes come first: the name pools use their order.
+// 5 big shapes first: name pools depend on this order
 enum class Shape(val size: Int) { TWO(2), THREE(3), FOUR(4), BOX(4), L(3), ONE(1) }
 
 object Cls {
@@ -30,7 +30,7 @@ object Edge {
     fun isDoor(k: Byte) = k == DOOR || k == WITHER || k == BLOOD || k == FAIRY
 }
 
-// Only what the map shows goes in (tile = z * w + x); tiles outside the floor's grid are no part of the dungeon.
+// discovered part of map: rooms (tile = z*w+x), edges, tab puzzles; map-shown only. Tiles outside floor grid (rules) not dungeon
 class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = FloorRules.F7) {
     val roomAt = IntArray(w * h) { -1 }
     val kinds = ArrayList<Kind>()
@@ -72,8 +72,7 @@ class MapView(val w: Int, val h: Int, val puzzles: Int, val rules: FloorRules = 
         }
     }
 
-    // A room can show on the map before the room it's reached through (8% of runs, up to most of a minute), so rooms
-    // the entrance doesn't reach through discovered doors are left unknown until the rest of the way shows.
+    // only rooms entrance reaches via discovered doors. Room can show before its access room (8% of real runs, median 3s, up to ~1min) and no door tree joins two parts twice via one unknown room -> cut-off rooms stay unknown
     fun connectedPart(): MapView {
         val ent = kinds.indexOf(Kind.ENTRANCE); if (ent < 0) return this
         val seen = BooleanArray(kinds.size); seen[ent] = true
@@ -131,10 +130,10 @@ class BigRoom(val tiles: IntArray, val chance: Float)
 
 class PredictedDoor(val a: Int, val b: Int, val chance: Float, val wither: Float, val blood: Float, val fairy: Float)
 
-// Only names at least 0.1% likely are kept.
+// unknown room on tiles w/ name (from secret total) + chance; kept from 0.1%
 class NamedRoom(val tiles: IntArray, val name: RoomName, val chance: Float)
 
-// On a puzzle column tile the chances add up to the chance there's a room at all.
+// probs per unknown tile per Cls (null = discovered/impossible; puzzle column tile: sum = P(room exists)); per door what's behind; big rooms from 5% sure, likeliest first
 class Prediction(val w: Int, val h: Int, val probs: Array<FloatArray?>, val splits: List<Split>,
                  val bigRooms: List<BigRoom> = emptyList(), val namedRooms: List<NamedRoom> = emptyList(),
                  val doors: List<PredictedDoor> = emptyList(), val raw: Array<FloatArray?> = probs)
@@ -149,7 +148,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
     private var secrets: SecretNames? = null
 
     init {
-        // On F4-F6 the puzzle column rooms have one door, to the west, so a tile with a wall there is empty.
+        // F4-F6 puzzle column (east of main grid): rooms have one door, west -> tile w/ wall there is empty
         val all = ArrayList<Int>(); val entered = ArrayList<Int>(); var unknown = 0
         for (t in 0 until n) {
             val x = t % w; val z = t / w
@@ -164,7 +163,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         var entries = 0
         for (t in entered) {
             val doors = view.neighbours(t).count { view.roomAt[it] >= 0 && Edge.isDoor(view.edge(t, it)) }
-            // No door tree has two doors into one unknown tile.
+            // no door tree has two doors into one unknown tile
             if (doors > 1) bad = true
             if (doors > 0) entries++
         }
@@ -172,7 +171,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         setUpSecrets()
     }
 
-    // The named rooms' secrets are known; what they leave of the total is what the unnamed ones hold.
+    // secret-total rule: named rooms' secrets known; remainder = unnamed rooms (discovered or not). Off if total unknown or named room not in list
     private fun setUpSecrets() {
         if (view.secretTotals.isEmpty() || n > 64) return
         val byName = MapStats.NAMES.associateBy { it.name }
@@ -188,13 +187,13 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
         secrets = SecretNames(used, targets, rules.missingNames, nameFactor)
     }
 
-    // Only once the map is sure (every tile discovered, or every unknown room's size and place predicted). Dead ends whose
-    // kind is open move no other room, so they're typed every way that keeps the floor's count of each. Null on a misread.
+    // all unnamed rooms' names from secret total, only once map sure (all tiles discovered, or p sure of every unknown room's size+place+type except which dead end is which: puzzle/trap/yellow/rare move no other room).
+    // open dead ends typed every way keeping floor's per-kind count, weighted by chances + name fit. Returns rooms w/ fitting names + chance (from 0.1%); null if unsure/no total/unlisted named room/no fit (misread)
     fun certainNames(p: Prediction?): List<NamedRoom>? {
         val sn = secrets ?: return null
         if (bad || n > 64) return null
         val rooms = ArrayList<IntArray>(); val pools = ArrayList<Int>()
-        // Dead ends sure to be one but not which kind; pools gets a stand-in.
+        // dead ends sure but kind open; pools gets stand-in
         val open = ArrayList<Int>(); val openChances = ArrayList<FloatArray>()
         for (i in view.kinds.indices) if (view.names[i] == null && fixedName(view.kinds[i]) == null) { rooms += view.roomTiles[i]; pools += poolOfKnown(i) }
         if (cells.isNotEmpty()) {
@@ -220,7 +219,7 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             }
         }
         if (rooms.isEmpty()) return null
-        // A floor's count of each kind is fixed, so the open dead ends take as many of each as their chances add up to.
+        // floor's per-kind count fixed -> open dead ends take as many of each as chances sum to, weighted by chances
         val want = IntArray(Cls.COUNT) { c -> openChances.sumOf { it[c].toDouble() }.roundToInt() }
         val options = openChances.map { ch -> DEAD_ENDS.filter { ch[it] >= 0.001f } }
         if (options.fold(1.0) { a, o -> a * o.size } > MAX_TYPINGS) return null
@@ -265,10 +264,10 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
     companion object {
         const val CERTAIN = 0.999f
 
-        // Kinds a 1x1 dead end can be that place no other room.
+        // 1x1 dead-end kinds that place no other room
         private val DEAD_ENDS = intArrayOf(Cls.PUZZLE, Cls.TRAP, Cls.YELLOW, Cls.RARE)
 
-        // More than this many ways means the map isn't known well enough yet.
+        // cap on open dead-end typings; more = map not known well enough yet
         private const val MAX_TYPINGS = 4096.0
 
         fun certainShapes(p: Prediction, at: Float = CERTAIN): List<IntArray> {
@@ -288,10 +287,10 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             return out
         }
 
-        // Both blaze rooms are "Higher Or Lower" in the tab list.
+        // puzzle room name (ADM map) vs tab puzzle: same, except both blaze rooms = "Higher Or Lower" in tab
         fun isTabPuzzle(room: String?, tab: String): Boolean = room != null && (room == tab || tab == "Higher Or Lower" && room.endsWith(" Blaze"))
 
-        // A brown 1x1 dead end is a rare room; a normal 1x1 never is one.
+        // discovered room pool from colour+shape; brown 1x1 dead end = rare (normal 1x1 never)
         internal fun poolOfKnown(view: MapView, i: Int): Int {
             val shape = view.shapes[i]
             return when (view.kinds[i]) {
@@ -308,7 +307,8 @@ class MapPredictor @JvmOverloads constructor(private val view: MapView, private 
             }
         }
 
-        // Only a guess at the count, read after the prediction: it never changes the rooms predicted.
+        // per-split secrets fitted to tab total (its middle if range, minus named rooms' + unnamed discovered averages), shared by split averages. Guess only, post-prediction: never changes rooms.
+        // falls back to raw averages if total unknown, named room unlisted, or nothing left
         fun splitSecrets(view: MapView, splits: List<Split>): FloatArray {
             val avg = FloatArray(splits.size) { splits[it].secrets }
             val sum = avg.sum()

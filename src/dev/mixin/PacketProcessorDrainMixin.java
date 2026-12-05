@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// processQueuedPackets runs once a frame before the tick, so one `applied` line goes out per drain.
-// Without this mixin the batch is written at the next tick end.
+// Recorder: end of one game-thread packet queue drain (runTick calls processQueuedPackets 1x/frame before tick) -> PacketFate writes one `applied` line/drain, timed as packets took effect. require=0: absent -> batch written at next tick end.
 @Mixin(PacketProcessor.class)
 public class PacketProcessorDrainMixin {
 
@@ -17,7 +16,6 @@ public class PacketProcessorDrainMixin {
         try {
             PacketFate.INSTANCE.flushApplied();
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 }

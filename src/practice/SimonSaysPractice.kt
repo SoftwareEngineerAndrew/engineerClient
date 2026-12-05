@@ -41,23 +41,28 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import java.util.Locale
 
-// Entirely visual: no world block changes, not even client-side. The blocks are only drawn, aiming is raycast after
-// the game's pick, and clicks are cancelled before the game sends anything. ADM's own solver only works on the real
-// device, so [solver] draws its solution here.
+// F7 Simon Says practice summoned by keybind. Purely visual: no world block set even client-side; blocks drawn (Placement.blocks), aim raycast in [afterPick], clicks cancelled before anything sent.
+// Layout: 4x4 obsidian grid in black wool wall, start button on wool left of grid; placed relative to healer spot (108,120,94 facing +x), rotated to face you. ADM solver only works on real device -> [solver] redraws it.
+// Plays via [SimonSaysDevice] (same as P3 Sim): start button via ~50ms limiter; lights 1/8t; buttons back 10t after last light tick (after skip: first show's timer);
+// pressed button down 3t; next round 6t after last correct press; round 4 = done (Hypixel Oct 2026 removed r5). Wrong press -> instant restart w/ same start presses.
 object SimonSaysPractice {
 
+    // ADM SS click sounds; used here and on real device in P3.
     private val CORRECT_SOUND = Triple("entity.experience_orb.pickup", 1f, 1f)
     private val WRONG_SOUND = Triple("entity.blaze.hurt", 1f, 1f)
 
+    // Healer feet spot on real device, facing +x.
     private const val AX = 108; private const val AY = 120; private const val AZ = 94
     private val START = BlockPos(110, 121, 91)
+    // Inf mode button, below start.
     private val EXTRA get() = BlockPos(110, 120, 91)
+    // Start-on-round n (3,4) buttons above start.
     private fun fromButton(n: Int) = BlockPos(110, 119 + n, 91)
     // Row from the top (y 123 down), column from z 92.
     private fun buttonAt(cell: Int) = BlockPos(110, 123 - cell / 4, 92 + cell % 4)
     private fun lampAt(cell: Int) = BlockPos(111, 123 - cell / 4, 92 + cell % 4)
 
-    // The fastest healers' medians from ADR runs.
+    // (skip, r3, r4) clicking s: fastest healers' medians from ADR runs.
     private val TOP_ROUNDS = doubleArrayOf(1.10, 0.80, 1.05)
 
     private val FIRST = Colors.MINECRAFT_GREEN.withAlpha(0.5f)
@@ -111,6 +116,7 @@ object SimonSaysPractice {
         val level = mc.level ?: return
         val p = Placement(level, player.blockPosition(), player.direction, player.getEyePosition(1f))
         EngineerClient.safely("ss practice summon") {
+            // Grid x111 y120-123 z92-95 in black wool ring.
             for (y in 119..124) for (z in 91..96) {
                 val grid = y in 120..123 && z in 92..95
                 p.set(BlockPos(111, y, z), if (grid) Blocks.OBSIDIAN.defaultBlockState() else Blocks.WOOL.black().defaultBlockState())
@@ -169,7 +175,7 @@ object SimonSaysPractice {
     })
     private const val YOU = "you"
 
-    // Rounded from the show's start, not per gap, so the pace is right on average.
+    // Show Speed: lamp j at 8j/speed rounded from show start (not per gap) so avg pace right; buttons still 10t after last lamp.
     private fun showTick(j: Int) = if (Devices.instantShow) 0 else Math.round(8 * j / Devices.showSpeed).toInt()
 
     private val rng = java.util.Random()
@@ -181,6 +187,7 @@ object SimonSaysPractice {
     private val splits = ArrayList<List<Double>>()
     private val roundClicks = ArrayList<Double>()
     private var lastClickMs = 0L
+    // Ticks Show Speed saved; added back so times read as 1x.
     private var shownFaster = 0L
     private var fails = 0
 
@@ -214,7 +221,7 @@ object SimonSaysPractice {
         placed?.set(lampAt(cell), if (on) Blocks.SEA_LANTERN.defaultBlockState() else Blocks.OBSIDIAN.defaultBlockState())
     }
 
-    // Tighter levels weight by distance from the previous cell: Easier e^-d, Easiest e^-2d, Harder e^d.
+    // FINAL_ROUND distinct cells. Normal: any order; else weight by cell distance from previous: Easier e^-d, Easiest e^-2d, Harder e^d.
     private fun drawSequence(): IntArray {
         if (rngLevel == 0) {
             val cells = (0 until 16).shuffled(rng)
@@ -235,6 +242,7 @@ object SimonSaysPractice {
         return out.toIntArray()
     }
 
+    // -1 Harder, 0 Normal, 1 Easier, 2 Easiest; persists across runs.
     private var rngLevel = 0
 
     private fun rngButton(level: Int) = BlockPos(110, 121 + level, 96)
@@ -279,6 +287,7 @@ object SimonSaysPractice {
         after(2) { placed?.set(rngButton(level), BUTTON) }
     }
 
+    // Start presses (t from first) replayed on restart (grid left click / wrong press): last run's accepted, initially 3.
     private var lastStart: List<Long> = listOf(0L, 2L, 4L)
 
     private fun restart(sound: Boolean = true) {
@@ -296,7 +305,7 @@ object SimonSaysPractice {
         }
     }
 
-    // Buttons come in bags of all 16, so each comes up once before any again. An object so its state is set up on first use.
+    // Inf mode: all buttons up, no lights, always 3 targets (green/gold/red like solver). Bags of all 16 (each once before repeats); new bag starts with FRESH non-highlighted. Object -> lazy init.
     private object Inf {
         const val SHOWN = 3
         const val FRESH = 6
@@ -368,6 +377,7 @@ object SimonSaysPractice {
             .setLine(2, net.minecraft.network.chat.Component.literal(line2)).asImmutable(), net.minecraft.world.level.block.entity.SignTextSlot.FRONT)
     }
 
+    // Start-on-round mode: rounds fromRound..4 repeated, new sequence each; round n shows first n lights; next run 6t after last press (wrong: instant). 0 = off.
     private var fromRound = 0
 
     private fun startFrom(n: Int, sound: Boolean = true) {
@@ -492,7 +502,7 @@ object SimonSaysPractice {
     private fun topFor(n: Int): Double? = TOP_ROUNDS.getOrNull(n - 2)
 
     private fun report(total: Double, rounds: List<Double>, splits: List<List<Double>>, suffix: String) {
-        // Green, dark green (under the 12 s death tick), yellow, red, dark red.
+        // First light -> done: green, dark green (< 12s death tick), yellow, red, dark red.
         val colour = when {
             total <= 11.6 -> "§a"
             total <= 11.95 -> "§2"
@@ -501,7 +511,7 @@ object SimonSaysPractice {
             else -> "§4"
         }
         EngineerClient.msg("§7SS took: $colour${fmt(total)}s$suffix")
-        // A run's first round past round 1 came from a skip.
+        // Per round: clicking time vs top median, then presses (first from buttons up, rest from previous). First round past r1 came from a skip.
         for (i in rounds.indices) {
             val presses = splits.getOrNull(i).orEmpty()
             val skip = i == 0 && presses.size >= 2
@@ -528,7 +538,7 @@ object SimonSaysPractice {
         mc.level?.playLocalSound(w.x, w.y, w.z, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 0.3f, 0.6f, false)
     }
 
-    // Kept as summoned and drawn scaled about the eye, so from the eye it looks as it did at summon at any size.
+    // Kept as summoned; drawn s x about eye, k quarter turns CW, moved to [eye] (Follow You: current eye, k=2 once turned around). Looks same from eye at any size.
     private class View(val p: Placement, val eye: Vec3, val k: Int, val s: Double) {
         private fun turn(x: Double, z: Double, steps: Int): Pair<Double, Double> {
             var a = x; var b = z
@@ -548,10 +558,11 @@ object SimonSaysPractice {
         val lightPos: BlockPos get() = BlockPos.containing(eye)
     }
 
+    // First person passes camera as eye (exact draw origin, sneak incl.).
     private fun view(p: Placement, partialTicks: Float, eye: Vec3? = null): View {
         val player = mc.player
         if (!Devices.followYou || player == null) return View(p, p.eye, 0, Devices.practiceSize)
-        // Past 90 degrees, so looking along its side doesn't flip it back and forth.
+        // Only flips behind you past TURN_AROUND (>90) so looking along its side doesn't flap.
         val facing = Direction.from2DDataValue(p.forward.get2DDataValue() + turned)
         if (Math.abs(net.minecraft.util.Mth.wrapDegrees(player.yRot - facing.toYRot())) > TURN_AROUND) turned = (turned + 2) % 4
         return View(p, eye ?: player.getEyePosition(partialTicks), turned, Devices.practiceSize)
@@ -618,8 +629,7 @@ object SimonSaysPractice {
         return hit?.blockPos?.takeIf { it in p.blocks }
     }
 
-    // A device hit wins over world blocks and players, not over a nearer other entity. The game's pick then becomes a miss
-    // so it neither outlines nor acts on what's behind.
+    // After game pick (each frame+tick): raycast device within block reach. Hit beats world blocks + players, not nearer other entities; game pick then -> miss w/ no entity so nothing behind is outlined/acted on.
     @JvmStatic
     fun afterPick(partialTicks: Float) {
         hit = null
@@ -652,8 +662,7 @@ object SimonSaysPractice {
         }
     }
 
-    // Devices' Custom Click Sounds is turned off so the two don't play together. A press Block Wrong Clicks stopped never
-    // reached the device, so it sounds wrong and isn't timed.
+    // Real P3 SS right click: correct sound for start + solution's next button, wrong otherwise or if Block Wrong Clicks stopped it (never reached device -> untimed). Devices' Custom Click Sounds off to avoid double. Feeds [Real] timing.
     private fun realClick(pos: BlockPos, blocked: Boolean) {
         if (placed != null) return
         if (DungeonUtils.getF7Phase() != M7Phases.P3) return
@@ -695,6 +704,7 @@ object SimonSaysPractice {
                 // One left over from over 30 s ago starts a new run.
                 111 -> if (new.block == Blocks.SEA_LANTERN && old.block != Blocks.SEA_LANTERN && (firstLight == 0L || now - firstLight > 30_000)) { reset(); firstLight = now }
                 110 -> when {
+                    // Round buttons up: first press timed from here.
                     new.block is ButtonBlock && old.block !is ButtonBlock && !buttonsUp -> {
                         buttonsUp = true; roundUp = now; lastPress = now; presses.clear()
                     }
@@ -736,7 +746,7 @@ object SimonSaysPractice {
             else if (from != null) pressFrom(from)
             else (0 until 16).firstOrNull { p.at(buttonAt(it)) == pos }?.let { press(it) }
         }
-        // Nothing is sent.
+        // Arm swings for buttons only (as game); nothing sent.
         if (button) mc.player?.let { it.swing(InteractionHand.MAIN_HAND, it.mainHandItem.interactAnimation, false) }
         (mc as MinecraftAccessor).`ec$setRightClickDelay`(4) // holding right click repeats like the game's own
         return true
@@ -746,6 +756,7 @@ object SimonSaysPractice {
     fun onAttack(): Boolean {
         val pos = target() ?: return false
         val p = placed ?: return false
+        // Grid left click restarts w/ last run's start presses.
         if ((0 until 16).any { p.at(lampAt(it)) == pos || p.at(buttonAt(it)) == pos }) EngineerClient.safely("ss practice restart") { restart() }
         mc.player?.let { it.swing(InteractionHand.MAIN_HAND, it.mainHandItem.attackAnimation, false) }
         return true
@@ -774,7 +785,7 @@ object SimonSaysPractice {
                 jobs.removeAll(due.toSet())
                 for (j in due) if (j.gen == gen) EngineerClient.safely("ss practice") { j.run() }
             }
-            // After this tick's presses: yours come between ticks.
+            // After this tick's presses (yours between ticks, restart's above).
             EngineerClient.safely("ss practice device") { device.tick() }
         }
         on<RenderExtractEvent> {
@@ -795,18 +806,19 @@ object SimonSaysPractice {
             val next = device.next
             for (i in next until shown.size) {
                 val colour = when (i) { next -> FIRST; next + 1 -> SECOND; else -> THIRD }
+                // ADM's box: grid face where button sits, real device frame.
                 val lamp = lampAt(shown[i])
                 drawStyledBox(v.box(solverBox(p, lamp)), colour, BoxStyle.FILLED_OUTLINE, true)
             }
         }
-        // Runs after ADM's listener even when it cancelled, so a press Block Wrong Clicks stopped still sounds wrong.
+        // priority -1 = after ADM's listener; also receives cancelled presses (this bus: ignoreCancelled=true would skip them) so Block Wrong Clicks presses still sound wrong.
         on<BlockInteractEvent>(priority = -1) { if (Devices.ssPracticeOn) EngineerClient.safely("ss real sounds") { realClick(pos, isCancelled) } }
         on<BlockUpdateEvent> {
             if (!Devices.ssPracticeOn || placed != null || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
             EngineerClient.safely("ss real times") { Real.block(pos, old, updated) }
         }
         on<LevelEvent.Load> { Real.reset() }
-        // Storm dying, or Goldor's first line if that was missed.
+        // Terminals countdown (Storm death; Goldor first line if missed) removes practice device.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val msg = it.chatText

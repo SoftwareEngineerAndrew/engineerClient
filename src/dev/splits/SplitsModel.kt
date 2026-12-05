@@ -3,8 +3,11 @@ package com.devgineerclient.splits
 import com.engineerclient.dungeon.F7Boss
 import java.util.Locale
 
-// Engineer Splits format. Since the Oct 2026 boss update F7 Necron has no end animation: his death
-// goes straight into the run's end. On M7 Necron ends at the Wither King's "You... again?".
+// Engineer Splits format (11 lines, fixed names/colours/order): Pace &3 total | Open &a start->Watcher 1st line | Blood &c ->
+// "You have proven yourself" | Portal &d ->Maxor 1st | Enter &9 =Open+Blood+Portal | Maxor &5 ->Storm 1st | Storm &b ->Goldor 1st |
+// Terms &6 ->"The Core entrance is opening!" | Goldor &e ->Necron 1st | Necron &c ->EXTRA STATS (F7; no end anim since Oct 2026
+// update) or M7 ->Wither King "You... again?" | Dragons &d M7 ->EXTRA STATS. Split shown only once started; Pace = running total, no PB.
+// Pure (no MC): feed chat + clock stamps, read lines.
 
 data class Stamp(val realMs: Long, val tick: Int)
 
@@ -15,11 +18,12 @@ object SplitFormat {
     fun seconds(ms: Long): String = String.format(Locale.ROOT, "%.2f", ms / 1000.0) + "s"
 
     fun minutes(ms: Long): String {
-        // Rounded to the tenth first, so 119.97 s carries to 2m 0.0s, not 1m 60.0s.
+        // round to 0.1 first: 119.97s -> 2m 0.0s not 1m 60.0s
         val tenths = Math.round(ms / 100.0)
         return "${tenths / 600}m " + String.format(Locale.ROOT, "%.1f", tenths % 600 / 10.0) + "s"
     }
 
+    // "${c}${name} &b> ${c}${real}s &8(&7${server}s&8)"
     fun line(label: String, realMs: Long, ticks: Long, format: (Long) -> String = ::seconds): String {
         val colour = label.take(2).replace('&', '§')
         val name = label.drop(2)
@@ -50,7 +54,7 @@ class SplitTracker {
 
     private var pending: Pending? = null
 
-    // Earlier phases are back-filled as [before] long so Pace and Enter read as if they had been played.
+    // P3 Sim mid-run start: earlier phases back-filled [before] long so Pace/Enter look played. now != null -> starts now, head into it
     fun startAt(label: String, before: (String) -> Clock, now: Stamp? = null, head: Clock = Clock(0, 0)) {
         reset()
         val i = PHASES.indexOfFirst { it.label == label }.takeIf { it >= 0 } ?: return
@@ -141,12 +145,12 @@ class SplitTracker {
         const val NECRON = "&cNecron"
         const val DRAGONS = "&dDragons"
 
-        // Said once every relic is placed, 64-69 ticks after the last (180 recorded M7 runs).
+        // M7: all relics placed; 64-69t after last (180 recorded M7 runs)
         const val RELICS_PLACED = "[BOSS] Wither King: You... again?"
 
         val EXTRA_STATS = Regex("^ +> EXTRA STATS <$")
 
-        // The Watcher's greeting varies, so any line of his opens Blood; the guard in [onChat] keeps the first.
+        // Watcher greeting varies -> any Watcher line opens Blood; onChat guard keeps first
         private val PHASES = listOf(
             Phase(OPEN) { false },
             Phase(BLOOD) { it.startsWith("[BOSS] The Watcher: ") },
@@ -155,7 +159,7 @@ class SplitTracker {
             Phase(STORM) { it == F7Boss.STORM_START },
             Phase(TERMS) { it == F7Boss.GOLDOR_START },
             Phase(GOLDOR) { it == F7Boss.CORE_OPEN },
-            // F7 never says "Finally, I heard so much about you."; this is always Necron's first line there.
+            // F7 never says "Finally, I heard so much about you." -> this is always Necron's 1st line
             Phase(NECRON) { it == "[BOSS] Necron: You went further than any human before, congratulations." },
             Phase(DRAGONS) { it == RELICS_PLACED },
         )

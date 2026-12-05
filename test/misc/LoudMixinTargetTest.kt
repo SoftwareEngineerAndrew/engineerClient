@@ -5,7 +5,7 @@ import org.objectweb.asm.tree.ClassNode
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/** A mixin whose target is gone crashes the game on launch. */
+// missing mixin target crashes game at launch
 class LoudMixinTargetTest {
     private fun node(name: String) = ClassNode().also {
         val bytes = javaClass.classLoader.getResourceAsStream(name.replace('.', '/') + ".class")!!.readBytes()

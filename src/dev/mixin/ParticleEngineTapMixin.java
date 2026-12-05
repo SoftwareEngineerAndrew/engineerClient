@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// add() is where every particle enters the engine (level, block breaking, mods); its constructor has run by then.
+// Every particle + tracking emitter (crit/enchant bursts following an entity). add() = sole entry (level, block break, mods); ctor done -> pos/motion/lifetime set.
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineTapMixin {
 

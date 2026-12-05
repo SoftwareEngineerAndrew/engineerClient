@@ -314,7 +314,7 @@ object Performance : Module(
         cpsSize = mc.font.width(line) to 9
     }
 
-    // Click times of the last second, oldest first; trimmed on every add so it stays small with the HUD off.
+    // Last-second click times, oldest first; trimmed per add (small even with HUD off).
     private class ClickWindow {
         private var times = LongArray(16)
         private var head = 0

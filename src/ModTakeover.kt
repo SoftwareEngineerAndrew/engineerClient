@@ -13,11 +13,12 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-// Pre-launch so other mods' configs are imported and overlapping features switched off before those mods read them.
+// PreLaunch, before other mods read configs. Fresh install: copy Odin/Devonian/Blade Addons configs -> ImportTables.IMPORTED (for ModImport) + Odin's ADM_NAMES modules -> adm-config.json. Fresh install or new EC version: switch off overlapping features in those configs; nothing else touched.
 object ModTakeover : PreLaunchEntrypoint {
     private val logger = LoggerFactory.getLogger("engineerclient")
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
+    // Odin modules with identical name+settings in ADM.
     private val ADM_NAMES = setOf(
         "Better Party Finder", "Blessing Display", "Blood Camp", "Camera", "Chat Commands",
         "Command Keybinds", "Croesus", "Door Highlight", "Dungeon Map", "Etherwarp", "Gyro Wand",
@@ -47,7 +48,7 @@ object ModTakeover : PreLaunchEntrypoint {
 
         if (!File(config, "engineerclient/config.json").exists()) {
             val saved = File(config, ImportTables.IMPORTED)
-            // A copy already there is from a launch that stopped before the import, taken before anything was switched off.
+            // Existing copy = from a launch that died before import, taken before anything was switched off.
             val kept = listOf(odin, devonian, blade).count { keep(it, File(saved, it.name)) }
             if (kept > 0) File(saved, ImportTables.PENDING).let { if (!it.exists()) it.createNewFile() }
             val adm = File(config, "adm/adm-config.json")
@@ -59,7 +60,7 @@ object ModTakeover : PreLaunchEntrypoint {
             }
         }
 
-        // only on a new install or version, so a module switched back on by hand stays on
+        // Only on new install/version: a module re-enabled by hand stays on.
         val stamp = File(config, "engineerclient/takeover-version")
         val version = FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("?")
         if (stamp.isFile && stamp.readText().trim() == version) return

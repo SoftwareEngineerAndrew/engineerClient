@@ -23,6 +23,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 
+// Empty-named item, like terminal panes/clay.
 internal fun unnamed(item: Item, count: Int = 1): ItemStack = ItemStack(item, count).apply { set(DataComponents.CUSTOM_NAME, Component.literal("")) }
 
 private val chestTypes = arrayOf(MenuType.GENERIC_9x1, MenuType.GENERIC_9x2, MenuType.GENERIC_9x3, MenuType.GENERIC_9x4, MenuType.GENERIC_9x5, MenuType.GENERIC_9x6)
@@ -32,6 +33,7 @@ private fun emptyInventory(): Inventory {
     return Inventory(player, PlayerEquipment(player))
 }
 
+// Client-only terminal window; clicks wait simulated ping, then slotClick answers.
 open class TermSimGUI private constructor(val name: String, val size: Int, playerInv: Inventory) : ContainerScreen(
     ChestMenu(chestTypes[((size + 8) / 9 - 1).coerceIn(0, 5)], 0, playerInv, SimpleContainer(size), size / 9),
     playerInv,

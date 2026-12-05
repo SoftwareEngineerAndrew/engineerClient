@@ -2,8 +2,7 @@ package com.engineerclient.mimic
 
 import kotlin.math.pow
 
-// Locked chests are tried in random order, each the Mimic's with chance 1/2; if all fail it takes
-// one of the plain chests outside the trap room.
+// Mimic placement: n locked chests tried in random order, each p=1/2; all fail -> one of m plain chests outside trap room
 object MimicOdds {
     class Part(val key: Any, val locked: Double, val plain: Double)
 

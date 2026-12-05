@@ -18,12 +18,13 @@ import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.ChatFormatting
 import java.util.concurrent.ConcurrentHashMap
 
-// Party chat melody progress, for teammates neither the link nor Odin's socket covers.
+// Melody progress from party chat ("Melody 33%", "Melody terminal is at 67%", "Melody 2/3"): furthest % per teammate in P3 (heard(), also read by TermProgress) + Melody Message row for teammates neither link nor Odin socket covers.
 object MelodyChat {
 
     private val chatRows = BooleanSetting("Chat Melody", true, desc = "Teammates who only post melody in party chat get a row too.")
     private val compactChat = BooleanSetting("Compact Melody Chat", false, desc = "Keeps only each teammate's latest melody line in chat.")
 
+    // at = System.nanoTime of latest % message.
     class Heard(val percent: Int, val at: Long)
 
     private val PARTY = Regex("""^Party > (?:\[[^]]*] )?(\w{1,16}): (.*)$""")
@@ -42,8 +43,10 @@ object MelodyChat {
 
     internal fun heard(): Map<String, Heard> = chat
 
+    // Said melody this section (any wording), not yet done.
     internal fun called(): Set<String> = called
 
+    // % this section still < 100.
     internal fun going(): Set<String> = going
 
     private fun clear() {
@@ -69,12 +72,12 @@ object MelodyChat {
         val said = party.groupValues[2]
         val percent = PERCENT.find(said)?.groupValues?.get(1)?.toIntOrNull()?.coerceAtMost(100)
             ?: ROWS.find(said)?.groupValues?.get(1)?.toIntOrNull()?.let { (it * 100 + 1) / 3 }
-        // A done line can come after the terminal line: it isn't a call.
+        // done line may follow terminal line: not a call
         val over = percent != null && percent >= 100 || DONE.containsMatchIn(said)
         if (said.contains("melody", ignoreCase = true)) { if (over) called -= sender else called += sender }
         if (percent == null) return
         if (over) going -= sender else going += sender
-        // The furthest progress wins, so a stray number doesn't move it back; the time is of the latest message.
+        // Furthest % wins (stray number can't regress); time = latest message.
         val heard = Heard(maxOf(percent, chat[sender]?.percent ?: 0), System.nanoTime())
         chat[sender] = heard
         if (chatRows.value) MelodyMessage.chatProgress(sender, heard.percent)

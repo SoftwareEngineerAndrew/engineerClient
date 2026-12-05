@@ -20,14 +20,14 @@ import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.name
 
-// Free of Minecraft and Odin so it can be unit tested headlessly.
+// Recorder on-disk side: names, line envelope, raw sidecar layout, schema.json, atomic writes, disk-guard sums, crash recovery. No MC/Odin deps -> headless unit tests.
 object RecorderFiles {
 
     const val FORMAT = "recorder-2"
     const val GIB = 1024L * 1024 * 1024
     val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
 
-    // Six hex digits, so two recordings started in the same second never share a directory.
+    // 6 hex: two recordings in same second never share dir
     fun newHexId(): String = HexFormat.of().formatHex(ByteArray(3).also { ThreadLocalRandom.current().nextBytes(it) })
 
     fun sanitizeLabel(s: String?): String = (s ?: "").replace(Regex("[^A-Za-z0-9]+"), "").take(40).ifEmpty { "rec" }
@@ -35,10 +35,10 @@ object RecorderFiles {
     fun pendingName(id: String) = ".pending-$id"
     fun finalName(stamp: String, label: String, hex: String) = "${stamp}_${sanitizeLabel(label)}_$hex"
 
-    // Zero-padded so the parts sort by name.
+    // zero-padded -> parts sort by name
     fun partName(part: Int, ext: String) = "part%04d.%s".format(part, ext)
 
-    // Every line starts: kind, global sequence number, client tick, server-ping count, wall clock, monotonic ns since start.
+    // line prefix, no closing brace: kind, global seq, client tick, server-ping count, wall ms, monotonic ns since session start
     fun envelope(kind: String, seq: Long, t: Int, n: Int, ms: Long, ns: Long): String =
         StringBuilder(64 + kind.length).append("{\"k\":").append(q(kind)).append(",\"seq\":").append(seq)
             .append(",\"t\":").append(t).append(",\"n\":").append(n).append(",\"ms\":").append(ms).append(",\"ns\":").append(ns).toString()
@@ -50,8 +50,7 @@ object RecorderFiles {
         return if (t.startsWith("{") && t.endsWith("}")) t.substring(1, t.length - 1).trim() else t
     }
 
-    // `[u32 len][varint seq][u8 dir][u8 phase][u8 flags][bytes]`: len is the original length, and with flag bit0 (withheld)
-    // the payload is left out.
+    // raw sidecar record: [u32 len][varint seq][u8 dir][u8 phase][u8 flags][bytes]; len = original len; flags bit0 = withheld -> payload omitted
     fun rawRecord(out: ByteArrayOutputStream, seq: Long, dir: Int, phase: Int, bytes: ByteArray?, withheld: Boolean, originalLen: Int = bytes?.size ?: 0) {
         val len = if (withheld) originalLen else (bytes?.size ?: 0)
         out.write(len ushr 24); out.write(len ushr 16); out.write(len ushr 8); out.write(len)
@@ -70,11 +69,12 @@ object RecorderFiles {
     private val enums = ConcurrentHashMap<String, List<String>>()
     private val schemaVersion = AtomicInteger()
 
+    // called on PacketJson's first reflection of a class: field names in written order
     fun noteClass(cls: Class<*>, fieldNames: List<String>) {
         if (classes.putIfAbsent(cls.name, fieldNames.toList()) == null) schemaVersion.incrementAndGet()
     }
 
-    // So ordinals seen in raw data can be named.
+    // ordinal order -> raw-data ordinals nameable
     fun noteEnum(cls: Class<*>) {
         val constants = runCatching { cls.enumConstants }.getOrNull() ?: return
         if (enums.putIfAbsent(cls.name, constants.map { (it as Enum<*>).name }) == null) schemaVersion.incrementAndGet()
@@ -90,7 +90,7 @@ object RecorderFiles {
         return GsonBuilder().setPrettyPrinting().create().toJson(o)
     }
 
-    // Written beside and moved over, so a reader never sees half a file.
+    // .tmp beside + move -> reader never sees half file
     fun writeAtomically(path: Path, text: String) {
         val tmp = path.resolveSibling(path.fileName.toString() + ".tmp")
         Files.write(tmp, text.toByteArray(Charsets.UTF_8))
@@ -115,7 +115,7 @@ object RecorderFiles {
 
     val FINAL_NAME = Regex("""^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[A-Za-z0-9]+_[0-9a-f]{6}$""")
 
-    // Only a closed (or crashed) recording with no `.part` still being written and nobody holding its lock.
+    // deletable by folder cap: final-named, manifest closed|crashed, no live `.part`, lock free
     fun isFinishedRecording(d: Path): Boolean {
         if (!FINAL_NAME.matches(d.name)) return false
         val m = readManifest(d) ?: return false
@@ -126,7 +126,7 @@ object RecorderFiles {
         return !lockedByOther(d)
     }
 
-    // Never an unrelated folder, a pending one, or one still writing.
+    // oldest first until bytesToFree; never unrelated/pending/keep (still writing). Returns bytes freed
     fun deleteOldest(root: Path, keep: Set<Path>, bytesToFree: Long): Long {
         if (!Files.isDirectory(root) || bytesToFree <= 0) return 0
         val keepAbs = keep.map { it.toAbsolutePath().normalize() }.toSet()
@@ -176,15 +176,14 @@ object RecorderFiles {
         return t
     }
 
-    // Run once at startup. Each leftover `.part` is cut back to the end of the last member its index lists (a listed member
-    // was written whole before its index line) and the manifest is marked crashed. Pending directories older than an hour
-    // are deleted, unless the manifest says confirmed (its rename failed), then they're renamed.
+    // Startup, before any recording opens. Leftover `.part` cut to end of last member its index lists (listed member written whole before its index line), renamed final, manifest marked crashed w/ last on-disk seq.
+    // pending dirs (unconfirmed) >1h deleted; pending w/ manifest confirmed (rename failed) renamed instead.
     fun recover(root: Path, idleMs: Long = RECOVER_IDLE_MS): List<String> {
         val report = ArrayList<String>()
         if (!Files.isDirectory(root)) return report
         val dirs = Files.list(root).use { s -> s.filter { Files.isDirectory(it) }.toList() }
         for (d0 in dirs) {
-            // Another game instance may be writing it: it holds the lock and refreshes the manifest every 10 s for file systems without locks.
+            // other instance (same game dir) may be writing: its IO thread holds lock + refreshes manifest every 10s (for FS w/o locks)
             val hasLock = Files.exists(d0.resolve(LOCK))
             val lock = if (hasLock) lockDir(d0, create = false) else null
             if (hasLock && lock == null) { report += "in use ${d0.name}"; continue }
@@ -216,9 +215,10 @@ object RecorderFiles {
         return report
     }
 
+    // recovery skips recording whose manifest/part changed this recently
     const val RECOVER_IDLE_MS = 2 * 60 * 1000L
 
-    // Rebuilt from the id and label when the manifest's finalName is missing or unusable.
+    // manifest finalName unless missing/unusable (empty, hidden, path, pending name) -> rebuilt from dir id + manifest label
     fun usableName(d: Path, manifest: JsonObject): String {
         val n = manifest.get("finalName")?.takeIf { it.isJsonPrimitive }?.asString
         if (n != null && n.isNotBlank() && !n.startsWith(".") && '/' !in n && '\\' !in n && n != d.name) return n
@@ -252,7 +252,7 @@ object RecorderFiles {
         }
         val m = manifest ?: JsonObject().also { it.addProperty("format", FORMAT); it.addProperty("id", d.name) }
         m.addProperty("complete", false)
-        // A recording stopped for a disk error is not a crash; it just never got its files renamed.
+        // disk-error stop != crash: files just never renamed
         if (m.get("stoppedReason")?.takeIf { it.isJsonPrimitive } == null) m.addProperty("crashed", true)
         if (lostAfter < 0) lostAfter = m.get("lastGoodSeq")?.takeIf { it.isJsonPrimitive }?.asLong ?: -1L
         m.addProperty("lostAfterSeq", lostAfter)
@@ -262,7 +262,7 @@ object RecorderFiles {
 
     class Ends(val json: Long, val raw: Long, val ent: Long, val lastSeq: Long)
 
-    // A torn last index line is ignored.
+    // end of last indexed member per stream; torn last index line ignored
     fun indexedEnds(idx: Path): Ends {
         var json = 0L; var raw = 0L; var ent = 0L; var last = -1L
         if (Files.exists(idx)) Files.readAllLines(idx).forEach { line ->

@@ -17,7 +17,7 @@ public final class GuiTextCache {
    private static final int MAX_PREPARED_ENTRIES = 2048;
    private static final FormattedCharSequence OBFUSCATED_STRING = sink -> true;
 
-   // LRU so persistent HUD labels survive chat and tooltip churn.
+   // accessOrder LRU: persistent HUD labels survive chat/tooltip churn.
    private static final LinkedHashMap<String, FormattedCharSequence> STRING_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<String, FormattedCharSequence> eldest) {
@@ -69,7 +69,7 @@ public final class GuiTextCache {
          return null;
       }
       FormattedCharSequence visual = Language.getInstance().getVisualOrder(FormattedText.of(text));
-      // Polydium's seen() fast path matches by identity, so hand it the raw lambda.
+      // Polydium seen() fast path is identity-based -> return raw lambda unwrapped.
       cached = ModCompat.HAS_POLYDIUM_TEXT_CACHE ? visual : new SafeCharSequence(visual);
       STRING_CACHE.put(text, cached);
       return cached;
@@ -85,7 +85,7 @@ public final class GuiTextCache {
       boolean includeEmpty,
       int backgroundColor
    ) {
-      // Polydium already caches prepareText; caching here too would break its identity fast path.
+      // Polydium MixinPreparedTextCache already caches prepareText (content+identity, FontGeneration invalidation); double-caching + ObfuscationSniffSequence would break its identity fast path.
       if (!Aeterna.enabled || !Aeterna.guiTextCache || ModCompat.HAS_POLYDIUM_TEXT_CACHE) {
          return null;
       }
@@ -115,7 +115,7 @@ public final class GuiTextCache {
          return prepared;
       }
 
-      // prepareText calls accept() synchronously and keeps no reference, so sniff during it instead of walking twice.
+      // prepareText calls accept() synchronously, keeps no ref -> sniff obfuscation in-pass, no pre-walk.
       ObfuscationSniffSequence sniffer = SNIFF_SEQUENCE;
       FormattedCharSequence prevTarget = sniffer.target;
       boolean prevObfuscated = sniffer.obfuscated;

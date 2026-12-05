@@ -3,7 +3,7 @@ package com.engineerclient.terminals
 import com.engineerclient.terminals.sim.*
 import net.minecraft.world.item.DyeColor
 
-// The order is on the wire (party frames carry the ordinal); new ones go at the end.
+// ordinal is on the wire (party frames): append new ones only. layout = clickable slots (top row, left col, rows, cols) before items arrive
 enum class TerminalTypes(val termName: String, val regex: Regex, val windowSize: Int, val layout: IntArray, val loadsEarly: Boolean = true) {
     PANES("Correct all the panes!", Regex("^Correct all the panes!$"), 45, intArrayOf(1, 2, 3, 5)),
     RUBIX("Change all to same color!", Regex("^Change all to same color!$"), 45, intArrayOf(1, 3, 3, 3), false),

@@ -14,22 +14,24 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.sqrt
 
-// Pure (no world, no client) so it tests offline; [I4Aims] feeds it the board's real blocks.
-// Hypixel's arrows ([ShotPlan]): the main arrow carries 1.8's aim noise, Terror's Hydra Strike arrows inherit it from
-// its move, and the Terminator's side arrows only partly, starting where the main arrow was after its first tick.
-// Checked against 4,000-40,000 random draws flown tick by tick: off by 0.25-0.55% on average.
-// Every recorded mouse turn is a whole multiple of [mouseStep].
+// i4 board: per reachable crosshair spot, which cells one volley hits + chance. Pure (no world/client) -> offline tests; [I4Aims] feeds real blocks + draws.
+// Arrows measured on Hypixel ([ShotPlan]/[ShotPlan.planInto]): main arrow has 1.8 aim noise (gaussian sd NOISE per axis of unit look); Terror Hydra Strike (10 stacks, +-8deg) inherits it via main arrow's move; Terminator side arrows (+-5.5deg of clean look) only partly (start where main arrow was after t1).
+// 1.8 flight: 1 straight move/t, each x0.99 then -0.05 y. Near board: move through z NEAR + next one if it ends before cell back z51 (Crossing kink/bend).
+// Chance: closed form for one arrow well inside a face, else fixed whitened low-discrepancy draws. Validated vs 4k-40k random draws flown per tick on real boxes: 0.25-0.55% avg error; at 80% line, painted aim edges all >=78%, no excluded spot >=82%.
+// Mouse moves in whole counts of mouseStep deg -> reachable spots = lattice; every recorded mouse turn is a whole multiple.
 object I4Geometry {
     val CELLS: List<BlockPos> = (0 until 9).map { BlockPos(64 + (it % 3) * 2, 126 + (it / 3) * 2, 50) }
 
+    // Cells are full blocks, face z50, back z51 (NEAR+BACK).
     const val FACE = 50.0
-    // Paths are described from the move that comes through this z, and the next.
+    // Paths = move crossing this z + the next move.
     const val NEAR = 49.5
     const val BACK = 1.5
     private const val G = 0.05
-    // 1.8's aim noise: gaussian sd on each axis of the unit look.
+    // 1.8 aim noise: gaussian sd per axis of unit look.
     const val NOISE = 0.0075
 
+    // MC: (s*0.6+0.2)^3*8 *0.15 deg per count, s = Options sensitivity 0..1.
     fun mouseStep(s: Double): Double { val d = s * 0.6 + 0.2; return d * d * d * 8.0 * 0.15 }
 
     fun yAt(py: Double, sy: Double, kink: Double, bend: Double, d: Double): Double = py + sy * d + if (d > kink) bend * (d - kink) else 0.0
@@ -40,7 +42,7 @@ object I4Geometry {
     private const val TOP = 3
 
     class Board(val boxes: List<AABB>, val cellOf: IntArray) {
-        // Bucketed by block column so a path only tests the boxes it passes.
+        // Flat (minXYZ,maxXYZ) + bucketed by block column (x,y) from (X0,Y0) -> path tests only boxes it passes.
         private val b = DoubleArray(6 * boxes.size).also { a -> boxes.forEachIndexed { i, x -> a[6 * i] = x.minX; a[6 * i + 1] = x.minY; a[6 * i + 2] = x.minZ; a[6 * i + 3] = x.maxX; a[6 * i + 4] = x.maxY; a[6 * i + 5] = x.maxZ } }
         private val columns: Array<IntArray?> = arrayOfNulls<IntArray>(W * W).also { m ->
             val lists = HashMap<Int, ArrayList<Int>>()
@@ -66,8 +68,7 @@ object I4Geometry {
                 near[c].none { cellOf[it] != c && b[6 * it + 2] < FACE - 1e-9 }
         }
 
-        // Per cell side, what the block beside it holds, as depths past NEAR: [free] how deep it is empty, [stripLo]..[stripHi]
-        // where one box covers the side's whole edge from outside, [cover] from where one box fills the whole block.
+        // Per cell side (4c + L,R,B,T), neighbour block as depths past NEAR: free = empty depth (path reaching side by then = in); stripLo..stripHi = one box covers side's whole edge from outside (= out); cover = from where one box fills block (= out).
         private val free = DoubleArray(36) { BACK }
         private val stripLo = DoubleArray(36) { Double.MAX_VALUE }
         private val stripHi = DoubleArray(36) { -1.0 }
@@ -134,8 +135,7 @@ object I4Geometry {
             return cell == c
         }
 
-        // Exact: through a clear face it lands; beside the face on one axis the block beside decides ([free], [stripLo], [cover]);
-        // anything else is decided by the boxes around the cell.
+        // Exact: lands if first box entered. Through clear face = yes; never over cell span within depth = no; beside face on one axis = neighbour block decides (free/strip/cover); else (corner, complex block) boxes around cell decide.
         fun hits(c: Int, px: Double, py: Double, sx: Double, sy: Double, kink: Double, bend: Double): Boolean {
             if (!clear[c]) return first(c, px, py, sx, sy, kink, bend)
             val x0 = 64.0 + 2 * (c % 3); val y0 = 126.0 + 2 * (c / 3)
@@ -145,7 +145,7 @@ object I4Geometry {
             val xb = px + sx * BACK
             if ((xf < x0 && xb < x0) || (xf > x0 + 1 && xb > x0 + 1)) return false
             val yb = yAt(py, sy, kink, bend, BACK)
-            // The path only ever bends down, so it is highest at an end or at the kink.
+            // Path only bends down -> max at an end or the kink.
             val yTop = if (kink > 0.5 && kink < BACK) maxOf(yf, yb, py + sy * kink) else maxOf(yf, yb)
             if (yTop < y0 || (yf > y0 + 1 && yb > y0 + 1)) return false
             if (inX) {
@@ -221,7 +221,7 @@ object I4Geometry {
 
     class Landing(val cell: Int, val depth: Double)
 
-    // Panes between cells reach back, so they start 7/16 behind the face. Used by tests and when the world isn't loaded.
+    // Hypixel board: magenta panes between cells (arms reach back -> start 7/16 behind face) + full frame. Tests/fallback when world not loaded.
     val DEFAULT: Board = run {
         val boxes = ArrayList<AABB>(); val cellOf = ArrayList<Int>()
         for (x in 63..69) for (y in 125..131) {
@@ -237,14 +237,14 @@ object I4Geometry {
         Board(boxes, cellOf.toIntArray())
     }
 
-    // [kink]: where the move through NEAR ends; [bend]: how much more steeply (dy/dz) the next move falls.
+    // Arrow at z=NEAR: point + slopes (dx/dz, dy/dz); kink = where that move ends (past NEAR); bend = extra dy/dz of next move (dx/dz same).
     class Crossing(val x: Double, val y: Double, val sx: Double, val sy: Double, val kink: Double, val bend: Double)
 
     class Flight(val crossing: Crossing, val ticks: Int) {
         fun ticksTo(depth: Double): Int = if (depth <= crossing.kink) ticks else ticks + 1
     }
 
-    // Flown as 1.8 does: move, then x0.99 and -0.05.
+    // 1.8: move, then v*0.99, vy-0.05; flown to NEAR.
     fun fly(from: Vec3, at: Vec3, v: Vec3): Flight? {
         var ax = from.x; var ay = from.y; var az = from.z
         var bx = at.x; var by = at.y; var bz = at.z
@@ -268,7 +268,7 @@ object I4Geometry {
 
     fun landing(board: Board, c: Crossing): Landing = board.trace(c.x, c.y, c.sx, c.sy, c.kink, c.bend)
 
-    // Hypixel uses 1.27 for sneaking too: 728 of 730 recorded sneaking volleys left from 1.27.
+    // Eye 1.62, sneak 1.27 (Hypixel too: 728/730 recorded sneaking volleys left from 1.27).
     class Shooter(val bow: String, val pos: Vec3, val crouch: Boolean, val stacks: Int) {
         val eye: Vec3 get() = Vec3(pos.x, pos.y + if (crouch) 1.27 else 1.62, pos.z)
     }
@@ -285,11 +285,11 @@ object I4Geometry {
         fun j(pitch: Double) = floor((pitch - pitch0) / step + 0.5).toInt()
     }
 
-    // Allocates nothing, not thread-safe: one per thread. The flight is linear in the noise, so each arrow's crossing,
-    // slopes and kink move exactly linearly with it; through the face the chance is a bivariate gaussian over a rectangle.
+    // One volley/shooter, zero alloc, not thread-safe (1/thread). eval: noise-free flight per arrow (crossing, kink, bend, cell, Jacobians: flight linear in noise -> exact).
+    // chance: entries = arrow within reach of a cell (incl. few sd off: main arrow in gap can land on neighbour). Through face = bivariate gaussian over rect; rest per draw via Board.hits.
     class Evaluator(val board: Board, val shooter: Shooter) {
         private val plan = ShotPlan.Arrows()
-        // A Terminator's side arrows come twice, identical.
+        // Distinct arrows of last eval, spawn order (Terminator side arrows come twice, identical).
         var n = 0; private set
         val x = DoubleArray(MAX); val y = DoubleArray(MAX); val sx = DoubleArray(MAX); val sy = DoubleArray(MAX)
         val kink = DoubleArray(MAX); val bend = DoubleArray(MAX)
@@ -382,8 +382,8 @@ object I4Geometry {
 
         private fun len(v: DoubleArray, o: Int) = sqrt(v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2])
 
-        // Position after m moves is at + sum of moves, so it moves with the noise as dAt + C_m dV (C_m = 1 + 0.99 + ...).
-        // The bend is taken as fixed: it moves by under 1e-4 with the noise.
+        // Pos after m moves = at + sum(moves) -> noise response dAt + C_m dV (C_m = 1+0.99+... m terms). Crossing moves as (e_x - sx e_z),(e_y - sy e_z) of that; slopes same for the move /z; kink = z of move end.
+        // Next move dx/dz same, dy/dz lower by g/z (bend, fixed: varies <1e-4 with noise).
         private fun fly(k: Int, a: Int): Boolean {
             val p = plan
             var ax = p.from[3 * k]; var ay = p.from[3 * k + 1]; var az = p.from[3 * k + 2]
@@ -431,8 +431,8 @@ object I4Geometry {
             return out
         }
 
-        // One cell: bounded in closed form, the draws decide only when the bounds straddle. Stops early once it can't reach
-        // [atLeast]. With [exact] false a bound already on one side of [atLeast] is returned.
+        // P(every cell of mask keeps an arrow). 1 cell: lo = best arrow's face chance, hi = sum over arrows of face + side bands; draws only if straddling. Multi-cell: draws.
+        // Early-stops below atLeast (returns something under it). exact=false: return a bound already decisive vs atLeast (stance scan needs side only).
         fun chance(mask: Int, atLeast: Double = 0.0, exact: Boolean = true): Double {
             if (!prepared) prepare()
             var need = 0
@@ -480,8 +480,7 @@ object I4Geometry {
         private fun band(l: Double, r: Double, b: Double, t: Double, rho: Double): Double =
             if (r <= l || t <= b || l > REACH || r < -REACH || b > REACH || t < -REACH) 0.0 else rect(l, r, b, t, rho)
 
-        // [staged]: each prefix of a Halton sequence is evenly spread, so it checks 128, 256, then 512 draws and stops
-        // once the share is 3 binomial sds clear of the line.
+        // staged: Halton prefixes are evenly spread -> check 128, 256, 512 draws; stop when share is 3 binomial sd clear of line, return that 3-sd bound.
         private fun draws(need: Int, atLeast: Double, staged: Boolean): Double {
             val d = DRAWS
             val total = d.size / 3
@@ -538,12 +537,12 @@ object I4Geometry {
         companion object {
             const val MAX = ShotPlan.Arrows.MAX
             private const val ME = 4 * MAX
-            // The draws reach about 3.3 sds.
+            // DRAWS reach ~3.3 sd -> edges at 4.5 sd are past every draw.
             private const val REACH = 4.5
         }
     }
 
-    // Tetrachoric series to rho^3: off by under 3e-4 for |rho| <= 0.3.
+    // P(l<X<r, b<Y<t), std normals corr rho; tetrachoric series to rho^3, err <3e-4 for |rho|<=0.3.
     fun rect(l: Double, r: Double, b: Double, t: Double, rho: Double): Double {
         val px = phiC(r) - phiC(l); val py = phiC(t) - phiC(b)
         if (rho == 0.0) return px * py
@@ -556,7 +555,7 @@ object I4Geometry {
 
     private fun pdf(x: Double): Double = if (abs(x) > 12) 0.0 else exp(-0.5 * x * x) * 0.3989422804014327
 
-    // erfc to 1.2e-7.
+    // Std normal CDF; erfc to 1.2e-7.
     fun phiC(x: Double): Double {
         if (x > 12) return 1.0
         if (x < -12) return 0.0
@@ -567,8 +566,7 @@ object I4Geometry {
         return if (x >= 0) 1 - r / 2 else r / 2
     }
 
-    // Halton points (bases 2, 3, 5) through the normal quantile, whitened to identity covariance: a few times closer to
-    // the true chance than as many random draws.
+    // DRAW_COUNT Halton points (bases 2,3,5) -> normal quantile -> whitened (mean 0, cov exactly I) -> scaled to NOISE. Few x closer to true chance than same count of random draws.
     val DRAWS: DoubleArray = run {
         val n = DRAW_COUNT
         val z = Array(n) { i -> doubleArrayOf(quantile(halton(i + 1, 2)), quantile(halton(i + 1, 3)), quantile(halton(i + 1, 5))) }
@@ -598,7 +596,7 @@ object I4Geometry {
         return r
     }
 
-    // Acklam's, to 1.2e-9.
+    // Std normal quantile, Acklam, to 1.2e-9.
     private fun quantile(p: Double): Double {
         val a = doubleArrayOf(-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00)
         val b = doubleArrayOf(-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01)
@@ -622,7 +620,7 @@ object I4Geometry {
         }
     }
 
-    // [runs]: per lattice row j from [jMin], pairs (first i, last i) from [rowStart][j - jMin] to [rowStart][j - jMin + 1].
+    // Spots >= minChance as runs: row j (from jMin) has pairs (first i, last i) in runs[rowStart[j-jMin] until rowStart[j-jMin+1]].
     class Aim(val mask: Int, val order: IntArray, val bestChance: Double, val spots: Int, val jMin: Int, val rowStart: IntArray, val runs: IntArray) {
         val cells: IntArray = cellsOf(mask)
         val size: Int get() = cells.size
@@ -671,7 +669,7 @@ object I4Geometry {
                cancelled: () -> Boolean = { false }): StanceGeometry {
         val t0 = System.nanoTime()
         val eye = shooter.eye
-        // The main arrow within reach of the side arrows (+-1.75) of x 64-69.
+        // Looks whose arrows can reach a cell: main arrow within side-arrow reach (+-1.75) of x64-69.
         val yawLo = lookAt(eye, Vec3(71.3, eye.y, FACE)).first; val yawHi = lookAt(eye, Vec3(61.7, eye.y, FACE)).first
         val pitchLo = lookAt(eye, Vec3(66.5, 133.5, FACE)).second; val pitchHi = lookAt(eye, Vec3(66.5, 124.5, FACE)).second
         val iLo = lattice.i(yawLo) - 1; val iHi = lattice.i(yawHi) + 1
@@ -712,7 +710,7 @@ object I4Geometry {
         for (a in 0 until 18) {
             val r = all[a]
             if (r.count == 0) continue
-            // The scan may have stopped at a bound, so recompute the surest chance in full; the surest spots sit mid-run.
+            // Scan may stop at a bound -> recompute best chance in full at best spot + mid-run on <=12 rows (best spots sit mid-run).
             ev.eval(lattice.yaw(r.bestI).toFloat(), lattice.pitch(r.bestJ).toFloat())
             r.best = maxOf(r.best, ev.chance(AIM_MASKS[a], 0.0))
             val rowsWith = r.perRow.indices.filter { r.perRow[it] != null }
@@ -739,7 +737,7 @@ object I4Geometry {
 
     private fun scanRow(ev: Evaluator, l: Lattice, j: Int, iLo: Int, iHi: Int, min: Double, out: RowOut) {
         val pitch = l.pitch(j).toFloat()
-        // The main arrow's height is smooth along the row, so 5 samples tell whether any cell row is in reach.
+        // Main arrow height smooth along row -> 5 samples decide if any cell row reachable.
         var yMin = Double.MAX_VALUE; var yMax = -Double.MAX_VALUE
         for (k in 0..4) {
             ev.eval(l.yaw(iLo + (iHi - iLo) * k / 4).toFloat(), pitch)

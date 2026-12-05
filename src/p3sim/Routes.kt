@@ -6,16 +6,20 @@ import java.io.DataInputStream
 import java.util.PriorityQueue
 import java.util.zip.GZIPInputStream
 
-// Graph of recorded P3 trails (ADR runs and p3wr legs, routes.bin built offline), pruned to the fastest paths between bot destinations
-// for every gate and door state.
+// Bot pathing graph from recorded P3 trails (ADR runs, all 5 players + p3wr legs; routes.bin built offline). Nodes = trail points merged on 0.2 grid;
+// edges = recorded tick moves (sprint, jump, lava bounce, Bonzo/Jerry boosts, Dungeonbreaker stonks) + short same-floor walk joins.
+// Pruned to fastest paths between bot destinations (stands, early-enter spots, core) for every gate/door state. find() -> frames w/ real timing; Party plays back.
 object Routes {
     fun gate(s: Int) = s
     fun door(s: Int) = s + 4
     const val CORE_DOOR = 4
+    // opening ids: section k gate = gate(k), door = door(k); node flags: bit0 grounded, bits1-3 opening, bit4 in wall
 
+    // blocks/tick getting on/off graph + along walk joins
     private const val JOIN_SPEED = 0.9
-    // Extra ticks per tick inside a wall (a stonk): only taken where there's no way round.
+    // extra t per tick inside wall (stonk): only taken when no way round
     private const val CLIP_COST = 2.0
+    // attach: nearest grounded nodes within ATTACH, else ATTACH_FAR (<=12). CELL = lookup cell size (blocks, x/z)
     private const val ATTACH = 2.0
     private const val ATTACH_FAR = 5.0
     private const val CELL = 4
@@ -73,8 +77,10 @@ object Routes {
     private fun key(cx: Int, cz: Int) = (cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)
     private fun cell(x: Double, z: Double) = key(Math.floorDiv(Math.floor(x).toInt(), CELL), Math.floorDiv(Math.floor(z).toInt(), CELL))
 
+    // load off the first bot's tick
     fun preload() { graph }
 
+    // frames: pos + t from start (ticks at player pace), recorded look (NaN = none, on/off graph), held item
     class Route(val x: DoubleArray, val y: DoubleArray, val z: DoubleArray, val t: DoubleArray, val yaw: FloatArray, val pitch: FloatArray, val held: Array<String?>) {
         val ticks get() = t[t.size - 1]
         val size get() = t.size
@@ -115,6 +121,7 @@ object Routes {
         return emptyList()
     }
 
+    // fastest path through openings not closed(id) (gate/door/CORE_DOOR); null if off-graph/unreachable
     fun find(from: Vec3, to: Vec3, closed: (Int) -> Boolean): Route? {
         val g = graph ?: return null
         val starts = near(g, from, closed)

@@ -1,13 +1,14 @@
 package com.engineerclient.culling
 
+// Read by Chunk Culling (Sodium + vanilla fallback), Entity Culling (incl. Aeterna GPU cells), Particle Culling (spawn+render).
 object CullState {
     // null: draw everything.
     @Volatile @JvmField var mask: CullMask? = null
 
-    // 0L: culling off, keep everything.
+    // 36-bit visible tile mask; 0L: culling off, keep everything.
     @Volatile @JvmField var visibleTiles: Long = 0L
 
-    // Set once Sodium's hooks run, so the vanilla fallback stays idle.
+    // Set once Sodium 0.9 hooks run -> vanilla fallback idle.
     @Volatile @JvmField var sodiumHook = false
     @Volatile @JvmField var vanillaDirty = false
 

@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import java.nio.file.Files
 import java.time.LocalDate
 
+// ADR Runs Logger setting: saves every finished run; /runslog <floor> shows stats
 object RunsLogger {
     data class Run(
         val date: String = "",
@@ -129,7 +130,7 @@ object RunsLogger {
 
     private fun com.mojang.brigadier.context.CommandContext<*>.floor() = StringArgumentType.getString(this, "floor").uppercase()
 
-    // The saved yyyy-mm-dd strings sort the same way as the dates.
+    // inclusive both ends; saved yyyy-mm-dd strings sort like dates
     private fun between(floor: String, start: String, end: String?) {
         val from = runCatching { LocalDate.parse(start) }.getOrNull()
         val to = if (end == null) LocalDate.now() else runCatching { LocalDate.parse(end) }.getOrNull()
@@ -138,6 +139,7 @@ object RunsLogger {
         summarize("$floor $a to $b", false, runs.filter { it.floor == floor && it.date >= a && it.date <= b })
     }
 
+    // all time from log; today from ADR recordings, read off game thread
     private fun show(floor: String, today: Boolean) {
         if (!today) return summarize(floor, false, runs.filter { it.floor == floor })
         Thread({

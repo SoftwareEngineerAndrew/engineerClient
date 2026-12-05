@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+// ADS world chunks not written on level close either (pairs w/ AdsEngineNoSaveMixin).
 @Mixin(ServerChunkCache.class)
 public class AdsEngineNoChunkFlushMixin {
     @Shadow @Final private ServerLevel level;

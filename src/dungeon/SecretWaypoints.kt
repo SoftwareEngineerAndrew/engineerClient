@@ -83,7 +83,7 @@ object SecretWaypoints {
     @Volatile private var retryAt = 0L
     private val roomsPack: RoomPack? get() = KnownWorld.roomPack ?: ownPack
 
-    // A room's spots stay until its rotation, clay, tiles, core or the pack change.
+    // cache key: rotation, clay, tiles, core, pack
     private class RoomSpots(val room: DungeonRoom, val rotation: Any?, val clay: Boolean, val tiles: Int, val core: Int?, val pack: RoomPack, val spots: List<Spot>)
 
     private const val CULL = 64.0
@@ -106,7 +106,7 @@ object SecretWaypoints {
 
         on<TickEvent.End> {
             if (!active()) return@on
-            // A new room is shown at once; otherwise every 10 ticks, as rooms are found and turned.
+            // new room: immediate; else refresh every 10t as rooms get found/rotated
             val room = DungeonUtils.currentRoom
             if (++ticks % 10 != 0 && room === lastRoom) return@on
             lastRoom = room
@@ -125,7 +125,7 @@ object SecretWaypoints {
         on<SecretPickupEvent.Bat> { take(Kind.BAT, packet.x, packet.z, 10.0) }
 
         on<MessageEvent.Chat> {
-            // A locked chest still holds its secret.
+            // locked chest still holds its secret
             if (message == "That chest is locked!" && System.currentTimeMillis() - lastChestAt < 1000) lastChest?.let { collected -= it }
         }
 
@@ -161,7 +161,7 @@ object SecretWaypoints {
                     }
                     if (!text.value) continue
                     if (st == Style.CELL) {
-                        // Past 20 blocks the label grows with distance so it keeps its size on screen.
+                        // >20 blocks: scale w/ distance, constant screen size
                         val at = Vec3(s.pos.x + 0.5, s.pos.y + 1.0, s.pos.z + 0.5)
                         drawText(s.kind.tag, at, 2f * maxOf(1.0, at.distanceTo(cam) / 20.0).toFloat(), depth)
                     } else drawText(s.kind.label, Vec3(box.center.x, box.maxY + 0.3, box.center.z), 1f, depth)
@@ -175,7 +175,7 @@ object SecretWaypoints {
 
     private fun active() = DungeonUtils.inClear
 
-    // The Color overload counts 0.999 alpha as opaque and the rgba one doesn't, so only those keep making a Color.
+    // Color overload treats alpha 0.999 as opaque, rgba overload doesn't -> only those build a Color.
     private fun RenderExtractEvent.fillBox(box: AABB, c: Color, factor: Float, depth: Boolean) {
         if (c.alphaFloat * factor >= 0.999f) drawFilledBox(box, c.multiplyAlpha(factor), depth)
         else drawFilledBox(box, c.multiplyAlphaRgba(factor), depth)
@@ -215,7 +215,7 @@ object SecretWaypoints {
 
     fun chestSites(room: DungeonRoom): List<ChestSite>? = located(room)?.chests
 
-    // A puzzle's extras (its reward chest) are no secrets.
+    // puzzle extras (x ids = reward chest) aren't secrets
     class Located(val rot: Rot, private val placement: Placement, secrets: DesignSecrets, puzzle: Boolean) {
         val sites = if (puzzle) secrets.sites.filter { !it.id.startsWith('x') } else secrets.sites
         val levers = secrets.levers
@@ -227,7 +227,7 @@ object SecretWaypoints {
         fun world(p: Pos): BlockPos = placement.toWorld(p.x, p.y, p.z).let { BlockPos(it.x, it.y, it.z) }
     }
 
-    // Null until the clay is seen where the rotation puts it.
+    // null until design+rotation certain (clay seen where rotation puts it)
     fun located(room: DungeonRoom): Located? {
         val pack = roomsPack ?: return null.also { load() }
         val name = room.data?.name ?: return null
@@ -264,7 +264,7 @@ object SecretWaypoints {
         }
     }
 
-    // Item and bat spots are where they spawn, not where they are taken, so the nearest one in reach goes.
+    // item/bat spots = spawn pos, not pickup pos -> take nearest in reach
     private fun take(kind: Kind, x: Double, z: Double, reach: Double) {
         spots.filter { it.kind == kind && it.pos !in collected && abs(it.pos.x + 0.5 - x) + abs(it.pos.z + 0.5 - z) < reach }
             .minByOrNull { abs(it.pos.x + 0.5 - x) + abs(it.pos.z + 0.5 - z) }?.let { collected += it.pos }
@@ -282,7 +282,7 @@ object SecretWaypoints {
     private fun spotsOf(room: DungeonRoom, pack: RoomPack): List<Spot> {
         val name = room.data?.name ?: return emptyList()
         val rot = Rot.fromWord(room.rotation?.name) ?: return emptyList()
-        // A 1x1 room seen only on the map has a placeholder rotation until its clay is found.
+        // map-only 1x1: placeholder rotation until clay found
         if (room.shape == RoomShape.OneByOne && room.clayPos == null && name != "Fairy") return emptyList()
         val tiles = room.tiles.map { Tile(it.x, it.z) }
         if (tiles.isEmpty() || tiles.any { it.x !in 0..5 || it.z !in 0..5 }) return emptyList()
@@ -295,7 +295,7 @@ object SecretWaypoints {
         val out = ArrayList<Spot>()
         val puzzle = room.data?.type == RoomType.PUZZLE
         for (s in d.sites) {
-            // x sites are extras: in a puzzle they are the reward chest, and an x item on a chest is not a secret
+            // x sites = extras: puzzle reward chest; x item on a chest isn't a secret
             if (s.id.startsWith('x') && (puzzle || (s.type == SecretType.ITEM && onChest(s.pos, d.sites)))) continue
             val kind = when (s.type) {
                 SecretType.CHEST, SecretType.LOCKED_CHEST -> Kind.CHEST

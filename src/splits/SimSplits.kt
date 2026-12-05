@@ -3,8 +3,9 @@ package com.engineerclient.splits
 import com.adm.utils.skyblock.SplitsGroup
 import com.adm.utils.skyblock.SplitsManager
 
-// The sim starts partway, so the lines before it never come. Splits before the start are filled backwards with Pace targets:
-// the real times can't be known, and blank rows would make the next "took" line and split lengths wrong.
+// Sim starts partway (P1/P2/P3/section/core/P4) -> Mort/Watcher lines never come. Run started directly; starting split timed; earlier splits
+// filled backwards w/ Pace targets (Engineer F7 boxes, blank -> ADM PB, neither -> dark green time): real times unknowable, blanks break next
+// "took" line + split lengths. ADM split = moment (clock + tick) its line came; length = next - own. PBs never saved in sim (PersonalBestSimMixin).
 object SimSplits {
     private val groupField = runCatching { SplitsManager::class.java.getDeclaredField("currentSplits").apply { isAccessible = true } }.getOrNull()
     private val ticksField = runCatching { SplitsManager::class.java.getDeclaredField("tickCounter").apply { isAccessible = true } }.getOrNull()
@@ -41,13 +42,13 @@ object SimSplits {
     private var needStart = false
     private var startTries = 0
 
-    // Nothing is said in chat: Hypixel's P3 has no such line.
+    // = ADM's "Starting in 1 second." trigger, but silent: Hypixel P3 has no such line.
     private fun startCoreRun(): Boolean {
         runCatching { startRunMethod?.invoke(SplitsManager) }
         return group()?.splits?.isNotEmpty() == true
     }
 
-    // Set at once so no later ADM line is timed against a split with no time (its "took" lines would print ~1.79e9 s).
+    // Client thread. Starting split stamped now - headMs (S2-S4 / lead-in: no own line). Set at once so later ADM lines never time against an empty split ("took" ~1.79e9 s).
     fun start(coreName: String, headMs: Long = 0) {
         pending = coreName
         this.headMs = headMs
@@ -56,6 +57,7 @@ object SimSplits {
         tick()
     }
 
+    // Stop: clear ADM run like world load (no rows/clock); drop pending start.
     fun stop() {
         pending = null
         needStart = false
@@ -66,7 +68,7 @@ object SimSplits {
         val name = pending ?: return
         if (needStart) {
             if (!startCoreRun()) {
-                // Left the sim, or ADM never takes the run: a later real run mustn't be started by it.
+                // Left sim or ADM never takes run: don't let it start a later real run.
                 if (++startTries > 40 || !com.engineerclient.p3sim.P3Sim.inSim) { pending = null; needStart = false }
                 return
             }

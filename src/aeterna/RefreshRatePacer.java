@@ -5,7 +5,7 @@ import com.mojang.blaze3d.platform.VideoMode;
 import com.mojang.blaze3d.platform.Window;
 import org.jspecify.annotations.Nullable;
 
-// Staggers per-entity animation updates so high FPS skips redundant rebuilds without frame spikes.
+// Detects monitor refresh rate; staggers per-entity animation/billboard updates -> no redundant rebuilds at high FPS, no sync spikes.
 public final class RefreshRatePacer {
    private static final float DEFAULT_HZ = 60.0F;
    private static final float MIN_HZ = 30.0F;
@@ -56,7 +56,7 @@ public final class RefreshRatePacer {
          return nowNs;
       }
       if (lastUpdateNs == 0L) {
-         // Per-entity phase offset so entities spawned together don't all rebuild on the same frame.
+         // Deterministic per-entity phase: entities spawned together don't all rebuild same frame.
          long bucket = (entityId * 0x9E3779B9L) & 0xFFL;
          long offset = (bucket * intervalNs) >>> 8;
          return nowNs - offset;

@@ -36,6 +36,9 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 
+// Sub-split HUD per section (splits themselves = Odin's Splits, Engineer Splits look). Detail: Compact `Name: 1.52s | 0.21s`,
+// Detailed `Move > 8.12s (8.00s)`, Debug = +extra moments. SplitTracker=splits, SubSplitTracker=boss steps,
+// BloodRunDetail=rush, BossDetail=rest; this feeds chat, both clocks, world observations.
 object DungeonSplits : Module(
     name = "All Sub Splits",
     category = Category.custom("Devgineer Client", 860, 10),
@@ -94,14 +97,14 @@ object DungeonSplits : Module(
     }
     private val scorecardDone = EngineerHudCache.linesHash { scorecardRows() }
 
-    // SubSplitGrades: ticks, or ms for the real-time ones.
+    // Per floor; SubSplitGrades units: ticks, ms for real-time steps.
     private var bestsF7 by StringSetting("Sub Split Bests F7", "", 2048, desc = "", placeholder = "").hide()
     private var bestsM7 by StringSetting("Sub Split Bests M7", "", 2048, desc = "", placeholder = "").hide()
 
     private val cardDebug by BooleanSetting("Scorecard Debug", false, desc = "Says in chat each moment the scorecard picks up, and what it read it from (portal, leaps, Goldor's first hit, Storm breaking free).")
     private val card = Scorecard().also { c -> c.onEvent = { what -> if (cardDebug) DevgineerClient.msg("§8[scorecard] §7$what") } }
 
-    // Made up front: a HUD has to exist before the run that fills it.
+    // ClickGUI order: HUD toggle, then detail (+Total for blood rush). Made up front: HUD must exist before the run.
     private val levels = HashMap<Section, SelectorSetting<BloodRunDetail.Level>>()
     private val huds = HashMap<Section, HUDSetting>()
     private lateinit var totalRow: BooleanSetting
@@ -145,11 +148,11 @@ object DungeonSplits : Module(
 
     private fun level(s: Section) = levels[s]?.value ?: BloodRunDetail.Level.COMPACT
 
-    // What the world shows, watched only while it can matter.
+    // World watchers, only while relevant.
     private val barriers = mutableListOf<Pair<Int, Int>>()
     private val cleared = mutableListOf<Pair<Int, Int>>()
     private val keysSeen = HashSet<Int>()
-    // So an unchanged name is not flattened again.
+    // Stand name at last key check; skip re-flattening unchanged.
     private val standNames = HashMap<Int, net.minecraft.network.chat.Component>()
     private val bossTags = HashMap<String, Int>()
     private val crystalsSeen = HashSet<Int>()
@@ -170,10 +173,10 @@ object DungeonSplits : Module(
     init {
         on<LevelEvent.Load> { resetRun() }
 
-        // The server's own clock, which falls behind when it lags.
+        // Odin server tick: lags behind real time.
         on<TickEvent.Server> { subs.onServerTick() }
 
-        // Off the network: chat cleaners drop exactly the terminal and gate lines the splits are timed from.
+        // Raw off network: chat cleaners drop the terminal/gate lines splits use.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val text = content.string.replace(CONTROL_CODES, "")
@@ -194,10 +197,9 @@ object DungeonSplits : Module(
             }
         }
 
-        // A door falling: its 36 blocks turn to barrier as it starts, and those barriers to air
-        // when it is down. Nothing else in the rush does either 36 at a time.
+        // Door: 36 blocks -> barrier on start, -> air when down; nothing else in rush changes 36 at once.
         on<BlockUpdateEvent> {
-            // The portal out of the blood room opening, a few seconds after the Watcher lets you go.
+            // Blood room exit portal opens a few s after Watcher releases.
             if (open(SplitTracker.PORTAL) && updated.block == Blocks.NETHER_PORTAL) {
                 card.onPortal(now())
                 if (!portalSeen) {
@@ -209,17 +211,16 @@ object DungeonSplits : Module(
                 if (updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
                 else if (old.block == Blocks.BARRIER && updated.isAir) cleared += pos.x to pos.z
             }
-            // A terminal section's door: its ~228 barriers turn to air in the tick the section ends
-            // (its last completion and its gate both in). Seen whatever chat cleaners hide.
+            // Section door: ~228 barriers -> air on the tick section ends (last completion + gate). Immune to chat cleaners.
             if (open(SplitTracker.TERMS) && old.block == Blocks.BARRIER && updated.isAir) {
                 val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
                 if (section >= 0) sectionDoor[section]++
             }
-            // Maxor's beacon turning to bedrock is his kill.
+            // Maxor beacon -> bedrock = kill.
             if (open(SplitTracker.MAXOR) && pos.x == 73 && pos.y == 221 && pos.z == 73 && updated.block == Blocks.BEDROCK) {
                 subs.onMaxorKilled(now())
             }
-            // Simon Says: a button on the device's face, or its start button, pressed.
+            // Simon Says face or start button pressed.
             if (open(SplitTracker.TERMS) && pos.x == 110 && updated.block == Blocks.STONE_BUTTON &&
                 old.block == Blocks.STONE_BUTTON && updated.getValue(BlockStateProperties.POWERED)
             ) {
@@ -244,7 +245,7 @@ object DungeonSplits : Module(
                 sectionDoor[i] = 0
             }
 
-            // Storm and Necron where the server last put them (not where they are drawn, 3 ticks behind).
+            // Storm/Necron at server pos (drawn pos lags 3t).
             if (open(SplitTracker.STORM)) bossWither(level, "Storm")?.positionCodec?.base?.let {
                 subs.onStormPosition(now(), it.x, it.y, it.z)
             }
@@ -256,7 +257,7 @@ object DungeonSplits : Module(
                 }
             }
 
-            // The key is an armor stand named "Wither Key"; it appears where the last mob died.
+            // Key = armor stand "Wither Key", spawns where last mob died.
             if (blood.active) for (e in level.entitiesForRendering()) {
                 if (e !is ArmorStand || e.id in keysSeen) continue
                 val c = e.customName ?: continue
@@ -267,7 +268,7 @@ object DungeonSplits : Module(
                 }
             }
 
-            // Goldor's leap ends when the last teammate is inside the core.
+            // Goldor leap ends when last teammate is in core.
             val inCore = if (subs.watchingCore || open(SplitTracker.GOLDOR)) everyoneInCore(level) else false
             if (inCore == true) {
                 if (subs.watchingCore || card.waitingForCore) boss.extra(SplitTracker.GOLDOR, now(), "§5everyone in", "every teammate seen inside the core")
@@ -277,18 +278,17 @@ object DungeonSplits : Module(
                 coreUnseenNoted = true
                 boss.extra(SplitTracker.GOLDOR, now(), "§8can't see everyone", "out of render distance: " + unseenTeammates(level).joinToString() + " - waiting on Goldor moving instead")
             }
-            // Backup when the box can't tell (someone out of render distance): Goldor moves once everyone is in.
+            // Backup when box can't tell (someone out of render): Goldor moves once all in.
             if (open(SplitTracker.GOLDOR) && card.waitingForCore) watchGoldor(level, trusted = inCore == null) else goldorAt = null
             if (open(SplitTracker.NECRON) && card.necronWatch) watchNecron(level) else necronAt = null
 
-            // Maxor: his wither starting to move ends Move; after a laser or enrage line, Debug
-            // notes when he was seen freezing or moving again.
+            // Maxor wither moving ends Move; after laser/enrage line Debug notes freeze/resume.
             if (open(SplitTracker.MAXOR)) watchMaxor(level) else maxorAt = null
 
-            // The Watcher moving off his starting spot, once his first spawns are out.
+            // Watcher leaves start spot after first spawns.
             if (open(SplitTracker.BLOOD) && card.waitingForWatcher) watchWatcher(level)
 
-            // Storm pinned by a crush: the DPS window is over when he moves off it.
+            // Storm crushed: DPS window ends when he moves.
             if (open(SplitTracker.STORM) && card.stormPinned) watchStorm(level) else pinnedStorm = null
         }
 
@@ -296,15 +296,15 @@ object DungeonSplits : Module(
             val e = entity
             when {
                 e is EndCrystal && open(SplitTracker.MAXOR) && crystalsSeen.add(e.id) -> {
-                    // Fresh crystals sit on the upper platforms (y 238), placed ones on the lower (y 224).
+                    // Fresh crystals y238 (upper), placed y224 (lower).
                     val placed = e.y < 231
                     boss.onCrystal(now(), placed, if (placed) nearestTeammate(e.x, e.y, e.z) else null)
-                    // Back on top 41 ticks after a laser hit: a hit an ability kept quiet.
+                    // Back on top 41t after laser hit: catches hits whose stun line was suppressed.
                     if (!placed) subs.onTopCrystal(now())
                 }
-                // Necron's death: the burst of TNT he dies in.
+                // Necron death = TNT burst.
                 e is PrimedTnt && open(SplitTracker.NECRON) -> onNecronTnt(now())
-                // The Watcher's mobs are player entities that are not on the team.
+                // Watcher mobs = player entities not on team.
                 e is Player && open(SplitTracker.BLOOD) && e.name.string !in teamNames() -> {
                     val name = e.name.string.trim()
                     val at = now()
@@ -315,11 +315,11 @@ object DungeonSplits : Module(
             }
         }
         on<EntityEvent.Remove> {
-            // Necron's wither going, close by: the backup for his death when the TNT wasn't seen.
+            // Necron wither removed nearby: backup death signal if TNT missed.
             if (entity is WitherBoss && open(SplitTracker.NECRON) && entity.id == necronId && distanceTo(entity) <= 48) {
                 necronDead(now().minus(NECRON_GONE), "his wither going, $NECRON_GONE ticks after his death - its TNT burst wasn't seen")
             }
-            // A Witherborn wither (full Storm armor) going is not Maxor's death.
+            // Witherborn wither (full Storm armor) removal != Maxor death.
             if (Witherborn.isBoss(entity) && open(SplitTracker.MAXOR)) {
                 card.onMaxorGone(now())
                 val d = distanceTo(entity)
@@ -332,7 +332,7 @@ object DungeonSplits : Module(
             boss.onMobGone(at, name, at.realMs - spawned.realMs, distanceTo(entity))
         }
 
-        // A wither hurt: Goldor's hits and Necron's first. Hits carry no attacker, so uncredited.
+        // Wither hurt: Goldor hits, Necron first hit. No attacker in packet -> uncredited.
         onReceive<ClientboundDamageEventPacket> {
             val id = entityId()
             DevgineerClient.mc.execute {
@@ -344,7 +344,7 @@ object DungeonSplits : Module(
             }
         }
 
-        // Goldor's boss bar: the first time it drops after the core opens is his first hit.
+        // Goldor boss bar first drop after core opens = first hit.
         onReceive<ClientboundBossEventPacket> {
             dispatch(object : ClientboundBossEventPacket.Handler {
                 override fun add(id: java.util.UUID, name: net.minecraft.network.chat.Component, progress: Float, color: net.minecraft.world.BossEvent.BossBarColor,
@@ -364,21 +364,21 @@ object DungeonSplits : Module(
             })
         }
 
-        // A wither's hurt sound while Goldor is up: the other way his first hit can show.
+        // Wither hurt sound during Goldor: alt first-hit signal.
         onReceive<ClientboundSoundPacket> {
             val id = sound.value().location().path
             if (id != "entity.wither.hurt") return@onReceive
             val sx = x; val sy = y; val sz = z
             DevgineerClient.mc.execute {
-                // A Witherborn wither (full Storm armor) hurt, not Goldor.
+                // Witherborn (full Storm armor), not Goldor.
                 if (open(SplitTracker.GOLDOR) && !Witherborn.soundFromMinion(sx, sy, sz)) goldorHit(now(), "a wither hurt sound")
             }
         }
     }
 
-    // null when someone is out of render distance and everyone you can see is in: the box can't decide.
+    // All living teammates in core box: true/false (visible one outside)/null (someone out of render, all visible in).
     private fun everyoneInCore(level: net.minecraft.client.multiplayer.ClientLevel): Boolean? {
-        // The dead count as in: a ghost can be anywhere (DeadPlayers has them before the tab list does).
+        // Dead count as in: ghost anywhere (DeadPlayers knows before tab).
         val alive = DungeonUtils.dungeonTeammates.filter { !com.engineerclient.DeadPlayers.isDead(it) }
         if (alive.isEmpty()) return false
         var unseen = false
@@ -394,8 +394,8 @@ object DungeonSplits : Module(
 
     private val necronTnt = ArrayDeque<Stamp>()
 
-    // Necron dies in a burst of 3+ TNT within 2 server ticks (sometimes 9 + 1 across two); since the Oct 2026 update he
-    // no longer says his death line. The single TNT earlier (~236, ~309 ticks in) never come 3 at a time.
+    // Necron death = 3+ TNT within 2 server ticks (sometimes 9+1 split). Since Oct 2026 boss update no "All this, for nothing...".
+    // F7: EXTRA STATS 38-50t later. Earlier single TNTs (~236, ~309t in) never 3 at once.
     private fun onNecronTnt(at: Stamp) {
         necronTnt.addLast(at)
         while (necronTnt.first().tick < at.tick - (DEATH_BURST_TICKS - 1)) necronTnt.removeFirst()
@@ -405,8 +405,7 @@ object DungeonSplits : Module(
         necronDead(first, "the burst of TNT he dies in")
     }
 
-    // F7 has no end animation, so his split runs to the run's end; on M7 the Wither King is next.
-    // His wither going ~20 ticks later calls this again.
+    // F7: no end animation -> his split runs to run end. M7: his steps end here (Wither King next). Once/run; wither removal ~20t later recalls.
     private fun necronDead(at: Stamp, how: String) {
         if (necronDiedAt != null) return
         necronDiedAt = at
@@ -420,7 +419,7 @@ object DungeonSplits : Module(
 
     private val DEATH_BURST_TNT = 3
     private val DEATH_BURST_TICKS = 2
-    // His wither is removed 20-21 server ticks after the burst.
+    // Wither removed 20-21 server ticks after burst -> backup for missed burst.
     private val NECRON_GONE = 20
 
     private var pinnedStorm: Pair<Int, net.minecraft.world.phys.Vec3>? = null
@@ -435,7 +434,7 @@ object DungeonSplits : Module(
         val e = level.getEntity(pinned.first) ?: return
         val dx = e.x - pinned.second.x; val dz = e.z - pinned.second.z
         val dy = e.y - pinned.second.y
-        // He does not move at all while he is being DPSed; any movement is the window over.
+        // Static while DPSed; any move = window over. Crush pos -> moves 1.5 blocks = end.
         if (dx * dx + dy * dy + dz * dz > 0.1 * 0.1) {
             card.onStormMoved(now()); pinnedStorm = null
             boss.extra(SplitTracker.STORM, now(), "§bmoved off the crush", "his wither seen moving " + BossDetail.blocks(distanceTo(e)) + " away")
@@ -460,8 +459,8 @@ object DungeonSplits : Module(
     private var goldorAt: Pair<Int, net.minecraft.world.phys.Vec3>? = null
     private var goldorMoved = false
 
-    // Backup to the player box: once the core opens Goldor holds still until the last player is in, then moves within
-    // 0-5 ticks. A jump of blocks at once is him coming into view, not moving.
+    // Backup to player box, only when trusted (box can't tell). After core opens Goldor static until last player in, then
+    // moves within 0-5t. First move only. Multi-block jump = entering view, not moving -> restart watch.
     private fun watchGoldor(level: net.minecraft.client.multiplayer.ClientLevel, trusted: Boolean) {
         if (goldorMoved) return
         val at = goldorAt
@@ -481,7 +480,7 @@ object DungeonSplits : Module(
 
     private var necronAt: Pair<Int, net.minecraft.world.phys.Vec3>? = null
 
-    // He leaves mid when the fight starts (81-84 ticks in since the boss update); the first DPS ends when he is back.
+    // Leaves mid at fight start (81-84t in since boss update); first DPS ends when back on mid.
     private fun watchNecron(level: net.minecraft.client.multiplayer.ClientLevel) {
         val at = necronAt
         if (at == null) { bossWither(level, "Necron")?.let { necronAt = it.id to it.position() }; return }
@@ -527,7 +526,7 @@ object DungeonSplits : Module(
     private const val LINE_HEIGHT = 10
 
     private val SECTION_DOORS = listOf(92..108 to 120..125, 15..20 to 124..140, 0..16 to 47..52)
-    /** A door is ~228 barriers going at once; nothing else in P3 clears this many there. */
+    // Door = ~228 barriers at once; nothing else in P3 clears this many.
     private const val SECTION_DOOR_BLOCKS = 100
     private val sectionDoor = IntArray(3)
     private val NECRON_MID = net.minecraft.world.phys.Vec3(54.0, 66.0, 76.0)
@@ -540,8 +539,8 @@ object DungeonSplits : Module(
     private var maxorCheck: Pair<Int, Boolean>? = null
     private var maxorCheckLine = 0
 
-    // Maxor moves 46 ticks after "DON'T DISAPPOINT ME" (ends Move); a laser line freezes him 4 ticks later and enrage
-    // moves him 1-3 ticks later. The chat lines are the moments; these only confirm them in Debug.
+    // Maxor moves 46t after "DON'T DISAPPOINT ME" (ends Move); laser line -> freeze +4t; enrage -> moves +1-3t.
+    // Chat lines are the timestamps; these only confirm in Debug.
     private fun watchMaxor(level: net.minecraft.client.multiplayer.ClientLevel) {
         val prev = maxorAt
         val e = (prev?.let { level.getEntity(it.first) } ?: bossWither(level, "Maxor")) ?: run { maxorAt = null; return }
@@ -562,8 +561,8 @@ object DungeonSplits : Module(
     private var watcherAt: Pair<Int, net.minecraft.world.phys.Vec3>? = null
     private var watcherNotSeenNoted = false
 
-    // The first tick he moves at least 45 server ticks after "Let's see how you can handle this." (skips his settling).
-    // It lands ~55-150 ticks after the line depending on the camp, so without him in view it stays blank.
+    // Devonian timing: first move >=45 server ticks after "Let's see how you can handle this." (skips settling).
+    // ~55-150t after line by camp -> no fallback count; blank if not in view. He = zombie with a skin from Odin's Blood Camp list.
     private fun watchWatcher(level: net.minecraft.client.multiplayer.ClientLevel) {
         val handle = card.watcherHandle ?: return
         val prev = watcherAt
@@ -622,8 +621,7 @@ object DungeonSplits : Module(
         val split = tracker.split(s.window) ?: return emptyList()
         val since = { at: Stamp -> Row("", at, at.realMs - split.start.realMs, (at.tick - split.start.tick).toLong()) }
 
-        // The boss's own steps each run until the next; the Watcher's and Portal's are moments,
-        // timed from the start of the split.
+        // Boss steps run until next; Watcher/Portal entries are moments timed from split start.
         val steps = gradedSteps(s.window, split, now) +
             detail.lines(s.window).filter { it.step }.map { e -> since(e.at).let { Row(e.label, e.at, it.ms, it.ticks, note = e.note) } }
 
@@ -648,7 +646,7 @@ object DungeonSplits : Module(
         return out
     }
 
-    // Bands from typical F7 times, gold for a best, gray for a step that never varies.
+    // Graded per own clock (SubSplitGrades): bands from typical F7, gold=best, gray=invariant. Debug: what ended each step.
     private fun gradedSteps(window: String, split: Split, now: Stamp): List<Row> {
         val boss = subs.forSplit(window)
         val ends = subs.endSources(window)
@@ -662,14 +660,14 @@ object DungeonSplits : Module(
             val id = ids.getOrElse(i) { "" }
             val end = ends.getOrElse(i) { "?" }
             val value = SubSplitGrades.value(id, ms, ticks, (stop.tick - split.start.tick).toLong())
-            // A step ended by a moment further on (the ones between unseen) is not a real time.
+            // Ended by a later moment (intermediates unseen) -> not a real time.
             val finished = st.stop != null && !end.contains("never seen")
             val grade = SubSplitGrades.colour(id, value, finished, validBest(id, bests[id], floor), floor, st.label.take(2).replace('&', '§'))
             Row(st.label, st.start, ms, ticks, note = "ended by $end", grade = grade, real = SubSplitGrades.clock(id) == SubSplitGrades.Clock.REAL)
         }
     }
 
-    // On the tick, not in the HUD: a best counts whether or not its HUD is drawn.
+    // On tick, not HUD: bests count even when HUD hidden.
     private fun recordStepBests() {
         val floor = DungeonUtils.floor?.name ?: return
         if (!keepsTimes) return
@@ -692,10 +690,10 @@ object DungeonSplits : Module(
         if (changed) saveBests(floor, bests)
     }
 
-    // Not the P3 Sim or any singleplayer world (ADS sets the floor to F7): their earlier phases are targets, not times.
+    // Not P3 Sim / singleplayer (ADS sets floor F7): earlier phases are targets, not times.
     private val keepsTimes get() = !DevgineerClient.mc.hasSingleplayerServer() && !com.engineerclient.p3sim.P3Sim.inSim
 
-    // Null for the rows the scorecard draws itself (blood rush, portal).
+    // Total graded like Odin's split (best read-only here), then subs to 2dp. Null for rows scorecard draws itself (blood rush, portal).
     private fun scorecardCells(split: Split, now: Stamp): List<String>? {
         val id = SCORECARD_SPLITS[split.label] ?: return null
         val floor = DungeonUtils.floor?.name
@@ -723,7 +721,7 @@ object DungeonSplits : Module(
         return "$name §b> ${r.grade}${SplitFormat.seconds(main)} §8(§7${SplitFormat.seconds(other)}§8)"
     }
 
-    // Targets: each split's box, else the PB, else its dark green; null off F7 (no dark green times).
+    // SplitPace vs targets: split's box > PB > dark green. F7 after run start only (no dark-green times elsewhere).
     fun pace(now: Stamp = now()): SplitPace.Clocks? {
         if (DungeonUtils.floor?.name != "F7") return null
         val splits = tracker.splits()
@@ -734,7 +732,8 @@ object DungeonSplits : Module(
 
     private val bestsChecked = HashSet<String>()
 
-    // Only a split that ran from its own line to the next split's is a time. M7 Necron's ends at the Wither King's first line.
+    // Bests per floor (F7/M7) for every split incl. portal = Pace targets. Only split from own line to next split's line counts.
+    // M7 Necron ends at Wither King's first line (Dragons start); none if unseen.
     private fun recordSplitBests() {
         val floor = DungeonUtils.floor?.name?.takeIf { it == "F7" || it == "M7" } ?: return
         if (!keepsTimes) return
@@ -742,11 +741,11 @@ object DungeonSplits : Module(
         splits.forEachIndexed { i, split ->
             val stop = split.stop ?: return@forEachIndexed
             val next = splits.getOrNull(i + 1)
-            // M7: Necron's split without the Dragons after it ran on to the run's end.
+            // M7 Necron without Dragons ran to run end.
             if (floor == "M7" && split.label == SplitTracker.NECRON && next?.label != SplitTracker.DRAGONS) return@forEachIndexed
             if (!bestsChecked.add(split.label)) return@forEachIndexed
             val order = SplitPace.ALL.indexOf(split.label)
-            // The last split: Necron on F7, the Dragons on M7.
+            // Last split: F7 Necron, M7 Dragons.
             val whole = if (next != null) SplitPace.ALL.indexOf(next.label) == order + 1
                 else split.label == SplitTracker.DRAGONS || (floor == "F7" && split.label == SplitTracker.NECRON)
             val id = SplitPace.SPLIT_IDS[split.label] ?: return@forEachIndexed
@@ -757,7 +756,7 @@ object DungeonSplits : Module(
 
     fun lag(now: Stamp = now()): Long? = tracker.splits().takeIf { it.isNotEmpty() }?.let { SplitPace.lag(it, now) }
 
-    // Shared with Engineer Client's when it is installed.
+    // Shared with Engineer Client's bests when installed.
     fun bestOf(floor: String, id: String): Long? = validBest(id, bests(floor)[id], floor)
 
     fun recordBest(floor: String, id: String, value: Long, finished: Boolean) {
@@ -766,7 +765,7 @@ object DungeonSplits : Module(
         if (value < (validBest(id, bests[id], floor) ?: Long.MAX_VALUE)) { bests[id] = value; saveBests(floor, bests) }
     }
 
-    // A best under its step's floor (saved before the floor was raised) is dropped.
+    // Best below step's floor (saved before floor raised) -> ignored.
     private fun validBest(id: String, best: Long?, floor: String?): Long? = best?.takeIf { SubSplitGrades.canBeBest(id, it, floor) }
 
     private fun ecBests(floor: String?): StringSetting? =
@@ -788,7 +787,7 @@ object DungeonSplits : Module(
 
     private var unsaved = false
 
-    // At the run's end and on a world load, never in a frame.
+    // Run end + world load only, never per frame.
     private fun saveTimes() {
         if (!unsaved) return
         unsaved = false
@@ -796,7 +795,7 @@ object DungeonSplits : Module(
     }
 
     private fun debugFooter(s: Section, split: Split, now: Stamp): List<String> {
-        // M7's Necron runs to the Dragons, F7's to the run's end.
+        // M7 Necron -> Dragons; F7 -> run end.
         val next = if (s.window == SplitTracker.NECRON && tracker.split(SplitTracker.DRAGONS) != null) SplitTracker.DRAGONS else NEXT_SPLIT[s.window]
         val out = mutableListOf("§8· split: from ${SPLIT_STARTS[s.window]} to " +
             (if (split.stop == null) "now (running)" else SPLIT_STARTS[next] ?: "the next split"))
@@ -829,7 +828,7 @@ object DungeonSplits : Module(
 
     private fun draw(gfx: GuiGraphicsExtractor, lines: List<String>): Pair<Int, Int> {
         if (lines.isEmpty()) return 0 to 0
-        // Times right-aligned so they line up; the cells carry their own spacing and the door its bar.
+        // Compact blood rush: door | key, name, total; times right-aligned, cells carry spacing, door carries bar.
         if (lines.any { '\t' in it }) return table(gfx, lines, right = setOf(0, 1, 3), barsFrom = Int.MAX_VALUE)
         lines.forEachIndexed { i, line -> gfx.text(line, 0, i * LINE_HEIGHT, Colors.WHITE, shadow = true) }
         return lines.maxOf { mc.font.width(it) } to lines.size * LINE_HEIGHT
@@ -839,7 +838,7 @@ object DungeonSplits : Module(
         if (lines.isEmpty()) 0 to 0
         else table(gfx, lines.map { if ('\t' in it) it else it + "\t" }, rightFirst = true, barsFrom = 1, bar = "§7|", firstBarAlways = true)
 
-    // Space padding can't align columns: a digit and a space are different widths.
+    // Tab-separated rows -> table at measured x; space padding can't align (digit != space width).
     private fun table(gfx: GuiGraphicsExtractor, lines: List<String>, rightFirst: Boolean = false, barsFrom: Int = 2, bar: String = "§8|", firstBarAlways: Boolean = false, right: Set<Int> = emptySet()): Pair<Int, Int> {
         val rows = lines.map { it.split('\t') }
         val cols = rows.maxOf { it.size }

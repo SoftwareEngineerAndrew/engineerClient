@@ -12,8 +12,9 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
+// devices 1-3 from Storm death: time until a click sent now lands once devices work
 object DevStartCountdown {
-    /** Storm's death line to the first credit; Goldor's line comes at 62. */
+    // Storm death line -> first credit 60t; Goldor line at 62t
     private const val START_TICKS = 60
     private const val SON_TICKS = 42
     private const val STORM_DEAD = "[BOSS] Storm: I should have known that I stood no chance."
@@ -32,7 +33,7 @@ object DevStartCountdown {
         on<MessageEvent.Chat> {
             when (message) {
                 STORM_DEAD -> start(START_TICKS)
-                // Fixed 42 ticks after the death line: puts the count back on the server's ticks.
+                // SON fixed 42t after death line -> resyncs to server ticks
                 SON -> start(START_TICKS - SON_TICKS)
                 F7Boss.GOLDOR_START -> active = false
             }
@@ -41,7 +42,7 @@ object DevStartCountdown {
 
         on<RenderExtractEvent> {
             if (!active) return@on
-            // A click lands half a ping after it's sent and these ticks came half a ping late. Lowest ping, so a click on GO is never early.
+            // click lands ping/2 after send, ticks arrive ping/2 late; lowest ping -> click on GO never early
             val ticks = ticksLeft - ServerUtils.lowestPingTicks
             val text = if (ticks <= 0) "§a§lGO!" else "§b${String.format(Locale.ROOT, "%.2f", ticks / 20.0)}s"
             for (p in spots) drawText(text, p, 1.2f, false)

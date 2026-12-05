@@ -9,7 +9,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Timer
 import kotlin.concurrent.timerTask
 
-// One file per game session under logs/engineerclient, for bug reports.
+// One file per game session under logs/engineerclient, for bug reports. Line: "HH:mm:ss.SSS\tTAG\ttext";
+// tags: SESSION (version, player), MARK (/adm log mark), CHAT-HIDE (Chat Hider, if Visibility logs), TPMAZE.
 object EcLog {
 
     private const val KEEP = 15
@@ -47,7 +48,7 @@ object EcLog {
     fun log(tag: String, message: String) {
         synchronized(this) {
             out?.println(LocalTime.now().format(stamp) + "\t" + tag + "\t" + message.replace('\n', ' '))
-            // flushed at most once a second, except marks
+            // Flush <=1/s, except marks.
             val now = System.currentTimeMillis()
             if (now - flushedAt > 1000 || tag == "MARK") { out?.flush(); flushedAt = now; dirty = false } else dirty = true
         }

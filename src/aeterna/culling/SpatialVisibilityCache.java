@@ -39,6 +39,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+// 16^3 cell visibility/culling cache + per-frame overlay queue (live nametags, cached shadows of retained entities / invisible hologram stands).
 public final class SpatialVisibilityCache {
    public static final int DECISION_FALLBACK = -1;
    public static final int DECISION_SKIP_VANILLA = 0;
@@ -180,7 +181,7 @@ public final class SpatialVisibilityCache {
 
    public static void beginExtract(ClientLevel level, Camera camera, Frustum frustum) {
       Minecraft mc = Minecraft.getInstance();
-      // First: clearing the caches resets what the rest of this sets for the frame.
+      // Must be first: clearing caches resets what the rest sets this frame.
       com.engineerclient.culling.EntityVisibilityBridge.beginFrame(level, mc.player, mc.getCameraEntity(), level.getGameTime(), mc.gui.screen() != null);
       frameDisableGlowing = com.engineerclient.culling.EntityVisibilityBridge.isDisableGlowing();
       frameHideEntityFire = com.engineerclient.culling.EntityVisibilityBridge.isHideEntityFire();
@@ -291,6 +292,7 @@ public final class SpatialVisibilityCache {
       }
    }
 
+   // Runs right before LevelExtractor.isEntityVisible. SKIP_VANILLA: cell-culled or owned by GPU/Hologram residency this frame; FALLBACK: run vanilla.
    public static int tryFastVisibility(Entity entity, Frustum frustum, double cx, double cy, double cz) {
       if (!Aeterna.enabled || StateVerifier.active || !(entity instanceof CacheHolder holder)) {
          return DECISION_FALLBACK;
@@ -546,7 +548,7 @@ public final class SpatialVisibilityCache {
       );
    }
 
-   // Occluded entities recheck next tick or after 0.5 blocks so corner-peeking mobs don't show 100-150 ms late.
+   // Visible: odd/even tick stagger. Occluded: recheck next tick or after 0.5 block move, else corner-peeking mobs show 100-150ms late.
    public static boolean isBodyLosStillValid(
       long lastTick,
       long currentTick,
@@ -597,7 +599,7 @@ public final class SpatialVisibilityCache {
             && Math.abs(ez - lastEz) < movingDisp;
       }
       if (age <= 7L) {
-         // Stationary / barely-moved entity & camera: reuse for up to 8 ticks.
+         // Entity+camera ~static: reuse up to 8t.
          return Math.abs(ex - lastEx) < 0.25
             && Math.abs(ey - lastEy) < 0.25
             && Math.abs(ez - lastEz) < 0.25
@@ -754,7 +756,7 @@ public final class SpatialVisibilityCache {
                   HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick, now);
                }
             }
-            // Keeps other mods' shouldRender hooks (hidden nametags, armor stands, damage numbers) on HOLOGRAM_ONLY stands.
+            // Keep other mods' EntityRenderer.shouldRender hooks (hide 0HP tags, dying stands, mob dialogue, damage numbers) on HOLOGRAM_ONLY stands.
             if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick)) {
                @SuppressWarnings("unchecked")
                boolean allow = ((EntityRenderer<Entity, ?>)renderer).shouldRender(entity, frustum, cx, cy, cz, partialTick);
@@ -859,7 +861,7 @@ public final class SpatialVisibilityCache {
       if (mc.getEntityRenderDispatcher().crosshairPickEntity == entity || mc.getCameraEntity() == entity) {
          return false;
       }
-      // Equipment, flags and names are invalidated by their packet mixins; only fast flags are rechecked per frame.
+      // Equipment invalidated in ClientPacketListenerMixin.handleSetEquipment, flags/customName in SynchedEntityDataMixin; only fast flags per frame.
       if (!HologramFastPath.isEligibleFlags(stand, true)) {
          return false;
       }
@@ -1053,6 +1055,7 @@ public final class SpatialVisibilityCache {
       return spectatorOutlines && entity.getType() == EntityTypes.PLAYER;
    }
 
+   // Called inside LevelRenderer.submitEntities.
    public static void submitRetainedDynamicParts(PoseStack poseStack, CameraRenderState camera, SubmitNodeCollector collector) {
       if (!Aeterna.enabled || VISIBLE_DYNAMIC_PARTS.isEmpty()) {
          return;

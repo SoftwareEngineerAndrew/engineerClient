@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// The screen only displays progress: ClientPacketListener.tick tracks and reports the level load either way.
+// Clean Loading Screen: close "Loading terrain" on open. screen only displays; ClientPacketListener.tick tracks/reports load regardless
 @Mixin(ClientPacketListener.class)
 public abstract class SkipLoadingScreenMixin {
     @Inject(method = "startWaitingForNewLevel", at = @At("TAIL"))

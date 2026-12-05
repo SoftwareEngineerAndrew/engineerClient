@@ -13,10 +13,10 @@ import net.minecraft.network.chat.Component
 import java.nio.ByteBuffer
 import kotlin.random.Random
 
-// While you're muted it goes over the party link instead.
+// Mod's own party-chat lines. Muted -> sent over party link: [TermDoneWarning.KIND][LINE][id][text].
 object PartyChat {
     const val LINE = 4
-    // A TURN packet's room, less the header and id.
+    // TURN packet capacity minus header + id.
     private const val MAX_BYTES = 240
     private const val MAX_CHARS = 100
     private const val FLOOD = 8
@@ -25,7 +25,7 @@ object PartyChat {
     private val PARTY = Regex("^Party > (?:\\[[^]]*] )?(\\w{1,16})(?: [ቾ⚒])?: ")
     private val CODES = Regex("§.?")
 
-    // Hypixel doesn't say a mute is over, so chat is retried after [RETRY_MS] or once a line of yours gets through.
+    // Hypixel never announces unmute -> retry chat after RETRY_MS or when own line gets through.
     internal class Mute {
         private val sent = ArrayDeque<Pair<String, Long>>()
         private var until = 0L
@@ -108,7 +108,7 @@ object PartyChat {
         return line.takeIf { it.isNotEmpty() && it[0] != '!' }
     }
 
-    // As Hypixel's own party chat comes, so whatever reads that reads this.
+    // Formatted like Hypixel party chat so its readers parse it.
     private fun show(name: String, line: String) =
         mc.schedule {
             showing = true

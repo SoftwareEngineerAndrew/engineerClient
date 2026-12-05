@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Hypixel asks for text through signs and only reads the first line, so Enter may as well mean done.
-// onClose() is what the Done button runs, and vanilla's removed() sends the lines.
+// RandomStuff "Enter Confirms Sign" (signEnterFinishes): Hypixel text input (Bazaar/AH search, rename, amount) = sign, only line 1 read -> Enter = Done.
+// onClose() is exactly Done's path (onClose -> onDone -> setScreen(null)); vanilla removed() sends lines. Nothing sent here.
 @Mixin(AbstractSignEditScreen.class)
 public class SignEnterMixin {
 

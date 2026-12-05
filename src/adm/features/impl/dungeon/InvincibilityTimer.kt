@@ -110,7 +110,7 @@ object InvincibilityTimer : Module(
 
     private val spirit = Saver("Spirit", 60, 30, "9bbe721d7ad8ab965f08cbec0b834f779b5197f79da4aea3d13d253ece9dec2", "SPIRIT_MASK", "STARRED_SPIRIT_MASK")
     private val bonzo = Saver("Bonzo", 60, 180, "12716ecbf5b8da00b05f316ec6af61e8bd02805b21eb8e440151468dc656549c", "BONZO_MASK", "STARRED_BONZO_MASK")
-    // The pet's lore says 4 s, but a proc only covers the player for 3 s, like the masks.
+    // Pet lore says 4 s but proc covers only 3 s, like masks.
     private val phoenix = Saver("Phoenix", 60, 60, "66b1b59bc890c9c97527787dde20600c8b86f6b9912d51a6bfcdb0e4c2aa3c97")
     private val items = arrayOf(spirit, bonzo, phoenix)
 
@@ -142,7 +142,7 @@ object InvincibilityTimer : Module(
     private fun savedBy(message: String): Saver? = when {
         message == SPIRIT_LINE -> spirit
         message == PHOENIX_LINE -> phoenix
-        // "Your Bonzo's Mask", or with a one character star before it: "Your ⚚ Bonzo's Mask".
+        // "Your Bonzo's Mask" or w/ 1-char star: "Your ⚚ Bonzo's Mask".
         message.startsWith("Your ") && message.endsWith(BONZO_TAIL) &&
             (message.length == 5 + BONZO_TAIL.length || (message.length == 7 + BONZO_TAIL.length && message[6] == ' ' && message[5] != '\n' && message[5] != '\r')) -> bonzo
         else -> null

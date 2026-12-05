@@ -7,8 +7,8 @@ import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-// LWJGL only records allocations with -Dorg.lwjgl.util.DebugAllocator=true (add .internal=true for
-// its own C libraries). It costs frame time, so it's for a diagnostic session only.
+// /adm memreport: live LWJGL MemoryUtil (jemalloc) allocs by call site -> logs/engineerclient/memreport-*.txt. Needs
+// -Dorg.lwjgl.util.DebugAllocator=true (+ .internal=true for LWJGL's C libs); stack per alloc, costs frame time: diagnostics only
 object MemReport {
 
     private const val FRAMES = 14

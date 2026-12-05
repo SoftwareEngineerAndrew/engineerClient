@@ -4,14 +4,15 @@ enum class Mark { WHITE, GREEN, RED, OTHER }
 
 data class Clear(val room: String, val solo: Boolean)
 
-// Helping = over [helpTicks] in the room while uncleared, or being in it at its checkmark. A red X credits nobody and
-// drops the time so far, since ADM never says when a reset puzzle is back to normal.
+// Helper = > helpTicks in room (summed over visits) while uncleared, or present at checkmark. Credit at first WHITE/GREEN, once, to all helpers; solo = one helper.
+// RED credits nobody + drops time so far: ADM never signals a reset puzzle is normal again (stays red until white/green).
 class ClearCredit(private val helpTicks: Int = 40) {
     private val ticks = HashMap<String, HashMap<String, Int>>()
     private val credited = HashSet<String>()
     private val order = ArrayList<Pair<String, Set<String>>>()
     private var present: Map<String, String?> = emptyMap()
 
+    // Per client tick: name -> room key (absent/null = none or dead).
     fun tick(presence: Map<String, String?>) {
         present = presence
         for ((player, room) in presence) {
@@ -21,6 +22,7 @@ class ClearCredit(private val helpTicks: Int = 40) {
         }
     }
 
+    // Only for room types that count as clears.
     fun onCheckmark(roomKey: String, roomName: String, mark: Mark) {
         if (roomKey in credited) return
         when (mark) {

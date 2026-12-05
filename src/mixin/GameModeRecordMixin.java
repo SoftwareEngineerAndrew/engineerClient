@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+// ADR replay: every sent container slot click (any source: vanilla screen, ADM terminal window, hotbar/drop keys) + every right-clicked block.
+// record only, never changes/cancels
 @Mixin(MultiPlayerGameMode.class)
 public class GameModeRecordMixin {
 

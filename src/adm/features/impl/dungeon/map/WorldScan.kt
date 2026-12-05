@@ -88,7 +88,7 @@ object WorldScan {
             pending.clear()
         }
 
-        // A dungeon's room chunks arrive together on joining; one refresh covers them all.
+        // room chunks arrive together on join; one refresh covers all
         on<TickEvent.End> {
             if (!refreshDue) return@on
             refreshDue = false
@@ -140,7 +140,7 @@ object WorldScan {
     }
 
     fun getRoomCore(chunk: LevelChunk, position: IVec2): Pair<Int, Int> {
-        // the String.hashCode of the column written out (block names, '0' for skipped air), without building the string
+        // = String.hashCode of column text (block names, '0' per skipped air), no string built
         var hash = 0
         var top = 0
         var started = false

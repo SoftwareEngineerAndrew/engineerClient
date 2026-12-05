@@ -5,20 +5,21 @@ import com.engineerclient.dungeon.F7Boss.STORM_DEAD
 import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import java.util.Locale
 
-// Real time where lag matters (clear, terminals), server ticks where only the fight does (bosses).
-// An unknown cell stays empty so the columns after it stay in line.
+// whole run as table: row = split total then sub splits (each = time since previous; first since split start). Clock: real
+// where lag matters (clear, terms), server ticks for boss fights. s to 1dp, no "s". Row = tab-separated cells for HUD; unknown
+// cell empty to keep columns aligned. Draws blood rush + portal rows; boss rows = module's graded steps (moments here only cue it).
 class Scorecard {
 
-    // The Watcher moves at least 45 server ticks after his line (roughly 55-150, depending on the camp).
+    // Watcher moves >=45 server ticks after "Let's see how you can handle this." (~55-150, camp-dependent)
     var watcherHandle: Stamp? = null
         private set
     private var watcherMoved: Stamp? = null
 
-    // Appears 3-6 s after the Watcher lets you go.
+    // blood-room nether portal: 3-6 s after Watcher releases
     private var portalOpen: Stamp? = null
 
-    // Since the Oct 2026 boss update Maxor's wither goes 54 ticks after the kill, only 1-18 before
-    // Storm speaks, so it is usually seen only after him.
+    // crystals: "Energy Crystals are now active!" x2/round. Since Oct 2026 boss update Maxor's wither removed 54t after kill,
+    // 1-18t before Storm speaks (62 after kill) -> usually seen after Storm's line
     private val crystals = mutableListOf<Stamp>()
     private val maxorStuns = mutableListOf<Stamp>()
     private var maxorGone: Stamp? = null
@@ -28,12 +29,12 @@ class Scorecard {
     private val freed = mutableListOf<Stamp>()
     private var stormDead: Stamp? = null
 
-    // The "Necron, forgive me." 50-54 ticks after "...." is the end of Goldor's death animation.
+    // Goldor dead = "...."; "Necron, forgive me." 50-54t later (post-update) = end of death anim
     private var allIn: Stamp? = null
     private var goldorHit: Stamp? = null
     private var goldorDead: Stamp? = null
 
-    // Necron leaves mid 81-84 ticks in since the boss update.
+    // Necron off mid after opening anim (81-84t in, post-update); necronMid = first back after first DPS knocks him off
     private var necronFree: Stamp? = null
     private var necronMid: Stamp? = null
 
@@ -60,7 +61,7 @@ class Scorecard {
         }
     }
 
-    // At least 45 server ticks after the dialog ends.
+    // >=45 server ticks after dialog ends
     fun onWatcherMoved(at: Stamp, how: String) { if (watcherHandle != null && watcherMoved == null) { watcherMoved = at; note("watcher moved ($how)") } }
 
     val waitingForWatcher: Boolean get() = watcherHandle != null && watcherMoved == null
@@ -73,7 +74,7 @@ class Scorecard {
 
     fun onEveryoneInCore(at: Stamp, how: String) { if (allIn == null) { allIn = at; note("everyone in core ($how)") } }
 
-    // The last one before Storm is Maxor dying.
+    // any wither removed during Maxor; last before Storm = Maxor dying
     fun onMaxorGone(at: Stamp) { maxorGone = at; note("a wither went (Maxor dead?)") }
 
     fun onNecronOffMid(at: Stamp) { if (necronFree == null) { necronFree = at; note("Necron left mid") } }
@@ -99,6 +100,7 @@ class Scorecard {
         onEvent(what)
     }
 
+    // bloodRooms: each finished blood-rush room total (ticks); rushOver: blood door open. graded: boss split cells or null
     fun rows(splits: List<Split>, now: Stamp, bloodRooms: List<Long>, rushOver: Boolean,
              graded: (Split) -> List<String>? = { null }): List<String> {
         val out = mutableListOf<String>()
@@ -116,7 +118,7 @@ class Scorecard {
                     cells += colour(s.label) + real(s.start, end)
                     val open = portalOpen?.takeIf { it.realMs >= s.start.realMs }
                     cells += "§5" + real(s.start, open)
-                    // Everyone is warped in on the same tick.
+                    // portal open -> boss: everyone warped same tick
                     if (s.stop != null) cells += "§6" + real(open, s.stop)
                 }
                 else -> continue
@@ -126,7 +128,7 @@ class Scorecard {
         return out
     }
 
-    // An empty cell is a colour code alone.
+    // empty cell = colour code only; trailing empties dropped
     private fun trimEmpty(cells: List<String>): String {
         val kept = cells.toMutableList()
         while (kept.size > 1 && kept.last().length <= 2) kept.removeAt(kept.lastIndex)
@@ -143,7 +145,7 @@ class Scorecard {
         const val WATCHER_HANDLE = "[BOSS] The Watcher: Let's see how you can handle this."
         val CRYSTAL_ACTIVE = Regex("""^\d+/\d+ Energy Crystals are now active!$""")
         val MAXOR_STUNNED = setOf("[BOSS] Maxor: THAT BEAM! IT HURTS! IT HURTS!!", "[BOSS] Maxor: YOU TRICKED ME!")
-        // Said only sometimes; his moving covers the rest. "Slowing me down..." is a random taunt, not this.
+        // Storm freed w/o dying; only sometimes said, his moving covers rest. "Slowing me down..." = random taunt, not this
         val STORM_FREE = setOf("⚠ Storm is enraged! ⚠")
         const val GOLDOR_DEAD = "[BOSS] Goldor: ...."
     }

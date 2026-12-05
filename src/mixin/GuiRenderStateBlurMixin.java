@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// A mid-frame reset leaves the state with no blur marker (see GuiBlurMixin), so marking right after one never trips
-// "Can only blur once per frame".
+// "Blur In GUI": marks stratum 0 of every GUI state started while frame GUI built (window + mid-frame reset reason: GuiBlurMixin). Reset clears marker -> re-marking never trips "Can only blur once per frame"
 @Mixin(GuiRenderState.class)
 public class GuiRenderStateBlurMixin {
     @Inject(method = "reset", at = @At("TAIL"))

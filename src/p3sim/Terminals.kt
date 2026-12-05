@@ -17,13 +17,14 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import kotlin.random.Random
 
-// Measured from recorded runs, so ADM's solver and custom GUI take these for the real thing. Items come
-// one slot update each in the window's tick (ADM only solves on those), a full refill ~5 ticks later.
-// At most 5 clicks count in any 10 ticks; the rest get no answer at all.
+// F7 terminals as Hypixel serves them (recorded runs): same titles, sizes, items, names, counts -> ADM solver/GUI accept them.
+// items: 1 slot update each in window's tick (no refill; ADM only solves on those), full refill ~5t later. click: pling at once, slot
+// update next tick. <=5 counted clicks per 10t, rest get no answer. left/right/middle all count (ADM sends middle). wrong Melody lock
+// stalls 20t. each open = fresh puzzle. finishing click: close window, chat line, close window 0, one tick.
 object Terminals {
     enum class Type(val rows: Int) { ORDER(4), PANES(5), RUBIX(5), STARTS(5), SELECT(6), MELODY(6) }
 
-    // The six are equally likely on Hypixel (measured on first opens).
+    // 6 equally likely on Hypixel (first opens); Terminal Luck makes Melody rarer, bad luck commoner
     fun randomType(): Type = lucky(10, { t: Type -> if (t == Type.MELODY) 1 else 0 }) { Type.entries.filter { it != Type.MELODY || !P3Sim.noMelodies }.random() }
 
     fun <T> weighted(w: List<Pair<T, Int>>): T {
@@ -32,9 +33,10 @@ object Terminals {
         return w.last().first
     }
 
-    // 2.3 rounds to 3 three times in ten, so the luck steps along smoothly.
+    // stochastic round: 2.3 -> 3 30% -> smooth luck steps
     private fun chance(x: Double): Int = x.toInt() + if (Random.nextDouble() < x - x.toInt()) 1 else 0
 
+    // Terminal Luck: draws 1 (luck 0) .. most (|luck| >= 60%); luck>0 picks min cost, <0 max
     fun <T> lucky(most: Int, cost: (T) -> Int, draw: () -> T): T {
         val luck = P3Sim.termLuck
         if (luck == 0.0) return draw()
@@ -43,7 +45,7 @@ object Terminals {
         return if (luck > 0) draws.minBy(cost) else draws.maxBy(cost)
     }
 
-    // Squared, so it carries on from [lucky] without a jump.
+    // past Hypixel's deals: from |luck| 40% clicks eases to 1 (+100%) / worst (-100%); squared -> continuous with [lucky]
     fun beyond(clicks: Int, worst: Int): Int {
         val luck = P3Sim.termLuck
         val f = ((Math.abs(luck) - 0.4) / 0.6).coerceIn(0.0, 1.0).let { it * it }
@@ -59,13 +61,14 @@ object Terminals {
         return s
     }
 
+    // Hypixel filler: nameless black pane, tooltip hidden
     val FILLER: ItemStack get() = named(Items.STAINED_GLASS_PANE.black(), "").also {
         it.set(DataComponents.TOOLTIP_DISPLAY, net.minecraft.world.item.component.TooltipDisplay(true, java.util.LinkedHashSet()))
     }
 
     private fun item(id: String): Item = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(id))
 
-    // Every open deals a fresh puzzle of the same type, as on Hypixel.
+    // fresh puzzle each open, same type (unsolved close loses progress); lever click sound v0.5 p1 on open
     fun open(player: ServerPlayer, station: Station, type: Type? = null) {
         val keep = station.term?.type?.takeIf { Fight.forcedTerminal == null }
         val term = Term.create(type ?: keep ?: station.nextType()).also { station.term = it }
@@ -94,16 +97,16 @@ object Terminals {
         }
     }
 
-    // The boss update cut the 2 x 7 down to 2 x 5.
+    // 10 red panes count/name 1..10 in 2x5 (boss update cut 2x7)
     class Order : Term(Type.ORDER) {
         override val title = "Click in order!"
         private val slots = (11..15) + (20..24)
         private var next = 1
         init {
-            // Luck keeps swaps that shorten the walk 1 to 10, bad luck ones that lengthen it.
+            // luck keeps swaps shortening 1->10 walk (100%: each next adjacent); bad luck lengthening (-100%: each across window)
             val order = slots.shuffled().toMutableList()
             val luck = P3Sim.termLuck
-            // 1500^|luck| - 1 tries (none at 0, ~38 at 50%) spreads the change evenly across the range.
+            // 1500^|luck| - 1 tries (0 at 0, ~38 at 50%): even spread across range
             val steps = chance(Math.pow(1500.0, Math.abs(luck)) - 1)
             var cost = walk(order)
             repeat(steps) {
@@ -129,7 +132,7 @@ object Terminals {
         override val title = "Correct all the panes!"
         private val slots = (11..15) + (20..24) + (29..33)
         init {
-            // 0-9 start On, median 3 (measured).
+            // 0-9 start On, median 3 (measured)
             val on = lucky(10, { n: Int -> -n }) { weighted(listOf(0 to 8, 1 to 24, 2 to 36, 3 to 44, 4 to 40, 5 to 16, 6 to 5, 7 to 4, 8 to 3, 9 to 1)) }
                 .let { 15 - beyond(15 - it, 15) }
             val lit = slots.shuffled().take(on).toSet()
@@ -146,16 +149,16 @@ object Terminals {
 
     class Rubix : Term(Type.RUBIX) {
         override val title = "Change all to same color!"
-        // ADM locks its target colour on slot 32's update, so it goes last.
+        // ADM locks target colour on slot 32's update -> sent last. left/middle step R-O-Y-G-B forward, right back
         private val slots = listOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
         private val cycle = listOf(Items.STAINED_GLASS_PANE.red() to "Red", Items.STAINED_GLASS_PANE.orange() to "Orange", Items.STAINED_GLASS_PANE.yellow() to "Yellow", Items.STAINED_GLASS_PANE.green() to "Green", Items.STAINED_GLASS_PANE.blue() to "Blue")
         private val colour = IntArray(45)
         init {
-            // Matches Hypixel's measured fewest-clicks spread (mean ~7.2, easier than 9 free draws' 8.1).
+            // matches Hypixel fewest-clicks spread (mean ~7.2 vs 8.1 for free draws): redraw until needs drawn count; max any board needs 10
             val want = beyond(lucky(10, { n: Int -> n }) { weighted(listOf(4 to 3, 5 to 4, 6 to 4, 7 to 6, 8 to 7, 9 to 7, 10 to 2)) }, 10)
             if (want >= 4) do { slots.forEach { colour[it] = Random.nextInt(5) } } while (solved() || minClicks() != want)
             else do {
-                // Hypixel deals 1-3 here.
+                // luckier than Hypixel (1-3): one colour, few panes 1-2 steps off
                 val t = Random.nextInt(5)
                 slots.forEach { colour[it] = t }
                 var left = want
@@ -184,19 +187,19 @@ object Terminals {
         private val letter: Char
         override val title: String
         init {
-            // On Hypixel each letter shows up about as often as the pool has names with it.
+            // letter = random pool item's initial: Hypixel letter freq ~ pool names per letter
             letter = STARTS_POOL.random().second[0]
             title = "What starts with: '$letter'?"
             val right = STARTS_POOL.filter { it.second[0] == letter }
             val wrong = STARTS_POOL.filter { it.second[0] != letter }
-            // As measured; each slot's item is uniform.
+            // matching-item count per window as measured; each slot uniform
             val n = lucky(10, { n: Int -> n }) { weighted(listOf(2 to 1, 3 to 5, 4 to 14, 5 to 21, 6 to 32, 7 to 43, 8 to 27, 9 to 20, 10 to 16, 11 to 3, 12 to 4)) }
                 .let { beyond(it, 16) }
             val picks = (List(n) { right.random() } + List(slots.size - n) { wrong.random() }).shuffled()
             slots.forEachIndexed { i, s -> val (id, name) = picks[i]; items[s] = named(item(id), name, color = net.minecraft.ChatFormatting.GREEN) }
         }
         private fun want(s: ItemStack) = s.hoverName.string.startsWith(letter)
-        // Some items glint on their own (Enchanted Book, Bottle o' Enchanting, Nether Star).
+        // self-glinting items: Enchanted Book, Bottle o' Enchanting, Nether Star
         private val picked = HashSet<Int>()
         override fun click(slot: Int, button: Int, input: ContainerInput): Boolean {
             val s = items[slot]
@@ -208,7 +211,7 @@ object Terminals {
         override fun solved() = slots.all { !want(items[it]) || it in picked }
     }
 
-    // Every measured window splits 6-6-6-5-5, the target taking a 6 at the expected 3 in 5 odds.
+    // 28 items, 5 colours: every measured window 6-6-6-5-5, target a 6 at 3/5. luck: target likelier a 5; past Hypixel: fewer target
     class Select : Term(Type.SELECT) {
         private val slots = (10..16) + (19..25) + (28..34) + (37..43)
         private val target = COLOURS.random()
@@ -225,7 +228,7 @@ object Terminals {
         }
         private val wanted = target.items.map { item(it.first) }.toSet()
         private fun want(s: ItemStack) = s.item in wanted
-        // Some items glint on their own (Enchanted Book, Bottle o' Enchanting, Nether Star).
+        // self-glinting items: Enchanted Book, Bottle o' Enchanting, Nether Star
         private val picked = HashSet<Int>()
         override fun click(slot: Int, button: Int, input: ContainerInput): Boolean {
             val s = items[slot]
@@ -237,13 +240,16 @@ object Terminals {
         override fun solved() = slots.all { !want(items[it]) || it in picked }
     }
 
-    // Since the update there are [LANES] rows and the window keeps its 6 (the bottom one filler). On Hypixel a
-    // lone wrong click is followed by a +30 step, and a row change after a click ahead doesn't move the lime.
+    // lime bounces along active row 1 col/10t; lock while in magenta col; row advances at next step, last lock finishes at once.
+    // post-update [LANES] rows (4th gone, magenta track under 3rd), window still 6 rows (bottom filler); each row's magenta col differs.
+    // wrong lock (off target / other row's button, e.g. ahead) freezes lime 2 steps: Hypixel lone wrong click -> +30 step; row change
+    // after click-ahead doesn't move lime, next step +20
     class Melody : Term(Type.MELODY) {
         override val title = "Click the button on time!"
         private var row = 0
         private var lime = 1
         private var dir = 1
+        // Always First Click Melody: row 1 magenta where green starts; luck: where green arrives soonest
         private var target = if (P3Sim.firstClickMelody) 1 else lucky(8, { c: Int -> stepsTo(c) }) { Random.nextInt(1, 6) }
         private var locked = false
         private var lastStep = -1
@@ -287,7 +293,7 @@ object Terminals {
             val lock = slot % 9 == 7 && slot / 9 in 1..LANES
             if (!lock) return false
             if (slot != (row + 1) * 9 + 7 || locked || lime != target) {
-                // Hypixel shows nothing for it, but the lime sits out its next two steps.
+                // Hypixel shows nothing, but lime skips next 2 steps
                 if (!(locked && slot == (row + 1) * 9 + 7)) frozen = 2
                 return false
             }
@@ -304,7 +310,7 @@ object Terminals {
         }
 
         companion object {
-            // 4 before the update.
+            // 4 pre-update
             const val LANES = 3
         }
     }
@@ -313,9 +319,9 @@ object Terminals {
         ChestMenu(menuType(term.type.rows), id, inv, SimpleContainer(term.size), term.type.rows) {
         private val player = inv.player as ServerPlayer
         private val opened = Fight.serverTick
-        // Its slot updates go out the tick after.
+        // tick click answered; slot updates go next tick
         private var answeredAt = -1
-        // System.nanoTime, for the 5-per-500-ms limit.
+        // nanoTime of counted clicks, 5/500ms limit
         private val counted = ArrayDeque<Long>()
         private var sync: net.minecraft.world.inventory.ContainerSynchronizer? = null
         private var refilled = false
@@ -325,12 +331,12 @@ object Terminals {
             for (i in 0 until term.size) container.setItem(i, term.items[i].copy())
         }
 
-        // Hypixel opens a window with one slot update per slot, never a full content packet; that follows ~5 ticks later.
+        // Hypixel open: 1 slot update per slot (stateId from 1, player inv included), never full content; that ~5t later
         override fun setSynchronizer(s: net.minecraft.world.inventory.ContainerSynchronizer) {
             sync = s
             super.setSynchronizer(object : net.minecraft.world.inventory.ContainerSynchronizer by s {
                 override fun sendInitialData(menu: net.minecraft.world.inventory.AbstractContainerMenu, items: List<ItemStack>, carried: ItemStack, data: IntArray) {
-                    // The client's copy of empty inventory slots is empty already.
+                    // empty inv slots skipped: client copy already empty
                     items.forEachIndexed { i, it -> if (i < term.size || !it.isEmpty) s.sendSlotChange(menu, i, it) }
                 }
             })
@@ -355,13 +361,13 @@ object Terminals {
         }
 
         override fun clicked(slot: Int, button: Int, input: ContainerInput, p: Player) {
-            // Hypixel answers a refused click with nothing. A vanilla client's guess is still put back by
-            // broadcastChanges; ADM's clicks guess nothing, so they get nothing back, as on Hypixel.
+            // refused click: Hypixel sends nothing. vanilla client guess still reverted (handleContainerClick takes guess as remote
+            // state, broadcastChanges sends real); ADM clicks guess nothing -> get nothing, as Hypixel
             if (term.done || slot !in 0 until term.size) return
             Fight.afterPing("terminal click") {
                 if (player.containerMenu !== this || term.done) return@afterPing
                 val now = Fight.serverTick
-                // Real time, as Hypixel counts: after a server freeze it takes the first 5 queued in one tick.
+                // >5 in last 500ms: dropped silently. real time like Hypixel (post-freeze takes first 5 queued in one tick); =10t at 20TPS
                 if (P3Sim.clickLimit) {
                     val at = System.nanoTime()
                     while (counted.isNotEmpty() && counted.first() <= at - 500_000_000L) counted.removeFirst()
@@ -373,7 +379,7 @@ object Terminals {
                 answeredAt = now
                 if (term.solved()) {
                     term.done = true
-                    // One tick: close the window, the chat line, close window 0.
+                    // one tick: close window, chat line (titles, pling), close window 0
                     player.closeContainer()
                     station.complete(Sim.me)
                     player.connection.send(net.minecraft.network.protocol.game.ClientboundContainerClosePacket(0))
@@ -381,7 +387,7 @@ object Terminals {
             }
         }
 
-        // Never a full refill: ADM ignores those.
+        // client a step behind: answer per slot, never full refill (ADM ignores those)
         override fun broadcastFullState() = broadcastChanges()
 
         override fun quickMoveStack(p: Player, slot: Int): ItemStack = ItemStack.EMPTY
@@ -404,7 +410,7 @@ object Terminals {
         open.clear()
     }
 
-    // Hypixel has no terminal lock.
+    // station finished: others' windows on it close (Hypixel has no terminal lock)
     fun closeFor(station: Station, except: ServerPlayer? = null) {
         for (p in Sim.players()) if (p !== except && (p.containerMenu as? TerminalMenu)?.station === station) p.closeContainer()
     }
@@ -414,6 +420,7 @@ object Terminals {
     private fun colour(id: String, title: String, name: String, dye: Pair<String, String>, wool: String = "$name Wool") =
         Colour(title, listOf("${id}_stained_glass" to "$name Stained Glass", "${id}_terracotta" to "$name Stained Clay", "${id}_wool" to wool, dye))
 
+    // item pools = Hypixel's, 1.8 names
     val COLOURS = listOf(
         colour("white", "WHITE", "White", "bone_meal" to "Bone Meal", wool = "Wool"),
         colour("orange", "ORANGE", "Orange", "orange_dye" to "Orange Dye"),
@@ -433,6 +440,7 @@ object Terminals {
         colour("black", "BLACK", "Black", "ink_sac" to "Ink Sack"),
     )
 
+    // "What starts with" pool seen on Hypixel: vanilla id -> 1.8 name
     val STARTS_POOL: List<Pair<String, String>> = """
         acacia_door=Acacia Door|apple=Apple|armor_stand=Armor Stand|arrow=Arrow|baked_potato=Baked Potato|beef=Raw Beef|birch_door=Birch Door
         blaze_powder=Blaze Powder|blaze_rod=Blaze Rod|bone=Bone|book=Book|bow=Bow|bowl=Bowl|bread=Bread|brewing_stand=Brewing Stand|brick=Brick

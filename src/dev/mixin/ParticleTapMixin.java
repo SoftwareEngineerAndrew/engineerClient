@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// All addParticle overloads funnel into doAddParticle, which then applies the Particles option and
-// distance cut-off. HEAD records the request, RETURN what was made, so filtered ones show.
+// all 4 addParticle/addAlwaysVisibleParticle -> private doAddParticle (applies Particles option + distance cutoff). HEAD = request,
+// RETURN = count made (ParticleEngineTapMixin counts between) -> filtered visible. require=0: moved target only loses req rows
 @Mixin(ClientLevel.class)
 public abstract class ParticleTapMixin {
 
@@ -24,7 +24,7 @@ public abstract class ParticleTapMixin {
         try {
             EffectsCapture.requested(options, force, alwaysShow, x, y, z, dx, dy, dz);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
+            // recorder must never break game
         }
     }
 
@@ -39,7 +39,7 @@ public abstract class ParticleTapMixin {
         try {
             EffectsCapture.requestDone();
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
+            // recorder must never break game
         }
     }
 }

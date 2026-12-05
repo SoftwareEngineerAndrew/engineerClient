@@ -17,8 +17,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.Entity
 
-// DungeonSplits' Goldor tracking times everyone into the core and runs for this even with Sub Splits off.
-// Drawn only as part of the HUD, which every screen draws over, so it shows behind terminals without covering a slot.
+// F7/M7 core leap (ex Term Info Core Leap, then Sub Splits). Paste Last In Core set here, sent by DungeonSplits, whose Goldor tracking times everyone into core (runs for this even w/ Sub Splits off).
+// Drawn only as part of the HUD, which every screen draws over -> shows behind terminals without covering/recolouring a slot.
 object Recore : Module(
     name = "Recore",
     category = Category.custom("Engineer Client", 860, 10),
@@ -33,21 +33,24 @@ object Recore : Module(
         Color(255, 170, 0, 121 / 255f))
     private val hideInCore by BooleanSetting("Hide When In Core", true, desc = "Off for the rest of the run once you've been in the core yourself (after S3), even if you step back out.").withDependency { look.open }
 
+    // S3 done: watching core until Necron or new world.
     @Volatile private var coreWatch = false
+    // You've been in core since watching began: off until next run.
     private var selfBeenInCore = false
 
-    // 2-4: the earlier sections done, no Goldor line; 5: the core.
+    // P3 Sim start at section (2-4: earlier done, no Goldor line; 5 = core): count as if run seen so far.
     @JvmStatic
     fun simStart(section: Int) {
         reset()
         coreWatch = section == 4 || section == 5
     }
 
+    // Teammates inside core box by name -> first seen ms.
     private val inCoreSince = LinkedHashMap<String, Long>()
 
     private fun inCore(p: Entity) = F7Boss.inCore(p.x, p.y, p.z)
 
-    // Straight off the sim: a restart or later start has no chat.
+    // Own P3 Sim in S4, straight off the sim (as Term Info): restart/later start has no chat.
     private fun simS4(): Boolean {
         if (!com.engineerclient.p3sim.P3Sim.localSim) return false
         return (com.engineerclient.p3sim.Fight.phase as? com.engineerclient.p3sim.GoldorPhase)?.section == 4
@@ -63,8 +66,7 @@ object Recore : Module(
         for (m in DungeonUtils.leapTeammates) {
             if (m.name == "Empty") continue
             val p = LeapTeammates.entity(m, level)
-            // Unseen (out of render distance) keeps its place; dead or out of the box loses it. Passing
-            // through on a leap's drag is neither: not in, and whatever was known stays.
+            // unseen (out of render distance) keeps place; dead or out of box loses it. Passing through on leap drag: neither (not in, known stays).
             if (p == null) continue
             if (com.engineerclient.DeadPlayers.isDead(m) || !inCore(p)) inCoreSince.remove(m.name)
             else if (!LeapTeammates.inFlight(p)) inCoreSince.putIfAbsent(m.name, now)
@@ -84,7 +86,7 @@ object Recore : Module(
             )
         } else {
             val mates = DungeonUtils.leapTeammates
-            // Earliest first: a Side or Top / Bottom half two of them share is drawn once, as the first one's.
+            // earliest first: Side or Top/Bottom half shared by two drawn once, as first one's
             val inOrder = inCoreSince.entries.sortedBy { it.value }
             (if (allInCore) inOrder else inOrder.take(1)).mapNotNull { (n, since) ->
                 val i = mates.indexOfFirst { it.name == n }.takeIf { it in 0..3 } ?: return@mapNotNull null
@@ -101,7 +103,7 @@ object Recore : Module(
     }
 
     override fun onEnable() {
-        // Whatever was half-seen while off is stale.
+        // anything half-seen while off is stale
         reset()
         super.onEnable()
     }
@@ -109,7 +111,7 @@ object Recore : Module(
     init {
         on<LevelEvent.Load> { reset() }
         on<TickEvent.End> { trackCore() }
-        // The HUD is drawn under any open screen too, so this is also the behind-the-terminal draw.
+        // HUD draws under any open screen -> this is also the behind-terminal draw
         EngineerHudCache.overlay("recore", { EngineerHudCache.tickWhile(highlighting()) }, ::drawRecore)
 
         on<P3Progress.Start> { reset() }

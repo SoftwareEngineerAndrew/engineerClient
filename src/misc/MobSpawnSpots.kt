@@ -51,7 +51,7 @@ internal object MobSpawnSpots {
         val table = mobs.room(name) ?: return
         val design = table.designs.firstNotNullOfOrNull { rooms.design(it) } ?: rooms.designsByName(name).firstOrNull() ?: return
         val p = design.place(rot, tiles)
-        // A block an unstarred mob was ever seen on is no sure sign.
+        // block an unstarred mob was ever seen on = not a sure sign
         val unsure = HashSet<Long>()
         for (c in table.cells) if (!c.star) unsure += BlockPos.asLong(c.x, c.y, c.z)
         for (c in table.cells) {
@@ -68,7 +68,7 @@ internal object MobSpawnSpots {
         CompletableFuture.runAsync {
             ownMobs = runCatching { BundledPacks.JAR.open(PackFiles.MOBS)?.use { MobPack.fromJson(readGzipJson(it)) } }.getOrNull()
             if (KnownWorld.roomPack == null) {
-                // Same files as Secret Waypoints, so both share one unpacked copy.
+                // same files as Secret Waypoints -> one shared unpacked copy
                 val dir = PackFiles.defaultDir()
                 ownRooms = RoomPack.load(PackSource.resolve(dir, BundledPacks.JAR, PackFiles.cacheRootFor(dir), PackReport(), listOf(PackFiles.ROOMS_INDEX, PackFiles.ROOMS_BLOCKS)))
             }

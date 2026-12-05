@@ -34,19 +34,23 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
-// Priority: this run's block changes, door edits, the shipped F7/M7 arena, named rooms from the pack, then loaded chunks.
+// Pose POV block source, ADR-style; priority: 1 server changes since load (changed: doors, P3 gates) > 2 door edits for
+// ADM door map (RegionEdits: seals, frames, bodies) > 3 F7/M7 shipped arena (p3sim Arena from ADR lib, x,z>=0) >
+// 4 ADM-named+rotated room from bundled ADS room pack > 5 loaded chunks
 object KnownWorld {
     val AIR: BlockState = Blocks.AIR.defaultBlockState()
-    // Its -8 edge shares sections with the dungeon's.
+    // arena sections from shipped data only (x,z>=0); its -8 edge shares sections w/ dungeon
     val ARENA_SX = 0..8
     val ARENA_SZ = 0..9
 
-    // [guessed]: only its edge columns named it (RoomEdges).
+    // core = hash it was named by (sent to teammates); shared = named by teammate; guessed = only edge columns (RoomEdges)
     class Room(val key: String, val inst: RoomInstance, val tiles: List<Tile>, val core: Int? = null, val shared: Boolean = false, val guessed: Boolean = false) {
         val p = inst.placement
         val v = inst.volume
+        // pack variant if not base
         val variant: String? = key.substringAfterLast('|').takeIf { it != "null" }
         private val keyCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        // key for piece at unturned box (lx,ly,lz) in 16-block steps; cached
         fun pieceKey(lx: Int, ly: Int, lz: Int): String = keyCache.getOrPut((lx shl 16) or ((ly and 0xFF) shl 8) or lz) { "$key/$lx/$ly/$lz" }
         val states: Array<BlockState> = Array(v.palette.size) { i ->
             val s = v.palette[i]
@@ -56,16 +60,17 @@ object KnownWorld {
         val x1 = x0 + p.boxW - 1; val z1 = z0 + p.boxD - 1
         val y0 = v.y0; val y1 = v.y0 + v.h - 1
 
+        // design block only, no run changes
         fun designAt(bx: Int, y: Int, bz: Int): BlockState {
             val c = p.toCanonical(x0 + bx, z0 + bz) ?: return AIR
             return if (v.contains(c.first, y, c.second)) states[v.paletteIndexAt(c.first, y, c.second)] else AIR
         }
         fun covers(x: Int, z: Int) = x in x0..x1 && z in z0..z1
 
-        // Until this run opens a way into a sealed pocket.
+        // pieces omit faces toward sealed pockets (RoomCut) until run opens one
         @Volatile var cutPockets = true
         @Volatile private var cut: RoomCut? = null
-        // Worked out on first ask, any thread; the pockets take a few ms.
+        // lazily computed, any thread; pockets cost a few ms
         fun cut(): RoomCut = cut ?: synchronized(this) {
             cut ?: run {
                 val d = inst.design
@@ -81,16 +86,17 @@ object KnownWorld {
     }
 
     private val changed = ConcurrentHashMap<Long, BlockState>()
+    // cells differing from known (change/door edit) -> mesher rebuilds around; any thread
     val touchedCells = ConcurrentLinkedQueue<Long>()
     @Volatile private var edits: Map<Long, BlockState> = emptyMap()
     private var editSections: Set<Long> = emptySet()
     private val changedSections = ConcurrentHashMap.newKeySet<Long>()
     private val tiles = arrayOfNulls<Room>(36)
-    // Rebuilt only when a room is placed: it was asked for several times a frame.
+    // rebuilt only on room place (queried several times/frame)
     @Volatile private var roomList: List<Room>? = null
     val rooms: List<Room> get() = roomList ?: tiles.filterNotNull().distinct().also { roomList = it }
     private var lastDoors: Map<Slot, DoorKind> = emptyMap()
-    // A room's core is read once it's found: it never changes, and the column scan was every frame.
+    // core cached once found: never changes, column scan was per frame
     private val cores = HashMap<DungeonRoom, Int>()
     @Volatile private var pack: RoomPack? = null
     val roomPack: RoomPack? get() = pack
@@ -99,8 +105,10 @@ object KnownWorld {
     @Volatile private var loadRetryAt = 0L
 
     val changedCells: Set<Long> get() = changed.keys
+    // t = z*6+x
     fun tile(t: Int): Room? = tiles[t]
 
+    // re-touch all changes for pieces now standing where they landed (arena once read)
     fun requeueChanges() { touchedCells.addAll(changed.keys) }
 
     fun change(pos: BlockPos, state: BlockState) {
@@ -110,6 +118,7 @@ object KnownWorld {
         touchedCells.add(k)
     }
 
+    // teammate-named room: core hash names design+variant in pack
     class SharedRoom(val core: Int, val rot: Rot, val tiles: List<Tile>)
 
     private val sharedBy = ConcurrentHashMap<String, List<SharedRoom>>()
@@ -117,6 +126,7 @@ object KnownWorld {
 
     fun mine(): List<SharedRoom> = rooms.filter { !it.shared && it.core != null }.map { SharedRoom(it.core!!, it.p.rot, it.tiles) }
 
+    // replaces whatever was on any of its tiles (from all their tiles)
     private fun put(r: Room) {
         for (t in r.tiles) tiles[t.z * 6 + t.x]?.takeIf { it !== r }?.let { old -> for (i in tiles.indices) if (tiles[i] === old) tiles[i] = null }
         for (t in r.tiles) tiles[t.z * 6 + t.x] = r
@@ -129,6 +139,7 @@ object KnownWorld {
         tiles.fill(null); roomList = null; edits = emptyMap(); editSections = emptySet(); lastDoors = emptyMap(); cores.clear()
     }
 
+    // reads room pack + arena off-thread on first want; onReady on arrival
     fun load(onReady: () -> Unit) {
         if (loading || System.currentTimeMillis() < loadRetryAt) return
         loading = true
@@ -148,10 +159,11 @@ object KnownWorld {
         }
     }
 
-    // F7 and M7 differ only in P5.
+    // arena from shipped data: F7/M7 (differ only in P5)
     fun bossFloor(): Boolean = arenaReady && DungeonUtils.floor.let { it == Floor.F7 || it == Floor.M7 }
 
-    // Render thread; cheap when nothing changed.
+    // places rooms ADM named w/ sure rotation; relays doors on room/ADM-door change; placed() per new room.
+    // render thread; cheap when unchanged
     fun refresh(level: ClientLevel, edges: Boolean, placed: (Room) -> Unit) {
         val pack = pack ?: return
         var changedRooms = false
@@ -173,12 +185,12 @@ object KnownWorld {
             } catch (e: Exception) { continue }
             put(r)
             placed(r)
-            // Changes from before it was placed now land on its pieces.
+            // pre-place changes now apply to its pieces
             for (k in changed.keys) if (r.covers(BlockPos.getX(k), BlockPos.getZ(k))) touchedCells.add(k)
             changedRooms = true
         }
-        // Teammates' rooms, where this game hasn't named one (yours win; between teammates, the first placed stays): each
-        // only as the room pack has it (its core names the design and variant, which must take that turn and that many tiles).
+        // teammate rooms where unnamed locally (local wins; among teammates first placed stays); only if pack agrees
+        // (core -> design+variant must allow that rotation + tile count)
         for (list in sharedBy.values) for (s in list) {
             val idx = s.tiles.map { it.z * 6 + it.x }
             if (idx.any { tiles[it]?.guessed == false }) continue
@@ -193,7 +205,7 @@ object KnownWorld {
             for (k in changed.keys) if (r.covers(BlockPos.getX(k), BlockPos.getZ(k))) touchedCells.add(k)
             changedRooms = true
         }
-        // Rooms nobody has named yet, from their edge columns (until ADM or a teammate does).
+        // unnamed rooms from edge columns (until ADM/teammate names)
         if (edges) RoomEdges.step(level, pack) { tiles[it] != null }?.let { f ->
             val r = try {
                 Room("${f.design.id}|${f.rot}|${f.tiles}|guess|null", RoomInstance(f.design, pack.volume(f.design) ?: return@let, f.design.place(f.rot, f.tiles)), f.tiles, guessed = true)
@@ -234,6 +246,7 @@ object KnownWorld {
         return out
     }
 
+    // ADM core of first tile w/ loaded chunk having one (names variant)
     private fun core(level: ClientLevel, room: DungeonRoom): Int? {
         for (t in room.tiles) {
             val cx = (t.x - 6) * 2; val cz = (t.z - 6) * 2
@@ -251,7 +264,8 @@ object KnownWorld {
         return tiles[tz * 6 + tx]?.takeIf { it.p.toCanonical(x, z) != null }
     }
 
-    // Room cells are the rooms' own pieces, never the world's; the sky over the dungeon is skipped.
+    // section may hold drawables: arena, loaded non-empty section, door edit/change. room cells are rooms' own pieces,
+    // never world's; rest (sky over dungeon) skipped
     fun mayHaveBlocks(level: ClientLevel, sx: Int, sy: Int, sz: Int): Boolean {
         if (arena((sx shl 4) + 15, (sz shl 4) + 15)) return true
         val key = SectionPos.asLong(sx, sy, sz)
@@ -259,12 +273,14 @@ object KnownWorld {
         return level.hasChunk(sx, sz) && !level.getChunk(sx, sz).sections[level.getSectionIndexFromSectionY(sy)].hasOnlyAir()
     }
 
+    // column drawn by room/arena mesh, not world sections
     fun coveredByRoom(x: Int, z: Int) = roomAt(x, z) != null
 
     fun stateAt(level: ClientLevel, pos: BlockPos.MutableBlockPos, x: Int, y: Int, z: Int): BlockState =
         known(x, y, z) ?: level.getBlockState(pos.set(x, y, z))
 
-    // Any thread: builders read chunk snapshots for the rest.
+    // non-null when anything but loaded chunks defines cell (change, door edit, arena, room). any thread (builders use
+    // BlockMesh chunk snapshots for rest)
     fun known(x: Int, y: Int, z: Int): BlockState? {
         val k = BlockPos.asLong(x, y, z)
         if (changed.isNotEmpty()) changed[k]?.let { return it }

@@ -3,6 +3,7 @@ package com.engineerclient.practice
 import com.engineerclient.EngineerClient
 import com.adm.utils.itemId
 
+// SS Practice keybind holding Infinileap -> /termsim inf ([InfNumbersSim]). Escape stops; false if not holding Infinileap or screen open.
 object LeapNumbersSim {
 
     @JvmStatic

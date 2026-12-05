@@ -8,8 +8,7 @@ import net.minecraft.world.level.block.state.BlockState
 import kotlin.random.Random
 import net.minecraft.world.level.block.Blocks as B
 
-// Every block the fight changes goes through here so a restart can put the arena back exactly as built.
-// Animations play frame by frame as recorded on Hypixel (anims-*.json, from ADR runs).
+// All fight block changes route here so restart/leave restores arena exactly. Scripted anims (gates, doors, core, inter-phase floors) play per frame as recorded on Hypixel (anims-*.json from ADR runs); plus non-frame rules (Maxor conveyor after recording ends).
 object Blocks {
     private val touched = LinkedHashSet<BlockPos>()
 
@@ -28,21 +27,22 @@ object Blocks {
         anims.clear()
         done.clear()
         conveyor = null
+        // Run-changed blocks + client-predicted breaks: resent to every game after.
         val hits: Set<BlockPos> = clientHits ?: emptySet()
         val sync = HashSet<BlockPos>(touched).also { it += hits }
         clientHits = null
         touched.forEach { Arena.restore(level, it) }
         touched.clear()
+        // Then full arena diffed vs build; anything else restored.
         val fixed = Arena.resync(level)
         if (fixed > 0) EngineerClient.logger.info("[p3sim] restore: {} more arena blocks put back", fixed)
-        // Resent once more after in-flight hits land, so no ghost blocks. One packet per chunk section, not per block:
-        // a P3 start's world has thousands, and per-block packets froze a joiner's game.
+        // No ghost blocks: resend now + once more after in-flight hits (dropped with run queue) land. 1 packet/chunk section: P3 start world has thousands (strip, P1 floors); per-block = tens of k packets, long joiner freeze. Run's own blocks restore via normal server updates.
         resend(hits)
         Fight.later(10, "ghost block sync") { resend(sync) }
         Fight.later(40, "ghost block sync") { resend(hits) }
     }
 
-    // The Dungeonbreaker breaks on the client at once; if the server never answers, the game would keep a ghost.
+    // Dungeonbreaker breaks client-side instantly; if server never answers (reset dropped hit, silent refuse) client keeps ghost.
     private var clientHits: HashSet<BlockPos>? = null
 
     fun clientHit(pos: BlockPos) { (clientHits ?: HashSet<BlockPos>().also { clientHits = it }) += pos.immutable() }
@@ -107,7 +107,7 @@ object Blocks {
     // A second finish (a phase catching up on one the start already did) is a no-op.
     private val done = HashSet<String>()
 
-    // Hypixel changes gate, door and core blocks 1 tick after their chat line, hence [delay].
+    // skip: start N t in (catch-up). delay: t before frame 0 (Hypixel changes gate/door/core blocks 1t after chat line). exclude: phase-driven positions (P1 beacon column).
     fun play(name: String, skip: Int = 0, exclude: Set<BlockPos> = emptySet(), delay: Int = 0) {
         val a = library[name] ?: run { EngineerClient.logger.warn("[p3sim] no animation {}", name); return }
         done += name
@@ -119,8 +119,7 @@ object Blocks {
         if (name == STRIP) conveyor = Conveyor(p.start + a.length + STRIP_PERIOD)
     }
 
-    // Hypixel's core opening: 35 invisible bats carrying gold blocks hang 7 ticks, drop 0.5 a tick, and go 31 ticks
-    // after spawning. The block never ticks, so it never lands and places itself.
+    // Hypixel core opening: 35 invisible bats at x52-56 y114-120 z54.5 on open tick, each w/ gold block passenger (riding from next t). Hang 7t, drop 0.5/t, both removed 31t after spawn (nearly always). Block = CarriedBlock (never ticks/lands); bats keep invisibility effect.
     private fun coreBats() {
         val gold = B.GOLD_BLOCK.defaultBlockState()
         repeat(35) {
@@ -141,6 +140,7 @@ object Blocks {
         }
     }
 
+    // Jump to end state (phase start past it); once per fight; exclude left untouched.
     fun finish(name: String, exclude: Set<BlockPos> = emptySet()) {
         val a = library[name] ?: return
         if (!done.add(name)) return
@@ -175,7 +175,7 @@ object Blocks {
         while (p.next < f.size && f[p.next].dt <= now) { if (!p.skip[p.next]) set(f[p.next].pos, f[p.next].state); p.next++ }
     }
 
-    // Capped: a whole gate goes in a few ticks.
+    // Debris per tick capped: a whole gate goes in a few ticks.
     private var debrisTick = -1
     private var debrisCount = 0
     private const val DEBRIS_PER_TICK = 48
@@ -193,9 +193,10 @@ object Blocks {
         Sim.spawn(e)
     }
 
-    // The world as the earlier phases leave it on Hypixel, so a start from the middle sees what a full run would.
+    // Menu start mid-fight: world as earlier phases leave it on Hypixel; phase then adds its own.
     fun prepare(start: Fight.Start) {
         if (start == Fight.Start.P1) return
+        // Maxor end: strip where stopped, beacon column bedrock under red glass, floors gone.
         finish(STRIP)
         set(73, 221, 73, B.BEDROCK.defaultBlockState())
         for (y in 222..224) set(73, y, 73, B.STAINED_GLASS.red().defaultBlockState())
@@ -203,11 +204,11 @@ object Blocks {
         if (start == Fight.Start.P2) return
         stormPillars()
         if (start != Fight.Start.P4) return
-        // Goldor breaks nothing on his walk.
+        // P3 done: drop hole, all gates/doors, core open; Goldor breaks nothing on his walk.
         for (a in listOf("p3start", "gate12", "door1", "ss_s1done", "gate23", "door2", "gate34", "door3", "core")) finish(a)
     }
 
-    // Purple and Yellow crushed and hang with their bottom at y183, all polished diorite (Hypixel puts no plain diorite back).
+    // At Goldor line: Purple+Yellow (crushed) back up, bottom y183 (181-186), all polished diorite (Hypixel restores no plain diorite); Green+Red as built.
     private fun stormPillars() {
         val p = extra("anims-p124.json", "pillars") ?: return
         val origins = p.getAsJsonObject("origins")
@@ -222,8 +223,7 @@ object Blocks {
         }
     }
 
-    // After its 407-tick recording the strip keeps moving while Maxor lives: per row, each block takes the one west of it
-    // every 10 ticks. Floor chevrons repeat every 7 blocks; past the beacon gap the floor comes in gray.
+    // P1 strip after its 407t recording, while Maxor lives: per row each block takes west neighbour every 10t (anims-p124.json p1stripRule). West end input: floor chevrons repeat every 7 blocks, item rows air; past beacon gap floor comes in gray (as recorded).
     private class Conveyor(var next: Int)
     private var conveyor: Conveyor? = null
     private val stripRows: List<List<BlockPos>> by lazy {
@@ -261,6 +261,7 @@ object Blocks {
     private const val PILLAR_BOTTOM = 183
 }
 
+// Gate/door/core debris: vanilla fall, discarded on landing or after 10s; never places or drops.
 class Debris(level: net.minecraft.world.level.Level, state: net.minecraft.world.level.block.state.BlockState) :
     net.minecraft.world.entity.item.FallingBlockEntity(net.minecraft.world.entity.EntityTypes.FALLING_BLOCK, level) {
     // An autosave would bring it back as a vanilla falling block that lands and places itself.

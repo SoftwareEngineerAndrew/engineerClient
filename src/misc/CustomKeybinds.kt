@@ -41,7 +41,7 @@ object CustomKeybinds {
             CommandKeybinds.registerSetting(slot.key)
             CommandKeybinds.registerSetting(slot.command)
         }
-        // The press cache is filled when modules register, before these exist.
+        // Press cache filled at module registration, before these exist.
         ModuleManager.keybindSettingsCache.addAll(slots.map { it.key })
     }
 }

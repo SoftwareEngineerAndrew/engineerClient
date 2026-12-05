@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Hypixel's lava and water don't flow either. Sim server only.
+// P3 Sim arena fluids static as built (Hypixel's don't flow either); sim server only
 @Mixin(FlowingFluid.class)
 public class P3SimFluidMixin {
 

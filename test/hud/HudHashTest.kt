@@ -11,7 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** A HUD without a state hash, or one attached to Fabric's HUD on its own, is redrawn every tick even with nothing to show. */
+// HUD without stateHash, or attached to Fabric HUD directly, redraws every tick even when empty.
 class HudHashTest {
     private val classes = System.getProperty("java.class.path").split(File.pathSeparator)
         .map(::File).filter { it.isDirectory && it.name == "main" && it.parentFile.parentFile.name == "classes" }
@@ -40,7 +40,7 @@ class HudHashTest {
         assertEquals(listOf("com/adm/features/ModuleManager"), attached.map { it.name }, "use EngineerHudCache.overlay")
     }
 
-    /** Whether the call gives stateHash itself: its bit in the mask of defaulted parameters is clear. */
+    // stateHash passed explicitly = its bit clear in defaulted-params mask.
     private fun passesHash(call: MethodInsnNode): Boolean {
         if (call.name == "HUD") return true
         val mask = when (val i = call.previous.previous) {

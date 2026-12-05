@@ -121,7 +121,7 @@ object ItemProtection : Module(
 
     private fun protectedCached(stack: ItemStack): Boolean {
         val now = System.currentTimeMillis()
-        // Starred, recombed and worn armor can change without the stack changing.
+        // starred/recombed/worn armor can change w/o stack instance changing
         if (now - shownAt > 1000 || shownProtected.size >= 1024) { shownProtected.clear(); shownAt = now }
         return shownProtected[stack] ?: isProtected(stack).also { shownProtected[stack] = it }
     }
@@ -191,8 +191,9 @@ object ItemProtection : Module(
     fun blocksClick(screen: AbstractContainerScreen<*>, slot: Slot?, slotId: Int, button: Int, input: ContainerInput): Boolean {
         if (!enabled) return false
         if (slotLocking && (isLocked(slot) || input == ContainerInput.SWAP && button in lockedSlots)) { lockAlert(); return true }
-        // A drag starts and ends with an outside click; neither drops anything.
+        // drag starts+ends with outside click; neither drops
         if (slotId == AbstractContainerMenu.SLOT_CLICKED_OUTSIDE && input != ContainerInput.QUICK_CRAFT && isProtected(screen.menu.carried)) { dropAlert(screen.menu.carried); return true }
+        // drag/place carried item into menu's own slots
         if ((input == ContainerInput.QUICK_CRAFT || input == ContainerInput.PICKUP) && slot != null && slot.container !is Inventory) {
             val carried = screen.menu.carried
             if (!carried.isEmpty && isProtected(carried)) {
@@ -201,7 +202,7 @@ object ItemProtection : Module(
                 return true
             }
         }
-        // A hotbar key over a menu slot moves the hotbar item into the menu.
+        // hotbar key over menu slot moves hotbar item into menu
         if (input == ContainerInput.SWAP && slot != null && slot.container !is Inventory) {
             val moved = mc.player?.inventory?.getItem(button) ?: return false
             if (!isProtected(moved)) return false
@@ -216,7 +217,7 @@ object ItemProtection : Module(
         }
         if (!isProtected(stack)) return false
         if (input == ContainerInput.THROW) { dropAlert(stack); return true }
-        // what the menu shows (a sold auction to claim, a trade's other side) is never yours to lose by clicking
+        // menu contents (sold auction to claim, trade's other side) never yours to lose by clicking
         if (slot.container !is Inventory) return false
         val what = blockedAction(screen) ?: return false
         EngineerClient.msg(Component.literal("§cStopped ").append(stack.hoverName).append("§c from being $what."))

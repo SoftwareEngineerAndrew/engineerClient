@@ -56,7 +56,7 @@ object HudLayer {
         return null
     }
 
-    // Scaled about the centre and snapped to device pixels so a HUD lands on the pixels the editor shows.
+    // Scale about centre, shift back by rounded half growth, snap each box to device px: HUD lands on same px editor shows.
     private fun paint(
         graphics: GuiGraphicsExtractor,
         hud: HudElement,

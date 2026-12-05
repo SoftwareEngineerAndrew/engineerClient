@@ -1,7 +1,8 @@
 package com.engineerclient.dungeonpack.pack.rooms
 
-// Mirrors ADM's WorldScan.getRoomCore so a pasted room can be checked headless. Anything added above a room's roof
-// in the centre column, or a missing bedrock floor, changes the core and ADM names a different room.
+// = ADM WorldScan.getRoomCore (FORMAT-rooms 8.2): centre-column hash ADM looks up in rooms.json to name a room; headless check.
+// Mirrors rooms pack tooling core_core (reproduced 245/272 ADM cores; other 27 unseen variants). Anything above roof in centre
+// column or missing bedrock floor changes core -> ADM names another room / none.
 object RoomCore {
     private const val AIR = "minecraft:air"
 
@@ -31,6 +32,6 @@ object RoomCore {
 
     fun ofStates(state: (Int) -> String?): Int = hash { y -> state(y)?.substringBefore('[') }
 
-    // Rotation doesn't change it: a tile centre maps to a tile centre.
+    // Rotation-invariant: tile centre maps to tile centre.
     fun ofVolume(volume: RoomVolume, x: Int, z: Int): Int = ofStates { y -> if (volume.contains(x, y, z)) volume.stateAt(x, y, z) else null }
 }

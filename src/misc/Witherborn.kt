@@ -11,9 +11,8 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.boss.wither.WitherBoss
 import java.util.concurrent.ConcurrentHashMap
 
-// Storm armor's Witherborn wither looks like Maxor to the client. In recorded F7/M7 runs it always first appeared
-// within 4 blocks of a player and bosses never closer than ~5, so an id's first sighting decides (a boss coming back
-// into view keeps its id). A scaled-down wither counts too.
+// Storm armor Witherborn: full set summons small wither that explodes on enemies (F7 boss: on boss). Client sees a wither like Maxor -> mistaken death/hit/aim target.
+// Detect by first appearance: recorded F7/M7 Witherborns spawned within 4 blocks of a player, bosses never closer than ~5 (usually 15+). Boss re-entering view keeps id -> only an id's first sighting decides. Scaled-down wither (scale < 0.9) counts too.
 object Witherborn {
     private const val NEAR = 4.5
 
@@ -21,7 +20,7 @@ object Witherborn {
     private val seen: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     fun register() {
-        // Network thread: decided as the spawn arrives, before anything else hears of the wither.
+        // Network thread at spawn, before anything else hears of it.
         onReceive<ClientboundAddEntityPacket>(priority = Int.MAX_VALUE) {
             if (type == EntityTypes.WITHER) onSpawn(id, x, y, z)
         }
@@ -32,7 +31,7 @@ object Witherborn {
     @JvmStatic
     fun onSpawn(id: Int, x: Double, y: Double, z: Double): Boolean {
         if (id in seen) return id in minions
-        // The game thread changes the player list meanwhile: a copy caught mid-change can hold nulls or fail, and is tried again next time.
+        // Game thread mutates player list meanwhile: copy may hold nulls/fail -> retried next time.
         val near = runCatching { EngineerClient.mc.level?.players()?.toList()?.any { it != null && it.distanceToSqr(x, y, z) <= NEAR * NEAR } }.getOrNull() ?: return false
         if (near) minions += id
         seen += id
@@ -45,6 +44,7 @@ object Witherborn {
     @JvmStatic
     fun isBoss(e: Entity?): Boolean = e is WitherBoss && !isMinion(e)
 
+    // Sound within 2 blocks of a Witherborn wither.
     fun soundFromMinion(x: Double, y: Double, z: Double): Boolean {
         val level = EngineerClient.mc.level ?: return false
         return minions.any { id -> level.getEntity(id)?.let { it.distanceToSqr(x, y, z) <= 4.0 } == true }

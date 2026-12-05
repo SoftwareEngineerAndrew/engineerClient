@@ -3,10 +3,10 @@ package com.engineerclient.pov
 import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
 
-// No game state, only the times given, so test/pov/sim can run it through any network.
+// Pure (times passed in) so test/pov/sim can run any network through it.
 class PoseTrack(private val tuning: Tuning = Tuning()) {
-    // Taking a late tick all at once (rise 1) made poses run backwards; PoseTuningTest measured these as best
-    // (rewinds 28 -> 2, 16 ms less delay on its hard networks).
+    // Pos buffer tracks tick lateness: rise fraction of later one per tick, ease decay per tick. rise=1 -> visible backward runs
+    // (up to 1 block at speed 500), ease 0.99 -> seconds behind. PoseTuningTest best: rewinds 28->2, -16ms delay on hard nets (49ms on 4G).
     data class Tuning(val rise: Double = 0.25, val ease: Double = 0.97, val posBufferMaxNs: Long = POS_BUFFER_MAX_NS)
 
     class Sample(val seq: Long, val time: Long, val arrived: Long, val pos: Vec3, val yaw: Float, val pitch: Float, val flags: Int, val item: Int, val delayMs: Int, val direct: Boolean)
@@ -14,13 +14,13 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
     class Drawn(val pos: Vec3, val yaw: Float, val pitch: Float, val item: Int, val swingAt: Long, val sneaking: Boolean, val via: String?, val direct: Boolean, val delayMs: Int, val bufferNs: Long, val timed: Boolean)
 
     val samples = ArrayDeque<Sample>()
-    // A sample's time is its tick plus this.
+    // min(arrival - send tick time); sample time = tick + offset.
     var offset = Long.MAX_VALUE
     var lastSeq = -1L
     var timed = false
-    // Keyed by when their game drew them: a tick after the tick was due.
+    // Positions keyed by when their game drew them: one tick after due.
     val ticks = ArrayDeque<Pair<Long, Vec3>>()
-    // A tick runs at the first frame after it's due, so the earliest of these is when they're due.
+    // Newest ticks' ms past each 50; tick runs first frame after due -> earliest = due time.
     val phases = IntArray(16)
     var phaseN = 0
     var item = 0
@@ -58,13 +58,13 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         val last = t.samples.lastOrNull() ?: return null
         if (now - last.arrived > STALE_NS) return null
         val at = now - t.buffer
-        // The two poses either side of the drawing time, or the newest two to run on from (for a little while).
+        // Poses bracketing draw time, or newest two to extrapolate from (briefly).
         var a = t.samples.first(); var b = last
         for (s in t.samples) { if (t.at(s) <= at) a = s else { b = s; break } }
         var pos: Vec3; val yaw: Float; val pitch: Float
         if (a === b || t.at(b) == t.at(a)) { pos = b.pos; yaw = b.yaw; pitch = b.pitch }
         else {
-            // A look is never run on past the newest (a turn that stopped would swing on); a tick-at-a-time pose is.
+            // Looks never extrapolated (stopped turn would keep swinging); tick poses are.
             val k = ((minOf(at, t.at(b) + EXTRAPOLATE_NS) - t.at(a)).toDouble() / (t.at(b) - t.at(a))).coerceIn(0.0, if (t.timed) 1.0 else Double.MAX_VALUE)
             pos = a.pos.lerp(b.pos, k)
             yaw = a.yaw + Mth.wrapDegrees(b.yaw - a.yaw) * k.toFloat()
@@ -72,8 +72,7 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         }
         var itemId = b.item; var sneaking = b.flags and 2 != 0
         if (t.timed) {
-            // Drawn [posBuffer] behind, not the looks' [buffer]: a tick comes up to a frame late, and drawn sooner the next
-            // often wasn't there yet, which jittered on every change of direction.
+            // Position drawn posBuffer behind (not looks' buffer): ticks arrive up to a frame late; sooner -> jitter on direction change.
             val atPos = now - t.posBuffer()
             val p1 = t.ticks.lastOrNull() ?: return null
             val p0 = t.ticks.lastOrNull { it.first < p1.first }
@@ -92,43 +91,42 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         return Drawn(pos, yaw, pitch, itemId, t.swingAt, sneaking, t.via, b.direct, delay, t.buffer, t.timed)
     }
 
-    // False when dropped: another source still fresh, the relay's ticks while TURN comes, or older than the newest.
+    // raw = sender tick (relay) or ms (TURN, timed), 16 bits; pos null = look only; item -1 = absent.
+    // false when dropped: other source fresh, relay ticks while TURN flows, or older than newest.
     fun heard(via: String?, source: Int, now: Long, direct: Boolean, timed: Boolean, raw: Long, pos: Vec3?, yaw: Float, pitch: Float, flags: Int, item: Int, delayMs: Int): Boolean = synchronized(this) {
         val t = this
         val fresh = t.samples.lastOrNull()?.let { now - it.arrived <= STALE_NS } == true
-        // One source at a time: another (someone else seeing them) takes over only once this one has gone quiet.
+        // One source at a time; another viewer takes over only after this goes quiet.
         if (t.source != source) {
             if (fresh) return false
             t.source = source; reset()
         }
-        // While TURN comes the relay's ticks are skipped, unless they said frames go by the relay from now ([turnLeft]).
+        // TURN flowing -> relay ticks skipped unless turnLeft (D_ROUTE). TURN start / ticks after stop restart timing.
         if (t.timed != timed) {
             val left = t.leftTurn && now - t.turnLeftAt < SWITCH_NS
             if (!timed && fresh && !left) return false
-            // To TURN on a position (a look alone would leave nothing to draw them at until the next tick), and not from a
-            // late TURN frame just after they left it.
+            // Switch to TURN only on a position (look alone has nothing to draw until next tick), not from a late frame after leaving.
             if (timed && ((pos == null && fresh) || (t.leftTurn && now - t.turnLeftAt < LATE_NS))) return false
             t.timed = timed; reset()
             t.gap = if (timed) 16_000_000.0 else TICK_NS.toDouble()
-            // Ticks need a tick's buffer at least from the first: TURN's few ms would run each on and pull it back.
+            // Ticks need >= 1 tick buffer from the start; TURN's few ms would overshoot + pull back.
             if (!timed) t.buffer = maxOf(t.buffer, 70_000_000L)
         }
         t.via = via
-        // 16 bits unwrapped against the newest (ticks wrap after 55 minutes, ms after 65 s).
+        // Unwrap 16 bits vs newest (ticks wrap ~55 min, ms ~65 s).
         val s = if (t.lastSeq < 0) raw else t.lastSeq + ((raw - (t.lastSeq and 0xFFFF) + 0x8000) and 0xFFFF) - 0x8000
-        // Relayed ticks only ever move on; over TURN, a pose sent again from before a move comes after later looks.
+        // Relay ticks monotonic; TURN may resend a pre-move pose after later looks.
         if (!timed && t.lastSeq >= 0 && s <= t.lastSeq) return false
         if (timed && t.lastSeq >= 0 && s < t.lastSeq - 1000) return false
         val time = if (timed) s * 1_000_000L else s * TICK_NS
         val off = now - time
-        // A gap (they were still, or nobody was watching), or a clock that jumped: timing starts over from here.
+        // Gap (still / unwatched) or clock jump: restart timing.
         if (!fresh || (t.offset != Long.MAX_VALUE && kotlin.math.abs(off - t.offset) > 1_000_000_000L)) reset()
         if (s > t.lastSeq) t.lastSeq = s
-        // Best latency so far, let drift upward slowly (4 ms a second) so a clock that runs a little apart doesn't strand it.
+        // Best latency drifts up 4ms/s so slight clock skew can't strand it.
         val since = if (t.lastArrived == 0L) 0L else (now - t.lastArrived).coerceIn(0L, 1_000_000_000L)
         t.offset = if (t.offset == Long.MAX_VALUE) off else minOf(off, t.offset + since / 250)
-        // How far behind to draw: the usual gap between poses (while they flow; a still pose's 100 ms isn't one) plus
-        // twice the usual lateness, eased towards so the drawing time never jumps.
+        // Buffer = usual pose gap (flowing only; still pose's 100ms excluded) + 2x usual lateness, eased so draw time never jumps.
         val late = (off - t.offset).toDouble().coerceAtLeast(0.0)
         t.jitter = t.jitter * 0.9 + late * 0.1
         val gap = now - t.lastArrived
@@ -136,24 +134,23 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
         t.lastArrived = now
         val target = (t.gap + 2 * t.jitter + 2_000_000).toLong().coerceIn(BUFFER_MIN_NS, BUFFER_MAX_NS)
         t.buffer = (t.buffer * 0.95 + target * 0.05).toLong()
-        // Kept in time order (a pose from before a move can come after it).
+        // Time-ordered (pre-move pose can arrive later).
         val sample = Sample(s, time, now, pos ?: Vec3.ZERO, yaw, pitch.coerceIn(-90f, 90f), flags, maxOf(item, 0), delayMs, direct)
         var i = t.samples.size
         while (i > 0 && t.samples[i - 1].time > time) i--
         t.samples.add(i, sample)
         while (t.samples.size > 32) t.samples.removeFirst()
         if (timed && pos != null) {
-            // Their game draws them a tick behind, so a tick's position is timed by when it was due, not when it ran (which
-            // made their speed surge and drop).
+            // Their game draws one tick behind -> time by due, not run (run time is up to a frame late; made speed surge/drop).
             val due = t.due(s)
             val key = (due + 50) * 1_000_000L
-            // How late this one came after it was due: rising towards a later one over about half a second, easing down over about two.
+            // Lateness vs due: rises over ~0.5s, decays over ~2s.
             val tickLate = (now - t.offset - due * 1_000_000L).toDouble().coerceAtLeast(0.0)
             t.tickLate = if (tickLate > t.tickLate) t.tickLate + (tickLate - t.tickLate) * tuning.rise else t.tickLate * tuning.ease + tickLate * (1 - tuning.ease)
             var j = t.ticks.size
             while (j > 0 && t.ticks[j - 1].first > key) j--
             if (j > 0 && t.ticks[j - 1].first == key && t.ticks[j - 1].second != pos && (j < 2 || t.ticks[j - 2].first < key - TICK_NS)) {
-                // Two ticks in one frame (theirs caught up after a slow one): the first was due a tick earlier.
+                // Two ticks in one frame (catch-up): first was due a tick earlier.
                 t.ticks[j - 1] = (key - TICK_NS) to t.ticks[j - 1].second
             }
             if (j == 0 || t.ticks[j - 1].first != key) t.ticks.add(j, key to pos)
@@ -167,15 +164,15 @@ class PoseTrack(private val tuning: Tuning = Tuning()) {
 
     companion object {
         const val TICK_NS = 50_000_000L
-        // Each track's buffer, from how often and how evenly its poses come, stays within these.
+        // Per-track look buffer (from pose rate/evenness) clamped to these.
         const val BUFFER_MIN_NS = 6_000_000L
         const val BUFFER_MAX_NS = 90_000_000L
-        const val POS_BUFFER_MAX_NS = 120_000_000L
+        const val POS_BUFFER_MAX_NS = 120_000_000L // max position lag behind due time
         const val EXTRAPOLATE_NS = 100_000_000L
-        const val CARRY_NS = 60_000_000L
-        // An old frame would pass for where they are now.
+        const val CARRY_NS = 60_000_000L // carry past newest tick by its move
+        // Older view hidden: would pass for current position.
         const val STALE_NS = 300_000_000L
-        /** After [turnLeft]: the relay's ticks are taken at once for this long, and TURN's (late ones) not for [LATE_NS]. */
+        // After turnLeft: relay ticks accepted immediately for SWITCH_NS; late TURN frames rejected for LATE_NS.
         const val SWITCH_NS = 2_000_000_000L
         const val LATE_NS = 300_000_000L
     }

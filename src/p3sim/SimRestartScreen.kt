@@ -20,20 +20,21 @@ import net.minecraft.client.input.MouseButtonInfo
 import net.minecraft.network.chat.Component
 import java.util.Locale
 
-// Every button explains itself on hover; changes save at once, starts and teleports close the menu.
+// Sim main menu; opened via Esc > P3 Sim Menu, SkyBlock Menu star (hotbar), /p3sim, keybind. Top: Restart/Stop centre, tabs left
+// (Practice, Plan, Teleport, Settings, Boss), skill + role columns right. Bottom: open tab. Changes save immediately; starts/teleports close menu.
 class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
     private enum class Tab { PLAN, ADVANCED, SETTINGS, TELEPORT, PRACTICE, BOSS }
 
     private lateinit var panel: LinearLayout
 
-    // Each time the menu opens: the tab and Practice section it closed on.
+    // On open: restore last tab + Practice section.
     init { tab = Tab.entries.firstOrNull { it.name == Practice.menuTab }; practiceSec = Practice.menuSection }
 
     override fun init() {
         super.init()
         val cx = width / 2
         val restartY = height / 2 - 10
-        // The skill and role columns (five each) start level with each other and end level with Restart's bottom.
+        // Skill and role columns (5 each) top-aligned, bottom-aligned w/ Restart.
         val roleY = restartY - 4 * ROW
         val skillY = roleY
         val left = cx - RESTART_W / 2 - GAP - SIDE_W
@@ -57,7 +58,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         tabButton(Tab.PLAN, "Plan", "The section plan: each section's jobs and who does them (yours, a bot's), with Advanced under it.", left, restartY - ROW, Tab.ADVANCED)
         tabButton(Tab.PRACTICE, "Practice", "Practice: a section (your role's part of it), or your own custom one; timed.", left, restartY)
 
-        // Shown names only: the presets keep theirs.
+        // Shown names only; presets keep theirs.
         title("§eSkill Level", right, SIDE_W, skillY)
         val skills = listOf(
             Triple(0, "Normal PF", "The bots play at a normal party finder pace: P3 in about 34 s."),
@@ -74,7 +75,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
             }.tooltip(tip("$about Your jobs become your class's role in it.")).bounds(right, skillY + k * ROW, SIDE_W, 20).build())
         }
 
-        // A class another player has shows their name: taking it swaps you.
+        // Class held by another player shows their name; taking it swaps.
         title("§eRole", roleX, CLASS_W, roleY)
         val roles = P3Plan.preset().roles
         Party.CLASSES.forEachIndexed { i, c ->
@@ -95,7 +96,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
 
         panel = LinearLayout.vertical().spacing(2)
         panel.defaultCellSetting().alignHorizontallyCenter()
-        // By identity, not a when over the enum (its ordinal table goes stale when the tabs change in a hotswapped game).
+        // Identity compare, not `when` on enum: ordinal table goes stale after hotswap changes tabs.
         val t = tab
         if (t === Tab.PLAN) planPanel()
         else if (t === Tab.ADVANCED) advancedPanel()
@@ -107,7 +108,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         val top = restartY + 20 + 10
         panel.setPosition(cx - panel.width / 2, top)
         panel.visitWidgets(this::addRenderableWidget)
-        // Advanced: the same place in the plan and in Advanced (both are 5 rows tall).
+        // Plan and Advanced both 5 rows -> same position.
         if (tab == Tab.PLAN || tab == Tab.ADVANCED)
             addRenderableWidget(tabCell(Tab.ADVANCED, "Advanced", if (tab == Tab.ADVANCED) "Back to the section plan." else "Spawn and early-enter spots, the leap menu, the bots' options.")
                 .also { it.setPosition(cx - it.width / 2, top + PANEL_H) })
@@ -115,7 +116,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
 
     override fun isPauseScreen(): Boolean = false
 
-    // Saved on close: dragging the speed slider would write every step.
+    // ADM settings save on close: speed slider drag would write every step.
     override fun removed() {
         super.removed()
         Practice.saveMenu(tab?.name, practiceSec.takeIf { it in 1..4 } ?: 1)
@@ -135,7 +136,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         addRenderableWidget(StringWidget(c, font).also { it.setPosition(x + (w - font.width(c)) / 2, y - 12) })
     }
 
-    // Right click a bot's job: the next bot does it; right click yours: a stack, its bot does it too with Helpers on.
+    // Fixed columns (T1-5, L/R lever, device, gate). LMB: yours/bot's. RMB bot's job: next bot; RMB yours: stack, bot also does it w/ Helpers.
     private fun planPanel() {
         row(listOf(label("", SEC_W)) + COLUMNS.map { (head, about) -> label("§e$head", JOB_W, about) })
         for (s in 1..4) {
@@ -150,9 +151,9 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         val doer = P3Plan.doer(job)
         val picked = !mine && doer != P3Plan.roleDoer(job)
         val star = if (P3Plan.isStack(job)) "§e*" else ""
-        // Another player plays that class: theirs (their own plan decides), not a bot's.
+        // Class played by another player: theirs (their plan decides), not a bot.
         val mate = if (mine) null else PartyClient.team.firstOrNull { it.player && it.clazz == doer }
-        // Which bot does a job is the host's pick in a party.
+        // In party, host picks which bot does a job.
         val joiner = PartyClient.joiner
         val text = when {
             mine && P3Plan.isStacked(job) -> "§aYou§e+"
@@ -193,7 +194,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
                 "${ee.label} (${who}) stands where you stand now, facing as you are (as $me in $skill). Now: ${at(P3Plan.eeSpot(ee))}.") { here()?.let { P3Plan.setCustomSpot(ee.key, it) } }
         } + change("Defaults", 56, "Every early enter back to its default spot (Normal PF's) for $me in $skill.") { P3Plan.earlyEnters.forEach { P3Plan.setCustomSpot(it.key, null) } })
 
-        // The leap menu as it opens: slots 1 2 over 3 4. Left click: the next class; right click: the one before.
+        // Leap menu layout: 1 2 over 3 4. LMB next class, RMB previous.
         val order = P3Plan.botOrder()
         val grid = LinearLayout.vertical().spacing(2)
         for (r in 0..1) {
@@ -226,7 +227,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
             change("Reset Role", 70, "Your jobs, the bots you picked and your stacks back to the ${Roles.label(P3Sim.myClass)}'s $skill role.") { P3Plan.resetMine() },
         ))
 
-        // Your best runs: a class's bot can play your fastest P3 as it (S1 starts) instead of its role.
+        // Class bot can replay your fastest P3 (S1 start) instead of its role.
         val ghosts = P3Plan.botOrder().map { c ->
             val best = GhostStore.best(skill, c.name)
             val t = best?.let { "%.2f".format(Locale.ROOT, it.time / 20.0) }
@@ -245,7 +246,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         row(listOf<LayoutElement>(label("§dYour best", LABEL_W, "A bot plays your fastest run as its class.")) + ghosts + times)
     }
 
-    // y to the hundredth, so a slab's height stays.
+    // y to 1/100 so slab heights survive; x/z to 1/10.
     private fun here(): Spots.Spot? = mc.player?.let {
         Spots.Spot("set", Math.round(it.x * 10) / 10.0, Math.floor(it.y * 100) / 100.0, Math.round(it.z * 10) / 10.0, it.yRot, it.xRot)
     }
@@ -266,7 +267,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
             stack("§eDeath Ticks", 84, P3Sim.deathTicksS.description, DEATH_TICKS.mapIndexed { i, (name, about) ->
                 change(pick(name, P3Sim.deathTicks == i), 84, about) { P3Sim.deathTicksS.index = i }
             } + listOf(
-                // Your own (the server puts them on you the moment they change: PartyServer.tick).
+                // Own masks; server applies on change (PartyServer.tick).
                 toggle("Real Masks", P3Sim.realMasksS.value, 84, P3Sim.realMasksS.description) { P3Sim.realMasksS.value = !P3Sim.realMasksS.value },
                 change("Mask: ${if (P3Sim.wornMaskS.index == 0) "Spirit" else "Bonzo"}", 84, P3Sim.wornMaskS.description) { P3Sim.wornMaskS.index = 1 - P3Sim.wornMaskS.index },
                 change("Pet: ${if (P3Sim.phoenixS.value) "Phoenix" else "Black Cat"}", 84, P3Sim.phoenixS.description) { P3Sim.phoenixS.value = !P3Sim.phoenixS.value },
@@ -294,7 +295,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
                 toggle("Mage On All", P3Sim.mageAll, 106, "Mage Beam On All Classes: " + P3Sim.mageAllS.description) { P3Sim.mageAllS.value = !P3Sim.mageAll },
                 toggle("Infinite Charges", P3Sim.breakerInfinite, 106, "On (green): the Dungeonbreaker never runs out of charges.") { P3Sim.toggleBreakerInfinite() },
                 toggle("Perma Break", P3Sim.breakerPerma, 106, "On (green): blocks the Dungeonbreaker breaks stay broken (through restarts too) until you turn it off; then they all come back.") {
-                    // Off: the server brings the blocks back (PartyServer.tick).
+                    // Off: server restores blocks (PartyServer.tick).
                     P3Sim.toggleBreakerPerma()
                 },
             )),
@@ -341,7 +342,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
     private fun setSpeed(v: Int) {
         val s = v.coerceIn(MIN_SPEED, MAX_SPEED)
         if (s == P3Sim.speed) return
-        // Now, not at the next start: the server applies it the moment it changes (PartyServer.tick: Fight.applySpeed).
+        // Applied now: server applies on change (PartyServer.tick -> Fight.applySpeed).
         P3Sim.speedS.value = s
     }
 
@@ -389,7 +390,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         val w = 64
         fun spot(name: String, x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Pair<String, Spots.Spot?> = name to Spots.Spot(name, x, y, z, yaw, pitch)
         fun of(name: String, s: Spots.Spot?): Pair<String, Spots.Spot?> = name to s
-        // A job's stand, facing it (as recorded at P3's start where that was measured).
+        // Job stand, facing it (as recorded at P3 start where measured). Spots live here, not Spots, so hotswap picks them up. CEE3 = high EE3.
         val stations = Station.all().associateBy { it.id }
         fun job(name: String, id: String): Pair<String, Spots.Spot?> = name to Party.STANDS[id]?.let { p ->
             val look = Spots.startLook(id).takeIf { it != 180f to 0f } ?: stations[id]?.let { st ->
@@ -405,7 +406,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
                 spot("LC Pad", 95.61, 224.0, 40.38, 45.78f, 13.31f), spot("RC Pad", 51.64, 224.0, 40.61, -45.13f, 18.90f)),
             "P2" to listOf(spot("Start", 77.5, 165.0, 40.5, -84.99f, 2.72f), spot("Yellow Pad", 27.75, 170.0, 94.55, -119.09f, 9.95f),
                 spot("Purple Pad", 119.95, 170.0, 95.10, 137.35f, 11.10f), spot("YP DPS", 57.5, 169.0, 65.5, -89.74f, -14.13f)),
-            // Levers: yours (the west one if that's yours, else the east).
+            // Levers: yours (west if yours, else east).
             "S1" to listOf(spot("SS", 108.30, 120.0, 94.0, -89.16f, 1.72f), job("2", "S1 T2"), spot("4", 93.57, 122.0, 101.52, 90.47f, 16.44f),
                 job("Levers", if (P3Plan.isMine("S1 west lever") && !P3Plan.isMine("S1 east lever")) "S1 west lever" else "S1 east lever")),
             "S2" to listOf(spot("EE2", 60.5, 132.0, 139.0, 90.47f, 1.64f), spot("i2", 36.03, 131.0, 139.01, 92.64f, 3.45f), spot("2", 59.53, 120.0, 126.0, -179.59f, 19.56f), spot("4", 39.48, 109.0, 139.61, -0.25f, 29.06f), spot("5", 40.53, 124.0, 125.54, 179.81f, 21.45f)),
@@ -430,10 +431,10 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
     private fun practicePanel() {
         val start = Practice.customStart
         val cps = Practice.checkpoints.size
-        // The jobs: always the section you're in now (picks from other sections stay).
+        // Jobs: always current section (other sections' picks kept).
         val sec = mc.player?.let { Practice.sectionAt(it.x, it.y, it.z) } ?: 1
         val picked = Practice.customJobsIn(sec)
-        // Custom's buttons are as wide as their longest label (no scrolling text).
+        // Width = longest label (no scrolling text).
         val cw = maxOf(100, listOf("Start Custom", "Start Position", "Checkpoint §7($cps)", "Leap Waypoint §7(4/4)", "Clear")
             .maxOf { font.width(it) } + 10)
         val custom = ArrayList<LayoutElement>()
@@ -498,11 +499,11 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         val s = practiceSec.takeIf { it in 1..4 } ?: 1
         secCols += sectionTabs(s)
         secCols += label("", 8)
-        // As many columns whichever section is open, so switching moves nothing.
+        // Fixed column count across sections -> switching moves nothing.
         val all = Practice.presets()
         fun columns(k: Int) = Practice.presetGroups(k).flatMap { (h, ps) -> ps.chunked(6).mapIndexed { i, part -> (if (i == 0) h else "") to part } }
         val width = (1..4).maxOf { columns(it).size }
-        // Every section's preset buttons as wide as the longest name or heading (no scrolling text; the same width in each section).
+        // Preset buttons width = longest name/heading, same in every section.
         val pw = maxOf(64, all.maxOfOrNull { font.width(it.name) + 10 } ?: 0, (1..4).flatMap { columns(it) }.maxOfOrNull { font.width(it.first) + 6 } ?: 0)
         val parts = columns(s)
         for (i in 0 until width) {
@@ -516,7 +517,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         val cols = ArrayList<LayoutElement>()
         cols += io
         cols += label("", 8)
-        cols += custom.drop(1).reversed()  // the overflow jobs (past 6: D, G, 5...) on the left
+        cols += custom.drop(1).reversed()  // overflow jobs (past 6: D, G, 5...) on left
         cols += custom.first()
         cols += label("", 16)
         cols += secCols
@@ -558,7 +559,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
                 .tooltip(tip("Back to the title screen; the host's sim goes on.")).bounds(x, y, PARTY_W, 20).build())
             return
         }
-        // Hosting and joining are the beta's only (ADM shows the party only if one is going).
+        // Host/join beta-only (ADM shows party only if one exists).
         if (!com.engineerclient.EngineerClient.BETA) return
         addRenderableWidget(Button.builder(Component.literal("Host Party")) { P3Party.host(); rebuildWidgets() }
             .tooltip(tip("Friends join your sim: you get a 4-letter code to send them.")).bounds(x, y, PARTY_W, 20).build())
@@ -617,7 +618,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
     private class ClickButton(w: Int, text: String, tooltip: Tooltip, private val left: () -> Unit, private val right: () -> Unit) :
         Button(0, 0, w, 20, Component.literal(text), { left() }, { it.get() }) {
         init { setTooltip(tooltip) }
-        // 26.3 numbers the buttons as SDL does: left 1, middle 2, right 3 (not GLFW's 0 / 2 / 1).
+        // 26.3 uses SDL button numbers: left 1, middle 2, right 3 (not GLFW 0/2/1).
         override fun isValidClickButton(info: MouseButtonInfo) =
             info.button() == InputConstants.MOUSE_BUTTON_LEFT || info.button() == InputConstants.MOUSE_BUTTON_RIGHT
         override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) {
@@ -634,7 +635,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
         const val RESTART_W = 100
         const val PARTY_W = 130
         val QUADRANTS = listOf("top left", "top right", "bottom left", "bottom right")
-        /** The plan's and Advanced's height (5 rows) plus a gap: where the Advanced button goes. */
+        // Plan/Advanced height (5 rows) + gap: Advanced button y.
         const val PANEL_H = 6 * 20 + 5 * 2 + 4
         const val GAP = 10
         const val ROW = 22
@@ -666,7 +667,7 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
             else -> ((short.toIntOrNull() ?: 1) - 1).coerceIn(0, 4)
         }
 
-        // "S1 T2" -> "S1 terminal 2", "gate 3" -> "S3 gate", "S2 Lights" -> "S2 device (Lights)".
+        // "S1 T2" -> "S1 terminal 2", "gate 3" -> "S3 gate", "S2 Lights" -> "S2 device (Lights)"; levers unchanged.
         fun jobName(job: String): String {
             if (job.startsWith("gate ")) return "S${job.removePrefix("gate ")} gate"
             val s = job.substringBefore(' ')

@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import org.jspecify.annotations.Nullable;
 
+// Bound pipeline/textures/uniforms/index buffer shared across retained batch managers within one phase -> skip redundant rebinds.
 public final class GpuPassState {
    private @Nullable CompiledRenderPipeline lastPipeline;
    private @Nullable Object lastRenderType;
@@ -28,7 +29,7 @@ public final class GpuPassState {
       if (pipeline != this.lastPipeline) {
          pass.setPipeline(pipeline);
          this.lastPipeline = pipeline;
-         // Switching pipelines invalidates descriptor/texture bindings in the pass, so force a re-bind.
+         // New pipeline invalidates pass's descriptor/texture bindings -> force rebind.
          this.lastRenderType = null;
       }
    }
@@ -41,7 +42,7 @@ public final class GpuPassState {
    }
 
    public void bindDynamicTransforms(RenderPass pass, GpuBufferSlice slice) {
-      // Slices are immutable records reused per cell, and fresh writes return new ones, so a reference check is safe.
+      // GpuBufferSlice = immutable record; reused per cell/hologram, fresh writeTransform returns new instance -> identity check safe.
       if (slice != this.lastDynamicSlice) {
          pass.setUniform("DynamicTransforms", slice);
          this.lastDynamicSlice = slice;

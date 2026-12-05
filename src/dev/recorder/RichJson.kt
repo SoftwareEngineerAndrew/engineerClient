@@ -28,11 +28,11 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import java.util.Base64
 import java.util.BitSet
 
-// Each value goes through the game's own codec where one exists, so a reader can decode it back exactly.
-// ItemStacks are mutable: call [itemNow] on the thread that owns the stack, never on the writer thread.
+// Lossless rich values: text (styles, click/hover, translate keys), items (all components), particles (opts), light arrays byte-exact. Game codec where exists (exact decode) + plain readable form.
+// Thread-safe for immutable inputs. ItemStack mutable: itemNow on owning thread (network thread pre-apply for packets, game thread for inventory), never writer thread.
 object RichJson {
 
-    // `{"t":plain,"j":json}`; j is left out when it's just the plain string again.
+    // `{"t":plain,"j":json}`; j = game component JSON, omitted when == plain
     fun component(sb: StringBuilder, c: Component) {
         val t = c.string
         sb.append("{\"t\":"); PacketJson.str(sb, t)
@@ -46,8 +46,8 @@ object RichJson {
 
     fun itemNow(s: ItemStack): String = StringBuilder(256).also { item(it, s) }.toString()
 
-    // If the codec refuses an odd server stack, its component patch goes in as "patch" instead. Custom data is where
-    // Skyblock keeps uuids, enchants and the like.
+    // `{"id","count","sb","name","lore","full","cd"}`: vanilla id+count, Odin SB id, plain name, lore lines, full stack via codec ("patch" = component patch if codec refuses odd server stack),
+    // cd = custom data SNBT (SB uuids, enchants...). Empty stack -> null
     fun item(sb: StringBuilder, s: ItemStack) {
         if (s.isEmpty) { sb.append("null"); return }
         sb.append("{\"id\":"); PacketJson.str(sb, BuiltInRegistries.ITEM.getKey(s.item).toString())
@@ -95,7 +95,7 @@ object RichJson {
         sb.append('}')
     }
 
-    // These classes hold their whole registry neighbourhood, so reflecting them is huge and useless; the id is what a packet means.
+    // built-in registry entry id or null. These classes hold whole registry neighbourhood -> reflecting huge+useless; id = packet meaning
     fun registryId(v: Any): String? = when (v) {
         is MenuType<*> -> BuiltInRegistries.MENU.getKey(v)
         is EntityType<*> -> BuiltInRegistries.ENTITY_TYPE.getKey(v)
@@ -109,7 +109,7 @@ object RichJson {
         else -> null
     }?.toString()
 
-    // The client hands these arrays to its light engine without copying and then changes them, so copy on the network thread.
+    // client hands arrays to light engine uncopied then mutates -> copy on network thread pre-apply, write later
     class LightCopy(
         val skyMask: LongArray, val skyEmpty: LongArray, val sky: List<ByteArray>,
         val blockMask: LongArray, val blockEmpty: LongArray, val block: List<ByteArray>,
@@ -122,7 +122,7 @@ object RichJson {
         d.blockYMask.toLongArray(), d.emptyBlockYMask.toLongArray(), d.blockUpdates.map { it.clone() },
     )
 
-    // Bit i of a mask is light section y0 + i (the bottom light section sits one below the world); each array is 2048 bytes of nibbles.
+    // `{"sky":{"mask":[longs],"empty":[longs],"arrays":{"<bit>":"b64"}},"block":{...},"y0"?}`; mask bit i = section y0+i (bottom light section 1 below world); arrays 2048B nibbles
     fun writeLight(sb: StringBuilder, l: LightCopy, minSectionY: Int?) {
         sb.append("{\"sky\":"); lightLayer(sb, l.skyMask, l.skyEmpty, l.sky)
         sb.append(",\"block\":"); lightLayer(sb, l.blockMask, l.blockEmpty, l.block)
@@ -144,7 +144,7 @@ object RichJson {
             i = bits.nextSetBit(i + 1)
         }
         sb.append('}')
-        // More arrays than mask bits would be a malformed packet; keep them rather than lose them.
+        // more arrays than mask bits = malformed packet; keep rather than lose
         if (k < arrays.size) {
             sb.append(",\"extra\":[")
             for (j in k until arrays.size) { if (j > k) sb.append(','); sb.append('"').append(Base64.getEncoder().encodeToString(arrays[j])).append('"') }
@@ -161,7 +161,7 @@ object RichJson {
         sb.append("{\"len\":").append(bytes.size).append(",\"b64\":\"").append(Base64.getEncoder().encodeToString(bytes)).append("\"}")
     }
 
-    // NaN as a string, no HTML escaping.
+    // Gson tree w/ recorder number/string rules: NaN as string, no HTML escaping
     fun json(sb: StringBuilder, e: JsonElement?) {
         when {
             e == null || e.isJsonNull -> sb.append("null")
@@ -196,8 +196,7 @@ object RichJson {
     @Volatile private var opsFor: Any? = null
     @Volatile private var opsCached: DynamicOps<JsonElement>? = null
 
-    // Registry-aware while connected, so dynamic entries like enchantments encode at all. Cached: building the context per stack
-    // would cost more than the encoding.
+    // registry-aware ops while connected (entries by name; dynamic e.g. enchantments encode at all), else plain. Cached per registry access: per-stack build costs > encoding
     fun ops(): DynamicOps<JsonElement> {
         val ra = runCatching { (Minecraft.getInstance() as Minecraft?)?.connection?.registryAccess() }.getOrNull() ?: return JsonOps.INSTANCE
         if (opsFor === ra) opsCached?.let { return it }
@@ -206,7 +205,7 @@ object RichJson {
         return o
     }
 
-    // Registry-aware ops first, plain JSON if that fails.
+    // registry-aware ops first, plain JSON fallback -> (json, null) | (null, codec error)
     fun <T> encode(codec: Encoder<T>, v: T): Pair<JsonElement?, String?> {
         var err: String? = null
         val first = ops()
@@ -224,7 +223,7 @@ object RichJson {
         return null to err
     }
 
-    // A failure takes back whatever was written and leaves `"key":{"@error":...}`, so the line stays valid.
+    // `,"key":value`; body false -> omitted; failure rolls back -> `"key":{"@error":...}` so line stays valid
     internal inline fun member(sb: StringBuilder, key: String, body: () -> Boolean) {
         val mark = sb.length
         try {

@@ -38,7 +38,7 @@ enum class RoomType(val mapColor: Byte) {
     UNDISCOVERED(-1);
 
     companion object {
-        // a later entry wins a shared colour, so 63 reads as RARE until the room's data says otherwise
+        // Later entry wins shared colour: 63 -> RARE until room data says otherwise.
         private val byColor = arrayOfNulls<RoomType>(256).also { table -> for (t in entries) table[t.mapColor.toInt() and 0xFF] = t }
 
         fun fromMapColor(color: Byte): RoomType? = byColor[color.toInt() and 0xFF]

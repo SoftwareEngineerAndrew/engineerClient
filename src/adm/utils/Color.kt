@@ -130,7 +130,7 @@ class Color(hue: Float, saturation: Float, brightness: Float, alpha: Float = 1f)
             return Color(red, green, blue, (alphaFloat * factor).coerceIn(0f, 1f))
         }
 
-        // RGB to HSB and back is exact for 8-bit channels.
+        // RGB->HSB->RGB exact for 8-bit channels
         fun Color.multiplyAlphaRgba(factor: Float): Int =
             (rgba and 0x00FFFFFF) or (((alphaFloat * factor).coerceIn(0f, 1f) * 255).toInt() shl 24)
 

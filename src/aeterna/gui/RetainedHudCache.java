@@ -48,8 +48,10 @@ import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
-// Four offscreen HUD layers, each redrawn only when its own state changes. Crosshair, camera
-// overlays, tab list, subtitles and hands stay live every frame.
+// 4 offscreen TextureTarget layers, each redrawn only on own state change: HOTBAR_BARS (hotbar, item name, hp/armor/food/air/xp;
+// instant), THIRD_PARTY_MOD_HUDS (20fps cap on client ticks), ENGINEER_HUDS (EngineerHudCache events; Dungeon Map markers
+// live separately), STATIC_PACKETS (scoreboard, bossbar, effects, actionbar, titles, chat; on packet). Crosshair, camera
+// overlays, tab list, subtitles, hands: live every frame.
 public final class RetainedHudCache {
    public static final int LAYER_NONE = -1;
    public static final int LAYER_HOTBAR_BARS = 0;
@@ -58,7 +60,7 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   // Up to 4 dirty layer flushes + 1 main frame per frame, across 2 frames in flight.
+   // ring slots: (4 layer flushes + 1 main) per frame x 2 frames in flight
    public static final int RING_BUFFER_SLOTS = 10;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
@@ -177,6 +179,7 @@ public final class RetainedHudCache {
       return !hasContent || sleeping || hudTick != lastTick;
    }
 
+   // called @HEAD Hud.extractRenderState when guiRenderState empty
    public static void beginMainHudFrame(Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       if (shouldBypass(mc, hud)) {

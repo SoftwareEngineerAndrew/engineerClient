@@ -8,7 +8,11 @@ import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.world.scores.PlayerScoreEntry
 import net.minecraft.world.scores.PlayerTeam
 
-// Only changes are written, text kept with its § codes. Hypixel rewrites the tab list about once a second and resends the action bar every few ticks.
+// Lines (changes only; text keeps § codes):
+// {k:"tab",t,n?:rowCount on change,d:[[row,text]]} rows in game order (top->bottom, then next col); Hypixel rewrites ~1/s
+// {k:"sb",t,title?,n?,d:[[line,text]]} line 0=top; title/n only on change
+// {k:"bar",t,i:bar# (arrival order),m?:name,p?:progress 3dp} | {k:"bar",t,i,x:1}=removed
+// {k:"title"|"sub",t,m} title ""=cleared;  {k:"ab",t,m} action bar on text change (Hypixel resends every few t)
 class HudCapture(private val emit: (String) -> Unit) {
 
     private val tabRows = ArrayList<String>()
@@ -44,7 +48,7 @@ class HudCapture(private val emit: (String) -> Unit) {
         for (i in 0 until limit) {
             val info = tabScratch[i]
             val comp = info.tabListDisplayName
-            // The game keeps the same Component until the server sends a new one.
+            // Same Component ref until server sends new one -> unchanged.
             if (i < tabComps.size && comp != null && comp === tabComps[i]) continue
             val text = if (comp != null) ADR.legacyText(comp) else ADR.legacyText(PlayerTeam.formatNameForTeam(info.team, Component.literal(info.profile.name())))
             if (i < tabComps.size) tabComps[i] = comp else tabComps.add(comp)
@@ -140,7 +144,7 @@ class HudCapture(private val emit: (String) -> Unit) {
             .thenBy { if (it.gameMode == GameType.SPECTATOR) 1 else 0 }
             .thenBy { it.team?.name ?: "" }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.profile.name() }
-        // Gui's sidebar order.
+        // Gui's sidebar order: score desc, then name.
         val SIDEBAR_ORDER: Comparator<PlayerScoreEntry> = compareByDescending<PlayerScoreEntry> { it.value() }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.owner() }
     }

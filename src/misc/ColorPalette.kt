@@ -43,7 +43,7 @@ object ColorPalette : Module(
         +ColorSetting(name, color.copy(), true, desc = "ADM's $name.")
     }
 
-    // Settings say nothing when they change, so a tick only pushes the palette when the edits add up differently.
+    // settings fire no change event -> tick pushes palette only when edit sum differs
     private var pushed = 0
     private var stale = true
 
@@ -79,7 +79,7 @@ object ColorPalette : Module(
         }
     }
 
-    // Settings copy their default when built, so the ones never changed by the user are moved along by hand.
+    // settings copy default at build -> user-untouched ones updated by hand
     private fun followDefault(shared: Color, old: Int) {
         for (module in ModuleManager.modules.values) {
             if (module === this) continue

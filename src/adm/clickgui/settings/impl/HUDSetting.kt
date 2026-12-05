@@ -34,9 +34,10 @@ class HUDSetting(
     val isEnabled: Boolean get() = module.enabled && value.enabled
     val hud get() = value
 
+    // set -> drawn directly, [content] not composed.
     internal var drawer: (GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>)? = null
 
-    // Cache redraws only when this hash changes; 0L while hidden means no redraws.
+    // EngineerHudCache: redraw only on hash change; 0L when hidden/idle = no redraws.
     internal var stateHash: (() -> Long)? = null
 
     fun withStateHash(provider: () -> Long): HUDSetting {

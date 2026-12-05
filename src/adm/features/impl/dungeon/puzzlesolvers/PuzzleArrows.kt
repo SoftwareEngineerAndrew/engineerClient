@@ -18,8 +18,10 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 
 object PuzzleArrows {
+    // Arrow a->b on tick start, then +v/t, matching Hypixel server movement.
     class Flight(val a: Vec3, val b: Vec3, val v: Vec3, val start: Int, val shot: Boolean)
 
+    // box = index into requested boxes, else block.
     class Landing(val box: Int, val block: BlockPos?, val tick: Int)
 
     private const val FLIGHT_TICKS = 60
@@ -47,6 +49,7 @@ object PuzzleArrows {
         }.map { val v = it.deltaMovement; Flight(it.position(), it.position().add(v), v.scale(0.99).subtract(0.0, G, 0.0), 1, false) }
     }
 
+    // stops: boxes that end flight without a Landing.
     fun land(f: Flight, boxes: List<AABB>, stops: List<AABB> = emptyList()): Landing? {
         val level = mc.level ?: return null
         val player = mc.player ?: return null
@@ -80,7 +83,7 @@ object PuzzleArrows {
         return id.takeIf { it in Bows.SHORTBOWS || stack.lore.any { line -> "Shortbow: Instantly shoots!" in line.string } }
     }
 
-    // Every puzzle block on a bow or a punch goes through here; true holds the input back.
+    // All puzzle bow/punch blocking routes here; true = swallow input.
     private inline val armed get() = PuzzleSolvers.enabled && DungeonUtils.inClear
 
     @JvmStatic
@@ -98,7 +101,7 @@ object PuzzleArrows {
         return blocksShot(shot)
     }
 
-    // The shot is only worth planning when a solver could block or record it.
+    // Plan shot only if some solver could block/record it.
     private fun anyWantsShots() = BlazeSolver.wantsShots() || BeamsSolver.wantsShots() || IcePathSolver.wantsShots()
 
     private fun blocksShot(shot: List<Flight>): Boolean {

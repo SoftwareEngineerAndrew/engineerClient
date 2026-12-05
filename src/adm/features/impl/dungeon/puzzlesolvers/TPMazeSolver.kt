@@ -20,12 +20,12 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-// Method names are kept: a mixin elsewhere switches this solver off by name.
+// Method names load-bearing: a mixin disables this solver by name.
 object TPMazeSolver {
     private const val ROOM = "Teleport Maze"
     private const val PADS = 30
 
-    // Room-relative pad frames, seven cells of four, then the end and start pads.
+    // Room-relative pad frames: 7 cells x4, then end + start pads.
     private val frameX = intArrayOf(4, 4, 10, 10, 4, 4, 10, 10, 4, 4, 10, 10, 12, 12, 18, 18, 20, 20, 26, 26, 26, 26, 20, 20, 26, 26, 20, 20, 15, 15)
     private val frameZ = intArrayOf(12, 6, 12, 6, 20, 14, 20, 14, 28, 22, 28, 22, 28, 22, 28, 22, 28, 22, 28, 22, 20, 14, 20, 14, 12, 6, 12, 6, 14, 12)
 

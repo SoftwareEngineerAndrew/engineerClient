@@ -16,7 +16,7 @@ object DragonCheck {
         dragonHealthMap.clear()
     }
 
-    // Above this the synced health is the real HP, sent on every hit; it reads 200 while spawning and 0 on death.
+    // Above this synced health = real HP, sent every hit; 200 while spawning, 0 on death.
     const val SYNCED_HP = 1024f
 
     fun dragonUpdate(event: EntityEvent.SetData) {

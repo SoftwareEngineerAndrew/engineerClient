@@ -18,7 +18,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// An object with on<> that is neither a module nor ever subscribed has listeners that never run.
+// event bus calls only subscribed objects, silently: object w/ on<> that's not a module nor passed to EventBus.subscribe /
+// SubscribeWhile.add has dead listeners
 class ListenersTest {
     private val classes = System.getProperty("java.class.path").split(File.pathSeparator)
         .map(::File).filter { it.isDirectory && it.name == "main" && it.parentFile.parentFile.name == "classes" }
@@ -52,7 +53,7 @@ class ListenersTest {
             }
             call.owner == BUS && call.name == "subscribe" || call.owner == GATES && call.name.startsWith("add") -> {
                 val types = code.arg(call, if (call.name == "add\$default") 1 else 0).flatMap { code.typeOf(it) }
-                // One out of a list: whatever objects the method names.
+                // one of a list: any object the method names
                 subscribed += if (types.any { it in classes }) types else code.objects()
             }
         }

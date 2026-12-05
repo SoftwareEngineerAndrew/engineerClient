@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+// While leap shown before landing, mouse turns only the view; player look unchanged.
 @Mixin(Entity.class)
 public abstract class LeapLockTurnMixin {
     @Inject(method = "turn", at = @At("HEAD"), cancellable = true)

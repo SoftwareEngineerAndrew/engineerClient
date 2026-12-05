@@ -47,14 +47,14 @@ import java.util.OptionalLong
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-// No caps on lists, strings or depth: only a real cycle or a 64-deep nest stops the walk. A field that fails to read
-// takes back what it wrote and leaves {"@error":...}, so a line is always valid JSON.
+// Lossless reflective JSON: all instance fields by real name (26.x unobfuscated -> Mojang names), "@c" = concrete class; game types via RichJson (styled text, item codec, particles, registry ids, NBT->SNBT, bytes->base64). Numbers exact.
+// No caps on lists/strings/depth; only cycle ("@cycle") or 64-deep nest ("@depth") stops. Failed field rolls back -> {"@error":...}; line always valid JSON.
 object PacketJson {
 
     private const val SAFETY_DEPTH = 64
     private const val MAX_SAFE = 1L shl 53
 
-    // Server cookies may hold session tokens.
+    // 'Cookie Payloads' setting; cookies may hold session tokens.
     @Volatile var cookiePayloads = false
 
     private class ClassInfo(val fields: List<Field>, val inaccessible: Boolean)
@@ -65,8 +65,7 @@ object PacketJson {
     fun type(p: Packet<*>): String =
         runCatching { p.type().id().toString() }.getOrElse { p.javaClass.simpleName }
 
-    // Packets holding ItemStacks, entity data or a ByteBuf are written now, before the game applies and mutates them;
-    // the rest run later on the writer thread.
+    // Packet "f" body. Called on tapping thread (net inbound, sender outbound). ItemStack/entity data/ByteBuf packets written now (before apply mutates), rest lazily on writer thread. Never throws.
     fun capture(p: Packet<*>): () -> String {
         val dec = try { PacketDecode.capture(p) } catch (t: Throwable) { PacketDecode.failed(t) }
         if (freezes(p)) {
@@ -273,6 +272,7 @@ object PacketJson {
             }
         }
 
+        // Login crypto handshake bytes, and cookies unless allowed, not written raw.
         private fun special(owner: Any, b: ByteArray): Boolean {
             when (owner) {
                 is ClientboundHelloPacket, is ServerboundKeyPacket -> sb.append("{\"len\":").append(b.size).append(",\"withheld\":\"crypto\"}")
@@ -287,6 +287,7 @@ object PacketJson {
     }
 
     // A JDK class whose fields the module system won't open is "inaccessible".
+    // Fields up class chain (minus Object, JDK supers of game classes, codecs, packet-type marker); cached, noted for schema.json.
     private fun info(c: Class<*>): ClassInfo = classes.getOrPut(c) {
         val out = ArrayList<Field>()
         val jdk = isJdk(c)
@@ -310,6 +311,7 @@ object PacketJson {
 
     fun simpleName(c: Class<*>): String = c.name.substringAfterLast('.')
 
+    // Every char kept; lone surrogates as \u escapes.
     fun str(sb: StringBuilder, s: String) {
         sb.append('"')
         var i = 0
@@ -339,7 +341,7 @@ object PacketJson {
         sb.append("\\u"); repeat(4 - h.length) { sb.append('0') }; sb.append(h)
     }
 
-    // Longs past 2^53 go as strings, where JSON readers start rounding.
+    // Shortest round-trip doubles; NaN/Infinity/-Infinity as strings; longs >2^53 as strings (JSON readers round).
     fun num(sb: StringBuilder, n: Number) {
         when (n) {
             is Double -> num(sb, n)

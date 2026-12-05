@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Cancelled here so the swing, mining or item use never reaches the server.
+// BrWaypoints2 wand w/ face selected: LMB pushes out, RMB pulls in; swing/mining/use cancelled -> nothing sent.
 @Mixin(Minecraft.class)
 public class WandInputMixin {
 

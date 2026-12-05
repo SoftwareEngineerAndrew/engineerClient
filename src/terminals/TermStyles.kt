@@ -8,6 +8,7 @@ import net.minecraft.client.gui.screens.Screen
 import kotlin.math.floor
 import kotlin.math.min
 
+// Noamm + Soshimee solver looks, on terminal's own grid (Numbers 2x5), from each handler's looks.
 internal object TermStyles {
     private const val SLOT = 16f
 
@@ -20,7 +21,7 @@ internal object TermStyles {
         TerminalTypes.MELODY -> "Melody"
     }
 
-    /** Top row, left column, rows, columns; melody is its three lanes and the button column. */
+    // top row, left col, rows, cols; melody = 3 lanes + button column.
     private fun bounds(t: TerminalHandler) = if (t.type == TerminalTypes.MELODY) intArrayOf(1, 1, 3, 7) else t.type.layout
 
     private class Grid(val x: Float, val y: Float, val scale: Float, val pitch: Float, val b: IntArray) {
@@ -29,7 +30,7 @@ internal object TermStyles {
         fun slotX(slot: Int) = (slot % 9 - b[1]) * pitch
         fun slotY(slot: Int) = (slot / 9 - b[0]) * pitch
 
-        // The gap after a slot counts as part of it.
+        // Noamm: gap after slot belongs to it.
         fun slotAt(mx: Double, my: Double): Int {
             val bx = (mx - x) / scale
             val by = (my - y) / scale
@@ -44,7 +45,7 @@ internal object TermStyles {
     private fun grid(screen: Screen, t: TerminalHandler): Grid {
         val b = bounds(t)
         return if (Terminals.style == Terminals.Style.NOAMM) {
-            // Laid out on a 960x540 reference screen at 3x.
+            // Noamm layout: 960x540 reference screen at 3x.
             val scale = min(screen.width / 960f, screen.height / 540f) * 3f * Terminals.noammScale
             val pitch = SLOT + Terminals.noammGap
             val w = b[3] * pitch - Terminals.noammGap
@@ -165,7 +166,7 @@ internal object TermStyles {
         g.pose().popMatrix()
     }
 
-    // java.awt.Color's darker and brighter, alpha kept.
+    // = java.awt.Color darker/brighter, alpha kept.
     private fun darker(c: Int): Int {
         fun ch(v: Int) = (v * 0.7).toInt()
         return (c and 0xFF000000.toInt()) or (ch(c shr 16 and 255) shl 16) or (ch(c shr 8 and 255) shl 8) or ch(c and 255)

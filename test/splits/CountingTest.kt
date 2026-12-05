@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** A split's HUD is redrawn 60 times a second while it counts and left alone after, so it has to stop where the time does. */
+// Split HUD redraws 60/s while counting, not after -> must stop exactly where the time does.
 class CountingTest {
     private val labels = listOf(SplitTracker.OPEN, SplitTracker.BLOOD, SplitTracker.STORM, SplitTracker.TERMS)
 

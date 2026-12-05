@@ -25,6 +25,8 @@ import net.minecraft.world.phys.Vec3
 import java.util.Collections
 import java.util.IdentityHashMap
 
+// Secrets > Items: dropped dungeon items drawn as box through walls instead of item. red out of reach, gold too fresh, green pickable; none past 20 blocks.
+// mixin.OwnArrowsHideMixin calls hides()
 object ItemHighlight {
     private val dropdown = DropdownSetting("Items", desc = "Boxes dropped secret items.")
     private val on = BooleanSetting("Item Highlight", false, desc = "Boxes keys, revive stones, leaps and other dropped dungeon items through walls.").withDependency { dropdown.value }
@@ -64,7 +66,7 @@ object ItemHighlight {
             for (e in level.entitiesForRendering()) {
                 if (e !is ItemEntity || e in boxed || !wanted(e)) continue
                 boxed.add(e)
-                // No drop animation: the box sits where the item appeared instead of flying out and bouncing.
+                // no drop animation: box at spawn pos, no fly-out/bounce
                 e.deltaMovement = Vec3.ZERO
             }
         }
@@ -80,7 +82,7 @@ object ItemHighlight {
                 if (dist > 20.0) continue
                 val color = when {
                     dist > 3.5 -> farColor.value
-                    // Secret items have a 5 tick pickup delay, not the usual 10.
+                    // secret items: 5t pickup delay, not usual 10
                     item.tickCount > 6 -> readyColor.value
                     else -> freshColor.value
                 }

@@ -1,6 +1,7 @@
 package com.devgineerclient.recorder
 
-// A member that throws (Odin's lists are mutated on the network thread) is written as {"@error":...} so it never costs the rest of the line.
+// JSON members builder for Odin state lines: `"a":1,"b":"x"` no braces -> drops into Rec.emit. str/num via PacketJson (same char/double-bit fidelity as packet lines).
+// safe member that throws (Odin lists mutated on network thread, half-built objects) rewound -> {"@error":...}; rest of line kept.
 internal class OdinJs(cap: Int = 256) {
     val sb = StringBuilder(cap)
     private var first = true
@@ -34,6 +35,7 @@ internal class OdinJs(cap: Int = 256) {
         return this
     }
 
+    // each must write exactly one JSON value
     fun <T> arr(name: String, items: Iterable<T>?, each: (StringBuilder, T) -> Unit): OdinJs =
         safe(name) { out -> if (items == null) out.append("null") else array(out, items, each) }
 

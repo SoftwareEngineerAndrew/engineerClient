@@ -98,7 +98,7 @@ object TermStatus {
     }
 
     fun install() {
-        // The counts are kept through F7's boss with Status off too, so switching it on mid-P3 shows them right.
+        // counts tracked through F7 boss even w/ Status off -> enabling mid-P3 correct
         listen({ TerminalSection.statusOn || (DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7) }, { shouldRender = false; resetState() }) {
             on<P3Progress.Done> {
                 val completed = task.done.also { if (it == 1) firstInSection = true }
@@ -125,7 +125,7 @@ object TermStatus {
             on<RenderExtractEvent> {
                 if (!wasOn) {
                     wasOn = true
-                    // Stands named while Status was off were never tracked.
+                    // stands named while Status off were never tracked
                     if (DungeonUtils.getF7Phase() == M7Phases.P3) mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::track) }
                 }
                 if (inactive.isEmpty()) return@on

@@ -96,7 +96,7 @@ object SearchBar : Module(
 
     private class Part(val text: String?, val above: Double, val below: Double)
 
-    // ">1m" and "<500k" filter on the item's estimated worth.
+    // ">1m" / "<500k" filter by item estimated worth
     private fun part(text: String): Part {
         if (text.length > 1 && (text[0] == '>' || text[0] == '<')) {
             val bound = MathParser.parse(text.substring(1))
@@ -168,7 +168,7 @@ object SearchBar : Module(
         private val number = Regex("^-?\\d+(\\.\\d+)?[bmk]?", RegexOption.IGNORE_CASE)
         private val operator = Regex("^[()+\\-*/^x]")
 
-        // Only when it's a sum: a search for "5" still searches.
+        // evaluated only if a sum, not bare number ("5" still searches)
         fun calculation(text: String): Double = if ((tokens(text)?.size ?: 0) > 1) parse(text) else Double.NaN
 
         fun parse(text: String): Double {

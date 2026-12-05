@@ -40,7 +40,7 @@ object RequestUtils {
         playerCache[name]?.let { return Result.success(it) }
         val uuidData = getUuid(name).getOrElse { return Result.failure(it) }
 
-        // Only the selected profile's own member is read, off the stream: whole responses run to megabytes.
+        // stream-read only selected profile's own member: full responses are MBs
         return fetchReader(getServer(EndPoint.GET, uuidData.id)) { HypixelData.readSelected(JsonReader(it), uuidData.id) }.mapCatching { data ->
             data.cause?.let { throw Exception("Failed to get hypixel data: $it") }
             val member = data.member
@@ -59,7 +59,7 @@ object RequestUtils {
             .onSuccess { uuidCache[name] = it }
     }
 
-    /** Looks up up to ten names per request; names it misses are left to [getUuid]. */
+    // <=10 names/request; misses fall back to getUuid
     suspend fun prefetchUuids(names: Collection<String>) {
         val missing = names.filter { uuidCache[it] == null }
         for (chunk in missing.chunked(10)) {

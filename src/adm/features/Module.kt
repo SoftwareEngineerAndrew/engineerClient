@@ -45,6 +45,7 @@ abstract class Module(
         }
     }
 
+    // overrides must call super: EventBus (un)subscribe unless @AlwaysActive
     open fun onEnable() {
         if (!alwaysActive) EventBus.subscribe(this)
     }
@@ -73,7 +74,7 @@ abstract class Module(
 
     operator fun <K : Setting<*>> K.unaryPlus(): K = registerSetting(this)
 
-    // Pass a zero-allocation stateHash so the widget only redraws when its data changes (0L when idle).
+    // stateHash: zero-alloc, 0L idle; Retained HUD Caching redraws widget only when it changes
     @Suppress("FunctionName")
     fun HUD(
         name: String,

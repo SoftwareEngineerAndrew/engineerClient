@@ -15,7 +15,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.features.impl.dungeon.map.DungeonMap
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-// The grid stays 20 px, so a bigger room is a smaller gap and the map keeps its size. LCM Style keeps ADM's sizes.
+// ADM map grid 20 px: room 16 + 4 gap, door 8 across gap. Custom room/door sizes keep grid 20 (bigger room = smaller gap); doors span whole gap. LCM Style keeps ADM sizes (dtMap's).
 object MapSizes {
     const val TILE = 20
     const val DEFAULT_ROOM = 16
@@ -47,7 +47,7 @@ object MapSizes {
         val pad = padding() ?: return null
         if (!example && (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss))) return 0 to 0
         val (cols, rows) = LcmStyle.mapSize(example)
-        // ADM draws a live map at the map item's scale (a room there is roomSize pixels to its 16); the example at 1
+        // live map at map item's scale (room = roomSize px per 16); example at 1
         val scale = if (example) 1f else DungeonScan.roomSize / 16f
         val room = room()
         val width = (((cols - 1) * TILE + room) * scale + pad * 2).toInt()
@@ -70,7 +70,7 @@ object MapSizes {
                 }
             }
         } catch (t: Throwable) {
-            // A map packet changed the rooms mid-draw: the next frame draws them whole, so ADM must not draw it a second time.
+            // CME: map packet changed rooms mid-draw; next frame redraws whole, ADM must not draw this one again
             if (t is ConcurrentModificationException) {
                 io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
                 return width to height

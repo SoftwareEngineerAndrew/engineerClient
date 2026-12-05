@@ -1,8 +1,9 @@
 package com.devgineerclient.maxor
 
-// Maxor runs on a 10-tick check. Pylons open on the check 40 ticks before the beacon goes in, and the slot at
-// (73, 221-222, 73) clears a tick after it. Top crystals return 40 ticks after a hit. A placement charges 28 ticks
-// and the laser fires on the first check at least a tick after, so both crystals placed by check - 29 make it.
+// Maxor crystal cycles from client-visible events (Alpha fight, main server since Oct 2026 boss update). Server ticks; MC-free for headless tests.
+// Phase runs on 10t check. Pylons open on check 40t before beacon in; beacon slot (73,221-222,73) clears 1t after that check.
+// Top crystals return 40t after laser hit (on a check). Placement -> 28t charge; laser fires first check >=1t after -> both placed by check-29 make it.
+// Cycle timed from first possible placement (pylons open for #1, crystals back after).
 class CrystalCycles(
     private val onCycle: (Report) -> Unit,
     private val onPhase: (Phase) -> Unit = {},
@@ -12,8 +13,7 @@ class CrystalCycles(
 
     enum class From { PYLONS_OPEN, CRYSTALS_BACK, MAXOR_START }
 
-    // [readyFor]/[hitAt] are after the beacon (cycle 1) or the previous hit; [best] is the last placement that still
-    // made the earliest possible check (beacon, or previous hit + 70), [next] the one for the check after.
+    // placed/picked: t after refTick. readyFor/hitAt (null=no fire): t after beacon (cycle 1) or prev hit. best = last placement still making earliest check (beacon, or prev hit+70); next = same for following check.
     data class Report(
         val cycle: Int,
         val from: From,
@@ -27,6 +27,7 @@ class CrystalCycles(
         val next: Int?,
     )
 
+    // Built at Storm's first line; null = step not seen.
     data class Phase(
         val total: Int,
         val firstHitAfterBeacon: Int?,
@@ -61,7 +62,7 @@ class CrystalCycles(
     val cycle get() = current?.index ?: 0
     fun pickers(): List<String> = current?.picked?.map { it.first } ?: emptyList()
 
-    // The pylons opened on the check the tick before.
+    // Pylons opened on the check 1t before.
     fun slotCleared(tick: Int) {
         if (open == null && beacon == null) open = tick - 1
     }
@@ -84,7 +85,7 @@ class CrystalCycles(
         if (side !in c.placed) c.placed[side] = tick
     }
 
-    // Flickers within a stun are one hit.
+    // Maxor became damageable = laser hit; flickers within one stun = 1 hit.
     fun hit(tick: Int) {
         if (start == null || kill != null) return
         if (hits.isNotEmpty() && tick - hits.last() < 30) return
@@ -97,6 +98,7 @@ class CrystalCycles(
         if (kill == null) kill = tick
     }
 
+    // storm null = world unloaded.
     fun end(storm: Int?) {
         val s = start ?: return
         current?.let { if (!it.reported && it.placed.isNotEmpty()) report(it, null) }
@@ -132,6 +134,7 @@ class CrystalCycles(
             from = From.CRYSTALS_BACK
             base = anchor
         }
+        // Charged 28t after later placement, fires first check >=1t after; first hit also waits for beacon.
         val ready = if (c.placed.size == 2 && base != null) {
             val check = anchor + ceilTo10(c.placed.values.max() + 29 - anchor)
             maxOf(check, base) - base

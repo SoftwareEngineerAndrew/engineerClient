@@ -16,16 +16,16 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-// Read from disk, else fetched ready-made from undonecoffee.com, else built here.
-// File: magic, texture names (u16 count, UTF each), pieces (int count; packed lx ly lz and byte length each),
-// visibility (int bytes per piece, then a bitset per piece, or 0), then the pieces' bytes.
+// Design/variant/arena geometry in 16³ pieces, each deflated (MeshCodec). Source: disk -> undonecoffee.com/adr/mesh/ (built once in a game + uploaded, same for all) -> built here (BlockMesh) + kept.
+// Design bundle: all pieces of unturned box; variant: only changed pieces.
+// File: magic, textures (u16 count, UTF each), pieces (int count; each packed lx ly lz int + byte len), vis (int bytes/piece, then bitset per piece over pieces, or 0), piece bytes concatenated.
 object MeshBundles {
     private const val MAGIC = 0x50505632
     private const val SITE = "https://undonecoffee.com/adr/mesh/"
     private const val MAX_BYTES = 48 shl 20
 
     class Bundle(val name: String, val names: Array<String>, val places: IntArray, val offs: IntArray, val lens: IntArray, val data: ByteArray, private val visAt: Int, private val visLen: Int) {
-        // True when not worked out.
+        // piece `to` visible from anywhere in `from` (design grid order); true if no vis data
         fun sees(from: Int, to: Int): Boolean =
             visLen == 0 || from !in places.indices || to < 0 || to >= visLen * 8 || ((data[visAt + from * visLen + (to shr 3)].toInt() shr (to and 7)) and 1) != 0
         val hasSight get() = visLen > 0
@@ -96,6 +96,7 @@ object MeshBundles {
 
     private fun key(name: String) = "b/$version/$name"
 
+    // in memory -> it; else start loading, null meanwhile. Any thread.
     fun get(name: String): Bundle? {
         loaded[name]?.let { return it }
         if (version.isEmpty() || !MeshDisk.ready || state.putIfAbsent(name, FETCHING) != null) return null
@@ -115,7 +116,7 @@ object MeshBundles {
     private val prefetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "pov previews prefetch").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     @Volatile private var prefetched = ""
 
-    // Paced so it never dents the game's connection: every room (~120 MB) is on disk before the first dungeon.
+    // From title screen: all bundles to disk only, 1 at a time, <= PREFETCH_BYTES_PER_S (never dents connection); ~120 MB / ~30 s before first dungeon. Once per version.
     fun prefetch(names: List<String>) {
         if (version.isEmpty() || offline || prefetched == version) return
         prefetched = version
@@ -156,11 +157,11 @@ object MeshBundles {
     fun cached(name: String): ByteArray? = MeshDisk.read(key(name))?.second
 }
 
-// Shared pools hold many pieces already placed in the world, so a view draws a whole pool in one call.
-// Idle pieces and the least recently used pools give their room back, so memory stays under the cap.
+// GPU pieces in CompactMesh form: decoded+merged on workers only when a feed could show them (minus unseen: RoomCut), into shared pools pre-placed in world coords -> one draw per pool.
+// Room's pieces packed adjacent so draws run on. Pieces idle IDLE_MS free space; at MAX_POOLS LRU evicted -> memory capped. Render thread except decode.
 object PiecePool {
     private const val POOL_VERTICES = 1 shl 21
-    // Few pools, so a view's blocks are a few draws.
+    // 8 x 32 MB = 256 MB max; few pools -> few draws per view
     private const val MAX_POOLS = 8
     private const val IDLE_MS = 60_000L
     private const val CROWDED_IDLE_MS = 2_000L
@@ -215,8 +216,9 @@ object PiecePool {
     private val quads = ThreadLocal.withInitial { CompactMesh.Quads(1024) }
     private var now = 0L
     private var idleCheckAt = 0L
+    // bumped when GPU contents change: feeds' resolved draw lists stale
     var version = 0L; private set
-    // A room's pieces sit side by side, so a draw can run across pieces to the end of the pool.
+    // max indices one draw can need: room pieces adjacent, draw may run across pieces to pool end
     var mostIndices = 0; private set
     var evictions = 0L; private set
     var asked = 0L; private set
@@ -225,6 +227,7 @@ object PiecePool {
         (bundle.id.toLong() shl 44) or (piece.toLong() shl 28) or (rot.ordinal.toLong() shl 26) or ((if (pockets) 1L else 0L) shl 25) or
             (((ox + 512).toLong() and 1023L) shl 10) or ((oz + 512).toLong() and 1023L)
 
+    // on GPU -> it (marked used); else requested (lower priority first), null. Room piece placed at room box corner minus room.cut(); arena piece where it is.
     fun get(bundle: MeshBundles.Bundle, piece: Int, rot: Rot, w: Int, d: Int, room: KnownWorld.Room?, priority: Double): Resident? {
         val pockets = room?.cutPockets ?: false
         val k = key(bundle, piece, rot, room?.x0 ?: 0, room?.z0 ?: 0, pockets)
@@ -263,11 +266,11 @@ object PiecePool {
                     MeshCodec.decode(b.data, b.offs[w.piece], b.lens[w.piece], sprites, w.rot, w.w, w.d, q, w.room?.cut(), w.pockets)
                     CompactMesh.pack(q, -(w.room?.x0 ?: 0).toFloat(), -(w.room?.z0 ?: 0).toFloat())
                 }.getOrNull()
-                // Its room: the key less the piece, so the room's pieces can go side by side.
+                // room key = key minus piece bits, so room's pieces go adjacent
                 done += Done(k, e, packed, k and (0xFFFFL shl 28).inv())
             }
         }
-        // What wasn't handed out is asked for again by the next frame that still wants it.
+        // unserved requests re-asked by next frame that still wants them
         wanted.clear()
     }
 
@@ -301,7 +304,7 @@ object PiecePool {
         return Resident(pl.buffer, at, p.counts, pl, vertices)
     }
 
-    // Never evicted: [release] gives it back.
+    // run's own geometry (world sections, changed room pieces) in same pools for fewer draws; never evicted, release() frees
     fun putOwn(p: CompactMesh.Packed): Resident? = place(p)
 
     fun release(r: Resident) {

@@ -6,13 +6,16 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 sealed interface Relayed {
+    // candidates = who could've got it; exact = known finder.
     data class Secret(val key: String, val roomKey: String, val roomName: String, val candidates: List<String>, val exact: Boolean) : Relayed
 
-    // roomKey "" in no room, null once no longer seen.
+    // roomKey "" = no room, null = no longer seen.
     data class Presence(val player: String, val roomKey: String?) : Relayed
 }
 
-// The site hands frames to the sender's party and closes a socket on a frame over 4096 chars.
+// Clear Breakdown frames on ADR Online socket: send {"t":"cb","d":[...]}; site relays to sender's party + "from".
+// Items: {"s":key,"r":roomKey,"n":roomName,"c":[names],"x":exact} secret; {"p":name,"r"?:roomKey} presence (no "r"=not seen).
+// Site closes socket on frame >4096 chars -> maxChars margin.
 object RelayCodec {
     fun frames(items: List<Relayed>, maxChars: Int = 3500): List<String> {
         val out = ArrayList<String>()

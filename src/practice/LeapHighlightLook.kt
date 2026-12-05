@@ -18,8 +18,9 @@ import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.util.ARGB
 
-// Only ever drawn by the HUD, which renders before any open screen, so a terminal always draws over it:
-// it can flash behind one but never covers or recolours a slot.
+// leap highlight look (Recore Core Leap Highlight, EE Highlight): screen part where teammate sits in ADM Leap Menu (0 TL, 1 TR, 2 BL,
+// 3 BR) so flick starts before menu opens. settings registered on [module] in order under dropdown [dropdownName], visible while [shown].
+// HUD-only draw, renders before any screen -> terminal always on top; may flash behind, never covers/recolours a slot
 class LeapHighlightLook(module: Module, dropdownName: String, private val shown: () -> Boolean, there: String, previewDesc: String, color: Color) {
     private val dropdown = module.registerSetting(DropdownSetting(dropdownName, desc = "").withDependency { shown() })
     val open get() = shown() && dropdown.value
@@ -61,6 +62,7 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
     enum class Fill(private val label: String) { SOLID("Solid"), TO_CENTRE("Fade To Crosshair"), TO_EDGE("Fade To Edge"); override fun toString() = label }
     enum class NamePos(private val label: String) { AREA("Area Middle"), CROSSHAIR("By Crosshair"); override fun toString() = label }
 
+    // i = ADM Leap Menu slot, since = arrival time, extra = line under name
     class Target(val i: Int, val name: String, val clazz: String, val skin: net.minecraft.world.entity.player.PlayerSkin, val since: Long, val extra: String? = null)
 
     fun screenAllows(): Boolean {
@@ -69,12 +71,13 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
         return overLeapS.value || !isLeapScreen(screen)
     }
 
+    // earliest first; shared Side/Top/Bottom half drawn once (first's)
     fun draw(gfx: GuiGraphicsExtractor, targets: List<Target>) {
         val drawnAreas = HashSet<Int>()
         for (t in targets) drawTarget(gfx, t, drawnAreas, targets.size > 1)
     }
 
-    // A half two targets share is filled once, or it would be twice as strong.
+    // drawnAreas: halves already filled (else double strength); several -> name in own quarter
     private fun drawTarget(gfx: GuiGraphicsExtractor, t: Target, drawnAreas: MutableSet<Int>, several: Boolean) {
         val now = System.currentTimeMillis()
         var fade = 1f
@@ -141,12 +144,12 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
                 val px = cx + sx * (g + l)
                 val py = cy + sy * (g + l)
                 gfx.fill(minOf(px, px - sx * l), minOf(py, py - sy * bt), maxOf(px, px - sx * l), maxOf(py, py - sy * bt), c.rgba)
-                // The second arm starts past the first, so the corner is not drawn twice.
+                // 2nd arm starts past 1st: corner not double-drawn
                 gfx.fill(minOf(px, px - sx * bt), minOf(py - sy * bt, py - sy * l), maxOf(px, px - sx * bt), maxOf(py - sy * bt, py - sy * l), c.rgba)
                 midX = px + sx * 12; midY = py + sy * 12
             }
             Style.LEAP_BOX -> {
-                // ADM's box for that player: 24px off the centre, its Render Scale from the near corner.
+                // ADM box: 24px off centre, Render Scale from near corner
                 val bw = LeapMenu.BOX_WIDTH
                 val bh = LeapMenu.BOX_HEIGHT
                 val lx = if (right) 0 else -bw
@@ -183,11 +186,11 @@ class LeapHighlightLook(module: Module, dropdownName: String, private val shown:
         gfx.pose().popMatrix()
     }
 
-    // Stacked rects, each a little shorter, so they add up toward that side.
+    // fade: full at side ax/ay points to (-1 left/top, 1 right/bottom, 0 whole); stacked shrinking rects accumulate toward it
     private fun fadeRect(gfx: GuiGraphicsExtractor, x0: Int, y0: Int, x1: Int, y1: Int, color: Color, ax: Int, ay: Int) {
         if (ax == 0 && ay == 0) { gfx.fill(x0, y0, x1, y1, color.rgba); return }
         val steps = 24
-        // Per layer, so all of them together come to the colour's own opacity.
+        // per-layer alpha so stack totals colour's alpha
         val layer = Color(color.rgba, 1f - Math.pow(1.0 - color.alphaFloat, 1.0 / steps).toFloat()).rgba
         for (k in 0 until steps) {
             val f = (steps - k).toFloat() / steps

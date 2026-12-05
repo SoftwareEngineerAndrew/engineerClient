@@ -20,8 +20,10 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 
-// Fixes over ADM's: re-skip after a fail, 2-light skips, a flash before the show, a lagging last light, lights
-// counted as they come on, and a skip whose last round still shows when the buttons come back.
+// SS solver behind DevSimonSays (draws/blocks/announces from SimonSaysSolver answer). fixes vs ADM: re-skip after fail
+// (ADM keeps stray light; only checks after world load, start button never shows pressed), 2-light skip (ADM reverses),
+// flash before show, lagging last light, lights counted as they light, skip whose last round still shows when buttons return
+// (triple skips, delayed shows)
 object SimonSaysTracker {
 
     @JvmStatic
@@ -29,13 +31,14 @@ object SimonSaysTracker {
 
     private val solver = SimonSaysSolver<BlockPos>()
 
+    // lights so far of showing/input round (0 between rounds)
     val shownRound: Int get() = solver.answer.size
     val pressedInRound: Int get() = solver.next
     @Volatile private var tick = 0L
-    // Since 26.x packets are applied from their own queue, so the world may already hold the new state when the handler
-    // runs: a lamp's previous state can only come from the packets.
+    // lamp state per packets, arrival order. 26.x applies pkts on own queue (PacketProcessor) separate from handler tasks ->
+    // world may already have new state when handler runs (every light would look like re-send) -> prev state only from pkts
     private val lampLit = java.util.concurrent.ConcurrentHashMap<BlockPos, Boolean>()
-    // Its block event comes when the packet is applied.
+    // server tick of each button's last pkt arrival; its block event fires on apply
     private val buttonTick = java.util.concurrent.ConcurrentHashMap<BlockPos, Long>()
 
     private val GRID = (120..123).flatMap { y -> (92..95).map { z -> BlockPos(110, y, z) } }
@@ -43,13 +46,13 @@ object SimonSaysTracker {
     fun install() {
         on<TickEvent.Server> { tick++ }
         on<LevelEvent.Load> { reset() }
-        // Re-sends count: a lamp sent lit while lit (cleared and relit in one tick) starts a skip's chain, and ADM's
-        // BlockUpdateEvent skips it as no change.
+        // re-sends count: lamp sent lit while lit (cleared+relit same tick) starts skip chain; ADM BlockUpdateEvent drops it as
+        // no change. stamped w/ server tick on arrival, prev state from pkts, handled on client thread
         onReceive<ClientboundBlockUpdatePacket> { lampPacket(this) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { lampPacket(this) }
         on<TickEvent.End> {
             if (!active() || SimonSaysPractice.practicing || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
-            // A tick behind: that tick's lamp packets may still be on their way to this thread.
+            // 1t behind: that tick's lamp pkts may still be in flight to this thread
             EngineerClient.safely("ss solver tick") { solver.serverTick(tick - 1); sync() }
         }
         on<BlockUpdateEvent> {
@@ -57,7 +60,7 @@ object SimonSaysTracker {
             if (pos.x != 110 || pos.y !in 120..123 || pos.z !in 92..95) return@on
             EngineerClient.safely("ss solver") {
                 val level = EngineerClient.mc.level ?: return@safely
-                // ADM's event comes before the change is applied: the grid as it was.
+                // ADM event fires pre-apply: grid as it was
                 val packetTick = buttonTick[pos] ?: tick
                 when {
                     updated.block is ButtonBlock && old.block !is ButtonBlock ->
@@ -69,7 +72,7 @@ object SimonSaysTracker {
                         }
                     updated.block is ButtonBlock && old.block is ButtonBlock &&
                         updated.getValue(BlockStateProperties.POWERED) && !old.getValue(BlockStateProperties.POWERED) ->
-                        solver.pressed(pos.east(), tick) // own click: the client presses it before the server answers
+                        solver.pressed(pos.east(), tick) // own click: client presses before server answers
                     else -> return@safely
                 }
                 sync()
@@ -82,6 +85,7 @@ object SimonSaysTracker {
 
     private fun onDevice(pos: BlockPos) = (pos.x == 110 || pos.x == 111) && pos.y in 120..123 && pos.z in 92..95
 
+    // read by boxes, Block Wrong Clicks, announcements
     private fun sync() {
         DevSimonSays.clickInOrder.clear(); DevSimonSays.clickInOrder.addAll(solver.answer)
         DevSimonSays.clickNeeded = solver.next
@@ -97,7 +101,7 @@ object SimonSaysTracker {
             else -> return
         }
         val at = tick
-        // A lamp not seen since the world loaded: taken as a change (packets come for changes, re-sends aside).
+        // lamp unseen since load = change (pkts only for changes, re-sends aside)
         val lamps = changes.filter { it.first.x == 111 }.map { (pos, state) ->
             val lit = state.block == Blocks.SEA_LANTERN
             Triple(pos, lit, lampLit.put(pos, lit) ?: !lit)

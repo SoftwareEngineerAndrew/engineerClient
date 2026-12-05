@@ -17,10 +17,12 @@ class RoomInstance(val design: RoomDesign, val volume: RoomVolume, val placement
     fun isSolid(x: Int, y: Int, z: Int): Boolean = stateAt(x, y, z) != null
 }
 
-// On Hypixel an open side is the closed look plus the door unit, nothing else carved. 185 sides never seen without a
-// door use closedEstimated (about 70% of unit cells right on recorded sides); 8 unrecorded designs use their base volume.
+// Layout doors -> block edits over pasted rooms, as Hypixel builds them (ads-handoffs results/room-doors.md). Pure; edits in apply order; neighbour shape updates done later by chunk writer.
+// Each room side takes recorded look from [DoorPack]: open if connected, else closed (closedEstimated if never seen closed; base volume if unknown). Connected side never seen open = closed look (Hypixel: open = closed + door unit, nothing else carved).
+// Each connected slot gets one door unit + floor + body ([DoorUnits]).
+// ESTIMATED: 185 sides never recorded doorless use closedEstimated (~70% unit cells right when checked on recorded sides); 8 unrecorded designs use base volume.
 object DoorPlanner {
-    // A slot absent, NONE or UNKNOWN is a wall.
+    // Slot absent/NONE/UNKNOWN = wall. Room sides first, then doors in slot order.
     fun plan(rooms: List<RoomInstance>, doors: Map<Slot, DoorKind>, seed: Long = 0L, pack: DoorPack = DoorPack.bundled): List<Edit> {
         val out = ArrayList<Edit>()
         val looks = sides(rooms, doors, pack, out)
@@ -31,6 +33,7 @@ object DoorPlanner {
         return out
     }
 
+    // y68 of room sides by world cell for door floors: floorAt = as pasted, keepAt = doorless.
     class FloorLooks internal constructor(private val rooms: List<RoomInstance>) {
         internal val pasted = HashMap<Long, Block>()
         internal val closed = HashMap<Long, Block>()

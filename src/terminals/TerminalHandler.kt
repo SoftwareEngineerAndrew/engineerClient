@@ -10,13 +10,12 @@ import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 
-// A click is answered when its slot turns into what that click makes it; any other change drops the clicks waiting on it.
-// Only the server's own ticks undo a click: while it's frozen it can't have refused one.
+// Shown = server [keys] (small int/slot) + unanswered [pending] clicks. Click answered when slot becomes what click makes it; other change drops clicks waiting on it. Only server ticks undo a click (frozen server can't have refused).
 abstract class TerminalHandler(val type: TerminalTypes) {
     val timeOpened = System.currentTimeMillis()
     // Counted on the network thread.
     @Volatile var ticksOpened = 0
-    // A Rubix slot once per click; read by party sharing and the recorder.
+    // Remaining clicks in order (Rubix slot repeated per click); read by party sharing + recorder.
     val solution = ArrayList<Int>()
     val clickedSlots = ArrayList<Pair<Int, Int>>()
     var lastClickTime = 0L
@@ -26,6 +25,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     val area = type.windowSize - 9
     protected val items: Array<ItemStack> = Array(area) { ItemStack.EMPTY }
     protected val keys = IntArray(area) { NONE }
+    // keys + pending clicks; drawn + click-checked against.
     protected val shown = IntArray(area) { NONE }
     // For terminals whose items don't say so.
     protected val done = BooleanArray(area)
@@ -39,18 +39,18 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         protected set
     private val received = BooleanArray(area)
 
-    // Rubix needs every pane to pick its color.
+    // Still filling: solved/shown/clicked per slot as items arrive (Rubix needs every pane to pick its color).
     val early get() = !ready && type.loadsEarly
 
     protected abstract fun key(item: ItemStack): Int
     protected open fun next(key: Int, button: Int): Int = NONE
-    // Their items don't always change visibly, so any update to a clicked slot answers it.
+    // Select/Starts With: items don't always change visibly -> any update to clicked slot answers it.
     protected open val anyUpdateAnswers = false
     protected abstract fun canClickShown(slot: Int, button: Int): Boolean
     protected abstract fun buildSolution(out: ArrayList<Int>)
     protected open fun onReady() {}
 
-    // Game thread.
+    // only = single set slot, -1 = whole window. Game thread.
     fun update(slots: List<Slot>, only: Int) {
         if (slots.size < area || only >= area) return
         val range = if (only >= 0) only..only else 0 until area
@@ -105,6 +105,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         return true
     }
 
+    // Per client tick: revert clicks server didn't take.
     fun tick() {
         val now = ticksOpened
         if (pending.removeAll { now - it.at > UNANSWERED_TICKS || it.passed >= 0 && now - it.passed > PASSED_TICKS }) recompute()
@@ -179,9 +180,9 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         const val RIGHT = 1
         const val MIDDLE = 2
         const val NONE = -1
-        /** Hypixel's answers stall for up to 17 ticks while its ticks keep coming. */
+        // Hypixel answers stall up to 17t while its ticks keep coming.
         private const val UNANSWERED_TICKS = 40
-        /** Clicks taken in one tick are answered in slot order, so a later click's answer can come first. */
+        // Clicks taken in one tick answered in slot order -> later click's answer can come first.
         private const val PASSED_TICKS = 1
         val BLACK_PANE = net.minecraft.world.item.Items.STAINED_GLASS_PANE.pick(net.minecraft.world.item.DyeColor.BLACK)
 

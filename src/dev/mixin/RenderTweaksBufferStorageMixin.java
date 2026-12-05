@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-// GlDevice disables buffer storage on NVIDIA, leaving uploads on the map-every-time fallback; false gives it persistent mapped buffers.
+// Render Tweaks NVIDIA Persistent Buffers: GlDevice passes disable=true to BufferStorage.create on NVIDIA (+Intel Gen7) -> map-every-upload fallback; false -> persistent mapped buffers like other GL4.4+.
 @Mixin(targets = "com.mojang.renderpearl.backend.opengl.GlDevice")
 public class RenderTweaksBufferStorageMixin {
 

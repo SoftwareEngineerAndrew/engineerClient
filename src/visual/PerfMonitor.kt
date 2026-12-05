@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import javax.management.NotificationEmitter
 import javax.management.openmbean.CompositeData
 
-// Slots are read back once done, never waited for; a frame whose slot is still in flight isn't timed.
+// GPU time between 2 frame points via GPU timestamps; [slots] frames in flight, read back when done (never waited); slot still in flight -> frame untimed
 class GpuTimer(private val slots: Int) {
     private var pool: GpuQueryPool? = null
     private var failed = false
@@ -45,6 +45,7 @@ class GpuTimer(private val slots: Int) {
         } catch (e: Throwable) { failed = true }
     }
 
+    // finished frames' GPU ns
     fun poll(out: LongArray) {
         val p = pool ?: return
         for (i in 0 until slots) {
@@ -58,13 +59,17 @@ class GpuTimer(private val slots: Int) {
     }
 }
 
-// The game thread only takes nanoTimes and adds them up; the rest runs on two background threads, and
-// thread CPU comes from /proc. Only Sample Stacks stops the game thread, briefly, per stack it reads.
+// Record Performance, from launch's first frame, draws nothing. file/launch logs/perf/perf-<time>.jsonl (newest KEEP_FILES kept), JSON/line:
+//  "s": 1s: fps, frame times (avg, p99, max), game-thread phases avg/max ms (GamePerfMixin, GamePerfRenderMixin), ticks, GPU, heap,
+//       alloc, GC, classes loaded, JIT time, CPU per thread, game-thread samples by mod (Sample Stacks, 100/s), world, pos, screen
+//  "hitch": frame >= HITCH_NS: phases, GCs during, stacks sampled in it;  "gc": each collection + pause;
+//  "mark": launch moments (LaunchTimeline), world loads, screens;  "first": first minute after reaching Skyblock (also logs/perf/summary.log)
+// game thread only sums nanoTimes; rest on 2 background threads; thread CPU from /proc. only Sample Stacks pauses game thread (per stack read)
 object PerfMonitor {
-    // Read many times a frame.
+    // = Performance.recording, set by it; read many times/frame
     @Volatile var on = false
 
-    // Three frames at 144 Hz.
+    // 3 frames @144Hz
     private const val HITCH_NS = 20_000_000L
     private const val KEEP_FILES = 30
 
@@ -124,11 +129,12 @@ object PerfMonitor {
 
     private val gpuOut = LongArray(3)
 
+    // frame start (Minecraft.runTick): closes previous
     @JvmStatic fun frame() {
         if (!on) { lastFrame = 0L; paused = true; return }
         val now = System.nanoTime()
         if (main == null) { main = Thread.currentThread(); startThreads() }
-        // Back on after a pause: the second from before it would span the whole pause.
+        // resumed: pre-pause second would span pause
         if (paused) {
             paused = false
             win = Window(now); acc.fill(0L); hitchesThisSecond = 0
@@ -296,7 +302,7 @@ object PerfMonitor {
             w.write("{\"gc\":\"${esc(g.name)}\",\"t\":${tOf(g.endNs)},\"ms\":${g.ms},\"cause\":\"${esc(g.cause)}\"}\n")
         }
         while (true) { val (name, t) = marks.poll() ?: break; w.write("{\"mark\":\"${esc(name)}\",\"t\":$t}\n") }
-        // Samples come every 10 ms, so wait until they're surely in.
+        // write hitch once its samples (every 10ms) surely in
         while (true) {
             val h = hitches.peek() ?: break
             if (now - h.endNs < 50_000_000L) break

@@ -36,7 +36,7 @@ enum class WitherDragonsEnum(
 
     var arrowHits = 0
 
-    // Real spawns appear on the spawn column (rising for Purple); a dragon flying back into range can sit in another's box.
+    // Real spawns appear on spawn column (Purple: rising); dragon flying back into range can sit in another's box.
     fun spawnsAt(x: Double, y: Double, z: Double): Boolean =
         abs(x - spawnPos.x) <= 1.5 && abs(z - spawnPos.z) <= 1.5 && y >= spawnPos.y - 1 && y <= spawnPos.y + 16
 
@@ -117,7 +117,7 @@ fun handleSpawnPacket(particle: ClientboundLevelParticlesPacket) {
         it.state != WitherDragonState.SPAWNING && particle.x in it.xRange && particle.z in it.zRange
     } ?: return
 
-    // A dragon that died out of render distance never sends its death, so its next flames mean it's gone.
+    // Dragon dying out of render distance sends no death; its next flames = gone.
     if (dragon.state == WitherDragonState.ALIVE) dragon.setDead(false)
     dragon.state = WitherDragonState.SPAWNING
     dragon.timeToSpawn = 100
@@ -131,6 +131,6 @@ fun handleSpawnPacket(particle: ClientboundLevelParticlesPacket) {
     mc.execute { alert(title, true) }
 }
 
-// Some spawns are 8 blocks higher (dragon at y 22), flames too.
+// Some spawns 8 blocks higher (dragon y 22), flames too.
 private const val HIGH_Y = 27.0
 

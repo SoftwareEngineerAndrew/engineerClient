@@ -12,52 +12,62 @@ import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
+// "Room library" pack v1 (spec FORMAT-rooms.md; section refs below = FORMAT-rooms §). Canonical room frame. Model+loader here; placement law [Placement]; blob decoders [RoomBlobs]. MC-free.
+// Position in rooms.blocks.bin (index "vol").
 data class BlobRef(val kind: String, val off: Long, val len: Int, val crc32: String?, val nonAir: Int)
 
 data class RoomSource(val blocks: String?, val file: String?, val ref: String?, val captureRotation: Int?)
 
-// open: all 12 opening cells are air in the base volume.
+// §7.3 tile side bordering outside room. open: all 12 opening cells air in base volume.
 data class DoorSlot(val tile: Tile, val side: Char, val open: Boolean, val seal: SlotSeal?)
 
+// Wall fill for slot; cells (x,y,z,state) canonical.
 data class SlotSeal(val src: String?, val incomplete: Boolean, val cells: List<SealCell>)
 data class SealCell(val pos: Pos, val state: String)
 
+// §7.4. type: skull|chest|trapped_chest|sign|hanging_sign|banner|dispenser|dropper|bed|other.
 data class RoomBlockEntity(val pos: Pos, val type: String, val tex: Int?, val text: List<String>?, val marker: Boolean, val src: String?)
 
+// §7.4. role: essence|redstoneKey|decor|unknown.
 data class SkullTexture(val id: String, val value: String?, val profileId: String?, val role: String)
 
-// bucket keeps the source's name.
+// §7.5. type: chest|item|bat|essence|redstoneKey|lockedChest; bucket = source's name.
 data class RoomSecret(
     val id: String, val type: String, val bucket: String?, val pos: Pos, val facing: String?,
     val lever: Pos?, val alt: List<Pos>, val baked: Boolean, val src: String?,
 )
 
+// §7.6; opens = cells that vanish when flipped.
 data class RoomLever(val pos: Pos, val opens: List<Pos>)
 
-// slab is [x0,y0,z0,x1,y1,z1] with absolute y.
+// §7.8. slab [x0,y0,z0,x1,y1,z1], absolute y.
 data class RoomCrusher(val id: String, val slab: IntArray, val axis: String?, val sign: Int, val sweep: Int, val material: String?)
 
+// Derived by scanning volume; facing canonical.
 data class RoomTripwire(val pos: Pos, val facing: String?)
 
+// §7.9.
 data class RoomPuzzle(val kind: String, val anchors: Map<String, List<Pos>>)
 
+// §8.3: patch over base volume; core = ADM core it produces if known.
 data class RoomVariant(val id: String, val kind: String, val core: Int?, val srcFile: String?, val changedCells: Int, val vol: BlobRef)
 
+// Pack "cores" table row: ADM core (or recorded Name|ROT|core key) -> design+variant.
 data class CoreEntry(val core: Int, val design: String, val variant: String?)
 
-// All coordinates canonical; y absolute.
+// §7.2. Coords canonical; y absolute.
 class RoomDesign(
     val id: String,
     val name: String,
     val family: String,
     val buildKey: String?,
-    val type: String,
-    val shape: String,
+    val type: String, // normal|puzzle|rare|yellow|trap|fairy|entrance|blood
+    val shape: String, // 1x1|1x2|1x3|1x4|2x2|L
     val tiles: List<Tile>,
     val w: Int, val d: Int, val h: Int, val y0: Int,
     val roofY: Int,
     val rotations: List<Rot>,
-    // N, E, S, W; 1x1 designs only.
+    // 4 chars N,E,S,W; 1x1 only, else null.
     val doors: String?,
     val source: RoomSource?,
     val vol: BlobRef?,
@@ -71,16 +81,20 @@ class RoomDesign(
     val crushers: List<RoomCrusher>,
     val tripwires: List<RoomTripwire>,
     val puzzle: RoomPuzzle?,
+    // Copy of ADM rooms.json entry.
     val core: JsonObject?,
     val variants: List<RoomVariant>,
     val gaps: List<String>,
+    // ADM cores of BASE volume (centre column per tile, §8.2 extractor extra); empty if index lacks.
     val baseCores: List<Int> = emptyList(),
+    // mob|miniboss|none (rooms_index "clear").
     val clear: String? = null,
 ) {
 
-    // The world never rotates the Fairy room.
+    // World never rotates Fairy room (§4.5).
     val isFairy: Boolean get() = type == "fairy" || family == "Fairy"
 
+    // §4; throws PlacementException if rot not listed or tile law fails.
     fun place(rot: Rot, worldTiles: List<Tile>): Placement {
         val used = if (isFairy) Rot.SOUTH else rot
         if (rotations.isNotEmpty() && used !in rotations) throw PlacementException("$id is never placed $used (it occurs as ${rotations.joinToString()})")
@@ -88,7 +102,7 @@ class RoomDesign(
     }
 }
 
-// volume() is called from the chunk generator's worker threads.
+// volume() lazily decodes+caches, called from chunk generator worker threads. close() when sim server stops.
 class RoomPack internal constructor(
     val version: Int,
     val mc: String?,
@@ -115,7 +129,7 @@ class RoomPack internal constructor(
 
     fun texture(index: Int): SkullTexture? = textures.getOrNull(index)
 
-    // A broken blob makes only that design unavailable.
+    // null (one report msg) if blob missing/bad crc/undecodable; only that design unavailable.
     fun volume(design: RoomDesign): RoomVolume? {
         volumes[design.id]?.let { return it }
         if (design.id in failed) return null
@@ -146,7 +160,7 @@ class RoomPack internal constructor(
         return runCatching { RoomBlobs.decodeVolume(source.read(ref.off, ref.len)) }.getOrNull()
     }
 
-    // Variants aren't cached; the base is.
+    // Variant if found (missing named variant -> warn + base). Variants uncached; base cached.
     fun volumeFor(design: RoomDesign, variantId: String?): RoomVolume? {
         if (variantId == null) return volume(design)
         val v = design.variants.firstOrNull { it.id == variantId }
@@ -173,10 +187,13 @@ class RoomPack internal constructor(
         const val FORMAT = "ads-rooms"
         const val SUPPORTED_VERSION = 1
 
+        // Strip U+200B (§9).
         internal fun normalise(name: String): String = name.replace("​", "")
 
+        // rooms.index.json.gz + rooms.blocks.bin; null w/ reason in report on missing/bad format/version/mismatch. Never throws.
         fun load(dir: Path, report: PackReport = PackReport()): RoomPack? = load(PackSource.ofDir(dir), report)
 
+        // Each file may come from jar or override folder.
         fun load(source: PackSource, report: PackReport = PackReport()): RoomPack? {
             val indexPath = source.file(PackFiles.ROOMS_INDEX)
             if (indexPath == null) { report.error("The room library ${PackFiles.ROOMS_INDEX} is missing from ${source.missingFrom}."); return null }
@@ -299,6 +316,7 @@ class RoomPack internal constructor(
             )
         }
 
+        // Anchor = [x,y,z] or list of them.
         private fun anchorList(v: com.google.gson.JsonElement): List<Pos> {
             v.asPos()?.let { return listOf(it) }
             return v.asPosList()
@@ -329,6 +347,7 @@ class RoomPack internal constructor(
     }
 }
 
+// All packs: format must match, version = supported; newer refused naming both versions.
 internal fun checkHeader(root: JsonObject, format: String, supported: Int, file: String, report: PackReport): Boolean {
     val f = root.str("format")
     if (f != format) { report.error("$file is not a '$format' pack (its format says '${f ?: "nothing"}')."); return false }

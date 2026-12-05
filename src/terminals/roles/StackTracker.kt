@@ -1,6 +1,6 @@
 package com.engineerclient.terminals.roles
 
-// Nothing here touches Minecraft.
+// One stack alert per section; no Minecraft deps.
 class StackTracker {
     fun interface Done { fun done(n: Int): Boolean }
 
@@ -16,9 +16,10 @@ class StackTracker {
         section = 0; found = null; stack = null; alerted = false; ticks = 0
     }
 
+    // Skip once alerted or a strong source located melody.
     fun needsFind(sec: Int) = sec != section || !alerted && found?.strong != true
 
-    // [mine] null: your class isn't known yet, so it waits.
+    // mine null = class unknown -> wait.
     fun tick(sec: Int, find: MelodyStack.Found?, mine: SectionRole?, done: Done, repeat: Int): String? {
         if (sec == 0) { reset(); return null }
         if (sec != section) { reset(); section = sec }

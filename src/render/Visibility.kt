@@ -241,6 +241,7 @@ object Visibility : Module(
     private val removePing by BooleanSetting("Remove Tab Ping", false, desc = "Hides the ping bars next to each name.").withDependency { tabDropdown }
     private val removeHeads by BooleanSetting("Remove Useless Tab Heads", false, desc = "Hides the gray heads Hypixel puts on its info lines.").withDependency { tabDropdown }
 
+    // Time sky/fog drawn at; -1 outside that or Time Changer off.
     @JvmField var skyTime = -1L
 
     private const val TENTACLE_TEXTURE = "ewogICJ0aW1lc3RhbXAiIDogMTcxOTg1NzI3NzI0OSwKICAicHJvZmlsZUlkIiA6ICIxODA1Y2E2MmM0ZDI0M2NiOWQxYmY4YmM5N2E1YjgyNCIsCiAgInByb2ZpbGVOYW1lIiA6ICJSdWxsZWQiLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMzdkODM2NzQ5MjZiODk3MTRlNmI1YTU1NDcwNTAxYzA0YjA2NmRkODdiZjZjMzM1Y2RkYzZlNjBhMWExYTVmNSIKICAgIH0KICB9Cn0="
@@ -253,7 +254,7 @@ object Visibility : Module(
     )
     private const val SOUL_WEAVER_TEXTURE = "eyJ0aW1lc3RhbXAiOjE1NTk1ODAzNjI1NTMsInByb2ZpbGVJZCI6ImU3NmYwZDlhZjc4MjQyYzM5NDY2ZDY3MjE3MzBmNDUzIiwicHJvZmlsZU5hbWUiOiJLbGxscmFoIiwic2lnbmF0dXJlUmVxdWlyZWQiOnRydWUsInRleHR1cmVzIjp7IlNLSU4iOnsidXJsIjoiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yZjI0ZWQ2ODc1MzA0ZmE0YTFmMGM3ODViMmNiNmE2YTcyNTYzZTlmM2UyNGVhNTVlMTgxNzg0NTIxMTlhYTY2In19fQ=="
 
-    // Hypixel's info lines carry a real downloaded skin (plain gray), not a vanilla default, so only its texture path identifies them.
+    // Hypixel tab info lines use a real downloaded skin (plain gray), not vanilla default -> identified only by texture path.
     private const val FILLER_FACE = "skins/f712b3a0a04da402d569cc02f3fcbc9228b2303a"
 
     private const val STACK_RANGE = 100
@@ -263,7 +264,7 @@ object Visibility : Module(
     private val hoppityResult = Regex("^(§.§.)(DUPLICATE|NEW) RABBIT! (.+)")
     private var pendingRabbit = ""
 
-    // The plain text gates the styled text, so other chat lines never build it.
+    // Plain text check first so other chat lines never build styled text.
     private fun joinHoppity(plain: String, component: Component): Boolean {
         val find = plain.contains("HOPPITY'S HUNT", ignoreCase = true)
         if (!find && !plain.contains("RABBIT! ")) return false
@@ -295,7 +296,7 @@ object Visibility : Module(
         on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); clearOrbs() }
         on<EntityEvent.Remove> { if (orbIds.remove(entity.id)) { orbs.remove(entity); orbTags.remove(entity) } }
 
-        // Hidden where it's drawn: what reads the action bar (secrets, mana) still gets it
+        // Hidden at draw only; action bar readers (secrets, mana) still get it.
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.OVERLAY_MESSAGE) { original ->
             net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement { g, dt -> if (!enabled || !hideActionBar) original.extractRenderState(g, dt) }
         }
@@ -313,7 +314,7 @@ object Visibility : Module(
                 EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> entity.remove(Entity.RemovalReason.DISCARDED)
                 EntityTypes.FALLING_BLOCK if hideFallingBlocks -> entity.remove(Entity.RemovalReason.DISCARDED)
                 EntityTypes.LIGHTNING_BOLT if hideLightning -> {
-                    // The bolt plays its own thunder on its second tick, so a hidden one would be silent.
+                    // Bolt plays its thunder on its 2nd tick -> hidden bolt would be silent.
                     if (!entity.isSilent) mc.level?.let { level ->
                         val r = level.random
                         level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, 10000f, 0.8f + r.nextFloat() * 0.2f, false)
@@ -343,7 +344,7 @@ object Visibility : Module(
             }
         }
 
-        // Implosion is the only explosion Hypixel sends with both override limiter and always show set.
+        // Implosion = only Hypixel explosion w/ both overrideLimiter + alwaysShow set.
         on<ParticleEvent> {
             if (!disableExplosion || (particle != ParticleTypes.EXPLOSION && particle != ParticleTypes.EXPLOSION_EMITTER)) return@on
             if (!hypeOnly || particle == ParticleTypes.EXPLOSION && overrideLimiter && alwaysShowParticles) cancel()
@@ -373,7 +374,7 @@ object Visibility : Module(
     @JvmStatic fun drawsVignette() = !on(VIGNETTE)
     @JvmStatic fun hidesPortalOverlay() = on(PORTAL)
 
-    // "1,234", "✧1,234✧" and crits like "✯1,234✯", with Hypixel's separators and icons around them.
+    // Damage tags: "1,234", "✧1,234✧", crits "✯1,234✯", w/ Hypixel separators/icons.
     private val DAMAGE = Regex("""^[^\p{L}]*\d[\d,.]*[kKmMbB]?[^\p{L}]*$""")
 
     private val ZERO_HP = Regex("""\s0(?:/\S+)?❤$""")
@@ -397,7 +398,7 @@ object Visibility : Module(
         }
     }
 
-    // A Healer orb is a head on one stand with its timer on another; the timer's name is what gives it away.
+    // Healer orb = head on one stand + timer on another; identified by timer name.
     private val orbIds = it.unimi.dsi.fastutil.ints.IntOpenHashSet()
     private val orbs = ArrayList<Entity>()
     private val orbTags = ArrayList<Entity>()
@@ -493,7 +494,7 @@ object Visibility : Module(
             return out
         }
         val style = d.name.visit({ style, part -> if (part.any { it.isDigit() }) java.util.Optional.of(style) else java.util.Optional.empty() }, Style.EMPTY).orElse(Style.EMPTY)
-        // A name sent as legacy text keeps its colour code.
+        // Legacy-text name keeps its colour code.
         var code = ""
         var at = 0
         while (at < raw.length && !raw[at].isDigit()) {
@@ -525,7 +526,7 @@ object Visibility : Module(
     }
     private val keptAdvance = java.util.concurrent.ConcurrentHashMap<BakedGlyph, java.util.concurrent.ConcurrentHashMap<GlyphInfo, BakedGlyph>>()
 
-    // Vanilla picks a glyph of the same rounded width, so a fractional or missing width makes the line jump around.
+    // Vanilla obfuscation picks same-rounded-width glyph -> fractional/missing width makes line jitter.
     @JvmStatic fun obfuscatedGlyph(random: BakedGlyph, original: BakedGlyph): BakedGlyph {
         if (!enabled || !fixObfuscated) return random
         val info = original.info()
@@ -537,7 +538,7 @@ object Visibility : Module(
 
     private val RARITY_CIRCLE = Identifier.fromNamespaceAndPath("engineerclient", "textures/rarity_circle.png")
 
-    // Keyed by the lore component itself: Hypixel sends a changed item as a new stack, so the same lore keeps its answer.
+    // Keyed by lore Component identity: Hypixel sends changed item as new stack -> same lore ref = same answer.
     private val rarityColors = java.util.IdentityHashMap<ItemLore, Int>()
 
     private fun rarityColor(stack: ItemStack): Int {
@@ -619,7 +620,7 @@ object Visibility : Module(
 
     @JvmStatic fun highlightsSlot(slot: Slot): Boolean = !enabled || !noPaneHighlight || !isFillerPane(slot.item)
 
-    // Menu fillers are glass panes renamed to nothing.
+    // Menu fillers = glass panes named empty.
     private fun isFillerPane(stack: ItemStack): Boolean =
         BuiltInRegistries.ITEM.getKey(stack.item).path.endsWith("glass_pane") && stack.hoverName.string.isBlank()
 
@@ -638,7 +639,7 @@ object Visibility : Module(
         val mode = timeMode
         if (mode == Time.CUSTOM) return customTime.toLong()
         if (mode != Time.REAL_TIME) return mode.ticks
-        // Midnight is tick 18000, so a wall clock hour h is tick (h - 6) * 1000.
+        // Midnight = 18000 -> hour h = (h-6)*1000.
         val now = LocalTime.now()
         return Math.floorMod(now.hour * 1000L + now.minute * 1000L / 60 - 6000, 24000L)
     }
@@ -681,7 +682,7 @@ object Visibility : Module(
 
     fun hidesPlayers() = on(HIDE_PLAYERS)
 
-    // The P3 Sim button: with the module off it hides the bots on its own instead of turning on every other tweak.
+    // P3 Sim button: module off -> hides bots alone, without enabling other tweaks.
     private var simHidePlayers = false
 
     fun hidesSimPlayers() = hidesPlayers() || simHidePlayers
@@ -698,7 +699,7 @@ object Visibility : Module(
         if (hideAllPlayersCached) return true
         val r = playerDistance * playerDistance
         if (entity.distanceToSqr(mc.player ?: return false) <= r) return true
-        // the view can be away from you (Legit Zpew, a leap on its way, third person): near it counts too
+        // View can be away from player (Legit Zpew, leap in flight, 3rd person): near view counts too.
         return entity.eyePosition.distanceToSqr(mc.gameRenderer.mainCamera().position()) <= r
     }
 
@@ -713,7 +714,7 @@ object Visibility : Module(
     private val INVISIBLE = Regex("§.|[\\s\u00A0\u200B-\u200D\u2800\uFEFF]")
     private fun blank(s: String) = INVISIBLE.replace(s, "").isEmpty()
 
-    // Drops the blank gaps inside Hypixel's multi-line messages.
+    // Wrapped lines minus blank gaps in Hypixel multi-line messages.
     @JvmStatic
     fun dropBlankLines(lines: List<FormattedCharSequence>): List<FormattedCharSequence> {
         if (!enabled || !hideEmpty || lines.size < 2) return lines
@@ -723,6 +724,7 @@ object Visibility : Module(
 
     fun compactOn(): Boolean = enabled && compactChat
 
+    // Repeat within STACK_RANGE msgs: older copy removed, this one shows count.
     fun compact(contents: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Component {
         val key = ChatFormatting.stripFormatting(contents.string) ?: ""
         if (blank(key)) return contents
@@ -736,7 +738,7 @@ object Visibility : Module(
                 count = prev.second + 1
             }
         }
-        // Wrapped so the counter doesn't inherit the line's own style (Hypixel's separators are struck through).
+        // Wrapped so counter doesn't inherit line style (Hypixel separators are strikethrough).
         val out = if (count > 1) Component.empty().append(contents).append(Component.literal(" ($count)").withStyle(ChatFormatting.GRAY)) else contents
         stacks[key] = out to count
         if (stacks.size > STACK_RANGE) stacks.remove(stacks.keys.first())
@@ -830,7 +832,7 @@ object Visibility : Module(
 
     @JvmStatic fun hidesPotionHud(): Boolean = on(EFFECT_HUD)
 
-    // Hypixel's mobs and NPCs are players too, with version 2 UUIDs; only real ones lose their armor.
+    // Hypixel mobs/NPCs are players w/ v2 UUIDs; only real players (v4) lose armor.
     @JvmStatic fun hidesArmor(entity: Entity): Boolean {
         val mode = armorHideModeCached
         if (mode == ArmorHide.OFF) return false
@@ -845,23 +847,23 @@ object Visibility : Module(
 
     fun hidesDropAnimation(): Boolean = enabled && noDropAnimation
 
-    // In a terminal the glint is how you see what's been clicked; the solvers read the component, not the render.
+    // In terminals glint shows clicked state; solvers read component, not render.
     fun hidesGlint(context: ItemDisplayContext): Boolean =
         on(GLINT) && !(context == ItemDisplayContext.GUI && (TerminalUtils.currentTerm != null || mc.gui.screen() is TermSimGUI))
 
     fun hidesArmorGlint(): Boolean = on(GLINT)
 
-    // Three mixins read this in the same extract pass, so they agree: the game throws if one frame blurs twice.
+    // Read by 3 mixins in same extract pass so they agree; game throws if a frame blurs twice.
     fun blursGui(): Boolean = enabled && blurInGui && mc.gui.screen() != null && mc.level != null
 
-    // Render thread only.
+    // Set by GuiBlurMixin while frame GUI built; render thread only.
     var buildingGui = false
 
     fun blursAfterReset(): Boolean = buildingGui && blursGui()
 
     fun blurRadius(): Int = blurStrength.toInt()
 
-    // Without Mod Menu the Esc menu's Options stays full width.
+    // Mod Menu list over parent; null w/o Mod Menu (Esc menu Options stays full width).
     fun modsScreen(parent: Screen): Screen? = runCatching {
         Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen::class.java).newInstance(parent) as Screen
     }.getOrNull()
@@ -876,7 +878,7 @@ object Visibility : Module(
         widgets.filter { it.y > row && it !is PlainTextButton }.forEach { it.y -= 24 }
     }
 
-    // Off, the tick that writes the hider's flag stops, so the sidebar is handed back whole here.
+    // When off, the tick writing hider flag stops -> sidebar returned whole here.
     override fun onDisable() {
         super.onDisable()
         ScoreboardLines.hideLines = false
@@ -884,7 +886,7 @@ object Visibility : Module(
         ScoreboardNametags.moving = false
     }
 
-    // Read by mixins every frame, item, glyph or entity: one int instead of the module and switch delegates each time.
+    // Read by mixins per frame/item/glyph/entity: one int vs module + setting delegates each time.
     private const val VIGNETTE = 1
     private const val PORTAL = 1 shl 1
     private const val LAVA = 1 shl 2

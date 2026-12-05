@@ -8,7 +8,8 @@ import net.minecraft.client.OptionInstance
 import net.minecraft.client.Options
 import net.minecraft.sounds.SoundSource
 
-// Options are read by reflection over every OptionInstance getter, so options a game update adds aren't silently missed.
+// Recorder env lines: `opts` full setup (session start + every keyframe), `opt` per changed option (polled 1/s), `net` tab latencies (1/s if changed). Odin ping/TPS written w/ scoreboard state elsewhere.
+// Options via reflection over every OptionInstance getter -> game-update additions not missed. 26.3: fullscreen from option, refresh rate from video mode. Game thread only.
 object EnvOptions {
 
     private var forSession: Any? = null

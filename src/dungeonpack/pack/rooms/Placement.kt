@@ -5,16 +5,19 @@ import com.engineerclient.dungeonpack.pack.Tile
 
 data class WorldPos(val x: Int, val y: Int, val z: Int)
 
+// placement FORMAT-rooms 4 refuses; plain-English message
 class PlacementException(message: String) : RuntimeException(message)
 
-// Position and tile laws of FORMAT-rooms 4.2/4.3. Fairy is always SOUTH (4.5) whatever the layout says.
+// FORMAT-rooms 4.2 position law + 4.3 tile law, pure. rot = rotation used (Fairy always SOUTH, 4.5); quarterTurns = cw turns for each
+// BlockState.rotate (FORMAT-rooms 3.3). Build via of() (asserts tile law). Test vectors: FORMAT-rooms 4.4 (PlacementTest).
 class Placement private constructor(
     val shape: String,
-    // 31 per tile + 32 per extra tile along that axis.
+    // canonical footprint blocks: 31 per tile + 32 per extra tile along axis
     val w: Int,
     val d: Int,
     val rot: Rot,
     val worldTiles: List<Tile>,
+    // world min corner: -200 + 32*min tx/tz
     val originX: Int,
     val originZ: Int,
 ) {
@@ -25,6 +28,7 @@ class Placement private constructor(
 
     fun tiles(): List<Tile> = worldTiles
 
+    // y unchanged (4.2)
     fun toWorld(x: Int, y: Int, z: Int): WorldPos {
         val px: Int; val pz: Int
         when (rot) {
@@ -55,6 +59,7 @@ class Placement private constructor(
     private val nz get() = canonicalSize(shape).second
 
     companion object {
+        // FORMAT-rooms 2
         fun canonicalTiles(shape: String): List<Tile> = when (shape) {
             "1x1" -> listOf(Tile(0, 0))
             "1x2" -> listOf(Tile(0, 0), Tile(1, 0))
@@ -75,7 +80,7 @@ class Placement private constructor(
             return (31 + 32 * (nx - 1)) to (31 + 32 * (nz - 1))
         }
 
-        // L's EAST comes from symmetry, never observed; a design's own rotations list is narrower (RoomDesign.place checks it).
+        // FORMAT-rooms 4.1; L's EAST by symmetry, never observed. design's own rotations list is narrower (RoomDesign.place checks)
         fun legalRotations(shape: String): List<Rot> = when (shape) {
             "1x1", "L" -> Rot.entries
             "1x2", "1x3", "1x4" -> listOf(Rot.SOUTH, Rot.WEST)
@@ -83,6 +88,7 @@ class Placement private constructor(
             else -> emptyList()
         }
 
+        // inverse of of(): world tiles for a shape at rot from (tx0,tz0), row-major (spikes/generators choosing room spots)
         fun tilesFor(shape: String, rot: Rot, tx0: Int, tz0: Int): List<Tile> {
             val (nx, nz) = canonicalSize(shape)
             return canonicalTiles(shape).map { placeTile(rot, it.x, it.z, nx, nz, tx0, tz0) }.sortedWith(compareBy({ it.z }, { it.x }))

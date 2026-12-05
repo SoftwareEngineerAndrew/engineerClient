@@ -13,6 +13,7 @@ import com.engineerclient.p3sim.Practice
 import com.engineerclient.p3sim.Station
 import java.util.Locale
 
+// P3 sections from Hypixel chat: live section + done items; used by Section Time, Term Progress, Terminals Status, Recore, P3Terminals.
 object TermInfo {
     private const val KIND_TERMINAL = 1
     private const val KIND_LEVER = 2
@@ -37,7 +38,7 @@ object TermInfo {
 
     private val parts = arrayOf(Part(1, 4), Part(2, 5), Part(3, 4), Part(4, 4))
 
-    // A device line repeating the count belongs to a later section; these are the ones it can be, in order.
+    // Device line repeating count belongs to a later section; candidates in order.
     private val laterDevice = arrayOf(intArrayOf(3, 1, 2), intArrayOf(2, 3), intArrayOf(3))
 
     @Volatile private var live = -1
@@ -55,7 +56,7 @@ object TermInfo {
         return if (System.currentTimeMillis() - s.at <= seconds * 1000) s.text else null
     }
 
-    // The sim's number straight from its phase: simPart() builds a whole count for it, and this is read every tick.
+    // Sim: number straight from phase (simPart builds whole count); read every t.
     fun sectionNumber(): Int? {
         if (P3Sim.localSim) return (Fight.phase as? GoldorPhase)?.section?.takeIf { it in 1..4 }
         return livePart()?.number
@@ -68,7 +69,7 @@ object TermInfo {
 
     class Left(val section: Int, val terminals: Int, val device: Boolean)
 
-    // Null when its lines don't add up to its count (some were missed).
+    // Live section's remaining terms+device; null if lines don't sum to count (missed some).
     fun left(): Left? {
         if (liveSection() == 0) return null
         val p = livePart() ?: return null
@@ -91,7 +92,7 @@ object TermInfo {
         return if (i in 0..3) parts[i] else null
     }
 
-    // The local sim restarts and skips sections without chat, so its own state is read instead.
+    // Local sim restarts/skips sections w/o chat -> read its state.
     private fun simPart(): Part? {
         val g = Fight.phase as? GoldorPhase ?: return null
         val n = g.section
@@ -187,7 +188,7 @@ object TermInfo {
     }
 
     private fun sectionEnd(next: Int) {
-        // The sim times its own sections (simSectionTime).
+        // Sim times own sections (simSectionTime).
         if (!P3Sim.inSim) shown = Shown(timeText(F7Boss.ticks - partStart), System.currentTimeMillis())
         partStart = F7Boss.ticks
         live = next - 1
@@ -195,7 +196,7 @@ object TermInfo {
 
     fun init() = listen {
         on<LevelEvent.Load> { clearAll(); shown = null }
-        // A lever can come the tick before Goldor speaks and has started terminals already.
+        // Lever can arrive t before Goldor speaks, already starting terminals.
         on<P3Progress.Start> { begin() }
         on<P3Progress.Core> { live = -1; coreOpen = true }
         on<P3Progress.Gate> { livePart()?.gateDown = true }

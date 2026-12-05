@@ -20,8 +20,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.ceil
 
-// A room isn't left while anyone is in it or past it, since they'll walk back through it. Blood holds nothing open,
-// and nor does anyone more than [HOLD_ROOMS] rooms past: someone has to come back and stack those before blood is done.
+// Clear Info Skip Counter: secrets left in rooms entered+left vs how many 300 score lets you skip. Secret = 40 pts; each bonus pt (crypts, Mimic, Prince, bats, Paul) skips 1/40 of needed secrets; bonus = planned until run's own higher.
+// Room not left while anyone in/past it (further from entrance; they walk back through). Left = nobody past anymore (walked out w/o secrets, or leap). Blood holds nothing open;
+// anyone > HOLD_ROOMS past doesn't either: those count until re-entered (someone must return to stack before blood done).
 object SkipCounter {
     private val at = HashMap<String, DungeonRoom>()
     private val visited = HashSet<DungeonRoom>()
@@ -114,7 +115,7 @@ object SkipCounter {
         return "§7Skipped: $colour$skipped§7/§f$allowed" + if (left < 0) " §c(${-left} over)" else " §7($colour$left§7 left)"
     }
 
-    // The tab list's count once there is one, else every room on the map once all are known.
+    // tab list count once present, else sum of map rooms once all known
     private fun total(): Int {
         DungeonUtils.totalSecrets.takeIf { it > 0 }?.let { return it }
         val rooms = DungeonScan.rooms
@@ -122,7 +123,7 @@ object SkipCounter {
         return rooms.sumOf { it.data?.maxSecrets ?: 0 }
     }
 
-    // Solo, only rooms you've cleared: one you left uncleared you're coming back to.
+    // unfound secrets in left rooms; solo: only cleared ones (uncleared = coming back)
     private fun skipped(): Int {
         val solo = DungeonUtils.dungeonTeammates.size <= 1
         val here = DungeonUtils.currentRoom

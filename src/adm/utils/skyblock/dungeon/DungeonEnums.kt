@@ -76,6 +76,7 @@ enum class Blessing(
     }
 }
 
+// requiredPercentage = fraction of secrets required for score.
 enum class Floor(val requiredPercentage: Float = 1f) {
     E(0.3f),
     F1(0.3f), F2(0.4f), F3(0.5f), F4(0.6f), F5(0.7f), F6(0.85f), F7,

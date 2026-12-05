@@ -1,8 +1,9 @@
 package com.devgineerclient.splits
 
-// Since Hypixel's Oct 2026 boss update, n counting server ticks from his first line:
-// hit 1 at 20%: he leaves mid at 81-84, can't be hit for 7, and is back on mid at ~93-125 (F7), up to ~158 (M7).
-// The kill: ARGH! at 269-273 (slot 265, n = 5 mod 20); he dies on a later grid tick, 365 earliest, TNT burst 4-12 after.
+// Necron hit cue under his sub splits. Since Hypixel Oct 2026 boss update; n = server t from his first line:
+// hit1 @20%: leaves mid 81-84 (82 typ), unhittable 7t; once hit, put back on mid ~93-125 (F7), up to ~158 (M7).
+// kill: floor lifts on grid (n=5 mod 20), slot 265; ARGH! at 269-273 regardless of hit1 lateness. Death on later grid t, earliest 365; TNT burst 4-12 after (typ 369-377).
+// One grid t late -> burst ~391; slower -> he leaves mid again ~492. Death = TNT burst (onDeath) or END_LINE. Other hits no effect. No MC deps: module feeds pos, TNT, clock.
 class NecronHitCue {
 
     private var start: Int? = null
@@ -38,7 +39,7 @@ class NecronHitCue {
     private fun n0() = start ?: 0
     private fun rel(t: Int?) = t?.let { it - n0() }
 
-    // ARGH! is said 4-8 after the grid tick the floor lifted on; 265 until it comes.
+    // ARGH! said 4-8t after floor-lift grid t; 265 until it comes.
     private fun floorLift(): Int = rel(argh)?.let { maxOf(FIRST_SLOT, grid(it - ARGH_DELAY)) } ?: FIRST_SLOT
 
     fun line(tick: Int): String? {
@@ -46,7 +47,7 @@ class NecronHitCue {
         val n = tick - n0()
         val l1 = rel(left1); val b1 = rel(back1)
 
-        // Hit 1: from the end of the sidestep to his teleport back.
+        // hit1 window: sidestep end -> teleport back
         if (b1 == null) {
             val open = (l1 ?: L1) + SIDESTEP
             if (l1 == null || n < open) return wait(1, 20, open - n)
@@ -55,7 +56,7 @@ class NecronHitCue {
         val lift = floorLift()
         val death = lift + KILL
 
-        // The kill: from the floor lifting to the first grid tick he can die on.
+        // kill window: floor lift -> first grid t he can die on
         if (n < lift && argh == null) return done(b1) + " §8· " + wait(2, null, lift - n)
         return now("§ckill", death - n, grid(n) - death)
     }
@@ -74,16 +75,18 @@ class NecronHitCue {
         const val SIDESTEP = 7
         const val FIRST_SLOT = 265
         const val ARGH_DELAY = 8
-        // Later than this was never seen, so it's where hit 1 stops counting as on time, not a known cost.
+        // Latest back-on-mid seen still making ARGH! on 265 (M7; F7 ~125). Later never observed -> cutoff for "on time", not a known cost.
         const val B1_DEADLINE = 158
+        // earliest death = floor lift + 100 (365)
         const val KILL = 100
         val START_LINES = setOf(
             "[BOSS] Necron: Finally, I heard so much about you. The Eye likes you very much.",
             "[BOSS] Necron: You went further than any human before, congratulations.",
         )
         const val ARGH = "[BOSS] Necron: ARGH!"
-        // Pre-update death line, still handled should it come.
+        // Pre-update death line, still handled.
         const val END_LINE = "[BOSS] Necron: All this, for nothing..."
+        // dist from mid (server pos): sidestep off / teleport back
         const val OFF_MID = 0.5
         const val ON_MID = 0.05
 

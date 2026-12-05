@@ -18,10 +18,10 @@ import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
 import kotlin.math.max
 
-// Subscribed while Waypoints is on.
+// subscribed only while Waypoints module on
 object TemporaryWaypoints {
     private val partyRegex =
-        Regex("^Party > (?:\\[[^]]*?])? ?(\\w{1,16})(?: [ቾ⚒])?: x: (-?\\d+), y: (-?\\d+), z: (-?\\d+).*") // https://regex101.com/r/8K26A1/1
+        Regex("^Party > (?:\\[[^]]*?])? ?(\\w{1,16})(?: [ቾ⚒])?: x: (-?\\d+), y: (-?\\d+), z: (-?\\d+).*")
 
     private val allChatRegex =
         Regex("^(?:Co-op > )?(?:\\[\\d+] )?(?:\\S+ )?(?:\\[[^]]*?] )?(\\w{1,16})(?: [ቾ⚒])?: x: (-?\\d+), y: (-?\\d+), z: (-?\\d+).*")
@@ -49,7 +49,7 @@ object TemporaryWaypoints {
             while (iterator.hasNext()) {
                 val w = iterator.next()
                 if (now > w.timeAdded + w.duration) { iterator.remove(); continue }
-                // Arrival only counts once you have been away from it, so one sent where you stand stays.
+                // arrival counts only after player was away (>=5 blocks) -> waypoint sent at own pos stays
                 if (arrival && w.chat && player != null) {
                     if (player.blockPosition().distSqr(w.blockPos) >= 25.0) w.away = true
                     else if (w.away) { iterator.remove(); continue }

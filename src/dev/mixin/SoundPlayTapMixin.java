@@ -11,8 +11,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// play() is the one funnel for every sound, and its RETURN sees the early NOT_STARTED returns the engine's listeners miss.
-// Stops are hooked here rather than on SoundManager so the engine's own stops are kept too.
+// Recorder (EffectsCapture) + Sound Collector: every play w/ outcome, every stop. play() = sole funnel (server, client, mods; SoundManager + delayed queue end here); RETURN sees early NOT_STARTED (sound off, unknown event, empty) engine listeners miss.
+// stops hooked here not SoundManager (only delegates) -> engine's own stops kept (tickable asked stop, stop(id,source) matches). require=0; bodies return at once in EffectsCapture when not recording.
 @Mixin(SoundEngine.class)
 public abstract class SoundPlayTapMixin {
 
@@ -26,12 +26,10 @@ public abstract class SoundPlayTapMixin {
         try {
             EffectsCapture.played(instance, cir.getReturnValue());
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
         try {
             com.devgineerclient.misc.SoundCollector.played(instance, cir.getReturnValue());
         } catch (Throwable ignored) {
-            // Never let the collector break the game.
         }
         try {
             com.devgineerclient.misc.SoundRecorder.played(instance, cir.getReturnValue());
@@ -50,7 +48,6 @@ public abstract class SoundPlayTapMixin {
             if (!EffectsCapture.recordingSounds()) return;
             EffectsCapture.stopped(instance, instance != null && ((SoundEngine) (Object) this).isActive(instance));
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -64,7 +61,6 @@ public abstract class SoundPlayTapMixin {
         try {
             EffectsCapture.stoppedMatching(id, source);
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 
@@ -73,7 +69,6 @@ public abstract class SoundPlayTapMixin {
         try {
             EffectsCapture.stoppedAll();
         } catch (Throwable ignored) {
-            // Never let the recorder break the game.
         }
     }
 }

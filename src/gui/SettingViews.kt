@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 
 abstract class SettingView(base: RenderableSetting<*>) {
     open val setting: RenderableSetting<*> = base
-    // Subclasses override setting, which is still null while this constructor runs.
+    // subclasses override `setting`; still null during this ctor
     val shown = Anim(200f, base.isVisible)
     abstract fun height(): Int
     abstract fun draw(ui: Ui, x: Int, y: Int)

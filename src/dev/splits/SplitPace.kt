@@ -1,7 +1,8 @@
 package com.devgineerclient.splits
 
-// Pace: time already proven plus the target for everything still to come, so at load-in it's the PBs added up and it moves
-// by exactly the time gained or lost. Lag: real time minus ticks x 50 ms on the tick-timed splits (all but terminals).
+// Pace/lag for splits HUD + F7 scorecard; headless. Pace target per split: Pace box > PB (SplitsLook.paceTarget) > dark green (SubSplitGrades fastest band).
+// Pace = proven (finished splits as-is; running split = target ± its sub splits' gain/loss vs their share, running sub once past share) + targets for rest -> load-in = sum PBs. Both clocks (real, server ticks).
+// Lag = real - ticks*50ms over tick-timed splits (all but terminals).
 object SplitPace {
 
     data class Clocks(val ms: Long, val ticks: Long) {
@@ -13,7 +14,7 @@ object SplitPace {
         SplitTracker.TERMS, SplitTracker.GOLDOR, SplitTracker.NECRON,
     )
 
-    /** Splits timed in real time: lag is not counted on them. */
+    // real-time splits: lag not counted
     private val REAL_SPLITS = setOf(SplitTracker.TERMS)
 
     val SPLIT_IDS = mapOf(
@@ -31,7 +32,7 @@ object SplitPace {
 
     private val FIXED_SUBS = setOf("maxor.animation", "storm.opening", "storm.animation", "necron.intro", "necron.lock1")
 
-    // Keep in step with SubSplitGrades' dark green limits. No end animation since the Oct 2026 boss update: Necron runs to EXTRA STATS.
+    // dark green per split = Pace w/o target/PB; must match SubSplitGrades dark green limits. No end anim since Oct 2026 boss update: Necron runs to EXTRA STATS
     private val SPLIT_REFS: Map<String, Clocks> = mapOf(
         SplitTracker.OPEN to ticks(160),
         SplitTracker.BLOOD to ticks(920),
@@ -43,8 +44,8 @@ object SplitPace {
         SplitTracker.NECRON to ticks(425),
     )
 
-    // Maxor's Lure and Necron's lock aren't lengths in their bands: Lure is graded on his first hit (127, after Crystals' 110),
-    // the lock on ARGH! (270 into his fight, after the intro's 82 and the trip's 11).
+    // dark green per sub split as length (SubSplitTracker ids). Exceptions (band not a length): Maxor Lure graded on his first hit (127, after Crystals' 110);
+    // Necron lock on ARGH! (270 into fight, after intro 82 + trip 11). Fillers = fixed length (SubSplitGrades)
     private val SUB_REFS: Map<String, Clocks> = mapOf(
         "watcher.dialogue" to ticks(261), "watcher.fight" to ticks(616),
         "maxor.crystals" to ticks(110), "maxor.lure" to ticks(17), "maxor.cooldown" to ticks(86), "maxor.kill" to ticks(1),
@@ -81,8 +82,7 @@ object SplitPace {
         return total
     }
 
-    // A filler's share is its own length; the rest of the target is shared out by dark greens, so a run on a slower PB's
-    // pace holds Pace still instead of losing time on every step.
+    // running split: target moved by sub splits' gain/loss vs share; >= time so far. Share: filler = own length; rest of target split by dark green ratio -> on slower PB's pace Pace holds still
     private fun running(label: String, split: Split, ref: Clocks, subs: List<Sub>, now: Stamp): Clocks {
         val prefix = SUB_PREFIX[label] ?: return atLeast(ref, length(split, now))
         val all = SUB_REFS.filterKeys { it.startsWith(prefix) }

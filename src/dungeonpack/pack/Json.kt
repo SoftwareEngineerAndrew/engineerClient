@@ -8,7 +8,7 @@ import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.zip.GZIPInputStream
 
-// Pack readers must tolerate unknown fields and null anywhere, so nothing here throws: it answers null.
+// Pack specs: readers ignore unknown fields, tolerate null where nullable -> nothing throws on missing/null, returns null.
 
 internal fun JsonElement?.asObj(): JsonObject? = if (this != null && isJsonObject) asJsonObject else null
 internal fun JsonElement?.asArr(): JsonArray? = if (this != null && isJsonArray) asJsonArray else null

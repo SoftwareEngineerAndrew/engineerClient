@@ -10,7 +10,7 @@ import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.util.StringUtil
 
-// Loud: a volume above 1 really is louder; others keep Minecraft's cap, as callers sending 8 or 5 expect.
+// Loud: volume >1 really louder; others keep vanilla cap (callers send 8 or 5 expecting it).
 fun playSoundSettings(soundSettings: Triple<String, Float, Float>, loud: Boolean = false) {
     val (soundName, volume, pitch) = soundSettings
     val identifier = Identifier.tryParse(StringUtil.filterText(soundName.lowercase())) ?: return

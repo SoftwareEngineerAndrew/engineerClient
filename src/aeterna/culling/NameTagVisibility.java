@@ -16,6 +16,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.jspecify.annotations.Nullable;
 
+// per client tick 1-ray voxel LOS for nametags (Instant Hide). Starred + LOS cached on CacheHolder (the Entity): retained/hologram/moving paths share it
 public final class NameTagVisibility {
    public static final int NAMETAG_HIDDEN = 0;
    public static final int NAMETAG_PARTIAL = 1;
@@ -33,7 +34,8 @@ public final class NameTagVisibility {
       return name != null && name.visit(s -> s.indexOf('\u272f') >= 0 ? FOUND_STAR : Optional.empty()).isPresent();
    }
 
-   // Starred status is fixed at spawn on Hypixel; name updates are only HP text, so don't invalidate on them.
+   // INVARIANT: Hypixel mob starred (✯) or not at spawn, never changes; DATA_CUSTOM_NAME updates = HP text.
+   // don't invalidate aeterna$starredKnown on name update, else rescan every damage tick
    public static boolean isStarredEntity(Entity entity, @Nullable Component name) {
       if (!(entity instanceof CacheHolder holder)) {
          return isStarredName(name);
@@ -57,6 +59,7 @@ public final class NameTagVisibility {
       return nametagState(entity, name, alreadyStarred) != NAMETAG_HIDDEN;
    }
 
+   // default: 1 ray at tag centre. partialNametagOcclusion: centre blocked -> L/R edges, NAMETAG_PARTIAL = render depth-clipped (seeThrough=false)
    public static int nametagState(Entity entity, @Nullable Component name, boolean alreadyStarred) {
       if (Aeterna.nametagWallMode != Aeterna.NAMETAG_WALL_INSTANT || alreadyStarred || SpatialVisibilityCache.isGlowingFast(entity)) {
          return NAMETAG_VISIBLE;
@@ -138,6 +141,7 @@ public final class NameTagVisibility {
          || isRayClear(level, cx, cy, cz, tx - px, tagY, tz - pz);
    }
 
+   // centre, then top/head (slabs/fences), then cam-relative L/R shoulders at chest height (pillars)
    public static boolean hasBodyLineOfSight(ClientLevel level, double tx, double ty, double tz, float width, float height) {
       double cx = SpatialVisibilityCache.camX();
       double cy = SpatialVisibilityCache.camY();
@@ -170,6 +174,7 @@ public final class NameTagVisibility {
       return false;
    }
 
+   // Amanatides-Woo DDA; occluders = canOcclude && isSolidRender only
    static boolean isRayClear(ClientLevel level, double x0, double y0, double z0, double x1, double y1, double z1) {
       int bx = Mth.floor(x0);
       int by = Mth.floor(y0);
@@ -255,7 +260,7 @@ public final class NameTagVisibility {
          }
 
          if (!cachedSectionAir) {
-            // Read the PalettedContainer directly: AsyncParticles wraps getBlockState and allocates on every call.
+            // read PalettedContainer directly: AsyncParticles @WrapMethod on getBlockState allocs Object[3]+3 boxed ints/call
             BlockState state = cachedStates.get(bx & 15, by & 15, bz & 15);
             if (state.canOcclude() && state.isSolidRender()) {
                return false;

@@ -35,6 +35,7 @@ import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
 import kotlin.math.abs
 
+// Hypixel closes your terminal window when a terminal activates -> the one you had open is done, whoever did it
 internal class TermWindow {
     private var open = -1
     private var closedAt = NEVER
@@ -42,7 +43,7 @@ internal class TermWindow {
 
     fun opened(id: Int) { open = id; closedAt = NEVER }
 
-    // The close and the line come in either order, at most a tick apart.
+    // true if this completes it (as can line()); close + line arrive either order, <=1t apart
     fun closed(id: Int, tick: Int): Boolean {
         if (id != open) return false
         open = -1
@@ -64,6 +65,7 @@ internal class TermWindow {
     private companion object { const val NEVER = Int.MIN_VALUE }
 }
 
+// done terminals + who (once known); each told once, whichever source first
 internal class DoneList(size: Int, private val told: (Int, String) -> Unit) {
     private val done = BooleanArray(size)
     private val by = arrayOfNulls<String>(size)
@@ -81,10 +83,11 @@ internal class DoneList(size: Int, private val told: (Int, String) -> Unit) {
     fun clear() { done.fill(false); by.fill(null) }
 }
 
+// P3's 17 terminals (index into all): yours, done, live section. Game thread.
 object P3Terminals {
     class DoneBy(val terminal: Int, val name: String) : Event
 
-    // Hypixel's "Inactive Terminal" stand settles 0.02 above [Station.at], its "CLICK HERE" stand 0.355 below.
+    // sim placement = Hypixel stand spots: "Inactive Terminal" stand spawns at Station.at, settles +0.02; "CLICK HERE" stand -0.355
     val all by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL } }
 
     private val done = DoneList(17) { i, name -> DoneBy(i, name).postAndCatch() }
@@ -100,7 +103,7 @@ object P3Terminals {
 
     fun mark(i: Int, name: String? = null) = done.mark(i, name)
 
-    // Your window stays: after a rejoin your own line can be what starts P3.
+    // new P3/world (from TermInfo). Window kept: after rejoin your own line can be what starts P3
     fun reset() = done.clear()
 
     fun of(e: Entity): Int {
@@ -108,10 +111,11 @@ object P3Terminals {
         return all.indexOfFirst { abs(e.x - it.at.x) < 0.01 && abs(e.z - it.at.z) < 0.01 && e.y > it.at.y - 0.5 && e.y < it.at.y + 0.1 }
     }
 
+    // bottom-row block of each section door's barrier wall: S1->S2, S2->S3, S3->S4
     private val DOOR_PROBES = listOf(BlockPos(100, 115, 122), BlockPos(18, 115, 132), BlockPos(8, 115, 50))
 
-    // Hypixel removes a door's barriers in one tick once its section is over, 0-3 ticks after the chat (all 225 section ends
-    // of 72 runs). Checks for not-barrier rather than air, and only loaded chunks: unloaded reads as air.
+    // live section from doors, no chat: Hypixel removes a door's 152 barriers in one tick (two max) once section over (last task + gate), 0-3t after chat, in all 225 section ends of 72 runs.
+    // = 1 + doors open in order. Test not-barrier rather than air (head once placed in open door); loaded only (unloaded reads air)
     private fun doorSection(level: Level): Int {
         var s = 1
         for (p in DOOR_PROBES) {
@@ -121,7 +125,7 @@ object P3Terminals {
         return s
     }
 
-    // On Hypixel the chat count is backed by the world, so a missed line or a world reload mid-P3 can't hold it back.
+    // section whose terminals open now, 0 when not running. On Hypixel chat count backed by world -> missed line / mid-P3 world reload can't hold it back
     fun liveSection(): Int {
         val chat = TermInfo.liveSection()
         if (P3Sim.localSim) return chat
@@ -151,8 +155,7 @@ object P3Terminals {
         }
     }
 
-    // Hypixel's stands come and go with tracking range, so a done one is remembered. Done: the top stand drops 0.375
-    // (seen at any distance, unlike the names) or reads "Terminal Active", up to a second late.
+    // stands come/go w/ tracking range -> done remembered. Done = top stand drops 0.375 onto bottom's height (visible at any distance, unlike names) or reads "Terminal Active"; up to 1s late
     private fun readsDone(stands: List<ArmorStand>): Boolean {
         if (stands.any { it.customName?.string?.contains("Terminal Active") == true }) return true
         return stands.size >= 2 && stands.maxOf { it.y } - stands.minOf { it.y } < 0.1
@@ -162,7 +165,7 @@ object P3Terminals {
 
     private val TITLE = Regex("^(Click in order!|Select all the .+ items!|What starts with: '.+'\\?|Correct all the panes!|Change all to same color!|Click the button on time!)$")
 
-    // Network thread, ahead of other mods' channelRead0 hooks (TerminalTapMixin): Hypixel bundles a terminal's window with its sound.
+    // network thread, before other mods' channelRead0 hooks (TerminalTapMixin): Hypixel bundles terminal window w/ its sound
     @JvmStatic
     fun tap(packet: Packet<*>) {
         EngineerClient.safely("terminals tap") {

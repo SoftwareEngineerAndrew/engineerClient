@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class ChatRulesTest {
     private val bundled = ChatRules.bundled()
 
-    // The rule-by-rule loop the matcher replaced.
+    // reference: rule-by-rule loop the matcher replaced
     private fun slow(rules: ChatRules, text: String): String? {
         val all = rules.custom.map { Triple(Pattern.compile(it.regex), it.action == "block", "custom ${it.regex}") to false } +
             rules.block.map { Triple(Pattern.compile(it.regex), true, it.template) to true }

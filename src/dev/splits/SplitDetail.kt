@@ -1,6 +1,7 @@
 package com.devgineerclient.splits
 
-// A step is one of the split's own milestones and shows at every level; everything else only Debug shows.
+// moments within a split, keyed by SplitTracker label consts. step = split milestone (Watcher lines, portal), shown at all levels;
+// rest Debug only. note = how found, e.g. "chat", "seen 12 blocks away"
 class SplitDetail {
 
     data class Entry(val label: String, val at: Stamp, val who: String = "", val step: Boolean = false, val note: String = "")

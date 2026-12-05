@@ -76,7 +76,7 @@ object DungeonWaypoints : Module(
     val chatWaypointColor by ColorSetting("Chat Waypoint Color", Colors.MINECRAFT_GOLD, true, desc = "Color of chat waypoints.").withDependency { partyWaypoints && !randomChatColor }
 
     init {
-        // Boss waypoint commands register on load, whether or not this is on.
+        // Boss waypoint commands register on load even when off.
         BossWaypoints
         TemporaryWaypoints
 
@@ -114,7 +114,7 @@ object DungeonWaypoints : Module(
         NONE, NORMAL, SECRET, ETHERWARP
     }
 
-    // Field names and order are the saved pack format.
+    // Field names+order = saved pack format.
     data class DungeonWaypoint(
         val blockPos: BlockPos, val color: Color, val filled: Boolean,
         val depth: Boolean, val aabb: AABB, val title: String? = null,

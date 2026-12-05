@@ -31,32 +31,39 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket
 
-// Written only on change, so a quiet dungeon costs a few string compares a tick. Values are copied to strings
-// here so no Odin object reaches the writer thread. Read-only: never call Odin's mutating or scanning functions.
+// recorder state lines = Odin's dungeon view (score inputs, team + map pos, room grid/identity, doors, puzzles, open term,
+// actionbar stats, location, party, modules+settings ours & Odin's). polled TickEvent.End, written only on change (Rec.changed).
+// values copied to strings here; no Odin object reaches writer thread / PacketJson. tab parse (DungeonListener prio 0) runs on
+// netty thread -> dungeon/team/puzzle snapshotted there at prio -1000 ("thr":"net").
+// READ-ONLY: never call updateScore, inferLayout*, get1x1Rotation, updateViewableDoors, initClient, recordRoomCore, SpecialColumn*,
+// getDungeonTeammates(ArrayList, List)
 object OdinState {
 
-    // Odin doesn't count deaths per player from chat itself.
+    // Odin doesn't count per-player deaths from chat
     internal val GHOST = Regex("""☠ (\w{1,16}) .* and became a ghost\.""")
     private val COLOR = Regex("§.")
+    // StringSetting names that may hold secrets; values never written
     internal val SECRET_NAME = Regex("key|token|webhook|url", RegexOption.IGNORE_CASE)
 
     private val deaths = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val lastDead = HashMap<String, Boolean>()
+    // identity hashes written last tick -> vanished room gets "gone" line
     private val lastRooms = HashSet<Int>()
     private var lastRoomsSnapshotMs = 0L
     private var termOpen = false
 
+    // keyframe id while writing one: every line written regardless of change, tagged "kf"
     @Volatile private var forcing = 0L
 
     fun install() {
         on<TickEvent.End> { if (Rec.active) DevgineerClient.safely("recorder odin state") { tick() } }
         on<LevelEvent.Load> { deaths.clear(); lastDead.clear(); lastRooms.clear(); termOpen = false; entityParts.clear(); RoomKeys.reset() }
 
-        // Right after Odin's own (priority 0) parse of the tab list, on the network thread.
+        // right after Odin tab-list parse (prio 0), netty thread
         onReceive<ClientboundPlayerInfoUpdatePacket>(priority = -1000) { if (Rec.active) DevgineerClient.safely("recorder odin net") { netSnapshot("player_info") } }
         onReceive<ClientboundSetPlayerTeamPacket>(priority = -1000) { if (Rec.active) DevgineerClient.safely("recorder odin net") { netSnapshot("team") } }
 
-        // Last of all, so a cancel by any listener before it is seen.
+        // last -> sees cancels from all earlier listeners
         on<MessageEvent.Chat>(priority = Int.MIN_VALUE) { if (Rec.active) DevgineerClient.safely("recorder odin chat") { chat(message, component, isCancelled) } }
         on<MessageEvent.Overlay>(priority = Int.MIN_VALUE) { if (Rec.active) DevgineerClient.safely("recorder odin overlay") { overlay(message, component, isCancelled) } }
 
@@ -103,7 +110,7 @@ object OdinState {
         put("puzzles", puzzles(), cause)
     }
 
-    // Cause and thread are added after the compare, so a state seen from the tick and the network thread is written once.
+    // writes on diff vs last of kind (or keyframe). cause/thread appended after compare -> same state from tick + netty written once
     private fun put(kind: String, state: String, cause: String?) {
         val changed = Rec.changed("odin:$kind", state)
         if (!changed && kfNow() == 0L) return
@@ -114,7 +121,7 @@ object OdinState {
         Rec.emit(kind, sb.toString())
     }
 
-    // Network snapshots are never part of a keyframe.
+    // game thread only; netty snapshots never part of keyframe
     private fun kfNow(): Long = if (forcing != 0L && Thread.currentThread() === Rec.gameThread) forcing else 0L
 
     private fun kf() = kfNow().let { if (it != 0L) ",\"kf\":$it" else "" }
@@ -127,11 +134,11 @@ object OdinState {
         j.safe("inDungeons") { it.append(DungeonUtils.inDungeons) }
         j.safe("inBoss") { it.append(DungeonListener.inBoss) }
         j.safe("inClear") { it.append(DungeonUtils.inClear) }
-        // The real mayor Paul (Odin's field), not Clear Info's Paul Score override; the override goes in togglePaul.
+        // real mayor Paul (Odin field), not Clear Info Paul Score override; override -> togglePaul
         j.safe("paul") { it.append(com.engineerclient.lcm.PaulScore.real()?.toString() ?: "null") }
         j.safe("togglePaul") { OdinJs.str(it, com.engineerclient.lcm.PaulScore.label()) }
         j.safe("f7Phase") { OdinJs.str(it, DungeonUtils.getF7Phase().name) }
-        // Replaced (not mutated) by Odin on every update: read it once, fresh.
+        // Odin replaces (not mutates) per update: read once
         j.safe("stats") { out ->
             val st = DungeonListener.dungeonStats
             val o = OdinJs(400)
@@ -161,11 +168,11 @@ object OdinState {
         return j.toString()
     }
 
-    // The game thread owns the entities: network-thread snapshots reuse these instead of reading a live one.
+    // teammate entity members (eid, loaded, pos) from game thread (owns entities); netty snapshots reuse, never read live entity
     private val entityParts = java.util.concurrent.ConcurrentHashMap<String, String>()
     private const val NO_ENTITY = "\"eid\":null,\"loaded\":false,\"pos\":null"
 
-    // One position read, so x/y/z agree.
+    // one pos read -> x/y/z consistent
     private fun entityPart(p: DungeonPlayer): String {
         if (!DevgineerClient.mc.isSameThread) return entityParts[p.name] ?: NO_ENTITY
         val part = try {
@@ -201,9 +208,10 @@ object OdinState {
         out.append('{').append(o.sb).append('}')
     }
 
-    // The map's 128 px span is centred on 0, two pixels per map unit; [roomGap] is a room plus its connector (32 blocks).
+    // map px -> world block: 128px span centred on 0, 2px/map unit; start = grid corner (map units); roomGap = room+connector = 32 blocks
     internal fun mapToWorld(map: Int, start: Int, roomGap: Int): Double = ((map + 128) / 2.0 - start) * 32.0 / roomGap - 200
 
+    // isDead true = death, false = revive (game thread, Odin tab list)
     private fun deathTransitions() {
         val seen = HashSet<String>()
         for (p in teammates()) {
@@ -219,7 +227,7 @@ object OdinState {
 
     private fun roomId(r: DungeonRoom?): Int? = r?.let { System.identityHashCode(it) }
 
-    // RoomKeys.key may read a loaded chunk: game thread only.
+    // RoomKeys.key may read chunk: game thread only
     private fun room(r: DungeonRoom): String {
         val j = OdinJs(512)
         j.n("id", roomId(r))
@@ -267,6 +275,7 @@ object OdinState {
         Rec.emit("room", state + kf())
     }
 
+    // full grid; written at keyframes + every 5min
     private fun rooms(): String {
         val j = OdinJs(8192)
         j.obj("grid") {
@@ -276,7 +285,7 @@ object OdinState {
             safe("roomGap") { it.append(DungeonScan.roomGap) }
             safe("connectionGap") { it.append(DungeonScan.connectionGap) }
         }
-        // Tiles in Odin's array order (index = position in the array): [x, z, room id or null].
+        // tiles in Odin array order: [x, z, roomId|null]
         j.arr("tiles", DungeonScan.tiles.toList()) { out, t ->
             val p = t.position; out.append('['); out.append(p.x).append(',').append(p.z).append(','); OdinJs.num(out, roomId(t.room)); out.append(']')
         }
@@ -293,7 +302,7 @@ object OdinState {
         OdinJs.num(out, rgba); out.append(',').append(d.originTileIndex).append(',').append(d.destinationTileIndex).append(']')
     }
 
-    // Sorted, since Odin's map is unordered.
+    // [worldX,worldZ,type,rotation,rgba,from,to], sorted by pos (Odin map unordered)
     private fun doors(): String {
         val j = OdinJs(1024)
         j.arr("doors", DungeonScan.doors.values.sortedWith(compareBy({ it.worldX }, { it.worldZ }))) { out, d -> door(out, d, runCatching { d.color.rgba }.getOrNull()) }
@@ -301,6 +310,7 @@ object OdinState {
         return j.toString()
     }
 
+    // 6x6 tile index x+6z; null outside grid
     internal fun tileOf(bx: Int, bz: Int): Int? {
         val tx = (bx + 201) shr 5
         val tz = (bz + 201) shr 5
@@ -326,6 +336,7 @@ object OdinState {
         return j.toString()
     }
 
+    // pos in room coords (rotated to north, from clay corner); null until both known
     internal fun relative(out: StringBuilder, room: DungeonRoom?, pos: BlockPos) {
         if (room == null || room.clayPos == null || room.rotation == null) { out.append("null"); return }
         val r = room.getRelativeCoords(pos)
@@ -334,7 +345,7 @@ object OdinState {
 
     private fun puzzles(): String {
         val j = OdinJs(512)
-        // Mutated by Odin on the network thread: the copy itself may throw, which `safe` turns into an @error.
+        // Odin mutates on netty thread: copy may throw -> `safe` writes @error
         j.safe("puzzles") { out ->
             val list = DungeonListener.puzzles.toList()
             OdinJs.array(out, list) { o, p ->
@@ -405,7 +416,7 @@ object OdinState {
 
     private val gson = com.google.gson.Gson()
 
-    // Odin's Saving interface (a setting's saved form) is Kotlin-internal: public in bytecode, reached by reflection.
+    // Odin Saving iface is Kotlin-internal: public in bytecode, via reflection
     private val saving: Class<*>? by lazy { runCatching { Class.forName("com.adm.clickgui.settings.Saving") }.getOrNull() }
     private val savingWrite by lazy { runCatching { saving?.getMethod("write", com.google.gson.Gson::class.java) }.getOrNull() }
 
@@ -413,7 +424,8 @@ object OdinState {
 
     private fun hidden(s: Setting<*>): Boolean = (s as? RenderableSetting<*>)?.hidden ?: false
 
-    // Settings Odin hides from its GUI are internal data and stay out.
+    // all modules (Odin's + ours, registered via Odin) + settings' saved form, then loaded mods + versions.
+    // excluded: SECRET_NAME string settings, settings hidden from Odin GUI (internal data)
     private fun modules(): String {
         val j = OdinJs(32_768)
         j.arr("modules", ModuleManager.modules.values.sortedBy { it.name }) { out, m ->
@@ -448,7 +460,8 @@ object OdinState {
         }
     }
 
-    // Takes a puzzle snapshot too: Odin updates puzzles from chat and tab on the network thread.
+    // chat after all Odin listeners: text, component, cancelled. also counts ghost deaths, leaps;
+    // puzzle snapshot since Odin updates puzzles from chat/tab on netty thread
     private fun chat(text: String, c: net.minecraft.network.chat.Component, cancelled: Boolean) {
         val plain = COLOR.replace(text, "")
         if (Rec.privateText(plain)) {
@@ -472,6 +485,7 @@ object OdinState {
         put("puzzles", puzzles(), "chat")
     }
 
+    // -> (player, word used; "You" for self)
     internal fun ghostDeath(plain: String, self: () -> String? = { DevgineerClient.mc.player?.name?.string }): Pair<String, String>? {
         val m = GHOST.find(plain) ?: return null
         val who = m.groupValues[1]
@@ -481,10 +495,11 @@ object OdinState {
 
     private val COLOR_CODES = Regex("§[0-9a-fk-orA-FK-OR]")
     private val TELEPORTED = Regex("^You have teleported to (\\w{1,16})!")
-    // The rank bracket is absent for unranked players.
+    // "Party > [MVP++] Player: Leaped to x!"; rank bracket absent if unranked
     private val PARTY_LINE = Regex("^Party > (?:\\[[^]]*] )?(\\w{1,16}): (.*)$")
     private val LEAPED = Regex("^Leaped to (\\w{1,16})!")
 
+    // own: Hypixel "You have teleported to X!"; teammate: Odin party "Leaped to X!"
     private fun leap(text: String) {
         val clean = text.replace(COLOR_CODES, "").trim()
         val tp = TELEPORTED.find(clean)?.groupValues?.get(1)
@@ -499,7 +514,7 @@ object OdinState {
         Rec.emit("leap", j.toString())
     }
 
-    // The action bar is resent every second.
+    // written only on change; Hypixel resends actionbar every 1s
     private fun overlay(text: String, c: net.minecraft.network.chat.Component, cancelled: Boolean) {
         if (!Rec.changed("odin:overlay", "$cancelled|$text")) return
         val sb = StringBuilder(128 + text.length * 2)

@@ -7,7 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Past startAttack's early outs: a click within 10 ticks of an air swing does nothing in game, so Hypixel never hears of it.
+// P3 Sim (sim world only): left click w/ shortbow shoots; swing still happens. Injected at hit-result switch, past startAttack early outs:
+// click within 10t of air swing (or busy hands) does nothing in game -> Hypixel never sees it either.
 @Mixin(Minecraft.class)
 public class ShortbowSimMixin {
     @Inject(method = "startAttack", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/HitResult;getType()Lnet/minecraft/world/phys/HitResult$Type;"))

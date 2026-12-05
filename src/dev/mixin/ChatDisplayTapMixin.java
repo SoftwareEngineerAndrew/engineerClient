@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Priority 1 so the "offered" hook runs before any mod cancels addMessage. Every hook is require = 0 so a moved
-// target can never stop the game from starting.
+// Dungeon Recorder chat tap (HudCapture): offered (all lines incl. mod-added), shown (offered-not-shown = a mod cancelled addMessage, e.g. chat hider), deletions by signature, clears.
+// priority 1 -> "offered" runs before any cancelling mod. Read-only; all hooks require=0 so a moved target can't block startup.
 @Mixin(value = ChatComponent.class, priority = 1)
 public class ChatDisplayTapMixin {
 
@@ -26,7 +26,7 @@ public class ChatDisplayTapMixin {
         try {
             HudCapture.INSTANCE.chatOffered(contents, signature, source, tag);
         } catch (Throwable t) {
-            // the recorder must never break chat
+            // recorder must never break chat
         }
     }
 
@@ -39,7 +39,6 @@ public class ChatDisplayTapMixin {
         try {
             HudCapture.INSTANCE.chatShown(message);
         } catch (Throwable t) {
-            // the recorder must never break chat
         }
     }
 
@@ -52,7 +51,6 @@ public class ChatDisplayTapMixin {
         try {
             HudCapture.INSTANCE.chatDeleted(signature);
         } catch (Throwable t) {
-            // the recorder must never break chat
         }
     }
 
@@ -65,7 +63,6 @@ public class ChatDisplayTapMixin {
         try {
             HudCapture.INSTANCE.chatCleared(clearHistory);
         } catch (Throwable t) {
-            // the recorder must never break chat
         }
     }
 }

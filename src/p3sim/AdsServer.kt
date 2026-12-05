@@ -33,13 +33,14 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-// Nothing is opened to the internet: the sim listens locally and connects out to the proxy's tunnel. The proxy has
-// already checked each player's account and forwards it (Velocity modern forwarding), so logins skip a second Mojang check.
+// Hosts sim in ADS lobby (any client can join); proxy routes clickers into this game. Sim LAN-local (cf. SimPartyLanMixin) +
+// outbound host tunnel -> nothing exposed. Proxy verifies us with Mojang (join check); streams framed per ads-server PROTOCOL.md.
+// Proxy pre-auths players, forwards identity (Velocity modern forwarding, signed with secret it gives us) -> no 2nd Mojang check.
 object AdsServer {
-    // Unless config/engineerclient/ads-server.txt names another (host:port).
+    // Proxy host tunnel; override: config/engineerclient/ads-server.txt (host:port).
     private const val DEFAULT_PROXY = "127.0.0.1:25570"
     private val PLAYER_INFO = Identifier.fromNamespaceAndPath("velocity", "player_info")
-    // 1 (default) and 4 (lazy session, the same fields).
+    // Velocity forwarding versions: 1 (default), 4 (lazy session, same fields).
     private const val FORWARDING_ASK = 4
     private const val MAX_FRAME = 1 shl 20
     private const val HELLO = 1; private const val CHALLENGE = 2; private const val JOINED = 3; private const val WELCOME = 4
@@ -61,7 +62,7 @@ object AdsServer {
     @JvmStatic val active: Boolean get() = host != null
     val listed: Boolean get() = host?.secret != null
 
-    // Set by the server's "adsHello" on join; each new world through the proxy starts without it.
+    // Client is in someone's sim via ADS: set by server "adsHello" on join; reset per world.
     @Volatile var inHostsSim = false
         private set
 
@@ -81,7 +82,7 @@ object AdsServer {
         if (!SimServer.isSim(server)) return
         val port = if (server.isPublished) server.port else HttpUtil.getAvailablePort()
         val h = Host(port)
-        // (Before publishing: the LAN mixin reads [active] to keep the listener on 127.0.0.1.)
+        // Before publishing: LAN mixin reads active to bind 127.0.0.1.
         host = h
         if (!server.isPublished && !server.publishServer(MinecraftServer.MultiplayerScope.LAN, false, port)) {
             host = null
@@ -93,7 +94,7 @@ object AdsServer {
         Thread({ heartbeat(h) }, "ads-server-info").apply { isDaemon = true }.start()
     }
 
-    // [unpublish] false: the server is stopping anyway.
+    // Drops everyone who came via ADS. unpublish=false: server stopping anyway.
     fun stop(unpublish: Boolean = true) {
         val h = host ?: return
         host = null
@@ -138,7 +139,7 @@ object AdsServer {
                 inp.readFully(body)
                 when (type) {
                     CHALLENGE -> {
-                        // The proxy asks Mojang whether this account joined "server" serverId: only this game can have.
+                        // Proxy asks Mojang if this account joined serverId: only this game can have.
                         val id = JsonParser.parseString(String(body)).asJsonObject["serverId"].asString
                         mc.services().sessionService().joinServer(user.profileId, user.accessToken, id)
                         send(h, JOINED)
@@ -233,13 +234,13 @@ object AdsServer {
                 handler.disconnect(Component.literal("Couldn't check your login with the ADS server."))
                 return@registerGlobalReceiver
             }
-            // The same account as the host: letting it in would throw the host out of their own sim.
+            // Same account as host would kick host from own sim.
             if (profile.id() == server.singleplayerProfile?.id()) { handler.disconnect(Component.literal("That's the host's own account.")); return@registerGlobalReceiver }
             sync.waitFor(server.submit { (handler as AdsServerLoginAccessor).`ec$setAuthenticatedProfile`(profile) })
         }
     }
 
-    // [signature 32][version][address][uuid][name][properties]
+    // Forwarded player: [signature 32][version][address][uuid][name][properties], HMAC with proxy secret.
     private fun forwarded(buf: FriendlyByteBuf): GameProfile {
         val secret = host?.secret ?: error("not listed yet")
         val sig = ByteArray(32).also { buf.readBytes(it) }
@@ -248,7 +249,7 @@ object AdsServer {
         if (!MessageDigest.isEqual(sig, mac)) error("bad signature")
         val v = buf.readVarInt()
         if (v != 1 && v != FORWARDING_ASK) error("forwarding version $v")
-        buf.readUtf(Short.MAX_VALUE.toInt()) // their address
+        buf.readUtf(Short.MAX_VALUE.toInt()) // address
         val uuid = buf.readUUID()
         val name = buf.readUtf(16)
         val props = ImmutableMultimap.builder<String, Property>()

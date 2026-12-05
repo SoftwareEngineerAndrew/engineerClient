@@ -8,7 +8,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-// Here rather than at the HUD call, which is skipped while the HUD is hidden.
+// Pose POV feeds drawn first at GUI start (HUD/screens/mods over them); PoseShare.frame sends this frame's pose.
+// Here, not at HUD call: that's skipped while HUD hidden.
 @Mixin(Gui.class)
 public class PosePovUnderGuiMixin {
     @ModifyExpressionValue(

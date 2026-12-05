@@ -27,7 +27,7 @@ class ModuleConfigTest {
         assertEquals(array("""[3,{"enabled":true},{"name":"A","enabled":true,"settings":{"b":4}}]"""), out)
     }
 
-    /** A slow disk holds up the writer, not the caller; reading the config again waits for the write. */
+    // Slow disk blocks writer, not caller; re-read waits for write.
     @Test fun savingDoesNotWaitForTheDisk() {
         val file = createTempDirectory().resolve("modules.json").toFile()
         file.writeText("""[{"name":"Other","enabled":true,"settings":{}}]""")

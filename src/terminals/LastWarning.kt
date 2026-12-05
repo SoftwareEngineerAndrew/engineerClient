@@ -12,7 +12,7 @@ import com.adm.utils.render.text
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 object LastWarning {
-    // A done terminal's stand can take 20 ticks to say so.
+    // Done terminal's stand can take 20t to update.
     private const val WAIT = 25
 
     private val devices by lazy { Station.all().filter { it.kind == Station.Kind.DEVICE }.associate { it.section to it.label } }
@@ -48,7 +48,7 @@ object LastWarning {
         if (TerminalSection.lastWarningSound) playSoundSettings(TerminalSection.lastSound())
     }
 
-    /** [open] has more than one when it isn't known which of them are done. */
+    // open has >1 when which are done is unknown.
     internal fun name(section: Int, device: String?, open: List<String>) =
         "S$section " + (device?.let { "$it device" } ?: open.joinToString(" or ").ifEmpty { "terminal" })
 

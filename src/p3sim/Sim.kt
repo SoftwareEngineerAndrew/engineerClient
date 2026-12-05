@@ -15,9 +15,10 @@ import net.minecraft.world.entity.Relative
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-// In a party, whatever one player does runs as theirs (asPlayer): what it says goes to them alone, as Hypixel's own lines do.
+// Sim server helpers; server thread only. Party (P3Party): one shared fight; a player's action runs asPlayer -> player/me = them, output to them alone (as Hypixel).
+// Fight's own ticks + everyone{} -> whole party. No actor (fight ticks, client thread) -> player = host.
 object Sim {
-    // So a reset can clear them.
+    // on every sim-spawned entity; reset/next start clears by tag
     const val TAG = "p3sim"
 
     val level: ServerLevel get() = SimServer.level ?: error("sim not running")
@@ -34,7 +35,7 @@ object Sim {
 
     val host: ServerPlayer? get() = SimServer.player
 
-    // By account too: while the host joins they aren't in the player list yet (their arrival's hotbar was read as a joiner's: none).
+    // also by account: joining host not yet in player list (else arrival hotbar read as joiner's: none)
     fun isHost(p: ServerPlayer?) = p != null && (p === SimServer.player || p.uuid == SimServer.server?.singleplayerProfile?.id())
 
     fun <T> asPlayer(p: ServerPlayer?, toAll: Boolean = false, run: () -> T): T {
@@ -43,7 +44,7 @@ object Sim {
         try { return run() } finally { actor = was; all = wasAll }
     }
 
-    // [Fight.tick] clears whatever a failed handler left.
+    // SimActorMixin: packet from p handled on sim server -> acts as p until leavePacket. Fight.tick clears leftovers from failed handlers.
     @JvmStatic fun enterPacket(p: ServerPlayer) {
         val s = SimServer.server ?: return
         if (!s.isSameThread || p.level().server !== s) return
@@ -69,12 +70,12 @@ object Sim {
 
     private var guarded = false
 
-    // Hypixel's block protection: the client predicts any break or place, the server refuses and resends the real block.
+    // Hypixel block protection: client predicts break/place, server refuses + resends real block. Only sim handlers (SimItems, via Blocks) change blocks.
     fun guardBlocks() {
         if (guarded) return
         guarded = true
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register { level, _, _, _, _ -> !SimServer.isSimLevel(level) }
-        // Registered after SimItems' hooks, so it only sees what they passed on (a block item's placement).
+        // registered after SimItems hooks: sees only what they pass (block item placement)
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register { _, level, _, _ ->
             if (SimServer.isSimLevel(level)) net.minecraft.world.InteractionResult.FAIL else net.minecraft.world.InteractionResult.PASS
         }
@@ -82,11 +83,12 @@ object Sim {
 
     val me: String get() = player?.gameProfile?.name ?: "You"
 
+    // stats, ghost runs, recordings belong to host
     val hostName: String get() = host?.gameProfile?.name ?: "You"
 
     fun isPlayerName(name: String?) = name != null && players().any { it.gameProfile.name == name }
 
-    // ADM reads these as plain system chat, `§` codes and all.
+    // as Hypixel: plain system chat w/ `§` codes (ADM parses these)
     fun chat(text: String) {
         val to = audience()
         if (to.any { isHost(it) }) Recorder.event(text)
@@ -107,6 +109,7 @@ object Sim {
         }
     }
 
+    // sim's own line (not Hypixel), marked
     fun note(text: String) = chat("§8[§6ADS§8] §7$text")
 
     fun legacy(text: String): Component {
@@ -132,11 +135,11 @@ object Sim {
         return out
     }
 
-    // Hypixel plays wither.ambient (5, 1.19) on every [BOSS] line.
+    // [BOSS] line to all + wither.ambient (5, 1.19) as Hypixel on every one
     fun boss(name: String, line: String, at: Vec3? = null, stand: Boolean = true) = everyone {
         chat("§4[BOSS] $name§r§c: $line")
         if (stand) BossWither.speak(name, line)
-        // At the boss: Hypixel plays it within a block of him, not at the player.
+        // Hypixel plays it within a block of boss, not at player
         sound(net.minecraft.sounds.SoundEvents.WITHER_AMBIENT, 5f, 1.19f, at)
     }
 
@@ -144,7 +147,7 @@ object Sim {
         val to = audience()
         if (to.any { isHost(it) }) Recorder.event("title: $title | $sub")
         for (p in to) {
-            // Hypixel's order: times, title, subtitle.
+            // Hypixel order: times, title, subtitle
             p.connection.send(ClientboundSetTitlesAnimationPacket(fadeIn, stay, fadeOut))
             p.connection.send(ClientboundSetTitleTextPacket(legacy(title)))
             p.connection.send(ClientboundSetSubtitleTextPacket(legacy(sub)))
@@ -166,7 +169,7 @@ object Sim {
         return e
     }
 
-    // Including ones saved with the world last time.
+    // incl. ones saved w/ world last time
     fun clearEntities() {
         val l = level
         val all = ArrayList<Entity>()
@@ -190,6 +193,7 @@ object Sim {
     }
 }
 
+// per-player value keyed by Sim.player UUID (cooldowns, mask timers, term click windows); solo = one value
 class PerPlayer<T>(private val init: () -> T) : kotlin.properties.ReadWriteProperty<Any?, T> {
     private class Box<T>(var v: T)
     private val map = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Box<T>>()
@@ -200,7 +204,7 @@ class PerPlayer<T>(private val init: () -> T) : kotlin.properties.ReadWritePrope
     fun values(): List<T> = map.values.map { it.v }
     companion object {
         private val NOBODY = java.util.UUID(0, 0)
-        /** Weakly: a phase's own go with it. */
+        // weak: phase-owned ones die with phase
         private val all = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<PerPlayer<*>, Boolean>()))
         fun clearAll() = synchronized(all) { all.toList() }.forEach { it.map.clear() }
     }

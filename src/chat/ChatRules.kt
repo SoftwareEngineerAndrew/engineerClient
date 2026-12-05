@@ -4,7 +4,8 @@ import com.google.gson.GsonBuilder
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
-// Format of chat/hidden.json: custom regexes first (first match wins), then block templates anchored over the whole message.
+// chat/hidden.json: custom[] = hand regex + show|block, matched anywhere, first match wins; then block[] = msg templates, regex anchored over whole msg.
+// § codes stripped first; multi-line msg matched as one string with \n. Plain Kotlin: loads/tests headless.
 class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
     data class Custom(val regex: String = "", val action: String = "block", val untilBlank: Boolean = false)
@@ -32,7 +33,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
     private val compiled: List<Compiled>
     val invalid: List<String>
-    // Rules by the first character of their literal prefix; the rest are tried on every line.
+    // rules indexed by 1st char of literal prefix; rest tried on every line
     private val byFirst = HashMap<Char, IntArray>()
     private val always: IntArray
 
@@ -66,7 +67,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
         val keyed = if (text.isEmpty()) EMPTY else byFirst[text[0]] ?: EMPTY
         var a = 0
         var k = 0
-        // Both lists are in rule order, so walking them together keeps first match wins.
+        // both lists in rule order: walking together keeps first-match-wins
         while (a < always.size || k < keyed.size) {
             val i = if (k >= keyed.size || (a < always.size && always[a] < keyed[k])) always[a++] else keyed[k++]
             val r = compiled[i]
@@ -79,7 +80,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
         private val gson = GsonBuilder().create()
         private val EMPTY = IntArray(0)
 
-        // Hypixel centres lines with leading spaces, and the rules were built from trimmed lines without compact-chat counters.
+        // Hypixel centres lines w/ leading spaces; rules built from trimmed log lines minus compact-chat counters -> strip both
         fun strip(text: String): String {
             val sb = StringBuilder(text.length)
             var i = 0
@@ -100,9 +101,9 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
 
         private fun space(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
-        // Compact-chat repeat counters, e.g. " (3)".
+        // compact-chat repeat counter, e.g. ADM's " (3)" sibling
         private fun dropCounter(t: String): String {
-            // A regex `$` also matches before one final line terminator, and trim leaves only U+0085 there.
+            // regex `$` also matches before one final line terminator; after trim only U+0085 can be there
             var end = t.length
             if (end > 0 && t[end - 1] == '\u0085') end--
             if (end < 4 || t[end - 1] != ')') return t
@@ -215,7 +216,7 @@ class ChatRules(val custom: List<Custom>, val block: List<Block>) {
             return ChatRules(file.custom, file.block)
         }
 
-        // User rules first so a player's own rule wins.
+        // user rules first: player's own rule wins
         fun merged(user: ChatRules, base: ChatRules) = ChatRules(user.custom + base.custom, user.block + base.block)
 
         fun bundled(): ChatRules = bundledText()?.let(::parse) ?: ChatRules(emptyList(), emptyList())

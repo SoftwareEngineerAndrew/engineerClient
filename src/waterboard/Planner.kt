@@ -7,27 +7,28 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.random.Random
 
-// At the server tick its packet should come back with.
+// tick = server tick its packet should come back with; lever = Geometry.LEVERS index
 data class Flip(val tick: Int, val lever: Int)
 
-// [window]: per flip, how many ticks early and late it can be and still solve as well (within SLACK).
+// flips in tick order. solvedAt: all gates open, held Planner.HOLD (WaterSim.NONE if never in horizon). window: per flip ticks early/late still solving within SLACK.
 class Plan(val flips: List<Flip>, val solvedAt: Int, val cost: Double, val window: List<IntRange> = emptyList()) {
     val solved get() = solvedAt != WaterSim.NONE
     override fun toString() = "Plan(${flips.joinToString { "${Geometry.LEVERS[it.lever]}@${it.tick}" }} -> ${if (solved) solvedAt else "unsolved"})"
 }
 
-// Every objective must be doable by a person. SAFEST scores the mean over Monte Carlo trials of random ticks and
-// clicks a tick or two off, a failed trial costing as much as a slow solve.
+// All objectives human-doable (flips spaced by walk). FASTEST: soonest solve as simulated. SAFEST: mean over Monte Carlo trials (random water ticks, clicks ±1-2t), fail = slow solve.
+// EASIEST: few clicks, little walk, room between; trades solve time. BALANCED: SAFEST trials + half EASIEST ease.
 enum class Objective(private val label: String) {
     FASTEST("Fastest"), SAFEST("Safest"), EASIEST("Easiest"), BALANCED("Balanced");
     override fun toString() = label
     val trials: Boolean get() = this == SAFEST || this == BALANCED
 }
 
-// Simulated annealing over timed flip lists, each simulated to the end on WaterSim, so it works from any board state.
+// Soonest all-gates-open lever flips from any board state (real, after early/late/wrong/extra flips, water anywhere). Simulated annealing over timed flip lists, each run fully on WaterSim.
+// seeds: start plans (last plan after small deviation; known plan for fresh board). hold: ticks all gates must stay open at once (WaterSim.hold).
 class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = HOLD) {
 
-    // About 16 ticks between levers 11 blocks apart, 4 between two flips of one lever (reach 4.5, sprint 0.28 a tick).
+    // human ticks between flips a->b (walk into reach + click): ~16t levers 11 blocks apart, 4t same lever; reach 4.5, sprint 0.28/t
     class Spacing(val minGap: Int = 4, val reach: Double = 4.5, val blocksPerTick: Double = 0.28) {
         private val table = Array(7) { a -> IntArray(7) { b -> gap(a, b) } }
         private fun gap(a: Int, b: Int): Int {
@@ -44,6 +45,7 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
         }
     }
 
+    // flips >= base.time+1. first: earliest tick per lever reachable (null = no limit). Ends at iterations or budget.
     fun plan(base: WaterSim, seeds: List<List<Flip>>, budgetMs: Long, rnd: Random = Random.Default, first: IntArray? = null,
              horizon: Int = 700, threads: Int = THREADS, objective: Objective = Objective.FASTEST, trials: Int = LIVE_TRIALS,
              iterations: Int = Int.MAX_VALUE): Plan {
@@ -133,6 +135,7 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
         return b
     }
 
+    // drop flips/same-lever pairs while free, then nudge each flip 1-2t where it helps
     private fun polish(eval: Evaluator, start: List<Flip>): List<Flip> {
         var cur = start; var c = eval.cost(cur)
         var changed = true
@@ -215,7 +218,7 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
                             val objective: Objective = Objective.FASTEST, val trials: Int = LIVE_TRIALS, seedBase: Long = 0x5eed_0000L) {
         private val sim = base.copy()
         var wrongs = 0; private set
-        /** Common random numbers: the same trials for every candidate, so they are compared on the same luck. */
+        // common random numbers: same trials for every candidate (same luck)
         private val seeds = LongArray(trials) { seedBase + 7919L * it }
         private val rng = Lcg()
         private var ticks = IntArray(16)
@@ -261,7 +264,7 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
         private fun run(rng: Lcg?) {
             sim.setFrom(base)
             sim.rng = rng; sim.randomRate = if (rng != null) RANDOM_RATE else 0.0
-            // solved from here on: a solve before this state is history (a gate closed since, or the puzzle would be done)
+            // solve must be from here on: earlier solve is history (gate closed since, else puzzle done)
             sim.hold = hold; sim.solvedAt = WaterSim.NONE
             cut = false
             val cutting = clean || deadline != Int.MAX_VALUE || bound != Double.POSITIVE_INFINITY
@@ -273,10 +276,10 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
                 while (i < n && ticks[i] == sim.time + 1) { bits = bits xor (1 shl levers[i]); i++ }
                 sim.step(bits)
                 if (sim.solvedAt != WaterSim.NONE) break
-                // nothing left to happen: stop early (every gate open then stays open)
+                // nothing left to happen: stop (all-open stays open)
                 if (i >= n && !sim.moving()) { if (sim.closed == 0) sim.solvedAt = sim.openSince; break }
                 if (!cutting) continue
-                // the soonest it can still solve: the open run it is in, or the next tick
+                // soonest possible solve: current open run, or next tick
                 val soonest = if (sim.closed == 0) sim.openSince else sim.time + 1
                 val w = sim.wrongHits - wrong0
                 if (soonest > deadline || (clean && w > 0) ||
@@ -345,7 +348,7 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
             if (cut) return Double.POSITIVE_INFINITY
             var c = total(x)
             if (c >= refuse) return Double.POSITIVE_INFINITY
-            // flips after it's solved are pointless (on the board as simulated: the trials left their last run in [sim])
+            // flips after solve pointless (as simulated; trials leave last run in sim)
             if (objective.trials) run(f)
             if (sim.solvedAt != WaterSim.NONE) c += 5.0 * f.count { it.tick > sim.solvedAt }
             return c
@@ -374,34 +377,36 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
     companion object {
         const val SLACK = 10
         const val WINDOW_PROBE = 20
-        // 500 ms, more when the server lags, for the chest.
+        // all gates open >= this (500 ms, more on server lag) for chest
         const val HOLD = 10
-        /** What a flip costs, in ticks of solve time, by objective: each is a walk, a click, a chance to get it wrong. */
+        // per-flip cost in solve-time ticks by objective (walk, click, error chance)
         const val FASTEST_FLIP_COST = 2.0
         const val SAFE_FLIP_COST = 6.0
         const val EASY_FLIP_COST = 40.0
         const val EASE_ROOM = 10
-        /** Random ticks per flowing cell per tick (measured on Hypixel, WaterSim.randomTick) and click error, ticks either way. */
+        // random ticks per flowing cell per tick (measured on Hypixel; WaterSim.randomTick); JITTER = click error ±t
         const val RANDOM_RATE = 1.0 / 350
         const val JITTER = 2
+        // MC trials/candidate: live (re-plan mid-solve) / offline (plan table)
         const val LIVE_TRIALS = 6
         const val TABLE_TRIALS = 24
-        /** Trials the best candidates are checked on before one is chosen (never the search's own). */
+        // fresh trials (not search's) the KEEP best are checked on before choosing
         const val LIVE_CHECK = 40
         const val TABLE_CHECK = 400
         const val KEEP = 16
+        // candidates per ms of budget: single run / with trials
         const val RUN_RATE = 60
         const val TRIAL_RATE = 6
         fun iterations(budgetMs: Long, objective: Objective): Int = (budgetMs * if (objective.trials) TRIAL_RATE else RUN_RATE).toInt()
         val THREADS = maxOf(1, minOf(2, Runtime.getRuntime().availableProcessors() - 2))
-        /** A cancelled job's interrupt reaches its pool tasks too, so they don't hold up the next job. */
+        // propagate cancel to pool tasks so they don't block next job
         private fun <T> joinAll(fs: List<java.util.concurrent.Future<T>>): List<T> =
             try { fs.map { it.get() } } catch (e: InterruptedException) { fs.forEach { it.cancel(true) }; throw e }
         private val pool = java.util.concurrent.Executors.newFixedThreadPool(THREADS) { r -> Thread(r, "ec-waterboard-planner").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     }
 }
 
-/** kotlin.random.Random(seed)'s generator, number for number, that can go back to a [mark]. */
+// = kotlin.random.Random(seed) output, number for number, + rewind to mark
 class Xorwow(seed: Long) : Random() {
     private var x = seed.toInt()
     private var y = (seed shr 32).toInt()

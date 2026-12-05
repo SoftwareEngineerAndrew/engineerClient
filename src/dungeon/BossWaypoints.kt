@@ -147,7 +147,7 @@ object BossWaypoints {
                 gson.fromJson(Files.readString(file), Saved::class.java)?.waypoints?.let { waypoints += it }
                 return
             }
-            // First run: bring over ADM's waypoints, which stored colors as 0..1 floats.
+            // First run: import ADM waypoints (colours stored as 0..1 floats).
             val legacy = dir.resolve("blade-addons-waypoints.json")
             if (!Files.exists(legacy)) return
             for (e in JsonParser.parseString(Files.readString(legacy)).asJsonObject.getAsJsonArray("waypoints")) {
@@ -160,7 +160,7 @@ object BossWaypoints {
             save()
         }.onFailure {
             EngineerClient.logger.error("[ec] Couldn't read boss waypoints", it)
-            // The next save writes the file again from what loaded: keep the unreadable one.
+            // Next save rewrites from what loaded: back up unreadable file.
             runCatching { if (Files.exists(file)) Files.copy(file, file.resolveSibling("boss-waypoints.json.bak"), StandardCopyOption.REPLACE_EXISTING) }
         }
     }

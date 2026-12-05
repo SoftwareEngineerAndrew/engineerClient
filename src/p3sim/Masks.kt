@@ -11,24 +11,28 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.ItemLore
 
-// Real Masks off: the first one off cooldown saves you. On: only the worn one, then Phoenix if it's your pet.
+// Invincibility procs on would-be-lethal hit, as Hypixel: Spirit Mask (30 s), Bonzo's Mask (180 s), Phoenix (60 s), with game chat lines
+// (read by ADM invincibility timer + Masks Used). None left -> die (back to section start).
+// Real Masks off: first one off cooldown saves. On: masks are helmets, only worn one saves, then Phoenix if pet; swap via /stats, each own cooldown.
+// Pet Rod swaps Phoenix <-> Black Cat.
 object Masks {
     private class Item(val id: String, val name: String, val cooldown: Int, val safe: Int, val line: String) { var readyAt = 0 }
 
+    // exact lines (Bonzo's with Hypixel glyph); cooldown/safe in ticks
     private val items: List<Item> by perPlayer { listOf(
         Item("SPIRIT_MASK", "Spirit Mask", 600, 60, "§6Second Wind Activated§r§a! Your Spirit Mask saved your life!"),
         Item("BONZO_MASK", "Bonzo's Mask", 3600, 60, "§aYour §r§9 Bonzo's Mask §r§asaved your life!"),
-        // Every proc covers SAFE ticks, Phoenix too (not its lore's 4 s).
+        // Item.safe unused: every proc covers SAFE t, Phoenix too (not lore's 4 s)
         Item("PHOENIX", "Phoenix", 1200, 60, "§eYour §r§cPhoenix Pet §r§esaved you from certain death!"),
     ) }
 
-    // Just under 3 s so the next death tick always hits: they land on tick 58 or 59 of each 60, so 60 let one through.
+    // <3 s so next death tick always hits: death ticks land on t58|59 of each 60, so one can come 59t after proc; 60 let it through
     private const val SAFE = 58
 
     private const val BONZO_TEX = "eyJ0aW1lc3RhbXAiOjE1ODc5MDgzMDU4MjYsInByb2ZpbGVJZCI6IjJkYzc3YWU3OTQ2MzQ4MDI5NDI4MGM4NDIyNzRiNTY3IiwicHJvZmlsZU5hbWUiOiJzYWR5MDYxMCIsInNpZ25hdHVyZVJlcXVpcmVkIjp0cnVlLCJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMTI3MTZlY2JmNWI4ZGEwMGIwNWYzMTZlYzZhZjYxZThiZDAyODA1YjIxZWI4ZTQ0MDE1MTQ2OGRjNjU2NTQ5YyJ9fX0="
     private const val SPIRIT_TEX = "eyJ0aW1lc3RhbXAiOjE1MDUyMjI5OTg3MzQsInByb2ZpbGVJZCI6IjBiZTU2MmUxNzIyODQ3YmQ5MDY3MWYxNzNjNjA5NmNhIiwicHJvZmlsZU5hbWUiOiJ4Y29vbHgzIiwic2lnbmF0dXJlUmVxdWlyZWQiOnRydWUsInRleHR1cmVzIjp7IlNLSU4iOnsibWV0YWRhdGEiOnsibW9kZWwiOiJzbGltIn0sInVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvOWJiZTcyMWQ3YWQ4YWI5NjVmMDhjYmVjMGI4MzRmNzc5YjUxOTdmNzlkYTRhZWEzZDEzZDI1M2VjZTlkZWMyIn19fQ=="
 
-    // Names and lore as Hypixel sends them; the "Cooldown: Ns" line stays for ADM's timer.
+    // names/lore as Hypixel sends; ADM invincibility timer reads Bonzo cooldown from "Cooldown: Ns" line
     val SPIRIT_MASK get() = mask(SPIRIT_TEX, "STARRED_SPIRIT_MASK", SimItems.Lore.STARRED_SPIRIT_MASK_NAME, SimItems.Lore.STARRED_SPIRIT_MASK, "mythic")
     val BONZO_MASK get() = mask(BONZO_TEX, "STARRED_BONZO_MASK", SimItems.Lore.STARRED_BONZO_MASK_NAME, SimItems.Lore.STARRED_BONZO_MASK, "epic")
 
@@ -41,7 +45,7 @@ object Masks {
         return s
     }
 
-    // As on Hypixel: /stats' slot 54.
+    // first inv slot = /stats slot 54 on Hypixel; Real Masks: other mask kept here
     const val SPARE_SLOT = 9
 
     fun equip(p: ServerPlayer) {
@@ -68,6 +72,9 @@ object Masks {
     private const val BLACK_CAT_TEX = "ewogICJ0aW1lc3RhbXAiIDogMTcwODczNzEyMTIzNSwKICAicHJvZmlsZUlkIiA6ICJmY2ZhYTg0MzA0YjE0NDUxOThkNWYxNzQ3ZjI0Y2Q5MCIsCiAgInByb2ZpbGVOYW1lIiA6ICJTdGV3eVdvbGZ5IiwKICAic2lnbmF0dXJlUmVxdWlyZWQiIDogdHJ1ZSwKICAidGV4dHVyZXMiIDogewogICAgIlNLSU4iIDogewogICAgICAidXJsIiA6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzgyODJiNWE5YmJlMmNkMzIyMzcyNDAyM2NkNGY2YWQ0MTNmNWJiOWUwZWRlZjgxNzAwYjhhZmMzMDcyZDA0YTUiCiAgICB9CiAgfQp9"
     const val PHOENIX_TEX = "ewogICJ0aW1lc3RhbXAiIDogMTY0Mjg2NTc3MTM5MSwKICAicHJvZmlsZUlkIiA6ICJiYjdjY2E3MTA0MzQ0NDEyOGQzMDg5ZTEzYmRmYWI1OSIsCiAgInByb2ZpbGVOYW1lIiA6ICJsYXVyZW5jaW8zMDMiLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNjZiMWI1OWJjODkwYzljOTc1Mjc3ODdkZGUyMDYwMGM4Yjg2ZjZiOTkxMmQ1MWE2YmZjZGIwZTRjMmFhM2M5NyIsCiAgICAgICJtZXRhZGF0YSIgOiB7CiAgICAgICAgIm1vZGVsIiA6ICJzbGltIgogICAgICB9CiAgICB9CiAgfQp9"
 
+    // Hypixel /stats "Stats & Equipment" 9x6 as recorded in ADR runs: black panes; held item 2; necklace/cloak/belt/gloves col 1 (10/19/28/37);
+    // helmet/chest/legs/boots col 2 (11/20/29/38, live); stat categories right; pet 47; Close/Active Effects/Achievements 49-51.
+    // click mask in inventory below to wear (old one goes to its slot)
     class StatsMenu(id: Int, inv: net.minecraft.world.entity.player.Inventory, private val sp: ServerPlayer) :
         net.minecraft.world.inventory.ChestMenu(net.minecraft.world.inventory.MenuType.GENERIC_9x6, id, inv, net.minecraft.world.SimpleContainer(54), 6) {
         private val REC_NAME = mapOf(10 to "§6\ue068 Blooming Bone Necklace §6\u272a\u272a\u272a\u272a\u272a", 19 to "§d\ue068 Blooming Shadow Assassin Cloak §6\u272a\u272a\u272a\u272a\u272a", 28 to "§6Blooming Implosion Belt", 37 to "§6Blooming Soulweaver Gloves §6\u272a\u272a\u272a\u272a\u272a", 47 to "§7[Lvl 100] §6Black Cat§5 \u2726")
@@ -128,7 +135,7 @@ object Masks {
 
         override fun clicked(slot: Int, button: Int, input: net.minecraft.world.inventory.ContainerInput, p: net.minecraft.world.entity.player.Player) {
             if (slot == 49) { sp.closeContainer(); return }
-            // Below the window: your inventory (54-80 = inventory 9-35, 81-89 = the hotbar).
+            // below window: 54-80 = inv 9-35, 81-89 = hotbar
             val index = when (slot) { in 54..80 -> slot - 45; in 81..89 -> slot - 81; else -> -1 }
             val clickedItem = if (index >= 0) sp.inventory.getItem(index) else ItemStack.EMPTY
             val id = SimItems.idOf(clickedItem)
@@ -152,23 +159,25 @@ object Masks {
 
     fun swapPet(p: ServerPlayer) {
         P3Sim.setPhoenix(!P3Sim.phoenix)
-        // The speed update lands 2-3 ticks after the Autopet chat; the swap itself is silent bar one vol-0 splash.
+        // Pet Rod: Phoenix (1 save, no Black Cat bonus) <-> Black Cat (+100 speed). speed update 2-3t after Autopet chat (~even);
+        // swap silent bar one vol-0 splash at (200,300,400), sent to you alone (SimItems.castRod)
         Fight.later(2 + kotlin.random.Random.nextInt(2), "pet speed") { Fight.applySpeed(p) }
-        // Hypixel sends player_abilities with the new speed before the movement_speed attribute.
+        // Hypixel: player_abilities w/ new pet walk speed first, movement_speed attribute 2-3t later
         p.abilities.setWalkingSpeed(Fight.speedStat(p).coerceAtLeast(100) / 1000f)
         p.onUpdateAbilities()
-        // Hypixel swaps pets on a rod cast through an Autopet rule, its line 2-3 ticks after.
+        // Hypixel: rod cast swaps pet via Autopet rule, line 2-3t after rod out
         Sim.chat(if (P3Sim.phoenix) "§cAutopet §eequipped your §7[Lvl 100] §5Phoenix§e! §a§lVIEW RULE"
             else "§cAutopet §eequipped your §7[Lvl 100] §6Black Cat§5 ✦§e! §a§lVIEW RULE")
     }
 
     private var safeUntil by perPlayer { 0 }
 
+    // as Hypixel names it: unregistered (direct) sound event
     private val PHOENIX_SCREAM = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.Identifier.parse("minecraft:mob.ghast.affectionate_scream"))
 
     fun reset() {
         Sim.forEachPlayer { resetOne() }
-        // ADM's Invincibility Timer restarts with ours on every game (it only ever hears procs, not a sim restart).
+        // ADM Invincibility Timer restarts with ours each game (only hears procs, not sim restart)
         PartyClient.send("masksReset")
     }
 
@@ -195,7 +204,8 @@ object Masks {
 
     fun covered(): Boolean = ghost || Fight.serverTick < safeUntil
 
-    // Also called by the dungeon run's damage ledger.
+    // spends saving mask/Phoenix (particles, sounds, chat); false if none ready (nothing spent). opens safe window.
+    // first half of hit(); also called by dungeon run's damage ledger
     fun tryProc(p: ServerPlayer): Boolean {
         val now = Fight.serverTick
         val ready = items.filter { it.readyAt <= now && (it.id != "PHOENIX" || P3Sim.phoenix || !P3Sim.realMasks) }
@@ -204,20 +214,19 @@ object Masks {
                 ?: ready.firstOrNull { it.id == "PHOENIX" }
         if (item == null) return false
         item.readyAt = now + item.cooldown
-        // Auto (Real Masks off): Phoenix saves you whatever pet is out, swapped in as it does.
+        // Real Masks off: Phoenix saves regardless of pet, swapped in as it procs
         if (item.id == "PHOENIX" && !P3Sim.phoenix) { P3Sim.setPhoenix(true); Fight.applySpeed(p) }
         safeUntil = now + SAFE
-        // Proc particles as recorded: explosion x3 at your feet, Phoenix adds lava x18.
+        // recorded particles: explosion x3 at feet; Phoenix + lava x18
         Sim.level.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION, p.x, p.y, p.z, 3, 1.0, 1.0, 1.0, 0.0)
         if (item.id == "PHOENIX") Sim.level.sendParticles(net.minecraft.core.particles.ParticleTypes.LAVA, p.x, p.y, p.z, 18, 0.1, 0.1, 0.1, 0.08)
-        // Proc order as recorded: masks eat + cure then the proc chat; Phoenix chat, then
-        // extinguish, two infects and the ghast scream; then Goldor's line. No enderman sound on Spirit.
+        // recorded order: masks: eat + cure, then proc chat; Phoenix: chat, extinguish, 2x infect, ghast scream; then Goldor's line. no enderman sound on Spirit
         if (item.id == "PHOENIX") {
             Sim.chat(item.line)
             Sim.sound(SoundEvents.LAVA_EXTINGUISH, 1f, 1.492f, null, net.minecraft.sounds.SoundSource.BLOCKS)
             Sim.sound(SoundEvents.ZOMBIE_INFECT, 1f, 1.19f, null, net.minecraft.sounds.SoundSource.HOSTILE)
             Sim.sound(SoundEvents.ZOMBIE_INFECT, 1f, 1.19f, null, net.minecraft.sounds.SoundSource.HOSTILE)
-            // Hypixel sends the legacy mob.ghast.affectionate_scream, which 26.1.2 doesn't have, so the client plays nothing.
+            // Hypixel sends legacy mob.ghast.affectionate_scream (absent in 26.1.2 assets -> client plays nothing); same direct event sent
             Sim.sound(PHOENIX_SCREAM, 1f, 1.41f + kotlin.random.Random.nextFloat() * 0.15f)
         } else {
             Sim.sound(SoundEvents.GENERIC_EAT, 0.9f, 0.59f, null, net.minecraft.sounds.SoundSource.PLAYERS)
@@ -227,25 +236,26 @@ object Masks {
         return true
     }
 
+    // death lines, Revive Stone line, ghost kit. reviveIn: caller's revive time (dungeon ledger, which also revives); null = boss sim timer
     fun die(p: ServerPlayer, by: String?, reviveIn: Int? = null, crushed: Boolean = false) {
         Sim.chat(when { crushed -> "§c ☠ §r§7You were crushed and became a ghost."; by == null -> "§c ☠ §r§7You died and became a ghost."; else -> "§c ☠ §r§7You were killed by $by and became a ghost." })
         val name = p.gameProfile.name
         Sim.asPlayer(p) { Sim.chatOthers(when { crushed -> "§c ☠ §r§7$name was crushed and became a ghost."; by == null -> "§c ☠ §r§7$name died and became a ghost."; else -> "§c ☠ §r§7$name was killed by $by and became a ghost." }) }
-        // The Revive Stone line shows in about 71% of deaths on Hypixel; it changes nothing.
+        // Revive Stone line in ~71% of Hypixel deaths; cosmetic
         if (kotlin.random.Random.nextInt(100) < 71) Sim.chat("§aYour Revive Stone revived you and broke!")
         becomeGhost(p, reviveIn)
         Sim.sound(SoundEvents.GENERIC_HURT, 1f, 0.889f, null, net.minecraft.sounds.SoundSource.NEUTRAL)
     }
 
     fun hit(p: ServerPlayer, by: String?, goldor: (() -> Unit)? = null) {
-        // [goldor]: Goldor's line and its quiet wither.ambient, which come after the death/proc chat and sounds.
+        // goldor: Goldor's line + quiet wither.ambient, after death/proc chat+sounds. by null = plain "You died"
         if (covered()) { goldor?.invoke(); return }
-        // A named hit meets the Creeper Veil first (death ticks, by == null, go through it).
+        // named hit hits Creeper Veil first (death ticks, by == null, bypass)
         if (by != null && SimItems.veilAbsorbs()) return
         if (tryProc(p)) { goldor?.invoke(); return }
         die(p, by)
         goldor?.invoke()
-        // No immunity after dying or a revive (you can be killed again on the next death tick).
+        // no immunity after death/revive (killable on next death tick)
     }
 
     var ghost by perPlayer { false }
@@ -267,14 +277,14 @@ object Masks {
         val inv = p.inventory
         saved = (0 until 36).map { inv.getItem(it).copy() }
         savedSlot = inv.selectedSlot
-        // The Hyperion stays where it is (as in most recorded ghost kits); the rest of the bar and the main inventory go.
+        // Hyperion stays (most recorded ghost kits); rest of bar + main inv cleared
         for (i in 0 until 36) if (SimItems.idOf(inv.getItem(i)) != "HYPERION") inv.setItem(i, ItemStack.EMPTY)
-        // The ghost kit as recorded: Haunt in slot 1, class abilities in 4 and 6, the map in 9, Ghost Arrows in the first inventory slot.
+        // recorded ghost kit: Haunt hotbar 1 (opens "Teleport to Player"), class abilities 4+6 (inert), Magical Map 9, Ghost Arrows first inv slot; selected slot kept
         inv.setItem(0, SimItems.ghostStack(net.minecraft.world.item.Items.PLAYER_HEAD, "HAUNT_ABILITY", "§aHaunt"))
         val (a3, a5) = when (P3Sim.myClass) {
             com.adm.utils.skyblock.dungeon.DungeonClass.MAGE -> SimItems.ghostStack(net.minecraft.world.item.Items.BRICKS, "MAGE_DUNGEON_ABILITY_1", "§aPop-up Wall") to SimItems.ghostStack(net.minecraft.world.item.Items.BLAZE_POWDER, "MAGE_DUNGEON_ABILITY_3", "§aFireball")
             com.adm.utils.skyblock.dungeon.DungeonClass.TANK -> SimItems.ghostStack(net.minecraft.world.item.Items.PLAYER_HEAD, "TANK_DUNGEON_ABILITY_1", "§aStun Potion") to SimItems.ghostStack(net.minecraft.world.item.Items.PLAYER_HEAD, "TANK_DUNGEON_ABILITY_2", "§aAbsorption Potion")
-            // Berserk is the recorded Warrior kit; Archer and Healer were never recorded, so they get it too.
+            // Berserk = recorded Warrior kit; Archer/Healer never recorded -> same
             else -> SimItems.ghostStack(net.minecraft.world.item.Items.PLAYER_HEAD, "WARRIOR_DUNGEON_ABILITY_1", "§aStrength Potion") to SimItems.ghostStack(net.minecraft.world.item.Items.IRON_AXE, "GHOST_THROWING_AXE", "§aGhost Axe")
         }
         inv.setItem(3, a3)
@@ -288,22 +298,22 @@ object Masks {
         p.containerMenu.broadcastChanges()
         p.inventoryMenu.broadcastChanges()
         Sim.title("§eYou became a ghost!", "§7Hopefully your teammates will be able to revive you!", 0, 100, 5)
-        // Revived 119-137 ticks on (median ~124); the countdown titles run 5..1 from 100 ticks before.
+        // revived 119-137t later (median ~124); countdown titles 5..1 from 100t before
         val delay = reviveIn ?: if (kotlin.random.Random.nextInt(10) < 6) kotlin.random.Random.nextInt(120, 126) else kotlin.random.Random.nextInt(119, 138)
         val gen = ++reviveGen
         Corpse.spawn(p, delay)
-        // The corpse wears what you had on; the ghost's own armour slots are empty.
+        // corpse wears your armour; ghost's armour slots empty
         savedArmor = ARMOR_SLOTS.associateWith { p.getItemBySlot(it).copy() }
         ARMOR_SLOTS.forEach { p.setItemSlot(it, ItemStack.EMPTY) }
         for (k in 0 until 5) Fight.later(delay - 100 + 20 * k, "revive title") {
             if (ghost && gen == reviveGen) Sim.title("§e§lBEING REVIVED", "§aYou will be revived in ${5 - k}s", 0, 30, 0)
         }
-        // The dungeon run (reviveIn given) revives from its own ledger, at the time it recorded.
+        // dungeon run (reviveIn given) revives from own ledger at recorded time
         if (reviveIn == null) Fight.later(delay, "revive") { if (ghost && gen == reviveGen) revive(p) }
     }
 
     private fun revive(p: ServerPlayer) {
-        // Who revives isn't known, so the nearest live teammate or bot does (bots never die); nobody means a self-revive.
+        // reviver unknown -> nearest live teammate/bot (bots never die); none = self-revive in place; everyone sees who was revived
         val bot = Party.mates(p).filter { it.here && (it.player == null || !Sim.asPlayer(it.player) { ghost }) }.minByOrNull { it.pos.distanceToSqr(p.position()) }
         endGhost(p)
         Sim.everyone { Sim.chat("§a ❣ §r§b${p.gameProfile.name}§r§a was revived by §r§b${bot?.name ?: p.gameProfile.name}§r§a!") }

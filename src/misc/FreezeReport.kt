@@ -4,7 +4,7 @@ import com.engineerclient.EngineerClient
 import com.adm.utils.ServerUtils
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 
-// Dumps every thread's stack once when ticks or packets stall, so a freeze can be traced.
+// ticks or packets stall >= STALL_MS -> dump all thread stacks to log once (freeze tracing)
 object FreezeReport {
     @Volatile private var lastTick = System.currentTimeMillis()
     @Volatile private var idleAt = System.currentTimeMillis()

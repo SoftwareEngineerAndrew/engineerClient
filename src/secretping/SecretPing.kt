@@ -105,7 +105,7 @@ object SecretPing : Module(
 
     private val CHEST_SHAPE: VoxelShape by lazy { Blocks.CHEST.defaultBlockState().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) }
 
-    /** Hypixel places an approach secret in the tick it has you within reach: a click sent a tick after that lands after it. */
+    // Hypixel places approach secret the tick you're in reach: click sent 1t later lands after it
     private const val TICK_NS = 50_000_000L
 
     private val early = object : EarlyClick.Spots {
@@ -198,7 +198,7 @@ object SecretPing : Module(
         anyComing = false
     }
 
-    // One joined halfway has its time in the tab list.
+    // nothing spawns pre-run; joined mid-run -> run time in tab list
     private fun hasStarted(): Boolean {
         if (!started) started = DungeonUtils.clockRunning
         return started
@@ -243,7 +243,7 @@ object SecretPing : Module(
         return state
     }
 
-    // OBE NPEs on synthetic states without a BlockEntity.
+    // optional OBE compat: OBE NPEs on synthetic states w/o BlockEntity -> attach forced-entity dummy
     private object ObeCompat {
         private val setBlockEntity: MethodHandle?
         private val dummyChest: EnderChestBlockEntity?
@@ -282,6 +282,7 @@ object SecretPing : Module(
         }
     }
 
+    // pre-spawn placeholder: air or iron bars
     private fun empty(level: ClientLevel, pos: BlockPos): Boolean {
         val state = level.getBlockState(pos)
         return state.isAir || state.block === Blocks.IRON_BARS
@@ -315,7 +316,7 @@ object SecretPing : Module(
         return state.block === Blocks.LEVER && state.getValue(LeverBlock.POWERED)
     }
 
-    /** Sneaking with an item leaves a lever as it was, and a shortbow's shot takes the click. */
+    // sneaking w/ item leaves lever unchanged; shortbow shot consumes click
     private fun handPullsLever(): Boolean {
         val p = mc.player ?: return false
         if (p.isShiftKeyDown && !(p.mainHandItem.isEmpty && p.offhandItem.isEmpty)) return false
@@ -327,7 +328,7 @@ object SecretPing : Module(
         return Zpew.ACTS.containsMatchIn(BuiltInRegistries.BLOCK.getKey(block).path)
     }
 
-    /** It goes off in front of the face you click, with either button. */
+    // explodes in front of clicked face, either button
     private fun boom(clicked: BlockPos, face: Direction) {
         if (!boomSound || !DungeonUtils.inDungeons) return
         val id = mc.player?.mainHandItem?.itemId
@@ -361,7 +362,7 @@ object SecretPing : Module(
     private fun play(level: ClientLevel, pos: BlockPos, sound: SoundEvent, volume: Float, pitch: Float) =
         level.playLocalSound(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, sound, SoundSource.BLOCKS, volume, pitch, false)
 
-    /** The server answers every use with the block, so only a chest's lid has to be shut here. */
+    // server answers every use w/ block -> only chest lid must be shut here
     private fun takeBack(c: ClickEcho.Click, level: ClientLevel) {
         if (c.kind == ClickEcho.Kind.CHEST) level.blockEvent(BlockPos(c.x, c.y, c.z), Blocks.CHEST, 1, 0)
     }

@@ -1,6 +1,7 @@
 package com.adm.utils
 
 
+// Immutable (x, z) packed in a Long: z high 32 bits, x low.
 @JvmInline
 value class IVec2 private constructor(val data: Long) {
 

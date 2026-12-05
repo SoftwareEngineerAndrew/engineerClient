@@ -2,13 +2,13 @@ package com.engineerclient.culling
 
 import com.engineerclient.dungeonpack.pack.DungeonFrame
 
-// What separates two neighbouring tiles of the 6x6 grid, read from the 1-block gap between them.
+// between 2 adjacent tiles of 6x6 grid, read from 1-block gap. GAP = walls across empty gap; JOIN = one room spans gap
 enum class Link {
     GAP,
     CLOSED_DOOR,
     OPEN_DOOR,
     JOIN,
-    // Unloaded chunk counts as joined: only what is known to be out of sight is culled.
+    // unloaded chunk -> treated joined: only cull what is known hidden
     UNKNOWN;
 
     val passes: Boolean get() = this != GAP
@@ -18,19 +18,20 @@ enum class Link {
 }
 
 fun interface Columns {
-    // null when its chunk isn't loaded.
+    // true = no block at any y; null = chunk unloaded
     fun empty(x: Int, z: Int): Boolean?
 }
 
+// true when doorway 3x4 opening fully sealed by opaque blocks
 fun interface DoorBlocks {
     fun isSealed(axis: Char, tx: Int, tz: Int): Boolean
 }
 
-// Axis 'E' is between (tx, tz) and (tx + 1, tz), 'S' between (tx, tz) and (tx, tz + 1).
+// 60 slots = dungeon pack door slots. axis 'E': (tx,tz)-(tx+1,tz); 'S': (tx,tz)-(tx,tz+1). pure
 object Links {
     const val COUNT = 60
-    const val MIDDLE = 15
-    // Same chunk as the middle column (8 to 23 is one chunk), so a slot is read whole or not at all.
+    const val MIDDLE = 15 // door pos along side from tile corner
+    // gap cols beside door, clear of door unit; same chunk as MIDDLE (8..23 = 1 chunk) -> slot read whole or not at all
     val BESIDE = intArrayOf(8, 9, 10, 20, 21, 22, 23)
 
     private const val E_COUNT = (DungeonFrame.TILES - 1) * DungeonFrame.TILES

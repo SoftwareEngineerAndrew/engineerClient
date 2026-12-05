@@ -64,7 +64,7 @@ object PlayerSize : Module(
     private const val REFRESH_MS = 30 * 60_000L
     private var fetchedAt = 0L
 
-    // Fetched only once another player is drawn with Show Custom Sizes on, then every half hour.
+    // Fetched on first other-player draw w/ Show Custom Sizes on, then every 30 min.
     private fun refreshCustomSizes() {
         val now = System.currentTimeMillis()
         if (fetchedAt != 0L && now - fetchedAt < REFRESH_MS) return

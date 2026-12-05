@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPacketListener.class)
 public class PingMenusPacketMixin {
-    // RETURN, not TAIL: an unsigned command returns early.
+    // RETURN not TAIL: unsigned command returns early.
     @Inject(method = "sendCommand", at = @At("RETURN"))
     private void ec$pmCommand(String command, CallbackInfo ci) {
         PingMenus.onCommand(command);

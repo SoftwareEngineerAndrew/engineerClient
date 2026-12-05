@@ -74,7 +74,7 @@ class Rect(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
     fun intersect(o: Rect) = Rect(max(x0, o.x0), max(y0, o.y0), min(x1, o.x1), min(y1, o.y1))
 }
 
-// The screen checks the newest first.
+// screen checks newest first
 class Hit(val rect: Rect, val owner: Any?, val onPress: (button: Int, x: Double, y: Double) -> Boolean)
 
 class Ui(val g: GuiGraphicsExtractor, val mouseX: Double, val mouseY: Double, val hits: MutableList<Hit>) {
@@ -168,7 +168,7 @@ class TextField(
         return true
     }
 
-    // What fits is measured again only when the text or the box changes.
+    // fit re-measured only when text or box changes
     private var fitFor: String? = null
     private var fitRoom = -1
     private var fitText = ""

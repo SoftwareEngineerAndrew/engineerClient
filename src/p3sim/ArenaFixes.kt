@@ -21,8 +21,9 @@ import java.util.UUID
 import kotlin.random.Random
 import net.minecraft.world.level.block.Blocks as B
 
-// Corrections arena.bin doesn't carry, from packet captures of Hypixel P3s. Everything that moves at runtime goes
-// through [Blocks.set], so [Blocks.restoreAll] puts it back.
+// Fixes arena.bin (from ADR library) lacks, from Hypixel P3 captures (arena-fixes.json, arena-ext.bin): thicker east wall
+// (x128-134) + NW column (Arena.Data patch); y63 floor = per-cell most common solid; head textures; Replay = recorded run's
+// block changes from Terms (TNT cubes, granite blobs, S4 plate). Runtime changes via Blocks.set so Blocks.restoreAll reverts.
 object ArenaFixes {
     internal class Run(val init: IntArray, val events: IntArray)
 
@@ -84,14 +85,14 @@ object ArenaFixes {
         if (t != null) {
             val st = t.states
             val root = t.root
-            // The y63 layer varies per run on Hypixel; a fixed most-common block per cell, since a roll per load left holes.
+            // y63 varies per run on Hypixel; fixed most-common per cell (per-load roll left holes, mismatched saved worlds).
             for (e in root.getAsJsonArray("y63")) {
                 val a = e.asJsonArray
                 val best = a[2].asJsonArray.map { it.asJsonArray }.filter { !st[it[0].asInt].isAir }.maxByOrNull { it[1].asInt } ?: continue
                 put(a[0].asInt, 63, a[1].asInt, st[best[0].asInt])
             }
-            // (No removals: the blocks Hypixel's arena has lost by Terms stay, every block as built.)
-            // The run this world's Replay copies. The Arrow Align wall (x -3) is drawn by Devices.Arrows.
+            // No removals: blocks lost by Terms on Hypixel stay as built.
+            // Recorded run this world copies (lanterns, Replay timing). Arrow Align wall (x -3) drawn by Devices.Arrows.
             pick = Random.nextInt(t.runs.size)
         }
         return Arena.Data(x0, y0, z0, w, h, d, states.toTypedArray(), cells)
@@ -145,21 +146,21 @@ object ArenaFixes {
         }
     }
 
-    // Each starts fully back at Terms and comes out whole on the run's first push after [CRUSHER_HOLD]; one with a
-    // [cycle] ignores the recording and steps every [CRUSHER_STEP] ticks, as Hypixel's does.
+    // S3 crusher: granite columns from x back -> front over z. Starts fully back at Terms, comes out whole on first push after
+    // CRUSHER_HOLD. With cycle: ignores recording, steps every CRUSHER_STEP ticks through cycle (cols out), as Hypixel.
     private class Crusher(val back: Int, val front: Int, val z: IntRange, val cycle: IntArray? = null) {
         val xs = minOf(back, front)..maxOf(back, front)
         fun has(x: Int, y: Int, z: Int) = x in xs && z in this.z && y in 116..124
-        // The gap at 120 is the walkway.
+        // gap at 120 = walkway
         val ys get() = listOf(117, 118, 119, 121, 122, 123)
     }
-    // The low one (x 2-3) starts one back from all the way out, on its way in.
+    // Low one (x 2-3) starts one back from fully out, moving in.
     private val CRUSHERS get() = listOf(Crusher(14, 12, 101..102), Crusher(2, 3, 82..84, intArrayOf(1, 0, 1, 2)))
     private const val CRUSHER_STEP = 35
     private const val CRUSHER_HOLD = 40
     private fun crusherAt(x: Int, y: Int, z: Int) = CRUSHERS.firstOrNull { it.has(x, y, z) }
 
-    // Ticks are relative to Goldor's first line.
+    // Block changes, ticks relative to Goldor's first line (n).
     class Replay internal constructor(private val run: Run, private val states: Array<BlockState>) {
         private var ptr = 0
 
@@ -194,7 +195,7 @@ object ArenaFixes {
             try { tick(n0 - 1) } finally { catchUp = false }
         }
 
-        // No primed TNT while catching up.
+        // No primed TNT while begin() catches up.
         private var catchUp = false
 
         fun tick(n: Int) {
@@ -202,32 +203,32 @@ object ArenaFixes {
             val e = run.events
             while (ptr * 5 < e.size && e[ptr * 5] <= n) {
                 val i = ptr * 5; ptr++
-                if (e[i + 1] == -3) continue // the Arrow Align wall: Devices.Arrows draws it
+                if (e[i + 1] == -3) continue // Arrow Align wall: Devices.Arrows draws it
                 val s = e[i + 4]
                 val pos = BlockPos(e[i + 1], e[i + 2], e[i + 3])
                 val crusher = crusherAt(pos.x, pos.y, pos.z)
-                if (crusher != null && (crusher.cycle != null || e[i] < CRUSHER_HOLD)) continue // driven, or still back at the start
+                if (crusher != null && (crusher.cycle != null || e[i] < CRUSHER_HOLD)) continue // driven, or still back
                 if (crusher != null && s >= 0 && states[s].`is`(B.POLISHED_GRANITE)) {
-                    // Out to here: the columns behind it too (it started back in the wall).
+                    // Out to here incl. columns behind (started in wall).
                     val step = if (crusher.front < crusher.back) -1 else 1
                     var x = crusher.back
                     while (x != pos.x) { if (Blocks.get(BlockPos(x, pos.y, pos.z))?.`is`(B.POLISHED_GRANITE) != true) place(x, pos.y, pos.z, states[s]); x += step }
                 }
                 if (s < 0) {
-                    // A blob going away: back to as built, if it is still there.
+                    // Blob removed: restore as built if still there.
                     if (Blocks.get(pos)?.`is`(B.POLISHED_GRANITE) == true) Blocks.set(pos, Arena.data.get(pos.x, pos.y, pos.z))
                 } else place(pos.x, pos.y, pos.z, states[s])
             }
         }
 
-        // The only blocks it ever takes away.
+        // Blocks this replay placed: the only ones it removes.
         private var placed: HashSet<BlockPos>? = null
         private fun placed() = placed ?: HashSet<BlockPos>().also { placed = it }
 
         private fun place(x: Int, y: Int, z: Int, s: BlockState) {
             val pos = BlockPos(x, y, z)
             val cur = Blocks.get(pos) ?: return
-            // Goldor breaks nothing: only a block this replay put up goes, back to what was built there (air only if nothing was).
+            // Goldor breaks nothing: only replay-placed blocks revert to built state (air only if none).
             if (s.isAir) {
                 if (!placed().remove(pos)) return
                 val built = Arena.data.get(x, y, z)
@@ -235,14 +236,14 @@ object ArenaFixes {
                 Blocks.set(pos, built)
                 return
             }
-            // Block entities (heads, dispensers) are left alone: replacing one would drop its data.
+            // Skip block entities (heads, dispensers): replacing drops data.
             if (cur.hasBlockEntity()) return
             placed() += pos
             Blocks.set(pos, s)
         }
 
-        // As Hypixel does it: a primed TNT on each block (fuse 80, vanilla's hop), the block air a tick later, the entity
-        // gone 21 ticks on, never exploding.
+        // Hypixel TNT cube removal: primed TNT per block (fuse 80, vanilla hop ±0.02/0.2/±0.02, entity.tnt.primed BLOCKS 1.0/1.0),
+        // block -> air +1t, entity removed +21t, never explodes.
         private fun primeCube(pos: BlockPos) {
             val tnt = object : net.minecraft.world.entity.item.PrimedTnt(Sim.level, pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, null) {
                 override fun shouldBeSaved() = false

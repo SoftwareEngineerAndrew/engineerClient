@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Only on the sim's server thread; each handler's netty-thread pass is ignored there.
+// P3 Sim parties: each packet handled as its sender (Sim.enterPacket) not host. sim server thread only; netty-thread pass ignored
 @Mixin(ServerGamePacketListenerImpl.class)
 public class SimActorMixin {
     @Shadow public ServerPlayer player;

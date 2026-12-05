@@ -88,20 +88,20 @@ object SimonSaysAlerts {
         if (Devices.breakSound) playSoundAtPlayer(SoundEvents.ANVIL_LAND, 5f, 0f)
     }
 
-    // Completing takes every lamp and button in the same tick; any other device's line finds the grid in use.
+    // completion clears all lamps+buttons same tick; other devices' lines find grid in use
     private fun cleared(): Boolean {
         val level = EngineerClient.mc.level ?: return false
         return lamps.none { level.getBlockState(it).block == Blocks.SEA_LANTERN } && buttons.all { level.getBlockState(it).isAir }
     }
 
-    // The line can come before that tick's block changes, so it is checked again on the next two ticks.
+    // line may precede that tick's block changes -> recheck next 2 ticks
     private fun deviceLine() {
         if (!active() || !running) return
         lineTicks = 2
         if (cleared()) deviceDone()
     }
 
-    // The device's completion ends its last stage, with no next show to confirm it.
+    // completion ends last stage; no next show confirms it
     private fun deviceDone() {
         if (!active() || !running) return
         val last = maxOf(pendingStage, roundLength)

@@ -11,8 +11,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Priority 1100 wraps outside Fabric API's HudMixin (1000) so its RootLayer callbacks follow our layer routing
-// instead of running on every capture pass.
+// splits Hud.extractRenderState into 4 event-driven/capped offscreen layers; camera overlays, crosshair, tab, subtitles,
+// live map markers, hands stay live. priority 1100 wraps outside Fabric HudMixin (1000) -> RootLayer callbacks gated by our routing
 @Mixin(value = Hud.class, priority = 1100)
 abstract class HudRetainedCacheMixin {
    @Inject(method = "extractRenderState", at = @At("HEAD"))

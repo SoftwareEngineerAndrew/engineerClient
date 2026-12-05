@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-// Nothing is written until the first focus, so a world without a boss fight leaves no file.
+// one world's boss rec, gzipped JSONL. nothing written until first focus (Watcher camp or boss) -> no-boss world leaves no file;
+// then boss log + chat + own movement until world unload. game thread builds lines, bg thread writes
 class BossRecording(private val dir: Path) {
 
     private var tick = 0
@@ -37,13 +38,13 @@ class BossRecording(private val dir: Path) {
     private var floorName: String? = null
     private var partyKey = ""
 
-    // Counted on the network thread, one per ping.
+    // server ticks, counted by BossLog on netty thread, 1 per ping
     @Volatile var serverTicks = 0
 
-    // Their packets are kept even out of focus.
+    // withers added & not removed; their pkts kept even out of focus
     val bossIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
-    // Focus starts at the blood door: the Watcher's camp starts before anyone is in the Blood room.
+    // focus = keep all entities' pkts: in boss, and blood door open -> Watcher done (camp starts before anyone in Blood room)
     @Volatile var focus = false
         private set
     private var bloodOpen = false
@@ -77,7 +78,7 @@ class BossRecording(private val dir: Path) {
     }
 
     fun finish() {
-        // Once: the writer is shut down after it, and a second call would queue onto a dead thread.
+        // once: writer shut down after; 2nd call would queue onto dead thread
         if (io.isShutdown) return
         if (!open) { io.shutdown(); return }
         flushNet()
@@ -107,7 +108,7 @@ class BossRecording(private val dir: Path) {
     }
 
     private fun openFile() {
-        // Once, even when it fails: a file that could not be made is not tried again every tick.
+        // once even on failure: no retry every tick
         open = true
         val temp = dir.resolve("bosses-${startedAt.format(STAMP)}.jsonl.gz.part")
         try {
@@ -171,7 +172,7 @@ class BossRecording(private val dir: Path) {
         private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
         private val PART_NAME = Regex("""^bosses-(.+)\.jsonl\.gz\.part$""")
 
-        // Only parts untouched for half an hour: another game may still be writing one.
+        // .part files from crashed games; only untouched 30min (live writer touches every few s); skipped ones kept for later launch
         fun leftovers(dir: Path): List<Path> {
             if (!Files.isDirectory(dir)) return emptyList()
             val now = System.currentTimeMillis()
@@ -201,7 +202,7 @@ class BossRecording(private val dir: Path) {
             }
             if (!meta) { Files.deleteIfExists(temp); Files.deleteIfExists(part); return }
             val target = part.resolveSibling("${stamp}_${floor.replace(Regex("[^A-Za-z0-9]+"), "")}.jsonl.gz")
-            // Already there: an earlier salvage moved it and stopped before deleting the part.
+            // target exists: earlier salvage moved it, died before deleting part
             if (Files.exists(target)) { Files.deleteIfExists(temp); Files.deleteIfExists(part); return }
             Files.move(temp, target)
             Files.deleteIfExists(part)

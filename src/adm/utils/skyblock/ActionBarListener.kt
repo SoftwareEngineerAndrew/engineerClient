@@ -91,7 +91,7 @@ object ActionBarListener {
 
     fun shown(stat: Stat): Boolean = texts[stat.ordinal] != null && System.currentTimeMillis() - seenAt[stat.ordinal] < SHOWN_MS
 
-    // Secret Counter hands it over here before taking it off the action bar.
+    // Room "found/total Secrets"; Secret Counter hands it here before stripping it from bar.
     fun secrets(message: String) {
         if (message.indexOf(" Secrets") < 0) return
         val (found, max) = SECRETS_REGEX.find(message)?.destructured ?: return
@@ -110,7 +110,7 @@ object ActionBarListener {
         SecretsUpdateEvent(room, updated).postAndCatch()
     }
 
-    // Only valid for the bar last parsed.
+    // Only valid for last parsed bar.
     internal fun without(bar: String, hidden: Int): String {
         if (bar != lastBar || hidden and present == 0) return bar
         val sb = StringBuilder(bar.length)
@@ -137,7 +137,7 @@ object ActionBarListener {
         }
     }
 
-    // Stats sit five spaces apart and add-ons (T3!, ⁑ stacks) two apart; the colour codes before a gap belong to the piece after it.
+    // Stats 5 spaces apart, add-ons (T3!, ⁑ stacks) 2 apart; colour codes before a gap belong to next piece.
     private fun split(bar: String) {
         var start = 0
         var i = 0
@@ -261,7 +261,7 @@ object ActionBarListener {
         }
 
         on<MessageEvent.Overlay> {
-            // Every bar, even an unchanged one: the room-entry skip counts bars.
+            // Every bar incl. unchanged: room-entry skip counts bars.
             secrets(message)
             parse(component.string)
             effectiveHP = (currentHealth * (1 + currentDefense / 100f)).toInt()

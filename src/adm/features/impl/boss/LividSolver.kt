@@ -100,7 +100,7 @@ object LividSolver : Module(
             if (index >= 0) found(index)
         }
 
-        // The wool update can land before the boss starts, so the block is read again each tick.
+        // Wool update can land before boss start -> reread block each tick.
         on<TickEvent.End> {
             if (!inF5Boss()) return@on
             val block = level.getBlockState(WOOL_POS).block

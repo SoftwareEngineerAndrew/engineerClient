@@ -7,12 +7,14 @@ import com.adm.features.impl.dungeon.map.tile.RoomShape
 import com.adm.utils.IVec2
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
-// 1x1 rooms with several variants (Odin lists more than one core) get "|core" so each variant has its own copy.
+// room library key: "Name|ROTATION", + "|core" for 1x1 rooms with several variants (Odin lists >1 core: Entrance, Default, some traps/puzzles)
+// so each variant gets own copy. null while rotation/variant unknown
 object RoomKeys {
     private val cores = HashMap<Pair<Int, Int>, Int>()
 
     fun reset() = cores.clear()
 
+    // Odin core (hash of room's centre column) once chunk loaded; null for single-variant rooms or until readable
     fun core(room: DungeonRoom): Int? {
         val data = room.data ?: return null
         if (room.shape != RoomShape.OneByOne || data.cores.size < 2) return null
@@ -26,8 +28,8 @@ object RoomKeys {
         return core
     }
 
-    // 1x1 rooms: only once the blue clay is found, else the rotation is a placeholder (map-only rooms get WEST).
-    // Fairy rooms have no clay (Odin always says SOUTH); the viewer turns them to fit.
+    // Odin rotation real? 1x1: only once blue corner clay found, else placeholder (map-only room -> WEST).
+    // Fairy has no clay (Odin always SOUTH); viewer rotates it to fit
     fun rotationKnown(room: DungeonRoom): Boolean =
         room.shape != RoomShape.OneByOne || room.clayPos != null || room.data?.name == "Fairy"
 

@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.entity.player.Inventory
 
+// Draws open terminal's solution; maps your clicks to terminal clicks.
 object TermSolver {
     private const val CELL = 24
     private var hovered = -1
@@ -75,7 +76,7 @@ object TermSolver {
 
     private fun mouseButton(button: Int) = if (button == InputConstants.MOUSE_BUTTON_RIGHT) RIGHT else LEFT
 
-    // Ctrl + drop key: a vanilla-style Ctrl + Q slot click.
+    // Ctrl + drop key held = vanilla-style Ctrl+Q slot click.
     private fun ctrlDrop(): Boolean {
         val drop = InputConstants.getKey(mc.options.keyDrop.saveString())
         return drop.type == InputConstants.Type.KEYBOARD && InputConstants.isKeyDown(drop.value) &&
@@ -84,6 +85,7 @@ object TermSolver {
 
     private fun customActive() = Terminals.style != Terminals.Style.VANILLA && term != null && mc.gui.screen() is AbstractContainerScreen<*>
 
+    // Terminal slot under mouse (custom grid or window); -1 none.
     fun slotUnderMouse(screen: AbstractContainerScreen<*>, t: TerminalHandler): Int =
         if (customActive()) hovered else screen.hoveredSlot?.takeIf { it.container !is Inventory }?.index?.takeIf { it < t.area } ?: -1
 
@@ -105,7 +107,7 @@ object TermSolver {
             },
             key = fun ScreenEvent.KeyPress.(): Any {
                 if (!mc.options.keyDrop.matches(input) && mc.options.keyHotbarSlots.none { it.matches(input) }) return false
-                // Ctrl + drop is a right click, as Ctrl + Q throws the whole stack; E takes that over when it's on.
+                // Ctrl+drop = right click (Ctrl+Q throws whole stack); E takes over when on.
                 val ctrl = !Terminals.eRightClick && mc.options.keyDrop.matches(input) && input.hasControlDownWithQuirk()
                 term?.takeIf { hovered >= 0 }?.click(hovered, if (ctrl) RIGHT else LEFT)
                 return true
@@ -183,7 +185,7 @@ object TermSolver {
         g.pose().translate(grid.x, grid.y)
         g.pose().scale(grid.scale)
         g.roundedRect(-2, -2, grid.w + 2, grid.h + 2, Terminals.backgroundColor.rgba, radius)
-        // Melody: the lanes and the buttons as two plain blocks, with only the column marks, the moving pane and a lined up button on them.
+        // Melody: lanes + buttons as two plain blocks; only column marks, moving pane, lined-up button drawn on them.
         if (t.type == TerminalTypes.MELODY) {
             val lanes = (if ((t as? MelodyHandler)?.firstClick() == true) Terminals.melodyFirstBackground else Terminals.melodyBackground).rgba
             g.roundedRect(0, grid.step, 5 * grid.step - Terminals.gap, 4 * grid.step - Terminals.gap, lanes, radius)
@@ -216,6 +218,7 @@ object TermSolver {
         hoverClick(screen, mouseX, mouseY)
     }
 
+    // Simulator Hover Terms: slot under mouse clicked as soon as it's the one to click.
     private fun hoverClick(screen: net.minecraft.client.gui.screens.Screen?, mouseX: Int, mouseY: Int) {
         if (!Terminals.hoverTerms || screen !is com.engineerclient.terminals.sim.TermSimGUI) return
         val t = TerminalUtils.currentTerm ?: return
@@ -230,6 +233,7 @@ object TermSolver {
 
     private val CHEST = net.minecraft.resources.Identifier.withDefaultNamespace("textures/gui/container/generic_54.png")
 
+    // Open GUI Instantly's screen before Hypixel's window arrives: type's empty grid or empty chest.
     fun drawBlank(g: GuiGraphicsExtractor, width: Int, height: Int, type: TerminalTypes) {
         if (Terminals.solverOn && Terminals.style == Terminals.Style.CUSTOM) {
             val melody = type == TerminalTypes.MELODY

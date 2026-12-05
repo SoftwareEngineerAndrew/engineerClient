@@ -26,6 +26,7 @@ import java.util.IdentityHashMap
 
 import java.util.Locale
 
+// Croesus' price section: LBIN, bazaar, estimated worth for any item in tooltip.
 object ItemWorth {
     private val dropdown = DropdownSetting("Prices", desc = "Shows settings for item price tooltips.")
     private val showLbin = BooleanSetting("Show Lowest BIN", true, desc = "The item's lowest BIN in its tooltip.").withDependency { dropdown.value }
@@ -55,7 +56,7 @@ object ItemWorth {
         }
     }
 
-    // Prices are fetched only while something asks for them, at most every few minutes.
+    // Fetched only while something asks, at most every REFRESH_MS.
     private fun ensureFresh(always: Boolean = false) {
         if (fetching || System.currentTimeMillis() - lastFetch < REFRESH_MS) return
         if (!always && !Croesus.enabled || !LocationUtils.isInSkyblock) return
@@ -76,7 +77,7 @@ object ItemWorth {
         val body = fetchString(BAZAAR_URL).getOrNull() ?: return
         val buy = HashMap<String, Double>(2048)
         val sell = HashMap<String, Double>(2048)
-        // Streamed: the order books in each product are skipped, never built.
+        // streamed: per-product order books skipped, never built
         runCatching {
             JsonReader(StringReader(body)).obj { key ->
                 if (key != "products") return@obj skipValue()
@@ -136,11 +137,13 @@ object ItemWorth {
         endObject()
     }
 
+    // Bazaar instant-sell, else LBIN.
     fun price(id: String): Double? {
         ensureFresh()
         return bazaarSell[id]?.takeIf { it > 0 } ?: lbin[id]
     }
 
+    // Hypixel item-list id for a colourless display name.
     fun idForName(name: String): String? {
         ensureFresh()
         return idsByName[name]
@@ -149,7 +152,7 @@ object ItemWorth {
     private class Estimate(val count: Int, val lbin: Map<String, Double>, val sell: Map<String, Double>, val value: Double?)
     private val estimates = IdentityHashMap<CustomData, Estimate>()
 
-    // Prices are fetched even with Croesus off.
+    // Cached per CustomData until item/prices change. Prices fetched even w/ Croesus off.
     fun estimate(stack: ItemStack): Double? {
         val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null
         ensureFresh(true)
@@ -173,6 +176,7 @@ object ItemWorth {
         return total.takeIf { enchants.size() > 0 }
     }
 
+    // By pet type + tier, e.g. SPIRIT, LEGENDARY.
     fun petPrice(type: String, tier: String): Double? {
         ensureFresh()
         return lbin["PET-$type-$tier"]
@@ -190,7 +194,7 @@ object ItemWorth {
         fun same(o: TooltipKey) = data === o.data && count == o.count && lbin === o.lbin && buy === o.buy && sell === o.sell && npc === o.npc && flags == o.flags
     }
 
-    // The hovered item's tooltip is rebuilt every frame; its price lines only change with the item or the prices.
+    // Hovered tooltip rebuilt every frame; price lines only change w/ item or prices.
     @Volatile private var lastTooltip: Pair<TooltipKey, List<String>>? = null
 
     private fun tooltipText(stack: ItemStack, lines: List<Component>): List<String> {
@@ -203,7 +207,7 @@ object ItemWorth {
         return text
     }
 
-    // A shard's tooltip in the Hunting Box says how many are owned; its price is for all of them.
+    // Hunting Box shard tooltip states owned count; price is for all.
     private fun ownedShards(stack: ItemStack, lines: List<Component>): Int? {
         if (!stack.itemId.startsWith("SHARD_")) return null
         for (line in lines) {
@@ -232,6 +236,7 @@ object ItemWorth {
         return "§7$label: $text"
     }
 
+    // (worth, parts name->coins); null if base item has no price.
     fun worth(stack: ItemStack): Pair<Double, List<Pair<String, Double>>>? {
         val id = stack.itemId.ifEmpty { return null }
         val data = stack.customData

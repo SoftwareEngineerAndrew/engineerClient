@@ -20,7 +20,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public final class FrameWatch {
-   // Start sampling at 1 ms so any frame reaching the 2 ms slow threshold has stack samples.
+   // Sample from 1 ms so any frame hitting 2 ms slow threshold has stack samples.
    private static final long LOOK_AFTER_NANOS = 1_000_000L;
    private static final long SLOW_NANOS = 2_000_000L;
    private static final long POLL_NANOS = 250_000L;

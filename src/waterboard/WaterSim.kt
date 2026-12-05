@@ -2,35 +2,40 @@ package com.engineerclient.waterboard
 
 import kotlin.math.ln
 
-// Exactly as Hypixel's server moves it: 1.8's liquid blocks with scheduled ticks, on the board's plane (room z=26).
-// A lever flip is handled after the previous tick's packets went out, so its source first flows 4 ticks after, not 5.
-// Water newly in an outlet toggles that colour's gate. Random ticks only ever move water sooner; [Tracker] places them.
-// 1.8's east/west/north/south visit order matters, so [Geometry.of] takes the room's rotation.
+// Water Board water exactly as Hypixel moves it: MC 1.8 BlockDynamicLiquid/BlockStaticLiquid + scheduled ticks, on board plane (room z=26; glass front/wall back never leak).
+// step() = 1 server tick, server order: 1) water-lever flip (Hypixel handles it after prev tick's block packets went out, packet arrives w/ this tick's -> source first flows 4t later, not 5);
+// 2) due scheduled water ticks oldest first (all 5t apart -> queue per tick = server order); 3) outlets: water newly in pit toggles that colour's gate (opens closed, closes open);
+// 4) block packets out; 5) block events: this tick's levers move pistons (pull = cell clears at once; push = cell becomes moving piston, destroys water, lands LAND t later).
+// Non-vanilla: dried-up block leaves nothing below. Not deterministic: flowing water gets random ticks ([randomTick]) -> exact from flips only until first one, then <=few t early, never late; [Tracker] places them from packets.
+// 1.8 E/W/N/S visit order matters and depends on room rotation -> [Geometry.of] takes it.
 class WaterSim private constructor(
     val geo: Geometry,
     // AIR, SOLID, or a water level 0..15 (8+ falling) plus DYN when it has a tick to come.
     val cells: IntArray,
-    // One per cell, as the server's (pos, block) entries are.
+    // Due tick or NONE; one per cell like server's (pos, block) entries.
     private val due: IntArray,
     private val queue: Array<IntArray>,
     private val queueLen: IntArray,
+    // Slot block in board (blocks water).
     val slotIn: BooleanArray,
     private val landAt: IntArray,
 ) {
     var time: Int = 0; private set
     var sourceOn: Boolean = false; private set
+    // Bit per Geometry.OUTLET_X colour; 0 = all open.
     var closed: Int = 0
-    // Water reaching another outlet a tick later closes a gate again, so the chest needs them open a while.
+    // Ticks all gates must stay open to count solved (1 = instant); chest needs a while since water reaching another outlet a tick later recloses one.
     var hold: Int = 1
     var openSince: Int = NONE; internal set
     var solvedAt: Int = NONE
     var wet: Int = 0; private set
+    // Arrivals at open-gate outlets (each recloses it).
     var wrongHits: Int = 0; private set
     // (tick shl 3) or outlet; off unless asked for.
     var arrivals: IntArrayList? = null
     // Validation only: the server sends each written block to the client.
     var onWrite: ((Int, Int) -> Unit)? = null
-    // Validation only.
+    // Validation only; where block packets go out (after water+outlets, before block events).
     var onSend: (() -> Unit)? = null
     // 0 during water updates, 1 after the block packets went out.
     var phase: Int = 0; private set
@@ -40,7 +45,7 @@ class WaterSim private constructor(
     private var landing = 0
     private var touched = true
 
-    // Not copied by copy/setFrom: each trial sets its own.
+    // Monte Carlo: each flowing cell random-ticked w/ p=randomRate per tick; null = deterministic. Not copied by copy/setFrom: each trial sets its own.
     var rng: Lcg? = null
     var randomRate = 0.0
 
@@ -68,7 +73,7 @@ class WaterSim private constructor(
         arrivals = o.arrivals?.copy()
     }
 
-    // The water lever acts at the start of the tick, the others' pistons at the end.
+    // flips: bit per lever (Geometry.LEVERS order, water lever incl.) whose packet comes w/ this tick's; water lever acts at tick start, others' pistons at end.
     fun step(flips: Int = 0, random: IntArray? = null) {
         time++
         if (flips and WATER_BIT != 0) { time--; phase = 1; setSource(!sourceOn); time++ }
@@ -233,8 +238,8 @@ class WaterSim private constructor(
         }
     }
 
-    // Flowing water is randomly ticked in 1.8 and a random tick is a whole updateTick. Measured on Hypixel: about 1 per 350
-    // flowing-water ticks (3 in 1116), not vanilla's 1/1365.
+    // WorldServer.updateBlocks after scheduled ticks. 1.8 flowing water ticks randomly (BlockLiquid tickRandomly; only still water disables) = full updateTick -> only ever sooner.
+    // Hypixel's unpredictable; measured ~1 per 350 flowing-water ticks (3 in 1116) vs vanilla randomTickSpeed 3 = 1/1365.
     fun randomTick(c: Int) {
         val v = cells[c]
         if (v >= 0 && v and DYN != 0) update(c)
@@ -284,6 +289,7 @@ class WaterSim private constructor(
         const val DYN = 16
         const val NONE = Int.MIN_VALUE
         const val RATE = 5
+        // Pushed block lands this many t after piston block event.
         const val LAND = 2
         const val WATER_LEVER = 6
         const val WATER_BIT = 1 shl WATER_LEVER
@@ -314,6 +320,7 @@ class WaterSim private constructor(
     }
 }
 
+// = java.util.Random sequence, no locking.
 class Lcg(seed: Long = 0L) {
     private var s = 0L
     init { seed(seed) }

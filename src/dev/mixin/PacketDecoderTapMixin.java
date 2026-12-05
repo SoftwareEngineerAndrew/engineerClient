@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Copies the readable bytes without moving the reader index or keeping the buffer. require = 0: a
-// changed target only loses the raw bytes, never the game.
+// raw sidecar: frame bytes [id varint][payload] post decrypt/decompress; copies w/o moving reader index or keeping buf.
+// WireTap decides game-conn/recording. require=0: changed target only loses raw bytes
 @Mixin(PacketDecoder.class)
 public abstract class PacketDecoderTapMixin {
 

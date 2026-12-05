@@ -20,8 +20,9 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Duration
 
-// update.json sits beside each release's jar. Soft: one line on join; hard: a red block every launch;
-// immediate: at once, mid-game too. Off in dev builds, which update themselves.
+// Release publishes update.json beside jar (releases/download/release-<mc>/update.json): {version, note, hard, now, sha256, sha256Dev}. Read at launch + every 15 min; failed read silent.
+// soft (< version): one chat line on server join, once per version. hard (< hard, or any other release commit): red block every launch until updated. now (< now): immediately mid-game (red line, title, ping) + every join.
+// Off in dev builds (version = date+commit, self-updating). /adm update: jar link; /adm update install: download, verify sha256, swap on exit.
 object UpdateCheck {
     enum class Level { NONE, SOFT, HARD, NOW }
 
@@ -40,7 +41,7 @@ object UpdateCheck {
     private var toldThisLaunch = false
     private var alerted: String? = null
 
-    // A release build is "<date>+<commit>"; only the date part orders.
+    // Release version "<date>+<commit>"; only date orders.
     private val VERSION = Regex("""\d+(\.\d+)*(\+[0-9a-f]{7,40})?""")
 
     fun compare(a: String, b: String): Int {
@@ -51,7 +52,7 @@ object UpdateCheck {
 
     fun level(version: String, u: Update): Level = when {
         version == u.version -> Level.NONE
-        // The release is always the newest main: another commit from the same day or later is newer.
+        // Release = newest main: other commit same day or later is newer.
         '+' in version && '+' in u.version -> if (compare(version, u.version) <= 0) Level.HARD else Level.NONE
         compare(version, u.version) >= 0 -> Level.NONE
         u.now.isNotEmpty() && compare(version, u.now) < 0 -> Level.NOW
@@ -117,6 +118,7 @@ object UpdateCheck {
         EngineerClient.msg(line.append(link()))
     }
 
+    // Lines before centring; download button goes under.
     fun block(mine: String, u: Update): List<String> = buildList {
         add("§c§lEngineerClient is out of date!")
         add("§7You have §c$mine§7, the newest is §a${u.version}")
@@ -199,7 +201,7 @@ object UpdateCheck {
         try {
             Files.move(file, current, StandardCopyOption.REPLACE_EXISTING)
         } catch (_: Exception) {
-            // Windows keeps the running jar locked until the game has exited: a small process waits for that and moves it.
+            // Windows locks running jar until exit: helper process waits, then moves it.
             if (!System.getProperty("os.name").startsWith("Windows")) return
             val pid = ProcessHandle.current().pid()
             fun q(p: Path) = "'" + p.toString().replace("'", "''") + "'"

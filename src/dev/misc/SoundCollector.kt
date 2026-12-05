@@ -23,7 +23,7 @@ object SoundCollector : Module(
     private val names = ArrayList<String>()
     private val hidden = HashSet<Int>()
 
-    // Only sounds that really started, not silent or unknown ones.
+    // From SoundPlayTapMixin (SoundEngine.play return); only STARTED sounds. Numbers count up from first sound this launch.
     @JvmStatic
     fun played(inst: SoundInstance?, result: SoundEngine.PlayResult?) {
         if (!enabled || inst == null || result != SoundEngine.PlayResult.STARTED) return

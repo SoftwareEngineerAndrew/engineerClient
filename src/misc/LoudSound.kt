@@ -5,7 +5,7 @@ import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 
-// Minecraft caps volume at 1: play at 1, then raise to [gain] past the cap.
+// UI sound > MC volume cap 1: played at 1, then ×gain after cap (SoundGainMixin).
 class LoudSound(event: SoundEvent, pitch: Float, val gain: Float) : SimpleSoundInstance(
     event.location(), SoundSource.UI, 1f, pitch, SoundInstance.createUnseededRandom(),
     false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
@@ -13,7 +13,7 @@ class LoudSound(event: SoundEvent, pitch: Float, val gain: Float) : SimpleSoundI
     companion object {
         fun isLoud(volume: Float) = volume > 1f
 
-        // Every other sound stays at most 1, as OpenAL held it before the channel let more through.
+        // Others stay ≤1, as OpenAL clamped before the channel allowed more.
         fun gain(loud: Float?, scaled: Float): Float = if (loud != null) scaled * loud else scaled
 
         @JvmStatic

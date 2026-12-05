@@ -28,7 +28,7 @@ import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-// Meshes captured once in entity-local space, deduplicated by content hash, and moved by per-frame GPU transforms.
+// Rigid moving/bobbing/Y-rotating entities (skull/item stands, ItemDisplays): mesh captured once entity-local, VRAM-dedup by content hash, drawn w/ per-frame DynamicTransforms (no CPU VertexReplay).
 public final class RigidGpuBatchManager {
    private static final int PHASE_COUNT = GpuPassPhase.values().length;
    private static final Int2ObjectOpenHashMap<List<RigidMesh>> MESH_CACHE = new Int2ObjectOpenHashMap<>(256);
@@ -252,6 +252,7 @@ public final class RigidGpuBatchManager {
       DRAW_QUEUE.clear();
    }
 
+   // Camera-relative capture bytes -> entity-local around (entityX, entityY, entityZ).
    public static byte[] toEntityLocal(
       byte[] src,
       VertexFormat format,

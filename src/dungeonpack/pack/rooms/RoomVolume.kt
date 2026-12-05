@@ -7,13 +7,14 @@ import java.io.RandomAccessFile
 import java.util.zip.CRC32
 import java.util.zip.Inflater
 
-// y is the absolute world y from [y0]. States stay plain strings so this runs in headless tests.
+// Decoded room-design volume, canonical frame (FORMAT-rooms 2): x east 0..W-1, z south 0..D-1, y ABSOLUTE from y0.
+// cells = palette idx; palette[0] = minecraft:air. States plain strings (block-state conversion is layout builder's) -> headless tests.
 class RoomVolume(val w: Int, val d: Int, val h: Int, val y0: Int, val palette: List<String>, val cells: ShortArray) {
     init {
         require(cells.size == w * d * h) { "volume is ${w}x${d}x$h but has ${cells.size} cells" }
     }
 
-    // x fastest, then z, then y.
+    // x fastest, then z, then y (FORMAT-rooms 5.1).
     fun index(x: Int, y: Int, z: Int): Int = ((y - y0) * d + z) * w + x
 
     fun contains(x: Int, y: Int, z: Int): Boolean = x in 0 until w && z in 0 until d && y >= y0 && y < y0 + h
@@ -24,7 +25,7 @@ class RoomVolume(val w: Int, val d: Int, val h: Int, val y0: Int, val palette: L
 
     fun isAir(x: Int, y: Int, z: Int): Boolean = paletteIndexAt(x, y, z) == 0 || palette[paletteIndexAt(x, y, z)] == AIR
 
-    // Cells the patch sets to air are cleared.
+    // FORMAT-rooms 5.2. Cells patched to air are cleared.
     fun withPatch(patch: RoomPatch): RoomVolume {
         if (patch.w != w || patch.d != d || patch.h != h || patch.y0 != y0) {
             throw PackFormatException("patch box ${patch.w}x${patch.d}x${patch.h}@${patch.y0} does not match its volume ${w}x${d}x${h}@$y0")
@@ -47,11 +48,12 @@ class RoomVolume(val w: Int, val d: Int, val h: Int, val y0: Int, val palette: L
     }
 }
 
-// indices are strictly increasing.
+// Sparse changes over parent box (FORMAT-rooms 5.2); indices linear, strictly increasing.
 class RoomPatch(val w: Int, val d: Int, val h: Int, val y0: Int, val palette: List<String>, val indices: IntArray, val values: IntArray)
 
+// rooms.blocks.bin blob decoder (FORMAT-rooms 5): each blob = full zlib stream, kind "volume"|"patch"; malformed -> PackFormatException.
 object RoomBlobs {
-    // So a corrupt header can't ask for gigabytes; the largest real box is 127x127x160.
+    // Corrupt-header guard; largest real box 127x127x160.
     private const val MAX_CELLS = 64 * 1024 * 1024
 
     fun crc32Hex(bytes: ByteArray, off: Int = 0, len: Int = bytes.size): String {
@@ -113,7 +115,7 @@ object RoomBlobs {
         var prev = -1L
         for (n in 0 until k) {
             val delta = r.varint().toLong()
-            // The first delta is the index itself (may be 0); later ones must move forward.
+            // First delta = index itself (may be 0); later must be > 0.
             val idx = if (n == 0) delta else prev + delta
             if (n > 0 && delta < 1) throw PackFormatException("patch indices are not increasing")
             if (idx >= cellCount) throw PackFormatException("patch index $idx outside the box")
@@ -162,12 +164,13 @@ object RoomBlobs {
     }
 }
 
+// Prod: file; tests: bytes.
 interface BlobSource : Closeable {
     val size: Long
     fun read(off: Long, len: Int): ByteArray
 }
 
-// Thread-safe: reads are serialised.
+// Over rooms.blocks.bin. Thread-safe: reads serialised.
 class FileBlobSource(path: java.nio.file.Path) : BlobSource {
     private val file = RandomAccessFile(path.toFile(), "r")
     override val size: Long = file.length()

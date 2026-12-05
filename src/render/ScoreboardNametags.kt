@@ -12,6 +12,7 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import java.util.Optional
 import net.minecraft.world.scores.Objective
 
+// Scoreboard + nametag part of Visibility: settings, state, hooks called by mixins.
 object ScoreboardNametags {
     private val mc: Minecraft get() = Minecraft.getInstance()
     private val v = Visibility
@@ -37,7 +38,7 @@ object ScoreboardNametags {
     private val dinnerbones = NameMemo { it.string.equals("Dinnerbone", ignoreCase = true) }
     private val DIALOGUE_END = Regex("[?!.]$")
 
-    /** Mobs' gold lines ("What was that?"), bosses' bold dark red ones, and "JERRY! RUN!" / "???" over fleeing mobs. */
+    // Mob gold lines ("What was that?"), boss bold dark red, "JERRY! RUN!" / "???" over fleeing mobs.
     @JvmStatic
     fun hidesMobDialogue(entity: Entity): Boolean {
         if (!enabled || !v.hideMobDialogue || entity !is ArmorStand || !DungeonUtils.inDungeons) return false
@@ -69,7 +70,7 @@ object ScoreboardNametags {
     fun sidebarFill(color: Int): Int =
         if (enabled && v.customOpacity) (color and 0xFFFFFF) or ((v.opacity * 255 / 100) shl 24) else color
 
-    // Vanilla's sidebar call is skipped while the HUD is on; the HUD then makes the same call moved to its corner.
+    // Vanilla sidebar call skipped while HUD on; HUD repeats same call offset to its corner.
     @JvmField @Volatile var moving = false
     @JvmField var drawing = false
     @JvmField var objective: Objective? = null

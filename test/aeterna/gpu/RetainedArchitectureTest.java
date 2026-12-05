@@ -124,14 +124,14 @@ class RetainedArchitectureTest {
       int stride = format.getVertexSize();
       int posOffset = VertexReplay.positionOffset(format);
       byte[] captured = new byte[stride];
-      // Captured vertex for Entity 1 at entryPose=(10, 2, -5) relative to captureCam=(100, 64, 200)
+      // entity 1 vertex, entryPose=(10,2,-5), captureCam=(100,64,200)
       ByteBuffer.wrap(captured).order(ByteOrder.nativeOrder())
          .putFloat(posOffset, 10.5F)
          .putFloat(posOffset + 4, 2.25F)
          .putFloat(posOffset + 8, -5.75F);
 
-      // Shared snapshot reused by Entity 2 at targetCam=(120, 66, 210), callPose=(20, 1, 3), entryPose=(10, 2, -5)
-      // Entity 2 world pos = 120+20 = 140 (+0.5 model local = 140.5)
+      // entity 2 reuses snapshot: targetCam=(120,66,210), callPose=(20,1,3), entryPose=(10,2,-5);
+      // world x = 120+20 = 140 (+0.5 model local = 140.5)
       double effCamX = 120.0 + 20.0 - 10.0;
       double effCamY = 66.0 + 1.0 - 2.0;
       double effCamZ = 210.0 + 3.0 - (-5.0);
@@ -289,7 +289,7 @@ class RetainedArchitectureTest {
       long s2 = RefreshRatePacer.nextStaggeredTimestamp(2, 0L, t0, intervalNs);
       assertTrue(s1 != s2);
 
-      // Sub-refresh frame (2ms later at 144Hz ~6.94ms) should skip update.
+      // 2ms later < 144Hz interval (~6.94ms) -> skip
       long t1 = t0 + 2_000_000L;
       assertFalse(RefreshRatePacer.shouldUpdate(t0, t1, intervalNs));
 
@@ -339,8 +339,8 @@ class RetainedArchitectureTest {
 
    @Test
    void refreshRatePacerPreservesScheduleWithoutThrashing() {
-      long intervalNs = 16_666_666L; // 60 Hz
-      long frameStepNs = 1_000_000L; // 1000 FPS
+      long intervalNs = 16_666_666L; // 60Hz
+      long frameStepNs = 1_000_000L; // 1000fps
       for (int id = 0; id < 256; id++) {
          long now = 1_000_000_000L;
          long ts = RefreshRatePacer.nextStaggeredTimestamp(id, 0L, now, intervalNs);
@@ -352,7 +352,7 @@ class RetainedArchitectureTest {
                ts = RefreshRatePacer.nextStaggeredTimestamp(id, ts, now, intervalNs);
             }
          }
-         // Over 33ms at 60Hz (16.67ms interval), each entity should update at most 2-3 times, never 33 times.
+         // 33ms at 60Hz: <=2-3 updates per entity, never 33
          assertTrue(updates >= 1 && updates <= 3, "Entity " + id + " updated " + updates + " times");
       }
    }
@@ -458,7 +458,7 @@ class RetainedArchitectureTest {
       assertEquals(1, setUniformCalls.get());
       assertEquals(1, setIndexCalls.get());
 
-      // Switching pipeline must force texture re-bind even for the same renderTypeKey.
+      // pipeline switch forces texture rebind even w/ same renderTypeKey
       state.bindPipeline(pass, p2);
       state.bindTextures(pass, rt1, access);
       state.bindDynamicTransforms(pass, slice2);
@@ -485,7 +485,7 @@ class RetainedArchitectureTest {
       VertexFormat format = DefaultVertexFormat.ENTITY;
       int stride = format.getVertexSize();
       int posOffset = VertexReplay.positionOffset(format);
-      // Use full non-position range outside position bytes to verify cached range comparison.
+      // full non-position byte range -> exercises cached range compare
       int[] ranges = posOffset == 0 ? new int[]{12, stride} : new int[]{0, posOffset, posOffset + 12, stride};
       byte[] a = new byte[stride];
       byte[] b = new byte[stride];
@@ -526,19 +526,19 @@ class RetainedArchitectureTest {
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(-1L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 9L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
 
-      // Fast 2-tick window (age 0..1): small motion valid, teleport (>= 2.0) invalid
+      // age 0..1: small motion valid, teleport (>=2.0) invalid
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 1.0, 0, 0, 5.5, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 7.1, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 2.1, 0, 0, 5, 5, 5));
 
-      // Extended 8-tick stationary window (age 2..7): < 0.25 valid, >= 0.25 invalid
+      // age 2..7 stationary window: <0.25 valid, >=0.25 invalid
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.2, 0.1, -0.2, 5.2, 4.9, 5.1));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.26, 0, 0, 5, 5, 5));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5.26, 5, 5));
 
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 18L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
 
-      // Block geometry epoch change invalidates immediately even at age 0
+      // block geometry epoch change invalidates even at age 0
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 10L, 1, 2, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
    }
 
@@ -655,13 +655,13 @@ class RetainedArchitectureTest {
 
    @Test
    void hiddenBodyLosTightensCornerRevealCadence() {
-      // Nearby occluded dynamic entity (< 24 blocks): expires at age=1 or displacement >= 0.5 blocks
+      // occluded dynamic <24 blocks: expires age 1 or disp >=0.5
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.2, 64, 0.2, 10, 64, 10, 1, false));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.3, 64, 0.3, 10, 64, 10, 1, false));
       assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, false));
-      // Distant occluded dynamic entity (>= 24 blocks): retains staggered 2-3 tick and 1.5-block cadence
+      // occluded dynamic >=24 blocks: staggered 2-3t, 1.5-block cadence
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 40, 64, 0, 0.6, 64, 0.0, 40, 64, 0, 0, false));
-      // Visible dynamic entity: retains staggered 2-3 tick and 2.0-block cadence
+      // visible dynamic: staggered 2-3t, 2.0-block cadence
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 0, true));
       assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, true));
    }
@@ -724,7 +724,7 @@ class RetainedArchitectureTest {
          assertFalse(GpuRegionBatchManager.setPreparingLevelFrame(true));
          assertTrue(GpuRegionBatchManager.isLevelPassActive());
 
-         // Simulate a nested off-screen Picture-in-Picture prepare (e.g. ImmediatelyFast sign atlas)
+         // nested off-screen PiP prepare (e.g. ImmediatelyFast sign atlas)
          boolean prevLevel = GpuRegionBatchManager.setPreparingLevelFrame(false);
          assertTrue(prevLevel);
          assertFalse(GpuRegionBatchManager.isLevelPassActive());
@@ -849,7 +849,7 @@ class RetainedArchitectureTest {
    @Test
    void ambientParticleNeighborhoodIsolatesSingleAmbientChunk() {
       boolean[] grid = new boolean[49];
-      // Single ambient chunk at (-2, -2) -> index (1, 1) in 7x7 grid
+      // ambient chunk (-2,-2) -> index (1,1) in 7x7 grid
       grid[1 * 7 + 1] = true;
       assertTrue(SpatialVisibilityCache.hasAmbientInNeighborhood(grid, -2, -2));
       assertTrue(SpatialVisibilityCache.hasAmbientInNeighborhood(grid, -1, -1));
@@ -917,7 +917,7 @@ class RetainedArchitectureTest {
 
    @Test
    void hologramSliceOrderingGroupsPipelineTextureSlabThenDrawOrder() {
-      // Sort keys: pipeline, renderType, slab, then back-to-front drawOrder.
+      // sort keys: pipeline, renderType, slab, then back-to-front drawOrder
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 50, 50, 99, 2, 1, 1, 0) < 0);
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 2, 50, 99, 1, 5, 1, 0) < 0);
       assertTrue(HologramGpuBatchManager.compareSliceOrder(1, 2, 3, 99, 1, 2, 7, 0) < 0);

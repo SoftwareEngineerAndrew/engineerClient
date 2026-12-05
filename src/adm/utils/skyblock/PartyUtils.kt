@@ -179,7 +179,7 @@ object PartyUtils {
         }
         val connection = mc.connection ?: return
         val names = packet.members.mapNotNull { connection.getPlayerInfo(it)?.profile?.name }
-        // Members in another lobby have no player info; only a fully resolved reply can drop names.
+        // other-lobby members have no player info; only fully resolved reply may drop names
         if (names.size == packet.members.size && members.retainAll(names)) PartyEvent.Leave(members).postAndCatch()
         names.forEach(::addMember)
         packet.leader.getOrNull()?.let { connection.getPlayerInfo(it)?.profile?.name }?.let { partyLeader = it }

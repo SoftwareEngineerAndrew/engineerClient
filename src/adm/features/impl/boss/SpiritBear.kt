@@ -59,7 +59,7 @@ object SpiritBear : Module(
     private const val SPAWN_TICKS = 68
     private val BEAR_LAMP = BlockPos.asLong(7, LAMP_Y, 34)
 
-    // The lamps light one per kill; the last one lit starts the bear's spawn.
+    // One lamp lights per kill; last lit -> bear spawn timer starts.
     private val normalLamps = lamps(
         -3, 33, -9, 31, -16, 26, -20, 20, -23, 13, -24, 6, -24, 0, -22, -7, -18, -13, -12, -19, -5, -22, 1, -24, 8, -24,
         14, -23, 21, -19, 27, -14, 31, -8, 33, -1, 34, 5, 33, 12, 31, 19, 27, 25, 20, 30, 14, 33, 7, 34
@@ -74,7 +74,7 @@ object SpiritBear : Module(
         for (i in xz.indices step 2) add(BlockPos.asLong(xz[i], LAMP_Y, xz[i + 1]))
     }
 
-    // -1 before the last lamp is lit, 0 once the bear is up, otherwise ticks until it spawns.
+    // -1 = last lamp unlit; 0 = bear up; else t until spawn.
     private var spawnTicks = -1
     private var lit = 0
 

@@ -24,18 +24,20 @@ import java.util.concurrent.CompletionStage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-// Hosting opens the sim's server on 127.0.0.1 only, unannounced, and links each joiner through the relay, which
-// passes bytes on unread. The Minecraft login runs through unchanged, so auth and encryption stay game to game.
+// P3 Sim parties: host gets 4-letter code from relay (undonecoffee.com); joiners enter it. Host: sim server Open-to-LAN on 127.0.0.1, unannounced (SimPartyLanMixin), then connects to relay; each joiner the relay announces gets its own local connection, bytes relayed unread.
+// Joiner: local port for the game, piped to relay w/ code. MC login runs through unchanged (Mojang auth, encryption game-to-game). Both sides need same EC version.
 object P3Party {
     private const val RELAY = "wss://undonecoffee.com/p3sim/api"
+    // Max bytes per relay message.
     private const val CHUNK = 32 * 1024
 
+    // Read by SimPartyLanMixin: while hosting, published listener binds 127.0.0.1, not LAN-announced.
     @JvmStatic @Volatile var loopbackOnly = false
         private set
 
     private val mc get() = net.minecraft.client.Minecraft.getInstance()
 
-    // The relay matches host and joiner on this: 2026.10.12-beta+44b18f5, 2026.10.12+44b18f5.local and 2026.10.12 all join each other.
+    // EC version minus build/channel; relay matches host+joiner on it: 2026.10.12-beta+44b18f5, 2026.10.12+44b18f5.local, 2026.10.12 all join each other.
     private val version: String by lazy {
         FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("?").substringBefore('+').substringBefore('-')
     }
@@ -53,6 +55,7 @@ object P3Party {
 
     val hosting get() = host != null
 
+    // In someone's party: connected to a host via relay (server entry join() makes).
     val joined: Boolean get() = !mc.hasSingleplayerServer() && (mc.currentServer?.name?.startsWith(PARTY_NAME) == true || AdsServer.inHostsSim)
     private const val PARTY_NAME = "ADS party"
     val code: String? get() = host?.code
@@ -88,7 +91,7 @@ object P3Party {
             "code" -> { h.code = m.get("code").asString; EngineerClient.msg("§7Party code: §b§l${h.code}§7") }
             "open" -> {
                 val id = m.get("id").asInt
-                // A connection into your own server for this joiner; what it sends back goes to the relay as [id][bytes].
+                // local connection into own server per joiner; its output -> relay as [id][bytes]
                 val s = runCatching { Socket(InetAddress.getLoopbackAddress(), h.port).also { it.tcpNoDelay = true } }.getOrElse {
                     sendText(h, """{"t":"close","id":$id}"""); return
                 }
@@ -104,7 +107,7 @@ object P3Party {
     private fun sendText(h: Host, t: String) = synchronized(h.sendLock) { runCatching { h.ws?.sendText(t, true)?.get(10, TimeUnit.SECONDS) } }
     private fun sendBinary(h: Host, b: ByteArray) = synchronized(h.sendLock) { h.ws?.sendBinary(ByteBuffer.wrap(b), true)?.get(30, TimeUnit.SECONDS) }
 
-    // [unpublish] false when the server is stopping anyway.
+    // Drops joiners; sim continues alone. unpublish=false when server is stopping anyway.
     fun stopHosting(unpublish: Boolean = true) {
         val h = host ?: return
         host = null
@@ -116,7 +119,7 @@ object P3Party {
         loopbackOnly = false
     }
 
-    // An older host sends the whole 2026.10.12-beta as its version: same code, so ask again as that.
+    // Menu Join: leaves current world, connects to host. asVersion = version sent to relay; older host sends full "2026.10.12-beta" (same code) -> retry as that.
     fun join(code: String, asVersion: String = version) {
         val c = code.trim().uppercase()
         if (!Regex("[A-HJ-NP-Z2-9]{4}").matches(c)) { EngineerClient.msg("§cA party code is 4 letters and numbers."); return }
@@ -137,7 +140,7 @@ object P3Party {
                         else EngineerClient.msg("§c$msg")
                     }
                     "ok" -> {
-                        // The game connects here; what it sends goes to the relay, and the relay's bytes come back to it.
+                        // game connects here; its bytes -> relay, relay's -> back
                         Thread({
                             val s = runCatching { local.soTimeout = 30_000; local.accept().also { it.tcpNoDelay = true } }.getOrNull()
                             runCatching { local.close() }

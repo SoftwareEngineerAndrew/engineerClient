@@ -8,13 +8,13 @@ import com.adm.utils.IVec2
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
-// 1x1 rooms with several variants get "|core" so each variant gets its own copy.
+// Room library key: "Name|ROTATION", + "|core" for 1x1 rooms w/ several ADM cores (Entrance, Default, some traps/puzzles) so each variant has its own copy.
 object RoomKeys {
     private val cores = HashMap<Pair<Int, Int>, Int>()
 
     fun reset() = cores.clear()
 
-    // ADM's core is a hash of the room's centre column, readable once its chunk loads.
+    // ADM core = hash of room's centre column; readable once chunk loads. null: single-variant room or not loaded.
     fun core(room: DungeonRoom): Int? {
         val data = room.data ?: return null
         if (room.shape != RoomShape.OneByOne || data.cores.size < 2) return null
@@ -28,8 +28,8 @@ object RoomKeys {
         return core
     }
 
-    // 1x1 rooms: only real once the corner blue clay is found; a map-only room gets WEST as a placeholder.
-    // Fairy rooms have no clay (always SOUTH): the viewer turns them to fit.
+    // 1x1: ADM rotation real only once corner blue clay found; map-only room gets placeholder WEST.
+    // Fairy has no clay (ADM always SOUTH): viewer rotates it to fit.
     fun rotationKnown(room: DungeonRoom): Boolean =
         room.shape != RoomShape.OneByOne || room.clayPos != null || room.data?.name == "Fairy"
 

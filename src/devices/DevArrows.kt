@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
+// Arrows Device (i4): hit targets, current target, Terminator aim cubes.
 object DevArrows {
     fun reset() {
         markedPositions.fill(false)
@@ -23,16 +24,17 @@ object DevArrows {
         optimalAimPositions = 0
     }
 
+    // New attempt (P3 Sim restore): reset + not done.
     fun restart() { reset(); isDeviceComplete = false }
 
-    // Nine targets on the wall at z 50: x 68/66/64 by y 130/128/126, numbered row by row from the top left.
+    // 9 targets on wall z=50: x 68/66/64 × y 130/128/126, numbered row-major from top-left.
     private const val TARGETS = 9
     private const val PAIRS = 6
 
     private val deviceCompleteRegex = Regex("^(.{1,16}) completed a device! \\((\\d)/(\\d)\\)$")
     private val roomBoundingBox = AABB(20.0, 100.0, 30.0, 89.0, 151.0, 51.0)
 
-    // The dev recorder reads these four by name.
+    // Dev recorder reads these four by name.
     private val markedPositions = BooleanArray(TARGETS)
     private var targetPosition = -1
     private var isDeviceComplete = false
@@ -40,7 +42,7 @@ object DevArrows {
 
     private val targetBox = Array(TARGETS) { AABB(BlockPos(68 - it % 3 * 2, 130 - it / 3 * 2, 50)) }
 
-    // A pair is two side by side targets one Terminator shot between them can hit.
+    // Pair = 2 adjacent targets one Terminator shot between them hits.
     private fun pairLeft(p: Int) = p / 2 * 3 + p % 2
     private val pairMid = Array(PAIRS) { Vec3(68 - pairLeft(it) % 3 * 2 - 1 + 0.5, 130 - pairLeft(it) / 3 * 2 + 0.5, 50.5) }
     private val pairCube = Array(PAIRS) { AABB.unitCubeFromLowerCorner(pairMid[it].add(-0.5, -0.5, -0.1)) }
@@ -48,7 +50,7 @@ object DevArrows {
     private val aims = IntArray(3)
     private val boxes = BoxBatch()
 
-    // set by i4 Aim, which is only in the Devgineer jar
+    // set by i4 Aim (Devgineer jar only)
     var aimsReplaced: () -> Boolean = { false }
 
     private val showAims get() = Devices.showAimPositions && !aimsReplaced()
@@ -125,7 +127,7 @@ object DevArrows {
 
     private fun touches(p: Int, target: Int) = pairLeft(p) == target || pairLeft(p) + 1 == target
 
-    /** First the pair through [target] that hits most, then twice the pair adding most new hits (ties: more hits, then nearer the last aim). */
+    // Pair through target hitting most, then 2× pair adding most new hits (ties: more hits, then nearer last aim).
     private fun planAims(target: Int) {
         optimalAimPositions = 0
         var first = -1

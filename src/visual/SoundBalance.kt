@@ -39,7 +39,7 @@ object SoundBalance {
 
     private val loudness = HashMap<String, Double>()
 
-    // LUFS of the loudest 400 ms.
+    // LUFS of loudest 400ms
     fun fileLoudness(path: Identifier): Double? {
         val key = path.toString()
         synchronized(loudness) { loudness[key]?.let { return it.takeIf { !it.isNaN() } } }
@@ -87,7 +87,7 @@ object SoundBalance {
         if (frames == 0L || best <= 0.0) null else -0.691 + 10 * log10(best / window)
     }
 
-    // ITU-R BS.1770 K-weighting.
+    // ITU-R BS.1770 K-weighting
     private class KWeight(rate: Double, channels: Int) {
         private val shelf = biquadShelf(rate)
         private val pass = biquadPass(rate)
@@ -136,7 +136,7 @@ object SoundBalance {
         }
     }
 
-    // Unrecorded sounds count as played at full volume right at you.
+    // unrecorded sounds assumed full volume at you
     private fun eventLoudness(id: Identifier, event: WeighedSoundEvents, played: Map<String, Double>): Double? {
         val list = ArrayList<Pair<Sound, Int>>()
         variants(event, list)
@@ -173,8 +173,8 @@ object SoundBalance {
         } catch (_: Throwable) { emptyMap() }
     }
 
-    // Only turns sounds down, by half their excess over the typical sound, so alerts still stand out. A quiet
-    // file can still be loud in game (fire plays from every block around you), so nothing goes up unless marked.
+    // only lowers, by half excess over typical sound (alerts still stand out). quiet file can be loud in game (fire per block around
+    // you) -> never raised unless marked quiet. each mark halves/doubles
     fun compute(): Map<String, Float> {
         loadCache()
         val recorded = recorded()

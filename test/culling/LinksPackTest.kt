@@ -14,13 +14,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// Every recorded layout, built from the room library and door pack the way ADS builds it.
+// Links.read on real dungeons: every recorded layout of the bundled pool, built block-for-block from room library + door pack as ADS builds it, vs what the layout says stands in each of its 60 slots.
 class LinksPackTest {
     private val dir = Path.of("src/resources/assets/engineerclient/dungeonpack/packs")
     private val rooms = RoomPack.load(dir)!!
     private val layouts = LayoutPack.load(Path.of("test/resources/packs"), rooms)!!
 
+    // Layout blocks: pasted rooms, then edits over them (last on a cell wins).
     private class Built(val rooms: List<RoomInstance>, edits: List<Edit>) : Columns {
+        // Gap columns a room's own wall stands in (door pack gap walls: one entrance design's).
         val walled: Set<Pair<Int, Int>> = buildSet {
             for (r in rooms) for (c in DoorPack.bundled.gapWalls[r.design.id].orEmpty()) r.placement.toWorld(c.x, c.y, c.z).let { add(it.x to it.z) }
         }
@@ -57,6 +59,7 @@ class LinksPackTest {
         return Built(instances, RegionEdits.build(instances, doors, 0L))
     }
 
+    // What the layout says stands in a slot.
     private fun truth(layout: Layout, axis: Char, tx: Int, tz: Int): Link {
         val (a, b) = DungeonFrame.slotTiles(axis, tx, tz)
         val ra = layout.roomAt(a.x, a.z); val rb = layout.roomAt(b.x, b.z)
@@ -79,13 +82,12 @@ class LinksPackTest {
             val world = build(layout) ?: continue
             built++
             for ((axis, tx, tz) in slots()) {
-                // One entrance design walls up the whole gap beside its door: by its columns that gap is a room's, so the
-                // entrance and the room in front of it read as one room (a tile more than needed is drawn there).
+                // One entrance design walls the whole gap beside its door: by columns that gap is a room's, so entrance + room in front read as one room (one extra tile drawn).
                 val wall = Links.BESIDE.any { Links.cell(axis, tx, tz, it) in world.walled }
                 if (wall) walled++
                 val want = if (wall) Link.JOIN else truth(layout, axis, tx, tz)
                 val got = Links.read(axis, tx, tz, world)
-                // the margin the rule has: a room fills every column beside the middle, a door or a gap none
+                // rule margin: room fills every column beside middle; door/gap fills none
                 val beside = Links.BESIDE.count { a -> Links.cell(axis, tx, tz, a).let { (x, z) -> world.empty(x, z) } == false }
                 if (!wall && beside != (if (want == Link.JOIN) Links.BESIDE.size else 0)) wrong += "${layout.id} $axis $tx,$tz: $beside columns beside the middle hold blocks, in a $want"
                 read++
@@ -114,7 +116,7 @@ class LinksPackTest {
     }
 
     @Test fun theRuleLeavesMostOfADungeonOut() {
-        // how much of a dungeon's 169 chunk columns the rule keeps, standing on each tile of each layout
+        // share of a dungeon's 169 chunk columns the rule keeps, standing on each tile of each layout
         var n = 0; var tiles = 0L; var chunks = 0L; var most = 0
         for (layout in layouts.layouts) {
             val world = build(layout) ?: continue

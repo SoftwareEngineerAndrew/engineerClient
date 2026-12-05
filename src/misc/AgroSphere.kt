@@ -15,8 +15,10 @@ import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.world.entity.boss.wither.WitherBoss
 import net.minecraft.world.entity.player.Player
 
-// Maxor and Storm aggro onto the closest player, so the sphere through them is the aggro line (the 2nd closest when it's you).
-// The phase comes from boss dialogue: ADM's phase is only your height. Storm's starts at his lightning line; before it he flies a set route.
+// F7 P1/P2: Maxor/Storm aggro closest player -> sphere around boss through closest = aggro line; if you're closest, through 2nd closest (your margin).
+// Phase from boss dialogue (ADM phase = your height only); falling below running phase's arena -> off for rest of phase. No boss line seen (joined mid-fight) -> height only.
+// Storm: shown from lightning line on; before it he flies set route then hovers, ~5 s after it leaves hover for pads.
+// Boss = nearest live WitherBoss, name match preferred: other withers sit in lower arenas.
 object AgroSphere : Module(
     name = "Agro Sphere",
     category = Category.custom("Engineer Client", 860, 10),
@@ -95,8 +97,7 @@ object AgroSphere : Module(
             val me = mc.player ?: return@on
             val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(false)
             val center = boss.getPosition(pt)
-            // Measured per frame from interpolated positions, so the sphere moves smoothly
-            // instead of stepping each tick; feet-to-feet distance.
+            // per-frame interpolated positions (smooth, no tick steps); feet-to-feet distance
             val members = players.filter { it.isAlive }.map { Member(it === me, it.getPosition(pt).distanceTo(center)) }
             val result = radius(members) ?: return@on
             val color = if (result.youHaveAggro) aggroColor else sphereColor
@@ -104,7 +105,7 @@ object AgroSphere : Module(
         }
     }
 
-    // Not culled so it reads from inside the sphere too.
+    // translucent, depth-tested, not culled: visible from inside too
     private fun drawSphere(
         pose: com.mojang.blaze3d.vertex.PoseStack,
         collector: net.minecraft.client.renderer.SubmitNodeCollector,

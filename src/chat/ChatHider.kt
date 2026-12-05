@@ -10,8 +10,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.nio.file.Files
 
-// Hidden at the last step, as the chat GUI adds the line: every mod, parser and latest.log still sees it.
-// The player's rules in chat-hider.json go ahead of the built-in chat/hidden.json.
+// Clean Chat: Block-rule lines dropped at last step, when chat GUI adds line (ChatComponentMixin) -> mods, parsers,
+// Fabric events, latest.log still see it; cancelling event/packet would silence other mods too.
+// rules: jar chat/hidden.json; config/engineerclient/chat-hider.json (same shape) = player rules only, applied first
 object ChatHider {
     fun reload() = load(announce = true)
 
@@ -74,7 +75,7 @@ object ChatHider {
         Files.writeString(userFile, GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root))
     }
 
-    // Only the player's own rules are stored, so later built-in changes reach them.
+    // older builds copied all built-ins into file; keep only player rules so built-in updates reach them
     private fun ownRules(text: String, bundled: ChatRules): ChatRules {
         val root = JsonParser.parseString(text).asJsonObject
         var dropped = false
@@ -114,7 +115,7 @@ object ChatHider {
     private val BLANK = Regex("§.|[\\s\u00A0\u200B-\u200D\u2800\uFEFF]")
     private fun blank(c: Component) = BLANK.replace(c.string, "").isEmpty()
 
-    // A section's lines are indented; anything else ends it even without a blank line.
+    // section lines indented; non-indented line ends section even w/o blank
     private fun indented(c: Component): Boolean {
         val s = c.string
         var i = 0
@@ -122,7 +123,7 @@ object ChatHider {
         return i < s.length && s[i].isWhitespace()
     }
 
-    // Hypixel frames messages with blank lines: those around a hidden one go with it.
+    // true = hide. Hypixel frames msgs w/ blank lines: blanks around hidden line hidden too
     fun hides(message: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Boolean {
         if (inSection && com.engineerclient.render.Visibility.cleansChat()) {
             if (blank(message)) { inSection = false; afterHidden = true; return true }

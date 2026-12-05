@@ -23,13 +23,14 @@ object DevArrowAlign {
     private const val SIDE = 5
     private const val FRAMES = SIDE * SIDE
 
-    // The dev recorder reads these four by name.
+    // Dev recorder reads these 4 by name.
     private val recentClickTimestamps = LongArray(FRAMES)
     private val clicksRemaining = IntArray(FRAMES)
     private var currentFrameRotations: IntArray? = null
     private var targetSolution: IntArray? = null
 
     private val rotations = IntArray(FRAMES)
+    // Last server rotation per frame (-1 = no arrow); pending = our clicks not yet echoed.
     private val serverRot = IntArray(FRAMES) { -1 }
     private val pending = IntArray(FRAMES)
     private val frames = arrayOfNulls<ItemFrame>(FRAMES)
@@ -57,7 +58,7 @@ object DevArrowAlign {
             frames[i] = frame
             val now = if (frame.item.item == Items.ARROW) frame.rotation else -1
             val was = serverRot[i]
-            // Any turn the server shows uses up that many of our clicks still on their way.
+            // Each server-shown turn consumes that many in-flight clicks.
             if (was >= 0 && now >= 0) pending[i] = maxOf(0, pending[i] - (now - was + 8) % 8) else pending[i] = 0
             serverRot[i] = now
             solve()

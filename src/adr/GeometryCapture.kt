@@ -7,10 +7,10 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.InfestedBlock
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
-// Rooms and the boss are in the server's room library, so only two blocks per door spot are sent; the rest is block updates.
+// Rooms/boss identical every run (server room library) -> only 2 blocks per door spot sent; viewer builds rest. Then block updates only.
 class GeometryCapture(private val emit: (String) -> Unit) {
 
-    // The middle of each tile edge inside the grid; each spot: x0, z0, w, d.
+    // Mid of each inner tile edge, box DOOR_ALONG either side x DOOR_ACROSS into each room; centre column read. spot: x0, z0, w, d.
     private val doorSpots = ArrayList<IntArray>().apply {
         val across = 2 * DOOR_ACROSS + 1; val along = 2 * DOOR_ALONG + 1
         for (i in 1..5) for (j in 0..5) {
@@ -21,8 +21,9 @@ class GeometryCapture(private val emit: (String) -> Unit) {
     }
     private val doorsDone = HashSet<Int>()
 
-    // y 73 is the frame top (only with a door; its block is the style), y 69 the door itself.
-    // {"k":"dslots","t":t,"d":[[x, z, what, top], ...]}, what: - none, n open, w wither, b blood, e entrance, f falling.
+    // Each spot once when chunk arrives. y73 = frame top (only with door; block = style: stone bricks/cobble/planks, red wool blood).
+    // y69 = door: coal wither, red terracotta blood, infested stone entrance, barrier falling, air open. Verified on thousands of doors.
+    // line {"k":"dslots","t":t,"d":[[x,z,what,top],...]}, what: "-" none,"n" open,"w" wither,"b" blood,"e" entrance,"f" falling.
     private fun readDoors(level: ClientLevel, t: Int) {
         val read = ArrayList<String>()
         for ((i, spot) in doorSpots.withIndex()) {
@@ -57,7 +58,7 @@ class GeometryCapture(private val emit: (String) -> Unit) {
     }
 
     companion object {
-        /** World x/z of tile 0's first block; tile i covers [ORIGIN + 32i, ORIGIN + 32i + 30], gaps between. */
+        // tile i covers [ORIGIN+32i, ORIGIN+32i+30]; gaps between.
         const val GRID_ORIGIN = -200
         const val DOOR_ALONG = 3
         const val DOOR_ACROSS = 2

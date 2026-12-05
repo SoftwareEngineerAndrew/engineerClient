@@ -10,9 +10,9 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.util.Locale
 
-// The order comes in bags like Tetris, so every cell comes up once before any repeats; each bag starts
-// with [FRESH] unhighlighted cells so the path never doubles back. Titled as a numbers terminal so the
-// solver takes it; the order comes from [queue] (NumbersHandler.orderOverride), not stack sizes.
+// /termsim inf: endless numbers w/o numbers; solver shows next 4 (order colours only). Tetris-style bags: each = 10 cells shuffled,
+// first FRESH not currently lit (no doubling back). Esc: chat gets avg click gap + equivalent numbers time. numbers title so solver
+// takes it; order from [queue] via NumbersHandler.orderOverride, not stack sizes
 class InfNumbersSim private constructor() : TermSimGUI(TerminalTypes.NUMBERS.termName, TerminalTypes.NUMBERS.windowSize) {
     private val rng = java.util.Random()
     private val bag = ArrayDeque<Int>()
@@ -45,7 +45,7 @@ class InfNumbersSim private constructor() : TermSimGUI(TerminalTypes.NUMBERS.ter
         val now = System.currentTimeMillis()
         if (lastMs == 0L) firstMs = now - openedMs else gaps += now - lastMs
         lastMs = now
-        // The queue first, so the solver reads the new order on the slot updates below.
+        // queue first: solver reads new order on slot updates below
         queue.removeAt(0)
         slot.setSlot(pane(false))
         while (queue.size < SHOWN) {
@@ -68,9 +68,9 @@ class InfNumbersSim private constructor() : TermSimGUI(TerminalTypes.NUMBERS.ter
     private fun fmt(v: Double) = String.format(Locale.ROOT, "%.3f", v).let { if (v >= 1) String.format(Locale.ROOT, "%.2f", v) else it }
 
     companion object {
-        // As in a numbers since the update cut its sides.
+        // rows 1-2 cols 2-6, as post-update numbers
         private val CELLS = (1..2).flatMap { r -> (2..6).map { c -> r * 9 + c } }
-        // The solver colours the next 4.
+        // solver colours next 4
         private const val SHOWN = 4
         private const val FRESH = 6
 

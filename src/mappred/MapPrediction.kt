@@ -30,8 +30,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
-// MapPathHintsMixin draws this instead of ADM's "?" tiles; with LCM Style on, LcmStyle draws it in that look.
-// Only what the map shows is used, never the world scan of rooms nobody has seen.
+// ADM Dungeon Map prediction F1-F7/M1-M7: RoomNet (4 sizes, trained on all recorded maps/floor) + FloorRules, whole map per pass; F4-F6 incl. puzzle column east of grid (puzzle or nothing).
+// "?" tile colours by class chance (purple puzzle, orange trap, yellow miniboss, red blood, pink fairy, >= Min Chance; grey rest = normal); tile behind blood door = blood room as itself.
+// Split Contents: per door side puzzles/trap/yellow/blood + ~rooms; Split Secrets: room avgs fitted to tab total (MapPredictor.splitSecrets), display only, never steers.
+// Per-kind sliders: Dead End (always from ALWAYS_DEAD_END%) -> ADM guess tile; Blood&Fairy -> room colour; Big Room/1x1 -> grey at size; Door -> ADM door spots (black->blood, red blood, pink fairy).
+// Endgame: when tab secret total leaves one layout, last rooms drawn in full w/ names. Recomputed on worker thread on map change. Uses map only, never world scan of unseen rooms.
+// Settings registered into ADM DungeonMap module, saved with it. render() called by MapRenderer (replaces ADM drawUnknowns) and LcmStyle (lcm=true). certainDoors() read by DoorHighlight.
 object MapPrediction {
 
     private enum class Mode { ADM, BASIC, OFF }
@@ -44,7 +48,7 @@ object MapPrediction {
     private val engine = SelectorSetting("Prediction Engine", RoomNet.Size.BEST,
         desc = "Best is the most exact; Balanced, Fast and Fastest take less time per room.").withDependency { on }
 
-    // AMap uses the same size so only one net is loaded.
+    // AMap reads this so both use one net size -> one loaded.
     @JvmStatic val netSize: RoomNet.Size get() = engine.value
     private val splitText = BooleanSetting("Split Contents", true,
         desc = "On each \"?\" behind a door: what that side of the map holds (puzzles P, trap T, yellow Y, blood B; a letter shows when it's more likely there than not) and about how many rooms.").withDependency { on }
@@ -83,7 +87,7 @@ object MapPrediction {
         desc = "The colours predicted rooms are drawn in. Off, they follow the map's own room colours (ADM's, or LCM Colors in LCM Style), darkened.").withDependency { on }
     private val customColors = BooleanSetting("Custom Prediction Colors", false,
         desc = "Draws predicted rooms in the colours below instead of the map's room colours, in ADM's look and LCM Style alike.").withDependency { on && colorsDropdown.value }
-    // dtMap's room colours darkened as it darkens a guess, and the grey of a sure big or 1x1 room, to begin with
+    // defaults: dtMap room colours darkened as dtMap guesses; grey for sure big/1x1
     private val predPuzzle = predColor("Puzzle", LcmStyle.darker(0xFF750085.toInt()), "a predicted puzzle room")
     private val predTrap = predColor("Trap", LcmStyle.darker(0xFFD87F33.toInt()), "a predicted trap room")
     private val predYellow = predColor("Yellow", LcmStyle.darker(0xFFFEDF00.toInt()), "a predicted yellow (miniboss) room")
@@ -115,28 +119,28 @@ object MapPrediction {
     @Volatile private var shownView: MapView? = null
     @Volatile private var shownNames: List<NamedRoom>? = null
     @Volatile private var shownSteered: List<NamedRoom>? = null
+    // shownKey != lastKey -> displayed prediction is for previous map (stale)
     @Volatile private var shownKey = ""
     private var lastKey = ""
     @Volatile private var mapChanged = false
     private val generation = AtomicInteger()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-map-prediction").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 
-    // The map stops showing door kinds once they're open.
+    // wither/blood doors seen this run; map stops showing kind once opened
     private val pathDoors = HashMap<Int, Byte>()
 
     private const val W = 6
     private const val TILE = 20
     private val ROOM: Int get() = if (lcm) 16 else com.engineerclient.mapicons.MapSizes.room()
     private const val ALWAYS_DEAD_END = 95
-    // Chances are drawn rounded, so from here a prediction is drawn as an exact room.
+    // displays as 100% (rounded): from here drawn as exact room / exact name
     private const val SURE = 0.995f
     private val BIG_GREY = Color(85, 85, 85, 1f)
 
     fun install() {
         for (s in listOf(mode, engine, splitText, splitSecrets, chances, minChance, deadEndDropdown, deadEndChance, bloodFairyDropdown, bloodFairyChance, bigDropdown, bigChance, oneDropdown, oneChance, doorDropdown, doorChance, exactRooms, exactOpacity,
             colorsDropdown, customColors, predPuzzle, predTrap, predYellow, predRare, predBlood, predFairy, predRoom)) DungeonMap.registerSetting(s)
-        // map packets are read off the game thread: they only mark the map changed and the next tick updates once;
-        // the slow poll is for the tab list's puzzles and secrets, which change without the map
+        // map packets arrive off game thread: only flag, next tick updates once; 20t poll catches tab puzzles/secrets changing w/o map
         on<MapUpdateEvent> { mapChanged = true }
         on<CheckmarkUpdateEvent> { mapChanged = true }
         on<TickEvent.End> {
@@ -161,26 +165,26 @@ object MapPrediction {
     private var startAt = 0L
     private fun started(): Boolean =
         (startAt != 0L && System.currentTimeMillis() >= startAt) ||
-            // joined mid-run: someone has already opened a room past the entrance
+            // joined mid-run: room past entrance already open
             DungeonScan.rooms.any { it.isViewable && it.type != RoomType.ENTRANCE }
 
     private fun rules(): FloorRules? = FloorRules.of(DungeonUtils.floor?.floorNumber ?: 0)
 
     private fun supported(): Boolean = DungeonUtils.inClear && rules() != null
 
+    // discovered rooms only; null if map unreadable yet
     private fun view(): MapView? {
         val rules = rules() ?: return null
         val puzzles = DungeonUtils.puzzleCount
         if (puzzles <= 0) return null
-        // ADM's tiles count from the dungeon's north-west corner on every floor, the floor's grid within its 6x6
+        // ADM tiles count from dungeon NW corner on all floors; floor grid sits within 6x6
         val v = MapView(W, W, puzzles, rules)
         for (room in DungeonScan.rooms) {
             if (!room.isViewable || room.tiles.isEmpty()) continue
             val kind = when (room.type) {
                 RoomType.ENTRANCE -> Kind.ENTRANCE
                 RoomType.NORMAL -> Kind.NORMAL
-                // a brown room ADM has seen only on the map is RARE (its map colour is both's) until it scans the room's
-                // core, often tens of seconds for a room far off: a normal one to the predictor until then
+                // brown map-only room = RARE in ADM (shared map colour) until core scanned (often 10s of s far off) -> NORMAL until then
                 RoomType.RARE -> if (room.data == null) Kind.NORMAL else Kind.RARE
                 RoomType.PUZZLE -> Kind.PUZZLE
                 RoomType.TRAP -> Kind.TRAP
@@ -190,7 +194,7 @@ object MapPrediction {
                 else -> continue
             }
             val tiles = room.tiles.map { it.z * W + it.x }.distinct().toIntArray()
-            // the name once the room is open, as dtMap has it (ADM knows it then, but shows it only once someone's been in)
+            // name once opened (dtMap behaviour); ADM knows it, shows only after walk-in
             v.addRoom(kind, tiles, LcmStyle.knownName(room)) ?: return null
         }
         if (v.kinds.none { it == Kind.ENTRANCE }) return null
@@ -211,6 +215,7 @@ object MapPrediction {
 
     private fun pair(a: Int, b: Int) = minOf(a, b) * 64 + maxOf(a, b)
 
+    // tab puzzle lines in draw order; null = "???"
     private fun puzzleSlots(): List<String?> = com.engineerclient.misc.TabPuzzles.read().slots.map { it.name }
 
     private fun update() {
@@ -218,7 +223,7 @@ object MapPrediction {
             if (lastKey.isNotEmpty()) { lastKey = ""; generation.incrementAndGet() }
             return
         }
-        // ADM fills rooms in from the map packets as they come; a read mid-change just waits for the next tick
+        // CME: ADM fills rooms live from map packets; retry next tick
         val v = try { view() } catch (_: ConcurrentModificationException) { null } ?: return
         val size = engine.value
         val steer = com.engineerclient.mimic.MimicFinder.steerNames.value && com.engineerclient.mimic.MimicFinder.active
@@ -226,7 +231,7 @@ object MapPrediction {
         if (key == lastKey) return
         lastKey = key
         val gen = generation.incrementAndGet()
-        // one pass of the net, off the render and tick threads; a newer map drops it
+        // one net pass off render/tick threads; newer generation drops it
         worker.execute {
             EngineerClient.safely("map prediction worker") {
                 if (generation.get() != gen) return@safely
@@ -240,6 +245,7 @@ object MapPrediction {
         }
     }
 
+    // wither/blood doors >= SURE between unseen tiles; previous pass's while stale
     @JvmStatic
     fun certainDoors(): List<com.adm.features.impl.dungeon.map.tile.DungeonDoor> {
         if (!started() || !on || !DungeonMap.enabled || !supported()) return emptyList()
@@ -290,6 +296,7 @@ object MapPrediction {
         g.fill(x, y, x + ROOM, y + ROOM, if (lcm) LcmStyle.darker(LcmStyle.BLOOD) else DungeonMap.bloodRoomColor.rgba)
     }
 
+    // No prediction yet: plain "?" tiles + blood room behind blood door; only if such a door exists, else false -> ADM draws own. LCM plain tiles have no "?".
     private fun drawWithoutPrediction(g: GuiGraphicsExtractor): Boolean {
         if (!on || !DungeonMap.enabled || !supported()) return false
         val known = knownTiles()
@@ -300,7 +307,7 @@ object MapPrediction {
         return true
     }
 
-    // The blood room behind a blood door is known, not guessed, so it still shows.
+    // Mode OFF: all "?" in unknown colour, any floor; blood room behind blood door is known, not guessed -> still shown.
     private fun drawPlain(g: GuiGraphicsExtractor): Boolean {
         if (!DungeonMap.enabled) return false
         val known = knownTiles()
@@ -335,6 +342,7 @@ object MapPrediction {
         else -> DungeonMap.unknownRoomColor
     }
 
+    // dim: ADM colour darkened 0.5, or LCM colour darkened as dtMap
     private fun lcmColor(c: Int): Int = when (c) {
         Cls.PUZZLE -> LcmStyle.PUZZLE
         Cls.TRAP -> LcmStyle.TRAP
@@ -351,6 +359,7 @@ object MapPrediction {
 
     private var lcm = false
 
+    // ADM map space, 20/tile; false = nothing drawn (caller draws its own "?"). Nothing before "Starting in 1 second." + 1 s.
     @JvmStatic
     @JvmOverloads
     fun render(g: GuiGraphicsExtractor, lcm: Boolean = false): Boolean {
@@ -367,8 +376,7 @@ object MapPrediction {
         val known = knownTiles()
         val blood = bloodTiles(known)
         for (t in blood) bloodRoom(g, t)
-        // blood and the fairy once the map shows where they are (or the blood door), and while the prediction up is the one
-        // for the map before (what the map shows now can rule its spots out): guessed nowhere else
+        // drop blood/fairy guesses once map shows them (or blood door), or while prediction stale (current map may rule spots out)
         val stale = shownKey != lastKey
         drop.fill(false)
         drop[Cls.BLOOD] = stale || blood.isNotEmpty() || DungeonScan.rooms.any { it.isViewable && it.type == RoomType.BLOOD }
@@ -376,8 +384,7 @@ object MapPrediction {
         val deadEndAt = minOf(deadEndChance.value, ALWAYS_DEAD_END) / 100f
         val oneAt = oneChance.value / 100f
         val bloodFairyAt = bloodFairyChance.value / 100f
-        // while a new prediction is still being worked out, the one shown is for the map before the last door:
-        // every tile behind a door the map shows is drawn anyway, never left blank
+        // stale prediction: every tile behind a shown door still drawn, never blank
         val hints = hintTiles(known)
         val splits = splitsOf(p)
         labelsFor(p, v)
@@ -415,7 +422,7 @@ object MapPrediction {
         }
         for (t in 0 until W * W) {
             if (known[t] || t in blood) continue
-            // a door the guess up doesn't know yet: the plain "?" at once, the guess when it's worked out
+            // door unknown to stale guess: plain "?" now, guess when ready
             if (stale && t in hints && t !in splits) { plainTile(g, t); continue }
             if (exact[t]) continue
             val probs = keptAt[t]
@@ -461,7 +468,7 @@ object MapPrediction {
             }
         }
         val doorAt = doorChance.value / 100f
-        // below F7 the blood room is a dead end: its likeliest door only, none when the map already shows one
+        // F1-F6: blood is a dead end -> only its likeliest door, none if map shows one
         val deadEndBlood = v.rules.floor in 1..6
         for (d in p.doors) {
             if (d.chance < doorAt || d.chance <= 0f || known[d.a] || known[d.b]) continue
@@ -472,6 +479,7 @@ object MapPrediction {
         return true
     }
 
+    // in ADM renderDoors gap, colour by kind; LCM: blood/fairy darkened, wither black, else dark grey
     private fun door(g: GuiGraphicsExtractor, d: PredictedDoor) {
         if (lcm) {
             val color = when {
@@ -509,9 +517,9 @@ object MapPrediction {
 
     private fun kept(q: FloatArray): FloatArray = if (drop.none { it }) q else FloatArray(q.size) { if (drop[it]) 0f else q[it] }
 
-    // What draw() works out from the prediction up: made again only when the prediction, its names, the drop flags or a setting it reads changes.
+    // draw() caches: rebuilt only when prediction, names, drop flags or read settings change
     private val exactNow = BooleanArray(W * W)
-    // per tile shown as blood: doors into it so far; -1 for any other tile
+    // per blood-shown tile: doors into it so far; -1 other tiles
     private val bloodDoorsNow = IntArray(W * W)
     private val inBigNow = arrayOfNulls<BigRoom>(W * W)
     private val SINGLE = Array(W * W) { intArrayOf(it) }
@@ -626,12 +634,12 @@ object MapPrediction {
             keptAt[t] = probs
             if (probs == null) { shownClsAt[t] = null; deadEndAdm[t] = null; deadEndLcm[t] = null; continue }
             shownClsAt[t] = SPECIALS.filter { probs[it] >= min }.sortedByDescending { probs[it] }.take(3).toIntArray()
-            // Any kind with at least 5% of the dead end's chance, the likeliest three; a rare room only on 5-puzzle maps.
+            // dead-end kinds (ADM order yellow, trap, puzzle, rare [5-puzzle maps]) with >= 5% of dead-end chance; top 3
             val deadEnd = probs[Cls.PUZZLE] + probs[Cls.TRAP] + probs[Cls.YELLOW] + probs[Cls.RARE]
             val types = intArrayOf(Cls.YELLOW, Cls.TRAP, Cls.PUZZLE, Cls.RARE).filter { probs[it] >= 0.05f * deadEnd }
             val keep = types.sortedByDescending { probs[it] }.take(3).toSet()
             deadEndAdm[t] = types.filter { it in keep }.toIntArray()
-            // dtMap's order: puzzle on the outside, trap, yellow in the middle
+            // dtMap order: puzzle outside, trap, yellow middle
             deadEndLcm[t] = intArrayOf(Cls.PUZZLE, Cls.TRAP, Cls.YELLOW, Cls.RARE).filter { it in keep }.toIntArray()
         }
         tilesP = p; tilesDrop = dropBits; tilesMin = min
@@ -712,7 +720,7 @@ object MapPrediction {
         }
         val types = deadEndAdm[t]!!
         if (customColors.value) {
-            // ADM's layout in the chosen colours, as chosen (not darkened again)
+            // ADM layout, custom colours as-is (no extra darken)
             val part = ROOM / types.size.coerceAtLeast(1)
             for (i in types.indices) g.fill(x + i * part, y, if (i == types.lastIndex) x + ROOM else x + (i + 1) * part, y + ROOM, dim(types[i]))
             return
@@ -733,6 +741,7 @@ object MapPrediction {
         }
     }
 
+    // split label (Split Contents) else "?" if question; chance under (Show Chances). LCM: never "?", chance centred if no label.
     private fun overlay(g: GuiGraphicsExtractor, x: Int, y: Int, split: Split?, chance: Float, question: Boolean) {
         val label = split != null && splitText.value
         if (label) splitLabel(g, x, y, split!!) else if (question && !lcm) icon(g, x, y)
@@ -748,7 +757,7 @@ object MapPrediction {
         g.blit(RenderPipelines.GUI_TEXTURED, question, x + 2, y + 2, size.toFloat(), size.toFloat(), size, size, size, size)
     }
 
-    // "2P T Y B" over "~6" rooms (and "23s" secrets).
+    // "2P T Y B" (>50% likely; puzzles by expected count) over "~6" rooms (+ "23s" secrets)
     private fun splitLabel(g: GuiGraphicsExtractor, x: Int, y: Int, s: Split) {
         val l = labels[s] ?: return
         small(g, if (drop[Cls.BLOOD]) l[1] else l[0], x + ROOM / 2, y + 3, -1)

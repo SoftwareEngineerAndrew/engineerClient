@@ -22,11 +22,12 @@ object DevgineerClient : ClientModInitializer {
 
     override fun onInitializeClient() {
         safely("launch timeline") { com.devgineerclient.misc.LaunchTimeline.install() }
+        // Odin addon path: own ClickGUI panel + config/odin/addons/devgineerclient.json.
         val modules = arrayOf(DungeonRecorder, BetterRecorder, BossRecorder, MaxorCrystals, DungeonSplits, com.devgineerclient.practice.I4Aims, FastLaunch, com.devgineerclient.misc.RenderTweaks, com.devgineerclient.misc.SoundCollector, com.devgineerclient.misc.SoundRecorder)
         ModuleManager.registerModules(ModuleConfig("devgineerclient.json"), *modules)
-        // A module made with toggled = true would start on but off Odin's event bus.
+        // Module built with toggled=true would start on but unsubscribed from Odin's bus.
         safely("subscribe enabled") { com.engineerclient.EngineerClient.subscribeEnabled(modules.asList()) }
-        // Once: turning it off sticks. Run after registration so saved settings are read.
+        // Default on incl. existing installs, once (off sticks). After registration so saved settings load.
         safely("fast launch default") { FastLaunch.enableByDefault() }
         safely("perf monitor default") { com.engineerclient.visual.Performance.enableMonitorByDefault() }
         safely("maxor crystals default") { MaxorCrystals.enableByDefault() }
@@ -42,7 +43,7 @@ object DevgineerClient : ClientModInitializer {
         com.engineerclient.devices.DevArrows.aimsReplaced = { com.devgineerclient.practice.I4Aims.replacesOdinAims() }
     }
 
-    // A handler on Odin's bus or a coroutine must never take Odin down with it.
+    // Handlers on Odin's bus/coroutines must never take Odin down.
     inline fun safely(what: String, block: () -> Unit) {
         try {
             block()
@@ -61,6 +62,7 @@ object DevgineerClient : ClientModInitializer {
 
     const val PREFIX = "§8[§6DC§8] "
 
+    // All mod chat output goes through here.
     fun msg(text: String) = chat(PREFIX + text)
 
     fun msg(text: Component) = chat(Component.literal(PREFIX).append(text))

@@ -25,6 +25,7 @@ import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
+// GPU-retained 16³ region batches keyed by SectionPos.asLong; geometry relative to cell int origin -> camera motion never re-uploads
 public final class GpuRegionBatchManager {
    private static final int MAX_CELL_BUILDS_PER_FRAME = 4;
    private static final int MAX_UPLOAD_BYTES_PER_FRAME = 1024 * 1024;
@@ -50,8 +51,8 @@ public final class GpuRegionBatchManager {
    private static int frameTransformId = 1;
    private static int nextBuildId = 1;
    private static boolean preparedThisFrame;
-   // Off-screen PiP passes (e.g. ImmediatelyFast atlases) run inside LevelRenderer.render() with their own storage;
-   // scoping by storage identity keeps world batches out of them.
+   // = LevelRenderer's SubmitNodeStorage. Off-screen PiP passes (e.g. ImmediatelyFast sign/map atlases) run inside
+   // LevelRenderer.render() with temp storage; scoping by identity keeps world batches out of them
    private static @Nullable Object activeLevelStorage;
    private static boolean preparingLevelFrame;
    private static double camX;
@@ -104,6 +105,7 @@ public final class GpuRegionBatchManager {
       return storage != null && storage == activeLevelStorage;
    }
 
+   // returns prev flag: nested off-screen prepares restore it in finally
    public static boolean setPreparingLevelFrame(boolean preparing) {
       boolean previous = preparingLevelFrame;
       preparingLevelFrame = preparing;

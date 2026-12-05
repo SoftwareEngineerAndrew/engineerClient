@@ -160,6 +160,7 @@ object Terminals : Module(
     val termOpenBlockClicks by BooleanSetting("Block Repeat Clicks", true, desc = "Blocks additional clicks that would reopen the same terminal until it opens (re-enables after closing it).").withDependency { termOpenDrop && termOpen }
     val termOpenTimeout by NumberSetting("Unlock Timeout", 1500, 400..5000, 100, unit = "ms", desc = "Unlocks automatically if a dropped packet never opens the terminal.").withDependency { termOpenDrop && termOpen && termOpenBlockClicks }
 
+    // Open GUI Instantly set to skip terminal n of section.
     fun instantSkips(section: Int, n: Int): Boolean {
         val list = when (section) { 1 -> instantOffS1; 2 -> instantOffS2; 3 -> instantOffS3; 4 -> instantOffS4; else -> return false }
         return list.split(',', ' ').any { it.trim().removePrefix("T").removePrefix("t").toIntOrNull() == n }
@@ -182,7 +183,7 @@ object Terminals : Module(
     @JvmStatic
     fun hidesTerminalNumbers(): Boolean = enabled && hideNumbers
 
-    /** Only the terminal's own slots: the inventory below keeps its stack sizes. */
+    // Terminal's own slots only; inventory below keeps stack sizes.
     @JvmStatic
     fun hidesTerminalNumber(slot: Slot): Boolean {
         if (!hidesTerminalNumbers()) return false
@@ -191,6 +192,7 @@ object Terminals : Module(
     }
 
     @JvmStatic
+    // slotIndex among next numbersShown Show Next Numbers clicks.
     fun showsTerminalNumber(slotIndex: Int, solution: List<Int>): Boolean = solution.indexOf(slotIndex) in 0 until numbersShown
 
     enum class Style(private val label: String) {
@@ -208,7 +210,7 @@ object Terminals : Module(
         override fun toString() = label
     }
 
-    // Terminal Hitboxes stays here: its armour-stand tracking also feeds Open GUI Instantly and Terminal Open.
+    // GUI-side subsystems only; section-side (times, status, warnings, party progress) via TerminalSection.install. Terminal Hitboxes stays here: its armour-stand tracking feeds Open GUI Instantly + Terminal Open (outline settings live in Terminal Section).
     fun install() {
         TerminalUtils.install()
         P3Terminals.install()

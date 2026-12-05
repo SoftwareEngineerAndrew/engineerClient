@@ -2,15 +2,15 @@ package com.devgineerclient.splits
 
 import kotlin.math.abs
 
-// A wither or blood door is 36 blocks that all turn to barrier on one tick, then all to air: nothing else changes that many at once.
-// Tiles are 32 blocks apart with the first centred at -185, and a door sits halfway between two.
+// Pure (headless-testable). Wither/blood door = 36 blocks: all -> barrier one tick (falling start), all -> air one tick (down); nothing else changes that many at once.
+// Map tiles 32 blocks apart, first centred at -185; door halfway between two.
 object DoorBlocks {
 
     const val DOOR_BLOCKS = 30
 
     data class Door(val a: Pair<Int, Int>, val b: Pair<Int, Int>)
 
-    // Two can fall on the same tick (fairy's and the one out of Entrance), so blocks are split into doors first; doors are 16+ apart.
+    // blocks (x,z) of one tick -> doors; two can fall same tick (fairy's + Entrance exit) so split first; doors ≥16 apart
     fun doors(blocks: List<Pair<Int, Int>>): List<Door> {
         val groups = mutableListOf<MutableList<Pair<Int, Int>>>()
         for (p in blocks) {

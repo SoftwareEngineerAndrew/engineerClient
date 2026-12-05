@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-// Worn armour never becomes an ItemStackRenderState: its glint is a separate pass gated on the same hasFoil(). The shorter
-// renderLayers overload delegates here, so one injection covers both.
+// No Enchant Glint (Visibility), worn-armour half: armour never becomes ItemStackRenderState; glint = RenderTypes.armorEntityGlint() pass gated on same hasFoil(). Shorter renderLayers overload delegates here -> one injection covers both
 @Mixin(EquipmentLayerRenderer.class)
 public class ArmorFoilMixin {
 

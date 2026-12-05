@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.LerpingBossEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
+// Boss bars as HUD draws them, for HudCapture.
 @Mixin(BossHealthOverlay.class)
 public interface RecBossOverlayAccessor {
 

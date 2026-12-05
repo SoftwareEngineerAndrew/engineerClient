@@ -13,8 +13,7 @@ import java.io.DataInputStream
 import java.util.EnumSet
 import java.util.zip.GZIPInputStream
 
-// At Hypixel's own coordinates. Chunks are filled as first generated, so the world is the arena from its first tick
-// and lit by the game's own lighting pass.
+// F7 boss arena block-for-block at Hypixel coords (built from ADR room library). Sim void generator fills each chunk on first generation (fill) -> arena from tick 0, lit by vanilla lighting. Fight-changed blocks (gates, doors, levers, devices) reset via restore/resync.
 object Arena {
     class Data(val x0: Int, val y0: Int, val z0: Int, val w: Int, val h: Int, val d: Int, val states: Array<BlockState>, val cells: ShortArray) {
         fun get(x: Int, y: Int, z: Int): BlockState {
@@ -35,6 +34,7 @@ object Arena {
             out
         }
 
+        // Section holds any non-air arena block.
         fun solidSection(sx: Int, sy: Int, sz: Int): Boolean {
             if (sx < sx0 || sy < sy0 || sz < sz0 || sx >= sx0 + sw || sy >= sy0 + sh || sz >= sz0 + sd) return false
             return solid[((sz - sz0) * sh + sy - sy0) * sw + sx - sx0]
@@ -43,7 +43,7 @@ object Arena {
 
     @Volatile private var loaded: Data? = null
 
-    // About 13 MB in memory; dropped with [unload].
+    // Lazy from jar arena.bin (+ArenaFixes); ~13 MB in memory; dropped by unload().
     val data: Data
         get() = loaded ?: synchronized(this) { loaded ?: ArenaFixes.patch(readBin("arena.bin")).also { loaded = it } }
 
@@ -87,11 +87,12 @@ object Arena {
         Blocks.AIR.defaultBlockState()
     }
 
-    // Straight into the sections: no updates, nothing ticks. Called on a worker thread.
+    // Directly into sections: no updates, no ticking. Worker thread.
     fun fill(chunk: ChunkAccess) {
         if (fillBlocks(chunk)) Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG))
     }
 
+    // Arena blocks + player heads into chunk; false = outside arena box. Worker thread.
     internal fun fillBlocks(chunk: ChunkAccess): Boolean {
         val a = data
         val cx = chunk.pos.minBlockX; val cz = chunk.pos.minBlockZ
@@ -110,12 +111,13 @@ object Arena {
         return true
     }
 
+    // Back to start state (clients told, no neighbour updates).
     fun restore(level: net.minecraft.server.level.ServerLevel, pos: BlockPos) {
         val s = data.get(pos.x, pos.y, pos.z)
         if (level.getBlockState(pos) != s) { level.setBlock(pos, s, FLAGS); ArenaFixes.reskull(level, pos) }
     }
 
-    // Compared section by section; whatever changed, in this game or a saved one, is put back.
+    // Whole arena compared per section; any differing block (this game or a saved one) reset. Returns count.
     fun resync(level: net.minecraft.server.level.ServerLevel): Int {
         val a = data
         var fixed = 0
@@ -145,6 +147,6 @@ object Arena {
         if (level.getBlockState(pos) != state) level.setBlock(pos, state, FLAGS)
     }
 
-    // No shape or neighbour updates, so nothing pops off or flows.
+    // Clients told; no shape/neighbour updates -> nothing pops off or flows.
     const val FLAGS = Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE
 }

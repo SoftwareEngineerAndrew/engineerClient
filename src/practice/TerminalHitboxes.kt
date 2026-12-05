@@ -12,27 +12,30 @@ import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawWireFrameBox
 import net.minecraft.world.entity.player.Player
 
-// From 430 recorded Hypixel clicks: the server answers any click on either stand once per terminal per tick and never
-// refused one for distance, so the client's pick decides (entity reach 3 from the eyes, before any block).
+// P3 terminal click boxes (both stands) in F7/M7 + P3 Sim, coloured by own/other section, aimed, in/out of reach; done ones hidden.
+// 430 clicks / 81 Hypixel runs (Dungeon Recorder, Oct 8-10): server answers any left/right click on either stand, once per
+// terminal per tick, +1t (window / "already been completed" / "doesn't seem to be responsive" if other section). Never refused
+// for distance (max 2.90 from eyes, 3.39 feet) -> client pick decides: crosshair on stand box within entity reach 3 from eyes,
+// before any block (375 hits, max 2.998). Done/live section from P3Terminals.
 object TerminalHitboxes {
     private fun RenderExtractEvent.drawTerminals() {
         if (!P3Terminals.tracking || !P3Terminals.inFight()) return
         val level = mc.level ?: return
         val player = mc.player ?: return
-        // Only while terminals run (Goldor's first line to the core opening), not over P1, P2 or P4.
+        // Only Goldor first line -> core open, not P1/P2/P4.
         val live = P3Terminals.liveSection()
         if (live == 0) return
         val eye = player.getEyePosition(mc.deltaTracker.getGameTimeDeltaPartialTick(false))
         val reach = player.entityInteractionRange()
         val aimedAt = (mc.hitResult as? net.minecraft.world.phys.EntityHitResult)?.entity?.let { P3Terminals.of(it) } ?: -1
         P3Terminals.all.forEachIndexed { i, t ->
-            // Done ones, and any of an earlier section (it only ended once all its terminals were done).
+            // Skip done + earlier sections (section ended only once all done).
             if (t.section < live || P3Terminals.isDone(i)) return@forEachIndexed
             val at = t.at
             var box: net.minecraft.world.phys.AABB? = null
             for (e in P3Terminals.stands[i]) if (!e.isRemoved) box = box?.minmax(e.boundingBox) ?: e.boundingBox
             box = box ?: net.minecraft.world.phys.AABB(at.x - 0.25, at.y - 0.355, at.z - 0.25, at.x + 0.25, at.y + 1.995, at.z + 0.25)
-            // Aiming: the game's own pick (what a click goes to) is one of its stands.
+            // Aimed = vanilla pick hits one of its stands.
             val aimed = aimedAt == i
             val near = aimed || inReach(level, player, eye, box, reach)
             val color = if (t.section == live) { if (aimed) TerminalSection.aimColor else if (near) TerminalSection.readyColor else TerminalSection.farColor }
@@ -42,7 +45,7 @@ object TerminalHitboxes {
         }
     }
 
-    // A stand's foot sits in the floor block, so a grid over the box is tried when the nearest point is blocked.
+    // Vanilla pick: ray meets box < reach from eyes, before any block outline. Nearest point, else grid over box (stand foot is in floor block).
     private fun inReach(level: net.minecraft.world.level.Level, player: Player, eye: net.minecraft.world.phys.Vec3, box: net.minecraft.world.phys.AABB, reach: Double): Boolean {
         if (box.contains(eye)) return true
         val r2 = reach * reach

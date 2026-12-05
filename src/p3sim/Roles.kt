@@ -8,20 +8,26 @@ import com.adm.utils.skyblock.dungeon.DungeonClass.MAGE
 import com.adm.utils.skyblock.dungeon.DungeonClass.TANK
 import net.minecraft.world.phys.Vec3
 
-// Preset format. Roles: one line per class, sections split by `/`: digits are terminals in order done,
-// `ss` Simon Says, `i2`-`i4` a device done early, `dev` the section's device, `ll` `rl` `bl` levers ([LEFT]),
-// `ee2`-`ee4` / `hee3` / `core` early enters, `gate`; anything else is a note.
-// A job in two roles is a stack: yours if one is yours, else the first bot listed. A gate goes with `ll`/`bl`.
-// Times: per section, `|`-separated "jobs seconds"; a bot with several jobs at once spreads them since its last.
-// Moves: `i4 leaps 8.1`, `ee2 spot 11.2`, `leap ee2 12.1`, `hold 2`, `ee3 waits 1 2 3 4`, `2 onto 1`.
-// Spots / Defaults replace the menu's spots for this preset; Mines are blocks an early enterer's bot mines.
+// skill presets; edit here. Roles: 1 line/class, 4 sections split `/`: digits = terms in order (`43` T4 then T3); `ss` Simon Says;
+// `i2`-`i4` that section's device done earlier; `dev` section device; `ll` `rl` `bl` left/right/both levers ([LEFT]); `ee2`-`ee4`
+// early enter; `hee3` high EE3 (preset `ee3` default is high); `core` (after other jobs; S4: after leaps onto it); `gate`; else note.
+// Stack = job in 2+ roles: yours if any is yours, else first listed bot. Gate w/o owner goes with section's `ll`/`bl`.
+// Times: 1 line/section, `|`-sep "jobs seconds-into-section"; + `terms` `levers` `gate` `lights` `arrows` `i4`. Bot w/ several jobs
+// at one time spreads them evenly since its previous.
+// Moves (1 line/section, `|`-sep): `i4 leaps 8.1` i4 bot leaps back in; `ee2 spot 11.2` ee2 bot on spot by (walks after last job);
+// `leap ee2 12.1` all free pre-leap onto ee2 bot (onto you once there if yours), others after last job; `hold 2` next section's
+// T2 bot waits on EE spot; `ee3 waits 1 2 3 4` stays until those (next section terms / role tokens) leapt on, default all free;
+// `2 onto 1` next T2 doer leaps onto T1 doer once at terminal. Pre-leapt bots walk on; at core all leap in at once.
+// spots: EE spots overriding menu's (`ee2` `ee3` `core`). defaults: replace Normal PF defaults (`ee2`.., `spawn/MAGE`..); Roles
+// menu spot wins. mines: blocks EE bot mines once on spot (`ee3` -> blocks); yours you mine.
 object Roles {
     class Preset(val name: String, val roles: Map<DungeonClass, String>, val times: List<String>, val moves: List<String>, val helps: List<Help> = emptyList(), val spots: Map<String, Vec3> = emptyMap(), val defaults: Map<String, Spots.Spot> = emptyMap(), val mines: Map<String, List<net.minecraft.core.BlockPos>> = emptyMap())
 
-    // When you're on [yours], whoever does [by] also gets [jobs] done by [at] s into [section].
+    // menu Helper: you on [yours] -> [by]'s doer also does [jobs] by [at]s into [section] (whoever first)
     class Help(val section: Int, val yours: String, val by: String, val jobs: List<String>, val at: Double)
 
-    // In a stack the first listed bot does it, so role order matters (S3's levers and gate: archer before tank).
+    // Normal/Quality PF as played (2026-10-09). role order matters: stack -> first listed bot (S3 levers+gate: archer before tank).
+    // S2 device (Lights) = ee2 mage's, done in S1; S2 ll = ee3 player's (gate follows)
     val PF = Preset(
         "PF",
         roles = linkedMapOf(
@@ -49,7 +55,7 @@ object Roles {
         roles = linkedMapOf(
             MAGE to "bl ee2 / dev 2 3 / core / recore",
             ARCHER to "43 / 4 rl / 4 bl / 2",
-            // A stack: the healer's bot, listed first, does S3's device unless one of them is yours.
+            // S3 device stack: healer's bot (listed first) unless one is yours
             HEALER to "ss / (leap to 2nd term) 1 / 2 dev / 4 bl",
             TANK to "21 / ll ee3 / 1 bl / 1",
             BERSERK to "i4 / 53 / 3 dev / 3 bl",
@@ -73,7 +79,7 @@ object Roles {
         ),
     )
 
-    // The mage pre-does Lights on its EE2 spot, then S2's 5th and 3rd.
+    // 2026-10-18 (was Dynamic = Quality PF). mage pre-does Lights on EE2 spot, then S2 T5, T3; bers S2 T4 + rl; S3 device healer+bers stack
     val ADVANCED_PF = Preset(
         "Advanced PF",
         roles = linkedMapOf(
@@ -96,7 +102,8 @@ object Roles {
         ),
     )
 
-    // Between Advanced PF and Theoretical.
+    // 2026-10-18, between Advanced PF and Theoretical. mage: Lights on EE2, S2 -> through core, holds by it in S3; all leap onto it at
+    // S4 start, it does S4 T4, recores. tank holds high EE3 for healer+bers, does S3 T3 from it; archer pre-does S3 device after S2 T2
     val NEAR_OPTIMAL = Preset(
         "Near Optimal",
         roles = linkedMapOf(
@@ -118,11 +125,12 @@ object Roles {
             "", "",
         ),
         defaults = mapOf("ee3" to Spots.Spot("EE3", 18.70, 121.50, 91.30, 0.82f, -8.64f)),
-        // Mined once the tank is on the high EE3.
+        // 2x2 quartz beside high EE3, mined once tank on it
         mines = mapOf("ee3" to listOf(15, 16).flatMap { x -> listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) } }),
     )
 
-    // A route planner's prototype (a 399-tick P3), times from its simulation. Nobody early-enters S4.
+    // route planner prototype (399t P3), times from its sim. tank: Lights, waits S2 high path for archer/mage/bers; bers waits S3 T3
+    // for healer/tank/archer; no EE4. (planner's bers also leaps onto archer at T4 for S3 levers: bots walk it)
     val PROTOTYPE_1 = Preset(
         "Prototype 1",
         roles = linkedMapOf(
@@ -150,8 +158,9 @@ object Roles {
         ),
     )
 
-    // Times are each job from the best recorded sim run of that movement; where that's slower than the
-    // plan's sections the jobs are faster (SS, the bers' S3 and S4 levers).
+    // fastest terms in theory (2026-10-10). times (2026-10-15) = each job from best recorded sim run of that movement; where slower
+    // than plan sections (S1 7.8 w/ SS, S2 4.5, S3 4.5, S4 3.0) jobs are faster (SS, bers S3/S4 levers). S1 gate: mage explosive bow
+    // from Lights; S2 gate: mage Superboom at S2 start
     val THEORETICAL = Preset(
         "Theoretical",
         roles = linkedMapOf(
@@ -178,28 +187,29 @@ object Roles {
             "ee3" to Spots.Spot("EE3", 18.70, 121.50, 91.30, 0.82f, -8.64f),
             "spawn/MAGE" to Spots.Spot("Spawn", 60.5, 132.0, 139.0, 90.47f, 1.64f),
             "spawn/ARCHER" to Spots.Spot("Spawn", 107.53, 123.06, 112.45, 47.59f, 19.81f),
-            // S2's 2nd terminal from the top of the stairs (looking at 59, 120, 122).
+            // S2 T2 from stair top (looking at 59,120,122)
             "stand/S2 T2" to Spots.Spot("S2 T2", 59.50, 120.00, 125.20, -179.66f, 23.96f),
         ),
-        // The ledge the bers stands on stays.
+        // bers on high EE3 mines 2x2 quartz (x15-16 y122 z93-94); its ledge stays
         mines = mapOf("ee3" to listOf(15, 16).flatMap { x -> listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) } }),
     )
 
-    // New ones go last; the menu orders them itself.
+    // saved by index (Random after first 3: P3Plan.SKILLS) -> append new only; menu orders itself
     val PRESETS = listOf(PF, QUALITY_PF, ADVANCED_PF, PROTOTYPE_1, THEORETICAL, NEAR_OPTIMAL)
 
-    // Left and right as you come in along the track: in S1 that's heading for the gate (north), so the east lever's on the left.
+    // left/right entering along track (S1 heading north to gate -> east lever left)
     val LEFT = mapOf(1 to "S1 east lever", 2 to "S2 high lever", 3 to "S3 west lever", 4 to "S4 low lever")
     val RIGHT = mapOf(1 to "S1 west lever", 2 to "S2 low lever", 3 to "S3 east lever", 4 to "S4 high lever")
 
+    // kind: "leaps" | "spot" | "preleap" | "hold"; who = role token
     class Move(val section: Int, val kind: String, val who: String, val at: Double?, val args: List<String> = emptyList())
 
     class Plan(
-        // Two or more classes: a stack.
+        // job -> classes in role order; 2+ = stack
         val owners: Map<String, List<DungeonClass>>,
         val jobsOf: Map<DungeonClass, List<String>>,
-        val ee: Map<Int, DungeonClass>,
-        val times: Map<String, Pair<Int, Double>>,
+        val ee: Map<Int, DungeonClass>, // section entered early (5 = core) -> class
+        val times: Map<String, Pair<Int, Double>>, // job -> (section, s into it)
         val moves: List<Move>,
     )
 
@@ -232,7 +242,7 @@ object Roles {
         val owners = LinkedHashMap<String, MutableList<DungeonClass>>()
         val jobsOf = LinkedHashMap<DungeonClass, MutableList<String>>()
         val ee = HashMap<Int, DungeonClass>()
-        // Who has each section's ll/bl (gets the gate), else its rl.
+        // section's ll/bl owner gets gate, else rl's
         val leverFirst = HashMap<Int, MutableList<DungeonClass>>()
         val leverRight = HashMap<Int, MutableList<DungeonClass>>()
         for ((c, line) in p.roles) {
@@ -256,7 +266,7 @@ object Roles {
                 }
             }
         }
-        // A gate nobody has by name goes with the levers.
+        // unnamed gate goes with levers
         for (s in 1..3) if ("gate $s" !in owners) (leverFirst[s] ?: leverRight[s])?.distinct()?.forEach { c ->
             jobsOf.getValue(c) += "gate $s"
             owners.getOrPut("gate $s") { ArrayList() } += c

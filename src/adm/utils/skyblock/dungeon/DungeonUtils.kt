@@ -122,10 +122,10 @@ object DungeonUtils {
     var score: Int = 0
         private set
 
-    // a Spirit pet waives the first death's extra point; who has one isn't known, so it's always assumed
+    // Spirit pet waives first death's extra point; unknown who has one -> always assumed
     fun deathPenalty(deaths: Int): Int = (deaths * 2 - 1).coerceAtLeast(0)
 
-    // required is the floor's secret percentage; null (no floor) scores no exploration.
+    // required = floor secret %; null (no floor) -> no exploration score
     fun calcScore(secrets: Int, totalSecrets: Int, required: Float?, rooms: Int, totalRooms: Int, puzzlesLeft: Int, deaths: Int, bonus: Int): Int {
         val total = if (totalRooms != 0) totalRooms else 36
         val exploration = required?.let {
@@ -189,7 +189,7 @@ object DungeonUtils {
             val (_, name, clazz, clazzLevel) = tablistRegex.find(line)?.destructured ?: continue
 
             previousTeammates.find { it.name == name }?.let { player ->
-                // A class picked before the run starts replaces the last; DEAD keeps it.
+                // pre-run class pick replaces last; DEAD keeps it
                 val picked = DungeonClass.entries.find { it.name.equals(clazz, ignoreCase = true) }
                 if (picked != null && picked != DungeonClass.EMPTY && picked != player.clazz || player.clazz == DungeonClass.EMPTY) {
                     player.clazz = picked ?: DungeonClass.EMPTY

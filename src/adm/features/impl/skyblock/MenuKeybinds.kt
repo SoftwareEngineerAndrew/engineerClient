@@ -86,7 +86,7 @@ object MenuKeybinds : Module(
     private const val LOCKOUT_MS = 300L
     private var lastEquip = 0L
 
-    // A second press before the menu redraws would click the same slot again: equip, then unequip.
+    // Lockout: 2nd press before menu redraw clicks same slot again -> equip then unequip.
     private fun equip(index: Int): Int {
         val now = System.currentTimeMillis()
         if (now - lastEquip < LOCKOUT_MS) return LOCKED
@@ -133,7 +133,7 @@ object MenuKeybinds : Module(
                 val keyIndex = hotbarIndex(key).takeIf { it != -1 }
                     ?: loadoutKeys.indexOfFirst { it.value == key }.takeIf { !useHotbarBinds || it >= 9 } ?: return null
                 val index = loadoutSlots.getOrNull(keyIndex) ?: return null
-                // Empty, locked or already worn loadouts have no equip line.
+                // Empty/locked/worn loadouts lack equip line.
                 if (screen.menu.slots.getOrNull(index)?.item?.loreString?.any { "Left-click to equip!" in it } != true) return null
                 equip(index)
             }

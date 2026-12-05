@@ -15,6 +15,8 @@ import com.adm.utils.skyblock.ActionBarListener
 import com.adm.utils.skyblock.LocationUtils
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
+// bar versions of ADM Health/Mana HUDs (colours from ADM Player Display), each own HUD; bar stays at 0 (empty).
+// + option to hide ADM text HUDs and bars until stat runs low
 object HealthMana {
     private val dropdown = DropdownSetting("Health & Mana Bars", desc = "Shows settings for the health and mana bars.")
     private val hideUnlessLowSetting = BooleanSetting("Hide Health/Mana Above %", false, desc = "Hides the health and mana HUDs and bars until the stat drops below the threshold.").withDependency { dropdown.value }
@@ -67,7 +69,7 @@ object HealthMana {
         for (s in listOf(dropdown, hideUnlessLowSetting, thresholdSetting, healthBar, healthBarWidth, healthBarHeight, manaBar, manaBarWidth, manaBarHeight)) PlayerDisplay.registerSetting(s)
     }
 
-    // Read by CoreHuds for every ADM HUD element; only Health and Mana are ever skipped.
+    // read by CoreHuds for every ADM HUD element; only Health/Mana HUD ever skipped
     fun hidesCoreHud(hud: HudElement): Boolean {
         if (!PlayerDisplay.enabled || !hideUnlessLow) return false
         return when {

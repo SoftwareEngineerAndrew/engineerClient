@@ -1,7 +1,7 @@
 package com.engineerclient.secretping
 
-// Each click is shown once: by the server if it's quicker, else here, and then the server's own is dropped.
-// Clicks come from the game thread, sounds from the network's.
+// click feedback shown 1t later instead of 1 ping. each shown once: server if quicker, else here, then server's dropped.
+// clicks from game thread, sounds from netty thread
 class ClickEcho {
     enum class Kind { CHEST, LEVER, ESSENCE }
 
@@ -34,13 +34,16 @@ class ClickEcho {
 
     fun unanswered(c: Click) = c.shown && !c.answered
 
+    // server sound of click at block: true = already played here
     @Synchronized
     fun heard(kind: Kind, x: Int, y: Int, z: Int): Boolean =
         any && answer(clicks.firstOrNull { it.kind == kind && it.x == x && it.y == y && it.z == z })
 
+    // same for sounds played at player, not block
     @Synchronized
     fun heard(kind: Kind): Boolean = any && answer(clicks.firstOrNull { it.kind == kind })
 
+    // server refused last click; returned if shown (to revert)
     @Synchronized
     fun refused(kind: Kind): Click? {
         val c = clicks.lastOrNull { it.kind == kind && !it.answered } ?: return null
@@ -60,7 +63,7 @@ class ClickEcho {
     private fun drop(c: Click) { clicks.remove(c); any = clicks.isNotEmpty() }
 
     companion object {
-        /** Past an essence skull's 19 ticks, so a second click on one isn't shown again. */
+        // > essence skull 19t -> 2nd click on one not reshown
         const val KEPT_TICKS = 40
     }
 }

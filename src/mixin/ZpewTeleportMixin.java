@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Runs the frame the game moves you, so the camera never shows a frame at your old spot.
+// Zpew: server teleport at the moment game moved you (game thread, same frame) -> camera hand-off never shows frame at old spot
 @Mixin(ClientPacketListener.class)
 public abstract class ZpewTeleportMixin {
 
@@ -21,7 +21,7 @@ public abstract class ZpewTeleportMixin {
         try {
             Zpew.beforeTeleport(p.getX(), p.getY(), p.getZ());
         } catch (Throwable ignored) {
-            // Never let the camera break teleports.
+            // never let camera break teleports
         }
     }
 

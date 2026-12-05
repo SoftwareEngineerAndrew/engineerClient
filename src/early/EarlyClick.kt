@@ -12,18 +12,19 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.shapes.VoxelShape
 
-// Clicks on a block Hypixel is about to place. It isn't in your world yet, so its spot is raycast after the game's
-// pick and the click is held to land the tick after the block is placed.
+// Clicks on a block Hypixel is about to place (secret chest on arrival, SS buttons returning). Not in world yet -> raycast after
+// game pick (afterPick, EarlyClickMixin), click held and sent to land t after placement. Sources: Devices/SS, SecretPing.
 object EarlyClick {
     interface Spots {
         fun spots(out: MutableMap<BlockPos, VoxelShape>)
+        // sendAt: send time so click lands t after block placed; null = unknown. takes: held = clicks already waiting on these spots.
         fun sendAt(pos: BlockPos): Long?
         fun takes(pos: BlockPos, held: Int): Boolean = true
     }
 
     private class Held(val pos: BlockPos, val hit: BlockHitResult, val from: Spots)
 
-    /** Hypixel drops a player's clicks that come closer than about 50 ms apart. */
+    // Hypixel drops a player's clicks <~50 ms apart.
     private const val SPACING_NS = 50_000_000L
 
     private val sources = ArrayList<Spots>()
@@ -41,6 +42,7 @@ object EarlyClick {
         on<LevelEvent.Load> { held.clear(); hit = null; hitFrom = null }
     }
 
+    // After game pick, each frame+tick: spot in front of picked target wins; due held clicks sent.
     @JvmStatic
     fun afterPick(partialTicks: Float) {
         hit = null; hitFrom = null
@@ -72,6 +74,7 @@ object EarlyClick {
         mc.crosshairPickEntity = null
     }
 
+    // Right click on a spot: held, consumed.
     @JvmStatic
     fun onUse(): Boolean {
         val b = hit ?: return false

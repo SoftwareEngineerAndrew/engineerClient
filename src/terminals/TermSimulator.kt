@@ -3,6 +3,7 @@ package com.engineerclient.terminals
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.terminals.sim.StartGUI
 
+// /termsim, Simulator Key, Open Simulator
 object TermSimulator {
     private val randomPool = arrayOf(TerminalTypes.PANES, TerminalTypes.RUBIX, TerminalTypes.NUMBERS, TerminalTypes.STARTS_WITH, TerminalTypes.SELECT)
 

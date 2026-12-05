@@ -40,8 +40,12 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-// Pad numbers are the same on every client however the room is turned ([MazePads]). Messages ride ADM's lobby
-// channel beside its map sync and carry none of the fields ADM's map or Melody read, so their handlers drop them.
+// Team TP Maze on ADM Puzzle Solvers: one shared maze map so a stacked party splits pads. Pad pairs into shared MazeMap in pad numbers
+// (rotation-independent, MazePads): own tps (from pad, landing pad, landing yaw always faces final pad), teammates' tps seen (guess until
+// their client says), other clients' maps via party link (OdinLink) then ADM websocket. Socket = ADM lobby channel beside map sync;
+// msgs lack fields ADM map/Melody read -> their handlers drop them. msg = sender's whole map (<=15 pairs) on change; joiner asks all.
+// MazePlan: final pad once in its cell; known path to it; else unused pad of your cell split by name among participating teammates;
+// else known pads to nearest cell w/ unused. ADM TP Maze solver disabled (TpMazeRenderMixin), settings replaced in place
 object TeamTpMaze {
     private val dropdown = DropdownSetting("Team TP Maze", desc = "Settings for the shared TP Maze map. Added by engineerClient.")
     private val on = BooleanSetting("Team Maze Solver", true,
@@ -49,7 +53,7 @@ object TeamTpMaze {
     private val tracer = BooleanSetting("Team Maze Tracer", true, desc = "A line to the pad you should take next.").withDependency { dropdown.value && on.value }
     private val labels = BooleanSetting("Team Maze Labels", true,
         desc = "Over each used pad, where it leads; over a teammate's next pad in your cell, their name.").withDependency { dropdown.value && on.value }
-    // ADM saves colours by setting name: new names so the new defaults reach anyone with the old ones saved.
+    // ADM saves colours by setting name: renamed so new defaults override old saved ones
     private val nextColor = ColorSetting("Recommended Pad Color", Colors.MINECRAFT_YELLOW.withAlpha(.6f), true,
         desc = "The pad you should take next and the line to it, and the outlines while the answer could still be one of a few.").withDependency { dropdown.value && on.value }
     private val finalColor = ColorSetting("Known Answer Color", Colors.MINECRAFT_GREEN.withAlpha(.6f), true,
@@ -60,9 +64,9 @@ object TeamTpMaze {
         desc = "A teammate's next pad in your cell.").withDependency { dropdown.value && on.value }
 
     private const val ROOM = "Teleport Maze"
-    private const val FRAME_TOP = 0.8125
+    private const val FRAME_TOP = 0.8125 // end-portal frame top
     private const val LANDING_Y = 69.5
-    // Recordings put a player on top of it within 1.0.
+    // standing-on radius from frame middle; recordings: within 1.0 when on top
     private const val REACH = 1.2
 
     private var map = MazeMap()
@@ -75,9 +79,9 @@ object TeamTpMaze {
     private var helloSent = false
     private var connected = false
     private var waiting = 0
-    private const val RETRY = 200
-    private const val SEND_AGAIN = 10
-    // Anyone else won't see the pad they're given.
+    private const val RETRY = 200 // ticks unopened socket before re-asking
+    private const val SEND_AGAIN = 10 // ticks before retrying msg neither link nor socket took
+    // teammates heard on channel: only they get pads (others wouldn't see theirs)
     private val heard = HashSet<String>()
     private val mates = HashSet<String>()
     private val last = HashMap<Int, Vec3>()
@@ -105,7 +109,7 @@ object TeamTpMaze {
     }
 
     private val self: String get() = mc.player?.name?.string ?: ""
-    // A world load missed since then starts over.
+    // world switched off in; missed world load since -> start over
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     fun install() {
@@ -133,12 +137,12 @@ object TeamTpMaze {
         }
     }
 
-    // The room only changes with a RoomEnterEvent or a world load, so this keeps the listener on whenever inMaze() can hold.
+    // room changes only via RoomEnterEvent/world load -> listener on whenever inMaze() can hold
     private fun watchMates() {
         if (mazeRoom != null && DungeonUtils.currentRoomName == ROOM) EventBus.subscribe(MateMoves) else EventBus.unsubscribe(MateMoves)
     }
 
-    // Runs just before the game moves us, so where we stood is still known.
+    // TpMazeTeleportMixin, client thread, before game moves us (origin still known)
     @JvmStatic
     fun ownTeleport(packet: ClientboundPlayerPositionPacket) {
         val p = mc.player ?: return
@@ -154,6 +158,7 @@ object TeamTpMaze {
         EngineerClient.safely("team tp maze teleport") { teleport(p.x, p.z, x, y, z, yaw.toDouble(), exact = true) }
     }
 
+    // ADM TP Maze setting names (solver off via TpMazeRenderMixin); ours take their place
     private val CORE_MAZE = listOf("mazeDropDown", "tpMaze", "mazeColorOne", "mazeColorMultiple", "mazeColorVisited", "mazeShowTracer", "mazeTracerColor", "mazeReset")
 
     private fun replaceCoreSettings(ours: List<Setting<*>>) {
@@ -200,7 +205,7 @@ object TeamTpMaze {
         connected = false; helloSent = false; waiting = 0
     }
 
-    // All zero until ADM has found the room's corner and turn.
+    // frame from 3 blocks; all zero until ADM finds room corner + turn
     private fun frameOf(room: DungeonRoom): RoomFrame? {
         val o = room.getRealCoords(BlockPos(0, 69, 0))
         val x = room.getRealCoords(BlockPos(1, 69, 0))
@@ -209,7 +214,7 @@ object TeamTpMaze {
         return RoomFrame(o.x, o.z, x.x - o.x, x.z - o.z, z.x - o.x, z.z - o.z)
     }
 
-    // A teammate's teleport seen from outside is only a guess.
+    // pad tp iff lands on landing cell middle at slab height and faces a pad, or into end. exact = own; teammate's seen = guess
     private fun teleport(fromX: Double, fromZ: Double, x: Double, y: Double, z: Double, yaw: Double, exact: Boolean) {
         val f = frame ?: return log("no frame: to %.2f %.2f %.2f".format(x, y, z))
         if (kotlin.math.abs(y - LANDING_Y) > 0.01) return
@@ -296,9 +301,9 @@ object TeamTpMaze {
     }
 
     private fun send() {
-        // Everyone answers a hello with their map.
+        // websocket: hello once open (all answer w/ map), then map on change
         if (connected && !socket.connected && ++waiting > RETRY) connect()
-        // The party link first, so it works with the socket down.
+        // party link (OdinLink) first: works w/ socket down
         val linked = PoseShare.linkedCount > 0
         if (connected && (socket.connected || linked)) {
             if (socket.connected) waiting = 0
@@ -311,7 +316,7 @@ object TeamTpMaze {
         }
     }
 
-    // No "playerName", "username" or "roomName": ADM's map and Melody handlers drop it.
+    // no "playerName"/"username"/"roomName" keys -> ADM map + Melody handlers drop it
     private fun message(hello: Boolean): String {
         val o = JsonObject()
         o.addProperty("ecTpMaze", 1)

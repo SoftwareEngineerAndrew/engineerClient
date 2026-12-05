@@ -15,8 +15,9 @@ import net.minecraft.client.multiplayer.ServerList
 import net.minecraft.client.multiplayer.resolver.ServerAddress
 import net.minecraft.network.protocol.configuration.ClientboundFinishConfigurationPacket
 
-// Joins quick play while the first resource load runs: login and configuration need no textures.
-// Only the switch to play waits for the load (EarlyJoinHoldMixin); play packets wait in the socket meanwhile.
+// Connects to launch quick-play server (--quickPlayMultiplayer) during first resource load: resolve, login, session join, config phase need no textures.
+// Only switch to play held till load done (EarlyJoinHoldMixin -> hold); play packets wait in socket (conn stops reading at config end).
+// QuickPlayMixin skips vanilla connect via skipQuickPlay. Off: Fast Launch > Early Join or -Ddc.earlyJoin=false.
 object EarlyJoin {
     @JvmStatic var started = false
         private set
@@ -38,7 +39,7 @@ object EarlyJoin {
     }
 
     private fun connect(mc: Minecraft, address: String) = runCatching {
-        // Unlike QuickPlay, an unlisted server isn't saved: its name would be an untranslated key this early.
+        // ~QuickPlay.joinMultiplayerWorld but unlisted server not saved: name would be untranslated key (langs load w/ resources).
         val list = ServerList(mc).apply { load() }
         val data = list.get(address) ?: ServerData(address, address, ServerData.Type.OTHER)
         ConnectScreen.startConnecting(JoinMultiplayerScreen(TitleScreen()), mc, ServerAddress.parseString(address), data, true, null)

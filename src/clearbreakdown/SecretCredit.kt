@@ -4,9 +4,11 @@ data class RoomSecrets(val room: String, val count: Int, val estimate: Boolean)
 
 data class PlayerSecrets(val total: Int?, val rooms: List<RoomSecrets>, val unknown: Int)
 
-// Sightings are keyed by the server's id so two clients count a secret once; an exact one replaces an in-reach one of the same moment.
-// A room count rise the sightings don't explain is a gap, given to everyone in that room since the last count.
-// resolve: single finders first, then elimination, then what's still shared is split by what each has left.
+// sighting (pickup/chest lid/essence skull/bat): keyed by server id (entity id, block) -> 2 clients count once; first wins,
+// exact (pickup packet collector, own click) replaces in-reach of same moment; same-moment in-reach sightings merge.
+// observe = ADM room count rise (action bar, map sync, green check); unexplained rise = gap -> all in room since last count
+// (count often first seen on walk-in, long after). resolve vs API run totals: single candidate -> theirs; elimination
+// to fixpoint; rest split by remaining (estimate). Total beyond rooms = unknown rooms.
 class SecretCredit(private val mergeMs: Long = 1000, private val exactMs: Long = 3000) {
     private class Group(val roomKey: String, val roomName: String, var candidates: Set<String>, var exact: Boolean, val atMs: Long, var units: Int, val gap: Boolean = false)
 
@@ -25,14 +27,12 @@ class SecretCredit(private val mergeMs: Long = 1000, private val exactMs: Long =
     fun sighting(key: String, roomKey: String, roomName: String, candidates: Set<String>, exact: Boolean, atMs: Long) {
         val known = byKey[key]
         if (known != null) {
-            // Exact beats in-reach only for the same moment (a party member's copy can be a few seconds
-            // late): a click on a chest long after it was looted is a re-open, not its finder.
+            // Exact beats in-reach only same moment (party copy can lag secs): chest click long after loot = re-open, not finder.
             if (exact && !known.exact && kotlin.math.abs(atMs - known.atMs) <= exactMs) { known.candidates = candidates; known.exact = true }
             else if (!exact && !known.exact && kotlin.math.abs(atMs - known.atMs) <= mergeMs) known.candidates = known.candidates + candidates
             return
         }
-        // A party member's sighting can land just after ADM's count already made it a gap: it
-        // takes that gap's place rather than counting the secret twice.
+        // Party sighting landing just after ADM count made it a gap replaces the gap, no double count.
         val gap = groups.lastOrNull { it.gap && it.roomKey == roomKey && atMs - it.atMs in 0..GAP_CATCH_MS && it.units > 0 }
         if (gap != null) gap.units-- else directSince[roomKey] = (directSince[roomKey] ?: 0) + 1
         val g = Group(roomKey, roomName, candidates, exact, atMs, 1)
@@ -90,7 +90,7 @@ class SecretCredit(private val mergeMs: Long = 1000, private val exactMs: Long =
             val sum = weights.sum()
             val exact = weights.map { n * it / sum }
             val shares = exact.map { it.toInt() }.toIntArray()
-            // Largest remainder; ties go to the earlier name.
+            // Largest remainder; ties -> earlier name.
             val byRemainder = eligible.indices.sortedWith(compareByDescending<Int> { exact[it] - shares[it] }.thenBy { it })
             for (k in 0 until n - shares.sum()) shares[byRemainder[k % eligible.size]]++
             for ((k, p) in eligible.withIndex()) give(i, p, shares[k].coerceAtMost(left.getValue(p)), true)

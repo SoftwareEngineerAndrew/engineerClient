@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** One answer per entity name: a new name always arrives as a new Component, so the same reference keeps its answer. */
+// Keyed by Component identity: new name always arrives as new Component, so same ref = same answer.
 class NameMemo<T>(private val compute: (Component) -> T, private val cap: Int) {
     constructor(compute: (Component) -> T) : this(compute, 4096)
 

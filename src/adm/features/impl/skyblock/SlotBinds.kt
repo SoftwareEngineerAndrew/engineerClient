@@ -44,21 +44,21 @@ object SlotBinds : Module(
 
     private var pending = NO_SLOT
 
-    // Set from mouse press to release, so only the click under the cursor can swap.
+    // press->release only; only click under cursor swaps.
     private var pressed = false
 
-    // Each slot keeps the hotbar slot it is bound to, so a hotbar slot can take any number of binds.
+    // slot -> bound hotbar slot; a hotbar slot can take many binds.
     private fun binds(): MutableMap<Int, Int> {
         val map = profileData.getOrPut(currentProfile.label) { mutableMapOf() }
         if (map !== migrated) { migrate(map); migrated = map }
         return map
     }
 
-    // A loaded config brings new maps, so this runs once for each.
+    // Each loaded config brings a new map -> migrate once per map.
     private var migrated: Map<Int, Int>? = null
 
     private fun migrate(map: MutableMap<Int, Int>) {
-        // Old configs stored binds in creation order; flip those that start on the hotbar.
+        // Old configs: creation order; flip binds starting on hotbar.
         val flip = map.entries.filter { isHotbar(it.key) && !isHotbar(it.value) && it.value !in map }
         if (flip.isEmpty()) return
         for ((hotbar, slot) in flip) {
@@ -85,12 +85,12 @@ object SlotBinds : Module(
 
     private fun isBound(slot: Int) = target(slot) != NO_SLOT || sources(slot).isNotEmpty()
 
-    // The slot each hotbar slot last took its item from, so a click on the hotbar slot sends the item back there.
+    // Hotbar slot -> slot it last took item from; hotbar click sends item back.
     private val takenFrom = IntArray(9) { NO_SLOT }
 
     private fun isHotbar(slot: Int) = slot in 36..44
 
-    // Binds use the player inventory screen's slot numbers and only work there, not in chests, backpacks or menus.
+    // Player inventory screen slot indices; binds work only there (not chests/backpacks/menus).
     private fun menuSlot(screen: InventoryScreen, index: Int): Slot? = screen.menu.slots.getOrNull(index)
 
     private fun indexOf(slot: Slot?): Int = slot?.index?.takeIf { it in 5..44 } ?: NO_SLOT
@@ -110,7 +110,7 @@ object SlotBinds : Module(
             if (clicked == NO_SLOT) return@on
             if (!isBound(clicked)) return@on
             if (shift) {
-                // Shift + double click sweeps every matching slot on release; those moves are not a bind press.
+                // Shift+double-click sweeps matching slots on release; not a bind press.
                 if (!pressed || slot !== screen.hoveredSlot) return@on
                 pressed = false
                 if (swap(screen, clicked)) cancel()

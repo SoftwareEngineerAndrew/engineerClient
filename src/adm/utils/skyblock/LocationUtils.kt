@@ -33,11 +33,11 @@ object LocationUtils {
 
     private val lobbyRegex = Regex("\\d\\d/\\d\\d/\\d\\d (\\w{0,6}) *")
 
-    // A location sent while switching servers (no player yet) belongs to the world that is about to load.
+    // Location sent mid server switch (no player yet) belongs to the world about to load.
     private var pendingArea: Island? = null
     private var pendingSkyblock = false
     private var pendingKnown = false
-    // The Mod API has told where this world is: the tab list needn't be read for it.
+    // Mod API gave this world's location: skip tab list parse.
     @Volatile private var apiKnown = false
 
     init {
@@ -68,7 +68,7 @@ object LocationUtils {
         }
 
         onReceive<ClientboundSetPlayerTeamPacket> (EventPriority.LOW) {
-            // The Mod API usually knows it before the sidebar comes. Keep the longest id: the line can arrive cut short.
+            // Not area-gated: Mod API usually knows it before sidebar. Keep longest id: line can arrive truncated first.
             val text = parameters.getOrNull()?.let { it.playerPrefix.string.plus(it.playerSuffix.string).noControlCodes } ?: return@onReceive
 
             val id = lobbyRegex.find(text)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() } ?: return@onReceive

@@ -7,8 +7,9 @@ import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.status.ChunkStatus
 
-// Research probes the replay doesn't need, kept apart so they can go with this file and one line in RunRecorder.
-// Varying puzzle rooms are dumped once, as soon as ADM names them and their chunks are loaded.
+// Research probes for All Data (undonecoffee.com/alldata), not needed by replay; removable = this file + 1 call in RunRecorder.
+// Variable-layout puzzle rooms (Boulder, Water Board) dumped once when ADM names room + chunks loaded (usually before touched).
+// {k:"probe",t,what:"room",name,at:[x0,y0,z0],size:[w,h,d],pal:[state],rle:[palIdx,run,...]} order y,z,x from NW bottom corner, world coords (not room-rotated); ~1-2KB/room compressed.
 class Probes(private val emit: (() -> String) -> Unit) {
 
     private val done = HashSet<String>()
@@ -29,6 +30,7 @@ class Probes(private val emit: (() -> String) -> Unit) {
         }
     }
 
+    // Copies chunk sections now; read later on writer thread.
     private fun copy(level: ClientLevel, x0: Int, z0: Int): (Int, Int, Int) -> BlockState {
         val cx0 = x0 shr 4; val cz0 = z0 shr 4; val sy0 = Y0 shr 4
         val sections = Array(((x0 + SIDE - 1) shr 4) - cx0 + 1) { cx ->
@@ -64,7 +66,7 @@ class Probes(private val emit: (() -> String) -> Unit) {
     private companion object {
         val ROOMS = setOf("Boulder", "Water Board")
         const val SIDE = 31
-        // Water Board's board goes below the floor; Boulder sits in y 63-69.
+        // y50-99: Water Board's board goes below floor; Boulder y63-69.
         const val Y0 = 50
         const val H = 50
     }

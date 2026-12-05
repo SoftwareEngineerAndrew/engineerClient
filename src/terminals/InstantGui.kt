@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Entity
 
-// A blank screen on click frees the mouse before Hypixel's window arrives.
+// Open GUI Instantly: blank screen on terminal click -> mouse free before Hypixel's window arrives
 object InstantGui {
     enum class Size(private val label: String, val type: TerminalTypes) {
         PANES("Correct Panes", TerminalTypes.PANES), RUBIX("Rubix", TerminalTypes.RUBIX), NUMBERS("Numbers", TerminalTypes.NUMBERS),
@@ -45,7 +45,7 @@ object InstantGui {
         mc.gui.setScreen(WaitScreen())
     }
 
-    /** Hypixel opens no window for another section's terminal or a done one. */
+    // Hypixel opens no window for another section's or a done terminal
     private fun opens(i: Int) = !P3Terminals.isDone(i) && P3Terminals.all[i].section == P3Terminals.liveSection()
 
     private fun close() {

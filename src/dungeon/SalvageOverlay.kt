@@ -44,7 +44,7 @@ object SalvageOverlay : Module(
     private class Decision(val data: CustomData?, val name: Component, val boost: Int, val junk: Boolean)
     private val decisions = IdentityHashMap<ItemStack, Decision>()
 
-    // Boost is MIN_VALUE when the stack isn't highlighted; kept until the stack's data or name component changes.
+    // boost MIN_VALUE = not highlighted; cached until stack's CUSTOM_DATA or name component instance changes
     private fun decisionOf(stack: ItemStack): Decision {
         val data = stack.get(DataComponents.CUSTOM_DATA)
         val name = stack.hoverName

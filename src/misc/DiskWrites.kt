@@ -5,7 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
-// Whatever is queued is written before the game exits.
+// Serial off-thread small file writes, in order; queue drained before game exit. writeNow waits; flush = wait for all queued.
 object DiskWrites {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-disk-writes").apply { isDaemon = true } }
 

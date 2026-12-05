@@ -1,14 +1,15 @@
 package com.engineerclient.adr
 
-// Worked out from Hypixel chat as it happens. When it can't be sure (after a restart, a Party Finder
-// join, chat that doesn't add up) [doubt] says why and a /p list settles it.
+// Party from Hypixel chat live; pure Kotlin (PartyTracker feeds it), replayable over saved chat for tests.
+// Unknowable cases -> doubt set (why /p list wanted; null = sure), not guessed: game start (old party not re-announced),
+// Party Finder join (only "X joined the dungeon group!", no roster), chat from unknown/unseen members. /p list via line() settles.
 class PartyState(private val self: () -> String) {
     enum class Role { LEADER, MOD, MEMBER }
     class Member(val name: String, var role: Role, var online: Boolean = true)
 
     var known = false
         private set
-    // Lowercase name -> member, you included. Empty and known means not in a party.
+    // lowercase name -> member, self included. Empty + known = not in party.
     val members = LinkedHashMap<String, Member>()
     var doubt: String? = "not known yet"
         private set
@@ -61,10 +62,10 @@ class PartyState(private val self: () -> String) {
         members.clear(); known = false; doubt = why; list = null; changed()
     }
 
-    // Returns true for /p list lines so the caller can hide them.
+    // true = /p list line (caller may hide). colored = same text w/ colour codes, for online dots.
     fun line(text: String, colored: String? = null, now: Long = System.currentTimeMillis()): Boolean {
         val t = text.trim()
-        // A /p list that stopped short (Hypixel sends it whole, so this is only ever a guard).
+        // Guard only: Hypixel sends /p list whole.
         list?.let { if (now - it.at > 3000) finishList() }
         if (readList(t, colored, now)) return true
 
@@ -72,7 +73,7 @@ class PartyState(private val self: () -> String) {
             members.clear()
             add(m.groupValues[1], Role.LEADER)
             ensureIn(); sure(); changed()
-            // The others (if any) come next: "You'll be partying with: ...".
+            // Others follow: "You'll be partying with: ...".
             return false
         }
         PARTYING_WITH.matchEntire(t)?.let { m ->
@@ -83,7 +84,7 @@ class PartyState(private val self: () -> String) {
         JOINED_OTHER.matchEntire(t)?.let { m ->
             val n = m.groupValues[1]
             if (!inParty) {
-                // A join into an unknown party means you invited them, unless nothing was known at all.
+                // Join into unknown party -> you invited -> you lead; unless nothing known at all.
                 if (known) { add(self(), Role.LEADER) } else { ensureIn(); unsure("$n joined a party that wasn't known") }
             }
             add(n)
@@ -98,7 +99,7 @@ class PartyState(private val self: () -> String) {
             if (!inParty) unsure("a transfer in a party that wasn't known")
             ensureIn()
             setLeader(m.groupValues[1])
-            add(m.groupValues[2], Role.MOD) // the old leader stays on as a moderator
+            add(m.groupValues[2], Role.MOD) // old leader -> MOD
             return false
         }
         TRANSFER_LEFT.matchEntire(t)?.let { m ->
@@ -123,6 +124,7 @@ class PartyState(private val self: () -> String) {
         INVITED.matchEntire(t)?.let { m ->
             val by = m.groupValues[1]
             if (by.equals(self(), true)) {
+                // Invite from no party creates one led by you.
                 if (!inParty && known) { add(self(), Role.LEADER); return false }
                 if (!inParty) { ensureIn(); unsure("an invite from a party that wasn't known") }
             } else if (!members.containsKey(by.lowercase())) {
@@ -145,7 +147,7 @@ class PartyState(private val self: () -> String) {
         PF_JOINED.matchEntire(t)?.let { m ->
             val n = m.groupValues[1]
             if (n.equals(self(), true)) {
-                // You joined someone's Party Finder group: in their party, but nothing says who's there.
+                // Joined a Party Finder group: in their party, roster unknown.
                 members.clear(); ensureIn(); known = true; doubt = "joined a Party Finder group"; changed()
             } else {
                 if (!inParty) { if (known) add(self(), Role.LEADER) else { ensureIn(); unsure("$n joined a party that wasn't known") } }
@@ -165,6 +167,7 @@ class PartyState(private val self: () -> String) {
         return false
     }
 
+    // Party-only event: party exists, roster unknown if not known.
     private fun ensureKnownIn(what: String) {
         if (!inParty) { ensureIn(); unsure("$what in a party that wasn't known") }
     }
@@ -202,6 +205,7 @@ class PartyState(private val self: () -> String) {
         sure(); changed()
     }
 
+    // Tab-list dungeon teammates = exact party; mismatch accepted, leader kept.
     fun teammates(names: List<String>) {
         if (names.isEmpty()) return
         val want = names.associateBy { it.lowercase() }
@@ -247,7 +251,7 @@ class PartyState(private val self: () -> String) {
         private val ENTRY = Regex("""(?:\[[^\]]{1,20}] )?(\w{1,16}) ●""")
         private val SEPARATOR = Regex("""^-{10,}$""")
 
-        // Online is a green dot, offline red: the last colour code before each one.
+        // Online = green dot, offline = red: last colour code before each ●.
         fun dots(colored: String): List<Boolean> {
             val out = ArrayList<Boolean>()
             var color = 'f'

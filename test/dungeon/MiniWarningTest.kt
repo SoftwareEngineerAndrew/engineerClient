@@ -21,7 +21,7 @@ class MiniWarningTest {
         assertNull(damageNumber("§aDAMAGE 12s"))
     }
 
-    // Recorded F7 beams: the hit, its fire number and the health it left.
+    // Recorded F7 beams: hit, fire number, health left.
     @Test fun fireFinishesIt() {
         val burn = Burn().apply { beam(100, 4_996_286.0, 0, false); fire(100, 632_885.0) }
         assertTrue(burn.left(102) >= 469_000)

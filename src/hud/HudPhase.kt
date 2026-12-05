@@ -27,7 +27,7 @@ object HudPhaseRules {
         split == SplitTracker.GOLDOR -> HudPhase.Goldor.bit
         split == SplitTracker.NECRON -> HudPhase.Necron.bit
         split == SplitTracker.DRAGONS -> HudPhase.Dragons.bit
-        // The section count restarts at 1 after a rejoin, so it is only exact once Goldor's line was seen here.
+        // section count restarts at 1 after rejoin -> exact only if Goldor's line seen here
         section != null && section in 1..4 -> if (sim || split == SplitTracker.TERMS) SECTIONS[section - 1] else P3
         split == SplitTracker.TERMS -> P3
         split == SplitTracker.MAXOR -> HudPhase.Maxor.bit
@@ -38,7 +38,7 @@ object HudPhaseRules {
         else -> HudPhase.Clear.bit
     }
 
-    // Shown only when the rule covers every phase the run may be in, so a rejoin never shows an S2-only HUD in S3.
+    // show only if rule covers every possible phase -> rejoin never shows S2-only HUD in S3
     fun shows(rule: Int, possible: Int): Boolean = possible != 0 && rule and possible == possible
 
     inline fun visible(rule: Int, possible: () -> Int): Boolean = rule == ALWAYS || shows(rule, possible())
@@ -47,7 +47,7 @@ object HudPhaseRules {
     const val SHOWN = 1
     const val HIDDEN = 2
 
-    // A HUD on Always takes its old path and never reads the phase.
+    // for HUD cache: Always HUDs take old path, never read phase
     fun gate(rule: Int, possible: Int): Int = when {
         rule == ALWAYS -> ALWAYS_PATH
         shows(rule, possible) -> SHOWN

@@ -6,7 +6,7 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-// Frames are kept per n from 0; a missed tick repeats the one before.
+// No MC deps (tests build runs). Frames per n from 0; missed tick repeats previous.
 class GhostRecording(val clazz: String, val skill: String) {
     val frames = ArrayList<GhostRun.Frame>()
     val events = ArrayList<GhostRun.Ev>()
@@ -27,7 +27,7 @@ class GhostRecording(val clazz: String, val skill: String) {
         if (time < 0 || frames.isEmpty() || time >= frames.size) return null
         val end = frames.size - 1
         val evs = events.filter { it.n in 0..end }.map { e ->
-            // A leap's tick is where you landed: the teleport may show a tick or two after the click.
+            // leap tick = landing; teleport may show 1-2t after click
             if (e.type != "leap") e else {
                 val m = (e.n..minOf(e.n + 2, end)).filter { it > 0 }.maxByOrNull { frames[it].p.dist(frames[it - 1].p) }
                 if (m != null && frames[m].p.dist(frames[m - 1].p) > LEAP_JUMP) e.copy(n = m) else e
@@ -41,7 +41,7 @@ class GhostRecording(val clazz: String, val skill: String) {
     }
 }
 
-/** Your best run per skill preset and class: `config/engineerclient/p3sim-best/<skill>/<CLASS>.json.gz`. */
+// Best run per skill+class: `config/engineerclient/p3sim-best/<skill>/<CLASS>.json.gz` (GhostRun.toJson, gzip).
 object GhostStore {
     private val cache = HashMap<String, GhostRun?>()
     var root: File? = null
@@ -50,12 +50,11 @@ object GhostStore {
     private fun file(skill: String, clazz: String) = File(File(dir, skill.replace(Regex("[^A-Za-z0-9 _-]"), "_")), "$clazz.json.gz")
 
     @Synchronized fun best(skill: String, clazz: String): GhostRun? = cache.getOrPut("$skill/$clazz") {
-        // The file stream gets its own use: GZIPInputStream's constructor throws on a broken file, and
-        // a stream left open keeps Windows from replacing that file in offer().
+        // raw stream own use(): GZIPInputStream ctor throws on broken file; leaked stream blocks Windows replace in offer()
         runCatching { file(skill, clazz).takeIf { it.exists() }?.let { f -> f.inputStream().use { raw -> GZIPInputStream(raw).use { GhostRun.fromJson(it.readBytes().decodeToString()) } } } }.getOrNull()
     }
 
-    // A tie goes to the newer.
+    // faster core wins; tie -> newer
     fun better(new: GhostRun, old: GhostRun?) = old == null || new.time <= old.time
 
     @Synchronized fun offer(run: GhostRun): Pair<Boolean, GhostRun?> {
@@ -73,7 +72,8 @@ object GhostStore {
     @Synchronized fun forget(skill: String, clazz: String) { file(skill, clazz).delete(); cache.remove("$skill/$clazz") }
 }
 
-// Kept once the core is open and you've been in it a while (or 20 s after).
+// Records own P3 runs (Goldor first line, S1 starts only) for GhostStore: per-tick pos/actions + party events you'd wait on (early enterers on spots, leaps onto you).
+// Kept once core open and in it KEEP_IN_CORE t (or KEEP_MAX t after); ended before core -> dropped; menu teleport/creative etc -> can't be a best.
 object GhostCapture {
     private var rec: GhostRecording? = null
     private var phase: GoldorPhase? = null
@@ -83,7 +83,7 @@ object GhostCapture {
     fun start(p: GoldorPhase) {
         rec = null
         phase = null
-        // A section practice has the others' jobs done for you: never a best.
+        // section practice does others' jobs for you: never a best
         if (p.from != 1 || p.practice) return
         val c = P3Sim.myClass ?: return
         rec = GhostRecording(c.name, P3Plan.skillName())

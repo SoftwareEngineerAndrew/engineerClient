@@ -14,10 +14,11 @@ import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-// Bundles are kept away from the block atlas, so they're the same for every pack and player on this game version.
-// One append-only file: key (UTF), count (int), byte length (int), bytes.
+// Pose POV disk cache across restarts: room/arena bundles (MeshBundles, atlas-independent -> same for every pack/player on
+// this game version) + arena visibility. 1 append-only file, entry = key (UTF), count (int), byte len (int), bytes.
+// index read once in bg; entries on demand; writes on 1 bg thread, indexed once written
 object MeshDisk {
-    // Bumped whenever an entry's content changes, so old files are never read.
+    // bump on entry content change -> old files never read
     private const val FORMAT = 4
 
     class Entry(val offset: Long, val count: Int, val length: Int)
@@ -31,7 +32,7 @@ object MeshDisk {
     private var atlasSeen: String? = null
     private var checkedAt = 0L
 
-    // Any atlas change moves these.
+    // atlas positions of a few common textures; any atlas change moves them
     private fun atlasPrint(): String {
         val models = Minecraft.getInstance().modelManager.blockStateModelSet
         val sb = StringBuilder()
@@ -42,9 +43,9 @@ object MeshDisk {
         return sb.toString()
     }
 
-    // True when the atlas changed (a pack reload): what's in memory points at the wrong textures.
+    // opens file first call; true = atlas changed (pack reload) -> in-memory refs wrong textures
     fun check(): Boolean {
-        // Packs only change on a reload: a look a second is plenty.
+        // packs change only on reload: check 1/s
         val now = System.currentTimeMillis()
         if (atlasSeen != null && now - checkedAt < 1000) return false
         checkedAt = now
@@ -81,12 +82,12 @@ object MeshDisk {
                             }
                         }
                     }
-                    // A partial last entry (the game quit mid-write): cut it off, or later writes land behind it.
+                    // partial last entry (quit mid-write): truncate, else later writes land behind it
                     if (at < size) FileChannel.open(path, StandardOpenOption.WRITE).use { it.truncate(at) }
                 }
             }
             reader = runCatching { if (Files.exists(path)) RandomAccessFile(path.toFile(), "r") else null }.getOrNull()
-            // Only this version's file: the others are older formats or game versions.
+            // only this version's file; others = older formats/game versions
             runCatching { Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".bin") && it != path }.forEach { Files.deleteIfExists(it) } } }
             ready = true
         }
@@ -94,7 +95,7 @@ object MeshDisk {
 
     fun has(key: String) = index.containsKey(key)
 
-    // Tried again once when compact() swapped the file under it.
+    // null = absent; else (count, bytes). any thread. retried once if compact() swapped file (old reader closed)
     fun read(key: String): Pair<Int, ByteArray>? {
         repeat(2) {
             val e = index[key] ?: return null
@@ -106,8 +107,8 @@ object MeshDisk {
         return null
     }
 
-    // The file is append-only, so each new room pack or bundle format otherwise left the last one's 120 MB in it.
-    // On the writer thread, so no write lands in between.
+    // drop other versions' bundles ("b/" keys not starting w/ live) once >1/4 of file; append-only -> each new room pack
+    // or bundle format otherwise left prior 120MB. runs on writer thread -> no interleaved write
     fun compact(live: String) {
         writer.execute {
             val path = file ?: return@execute
@@ -136,7 +137,7 @@ object MeshDisk {
                     reader = RandomAccessFile(path.toFile(), "r")
                 }
             }.onFailure {
-                // The old file stays (the move is the last step): read from it again.
+                // old file stays (move is last step): reread from it
                 com.engineerclient.EngineerClient.logger.warn("[pose pov] mesh cache compaction failed", it)
                 runCatching { synchronized(r) { r.close() } }
                 runCatching { Files.deleteIfExists(tmp) }
@@ -145,7 +146,7 @@ object MeshDisk {
         }
     }
 
-    // [bytes] must not change after.
+    // once per key (existing kept); bytes must not change after
     fun write(key: String, count: Int, bytes: ByteArray) {
         val path = file ?: return
         writer.execute {

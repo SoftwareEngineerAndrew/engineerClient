@@ -16,7 +16,7 @@ object WaypointPackFileUtils {
     private val folder = File(AdmMod.configFile, "dungeon-waypoints").apply { mkdirs() }
     private val packType = object : TypeToken<MutableMap<String, MutableList<DungeonWaypoint>>>() {}.type
 
-    // One thread for every pack file touch, so saves land in order and never race a rename or delete.
+    // single thread for all pack file IO: saves ordered, never race rename/delete
     internal val io = Dispatchers.IO.limitedParallelism(1)
 
     init {
@@ -48,7 +48,7 @@ object WaypointPackFileUtils {
             ?: LinkedHashMap()
     } catch (e: Exception) {
         e.printStackTrace()
-        // Move the unreadable file aside so the next save can't overwrite the user's waypoints.
+        // move unreadable file aside so next save can't overwrite user's waypoints
         val f = file(name)
         if (runCatching { Files.move(f.toPath(), File(folder, "$name.json.corrupt").toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess)
             modMessage("§cPack '$name' could not be read, saved it as $name.json.corrupt")

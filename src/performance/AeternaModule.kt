@@ -82,7 +82,7 @@ object AeternaModule : Module(
         if (wasEnabled != wantEnabled) {
             Aeterna.setEnabled(wantEnabled)
         }
-        // Lossless internals always stay on when Aeterna is enabled
+        // lossless caches/GPU batching/GUI caches/latency fixes always on while enabled; only tunables exposed
         Aeterna.nameTagLayouts = true
         Aeterna.vertexReplay = true
         Aeterna.nameTagReplay = true

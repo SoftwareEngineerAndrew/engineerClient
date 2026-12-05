@@ -2,15 +2,16 @@ package com.engineerclient.culling
 
 import com.engineerclient.dungeonpack.pack.DungeonFrame
 
-// Walls stop line of sight and a doorway shows only a narrow cone, so: the camera's room plus straight lines from its
-// tile to the first gap. Given up: far tiles of a big room seen through a door, and walls someone broke.
+// Pure. Relevant tiles of 6x6 grid = camera's room + straight N/E/S/W lines from its tile to first gap (walls block LOS;
+// doorway 3 wide, deep -> narrow cone). Lost: far tiles of big room seen through a door; broken walls.
 object TileRule {
     private const val N = DungeonFrame.TILES
     private val DIRS = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
 
+    // z*6+x, ADM numbering.
     fun bit(tx: Int, tz: Int): Long = 1L shl (tz * N + tx)
 
-    // A tile is its room's 31 blocks plus the gap column either side, so a camera in a doorway is in both rooms.
+    // Tile = room's 31 blocks + gap column each side -> camera in doorway is in both rooms.
     fun tilesAt(block: Int): IntRange {
         val t = Math.floorDiv(block - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
         val next = Math.floorDiv(block - DungeonFrame.ORIGIN + 1, DungeonFrame.PITCH)
@@ -24,7 +25,7 @@ object TileRule {
         return if (first > last) -1 else first * N + last
     }
 
-    // Hypixel rooms are 4 tiles at most; more joined means a singleplayer world (ADM counts it as a dungeon): cull nothing.
+    // Hypixel rooms <= 4 tiles; more joined = singleplayer world (ADM counts it as dungeon) -> cull nothing.
     const val MAX_ROOM = 8
 
     fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
@@ -68,7 +69,7 @@ object TileRule {
     }
 }
 
-// A tile is 32 blocks from -200, so every other chunk spans two tiles: a chunk is culled only when all of it is outside.
+// Tiles 32 blocks from -200 -> every other chunk spans 2 tiles; chunk culled only if wholly outside. Immutable.
 class CullMask(val tiles: Long) {
     private val keep = BooleanArray(SPAN * SPAN)
     val kept: Int
@@ -97,6 +98,7 @@ class CullMask(val tiles: Long) {
         fun chunks(t: Int): IntRange =
             Math.floorDiv(DungeonFrame.tileMin(t) - 1, 16)..Math.floorDiv(DungeonFrame.tileMin(t) + DungeonFrame.TILE_SIZE, 16)
 
+        // MIN=-13, SPAN=13
         val MIN: Int = chunks(0).first
         val SPAN: Int = chunks(DungeonFrame.TILES - 1).last - MIN + 1
     }

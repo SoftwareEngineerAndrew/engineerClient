@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Archer's Ctrl+Q is Explosive Shot; only in the sim world.
-// 26.3 moved the drop key's LocalPlayer.drop into MultiPlayerGameMode.dropItem.
+// P3 Sim only: drop key = class ability (Archer Ctrl+Q = Explosive Shot), never drops item.
+// 26.3 moved drop key's LocalPlayer.drop into MultiPlayerGameMode.dropItem.
 @Mixin(MultiPlayerGameMode.class)
 public class ArcherDropSimMixin {
     @Inject(method = "dropItem", at = @At("HEAD"), cancellable = true)

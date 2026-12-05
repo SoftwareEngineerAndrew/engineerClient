@@ -23,17 +23,17 @@ import net.minecraft.world.level.chunk.PalettedContainerFactory
 import net.minecraft.world.level.chunk.PalettedContainerRO
 import net.minecraft.world.level.levelgen.Heightmap
 
-// Chunk packets decoded to a palette and run-length list per section, so a reader needs no Minecraft to decode them.
-// [capture] copies only what the game goes on to use; decoding runs later on the writer thread over private
-// sections nothing else sees, so their thread checks never fire.
+// Chunk packets decoded per section to palette + RLE so readers need no Minecraft. Line: {"k":"in","p":"minecraft:level_chunk_with_light",...,"f":{x,z,minSy,s:[{i,y,n,fl,pal,rle?,bio,bioRle?}],be:[[x,y,z,type,snbt]],hm:{type:[256 heights]},light:{..}}}; raw frame also in raw sidecar.
+// Threads: capture() on network thread copies only what the game keeps using (light, heightmaps, BE tags; packet byte[] never mutated). Decoding later on writer thread over private LevelChunkSections -> their thread checks never fire.
 object ChunkCapture {
 
+    // Chunk Data setting; off = coords only (pushed by DungeonRecorder).
     @Volatile var enabled = true
 
     @Volatile private var factoryFor: RegistryAccess? = null
     @Volatile private var factoryCached: PalettedContainerFactory? = null
 
-    // The registry access is frozen, so reading it off the game thread is safe.
+    // Per-registry-access palette factory (blocks + server biomes); registry access frozen -> safe off game thread.
     fun factory(): PalettedContainerFactory? {
         val ra = runCatching { DevgineerClient.mc.connection?.registryAccess() }.getOrNull() ?: return null
         if (factoryFor === ra) factoryCached?.let { return it }
@@ -45,8 +45,7 @@ object ChunkCapture {
     private class Dim(val minY: Int, val height: Int, val session: RecorderSession?)
     @Volatile private var dim: Dim? = null
 
-    // Chunk packets for a new dimension reach the network thread before the game switches levels, so trust the
-    // login or respawn packet's bottom and height over the level the client holds.
+    // Login/respawn (net thread): dim minY/height. Chunks for a new dim reach net thread before game switches level -> packet's values beat client level's.
     fun observe(p: Packet<*>) {
         val info: CommonPlayerSpawnInfo = when (p) {
             is ClientboundLoginPacket -> p.commonPlayerSpawnInfo()
@@ -56,6 +55,7 @@ object ChunkCapture {
         runCatching { info.dimensionType().value() }.getOrNull()?.let { dim = Dim(it.minY(), it.height(), Rec.session) }
     }
 
+    // (minY, height): this session's login/respawn packet, else client level.
     fun worldHeight(): Pair<Int, Int>? {
         dim?.takeIf { it.session === Rec.session }?.let { return it.minY to it.height }
         val level = runCatching { DevgineerClient.mc.level }.getOrNull() ?: return null
@@ -64,7 +64,7 @@ object ChunkCapture {
 
     private class BeRow(val x: Int, val y: Int, val z: Int, val type: String, val tag: CompoundTag?)
 
-    // Never throws: anything that can't be taken falls back to the generic packet writer.
+    // Returns writer-thread builder. Never throws: anything untakeable -> generic PacketJson (base64 bytes).
     fun capture(p: ClientboundLevelChunkWithLightPacket): () -> String {
         val x = p.x; val z = p.z
         try { WorldCapture.chunkPacket(x, z) } catch (_: Throwable) {}
@@ -73,11 +73,11 @@ object ChunkCapture {
             val factory = factory() ?: return PacketJson.capture(p)
             val (minY, height) = worldHeight() ?: return PacketJson.capture(p)
             val data = p.chunkData
-            // The game hands these to the chunk (heightmaps copied, tags read), but copying is cheap.
+            // game hands these to the chunk (heightmaps copied, tags read); copying is cheap
             val hm = data.heightmaps.entries.map { it.key to it.value.clone() }
             val bes = ArrayList<BeRow>()
             data.forEachBlockEntityTag(x, z, ClientboundLevelChunkPacketData.BlockEntityTagOutput { pos, type, tag ->
-                // pos is one mutable position reused for every entry: read it now.
+                // pos = one reused mutable pos: read now
                 bes += BeRow(pos.x, pos.y, pos.z, BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type)?.toString() ?: type.toString(), tag?.copy())
             })
             val light = RichJson.copyLight(p.lightData)
@@ -115,7 +115,7 @@ object ChunkCapture {
         return sb.toString()
     }
 
-    // The non-air and fluid counts are read before the section consumes them, since it keeps them private.
+    // All sections bottom-up. Non-air + fluid counts peeked first: section consumes them privately.
     private fun sections(sb: StringBuilder, buf: FriendlyByteBuf, minSy: Int, factory: PalettedContainerFactory) {
         sb.append('[')
         var i = 0
@@ -128,7 +128,7 @@ object ChunkCapture {
             try {
                 sec.read(buf)
             } catch (t: Throwable) {
-                // A section that does not parse leaves the rest of the buffer unreadable; keep it raw.
+                // Unparseable section makes rest unreadable -> keep raw.
                 buf.readerIndex(at)
                 val rest = ByteArray(buf.readableBytes()).also { buf.readBytes(it) }
                 sb.append("{\"i\":").append(i).append(",\"y\":").append(minSy + i).append(",\"@error\":")
@@ -144,6 +144,7 @@ object ChunkCapture {
         sb.append(']')
     }
 
+    // ,"pal","rle","bio","bioRle" of a private section.
     fun section(sb: StringBuilder, sec: LevelChunkSection, factory: PalettedContainerFactory) {
         RichJson.member(sb, "pal") { container(sb, "rle", sec.states.pack(factory.blockStatesStrategy()), 4096) { BlockStateParser.serialize(it) }; true }
         RichJson.member(sb, "bio") { container(sb, "bioRle", sec.biomes.pack(factory.biomeStrategy()), 64, ::biomeId); true }
@@ -151,7 +152,7 @@ object ChunkCapture {
 
     fun biomeId(h: Holder<Biome>): String = h.unwrapKey().map { it.identifier().toString() }.orElse("@unregistered")
 
-    // Index order y, then z, then x fastest; 16 per axis for blocks, 4 for biomes.
+    // Writes palette [names] (after open "key":) + if >1 entry ,"<rleKey>":[count, paletteIdx, ...] over size entries; index order y,z,x (x fastest); 16/axis blocks, 4 biomes.
     fun <T : Any> container(sb: StringBuilder, rleKey: String, packed: PalettedContainerRO.PackedData<T>, size: Int, name: (T) -> String) {
         val pal = packed.paletteEntries()
         sb.append('[')
@@ -162,6 +163,7 @@ object ChunkCapture {
         writeRle(sb, indices(packed, size))
     }
 
+    // All 0 when no storage (single entry).
     fun <T : Any> indices(packed: PalettedContainerRO.PackedData<T>, size: Int): IntArray {
         val bits = packed.bitsPerEntry()
         val longs = packed.storage().map { it.toArray() }.orElse(null)
@@ -170,6 +172,7 @@ object ChunkCapture {
         return IntArray(size) { storage.get(it) }
     }
 
+    // [count, value, ...] runs.
     fun rle(values: IntArray): IntArray {
         if (values.isEmpty()) return IntArray(0)
         val out = ArrayList<Int>()
@@ -188,7 +191,7 @@ object ChunkCapture {
         sb.append(']')
     }
 
-    // Index x + 16z, each the absolute y above the top block; one that doesn't fit the world height stays raw longs.
+    // {"<type>":[256]} index x+16z, value = absolute y of first free block above top (stored + minY). Array not fitting world height -> raw longs.
     private fun heightmaps(sb: StringBuilder, hm: List<Pair<Heightmap.Types, LongArray>>, minY: Int, height: Int) {
         sb.append('{')
         hm.forEachIndexed { i, (type, longs) ->
@@ -209,6 +212,7 @@ object ChunkCapture {
         return IntArray(256) { storage.get(it) + minY }
     }
 
+    // Biome-only update: {"chunks":[{x,z,minSy,s:[{i,y,bio,bioRle?}]}]}.
     fun biomes(p: ClientboundChunksBiomesPacket): () -> String {
         if (!enabled) return PacketJson.capture(p)
         return try {
@@ -247,6 +251,6 @@ object ChunkCapture {
         }
     }
 
-    // Block states are immutable, so any thread.
+    // For keyframes; BlockState immutable -> any thread.
     fun stateName(s: BlockState): String = BlockStateParser.serialize(s)
 }

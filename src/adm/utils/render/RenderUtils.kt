@@ -93,7 +93,7 @@ fun RenderExtractEvent.drawLine(points: Collection<Vec3>, rgba1: Int, rgba2: Int
     poseStack.popPose()
 }
 
-// Separate segments: coords holds x1 y1 z1 x2 y2 z2 for each, count is how many doubles are used.
+// coords: x1 y1 z1 x2 y2 z2 per segment; count = doubles used.
 fun RenderExtractEvent.drawSegments(coords: DoubleArray, count: Int, rgba: Int, depth: Boolean, thickness: Float = 3f) {
     if (count < 6) return
     val poseStack = cameraRelativePose()
@@ -115,6 +115,7 @@ fun RenderExtractEvent.drawWireFrameBox(aabb: AABB, rgba: Int, thickness: Float 
     wireFrameBox(aabb, rgba, rgba.isFullyOpaque(), thickness, depth)
 }
 
+// drawFilledBox/drawWireFrameBox/drawStyledBox enqueue here; EventDispatcher flushes after all RenderExtractEvent handlers.
 private val frameBoxes = BoxBatch()
 
 @Suppress("UnusedReceiverParameter")
@@ -157,7 +158,7 @@ fun RenderExtractEvent.drawStyledBox(
     }
 }
 
-// Batched so each render type submits once per frame, not once per box.
+// One submit per render type per frame, not per box.
 class BoxBatch {
     internal var size = 0
         private set
@@ -214,7 +215,7 @@ class BoxBatch {
     }
 }
 
-// Same vertex order as drawing each box alone; the batch can be refilled right after.
+// Same vertex order as per-box drawing; batch reusable right after.
 fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     val n = batch.size
     if (n == 0) return
@@ -266,7 +267,7 @@ private var visualOrderLanguage: Language? = null
 
 private fun visualOrder(text: String): FormattedCharSequence {
     val language = Language.getInstance()
-    // Changing texts (timers, distances) would otherwise grow it without bound.
+    // Cap: changing texts (timers, distances) would grow cache unbounded.
     if (language !== visualOrderLanguage || visualOrders.size >= 512) {
         visualOrders.clear()
         visualOrderLanguage = language
@@ -279,7 +280,7 @@ fun RenderExtractEvent.drawText(text: String, pos: Vec3, scale: Float, depth: Bo
 
 internal fun textPose(pose: Matrix4f, offset: Vec3, rotation: Quaternionfc, scale: Float): Matrix4f {
     val s = scale * 0.025f
-    // z unscaled: the font puts glyphs 0.03 in front of their shadow, which scaled down is under depth precision and they z-fight.
+    // z unscaled: font puts glyphs 0.03 before shadow; scaled down that's below depth precision -> z-fight.
     return pose.translate(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat()).rotate(rotation).scale(s, -s, 1f)
 }
 

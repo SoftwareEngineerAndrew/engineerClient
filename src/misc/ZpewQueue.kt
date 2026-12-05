@@ -1,10 +1,10 @@
 package com.engineerclient.misc
 
-// The server casts each click from where the one before put you, so the camera is the end of that chain. A teleport answers
-// the first click that lands there (earlier ones were dropped); when none does, the law missed and the oldest is taken.
-// A dropped click looks like any other, so one waiting well past [answerMs] stops counting but can still match for a while.
+// Pending teleport clicks + camera target; no MC deps. Server casts each click from where previous put you -> camera = chain end. Click w/ no earlier waiting mover cast from send-time pos
+// (you move between clicks; refused/dropped click leaves you), or last real landing/sync for clicks sent before it arrived. Teleport answers first click landing there (earlier dropped);
+// none -> law missed, oldest taken; chain recomputed from real landing. Dropped clicks indistinguishable -> waiting well past answerMs stops counting, still matchable KEEP server t / HARD client t.
 class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleArray?) {
-    /** [from]: where the server has you for this click when no earlier waiting click moves you. */
+    // from = server pos for this click when no earlier waiting click moves you
     private class Waiting<C>(val click: C, val tick: Long, val wall: Long, var counts: Boolean, var from: DoubleArray, val ms: Long = System.currentTimeMillis()) {
         var blockedAt = -1L
     }
@@ -19,7 +19,7 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
 
     var onDrop: ((C) -> Unit)? = null
 
-    // A position packet that answers no click: the server casts the waiting ones from there.
+    // position packet answering no click: server casts waiting clicks from there -> recompute chain
     fun synced(to: DoubleArray) {
         if (waiting.isEmpty()) return
         for (w in waiting) w.from = to
@@ -28,8 +28,7 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
 
     fun matches(to: DoubleArray): Boolean = answers(to) >= 0
 
-    // A click still counting goes before one that stopped: two clicks from about the same spot land together, and the
-    // stopped one was most likely dropped.
+    // first waiting click landing at to (from own start or chain), else -1. Counting beats stopped: two clicks from ~same spot land together; stopped one likely dropped
     private fun answers(to: DoubleArray): Int {
         var pos: DoubleArray? = null
         var late = -1
@@ -74,13 +73,13 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
         if (i < 0) i = waiting.indexOfFirst { it.counts }
         lastAnswered = waiting.getOrNull(i)?.click
         repeat(i + 1) { waiting.removeFirst() }
-        // The clicks still waiting went out before this landing reached us, so the server casts them from it.
+        // waiting clicks went out before this landing arrived -> server casts them from it
         for (w in waiting) w.from = to
         rechain()
         return true
     }
 
-    // The line also comes just before a blink cut short by a wall that still moves you, so it's only marked here.
+    // "There are blocks in the way!" also precedes a wall-cut blink that still moves you (alldata #items.blink-refusal: move tick or just before) -> only marked; settleBlocked refuses if no move follows within a tick
     fun blocked(tick: Long) {
         if (lastTeleportTick == tick) return // the cut-short blink this line came with was already applied
         waiting.firstOrNull { it.counts && it.blockedAt < 0 }?.blockedAt = tick
@@ -109,7 +108,7 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
         for (w in waiting) {
             if (!w.counts) continue
             val elapsed = now - w.ms
-            // Wall-clock time alone isn't enough: during TPS stalls the server must also have ticked twice, or the hard cap hit.
+            // drop counting click only if wall RTT exceeded AND server ticked >=2 since click (TPS stall guard), or hard cap
             if ((elapsed >= limitMs && tick - w.tick >= 2L) || elapsed >= effectiveHard) {
                 w.counts = false
                 changed = true
@@ -135,7 +134,7 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
         camera = pos
     }
 
-    /** An etherwarp's y + 0.05 can differ from the server's in the last bit. */
+    // etherwarp y+0.05 can differ from server's in last bit
     private fun same(a: DoubleArray?, b: DoubleArray) = a != null && (0..2).all { kotlin.math.abs(a[it] - b[it]) < 1e-6 }
 
     companion object {

@@ -10,7 +10,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonPrimitive
 import java.io.File
 
-// A launch that stops before this leaves it for the next one.
+// Once after fresh install: enables what was on in Odin/Devonian/Blade Addons + takes Odin keybinds, from ModTakeover's copies. Launch stopping before this -> next launch.
 object ModImport {
     private val gson = Gson()
 

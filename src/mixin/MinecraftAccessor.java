@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(Minecraft.class)
 public interface MinecraftAccessor {
 
-    // A click SS Practice handles itself still waits the game's 4 ticks before holding repeats it.
+    // SS Practice: self-handled click still waits vanilla 4t before hold-repeat
     @Accessor("rightClickDelay")
     void ec$setRightClickDelay(int ticks);
 }

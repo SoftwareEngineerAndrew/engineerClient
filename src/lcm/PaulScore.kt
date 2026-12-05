@@ -2,7 +2,7 @@ package com.engineerclient.lcm
 
 import com.engineerclient.dungeon.ClearInfo
 
-// ADM 0.3.6+ goes by the mayor alone; PaulScoreMixin overrides it at DungeonListener.getPaul, which every Paul check uses.
+// Clear Info "Paul Score" (+10 bonus). ADM 0.3.6+ uses mayor only, no override; Auto keeps that, On/Off force via PaulScoreMixin at DungeonListener.getPaul (all Paul checks: score, needed secrets, Map Info).
 object PaulScore {
 
     enum class Mode(private val label: String) {
@@ -10,6 +10,7 @@ object PaulScore {
         override fun toString() = label
     }
 
+    // for recorder
     @JvmStatic
     fun label(): String = ClearInfo.paulScore.toString()
 
@@ -19,7 +20,7 @@ object PaulScore {
         }.getOrNull()
     }
 
-    // Read from ADM's field so the override is left out.
+    // reflect ADM field `paul` to bypass the override; null if unreadable
     @JvmStatic
     fun real(): Boolean? = runCatching { paulField?.getBoolean(null) }.getOrNull()
 

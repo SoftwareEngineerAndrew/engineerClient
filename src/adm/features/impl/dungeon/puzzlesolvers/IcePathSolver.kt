@@ -78,7 +78,7 @@ object IcePathSolver {
         return dx * dx + dz * dz >= 1e-4
     }
 
-    // A sliding fish is judged from where it stops; a push already sent from where that one leaves it.
+    // sliding fish judged from its stop pos; already-sent push from where that leaves it
     private fun restCell(room: DungeonRoom, fish: Silverfish): BlockPos {
         pending?.takeIf { System.currentTimeMillis() < pendingUntil }?.let { return it }
         val now = cellOf(room, fish.x, fish.z)
@@ -91,7 +91,7 @@ object IcePathSolver {
         return slide(room, now, d).first
     }
 
-    // The push goes along the hitter's look snapped to an axis, in the room's frame.
+    // push dir = hitter look snapped to axis, room frame
     private fun lookDir(room: DungeonRoom): Direction? {
         val player = mc.player ?: return null
         val real = player.direction
@@ -149,7 +149,7 @@ object IcePathSolver {
         return judge(room, from, tick * 50L)
     }
 
-    // The route only changes when the fish (or a sent push) moves it, so it is rebuilt then and only drawn per frame.
+    // route rebuilt only when fish (or sent push) moves; drawn per frame
     fun onTick() {
         val room = room() ?: return clearRoute()
         val fish = routeFish?.takeIf { it.isAlive && !it.isRemoved } ?: fish(room)?.also { routeFish = it } ?: return clearRoute()

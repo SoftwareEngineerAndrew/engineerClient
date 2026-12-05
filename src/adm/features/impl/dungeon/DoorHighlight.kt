@@ -151,7 +151,7 @@ object DoorHighlight : Module(
 
     private var lastWitherKey = 0L
 
-    // both pickup lines can arrive for the same key
+    // Both pickup lines can arrive for one key.
     private fun witherKey() {
         val now = System.currentTimeMillis()
         if (now - lastWitherKey > 1000) witherKeys++
@@ -248,6 +248,7 @@ object DoorHighlight : Module(
 
     private fun roomAt(tile: Int): DungeonRoom? = DungeonScan.tiles.getOrNull(tile)?.room
 
+    // Recomputed only on door/room/checkmark change.
     private fun findExits() {
         val here = DungeonUtils.currentRoom
         val graph = DoorGraph.links()
@@ -285,6 +286,7 @@ object DoorHighlight : Module(
         }
     }
 
+    // True while room or any room reachable only past it isn't green.
     private fun leadsSomewhere(room: DungeonRoom): Boolean {
         if (room.type == RoomType.ENTRANCE) return false
         if (room.checkmark != MapCheckmark.GREEN) return true

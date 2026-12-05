@@ -22,7 +22,9 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.ItemLore
 
-// Hypixel re-sends the window after a click. Equip sounds as recorded: lever click 0.5, the chat line, then horse saddle 1.0.
+// Hypixel Loadouts window "(1/3) Loadouts" (/loadouts; Hypixel re-sends window after click). Items/slots/lore = recorded window
+// assets/engineerclient/p3sim/loadouts.json; helmet/chest/legs/boots/pet slots live. 4 presets (Cat terms, Phoenix terms, Terror, Mask terms) + custom.
+// Equip: armour/helmet/pet, speed via Fight.applySpeed; recorded chat + sounds: lever click 0.5, "You equipped X!", horse saddle 1.0.
 object Loadouts {
     private class Entry(val slot: Int, val item: String, val name: String, val lore: List<String>, val tex: String?,
                         val dye: Int?, val glint: Boolean, val style: String?, val id: String?)
@@ -54,7 +56,7 @@ object Loadouts {
 
     private fun Entry.withHelmet(line: String) = Entry(slot, item, name, lore.map { if (it.startsWith("§r§7Helmet: ")) line else it }, tex, dye, glint, style, id)
 
-    // Worn with the set it is Hydra Strike 4/4.
+    // Terror Helmet as recorded; with full set = Hydra Strike 4/4
     private fun terrorHelmet(): ItemStack {
         val e = entries[54] ?: return ItemStack.EMPTY
         return Entry(e.slot, e.item, e.name, e.lore.map { it.replace("(3/4)", "(4/4)").replace("after 7s", "after 10s") }, e.tex, e.dye, e.glint, e.style, e.id).stack()
@@ -63,19 +65,20 @@ object Loadouts {
     private enum class Helm { RACING, MASK, TERROR, WISE }
     private class Def(val slot: Int, val name: String, val set: SimItems.ArmorSet, val helm: Helm, val phoenix: Boolean, val mask: String? = null)
 
-    // Gear, pet and speed as the recorded loadouts' lore and walking speeds (Cat 0.65, Phoenix 0.55 with the Racing Helmet; Terror and Mask 0.55 with Black Cat).
+    // per recorded lore + walk speeds: Cat 0.65, Phoenix 0.55 (Racing Helmet); Terror, Mask 0.55 (Black Cat). mask = id w/o STARRED_, null = current
     private val defs = listOf(
         Def(24, "Cat terms", SimItems.ArmorSet.WISE, Helm.RACING, false),
         Def(23, "Phoenix terms", SimItems.ArmorSet.WISE, Helm.RACING, true),
-        // Terror with Bonzo's Mask on, not the recorded Terror Helmet (Hydra Strike 3/4).
+        // Bonzo's Mask on, not recorded Terror Helmet (Hydra Strike 3/4); lore helmet line swapped
         Def(34, "Terror", SimItems.ArmorSet.TERROR, Helm.MASK, false, "BONZO_MASK"),
-        // The recorded one wears the Necrotic Spirit Mask.
+        // recorded one wears Necrotic Spirit Mask
         Def(41, "Mask terms", SimItems.ArmorSet.MAXOR, Helm.MASK, false, "SPIRIT_MASK"),
     )
 
     private fun maskId(s: ItemStack) = SimItems.idOf(s)?.removePrefix("STARRED_")
     private fun wantedMask() = if (P3Sim.wornMask == 0) "SPIRIT_MASK" else "BONZO_MASK"
 
+    // by SkyBlock id (null = none/unknown); saved in p3sim-hotbar.json + p3sim-loadouts.json
     data class Worn(val head: String? = null, val chest: String? = null, val legs: String? = null, val feet: String? = null, val phoenix: Boolean = false)
 
     fun capture(p: ServerPlayer) = Worn(
@@ -108,6 +111,7 @@ object Loadouts {
         Fight.applySpeed(p)
     }
 
+    // hotbar reset gear: left/saved (HotbarLayout.worn), else Maxor + mask; pet unchanged
     fun applySaved(p: ServerPlayer, p3: Boolean) {
         val w = HotbarLayout.worn(p3)
         if (w != null && w.head?.endsWith("_MASK") == true) P3Sim.setWornMask(if (w.head.endsWith("SPIRIT_MASK")) 0 else 1)
@@ -116,6 +120,7 @@ object Loadouts {
         if (w != null) applyWorn(p, w)
     }
 
+    // per player: host's from this PC, joiner's from their game (PlayerFiles)
     private class Custom(val name: String = "", val worn: Worn = Worn())
 
     private val gson = com.google.gson.GsonBuilder().setPrettyPrinting().create()
@@ -198,6 +203,7 @@ object Loadouts {
             (d.mask == null || maskId(head) == d.mask)
     }
 
+    // mask = wantedMask (swap masks); old helmet -> spare slot or first free; copy already in inv swapped in
     private fun wearHelmet(p: ServerPlayer, h: Helm) {
         val inv = p.inventory
         val old = p.getItemBySlot(EquipmentSlot.HEAD).copy()
@@ -237,7 +243,7 @@ object Loadouts {
 
     fun wearTerror(p: ServerPlayer) { defs.firstOrNull { it.name == "Terror" }?.let { wear(p, it) } }
 
-    // As on Hypixel: a tick after the click the lever clicks, the chat line prints and the saddle creaks.
+    // as Hypixel: 1t after click: lever click, green chat line, saddle creak
     private fun equip(p: ServerPlayer, d: Def) {
         if (matches(p, d)) { Sim.chatStyled("§c${d.name} is already equipped!"); return }
         Fight.later(1, "loadout ${d.name}") {
@@ -250,11 +256,12 @@ object Loadouts {
         }
     }
 
+    // 9x6 recorded; live gear: 11 helmet, 20/29/38 armour, 21 pet. inventory below inert. LMB equips; custom: RMB/shift deletes
     class LoadoutsMenu(id: Int, inv: Inventory, private val sp: ServerPlayer) :
         ChestMenu(MenuType.GENERIC_9x6, id, inv, SimpleContainer(54), 6) {
         init { draw() }
 
-        // Hypixel sends one container_set_slot per slot, not one container_set_content.
+        // Hypixel sends 1 container_set_slot per slot, not container_set_content
         override fun setSynchronizer(synchronizer: net.minecraft.world.inventory.ContainerSynchronizer) = super.setSynchronizer(SimItems.PerSlotSync(synchronizer, sp))
 
         fun refresh() { draw(); broadcastFullState() }

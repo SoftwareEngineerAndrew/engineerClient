@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Optional;
 
-// The other three overloads end up here; snapTo/setPos moves are EntitySnapTapMixin's.
-// Fires thousands of times a second, so it returns on a plain flag when the recorder is off.
+// Dungeon Recorder: every moveOrInterpolateTo (other overloads funnel here; snap vs lerp is entity's choice). snapTo/setPos -> EntitySnapTapMixin.
+// Hot (1000s/s): plain-flag early return when off.
 @Mixin(Entity.class)
 public class EntityMoveTapMixin {
 
@@ -23,9 +23,9 @@ public class EntityMoveTapMixin {
     )
     private void dc$recMove(PositionPath pos, float yRot, float xRot, boolean hasRotation, CallbackInfo ci) {
         if (!EntityCapture.movesOn) return;
-        // The recorder must never break the game: whatever it hits stays here.
+        // Recorder must never break the game.
         try {
-            // 26.3: one overload, a nullable path and a rotation flag instead of three Optionals.
+            // 26.3: one overload (nullable path + rotation flag) vs three Optionals.
             EntityCapture.onMove((Entity) (Object) this, Optional.ofNullable(pos == null ? null : pos.endPosition()),
                 hasRotation ? Optional.of(yRot) : Optional.empty(), hasRotation ? Optional.of(xRot) : Optional.empty());
         } catch (Throwable ignored) {

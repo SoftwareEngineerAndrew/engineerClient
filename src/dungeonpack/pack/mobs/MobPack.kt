@@ -6,84 +6,93 @@ import com.google.gson.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 
-// Coordinates are the rooms pack's room frame with absolute y. The pack carries no blood-camp data.
+// "Mob tables" pack v1, spec FORMAT-mobs.md (section refs below = §). Coords: rooms pack canonical room frame, absolute y.
+// Model + loader only; §11.3 pure fns (formatHp, nametagLegacy, legacyToComponent, rollRoom, sampleMelee, drawHpScale,
+// uuidV2) belong to mobs rebuild. No blood-camp data in pack.
 
+// §3; value = base64 textures property, null if absent.
 data class MobSkin(val id: String, val value: String?, val signature: String?, val slim: Boolean = false, val variants: List<MobSkin> = emptyList())
 
-// `head` ends in the star part.
+// §3.3 nametag stand; head = legacy-coded prefix ending in star part.
 data class MobTag(
     val idOffset: Int, val dy: Double, val head: String, val nameColor: String, val bold: Boolean,
-    // Written as its own segment (the trap-room Deathmite).
+    // Own segment (trap-room Deathmite): head + modColor + Word + " §r" + §8§l + name.
     val modSplit: Boolean = false,
 )
 
+// §9: sleeper (Fels) wakes when player within radius.
 data class MobWake(val radius: Double, val trigger: String)
 
 data class MobEquipment(val mainhand: String?, val mainhandName: String?, val feet: String?)
 
-// Rooms refer to archetypes by `index`.
+// §3; rooms reference archetypes by index (position in MobPack.archetypes).
 class MobArchetype(
     val index: Int,
     val id: String,
     val name: String,
-    val cls: String,
-    val entity: String,
+    val cls: String, // clear | miniboss | special
+    val entity: String, // minecraft:zombie ... minecraft:player (disguise)
     val disguise: Boolean,
     val skin: MobSkin?,
     val bodyName: String?,
     val equipment: MobEquipment?,
-    val hp: Map<String, Long>,
+    val hp: Map<String, Long>, // base HP by floor key F7/M7
     val star: Boolean,
     val tag: MobTag?,
-    val movement: String,
+    val movement: String, // static | sleeper | patrol | teleport
     val wake: MobWake?,
-    // null = the global table.
+    // null = global modifier weights.
     val modifierWeights: Map<String, Double>?,
     val seen: Map<String, Int>,
 ) {
 }
 
-// `weight` null for a floor = reuse F7.
+// §3.6 name prefix word (""=none); weight null for a floor = reuse F7.
 data class MobModifier(
     val id: String, val weight: Map<String, Double?>, val hpFactor: Double, val nameColor: String?, val hpColor: String?,
-    // False for Flaming: the head loses its trailing §r, so the word inherits the star's gold.
+    // false for Flaming: head drops trailing §r -> word inherits star gold (§3.3, §3.6).
     val headReset: Boolean = true,
-    val hpColorHurt: String? = null,
+    val hpColorHurt: String? = null, // plain row only: hurt colour (e) at <= hpThreshold of max (0.5)
     val hpThreshold: Double? = null,
 )
 
-// Draw values[i] with probability counts[i] / n.
+// §4 per-run multiplier on all base HP: values[i] w.p. counts[i]/n.
 class HpScaleTable(val n: Int, val values: DoubleArray, val counts: IntArray)
 
+// §5 mob counts per visit.
 data class CountStats(val mean: Double, val p50: Double, val p90: Double, val max: Double, val hist: Map<Int, Int>)
 
+// §5.1 independent-roll cell: in occ of visits, mob arch stood here.
 data class MobCell(val x: Int, val y: Int, val z: Int, val arch: Int, val star: Boolean, val occ: Int)
 
+// §5.2
 data class MobSpawn(val x: Int, val y: Int, val z: Int, val arch: Int, val star: Boolean)
 
-// fl `?` matches both floors.
+// One recorded visit; fl F7 | M7 | ? (both).
 class MobLayout(val src: String, val fl: String, val mobs: List<MobSpawn>)
 
+// §5, keyed by in-game room name.
 class RoomMobs(
     val name: String,
     val designs: List<String>,
-    val clear: String,
+    val clear: String, // mob | miniboss | none
     val visitsAdr: Int,
     val visitsCd: Int,
     val starred: CountStats?,
     val unstarred: CountStats?,
     val cells: List<MobCell>,
     val layouts: List<MobLayout>,
-    // The join tries name, then each alias, then norm.
+    // §1,§5 join order: name, aliases, norm.
     val aliases: List<String> = emptyList(),
-    val type: String? = null,
+    val type: String? = null, // design type: normal, puzzle, trap, ...
 ) {
     val visits: Int get() = visitsAdr + visitsCd
 }
 
+// §8 miniboss room: spawn cell + closed patrol loop (feet cells).
 data class Miniboss(val room: String, val arch: Int, val cell: Pos?, val src: String?, val hpFactor: Double?, val loop: List<Pos>?)
 
-// Hit sizes are percent of max HP.
+// §7; quantiles = percentiles 0..100 of hit size (% max HP), atoms = exact values w/ probability.
 class MeleeTable(val n: Int, val perMinute: Double, val quantiles: java.util.SortedMap<Double, Double>, val atoms: List<Atom>, val provisional: Boolean) {
     data class Atom(val value: Double, val p: Double)
 }
@@ -92,10 +101,10 @@ data class HitQuantiles(val n: Int, val p10: Double, val p50: Double, val p90: D
 
 class PlayerDamageTable(
     val unit: String?,
-    // Closer hits are ignored (measured).
+    // Hits closer than this ignored (10, measured).
     val immunityTicks: Int,
-    val melee: Map<String, MeleeTable>,
-    // Only present with n >= 30.
+    val melee: Map<String, MeleeTable>, // pooled per floor key
+    // floor -> archetype -> table; overrides pooled; only n >= 30.
     val meleeByArchetype: Map<String, Map<String, HitQuantiles>>,
     val projectile: Map<String, HitQuantiles>,
 )
@@ -118,7 +127,7 @@ class MobPack internal constructor(
     fun archetype(index: Int): MobArchetype? = archetypes.getOrNull(index)
     fun byName(name: String): MobArchetype? = byArchetypeName[name]
 
-    // Null when the room has none: the sim then spawns nothing there and logs one line.
+    // Exact (U+200B stripped) -> pack aliases -> aliasOf (rooms pack) -> norm (§1). Null: sim spawns nothing, logs once.
     fun room(name: String, aliasOf: ((String) -> String?)? = null): RoomMobs? {
         val n = name.replace("​", "")
         byRoomName[n]?.let { return it }
@@ -133,6 +142,7 @@ class MobPack internal constructor(
 
         fun norm(n: String): String = n.replace("​", "").replace(" ", "_").replace("-", "_")
 
+        // Loads mobs.json.gz; null + reason in report on missing/bad. Never throws.
         fun load(dir: Path, report: PackReport = PackReport()): MobPack? = load(PackSource.ofDir(dir), report)
 
         fun load(source: PackSource, report: PackReport = PackReport()): MobPack? {
@@ -149,7 +159,7 @@ class MobPack internal constructor(
             val archetypes = ArrayList<MobArchetype>()
             for ((i, a) in root.arr("archetypes").objects().withIndex()) {
                 try { archetypes += parseArchetype(i, a) } catch (e: Exception) {
-                    // Keep the index space intact: rooms refer to archetypes by position.
+                    // Keep index space intact: rooms reference archetypes by position.
                     report.warn("Mob archetype #$i was skipped (${a.str("id") ?: "no id"}): ${e.message}")
                     archetypes += MobArchetype(i, a.str("id") ?: "broken_$i", a.str("name") ?: "?", "special", "minecraft:zombie", false, null, null, null, emptyMap(), false, null, "static", null, null, emptyMap())
                 }
@@ -201,7 +211,7 @@ class MobPack internal constructor(
 
         private fun parseSkin(s: JsonObject, withVariants: Boolean): MobSkin {
             val value = s.str("value")
-            // The rebuilt textures property says "slim" in its metadata (a decoded value is not needed here: the pack writes it compactly).
+            // Rebuilt textures property carries "slim" in metadata; pack writes it compactly, no decode needed.
             val slim = value?.let { v -> try { String(java.util.Base64.getDecoder().decode(v), Charsets.UTF_8).contains("\"slim\"") } catch (e: Exception) { false } } ?: false
             val variants = if (withVariants) s.arr("variants").objects().map { parseSkin(it, withVariants = false) } else emptyList()
             return MobSkin(s.str("id") ?: "", value, s.str("signature"), slim, variants)

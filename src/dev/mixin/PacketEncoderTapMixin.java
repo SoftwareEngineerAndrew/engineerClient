@@ -14,7 +14,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// An encoder belongs to one channel and encodes one packet at a time, so a field is enough.
+// Dungeon Recorder: exact bytes of every sent frame (packet id + payload, pre compression/encryption): start noted at HEAD, copied at RETURN.
+// encoder = one channel, one packet at a time on its event loop -> a field suffices. Targets Packet overload by full descriptor, not bridge. require=0
 @Mixin(PacketEncoder.class)
 public abstract class PacketEncoderTapMixin {
 

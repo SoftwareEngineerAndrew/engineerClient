@@ -55,7 +55,7 @@ object TerminalUtils {
             lastTermOpened?.let { TerminalEvent.Solve(it).postAndCatch() }
         }
 
-        // The simulator is a local screen: clicks on it never go to the server, and server slot updates belong to the inventory.
+        // simulator = local screen: clicks never reach server; server slot updates belong to inventory
         onSend<ServerboundContainerClickPacket>(EventPriority.LOW) {
             val sim = mc.gui.screen() as? TermSimGUI ?: return@onSend
             if (containerInput != ContainerInput.PICKUP_ALL) sim.clickIndex(slotNum.toInt(), buttonNum.toInt())

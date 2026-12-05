@@ -45,7 +45,7 @@ object EnchantColors : Module(
         val maxed = level >= ench.max
     }
 
-    // One tooltip line split at its enchants; the plain build is kept until a setting changes.
+    // Tooltip line split at enchants; plain build cached until a setting changes.
     private class Line(val pieces: List<Piece>, val tail: String) {
         val anyMaxed = pieces.any { it.maxed && !it.ench.ultimate }
         var built: Component? = null
@@ -56,12 +56,12 @@ object EnchantColors : Module(
         var chromaTime = -1L
     }
 
-    // A max level enchant's letters and where each sits, so a chroma frame only works out colours.
+    // Max-level enchant letters + positions; chroma frame only recomputes colours.
     private class Cycle(val glyphs: Array<String>, val xs: FloatArray, val bold: Boolean)
 
     private val noEnchants = Line(emptyList(), "")
     private val lines = HashMap<String, Line>()
-    // Lore lines come as the same Component every frame, so most lookups skip building the string.
+    // Lore lines = same Component ref each frame -> most lookups skip string build.
     private val byRef = IdentityHashMap<Component, Line>()
 
     private var looks = 0
@@ -157,7 +157,7 @@ object EnchantColors : Module(
         return Component.literal(shown).withStyle(Style.EMPTY.withColor(rgb(color)).withBold(bold))
     }
 
-    // Colours move with the clock; built again at most every 20 ms.
+    // Clock-driven colours; rebuilt <=1/20ms.
     private fun chroma(line: Line, row: Int): Component {
         val now = System.currentTimeMillis()
         if (line.builtAt == looks && line.chromaRow == row && now / 20 == line.chromaTime) return line.built!!

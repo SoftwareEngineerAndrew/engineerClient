@@ -49,7 +49,7 @@ object ServerUtils {
             return ((ticks.toDouble() * SECOND_NANOS) / span.toDouble()).toFloat().coerceIn(0f, 20f)
         }
 
-    // Hypixel sends a ping packet every tick; other servers only flush a burst of packets each tick and a time update each second.
+    // Hypixel sends ping packet every tick; other servers only flush a packet burst per tick + time update per second.
     @JvmStatic
     fun onPacket(packet: Packet<*>) {
         lastPacketAt = System.currentTimeMillis()
@@ -97,7 +97,7 @@ object ServerUtils {
     val lowestPing: Int get() = pings.lowest
     val lowestPingTicks: Int get() = pings.lowestTicks
 
-    // A server event shows here half a ping late and a click takes half a ping to get there: act this many ticks early.
+    // Server event arrives ping/2 late, click takes ping/2 to arrive: act this many ticks early.
     val pingTicks: Int get() = (averagePing + 25) / 50
 
     private const val TPS_HISTORY = 20

@@ -1,6 +1,6 @@
 package com.engineerclient.secretping
 
-// Clicks come from the game thread, sounds from the network's.
+// Superboom blast played on click -> server's sound for it dropped once. Clicks on game thread, sounds on network thread.
 class BoomEcho {
     private class Boom(val x: Int, val y: Int, val z: Int, val tick: Int)
 
@@ -27,7 +27,7 @@ class BoomEcho {
     fun clear() { booms.clear(); last = null }
 
     companion object {
-        /** Hypixel ignores a Superboom click sooner than this after a blast. */
+        // Hypixel ignores Superboom click sooner than this after a blast.
         const val GATE_TICKS = 8
         const val KEPT_TICKS = 60
     }

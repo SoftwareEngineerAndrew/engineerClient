@@ -74,7 +74,7 @@ object TicTacToeSolver {
     private val serverTicks get() = ServerUtils.serverTicks.toLong()
     private var replyAt = 0L
     private val countdownText = FormatCache(1) { "%.1f".format(it / 20.0) }
-    // A world load missed while off starts it over.
+    // world switched off in; world load missed since -> start over
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
     private val values = HashMap<String, Int>()
@@ -98,7 +98,7 @@ object TicTacToeSolver {
             if (!PuzzleSolvers.enabled || !solver.value) return@on
             if (showNext) for (pos in next) buttonBox(pos)?.let { drawFilledBox(it, if (next.size == 1) bestColor else nextColor, depth = true) }
             for (pos in best) buttonBox(pos)?.let { drawFilledBox(it, bestColor, depth = true) }
-            // a click lands a ping after it's made, on a reply the room sends a ping before it shows
+            // click lands 1 ping after made; room reply sent 1 ping before it shows
             val left = replyAt - serverTicks - ServerUtils.pingTicks
             if (countdown && left > 0) above?.let { drawText(countdownText(left.toDouble()), it, 1.5f, false) }
         }
@@ -188,7 +188,7 @@ object TicTacToeSolver {
         replyAt = 0
     }
 
-    // A click while the room is thinking lands after its reply, so it must hold against every reply it can make.
+    // click during room's think lands after its reply -> must hold vs every possible reply
     private fun loses(b: String, index: Int): Boolean {
         if (b.length != 9 || b[index] != EMPTY || won(b, 'X') || won(b, 'O')) return false
         if (b.count { it != EMPTY } % 2 == 1) return value(put(b, index, 'O'), 'X') == 1
@@ -210,7 +210,7 @@ object TicTacToeSolver {
 
     private fun put(b: String, i: Int, p: Char) = b.replaceRange(i, i + 1, p.toString())
 
-    // 1 the room wins, 0 a tie, -1 the player wins.
+    // 1 room wins, 0 tie, -1 player wins
     private fun value(b: String, turn: Char): Int = values.getOrPut(b) {
         when {
             won(b, 'X') -> 1
@@ -222,7 +222,7 @@ object TicTacToeSolver {
         }
     }
 
-    // The room plays perfectly and picks evenly among its equally good moves.
+    // room plays perfectly, uniform among equally good moves
     private fun replies(b: String): List<Int> {
         val scores = free(b).associateWith { value(put(b, it, 'X'), 'O') }
         val top = scores.values.maxOrNull() ?: return emptyList()
@@ -241,7 +241,7 @@ object TicTacToeSolver {
         return scores.filterValues { it >= top - 1e-9 }.keys.toList()
     }
 
-    // The player's move after each reply the room can make, reusing a button wherever one works for several replies.
+    // player move per possible room reply; reuse a button when it works for several
     private fun answers(b: String): Map<String, Int> {
         val spam = plan(b).second
         val picked = LinkedHashMap<String, Int>()
@@ -257,13 +257,12 @@ object TicTacToeSolver {
         return picked
     }
 
-    // How many of the player's remaining moves can be spammed ahead, on average, with the player to move.
+    // avg player moves spammable ahead, player to move
     private fun chance(b: String): Double = chances.getOrPut(b) {
         if (won(b, 'X') || won(b, 'O')) 0.0 else holds(b).maxOfOrNull { plan(put(b, it, 'O')).first } ?: 0.0
     }
 
-    // With the room to move: the same count, and the button to spam (-1 for none). A button qualifies when it
-    // keeps the tie after every reply; the room taking it first costs nothing, since that click is ignored.
+    // room to move: same count + button to spam (-1 none). Qualifies if it keeps tie after every reply; room taking it first is free (click ignored).
     private fun plan(b: String): Pair<Double, Int> = plans.getOrPut(b) {
         val replies = replies(b)
         if (won(b, 'O') || free(b).size < 2) return@getOrPut 0.0 to -1

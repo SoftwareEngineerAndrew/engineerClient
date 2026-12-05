@@ -17,8 +17,11 @@ import net.minecraft.world.phys.Vec3
 import kotlin.math.cos
 import kotlin.math.sin
 
-// Measured on Hypixel. Beam: up to ~40 blocks, at most once every 4 ticks. Guided Sheep: 1 block a tick
-// along your look (not the motion Hypixel sends with it), 2 at ticks 4-6, explodes after 60 ticks, ready 139 ticks on.
+// measured on Hypixel. Beam: sword left click, FIREWORK along look, ~40 blocks, block-stopped, lands <=1/4t; hit -> victim hurt sound
+// at shooter feet 1t later. Guided Sheep: Ctrl+Q ("Used Guided Sheep!") or 3 beam clicks 2-5t apart (1t after 3rd, no line). White
+// sheep from feet +0.78 (ghast.shoot 0.3); exactly 1 block/t along look (positions; sent motion ~0.9 slightly below look is NOT what
+// it does), +surge ticks 4-6 (13 out at 10t, 28 at 25); explodes on block/boss (generic.explode, hit line) or 60t; gone 1t later.
+// ready 139t later ("Guided Sheep is now available!")
 object Mage {
     private val BEAM_ITEMS = setOf("HYPERION", "WITHER_CLOAK", "STARRED_BONZO_STAFF", "BONZO_STAFF")
 
@@ -26,7 +29,7 @@ object Mage {
     private const val BEAM_GAP = 4
     private const val SHEEP_COOLDOWN = 139
     private const val SHEEP_SPEED = 1.0
-    private val SHEEP_SURGE = 4..6
+    private val SHEEP_SURGE = 4..6 // 2 blocks/t these ticks
     private const val SHEEP_LIFE = 60
 
     private var beamReady by perPlayer { 0 }
@@ -44,6 +47,7 @@ object Mage {
     private class Flying(val e: Sheep, val at: Int) { var boomAt = -1 }
     private val sheep: ArrayList<Flying> by perPlayer { ArrayList() }
 
+    // Mage, or any class w/ Mage Beam On All Classes
     fun isMage() = P3Sim.myClass == DungeonClass.MAGE || P3Sim.mageAll
 
     fun beamItem(id: String?) = id in BEAM_ITEMS
@@ -53,12 +57,12 @@ object Mage {
         sheep.forEach { it.e.discard() }; sheep.clear()
     }
 
-    // Server thread, after the ping.
+    // server thread, after simulated ping
     fun click(p: ServerPlayer) {
         if (!isMage()) return
         val now = Fight.serverTick
         if (now >= beamReady) { beamReady = now + BEAM_GAP; beam(p) }
-        // Three clicks, each 2-5 ticks after the one before, fire the sheep.
+        // 3 clicks each 2-5t apart -> sheep
         clicks.addLast(now)
         while (clicks.size > 3) clicks.removeFirst()
         if (clicks.size == 3 && clicks.zipWithNext().all { (a, b) -> b - a in 2..5 } && now >= sheepReady) {
@@ -106,7 +110,7 @@ object Mage {
         (Fight.phase as? P2Storm)?.beam()
         mob?.first?.let { e ->
             p.connection.send(net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket(e))
-            // Hypixel plays the victim's hurt sound at the shooter's feet, a tick later.
+            // Hypixel: victim hurt sound at shooter feet, 1t later
             Fight.later(1, "beam hit") {
                 val s = if (e is net.minecraft.world.entity.boss.wither.WitherBoss) SoundEvents.WITHER_HURT else SoundEvents.GENERIC_HURT
                 Sim.sound(s, 1f, 1f, p.position(), SoundSource.HOSTILE)
@@ -160,7 +164,7 @@ object Mage {
                 Sim.sound(SoundEvents.GENERIC_EXPLODE, 1f, 0.8f + kotlin.random.Random.nextFloat() * 0.18f, at, SoundSource.MASTER)
                 Sim.level.sendParticles(ParticleTypes.EXPLOSION, at.x, at.y + 0.5, at.z, 1, 0.0, 0.0, 0.0, 0.0)
                 if (mob != null) Sim.chat("§7Your Guided Sheep hit §c1 §7enemy for §c0 §7damage.")
-                // Like Explosive Shot: a blast within 2 blocks of a gate blows it.
+                // like Explosive Shot: blast within 2 of gate blows it
                 (Fight.phase as? GoldorPhase)?.let { g -> g.gateNear(at, 2.0).takeIf { it > 0 }?.let { g.blowGate(it, Sim.me) } }
             }
         }

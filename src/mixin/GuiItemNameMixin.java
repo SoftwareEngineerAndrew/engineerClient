@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+// item name popup over hotbar on switch: hidden, or drawn by Visibility's Item Name HUD
 @Mixin(Hud.class)
 public class GuiItemNameMixin {
 

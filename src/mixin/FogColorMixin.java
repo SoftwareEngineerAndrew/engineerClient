@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// The fog colour is also the frame's clear colour, so blacking it out blacks the sky. Fluids and powder snow keep theirs.
+// Visibility "Black Sky": computeFogColor = frame clear colour + distant fade -> black = black sky, fog fades black. Open air only; water/lava/powder snow keep theirs.
 @Mixin(FogRenderer.class)
 public class FogColorMixin {
 

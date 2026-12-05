@@ -214,7 +214,7 @@ object ChatCommands : Module(
             }
 
             "reinv", "reinvite" -> {
-                // From a DM only as leader: it's how someone who left asks to be invited back.
+                // DM only as leader: lets someone who left ask for reinvite
                 if (!reinvite || !(channel == ChatChannel.PARTY || channel == ChatChannel.PRIVATE && PartyUtils.isLeader())) return
                 modMessage("§aReinviting §6$name §ain 5 seconds...")
                 schedule(100) {

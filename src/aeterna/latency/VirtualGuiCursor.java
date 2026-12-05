@@ -7,8 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import org.jspecify.annotations.Nullable;
 
-// Keeps relative mouse mode for a menu's first frame so it presents without waiting on Windows
-// raw-input teardown, then releases the OS cursor on the next frame.
+// MENU_CURSOR_INSTANT_OPEN: keep relative mouse mode for menu frame 0 (no block on Windows raw-input teardown); release OS cursor frame 1
 public final class VirtualGuiCursor {
    private static boolean deferredOsRelease;
    private static int deferWaitFrames;
@@ -42,6 +41,7 @@ public final class VirtualGuiCursor {
       cursorY = clampCoord(initialY, Math.max(0.0, window.getScreenHeight() - 1.0));
    }
 
+   // true once frame 0 presented -> release OS cursor now
    public static boolean stepDeferredRelease(boolean hasScreen, boolean windowActive, boolean mouseGrabbed) {
       if (!deferredOsRelease) {
          return false;

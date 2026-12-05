@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// The ADS world is rebuilt on every open, so saving its chunks is wasted time.
+// ADS world deleted+rebuilt every open (SimWorld) -> skip chunk saves (pause autosave + leave); other worlds save normally
 @Mixin(MinecraftServer.class)
 public class AdsEngineNoSaveMixin {
     @Inject(method = "saveAllChunks(ZZZ)Z", at = @At("HEAD"), cancellable = true)

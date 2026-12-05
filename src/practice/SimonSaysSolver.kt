@@ -1,8 +1,14 @@
 package com.engineerclient.practice
 
-// Worked out from a couple hundred recorded F7 runs. A skip leaves several lamp chains running; the buttons come back on the
-// first chain's timer while the last, the round to put in, still lights, so the answer is the last chain.
-// Lamp packets that change nothing on the client (lit while lit, unlit while unlit) still mark a clear or a lighting.
+// SS answer from ~200 recorded F7 runs (beats ADM's solver on replay). Pure: fed lamp + button block packets and presses with server ticks; C = cell id (BlockPos in game).
+// Device: start task clears lamps, starts chain lighting pattern lamp j at +8j (pattern read as it lights, redrawn by each start press); each off 8t later;
+// chains never cancelled. Skip (several starts) -> several chains; buttons return on FIRST chain's timer while LAST (the round to enter) still lights -> answer = last chain.
+// Lamp packet kinds: ON, OFF, AGAIN (lit while lit = cleared+relit same tick), FLASH (unlit while unlit = lit+cleared same tick); last two invisible to block-update events.
+// Lighting = ON|AGAIN|FLASH. Clear = FLASH, or AGAIN/OFF not explained by a lighting 8t earlier. Chain start = clear with a lamp lit same tick.
+// Show = lights between buttons going and returning. No chain start (normal round): lights in order, repeats kept; on buttons back: drop leading lights on <=2t,
+// then if buttons came back while last light still on and >=3 lights, first is stray too.
+// Chain start (skip): answer = last start's chain, lamp lit at start+8j for j=0.. until a step finds none, <=MAX_ROUNDS; later lights never start a show;
+// buttons going ends round, a light that same tick is next show's first. During show answer = lights so far (front flashes dropped).
 class SimonSaysSolver<C> {
 
     private class Light<C>(val cell: C, val on: Long) { var off = -1L }
@@ -12,6 +18,7 @@ class SimonSaysSolver<C> {
     private val shown = ArrayList<Light<C>>()
     private val packets = ArrayList<Packet<C>>()
     private var showing = false
+    // tick last chain started while buttons up after a skip, else -1
     private var skip = -1L
 
     var answer: List<C> = emptyList()
@@ -20,6 +27,7 @@ class SimonSaysSolver<C> {
     var next = 0
         private set
 
+    // before applied: lit = packet state, was = lamp state then
     fun lamp(cell: C, lit: Boolean, was: Boolean, tick: Long) {
         val kind = if (lit) (if (was) Kind.AGAIN else Kind.ON) else (if (was) Kind.OFF else Kind.FLASH)
         if (kind == Kind.ON && skip < 0 && !showing) packets.clear()
@@ -31,7 +39,7 @@ class SimonSaysSolver<C> {
         }
     }
 
-    // A step of the last chain may light a lamp that is already lit, with no packet.
+    // every server tick: last chain's step may light an already-lit lamp (no packet)
     fun serverTick(tick: Long) {
         if (skip >= 0) answer = lastChain(tick)
     }
@@ -102,7 +110,7 @@ class SimonSaysSolver<C> {
     fun buttonsGone(tick: Long) {
         if (skip >= 0) {
             skip = -1
-            // A start task lights its first lamp in the same tick it takes the buttons, lamp packet first.
+            // start task lights first lamp same tick it takes buttons, lamp packet first
             val fresh = shown.filter { it.on == tick }
             packets.removeAll { it.tick != tick }
             shown.clear(); shown.addAll(fresh)
@@ -114,8 +122,9 @@ class SimonSaysSolver<C> {
         answer = emptyList(); next = 0
     }
 
+    // next -> advance; further along -> presses missed, catch up; else left to device (wrong press ends round)
     fun pressed(cell: C, tick: Long) {
-        if (showing) buttonsUp(tick) // the buttons came back without it being seen
+        if (showing) buttonsUp(tick) // buttons came back unseen
         if (answer.getOrNull(next) == cell) { next++; return }
         val i = answer.indexOf(cell)
         if (i >= next) next = i + 1
@@ -124,7 +133,7 @@ class SimonSaysSolver<C> {
     fun reset() { shown.clear(); packets.clear(); showing = false; skip = -1; answer = emptyList(); next = 0 }
 
     companion object {
-        // 5 before Hypixel's October 2026 update.
+        // 5 before Hypixel Oct 2026 update
         const val MAX_ROUNDS = 4
     }
 }

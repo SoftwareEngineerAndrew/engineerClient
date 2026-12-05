@@ -76,7 +76,6 @@ abstract class PartyEvent(val members: List<String>) : Event {
 
 abstract class PacketEvent(val packet: Packet<*>) : CancellableEvent() {
     class Receive(packet: Packet<*>) : PacketEvent(packet) {
-        // System chat only.
         val chatText: String get() = EventDispatcher.chatText(packet as ClientboundSystemChatPacket)
     }
     class Send(packet: Packet<*>) : PacketEvent(packet)

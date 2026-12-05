@@ -1,9 +1,9 @@
 package com.engineerclient.splits
 
+// In-boss moments the module's world watchers key off: Watcher dialog over + move pending; everyone in Goldor's core. Each watcher runs only while its moment is unfound. Pure: fed chat + observations, no Minecraft.
 class BossMoments {
 
-    // Blood is split as ADM does: the dialog, then the Watcher's move at least 45 server ticks after it (55-148 in
-    // recorded runs, depending on the camp), then the clear.
+    // Blood split as ADM: dialog (first line -> WATCHER_HANDLE), move (Watcher's first move ≥45 server t after; 55-148 in recorded runs by camp), then clear.
     var watcherHandle: Stamp? = null
         private set
     private var watcherMoved: Stamp? = null

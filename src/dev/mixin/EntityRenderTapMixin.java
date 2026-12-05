@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Past culling, so this is what the player could actually see. Read only.
+// entity past culling w/ name tag + outline as drawn = what player could see. read-only
 @Mixin(EntityRenderDispatcher.class)
 public class EntityRenderTapMixin {
 
@@ -21,7 +21,7 @@ public class EntityRenderTapMixin {
     )
     private void dc$recDrawn(Entity entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
         if (!EntityCapture.drawnOn) return;
-        // The recorder must never break the game: whatever it hits stays here.
+        // recorder must never break game: swallow
         try {
             EntityCapture.onExtract((EntityRenderDispatcher) (Object) this, entity, cir.getReturnValue());
         } catch (Throwable ignored) {

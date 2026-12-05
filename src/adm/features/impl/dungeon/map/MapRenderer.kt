@@ -69,7 +69,7 @@ fun GuiGraphicsExtractor.fillRoom(room: DungeonRoom, color: Int) {
     }
 }
 
-// Not live: a saved map, drawn with none of the current run's state (Mimic, prediction, unknown rooms) over it.
+// not live: saved map, no current-run state (Mimic, prediction, unknown rooms) over it
 fun GuiGraphicsExtractor.renderMap(rooms: Collection<DungeonRoom>, doors: Collection<DungeonDoor>, pathHints: Collection<DungeonTile>, live: Boolean = true) {
     drawDoors(doors)
     for (room in rooms) {
@@ -261,7 +261,7 @@ fun GuiGraphicsExtractor.renderPlayers() {
         pose().popMatrix()
     }
 
-    // within a stratum fills sort under textured heads, so your marker gets its own
+    // fills sort under textured heads within a stratum -> own marker gets own stratum
     nextStratum()
     pose().pushMatrix()
     val (selfX, selfZ) = playerRenderPosition(self, IVec2(0, 0))
@@ -365,7 +365,7 @@ private fun ensureArrowTextures() {
     mc.textureManager.register(arrowFillId, DynamicTexture({ "ec_map_arrow_fill" }, imgFill))
 }
 
-// Vanilla's player marker sprites, as shades of grey (0 = none, 1 = the black edge) tinted by the marker colour.
+// vanilla player marker sprites as grey shades (0=none, 1=black edge), tinted by marker colour
 private val vanillaMarker = arrayOf(
     "....1...", "...1b1..", "...1e1..", "..1efe1.", "..1fff1.", "..1efe1.", "..1beb1.", "...111..",
 )
@@ -388,7 +388,7 @@ fun GuiGraphicsExtractor.selfArrow(color: Int) {
     when (DungeonMap.pointerStyle) {
         DungeonMap.PointerStyle.VANILLA -> return pixelMarker(vanillaMarker, color)
         DungeonMap.PointerStyle.LEGACY -> return pixelMarker(legacyMarker, color)
-        // dtMap's marker, flipped the way dtMap draws it
+        // dtMap's marker, flipped as dtMap draws it
         DungeonMap.PointerStyle.LCM ->
             return blit(RenderPipelines.GUI_TEXTURED, lcmSelfMarker, 5, 5, 10f, 10f, -10, -10, 10, 10, DungeonMap.lcmPointerColor.rgba)
         DungeonMap.PointerStyle.ADM -> {}
@@ -398,7 +398,7 @@ fun GuiGraphicsExtractor.selfArrow(color: Int) {
     blit(RenderPipelines.GUI_TEXTURED, arrowFillId, -5, -5, 0f, 0f, 10, 10, 10, 10, color)
 }
 
-// Ascent's camera projection hooks this by name
+// hooked by name by Ascent's camera projection
 private fun playerRenderPosition(entity: Player?, mapPos: IVec2): Pair<Float, Float> =
     if (entity != null) mapX(entity.renderX.toFloat()) to mapX(entity.renderZ.toFloat())
     else (mapPos.x + 128) / 2f - DungeonScan.startX to (mapPos.z + 128) / 2f - DungeonScan.startY

@@ -67,7 +67,7 @@ object PetDisplay : Module(
             if (!enabled || !candyTooltip || !LocationUtils.isInSkyblock) return@register
             val candy = candyUsed(stack) ?: return@register
             if (lines.any { "Pet Candy Used" in it.string }) return@register
-            // Hypixel's own line and place, which it leaves out on max level pets and pets without candy
+            // Hypixel's own line/position; absent on max-level and no-candy pets.
             val at = lines.indexOfFirst { "MAX LEVEL" in it.string || "Progress to Level" in it.string }
             val line = Component.literal("§a($candy/10) Pet Candy Used")
             if (at < 0) lines.add(1.coerceAtMost(lines.size), line)
