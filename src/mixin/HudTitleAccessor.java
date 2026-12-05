@@ -10,6 +10,9 @@ public interface HudTitleAccessor {
     @Accessor("title")
     void ec$setTitle(Component title);
 
+    @Accessor("title")
+    Component ec$title();
+
     @Accessor("subtitle")
     void ec$setSubtitle(Component subtitle);
 
