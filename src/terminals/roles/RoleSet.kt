@@ -4,7 +4,13 @@ import com.adm.utils.skyblock.dungeon.DungeonClass
 
 data class Rule(val stack: String, val ifMelody: Int)
 
-data class SectionRole(val terminals: List<Int>, val tasks: String, val rules: List<Rule>)
+data class SectionRole(val terminals: List<Int>, val tasks: String, val rules: List<Rule>) {
+    // role's terminals in its order; out of order = role played wrong
+    fun next(done: StackTracker.Done): Int? {
+        for (i in terminals.indices) if (!done.done(terminals[i])) return terminals[i]
+        return null
+    }
+}
 
 class RoleSet(val name: String, val roles: Map<DungeonClass, List<SectionRole>>) {
     fun role(c: DungeonClass, section: Int): SectionRole? = roles[c]?.getOrNull(section - 1)
@@ -12,10 +18,20 @@ class RoleSet(val name: String, val roles: Map<DungeonClass, List<SectionRole>>)
     override fun toString() = name
 }
 
-enum class StackSet(private val label: String) {
-    PF("pf");
+// One entry per role set: every role set menu lists these.
+enum class StackSet(private val label: String, text: String) {
+    PF(
+        "pf",
+        """
+        Arch: 43 / 4 rl / 4 bl / 2 (no stack responsibilities)
+        Tank: 21 / ll ee3 / 1 (stack bl if 4 is melody) / 1
+        Bers: i4 / 53 (stack rl if 4 is melody) / 3 dev / 3 bl
+        Heal: ss / 1 (stack 3 if 5 is melody, stack rl if 4 is melody) / 2 dev / 4 bl
+        Mage: bl ee2 / 2 / core / recore
+        """,
+    );
 
-    val set get() = RoleSets.all.first { it.name == label }
+    val set = RoleSets.parse(label, text)
     override fun toString() = label
 }
 
@@ -34,18 +50,8 @@ object RoleSets {
     private val NOTE = Regex("""\(([^)]*)\)""")
     private val RULE = Regex("""(?i)stack\s+(\S+)\s+if\s+(\d)\s+is\s+melody""")
 
-    val PF = parse(
-        "pf",
-        """
-        Arch: 43 / 4 rl / 4 bl / 2 (no stack responsibilities)
-        Tank: 21 / ll ee3 / 1 (stack bl if 4 is melody) / 1
-        Bers: i4 / 53 (stack rl if 4 is melody) / 3 dev / 3 bl
-        Heal: ss / 1 (stack 3 if 5 is melody, stack rl if 4 is melody) / 2 dev / 4 bl
-        Mage: bl ee2 / 2 / core / recore
-        """,
-    )
-
-    val all = listOf(PF)
+    val PF get() = StackSet.PF.set
+    val all get() = StackSet.entries.map { it.set }
 
     private fun terminalsIn(section: Int) = if (section == 2) 5 else 4
 

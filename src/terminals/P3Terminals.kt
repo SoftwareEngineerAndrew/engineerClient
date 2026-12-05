@@ -101,6 +101,9 @@ object P3Terminals {
         return (Fight.phase as? GoldorPhase)?.stations?.firstOrNull { it.kind == t.kind && it.section == t.section && it.label == t.label }?.done == true
     }
 
+    // index of terminal n (role-set numbering) in section, -1 if none
+    fun indexOf(section: Int, n: Int) = all.indexOfFirst { it.section == section && it.label == "T$n" }
+
     fun mark(i: Int, name: String? = null) = done.mark(i, name)
 
     // new P3/world (from TermInfo). Window kept: after rejoin your own line can be what starts P3
@@ -208,7 +211,7 @@ object P3Terminals {
                 mark(if (name == mc.player?.name?.string) opened else TermProgress.lastTerminalOf(name.lowercase()) ?: -1, name)
             }
         }
-        Stands.listen({ TerminalSection.hitboxesOn || TerminalSection.lastWarningOn || TerminalSection.stackAlertOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn }, { tracking = false; for (s in stands) s.clear() }) {
+        Stands.listen({ TerminalSection.hitboxesOn || TerminalSection.tracerOn || TerminalSection.lastWarningOn || TerminalSection.stackAlertOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn }, { tracking = false; for (s in stands) s.clear() }) {
             on<TickEvent.End> { EngineerClient.safely("terminal stands") { findStands() } }
         }
     }

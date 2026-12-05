@@ -3,6 +3,7 @@ package com.engineerclient.terminals
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.engineerclient.terminals.roles.RoleSets
 import com.engineerclient.terminals.roles.Rule
+import com.engineerclient.terminals.roles.StackSet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -42,5 +43,20 @@ class RoleSetTest {
         assertEquals(setOf(DungeonClass.HEALER), s.roles.keys)
         assertEquals(null, s.role(DungeonClass.HEALER, 4))
         assertEquals(emptyList(), s.role(DungeonClass.HEALER, 2)!!.rules)
+    }
+
+    @Test fun everySetComplete() {
+        for (set in StackSet.entries.map { it.set }) for (c in DungeonClass.entries) if (c != DungeonClass.EMPTY)
+            for (sec in 1..4) assertEquals(true, set.role(c, sec) != null, "${set.name} $c S$sec")
+    }
+
+    @Test fun allMatchesMenu() = assertEquals(StackSet.entries.map { it.set.name }, RoleSets.all.map { it.name })
+
+    @Test fun nextInRoleOrder() {
+        val bers = pf.role(DungeonClass.BERSERK, 2)!!
+        assertEquals(5, bers.next { false })
+        assertEquals(3, bers.next { it == 5 })
+        assertEquals(null, bers.next { true })
+        assertEquals(null, pf.role(DungeonClass.TANK, 2)!!.next { false })
     }
 }

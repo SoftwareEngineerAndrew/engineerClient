@@ -7,9 +7,11 @@ import com.adm.events.core.on
 import com.engineerclient.terminals.P3Terminals
 import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.terminals.Terminals
+import com.engineerclient.ClassDetect
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
+import com.adm.utils.render.drawTracer
 import com.adm.utils.render.drawWireFrameBox
 import net.minecraft.world.entity.player.Player
 
@@ -31,6 +33,8 @@ object TerminalHitboxes {
         val eye = player.getEyePosition(mc.deltaTracker.getGameTimeDeltaPartialTick(false))
         val reach = player.entityInteractionRange()
         val aimedAt = (mc.hitResult as? net.minecraft.world.phys.EntityHitResult)?.entity?.let { P3Terminals.of(it) } ?: -1
+        if (TerminalSection.tracerOn) tracer(live)
+        if (!TerminalSection.hitboxesOn) return
         P3Terminals.all.forEachIndexed { i, t ->
             // Skip done + earlier sections (section ended only once all done).
             if (t.section < live || P3Terminals.isDone(i)) return@forEachIndexed
@@ -47,6 +51,16 @@ object TerminalHitboxes {
             drawWireFrameBox(box, color, depth = !TerminalSection.hitboxWalls)
             if (TerminalSection.hitboxNumbers) drawText(numbers[i], net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, box.maxY + 0.3, (box.minZ + box.maxZ) / 2), TerminalSection.hitboxNumberSize, !TerminalSection.hitboxWalls)
         }
+    }
+
+    private fun RenderExtractEvent.tracer(live: Int) {
+        val clazz = TerminalSection.tracerClass.clazz ?: ClassDetect.myClass() ?: return
+        val role = TerminalSection.tracerSet.set.role(clazz, live) ?: return
+        val n = role.next { n -> P3Terminals.indexOf(live, n).let { it >= 0 && P3Terminals.isDone(it) } } ?: return
+        val i = P3Terminals.indexOf(live, n)
+        if (i < 0) return
+        val at = P3Terminals.all[i].at
+        drawTracer(net.minecraft.world.phys.Vec3(at.x, at.y + 0.8, at.z), TerminalSection.tracerColor, depth = false)
     }
 
     // Vanilla pick: ray meets box < reach from eyes, before any block outline. Nearest point, else grid over box (stand foot is in floor block).
@@ -69,7 +83,7 @@ object TerminalHitboxes {
         return false
     }
 
-    fun install() = listen({ TerminalSection.hitboxesOn }) {
+    fun install() = listen({ TerminalSection.hitboxesOn || TerminalSection.tracerOn }) {
         on<RenderExtractEvent> { com.engineerclient.EngineerClient.safely("terminal hitboxes") { drawTerminals() } }
     }
 }

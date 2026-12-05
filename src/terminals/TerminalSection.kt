@@ -132,6 +132,10 @@ object TerminalSection : Module(
     val hitboxWalls by BooleanSetting("Terminals Through Walls", true, desc = "Drawn over blocks in the way.").withDependency { hitboxesDrop }
     val hitboxNumbers by BooleanSetting("Hitbox Numbers", false, desc = "Each terminal's number above its box: 1 is nearest the section's entrance.").withDependency { hitboxesDrop }
     val hitboxNumberSize by NumberSetting("Hitbox Number Size", 1.5f, 0.5..4.0, 0.25f, desc = "Size of the hitbox numbers.").withDependency { hitboxesDrop && hitboxNumbers }
+    val tracer by BooleanSetting("Tracer", false, desc = "A line to your role's next terminal.").withDependency { hitboxesDrop }
+    val tracerSet by SelectorSetting("Tracer Role Set", StackSet.PF, desc = "The roles to follow.").withDependency { hitboxesDrop && tracer }
+    val tracerClass by SelectorSetting("Tracer Class", StackClass.Auto, desc = "Auto reads it from the tab list.").withDependency { hitboxesDrop && tracer }
+    val tracerColor by ColorSetting("Tracer Color", Color(0, 255, 255, 1f), true, desc = "Tracer color.").withDependency { hitboxesDrop && tracer }
 
     val terminalPBs = PersonalBest(this, "TerminalPBs")
 
@@ -143,6 +147,7 @@ object TerminalSection : Module(
     val doneWarningOn get() = enabled && doneWarning
     val lastWarningOn get() = enabled && lastWarning
     val hitboxesOn get() = enabled && hitboxes
+    val tracerOn get() = enabled && tracer
     val stackAlertOn get() = enabled && stackAlert
 
     // Called once from EngineerClient after Terminals.install (P3Terminals/TerminalUtils must exist).

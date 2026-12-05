@@ -13,13 +13,8 @@ object MelodyStack {
         else -> null
     }
 
-    // link's terminal, else caller role's first undone one (out of order = role played wrong)
-    fun melodyTerminal(linked: Int?, callerRole: SectionRole?, done: StackTracker.Done): Int? {
-        if (linked != null) return linked
-        val terminals = callerRole?.terminals ?: return null
-        for (i in terminals.indices) if (!done.done(terminals[i])) return terminals[i]
-        return null
-    }
+    // link's terminal, else caller role's next undone one
+    fun melodyTerminal(linked: Int?, callerRole: SectionRole?, done: StackTracker.Done): Int? = linked ?: callerRole?.next(done)
 
     fun stackFor(mine: SectionRole?, melody: Int?): String? {
         if (mine == null || melody == null) return null

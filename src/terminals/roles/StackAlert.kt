@@ -66,12 +66,8 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
     }
 
     override fun done(n: Int): Boolean {
-        val all = P3Terminals.all
-        for (i in all.indices) {
-            val t = all[i]
-            if (t.section == section && MelodyStack.numberOf(t.label) == n) return P3Terminals.isDone(i)
-        }
-        return false
+        val i = P3Terminals.indexOf(section, n)
+        return i >= 0 && P3Terminals.isDone(i)
     }
 
     private fun fire(s: String) {
