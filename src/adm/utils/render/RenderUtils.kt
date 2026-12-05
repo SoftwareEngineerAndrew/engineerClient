@@ -21,6 +21,8 @@ import net.minecraft.util.FormattedCharSequence
 import net.minecraft.util.LightCoordsUtil
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import org.joml.Matrix4f
+import org.joml.Quaternionfc
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -277,8 +279,13 @@ private fun visualOrder(text: String): FormattedCharSequence {
 fun RenderExtractEvent.drawText(text: String, pos: Vec3, scale: Float, depth: Boolean) =
     drawText(visualOrder(text), pos, scale, depth)
 
+internal fun textPose(pose: Matrix4f, offset: Vec3, rotation: Quaternionfc, scale: Float): Matrix4f {
+    val s = scale * 0.025f
+    // z unscaled: the font puts glyphs 0.03 in front of their shadow, which scaled down is under depth precision and they z-fight.
+    return pose.translate(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat()).rotate(rotation).scale(s, -s, 1f)
+}
+
 fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale: Float, depth: Boolean) {
-    val scaleFactor = scale * 0.025f
     val displayMode = if (depth) Font.DisplayMode.POLYGON_OFFSET else Font.DisplayMode.SEE_THROUGH
     val x = -mc.font.width(string).toFloat() / 2f
     val camera = mc.gameRenderer.mainCamera()
@@ -286,11 +293,7 @@ fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale:
 
     val poseStack = context.poseStack()
     poseStack.pushPose()
-    poseStack.last().pose()
-        .translate(pos.x.toFloat(), pos.y.toFloat(), pos.z.toFloat())
-        .translate(-cameraPos.x.toFloat(), -cameraPos.y.toFloat(), -cameraPos.z.toFloat())
-        .rotate(camera.rotation())
-        .scale(scaleFactor, -scaleFactor, scaleFactor)
+    textPose(poseStack.last().pose(), pos.subtract(cameraPos), camera.rotation(), scale)
 
     context.submitNodeCollector().submitText(poseStack, x, 0f, string, true, displayMode, LightCoordsUtil.FULL_BRIGHT, -1, 0, 0)
     poseStack.popPose()
