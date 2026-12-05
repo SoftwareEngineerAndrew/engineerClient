@@ -44,6 +44,17 @@ object HudPhaseRules {
 
     inline fun visible(rule: Int, possible: () -> Int): Boolean = rule == ALWAYS || shows(rule, possible())
 
+    const val ALWAYS_PATH = 0
+    const val SHOWN = 1
+    const val HIDDEN = 2
+
+    /** For the HUD cache: a HUD on Always takes its old path and never reads the phase. */
+    fun gate(rule: Int, possible: Int): Int = when {
+        rule == ALWAYS -> ALWAYS_PATH
+        shows(rule, possible) -> SHOWN
+        else -> HIDDEN
+    }
+
     fun write(rule: Int): JsonArray? {
         if (rule == ALWAYS) return null
         return JsonArray().apply { for (p in HudPhase.entries) if (rule and p.bit != 0) add(p.name) }

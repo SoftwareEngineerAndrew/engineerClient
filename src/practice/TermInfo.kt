@@ -59,7 +59,11 @@ object TermInfo {
         return if (System.currentTimeMillis() - s.at <= seconds * 1000) s.text else null
     }
 
-    fun sectionNumber(): Int? = livePart()?.number
+    // The sim's number straight from its phase: simPart() builds a whole count for it, and this is read every tick.
+    fun sectionNumber(): Int? {
+        if (P3Sim.localSim) return (Fight.phase as? GoldorPhase)?.section?.takeIf { it in 1..4 }
+        return livePart()?.number
+    }
 
     fun sectionProgress(): Pair<Int, Int>? {
         val p = livePart() ?: return null

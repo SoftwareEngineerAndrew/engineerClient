@@ -55,4 +55,13 @@ class HudPhaseTest {
         assertEquals(0, HudPhaseRules.read(JsonPrimitive("x")))
         assertEquals(HudPhase.Storm.bit, HudPhaseRules.read(JsonArray().apply { add("Storm"); add("Nope"); add(3) }))
     }
+
+    @Test fun alwaysTakesTheOldPath() {
+        for (possible in 0 until (1 shl HudPhase.entries.size)) assertEquals(HudPhaseRules.ALWAYS_PATH, HudPhaseRules.gate(HudPhaseRules.ALWAYS, possible))
+    }
+
+    @Test fun gateShownAndHidden() {
+        assertEquals(HudPhaseRules.SHOWN, HudPhaseRules.gate(HudPhaseRules.P3, HudPhase.S2.bit))
+        assertEquals(HudPhaseRules.HIDDEN, HudPhaseRules.gate(HudPhaseRules.P3, HudPhase.Maxor.bit))
+    }
 }

@@ -50,7 +50,17 @@ class PhasePanelTest {
     @Test fun rightClickOnHudOpens() = assertEquals(PhasePanel.Action.Open, PhasePanel.action(null, false, a, right = true))
     @Test fun rightClickOnNothing() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, false, null, right = true))
     @Test fun leftClickOnPanel() = assertEquals(PhasePanel.Action.Panel, PhasePanel.action(a, true, null, right = false))
-    @Test fun leftClickOutside() = assertEquals(PhasePanel.Action.Pass, PhasePanel.action(a, false, b, right = false))
+    @Test fun leftClickOutsideOnlyCloses() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, false, b, right = false))
+    @Test fun leftClickWithoutPanel() = assertEquals(PhasePanel.Action.Pass, PhasePanel.action(null, false, b, right = false))
+    @Test fun followsItsHud() {
+        val p = PhasePanel({ it.length * 6 }, { 0 }, {})
+        p.place(10, 20, 30, 400, 300)
+        assertEquals(10 + 30 + 2, p.x)
+        assertEquals(20, p.y)
+        p.place(390, 290, 10, 400, 300)
+        assertTrue(p.x + p.width <= 400 && p.x < 390)
+        assertTrue(p.y + p.height <= 300)
+    }
 
     @Test fun tabCloses() = assertTrue(PhasePanel.closesOn(InputConstants.KEY_TAB, ctrl = false))
     @Test fun ctrlTCloses() = assertTrue(PhasePanel.closesOn(InputConstants.KEY_T, ctrl = true))

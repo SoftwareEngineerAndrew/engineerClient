@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  *    stat is above the threshold. The HUD editor (example = true) always draws them.
  *  - The ADM look: for ADM's two Splits HUDs [SplitsLook.render] draws instead.
  *  - P3 Sim practice: the P3 tick timers and Terminals Status' Term Info draw nothing ([PRACTICE_HIDDEN]).
+ *  - HUD Phases: a HUD with phases set draws nothing outside them ([com.engineerclient.hud.HudPhases]).
  *  - POV Previews' Mod HUDs: the Dungeon Map isn't drawn over the views.
  * It is also what POV Previews calls to draw a kept HUD a second time, above the previews.
  */

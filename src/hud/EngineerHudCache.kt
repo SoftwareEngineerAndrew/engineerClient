@@ -120,6 +120,7 @@ object EngineerHudCache {
         currentFrame = nowNs / FRAME_NS
         var h = 0x517CC1B727220A95L
         val screen = mc.gui.screen()
+        val editing = screen is HudEditor
         h = mix(h, if (screen === HudManager) 1 else 0)
         // While ClickGUI is open, refresh at 20 Hz so live color/option tweaks preview immediately behind it.
         if (screen is AdmClickGui) h = mix(h, hudTick)
@@ -131,7 +132,6 @@ object EngineerHudCache {
         h = mix(h, if (DungeonUtils.inClear) 1 else 0)
         h = mix(h, if (inSim) 1 else 0)
 
-        val editing = HudEditor.isOpen()
         val list = ModuleManager.hudSettingsCache
         for (i in list.indices) {
             val setting = list[i]
@@ -140,11 +140,9 @@ object EngineerHudCache {
             if (!enabled) continue
 
             val hud = setting.hud
-            if (hud.phases != HudPhaseRules.ALWAYS && !editing) {
-                val shown = HudPhases.shows(hud)
-                h = mix(h, if (shown) 1 else 0)
-                if (!shown) continue
-            }
+            val gate = if (editing) HudPhaseRules.ALWAYS_PATH else HudPhases.gate(hud)
+            if (gate == HudPhaseRules.HIDDEN) { h = mix(h, gate); continue }
+            if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
             h = mix(h, hud.x)
             h = mix(h, hud.y)
             h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))

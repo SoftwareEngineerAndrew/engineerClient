@@ -16,6 +16,13 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
     val width = PAD * 2 + COLS * col
     val height = PAD * 2 + ROW + ROWS * ROW
 
+    /** Beside its HUD, on the left if the right is off screen, kept on screen. */
+    fun place(hudX: Int, hudY: Int, hudW: Int, screenW: Int, screenH: Int) {
+        val right = hudX + hudW + GAP
+        x = (if (right + width <= screenW) right else hudX - GAP - width).coerceIn(0, maxOf(0, screenW - width))
+        y = hudY.coerceIn(0, maxOf(0, screenH - height))
+    }
+
     fun cell(i: Int): Pair<Int, Int> = x + PAD + i % COLS * col to y + PAD + ROW + i / COLS * ROW
 
     private fun at(mx: Int, my: Int): Int {
@@ -64,6 +71,7 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
             right && open != null && (onPanel || hit === open || hit == null) -> Action.Close
             right -> if (hit != null) Action.Open else Action.Pass
             onPanel -> Action.Panel
+            open != null -> Action.Close
             else -> Action.Pass
         }
 
@@ -76,6 +84,7 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
         private const val ROW = 12
         private const val PAD = 4
         private const val BOX = 8
+        private const val GAP = 2
         private const val WHITE = -1
         private const val BACK = 0xE0101010.toInt()
         private const val PICKED = 0xFF3A6EA5.toInt()

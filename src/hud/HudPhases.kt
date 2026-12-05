@@ -26,6 +26,8 @@ object HudPhases {
 
     fun shows(hud: HudElement): Boolean = HudPhaseRules.visible(hud.phases) { possible }
 
+    fun gate(hud: HudElement): Int = if (hud.phases == HudPhaseRules.ALWAYS) HudPhaseRules.ALWAYS_PATH else HudPhaseRules.gate(hud.phases, possible)
+
     fun changed() { dirty = true }
 
     fun install() {

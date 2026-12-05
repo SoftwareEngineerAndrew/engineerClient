@@ -72,8 +72,9 @@ object MelodyMessage : Module(
             val clazz = DungeonUtils.dungeonTeammates.find { it.name == name }?.clazz ?: return@onMessage
             // the link or the socket outranks a row from chat
             val data = melodies[name]?.takeIf { !it.chat } ?: MelodyData(null, null, null, clazz).also { melodies[name] = it }
+            socketNames += name
             when (update.type) {
-                CLOSED -> melodies.remove(name)
+                CLOSED -> { melodies.remove(name); socketNames -= name }
                 CLAY -> data.clay = update.slot
                 PURPLE -> data.purple = update.slot
                 PANE -> data.pane = update.slot
@@ -82,6 +83,8 @@ object MelodyMessage : Module(
     }
 
     private val melodies = ConcurrentHashMap<String, MelodyData>()
+    // Rows from the link or Odin's socket only: a chat row can be at 100% and the melody already done.
+    private val socketNames = ConcurrentHashMap.newKeySet<String>()
     private val sent = MelodyData(null, null, null, DungeonClass.EMPTY)
     private val preview = MelodyData(3, 1, 2, DungeonClass.ARCHER)
 
@@ -97,6 +100,7 @@ object MelodyMessage : Module(
                 CORE_OPENING -> {
                     melodyWebSocket.shutdown()
                     melodies.clear()
+            socketNames.clear()
                 }
                 GOLDOR_START -> LocationUtils.lobbyId?.let { melodyWebSocket.connect("${ClickGUIModule.webSocketUrl}$it") }
             }
@@ -109,6 +113,7 @@ object MelodyMessage : Module(
         on<LevelEvent.Load> {
             melodyWebSocket.shutdown()
             melodies.clear()
+            socketNames.clear()
             sent.clay = null
             sent.purple = null
             sent.pane = null
@@ -141,8 +146,8 @@ object MelodyMessage : Module(
         return out
     }
 
-    /** Teammates with a melody row: the link, Odin's socket or a percent in chat. */
-    fun melodyNames(): Set<String> = melodies.keys
+    /** Teammates on melody by the link or Odin's socket. */
+    fun socketMelody(): Set<String> = socketNames
 
     /** Takes out [name]'s chat row, or every chat row. */
     fun chatDone(name: String? = null) {

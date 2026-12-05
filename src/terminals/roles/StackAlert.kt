@@ -54,7 +54,7 @@ object StackAlert : StackTracker.Done, MelodyStack.ClassOf {
         val set = TerminalSection.stackSet.set
         // Chat from another section can still be there for a tick until it clears.
         val chat = MelodyChat.section == sec
-        val strong = MelodyStack.byRole(MelodyMessage.melodyNames(), self, this, set, sec, this)
+        val strong = MelodyStack.byRole(MelodyMessage.socketMelody(), self, this, set, sec, this)
             ?: if (chat) MelodyStack.byRole(MelodyChat.going(), self, this, set, sec, this) else null
         val bare = if (strong == null && chat) MelodyStack.byRole(MelodyChat.called(), self, this, set, sec, this) else null
         return MelodyStack.pick(null, strong, bare)

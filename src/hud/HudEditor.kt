@@ -198,15 +198,16 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
 
     private fun open(s: HUDSetting) {
         selected = s
+        linking = false
         val hud = s.hud
-        val p = PhasePanel(font::width, { hud.phases }, { hud.phases = it })
-        val w = minecraft.window.guiScaledWidth
-        val h = minecraft.window.guiScaledHeight
-        val right = hud.x + boxW(s) + MARGIN
-        p.x = (if (right + p.width <= w) right else hud.x - MARGIN - p.width).coerceIn(0, maxOf(0, w - p.width))
-        p.y = hud.y.coerceIn(0, maxOf(0, h - p.height))
-        panel = p
+        panel = PhasePanel(font::width, { hud.phases }, { hud.phases = it })
         panelHud = s
+        follow()
+    }
+
+    private fun follow() {
+        val s = panelHud ?: return
+        panel?.place(s.hud.x, s.hud.y, boxW(s), minecraft.window.guiScaledWidth, minecraft.window.guiScaledHeight)
     }
 
     private fun close() {
@@ -273,6 +274,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
             graphics.fill(r - MARK, h.y, r, h.y + MARK, MARK_COLOR)
         }
 
+        follow()
         panel?.draw(graphics, font)
 
         if (linking) selected?.let {
