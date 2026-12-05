@@ -120,8 +120,9 @@ object QuizSolver {
     private fun isRight(msg: String) = triviaAnswers?.any { msg.endsWith(it) } == true
 
     fun recolor(msg: String): Component? {
-        if (slotOf(msg.trim()) < 0 || !isRight(msg)) return null
-        return Component.literal("§a$msg")
+        // Hypixel prints every option's text green -> wrong ones greyed, else right one barely stands out.
+        if (slotOf(msg.trim()) < 0 || triviaAnswers == null) return null
+        return Component.literal(if (isRight(msg)) "§a$msg" else "§8$msg")
     }
 
     private fun quizRoom(): DungeonRoom? = DungeonScan.rooms.firstOrNull { it.name == "Quiz" }
