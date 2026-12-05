@@ -44,7 +44,10 @@ object F7Boss {
     @Volatile var ended = false; private set
 
     // 1t early: crush checks count from there
-    val stormStart: Int? get() = stormAt?.takeIf { goldorAt == null }?.minus(1)
+    val stormStart: Int? get() = stormAt?.takeIf { goldorAt == null }?.minus(1)?.plus(stormFix)
+
+    // Storm's line can reach us a tick off the server's; each pillar step snaps the start (StormCrush.stepFix)
+    private var stormFix = 0
 
     private val steps = HashMap<StormCrush.Pillar, Int>()
 
@@ -54,6 +57,7 @@ object F7Boss {
     fun inCore(x: Double, y: Double, z: Double) = x >= 39 && x < 71 && y >= 110 && y < 155.5 && z >= 54 && z < 118
 
     private fun reset() {
+        stormFix = 0
         stormAt = null; goldorAt = null; coreOpen = false; ended = false
         steps.clear()
     }
@@ -61,7 +65,7 @@ object F7Boss {
     private fun line(s: String, task: P3Progress.Task?) {
         when (s) {
             MAXOR_START -> reset()
-            STORM_START -> { stormAt = ticks; goldorAt = null; coreOpen = false; steps.clear() }
+            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear() }
             GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks }
             CORE_OPEN -> coreOpen = true
             else -> if (s.endsWith(RUN_END)) ended = true
@@ -131,6 +135,7 @@ object F7Boss {
             if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
             val pillar = StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ } ?: return@on
             val t = ticks
+            stormStart?.let { stormFix += StormCrush.stepFix(t, it) }
             steps[pillar] = t
             PillarStep(pillar, t).postAndCatch()
         }

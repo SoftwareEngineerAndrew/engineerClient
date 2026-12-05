@@ -64,5 +64,8 @@ object StormCrush {
     fun judge(p: Pillar, x: Double, y: Double, z: Double, bottom: Int?): Verdict =
         Verdict(p, inset(p, x, z), bottom?.let { headAbove(y, it) })
 
+    // falling pillar cells change on (t - start) % 4 == 0 (lossless BR/DR, start = check grid origin); shift for a start a tick off, 0 if 2 off
+    fun stepFix(t: Int, start: Int): Int = when (Math.floorMod(t - start, 4)) { 1 -> 1; 3 -> -1; else -> 0 }
+
     fun isCheck(ticks: Int): Boolean = ticks > 0 && ticks % CHECK_PERIOD == 0
 }
