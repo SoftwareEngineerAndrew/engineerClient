@@ -174,7 +174,6 @@ object PuzzleSolvers : Module(
             IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
-            QuizSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
             val name = room?.data?.name ?: return@on
             if (puzzleTimers && room.data?.type == RoomType.PUZZLE && puzzleTimersMap.none { it.key == name }) puzzleTimersMap[name] = PuzzleTimer()

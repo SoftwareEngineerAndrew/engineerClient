@@ -2,8 +2,6 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 
 import com.adm.AdmMod
 import com.adm.events.RenderExtractEvent
-import com.adm.events.RoomEnterEvent
-import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.Color
@@ -95,7 +93,7 @@ object QuizSolver {
                 }
             }
         }
-        // Not nearQuiz: chat can beat the room switch (question came in while still in the room before Quiz).
+        // Not gated on room: Hypixel sends questions to players rooms away, and chat can beat the room switch.
         if (!DungeonUtils.inClear) return
         placeIfNeeded()
 
@@ -128,17 +126,6 @@ object QuizSolver {
 
     private fun quizRoom(): DungeonRoom? = DungeonScan.rooms.firstOrNull { it.name == "Quiz" }
 
-    private fun nearQuiz(): Boolean {
-        val here = DungeonUtils.currentRoom ?: return false
-        if (here.name == "Quiz") return true
-        val quiz = quizRoom() ?: return false
-        return DoorGraph.links()[quiz]?.contains(here) == true
-    }
-
-    fun onRoomEnter(event: RoomEnterEvent) {
-        if (event.room != null && nearQuiz()) placeIfNeeded()
-    }
-
     private fun placeIfNeeded() {
         if (triviaOptions[0] != null) return
         val quiz = quizRoom() ?: return
@@ -154,7 +141,7 @@ object QuizSolver {
     }
 
     fun onRenderWorld(event: RenderExtractEvent, quizColor: Color, quizDepth: Boolean) {
-        if (triviaAnswers == null) return
+        if (triviaAnswers == null || DungeonUtils.currentRoomName != "Quiz") return
         placeIfNeeded()
         for (i in 0 until 3) {
             if (!correct[i]) continue
