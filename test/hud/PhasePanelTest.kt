@@ -1,5 +1,6 @@
 package com.engineerclient.hud
 
+import com.mojang.blaze3d.platform.InputConstants
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -50,4 +51,9 @@ class PhasePanelTest {
     @Test fun rightClickOnNothing() = assertEquals(PhasePanel.Action.Close, PhasePanel.action(a, false, null, right = true))
     @Test fun leftClickOnPanel() = assertEquals(PhasePanel.Action.Panel, PhasePanel.action(a, true, null, right = false))
     @Test fun leftClickOutside() = assertEquals(PhasePanel.Action.Pass, PhasePanel.action(a, false, b, right = false))
+
+    @Test fun tabCloses() = assertTrue(PhasePanel.closesOn(InputConstants.KEY_TAB, ctrl = false))
+    @Test fun ctrlTCloses() = assertTrue(PhasePanel.closesOn(InputConstants.KEY_T, ctrl = true))
+    @Test fun plainTStays() = assertFalse(PhasePanel.closesOn(InputConstants.KEY_T, ctrl = false))
+    @Test fun arrowsStay() = assertFalse(PhasePanel.closesOn(InputConstants.KEY_LEFT, ctrl = false))
 }

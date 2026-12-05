@@ -1,5 +1,6 @@
 package com.engineerclient.hud
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
@@ -65,6 +66,9 @@ class PhasePanel(textWidth: (String) -> Int, private val get: () -> Int, private
             onPanel -> Action.Panel
             else -> Action.Pass
         }
+
+        // Both change which HUDs are picked, so the panel would be left on the old one.
+        fun closesOn(key: Int, ctrl: Boolean) = key == InputConstants.KEY_TAB || key == InputConstants.KEY_T && ctrl
 
         const val PRESET_CELLS = 4
         private const val COLS = 4

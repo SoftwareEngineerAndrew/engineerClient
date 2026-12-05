@@ -136,6 +136,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
             close()
             return true
         }
+        if (PhasePanel.closesOn(key, ctrl)) close()
         when {
             key == InputConstants.KEY_R && ctrl && shift -> {
                 huds.forEach(CoreHuds::reset)
