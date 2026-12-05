@@ -42,4 +42,12 @@ class StackPlanTest {
         val fast = plan(0.5).also { it.plan(40, 30.0, 0, true) }.stacked
         assertTrue(fast - slow in 0..1, "450 $slow 500 $fast")
     }
+
+    // ADR: short Last Breath draws (~0.9 a tick) are lobbed from just under the spawn (standing ~y 9); not from 30 out
+    @Test fun shortDrawReachesFromUnderTheSpawnOnly() {
+        val lb = StackPlan().apply { build(14 - 10.52, 8.0, 0.45, 0.9) }
+        assertTrue(lb.tinAt(2.0) > 0, "under the spawn")
+        assertTrue(lb.toutAt(2.0) - lb.tinAt(2.0) >= 5, "hangs in the box")
+        assertEquals(0, lb.tinAt(30.0))
+    }
 }

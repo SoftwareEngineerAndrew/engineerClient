@@ -41,7 +41,7 @@ object LastBreathRelease {
         val player = mc.player
         val dragon = WitherDragons.spawnOrder.firstOrNull { it.state == WitherDragonState.SPAWNING && it.timeToSpawn > 0 }
             ?: WitherDragonsEnum.entries.filter { it.state == WitherDragonState.SPAWNING && it.timeToSpawn > 0 }.minByOrNull { it.timeToSpawn }
-        if (player == null || dragon == null || player.mainHandItem.itemId != "LAST_BREATH") {
+        if (player == null || dragon == null || !LastBreathSpeed.holding()) {
             releaseIn = null; aimPitch = null; target = null
             return
         }
@@ -51,7 +51,7 @@ object LastBreathRelease {
         // release reaches server +ping/2; local timer is ping/2 behind server
         val need = dragon.timeToSpawn - ServerUtils.averagePing / 50.0
         val before = releaseIn
-        path.fly(player.x, eye, player.z, player.yRot, player.xRot, box.minY)
+        path.fly(player.x, eye, player.z, player.yRot, player.xRot, box.minY, LastBreathSpeed.speed)
         val best = best(box)
         releaseIn = best?.let { need - it.first }
         arrows = best?.second ?: 0
@@ -68,7 +68,7 @@ object LastBreathRelease {
         var most = 0; var off = Double.MAX_VALUE
         var pitch = -89f
         while (pitch <= 30f) {
-            path.fly(player.x, eye, player.z, aimYaw, pitch, box.minY)
+            path.fly(player.x, eye, player.z, aimYaw, pitch, box.minY, LastBreathSpeed.speed)
             val n = inside(box, r)
             if (n > 0) {
                 val o = best(box)?.let { abs(it.first - need) } ?: Double.MAX_VALUE

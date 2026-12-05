@@ -3,7 +3,7 @@ package com.adm.features.impl.boss
 import kotlin.math.cos
 import kotlin.math.sin
 
-// Hypixel full-draw arrow (Terminator main, Last Breath): from eye-0.1, 0.01745 right, vel 3x look; moves on its fire tick,
+// Hypixel shot arrow (Terminator main 3.0; Last Breath slower, see LastBreathSpeed): from eye-0.1, 0.01745 right, vel 3x look; moves on its fire tick,
 // then vel x0.99, y -0.05 a tick (1.8 EntityArrow; alldata items/bows, matches ADR arrow tracks).
 class ArrowFlight(val max: Int) {
     val xs = DoubleArray(max + 1)
@@ -13,10 +13,10 @@ class ArrowFlight(val max: Int) {
         private set
 
     // xs[k]: k ticks after the fire tick's move; stops once falling under floor.
-    fun fly(px: Double, eye: Double, pz: Double, yaw: Float, pitch: Float, floor: Double) {
+    fun fly(px: Double, eye: Double, pz: Double, yaw: Float, pitch: Float, floor: Double, speed: Double = SPEED) {
         val yr = Math.toRadians(yaw.toDouble()); val pr = Math.toRadians(pitch.toDouble())
         val cy = cos(yr); val sy = sin(yr); val cp = cos(pr)
-        var vx = -sy * cp * SPEED; var vy = -sin(pr) * SPEED; var vz = cy * cp * SPEED
+        var vx = -sy * cp * speed; var vy = -sin(pr) * speed; var vz = cy * cp * speed
         xs[0] = px - cy * RIGHT; ys[0] = eye - DROP; zs[0] = pz - sy * RIGHT
         flown = 0
         for (k in 1..max) {
@@ -35,25 +35,25 @@ class ArrowFlight(val max: Int) {
         const val DROP = 0.1
 
         // Pitch (MC, negative up) whose low arc from the arrow start crosses height dy at horizontal h; null: out of reach.
-        fun pitchTo(h: Double, dy: Double): Float? {
+        fun pitchTo(h: Double, dy: Double, speed: Double = SPEED): Float? {
             var lo = Float.NaN
             var p = 60f
             while (p >= -89.5f) {
-                if (heightAt(h, p) >= dy) { lo = p; break }
+                if (heightAt(h, p, speed) >= dy) { lo = p; break }
                 p -= 2f
             }
             if (lo.isNaN()) return null
             var a = lo; var b = lo + 2f
             repeat(14) {
                 val m = (a + b) / 2
-                if (heightAt(h, m) >= dy) a = m else b = m
+                if (heightAt(h, m, speed) >= dy) a = m else b = m
             }
             return a
         }
 
-        private fun heightAt(h: Double, pitch: Float): Double {
+        private fun heightAt(h: Double, pitch: Float, speed: Double): Double {
             val pr = Math.toRadians(pitch.toDouble())
-            var vh = cos(pr) * SPEED; var vy = -sin(pr) * SPEED
+            var vh = cos(pr) * speed; var vy = -sin(pr) * speed
             var d = 0.0; var y = 0.0
             repeat(200) {
                 if (d + vh >= h) return y + vy * ((h - d) / vh)

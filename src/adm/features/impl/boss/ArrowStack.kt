@@ -4,6 +4,7 @@ import com.adm.AdmMod.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.utils.Color
 import com.adm.utils.ServerUtils
+import com.adm.utils.itemId
 import com.adm.utils.playSoundAtPlayer
 import com.adm.utils.render.drawSegments
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -23,6 +24,7 @@ import kotlin.math.tan
 
 object ArrowStack {
     private val plan = StackPlan()
+    private val lbPlan = StackPlan()
 
     // ticks from now; -1: none
     private var runIn = -1
@@ -36,14 +38,15 @@ object ArrowStack {
     val active get() = target != null
     val aiming get() = aimPitch != null
 
-    fun tick(ding: Boolean, solo: Boolean) {
+    // timer off: the aim target only
+    fun tick(timer: Boolean, ding: Boolean, solo: Boolean) {
         val player = mc.player
         val dragon = if (DungeonUtils.getF7Phase() == M7Phases.P5) WitherDragons.myDragon() else null
         if (player == null) { reset(); return }
         if (dragon == null || dragon.timeToSpawn <= 0) {
             val alive = target?.takeIf { it.state == WitherDragonState.ALIVE }
             if (alive == null) { reset(); return }
-            leadAlive(player.x, player.eyeY, player.z, alive)
+            leadAlive(player.x, player.eyeY, player.z, alive, speedFor(solo))
             return
         }
         if (dragon != target) { reset(); target = dragon }
@@ -59,9 +62,12 @@ object ArrowStack {
 
         // spawn timer lags the server by ping/2, the click reaches it ping/2 later
         val ticks = floor(dragon.timeToSpawn - ServerUtils.averagePing / 50.0).toInt()
-        aimAt(player.x, start + ArrowFlight.DROP, player.z, s.x.toDouble(), s.y.toDouble(), s.z.toDouble(), ticks)
+        val speed = speedFor(solo)
+        aimAt(player.x, start + ArrowFlight.DROP, player.z, s.x.toDouble(), s.y.toDouble(), s.z.toDouble(), ticks, speed, speed == ArrowFlight.SPEED)
+        if (!timer) return
         if (solo && !released) {
-            val tin = plan.tinAt(d); val tout = plan.toutAt(d)
+            lbPlan.build(q(s.y - start), q(half), attr, LastBreathSpeed.speed)
+            val tin = lbPlan.tinAt(d); val tout = lbPlan.toutAt(d)
             // earliest release still in the box at spawn, a tick inside for ping jitter
             val lb = if (tin == 0) -1 else ticks - (if (tout - tin >= 2) tout - 1 else tout)
             val before = lbIn
@@ -88,12 +94,17 @@ object ArrowStack {
 
     // Pitch putting most arrows (main + Duplex 3/4t behind) in the box on the spawn tick, then nearest the middle of the
     // main's in-box ticks. Early on that's a higher, slower arc; low arc wins ties.
-    private fun aimAt(px: Double, eye: Double, pz: Double, sx: Double, sy: Double, sz: Double, ticks: Int) {
+    // Last Breath (its draw) before the solo release or in hand; else the Terminator
+    private fun speedFor(solo: Boolean): Double {
+        return if (solo && !released || LastBreathSpeed.holding()) LastBreathSpeed.speed else ArrowFlight.SPEED
+    }
+
+    private fun aimAt(px: Double, eye: Double, pz: Double, sx: Double, sy: Double, sz: Double, ticks: Int, speed: Double, duplex: Boolean) {
         aimYaw = Math.toDegrees(atan2(-(sx - px), sz - pz)).toFloat()
         var best: Float? = null; var most = 0; var off = Double.MAX_VALUE
         var pitch = 30f
         while (pitch >= -89f) {
-            path.fly(px, eye, pz, aimYaw, pitch, sy - 4)
+            path.fly(px, eye, pz, aimYaw, pitch, sy - 4, speed)
             var n = 0; var from = -1; var to = -1
             for (k in 1..path.flown) {
                 if (!inside(k, sx, sy, sz)) { if (from >= 0) break else continue }
@@ -102,15 +113,15 @@ object ArrowStack {
             }
             if (from >= 0) {
                 if (ticks in from..to) n++
-                if (ticks - 3 in from..to) n++
-                if (ticks - 4 in from..to) n++
+                if (duplex && ticks - 3 in from..to) n++
+                if (duplex && ticks - 4 in from..to) n++
                 val o = abs((from + to) / 2.0 - ticks)
                 if (n > most || n == most && n > 0 && o < off) { most = n; off = o; best = pitch }
             }
             pitch -= 0.5f
         }
         // none lands on the tick (spawn too near/far for any arc): the box middle
-        aimPitch = best ?: ArrowFlight.pitchTo(hypot(sx - px, sz - pz), sy + 4.0 - (eye - ArrowFlight.DROP))
+        aimPitch = best ?: ArrowFlight.pitchTo(hypot(sx - px, sz - pz), sy + 4.0 - (eye - ArrowFlight.DROP), speed)
         aimDist = Math.sqrt((sx - px) * (sx - px) + (sy + 4 - eye) * (sy + 4 - eye) + (sz - pz) * (sz - pz))
     }
 
@@ -118,7 +129,7 @@ object ArrowStack {
         abs(path.xs[k] - sx) <= 8 && abs(path.zs[k] - sz) <= 8 && path.ys[k] >= sy && path.ys[k] <= sy + 8
 
     // Alive: lead the dragon by flight + ping (glide ~0.33/t, then climb 0.1/t: alldata boss.dragons.flight).
-    private fun leadAlive(px: Double, eye: Double, pz: Double, d: WitherDragonsEnum) {
+    private fun leadAlive(px: Double, eye: Double, pz: Double, d: WitherDragonsEnum, speed: Double) {
         val e = d.entityUUID?.let { mc.level?.getEntity(it) } ?: run { aimPitch = null; return }
         val vx = e.x - e.xo; val vy = e.y - e.yo; val vz = e.z - e.zo
         val ping = ServerUtils.averagePing / 50.0
@@ -127,10 +138,10 @@ object ArrowStack {
             val tx = e.x + vx * (t + ping); val ty = e.y + 4 + vy * (t + ping); val tz = e.z + vz * (t + ping)
             val h = hypot(tx - px, tz - pz)
             aimYaw = Math.toDegrees(atan2(-(tx - px), tz - pz)).toFloat()
-            aimPitch = ArrowFlight.pitchTo(h, ty - (eye - ArrowFlight.DROP)) ?: return
+            aimPitch = ArrowFlight.pitchTo(h, ty - (eye - ArrowFlight.DROP), speed) ?: return
             aimDist = Math.sqrt(h * h + (ty - eye) * (ty - eye))
-            // flight ticks to cover h: sum of 3*cos(p)*0.99^k
-            val vh = ArrowFlight.SPEED * cos(Math.toRadians(aimPitch!!.toDouble()))
+            // flight ticks to cover h: sum of speed*cos(p)*0.99^k
+            val vh = speed * cos(Math.toRadians(aimPitch!!.toDouble()))
             t = if (h >= vh / (1 - ArrowFlight.DRAG)) MAX_FLIGHT.toDouble() else Math.log(1 - h * (1 - ArrowFlight.DRAG) / vh) / Math.log(ArrowFlight.DRAG)
         }
     }

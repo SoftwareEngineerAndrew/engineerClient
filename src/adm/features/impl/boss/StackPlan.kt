@@ -15,20 +15,22 @@ class StackPlan {
     private var builtDy = Double.NaN
     private var builtHalf = Double.NaN
     private var builtAttr = Double.NaN
+    private var builtSpeed = Double.NaN
 
     var stacked = 0
         private set
 
     // dy: box feet y - arrow start y; half: box half chord along the approach; attr: movement_speed base (Speed / 1000).
-    fun build(dy: Double, half: Double, attr: Double) {
-        if (dy == builtDy && half == builtHalf && attr == builtAttr) return
-        builtDy = dy; builtHalf = half; builtAttr = attr
+    fun build(dy: Double, half: Double, attr: Double, speed: Double = ArrowFlight.SPEED) {
+        if (dy == builtDy && half == builtHalf && attr == builtAttr && speed == builtSpeed) return
+        builtDy = dy; builtHalf = half; builtAttr = attr; builtSpeed = speed
         for (i in 0 until n) {
             val d = i * STEP
             tin[i] = 0; tout[i] = 0
-            val pitch = ArrowFlight.pitchTo(d, dy + 4.0) ?: continue
+            // slow (short-draw) arrows may top out under the middle: then just inside the bottom
+            val pitch = ArrowFlight.pitchTo(d, dy + 4.0, speed) ?: ArrowFlight.pitchTo(d, dy + 0.5, speed) ?: continue
             val pr = Math.toRadians(pitch.toDouble())
-            var vh = Math.cos(pr) * ArrowFlight.SPEED; var vy = -Math.sin(pr) * ArrowFlight.SPEED
+            var vh = Math.cos(pr) * speed; var vy = -Math.sin(pr) * speed
             var x = 0.0; var y = 0.0
             for (k in 1..MAX_T) {
                 x += vh; y += vy

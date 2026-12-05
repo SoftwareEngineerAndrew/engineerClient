@@ -300,7 +300,7 @@ object ImportTables {
         "blockIncorrectRelicPlace" to "Relics>Block Wrong Cauldron",
         "dragSpawnTimers" to "Wither Dragons>Dragon Timer",
         "dragonHealth" to "Wither Dragons>Dragon Health",
-        "dragonTracer" to "Wither Dragons>Target Tracer",
+        "dragonTracer" to "Wither Dragons>Aim Target",
         "showSectionProgress" to "Terminal Section>Section Progress",
         "showCurrentSection" to "Terminal Section>Current Section",
         "sectionColorProgress" to "Terminal Section>Color Progress",
