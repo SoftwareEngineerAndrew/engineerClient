@@ -40,4 +40,14 @@ class CountingTest {
         assertFalse(t.counting(SplitTracker.TERMS))
         assertTrue(t.forSplit(SplitTracker.TERMS).all { it.stop != null })
     }
+
+    @Test fun phaseLinesNeedNoMort() {
+        assertEquals(SplitTracker.OPEN, SplitTracker.label(SplitTracker.phaseOf(SplitTracker.MORT)))
+        assertEquals(SplitTracker.BLOOD, SplitTracker.label(SplitTracker.phaseOf("[BOSS] The Watcher: Oh.. hello?")))
+        assertEquals(SplitTracker.PORTAL, SplitTracker.label(SplitTracker.phaseOf("[BOSS] The Watcher: You have proven yourself. You may pass.")))
+        assertEquals(SplitTracker.TERMS, SplitTracker.label(SplitTracker.phaseOf(F7Boss.GOLDOR_START)))
+        assertEquals(SplitTracker.GOLDOR, SplitTracker.label(SplitTracker.phaseOf(F7Boss.CORE_OPEN)))
+        assertEquals(-1, SplitTracker.phaseOf("hello"))
+        assertEquals(null, SplitTracker.label(-1))
+    }
 }

@@ -131,6 +131,7 @@ object EngineerHudCache {
         h = mix(h, if (DungeonUtils.inClear) 1 else 0)
         h = mix(h, if (inSim) 1 else 0)
 
+        val editing = HudEditor.isOpen()
         val list = ModuleManager.hudSettingsCache
         for (i in list.indices) {
             val setting = list[i]
@@ -139,6 +140,11 @@ object EngineerHudCache {
             if (!enabled) continue
 
             val hud = setting.hud
+            if (hud.phases != HudPhaseRules.ALWAYS && !editing) {
+                val shown = HudPhases.shows(hud)
+                h = mix(h, if (shown) 1 else 0)
+                if (!shown) continue
+            }
             h = mix(h, hud.x)
             h = mix(h, hud.y)
             h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))

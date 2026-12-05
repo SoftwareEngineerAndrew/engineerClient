@@ -27,6 +27,7 @@ object CoreHuds {
 
         override fun invoke(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
             val h = hud ?: return block(g, example)
+            if (!example && !com.engineerclient.hud.HudPhases.shows(h)) return 0 to 0
             if (!example && HealthMana.hidesCoreHud(h)) return 0 to 0
             if (!example && com.engineerclient.pov.PosePov.hidesHud(name)) return 0 to 0
             if (!example && name in PRACTICE_HIDDEN && com.engineerclient.p3sim.Practice.active && com.engineerclient.p3sim.P3Sim.inSim) return 0 to 0

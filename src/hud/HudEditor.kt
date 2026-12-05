@@ -31,10 +31,11 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     private var grabX = 0
     private var grabY = 0
     private var linking = false
-    /** HUDs right clicked off here: kept in the editor, in red, so a right click turns them back on. */
+    /** HUDs turned off here with Backspace: kept in the editor, in red, so Backspace turns them back on. */
     private val offHere = LinkedHashSet<HUDSetting>()
     private var categoryIndex = 0
     private var swappedTime = System.currentTimeMillis()
+    private var panel: PhasePanel? = null
 
     init {
         editorOpen = true
@@ -68,8 +69,12 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val x = event.x().toInt()
         val y = event.y().toInt()
         val hit = huds.lastOrNull { val h = it.hud; x in h.x..h.x + boxW(it) && y in h.y..h.y + boxH(it) }
+        panel?.let {
+            if (it.click(x, y)) return true
+            panel = null
+        }
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
-            hit?.let(::toggle)
+            if (hit != null) open(hit)
             return true
         }
         val from = selected
@@ -126,6 +131,10 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val ctrl = event.modifiers() and InputConstants.MOD_CONTROL != 0
         val shift = event.modifiers() and InputConstants.MOD_SHIFT != 0
         val key = event.key()
+        if (key == InputConstants.KEY_ESCAPE && panel != null) {
+            panel = null
+            return true
+        }
         when {
             key == InputConstants.KEY_R && ctrl && shift -> {
                 huds.forEach(CoreHuds::reset)
@@ -154,6 +163,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val w = minecraft.window.guiScaledWidth
         val h = minecraft.window.guiScaledHeight
         when {
+            key == InputConstants.KEY_BACKSPACE -> toggle(setting)
             key == InputConstants.KEY_R -> CoreHuds.reset(setting)
             key == InputConstants.KEY_L -> if (hud.link != null) hud.unlink() else linking = !linking
             key == InputConstants.KEY_H && ctrl -> hud.x = (w - hud.scaledWidth) / 2
@@ -182,6 +192,18 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         val toggleable = runCatching { HUDSetting::class.java.getDeclaredField("toggleable").apply { isAccessible = true }.getBoolean(s) }.getOrDefault(true)
         if (toggleable) s.hud.enabled = !s.hud.enabled else s.module.toggle()
         offHere += huds.filter { !shown(it) }
+    }
+
+    private fun open(s: HUDSetting) {
+        selected = s
+        val hud = s.hud
+        val p = PhasePanel(font::width, { hud.phases }, { hud.phases = it })
+        val w = minecraft.window.guiScaledWidth
+        val h = minecraft.window.guiScaledHeight
+        val right = hud.x + boxW(s) + MARGIN
+        p.x = (if (right + p.width <= w) right else hud.x - MARGIN - p.width).coerceIn(0, maxOf(0, w - p.width))
+        p.y = hud.y.coerceIn(0, maxOf(0, h - p.height))
+        panel = p
     }
 
     // ADM's grid runs out from the screen's centre.
@@ -235,6 +257,15 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         }
 
         HudLayer.render(graphics, true, mouseX, mouseY)
+
+        for (s in huds) {
+            if (s.hud.phases == HudPhaseRules.ALWAYS) continue
+            val h = s.hud
+            val r = h.x + boxW(s)
+            graphics.fill(r - MARK, h.y, r, h.y + MARK, MARK_COLOR)
+        }
+
+        panel?.draw(graphics, font)
 
         if (linking) selected?.let {
             val text = "Click a HUD to link ${it.name} to"
@@ -319,16 +350,18 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         private const val MIN_OFF_H = 12
         private const val WHITE = -1
         private const val MARGIN = 2
+        private const val MARK = 3
+        private const val MARK_COLOR = 0xFFFFAA00.toInt()
         private const val MOVE_STEP = 2
         private const val SCALE_STEP = 0.02f
         private const val KEY_SCALE_STEP = 0.1f
         private const val DISPLAY_TIME = 1250
 
-        private val KEYS = arrayOf("t + ctrl", "r", "r + ctrl + shift", "g + ctrl", "s", "h + ctrl", "v + ctrl", "tab", "l", "right click", "scroll / + -")
+        private val KEYS = arrayOf("t + ctrl", "r", "r + ctrl + shift", "g + ctrl", "s", "h + ctrl", "v + ctrl", "tab", "l", "backspace", "right click", "scroll / + -")
         private val INFO = arrayOf(
             "toggle category", "reset component", "reset all editable components", "toggle grid",
             "snap to closest grid", "center selected horizontally", "center selected vertically",
-            "cycle selected component", "link / unlink selected", "turn component on / off", "scale selected component",
+            "cycle selected component", "link / unlink selected", "turn component on / off", "show during phases", "scale selected component",
         )
     }
 }

@@ -2,6 +2,8 @@ package com.adm.clickgui.settings.impl
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.engineerclient.hud.HudPhaseRules
+import com.engineerclient.hud.HudPhases
 import com.adm.clickgui.settings.SettingState
 import com.adm.AdmMod.mc
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -19,6 +21,9 @@ open class HudElement(
     private var pixelY = y
 
     var id = ""
+
+    var phases = HudPhaseRules.ALWAYS
+        set(v) { if (field != v) { field = v; HudPhases.changed() } }
 
     var link: String? = null
         private set
@@ -185,6 +190,7 @@ open class HudElement(
             json.addProperty("lx", linkDx)
             json.addProperty("ly", linkDy)
         }
+        HudPhaseRules.write(phases)?.let { json.add("phases", it) }
         return json
     }
 
@@ -200,6 +206,7 @@ open class HudElement(
         link = element.get("link")?.asString
         linkDx = element.get("lx")?.asInt ?: 0
         linkDy = element.get("ly")?.asInt ?: 0
+        phases = HudPhaseRules.read(element.get("phases"))
     }
 
     companion object {

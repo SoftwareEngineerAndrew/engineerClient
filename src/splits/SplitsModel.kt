@@ -143,6 +143,15 @@ class SplitTracker {
     private class Phase(val label: String, val starts: (String) -> Boolean)
 
     companion object {
+        /** The phase [msg] starts, Mort's line for the first, or -1: no run start needed, so it reads a rejoined run. */
+        fun phaseOf(msg: String): Int {
+            if (msg == MORT) return 0
+            for (i in PHASES.size - 1 downTo 1) if (PHASES[i].starts(msg)) return i
+            return -1
+        }
+
+        fun label(phase: Int): String? = PHASES.getOrNull(phase)?.label
+
         const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
 
         const val OPEN = "&aOpen"
