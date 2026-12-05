@@ -14,7 +14,6 @@ import com.adm.utils.modMessage
 import com.adm.utils.render.drawLine
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
-import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
 
@@ -92,40 +91,23 @@ object SlotBinds : Module(
 
     private fun isHotbar(slot: Int) = slot in 36..44
 
-    // Binds keep the player inventory screen's slot numbers; any other menu reaches the same item through its containerSlot.
-    private fun bindIndex(slot: Slot): Int {
-        if (slot.container !is Inventory) return NO_SLOT
-        return when (val c = slot.containerSlot) {
-            in 0..8 -> c + 36
-            in 9..35 -> c
-            in 36..39 -> 44 - c
-            else -> NO_SLOT
-        }
-    }
+    // Binds use the player inventory screen's slot numbers and only work there, not in chests, backpacks or menus.
+    private fun menuSlot(screen: InventoryScreen, index: Int): Slot? = screen.menu.slots.getOrNull(index)
 
-    private fun menuSlot(screen: AbstractContainerScreen<*>, index: Int): Slot? {
-        if (screen is InventoryScreen) return screen.menu.slots.getOrNull(index)
-        for (slot in screen.menu.slots) if (bindIndex(slot) == index) return slot
-        return null
-    }
+    private fun indexOf(slot: Slot?): Int = slot?.index?.takeIf { it in 5..44 } ?: NO_SLOT
 
-    private fun indexOf(screen: AbstractContainerScreen<*>, slot: Slot?): Int {
-        if (slot == null) return NO_SLOT
-        return if (screen is InventoryScreen) slot.index.takeIf { it in 5..44 } ?: NO_SLOT else bindIndex(slot)
-    }
-
-    private fun hovered(screen: AbstractContainerScreen<*>): Int = indexOf(screen, screen.hoveredSlot)
+    private fun hovered(screen: InventoryScreen): Int = indexOf(screen.hoveredSlot)
 
     private fun slotX(screen: AbstractContainerScreen<*>, slot: Slot) = (slot.x + screen.leftPos + 8).toFloat()
     private fun slotY(screen: AbstractContainerScreen<*>, slot: Slot) = (slot.y + screen.topPos + 8).toFloat()
 
     init {
         on<GuiEvent.SlotClick> {
-            val screen = screen as? AbstractContainerScreen<*> ?: return@on
+            val screen = screen as? InventoryScreen ?: return@on
             val shift = mc.hasShiftDown()
             if (!shift && !protectBound) return@on
             val slot = screen.menu.slots.getOrNull(slotIndex) ?: return@on
-            val clicked = indexOf(screen, slot)
+            val clicked = indexOf(slot)
             if (clicked == NO_SLOT) return@on
             if (!isBound(clicked)) return@on
             if (shift) {
@@ -139,13 +121,13 @@ object SlotBinds : Module(
         }
 
         on<ScreenEvent.KeyPress> {
-            val screen = screen as? AbstractContainerScreen<*> ?: return@on
+            val screen = screen as? InventoryScreen ?: return@on
             if (input.key != setNewSlotbind.value) return@on
             if (bindKey(screen)) cancel()
         }
 
         on<ScreenEvent.MouseClick> {
-            val screen = screen as? AbstractContainerScreen<*> ?: return@on
+            val screen = screen as? InventoryScreen ?: return@on
             pressed = true
             val key = setNewSlotbind
             if (key.type != InputConstants.Type.MOUSE || click.button() != key.value) return@on
@@ -153,7 +135,7 @@ object SlotBinds : Module(
         }
 
         on<GuiEvent.DrawTooltip> {
-            val screen = screen as? AbstractContainerScreen<*> ?: return@on
+            val screen = screen as? InventoryScreen ?: return@on
             val slot = hovered(screen)
             if (slot == NO_SLOT) return@on
             val from = pending
@@ -181,7 +163,7 @@ object SlotBinds : Module(
         on<ScreenCloseEvent> { pending = NO_SLOT }
     }
 
-    private fun swap(screen: AbstractContainerScreen<*>, clicked: Int): Boolean {
+    private fun swap(screen: InventoryScreen, clicked: Int): Boolean {
         val to = target(clicked)
         val hotbar = if (to != NO_SLOT) to else clicked
         val other = if (to != NO_SLOT) clicked else {
@@ -195,7 +177,7 @@ object SlotBinds : Module(
         return true
     }
 
-    private fun bindKey(screen: AbstractContainerScreen<*>): Boolean {
+    private fun bindKey(screen: InventoryScreen): Boolean {
         val slot = hovered(screen)
         if (slot == NO_SLOT) return false
         val profile = currentProfile.label
