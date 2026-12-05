@@ -1,6 +1,12 @@
 package com.engineerclient.devices
 
 import com.adm.events.LevelEvent
+import com.engineerclient.EngineerClient.mc
+import com.engineerclient.early.EarlyClick
+import net.minecraft.core.Direction
+import net.minecraft.world.level.EmptyBlockGetter
+import net.minecraft.world.level.block.state.properties.AttachFace
+import net.minecraft.world.phys.shapes.VoxelShape
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
@@ -20,7 +26,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import kotlin.math.min
 
-/** Over the first button of Simon Says rounds 2-4: the time until a click sent now lands as the buttons come back. */
+/** Over the first button of Simon Says rounds 2-4: the time until the buttons show for you. Clicks Early holds clicks made before then. */
 object DevSsRoundCountdown {
     private const val TICK_NS = 50_000_000L
     private const val GO_NS = 1_000_000_000L
@@ -34,7 +40,10 @@ object DevSsRoundCountdown {
     private var lamps = 0
     private var expected = 0
     private var firstLamp: BlockPos? = null
-    @Volatile private var sendAt = 0L
+    /** When the buttons show for you; 0 for no countdown. */
+    @Volatile private var shownAt = 0L
+    /** When a click sent lands the tick after they're back. */
+    @Volatile private var clickAt = 0L
     @Volatile private var button: BlockPos? = null
     /** The show took the buttons away and they haven't come back yet. */
     private var buttonsGone = false
@@ -46,7 +55,8 @@ object DevSsRoundCountdown {
         onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> block(pos, state) } }
         on<RenderExtractEvent> {
             if (DungeonUtils.getF7Phase() != M7Phases.P3) return@on
-            val at = sendAt
+            if (!Devices.ssRoundCountdownOn) return@on
+            val at = shownAt
             if (at == 0L) return@on
             val left = at - System.nanoTime()
             val lamp = DevSimonSays.clickInOrder.firstOrNull() ?: button ?: return@on
@@ -60,7 +70,8 @@ object DevSsRoundCountdown {
             drawText(text, Vec3(lamp.x - 0.4, lamp.y + 0.75, lamp.z + 0.5), 0.8f, false)
         }
         // The gate is only checked again on boss entry and setting changes, so it can't wait for P3 itself.
-        SubscribeWhile.add(this, ::reset, {}) { Devices.ssRoundCountdownOn && DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7 }
+        EarlyClick.add(early)
+        SubscribeWhile.add(this, ::reset, {}) { (Devices.ssRoundCountdownOn || Devices.ssEarlyClicksOn) && DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7 }
     }
 
     @Synchronized private fun serverTick() {
@@ -77,7 +88,7 @@ object DevSsRoundCountdown {
         if (DevSimonSays.onBoard(pos) && state.block is ButtonBlock) {
             if (buttonsGone && showStart >= 0 && tick > showStart) {
                 buttonsGone = false
-                if (sendAt != 0L) sendAt = minOf(sendAt, System.nanoTime())
+                if (shownAt != 0L) shownAt = minOf(shownAt, System.nanoTime())
             }
             return
         }
@@ -92,14 +103,42 @@ object DevSsRoundCountdown {
         update()
     }
 
-    /** The buttons come back 18 after the last lamp; sent a round trip early, a click lands then. The lowest ping: a spike shows it late rather than early. */
+    /**
+     * The buttons come back 18 after the last lamp and show as that tick's ping arrives. A click has to land the tick after
+     * (sent a round trip before the next tick's ping), and the lowest ping is taken so it is never early.
+     */
     private fun update() {
         if (!buttonsGone && showStart >= 0) return
-        if (showStart < 0 || maxOf(lamps, expected) < 2) { sendAt = 0L; return }
+        if (showStart < 0) { shownAt = 0L; clickAt = 0L; return }
         val backAt = maxOf(lastLamp, showStart + 8L * (maxOf(expected, lamps) - 1)) + 18
-        sendAt = (tickArrival(backAt) ?: return) - ServerUtils.lowestPing * 1_000_000L
+        val shown = tickArrival(backAt) ?: return
+        clickAt = (tickArrival(backAt + 1) ?: return) - ServerUtils.lowestPing * 1_000_000L
+        shownAt = if (maxOf(lamps, expected) < 2) 0L else shown
         button = firstLamp
     }
+
+    private val BUTTON: VoxelShape by lazy {
+        Blocks.STONE_BUTTON.defaultBlockState().setValue(ButtonBlock.FACE, AttachFace.WALL).setValue(ButtonBlock.FACING, Direction.WEST)
+            .getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+    }
+
+    private val early = object : EarlyClick.Spots {
+        override fun spots(out: MutableMap<BlockPos, VoxelShape>) {
+            if (!Devices.ssEarlyClicksOn || DungeonUtils.getF7Phase() != M7Phases.P3 || !waiting()) return
+            val level = mc.level ?: return
+            for (y in 120..123) for (z in 92..95) {
+                val pos = BlockPos(DevSimonSays.BUTTONS_X, y, z)
+                if (level.getBlockState(pos).isAir && level.getBlockState(pos.east()).block != Blocks.SEA_LANTERN) out[pos] = BUTTON
+            }
+        }
+
+        override fun sendAt(pos: BlockPos): Long? = if (!waiting()) 0L else clickAt.takeIf { it != 0L }
+
+        override fun takes(pos: BlockPos, held: Int): Boolean =
+            !Devices.ssBlockWrong || mc.player?.isShiftKeyDown == true || pos.east() == DevSimonSays.clickInOrder.getOrNull(DevSimonSays.clickNeeded + held)
+    }
+
+    @Synchronized private fun waiting() = buttonsGone && showStart >= 0
 
     /**
      * When tick [at]'s ping should arrive. Ticks run at their measured length, never faster than 50 ms, from the newest few:
@@ -119,6 +158,6 @@ object DevSsRoundCountdown {
 
     @Synchronized private fun reset() {
         arrivals.clear(); showStart = -1L; lastLamp = -100L; lamps = 0; expected = 0
-        firstLamp = null; button = null; sendAt = 0L; buttonsGone = false
+        firstLamp = null; button = null; shownAt = 0L; clickAt = 0L; buttonsGone = false
     }
 }

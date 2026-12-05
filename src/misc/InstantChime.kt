@@ -11,6 +11,7 @@ import com.adm.events.core.on
 import com.adm.features.impl.dungeon.SecretClicked
 import com.adm.utils.playSoundSettings
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.secretping.EarlyPickup
 import net.minecraft.world.entity.item.ItemEntity
 
 object InstantChime {
@@ -19,8 +20,6 @@ object InstantChime {
         (SecretClicked.settings["Clicked"] as? DropdownSetting)?.value == true && (SecretClicked.settings["Secret Chime"] as? BooleanSetting)?.value == true
     }
 
-    /** Secret items can be picked up 5 ticks after they spawn, not the usual 10. */
-    private const val PICKUP_DELAY = 5
     private val chimed = HashSet<Int>()
 
     @Suppress("UNCHECKED_CAST")
@@ -39,14 +38,10 @@ object InstantChime {
         on<LevelEvent.Load> { chimed.clear() }
         on<TickEvent.End> {
             if (!DungeonUtils.inClear) return@on
-            val player = EngineerClient.mc.player ?: return@on
             val level = EngineerClient.mc.level ?: return@on
-            val reach = player.boundingBox.inflate(1.0, 0.5, 1.0)
-            // The item reached us half a ping after the server spawned it: it's that much older there.
-            val ready = (PICKUP_DELAY - com.adm.utils.ServerUtils.averagePing / 100).coerceAtLeast(0)
             for (entity in level.entitiesForRendering()) {
                 if (entity !is ItemEntity || entity.isRemoved || entity.id in chimed) continue
-                if (entity.tickCount < ready || !reach.intersects(entity.boundingBox) || !ItemHighlight.wanted(entity)) continue
+                if (!ItemHighlight.wanted(entity) || !EarlyPickup.due(entity)) continue
                 chimed.add(entity.id)
                 playSoundSettings(soundSettings())
             }

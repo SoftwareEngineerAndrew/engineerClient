@@ -1,5 +1,11 @@
 package com.engineerclient.secretping
 
+import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
+import com.engineerclient.early.EarlyClick
+import com.engineerclient.early.Sent
+import net.minecraft.world.level.EmptyBlockGetter
+import net.minecraft.world.phys.shapes.Shapes
+import net.minecraft.world.phys.shapes.VoxelShape
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.dungeon.SecretWaypoints
@@ -70,11 +76,13 @@ object SecretPing : Module(
     key = null,
 ) {
     private val earlySpawns by BooleanSetting("Early Secret Spawns", true, desc = "An ender chest or a skeleton skull where a chest or essence is about to come. You can't click it until the real one is there.")
+    private val earlyClicks by BooleanSetting("§cClick Spawns Early", false, desc = "§cBan risk: a click on an early chest or essence is held and lands as it spawns.").withDependency { earlySpawns }
+    private val earlyPickup by BooleanSetting("Early Item Pickup", true, desc = "Secret items fly to you as Hypixel takes them, not a ping later.")
     private val interact by BooleanSetting("50 Ping Interact", true, desc = "Chests, levers and essence look and sound clicked after 50 ms, whatever your ping.")
     private val boomSound by BooleanSetting("0 Ping Superboom Sound", true, desc = "Superboom TNT booms as you click. Silent if Sounds mutes it.")
 
     /** A secret that hasn't come yet, and what stands in for it. */
-    private class Spawn(val room: DungeonRoom, val pos: BlockPos, val watch: SpawnWatch, val look: BlockEntityRenderState)
+    private class Spawn(val room: DungeonRoom, val pos: BlockPos, val watch: SpawnWatch, val look: BlockEntityRenderState, val reach: Int?, val shape: VoxelShape)
 
     private class Target(val kind: ClickEcho.Kind, val locked: Boolean, val lever: BlockPos?)
 
@@ -94,7 +102,30 @@ object SecretPing : Module(
     private var anyComing = false
     private var tick = 0
 
+    val earlyPickupOn get() = enabled && earlyPickup
+
+    private val CHEST_SHAPE: VoxelShape by lazy { Blocks.CHEST.defaultBlockState().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) }
+
+    /** Hypixel places an approach secret in the tick it has you within reach: a click sent a tick after that lands after it. */
+    private const val TICK_NS = 50_000_000L
+
+    private val early = object : EarlyClick.Spots {
+        override fun spots(out: MutableMap<BlockPos, VoxelShape>) {
+            if (!SecretPing.enabled || !earlySpawns || !earlyClicks || !DungeonUtils.inClear) return
+            val level = mc.level ?: return
+            for (s in spawns) if (s.reach != null && s.watch.coming && empty(level, s.pos)) out[s.pos] = s.shape
+        }
+
+        override fun sendAt(pos: BlockPos): Long? {
+            val level = mc.level ?: return null
+            val s = spawns.firstOrNull { it.pos == pos }
+            if (s == null || !empty(level, pos)) return 0L
+            return Sent.arrived(pos.x, pos.y, pos.z, s.reach ?: return null)?.plus(TICK_NS)
+        }
+    }
+
     init {
+        EarlyClick.add(early)
         on<LevelEvent.Load> { reset() }
 
         on<TickEvent.End> {
@@ -189,7 +220,8 @@ object SecretPing : Module(
                 targets[pos] = Target(kind, site.type == SecretType.LOCKED_CHEST, site.lever?.let(at::world))
                 if (site.spawn != SecretSpawn.APPROACH && site.spawn != SecretSpawn.DISCOVERY) continue
                 val reach = if (site.spawn == SecretSpawn.APPROACH) site.radius?.toInt() ?: continue else null
-                spawns += Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue)
+                val shape = if (kind == ClickEcho.Kind.CHEST) CHEST_SHAPE else Shapes.block()
+                spawns += Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue, reach, shape)
             }
             for (lever in at.levers) targets[at.world(lever.pos)] = Target(ClickEcho.Kind.LEVER, false, null)
         }

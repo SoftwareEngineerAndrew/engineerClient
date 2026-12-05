@@ -16,3 +16,4 @@ accessible field net/minecraft/client/player/LocalPlayer xRotLast F
 accessible field net/minecraft/world/item/component/CustomData tag Lnet/minecraft/nbt/CompoundTag;
 accessible field net/minecraft/client/gui/components/LerpingBossEvent targetPercent F
 accessible field net/minecraft/client/sounds/WeighedSoundEvents list Ljava/util/List;
+accessible method net/minecraft/client/multiplayer/ClientLevel getBlockStatePredictionHandler ()Lnet/minecraft/client/multiplayer/prediction/BlockStatePredictionHandler;

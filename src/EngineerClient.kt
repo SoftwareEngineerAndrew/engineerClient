@@ -133,6 +133,8 @@ object EngineerClient : ClientModInitializer {
         safely("highlight look") { com.engineerclient.misc.HighlightLook.install() }
         safely("door outline") { com.engineerclient.misc.DoorOutline.install() }
         safely("instant chime") { com.engineerclient.misc.InstantChime.install() }
+        safely("early clicks") { com.engineerclient.early.Sent.install(); com.engineerclient.early.EarlyClick.install() }
+        safely("early pickup") { com.engineerclient.secretping.EarlyPickup.install() }
         safely("secret counter") { com.engineerclient.dungeon.SecretCounter.install() }
         safely("ss alerts") { com.engineerclient.misc.SimonSaysAlerts.install() }
         safely("custom keybinds") { com.engineerclient.misc.CustomKeybinds.install() }
