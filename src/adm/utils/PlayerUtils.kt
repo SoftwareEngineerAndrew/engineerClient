@@ -1,6 +1,7 @@
 package com.adm.utils
 
 import com.adm.AdmMod.mc
+import com.engineerclient.misc.LoudSound
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -9,14 +10,16 @@ import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.util.StringUtil
 
-fun playSoundSettings(soundSettings: Triple<String, Float, Float>) {
+// Loud: a volume above 1 really is louder; others keep Minecraft's cap, as callers sending 8 or 5 expect.
+fun playSoundSettings(soundSettings: Triple<String, Float, Float>, loud: Boolean = false) {
     val (soundName, volume, pitch) = soundSettings
     val identifier = Identifier.tryParse(StringUtil.filterText(soundName.lowercase())) ?: return
-    playSoundAtPlayer(SoundEvent.createVariableRangeEvent(identifier), volume, pitch)
+    playSoundAtPlayer(SoundEvent.createVariableRangeEvent(identifier), volume, pitch, loud)
 }
 
-fun playSoundAtPlayer(event: SoundEvent, volume: Float = 1f, pitch: Float = 1f) = mc.execute {
-    mc.soundManager.playDelayed(SimpleSoundInstance.forUI(event, pitch, volume), 0)
+fun playSoundAtPlayer(event: SoundEvent, volume: Float = 1f, pitch: Float = 1f, loud: Boolean = false) = mc.execute {
+    val sound = if (loud && LoudSound.isLoud(volume)) LoudSound(event, pitch, volume) else SimpleSoundInstance.forUI(event, pitch, volume)
+    mc.soundManager.playDelayed(sound, 0)
 }
 
 fun setTitle(title: String) {

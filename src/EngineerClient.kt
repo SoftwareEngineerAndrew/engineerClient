@@ -143,6 +143,7 @@ object EngineerClient : ClientModInitializer {
         safely("f7 boss") { com.engineerclient.dungeon.F7Boss.init() }
         safely("term info") { com.engineerclient.practice.TermInfo.init() }
         safely("hud phases") { com.engineerclient.hud.HudPhases.install() }
+        safely("stack alert") { com.engineerclient.terminals.roles.StackAlert.install() }
         // Room Prediction and LCM Style (with LCM Colors): settings on ADM's own Dungeon Map
         // (from Ascent Client, same names, so saved values carry over); ADM's configs are read again so they apply
         // (reading never writes the file).

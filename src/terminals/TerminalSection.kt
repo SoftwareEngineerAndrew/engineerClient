@@ -10,6 +10,8 @@ import com.adm.utils.PersonalBest
 import com.adm.utils.createSoundSettings
 import com.adm.utils.modMessage
 import com.engineerclient.party.TermProgress
+import com.engineerclient.terminals.roles.StackClass
+import com.engineerclient.terminals.roles.StackSet
 
 /** Floor 7 P3 terminal section features: progress, status, times, gate/done warnings, titles, and hitboxes. */
 object TerminalSection : Module(
@@ -117,6 +119,16 @@ object TerminalSection : Module(
     val customTitle by StringSetting("Custom Title", "&6{name} &8[&c{current}&8/&a{total}&8]", 128,
         "{name}, {class}, {action}, {type}, {current}, {total}; & color codes.", placeholder = "&6{name} &8[&c{current}&8/&a{total}&8]").withDependency { titlesDrop }
 
+    // ------------------------------------------------------------------ Melody Stack
+    private val stackDrop by DropdownSetting("Melody Stack", false, desc = "Tells you what to stack when melody lands on a terminal your role covers.")
+    val stackAlert by BooleanSetting("Stack Alert", false, desc = "Alerts from your role once melody's terminal is known.").withDependency { stackDrop }
+    val stackSet by SelectorSetting("Role Set", StackSet.PF, desc = "The roles to follow.").withDependency { stackDrop && stackAlert }
+    val stackClass by SelectorSetting("Your Class", StackClass.Auto, desc = "Auto reads it from the tab list.").withDependency { stackDrop && stackAlert }
+    val stackTitle by BooleanSetting("Stack Title", true, desc = "Shows what to stack.").withDependency { stackDrop && stackAlert }
+    val stackSound by BooleanSetting("Stack Sound", true, desc = "Plays a sound with it.").withDependency { stackDrop && stackAlert }
+    val stackRepeat by NumberSetting("Stack Repeat", 20, 0..40, 1, desc = "Again this often until it's done (0: once).", unit = " ticks").withDependency { stackDrop && stackAlert }
+    val stackSoundSettings = createSoundSettings("Stack Alert Sound", "block.note_block.pling", 3.0) { stackDrop && stackAlert && stackSound }
+
     // ------------------------------------------------------------------ Hitboxes
     private val hitboxesDrop by DropdownSetting("Hitboxes", false, desc = "Each terminal's clickable box.")
     val hitboxes by BooleanSetting("Enable Hitboxes", true, desc = "Outlines each P3 terminal's clickable box while terminals run.").withDependency { hitboxesDrop }
@@ -139,6 +151,7 @@ object TerminalSection : Module(
     val doneWarningOn get() = enabled && doneWarning
     val lastWarningOn get() = enabled && lastWarning
     val hitboxesOn get() = enabled && hitboxes
+    val stackAlertOn get() = enabled && stackAlert
 
     /** Section-side subsystems; called once from EngineerClient after [Terminals.install] (P3Terminals/TerminalUtils must exist first). */
     fun install() {

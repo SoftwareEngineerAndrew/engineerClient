@@ -106,6 +106,7 @@ object Terminals : Module(
         false,
         desc = "Plays a rising 2-beat countdown tick right before Melody lines up, synced to its 500ms step rhythm. Why: human hearing reacts ~40ms faster than vision (150ms vs 190ms), and timing a predictable beat cuts error to ~25ms instead of clicking late after seeing green. Works in /termsim.",
     ).withDependency { researchDrop }
+    val metronomeVolume by NumberSetting("Metronome Volume", 1f, 0.1..3.0, 0.05f, desc = "Volume of the countdown ticks.").withDependency { researchDrop && researchMelodyMetronome }
     val researchMelodyApproach by BooleanSetting(
         "Melody Button Approach Bar",
         false,
@@ -130,6 +131,7 @@ object Terminals : Module(
         false,
         desc = "Raises your click pitch step-by-step as you finish a terminal, with a crisp chime when 1 click remains. Why: your ears process pitch changes 30–50ms faster than your eyes count remaining squares, so you can prepare your next movement before the last click lands. Works in /termsim.",
     ).withDependency { researchDrop }
+    val risingPitchVolume by NumberSetting("Rising Pitch Volume", 1f, 0.1..3.0, 0.05f, desc = "Volume of the rising clicks and chime.").withDependency { researchDrop && researchRisingPitch }
     val researchBgDim by BooleanSetting(
         "Dim Background Behind Terminal",
         false,
@@ -153,7 +155,7 @@ object Terminals : Module(
     val melodyVignette by BooleanSetting("Melody Alert Vignette", true, desc = "The screen's edges glow while the alert plays.").withDependency { soundsDrop && melodyAlert }
     val melodyVignetteColor by ColorSetting("Melody Vignette Color", Colors.MINECRAFT_GREEN.withAlpha(0.55f), true, desc = "The glow's color and strength.").withDependency { soundsDrop && melodyAlert && melodyVignette }
     val melodyRepeat by NumberSetting("Melody Alert Repeat", 2, 1..10, 1, desc = "While it can be clicked, the sound plays again this often.", unit = " ticks").withDependency { soundsDrop && melodyAlert }
-    val melodySound = createSoundSettings("Melody Alert Sound", "block.note_block.pling") { soundsDrop && melodyAlert }
+    val melodySound = createSoundSettings("Melody Alert Sound", "block.note_block.pling", 3.0) { soundsDrop && melodyAlert }
 
     // ------------------------------------------------------------------ Terminal Open
     private val termOpenDrop by DropdownSetting("Terminal Open", false, desc = "Plays a sound when your click will open a P3 terminal and optionally blocks repeat clicks until it opens.")

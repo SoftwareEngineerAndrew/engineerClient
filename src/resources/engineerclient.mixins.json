@@ -108,6 +108,7 @@
     "MonoSourceMixin",
     "MonoListenerMixin",
     "SoundGainMixin",
+    "LoudChannelMixin",
     "ServerSoundMixin",
     "BonzoFireworkMixin",
     "BlockHitSoundMixin",

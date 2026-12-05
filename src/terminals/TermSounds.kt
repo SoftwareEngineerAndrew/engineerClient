@@ -33,7 +33,7 @@ object TermSounds {
             on<TickEvent.End> {
                 val m = TerminalUtils.currentTerm as? MelodyHandler
                 if (m == null || !Terminals.melodyAlert || !m.alerting()) { melodyTicks = 0; return@on }
-                if (melodyTicks++ % Terminals.melodyRepeat == 0) playSoundSettings(Terminals.melodySound())
+                if (melodyTicks++ % Terminals.melodyRepeat == 0) playSoundSettings(Terminals.melodySound(), loud = true)
             }
 
             val glow = ScreenEvents.AfterExtract { _, graphics, _, _, _ ->
@@ -64,8 +64,8 @@ object TermSounds {
                     totalClicks = maxOf(totalClicks, rem + 1)
                     if (rem > 0) {
                         val pitch = TermSpeedAids.risingPitch(rem, totalClicks)
-                        if (rem == 1) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.85f, pitch)
-                        else playSoundAtPlayer(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.75f, pitch)
+                        if (rem == 1) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.85f * Terminals.risingPitchVolume, pitch, loud = true)
+                        else playSoundAtPlayer(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.75f * Terminals.risingPitchVolume, pitch, loud = true)
                     }
                 }
                 if (!Terminals.soundsOn) return@on

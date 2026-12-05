@@ -201,6 +201,12 @@ object TermProgress {
         }
     }
 
+    /** A linked teammate with melody open: their name (lower case) and its terminal, 0-16. */
+    fun melodyTerminal(): Pair<String, Int>? {
+        for ((name, t) in terms) if (t.type == TerminalTypes.MELODY) return name to t.terminal
+        return null
+    }
+
     /** The terminal teammate [name] (lower case) has open, or closed in the last 3 s. */
     fun lastTerminalOf(name: String): Int? =
         terms[name]?.terminal ?: closed[name]?.takeIf { System.nanoTime() - it.second < 3_000_000_000L }?.first

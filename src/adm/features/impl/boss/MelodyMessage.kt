@@ -141,6 +141,9 @@ object MelodyMessage : Module(
         return out
     }
 
+    /** Teammates on melody by the link or Odin's socket. */
+    fun socketMelody(): Set<String> = melodies.filterValues { !it.chat }.keys
+
     /** Takes out [name]'s chat row, or every chat row. */
     fun chatDone(name: String? = null) {
         melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }

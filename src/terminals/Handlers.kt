@@ -267,9 +267,9 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
                 prevMetronomePointer = pointer
                 if (Terminals.solverOn && Terminals.researchMelodyMetronome && column >= 0) {
                     when (stepsUntilAligned()) {
-                        2 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.6f, 0.9f)
-                        1 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.85f, 1.35f)
-                        0 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 0.9f, 1.8f)
+                        2 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.6f * Terminals.metronomeVolume, 0.9f, loud = true)
+                        1 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.85f * Terminals.metronomeVolume, 1.35f, loud = true)
+                        0 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 0.9f * Terminals.metronomeVolume, 1.8f, loud = true)
                     }
                 }
             }

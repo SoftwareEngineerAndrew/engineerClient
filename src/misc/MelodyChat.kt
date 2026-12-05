@@ -36,6 +36,7 @@ object MelodyChat {
     private val TERMINAL = Regex("""^(\w{1,16}) activated a terminal! \(\d+/\d+\)$""")
 
     private val chat = ConcurrentHashMap<String, Heard>()
+    private val called = ConcurrentHashMap.newKeySet<String>()
     private val lastLine = HashMap<String, String>()
     private var section = 0
     private var p3 = false
@@ -43,8 +44,12 @@ object MelodyChat {
     /** Teammates whose melody progress is known from the party chat right now (name as sent, percent, time). */
     internal fun heard(): Map<String, Heard> = chat
 
+    /** Teammates who said melody in the party chat this section, any wording. */
+    internal fun called(): Set<String> = called
+
     private fun clear() {
         chat.clear()
+        called.clear()
         MelodyMessage.chatDone()
     }
 
@@ -53,6 +58,7 @@ object MelodyChat {
         TERMINAL.matchEntire(message)?.let {
             val name = it.groupValues[1]
             chat.keys.removeIf { k -> k.equals(name, ignoreCase = true) }
+            called.removeIf { k -> k.equals(name, ignoreCase = true) }
             MelodyMessage.chatDone(name)
             return
         }
@@ -60,6 +66,7 @@ object MelodyChat {
         val sender = party.groupValues[1]
         if (sender.equals(mc.user.name, ignoreCase = true)) return
         val said = party.groupValues[2]
+        if (said.contains("melody", ignoreCase = true)) called += sender
         val percent = PERCENT.find(said)?.groupValues?.get(1)?.toIntOrNull()?.coerceAtMost(100)
             ?: ROWS.find(said)?.groupValues?.get(1)?.toIntOrNull()?.let { (it * 100 + 1) / 3 } ?: return
         // The furthest progress wins, so a stray number doesn't move it back; the time is of the latest message.
@@ -96,9 +103,9 @@ object MelodyChat {
                 if (sec != section) { section = sec; clear() }
             }
         }
-        on<LevelEvent.Load> { chat.clear(); lastLine.clear(); section = 0; p3 = false }
+        on<LevelEvent.Load> { chat.clear(); called.clear(); lastLine.clear(); section = 0; p3 = false }
         SubscribeWhile.add(this, { clear(); lastLine.clear(); section = 0; p3 = false }) {
-            MelodyMessage.enabled && (chatRows.value || compactChat.value) || TerminalSection.progressOn && TerminalSection.progressChatMelody
+            MelodyMessage.enabled && (chatRows.value || compactChat.value) || TerminalSection.progressOn && TerminalSection.progressChatMelody || TerminalSection.stackAlertOn
         }
     }
 }
