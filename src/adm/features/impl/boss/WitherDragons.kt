@@ -69,12 +69,11 @@ object WitherDragons : Module(
 
     private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.")
 
-    private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times Last Breath shots for dragon spawns and Storm's Purple crush.", label = "Last Breath")
+    private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times Last Breath shots to land as a dragon spawns.", label = "Last Breath")
     private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Times a full draw to land as the next dragon spawns.").withDependency { lastBreathDropDown }
-    private val lastBreathDing by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim.").withDependency { lastBreathDropDown && (lastBreath || stormPurple) }
+    private val lastBreathDing by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim.").withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathBunch by BooleanSetting("Bunch Marker", true, desc = "Marks where to aim so a shot released now lands at the spawn.").withDependency { lastBreathDropDown && lastBreath }
-    private val lastBreathColor by ColorSetting("Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the aim marker.").withDependency { lastBreathDropDown && (lastBreath && lastBreathBunch || stormPurple) }
-    private val stormPurple by BooleanSetting("Storm Purple Crush", false, desc = "Times a Last Breath to hit Storm as Purple crushes him.").withDependency { lastBreathDropDown }
+    private val lastBreathColor by ColorSetting("Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the aim marker.").withDependency { lastBreathDropDown && lastBreath && lastBreathBunch }
     private val lastBreathHud by HUD("Last Breath HUD", "Time to release with your current aim.") { example ->
         if (example) return@HUD textDim("§cRed §frelease in §e1.25s", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
@@ -82,9 +81,9 @@ object WitherDragons : Module(
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
         if (example) return@HUD textDim("§e1.25", 0, 0, Colors.WHITE)
-        val text = (if (lastBreath) LastBreathRelease.countdownText() else null) ?: if (stormPurple) StormRelease.countdownText() else null
-        text?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming || stormPurple && StormRelease.aiming) }.withDependency { lastBreathDropDown && (lastBreath || stormPurple) }
+        if (!lastBreath) return@HUD 0 to 0
+        LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
+    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
     private val stackDropDown by DropdownSetting("Arrow Stack Dropdown", desc = "Times a run at the next dragon so your arrows land together on its spawn.", label = "Arrow Stack")
     private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your next dragon.").withDependency { stackDropDown }
@@ -154,11 +153,9 @@ object WitherDragons : Module(
             currentTick++
             if (lastBreath) LastBreathRelease.tick(lastBreathDing, lastBreathBunch)
             if (arrowStack || aimTarget) mc.execute(stackTick)
-            if (stormPurple) mc.execute(stormTick)
         }
 
         on<RenderExtractEvent> {
-            if (stormPurple) StormRelease.render(this, lastBreathColor)
             if (DungeonUtils.getF7Phase() == M7Phases.P5) {
                 drawDragons()
                 if (lastBreath && lastBreathBunch) LastBreathRelease.render(this, lastBreathColor)
@@ -217,7 +214,6 @@ object WitherDragons : Module(
 
     }
 
-    private val stormTick = Runnable { StormRelease.tick(lastBreathDing) }
     private val stackTick = Runnable { ArrowStack.tick(arrowStack, stackDing, stackSolo) }
 
     // ding plays at shooter not dragon -> credit alive dragon nearest aim

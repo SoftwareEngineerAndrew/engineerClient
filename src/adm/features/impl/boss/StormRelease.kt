@@ -30,12 +30,12 @@ object StormRelease {
     var aiming = false
         private set
 
-    fun tick(ding: Boolean) {
+    fun tick(ding: Boolean, on: Boolean) {
         val player = mc.player
         val start = F7Boss.stormStart
         val now = F7Boss.ticks
         val crush = start?.plus(CRUSH)
-        if (player == null || crush == null || now > crush || crush - now > SHOWN || !LastBreathSpeed.holding()) {
+        if (!on || player == null || crush == null || now > crush || crush - now > SHOWN || !LastBreathSpeed.holding()) {
             aiming = false; releaseIn = null; aimPitch = null
             return
         }
