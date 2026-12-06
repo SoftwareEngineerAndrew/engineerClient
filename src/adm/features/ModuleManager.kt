@@ -120,11 +120,9 @@ object ModuleManager {
     fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker, staticPass: Boolean) {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 
-        if (!staticPass) {
-            com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(guiGraphics)
-            com.engineerclient.hud.EngineerHudCache.drawOverlays(guiGraphics)
-        }
+        if (!staticPass) com.engineerclient.hud.EngineerHudCache.drawOverlays(guiGraphics)
         HudLayer.renderFiltered(guiGraphics, example = false, mouseX = -1, mouseY = -1, staticPass = staticPass)
+        if (!staticPass) com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(guiGraphics)
     }
 
     fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {

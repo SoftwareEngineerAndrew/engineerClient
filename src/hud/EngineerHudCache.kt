@@ -196,7 +196,7 @@ object EngineerHudCache {
             val setting = list[i]
             val enabled = setting.isEnabled
             if (!enabled) {
-                val dyn = if (tickChanged) updateVolatility(i, hudTick, 0L) else wasDyn
+                val dyn = if (tickChanged) updateVolatility(i, hudTick, 0L, false) else wasDyn
                 if (dyn) dHash = mix(dHash, 0) else if (tickChanged) sHash = mix(sHash, 0)
                 continue
             }
@@ -204,7 +204,7 @@ object EngineerHudCache {
             val hud = setting.hud
             val gate = if (editing) HudPhaseRules.ALWAYS_PATH else HudPhases.gate(hud)
             if (gate == HudPhaseRules.HIDDEN) {
-                val dyn = if (tickChanged) updateVolatility(i, hudTick, gate.toLong()) else wasDyn
+                val dyn = if (tickChanged) updateVolatility(i, hudTick, gate.toLong(), false) else wasDyn
                 if (dyn) dHash = mix(dHash, gate) else if (tickChanged) sHash = mix(sHash, gate)
                 continue
             }
@@ -216,7 +216,8 @@ object EngineerHudCache {
             itemHash = mix(itemHash, java.lang.Float.floatToRawIntBits(hud.scale))
             itemHash = mixLong(itemHash, state)
 
-            val dyn = if (tickChanged) updateVolatility(i, hudTick, itemHash) else wasDyn
+            val allowDynamic = setting.name != "Dungeon Map"
+            val dyn = if (tickChanged) updateVolatility(i, hudTick, itemHash, allowDynamic) else wasDyn
             if (dyn) {
                 dHash = mixLong(dHash, itemHash)
                 if (tickChanged) sHash = mix(sHash, i xor 0x2222)
@@ -238,7 +239,13 @@ object EngineerHudCache {
         return dHash
     }
 
-    private fun updateVolatility(i: Int, hudTick: Int, hash: Long): Boolean {
+    private fun updateVolatility(i: Int, hudTick: Int, hash: Long, allowDynamic: Boolean): Boolean {
+        if (!allowDynamic) {
+            hudLastHash[i] = hash
+            hudVolatile[i] = 0
+            hudDynamic[i] = false
+            return false
+        }
         if (hash != hudLastHash[i]) {
             hudLastHash[i] = hash
             val prevTick = hudLastChangeTick[i]
