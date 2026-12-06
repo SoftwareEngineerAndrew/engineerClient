@@ -73,16 +73,16 @@ object WitherDragons : Module(
 
     private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times Last Breath shots to land as a dragon spawns.", label = "Last Breath")
     private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Aims each shot to be in the next dragon as it spawns.").withDependency { lastBreathDropDown }
-    private val lastBreathDing by BooleanSetting("Release Ding", true, desc = "Dings when the first shot can reach the spawn.").withDependency { lastBreathDropDown && lastBreath }
+    private val lastBreathDing by BooleanSetting("Release Ding", true, desc = "Dings at each release: the first shot that reaches, then every full draw.").withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathBunch by BooleanSetting("Aim Marker", true, desc = "Where to aim so a shot released now is in the dragon as it spawns.").withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathColor by ColorSetting("Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the aim marker.").withDependency { lastBreathDropDown && lastBreath && lastBreathBunch }
     private val lastBreathHud by HUD("Last Breath HUD", "Time to the first shot, then how many arrows a shot now gets.") { example ->
-        if (example) return@HUD textDim("§cRed §ffirst shot in §e1.25s §725t", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim("§cRed §ffirst shot in §e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
-    private val lastBreathCountdown by HUD("Last Breath Countdown", "Time to the first shot that can reach the spawn, ping included.", true, 400, 280, 3f) { example ->
-        if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
+    private val lastBreathCountdown by HUD("Last Breath Countdown", "Ticks to the first release, then to each full draw, ping included.", true, 400, 280, 3f) { example ->
+        if (example) return@HUD textDim("§e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }

@@ -7,7 +7,6 @@ import com.adm.utils.ServerUtils
 import com.adm.utils.playSoundAtPlayer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
-import com.adm.utils.toFixed
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.phys.AABB
 import kotlin.math.abs
@@ -16,12 +15,17 @@ import kotlin.math.sqrt
 
 // Stacks Last Breath shots on a dragon's spawn: the aim for a shot released now that is in the box (vanilla 16x8) on the spawn
 // tick, main arrow and its one Duplex 3t behind (click's shot, alldata items.shortbow-later-arrows). Long before spawn that's a
-// high lob caught coming down, near it a flat shot on the way up. Countdown: to the first release that can still be in the box.
+// high lob caught coming down, near it a flat shot on the way up. Ding + ticks countdown: to the first release that can still be in
+// the box, then to each full draw while a shot still lands.
 object LastBreathRelease {
     private const val DUPLEX = 3
     private const val ARROWS = 2
+    // vanilla getPowerForTime reaches 1 at 20 ticks drawn
+    private const val FULL_DRAW = 20
 
-    private var firstIn: Double? = null
+    private var firstIn: Int? = null
+    private var drawLeft = -1
+    private var wasFull = false
     private var arrows = 0
     private var aimYaw = 0f
     private var aimPitch: Float? = null
@@ -44,8 +48,8 @@ object LastBreathRelease {
         val box = box(dragon)
         val eye = player.y + if (player.isCrouching) 1.27 else 1.62
         val speed = LastBreathSpeed.speed
-        // release reaches server +ping/2; local timer is ping/2 behind server
-        val need = Math.round(dragon.timeToSpawn - ServerUtils.averagePing / 50.0).toInt()
+        // the release reaches the server ping/2 later
+        val need = Math.round(dragon.timeToSpawn - ServerUtils.averagePing / 100.0).toInt()
         val c = dragon.spawnPos
         aimYaw = Math.toDegrees(atan2(-(c.x - player.x), c.z - player.z)).toFloat()
         aimDist = sqrt((c.x - player.x) * (c.x - player.x) + (c.y + 4 - eye) * (c.y + 4 - eye) + (c.z - player.z) * (c.z - player.z))
@@ -74,9 +78,15 @@ object LastBreathRelease {
         aimPitch = best
         arrows = most
         val before = firstIn
-        firstIn = if (top == 0) null else (need - latest).toDouble()
+        firstIn = if (top == 0) null else need - latest
         val now = firstIn
-        if (ding && before != null && now != null && before > 0 && now <= 0) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 2f)
+        val drawing = player.isUsingItem
+        drawLeft = if (drawing) (FULL_DRAW - player.ticksUsingItem).coerceAtLeast(0) else -1
+        val full = drawLeft == 0
+        val open = now != null && now <= 0 && arrows > 0
+        val opened = before != null && now != null && before > 0 && now <= 0
+        if (ding && open && (opened && (full || !drawing) || full && !wasFull)) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 2f)
+        wasFull = full
     }
 
     fun render(event: RenderExtractEvent, color: Color) {
@@ -88,18 +98,20 @@ object LastBreathRelease {
         val name = "§${dragon.colorCode}${dragon.name}"
         val left = firstIn ?: return "$name §7out of reach"
         return when {
-            left > 0 -> "$name §ffirst shot in §e${(left / 20).toFixed(2)}s §7${left.toInt()}t"
-            arrows > 0 -> "$name §a§lSHOOT §7($arrows/$ARROWS at the marker)"
-            else -> "$name §7out of reach"
+            left > 0 -> "$name §ffirst shot in §e${left}t"
+            arrows == 0 -> "$name §7out of reach"
+            drawLeft > 0 -> "$name §fdraw §e${drawLeft}t §7($arrows/$ARROWS at the marker)"
+            else -> "$name §a§lRELEASE §7($arrows/$ARROWS at the marker)"
         }
     }
 
     fun countdownText(): String? {
         val left = firstIn ?: return null
         return when {
-            left > 0 -> "${if (left <= 20) "§c" else if (left <= 60) "§e" else "§a"}${(left / 20).toFixed(2)} §7${left.toInt()}t"
-            arrows > 0 -> "§a§lSHOOT §7$arrows/$ARROWS"
-            else -> null
+            left > 0 -> "${if (left <= 10) "§c" else if (left <= 30) "§e" else "§a"}${left}t"
+            arrows == 0 -> null
+            drawLeft > 0 -> "§e${drawLeft}t"
+            else -> "§a§lRELEASE §7$arrows/$ARROWS"
         }
     }
 
