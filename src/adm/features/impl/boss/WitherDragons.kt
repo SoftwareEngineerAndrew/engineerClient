@@ -32,7 +32,7 @@ object WitherDragons : Module(
     name = "Wither Dragons",
     description = "Tools for managing M7 dragons timers, boxes, priority, health and alerts."
 ) {
-    private val dragonTimerDropDown by DropdownSetting("Dragon Timer Dropdown", desc = "Shows settings for the M7 dragon spawn timer.")
+    private val dragonTimerDropDown by DropdownSetting("Dragon Timer Dropdown", desc = "Spawn timers under the statues and on screen.", label = "Spawn Timer")
     private val dragonTimer by BooleanSetting("Dragon Timer", true, desc = "A spawn timer under each statue, separate from the HUD timer.").withDependency { dragonTimerDropDown }
     private val displayStyle by SelectorSetting("Display Style", DisplayStyle.DEFAULT, desc = "Blade shows each spawning dragon's seconds in its colour.").withDependency { (dragonTimer || hud.enabled) && dragonTimerDropDown }
     private val dragonTimerStyle by SelectorSetting("Timer Style", TimerStyle.MILLISECONDS, desc = "The style of the dragon timer.").withDependency { (dragonTimer || hud.enabled) && dragonTimerDropDown && displayStyle == DisplayStyle.DEFAULT }
@@ -53,23 +53,23 @@ object WitherDragons : Module(
         if (count == 0) 0 to 0 else width to count * 10 - 1
     }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
-    private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
-    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.")
-    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "A line to the box of the dragon you're on while it spawns.")
-    private val aimTarget by BooleanSetting("Terminator Aim Target", true, desc = "Ring for your Terminator at your dragon: its spawn box's middle while it spawns (what the RUN timer assumes), then ahead of it once alive. Hidden while the Last Breath ring shows.")
-    private val aimColor by ColorSetting("Terminator Aim Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the Terminator ring.").withDependency { aimTarget }
-    val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.")
-    private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { split }
+    private val dragonsDropDown by DropdownSetting("Dragons Dropdown", desc = "How the dragons and their spawn boxes are drawn.", label = "Dragons")
+    private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.").withDependency { dragonsDropDown }
+    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.").withDependency { dragonsDropDown }
+    private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.").withDependency { dragonsDropDown }
 
-    private val dragonAlerts by DropdownSetting("Dragon Alerts Dropdown", desc = "Shows chat alert settings for dragon deaths and spawns.")
+    private val yourDragonDropDown by DropdownSetting("Your Dragon Dropdown", desc = "Which spawning dragon is yours, and a line to it.", label = "Your Dragon")
+    val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.").withDependency { yourDragonDropDown }
+    private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { yourDragonDropDown && split }
+    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "A line to the box of your dragon while it spawns.").withDependency { yourDragonDropDown }
+
+    private val dragonAlerts by DropdownSetting("Dragon Alerts Dropdown", desc = "Titles and chat messages for spawns, deaths, ice sprays and arrow hits.", label = "Alerts")
     val dragonTitle by BooleanSetting("Dragon Title", true, desc = "Displays a title for spawning dragons.").withDependency { dragonAlerts }
     val sendTime by BooleanSetting("Send Dragon Time Alive", true, desc = "Sends a message when a dragon dies with the time it was alive.").withDependency { dragonAlerts }
     val sendSpawned by BooleanSetting("Send Dragon Spawned", true, desc = "Sends a message when a dragon has spawned.").withDependency { dragonAlerts }
     val sendSpray by BooleanSetting("Send Ice Sprayed", true, desc = "Sends a message when a dragon has been ice sprayed.").withDependency { dragonAlerts }
     val arrowHits by BooleanSetting("My Arrow Hits", false, desc = "Your own bow hits on the dragon you aim at, added to its death message.").withDependency { dragonAlerts }
     val partyArrowHits by BooleanSetting("Party Arrow Hits", false, desc = "Every party member's arrows into each dragon, listed in chat when it dies.").withDependency { dragonAlerts }
-
-    private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.")
 
     private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times and aims Last Breath shots to be in your dragon as it spawns.", label = "Last Breath")
     private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Times and aims each Last Breath shot to be in your dragon as it spawns.").withDependency { lastBreathDropDown }
@@ -87,7 +87,9 @@ object WitherDragons : Module(
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
-    private val stackDropDown by DropdownSetting("Arrow Stack Dropdown", desc = "Times a run at the next dragon so your arrows land together on its spawn.", label = "Arrow Stack")
+    private val stackDropDown by DropdownSetting("Terminator Dropdown", desc = "Where to aim your Terminator at your dragon, and when to run at it so your arrows land together on its spawn.", label = "Terminator")
+    private val aimTarget by BooleanSetting("Terminator Aim Target", true, desc = "Ring where every arrow of a shot crosses your dragon's spawn box, nearest where you'll aim once it starts moving; ahead of it once alive. Hidden while the Last Breath ring shows.").withDependency { stackDropDown }
+    private val aimColor by ColorSetting("Terminator Aim Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the Terminator ring.").withDependency { stackDropDown && aimTarget }
     private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your dragon so your Terminator arrows land together on its spawn.").withDependency { stackDropDown }
     private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and in Solo when to release the Last Breath first.").withDependency { stackDropDown && arrowStack }
     private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Arrow Stack for a solo: one Last Breath release first, then run with the Terminator.").withDependency { stackDropDown && arrowStack }
