@@ -136,6 +136,8 @@
     "RenderCleanupStuckArrowMixin",
     "RenderCleanupFireMixin",
     "RenderCleanupHurtMixin",
+    "RenderCleanupDragonHurtMixin",
+    "NoGhostHeadsMixin",
     "RenderCleanupGlowMixin",
     "HoveredSlotAccessor",
     "TooltipOffsetMixin",

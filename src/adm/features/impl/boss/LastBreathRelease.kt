@@ -103,7 +103,7 @@ object LastBreathRelease {
     fun countdownText(): String? {
         val left = releaseIn ?: return null
         return when {
-            left > slack -> "${if (left <= 20) "§c" else if (left <= 60) "§e" else "§a"}${(left / 20).toFixed(2)}"
+            left > slack -> "${if (left <= 20) "§c" else if (left <= 60) "§e" else "§a"}${(left / 20).toFixed(2)} §7${Math.round(left)}t"
             left >= -slack -> "§a§lNOW"
             else -> null
         }

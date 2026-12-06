@@ -565,7 +565,8 @@ public final class RetainedHudCache {
       if (!bossEvents.isEmpty()) {
          for (LerpingBossEvent event : bossEvents.values()) {
             h = mix(h, event.getId().hashCode());
-            h = mix(h, Float.floatToRawIntBits(event.getProgress()));
+            // drawn width, not the lerping float: progress animates every frame after a health change
+            h = mix(h, net.minecraft.util.Mth.lerpDiscrete(event.getProgress(), 0, 182));
             h = mix(h, System.identityHashCode(event.getName()));
          }
       }

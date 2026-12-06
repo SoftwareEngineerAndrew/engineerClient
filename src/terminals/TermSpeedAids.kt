@@ -44,53 +44,12 @@ object TermSpeedAids {
         return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
-    internal fun computePath(slots: List<Int>, ordered: Boolean, anchorSlot: Int, maxLen: Int = 3): IntArray {
-        if (slots.isEmpty() || maxLen <= 0) return IntArray(0)
-        if (ordered) {
-            val out = ArrayList<Int>(minOf(maxLen, slots.size))
-            for (s in slots) {
-                if (s !in out) {
-                    out += s
-                    if (out.size >= maxLen) break
-                }
-            }
-            return out.toIntArray()
-        }
-        val remaining = LinkedHashSet<Int>(slots.size).apply { addAll(slots) }
-        val out = ArrayList<Int>(minOf(maxLen, remaining.size))
-        fun dist(a: Int, b: Int) = hypot(((a % 9) - (b % 9)).toDouble(), ((a / 9) - (b / 9)).toDouble())
-        var cur = if (anchorSlot >= 0 && anchorSlot in remaining) {
-            anchorSlot
-        } else if (anchorSlot >= 0) {
-            remaining.minBy { dist(anchorSlot, it) }
-        } else {
-            // no cursor/lastClicked anchor: grid centre (row 2, col 4 = slot 22)
-            remaining.minBy { dist(22, it) }
-        }
-        out += cur
-        remaining.remove(cur)
-        while (out.size < maxLen && remaining.isNotEmpty()) {
-            val next = remaining.minBy { dist(cur, it) }
-            out += next
-            remaining.remove(next)
-            cur = next
-        }
-        return out.toIntArray()
-    }
+    // Numbers in its fixed order, others along the handler's fastest route over the whole window.
+    private fun order(t: TerminalHandler): List<Int> = if (t.type == TerminalTypes.NUMBERS) t.solution else t.route
 
-    // Hick-Hyman pop-out target; never overrides player's hovered valid target
-    internal fun primaryTarget(slots: List<Int>, ordered: Boolean, hoveredSlot: Int, lastClicked: Int): Int {
-        if (slots.isEmpty()) return -1
-        if (!ordered && hoveredSlot >= 0 && hoveredSlot in slots) return hoveredSlot
-        val anchor = if (hoveredSlot >= 0) hoveredSlot else lastClicked
-        return computePath(slots, ordered, anchor, 1).firstOrNull() ?: -1
-    }
-
-    fun primaryFor(t: TerminalHandler, hoveredSlot: Int): Int {
-        if (t.type == TerminalTypes.NUMBERS || t.type == TerminalTypes.MELODY) return -1
-        val ordered = t is RubixHandler && t.orderedRoute().isNotEmpty()
-        val slots = if (t is RubixHandler && t.orderedRoute().isNotEmpty()) t.orderedRoute() else t.solution
-        return primaryTarget(slots, ordered, hoveredSlot, t.lastClicked)
+    fun primaryFor(t: TerminalHandler, numbers: Boolean = Terminals.popOutNumbers): Int {
+        if (t.type == TerminalTypes.MELODY || (t.type == TerminalTypes.NUMBERS && !numbers)) return -1
+        return order(t).firstOrNull() ?: -1
     }
 
     // Melody pointer moves 1 col / 500 ms; cols 1..5
@@ -145,15 +104,11 @@ object TermSpeedAids {
     fun drawPathOverlay(
         g: GuiGraphicsExtractor,
         t: TerminalHandler,
-        hoveredSlot: Int,
         centerX: (Int) -> Float,
         centerY: (Int) -> Float,
     ) {
         if (!Terminals.researchPathLines || t.type == TerminalTypes.MELODY) return
-        val ordered = t.type == TerminalTypes.NUMBERS || (t is RubixHandler && t.orderedRoute().isNotEmpty())
-        val slots = if (t is RubixHandler && t.orderedRoute().isNotEmpty()) t.orderedRoute() else t.solution
-        val anchor = if (hoveredSlot >= 0) hoveredSlot else t.lastClicked
-        val path = computePath(slots, ordered, anchor, 3)
+        val path = order(t)
         if (path.size < 2) return
         if (path.size >= 3) {
             drawLine(g, centerX(path[1]), centerY(path[1]), centerX(path[2]), centerY(path[2]), Terminals.pathLineWidth * 2f / 3f, Terminals.pathLineColor2.rgba)

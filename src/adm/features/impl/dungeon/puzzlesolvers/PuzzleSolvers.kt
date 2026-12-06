@@ -153,7 +153,8 @@ object PuzzleSolvers : Module(
 
     init {
         on<TickEvent.Server> {
-            if (!DungeonUtils.inClear) return@on
+            // boss (or out of dungeon) ends the quiz; returning without this froze its HUD timer mid-count
+            if (!DungeonUtils.inClear) { QuizSolver.endClear(); return@on }
             QuizSolver.onServerTick()
         }
 
@@ -174,7 +175,6 @@ object PuzzleSolvers : Module(
             IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
-            QuizSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
             val name = room?.data?.name ?: return@on
             if (puzzleTimers && room.data?.type == RoomType.PUZZLE && puzzleTimersMap.none { it.key == name }) puzzleTimersMap[name] = PuzzleTimer()

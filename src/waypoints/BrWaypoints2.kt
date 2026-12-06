@@ -37,6 +37,7 @@ import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.BoxStyle
 import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
+import com.adm.utils.render.drawTracer
 import com.adm.utils.render.drawWireFrameBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
@@ -97,6 +98,9 @@ object BrWaypoints2 : Module(
     private val doneColor by ColorSetting("Done Color", Color(121, 255, 121, 166 / 255f), true, desc = "Colour of a done box with Recolor Done Boxes on. Its alpha fades the outline; Fill Opacity still sets the faces.").withDependency { recolorDone }
 
     private val opacity by NumberSetting("Fill Opacity", 0.03f, 0.0..1.0, 0.01f, desc = "How solid the boxes' faces are. The next of yours to kill is filled in more.")
+
+    private val tracer by BooleanSetting("Next Box Tracer", false, desc = "A line to the next of your boxes in the room you're in; once it's dead, to the one after.")
+    private val tracerColor by ColorSetting("Tracer Color", Color(85, 255, 85, 1f), true, desc = "Colour of the Next Box Tracer.").withDependency { tracer }
 
     private val spawnMarkers by BooleanSetting("Starred Mobs Spawn", false, desc = "Marks where each starred mob was first seen, flat on the floor in ADM's Highlight colour.")
 
@@ -164,7 +168,7 @@ object BrWaypoints2 : Module(
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
             boxes.clear(); boxesVer++; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
-            shapes = emptyList(); markers = emptyList()
+            shapes = emptyList(); markers = emptyList(); target = null
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null
             beforeFairy = null; witherSeen = false
         }
@@ -219,6 +223,7 @@ object BrWaypoints2 : Module(
                 val style = hlStyle?.value as? BoxStyle ?: BoxStyle.OUTLINE
                 for (bb in markers) drawStyledBox(bb, colour, style, true)
             }
+            target?.let { drawTracer(it, tracerColor, false) }
         }
     }
 
@@ -226,6 +231,7 @@ object BrWaypoints2 : Module(
 
     private var shapes: List<Shape> = emptyList()
     private var markers: List<AABB> = emptyList()
+    private var target: Vec3? = null
 
     private val hlColour by lazy { Highlight.settings["Highlight color"] as? ColorSetting }
     private val hlStyle by lazy { Highlight.settings["Render Style"] as? SelectorSetting<*> }
@@ -240,12 +246,15 @@ object BrWaypoints2 : Module(
 
     private fun rebuild() {
         val out = ArrayList<Shape>()
-        for ((box, colour, label, next, done) in drawn()) {
+        val drawn = drawn()
+        for ((box, colour, label, next, done) in drawn) {
             out += if (done && recolorDone) Shape(box, fill(doneColor, opacity), doneColor, greyed.getOrPut(label) { "§7" + label.replace(CONTROL_CODES, "") })
             // faint faces (walk-through); your next box filled more
             else Shape(box, fill(colour, if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), colour, label)
         }
         shapes = out
+        val here = DungeonUtils.currentRoom?.name
+        target = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box?.bb?.center
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
             val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
             mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }

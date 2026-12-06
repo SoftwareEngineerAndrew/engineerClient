@@ -13,6 +13,7 @@ import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.drawText
+import com.adm.utils.render.drawTracer
 import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawBoxes
 import com.adm.utils.render.textDim
@@ -53,8 +54,9 @@ object WitherDragons : Module(
     }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
     private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
-    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Tints each dragon in its own colour.")
-    private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon for the most arrows, ping and distance included.")
+    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.")
+    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "Draws a line to your spawning dragon.")
+    private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon: the middle of its spawn box while it spawns (what the RUN timer assumes), then ahead of it once alive.")
     private val aimColor by ColorSetting("Target Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the aim target.").withDependency { aimTarget }
     val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.")
     private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { split }
@@ -80,7 +82,7 @@ object WitherDragons : Module(
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
-        if (example) return@HUD textDim("§e1.25", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
@@ -90,7 +92,7 @@ object WitherDragons : Module(
     private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and when to release in solo.").withDependency { stackDropDown && arrowStack }
     private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Release a Last Breath first, then run with the bow.").withDependency { stackDropDown && arrowStack }
     private val stackHud by HUD("Arrow Stack Countdown", "Seconds to release and to start running, ping included.", true, 400, 300, 3f) { example ->
-        if (example) return@HUD textDim("§eRUN 0.65", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim("§eRUN 0.65 §713t", 0, 0, Colors.WHITE)
         if (!arrowStack) return@HUD 0 to 0
         ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }
@@ -212,6 +214,9 @@ object WitherDragons : Module(
         }
         drawBoxes(boxes)
 
+        if (!dragonTracers || mc.player == null) return
+        val target = myDragon() ?: return
+        drawTracer(spawnCenters[target.ordinal], target.color, true)
     }
 
     private val stackTick = Runnable { ArrowStack.tick(arrowStack, stackDing, stackSolo) }

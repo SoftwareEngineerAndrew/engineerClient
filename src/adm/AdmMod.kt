@@ -13,6 +13,7 @@ import com.adm.utils.render.NoDepthFeatureRenderer
 import com.adm.utils.skyblock.*
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.skyblock.pv.PvCommand
 import com.adm.utils.ui.widget.CustomGUIImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -63,7 +64,7 @@ object AdmMod : ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             arrayOf(
                 soopyCommand,
-                dungeonWaypointsCommand, cataCommand
+                dungeonWaypointsCommand, cataCommand, *PvCommand.commands.toTypedArray()
             ).forEach { commodore -> commodore.register(dispatcher) }
         }
 

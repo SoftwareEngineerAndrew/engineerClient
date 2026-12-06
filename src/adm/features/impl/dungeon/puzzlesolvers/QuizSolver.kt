@@ -2,8 +2,6 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 
 import com.adm.AdmMod
 import com.adm.events.RenderExtractEvent
-import com.adm.events.RoomEnterEvent
-import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.Color
@@ -64,7 +62,7 @@ object QuizSolver {
     fun timerText(example: Boolean): String? {
         if (example) return exampleText
         val tick = timer[0]
-        if (tick <= 0) return null
+        if (tick <= 0 || !DungeonUtils.inClear) return null
         val key = (tick.toLong() shl 32) or (timer[1].toLong() shl 2) or timer[2].toLong()
         if (key != shownKey) { shownKey = key; shownText = format(tick, timer[1], timer[2]) }
         return shownText
@@ -95,7 +93,8 @@ object QuizSolver {
                 }
             }
         }
-        if (!nearQuiz()) return
+        // Not gated on room: Hypixel sends questions to players rooms away, and chat can beat the room switch.
+        if (!DungeonUtils.inClear) return
         placeIfNeeded()
 
         val line = msg.trim()
@@ -121,22 +120,12 @@ object QuizSolver {
     private fun isRight(msg: String) = triviaAnswers?.any { msg.endsWith(it) } == true
 
     fun recolor(msg: String): Component? {
-        if (slotOf(msg.trim()) < 0 || !isRight(msg) || !nearQuiz()) return null
-        return Component.literal("§a$msg")
+        // Hypixel prints every option's text green -> wrong ones greyed, else right one barely stands out.
+        if (slotOf(msg.trim()) < 0 || triviaAnswers == null) return null
+        return Component.literal(if (isRight(msg)) "§a$msg" else "§8$msg")
     }
 
     private fun quizRoom(): DungeonRoom? = DungeonScan.rooms.firstOrNull { it.name == "Quiz" }
-
-    private fun nearQuiz(): Boolean {
-        val here = DungeonUtils.currentRoom ?: return false
-        if (here.name == "Quiz") return true
-        val quiz = quizRoom() ?: return false
-        return DoorGraph.links()[quiz]?.contains(here) == true
-    }
-
-    fun onRoomEnter(event: RoomEnterEvent) {
-        if (event.room != null && nearQuiz()) placeIfNeeded()
-    }
 
     private fun placeIfNeeded() {
         if (triviaOptions[0] != null) return
@@ -153,7 +142,7 @@ object QuizSolver {
     }
 
     fun onRenderWorld(event: RenderExtractEvent, quizColor: Color, quizDepth: Boolean) {
-        if (triviaAnswers == null) return
+        if (triviaAnswers == null || DungeonUtils.currentRoomName != "Quiz") return
         placeIfNeeded()
         for (i in 0 until 3) {
             if (!correct[i]) continue
@@ -176,6 +165,10 @@ object QuizSolver {
             if (at.distSqr(pos) <= 2.0) return !correct[i]
         }
         return false
+    }
+
+    fun endClear() {
+        if (timer[0] > 0 || triviaAnswers != null) reset()
     }
 
     fun reset() {

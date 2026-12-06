@@ -58,7 +58,7 @@ object WebUtils {
         withContext(Dispatchers.IO) {
             val gzipped = response.headers().firstValue("Content-Encoding").orElse("").equals("gzip", ignoreCase = true)
             (if (gzipped) GZIPInputStream(response.body()) else response.body()).bufferedReader(Charsets.UTF_8).use { reader ->
-                if (response.statusCode() !in 200..299) throw InputStreamException(reader.readText(), url)
+                if (response.statusCode() !in 200..299) throw InputStreamException(reader.readText(), url, response.statusCode())
                 read(reader)
             }
         }
@@ -110,7 +110,7 @@ object WebUtils {
 
                 if (response.statusCode() in 200..299) cont.resume(Result.success(response))
                 else {
-                    cont.resume(Result.failure(InputStreamException(response.body(), request.uri().toString())))
+                    cont.resume(Result.failure(InputStreamException(response.body(), request.uri().toString(), response.statusCode())))
                     logger.error("Request to ${request.uri()} failed with status code ${response.statusCode()}: $response")
                 }
             }
@@ -123,5 +123,5 @@ object WebUtils {
         return mayor.get("name")?.asString == "Paul" && mayor.getAsJsonArray("perks")?.any { it.asJsonObject.get("name")?.asString == "EZPZ" } == true
     }
 
-    class InputStreamException(body: String, link: String) : Exception("$body : $link")
+    class InputStreamException(body: String, link: String, val status: Int = 0) : Exception("$body : $link")
 }

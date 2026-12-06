@@ -27,6 +27,7 @@ object ClickGUIModule : Module(
     private val action by ActionSetting("Open HUD Editor", desc = "Opens the HUD editor when clicked.") { mc.setScreenAndShow(HudManager) }
 
     val hypixelApiUrl by StringSetting("API url", "https://hypixel.odtheking.com/", 128, "The Hypixel API server to connect to.", placeholder = "https://hypixel.odtheking.com/").hide()
+    val pvTiming by BooleanSetting("PV timing log", false, desc = "Logs profile viewer load times.").hide()
     val webSocketUrl by StringSetting("Socket URL", "wss://ws.odtheking.com/", 128, "The Websocket server to connect to.", placeholder = "wss://ws.odtheking.com/").hide()
 
     val devMessage by BooleanSetting("Developer Message", false, desc = "Sends development related messages to the chat.")
