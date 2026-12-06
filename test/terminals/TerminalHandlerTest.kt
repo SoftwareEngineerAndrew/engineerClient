@@ -108,4 +108,11 @@ class TerminalHandlerTest {
         w.serverTicks(60)
         assertTrue(w.term.solution.isEmpty())
     }
+
+    @Test
+    fun numbersPopOutOnlyWithItsSubsetting() {
+        val t = NumbersHandler().apply { solution.addAll(listOf(14, 11, 30)) }
+        assertEquals(-1, TermSpeedAids.primaryFor(t, hoveredSlot = 30, numbers = false))
+        assertEquals(14, TermSpeedAids.primaryFor(t, hoveredSlot = 30, numbers = true))
+    }
 }

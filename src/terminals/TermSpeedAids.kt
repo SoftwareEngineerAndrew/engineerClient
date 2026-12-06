@@ -86,9 +86,9 @@ object TermSpeedAids {
         return computePath(slots, ordered, anchor, 1).firstOrNull() ?: -1
     }
 
-    fun primaryFor(t: TerminalHandler, hoveredSlot: Int): Int {
-        if (t.type == TerminalTypes.NUMBERS || t.type == TerminalTypes.MELODY) return -1
-        val ordered = t is RubixHandler && t.orderedRoute().isNotEmpty()
+    fun primaryFor(t: TerminalHandler, hoveredSlot: Int, numbers: Boolean = Terminals.popOutNumbers): Int {
+        if (t.type == TerminalTypes.MELODY || (t.type == TerminalTypes.NUMBERS && !numbers)) return -1
+        val ordered = t.type == TerminalTypes.NUMBERS || (t is RubixHandler && t.orderedRoute().isNotEmpty())
         val slots = if (t is RubixHandler && t.orderedRoute().isNotEmpty()) t.orderedRoute() else t.solution
         return primaryTarget(slots, ordered, hoveredSlot, t.lastClicked)
     }

@@ -92,6 +92,7 @@ object Terminals : Module(
         false,
         desc = "Keeps the immediate next click bright while dimming later targets (Panes, Select All, Starts With, and Rubix). Why: picking between many equally bright squares adds a 50–100ms decision delay (Hick-Hyman Law)—making one target pop out turns choice into an instant reflex. Works in /termsim.",
     ).withDependency { researchDrop }
+    val popOutNumbers by BooleanSetting("On Numbers", false, desc = "Also in Numbers: the next number stays bright and the rest dim.").withDependency { researchDrop && researchNextPopOut }
     val researchHoverOutline by BooleanSetting(
         "Hover Confirmation Outline",
         false,
