@@ -30,7 +30,7 @@ import com.engineerclient.dungeon.showTitle
 import com.engineerclient.hud.EngineerHudCache
 import it.unimi.dsi.fastutil.ints.IntArrayList
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -72,7 +72,7 @@ object M4 : Module(
         val floor = DungeonUtils.floor
         if (floor?.floorNumber != 4 || !DungeonUtils.inBoss) return@HUD 0 to 0
         textDim(label(floor.isMM), 0, 0, Colors.WHITE)
-    }.withStateHash { if (!inBoss()) 0L else EngineerHudCache.mix(EngineerHudCache.mix(1L, spawnTicks), lit) }
+    }.withStateHash { if (!inBoss()) 0L else EngineerHudCache.mix(EngineerHudCache.mix(EngineerHudCache.mix(1L, spawnTicks), lit), bearState()) }
 
     private val waypointsDropDown by DropdownSetting("Waypoints", desc = "Shows the waypoint settings.", label = "Waypoints")
     private val waypointStyle by SelectorSetting("Waypoint Style", BoxStyle.OUTLINE, desc = "Style of the waypoint boxes.").withDependency { waypointsDropDown }
@@ -163,7 +163,7 @@ object M4 : Module(
     private const val SECOND_STUN_TICKS = 33
     private val BEAR_LAMP = BlockPos.asLong(7, LAMP_Y, 34)
 
-    // One lamp lights per kill; last lit -> bear spawn timer starts.
+    // One lamp lights per kill, in this order (pos -> lamp number); last lit -> bear spawn timer starts.
     private val normalLamps = lamps(
         -3, 33, -9, 31, -16, 26, -20, 20, -23, 13, -24, 6, -24, 0, -22, -7, -18, -13, -12, -19, -5, -22, 1, -24, 8, -24,
         14, -23, 21, -19, 27, -14, 31, -8, 33, -1, 34, 5, 33, 12, 31, 19, 27, 25, 20, 30, 14, 33, 7, 34
@@ -174,8 +174,8 @@ object M4 : Module(
         18, 31, 12, 33, 7, 34
     )
 
-    private fun lamps(vararg xz: Int) = LongOpenHashSet(xz.size / 2).apply {
-        for (i in xz.indices step 2) add(BlockPos.asLong(xz[i], LAMP_Y, xz[i + 1]))
+    private fun lamps(vararg xz: Int) = Long2IntOpenHashMap(xz.size / 2).apply {
+        for (i in xz.indices step 2) put(BlockPos.asLong(xz[i], LAMP_Y, xz[i + 1]), i / 2 + 1)
     }
 
     private const val THORN_START = "[BOSS] Thorn: Welcome Adventurers! I am Thorn, the Spirit! And host of the Vegan Trials!"
@@ -233,6 +233,8 @@ object M4 : Module(
     private var bossStarted = false
     private fun spawning() = starts > spawns
     private fun spawned() = spawns > kills
+    // 0 = killing, 1 = spawning, 2 = alive.
+    private fun bearState() = if (spawning()) 1 else if (spawned()) 2 else 0
 
     private var stunTicks = FIRST_STUN_TICKS
     private var firstStun = FIRST_STUN_TICKS
@@ -287,13 +289,13 @@ object M4 : Module(
     private var labelText = ""
 
     private fun label(master: Boolean): String {
-        val key = (spawnTicks.toLong() shl 32) or (lit.toLong() shl 1) or (if (master) 1L else 0L)
+        val key = (spawnTicks.toLong() shl 32) or (lit.toLong() shl 3) or (bearState().toLong() shl 1) or (if (master) 1L else 0L)
         if (key != labelKey) {
             labelKey = key
             labelText = "§6Bear ${kills + 1}: " + when {
-                spawnTicks < 0 -> "§d$lit/${if (master) masterLamps.size else normalLamps.size}"
-                spawnTicks > 0 -> "§e${seconds(spawnTicks)}"
-                else -> "§aAlive!"
+                spawning() -> "§e${seconds(max(spawnTicks, 0))}"
+                spawned() -> "§aAlive!"
+                else -> "§d$lit/${if (master) masterLamps.size else normalLamps.size}"
             }
         }
         return labelText
@@ -719,6 +721,18 @@ object M4 : Module(
         if (caveSpot && cave != null && starts in 4..5) drawStyledBox(cave, Colors.MINECRAFT_RED, waypointStyle, true)
     }
 
+    // Same as BirdAddon: kills (lit) are counted from death packets, which can be missed, so each lamp lighting
+    // raises them to its number. The last kill or the last lamp starts the spawn, whichever comes first.
+    // The bear spawning and dying come from chat, which is never missed.
+    private fun startSpawn() {
+        if (spawning()) return
+        spawnTicks = SPAWN_TICKS
+        starts++
+        title(stopTitle)
+    }
+
+    private fun lampCount() = if (DungeonUtils.floor?.isMM == true) masterLamps.size else normalLamps.size
+
     // Every boss listener lives here, subscribed only while M4 is on and you're in the F4/M4 boss: nothing runs anywhere else.
     private object BossEvents {
         init {
@@ -732,7 +746,12 @@ object M4 : Module(
                 if (id.toInt() != 3) return@on
                 untrack(entity)
                 val type = animalType(entity)
-                if (type < 0 || !spawning() && !spawned()) return@on
+                if (type < 0) return@on
+                if (!spawning() && !spawned()) {
+                    lit++
+                    if (lit >= lampCount()) startSpawn()
+                    return@on
+                }
                 overkill[type]++
                 overkillHash = EngineerHudCache.mix(overkillHash, type + 1)
             }
@@ -742,30 +761,24 @@ object M4 : Module(
                 val floor = DungeonUtils.floor ?: return@on
                 val key = pos.asLong()
                 val lamps = if (floor.isMM) masterLamps else normalLamps
-                if (key !in lamps) return@on
+                val number = lamps.get(key)
+                if (number == 0) return@on
                 val now = updated.block
                 val before = old.block
                 if (now === Blocks.SEA_LANTERN && before === Blocks.COAL_BLOCK) {
-                    if (lit < lamps.size) lit++
-                    if (key == BEAR_LAMP) {
-                        spawnTicks = SPAWN_TICKS
-                        if (!spawning()) {
-                            starts++
-                            title(stopTitle)
-                        }
-                    }
-                } else if (now === Blocks.COAL_BLOCK && before === Blocks.SEA_LANTERN) {
-                    if (lit > 0) lit--
-                    if (key == BEAR_LAMP) spawnTicks = -1
+                    if (lit < lamps.size && number > lit) lit = number
+                    if (key == BEAR_LAMP) startSpawn()
                 }
             }
 
             on<MessageEvent.Chat> {
                 when {
                     message == THORN_START -> bossStarted = true
-                    message == BEAR_SPAWNED -> if (spawning()) spawns++
+                    message == BEAR_SPAWNED -> spawns++
                     message == BOW_DROPPED -> if (spawned()) {
                         kills++
+                        spawnTicks = -1
+                        lit = 0
                         title(killTitle)
                     }
                     bowMissed.matches(message) -> title(missTitle)
@@ -773,7 +786,7 @@ object M4 : Module(
             }
 
             on<TickEvent.Server> {
-                if (spawnTicks > 0) spawnTicks--
+                if (spawning() && spawnTicks > 0) spawnTicks--
                 if (bossStarted) bossTicks++
                 if (stunTicks >= 0) stunTicks--
                 if (firstStun >= 0) firstStun--
