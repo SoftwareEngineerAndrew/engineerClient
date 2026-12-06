@@ -12,6 +12,7 @@ import io.github.aeterna.SubmitReplay;
 import io.github.aeterna.TextLayoutCache;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -19,6 +20,7 @@ import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -29,6 +31,38 @@ abstract class GameRendererMixin {
    @Final
    private SubmitNodeStorage handAndScreenSubmitNodeStorage;
 
+   @Unique
+   private long aeterna$extractStartNs;
+
+   @Unique
+   private long aeterna$worldStartNs;
+
+   @Inject(method = "extract", at = @At("HEAD"))
+   private void aeterna$beginExtractWatch(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
+      this.aeterna$extractStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+   }
+
+   @Inject(method = "extract", at = @At("RETURN"))
+   private void aeterna$endExtractWatch(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
+      if (this.aeterna$extractStartNs != 0L) {
+         FrameWatch.recordExtractNs(System.nanoTime() - this.aeterna$extractStartNs);
+         this.aeterna$extractStartNs = 0L;
+      }
+   }
+
+   @Inject(method = "renderLevel", at = @At("HEAD"))
+   private void aeterna$beginWorldWatch(CallbackInfo ci) {
+      this.aeterna$worldStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+   }
+
+   @Inject(method = "renderLevel", at = @At("RETURN"))
+   private void aeterna$endWorldWatch(CallbackInfo ci) {
+      if (this.aeterna$worldStartNs != 0L) {
+         FrameWatch.recordWorldNs(System.nanoTime() - this.aeterna$worldStartNs);
+         this.aeterna$worldStartNs = 0L;
+      }
+   }
+
    @Inject(method = "render()V", at = @At("HEAD"))
    private void aeterna$newFrame(CallbackInfo ci) {
       RenderStateCache.newFrame();
@@ -36,8 +70,12 @@ abstract class GameRendererMixin {
       VertexReplay.newFrame();
       SubmitReplay.newFrame();
       MotionProbe.newFrame();
-      FrameWatch.newFrame();
       FrameStats.recordFrame();
+   }
+
+   @Inject(method = "render()V", at = @At("RETURN"))
+   private void aeterna$endGameRender(CallbackInfo ci) {
+      FrameWatch.markGameRenderDone();
    }
 
    @WrapMethod(method = "renderItemInHand")

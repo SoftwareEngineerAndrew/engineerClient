@@ -38,6 +38,10 @@ object MapSizes {
     @JvmStatic
     fun padding(): Int? = if (customPadding.value) padding.value else null
 
+    /** Zero-alloc primitive accessor for HUD stateHash (returns -1 when custom padding is disabled). */
+    @JvmStatic
+    fun paddingInt(): Int = if (customPadding.value) padding.value else -1
+
     private val exampleRooms by lazy { buildExampleRooms() }
     private val exampleDoors by lazy { buildExampleDoors() }
     private var failed = false

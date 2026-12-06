@@ -72,8 +72,9 @@ abstract class HudRetainedCacheMixin {
          graphics.nextStratum();
          RetainedHudCache.blitLayer(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS, graphics);
          graphics.nextStratum();
+         RetainedHudCache.blitEngineerStaticLayer(graphics);
+         graphics.nextStratum();
          RetainedHudCache.blitLayer(RetainedHudCache.LAYER_ENGINEER_HUDS, graphics);
-         com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(graphics);
       }
    }
 

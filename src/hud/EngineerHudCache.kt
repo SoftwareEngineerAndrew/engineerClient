@@ -27,6 +27,34 @@ object EngineerHudCache {
     private var currentHudTick = 0
     private var currentFrame = 0L
     private const val FRAME_NS = 1_000_000_000L / 60
+    private const val VOLATILE_WINDOW_TICKS = 40
+
+    private var hudLastHash = LongArray(128)
+    private var hudLastChangeTick = IntArray(128)
+    private var hudLastDecayTick = IntArray(128)
+    private var hudVolatile = IntArray(128)
+    private var hudDynamic = BooleanArray(128)
+    private var cachedStaticFp = 0L
+    private var cachedDynamicFp = 0L
+    private var lastFpTick = Int.MIN_VALUE
+    private var lastFpFrame = Long.MIN_VALUE
+    private var lastFpScreen: Any? = null
+    private var lastHudCount = -1
+
+    @JvmStatic
+    fun lastStaticFp(): Long = cachedStaticFp
+
+    @JvmStatic
+    fun lastDynamicFp(): Long = cachedDynamicFp
+
+    @JvmStatic
+    fun shouldRenderHudInPass(index: Int, staticPass: Boolean): Boolean {
+        val dyn = index in hudDynamic.indices && hudDynamic[index]
+        return if (staticPass) !dyn else dyn
+    }
+
+    @JvmStatic
+    fun isHudDynamic(index: Int): Boolean = index in hudDynamic.indices && hudDynamic[index]
 
     @JvmStatic
     fun tickToken(): Long = currentHudTick.toLong()
@@ -76,9 +104,17 @@ object EngineerHudCache {
     }
 
     @JvmStatic
+    fun beginEngineerCapture(staticPass: Boolean) {
+        if (staticPass) liveMapMode = LIVE_NONE
+    }
+
+    @JvmStatic
     fun clearLiveMapPlayers() {
         liveMapMode = LIVE_NONE
     }
+
+    @JvmStatic
+    fun hasLiveMapPlayers(): Boolean = liveMapMode != LIVE_NONE
 
     @JvmStatic
     fun recordLiveMapPlayersPose(pose: Matrix3x2fc, lcmStyle: Boolean) {
@@ -109,40 +145,117 @@ object EngineerHudCache {
     @JvmStatic
     fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
         currentHudTick = hudTick
-        currentFrame = nowNs / FRAME_NS
-        var h = 0x517CC1B727220A95L
+        val frame = nowNs / FRAME_NS
+        currentFrame = frame
         val screen = mc.gui.screen()
+        val list = ModuleManager.hudSettingsCache
+        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount) {
+            return cachedDynamicFp
+        }
+        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount
+        lastFpTick = hudTick
+        lastFpFrame = frame
+        lastFpScreen = screen
+        lastHudCount = list.size
+
+        var base = 0x517CC1B727220A95L
         val editing = screen is HudEditor
-        h = mix(h, if (screen === HudManager) 1 else 0)
-        // ClickGUI open -> 20Hz refresh so option tweaks preview behind it
-        if (screen is AdmClickGui) h = mix(h, hudTick)
-        h = mix(h, if (LocationUtils.isInSkyblock) 1 else 0)
+        base = mix(base, if (screen === HudManager) 1 else 0)
+        base = mix(base, if (LocationUtils.isInSkyblock) 1 else 0)
         val inDungeons = DungeonUtils.inDungeons
         val inSim = P3Sim.inSim
-        h = mix(h, if (inDungeons) 1 else 0)
-        h = mix(h, if (DungeonUtils.inBoss) 1 else 0)
-        h = mix(h, if (DungeonUtils.inClear) 1 else 0)
-        h = mix(h, if (inSim) 1 else 0)
+        base = mix(base, if (inDungeons) 1 else 0)
+        base = mix(base, if (DungeonUtils.inBoss) 1 else 0)
+        base = mix(base, if (DungeonUtils.inClear) 1 else 0)
+        base = mix(base, if (inSim) 1 else 0)
 
-        val list = ModuleManager.hudSettingsCache
+        var sHash = if (tickChanged) base else cachedStaticFp
+        var dHash = base
+        // ClickGUI open -> 20Hz dynamic preview, 4Hz static preview
+        if (screen is AdmClickGui) {
+            dHash = mix(dHash, hudTick)
+            if (tickChanged) sHash = mix(sHash, hudTick / 5)
+        }
+
+        if (list.size > hudLastHash.size) {
+            val newSize = maxOf(list.size, hudLastHash.size * 2)
+            hudLastHash = hudLastHash.copyOf(newSize)
+            hudLastChangeTick = hudLastChangeTick.copyOf(newSize)
+            hudLastDecayTick = hudLastDecayTick.copyOf(newSize)
+            hudVolatile = hudVolatile.copyOf(newSize)
+            hudDynamic = hudDynamic.copyOf(newSize)
+        }
+
         for (i in list.indices) {
+            val wasDyn = hudDynamic[i]
+            // Static HUDs only re-hash on tick/screen changes unless editing in HudEditor
+            if (!tickChanged && !editing && !wasDyn) {
+                dHash = mix(dHash, i xor 0x1111)
+                continue
+            }
             val setting = list[i]
             val enabled = setting.isEnabled
-            h = mix(h, if (enabled) 1 else 0)
-            if (!enabled) continue
+            if (!enabled) {
+                val dyn = if (tickChanged) updateVolatility(i, hudTick, 0L) else wasDyn
+                if (dyn) dHash = mix(dHash, 0) else if (tickChanged) sHash = mix(sHash, 0)
+                continue
+            }
 
             val hud = setting.hud
             val gate = if (editing) HudPhaseRules.ALWAYS_PATH else HudPhases.gate(hud)
-            if (gate == HudPhaseRules.HIDDEN) { h = mix(h, gate); continue }
-            if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
-            h = mix(h, hud.x)
-            h = mix(h, hud.y)
-            h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
+            if (gate == HudPhaseRules.HIDDEN) {
+                val dyn = if (tickChanged) updateVolatility(i, hudTick, gate.toLong()) else wasDyn
+                if (dyn) dHash = mix(dHash, gate) else if (tickChanged) sHash = mix(sHash, gate)
+                continue
+            }
+            val state = setting.stateHash?.invoke() ?: hudTick.toLong()
+            var itemHash = 1L
+            if (gate == HudPhaseRules.SHOWN) itemHash = mix(itemHash, gate)
+            itemHash = mix(itemHash, hud.x)
+            itemHash = mix(itemHash, hud.y)
+            itemHash = mix(itemHash, java.lang.Float.floatToRawIntBits(hud.scale))
+            itemHash = mixLong(itemHash, state)
 
-            h = mixLong(h, setting.stateHash?.invoke() ?: hudTick.toLong())
+            val dyn = if (tickChanged) updateVolatility(i, hudTick, itemHash) else wasDyn
+            if (dyn) {
+                dHash = mixLong(dHash, itemHash)
+                if (tickChanged) sHash = mix(sHash, i xor 0x2222)
+            } else {
+                if (tickChanged) sHash = mixLong(sHash, itemHash)
+                dHash = mix(dHash, i xor 0x1111)
+            }
         }
-        for (i in overlays.indices) h = mixLong(h, overlays[i].hash())
-        return h
+        for (i in overlays.indices) dHash = mixLong(dHash, overlays[i].hash())
+        val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
+            !DungeonUtils.inBoss && mc.level != null && mc.player != null && !editing
+        if (liveMapMode != LIVE_NONE && !liveActive) liveMapMode = LIVE_NONE
+        if (liveActive) {
+            dHash = mix(dHash, liveMapMode)
+            dHash = mixLong(dHash, frame)
+        }
+        if (tickChanged) cachedStaticFp = sHash
+        cachedDynamicFp = dHash
+        return dHash
+    }
+
+    private fun updateVolatility(i: Int, hudTick: Int, hash: Long): Boolean {
+        if (hash != hudLastHash[i]) {
+            hudLastHash[i] = hash
+            val prevTick = hudLastChangeTick[i]
+            if (prevTick != 0 && hudTick - prevTick <= VOLATILE_WINDOW_TICKS) {
+                if (hudVolatile[i] < 4) hudVolatile[i]++
+            } else if (hudVolatile[i] == 0) {
+                hudVolatile[i] = 1
+            }
+            hudLastChangeTick[i] = hudTick
+            hudLastDecayTick[i] = hudTick
+        } else if (hudVolatile[i] > 0 && hudTick - hudLastDecayTick[i] >= VOLATILE_WINDOW_TICKS) {
+            hudVolatile[i]--
+            hudLastDecayTick[i] = hudTick
+        }
+        val dyn = hudVolatile[i] >= 2
+        hudDynamic[i] = dyn
+        return dyn
     }
 
     @JvmStatic

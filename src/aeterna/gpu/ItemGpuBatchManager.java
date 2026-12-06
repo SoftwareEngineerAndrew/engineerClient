@@ -18,7 +18,8 @@ import io.github.aeterna.StateVerifier;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.mixin.BufferBuilderAccessor;
 import io.github.aeterna.mixin.RenderTypeFeatureRendererInvoker;
-import java.nio.ByteBuffer;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,7 +49,8 @@ import org.jspecify.annotations.Nullable;
 // moving items (held, worn skulls, bobbing drops) bypass static residency: verts from vanilla ItemFeatureRenderer captured once,
 // inverted to item-local space, uploaded; later frames draw buffer w/ per-frame pose
 public final class ItemGpuBatchManager {
-   public static final int MIN_DYNAMIC_GPU_VERTICES = 256;
+   public static final int MIN_DYNAMIC_GPU_VERTICES = 96;
+   private static final VarHandle FLOAT_NATIVE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
    private static final int MAX_MESHES = 512;
    private static final int MAX_QUAD_LISTS = 1024;
    private static final int[] EMPTY_INTS = new int[0];
@@ -549,27 +551,26 @@ public final class ItemGpuBatchManager {
       int totalBytes = vertexCount * stride;
       byte[] dst = new byte[totalBytes];
       System.arraycopy(src, 0, dst, 0, totalBytes);
-      ByteBuffer out = ByteBuffer.wrap(dst).order(ByteOrder.nativeOrder());
       for (int i = 0; i < vertexCount; i++) {
          int base = i * stride;
          int p = base + posOffset;
-         SCRATCH_VEC.set(out.getFloat(p), out.getFloat(p + 4), out.getFloat(p + 8));
+         SCRATCH_VEC.set((float)FLOAT_NATIVE.get(dst, p), (float)FLOAT_NATIVE.get(dst, p + 4), (float)FLOAT_NATIVE.get(dst, p + 8));
          invPose.transformPosition(SCRATCH_VEC);
-         out.putFloat(p, SCRATCH_VEC.x);
-         out.putFloat(p + 4, SCRATCH_VEC.y);
-         out.putFloat(p + 8, SCRATCH_VEC.z);
+         FLOAT_NATIVE.set(dst, p, SCRATCH_VEC.x);
+         FLOAT_NATIVE.set(dst, p + 4, SCRATCH_VEC.y);
+         FLOAT_NATIVE.set(dst, p + 8, SCRATCH_VEC.z);
 
          if (normalOffset >= 0) {
             int n = base + normalOffset;
-            SCRATCH_VEC.set(out.get(n) / 127.0F, out.get(n + 1) / 127.0F, out.get(n + 2) / 127.0F);
+            SCRATCH_VEC.set(dst[n] / 127.0F, dst[n + 1] / 127.0F, dst[n + 2] / 127.0F);
             invNormal.transform(SCRATCH_VEC);
             float len = SCRATCH_VEC.length();
             if (len > 1.0E-6F) {
                SCRATCH_VEC.div(len);
             }
-            out.put(n, packSnorm8(SCRATCH_VEC.x));
-            out.put(n + 1, packSnorm8(SCRATCH_VEC.y));
-            out.put(n + 2, packSnorm8(SCRATCH_VEC.z));
+            dst[n] = packSnorm8(SCRATCH_VEC.x);
+            dst[n + 1] = packSnorm8(SCRATCH_VEC.y);
+            dst[n + 2] = packSnorm8(SCRATCH_VEC.z);
          }
       }
       return dst;

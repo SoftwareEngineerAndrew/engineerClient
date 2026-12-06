@@ -14,6 +14,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.FrameWatch;
 import io.github.aeterna.ModCompat;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.StateVerifier;
@@ -39,6 +40,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -72,6 +74,7 @@ public final class RetainedHudCache {
       new HudLayerTarget("aeterna:hud_engineer_huds"),
       new HudLayerTarget("aeterna:hud_static_packets")
    };
+   private static final HudLayerTarget ENGINEER_STATIC_LAYER = new HudLayerTarget("aeterna:hud_engineer_static");
 
    private static int capturingLayer = LAYER_NONE;
    private static boolean flushing;
@@ -82,11 +85,13 @@ public final class RetainedHudCache {
    private static int cachedGuiScale = -1;
    private static int cachedEpoch = -1;
    private static @Nullable ClientLevel cachedLevel;
+   private static long hudFrameStartNs;
 
    private static final class HudLayerTarget {
       final String name;
       @Nullable TextureTarget target;
       boolean hasContent;
+      boolean hasDrawnContent;
       long lastFingerprint;
       int lastTick = Integer.MIN_VALUE;
       long lastRebuildNs;
@@ -107,6 +112,7 @@ public final class RetainedHudCache {
             this.target = null;
          }
          this.hasContent = false;
+         this.hasDrawnContent = false;
       }
    }
 
@@ -151,6 +157,7 @@ public final class RetainedHudCache {
       for (int i = 0; i < LAYER_COUNT; i++) {
          LAYERS[i].invalidate();
       }
+      ENGINEER_STATIC_LAYER.invalidate();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
    }
 
@@ -158,6 +165,7 @@ public final class RetainedHudCache {
       for (int i = 0; i < LAYER_COUNT; i++) {
          LAYERS[i].destroyTarget();
       }
+      ENGINEER_STATIC_LAYER.destroyTarget();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
       cachedWidth = -1;
       cachedHeight = -1;
@@ -202,6 +210,7 @@ public final class RetainedHudCache {
          for (int i = 0; i < LAYER_COUNT; i++) {
             LAYERS[i].destroyTarget();
          }
+         ENGINEER_STATIC_LAYER.destroyTarget();
          cachedWidth = width;
          cachedHeight = height;
          cachedGuiScale = guiScale;
@@ -215,6 +224,7 @@ public final class RetainedHudCache {
       }
 
       activeThisFrame = true;
+      hudFrameStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
       HudStateAccessor hudAcc = (HudStateAccessor)hud;
       int hudTick = hudAcc.aeterna$tickCount();
       LocalPlayer player = mc.player;
@@ -234,6 +244,8 @@ public final class RetainedHudCache {
       );
 
       long engineerFp = com.engineerclient.hud.EngineerHudCache.computeFingerprint(hudTick, nowNs);
+      long engineerStaticFp = com.engineerclient.hud.EngineerHudCache.lastStaticFp();
+      boolean engineerStaticDirty = !ENGINEER_STATIC_LAYER.hasContent || engineerStaticFp != ENGINEER_STATIC_LAYER.lastFingerprint;
       boolean engineerDirty = !LAYERS[LAYER_ENGINEER_HUDS].hasContent || engineerFp != LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint;
 
       if (hotbarDirty) {
@@ -241,19 +253,41 @@ public final class RetainedHudCache {
             LAYERS[LAYER_HOTBAR_BARS].lastFingerprint = hotbarFp;
             LAYERS[LAYER_HOTBAR_BARS].lastTick = hudTick;
             LAYERS[LAYER_HOTBAR_BARS].lastRebuildNs = nowNs;
+            if (LAYERS[LAYER_HOTBAR_BARS].hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
+            }
          }
       }
       if (thirdPartyDirty) {
          if (captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastTick = hudTick;
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastRebuildNs = nowNs;
+            if (LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
+            }
+         }
+      }
+      if (engineerStaticDirty) {
+         if (captureEngineerLayer(ENGINEER_STATIC_LAYER, true, mainGraphics, delta, mc, width, height)) {
+            ENGINEER_STATIC_LAYER.lastFingerprint = engineerStaticFp;
+            ENGINEER_STATIC_LAYER.lastTick = hudTick;
+            ENGINEER_STATIC_LAYER.lastRebuildNs = nowNs;
+            if (ENGINEER_STATIC_LAYER.hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
+            }
+            if (com.engineerclient.hud.EngineerHudCache.hasLiveMapPlayers()) {
+               engineerDirty = true;
+            }
          }
       }
       if (engineerDirty) {
-         if (captureEngineerLayer(mainGraphics, delta, mc, width, height)) {
+         if (captureEngineerLayer(LAYERS[LAYER_ENGINEER_HUDS], false, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint = engineerFp;
             LAYERS[LAYER_ENGINEER_HUDS].lastTick = hudTick;
             LAYERS[LAYER_ENGINEER_HUDS].lastRebuildNs = nowNs;
+            if (LAYERS[LAYER_ENGINEER_HUDS].hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
+            }
          }
       }
       if (staticDirty) {
@@ -261,18 +295,32 @@ public final class RetainedHudCache {
             LAYERS[LAYER_STATIC_PACKETS].lastFingerprint = staticFp;
             LAYERS[LAYER_STATIC_PACKETS].lastTick = hudTick;
             LAYERS[LAYER_STATIC_PACKETS].lastRebuildNs = nowNs;
+            if (LAYERS[LAYER_STATIC_PACKETS].hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
+            }
          }
       }
    }
 
    public static void endMainHudFrame() {
+      if (hudFrameStartNs != 0L) {
+         FrameWatch.recordHudNs(System.nanoTime() - hudFrameStartNs);
+         hudFrameStartNs = 0L;
+      }
       activeThisFrame = false;
    }
 
+   public static void blitEngineerStaticLayer(GuiGraphicsExtractor graphics) {
+      blitTarget(ENGINEER_STATIC_LAYER, graphics);
+   }
+
    public static void blitLayer(int layerId, GuiGraphicsExtractor graphics) {
-      HudLayerTarget layer = LAYERS[layerId];
+      blitTarget(LAYERS[layerId], graphics);
+   }
+
+   private static void blitTarget(HudLayerTarget layer, GuiGraphicsExtractor graphics) {
       TextureTarget target = layer.target;
-      if (target == null || !layer.hasContent) {
+      if (target == null || !layer.hasContent || !layer.hasDrawnContent) {
          return;
       }
       GpuTextureView colorView = target.getColorTextureView();
@@ -304,33 +352,40 @@ public final class RetainedHudCache {
       int layerId, Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
    ) {
       HudLayerTarget layer = LAYERS[layerId];
-      TextureTarget target = layer.target;
-      if (target == null || target.width != width || target.height != height) {
-         if (target != null) {
-            target.destroyBuffers();
-         }
-         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-         layer.target = target;
-      }
-
-      RenderSystem.getDevice()
-         .createCommandEncoder()
-         .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
-
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
-      gr.aeterna$setMainRenderTarget(target);
-      flushing = true;
       capturingLayer = layerId;
       try {
          hud.extractRenderState(mainGraphics, delta);
+         if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
+            layer.hasContent = true;
+            layer.hasDrawnContent = false;
+            return true;
+         }
+         TextureTarget target = layer.target;
+         if (target == null || target.width != width || target.height != height) {
+            if (target != null) {
+               target.destroyBuffers();
+            }
+            target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            layer.target = target;
+         }
+
+         RenderSystem.getDevice()
+            .createCommandEncoder()
+            .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
+
+         gr.aeterna$setMainRenderTarget(target);
+         flushing = true;
          gr.aeterna$getGuiRenderer().render();
          layer.hasContent = true;
+         layer.hasDrawnContent = true;
          layer.rebuildCount++;
          return true;
       } catch (Throwable t) {
          Aeterna.LOG.warn("RetainedHudCache layer {} capture failed; falling back to live HUD", layerId, t);
          layer.hasContent = false;
+         layer.hasDrawnContent = false;
          activeThisFrame = false;
          return false;
       } finally {
@@ -341,37 +396,43 @@ public final class RetainedHudCache {
    }
 
    private static boolean captureEngineerLayer(
-      GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
+      HudLayerTarget layer, boolean staticPass, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
    ) {
-      HudLayerTarget layer = LAYERS[LAYER_ENGINEER_HUDS];
-      TextureTarget target = layer.target;
-      if (target == null || target.width != width || target.height != height) {
-         if (target != null) {
-            target.destroyBuffers();
-         }
-         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-         layer.target = target;
-      }
-
-      RenderSystem.getDevice()
-         .createCommandEncoder()
-         .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
-
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
-      gr.aeterna$setMainRenderTarget(target);
-      flushing = true;
       capturingLayer = LAYER_ENGINEER_HUDS;
       try {
-         com.engineerclient.hud.EngineerHudCache.beginEngineerCapture();
-         com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta);
+         com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(staticPass);
+         com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta, staticPass);
+         if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
+            layer.hasContent = true;
+            layer.hasDrawnContent = false;
+            return true;
+         }
+         TextureTarget target = layer.target;
+         if (target == null || target.width != width || target.height != height) {
+            if (target != null) {
+               target.destroyBuffers();
+            }
+            target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            layer.target = target;
+         }
+
+         RenderSystem.getDevice()
+            .createCommandEncoder()
+            .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
+
+         gr.aeterna$setMainRenderTarget(target);
+         flushing = true;
          gr.aeterna$getGuiRenderer().render();
          layer.hasContent = true;
+         layer.hasDrawnContent = true;
          layer.rebuildCount++;
          return true;
       } catch (Throwable t) {
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
          layer.hasContent = false;
+         layer.hasDrawnContent = false;
          activeThisFrame = false;
          return false;
       } finally {
@@ -532,10 +593,21 @@ public final class RetainedHudCache {
       h = mix(h, System.identityHashCode(hudAcc.aeterna$subtitle()));
 
       if (!hidePotionHud) {
-         int effectsCount = player.getActiveEffects().size();
+         var effects = player.getActiveEffects();
+         int effectsCount = effects.size();
          h = mix(h, effectsCount);
          if (effectsCount > 0) {
-            h = mix(h, hudTick / 5);
+            for (MobEffectInstance eff : effects) {
+               if (!eff.showIcon()) {
+                  continue;
+               }
+               h = mix(h, System.identityHashCode(eff.getEffect().value()));
+               h = mix(h, eff.getAmplifier());
+               h = mix(h, eff.isAmbient() ? 1 : 0);
+               if (eff.endsWithin(200)) {
+                  h = mix(h, hudTick / 5);
+               }
+            }
          }
       }
 
@@ -556,7 +628,7 @@ public final class RetainedHudCache {
          }
       }
       if (mc.gui.screen() instanceof ChatScreen) {
-         h = mix(h, (int)System.nanoTime());
+         h = mix(h, 1);
       }
 
       BossHealthOverlayAccessor bossAcc = (BossHealthOverlayAccessor)hud.getBossOverlay();

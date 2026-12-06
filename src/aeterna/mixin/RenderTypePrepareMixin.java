@@ -36,10 +36,10 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
    protected abstract GpuBufferSlice writeDynamicTransforms(Matrix4f modelView);
 
    @Unique
-   private Texture @Nullable [] aeterna$cachedTextures;
+   private @Nullable List<Texture> aeterna$cachedTextureList;
 
    @Unique
-   private int aeterna$cachedTexFrame = -1;
+   private Texture @Nullable [] aeterna$cachedTextures;
 
    @Override
    public String aeterna$name() {
@@ -75,19 +75,18 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
 
    @Override
    public void aeterna$bindTextures(RenderPass pass) {
-      int frame = GpuRetainedPool.textureBindFrame();
+      Minecraft mc = Minecraft.getInstance();
+      List<Texture> list = this.state.prepareTextures(
+         mc.getTextureManager(),
+         RenderSystem.getSamplerCache(),
+         mc.gameRenderer.overlayTexture().getTextureView(),
+         mc.gameRenderer.lightmap()
+      );
       Texture[] textures = this.aeterna$cachedTextures;
-      if (textures == null || this.aeterna$cachedTexFrame != frame) {
-         Minecraft mc = Minecraft.getInstance();
-         List<Texture> list = this.state.prepareTextures(
-            mc.getTextureManager(),
-            RenderSystem.getSamplerCache(),
-            mc.gameRenderer.overlayTexture().getTextureView(),
-            mc.gameRenderer.lightmap()
-         );
+      if (textures == null || list != this.aeterna$cachedTextureList) {
          textures = list.toArray(Texture[]::new);
          this.aeterna$cachedTextures = textures;
-         this.aeterna$cachedTexFrame = frame;
+         this.aeterna$cachedTextureList = list;
       }
       for (int i = 0; i < textures.length; i++) {
          Texture tex = textures[i];

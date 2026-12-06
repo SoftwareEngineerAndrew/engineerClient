@@ -1,8 +1,17 @@
 package io.github.aeterna;
 
+import com.adm.utils.skyblock.LocationUtils;
+import com.adm.utils.skyblock.dungeon.DungeonUtils;
+import com.engineerclient.p3sim.P3Sim;
+import io.github.aeterna.gpu.GpuRegionBatchManager;
+import io.github.aeterna.gpu.ItemGpuBatchManager;
+import io.github.aeterna.gpu.RigidGpuBatchManager;
+import io.github.aeterna.gui.RetainedHudCache;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.Writer;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,8 +27,15 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 public final class FrameWatch {
+   public static final int HUD_MASK_HOTBAR = 1 << 0;
+   public static final int HUD_MASK_MODS = 1 << 1;
+   public static final int HUD_MASK_ENG_STATIC = 1 << 2;
+   public static final int HUD_MASK_ENG_DYN = 1 << 3;
+   public static final int HUD_MASK_STATIC = 1 << 4;
+
    // Sample from 1 ms so any frame hitting 2 ms slow threshold has stack samples.
    private static final long LOOK_AFTER_NANOS = 1_000_000L;
    private static final long SLOW_NANOS = 2_000_000L;
@@ -28,8 +44,33 @@ public final class FrameWatch {
    private static final int STACK_DEPTH = 80;
    private static volatile boolean active;
    private static volatile Thread gameThread;
+   private static volatile Thread presentThread;
    private static volatile long frameStart;
    private static volatile long frameIndex;
+
+   // Per-frame phase timings & HUD rebuild mask written on Render thread, published via frameStart/frameIndex.
+   private static long curExtractNs;
+   private static long curWorldNs;
+   private static long curHudNs;
+   private static long curTickNs;
+   private static long curPresentNs;
+   private static long gameRenderDoneNs;
+   private static int curHudMask;
+
+   private static long lastExtractNs;
+   private static long lastWorldNs;
+   private static long lastHudNs;
+   private static long lastTickNs;
+   private static long lastPresentNs;
+   private static int lastHudMask;
+   private static long lastGcMs;
+   private static long lastGcTotalMs = -1L;
+
+   private static final List<GarbageCollectorMXBean> GC_BEANS = ManagementFactory.getGarbageCollectorMXBeans();
+   private static volatile String cachedContext = "?|-1|?";
+   private static @Nullable String lastCtxScreen;
+   private static int lastCtxPlayers = Integer.MIN_VALUE;
+   private static int lastCtxAreaHash;
 
    private FrameWatch() {
    }
@@ -49,12 +90,87 @@ public final class FrameWatch {
    public static void start() {
       if (!active) {
          gameThread = null;
+         presentThread = null;
          frameStart = 0L;
+         lastGcTotalMs = totalGcTimeMs();
+         resetCurrentFrameMetrics();
          active = true;
          Thread sampler = new Thread(FrameWatch::run, "Aeterna frame watch");
          sampler.setDaemon(true);
          sampler.setPriority(10);
          sampler.start();
+      }
+   }
+
+   public static void recordExtractNs(long ns) {
+      if (active) {
+         curExtractNs += ns;
+      }
+   }
+
+   public static void recordWorldNs(long ns) {
+      if (active) {
+         curWorldNs += ns;
+      }
+   }
+
+   public static void recordHudNs(long ns) {
+      if (active) {
+         curHudNs += ns;
+      }
+   }
+
+   public static void recordTickNs(long ns) {
+      if (active) {
+         curTickNs += ns;
+      }
+   }
+
+   public static void markGameRenderDone() {
+      if (active) {
+         gameRenderDoneNs = System.nanoTime();
+      }
+   }
+
+   public static void recordPresentFromRenderDone() {
+      if (active && gameRenderDoneNs != 0L) {
+         curPresentNs += System.nanoTime() - gameRenderDoneNs;
+         gameRenderDoneNs = 0L;
+      }
+   }
+
+   public static void recordHudRebuild(int maskBit) {
+      if (active) {
+         curHudMask |= maskBit;
+      }
+   }
+
+   public static void updateTickContext(Minecraft mc) {
+      if (!active) {
+         return;
+      }
+      try {
+         Screen open = mc.gui.screen();
+         String screen = open == null ? "none" : open.getClass().getSimpleName();
+         int players = mc.level == null ? -1 : mc.level.players().size();
+         String phase;
+         if (P3Sim.INSTANCE.getInSim()) {
+            phase = "P3Sim";
+         } else if (DungeonUtils.INSTANCE.getInBoss()) {
+            phase = "DungeonBoss";
+         } else if (DungeonUtils.INSTANCE.getInClear()) {
+            phase = "DungeonClear";
+         } else {
+            phase = LocationUtils.INSTANCE.getCurrentArea().name();
+         }
+         int areaHash = phase.hashCode();
+         if (players != lastCtxPlayers || !screen.equals(lastCtxScreen) || areaHash != lastCtxAreaHash) {
+            lastCtxScreen = screen;
+            lastCtxPlayers = players;
+            lastCtxAreaHash = areaHash;
+            cachedContext = screen + "|" + players + "|" + phase;
+         }
+      } catch (RuntimeException ignored) {
       }
    }
 
@@ -64,9 +180,83 @@ public final class FrameWatch {
             gameThread = Thread.currentThread();
          }
 
+         lastExtractNs = curExtractNs;
+         lastWorldNs = curWorldNs;
+         lastHudNs = curHudNs;
+         lastTickNs = curTickNs;
+         lastPresentNs = curPresentNs;
+         lastHudMask = curHudMask;
+         long gcNow = totalGcTimeMs();
+         lastGcMs = lastGcTotalMs >= 0L ? Math.max(0L, gcNow - lastGcTotalMs) : 0L;
+         lastGcTotalMs = gcNow;
+         resetCurrentFrameMetrics();
+
          frameStart = System.nanoTime();
          frameIndex++;
       }
+   }
+
+   private static void resetCurrentFrameMetrics() {
+      curExtractNs = 0L;
+      curWorldNs = 0L;
+      curHudNs = 0L;
+      curTickNs = 0L;
+      curPresentNs = 0L;
+      gameRenderDoneNs = 0L;
+      curHudMask = 0;
+   }
+
+   private static long totalGcTimeMs() {
+      long total = 0L;
+      for (int i = 0, n = GC_BEANS.size(); i < n; i++) {
+         long t = GC_BEANS.get(i).getCollectionTime();
+         if (t > 0L) {
+            total += t;
+         }
+      }
+      return total;
+   }
+
+   public static String formatHudMask(int mask) {
+      if (mask == 0) {
+         return "none";
+      }
+      StringBuilder sb = new StringBuilder(32);
+      if ((mask & HUD_MASK_HOTBAR) != 0) sb.append("HOTBAR");
+      if ((mask & HUD_MASK_MODS) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("MODS"); }
+      if ((mask & HUD_MASK_ENG_STATIC) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("ENG_STATIC"); }
+      if ((mask & HUD_MASK_ENG_DYN) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("ENG_DYN"); }
+      if ((mask & HUD_MASK_STATIC) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("STATIC"); }
+      return sb.toString();
+   }
+
+   public static boolean shouldCapturePresentThread(StackTraceElement[] stack) {
+      int limit = Math.min(8, stack.length);
+      for (int i = 0; i < limit; i++) {
+         if (stack[i].getClassName().contains("PresentThread")) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   private static @Nullable Thread findPresentThread() {
+      Thread t = presentThread;
+      if (t != null && t.isAlive()) {
+         return t;
+      }
+      for (Thread candidate : Thread.getAllStackTraces().keySet()) {
+         String name = candidate.getName();
+         if (name.contains("Present") || name.contains("present")) {
+            presentThread = candidate;
+            return candidate;
+         }
+      }
+      return null;
+   }
+
+   private static double toMs(long nanos) {
+      return Math.round(nanos / 10000.0) / 100.0;
    }
 
    private static void run() {
@@ -80,7 +270,7 @@ public final class FrameWatch {
       Aeterna.LOG.info("Frame watch writing to {}", name);
 
       try (Writer out = new FrameWatch.BackgroundFile(path)) {
-         out.write("# frame watch: S = a sample inside a slow frame (>= 2 ms), W = all frame lengths in a 10 s window\n");
+         out.write("# frame watch v2: S = sample in slow frame (>=2ms), F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
          long watching = frameStart;
          long watchingIndex = frameIndex;
          List<FrameWatch.Sample> samples = new ArrayList<>();
@@ -90,55 +280,95 @@ public final class FrameWatch {
          long windowStart = System.nanoTime();
          long lastFlush = windowStart;
 
+         long prevHudRebuilds = RetainedHudCache.totalRebuilds();
+         long prevHudReuses = RetainedHudCache.totalReuses();
+         long prevRigidUploads = RigidGpuBatchManager.meshUploads;
+         long prevRigidHits = RigidGpuBatchManager.meshHits;
+         long prevCellUploads = GpuRegionBatchManager.cellUploads;
+         long prevItemUploads = ItemGpuBatchManager.meshUploads;
+         long prevItemHits = ItemGpuBatchManager.itemHits;
+         long prevVertexHits = VertexReplay.replayed;
+         long prevVertexMisses = VertexReplay.built;
+
          while (active) {
             long start = frameStart;
             long now = System.nanoTime();
             if (start == watching) {
                if (watching != 0L && now - watching > LOOK_AFTER_NANOS) {
                   if (samples.isEmpty()) {
-                     context = context();
+                     context = cachedContext;
                   }
 
-                  samples.add(new FrameWatch.Sample(now - watching, game.getStackTrace()));
+                  StackTraceElement[] gameStack = game.getStackTrace();
+                  StackTraceElement[] presentStack = null;
+                  if (shouldCapturePresentThread(gameStack)) {
+                     Thread pt = findPresentThread();
+                     if (pt != null) {
+                        presentStack = pt.getStackTrace();
+                     }
+                  }
+                  samples.add(new FrameWatch.Sample(now - watching, gameStack, presentStack));
                }
             } else {
                long length = start - watching;
                if (watching != 0L) {
-                  window.append(windowFrames == 0 ? "" : " ").append(Math.round(length / 10000.0) / 100.0);
+                  window.append(windowFrames == 0 ? "" : " ").append(toMs(length));
                   windowFrames++;
                   if (length >= SLOW_NANOS) {
                      long epoch = System.currentTimeMillis() - (now - watching) / 1000000L;
+                     double lengthMs = toMs(length);
+                     String ctx = context.isEmpty() ? cachedContext : context;
+
+                     out.write(
+                        "F,"
+                           + epoch
+                           + ","
+                           + watchingIndex
+                           + ","
+                           + lengthMs
+                           + ",extract="
+                           + toMs(lastExtractNs)
+                           + ",world="
+                           + toMs(lastWorldNs)
+                           + ",hud="
+                           + toMs(lastHudNs)
+                           + ",tick="
+                           + toMs(lastTickNs)
+                           + ",present="
+                           + toMs(lastPresentNs)
+                           + ",hudRebuilt="
+                           + formatHudMask(lastHudMask)
+                           + ",gc="
+                           + lastGcMs
+                           + ","
+                           + ctx
+                           + "\n"
+                     );
 
                      for (FrameWatch.Sample s : samples) {
+                        double offMs = toMs(s.offset);
                         out.write(
                            "S,"
                               + epoch
                               + ","
                               + watchingIndex
                               + ","
-                              + Math.round(length / 10000.0) / 100.0
+                              + lengthMs
                               + ","
-                              + Math.round(s.offset / 10000.0) / 100.0
+                              + offMs
                               + ","
-                              + context
+                              + ctx
                               + ","
                         );
-
-                        for (int i = 0; i < Math.min(STACK_DEPTH, s.stack.length); i++) {
-                           if (i > 0) {
-                              out.write(59);
-                           }
-
-                           out.write(s.stack[i].getClassName());
-                           out.write(46);
-                           out.write(s.stack[i].getMethodName());
+                        writeStack(out, s.stack);
+                        if (s.presentStack != null) {
+                           out.write("P," + epoch + "," + watchingIndex + "," + offMs + ",");
+                           writeStack(out, s.presentStack);
                         }
-
-                        out.write(10);
                      }
 
                      if (samples.isEmpty()) {
-                        out.write("S," + epoch + "," + watchingIndex + "," + Math.round(length / 10000.0) / 100.0 + ",-1," + context + ",\n");
+                        out.write("S," + epoch + "," + watchingIndex + "," + lengthMs + ",-1," + ctx + ",\n");
                      }
                   }
                }
@@ -150,7 +380,60 @@ public final class FrameWatch {
             }
 
             if (now - windowStart > WINDOW_NANOS) {
-               out.write("W," + System.currentTimeMillis() + "," + windowFrames + "," + window + "\n");
+               long ts = System.currentTimeMillis();
+               out.write("W," + ts + "," + windowFrames + "," + window + "\n");
+
+               long curHudRebuilds = RetainedHudCache.totalRebuilds();
+               long curHudReuses = RetainedHudCache.totalReuses();
+               long curRigidUploads = RigidGpuBatchManager.meshUploads;
+               long curRigidHits = RigidGpuBatchManager.meshHits;
+               long curCellUploads = GpuRegionBatchManager.cellUploads;
+               long curItemUploads = ItemGpuBatchManager.meshUploads;
+               long curItemHits = ItemGpuBatchManager.itemHits;
+               long curVertexHits = VertexReplay.replayed;
+               long curVertexMisses = VertexReplay.built;
+               Runtime rt = Runtime.getRuntime();
+               long usedMb = (rt.totalMemory() - rt.freeMemory()) >> 20;
+               long maxMb = rt.maxMemory() >> 20;
+               out.write(
+                  "D,"
+                     + ts
+                     + ","
+                     + windowFrames
+                     + ",hudRebuilds="
+                     + (curHudRebuilds - prevHudRebuilds)
+                     + ",hudReuses="
+                     + (curHudReuses - prevHudReuses)
+                     + ",rigidUploads="
+                     + (curRigidUploads - prevRigidUploads)
+                     + ",rigidHits="
+                     + (curRigidHits - prevRigidHits)
+                     + ",cellUploads="
+                     + (curCellUploads - prevCellUploads)
+                     + ",itemUploads="
+                     + (curItemUploads - prevItemUploads)
+                     + ",itemHits="
+                     + (curItemHits - prevItemHits)
+                     + ",vertexHits="
+                     + (curVertexHits - prevVertexHits)
+                     + ",vertexMisses="
+                     + (curVertexMisses - prevVertexMisses)
+                     + ",heapMB="
+                     + usedMb
+                     + "/"
+                     + maxMb
+                     + "\n"
+               );
+               prevHudRebuilds = curHudRebuilds;
+               prevHudReuses = curHudReuses;
+               prevRigidUploads = curRigidUploads;
+               prevRigidHits = curRigidHits;
+               prevCellUploads = curCellUploads;
+               prevItemUploads = curItemUploads;
+               prevItemHits = curItemHits;
+               prevVertexHits = curVertexHits;
+               prevVertexMisses = curVertexMisses;
+
                window.setLength(0);
                windowFrames = 0;
                windowStart = now;
@@ -178,16 +461,16 @@ public final class FrameWatch {
       });
    }
 
-   private static String context() {
-      try {
-         Minecraft mc = Minecraft.getInstance();
-         Screen open = mc.gui.screen();
-         String screen = open == null ? "none" : open.getClass().getSimpleName();
-         int players = mc.level == null ? -1 : mc.level.players().size();
-         return screen + "|" + players;
-      } catch (RuntimeException e) {
-         return "?|?";
+   private static void writeStack(Writer out, StackTraceElement[] stack) throws IOException {
+      for (int i = 0; i < Math.min(STACK_DEPTH, stack.length); i++) {
+         if (i > 0) {
+            out.write(59);
+         }
+         out.write(stack[i].getClassName());
+         out.write(46);
+         out.write(stack[i].getMethodName());
       }
+      out.write(10);
    }
 
    private static final class BackgroundFile extends Writer {
@@ -247,6 +530,6 @@ public final class FrameWatch {
       }
    }
 
-   private record Sample(long offset, StackTraceElement[] stack) {
+   private record Sample(long offset, StackTraceElement[] stack, StackTraceElement @Nullable [] presentStack) {
    }
 }

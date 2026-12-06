@@ -85,7 +85,7 @@ object DungeonMap : Module(
         if (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss)) return 0L
         var h = 0x517CC1B727220A95L
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (LcmStyle.active()) 1 else 0)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.padding() ?: -1)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.paddingInt())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.room())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.door())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, roomText.ordinal)
@@ -114,7 +114,7 @@ object DungeonMap : Module(
             }
             h = com.engineerclient.hud.EngineerHudCache.mix(h, DungeonScan.pathHints.size)
         } catch (_: ConcurrentModificationException) {
-            return System.nanoTime()
+            return com.engineerclient.hud.EngineerHudCache.tickToken()
         }
         return h
     }
