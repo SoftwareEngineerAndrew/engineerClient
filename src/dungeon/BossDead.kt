@@ -13,19 +13,25 @@ import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.dungeon.F7Boss.CORE_OPEN
 import com.engineerclient.dungeon.F7Boss.GOLDOR_DEAD
-import com.engineerclient.dungeon.F7Boss.GOLDOR_START
 import com.engineerclient.dungeon.F7Boss.MAXOR_START
 import com.engineerclient.dungeon.F7Boss.NECRON_START
 import com.engineerclient.dungeon.F7Boss.STORM_START
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.misc.Witherborn
+import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
+import net.minecraft.world.BossEvent
+import java.util.UUID
 
 // Kill tick per boss (Boss Recorder, M7): Maxor synced health -> 0 (~3t before Storm's first line); Storm first
-// wither.hurt vol 15 in P2 (death line same tick or up to 5t later, held by his line queue); Goldor "...." 0-4t after last hit;
+// wither.hurt vol 15 in P2 (death line same tick or up to 5t later, held by his line queue); Goldor first of: bar after core
+// open <= 0.01 (20t updates, 0-19t after last hit; alive never under 0.02) or "...." (1t after last hit, but queued behind
+// his core lines in 94/107 runs, up to ~9s late);
 // Necron (health never sent) first wither.hurt vol 15 of P4, 58-60t before his TNT burst (107 M7 runs).
 internal class WitherDeaths {
     enum class Boss(val text: String) { MAXOR("§aMaxor Dead!"), STORM("§aStorm Dead!"), GOLDOR("§aGoldor Dead!"), NECRON("§aNecron Dead!") }
@@ -36,7 +42,7 @@ internal class WitherDeaths {
         when (s) {
             MAXOR_START -> alive = Boss.MAXOR
             STORM_START -> alive = Boss.STORM
-            GOLDOR_START -> alive = Boss.GOLDOR
+            CORE_OPEN -> alive = Boss.GOLDOR
             GOLDOR_DEAD -> return dead(Boss.GOLDOR)
             in NECRON_START -> alive = Boss.NECRON
         }
@@ -44,6 +50,8 @@ internal class WitherDeaths {
     }
 
     fun health(boss: Boolean, hp: Float): Boss? = if (boss && hp <= 0f) dead(Boss.MAXOR) else null
+
+    fun goldorBar(progress: Float): Boss? = if (progress < EMPTY_BAR) dead(Boss.GOLDOR) else null
 
     fun deathSound(): Boss? = alive?.takeIf { it == Boss.STORM || it == Boss.NECRON }?.let(::dead)
 
@@ -53,6 +61,11 @@ internal class WitherDeaths {
         if (alive != b) return null
         alive = null
         return b
+    }
+
+    private companion object {
+        // bar moves in 0.01 steps; dead Goldor reads 0 or 0.01
+        const val EMPTY_BAR = 0.015f
     }
 }
 
@@ -74,6 +87,7 @@ object BossDead : Module(
     private val deaths = WitherDeaths()
     private var shown: WitherDeaths.Boss? = null
     private var ticksLeft = 0
+    @Volatile private var goldorBar: UUID? = null
 
     private val hud by HUD("Boss Dead Alert", "The alert.", false, 300, 110, 3f) { example ->
         val b = if (example) WitherDeaths.Boss.NECRON else shown?.takeIf { ticksLeft > 0 } ?: return@HUD 0 to 0
@@ -110,8 +124,23 @@ object BossDead : Module(
             mc.execute { EngineerClient.safely("boss dead sound") { show(deaths.deathSound()) } }
         }
 
+        onReceive<ClientboundBossEventPacket> {
+            dispatch(object : ClientboundBossEventPacket.Handler {
+                override fun add(id: UUID, name: Component, progress: Float, color: BossEvent.BossBarColor, overlay: BossEvent.BossBarOverlay, darken: Boolean, music: Boolean, fog: Boolean) =
+                    updateName(id, name)
+
+                override fun updateName(id: UUID, name: Component) {
+                    if ("Goldor" in name.string) goldorBar = id else if (goldorBar == id) goldorBar = null
+                }
+
+                override fun updateProgress(id: UUID, progress: Float) {
+                    if (id == goldorBar) mc.execute { EngineerClient.safely("boss dead goldor") { show(deaths.goldorBar(progress)) } }
+                }
+            })
+        }
+
         on<TickEvent.End> { if (ticksLeft > 0) ticksLeft-- }
 
-        on<LevelEvent.Load> { deaths.reset(); ticksLeft = 0 }
+        on<LevelEvent.Load> { deaths.reset(); ticksLeft = 0; goldorBar = null }
     }
 }
