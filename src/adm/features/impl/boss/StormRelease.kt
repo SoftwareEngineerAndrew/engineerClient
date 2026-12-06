@@ -27,6 +27,7 @@ object StormRelease {
     private var aimYaw = 0f
     private var aimPitch: Float? = null
     private var aimDist = 0.0
+    private val glide = AimRing.Glide()
     var aiming = false
         private set
 
@@ -77,7 +78,7 @@ object StormRelease {
 
     fun render(event: RenderExtractEvent, color: Color) {
         if (!aiming) return
-        AimRing.draw(event, aimYaw, aimPitch ?: return, aimDist, color)
+        glide.draw(event, aimYaw, aimPitch, aimDist, color)
     }
 
     fun countdownText(): String? {

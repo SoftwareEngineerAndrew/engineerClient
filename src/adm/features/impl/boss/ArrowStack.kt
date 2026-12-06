@@ -34,6 +34,7 @@ object ArrowStack {
     private var aimYaw = 0f
     private var aimPitch: Float? = null
     private var aimDist = 0.0
+    private val glide = AimRing.Glide()
     val active get() = target != null
     val aiming get() = aimPitch != null
 
@@ -140,7 +141,7 @@ object ArrowStack {
 
     // where the crosshair goes: a small ring plus a dot, at the aim's distance
     fun render(event: RenderExtractEvent, color: Color) {
-        AimRing.draw(event, aimYaw, aimPitch ?: return, aimDist, color)
+        glide.draw(event, aimYaw, aimPitch, aimDist, color)
     }
 
     private const val MAX_FLIGHT = 120
