@@ -2,6 +2,7 @@ package com.engineerclient.hud
 
 import com.adm.AdmMod.mc
 import com.adm.clickgui.HudManager
+import com.adm.clickgui.settings.impl.HudElement
 import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.map.DungeonMap
 import com.adm.features.impl.dungeon.map.renderPlayers
@@ -39,6 +40,7 @@ object EngineerHudCache {
     private var lastFpTick = Int.MIN_VALUE
     private var lastFpFrame = Long.MIN_VALUE
     private var lastFpScreen: Any? = null
+    private var lastLayoutEpoch = 0
     private var lastHudCount = -1
 
     @JvmStatic
@@ -150,10 +152,12 @@ object EngineerHudCache {
         currentFrame = frame
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache
-        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount) {
+        val layout = HudElement.layoutEpoch
+        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount && layout == lastLayoutEpoch) {
             return cachedDynamicFp
         }
-        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount
+        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch
+        lastLayoutEpoch = layout
         lastFpTick = hudTick
         lastFpFrame = frame
         lastFpScreen = screen
@@ -215,6 +219,7 @@ object EngineerHudCache {
             itemHash = mix(itemHash, hud.x)
             itemHash = mix(itemHash, hud.y)
             itemHash = mix(itemHash, java.lang.Float.floatToRawIntBits(hud.scale))
+            itemHash = mix(itemHash, hud.centerOffset)
             itemHash = mixLong(itemHash, state)
 
             val allowDynamic = setting.name != "Dungeon Map"
