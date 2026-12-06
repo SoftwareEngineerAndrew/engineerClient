@@ -80,7 +80,16 @@ object DoorScan {
     }
 
     // key door needs now, from blocks (map lags; map shows fairy room's locked doors as fairy). null = none
-    fun lock(level: Level, door: DungeonDoor): DoorType? = lock(level.getBlockState(probe.set(door.worldX, 69, door.worldZ)).block, door.type)
+    fun lock(level: Level, door: DungeonDoor): DoorType? =
+        if (fairyEntrance(DungeonScan.tiles.getOrNull(door.originTileIndex)?.room, DungeonScan.tiles.getOrNull(door.destinationTileIndex)?.room)) DoorType.Wither
+        else lock(level.getBlockState(probe.set(door.worldX, 69, door.worldZ)).block, door.type)
+
+    // door into unentered fairy room: open doorway, map shows it wither. Fairy drops no key -> key must be held before it, spent on the coal door out
+    internal fun fairyEntrance(a: DungeonRoom?, b: DungeonRoom?): Boolean {
+        val fairy = if (a?.type == RoomType.FAIRY) a else if (b?.type == RoomType.FAIRY) b else return false
+        val other = if (fairy === a) b else a
+        return !fairy.walkedInto && other?.isViewable == true
+    }
 
     internal fun lock(body: Block, onMap: DoorType): DoorType? = when {
         body === Blocks.COAL_BLOCK -> DoorType.Wither
