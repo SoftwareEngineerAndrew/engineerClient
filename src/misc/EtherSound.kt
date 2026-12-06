@@ -43,7 +43,7 @@ object EtherSound {
             }
             Kind.HYPE -> {
                 playSoundAtPlayer(SoundEvents.ENDERMAN_TELEPORT, 1f, 1f)
-                playSoundAtPlayer(SoundEvents.GENERIC_EXPLODE.value(), 1f, 1f)
+                if (!com.engineerclient.visual.Sounds.mutesHype()) playSoundAtPlayer(SoundEvents.GENERIC_EXPLODE.value(), 1f, 1f)
                 owe(Server.TELEPORT, now)
                 owe(Server.EXPLODE, now)
             }
