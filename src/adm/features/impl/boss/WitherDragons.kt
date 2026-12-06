@@ -54,7 +54,7 @@ object WitherDragons : Module(
 
     private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
     private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Tints each dragon in its own colour.")
-    private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon for the most arrows, ping and distance included.")
+    private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon: the middle of its spawn box while it spawns (what the RUN timer assumes), then ahead of it once alive.")
     private val aimColor by ColorSetting("Target Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the aim target.").withDependency { aimTarget }
     val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.")
     private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { split }

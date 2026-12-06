@@ -61,8 +61,7 @@ object ArrowStack {
 
         // spawn timer lags the server by ping/2, the click reaches it ping/2 later
         val ticks = floor(dragon.timeToSpawn - ServerUtils.averagePing / 50.0).toInt()
-        val speed = speedFor(solo)
-        aimAt(player.x, start + ArrowFlight.DROP, player.z, s.x.toDouble(), s.y.toDouble(), s.z.toDouble(), ticks, speed, speed == ArrowFlight.SPEED)
+        aimAt(player.x, start + ArrowFlight.DROP, player.z, s.x.toDouble(), s.y.toDouble(), s.z.toDouble(), speedFor(solo))
         if (!timer) return
         if (solo && !released) {
             lbPlan.build(q(s.y - start), q(half), attr, LastBreathSpeed.speed)
@@ -89,43 +88,17 @@ object ArrowStack {
         }
     }
 
-    private val path = ArrowFlight(MAX_FLIGHT)
-
-    // Pitch putting most arrows (main + Duplex 3/4t behind) in the box on the spawn tick, then nearest the middle of the
-    // main's in-box ticks. Early on that's a higher, slower arc; low arc wins ties.
     // Last Breath (its draw) before the solo release or in hand; else the Terminator
     private fun speedFor(solo: Boolean): Double {
         return if (solo && !released || LastBreathSpeed.holding()) LastBreathSpeed.speed else ArrowFlight.SPEED
     }
 
-    private fun aimAt(px: Double, eye: Double, pz: Double, sx: Double, sy: Double, sz: Double, ticks: Int, speed: Double, duplex: Boolean) {
+    // StackPlan's aim (box middle, low arc) -> moves only as you do, and the RUN/LB timings hold for it.
+    private fun aimAt(px: Double, eye: Double, pz: Double, sx: Double, sy: Double, sz: Double, speed: Double) {
         aimYaw = Math.toDegrees(atan2(-(sx - px), sz - pz)).toFloat()
-        var best: Float? = null; var most = 0; var off = Double.MAX_VALUE
-        var pitch = 30f
-        while (pitch >= -89f) {
-            path.fly(px, eye, pz, aimYaw, pitch, sy - 4, speed)
-            var n = 0; var from = -1; var to = -1
-            for (k in 1..path.flown) {
-                if (!inside(k, sx, sy, sz)) { if (from >= 0) break else continue }
-                if (from < 0) from = k
-                to = k
-            }
-            if (from >= 0) {
-                if (ticks in from..to) n++
-                if (duplex && ticks - 3 in from..to) n++
-                if (duplex && ticks - 4 in from..to) n++
-                val o = abs((from + to) / 2.0 - ticks)
-                if (n > most || n == most && n > 0 && o < off) { most = n; off = o; best = pitch }
-            }
-            pitch -= 0.5f
-        }
-        // none lands on the tick (spawn too near/far for any arc): the box middle
-        aimPitch = best ?: ArrowFlight.pitchTo(hypot(sx - px, sz - pz), sy + 4.0 - (eye - ArrowFlight.DROP), speed)
-        aimDist = Math.sqrt((sx - px) * (sx - px) + (sy + 4 - eye) * (sy + 4 - eye) + (sz - pz) * (sz - pz))
+        aimPitch = ArrowFlight.boxPitch(hypot(sx - px, sz - pz), sy - (eye - ArrowFlight.DROP), speed)
+        aimDist = sqrt((sx - px) * (sx - px) + (sy + 4 - eye) * (sy + 4 - eye) + (sz - pz) * (sz - pz))
     }
-
-    private fun inside(k: Int, sx: Double, sy: Double, sz: Double) =
-        abs(path.xs[k] - sx) <= 8 && abs(path.zs[k] - sz) <= 8 && path.ys[k] >= sy && path.ys[k] <= sy + 8
 
     // Alive: lead the dragon by flight + ping (glide ~0.33/t, then climb 0.1/t: alldata boss.dragons.flight).
     private fun leadAlive(px: Double, eye: Double, pz: Double, d: WitherDragonsEnum, speed: Double) {

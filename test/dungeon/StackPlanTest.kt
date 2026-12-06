@@ -50,4 +50,19 @@ class StackPlanTest {
         assertTrue(lb.toutAt(2.0) - lb.tinAt(2.0) >= 5, "hangs in the box")
         assertEquals(0, lb.tinAt(30.0))
     }
+
+    // Aim target = this pitch; it must glide as you run in, not hop (old per-tick search jumped ~10° a tick).
+    @Test fun boxAimMovesSmoothlyWithDistance() {
+        var last: Float? = null
+        var d = 4.0
+        while (d <= 45.0) {
+            val p = assertNotNull(ArrowFlight.boxPitch(d, dy), "no aim at $d")
+            last?.let { assertTrue(kotlin.math.abs(p - it) < 2f, "jump ${it} -> $p at $d") }
+            last = p
+            d += StackPlan.STEP
+        }
+    }
+
+    // Plan timings come from the same aim the target shows.
+    @Test fun planUsesTheBoxAim() = assertEquals(ArrowFlight.boxPitch(30.0, dy), ArrowFlight.pitchTo(30.0, dy + 4))
 }

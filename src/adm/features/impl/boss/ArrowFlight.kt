@@ -34,6 +34,10 @@ class ArrowFlight(val max: Int) {
         const val RIGHT = 0.01745
         const val DROP = 0.1
 
+        // Dragon box aim: low arc to its middle; slow (short-draw) arrows may top out under it -> just inside the bottom.
+        // dy: box feet y - arrow start y. StackPlan's timings assume this aim -> the aim target must use it too.
+        fun boxPitch(h: Double, dy: Double, speed: Double = SPEED): Float? = pitchTo(h, dy + 4.0, speed) ?: pitchTo(h, dy + 0.5, speed)
+
         // Pitch (MC, negative up) whose low arc from the arrow start crosses height dy at horizontal h; null: out of reach.
         fun pitchTo(h: Double, dy: Double, speed: Double = SPEED): Float? {
             var lo = Float.NaN

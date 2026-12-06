@@ -27,8 +27,7 @@ class StackPlan {
         for (i in 0 until n) {
             val d = i * STEP
             tin[i] = 0; tout[i] = 0
-            // slow (short-draw) arrows may top out under the middle: then just inside the bottom
-            val pitch = ArrowFlight.pitchTo(d, dy + 4.0, speed) ?: ArrowFlight.pitchTo(d, dy + 0.5, speed) ?: continue
+            val pitch = ArrowFlight.boxPitch(d, dy, speed) ?: continue
             val pr = Math.toRadians(pitch.toDouble())
             var vh = Math.cos(pr) * speed; var vy = -Math.sin(pr) * speed
             var x = 0.0; var y = 0.0
