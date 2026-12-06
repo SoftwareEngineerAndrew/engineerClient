@@ -464,4 +464,21 @@ class ConfigMigrationTest {
         val coreHud = JsonParser.parseString(afterFirstCore).asJsonArray.single().asJsonObject.getAsJsonObject("settings").getAsJsonObject("CoreHud")
         assertEquals("Terminal Section/Gate Warning HUD", coreHud["link"].asString)
     }
+
+    @Test fun lastBreathSettingsKeepTheirValuesUnderNewNames() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        Files.writeString(core.resolve("addons").resolve("engineerclient.json"), "[]")
+        val coreFile = core.resolve("adm-config.json")
+        Files.writeString(coreFile, """[{"name":"Wither Dragons","enabled":true,"settings":{"Aim Target":false,"Release Ding":false,"Aim Marker":false}},
+            {"name":"Storm Last Breath","enabled":true,"settings":{"Release Ding":false}}]""")
+        ConfigMigration.run(core)
+        val mods = JsonParser.parseString(Files.readString(coreFile)).asJsonArray.map { it.asJsonObject }
+        val wd = mods.first { it["name"].asString == "Wither Dragons" }.getAsJsonObject("settings")
+        assertFalse(wd["Terminator Aim Target"].asBoolean)
+        assertFalse(wd["Last Breath Ding"].asBoolean)
+        assertFalse(wd["Last Breath Aim Marker"].asBoolean)
+        assertFalse(wd.has("Aim Target") || wd.has("Release Ding") || wd.has("Aim Marker"))
+        assertFalse(mods.first { it["name"].asString == "Storm Last Breath" }.getAsJsonObject("settings")["Purple Release Ding"].asBoolean)
+    }
 }

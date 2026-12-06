@@ -16,10 +16,10 @@ object StormLastBreath : Module(
     name = "Storm Last Breath",
     description = "M7: times a Last Breath so its Duplex arrows hit Storm as Purple crushes him."
 ) {
-    private val ding by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim and draw.")
-    private val marker by BooleanSetting("Aim Marker", true, desc = "Where to aim at Storm for your draw.")
-    private val color by ColorSetting("Marker Color", Colors.MINECRAFT_DARK_PURPLE, true, desc = "Colour of the aim marker.")
-    private val countdown by HUD("Storm Last Breath Countdown", "Seconds to release, ping included.", true, 400, 280, 3f) { example ->
+    private val ding by BooleanSetting("Purple Release Ding", true, desc = "Dings when to release so your Duplex arrow hits Storm as Purple crushes him.")
+    private val marker by BooleanSetting("Purple Aim Marker", true, desc = "Ring where to aim at Storm under Purple for your draw.")
+    private val color by ColorSetting("Purple Marker Color", Colors.MINECRAFT_DARK_PURPLE, true, desc = "Colour of the Storm ring.")
+    private val countdown by HUD("Storm Last Breath Countdown", "Seconds and ticks to the Purple release, ping included.", true, 400, 280, 3f) { example ->
         if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
         StormRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(StormRelease.aiming) }
