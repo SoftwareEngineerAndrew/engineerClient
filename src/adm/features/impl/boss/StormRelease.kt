@@ -18,7 +18,8 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 // Last Breath into Storm's Purple crush: the s+659 check (stormStart + 660), Storm then at about (98.9, 179.35, 62.45) (ADR M7
-// crush 1 medians; x 98.5-102.3, z 62.1-62.6, y 179.1-180.2). Armoured until the check -> first hit due the tick after it.
+// crush 1 medians; x 98.5-102.3, z 62.1-62.6, y 179.1-180.2). Armoured until the check -> the Duplex pair (main's path, 3t behind a
+// click's shot: alldata items.shortbow-later-arrows) is timed to land the tick after it; the main arrow goes 3t early.
 object StormRelease {
     private val path = ArrowFlight(160)
     private val purple = StormCrush.PILLARS[0]
@@ -56,7 +57,7 @@ object StormRelease {
         var k = arrival(box)
         if (k == null) aimPitch?.let { path.fly(player.x, eye, player.z, aimYaw, it, sy - 4, speed); k = arrival(box) }
         val before = releaseIn
-        releaseIn = k?.let { crush + 1 - it - now - ServerUtils.averagePing / 50.0 }
+        releaseIn = k?.let { crush + 1 - (it + DUPLEX) - now - ServerUtils.averagePing / 50.0 }
         val left = releaseIn
         if (ding && before != null && left != null && before > 0 && left <= 0) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 2f)
     }
@@ -88,12 +89,13 @@ object StormRelease {
     fun countdownText(): String? {
         if (!aiming) return null
         val left = releaseIn ?: return "§5Purple §7out of reach"
-        // later shots still land in the stage (crush to 45% HP or 200t)
+        // later releases still land in the stage (crush to 45% HP or 200t)
         return if (left > 0) "${if (left <= 10) "§c" else if (left <= 30) "§e" else "§a"}${(left / 20).toFixed(2)}" else "§a§lNOW"
     }
 
     private const val CRUSH = 660
     private const val SHOWN = 200
+    private const val DUPLEX = 3
     // 1.8 wither 0.9 x 3.5, arrows test the box grown 0.3
     private const val HALF = 0.45 + 0.3
     private const val INFLATE = 0.3

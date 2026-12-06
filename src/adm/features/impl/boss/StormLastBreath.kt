@@ -14,9 +14,9 @@ import com.engineerclient.hud.EngineerHudCache
 
 object StormLastBreath : Module(
     name = "Storm Last Breath",
-    description = "M7: times a Last Breath to hit Storm as Purple crushes him."
+    description = "M7: times a Last Breath so its Duplex arrows hit Storm as Purple crushes him."
 ) {
-    private val ding by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim.")
+    private val ding by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim and draw.")
     private val marker by BooleanSetting("Aim Marker", true, desc = "Where to aim at Storm for your draw.")
     private val color by ColorSetting("Marker Color", Colors.MINECRAFT_DARK_PURPLE, true, desc = "Colour of the aim marker.")
     private val countdown by HUD("Storm Last Breath Countdown", "Seconds to release, ping included.", true, 400, 280, 3f) { example ->
