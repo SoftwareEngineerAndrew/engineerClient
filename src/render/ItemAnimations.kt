@@ -1,5 +1,6 @@
 package com.engineerclient.render
 
+import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.ActionSetting
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.NumberSetting
@@ -48,6 +49,7 @@ object ItemAnimations : Module(
     private val noHandSway by BooleanSetting("No Hand Sway", false, desc = "The item doesn't lag behind when you turn.")
     private val noItemReset by BooleanSetting("No Item Reset On Swap", false, desc = "A new held item appears at once instead of lowering and raising.")
     private val oldBlocking by BooleanSetting("Old Blocking", false, desc = "Holding right click with a sword shows 1.8.9's blocking pose.")
+    private val blockHit by BooleanSetting("Block Hitting", true, desc = "Swinging while blocking shows 1.7's block hit.").withDependency { oldBlocking }
 
     private val snapshot = DoubleArray(8) { Double.NaN }
     private val heldTurn = Quaternionf()
@@ -75,9 +77,12 @@ object ItemAnimations : Module(
     private var checkedStack: ItemStack? = null
     private var checkedTerminator = false
 
-    private val blockTurnRight = Quaternionf().rotationXYZ(rad(-102.25), rad(13.365), rad(78.05))
-    private val blockTurnLeft = Quaternionf().rotationXYZ(rad(-102.25), rad(-13.365), rad(-78.05))
-    private const val BLOCK_SHIFT = 0.14142136f
+    // 1.8.9 transformFirstPersonItem + doBlockTransformations + old handheld firstperson display, solved against 26.3's display; exact
+    private val blockTurnRight = Quaternionf().rotationXYZ(rad(-102.252937), rad(13.238396), rad(77.747063))
+    private val blockTurnLeft = Quaternionf().rotationXYZ(rad(-102.252937), rad(-13.238396), rad(-77.747063))
+    private const val BLOCK_X = 0.061659386f
+    private const val BLOCK_Y = 0.038074652f
+    private const val BLOCK_Z = 0.20751365f
 
     init {
         on<LevelEvent.Load> {
@@ -225,12 +230,18 @@ object ItemAnimations : Module(
     @JvmStatic fun swingZ() = if (enabled) swingZ.toFloat() else 1f
 
     @JvmStatic
-    fun blockPose(pose: PoseStack, arm: HumanoidArm, stack: ItemStack, hand: InteractionHand): Boolean {
-        if (!blockingNow || hand != InteractionHand.MAIN_HAND || !stack.`is`(ItemTags.SWORDS)) return false
+    fun blocking(stack: ItemStack, hand: InteractionHand) =
+        blockingNow && hand == InteractionHand.MAIN_HAND && stack.`is`(ItemTags.SWORDS)
+
+    @JvmStatic
+    fun blockHit() = blockHit
+
+    // after applyItemArmAttackTransform when block hitting (1.7 order: swing turn, then block pose; no swing lunge)
+    @JvmStatic
+    fun blockPose(pose: PoseStack, arm: HumanoidArm) {
         val right = arm == HumanoidArm.RIGHT
-        pose.translate(if (right) -BLOCK_SHIFT else BLOCK_SHIFT, 0.08f, BLOCK_SHIFT)
+        pose.translate(if (right) -BLOCK_X else BLOCK_X, BLOCK_Y, BLOCK_Z)
         pose.rotate(if (right) blockTurnRight else blockTurnLeft)
-        return true
     }
 
     @JvmStatic
