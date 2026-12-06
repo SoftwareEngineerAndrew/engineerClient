@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +42,8 @@ public final class FrameWatch {
    private static final long SLOW_NANOS = 2_000_000L;
    private static final long POLL_NANOS = 250_000L;
    private static final long WINDOW_NANOS = 10_000_000_000L;
+   // a frame this long is a hang: every thread's stack each second until it ends; Vulkan's submit gives up after 5 s and crashes
+   static final long HANG_NANOS = 1_000_000_000L;
    private static final int STACK_DEPTH = 80;
    private static volatile boolean active;
    private static volatile int session;
@@ -307,7 +310,9 @@ public final class FrameWatch {
       try (Writer out = new FrameWatch.BackgroundFile(path)) {
          out.write("# frame watch v3: S = sample in slow frame (>=2ms), F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
          out.write("# G = slow GPU frame (>=2ms) ms per pass, same frame index as F; GW = 10s GPU frame lengths; GA = 10s GPU ms per frame by pass\n");
+         out.write("# H = hang (frame >= 1s), each second: frame start epoch, frame index, ms so far, thread, state, stack\n");
          GpuWindow gpu = new GpuWindow();
+         long nextHang = HANG_NANOS;
          boolean gpuFailNoted = false;
          long watching = frameStart;
          long watchingIndex = frameIndex;
@@ -337,7 +342,12 @@ public final class FrameWatch {
             long start = frameStart;
             long now = System.nanoTime();
             if (start == watching) {
-               if (watching != 0L && now - watching > LOOK_AFTER_NANOS) {
+               if (watching != 0L && now - watching >= nextHang) {
+                  long elapsed = now - watching;
+                  writeHang(out, System.currentTimeMillis() - elapsed / 1000000L, watchingIndex, toMs(elapsed), Thread.getAllStackTraces(), Thread.currentThread());
+                  out.flush();
+                  nextHang += HANG_NANOS;
+               } else if (watching != 0L && now - watching > LOOK_AFTER_NANOS && now - watching < HANG_NANOS) {
                   if (samples.isEmpty()) {
                      context = cachedContext;
                   }
@@ -417,6 +427,7 @@ public final class FrameWatch {
                }
 
                samples.clear();
+               nextHang = HANG_NANOS;
                watching = start;
                watchingIndex = frameIndex;
                context = "";
@@ -510,6 +521,17 @@ public final class FrameWatch {
             mc.player.sendSystemMessage(Component.literal("[Aeterna] Frame watch saved: " + name));
          }
       });
+   }
+
+   static void writeHang(Writer out, long epoch, long frame, double ms, Map<Thread, StackTraceElement[]> stacks, Thread self) throws IOException {
+      for (Map.Entry<Thread, StackTraceElement[]> e : stacks.entrySet()) {
+         Thread t = e.getKey();
+         if (t == self) {
+            continue;
+         }
+         out.write("H," + epoch + "," + frame + "," + ms + "," + t.getName().replace(',', ' ') + "," + t.getState() + ",");
+         writeStack(out, e.getValue());
+      }
    }
 
    private static void writeStack(Writer out, StackTraceElement[] stack) throws IOException {
