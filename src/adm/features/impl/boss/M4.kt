@@ -185,7 +185,7 @@ object M4 : Module(
 
     private val ANIMALS = arrayOf(Cow::class.java, Sheep::class.java, Chicken::class.java, Bat::class.java, Wolf::class.java, Rabbit::class.java)
     private val ANIMAL_NAMES = arrayOf("Cows", "Sheep", "Chickens", "Bats", "Wolves", "Rabbits")
-    private val TAG_WORDS = arrayOf("Cow", "Sheep", "Chicken", "Bat", "Wolf", "Rabbit")
+    private val TAG_WORDS = arrayOf("Bull", "Sheep", "Chicken", "Bat", "Wolf", "Rabbit")
     private val ANIMAL_COLORS = arrayOf(Colors.MINECRAFT_AQUA, Colors.MINECRAFT_YELLOW, Colors.MINECRAFT_RED, Colors.MINECRAFT_DARK_BLUE, Colors.MINECRAFT_GOLD, Colors.MINECRAFT_DARK_GREEN)
     private const val CHICKEN = 2
     private const val BAT = 3
