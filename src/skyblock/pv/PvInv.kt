@@ -25,12 +25,13 @@ internal object PvInv {
     // Render thread only; kept while the profile's Pet objects live.
     private val icons = WeakHashMap<Pet, ItemStack>()
 
-    fun subAt(x: Int, y: Int): Sub? {
+    fun subAt(x: Int, y: Int, font: (String) -> Int): Sub? {
         if (y !in 0 until 13) return null
         var bx = 0
         for (s in Sub.entries) {
-            if (x in bx until bx + s.w) return s
-            bx += s.w + 2
+            val w = font(s.label) + 10
+            if (x in bx until bx + w) return s
+            bx += w + 2
         }
         return null
     }
@@ -52,9 +53,7 @@ internal object PvInv {
     fun inventories(o: Out, sub: Sub, page: Int, m: PvMember, items: PvItems) {
         var bx = 0
         for (s in Sub.entries) {
-            o.rect(bx, 0, s.w, 13, if (s == sub) PvLayout.SELECTED else PvLayout.BUTTON)
-            o.text(bx + 4, 3, s.label)
-            bx += s.w + 2
+            bx += o.pill(bx, 0, s.label, s == sub) + 2
         }
         val p = page.coerceIn(0, pages(sub, m, items) - 1)
         o.y = if (sub in paged) 32 else 18
@@ -62,10 +61,10 @@ internal object PvInv {
             val keys = m.backpacks.keys.sorted()
             val label = if (sub == Sub.BACKPACK) keys.getOrNull(p)?.let { "Backpack ${it + 1}" } ?: "No backpacks"
                 else "Page ${p + 1}/${pages(sub, m, items)}"
-            o.rect(PREV_X, PAGE_Y, 12, 12, PvLayout.BUTTON)
+            o.round(PREV_X, PAGE_Y, 12, 12, PvTheme.surface)
             o.text(PREV_X + 3, PAGE_Y + 2, "<")
             o.text(18, PAGE_Y + 2, label, PvLayout.GREY)
-            o.rect(NEXT_X, PAGE_Y, 12, 12, PvLayout.BUTTON)
+            o.round(NEXT_X, PAGE_Y, 12, 12, PvTheme.surface)
             o.text(NEXT_X + 4, PAGE_Y + 2, ">")
         }
         val top = o.y
