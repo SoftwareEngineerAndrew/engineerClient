@@ -40,6 +40,8 @@ object BrRoles {
 
     fun isMini(room: String) = room in mini
 
+    val minis: Set<String> get() = mini
+
     @Volatile var settingKilling = 2
     @Volatile var settingRole: Int? = null // null: All Boxes (roles off), 0: the door
     enum class DoorKills { NEVER, ALWAYS, AFTER_FAIRY }

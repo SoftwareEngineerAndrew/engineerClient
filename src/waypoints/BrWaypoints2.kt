@@ -111,7 +111,7 @@ object BrWaypoints2 : Module(
 
     private var wand by StringSetting("Wand", "", 256, desc = "The wand's identity.", placeholder = "").hide()
 
-    // mini: pack miniboss spawn box (MobSpawnSpots), never saved/numbered; every killer's
+    // mini: pack miniboss spawn box (MobSpawnSpots) for site-flagged miniboss rooms w/o site boxes; never saved/numbered; every killer's
     class Box(val c: IntArray, val room: String?, val mini: Boolean = false) {
         // written to file; box placed before ADM resolves its room waits
         var saved = false
@@ -724,10 +724,12 @@ object BrWaypoints2 : Module(
     }
 
     private var packsReady = false
+    private var minis: Set<String> = emptySet()
 
     private fun loadRooms() {
-        // packs load async: re-place every room once they arrive
+        // packs + site flags load async: re-place every room once they arrive
         if (!packsReady && MobSpawnSpots.ready()) { packsReady = true; loadedRooms.clear(); roomsSig = 0L }
+        if (minis !== BrRoles.minis) { minis = BrRoles.minis; loadedRooms.clear(); roomsSig = 0L }
         val key = roomsKey()
         if (key == roomsSig) return
         roomsSig = key
@@ -739,7 +741,7 @@ object BrWaypoints2 : Module(
         roomNames.clear()
         roomNames.addAll(saved.keys)
         for (b in boxes) if (!b.saved) b.room?.let { roomNames += it }
-        if (packsReady) roomNames.addAll(placedNow.keys)
+        if (packsReady) roomNames.addAll(minis)
         for (name in roomNames) {
             val room = placedNow[name] ?: continue
             val t = transform(room)
@@ -754,7 +756,7 @@ object BrWaypoints2 : Module(
                     maxOf(a.x, b.x) + 1, maxOf(a.y, b.y) + 1, maxOf(a.z, b.z) + 1,
                 ), name).also { it.saved = true }
             }
-            if (packsReady) MobSpawnSpots.minibossAt(room)?.let { p ->
+            if (packsReady && name in minis && saved[name].isNullOrEmpty()) MobSpawnSpots.minibossAt(room)?.let { p ->
                 boxes += Box(intArrayOf(p.x - 1, p.y, p.z - 1, p.x + 2, p.y + 2, p.z + 2), name, mini = true).also { it.saved = true }
             }
             loadedRooms[name] = t
