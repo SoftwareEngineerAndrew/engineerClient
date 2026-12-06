@@ -306,9 +306,11 @@ object WaterBoardSolver {
         // held solving plan: board can't change before press
         if (job == null && (dirty || (failedSearches < 2 && !(held && solveAt != WaterSim.NONE) && now - lastPlanMs > 3000))) {
             val refresh = !dirty && solveAt != WaterSim.NONE
+            val budget = if (untouched) 2500L else if (solveAt == WaterSim.NONE) 1000L else 350L
             val leadTicks = maxOf(Tracker.AHEAD, Math.ceil(lead.value.toDouble() / 50.0 + latencyTicks()).toInt())
-            // from server board at now+reaction, earlier planned flips assumed done; pre-press nothing done/due (offsets only)
-            val target = tNow + leadTicks
+            val ahead = Replan.ahead(leadTicks, budget, untouched)
+            // from server board at now+ahead, earlier planned flips assumed done; pre-press nothing done/due (offsets only)
+            val target = tNow + ahead
             val committed = if (untouched) emptyList() else todo.filter { it.tick <= target }
             val base = tr.head.copy()
             val bits = HashMap<Int, Int>()
@@ -319,10 +321,9 @@ object WaterBoardSolver {
             jobCommitted = committed
             jobUntouched = untouched
             jobArrivals = arr.size
-            val budget = if (untouched) 2500L else if (solveAt == WaterSim.NONE) 1000L else 350L
             jobBase = base; dirty = false; lastPlanMs = now
             // no lever before you can walk to it; pre-press walk not counted
-            val first = if (untouched) null else mc.player?.let { pl -> val r = f.toRoom(pl.blockPosition()); IntArray(7) { lv -> maxOf(0, spacing.from(r[0] + 0.5, r[2] + 0.5, lv) - leadTicks) } }
+            val first = if (untouched) null else mc.player?.let { pl -> val r = f.toRoom(pl.blockPosition()); IntArray(7) { lv -> maxOf(0, spacing.from(r[0] + 0.5, r[2] + 0.5, lv) - ahead) } }
             val obj = objective.value
             planFor = obj
             val kept = if (untouched) seeds[0] else rest
@@ -341,9 +342,7 @@ object WaterBoardSolver {
         val rest = if (jobUntouched) startingAt(todo, base.time + 1) else todo.filter { it.tick > base.time }
         val obj = planFor ?: Objective.FASTEST
         val old = if (rest.isEmpty()) null else if (rest == planned.rest) planned.old else planner.score(base, rest, objective = obj)
-        // keep old plan unless it no longer solves or new is clearly better by objective's measure
-        val pick = if (old == null || !old.solved || (p.solved && old.cost > p.cost + 20) ||
-            (obj == Objective.FASTEST && p.solved && p.solvedAt < old.solvedAt - 5)) p else old
+        val pick = if (Replan.keep(old)) old!! else p
         todo = (committed + pick.flips).sortedBy { it.tick }.toMutableList()
         solveAt = pick.solvedAt
         windowOf = committed.associateWith { -2..2 } + pick.flips.zip(pick.window).toMap()

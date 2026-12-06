@@ -16,6 +16,19 @@ class Plan(val flips: List<Flip>, val solvedAt: Int, val cost: Double, val windo
     override fun toString() = "Plan(${flips.joinToString { "${Geometry.LEVERS[it.lever]}@${it.tick}" }} -> ${if (solved) solvedAt else "unsolved"})"
 }
 
+// Live replan rules (WaterBoardSolver).
+object Replan {
+    // Ticks from now a new plan's first flip may be: reaction + latency, plus the job's longest run (budget), so every new flip
+    // is still >= reaction away when shown. Without the budget a 1000ms job outran a 6-11t lead -> first flips overdue on
+    // arrival -> missed -> replan -> another new plan (swap loop, worst at low Reaction Time). Pre-press: offsets, no clock.
+    fun ahead(leadTicks: Int, budgetMs: Long, untouched: Boolean): Int =
+        leadTicks + if (untouched) 0 else Math.ceil(budgetMs / 50.0).toInt()
+
+    // Stick with the shown plan while it still solves; a human can't follow a plan that swaps for small gains.
+    fun keep(old: Plan?): Boolean = old != null && old.solved
+
+}
+
 // All objectives human-doable (flips spaced by walk). FASTEST: soonest solve as simulated. SAFEST: mean over Monte Carlo trials (random water ticks, clicks ±1-2t), fail = slow solve.
 // EASIEST: few clicks, little walk, room between; trades solve time. BALANCED: SAFEST trials + half EASIEST ease.
 enum class Objective(private val label: String) {
