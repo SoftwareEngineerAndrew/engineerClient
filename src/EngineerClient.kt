@@ -163,7 +163,6 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.performance.AeternaModule.syncToEngine()
             com.engineerclient.culling.EntityCulling.syncToEngine()
         }
-        runCatching { com.engineerclient.misc.LaunchStats.install() }
         runCatching { com.engineerclient.misc.UpdateCheck.install() }
         safely("leap order") { com.engineerclient.misc.LeapOrder.install() }
         safely("runs logger") { com.engineerclient.skyblock.RunsLogger.install() }
