@@ -37,7 +37,7 @@ object Terminals : Module(
     val soshimeeTitle by BooleanSetting("Soshimee Title", true, desc = "The terminal's name above the Soshimee grid.").withDependency { solverDrop && style == Style.SOSHIMEE }
     val vanillaScale by NumberSetting("Vanilla Scale", 3, 1..6, 1, desc = "GUI scale while a terminal is open (6 is auto).").withDependency { solverDrop && style == Style.VANILLA }
     val hideItems by BooleanSetting("Hide Items", true, desc = "Vanilla: only the slots to click are drawn.").withDependency { solverDrop && style == Style.VANILLA }
-    val rubixMode by SelectorSetting("Rubix Mode", RubixMode.FEWEST_CLICKS, desc = "Fewest Clicks and Least Movement mix in right clicks; Least Movement marks the next pane on the shortest mouse path.").withDependency { solverDrop }
+    val rubixMode by SelectorSetting("Rubix Mode", RubixMode.FEWEST_CLICKS, desc = "Fewest Clicks and Least Movement mix in right clicks; Least Movement marks the next pane on the fastest mouse path.").withDependency { solverDrop }
     val melodySolver by BooleanSetting("Melody Solver", true, desc = "Solves melody too.").withDependency { solverDrop }
     val numberText by BooleanSetting("Number Text", true, desc = "Numbers: each pane's number on it.").withDependency { solverDrop }
     private val hideNumbers by BooleanSetting("Hide Numbers' Numbers", false, desc = "Numbers: hides the 1-10, leaving only the order colours (/termsim too).").withDependency { solverDrop }
@@ -82,7 +82,7 @@ object Terminals : Module(
     val researchPathLines by BooleanSetting(
         "Next-Target Path Lines",
         false,
-        desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers, shortest mouse path in Panes, Select All, Starts With, and Rubix). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.",
+        desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers; in Panes, Select All, Starts With, and Rubix, the fastest order over every target in the window by Fitts's Law, kept until you click off it). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.",
     ).withDependency { researchDrop }
     val pathLineColor by ColorSetting("Next Line Color", Colors.WHITE.withAlpha(0.9f), true, desc = "The line from this click to the next.").withDependency { researchDrop && researchPathLines }
     val pathLineColor2 by ColorSetting("Second Line Color", Colors.WHITE.withAlpha(0.47f), true, desc = "The line from the next click to the one after.").withDependency { researchDrop && researchPathLines }

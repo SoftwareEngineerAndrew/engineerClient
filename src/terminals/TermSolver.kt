@@ -129,9 +129,8 @@ object TermSolver {
                     guiGraphics.fill(screen.leftPos + 7, screen.topPos + 16, screen.leftPos + screen.imageWidth - 7, screen.topPos + screen.imageHeight - 96, Terminals.backgroundColor.rgba)
                 }
                 if (t.ready || t.early) {
-                    val hoveredSlot = screen.hoveredSlot?.takeIf { it.container !is Inventory }?.index?.takeIf { it < t.area } ?: -1
                     TermSpeedAids.drawPathOverlay(
-                        guiGraphics, t, hoveredSlot,
+                        guiGraphics, t,
                         centerX = { s -> screen.leftPos + screen.menu.slots[s].x + 8f },
                         centerY = { s -> screen.topPos + screen.menu.slots[s].y + 8f },
                     )
@@ -143,7 +142,7 @@ object TermSolver {
                 val t = term ?: return@on
                 if (Terminals.style != Terminals.Style.VANILLA || slot.index >= t.area) return@on
                 val look = t.look(slot.index)
-                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t, slotUnderMouse(screen as AbstractContainerScreen<*>, t)) else -1
+                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t) else -1
                 val c = look?.let { color(it.kind) }
                 if (c != null) {
                     val rgba = if (primary >= 0 && slot.index != primary) TermSpeedAids.dimRgba(c.rgba) else c.rgba
@@ -190,7 +189,7 @@ object TermSolver {
             g.roundedRect(0, grid.step, 5 * grid.step - Terminals.gap, 4 * grid.step - Terminals.gap, lanes, radius)
             g.roundedRect(6 * grid.step, grid.step, 6 * grid.step + CELL, 4 * grid.step - Terminals.gap, lanes, radius)
         }
-        val primary = if (Terminals.researchNextPopOut && (t.ready || t.early)) TermSpeedAids.primaryFor(t, hovered) else -1
+        val primary = if (Terminals.researchNextPopOut && (t.ready || t.early)) TermSpeedAids.primaryFor(t) else -1
         if (t.ready || t.early) for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
             val slot = (grid.top + r) * 9 + grid.left + c
             val look = t.look(slot) ?: continue
@@ -206,7 +205,7 @@ object TermSolver {
         }
         if (t.ready || t.early) {
             TermSpeedAids.drawPathOverlay(
-                g, t, hovered,
+                g, t,
                 centerX = { s -> (s % 9 - grid.left) * grid.step + CELL / 2f },
                 centerY = { s -> (s / 9 - grid.top) * grid.step + CELL / 2f },
             )

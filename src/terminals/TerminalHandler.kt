@@ -37,6 +37,11 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     private var seq = 0
     var lastClicked = -1
         protected set
+    // Distinct remaining targets in fastest click order (ClickRoute); empty for fixed-order terminals.
+    val route = ArrayList<Int>()
+    private var routeMask = -1L
+    private var routeFrom = -1
+    protected open val routed = true
     private val received = BooleanArray(area)
 
     // Still filling: solved/shown/clicked per slot as items arrive (Rubix needs every pane to pick its color).
@@ -116,11 +121,25 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         for (p in pending) shown[p.slot] = next(shown[p.slot], p.button)
         solution.clear()
         if (ready || early) buildSolution(solution)
+        if (routed) updateRoute()
         clickedSlots.clear()
         for (p in pending) clickedSlots.add(p.slot to containerButton(p.button))
     }
 
+    // A fastest route's tail is the fastest from its next stop, so clicking the head only drops it; anything else replans.
+    private fun updateRoute() {
+        var mask = 0L
+        for (s in solution) mask = mask or (1L shl s)
+        if (mask == routeMask && lastClicked == routeFrom) return
+        val head = route.firstOrNull() ?: -1
+        val followed = head >= 0 && lastClicked == head && (mask == routeMask || mask == routeMask and (1L shl head).inv())
+        if (followed) { if (mask != routeMask) route.removeAt(0) }
+        else { route.clear(); route += ClickRoute.plan(solution, lastClicked) }
+        routeMask = mask; routeFrom = lastClicked
+    }
+
     open fun release() {
+        route.clear(); routeMask = -1L; routeFrom = -1
         pending.clear(); clickedSlots.clear(); solution.clear()
         items.fill(ItemStack.EMPTY)
     }

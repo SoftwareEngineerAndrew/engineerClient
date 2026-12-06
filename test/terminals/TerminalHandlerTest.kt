@@ -112,7 +112,23 @@ class TerminalHandlerTest {
     @Test
     fun numbersPopOutOnlyWithItsSubsetting() {
         val t = NumbersHandler().apply { solution.addAll(listOf(14, 11, 30)) }
-        assertEquals(-1, TermSpeedAids.primaryFor(t, hoveredSlot = 30, numbers = false))
-        assertEquals(14, TermSpeedAids.primaryFor(t, hoveredSlot = 30, numbers = true))
+        assertEquals(-1, TermSpeedAids.primaryFor(t, numbers = false))
+        assertEquals(14, TermSpeedAids.primaryFor(t, numbers = true))
+    }
+
+    @Test fun followingTheRouteKeepsItsTail() {
+        val w = panes(setOf(11, 13, 20, 24, 33))
+        val planned = w.term.route.toList()
+        assertEquals(setOf(11, 13, 20, 24, 33), planned.toSet())
+        w.term.predict(planned[0], TerminalHandler.LEFT)
+        assertEquals(planned.drop(1), w.term.route)
+    }
+
+    @Test fun clickingOffTheRouteReplansFromThere() {
+        val w = panes(setOf(11, 13, 20, 24, 33))
+        val off = w.term.route.last()
+        w.term.predict(off, TerminalHandler.LEFT)
+        val rest = setOf(11, 13, 20, 24, 33) - off
+        assertEquals(ClickRoute.plan(rest.toList(), off), w.term.route)
     }
 }

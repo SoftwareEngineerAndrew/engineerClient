@@ -81,7 +81,7 @@ internal object TermStyles {
         if (t.ready || t.early) {
             if (t is MelodyHandler) melody(g, grid, t, noamm, hoveredNow)
             else {
-                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t, hoveredNow) else -1
+                val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t) else -1
                 for (r in 0 until grid.b[2]) for (c in 0 until grid.b[3]) {
                     val slot = (grid.b[0] + r) * 9 + grid.b[1] + c
                     val look = t.look(slot) ?: continue
@@ -97,7 +97,7 @@ internal object TermStyles {
                     look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColorRgba(t, look.kind)) }
                 }
                 TermSpeedAids.drawPathOverlay(
-                    g, t, hoveredNow,
+                    g, t,
                     centerX = { s -> grid.slotX(s) + SLOT / 2f },
                     centerY = { s -> grid.slotY(s) + SLOT / 2f },
                 )

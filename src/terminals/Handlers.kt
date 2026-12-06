@@ -26,6 +26,7 @@ class PanesHandler : TerminalHandler(TerminalTypes.PANES) {
 }
 
 class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
+    override val routed = false
     private val order = ArrayList<Int>()
 
     override fun key(item: ItemStack) = when {
@@ -93,10 +94,6 @@ class RubixHandler(
         return if (forward > 2 && !leftOnly()) forward - ORDER.size else forward
     }
 
-    private val route = ArrayList<Int>()
-    private var routeMask = -1L
-    private var routeFrom = -1
-
     // min clicks, then min right clicks, then min panes touched; left-only: no colour ties (9 panes)
     override fun onReady() {
         val panes = (0 until area).filter { keys[it] >= 0 }
@@ -108,41 +105,6 @@ class RubixHandler(
         ))
     }
 
-    // Least Movement: click order for shortest mouse path from last clicked pane (first if still needs clicks) or, pre-click,
-    // best start. exact over subsets (<=9 panes)
-    private fun shortestRoute(slots: List<Int>, from: Int): List<Int> {
-        if (slots.size <= 1) return slots
-        val nodes = if (from >= 0 && from !in slots) listOf(from) + slots else slots
-        val n = nodes.size
-        fun dist(a: Int, b: Int) = Math.hypot((nodes[a] % 9 - nodes[b] % 9).toDouble(), (nodes[a] / 9 - nodes[b] / 9).toDouble())
-        synchronized(Tables) {
-            val best = if (n <= Tables.MAX) Tables.best else Array(1 shl n) { DoubleArray(n) }
-            val prev = if (n <= Tables.MAX) Tables.prev else Array(1 shl n) { IntArray(n) }
-            for (mask in 0 until (1 shl n)) { best[mask].fill(Double.MAX_VALUE, 0, n); prev[mask].fill(-1, 0, n) }
-            val starts = if (from >= 0) listOf(nodes.indexOf(from)) else nodes.indices.toList()
-            for (i in starts) best[1 shl i][i] = 0.0
-            for (mask in 1 until (1 shl n)) for (last in 0 until n) {
-                val d = best[mask][last]
-                if (d == Double.MAX_VALUE) continue
-                for (next in 0 until n) if (mask and (1 shl next) == 0) {
-                    val m = mask or (1 shl next)
-                    if (d + dist(last, next) < best[m][next]) { best[m][next] = d + dist(last, next); prev[m][next] = last }
-                }
-            }
-            val full = (1 shl n) - 1
-            var last = (0 until n).minBy { best[full][it] }
-            var mask = full
-            val order = ArrayList<Int>()
-            while (last >= 0) {
-                order.add(0, nodes[last])
-                val p = prev[mask][last]
-                mask = mask and (1 shl last).inv()
-                last = p
-            }
-            return order.filter { it in slots }
-        }
-    }
-
     private fun need(slot: Int) = if (target < 0 || shown[slot] < 0) 0 else clicks(shown[slot], target)
 
     override fun canClickShown(slot: Int, button: Int): Boolean {
@@ -151,31 +113,13 @@ class RubixHandler(
     }
 
     override fun buildSolution(out: ArrayList<Int>) {
-        if (!leastMovement()) { route.clear(); routeMask = -1L }
-        else {
-            var mask = 0L
-            for (i in 0 until area) if (need(i) != 0) mask = mask or (1L shl i)
-            // route depends only on remaining panes + start pane
-            if (mask != routeMask || lastClicked != routeFrom) {
-                routeMask = mask; routeFrom = lastClicked
-                route.clear()
-                route += shortestRoute((0 until area).filter { need(it) != 0 }, lastClicked)
-            }
-        }
         for (i in 0 until area) repeat(abs(need(i))) { out += i }
     }
-
-    override fun release() {
-        super.release()
-        route.clear(); routeMask = -1L
-    }
-
-    fun orderedRoute(): List<Int> = route
 
     override fun look(slot: Int): Look? {
         val n = need(slot)
         if (n == 0) return null
-        if (route.isNotEmpty()) {
+        if (leastMovement() && route.isNotEmpty()) {
             val kind = if (route[0] == slot) RUBIX_1 else RUBIX_2
             return cached(kind, n)
         }
@@ -185,12 +129,6 @@ class RubixHandler(
 
     private companion object {
         val ORDER = listOf(DyeColor.RED, DyeColor.ORANGE, DyeColor.YELLOW, DyeColor.GREEN, DyeColor.BLUE)
-    }
-
-    private object Tables {
-        const val MAX = 10
-        val best = Array(1 shl MAX) { DoubleArray(MAX) }
-        val prev = Array(1 shl MAX) { IntArray(MAX) }
     }
 }
 
@@ -237,6 +175,7 @@ class StartsWithHandler(private val letter: String) : TerminalHandler(TerminalTy
 
 // Melody: lanes rows 1-3 (cols 1-5), button at col 7 each row, target column marked in rows 0 + 4
 class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
+    override val routed = false
     var column = -1
         private set
     var pointer = -1

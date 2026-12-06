@@ -1,6 +1,5 @@
 package com.engineerclient.terminals
 
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -11,27 +10,6 @@ class TermSpeedAidsTest {
     fun digitsAreDarkOnBrightFillsAndWhiteOnDarkOnes() {
         for (fill in listOf(0xFFFFFF33, 0xFF00BB99, 0xFF9966FF)) assertTrue(TermSpeedAids.darkReadsBetter(fill.toInt()))
         for (fill in listOf(0xFF0000DD, 0xFF222222)) assertTrue(!TermSpeedAids.darkReadsBetter(fill.toInt()))
-    }
-
-    @Test
-    fun computePathPreservesOrderWhenOrderedAndUsesNearestNeighborWhenUnordered() {
-        assertArrayEquals(
-            intArrayOf(11, 25, 13),
-            TermSpeedAids.computePath(listOf(11, 25, 13, 30), ordered = true, anchorSlot = 30, maxLen = 3),
-        )
-
-        // Unordered: greedy nearest neighbour from the anchor slot, skipping far slot 34.
-        assertArrayEquals(
-            intArrayOf(11, 12, 13),
-            TermSpeedAids.computePath(listOf(34, 13, 12, 11), ordered = false, anchorSlot = 11, maxLen = 3),
-        )
-    }
-
-    @Test
-    fun primaryTargetPrefersHoveredValidSlotForUnorderedAndFollowsOrderForOrdered() {
-        // Never fight the player's hand: a hovered valid slot stays the target.
-        assertEquals(34, TermSpeedAids.primaryTarget(listOf(11, 12, 34), ordered = false, hoveredSlot = 34, lastClicked = 11))
-        assertEquals(11, TermSpeedAids.primaryTarget(listOf(11, 12, 34), ordered = true, hoveredSlot = 34, lastClicked = 11))
     }
 
     @Test
