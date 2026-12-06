@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.FrameStats;
 import io.github.aeterna.FrameWatch;
+import io.github.aeterna.GpuClock;
 import io.github.aeterna.MotionProbe;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.SubmitReplay;
@@ -71,11 +72,38 @@ abstract class GameRendererMixin {
       SubmitReplay.newFrame();
       MotionProbe.newFrame();
       FrameStats.recordFrame();
+      GpuClock.frameBegin();
    }
 
    @Inject(method = "render()V", at = @At("RETURN"))
    private void aeterna$endGameRender(CallbackInfo ci) {
       FrameWatch.markGameRenderDone();
+      GpuClock.frameEnd();
+   }
+
+   @Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;blitEntityOutline()V"), require = 0)
+   private void aeterna$gpuOutlineBlit(CallbackInfo ci) {
+      GpuClock.mark(GpuClock.OUTLINE);
+   }
+
+   @Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;applyPostEffects()V"), require = 0)
+   private void aeterna$gpuPostEffects(CallbackInfo ci) {
+      GpuClock.mark(GpuClock.OTHER);
+   }
+
+   @Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"), require = 0)
+   private void aeterna$gpuHud(CallbackInfo ci) {
+      GpuClock.mark(GpuClock.HUD);
+   }
+
+   @Inject(method = "renderItemInHand", at = @At("HEAD"), require = 0)
+   private void aeterna$gpuHandBegin(CallbackInfo ci) {
+      GpuClock.enter(GpuClock.HAND);
+   }
+
+   @Inject(method = "renderItemInHand", at = @At("RETURN"), require = 0)
+   private void aeterna$gpuHandEnd(CallbackInfo ci) {
+      GpuClock.exit();
    }
 
    @WrapMethod(method = "renderItemInHand")

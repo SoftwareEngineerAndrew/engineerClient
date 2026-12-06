@@ -35,6 +35,8 @@
     "GameRendererHudAccessor",
     "GameRendererMixin",
     "GpuBufferPoolHudMixin",
+    "GpuPassLevelMixin",
+    "GpuPassPostMixin",
     "GuiGraphicsItemMixin",
     "GuiGraphicsTextMixin",
     "GuiRenderStateFlagMixin",

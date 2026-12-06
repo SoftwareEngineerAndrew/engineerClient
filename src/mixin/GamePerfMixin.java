@@ -44,10 +44,10 @@ public class GamePerfMixin {
     private void ec$perfExtractEnd(boolean advance, CallbackInfo ci) { PerfMonitor.end(PerfMonitor.EXTRACT); }
 
     @Inject(method = "renderFrame(Z)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render()V"), require = 0, expect = 0)
-    private void ec$perfRenderBegin(boolean advance, CallbackInfo ci) { PerfMonitor.begin(PerfMonitor.RENDER); PerfMonitor.gpuBegin(); }
+    private void ec$perfRenderBegin(boolean advance, CallbackInfo ci) { PerfMonitor.begin(PerfMonitor.RENDER); }
 
     @Inject(method = "renderFrame(Z)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render()V", shift = At.Shift.AFTER), require = 0, expect = 0)
-    private void ec$perfRenderEnd(boolean advance, CallbackInfo ci) { PerfMonitor.gpuEnd(); PerfMonitor.end(PerfMonitor.RENDER); }
+    private void ec$perfRenderEnd(boolean advance, CallbackInfo ci) { PerfMonitor.end(PerfMonitor.RENDER); }
 
     @Inject(method = "renderFrame(Z)V", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V"), require = 0, expect = 0)
     private void ec$perfSubmitBegin(boolean advance, CallbackInfo ci) { PerfMonitor.begin(PerfMonitor.SUBMIT); }

@@ -43,6 +43,7 @@ public final class FrameWatch {
    private static final long WINDOW_NANOS = 10_000_000_000L;
    private static final int STACK_DEPTH = 80;
    private static volatile boolean active;
+   private static volatile int session;
    private static volatile Thread gameThread;
    private static volatile Thread presentThread;
    private static volatile long frameStart;
@@ -65,6 +66,16 @@ public final class FrameWatch {
    private static int lastHudMask;
    private static long lastGcMs;
    private static long lastGcTotalMs = -1L;
+
+   // GPU frames from GpuClock (render thread) to the sampler; single producer, single consumer
+   private static final int GPU_RING = 1024;
+   private static final long[] gpuFrame = new long[GPU_RING];
+   private static final long[] gpuBegan = new long[GPU_RING];
+   private static final long[] gpuTotal = new long[GPU_RING];
+   private static final long[] gpuSplit = new long[GPU_RING * GpuClock.LABELS];
+   private static volatile long gpuWritten;
+   private static volatile long gpuRead;
+   private static volatile long gpuDropped;
 
    private static final List<GarbageCollectorMXBean> GC_BEANS = ManagementFactory.getGarbageCollectorMXBeans();
    private static volatile String cachedContext = "?|-1|?";
@@ -94,12 +105,32 @@ public final class FrameWatch {
          frameStart = 0L;
          lastGcTotalMs = totalGcTimeMs();
          resetCurrentFrameMetrics();
+         gpuRead = gpuWritten;
+         int id = ++session;
          active = true;
-         Thread sampler = new Thread(FrameWatch::run, "Aeterna frame watch");
+         Thread sampler = new Thread(() -> run(id), "Aeterna frame watch");
          sampler.setDaemon(true);
          sampler.setPriority(10);
          sampler.start();
       }
+   }
+
+   static long frameIndex() {
+      return frameIndex;
+   }
+
+   static void gpuFrame(long frame, long began, long total, long[] split) {
+      long w = gpuWritten;
+      if (w - gpuRead >= GPU_RING) {
+         gpuDropped++;
+         return;
+      }
+      int i = (int)(w & (GPU_RING - 1));
+      gpuFrame[i] = frame;
+      gpuBegan[i] = began;
+      gpuTotal[i] = total;
+      System.arraycopy(split, 0, gpuSplit, i * GpuClock.LABELS, GpuClock.LABELS);
+      gpuWritten = w + 1;
    }
 
    public static void recordExtractNs(long ns) {
@@ -259,8 +290,12 @@ public final class FrameWatch {
       return Math.round(nanos / 10000.0) / 100.0;
    }
 
-   private static void run() {
-      while (gameThread == null && active) {
+   private static boolean live(int id) {
+      return active && session == id;
+   }
+
+   private static void run(int id) {
+      while (gameThread == null && live(id)) {
          LockSupport.parkNanos(1000000L);
       }
 
@@ -270,7 +305,10 @@ public final class FrameWatch {
       Aeterna.LOG.info("Frame watch writing to {}", name);
 
       try (Writer out = new FrameWatch.BackgroundFile(path)) {
-         out.write("# frame watch v2: S = sample in slow frame (>=2ms), F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
+         out.write("# frame watch v3: S = sample in slow frame (>=2ms), F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
+         out.write("# G = slow GPU frame (>=2ms) ms per pass, same frame index as F; GW = 10s GPU frame lengths; GA = 10s GPU ms per frame by pass\n");
+         GpuWindow gpu = new GpuWindow();
+         boolean gpuFailNoted = false;
          long watching = frameStart;
          long watchingIndex = frameIndex;
          List<FrameWatch.Sample> samples = new ArrayList<>();
@@ -290,7 +328,12 @@ public final class FrameWatch {
          long prevVertexHits = VertexReplay.replayed;
          long prevVertexMisses = VertexReplay.built;
 
-         while (active) {
+         while (live(id)) {
+            gpu.drain(out);
+            if (!gpuFailNoted && GpuClock.failed()) {
+               gpuFailNoted = true;
+               out.write("# GPU timestamps unavailable on this driver: no G lines\n");
+            }
             long start = frameStart;
             long now = System.nanoTime();
             if (start == watching) {
@@ -382,6 +425,7 @@ public final class FrameWatch {
             if (now - windowStart > WINDOW_NANOS) {
                long ts = System.currentTimeMillis();
                out.write("W," + ts + "," + windowFrames + "," + window + "\n");
+               gpu.flush(out, ts);
 
                long curHudRebuilds = RetainedHudCache.totalRebuilds();
                long curHudReuses = RetainedHudCache.totalReuses();
@@ -447,12 +491,19 @@ public final class FrameWatch {
             LockSupport.parkNanos(POLL_NANOS);
          }
 
-         out.write("W," + System.currentTimeMillis() + "," + windowFrames + "," + window + "\n");
+         long endTs = System.currentTimeMillis();
+         out.write("W," + endTs + "," + windowFrames + "," + window + "\n");
+         if (session == id) {
+            gpu.drain(out);
+         }
+         gpu.flush(out, endTs);
       } catch (IOException e) {
          Aeterna.LOG.warn("Frame watch stopped: {}", e.toString());
       }
 
-      active = false;
+      if (session == id) {
+         active = false;
+      }
       Minecraft mc = Minecraft.getInstance();
       mc.execute(() -> {
          if (mc.player != null) {
@@ -471,6 +522,76 @@ public final class FrameWatch {
          out.write(stack[i].getMethodName());
       }
       out.write(10);
+   }
+
+   // sampler thread only
+   private static final class GpuWindow {
+      private final StringBuilder lengths = new StringBuilder();
+      private final long[] sum = new long[GpuClock.LABELS];
+      private int frames;
+      private long total;
+      private long max;
+      private long untimed = GpuClock.untimed;
+      private long dropped = gpuDropped;
+      private long overflowed = GpuClock.overflowed;
+      private long lost = GpuClock.lost;
+
+      void drain(Writer out) throws IOException {
+         long w = gpuWritten;
+         for (long r = gpuRead; r < w; r++) {
+            int i = (int)(r & (GPU_RING - 1));
+            long t = gpuTotal[i];
+            int base = i * GpuClock.LABELS;
+            lengths.append(frames == 0 ? "" : " ").append(toMs(t));
+            frames++;
+            total += t;
+            if (t > max) {
+               max = t;
+            }
+            for (int l = 0; l < GpuClock.LABELS; l++) {
+               sum[l] += gpuSplit[base + l];
+            }
+            if (t >= SLOW_NANOS) {
+               long epoch = System.currentTimeMillis() - (System.nanoTime() - gpuBegan[i]) / 1000000L;
+               StringBuilder line = new StringBuilder(160).append("G,").append(epoch).append(',').append(gpuFrame[i]).append(',').append(toMs(t));
+               for (int l = 0; l < GpuClock.LABELS; l++) {
+                  double ms = toMs(gpuSplit[base + l]);
+                  if (ms > 0.0) {
+                     line.append(',').append(GpuClock.NAMES[l]).append('=').append(ms);
+                  }
+               }
+               out.write(line.append(',').append(cachedContext).append('\n').toString());
+            }
+         }
+         gpuRead = w;
+      }
+
+      void flush(Writer out, long ts) throws IOException {
+         long u = GpuClock.untimed;
+         long d = gpuDropped;
+         long o = GpuClock.overflowed;
+         long x = GpuClock.lost;
+         if (frames > 0 || u != untimed) {
+            out.write("GW," + ts + "," + frames + ",untimed=" + (u - untimed) + ",dropped=" + (d - dropped) + ",overflowed=" + (o - overflowed) + ",lost=" + (x - lost) + "," + lengths + "\n");
+         }
+         if (frames > 0) {
+            StringBuilder line = new StringBuilder(200).append("GA,").append(ts).append(',').append(frames)
+               .append(",gpu=").append(toMs(total / frames)).append(",max=").append(toMs(max));
+            for (int l = 0; l < GpuClock.LABELS; l++) {
+               line.append(',').append(GpuClock.NAMES[l]).append('=').append(toMs(sum[l] / frames));
+            }
+            out.write(line.append('\n').toString());
+         }
+         untimed = u;
+         dropped = d;
+         overflowed = o;
+         lost = x;
+         lengths.setLength(0);
+         java.util.Arrays.fill(sum, 0L);
+         frames = 0;
+         total = 0L;
+         max = 0L;
+      }
    }
 
    private static final class BackgroundFile extends Writer {
