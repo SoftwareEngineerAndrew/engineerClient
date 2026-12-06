@@ -492,4 +492,19 @@ class ConfigMigrationTest {
         assertFalse(wd.has("Aim Target") || wd.has("Release Ding") || wd.has("Aim Marker"))
         assertFalse(mods.first { it["name"].asString == "Storm Last Breath" }.getAsJsonObject("settings")["Purple Release Ding"].asBoolean)
     }
+
+    @Test fun spiritBearIsM4WithBearTimer() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        Files.writeString(core.resolve("addons").resolve("engineerclient.json"), "[]")
+        val file = core.resolve("adm-config.json")
+        Files.writeString(file, """[{"name":"Spirit Bear","enabled":true,"settings":{"Spirit Bear":{"enabled":true,"x":5},"Highlight Thorn":true,"Highlight Spirit Bow":true}}]""")
+        ConfigMigration.run(core)
+        val m = JsonParser.parseString(Files.readString(file)).asJsonArray.first().asJsonObject
+        assertEquals("M4", m["name"].asString)
+        val s = m.getAsJsonObject("settings")
+        assertEquals(5, s.getAsJsonObject("Bear Timer")["x"].asInt)
+        assertEquals(true, s["Highlight Thorn"].asBoolean)
+        assertFalse(s.has("Spirit Bear")); assertFalse(s.has("Highlight Spirit Bow"))
+    }
 }

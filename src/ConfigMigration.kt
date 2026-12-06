@@ -865,6 +865,19 @@ object ConfigMigration {
 
         }
 
+        // Spirit Bear -> M4: its HUD becomes Bear Timer; the bow highlight is gone.
+        if (Files.exists(coreFile)) {
+            val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
+            val old = module(core, "Spirit Bear")
+            if (old != null && module(core, "M4") == null) {
+                old.addProperty("name", "M4")
+                val s = settings(old)
+                s.remove("Spirit Bear")?.let { s.add("Bear Timer", it) }
+                s.remove("Highlight Spirit Bow"); s.remove("Spirit Bow Color")
+                write(coreFile, core)
+            }
+        }
+
 
 
         // Puzzle Solvers -> Puzzles; Creeper Beams Ding + Puzzle Overlay become its settings.

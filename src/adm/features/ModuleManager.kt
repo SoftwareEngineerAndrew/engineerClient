@@ -49,7 +49,7 @@ object ModuleManager {
         registerModules(config = ModuleConfig(file = File(AdmMod.configFile, "adm-config.json")),
             PuzzleSolvers, BlessingDisplay, LeapMenu, SecretClicked, Mimic,
             DoorHighlight, BloodCamp, TerracottaTimer, LividSolver,
-            InvincibilityTimer, SpiritBear, StormLastBreath, DungeonWaypoints, BetterPartyFinder, Croesus, MageBeam,
+            InvincibilityTimer, M4, StormLastBreath, DungeonWaypoints, BetterPartyFinder, Croesus, MageBeam,
             DungeonMap, ClassColors,
 
             MelodyMessage, WitherDragons,

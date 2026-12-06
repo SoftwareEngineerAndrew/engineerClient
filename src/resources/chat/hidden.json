@@ -566,6 +566,36 @@
    "regex": "^Oops!\\ You\\ stepped\\ on\\ the\\ wrong\\ block!$",
    "template": "Oops! You stepped on the wrong block!",
    "family": "Other"
+  },
+  {
+   "regex": "^\\[CROWD\\] [^:]+: .+$",
+   "template": "[CROWD] <name>: <message>",
+   "family": "Thorn (F4/M4)"
+  },
+  {
+   "regex": "^The Spirit Chicken's lightning struck you for \\d[\\d,]*(?:\\.\\d+)? damage\\.$",
+   "template": "The Spirit Chicken's lightning struck you for <n> damage.",
+   "family": "Thorn (F4/M4)"
+  },
+  {
+   "regex": "^A Spirit Bear has appeared!$",
+   "template": "A Spirit Bear has appeared!",
+   "family": "Thorn (F4/M4)"
+  },
+  {
+   "regex": "^The Spirit Bow has dropped!$",
+   "template": "The Spirit Bow has dropped!",
+   "family": "Thorn (F4/M4)"
+  },
+  {
+   "regex": "^You picked up the Spirit Bow! Use it to attack Thorn!$",
+   "template": "You picked up the Spirit Bow! Use it to attack Thorn!",
+   "family": "Thorn (F4/M4)"
+  },
+  {
+   "regex": "^The Spirit Bow disintegrates as you fire off the shot!$",
+   "template": "The Spirit Bow disintegrates as you fire off the shot!",
+   "family": "Thorn (F4/M4)"
   }
  ]
 }
