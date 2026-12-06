@@ -62,7 +62,7 @@ object QuizSolver {
     fun timerText(example: Boolean): String? {
         if (example) return exampleText
         val tick = timer[0]
-        if (tick <= 0) return null
+        if (tick <= 0 || !DungeonUtils.inClear) return null
         val key = (tick.toLong() shl 32) or (timer[1].toLong() shl 2) or timer[2].toLong()
         if (key != shownKey) { shownKey = key; shownText = format(tick, timer[1], timer[2]) }
         return shownText
@@ -165,6 +165,10 @@ object QuizSolver {
             if (at.distSqr(pos) <= 2.0) return !correct[i]
         }
         return false
+    }
+
+    fun endClear() {
+        if (timer[0] > 0 || triviaAnswers != null) reset()
     }
 
     fun reset() {

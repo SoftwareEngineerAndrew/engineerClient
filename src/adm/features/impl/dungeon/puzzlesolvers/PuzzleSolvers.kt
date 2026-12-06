@@ -153,7 +153,8 @@ object PuzzleSolvers : Module(
 
     init {
         on<TickEvent.Server> {
-            if (!DungeonUtils.inClear) return@on
+            // boss (or out of dungeon) ends the quiz; returning without this froze its HUD timer mid-count
+            if (!DungeonUtils.inClear) { QuizSolver.endClear(); return@on }
             QuizSolver.onServerTick()
         }
 
