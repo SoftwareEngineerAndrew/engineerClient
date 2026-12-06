@@ -57,6 +57,10 @@ class WaterSim private constructor(
         return s
     }
 
+    // Same board, same pending water ticks (backup plan validity check).
+    fun sameAs(o: WaterSim): Boolean = time == o.time && sourceOn == o.sourceOn && closed == o.closed &&
+        cells.contentEquals(o.cells) && due.contentEquals(o.due) && slotIn.contentEquals(o.slotIn) && landAt.contentEquals(o.landAt)
+
     fun setFrom(o: WaterSim) {
         require(o.geo === geo)
         System.arraycopy(o.cells, 0, cells, 0, cells.size)

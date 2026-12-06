@@ -18,15 +18,28 @@ class Plan(val flips: List<Flip>, val solvedAt: Int, val cost: Double, val windo
 
 // Live replan rules (WaterBoardSolver).
 object Replan {
+    // New plan only if it beats the shown one by this (cost ticks): smaller gains = noise between annealer runs, not worth a swap.
+    const val SWAP_MARGIN = 10.0
+
     // Ticks from now a new plan's first flip may be: reaction + latency, plus the job's longest run (budget), so every new flip
     // is still >= reaction away when shown. Without the budget a 1000ms job outran a 6-11t lead -> first flips overdue on
     // arrival -> missed -> replan -> another new plan (swap loop, worst at low Reaction Time). Pre-press: offsets, no clock.
     fun ahead(leadTicks: Int, budgetMs: Long, untouched: Boolean): Int =
         leadTicks + if (untouched) 0 else Math.ceil(budgetMs / 50.0).toInt()
 
-    // Stick with the shown plan while it still solves; a human can't follow a plan that swaps for small gains.
-    fun keep(old: Plan?): Boolean = old != null && old.solved
+    // Earliest tick (from t0) per lever: walk from the last committed flip's lever (you're there at its tick), else from the player
+    // after the new plan is read (walk starts at t0, not during planning/reaction: you don't know where to go yet).
+    fun reach(spacing: Planner.Spacing, t0: Int, last: Flip?, walkNow: IntArray?): IntArray = IntArray(7) { lv ->
+        maxOf(0, walkNow?.get(lv) ?: 0, if (last == null) 0 else last.tick + spacing.between(last.lever, lv) - t0)
+    }
 
+    // Shown plan kept while it solves unless new one solves clearly better and is walkable as planned (else it was only
+    // better if you could run to the next lever instantly).
+    fun pick(old: Plan?, new: Plan, newReachable: Boolean): Plan = when {
+        old == null || !old.solved -> new
+        new.solved && newReachable && new.cost + SWAP_MARGIN < old.cost -> new
+        else -> old
+    }
 }
 
 // All objectives human-doable (flips spaced by walk). FASTEST: soonest solve as simulated. SAFEST: mean over Monte Carlo trials (random water ticks, clicks ±1-2t), fail = slow solve.
@@ -175,6 +188,14 @@ class Planner(private val spacing: Spacing = Spacing(), private val hold: Int = 
             }
         }
         return cur
+    }
+
+    // No flip sooner than walking allows (first from t0, then spacing between flips).
+    fun reachable(flips: List<Flip>, t0: Int, first: IntArray?): Boolean {
+        if (flips.isEmpty()) return true
+        if (first != null && flips[0].tick < t0 + first[flips[0].lever]) return false
+        for (k in 1 until flips.size) if (flips[k].tick - flips[k - 1].tick < spacing.between(flips[k - 1].lever, flips[k].lever)) return false
+        return true
     }
 
     fun score(base: WaterSim, flips: List<Flip>, first: IntArray? = null, horizon: Int = 700,
