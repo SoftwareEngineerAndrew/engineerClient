@@ -90,7 +90,7 @@ object M4 : Module(
     private val thornColor by ColorSetting("Thorn Color", Colors.MINECRAFT_RED, true, desc = "Color of Thorn's box.").withDependency { highlightDropDown && thorn }
     private val bear by BooleanSetting("Highlight Spirit Bear", false, desc = "Draws a box around the Spirit Bear, where the server has it.").withDependency { highlightDropDown }
     private val bearColor by ColorSetting("Spirit Bear Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color of the Spirit Bear's box.").withDependency { highlightDropDown && bear }
-    private val animals by BooleanSetting("Highlight Animals", false, desc = "Draws a box around every animal, one color per kind.").withDependency { highlightDropDown }
+    private val animals by BooleanSetting("Highlight Animals", true, desc = "Draws a box around every animal, one color per kind.").withDependency { highlightDropDown }
     private val hideHighlighted by BooleanSetting("Hide Highlighted Mobs", false, desc = "Stops drawing the mobs that have a box: Thorn, the Spirit Bear and the animals, each only while its highlight is on.").withDependency { highlightDropDown }
 
     private val stunDropDown by DropdownSetting("Stun", desc = "Shows the stun settings.", label = "Stun")
@@ -185,7 +185,6 @@ object M4 : Module(
 
     private val ANIMALS = arrayOf(Cow::class.java, Sheep::class.java, Chicken::class.java, Bat::class.java, Wolf::class.java, Rabbit::class.java)
     private val ANIMAL_NAMES = arrayOf("Cows", "Sheep", "Chickens", "Bats", "Wolves", "Rabbits")
-    private val TAG_WORDS = arrayOf("Bull", "Sheep", "Chicken", "Bat", "Wolf", "Rabbit")
     private val ANIMAL_COLORS = arrayOf(Colors.MINECRAFT_AQUA, Colors.MINECRAFT_YELLOW, Colors.MINECRAFT_RED, Colors.MINECRAFT_DARK_BLUE, Colors.MINECRAFT_GOLD, Colors.MINECRAFT_DARK_GREEN)
     private const val CHICKEN = 2
     private const val BAT = 3
@@ -384,8 +383,7 @@ object M4 : Module(
     // A health tag ("... 1/1❤") naming one of the six animals.
     private fun isAnimalTag(text: String): Boolean {
         if (text.indexOf('❤') < 0) return false
-        for (word in TAG_WORDS) if (text.contains(word)) return true
-        return false
+        return text.contains("Spirit")
     }
 
     // Render thread, per entity: skipped before the render state is built. The sets are only filled in the boss.
