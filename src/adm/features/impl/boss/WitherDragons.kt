@@ -82,7 +82,7 @@ object WitherDragons : Module(
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
-        if (example) return@HUD textDim("§e1.25", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
@@ -92,7 +92,7 @@ object WitherDragons : Module(
     private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and when to release in solo.").withDependency { stackDropDown && arrowStack }
     private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Release a Last Breath first, then run with the bow.").withDependency { stackDropDown && arrowStack }
     private val stackHud by HUD("Arrow Stack Countdown", "Seconds to release and to start running, ping included.", true, 400, 300, 3f) { example ->
-        if (example) return@HUD textDim("§eRUN 0.65", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim("§eRUN 0.65 §713t", 0, 0, Colors.WHITE)
         if (!arrowStack) return@HUD 0 to 0
         ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }

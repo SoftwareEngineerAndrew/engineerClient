@@ -136,7 +136,7 @@ object ArrowStack {
 
     private fun secs(ticks: Int): String {
         val c = if (ticks <= 10) "§c" else if (ticks <= 30) "§e" else "§a"
-        return "$c${(ticks / 20f).toFixed(2)}"
+        return "$c${(ticks / 20f).toFixed(2)} §7${ticks}t"
     }
 
     // where the crosshair goes: a small ring plus a dot, at the aim's distance

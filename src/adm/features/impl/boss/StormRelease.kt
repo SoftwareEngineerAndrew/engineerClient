@@ -90,7 +90,7 @@ object StormRelease {
         if (!aiming) return null
         val left = releaseIn ?: return "§5Purple §7out of reach"
         // later releases still land in the stage (crush to 45% HP or 200t)
-        return if (left > 0) "${if (left <= 10) "§c" else if (left <= 30) "§e" else "§a"}${(left / 20).toFixed(2)}" else "§a§lNOW"
+        return if (left > 0) "${if (left <= 10) "§c" else if (left <= 30) "§e" else "§a"}${(left / 20).toFixed(2)} §7${Math.round(left)}t" else "§a§lNOW"
     }
 
     private const val CRUSH = 660
