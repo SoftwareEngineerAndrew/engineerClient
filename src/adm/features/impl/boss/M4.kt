@@ -91,6 +91,7 @@ object M4 : Module(
     private val bear by BooleanSetting("Highlight Spirit Bear", false, desc = "Draws a box around the Spirit Bear, where the server has it.").withDependency { highlightDropDown }
     private val bearColor by ColorSetting("Spirit Bear Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color of the Spirit Bear's box.").withDependency { highlightDropDown && bear }
     private val animals by BooleanSetting("Highlight Animals", false, desc = "Draws a box around every animal, one color per kind.").withDependency { highlightDropDown }
+    private val hideHighlighted by BooleanSetting("Hide Highlighted Mobs", false, desc = "Stops drawing the mobs that have a box: Thorn, the Spirit Bear and the animals, each only while its highlight is on.").withDependency { highlightDropDown }
 
     private val stunDropDown by DropdownSetting("Stun", desc = "Shows the stun settings.", label = "Stun")
     private val stunHud by HUD("Stun Timer", "How long Thorn stays stunned.", true, 10, 25) { example ->
@@ -138,8 +139,16 @@ object M4 : Module(
         width to 62
     }.withStateHash { if (inBoss()) overkillHash else 0L }.withDependency { mobDropDown }
 
+    private val miscDropdown by DropdownSetting("Misc", desc = "Shows misc m4 settings", label = "Misc")
+    private val hideCrowd by BooleanSetting("Hide Crowd", false, desc = "Stops drawing the crowd mobs you put decoys on, except the one at the best decoy spot.").withDependency { miscDropdown }
+    private val hideAnimalTags by BooleanSetting("Hide Animal Name Tags", false, desc = "Hides the health name tags above the animals.").withDependency { miscDropdown }
+
+
     private fun inBoss() = DungeonUtils.floor?.floorNumber == 4 && DungeonUtils.inBoss
-    private fun isClass(clazz: DungeonClass) = DungeonUtils.currentDungeonPlayer.clazz == clazz
+    // Your class, looked up on entering the boss: currentDungeonPlayer builds your name string and searches the party
+    // on every call, and it doesn't change mid-boss.
+    private var myClass = DungeonClass.EMPTY
+    private fun isClass(clazz: DungeonClass) = myClass == clazz
     private fun seconds(ticks: Int) = "${ticks / 20}.${((ticks % 20) * 5).toString().padStart(2, '0')}s"
 
     private fun stunShown() = inBoss() && (!stunHealer || isClass(DungeonClass.HEALER))
@@ -176,6 +185,7 @@ object M4 : Module(
 
     private val ANIMALS = arrayOf(Cow::class.java, Sheep::class.java, Chicken::class.java, Bat::class.java, Wolf::class.java, Rabbit::class.java)
     private val ANIMAL_NAMES = arrayOf("Cows", "Sheep", "Chickens", "Bats", "Wolves", "Rabbits")
+    private val TAG_WORDS = arrayOf("Cow", "Sheep", "Chicken", "Bat", "Wolf", "Rabbit")
     private val ANIMAL_COLORS = arrayOf(Colors.MINECRAFT_AQUA, Colors.MINECRAFT_YELLOW, Colors.MINECRAFT_RED, Colors.MINECRAFT_DARK_BLUE, Colors.MINECRAFT_GOLD, Colors.MINECRAFT_DARK_GREEN)
     private const val CHICKEN = 2
     private const val BAT = 3
@@ -238,6 +248,11 @@ object M4 : Module(
     private val standNames = ArrayList<Component?>()
     private val bowNames = ArrayList<ArmorStand>()
     private val decoyCandidates = ArrayList<Entity>()
+    // Ids of decoyCandidates, for the per-frame hide check; the one at the best decoy spot stays drawn.
+    private val crowdIds = IntOpenHashSet()
+    // Stands whose name is an animal's health tag.
+    private val tagIds = IntOpenHashSet()
+    private var decoyId = Int.MIN_VALUE
     private val animalList = ArrayList<Entity>()
     private val animalIds = IntOpenHashSet()
     private val animalTypes = IntArrayList()
@@ -321,14 +336,14 @@ object M4 : Module(
             is Player -> {
                 val name = entity.plainTextName
                 if (name.startsWith("Spirit Bear")) bearEntity = entity
-                else if (name in DECOY_NAMES && entity !in decoyCandidates) decoyCandidates.add(entity)
+                else if (name in DECOY_NAMES) addCrowd(entity)
             }
             // Name and item come in later packets: checkStands picks them up.
             is ArmorStand -> if (entity !in stands) {
                 stands.add(entity)
                 standNames.add(null)
             }
-            is Zombie, is Skeleton, is WitherSkeleton -> if (entity !in decoyCandidates) decoyCandidates.add(entity)
+            is Zombie, is Skeleton, is WitherSkeleton -> addCrowd(entity)
             else -> syncAnimal(entity)
         }
     }
@@ -342,7 +357,7 @@ object M4 : Module(
             }
             is Player -> {
                 if (entity === bearEntity) bearEntity = null
-                decoyCandidates.remove(entity)
+                removeCrowd(entity)
             }
             is ArmorStand -> {
                 val i = stands.indexOf(entity)
@@ -351,11 +366,42 @@ object M4 : Module(
                     standNames.removeAt(i)
                 }
                 bowNames.remove(entity)
+                tagIds.remove(entity.id)
             }
-            is Zombie, is Skeleton, is WitherSkeleton -> decoyCandidates.remove(entity)
+            is Zombie, is Skeleton, is WitherSkeleton -> removeCrowd(entity)
             else -> removeAnimal(entity)
         }
     }
+
+    private fun addCrowd(entity: Entity) {
+        if (crowdIds.add(entity.id)) decoyCandidates.add(entity)
+    }
+
+    private fun removeCrowd(entity: Entity) {
+        if (crowdIds.remove(entity.id)) decoyCandidates.remove(entity)
+    }
+
+    // A health tag ("... 1/1❤") naming one of the six animals.
+    private fun isAnimalTag(text: String): Boolean {
+        if (text.indexOf('❤') < 0) return false
+        for (word in TAG_WORDS) if (text.contains(word)) return true
+        return false
+    }
+
+    // Render thread, per entity: skipped before the render state is built. The sets are only filled in the boss.
+    @JvmStatic
+    fun hidesMob(entity: Entity): Boolean {
+        val id = entity.id
+        if (hideCrowd && id != decoyId && id in crowdIds) return true
+        if (!hideHighlighted) return false
+        return thorn && id == thornId || bear && entity === bearEntity || animals && id in animalIds
+    }
+
+    @JvmStatic
+    fun hidesTag(entity: ArmorStand): Boolean = hideAnimalTags && entity.id in tagIds
+
+    @JvmStatic
+    fun hidesActive(): Boolean = enabled && (hideCrowd || hideAnimalTags || hideHighlighted && (thorn || bear || animals))
 
     // Name compared by reference: a new packet means a new object, so the string check only runs then.
     private fun checkStands() {
@@ -364,8 +410,9 @@ object M4 : Module(
             val name = stand.customName
             if (name !== standNames[i]) {
                 standNames[i] = name
-                val want = name != null && name.string == "Spirit Bow"
-                if (want) { if (stand !in bowNames) bowNames.add(stand) } else bowNames.remove(stand)
+                val text = name?.string
+                if (text == "Spirit Bow") { if (stand !in bowNames) bowNames.add(stand) } else bowNames.remove(stand)
+                if (text != null && isAnimalTag(text)) tagIds.add(stand.id) else tagIds.remove(stand.id)
             }
         }
     }
@@ -412,6 +459,9 @@ object M4 : Module(
         standNames.clear()
         bowNames.clear()
         decoyCandidates.clear()
+        crowdIds.clear()
+        tagIds.clear()
+        decoyId = Int.MIN_VALUE
         animalList.clear()
         animalTypes.clear()
         animalIds.clear()
@@ -434,6 +484,7 @@ object M4 : Module(
     // Then entities that loaded before you entered (Thorn while walking in, everything on a rejoin) are seeded;
     // this runs in the same tick the listeners subscribe, so nothing can load in between.
     private fun enterBoss() {
+        myClass = DungeonUtils.currentDungeonPlayer.clazz
         val level = mc.level ?: return
         if (bossLevel.get() !== level) {
             bossLevel = WeakReference(level)
@@ -461,10 +512,13 @@ object M4 : Module(
         bearBox = bearBox(5.5, 5.5)
         decoyIndex = Int.MAX_VALUE
         decoyBox = null
+        decoyId = Int.MIN_VALUE
         leafStep = 0
     }
 
     private fun tick() {
+        // On a rejoin the party list can fill in after you're already in the boss: keep looking until your class is known.
+        if (myClass == DungeonClass.EMPTY) myClass = DungeonUtils.currentDungeonPlayer.clazz
         checkStands()
 
         // Positions move every tick, so where the animals are is still worked out here.
@@ -557,6 +611,7 @@ object M4 : Module(
         for (i in 0 until minOf(decoyIndex, DECOYS.size / 2)) {
             if (DECOYS[i * 2] + 0.5 == entity.x && DECOYS[i * 2 + 1] + 0.5 == entity.z) {
                 decoyIndex = i
+                decoyId = entity.id
                 decoyBox = AABB(entity.x - 0.5, entity.y, entity.z - 0.5, entity.x + 0.5, entity.y, entity.z + 0.5)
                 return
             }
@@ -600,9 +655,9 @@ object M4 : Module(
     }
 
     // Ring segments for each spot drawn so far this boss: spots don't move, so each is built once.
-    private const val RING_SEGMENTS = 64
-    private val RING_COS = DoubleArray(RING_SEGMENTS + 1) { 1.5 * cos(Math.PI * it / 32) }
-    private val RING_SIN = DoubleArray(RING_SEGMENTS + 1) { 1.5 * sin(Math.PI * it / 32) }
+    private const val RING_SEGMENTS = 32
+    private val RING_COS = DoubleArray(RING_SEGMENTS + 1) { 1.5 * cos(2 * Math.PI * it / RING_SEGMENTS) }
+    private val RING_SIN = DoubleArray(RING_SEGMENTS + 1) { 1.5 * sin(2 * Math.PI * it / RING_SEGMENTS) }
 
     private class Ring(val x: Double, val y: Double, val z: Double) {
         val coords = DoubleArray(RING_SEGMENTS * 6).also { c ->
