@@ -29,7 +29,7 @@ object LcmMapInfo {
     private var lines: List<String> = emptyList()
     private var size = NONE
 
-    private fun shown() = DungeonUtils.inDungeons && !(ClearInfo.disableInBoss && DungeonUtils.inBoss)
+    private fun shown() = DungeonUtils.inDungeons
 
     val hash = EngineerHudCache.oncePerTick {
         if (!shown()) 0L

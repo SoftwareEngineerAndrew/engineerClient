@@ -49,7 +49,7 @@ object MapSizes {
     @JvmStatic
     fun renderHud(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         val pad = padding() ?: return null
-        if (!example && (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss))) return 0 to 0
+        if (!example && !DungeonUtils.inDungeons) return 0 to 0
         val (cols, rows) = LcmStyle.mapSize(example)
         // live map at map item's scale (room = roomSize px per 16); example at 1
         val scale = if (example) 1f else DungeonScan.roomSize / 16f

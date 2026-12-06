@@ -1,5 +1,6 @@
 package com.adm.clickgui.settings.impl
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.engineerclient.hud.HudPhaseRules
@@ -188,7 +189,7 @@ open class HudElement(
             json.addProperty("lx", linkDx)
             json.addProperty("ly", linkDy)
         }
-        HudPhaseRules.write(phases)?.let { json.add("phases", it) }
+        json.add("phases", HudPhaseRules.write(phases) ?: JsonArray())
         return json
     }
 
@@ -204,7 +205,8 @@ open class HudElement(
         link = element.get("link")?.asString
         linkDx = element.get("lx")?.asInt ?: 0
         linkDy = element.get("ly")?.asInt ?: 0
-        phases = HudPhaseRules.read(element.get("phases"))
+        // absent only in configs from before PhaseSetting -> keep its migrated value
+        element.get("phases")?.let { phases = HudPhaseRules.read(it) }
     }
 
     companion object {

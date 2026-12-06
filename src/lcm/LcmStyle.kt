@@ -90,7 +90,7 @@ object LcmStyle {
     // Called by DungeonMap HUD instead of ADM draw. Returns size; null -> ADM draws this frame.
     @JvmStatic
     fun render(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
-        if (!example && (!DungeonUtils.inDungeons || (disableInBoss() && DungeonUtils.inBoss))) return NONE
+        if (!example && !DungeonUtils.inDungeons) return NONE
         if (failed) return null
         val width = mapWidth(example)
         val height = rows(example) * TILE - (TILE - ROOM) + PAD * 2
@@ -128,10 +128,6 @@ object LcmStyle {
 
     private val NONE = 0 to 0
     private var size = NONE
-
-    private val disableBoss by lazy { DungeonMap.settings["Disable in Boss"] as? BooleanSetting }
-
-    internal fun disableInBoss(): Boolean = disableBoss?.value ?: true
 
     internal fun mapWidth(example: Boolean): Int = cols(example) * TILE - (TILE - ROOM) + PAD * 2
 

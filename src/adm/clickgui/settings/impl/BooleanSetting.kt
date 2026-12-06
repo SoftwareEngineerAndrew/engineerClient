@@ -11,14 +11,14 @@ import com.adm.clickgui.settings.Saving
 import com.adm.clickgui.ui.SettingRow
 import com.adm.clickgui.ui.Switch
 
-class BooleanSetting(
+open class BooleanSetting(
     name: String,
     override val default: Boolean = false,
     desc: String,
 ) : RenderableSetting<Boolean>(name, desc), Saving {
 
     private var stored: Boolean by SettingState(default)
-    override var value: Boolean
+    override open var value: Boolean
         get() = stored
         set(v) {
             if (stored == v) return

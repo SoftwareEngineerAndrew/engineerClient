@@ -89,7 +89,7 @@ object SkipCounter {
         return near - dropped
     }
 
-    private fun shown() = DungeonUtils.inDungeons && !(ClearInfo.skipHideInBoss && DungeonUtils.inBoss)
+    private fun shown() = DungeonUtils.inDungeons
 
     val hash = EngineerHudCache.oncePerTick {
         val floor = DungeonUtils.floor

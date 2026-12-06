@@ -41,6 +41,9 @@ object HudPhaseRules {
     // show only if rule covers every possible phase -> rejoin never shows S2-only HUD in S3
     fun shows(rule: Int, possible: Int): Boolean = possible != 0 && rule and possible == possible
 
+    // rule shows only within limit -> "Only In Clear"/"Only In Boss" settings read on
+    fun within(rule: Int, limit: Int): Boolean = rule != ALWAYS && rule and limit.inv() == 0
+
     inline fun visible(rule: Int, possible: () -> Int): Boolean = rule == ALWAYS || shows(rule, possible())
 
     const val ALWAYS_PATH = 0
