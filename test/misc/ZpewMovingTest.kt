@@ -1,6 +1,7 @@
 package com.engineerclient.misc
 
 import net.minecraft.core.BlockPos
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -44,12 +45,12 @@ class ZpewMovingTest {
         val before = System.currentTimeMillis()
         queue.click("blink", tick = 50L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 100L)
 
-        // wall limit exceeded (250>=180ms) but only 1 server tick -> must not expire
-        assertFalse(queue.expire(tick = 51L, wall = 106L, now = before + 250L, limitMs = 180L, hardLimitMs = 1000L))
+        // wall limit exceeded (250>=180ms) but only 2 server ticks -> must not expire (requires >=3)
+        assertFalse(queue.expire(tick = 52L, wall = 106L, now = before + 250L, limitMs = 180L, hardLimitMs = 1000L))
         assertTrue(queue.oldestCounting() != null)
 
-        // 2 server ticks + wall exceeded -> expires
-        assertTrue(queue.expire(tick = 52L, wall = 107L, now = before + 250L, limitMs = 180L, hardLimitMs = 1000L))
+        // 3 server ticks + wall exceeded -> expires
+        assertTrue(queue.expire(tick = 53L, wall = 107L, now = before + 250L, limitMs = 180L, hardLimitMs = 1000L))
         assertTrue(queue.oldestCounting() == null)
 
         // hard cap expires even w/ frozen server ticks
@@ -79,5 +80,54 @@ class ZpewMovingTest {
         assertFalse(Zpew.canRecastWitherImpact(ticks = 11L, lastTick = 10L, nowMs = 1095L, lastMs = 1000L))
         // 2 catch-up ticks in 1ms (client hitch) -> blocked
         assertFalse(Zpew.canRecastWitherImpact(ticks = 12L, lastTick = 10L, nowMs = 1001L, lastMs = 1000L))
+    }
+
+    @Test
+    fun tileIndexUsesExactTileWithoutBleedingAcrossDoorways() {
+        // -103.816 (L58 in Rails): floor=-104, +200=96 -> tile 3 (not tile 2)
+        assertEquals(3, Zpew.tileIndex(-103.816))
+        // -39.099 (L11): floor=-40, +200=160 -> tile 5 (not tile 4)
+        assertEquals(5, Zpew.tileIndex(-39.099))
+        // -168.63 (L70 doorway): floor=-169, +200=31 -> tile 0 only (does not bleed into tile 1)
+        assertEquals(0, Zpew.tileIndex(-168.63))
+    }
+
+    @Test
+    fun settleBlockedWaitsThreeClientTicksBeforeDropping() {
+        val queue = ZpewQueue<Double> { from, dist -> doubleArrayOf(from[0] + dist, from[1], from[2]) }
+        queue.click(10.0, tick = 10L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 10L)
+        queue.blocked(11L)
+        assertFalse(queue.settleBlocked(12L))
+        assertFalse(queue.settleBlocked(13L))
+        assertTrue(queue.settleBlocked(14L))
+        assertTrue(queue.isEmpty)
+    }
+
+    @Test
+    fun useMoveLookSkipsStaleMoveRotOnTpTickOrMovedFromCamera() {
+        assertTrue(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = false, movedFromCamera = false))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = true, movedFromCamera = false))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = false, movedFromCamera = true))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = null, moveYaw = 90f, onTpTick = false, movedFromCamera = false))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = Float.NaN, onTpTick = false, movedFromCamera = false))
+    }
+
+    @Test
+    fun expiredClickLateTpConsumesOnlyItselfAndKeepsInFlightClick() {
+        val queue = ZpewQueue<Double> { from, dist -> doubleArrayOf(from[0] + dist, from[1], from[2]) }
+        val before = System.currentTimeMillis()
+        queue.click(10.0, tick = 10L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 10L)
+        queue.click(10.0, tick = 12L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 12L)
+        // Expire only the first click
+        assertTrue(queue.expire(tick = 13L, wall = 13L, now = before + 200L, limitMs = 150L, hardLimitMs = 1000L))
+        // First click's TP arrives late at 10.5 — must consume only click 1, leaving click 2 in flight
+        assertTrue(queue.teleport(doubleArrayOf(10.5, 69.0, 0.5), tick = 14L))
+        assertEquals(0, queue.lastMatch)
+        assertEquals(1, queue.size)
+        assertTrue(queue.oldestCounting() != null)
+        // Second click's TP arrives at 20.5
+        assertTrue(queue.teleport(doubleArrayOf(20.5, 69.0, 0.5), tick = 15L))
+        assertEquals(0, queue.lastMatch)
+        assertTrue(queue.isEmpty)
     }
 }

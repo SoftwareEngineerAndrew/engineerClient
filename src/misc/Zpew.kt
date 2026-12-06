@@ -11,7 +11,6 @@ import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.features.impl.render.Etherwarp
-import com.adm.utils.IVec2
 import com.adm.utils.customData
 import com.adm.utils.isEtherwarpItem
 import com.adm.utils.itemId
@@ -91,6 +90,9 @@ object Zpew {
     private val queue = ZpewQueue<Click>(::land)
     @Volatile private var camera: Vec3? = null
     private var ticks = 0L
+    private var lastTpTick = -1L
+    private var lastSneakStartTick = -100L
+    private var wasSneaking = false
     // Counted on netty thread: stop while server lags.
     private val serverTicks = java.util.concurrent.atomic.AtomicLong()
     private var lastWitherImpactTick = -10L
@@ -137,7 +139,7 @@ object Zpew {
         return !ZpewQueue.isCenteredTeleportLanding(tp[0], tp[1], tp[2])
     }
 
-    internal fun inServerReach(originX: Double, originY: Double, originZ: Double, eye: Double, block: BlockPos, maxReach: Double = 6.0): Boolean {
+    internal fun inServerReach(originX: Double, originY: Double, originZ: Double, eye: Double, block: BlockPos, maxReach: Double = 4.5): Boolean {
         val ey = originY + eye
         val dx = originX.coerceIn(block.x.toDouble(), block.x + 1.0) - originX
         val dy = ey.coerceIn(block.y.toDouble(), block.y + 1.0) - ey
@@ -149,12 +151,20 @@ object Zpew {
     internal fun canRecastWitherImpact(ticks: Long, lastTick: Long, nowMs: Long, lastMs: Long): Boolean =
         (ticks - lastTick >= 2L) && (nowMs - lastMs >= 85L)
 
+    // Tile t spans -200 + 32t..+31; exact tile index avoids refusing valid teleports from/into 1-block doorways adjacent to Trap/Boulder/Maze.
+    internal fun tileIndex(coord: Double): Int = Math.floorDiv(floor(coord).toInt() + 200, 32)
+
+    // Same-tick TP or player != camera means mc.hitResult was picked from pre-TP pos -> UseItemOn ignored on server, UseItem casts with own look.
+    internal fun useMoveLook(effectiveBlockClick: Boolean?, moveYaw: Float, onTpTick: Boolean, movedFromCamera: Boolean): Boolean =
+        effectiveBlockClick == false && !moveYaw.isNaN() && !onTpTick && !movedFromCamera
+
     private fun lastSentPos(p: net.minecraft.client.player.LocalPlayer): DoubleArray =
         if (!lastSentX.isNaN() && !lastSentY.isNaN() && !lastSentZ.isNaN()) doubleArrayOf(lastSentX, lastSentY, lastSentZ)
         else doubleArrayOf(p.x, p.y, p.z)
 
     @JvmStatic fun onTeleportApplied(x: Double, y: Double, z: Double) {
         lastSentX = x; lastSentY = y; lastSentZ = z
+        lastTpTick = ticks
         val waited = queue.size
         val was = before.also { before = null }
         val tp = doubleArrayOf(x, y, z)
@@ -241,6 +251,9 @@ object Zpew {
         lastSentX = Double.NaN
         lastSentY = Double.NaN
         lastSentZ = Double.NaN
+        lastTpTick = -1L
+        lastSneakStartTick = -100L
+        wasSneaking = false
         blockClick = null
         clickedBlockPos = null
         clickedBlock = "-"
@@ -285,12 +298,12 @@ object Zpew {
         return to?.takeUnless { nearRoom(it) { r -> r.data?.name in NO_TELEPORT } }
     }
 
-    // Server's room reaches into doorway. Tile t spans -200 + 32t, 31 wide.
     private fun nearRoom(p: DoubleArray, test: (DungeonRoom) -> Boolean): Boolean {
-        val tiles = HashSet<Long>()
-        for (dx in -1..1) for (dz in -1..1)
-            tiles += IVec2(Math.floorDiv(floor(p[0]).toInt() + dx + 200, 32), Math.floorDiv(floor(p[2]).toInt() + dz + 200, 32)).data
-        return DungeonScan.rooms.any { room -> test(room) && room.tiles.any { it.data in tiles } }
+        val tx = tileIndex(p[0])
+        val tz = tileIndex(p[2])
+        return DungeonScan.rooms.any { room ->
+            test(room) && room.tiles.any { t -> t.x == tx && t.z == tz }
+        }
     }
 
     fun blinkLanding(): Vec3? {
@@ -321,7 +334,11 @@ object Zpew {
         val effectiveBlockClick = if (pos != null && !inServerReach(ox, oy, oz, eye, pos)) null else blockClick
         if (effectiveBlockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!LegitZpew.inPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
         val stack = p.getItemInHand(packet.hand)
-        val (yaw, pitch) = if (effectiveBlockClick == false && !moveYaw.isNaN()) moveYaw to movePitch else packet.yRot to packet.xRot
+        val movedFromCamera = cam != null && (
+            if (!lastSentX.isNaN() && !lastSentY.isNaN() && !lastSentZ.isNaN()) cam.distanceToSqr(lastSentX, lastSentY, lastSentZ) > 1e-4
+            else cam.distanceToSqr(p.x, p.y, p.z) > 1e-4
+        )
+        val (yaw, pitch) = if (useMoveLook(effectiveBlockClick, moveYaw, lastTpTick == ticks, movedFromCamera)) moveYaw to movePitch else packet.yRot to packet.xRot
         // Eye = click's own sneak state (alldata), even right after sneak change: server pose then is a coin flip.
         if (sneaking) stack.isEtherwarpItem()?.let { return if (etherwarp) Click(true, yaw, pitch, true, Etherwarp.getEtherwarpDistance(it), swimming = swimming) else null }
         val id = stack.itemId
@@ -352,11 +369,13 @@ object Zpew {
             clickedBlockPos = null
             clickedBlock = "-"
             ticks++
-            // TP not made 70 ms past usual answer time -> not coming, camera returns. ADM avg ping can stick at join spike (10 s), so answer
-            // times measured here; ping spike still waits longer.
+            val sneakingNow = mc.player?.lastSentInput?.shift() == true
+            if (sneakingNow && !wasSneaking) lastSneakStartTick = ticks
+            wasSneaking = sneakingNow
+            // Prefer keeping valid TPs during lag spikes over early snap-back; wait p95+350ms (or ping+400ms), up to 2500ms.
             val ping = com.adm.utils.ServerUtils.currentPing.takeIf { it in 1..1000 } ?: 250
-            val limit = maxOf(queue.answerMs?.plus(70) ?: 0L, ping + 100L).coerceIn(100L, 1500L)
-            if (queue.expire(serverTicks.get(), ticks, System.currentTimeMillis(), limit)) sync("expire")
+            val limit = maxOf(queue.p95AnswerMs?.plus(350) ?: 0L, ping + 400L).coerceIn(300L, 2500L)
+            if (queue.expire(serverTicks.get(), ticks, System.currentTimeMillis(), limit, hardLimitMs = 2500L)) sync("expire limit=$limit")
             queue.oldestCounting()?.let { c ->
                 // Server ticks pause in TPS stalls -> blocked settlement uses client t.
                 if (queue.settleBlocked(ticks)) {
@@ -429,7 +448,7 @@ object Zpew {
                 if (land(from, c) != null) EtherSound.played(sound)
             }
             queue.click(c, serverTicks.get(), serverFrom, counts, ticks)
-            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
+            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.ether) " sneakAge=${ticks - lastSneakStartTick}" else ""}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
             sync("click")
         }
         SubscribeWhile.add(this, { reset(); wasEnabled = false }) { enabled }
