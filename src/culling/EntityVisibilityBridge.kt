@@ -1,7 +1,6 @@
 package com.engineerclient.culling
 
 import com.adm.features.impl.boss.LividSolver
-import com.adm.features.impl.boss.M4
 import com.adm.features.impl.dungeon.Highlight
 import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -34,7 +33,6 @@ object EntityVisibilityBridge {
     private const val FLAG_SHEEP = 1 shl 8
     private const val FLAG_ARROWS = 1 shl 9
     private const val FLAG_ITEM_HIDE = 1 shl 10
-    private const val FLAG_M4 = 1 shl 11
 
     @JvmField var activeHideMask = 0
     @JvmField var disableGlowingCached = false
@@ -70,7 +68,6 @@ object EntityVisibilityBridge {
         if (Visibility.hidesSheep()) mask = mask or FLAG_SHEEP
         if (Arrows.hidesGroundedArrows() || Arrows.hidesOwnArrowsEnabled()) mask = mask or FLAG_ARROWS
         if (ItemHighlight.isHideEnabled()) mask = mask or FLAG_ITEM_HIDE
-        if (inBoss && M4.hidesActive()) mask = mask or FLAG_M4
         activeHideMask = mask
 
         val disGlow = Visibility.disablesGlowing()
@@ -112,7 +109,6 @@ object EntityVisibilityBridge {
         if (mask == 0) return false
 
         if (entity is ArmorStand) {
-            if ((mask and FLAG_M4) != 0 && M4.hidesTag(entity)) return true
             if ((mask and FLAG_HIGHLIGHT_TAG) != 0 && Highlight.hidesTag(entity)) return true
             if ((mask and FLAG_DIALOGUE) != 0 && ScoreboardNametags.hidesMobDialogue(entity)) return true
             if ((mask and FLAG_DAMAGE_TAG) != 0 && Visibility.hidesDamageNumber(entity)) return true
@@ -128,12 +124,10 @@ object EntityVisibilityBridge {
             if ((mask and FLAG_HIDE_PLAYERS) != 0 && !Visibility.shouldRenderPlayer(entity)) return true
             if ((mask and FLAG_DEATH_ANIM) != 0 && entity.isDeadOrDying) return true
             if ((mask and FLAG_LIVID) != 0 && LividSolver.hidesWrong(entity)) return true
-            if ((mask and FLAG_M4) != 0 && M4.hidesMob(entity)) return true
             return false
         }
 
         if (entity is LivingEntity) {
-            if ((mask and FLAG_M4) != 0 && M4.hidesMob(entity)) return true
             if (entity is Sheep && (mask and FLAG_SHEEP) != 0) return true
             if ((mask and FLAG_DEATH_ANIM) != 0 && entity.isDeadOrDying) return true
             if ((mask and FLAG_BLAZE) != 0 && PuzzleSolvers.shouldHideBlaze(entity)) return true
