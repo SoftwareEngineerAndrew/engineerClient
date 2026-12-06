@@ -447,6 +447,15 @@ public final class ItemGpuBatchManager {
       if (TRANSLUCENT_DRAWS.size() > 1) {
          TRANSLUCENT_DRAWS.sort(BACK_TO_FRONT);
       }
+      resolveTextures(SOLID_DRAWS);
+      resolveTextures(OIT_DRAWS);
+      resolveTextures(TRANSLUCENT_DRAWS);
+   }
+
+   private static void resolveTextures(List<DrawItem> draws) {
+      for (int i = 0, n = draws.size(); i < n; i++) {
+         GpuTextures.resolve(draws.get(i).mesh.access);
+      }
    }
 
    public static boolean hasPhase(GpuPassPhase phase) {
@@ -464,7 +473,7 @@ public final class ItemGpuBatchManager {
          return;
       }
       if (!preparedThisFrame) {
-         prepareFrame();
+         return;
       }
 
       if (phase != GpuPassPhase.TRANSLUCENT) {
@@ -521,7 +530,9 @@ public final class ItemGpuBatchManager {
             }
          }
          passState.bindPipeline(pass, compiled);
-         passState.bindTextures(pass, mesh.renderType, access);
+         if (!passState.bindTextures(pass, mesh.renderType, access)) {
+            continue;
+         }
 
          item.mvCopy.set(baseMv).mul(item.modelMatrix);
          GpuBufferSlice dynamicSlice = mesh.usesDefaultDynamic

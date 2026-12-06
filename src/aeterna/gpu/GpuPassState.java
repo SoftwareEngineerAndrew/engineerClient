@@ -34,11 +34,16 @@ public final class GpuPassState {
       }
    }
 
-   public void bindTextures(RenderPass pass, Object renderTypeKey, RenderTypePrepareAccess access) {
+   // false: textures not resolved in this frame's prepare; skip the draw rather than look them up mid-pass
+   public boolean bindTextures(RenderPass pass, Object renderTypeKey, RenderTypePrepareAccess access) {
       if (renderTypeKey != this.lastRenderType) {
-         access.aeterna$bindTextures(pass);
+         if (!access.aeterna$bindTextures(pass, GpuTextures.frame())) {
+            GpuTextures.missed++;
+            return false;
+         }
          this.lastRenderType = renderTypeKey;
       }
+      return true;
    }
 
    public void bindDynamicTransforms(RenderPass pass, GpuBufferSlice slice) {

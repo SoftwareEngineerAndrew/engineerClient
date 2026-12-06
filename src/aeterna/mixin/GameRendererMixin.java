@@ -12,6 +12,7 @@ import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.SubmitReplay;
 import io.github.aeterna.TextLayoutCache;
 import io.github.aeterna.VertexReplay;
+import io.github.aeterna.gpu.GpuTextures;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
@@ -72,6 +73,7 @@ abstract class GameRendererMixin {
       SubmitReplay.newFrame();
       MotionProbe.newFrame();
       FrameStats.recordFrame();
+      GpuTextures.newFrame();
       GpuClock.frameBegin();
    }
 

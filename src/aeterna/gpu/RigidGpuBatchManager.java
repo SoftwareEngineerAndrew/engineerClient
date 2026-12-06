@@ -145,6 +145,9 @@ public final class RigidGpuBatchManager {
             continue;
          }
          framePhaseMask |= mesh.phaseMask;
+         for (CompiledSlice slice : mesh.slices) {
+            GpuTextures.resolve(slice.access);
+         }
          for (int t = 0; t < MAX_INDEX_BY_TOPOLOGY.length; t++) {
             if (mesh.maxIndexByTopology[t] > MAX_INDEX_BY_TOPOLOGY[t]) {
                MAX_INDEX_BY_TOPOLOGY[t] = mesh.maxIndexByTopology[t];
@@ -224,7 +227,9 @@ public final class RigidGpuBatchManager {
          CompiledRenderPipeline compiledPipeline = item.pipeline;
 
          passState.bindPipeline(pass, compiledPipeline);
-         passState.bindTextures(pass, slice.renderType, access);
+         if (!passState.bindTextures(pass, slice.renderType, access)) {
+            continue;
+         }
 
          Entity e = resident.entity;
          float tx = (float)(Mth.lerp(partialTick, e.xOld, e.getX()) - camX);

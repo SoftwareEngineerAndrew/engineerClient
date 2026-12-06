@@ -435,6 +435,7 @@ class RetainedArchitectureTest {
          (proxy, method, args) -> {
             if (method.getName().equals("aeterna$bindTextures")) {
                bindTexCalls.incrementAndGet();
+               return true;
             }
             return null;
          }

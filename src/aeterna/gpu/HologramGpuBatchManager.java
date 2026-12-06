@@ -254,6 +254,11 @@ public final class HologramGpuBatchManager {
       if (FRAME_DRAWS.size() > 1) {
          FRAME_DRAWS.sort(BACK_TO_FRONT);
       }
+      for (int i = 0, n = FRAME_DRAWS.size(); i < n; i++) {
+         for (MeshSlice slice : FRAME_DRAWS.get(i).mesh.slices) {
+            GpuTextures.resolve(slice.access);
+         }
+      }
    }
 
    public static boolean hasPhase(GpuPassPhase phase) {
@@ -265,7 +270,7 @@ public final class HologramGpuBatchManager {
          return;
       }
       if (!preparedThisFrame) {
-         prepareFrame();
+         return;
       }
 
       Matrix4f baseMv = RenderSystem.getModelViewStack();
@@ -355,7 +360,9 @@ public final class HologramGpuBatchManager {
    ) {
       RenderTypePrepareAccess access = slice.access;
       passState.bindPipeline(pass, compiled);
-      passState.bindTextures(pass, slice.renderType, access);
+      if (!passState.bindTextures(pass, slice.renderType, access)) {
+         return;
+      }
 
       GpuBufferSlice dynamicSlice;
       if (slice.usesDefaultDynamic) {

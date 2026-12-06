@@ -41,6 +41,9 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
    @Unique
    private Texture @Nullable [] aeterna$cachedTextures;
 
+   @Unique
+   private long aeterna$resolvedFrame = -1L;
+
    @Override
    public String aeterna$name() {
       return this.name;
@@ -74,7 +77,10 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
    }
 
    @Override
-   public void aeterna$bindTextures(RenderPass pass) {
+   public void aeterna$resolveTextures(long frame) {
+      if (frame == this.aeterna$resolvedFrame) {
+         return;
+      }
       Minecraft mc = Minecraft.getInstance();
       List<Texture> list = this.state.prepareTextures(
          mc.getTextureManager(),
@@ -88,9 +94,19 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
          this.aeterna$cachedTextures = textures;
          this.aeterna$cachedTextureList = list;
       }
+      this.aeterna$resolvedFrame = frame;
+   }
+
+   @Override
+   public boolean aeterna$bindTextures(RenderPass pass, long frame) {
+      Texture[] textures = this.aeterna$cachedTextures;
+      if (frame != this.aeterna$resolvedFrame || textures == null) {
+         return false;
+      }
       for (int i = 0; i < textures.length; i++) {
          Texture tex = textures[i];
          pass.setUniform(tex.name(), tex.textureView(), tex.sampler());
       }
+      return true;
    }
 }

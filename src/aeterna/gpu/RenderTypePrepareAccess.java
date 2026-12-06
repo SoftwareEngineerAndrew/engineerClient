@@ -19,5 +19,9 @@ public interface RenderTypePrepareAccess {
 
    GpuBufferSlice aeterna$writeDynamicTransforms(Matrix4f modelView);
 
-   void aeterna$bindTextures(RenderPass pass);
+   // prepare only: may load and upload textures
+   void aeterna$resolveTextures(long frame);
+
+   // false: not resolved this frame, nothing bound
+   boolean aeterna$bindTextures(RenderPass pass, long frame);
 }

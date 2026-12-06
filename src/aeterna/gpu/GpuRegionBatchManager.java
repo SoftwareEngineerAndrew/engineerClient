@@ -203,6 +203,9 @@ public final class GpuRegionBatchManager {
          }
          if (cell.gpuBuffer != null) {
             framePhaseMask |= cell.phaseMask;
+            for (CompiledBucket bucket : cell.buckets) {
+               GpuTextures.resolve(bucket.access);
+            }
             for (int t = 0; t < MAX_INDEX_BY_TOPOLOGY.length; t++) {
                if (cell.maxIndexByTopology[t] > MAX_INDEX_BY_TOPOLOGY[t]) {
                   MAX_INDEX_BY_TOPOLOGY[t] = cell.maxIndexByTopology[t];
@@ -288,7 +291,9 @@ public final class GpuRegionBatchManager {
             RenderTypePrepareAccess access = bucket.access;
             CompiledRenderPipeline compiledPipeline = item.pipeline;
             passState.bindPipeline(pass, compiledPipeline);
-            passState.bindTextures(pass, bucket.renderType, access);
+            if (!passState.bindTextures(pass, bucket.renderType, access)) {
+               continue;
+            }
 
             float tx = (float)(cell.originX - camX);
             float ty = (float)(cell.originY - camY);
@@ -387,7 +392,9 @@ public final class GpuRegionBatchManager {
                dynamicSlice = access.aeterna$writeDynamicTransforms(SCRATCH_MV);
             }
             passState.bindDynamicTransforms(pass, dynamicSlice);
-            passState.bindTextures(pass, bucket.renderType, access);
+            if (!passState.bindTextures(pass, bucket.renderType, access)) {
+               continue;
+            }
 
             AutoStorageIndexBuffer seqIdx = RenderSystem.getSequentialBuffer(bucket.topology);
             if (!cellPartialCull) {
