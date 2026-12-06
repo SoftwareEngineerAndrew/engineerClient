@@ -37,7 +37,7 @@ object StormRelease {
         val now = F7Boss.ticks
         val crush = start?.plus(CRUSH)
         if (!on || player == null || crush == null || now > crush || crush - now > SHOWN || !LastBreathSpeed.holding()) {
-            aiming = false; releaseIn = null; aimPitch = null
+            aiming = false; releaseIn = null; aimPitch = null; onPad = false
             return
         }
         aiming = true
@@ -61,10 +61,14 @@ object StormRelease {
         if (ding && before != null && left != null && before > 0 && left <= 0) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 2f)
     }
 
-    // live once he's over Purple's square, else where crushes put him
+    // Live once he's been over Purple's square, else where crushes put him. Latched: checking each tick flipped the
+    // marker between him and the crush spot whenever he drifted over the square's edge.
+    private var onPad = false
+
     private fun stormAt(): Triple<Double, Double, Double> {
         val storm = mc.level?.entitiesForRendering()?.firstOrNull { it is WitherBoss && it.isAlive && Witherborn.isBoss(it) && it.y > 150 }
-        if (storm != null && StormCrush.distance(purple, storm.x, storm.z) == 0.0 && storm.y in 175.0..186.0) return Triple(storm.x, storm.y, storm.z)
+        if (storm != null && !onPad && StormCrush.distance(purple, storm.x, storm.z) == 0.0 && storm.y in 175.0..186.0) onPad = true
+        if (storm != null && onPad) return Triple(storm.x, storm.y, storm.z)
         return Triple(98.9, 179.35, 62.45)
     }
 
