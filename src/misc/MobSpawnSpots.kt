@@ -12,6 +12,9 @@ import com.engineerclient.dungeonpack.pack.Tile
 import com.engineerclient.dungeonpack.pack.readGzipJson
 import com.engineerclient.dungeonpack.pack.mobs.MobArchetype
 import com.engineerclient.dungeonpack.pack.mobs.MobPack
+import com.engineerclient.dungeonpack.pack.mobs.RoomMobs
+import com.engineerclient.dungeonpack.pack.rooms.Placement
+import com.engineerclient.dungeonpack.pack.rooms.WorldPos
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.engineerclient.pov.KnownWorld
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
@@ -40,17 +43,38 @@ internal object MobSpawnSpots {
         return null
     }
 
+    // packs loaded (starts loading if not)
+    fun ready(): Boolean {
+        if (ownMobs != null && (KnownWorld.roomPack ?: ownRooms) != null) return true
+        load()
+        return false
+    }
+
+    // pack miniboss spawn cell (feet) in world coords; null if room has none or packs not ready
+    fun minibossAt(room: DungeonRoom): WorldPos? {
+        val rooms = KnownWorld.roomPack ?: ownRooms ?: return null
+        val mobs = ownMobs ?: return null
+        val name = room.data?.name ?: return null
+        val table = mobs.room(name)
+        val boss = mobs.minibosses.firstOrNull { it.room == (table?.name ?: name) } ?: return null
+        val cell = boss.cell ?: return null
+        return runCatching { placement(room, rooms, table, name)?.toWorld(cell.x, cell.y, cell.z) }.getOrNull()
+    }
+
+    private fun placement(room: DungeonRoom, rooms: RoomPack, table: RoomMobs?, name: String): Placement? {
+        val rot = Rot.fromWord(room.rotation?.name) ?: return null
+        if (room.shape == RoomShape.OneByOne && room.clayPos == null) return null
+        val tiles = room.tiles.map { Tile(it.x, it.z) }
+        if (tiles.isEmpty() || tiles.any { it.x !in 0..5 || it.z !in 0..5 }) return null
+        val design = table?.designs?.firstNotNullOfOrNull { rooms.design(it) } ?: rooms.designsByName(name).firstOrNull() ?: return null
+        return design.place(rot, tiles)
+    }
+
     private fun add(room: DungeonRoom, rooms: RoomPack, mobs: MobPack) {
         val name = room.data?.name ?: return
-        val rot = Rot.fromWord(room.rotation?.name) ?: return
-        if (room.shape == RoomShape.OneByOne && room.clayPos == null) return
-        val tiles = room.tiles.map { Tile(it.x, it.z) }
-        if (tiles.isEmpty() || tiles.any { it.x !in 0..5 || it.z !in 0..5 }) return
-        val key = "$name|$rot|$tiles"
-        if (!placed.add(key)) return
         val table = mobs.room(name) ?: return
-        val design = table.designs.firstNotNullOfOrNull { rooms.design(it) } ?: rooms.designsByName(name).firstOrNull() ?: return
-        val p = design.place(rot, tiles)
+        val p = placement(room, rooms, table, name) ?: return
+        if (!placed.add("$name|${p.rot}|${p.tiles()}")) return
         // block an unstarred mob was ever seen on = not a sure sign
         val unsure = HashSet<Long>()
         for (c in table.cells) if (!c.star) unsure += BlockPos.asLong(c.x, c.y, c.z)

@@ -1,6 +1,7 @@
 package com.engineerclient.waypoints
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.misc.MobSpawnSpots
 import com.engineerclient.splits.DoorBlocks
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
@@ -110,7 +111,8 @@ object BrWaypoints2 : Module(
 
     private var wand by StringSetting("Wand", "", 256, desc = "The wand's identity.", placeholder = "").hide()
 
-    class Box(val c: IntArray, val room: String?) {
+    // mini: pack miniboss spawn box (MobSpawnSpots), never saved/numbered; every killer's
+    class Box(val c: IntArray, val room: String?, val mini: Boolean = false) {
         // written to file; box placed before ADM resolves its room waits
         var saved = false
 
@@ -127,7 +129,7 @@ object BrWaypoints2 : Module(
     private val saved: MutableMap<String, MutableList<IntArray>> by savedFile
     private val loadedRooms = HashMap<String, String>()
 
-    private class Mob(val spawn: AABB, val x: Double, val y: Double, val z: Double, val room: String?, var entity: Entity?, var tag: Entity?) {
+    private class Mob(val spawn: AABB, val x: Double, val y: Double, val z: Double, val room: String?, var entity: Entity?, var tag: Entity?, val boss: Boolean) {
         var dead = false
         // tag removal tick; same tick as mob removal = died
         var tagGoneAt: Int? = null
@@ -145,6 +147,7 @@ object BrWaypoints2 : Module(
     // ADM's Highlight: which name tags are starred mobs, and how a tag finds its mob.
     private val MOB_NAMES = listOf("Lurker", "Dreadlord", "Souleater", "Zombie", "Skeleton", "Skeletor", "Sniper", "Super Archer", "Spider", "Fels", "Withermancer", "Lost Adventurer", "Angry Archaeologist", "Frozen Adventurer")
     private val starredTag = NameMemo({ n -> val s = n.string; MOB_NAMES.any { it in s } && STARRED.matches(s) }, 4096)
+    private val BOSS_NAMES = listOf("Lost Adventurer", "Angry Archaeologist", "Frozen Adventurer")
     private val STARRED = Regex("^.*✯ .*\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?.?❤$")
 
     private val PURPLE = Color(170, 0, 170, 1f)
@@ -254,7 +257,9 @@ object BrWaypoints2 : Module(
         }
         shapes = out
         val here = DungeonUtils.currentRoom?.name
-        target = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box?.bb?.center
+        val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
+        // miniboss patrols off its spawn: trace the mob while loaded
+        target = next?.let { b -> if (b.mini) mobs.firstOrNull { !it.dead && cachedClaim(it) === b }?.entity?.boundingBox?.center ?: b.bb.center else b.bb.center }
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
             val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
             mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }
@@ -292,7 +297,8 @@ object BrWaypoints2 : Module(
                 byTag[tag.id] = known
                 continue
             }
-            val m = Mob(mob.boundingBox, mob.x, mob.y, mob.z, roomAt(mob.x, mob.z)?.name, mob, tag)
+            val name = tag.name.string
+            val m = Mob(mob.boundingBox, mob.x, mob.y, mob.z, roomAt(mob.x, mob.z)?.name, mob, tag, BOSS_NAMES.any { it in name })
             mobs += m
             byId[mob.id] = m
             byTag[tag.id] = m
@@ -509,7 +515,7 @@ object BrWaypoints2 : Module(
         val at = "§f$name §7by door §f${door.first}, ${door.second}" + (rel?.let { " §8(room ${it.x}, ${it.z})" } ?: " §8(room not placed yet)") + " §8· $how"
         val late = late(name)
         val role = "§7you: §f" + BrRoles.describe(late) + if (late) " §8(past fairy)" else ""
-        val inRoom = boxes.filter { it.room == name }
+        val inRoom = boxes.filter { it.room == name && !it.mini }
         val wither = room?.let { witherOf(name, it) }
         val plan = if (!BrRoles.active || rel == null) null else BrRoles.planFor(name, rel.x to rel.z, wither, late)
         val shows = when {
@@ -527,7 +533,8 @@ object BrWaypoints2 : Module(
                     (if (loose.isEmpty()) "" else " §7unassigned §d" + loose.joinToString())
             }
         }
-        EngineerClient.msg("§dBR debug §7$at\n  $role\n  $shows")
+        val boss = if (boxes.any { it.room == name && it.mini }) " §7+ §fminiboss" else ""
+        EngineerClient.msg("§dBR debug §7$at\n  $role\n  $shows$boss")
     }
 
     private val entryDoors = HashMap<String, Pair<Int, Int>>()
@@ -565,14 +572,20 @@ object BrWaypoints2 : Module(
         for ((room, list) in all.groupBy { it.room }) {
             val late = late(room)
             // dropped off rush to clear: roles off for you there
-            val plan = if (!BrRoles.active || BrRoles.youDropped(late)) null else planOf(room)
+            val roles = BrRoles.active && !BrRoles.youDropped(late)
+            val plan = if (roles) planOf(room) else null
+            // every killer kills the miniboss, plan or not; door runner only when it kills
+            val bosses = list.filter { it.mini }.takeIf { roles && BrRoles.playing(late) != null }.orEmpty()
             if (plan == null) {
-                list.mapTo(out) { Drawn(it, PURPLE, "§d" + numbered(it), false, it !in liveSet) }
+                for (b in list) if (b !in bosses) out += Drawn(b, PURPLE, "§d" + label(b), false, b !in liveSet)
+                val next = bosses.firstOrNull { it in liveSet }
+                bosses.mapIndexedTo(out) { i, b -> Drawn(b, GREEN, "§a${i + 1}", b === next, b !in liveSet) }
                 continue
             }
             if (BrRoles.playing(late) == null) continue
-            val looks = list.map { it to BrRoles.look(plan, numbered(it), late) }
-            val mine = looks.mapNotNull { (b, l) -> (l as? BrRoles.Look.Mine)?.let { b to it.order } }.sortedBy { it.second }
+            val looks = list.filter { !it.mini }.map { it to BrRoles.look(plan, numbered(it), late) }
+            val planned = looks.mapNotNull { (b, l) -> (l as? BrRoles.Look.Mine)?.let { b to it.order } }.sortedBy { it.second }
+            val mine = planned + bosses.mapIndexed { i, b -> b to planned.size + i + 1 }
             val next = mine.firstOrNull { it.first in liveSet }?.first
             for ((b, order) in mine) out += Drawn(b, GREEN, "§a$order", b === next, b !in liveSet)
             for ((b, l) in looks) if (l is BrRoles.Look.Stack) out += Drawn(b, GOLD, "§6stack", false, b !in liveSet)
@@ -581,13 +594,15 @@ object BrWaypoints2 : Module(
         return out
     }
 
+    private fun label(b: Box) = if (b.mini) "Miniboss" else numbered(b).toString()
+
     // plan for (door rush entered by, killer count). None if rush didn't enter; entered but no plan -> chat once, all boxes show.
     private fun planOf(name: String?): BrRoles.Plan? {
         name ?: return null
         val late = late(name)
         // miniboss room (1 mob, flagged on site): everyone kills it, any door
         if (BrRoles.isMini(name)) {
-            val all = boxes.filter { it.room == name }.map { numbered(it) }
+            val all = boxes.filter { it.room == name && !it.mini }.map { numbered(it) }
             val n = maxOf(1, BrRoles.planCount(late))
             return BrRoles.Plan(List(n) { all }, List(n) { emptyList() })
         }
@@ -612,14 +627,16 @@ object BrWaypoints2 : Module(
     }
 
     private fun claimOf(mob: Mob): Box? {
+        if (mob.boss) boxes.firstOrNull { it.mini && it.room == mob.room }?.let { return it }
         var best: Box? = null
         var most = 0.0
         for (box in boxes) {
+            if (box.mini) continue
             val o = overlap(mob.spawn, box.bb)
             if (o > most) { most = o; best = box }
         }
         if (best != null || mob.room == null) return best
-        return boxes.filter { it.room == mob.room && gap(mob.spawn, it.bb) <= CLAIM_REACH * CLAIM_REACH }
+        return boxes.filter { !it.mini && it.room == mob.room && gap(mob.spawn, it.bb) <= CLAIM_REACH * CLAIM_REACH }
             .minByOrNull { gap(mob.spawn, it.bb) }
     }
 
@@ -706,7 +723,11 @@ object BrWaypoints2 : Module(
         return h
     }
 
+    private var packsReady = false
+
     private fun loadRooms() {
+        // packs load async: re-place every room once they arrive
+        if (!packsReady && MobSpawnSpots.ready()) { packsReady = true; loadedRooms.clear(); roomsSig = 0L }
         val key = roomsKey()
         if (key == roomsSig) return
         roomsSig = key
@@ -718,6 +739,7 @@ object BrWaypoints2 : Module(
         roomNames.clear()
         roomNames.addAll(saved.keys)
         for (b in boxes) if (!b.saved) b.room?.let { roomNames += it }
+        if (packsReady) roomNames.addAll(placedNow.keys)
         for (name in roomNames) {
             val room = placedNow[name] ?: continue
             val t = transform(room)
@@ -732,6 +754,9 @@ object BrWaypoints2 : Module(
                     maxOf(a.x, b.x) + 1, maxOf(a.y, b.y) + 1, maxOf(a.z, b.z) + 1,
                 ), name).also { it.saved = true }
             }
+            if (packsReady) MobSpawnSpots.minibossAt(room)?.let { p ->
+                boxes += Box(intArrayOf(p.x - 1, p.y, p.z - 1, p.x + 2, p.y + 2, p.z + 2), name, mini = true).also { it.saved = true }
+            }
             loadedRooms[name] = t
             if (boxes.any { it.room == name && !it.saved }) save(name)
         }
@@ -742,7 +767,7 @@ object BrWaypoints2 : Module(
         val room = placed(name) ?: return false
         // not yet re-placed under current placement: loadRooms saves it later
         if (loadedRooms[name] != transform(room)) return false
-        val mine = boxes.filter { it.room == name }
+        val mine = boxes.filter { it.room == name && !it.mini }
         val list = mine.mapIndexed { i, box ->
             val a = room.getRelativeCoords(BlockPos(box.c[0], box.c[1], box.c[2]))
             val b = room.getRelativeCoords(BlockPos(box.c[3] - 1, box.c[4] - 1, box.c[5] - 1))
@@ -758,7 +783,7 @@ object BrWaypoints2 : Module(
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
     // 1-based creation order within room, no gaps (delete shifts later ones)
-    private fun number(box: Box) = boxes.filter { it.room == box.room }.indexOf(box) + 1
+    private fun number(box: Box) = boxes.filter { it.room == box.room && !it.mini }.indexOf(box) + 1
 
     private val numbers = IdentityHashMap<Box, Int>()
     private val roomCounts = HashMap<String?, Int>()
@@ -770,6 +795,7 @@ object BrWaypoints2 : Module(
         numbersVer = boxesVer
         numbers.clear(); roomCounts.clear()
         for (b in boxes) {
+            if (b.mini) continue
             val n = (roomCounts[b.room] ?: 0) + 1
             roomCounts[b.room] = n
             numbers[b] = n
