@@ -23,6 +23,8 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.LivingEntity
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.ambient.Bat
@@ -52,7 +54,7 @@ object HighlightLook {
     private val mobHighlight = BooleanSetting("Mob Highlight", true, desc = "Boxes dungeon mobs by kind.")
     private val style = SelectorSetting("Highlight Style", Style.OUTLINE, desc = "Outline, filled or both.").withDependency { mobHighlight.value }
     private val outlineWidth = NumberSetting("Outline Width", 4, 1..10, 1, desc = "Thickness of the outline.").withDependency { mobHighlight.value && style.value != Style.FILLED }
-    private val hideInvisible = BooleanSetting("Don't Highlight Invisible", true, desc = "No box on an invisible Shadow Assassin, and only the head of an invisible Fel.").withDependency { mobHighlight.value }
+    private val hideInvisible = BooleanSetting("Don't Highlight Invisible", true, desc = "An invisible Shadow Assassin gets boxes on its boots and sword only, an invisible Fel on its head only.").withDependency { mobHighlight.value }
     private val notWhileBlind = BooleanSetting("Not While Blind", true, desc = "No boxes while you have Blindness.").withDependency { mobHighlight.value }
     private val witherWidth = NumberSetting("Wither Extra Width", 0.0, 0.0..3.0, 0.1, desc = "Widens the boss withers' boxes.").withDependency { mobHighlight.value }
     private val starWidth = NumberSetting("Starred Extra Width", 0.0, 0.0..3.0, 0.1, desc = "Widens starred mobs' boxes.").withDependency { mobHighlight.value }
@@ -123,6 +125,30 @@ object HighlightLook {
         if (kind in STARRED) box = box.inflate(starWidth.value, 0.0, starWidth.value)
         return box
     }
+
+    // Invisible Shadow Assassin: the client still draws its boots and held sword -> box just those.
+    private fun boots(e: Player): AABB? {
+        if (e.getItemBySlot(EquipmentSlot.FEET).isEmpty) return null
+        val b = e.renderBoundingBox
+        return AABB(b.minX, b.minY, b.minZ, b.maxX, b.minY + BOOTS_H, b.maxZ)
+    }
+
+    // Right hand: HAND_SIDE right of the body centre, HAND_FWD ahead, along the body's yaw.
+    private fun sword(e: Player): AABB? {
+        if (e.mainHandItem.isEmpty) return null
+        val b = e.renderBoundingBox
+        val yaw = Math.toRadians(e.yBodyRot.toDouble())
+        val x = (b.minX + b.maxX) / 2 - cos(yaw) * HAND_SIDE - sin(yaw) * HAND_FWD
+        val z = (b.minZ + b.maxZ) / 2 - sin(yaw) * HAND_SIDE + cos(yaw) * HAND_FWD
+        return AABB(x - SWORD_HALF, b.minY + SWORD_LOW, z - SWORD_HALF, x + SWORD_HALF, b.minY + SWORD_HIGH, z + SWORD_HALF)
+    }
+
+    private const val BOOTS_H = 0.4
+    private const val HAND_SIDE = 0.35
+    private const val HAND_FWD = 0.3
+    private const val SWORD_HALF = 0.25
+    private const val SWORD_LOW = 0.5
+    private const val SWORD_HIGH = 1.45
 
     // Decoys = fake players named "Decoy #id".
     private fun isDecoy(p: Player) = p.name.string.startsWith("Decoy #")
@@ -261,9 +287,13 @@ object HighlightLook {
             batch.clear()
             for ((e, kind) in found.values) {
                 if (!e.isAlive) continue
-                if (hideInvisible.value && e is Player && e.isInvisible) continue
                 val c = colours[kind.ordinal]
                 if (!c.on.value) continue
+                if (hideInvisible.value && e is Player && e.isInvisible) {
+                    boots(e)?.let { b -> if (filled) batch.filled(b, c.fill.value, depth = true); if (outlined) batch.outline(b, c.outline.value, width, depth = true) }
+                    sword(e)?.let { b -> if (filled) batch.filled(b, c.fill.value, depth = true); if (outlined) batch.outline(b, c.outline.value, width, depth = true) }
+                    continue
+                }
                 val b = box(e, kind)
                 if (filled) batch.filled(b, c.fill.value, depth = true)
                 if (outlined) batch.outline(b, c.outline.value, width, depth = true)
