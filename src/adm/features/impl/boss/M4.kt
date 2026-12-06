@@ -9,17 +9,17 @@ import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.clickgui.settings.impl.StringSetting
 import com.adm.events.BlockUpdateEvent
 import com.adm.events.EntityEvent
-import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.Colors
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawLine
+import com.adm.utils.render.drawSegments
 import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
 import com.adm.utils.render.textDim
@@ -29,15 +29,17 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.dungeon.showTitle
 import com.engineerclient.hud.EngineerHudCache
 import it.unimi.dsi.fastutil.ints.IntArrayList
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.ambient.Bat
 import net.minecraft.world.entity.animal.chicken.Chicken
 import net.minecraft.world.entity.animal.cow.Cow
@@ -53,9 +55,12 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import java.lang.ref.WeakReference
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 object M4 : Module(
@@ -85,8 +90,6 @@ object M4 : Module(
     private val thornColor by ColorSetting("Thorn Color", Colors.MINECRAFT_RED, true, desc = "Color of Thorn's box.").withDependency { highlightDropDown && thorn }
     private val bear by BooleanSetting("Highlight Spirit Bear", false, desc = "Draws a box around the Spirit Bear, where the server has it.").withDependency { highlightDropDown }
     private val bearColor by ColorSetting("Spirit Bear Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color of the Spirit Bear's box.").withDependency { highlightDropDown && bear }
-    private val bow by BooleanSetting("Highlight Spirit Bow", false, desc = "Draws a box around the Spirit Bow.").withDependency { highlightDropDown }
-    private val bowColor by ColorSetting("Spirit Bow Color", Colors.MINECRAFT_AQUA, true, desc = "Color of the Spirit Bow's box.").withDependency { highlightDropDown && bow }
     private val animals by BooleanSetting("Highlight Animals", false, desc = "Draws a box around every animal, one color per kind.").withDependency { highlightDropDown }
 
     private val stunDropDown by DropdownSetting("Stun", desc = "Shows the stun settings.", label = "Stun")
@@ -136,7 +139,6 @@ object M4 : Module(
     }.withStateHash { if (inBoss()) overkillHash else 0L }.withDependency { mobDropDown }
 
     private fun inBoss() = DungeonUtils.floor?.floorNumber == 4 && DungeonUtils.inBoss
-    private fun inF4() = DungeonUtils.inDungeons && DungeonUtils.floor?.floorNumber == 4
     private fun isClass(clazz: DungeonClass) = DungeonUtils.currentDungeonPlayer.clazz == clazz
     private fun seconds(ticks: Int) = "${ticks / 20}.${((ticks % 20) * 5).toString().padStart(2, '0')}s"
 
@@ -229,29 +231,43 @@ object M4 : Module(
     private var secondStunStarted = false
     @Volatile private var thornId = Int.MIN_VALUE
 
-    // Entities, rescanned every client tick in the boss
+    // Entities: kept from entity packets (add, remove, data) while in the boss; seeded from the level as the listeners subscribe.
     private var thornEntity: Ghast? = null
     private var bearEntity: Player? = null
-    private val bowHolders = ArrayList<ArmorStand>()
+    private val stands = ArrayList<ArmorStand>()
+    private val standNames = ArrayList<Component?>()
     private val bowNames = ArrayList<ArmorStand>()
+    private val decoyCandidates = ArrayList<Entity>()
     private val animalList = ArrayList<Entity>()
+    private val animalIds = IntOpenHashSet()
     private val animalTypes = IntArrayList()
     private val counts = IntArray(ANIMALS.size)
-    private val hutchCounts = IntArray(HUTCHES.size)
     private var total = 0
     private var underThorn = 0
     private var rabbitsMid = 0
     private var mobHash = 0L
+
+    private val hutchCounts = IntArray(HUTCHES.size)
+    private val hutchShown = IntArray(HUTCHES.size)
+    private val hutchText = arrayOfNulls<String>(HUTCHES.size)
+    private val HUTCH_HIGH = Array(HUTCHES.size) { HUTCHES[it].add(0.0, 0.5, 0.0) }
 
     private val overkill = IntArray(ANIMALS.size)
     private var overkillHash = 1L
 
     private var bearSpawnX = 5.5
     private var bearSpawnZ = 5.5
+    private var bearBox = bearBox(5.5, 5.5)
+    private var nextBow: Vec3? = null
     private var decoyIndex = Int.MAX_VALUE
-    private var decoyPos: Vec3? = null
+    private var decoyBox: AABB? = null
     // Healer: index of the leaf to show next; LEAVES.size = all reached.
     private var leafStep = 0
+
+    private val LEAF_BOXES = Array(LEAVES.size) { AABB(LEAVES[it]) }
+    private val CAVE_BOXES = Array(CAVES.size) { val c = CAVES[it]; AABB(c.x, c.y, c.z, c.x + 1, c.y, c.z + 1) }
+
+    private fun bearBox(x: Double, z: Double) = AABB(x - 0.3, 69.85, z - 0.3, x + 0.3, 71.65, z + 0.3)
 
     private var labelKey = Long.MIN_VALUE
     private var labelText = ""
@@ -269,46 +285,195 @@ object M4 : Module(
         return labelText
     }
 
+    // Stun countdown text, rebuilt only when the tick count changes, not every frame.
+    private class TimerText {
+        private var key = Int.MIN_VALUE
+        private var text = ""
+        fun get(ticks: Int): String {
+            if (ticks != key) {
+                key = ticks
+                text = "§5${seconds(ticks)}"
+            }
+            return text
+        }
+    }
+    private val firstStunText = TimerText()
+    private val secondStunText = TimerText()
+
     private fun title(text: String) {
         if (text.isNotBlank()) mc.execute { showTitle(text, titleTime) }
     }
 
     private fun underThorn(e: Entity) = e.y < 75 && (e.x > 21 && e.z > 21 || e.x > 26 && e.z > 16 || e.x > 16 && e.z > 26)
 
-    private fun scan(level: ClientLevel) {
-        thornEntity = null
-        bearEntity = null
-        bowHolders.clear()
-        bowNames.clear()
-        animalList.clear()
-        animalTypes.clear()
-        counts.fill(0)
-        hutchCounts.fill(0)
-        underThorn = 0
-        rabbitsMid = 0
+    private fun inArena(e: Entity) =
+        e.x >= ARENA.minX && e.x <= ARENA.maxX && e.y >= ARENA.minY && e.y <= ARENA.maxY && e.z >= ARENA.minZ && e.z <= ARENA.maxZ
 
-        for (entity in level.getEntities(null as Entity?, ARENA)) {
-            if (!entity.isAlive) continue
-            when (entity) {
-                is Ghast -> { thornEntity = entity; continue }
-                is Player -> {
-                    val name = entity.plainTextName
-                    if (name.startsWith("Spirit Bear")) bearEntity = entity
-                    else if (name in DECOY_NAMES) decoy(entity)
-                    continue
-                }
-                is ArmorStand -> {
-                    if (entity.getItemBySlot(EquipmentSlot.MAINHAND).hoverName.string == "Bow") bowHolders.add(entity)
-                    if (entity.name.string == "Spirit Bow") bowNames.add(entity)
-                    continue
-                }
-                is Zombie, is Skeleton, is WitherSkeleton -> { decoy(entity); continue }
+    // A new entity in the boss, or one already there when seeding: sorts it into what this module keeps.
+    private fun track(entity: Entity) {
+        if (!entity.isAlive || !inArena(entity)) return
+        when (entity) {
+            is Ghast -> {
+                thornEntity = entity
+                thornId = entity.id
             }
-            val type = animalType(entity)
-            if (type < 0 || entity is Bat && entity.isInvisible) continue
+            // A player's name is fixed when it is added, so it is only read here.
+            is Player -> {
+                val name = entity.plainTextName
+                if (name.startsWith("Spirit Bear")) bearEntity = entity
+                else if (name in DECOY_NAMES && entity !in decoyCandidates) decoyCandidates.add(entity)
+            }
+            // Name and item come in later packets: checkStands picks them up.
+            is ArmorStand -> if (entity !in stands) {
+                stands.add(entity)
+                standNames.add(null)
+            }
+            is Zombie, is Skeleton, is WitherSkeleton -> if (entity !in decoyCandidates) decoyCandidates.add(entity)
+            else -> syncAnimal(entity)
+        }
+    }
+
+    // Gone: unloaded or died.
+    private fun untrack(entity: Entity) {
+        when (entity) {
+            is Ghast -> if (entity === thornEntity) {
+                thornEntity = null
+                thornId = Int.MIN_VALUE
+            }
+            is Player -> {
+                if (entity === bearEntity) bearEntity = null
+                decoyCandidates.remove(entity)
+            }
+            is ArmorStand -> {
+                val i = stands.indexOf(entity)
+                if (i >= 0) {
+                    stands.removeAt(i)
+                    standNames.removeAt(i)
+                }
+                bowNames.remove(entity)
+            }
+            is Zombie, is Skeleton, is WitherSkeleton -> decoyCandidates.remove(entity)
+            else -> removeAnimal(entity)
+        }
+    }
+
+    // Name compared by reference: a new packet means a new object, so the string check only runs then.
+    private fun checkStands() {
+        for (i in stands.indices) {
+            val stand = stands[i]
+            val name = stand.customName
+            if (name !== standNames[i]) {
+                standNames[i] = name
+                val want = name != null && name.string == "Spirit Bow"
+                if (want) { if (stand !in bowNames) bowNames.add(stand) } else bowNames.remove(stand)
+            }
+        }
+    }
+
+
+    // Counted: alive, in the arena, and not one of the invisible bats.
+    private fun countsAsAnimal(entity: Entity) =
+        entity.isAlive && !entity.isRemoved && !(entity is Bat && entity.isInvisible) && inArena(entity)
+
+    // Adds or removes one entity so the animal list matches countsAsAnimal.
+    private fun syncAnimal(entity: Entity) {
+        val type = animalType(entity)
+        if (type < 0) return
+        val tracked = entity.id in animalIds
+        if (countsAsAnimal(entity)) {
+            if (tracked) return
+            animalIds.add(entity.id)
             animalList.add(entity)
             animalTypes.add(type)
             counts[type]++
+            total++
+        } else if (tracked) removeAnimal(entity)
+    }
+
+    private fun removeAnimal(entity: Entity) {
+        if (!animalIds.remove(entity.id)) return
+        val i = animalList.indexOf(entity)
+        if (i < 0) return
+        // Swap-remove keeps both lists in step without shifting.
+        val last = animalList.size - 1
+        counts[animalTypes.getInt(i)]--
+        animalList[i] = animalList[last]
+        animalTypes.set(i, animalTypes.getInt(last))
+        animalList.removeAt(last)
+        animalTypes.removeInt(last)
+        total--
+    }
+
+    private fun clearEntities() {
+        thornEntity = null
+        thornId = Int.MIN_VALUE
+        bearEntity = null
+        stands.clear()
+        standNames.clear()
+        bowNames.clear()
+        decoyCandidates.clear()
+        animalList.clear()
+        animalTypes.clear()
+        animalIds.clear()
+        counts.fill(0)
+        total = 0
+        underThorn = 0
+        rabbitsMid = 0
+        hutchCounts.fill(0)
+        hutchShown.fill(0)
+        hutchText.fill(null)
+        nextBow = null
+        rings.clear()
+    }
+
+    // World the boss state belongs to: entering the boss in another world means a new run.
+    private var bossLevel = WeakReference<ClientLevel?>(null)
+
+    // Runs as the listeners subscribe (entering the boss). Boss state resets only for a new world: inBoss is position-based,
+    // so a ghost flying out and back in would otherwise wipe the lamp and bear counts mid-boss.
+    // Then entities that loaded before you entered (Thorn while walking in, everything on a rejoin) are seeded;
+    // this runs in the same tick the listeners subscribe, so nothing can load in between.
+    private fun enterBoss() {
+        val level = mc.level ?: return
+        if (bossLevel.get() !== level) {
+            bossLevel = WeakReference(level)
+            resetBoss()
+        }
+        for (entity in level.getEntities(null as Entity?, ARENA)) track(entity)
+    }
+
+    private fun resetBoss() {
+        overkill.fill(0)
+        overkillHash = 1L
+        lit = 0
+        spawnTicks = -1
+        starts = 0
+        spawns = 0
+        kills = 0
+        bossTicks = 0
+        bossStarted = false
+        stunTicks = FIRST_STUN_TICKS
+        firstStun = FIRST_STUN_TICKS
+        secondStun = -1
+        secondStunStarted = false
+        bearSpawnX = 5.5
+        bearSpawnZ = 5.5
+        bearBox = bearBox(5.5, 5.5)
+        decoyIndex = Int.MAX_VALUE
+        decoyBox = null
+        leafStep = 0
+    }
+
+    private fun tick() {
+        checkStands()
+
+        // Positions move every tick, so where the animals are is still worked out here.
+        hutchCounts.fill(0)
+        underThorn = 0
+        rabbitsMid = 0
+        for (i in animalList.indices) {
+            val entity = animalList[i]
+            val type = animalTypes.getInt(i)
             if (underThorn(entity)) underThorn++
             else if (type == RABBIT) rabbitsMid++
             if (type == RABBIT) for (h in HUTCHES.indices) {
@@ -316,7 +481,17 @@ object M4 : Module(
                 if (entity.x > hutch.x - 0.5 && entity.x < hutch.x + 0.5 && entity.z > hutch.z - 0.5 && entity.z < hutch.z + 0.5) hutchCounts[h]++
             }
         }
-        total = animalList.size
+        for (h in HUTCHES.indices) {
+            val count = hutchCounts[h]
+            if (count == hutchShown[h]) continue
+            hutchShown[h] = count
+            hutchText[h] = when {
+                count == 0 -> null
+                count < 5 -> "§a$count"
+                count < 10 -> "§e$count"
+                else -> "§4$count"
+            }
+        }
 
         var h = EngineerHudCache.mix(1L, total)
         for (c in counts) h = EngineerHudCache.mix(h, c)
@@ -324,13 +499,17 @@ object M4 : Module(
         mobHash = EngineerHudCache.mix(h, thornColor.rgba)
 
         val thorn = thornEntity
-        thornId = thorn?.id ?: Int.MIN_VALUE
         if (thorn != null) {
             // Bear spawns on a 0.7 circle around the middle, nearest where Thorn was as it started.
             if (!spawning()) {
                 val angle = atan2(thorn.z - 5.5, thorn.x - 5.5)
-                bearSpawnX = 5.5 + 0.7 * cos(angle)
-                bearSpawnZ = 5.5 + 0.7 * sin(angle)
+                val x = 5.5 + 0.7 * cos(angle)
+                val z = 5.5 + 0.7 * sin(angle)
+                if (x != bearSpawnX || z != bearSpawnZ) {
+                    bearSpawnX = x
+                    bearSpawnZ = z
+                    bearBox = bearBox(x, z)
+                }
             }
             // Thorn starts at angle 0 and swings negative before the first stun; the second is timed off him passing 0.
             if (!secondStunStarted && atan2(thorn.x - 5.5, thorn.z - 5.5) > 0) {
@@ -338,211 +517,259 @@ object M4 : Module(
                 secondStunStarted = true
             }
         }
+
+        // The next bow drops at the spot nearest the bear.
+        nextBow = if (bowNames.isEmpty() || spawning() || spawned()) {
+            val bear = bearEntity
+            if (bear != null && spawned()) {
+                var best = BOW_DROPS[0]
+                var bestDist = Double.MAX_VALUE
+                for (spot in BOW_DROPS) {
+                    val d = (spot.x - bear.x) * (spot.x - bear.x) + (spot.z - bear.z) * (spot.z - bear.z)
+                    if (d < bestDist) { bestDist = d; best = spot }
+                }
+                best
+            } else BOW_DROPS[0]
+        } else null
+
+        // The decoy spot only matters until the cave for bear 5; stops early once the best spot is found.
+        if (starts <= 5 && decoyIndex > 0) for (i in decoyCandidates.indices) {
+            val entity = decoyCandidates[i]
+            if (entity.isAlive) decoy(entity)
+        }
     }
 
     // Etherwarp puts you on top of the block: standing on a leaf marks it, and any before it, reached.
     private fun checkLeaves() {
+        if (leafStep >= LEAVES.size) return
         val player = mc.player ?: return
         if (!player.onGround()) return
-        val below = player.blockPosition().below()
-        for (i in leafStep until LEAVES.size) if (below == LEAVES[i]) leafStep = i + 1
+        val x = Mth.floor(player.x)
+        val y = Mth.floor(player.y) - 1
+        val z = Mth.floor(player.z)
+        for (i in leafStep until LEAVES.size) {
+            val leaf = LEAVES[i]
+            if (leaf.x == x && leaf.y == y && leaf.z == z) leafStep = i + 1
+        }
     }
 
     private fun decoy(entity: Entity) {
         for (i in 0 until minOf(decoyIndex, DECOYS.size / 2)) {
             if (DECOYS[i * 2] + 0.5 == entity.x && DECOYS[i * 2 + 1] + 0.5 == entity.z) {
                 decoyIndex = i
-                decoyPos = entity.position()
+                decoyBox = AABB(entity.x - 0.5, entity.y, entity.z - 0.5, entity.x + 0.5, entity.y, entity.z + 0.5)
                 return
             }
         }
     }
 
     private fun RenderExtractEvent.box(entity: Entity?, color: Color) {
-        if (entity == null || entity.isRemoved) return
+        if (entity == null || entity.isRemoved || !entity.isAlive) return
         drawStyledBox(entity.renderBoundingBox, color, highlightStyle, true)
     }
 
-    private fun lookingAt(box: AABB, range: Double): Boolean {
-        val player = mc.player ?: return false
-        val eye = player.eyePosition
-        return box.clip(eye, eye.add(player.getViewVector(1f).scale(range))).isPresent
+    // How far along your look the box is, or -1 if you aren't looking at it (0 from inside it). Ray-box test without allocating.
+    private fun lookDistance(box: AABB): Double {
+        val player = mc.player ?: return -1.0
+        val yaw = Math.toRadians(player.yRot.toDouble())
+        val pitch = Math.toRadians(player.xRot.toDouble())
+        val dx = -sin(yaw) * cos(pitch)
+        val dy = -sin(pitch)
+        val dz = cos(yaw) * cos(pitch)
+        var near = Double.NEGATIVE_INFINITY
+        var far = Double.POSITIVE_INFINITY
+        // Per axis: where the ray enters and leaves the box's slab; parallel to it -> must already be inside.
+        for (axis in 0..2) {
+            val origin: Double; val d: Double; val lo: Double; val hi: Double
+            when (axis) {
+                0 -> { origin = player.x; d = dx; lo = box.minX; hi = box.maxX }
+                1 -> { origin = player.eyeY; d = dy; lo = box.minY; hi = box.maxY }
+                else -> { origin = player.z; d = dz; lo = box.minZ; hi = box.maxZ }
+            }
+            if (d == 0.0) {
+                if (origin < lo || origin > hi) return -1.0
+                continue
+            }
+            val t1 = (lo - origin) / d
+            val t2 = (hi - origin) / d
+            near = max(near, min(t1, t2))
+            far = min(far, max(t1, t2))
+        }
+        if (near > far || far < 0) return -1.0
+        return max(near, 0.0)
     }
 
-    private fun RenderExtractEvent.ring(x: Double, y: Double, z: Double) {
-        val points = ArrayList<Vec3>(65)
-        for (i in 0..64) {
-            val angle = Math.PI * i / 32
-            points.add(Vec3(x + 1.5 * cos(angle), y, z + 1.5 * sin(angle)))
+    // Ring segments for each spot drawn so far this boss: spots don't move, so each is built once.
+    private const val RING_SEGMENTS = 64
+    private val RING_COS = DoubleArray(RING_SEGMENTS + 1) { 1.5 * cos(Math.PI * it / 32) }
+    private val RING_SIN = DoubleArray(RING_SEGMENTS + 1) { 1.5 * sin(Math.PI * it / 32) }
+
+    private class Ring(val x: Double, val y: Double, val z: Double) {
+        val coords = DoubleArray(RING_SEGMENTS * 6).also { c ->
+            var n = 0
+            for (i in 0 until RING_SEGMENTS) {
+                c[n++] = x + RING_COS[i]; c[n++] = y; c[n++] = z + RING_SIN[i]
+                c[n++] = x + RING_COS[i + 1]; c[n++] = y; c[n++] = z + RING_SIN[i + 1]
+            }
         }
-        drawLine(points, Colors.MINECRAFT_GREEN, true)
+    }
+    private val rings = ArrayList<Ring>()
+
+    private fun RenderExtractEvent.ring(x: Double, y: Double, z: Double) {
+        var ring: Ring? = null
+        for (i in rings.indices) {
+            val r = rings[i]
+            if (r.x == x && r.y == y && r.z == z) { ring = r; break }
+        }
+        if (ring == null) {
+            // A moving stand would add a ring per spot it passes; capped so that can't grow without end.
+            if (rings.size >= 64) rings.clear()
+            ring = Ring(x, y, z)
+            rings.add(ring)
+        }
+        drawSegments(ring.coords, ring.coords.size, Colors.MINECRAFT_GREEN.rgba, true)
     }
 
     private fun RenderExtractEvent.waypoints() {
         if (bearSpot && (!bearSpotMage || isClass(DungeonClass.MAGE))) {
-            val box = AABB(bearSpawnX - 0.3, 69.85, bearSpawnZ - 0.3, bearSpawnX + 0.3, 71.65, bearSpawnZ + 0.3)
-            val color = when {
-                !spawning() && !spawned() -> Colors.MINECRAFT_BLUE
-                lookingAt(box, 3.0) -> Colors.MINECRAFT_GOLD
-                lookingAt(box, 100.0) -> Colors.MINECRAFT_GREEN
-                else -> Colors.MINECRAFT_RED
+            val box = bearBox
+            val color = if (!spawning() && !spawned()) Colors.MINECRAFT_BLUE else {
+                val distance = lookDistance(box)
+                when {
+                    distance < 0 || distance > 100 -> Colors.MINECRAFT_RED
+                    distance <= 3 -> Colors.MINECRAFT_GOLD
+                    else -> Colors.MINECRAFT_GREEN
+                }
             }
             drawStyledBox(box, color, waypointStyle, true)
         }
 
         if (bowSpot && (!bowSpotTank || isClass(DungeonClass.TANK))) {
-            for (stand in bowNames) ring(stand.x - 0.5, ceil(stand.y), stand.z - 0.5)
-            // The next bow drops at the spot nearest the bear.
-            if (bowNames.isEmpty() || spawning() || spawned()) {
-                val bear = bearEntity
-                var next = BOW_DROPS[0]
-                if (bear != null && spawned()) next = BOW_DROPS.minBy { (it.x - bear.x) * (it.x - bear.x) + (it.z - bear.z) * (it.z - bear.z) }
-                ring(next.x, next.y, next.z)
+            for (i in bowNames.indices) {
+                val stand = bowNames[i]
+                ring(stand.x - 0.5, ceil(stand.y), stand.z - 0.5)
             }
+            val next = nextBow
+            if (next != null) ring(next.x, next.y, next.z)
         }
 
         if (leaf) {
             if (isClass(DungeonClass.HEALER)) {
                 // One at a time: the next leaf shows once you reach the one before.
-                if (leafStep < LEAVES.size) drawStyledBox(AABB(LEAVES[leafStep]), Colors.MINECRAFT_LIGHT_PURPLE, waypointStyle, false)
-            } else drawStyledBox(AABB(LEAVES[1]), Colors.MINECRAFT_GREEN, waypointStyle, false)
+                if (leafStep < LEAVES.size) drawStyledBox(LEAF_BOXES[leafStep], Colors.MINECRAFT_LIGHT_PURPLE, waypointStyle, false)
+            } else drawStyledBox(LEAF_BOXES[1], Colors.MINECRAFT_GREEN, waypointStyle, false)
         }
 
-        val decoy = decoyPos ?: return
-        if (decoySpot && spawns == 0)
-            drawStyledBox(AABB(decoy.x - 0.5, decoy.y, decoy.z - 0.5, decoy.x + 0.5, decoy.y, decoy.z + 0.5), Colors.MINECRAFT_RED, waypointStyle, true)
-        val cave = CAVES.getOrNull(decoyIndex)
-        if (caveSpot && cave != null && starts in 4..5)
-            drawStyledBox(AABB(cave.x, cave.y, cave.z, cave.x + 1, cave.y, cave.z + 1), Colors.MINECRAFT_RED, waypointStyle, true)
+        val decoy = decoyBox ?: return
+        if (decoySpot && spawns == 0) drawStyledBox(decoy, Colors.MINECRAFT_RED, waypointStyle, true)
+        val cave = CAVE_BOXES.getOrNull(decoyIndex)
+        if (caveSpot && cave != null && starts in 4..5) drawStyledBox(cave, Colors.MINECRAFT_RED, waypointStyle, true)
+    }
+
+    // Every boss listener lives here, subscribed only while M4 is on and you're in the F4/M4 boss: nothing runs anywhere else.
+    private object BossEvents {
+        init {
+            on<EntityEvent.Add> { track(entity) }
+            on<EntityEvent.Remove> { untrack(entity) }
+            // Health hitting 0 and bats turning invisible both come as data.
+            on<EntityEvent.SetData> { syncAnimal(entity) }
+
+            // 3 = death; animals that die while the bear spawns or lives are overkill
+            on<EntityEvent.Event> {
+                if (id.toInt() != 3) return@on
+                untrack(entity)
+                val type = animalType(entity)
+                if (type < 0 || !spawning() && !spawned()) return@on
+                overkill[type]++
+                overkillHash = EngineerHudCache.mix(overkillHash, type + 1)
+            }
+
+            on<BlockUpdateEvent> {
+                if (pos.y != LAMP_Y) return@on
+                val floor = DungeonUtils.floor ?: return@on
+                val key = pos.asLong()
+                val lamps = if (floor.isMM) masterLamps else normalLamps
+                if (key !in lamps) return@on
+                val now = updated.block
+                val before = old.block
+                if (now === Blocks.SEA_LANTERN && before === Blocks.COAL_BLOCK) {
+                    if (lit < lamps.size) lit++
+                    if (key == BEAR_LAMP) {
+                        spawnTicks = SPAWN_TICKS
+                        if (!spawning()) {
+                            starts++
+                            title(stopTitle)
+                        }
+                    }
+                } else if (now === Blocks.COAL_BLOCK && before === Blocks.SEA_LANTERN) {
+                    if (lit > 0) lit--
+                    if (key == BEAR_LAMP) spawnTicks = -1
+                }
+            }
+
+            on<MessageEvent.Chat> {
+                when {
+                    message == THORN_START -> bossStarted = true
+                    message == BEAR_SPAWNED -> if (spawning()) spawns++
+                    message == BOW_DROPPED -> if (spawned()) {
+                        kills++
+                        title(killTitle)
+                    }
+                    bowMissed.matches(message) -> title(missTitle)
+                }
+            }
+
+            on<TickEvent.Server> {
+                if (spawnTicks > 0) spawnTicks--
+                if (bossStarted) bossTicks++
+                if (stunTicks >= 0) stunTicks--
+                if (firstStun >= 0) firstStun--
+                if (secondStun >= 0) secondStun--
+            }
+
+            on<TickEvent.End> {
+                tick()
+                if (leaf && isClass(DungeonClass.HEALER)) checkLeaves()
+            }
+
+            onReceive<ClientboundHurtAnimationPacket> {
+                if (id == thornId) stunTicks = STUN_TICKS
+            }
+
+            onReceive<ClientboundSetTitleTextPacket> { if (hideTitles) it.cancel() }
+            onReceive<ClientboundSetSubtitleTextPacket> { if (hideTitles) it.cancel() }
+            onReceive<ClientboundSetTitlesAnimationPacket> { if (hideTitles) it.cancel() }
+
+            on<RenderExtractEvent> {
+                if (thorn) box(thornEntity, thornColor)
+                if (bear) box(bearEntity, bearColor)
+                if (animals) for (i in animalList.indices) box(animalList[i], ANIMAL_COLORS[animalTypes.getInt(i)])
+
+                waypoints()
+
+                if (hutches) for (i in HUTCHES.indices) {
+                    val text = hutchText[i] ?: continue
+                    val count = hutchShown[i]
+                    when {
+                        count < 5 -> drawText(text, HUTCHES[i], 2f, true)
+                        count < 10 -> drawText(text, HUTCHES[i], 3f, true)
+                        else -> drawText(text, HUTCH_HIGH[i], 5f, true)
+                    }
+                }
+
+                if (stunHelper && (!stunHealer || isClass(DungeonClass.HEALER))) {
+                    val first = firstStun
+                    val second = secondStun
+                    if (first >= 0) drawText(firstStunText.get(first), FIRST_STUN, 2f, false)
+                    if (second >= 0) drawText(secondStunText.get(second), SECOND_STUN, 2f, false)
+                }
+            }
+        }
     }
 
     init {
-        on<BlockUpdateEvent> {
-            if (pos.y != LAMP_Y) return@on
-            val floor = DungeonUtils.floor
-            if (floor?.floorNumber != 4 || !DungeonUtils.inBoss) return@on
-            val key = pos.asLong()
-            val lamps = if (floor.isMM) masterLamps else normalLamps
-            if (key !in lamps) return@on
-            val now = updated.block
-            val before = old.block
-            if (now === Blocks.SEA_LANTERN && before === Blocks.COAL_BLOCK) {
-                if (lit < lamps.size) lit++
-                if (key == BEAR_LAMP) {
-                    spawnTicks = SPAWN_TICKS
-                    if (!spawning()) {
-                        starts++
-                        title(stopTitle)
-                    }
-                }
-            } else if (now === Blocks.COAL_BLOCK && before === Blocks.SEA_LANTERN) {
-                if (lit > 0) lit--
-                if (key == BEAR_LAMP) spawnTicks = -1
-            }
-        }
-
-        on<MessageEvent.Chat> {
-            if (!inBoss()) return@on
-            when {
-                message == THORN_START -> bossStarted = true
-                message == BEAR_SPAWNED -> if (spawning()) spawns++
-                message == BOW_DROPPED -> if (spawned()) {
-                    kills++
-                    title(killTitle)
-                }
-                bowMissed.matches(message) -> title(missTitle)
-            }
-        }
-
-        on<TickEvent.Server> {
-            if (spawnTicks > 0) spawnTicks--
-            if (!inBoss()) return@on
-            if (bossStarted) bossTicks++
-            if (stunTicks >= 0) stunTicks--
-            if (firstStun >= 0) firstStun--
-            if (secondStun >= 0) secondStun--
-        }
-
-        on<TickEvent.End> {
-            if (!inBoss()) return@on
-            scan(level)
-            if (leaf && isClass(DungeonClass.HEALER)) checkLeaves()
-        }
-
-        onReceive<ClientboundHurtAnimationPacket> {
-            if (id == thornId && inBoss()) stunTicks = STUN_TICKS
-        }
-
-        onReceive<ClientboundSetTitleTextPacket> { if (hideTitles && inBoss()) it.cancel() }
-        onReceive<ClientboundSetSubtitleTextPacket> { if (hideTitles && inBoss()) it.cancel() }
-        onReceive<ClientboundSetTitlesAnimationPacket> { if (hideTitles && inBoss()) it.cancel() }
-
-        // 3 = death; animals that die while the bear spawns or lives are overkill
-        on<EntityEvent.Event> {
-            if (id.toInt() != 3 || !inBoss() || !spawning() && !spawned()) return@on
-            val type = animalType(entity)
-            if (type < 0) return@on
-            overkill[type]++
-            overkillHash = EngineerHudCache.mix(overkillHash, type + 1)
-        }
-
-        on<RenderExtractEvent> {
-            if (!inF4() || !DungeonUtils.inBoss) return@on
-
-            if (thorn) box(thornEntity, thornColor)
-            if (bear) bearEntity?.let { if (!it.isRemoved) box(bearEntity, bearColor) }
-            if (bow) for (stand in bowHolders) box(stand, bowColor)
-            if (animals) for (i in animalList.indices) box(animalList[i], ANIMAL_COLORS[animalTypes.getInt(i)])
-
-            waypoints()
-
-            if (hutches) for (i in HUTCHES.indices) {
-                val count = hutchCounts[i]
-                when {
-                    count == 0 -> {}
-                    count < 5 -> drawText("§a$count", HUTCHES[i], 2f, true)
-                    count < 10 -> drawText("§e$count", HUTCHES[i], 3f, true)
-                    else -> drawText("§4$count", HUTCHES[i].add(0.0, 0.5, 0.0), 5f, true)
-                }
-            }
-
-            if (stunHelper && (!stunHealer || isClass(DungeonClass.HEALER))) {
-                if (firstStun >= 0) drawText("§5${seconds(firstStun)}", FIRST_STUN, 2f, false)
-                if (secondStun >= 0) drawText("§5${seconds(secondStun)}", SECOND_STUN, 2f, false)
-            }
-        }
-
-        on<LevelEvent.Load> {
-            thornEntity = null
-            bearEntity = null
-            thornId = Int.MIN_VALUE
-            bowHolders.clear()
-            bowNames.clear()
-            animalList.clear()
-            animalTypes.clear()
-            counts.fill(0)
-            hutchCounts.fill(0)
-            total = 0
-            underThorn = 0
-            rabbitsMid = 0
-            overkill.fill(0)
-            overkillHash = 1L
-            lit = 0
-            spawnTicks = -1
-            starts = 0
-            spawns = 0
-            kills = 0
-            bossTicks = 0
-            bossStarted = false
-            stunTicks = FIRST_STUN_TICKS
-            firstStun = FIRST_STUN_TICKS
-            secondStun = -1
-            secondStunStarted = false
-            bearSpawnX = 5.5
-            bearSpawnZ = 5.5
-            decoyIndex = Int.MAX_VALUE
-            decoyPos = null
-            leafStep = 0
-        }
+        // The only thing M4 subscribes: nothing of it runs outside the F4/M4 boss.
+        // On -> state reset for a new run and entities seeded; off -> entities cleared (re-seeded on the way back in).
+        SubscribeWhile.add(BossEvents, ::enterBoss, ::clearEntities) { enabled && inBoss() }
     }
 }
