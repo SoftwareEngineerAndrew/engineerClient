@@ -2,6 +2,8 @@ package com.engineerclient.dungeon
 
 import com.engineerclient.clearbreakdown.ClearBreakdown
 import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.hud.HudPhaseRules
+import com.engineerclient.hud.PhaseSetting
 import com.engineerclient.lcm.LcmMapInfo
 import com.engineerclient.lcm.PaulScore
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -29,7 +31,7 @@ object ClearInfo : Module(
     private val mapHud by HUD("Map Info HUD", "Secrets found, missing and total, unknown secrets, score and the missing bonus.") { example ->
         if (!mapInfo && !example) 0 to 0 else LcmMapInfo.render(this, example)
     }.withStateHash { if (mapInfo) LcmMapInfo.hash() else 0L }.withDependency { mapDrop && mapInfo }
-    val disableInBoss by BooleanSetting("Disable in boss", true, desc = "No HUD in the boss.").withDependency { mapDrop && mapInfo }
+    val disableInBoss by PhaseSetting("Disable in boss", mapHud, HudPhaseRules.CLEAR, true, desc = "No HUD in the boss.").withDependency { mapDrop && mapInfo }
     val scoreAlert by BooleanSetting("300 Score Alert", true, desc = "A title and the run time in chat at 300.").withDependency { mapDrop && mapInfo }
     val scoreAlertText by StringSetting("300 Alert Text", "&c300 Score!", desc = "The 300 title; & for colours.", placeholder = "&c300 Score!").withDependency { mapDrop && mapInfo && scoreAlert }
     val highlightPortal by BooleanSetting("Highlight Portal", true, desc = "Highlights the blood portal, colored by score.").withDependency { mapDrop && mapInfo }
@@ -44,7 +46,7 @@ object ClearInfo : Module(
     }.withStateHash { SkipCounter.hash() }.withDependency { skipDrop }
     val skipBonusM67 by NumberSetting("Planned Bonus M6/M7", 9.0, 0.0..18.0, 1.0, desc = "Bonus score you plan to get: crypts, Mimic, Prince, bats.").withDependency { skipDrop }
     val skipBonusOther by NumberSetting("Planned Bonus Other", 7.0, 0.0..18.0, 1.0, desc = "The same on other floors.").withDependency { skipDrop }
-    val skipHideInBoss by BooleanSetting("Hide Skip Counter In Boss", true, desc = "No skip counter in the boss.").withDependency { skipDrop }
+    val skipHideInBoss by PhaseSetting("Hide Skip Counter In Boss", skipHud, HudPhaseRules.CLEAR, true, desc = "No skip counter in the boss.").withDependency { skipDrop }
 
     private val scoreDrop by DropdownSetting("Score Time", false, desc = "The run time at S and at the S+ secrets.")
     val scoreTime by BooleanSetting("Enable Score Time", true, desc = "Says the run time at each.").withDependency { scoreDrop }

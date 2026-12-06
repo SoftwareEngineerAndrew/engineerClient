@@ -21,8 +21,6 @@ object DungeonMap : Module(
     name = "Dungeon Map",
     description = "Displays the dungeon map."
 ) {
-    private val disableBoss by BooleanSetting("Disable in Boss", true, desc = "Disables the map during boss fights.")
-
     val backgroundOutline by ColorSetting("Background Outline", Colors.BLACK, true, desc = "The color of the background border.")
     val backgroundColor by ColorSetting("Background Color", Colors.BLACK.withAlpha(0.1f), true, desc = "Background color of the map.")
     val roomText by SelectorSetting("Room Text", RoomTextOption.BOTH, desc = "What opened rooms show: their checkmark, name, secrets or both.")
@@ -80,12 +78,13 @@ object DungeonMap : Module(
 
     private val mapHud by HUD("Dungeon Map", "Displays the dungeon map.", false) { example -> drawHud(this, example) }
         .withStateHash { staticMapHash() }
+    private val disableBoss by com.engineerclient.hud.PhaseSetting("Disable in Boss", mapHud, com.engineerclient.hud.HudPhaseRules.CLEAR, true, desc = "Disables the map during boss fights.")
 
     private fun staticMapHash(): Long {
-        if (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss)) return 0L
+        if (!DungeonUtils.inDungeons) return 0L
         var h = 0x517CC1B727220A95L
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (LcmStyle.active()) 1 else 0)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.padding() ?: -1)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.paddingInt())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.room())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.mapicons.MapSizes.door())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, roomText.ordinal)
@@ -114,7 +113,7 @@ object DungeonMap : Module(
             }
             h = com.engineerclient.hud.EngineerHudCache.mix(h, DungeonScan.pathHints.size)
         } catch (_: ConcurrentModificationException) {
-            return System.nanoTime()
+            return com.engineerclient.hud.EngineerHudCache.tickToken()
         }
         return h
     }
@@ -122,7 +121,7 @@ object DungeonMap : Module(
     private fun drawHud(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val styled = if (LcmStyle.active()) LcmStyle.render(g, example) else MapSizes.renderHud(g, example)
         if (styled != null) return styled
-        if (!example && (!DungeonUtils.inDungeons || (disableBoss && DungeonUtils.inBoss))) return noSize
+        if (!example && !DungeonUtils.inDungeons) return noSize
 
         g.fill(0, 0, SIDE, SIDE, backgroundColor.rgba)
         g.hollowFill(0, 0, SIDE, SIDE, 1, backgroundOutline)

@@ -18,6 +18,12 @@ class HudCapture(private val emit: (String) -> Unit) {
     private val tabRows = ArrayList<String>()
     private val tabComps = ArrayList<Component?>()
     private val tabScratch = ArrayList<PlayerInfo>(80)
+    private val lastTabInfos = ArrayList<PlayerInfo>(80)
+    private val lastTabRawComps = ArrayList<Component?>(80)
+    private val lastTabTeams = ArrayList<PlayerTeam?>(80)
+    private val lastTabPrefixes = ArrayList<Component?>(80)
+    private val lastTabSuffixes = ArrayList<Component?>(80)
+    private val lastTabOrders = it.unimi.dsi.fastutil.ints.IntArrayList(80)
     private val tabSb = StringBuilder()
     private val sideRows = ArrayList<String>()
     private val sideRawOwnerName = ArrayList<Component?>()
@@ -38,8 +44,42 @@ class HudCapture(private val emit: (String) -> Unit) {
 
     private fun tab(t: Int) {
         val infos = EngineerClient.mc.connection?.listedOnlinePlayers ?: return
+        if (infos.size == lastTabInfos.size) {
+            var unchanged = true
+            var idx = 0
+            for (info in infos) {
+                val comp = info.tabListDisplayName
+                val team = info.team
+                if (info !== lastTabInfos[idx]
+                    || comp !== lastTabRawComps[idx]
+                    || team !== lastTabTeams[idx]
+                    || info.tabListOrder != lastTabOrders.getInt(idx)
+                    || (comp == null && (team?.playerPrefix !== lastTabPrefixes[idx] || team?.playerSuffix !== lastTabSuffixes[idx]))
+                ) {
+                    unchanged = false
+                    break
+                }
+                idx++
+            }
+            if (unchanged) return
+        }
+        lastTabInfos.clear()
+        lastTabRawComps.clear()
+        lastTabTeams.clear()
+        lastTabPrefixes.clear()
+        lastTabSuffixes.clear()
+        lastTabOrders.clear()
         tabScratch.clear()
-        tabScratch.addAll(infos)
+        for (info in infos) {
+            val team = info.team
+            lastTabInfos.add(info)
+            lastTabRawComps.add(info.tabListDisplayName)
+            lastTabTeams.add(team)
+            lastTabPrefixes.add(team?.playerPrefix)
+            lastTabSuffixes.add(team?.playerSuffix)
+            lastTabOrders.add(info.tabListOrder)
+            tabScratch.add(info)
+        }
         tabScratch.sortWith(ORDER)
         val limit = minOf(tabScratch.size, 80)
         val sb = tabSb

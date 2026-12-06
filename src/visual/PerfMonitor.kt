@@ -2,10 +2,9 @@ package com.engineerclient.visual
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
-import com.mojang.blaze3d.systems.RenderSystem
-import com.mojang.renderpearl.api.commands.GpuQueryPool
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import io.github.aeterna.GpuClock
 import java.io.BufferedWriter
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
@@ -14,50 +13,9 @@ import java.nio.file.StandardOpenOption
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.function.LongConsumer
 import javax.management.NotificationEmitter
 import javax.management.openmbean.CompositeData
-
-// GPU time between 2 frame points via GPU timestamps; [slots] frames in flight, read back when done (never waited); slot still in flight -> frame untimed
-class GpuTimer(private val slots: Int) {
-    private var pool: GpuQueryPool? = null
-    private var failed = false
-    private val pending = BooleanArray(slots)
-    private var next = 0
-    private var open = -1
-    private val period by lazy { runCatching { RenderSystem.getDevice().deviceInfo.timestampPeriod() }.getOrDefault(1f).let { if (it > 0f) it else 1f } }
-
-    fun begin() {
-        if (failed || pending[next]) return
-        try {
-            val p = pool ?: RenderSystem.getDevice().createTimestampQueryPool(slots * 2).also { pool = it }
-            RenderSystem.getDevice().createCommandEncoder().writeTimestamp(p, next * 2)
-            open = next
-        } catch (e: Throwable) { failed = true; EngineerClient.logger.warn("[perf] GPU timestamps unavailable", e) }
-    }
-
-    fun end() {
-        val i = open
-        if (i < 0) return
-        open = -1
-        try {
-            RenderSystem.getDevice().createCommandEncoder().writeTimestamp(pool!!, i * 2 + 1)
-            pending[i] = true; next = (i + 1) % slots
-        } catch (e: Throwable) { failed = true }
-    }
-
-    // finished frames' GPU ns
-    fun poll(out: LongArray) {
-        val p = pool ?: return
-        for (i in 0 until slots) {
-            if (!pending[i]) continue
-            val a = p.getValue(i * 2); val b = p.getValue(i * 2 + 1)
-            if (!a.isPresent || !b.isPresent) continue
-            pending[i] = false
-            val ns = ((b.asLong - a.asLong) * period).toLong()
-            if (ns in 0..1_000_000_000L) { out[0] += ns; out[1]++; if (ns > out[2]) out[2] = ns }
-        }
-    }
-}
 
 // Record Performance, from launch's first frame, draws nothing. file/launch logs/perf/perf-<time>.jsonl (newest KEEP_FILES kept), JSON/line:
 //  "s": 1s: fps, frame times (avg, p99, max), game-thread phases avg/max ms (GamePerfMixin, GamePerfRenderMixin), ticks, GPU, heap,
@@ -68,6 +26,7 @@ class GpuTimer(private val slots: Int) {
 object PerfMonitor {
     // = Performance.recording, set by it; read many times/frame
     @Volatile var on = false
+        set(v) { field = v; GpuClock.totals = if (v) gpuSink else null }
 
     // 3 frames @144Hz
     private const val HITCH_NS = 20_000_000L
@@ -103,9 +62,8 @@ object PerfMonitor {
         acc[TICK] += dt; win.ticks++; if (dt > win.tickMax) win.tickMax = dt
     }
 
-    private val gpu = GpuTimer(8)
-    @JvmStatic fun gpuBegin() { if (on) gpu.begin() }
-    @JvmStatic fun gpuEnd() { if (on) gpu.end() }
+    // GpuClock, render thread, a few frames late
+    private val gpuSink = LongConsumer { ns -> val w = win; w.gpuSum += ns; w.gpuN++; if (ns > w.gpuMax) w.gpuMax = ns }
 
     private class Window(val startNs: Long) {
         val sum = LongArray(PHASES); val max = LongArray(PHASES)
@@ -127,8 +85,6 @@ object PerfMonitor {
     private var paused = false
     @Volatile private var rebase = false
 
-    private val gpuOut = LongArray(3)
-
     // frame start (Minecraft.runTick): closes previous
     @JvmStatic fun frame() {
         if (!on) { lastFrame = 0L; paused = true; return }
@@ -141,10 +97,6 @@ object PerfMonitor {
             rebase = true
         }
         val w = win
-        val g = gpuOut
-        g[0] = 0L; g[1] = 0L; g[2] = w.gpuMax
-        gpu.poll(g)
-        w.gpuSum += g[0]; w.gpuN += g[1].toInt(); w.gpuMax = g[2]
         if (lastFrame != 0L) {
             val dt = now - lastFrame
             for (i in 0 until PHASES) { w.sum[i] += acc[i]; if (acc[i] > w.max[i]) w.max[i] = acc[i] }

@@ -36,7 +36,7 @@ object PetDisplay : Module(
         text(name, 1, 1)
         mc.font.width(name) + 2 to 1 + mc.font.lineHeight
     }.withStateHash {
-        current?.hashCode()?.toLong() ?: 0L
+        current?.let { com.engineerclient.hud.EngineerHudCache.mix(1L, it.hashCode()) } ?: 0L
     }
 
     private val autopetHud by HUD("Autopet Popup", "The pet an Autopet rule just equipped, for a few seconds.", true, 400, 150, 2f) { example ->
@@ -46,7 +46,7 @@ object PetDisplay : Module(
         mc.font.width(name) + 2 to 1 + mc.font.lineHeight
     }.withStateHash {
         val shown = autopetShown
-        if (shown != null && System.currentTimeMillis() < autopetUntil) shown.hashCode().toLong() else 0L
+        if (shown != null && System.currentTimeMillis() < autopetUntil) com.engineerclient.hud.EngineerHudCache.mix(1L, shown.hashCode()) else 0L
     }
 
     @Volatile private var autopetShown: String? = null

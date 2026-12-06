@@ -12,10 +12,12 @@ import com.adm.utils.Colors
 import com.adm.utils.clickSlot
 import com.adm.utils.modMessage
 import com.adm.utils.render.drawLine
+import com.engineerclient.mixin.ContainerScreenAccessor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
+import net.minecraft.world.item.ItemStack
 
 object SlotBinds : Module(
     name = "Slot Binds",
@@ -113,7 +115,11 @@ object SlotBinds : Module(
                 // Shift+double-click sweeps matching slots on release; not a bind press.
                 if (!pressed || slot !== screen.hoveredSlot) return@on
                 pressed = false
-                if (swap(screen, clicked)) cancel()
+                if (swap(screen, clicked)) {
+                    // Vanilla already set lastQuickMoved; a fast second click would sweep the swapped item out of the hotbar on release.
+                    (screen as ContainerScreenAccessor).setLastQuickMoved(ItemStack.EMPTY)
+                    cancel()
+                }
                 return@on
             }
             if (!slot.item.isEmpty) cancel()

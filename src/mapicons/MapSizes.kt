@@ -38,6 +38,10 @@ object MapSizes {
     @JvmStatic
     fun padding(): Int? = if (customPadding.value) padding.value else null
 
+    /** Zero-alloc primitive accessor for HUD stateHash (returns -1 when custom padding is disabled). */
+    @JvmStatic
+    fun paddingInt(): Int = if (customPadding.value) padding.value else -1
+
     private val exampleRooms by lazy { buildExampleRooms() }
     private val exampleDoors by lazy { buildExampleDoors() }
     private var failed = false
@@ -45,7 +49,7 @@ object MapSizes {
     @JvmStatic
     fun renderHud(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         val pad = padding() ?: return null
-        if (!example && (!DungeonUtils.inDungeons || (LcmStyle.disableInBoss() && DungeonUtils.inBoss))) return 0 to 0
+        if (!example && !DungeonUtils.inDungeons) return 0 to 0
         val (cols, rows) = LcmStyle.mapSize(example)
         // live map at map item's scale (room = roomSize px per 16); example at 1
         val scale = if (example) 1f else DungeonScan.roomSize / 16f

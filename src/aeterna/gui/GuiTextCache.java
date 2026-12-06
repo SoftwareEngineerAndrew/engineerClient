@@ -157,10 +157,12 @@ public final class GuiTextCache {
       }
    }
 
-   private static final class SafeCharSequence implements FormattedCharSequence {
+   public static final class SafeCharSequence implements FormattedCharSequence {
       private final FormattedCharSequence delegate;
+      public @Nullable Object cachedWidthSplitter;
+      public float cachedWidth;
 
-      SafeCharSequence(FormattedCharSequence delegate) {
+      public SafeCharSequence(FormattedCharSequence delegate) {
          this.delegate = delegate;
       }
 

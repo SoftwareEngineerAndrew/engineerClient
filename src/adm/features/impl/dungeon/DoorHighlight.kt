@@ -53,6 +53,7 @@ object DoorHighlight : Module(
     private val normalColor by ColorSetting("Normal Door Color", Color(0, 128, 128, 0.8f), true, desc = "Color for normal doors.").withDependency { normalDoors }
     private val doorLabels by BooleanSetting("Normal Door Labels", false, desc = "Names the room past each exit and its found/total secrets.").withDependency { normalDoors }
     private val doorTracer by BooleanSetting("Door Tracer", false, desc = "A line to the nearest door the party's key opens.")
+    private val alwaysTracer by BooleanSetting("Always Show Tracer", false, desc = "Also without a key: green = key, red = none.").withDependency { doorTracer }
     private val keyTracer by BooleanSetting("Key Tracer", false, desc = "A line to the key while you're in its room.")
     private val keyPickupTitle by BooleanSetting("Key Pickup Title", false, desc = "A title naming who picked up a key.")
 
@@ -116,7 +117,7 @@ object DoorHighlight : Module(
             }
 
             if (normalDoors) drawNormalDoors()
-            if (doorTracer && (witherKeys > 0 || bloodKey)) traceDoor()
+            if (doorTracer && (alwaysTracer || witherKeys > 0 || bloodKey)) traceDoor()
 
             val stand = keyStand ?: return@on
             if (!stand.isAlive) {
@@ -191,24 +192,26 @@ object DoorHighlight : Module(
         return roomAt(row * 6 + col)
     }
 
-    private fun openable(door: DungeonDoor): Boolean = lock(door)?.let(::hasKey) == true
+    private fun traceable(door: DungeonDoor): DoorType? = lock(door)?.takeIf { alwaysTracer || hasKey(it) }
 
     private fun RenderExtractEvent.traceDoor() {
         val player = mc.player ?: return
         var best: DungeonDoor? = null
+        var bestLock: DoorType? = null
         var bestDist = Double.MAX_VALUE
         for (door in DungeonScan.doors.values) {
-            if (!openable(door)) continue
+            val lock = traceable(door) ?: continue
             val d = player.distanceToSqr(door.worldX + 0.5, 70.0, door.worldZ + 0.5)
-            if (d < bestDist) { bestDist = d; best = door }
+            if (d < bestDist) { bestDist = d; best = door; bestLock = lock }
         }
         if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-            if (scannedDoors.contains(spot(door)) || !openable(door)) continue
+            if (scannedDoors.contains(spot(door))) continue
+            val lock = traceable(door) ?: continue
             val d = player.distanceToSqr(door.worldX + 0.5, 70.0, door.worldZ + 0.5)
-            if (d < bestDist) { bestDist = d; best = door }
+            if (d < bestDist) { bestDist = d; best = door; bestLock = lock }
         }
         val door = best ?: return
-        drawTracer(centerOf(door), openableColor, false)
+        drawTracer(centerOf(door), lockedColor(bestLock ?: return), false)
     }
 
     private fun centerOf(door: DungeonDoor): Vec3 {

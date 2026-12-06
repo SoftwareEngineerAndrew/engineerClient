@@ -87,6 +87,9 @@ object WaterBoardSolver {
     private var lastGates = -1
     private var seenFlips = 0
     private var job: Future<Planned>? = null
+    private var jobFirst: IntArray? = null
+    // backup plans for todo[0] going wrong (solved while walking to it)
+    private var backups: Backups? = null
     private var jobBase: WaterSim? = null
     private var jobCommitted: List<Flip> = emptyList()
     private var dirty = true
@@ -134,7 +137,7 @@ object WaterBoardSolver {
 
     private fun reset() {
         frame = null; room = null; geo = null; tracker = null; todo = ArrayList(); solveAt = WaterSim.NONE; windowOf = emptyMap()
-        seenFlips = 0; job?.cancel(true); job = null; jobBase = null; dirty = true; inbox.clear(); leverPowered.fill(null)
+        seenFlips = 0; job?.cancel(true); job = null; jobBase = null; backups?.cancel(); backups = null; dirty = true; inbox.clear(); leverPowered.fill(null)
         failedSearches = 0
         clickMs.fill(Double.NaN); layout = -1; planFor = null; dinged = null; held = false; jobUntouched = false
     }
@@ -219,7 +222,7 @@ object WaterBoardSolver {
         }
         tr.gates(now, gates, untouched(tr))
         // objective changed: replan (from table while nothing flipped)
-        if (planFor != null && planFor != objective.value) { todo = ArrayList(); solveAt = WaterSim.NONE; windowOf = emptyMap(); job?.cancel(true); job = null; dirty = true }
+        if (planFor != null && planFor != objective.value) { backups?.cancel(); backups = null; todo = ArrayList(); solveAt = WaterSim.NONE; windowOf = emptyMap(); job?.cancel(true); job = null; dirty = true }
         managePlan(tr, now, f)
         ding(tr)
     }
@@ -270,12 +273,18 @@ object WaterBoardSolver {
             // first press: held plan starts on its tick, flips at planned offsets
             if (seenFlips == 0 && held && todo.isNotEmpty()) shift(arr[0].first - todo[0].tick)
             held = false
+            var instant = false
             for (i in seenFlips until arr.size) {
                 val (t, lv) = arr[i]
                 val k = todo.indexOfFirst { it.lever == lv && kotlin.math.abs(it.tick - t) <= 40 }
+                val b = backups
+                // next flip landed outside its window: its backup (if board matches) instead of a live replan
+                val w = b?.let { windowOf[it.next] }
+                val off = k >= 0 && b != null && w != null && todo[k] == b.next && b.plan == todo && t - b.next.tick !in w
                 if (k >= 0) todo.removeAt(k)
+                instant = off && adoptBackup(tr, b!!.byTick[t])
             }
-            seenFlips = arr.size; dirty = true; failedSearches = 0
+            seenFlips = arr.size; dirty = !instant; failedSearches = 0
         }
         if (failedSearches > 0 && tr.head.sourceOn != failedSource) failedSearches = 0
         val j = job
@@ -296,7 +305,12 @@ object WaterBoardSolver {
         val tNow = tr.now(now)
         // overdue flips (packet would be in by now): missed -> replan
         val gone = todo.filter { it.tick + (windowOf[it]?.last ?: 0) + 6 < tNow }
-        if (gone.isNotEmpty()) { todo.removeAll(gone.toSet()); dirty = true }
+        if (gone.isNotEmpty()) {
+            val b = backups
+            val missed = b != null && b.plan == todo && gone == listOf(b.next)
+            todo.removeAll(gone.toSet())
+            if (!(missed && adoptBackup(tr, b!!.byTick[Backups.MISSED]))) dirty = true
+        }
         // keep replanning while nothing solves
         if (solveAt == WaterSim.NONE && (todo.isNotEmpty() || tr.head.sourceOn || arr.isNotEmpty())) dirty = true
         if (failedSearches >= 2) dirty = false
@@ -307,7 +321,7 @@ object WaterBoardSolver {
         if (job == null && (dirty || (failedSearches < 2 && !(held && solveAt != WaterSim.NONE) && now - lastPlanMs > 3000))) {
             val refresh = !dirty && solveAt != WaterSim.NONE
             val budget = if (untouched) 2500L else if (solveAt == WaterSim.NONE) 1000L else 350L
-            val leadTicks = maxOf(Tracker.AHEAD, Math.ceil(lead.value.toDouble() / 50.0 + latencyTicks()).toInt())
+            val leadTicks = leadTicks()
             val ahead = Replan.ahead(leadTicks, budget, untouched)
             // from server board at now+ahead, earlier planned flips assumed done; pre-press nothing done/due (offsets only)
             val target = tNow + ahead
@@ -323,7 +337,9 @@ object WaterBoardSolver {
             jobArrivals = arr.size
             jobBase = base; dirty = false; lastPlanMs = now
             // no lever before you can walk to it; pre-press walk not counted
-            val first = if (untouched) null else mc.player?.let { pl -> val r = f.toRoom(pl.blockPosition()); IntArray(7) { lv -> maxOf(0, spacing.from(r[0] + 0.5, r[2] + 0.5, lv) - ahead) } }
+            val first = if (untouched) null else Replan.reach(spacing, base.time + 1, committed.maxByOrNull { it.tick },
+                mc.player?.let { pl -> val r = f.toRoom(pl.blockPosition()); IntArray(7) { lv -> spacing.from(r[0] + 0.5, r[2] + 0.5, lv) } })
+            jobFirst = first
             val obj = objective.value
             planFor = obj
             val kept = if (untouched) seeds[0] else rest
@@ -332,6 +348,31 @@ object WaterBoardSolver {
                 Planned(p, kept, if (kept.isEmpty()) null else planner.score(base, kept, objective = obj))
             }
         }
+        // plan settled: solve backups for its next flip while you walk there
+        val nx = todo.firstOrNull()
+        if (nx != null && job == null && !dirty && !held && solveAt != WaterSim.NONE && backups?.plan != todo) {
+            backups?.cancel()
+            backups = Backups(todo.toList(), nx, leadTicks(), objective.value).also { it.start(planner, spacing, tr.head.copy(), windowOf[nx] ?: 0..0) }
+        }
+    }
+
+    private fun leadTicks(): Int = maxOf(Tracker.AHEAD, Math.ceil(lead.value.toDouble() / 50.0 + latencyTicks()).toInt())
+
+    // Swap to a backup if the live board reached its base (no random water tick / other flip since it was solved).
+    private fun adoptBackup(tr: Tracker, b: Backup?): Boolean {
+        if (b == null) return false
+        val cur = tr.head.copy()
+        if (cur.time > b.base.time) return false
+        val bits = HashMap<Int, Int>()
+        for (fl in b.committed) if (fl.tick > cur.time) bits.merge(fl.tick, 1 shl fl.lever) { x, y -> x xor y }
+        while (cur.time < b.base.time) cur.step(bits[cur.time + 1] ?: 0)
+        if (!cur.sameAs(b.base)) return false
+        val keep = b.committed.filter { c -> todo.contains(c) }
+        todo = (keep + b.plan.flips).sortedBy { it.tick }.toMutableList()
+        solveAt = b.plan.solvedAt
+        windowOf = keep.associateWith { -2..2 } + b.plan.flips.zip(b.plan.window).toMap()
+        job?.cancel(true); job = null
+        return true
     }
 
     private fun adopt(planned: Planned, base: WaterSim) {
@@ -342,7 +383,7 @@ object WaterBoardSolver {
         val rest = if (jobUntouched) startingAt(todo, base.time + 1) else todo.filter { it.tick > base.time }
         val obj = planFor ?: Objective.FASTEST
         val old = if (rest.isEmpty()) null else if (rest == planned.rest) planned.old else planner.score(base, rest, objective = obj)
-        val pick = if (Replan.keep(old)) old!! else p
+        val pick = Replan.pick(old, p, planner.reachable(p.flips, base.time + 1, jobFirst))
         todo = (committed + pick.flips).sortedBy { it.tick }.toMutableList()
         solveAt = pick.solvedAt
         windowOf = committed.associateWith { -2..2 } + pick.flips.zip(pick.window).toMap()

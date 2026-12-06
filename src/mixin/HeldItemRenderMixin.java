@@ -16,12 +16,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Slice;
 
 @Mixin(FirstPersonHandsAndItemsRenderer.class)
-public class HeldItemRenderMixin {
+public abstract class HeldItemRenderMixin {
+    @Shadow protected abstract void applyItemArmAttackTransform(PoseStack pose, HumanoidArm arm, float attack);
+
     @ModifyExpressionValue(method = "submitHandsWithItems", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;swingAnimation:F", opcode = Opcodes.GETFIELD))
     private float ec$frame(float swing, @Local(argsOnly = true, ordinal = 0) float partialTicks) {
         return ItemAnimations.beginFrame(swing, partialTicks);
@@ -39,8 +42,12 @@ public class HeldItemRenderMixin {
 
     @ModifyExpressionValue(method = "submitArmWithItem", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;currentSwing:Lnet/minecraft/world/entity/LivingEntity$SwingDescription;", opcode = Opcodes.GETFIELD))
     private LivingEntity.SwingDescription ec$block(LivingEntity.SwingDescription swing, @Local(argsOnly = true) PoseStack pose, @Local HumanoidArm arm,
-                                                   @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true) InteractionHand hand) {
-        return ItemAnimations.blockPose(pose, arm, stack, hand) ? null : swing;
+                                                   @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true) InteractionHand hand,
+                                                   @Local(argsOnly = true, ordinal = 2) float attack) {
+        if (!ItemAnimations.blocking(stack, hand)) return swing;
+        if (ItemAnimations.blockHit()) applyItemArmAttackTransform(pose, arm, attack);
+        ItemAnimations.blockPose(pose, arm);
+        return null;
     }
 
     @ModifyArg(method = "submitArmWithItem", index = 0, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))

@@ -961,6 +961,61 @@ class RetainedArchitectureTest {
       assertFalse(VirtualGuiCursor.isDeferredOsRelease());
    }
 
+   @Test
+   void newPerfMixinsExistOnClasspath() {
+      ClassLoader cl = RetainedHudCache.class.getClassLoader();
+      assertNotNull(cl.getResource("io/github/aeterna/mixin/GuiRenderStateFlagMixin.class"));
+      assertNotNull(cl.getResource("io/github/aeterna/mixin/PreparedTextBoundsMixin.class"));
+      assertNotNull(cl.getResource("io/github/aeterna/mixin/StringSplitterWidthMixin.class"));
+      assertNotNull(cl.getResource("io/github/aeterna/mixin/DynamicGpuDataUboMixin.class"));
+   }
+
+   @Test
+   void safeCharSequenceCachesWidthSlotAndItemMinVerticesLowered() {
+      GuiTextCache.SafeCharSequence safe = new GuiTextCache.SafeCharSequence(FormattedCharSequence.EMPTY);
+      safe.cachedWidth = 42.0F;
+      assertEquals(42.0F, safe.cachedWidth);
+      assertTrue(ItemGpuBatchManager.MIN_DYNAMIC_GPU_VERTICES <= 96);
+   }
+
+   @Test
+   void engineerHudCacheAdaptivePassSplitsStaticByDefault() {
+      assertTrue(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(0, true));
+      assertFalse(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(0, false));
+      assertFalse(com.engineerclient.hud.EngineerHudCache.isHudDynamic(0));
+   }
+
+   @Test
+   void frameWatchFormatsHudRebuildMasksAndDetectsPresentThreadWait() throws Exception {
+      assertNotNull(
+         com.adm.clickgui.HudLayer.class.getDeclaredMethod(
+            "render",
+            net.minecraft.client.gui.GuiGraphicsExtractor.class,
+            boolean.class,
+            int.class,
+            int.class
+         )
+      );
+      assertEquals("none", io.github.aeterna.FrameWatch.formatHudMask(0));
+      assertEquals(
+         "HOTBAR|ENG_STATIC|STATIC",
+         io.github.aeterna.FrameWatch.formatHudMask(
+            io.github.aeterna.FrameWatch.HUD_MASK_HOTBAR
+               | io.github.aeterna.FrameWatch.HUD_MASK_ENG_STATIC
+               | io.github.aeterna.FrameWatch.HUD_MASK_STATIC
+         )
+      );
+      StackTraceElement[] waiting = new StackTraceElement[]{
+         new StackTraceElement("jdk.internal.misc.Unsafe", "park", "Unsafe.java", 0),
+         new StackTraceElement("org.polyfrost.polydium.client.perf.PresentThread", "drain", "PresentThread.java", 1)
+      };
+      assertTrue(io.github.aeterna.FrameWatch.shouldCapturePresentThread(waiting));
+      StackTraceElement[] normal = new StackTraceElement[]{
+         new StackTraceElement("net.minecraft.client.Minecraft", "renderFrame", "Minecraft.java", 1)
+      };
+      assertFalse(io.github.aeterna.FrameWatch.shouldCapturePresentThread(normal));
+   }
+
    private record StubResident(
       long sectionKey,
       double minX,

@@ -150,7 +150,7 @@ object PlayerDisplay : Module(
             if (text == null) NONE else readout.draw(this, text)
         }.withStateHash {
             if (!LocationUtils.isInSkyblock || !ActionBarListener.shown(stat)) 0L
-            else (ActionBarListener.text(stat)?.hashCode() ?: 0).toLong()
+            else com.engineerclient.hud.EngineerHudCache.mix(1L, ActionBarListener.text(stat)?.hashCode() ?: 0)
         })
     }
 

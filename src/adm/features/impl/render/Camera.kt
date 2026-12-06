@@ -34,6 +34,7 @@ object Camera : Module(
     private val zoomFactor by NumberSetting("Zoom Factor", 4.0, 2.0..10.0, 0.5, desc = "How many times closer the zoom brings things.").withDependency { zoom }
     private val smoothZoom by BooleanSetting("Smooth Zoom", true, desc = "The zoom eases in and out instead of snapping.").withDependency { zoom }
     private val scrollZoom by BooleanSetting("Scroll To Zoom", true, desc = "While zoomed, the scroll wheel zooms further in and out instead of changing slots.").withDependency { zoom }
+    private val slowZoomTurn by BooleanSetting("Slow Movement", true, desc = "Mouse turns slower by the zoom, so aiming feels the same as unzoomed.").withDependency { zoom }
     private val cinematicZoom by BooleanSetting("Cinematic Camera", true, desc = "Cinematic camera while zoomed, as OptiFine does.").withDependency { zoom }
 
     private var wasFast = false
@@ -88,6 +89,8 @@ object Camera : Module(
         if (kotlin.math.abs(shownFactor - target) < 1e-3) shownFactor = target
         return (fov / shownFactor).toFloat()
     }
+
+    @JvmStatic fun zoomTurnScale(): Double = if (slowZoomTurn && shownFactor > 1.0) 1.0 / shownFactor else 1.0
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak

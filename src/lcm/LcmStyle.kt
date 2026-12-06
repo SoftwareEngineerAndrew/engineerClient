@@ -90,7 +90,7 @@ object LcmStyle {
     // Called by DungeonMap HUD instead of ADM draw. Returns size; null -> ADM draws this frame.
     @JvmStatic
     fun render(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
-        if (!example && (!DungeonUtils.inDungeons || (disableInBoss() && DungeonUtils.inBoss))) return NONE
+        if (!example && !DungeonUtils.inDungeons) return NONE
         if (failed) return null
         val width = mapWidth(example)
         val height = rows(example) * TILE - (TILE - ROOM) + PAD * 2
@@ -128,10 +128,6 @@ object LcmStyle {
 
     private val NONE = 0 to 0
     private var size = NONE
-
-    private val disableBoss by lazy { DungeonMap.settings["Disable in Boss"] as? BooleanSetting }
-
-    internal fun disableInBoss(): Boolean = disableBoss?.value ?: true
 
     internal fun mapWidth(example: Boolean): Int = cols(example) * TILE - (TILE - ROOM) + PAD * 2
 
@@ -493,13 +489,12 @@ object LcmStyle {
         }
         val names = self.mainHandItem.itemId.let { it == "INFINITE_SPIRIT_LEAP" || it == "SPIRIT_LEAP" } || leapScreen
         val selfName = self.name.string
-        var drewSelf = false
+        var selfClass: DungeonClass? = null
 
         for (player in DungeonUtils.dungeonTeammates) {
             if (player.isDead) continue
             if (player.name == selfName) {
-                drewSelf = true
-                drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(player.clazz), player.name, names, own = true)
+                selfClass = player.clazz
                 continue
             }
             val entity = player.entity
@@ -507,7 +502,8 @@ object LcmStyle {
             val z = if (entity != null) worldX(entity.z) else decorationZ(player.mapPos.z)
             drawHead(g, x, z, player.renderYaw, player.playerSkin, classColor(player.clazz), player.name, names)
         }
-        if (!drewSelf) drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(DungeonUtils.currentDungeonPlayer.clazz), selfName, names, own = true)
+        g.nextStratum()
+        drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(selfClass ?: DungeonUtils.currentDungeonPlayer.clazz), selfName, names, own = true)
     }
 
     private var lastScreen: Screen? = null

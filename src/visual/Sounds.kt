@@ -86,6 +86,7 @@ object Sounds : Module(
 
     private fun holdingAotv() = holding("Aspect of the End") || holding("Aspect of the Void")
     fun mutesAotv() = enabled && muteAotv && holdingAotv()
+    fun mutesHype() = enabled && muteExplosions && !keepHype
     private fun holding(name: String) = mc.player?.mainHandItem?.hoverName?.string?.contains(name) == true
 
     interface MonoSource {

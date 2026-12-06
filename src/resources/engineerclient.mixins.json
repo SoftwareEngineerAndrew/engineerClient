@@ -9,6 +9,7 @@
     "CameraOffsetMixin",
     "ZoomFovMixin",
     "ZoomScrollMixin",
+    "ZoomTurnMixin",
     "HudEditorOpenMixin",
     "StreamerFontMixin",
     "EtherSoundMixin",

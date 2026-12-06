@@ -1,5 +1,6 @@
 package io.github.aeterna.mixin;
 
+import io.github.aeterna.FrameWatch;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import io.github.aeterna.latency.MouseModeState;
 import io.github.aeterna.latency.VirtualGuiCursor;
@@ -19,13 +20,27 @@ abstract class MinecraftLatencyMixin {
    @Unique
    private boolean aeterna$lastWindowActive = true;
 
+   @Unique
+   private long aeterna$tickStartNs;
+
    @Inject(method = "tick", at = @At("HEAD"))
    private void aeterna$noteTickStarted(CallbackInfo ci) {
+      this.aeterna$tickStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
       SpatialVisibilityCache.noteTickRan();
+   }
+
+   @Inject(method = "tick", at = @At("RETURN"))
+   private void aeterna$noteTickEnded(CallbackInfo ci) {
+      if (this.aeterna$tickStartNs != 0L) {
+         FrameWatch.recordTickNs(System.nanoTime() - this.aeterna$tickStartNs);
+         this.aeterna$tickStartNs = 0L;
+         FrameWatch.updateTickContext((Minecraft)(Object)this);
+      }
    }
 
    @Inject(method = "renderFrame", at = @At("HEAD"))
    private void aeterna$syncWindowFocusState(boolean renderLevel, CallbackInfo ci) {
+      FrameWatch.newFrame();
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
@@ -35,5 +50,10 @@ abstract class MinecraftLatencyMixin {
          }
       }
       VirtualGuiCursor.tickDeferredRelease();
+   }
+
+   @Inject(method = "renderFrame", at = @At("RETURN"))
+   private void aeterna$endRenderFrame(boolean renderLevel, CallbackInfo ci) {
+      FrameWatch.recordPresentFromRenderDone();
    }
 }

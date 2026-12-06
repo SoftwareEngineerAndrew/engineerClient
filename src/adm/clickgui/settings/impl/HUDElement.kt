@@ -1,5 +1,6 @@
 package com.adm.clickgui.settings.impl
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.engineerclient.hud.HudPhaseRules
@@ -132,12 +133,14 @@ open class HudElement(
     private var placedWidth = 0
     private val anchorWidth: Int get() = if (placedWidth > 0) placedWidth else widest
 
-    // middle-third HUD centres content on placed box (placedWidth = editor example width, saved). First frame drawn
-    // before measure -> uses last shown width (kept while hidden). leftAlign: icon+text lists stay left anywhere.
+    // middle-third HUD centres content on placed box (placedWidth = editor example width, saved). Drawn before measure
+    // -> uses last shown width (kept while hidden), the box itself until first shown; a changed offset bumps layoutEpoch
+    // so the retained layer redraws next frame. leftAlign: icon+text lists stay left anywhere.
     var leftAlign = false
-    val centerOffset: Int get() = if (!leftAlign && inMiddle()) (anchorWidth - contentWidth) / 2 else 0
+    val centerOffset: Int get() = if (!leftAlign && inMiddle()) centered(anchorWidth, contentWidth) else 0
 
     fun onMeasured(measuredWidth: Int, measuredHeight: Int, example: Boolean = false) {
+        val before = centerOffset
         if (measuredWidth > 0) contentWidth = measuredWidth
         widest = if (example) measuredWidth else maxOf(widest, measuredWidth)
         if (example && measuredWidth > 0) placedWidth = measuredWidth
@@ -147,6 +150,7 @@ open class HudElement(
             else -> measuredWidth
         }
         height = measuredHeight
+        if (centerOffset != before) layoutEpoch++
     }
 
     fun inMiddle(): Boolean {
@@ -188,7 +192,7 @@ open class HudElement(
             json.addProperty("lx", linkDx)
             json.addProperty("ly", linkDy)
         }
-        HudPhaseRules.write(phases)?.let { json.add("phases", it) }
+        json.add("phases", HudPhaseRules.write(phases) ?: JsonArray())
         return json
     }
 
@@ -204,11 +208,16 @@ open class HudElement(
         link = element.get("link")?.asString
         linkDx = element.get("lx")?.asInt ?: 0
         linkDy = element.get("ly")?.asInt ?: 0
-        phases = HudPhaseRules.read(element.get("phases"))
+        // absent only in configs from before PhaseSetting -> keep its migrated value
+        element.get("phases")?.let { phases = HudPhaseRules.read(it) }
     }
 
     companion object {
         var resolve: (String) -> HudElement? = { null }
+        var layoutEpoch = 0
+            private set
+
+        fun centered(box: Int, content: Int) = if (content > 0) (box - content) / 2 else 0
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 5f
     }

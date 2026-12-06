@@ -444,6 +444,13 @@ object ConfigMigration {
 
         }
 
+        // Boss Dead's Title Time -> Alert Time; title became a HUD.
+        module(modules, "Boss Dead")?.let(::settings)?.let { t ->
+            val old = t.remove("Title Time") ?: return@let
+            if (!t.has("Alert Time")) t.add("Alert Time", old)
+            changed = true
+        }
+
 
 
         // Sub Splits' Blood Rush Sub Splits HUD -> BR Sub Split.
@@ -1842,6 +1849,20 @@ object ConfigMigration {
                 if (relinkSplit(core)) write(coreFile, core)
             }
             changed = true
+        }
+
+        // Wither Dragons / Storm Last Breath: Terminator vs Last Breath settings named apart
+        if (Files.exists(coreFile)) {
+            val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
+            var moved = false
+            fun renameIn(name: String, pairs: List<Pair<String, String>>) {
+                val s = module(core, name)?.let { settings(it) } ?: return
+                for ((o, n) in pairs) s.remove(o)?.let { if (!s.has(n)) s.add(n, it); moved = true }
+            }
+            renameIn("Wither Dragons", listOf("Aim Target" to "Terminator Aim Target", "Target Color" to "Terminator Aim Color", "Arrow Hits" to "My Arrow Hits",
+                "Release Ding" to "Last Breath Ding", "Aim Marker" to "Last Breath Aim Marker", "Marker Color" to "Last Breath Marker Color", "Last Breath HUD" to "Last Breath Status"))
+            renameIn("Storm Last Breath", listOf("Release Ding" to "Purple Release Ding", "Aim Marker" to "Purple Aim Marker", "Marker Color" to "Purple Marker Color"))
+            if (moved) write(coreFile, core)
         }
 
         if (renameValues(modules)) changed = true

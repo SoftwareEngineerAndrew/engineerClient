@@ -64,4 +64,13 @@ class HudPhaseTest {
         assertEquals(HudPhaseRules.SHOWN, HudPhaseRules.gate(HudPhaseRules.P3, HudPhase.S2.bit))
         assertEquals(HudPhaseRules.HIDDEN, HudPhaseRules.gate(HudPhaseRules.P3, HudPhase.Maxor.bit))
     }
+
+    @Test fun withinMatchesPanel() {
+        assertTrue(HudPhaseRules.within(HudPhaseRules.CLEAR, HudPhaseRules.CLEAR))
+        assertTrue(HudPhaseRules.within(HudPhase.Clear.bit, HudPhaseRules.CLEAR))
+        assertFalse(HudPhaseRules.within(HudPhaseRules.ALWAYS, HudPhaseRules.CLEAR))
+        assertFalse(HudPhaseRules.within(HudPhaseRules.CLEAR or HudPhase.Maxor.bit, HudPhaseRules.CLEAR))
+        assertTrue(HudPhaseRules.within(HudPhaseRules.P3, HudPhaseRules.BOSS))
+        assertFalse(HudPhaseRules.within(HudPhaseRules.CLEAR, HudPhaseRules.BOSS))
+    }
 }

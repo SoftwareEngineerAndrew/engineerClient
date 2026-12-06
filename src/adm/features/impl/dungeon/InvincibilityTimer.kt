@@ -40,7 +40,7 @@ object InvincibilityTimer : Module(
     private val showPhoenix by BooleanSetting("Show Phoenix Pet", true, desc = "Shows the Phoenix Pet in the HUD.").withDependency { maskCat }
 
     private val hud by HUD(name, "Shows the invincibility time in the HUD.") { example ->
-        if (!example && ((onlyInDungeons && !DungeonUtils.inDungeons) || (showOnlyInBoss && !DungeonUtils.inBoss))) return@HUD 0 to 0
+        if (!example && onlyInDungeons && !DungeonUtils.inDungeons) return@HUD 0 to 0
         val worn = wornMask()
         var row = 0
         var width = 0
@@ -55,7 +55,7 @@ object InvincibilityTimer : Module(
         }
         if (row == 0) 0 to 0 else width + 20 to row * 14
     }.withStateHash {
-        if ((onlyInDungeons && !DungeonUtils.inDungeons) || (showOnlyInBoss && !DungeonUtils.inBoss)) 0L
+        if (onlyInDungeons && !DungeonUtils.inDungeons) 0L
         else {
             var h = com.engineerclient.hud.EngineerHudCache.mix(System.identityHashCode(wornMask()).toLong(), equippedMaskColor.rgba)
             for (item in items) {
@@ -71,7 +71,7 @@ object InvincibilityTimer : Module(
     }
     init { hud.leftAlign = true }
 
-    private val showOnlyInBoss by BooleanSetting("Only In Boss", false, desc = "Shows the timers only in the boss fight.")
+    private val showOnlyInBoss by com.engineerclient.hud.PhaseSetting("Only In Boss", hud, com.engineerclient.hud.HudPhaseRules.BOSS, false, desc = "Shows the timers only in the boss fight.")
     private val showWhen by SelectorSetting("Show", ShowWhen.ALWAYS, "Controls when invincibility items are shown.")
     private val equippedMaskColor by ColorSetting("Equipped Mask", Colors.MINECRAFT_DARK_PURPLE, desc = "Color of the equipped mask in the HUD. (Bonzo/Spirit)")
 

@@ -16,8 +16,20 @@ object HudLayer {
 
     private var editing by mutableStateOf(false)
     private var composed: UiHost? = null
+    private var activeStaticPassFilter: Boolean? = null
+
+    fun renderFiltered(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int, staticPass: Boolean) {
+        val prev = activeStaticPassFilter
+        activeStaticPassFilter = staticPass
+        try {
+            render(graphics, example, mouseX, mouseY)
+        } finally {
+            activeStaticPassFilter = prev
+        }
+    }
 
     fun render(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int) {
+        val filterStaticPass = activeStaticPassFilter
         val screenW = mc.window.guiScaledWidth
         val screenH = mc.window.guiScaledHeight
         if (screenW <= 0 || screenH <= 0) return
@@ -26,9 +38,12 @@ object HudLayer {
         var needsCompose = false
         val list = hudSettingsCache
         for (i in list.indices) {
+            if (filterStaticPass != null && !com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(i, filterStaticPass)) {
+                continue
+            }
             val setting = list[i]
             val draw = setting.drawer
-            if (draw == null) { if (setting.isEnabled) needsCompose = true }
+            if (draw == null) { if (setting.isEnabled && (filterStaticPass == null || !filterStaticPass)) needsCompose = true }
             else if (setting.isEnabled) paint(graphics, setting.hud, draw, example, mouseX, mouseY)
         }
         if (snapped) graphics.pose().popMatrix()

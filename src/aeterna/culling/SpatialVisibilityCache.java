@@ -449,16 +449,8 @@ public final class SpatialVisibilityCache {
          return DECISION_FALLBACK;
       }
       boolean isPlayerOrNamed = entity instanceof Player || customNameVisible;
-      AABB bb = entity.getBoundingBox();
-      boolean canFrustumSkip = (resident == null || resident.affectedByCulling)
-         && !bb.hasNaN()
-         && !(entity instanceof net.minecraft.world.entity.monster.Guardian)
-         && !(entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal)
-         && !(entity instanceof net.minecraft.world.entity.projectile.FishingHook)
-         && !(entity instanceof net.minecraft.world.entity.LightningBolt)
-         && !(entity instanceof net.minecraft.world.entity.monster.Shulker)
-         && !(entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.isLeashed());
       if (resident == null || resident.affectedByCulling) {
+         AABB bb = entity.getBoundingBox();
          double dx = entity.xo - entity.getX();
          double dy = entity.yo - entity.getY();
          double dz = entity.zo - entity.getZ();
@@ -470,6 +462,13 @@ public final class SpatialVisibilityCache {
          double maxY = (dy > 0.0 ? bb.maxY + dy : bb.maxY) + yTopPad;
          double maxZ = (dz > 0.0 ? bb.maxZ + dz : bb.maxZ) + 0.55;
          if (((FrustumAccessor)frustum).aeterna$cubeInFrustum(minX, minY, minZ, maxX, maxY, maxZ) == 0) {
+            boolean canFrustumSkip = !bb.hasNaN()
+               && !(entity instanceof net.minecraft.world.entity.monster.Guardian)
+               && !(entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal)
+               && !(entity instanceof net.minecraft.world.entity.projectile.FishingHook)
+               && !(entity instanceof net.minecraft.world.entity.LightningBolt)
+               && !(entity instanceof net.minecraft.world.entity.monster.Shulker)
+               && !(entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.isLeashed());
             if (canFrustumSkip) {
                entitiesSkipped++;
                return DECISION_SKIP_VANILLA;
@@ -623,6 +622,17 @@ public final class SpatialVisibilityCache {
       if (holder.aeterna$losStillValid(frameTick, worldGeometryEpoch, ex, ey, ez, camX, camY, camZ)) {
          return !holder.aeterna$losVisible();
       }
+      long prevTick = holder.aeterna$losTick();
+      if (prevTick >= 0L
+         && canDeferRoutineRaycast(
+            extractIsTickFrame,
+            frameRaycastBudget,
+            frameTick - prevTick,
+            holder.aeterna$losGeoEpoch() == worldGeometryEpoch,
+            cameraJumpedThisFrame
+         )) {
+         return !holder.aeterna$losVisible();
+      }
       boolean visible;
       boolean sodiumVisible;
       if (resident != null && resident.hasFreshBounds()) {
@@ -634,17 +644,6 @@ public final class SpatialVisibilityCache {
       if (!sodiumVisible) {
          visible = false;
       } else {
-         long prevTick = holder.aeterna$losTick();
-         if (prevTick >= 0L
-            && canDeferRoutineRaycast(
-               extractIsTickFrame,
-               frameRaycastBudget,
-               frameTick - prevTick,
-               holder.aeterna$losGeoEpoch() == worldGeometryEpoch,
-               cameraJumpedThisFrame
-            )) {
-            return !holder.aeterna$losVisible();
-         }
          tryConsumeRaycastBudget();
          visible = NameTagVisibility.hasBodyLineOfSight(
             frameLevel, ex, ey, ez, entity.getBbWidth(), entity.getBbHeight()

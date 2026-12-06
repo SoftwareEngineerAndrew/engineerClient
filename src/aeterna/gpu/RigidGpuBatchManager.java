@@ -13,8 +13,10 @@ import io.github.aeterna.Aeterna;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.residency.EntityResident;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import java.nio.ByteBuffer;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -31,7 +33,10 @@ import org.jspecify.annotations.Nullable;
 // Rigid moving/bobbing/Y-rotating entities (skull/item stands, ItemDisplays): mesh captured once entity-local, VRAM-dedup by content hash, drawn w/ per-frame DynamicTransforms (no CPU VertexReplay).
 public final class RigidGpuBatchManager {
    private static final int PHASE_COUNT = GpuPassPhase.values().length;
+   private static final int MAX_UNREFERENCED_MESHES = 256;
+   private static final VarHandle FLOAT_NATIVE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
    private static final Int2ObjectOpenHashMap<List<RigidMesh>> MESH_CACHE = new Int2ObjectOpenHashMap<>(256);
+   private static final ArrayDeque<RigidMesh> UNREFERENCED_LRU = new ArrayDeque<>(MAX_UNREFERENCED_MESHES);
    private static final List<EntityResident> VISIBLE_RIGID = new ArrayList<>(128);
    private static final List<RigidDrawItem> DRAW_QUEUE = new ArrayList<>(256);
    private static final int[] MAX_INDEX_BY_TOPOLOGY = new int[PrimitiveTopology.values().length];
@@ -93,6 +98,7 @@ public final class RigidGpuBatchManager {
          }
       }
       MESH_CACHE.clear();
+      UNREFERENCED_LRU.clear();
       VISIBLE_RIGID.clear();
       DRAW_QUEUE.clear();
       activePoolIndex = 0;
@@ -273,12 +279,14 @@ public final class RigidGpuBatchManager {
          return out;
       }
       int stride = format.getVertexSize();
-      ByteBuffer view = ByteBuffer.wrap(out).order(ByteOrder.nativeOrder());
       for (int i = 0; i < vertexCount; i++) {
          int p = i * stride + posOffset;
-         view.putFloat(p, (float)((double)view.getFloat(p) + sx));
-         view.putFloat(p + 4, (float)((double)view.getFloat(p + 4) + sy));
-         view.putFloat(p + 8, (float)((double)view.getFloat(p + 8) + sz));
+         float x = (float)FLOAT_NATIVE.get(out, p);
+         float y = (float)FLOAT_NATIVE.get(out, p + 4);
+         float z = (float)FLOAT_NATIVE.get(out, p + 8);
+         FLOAT_NATIVE.set(out, p, (float)((double)x + sx));
+         FLOAT_NATIVE.set(out, p + 4, (float)((double)y + sy));
+         FLOAT_NATIVE.set(out, p + 8, (float)((double)z + sz));
       }
       return out;
    }
@@ -293,6 +301,9 @@ public final class RigidGpuBatchManager {
          for (int i = 0, n = bucket.size(); i < n; i++) {
             RigidMesh existing = bucket.get(i);
             if (!existing.isClosed() && existing.matches(slices)) {
+               if (existing.refCount == 0) {
+                  UNREFERENCED_LRU.remove(existing);
+               }
                existing.retain();
                meshHits++;
                return existing;
@@ -314,15 +325,29 @@ public final class RigidGpuBatchManager {
          return;
       }
       if (mesh.release()) {
-         List<RigidMesh> bucket = MESH_CACHE.get(mesh.hash);
-         if (bucket != null) {
-            bucket.remove(mesh);
-            if (bucket.isEmpty()) {
-               MESH_CACHE.remove(mesh.hash);
+         if (mesh.epoch != meshEpoch || mesh.isClosed()) {
+            evictMesh(mesh);
+            return;
+         }
+         UNREFERENCED_LRU.addLast(mesh);
+         while (UNREFERENCED_LRU.size() > MAX_UNREFERENCED_MESHES) {
+            RigidMesh oldest = UNREFERENCED_LRU.pollFirst();
+            if (oldest != null && oldest.refCount == 0) {
+               evictMesh(oldest);
             }
          }
-         mesh.retire();
       }
+   }
+
+   private static void evictMesh(RigidMesh mesh) {
+      List<RigidMesh> bucket = MESH_CACHE.get(mesh.hash);
+      if (bucket != null) {
+         bucket.remove(mesh);
+         if (bucket.isEmpty()) {
+            MESH_CACHE.remove(mesh.hash);
+         }
+      }
+      mesh.retire();
    }
 
    private static int computeHash(List<RegionDrawSlice> slices) {

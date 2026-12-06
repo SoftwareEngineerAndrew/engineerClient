@@ -32,7 +32,7 @@ object WitherDragons : Module(
     name = "Wither Dragons",
     description = "Tools for managing M7 dragons timers, boxes, priority, health and alerts."
 ) {
-    private val dragonTimerDropDown by DropdownSetting("Dragon Timer Dropdown", desc = "Shows settings for the M7 dragon spawn timer.")
+    private val dragonTimerDropDown by DropdownSetting("Dragon Timer Dropdown", desc = "Spawn timers under the statues and on screen.", label = "Spawn Timer")
     private val dragonTimer by BooleanSetting("Dragon Timer", true, desc = "A spawn timer under each statue, separate from the HUD timer.").withDependency { dragonTimerDropDown }
     private val displayStyle by SelectorSetting("Display Style", DisplayStyle.DEFAULT, desc = "Blade shows each spawning dragon's seconds in its colour.").withDependency { (dragonTimer || hud.enabled) && dragonTimerDropDown }
     private val dragonTimerStyle by SelectorSetting("Timer Style", TimerStyle.MILLISECONDS, desc = "The style of the dragon timer.").withDependency { (dragonTimer || hud.enabled) && dragonTimerDropDown && displayStyle == DisplayStyle.DEFAULT }
@@ -53,45 +53,47 @@ object WitherDragons : Module(
         if (count == 0) 0 to 0 else width to count * 10 - 1
     }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
-    private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
-    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.")
-    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "Draws a line to your spawning dragon.")
-    private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon: the middle of its spawn box while it spawns (what the RUN timer assumes), then ahead of it once alive.")
-    private val aimColor by ColorSetting("Target Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the aim target.").withDependency { aimTarget }
-    val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.")
-    private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { split }
+    private val dragonsDropDown by DropdownSetting("Dragons Dropdown", desc = "How the dragons and their spawn boxes are drawn.", label = "Dragons")
+    private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.").withDependency { dragonsDropDown }
+    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.").withDependency { dragonsDropDown }
+    private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.").withDependency { dragonsDropDown }
 
-    private val dragonAlerts by DropdownSetting("Dragon Alerts Dropdown", desc = "Shows chat alert settings for dragon deaths and spawns.")
+    private val yourDragonDropDown by DropdownSetting("Your Dragon Dropdown", desc = "Which spawning dragon is yours, and a line to it.", label = "Your Dragon")
+    val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.").withDependency { yourDragonDropDown }
+    private val splitClasses by StringSetting("Later Dragon Classes", "Healer", 64, desc = "Classes that take the later of two dragons, comma separated.", placeholder = "Healer").withDependency { yourDragonDropDown && split }
+    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "A line to the box of your dragon while it spawns.").withDependency { yourDragonDropDown }
+
+    private val dragonAlerts by DropdownSetting("Dragon Alerts Dropdown", desc = "Titles and chat messages for spawns, deaths, ice sprays and arrow hits.", label = "Alerts")
     val dragonTitle by BooleanSetting("Dragon Title", true, desc = "Displays a title for spawning dragons.").withDependency { dragonAlerts }
     val sendTime by BooleanSetting("Send Dragon Time Alive", true, desc = "Sends a message when a dragon dies with the time it was alive.").withDependency { dragonAlerts }
     val sendSpawned by BooleanSetting("Send Dragon Spawned", true, desc = "Sends a message when a dragon has spawned.").withDependency { dragonAlerts }
     val sendSpray by BooleanSetting("Send Ice Sprayed", true, desc = "Sends a message when a dragon has been ice sprayed.").withDependency { dragonAlerts }
-    val arrowHits by BooleanSetting("Arrow Hits", false, desc = "Counts your bow hits on each dragon, the one you aim at, for its death message.").withDependency { dragonAlerts }
-    val partyArrowHits by BooleanSetting("Party Arrow Hits", false, desc = "Counts every party member's arrows into each dragon, sent when it dies.").withDependency { dragonAlerts }
+    val arrowHits by BooleanSetting("My Arrow Hits", false, desc = "Your own bow hits on the dragon you aim at, added to its death message.").withDependency { dragonAlerts }
+    val partyArrowHits by BooleanSetting("Party Arrow Hits", false, desc = "Every party member's arrows into each dragon, listed in chat when it dies.").withDependency { dragonAlerts }
 
-    private val dragonHealth by BooleanSetting("Dragon Health", true, desc = "Displays the health of M7 dragons.")
-
-    private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times Last Breath shots to land as a dragon spawns.", label = "Last Breath")
-    private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Times a full draw to land as the next dragon spawns.").withDependency { lastBreathDropDown }
-    private val lastBreathDing by BooleanSetting("Release Ding", true, desc = "Dings when to release with your current aim.").withDependency { lastBreathDropDown && lastBreath }
-    private val lastBreathBunch by BooleanSetting("Bunch Marker", true, desc = "Marks where to aim so a shot released now lands at the spawn.").withDependency { lastBreathDropDown && lastBreath }
-    private val lastBreathColor by ColorSetting("Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the aim marker.").withDependency { lastBreathDropDown && lastBreath && lastBreathBunch }
-    private val lastBreathHud by HUD("Last Breath HUD", "Time to release with your current aim.") { example ->
-        if (example) return@HUD textDim("§cRed §frelease in §e1.25s", 0, 0, Colors.WHITE)
+    private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times and aims Last Breath shots to be in your dragon as it spawns.", label = "Last Breath")
+    private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Times and aims each Last Breath shot to be in your dragon as it spawns.").withDependency { lastBreathDropDown }
+    private val lastBreathDing by BooleanSetting("Last Breath Ding", true, desc = "Dings at each Last Breath release: when the first shot can reach, then at every full draw.").withDependency { lastBreathDropDown && lastBreath }
+    private val lastBreathBunch by BooleanSetting("Last Breath Aim Marker", true, desc = "Ring for a Last Breath shot released now to be in your dragon as it spawns: high early, flat late.").withDependency { lastBreathDropDown && lastBreath }
+    private val lastBreathColor by ColorSetting("Last Breath Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the Last Breath ring.").withDependency { lastBreathDropDown && lastBreath && lastBreathBunch }
+    private val lastBreathHud by HUD("Last Breath Status", "One line: your dragon, ticks to the first shot, then draw or release and arrows per shot.") { example ->
+        if (example) return@HUD textDim("§cRed §ffirst shot in §e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
-    private val lastBreathCountdown by HUD("Last Breath Countdown", "Seconds to release with your current aim, ping included.", true, 400, 280, 3f) { example ->
-        if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
+    private val lastBreathCountdown by HUD("Last Breath Countdown", "Big tick count: to the first Last Breath shot, then to each full draw, ping included.", true, 400, 280, 3f) { example ->
+        if (example) return@HUD textDim("§e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
-    private val stackDropDown by DropdownSetting("Arrow Stack Dropdown", desc = "Times a run at the next dragon so your arrows land together on its spawn.", label = "Arrow Stack")
-    private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your next dragon.").withDependency { stackDropDown }
-    private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and when to release in solo.").withDependency { stackDropDown && arrowStack }
-    private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Release a Last Breath first, then run with the bow.").withDependency { stackDropDown && arrowStack }
-    private val stackHud by HUD("Arrow Stack Countdown", "Seconds to release and to start running, ping included.", true, 400, 300, 3f) { example ->
+    private val stackDropDown by DropdownSetting("Terminator Dropdown", desc = "Where to aim your Terminator at your dragon, and when to run at it so your arrows land together on its spawn.", label = "Terminator")
+    private val aimTarget by BooleanSetting("Terminator Aim Target", true, desc = "Ring where every arrow of a shot crosses your dragon's spawn box, nearest where you'll aim once it starts moving; ahead of it once alive. Hidden while the Last Breath ring shows.").withDependency { stackDropDown }
+    private val aimColor by ColorSetting("Terminator Aim Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the Terminator ring.").withDependency { stackDropDown && aimTarget }
+    private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your dragon so your Terminator arrows land together on its spawn.").withDependency { stackDropDown }
+    private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and in Solo when to release the Last Breath first.").withDependency { stackDropDown && arrowStack }
+    private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Arrow Stack for a solo: one Last Breath release first, then run with the Terminator.").withDependency { stackDropDown && arrowStack }
+    private val stackHud by HUD("Arrow Stack Countdown", "Seconds and ticks to start running, and to the Solo Last Breath release, ping included.", true, 400, 300, 3f) { example ->
         if (example) return@HUD textDim("§eRUN 0.65 §713t", 0, 0, Colors.WHITE)
         if (!arrowStack) return@HUD 0 to 0
         ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
@@ -153,7 +155,7 @@ object WitherDragons : Module(
                 else if (it.state == WitherDragonState.SPAWNING) it.setAlive(null)
             }
             currentTick++
-            if (lastBreath) LastBreathRelease.tick(lastBreathDing, lastBreathBunch)
+            if (lastBreath) LastBreathRelease.tick(lastBreathDing)
             if (arrowStack || aimTarget) mc.execute(stackTick)
         }
 
@@ -161,7 +163,7 @@ object WitherDragons : Module(
             if (DungeonUtils.getF7Phase() == M7Phases.P5) {
                 drawDragons()
                 if (lastBreath && lastBreathBunch) LastBreathRelease.render(this, lastBreathColor)
-                if (aimTarget) ArrowStack.render(this, aimColor)
+                if (aimTarget && !(lastBreath && LastBreathRelease.aiming)) ArrowStack.render(this, aimColor)
             }
         }
 

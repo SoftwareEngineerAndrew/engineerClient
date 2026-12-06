@@ -28,17 +28,17 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
 
     fun matches(to: DoubleArray): Boolean = answers(to) >= 0
 
-    // first waiting click landing at to (from own start or chain), else -1. Counting beats stopped: two clicks from ~same spot land together; stopped one likely dropped
+    // First waiting click landing at to (from own start or chain), else -1.
+    // An expired (!counts) click matching to consumes only itself (FIFO) so a late TP never wipes a newer in-flight click.
     private fun answers(to: DoubleArray): Int {
         var pos: DoubleArray? = null
-        var late = -1
         for ((i, w) in waiting.withIndex()) {
             val own = predict(w.from, w.click)
             val chained = pos?.let { predict(it, w.click) }
-            if (same(own, to) || same(chained, to)) { if (w.counts) return i; if (late < 0) late = i }
+            if (same(own, to) || same(chained, to)) return i
             if (w.counts) (if (pos == null) own else chained)?.let { pos = it }
         }
-        return late
+        return -1
     }
 
     fun oldestCounting(): C? = waiting.firstOrNull { it.counts }?.click
@@ -54,6 +54,8 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
     private val answers = ArrayDeque<Long>()
 
     val answerMs: Long? get() = if (answers.size < 5) null else answers.sorted()[answers.size / 2]
+
+    val p95AnswerMs: Long? get() = if (answers.size < 5) null else answers.sorted()[((answers.size - 1) * 95) / 100]
 
     fun click(click: C, tick: Long, player: DoubleArray, counts: Boolean, wall: Long = tick) {
         waiting.addLast(Waiting(click, tick, wall, counts, player))
@@ -89,7 +91,8 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
         val i = waiting.indexOfFirst { it.counts }
         if (i < 0) return false
         val w = waiting[i]
-        if (w.blockedAt < 0 || tick - w.blockedAt <= 1) return false
+        // Wait >=3 client ticks (~150ms) so "There are blocks in the way!" arriving ahead of a wall-cut blink TP doesn't drop a valid TP.
+        if (w.blockedAt < 0 || tick - w.blockedAt <= 2) return false
         waiting.removeAt(i)
         rechain()
         return true
@@ -108,8 +111,8 @@ class ZpewQueue<C>(private val predict: (from: DoubleArray, click: C) -> DoubleA
         for (w in waiting) {
             if (!w.counts) continue
             val elapsed = now - w.ms
-            // drop counting click only if wall RTT exceeded AND server ticked >=2 since click (TPS stall guard), or hard cap
-            if ((elapsed >= limitMs && tick - w.tick >= 2L) || elapsed >= effectiveHard) {
+            // drop counting click only if wall RTT exceeded AND server ticked >=3 since click (lag/jitter guard), or hard cap
+            if ((elapsed >= limitMs && tick - w.tick >= 3L) || elapsed >= effectiveHard) {
                 w.counts = false
                 changed = true
             }

@@ -40,7 +40,7 @@ object AimRing {
                 toYaw = yaw; toPitch = pitch; toDist = dist; at = now
             }
             val t = progress(now)
-            draw(event, fromYaw + wrap(toYaw - fromYaw) * t, fromPitch + (toPitch - fromPitch) * t, fromDist + (toDist - fromDist) * t, color)
+            drawRing(event, fromYaw + wrap(toYaw - fromYaw) * t, fromPitch + (toPitch - fromPitch) * t, fromDist + (toDist - fromDist) * t, color)
         }
 
         private fun progress(now: Long) = ((now - at) / GLIDE_NS.toFloat()).coerceIn(0f, 1f)
@@ -55,7 +55,7 @@ object AimRing {
     private var rx = 0.0; private var rz = 0.0
     private var ux = 0.0; private var uy = 0.0; private var uz = 0.0
 
-    fun draw(event: RenderExtractEvent, yaw: Float, pitch: Float, dist: Double, color: Color) {
+    fun drawRing(event: RenderExtractEvent, yaw: Float, pitch: Float, dist: Double, color: Color) {
         val eye = mc.gameRenderer.mainCamera().position()
         val yr = Math.toRadians(yaw.toDouble()); val pr = Math.toRadians(pitch.toDouble())
         val fx = -sin(yr) * cos(pr); val fy = -sin(pr); val fz = cos(yr) * cos(pr)
