@@ -150,6 +150,9 @@ public final class RetainedHudCache {
    public static void invalidateLayer(int layerId) {
       if (layerId >= 0 && layerId < LAYER_COUNT) {
          LAYERS[layerId].invalidate();
+         if (layerId == LAYER_ENGINEER_HUDS) {
+            ENGINEER_STATIC_LAYER.invalidate();
+         }
       }
    }
 
@@ -357,32 +360,9 @@ public final class RetainedHudCache {
       capturingLayer = layerId;
       try {
          hud.extractRenderState(mainGraphics, delta);
-         if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
-            layer.hasContent = true;
-            layer.hasDrawnContent = false;
-            return true;
-         }
-         TextureTarget target = layer.target;
-         if (target == null || target.width != width || target.height != height) {
-            if (target != null) {
-               target.destroyBuffers();
-            }
-            target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-            layer.target = target;
-         }
-
-         RenderSystem.getDevice()
-            .createCommandEncoder()
-            .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
-
-         gr.aeterna$setMainRenderTarget(target);
-         flushing = true;
-         gr.aeterna$getGuiRenderer().render();
-         layer.hasContent = true;
-         layer.hasDrawnContent = true;
-         layer.rebuildCount++;
-         return true;
+         return flushCapturedLayer(layer, mainGraphics, gr, width, height);
       } catch (Throwable t) {
+         mainGraphics.guiRenderState.reset();
          Aeterna.LOG.warn("RetainedHudCache layer {} capture failed; falling back to live HUD", layerId, t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
@@ -404,32 +384,9 @@ public final class RetainedHudCache {
       try {
          com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(staticPass);
          com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta, staticPass);
-         if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
-            layer.hasContent = true;
-            layer.hasDrawnContent = false;
-            return true;
-         }
-         TextureTarget target = layer.target;
-         if (target == null || target.width != width || target.height != height) {
-            if (target != null) {
-               target.destroyBuffers();
-            }
-            target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-            layer.target = target;
-         }
-
-         RenderSystem.getDevice()
-            .createCommandEncoder()
-            .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
-
-         gr.aeterna$setMainRenderTarget(target);
-         flushing = true;
-         gr.aeterna$getGuiRenderer().render();
-         layer.hasContent = true;
-         layer.hasDrawnContent = true;
-         layer.rebuildCount++;
-         return true;
+         return flushCapturedLayer(layer, mainGraphics, gr, width, height);
       } catch (Throwable t) {
+         mainGraphics.guiRenderState.reset();
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
@@ -440,6 +397,36 @@ public final class RetainedHudCache {
          flushing = false;
          gr.aeterna$setMainRenderTarget(savedMain);
       }
+   }
+
+   private static boolean flushCapturedLayer(
+      HudLayerTarget layer, GuiGraphicsExtractor mainGraphics, GameRendererHudAccessor gr, int width, int height
+   ) {
+      if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
+         layer.hasContent = true;
+         layer.hasDrawnContent = false;
+         return true;
+      }
+      TextureTarget target = layer.target;
+      if (target == null || target.width != width || target.height != height) {
+         if (target != null) {
+            target.destroyBuffers();
+         }
+         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+         layer.target = target;
+      }
+
+      RenderSystem.getDevice()
+         .createCommandEncoder()
+         .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
+
+      gr.aeterna$setMainRenderTarget(target);
+      flushing = true;
+      gr.aeterna$getGuiRenderer().render();
+      layer.hasContent = true;
+      layer.hasDrawnContent = true;
+      layer.rebuildCount++;
+      return true;
    }
 
    private static boolean shouldBypass(Minecraft mc, Hud hud) {

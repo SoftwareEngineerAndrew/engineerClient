@@ -90,6 +90,7 @@ object EngineerHudCache {
         overlays += Overlay(name, hash, draw)
     }
 
+    @JvmStatic
     fun drawOverlays(g: GuiGraphicsExtractor) {
         if (mc.gui.hud.isHidden) return
         for (i in overlays.indices) {
@@ -226,7 +227,6 @@ object EngineerHudCache {
                 dHash = mix(dHash, i xor 0x1111)
             }
         }
-        for (i in overlays.indices) dHash = mixLong(dHash, overlays[i].hash())
         val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
             !DungeonUtils.inBoss && mc.level != null && mc.player != null && !editing
         if (liveMapMode != LIVE_NONE && !liveActive) liveMapMode = LIVE_NONE

@@ -493,13 +493,12 @@ object LcmStyle {
         }
         val names = self.mainHandItem.itemId.let { it == "INFINITE_SPIRIT_LEAP" || it == "SPIRIT_LEAP" } || leapScreen
         val selfName = self.name.string
-        var drewSelf = false
+        var selfClass: DungeonClass? = null
 
         for (player in DungeonUtils.dungeonTeammates) {
             if (player.isDead) continue
             if (player.name == selfName) {
-                drewSelf = true
-                drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(player.clazz), player.name, names, own = true)
+                selfClass = player.clazz
                 continue
             }
             val entity = player.entity
@@ -507,7 +506,8 @@ object LcmStyle {
             val z = if (entity != null) worldX(entity.z) else decorationZ(player.mapPos.z)
             drawHead(g, x, z, player.renderYaw, player.playerSkin, classColor(player.clazz), player.name, names)
         }
-        if (!drewSelf) drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(DungeonUtils.currentDungeonPlayer.clazz), selfName, names, own = true)
+        g.nextStratum()
+        drawHead(g, worldX(self.x), worldX(self.z), self.yRot, self.skin, classColor(selfClass ?: DungeonUtils.currentDungeonPlayer.clazz), selfName, names, own = true)
     }
 
     private var lastScreen: Screen? = null
