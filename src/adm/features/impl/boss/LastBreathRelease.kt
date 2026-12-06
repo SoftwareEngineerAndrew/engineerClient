@@ -90,7 +90,7 @@ object LastBreathRelease {
     }
 
     fun render(event: RenderExtractEvent, color: Color) {
-        AimRing.draw(event, aimYaw, aimPitch ?: return, aimDist, color)
+        AimRing.drawRing(event, aimYaw, aimPitch ?: return, aimDist, color)
     }
 
     fun hudText(): String? {
