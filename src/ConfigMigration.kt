@@ -444,6 +444,13 @@ object ConfigMigration {
 
         }
 
+        // Boss Dead's Title Time -> Alert Time; title became a HUD.
+        module(modules, "Boss Dead")?.let(::settings)?.let { t ->
+            val old = t.remove("Title Time") ?: return@let
+            if (!t.has("Alert Time")) t.add("Alert Time", old)
+            changed = true
+        }
+
 
 
         // Sub Splits' Blood Rush Sub Splits HUD -> BR Sub Split.

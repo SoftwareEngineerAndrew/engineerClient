@@ -42,6 +42,17 @@ class ConfigMigrationTest {
         assertEquals(12, t.getAsJsonObject("Necron DPS")["x"].asInt)
     }
 
+    @Test fun bossDeadKeepsItsTime() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        Files.writeString(file, """[{"name":"Boss Dead","enabled":true,"settings":{"Title Time":2.5}}]""")
+        ConfigMigration.run(core)
+        val t = JsonParser.parseString(Files.readString(file)).asJsonArray.first().asJsonObject.getAsJsonObject("settings")
+        assertFalse(t.has("Title Time"))
+        assertEquals(2.5, t["Alert Time"].asDouble)
+    }
+
     @Test fun doneWarningHudHasItsOwnName() {
         val core = Files.createTempDirectory("odin")
         Files.createDirectories(core.resolve("addons"))
