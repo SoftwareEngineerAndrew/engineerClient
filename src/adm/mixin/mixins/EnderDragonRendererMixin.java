@@ -31,6 +31,10 @@ public class EnderDragonRendererMixin {
     private void ec$tintModel(SubmitNodeCollector collector, Model model, Object state, PoseStack pose, Identifier texture, int light, int overlay, int outline, Operation<Void> original) {
         int tint = state instanceof DragonTintState tinted ? tinted.ec$tint() : 0;
         if (tint == 0) original.call(collector, model, state, pose, texture, light, overlay, outline);
-        else collector.submitModel(model, state, pose, model.renderType(texture), light, overlay, tint, null, outline);
+        // white texture -> dragon shows the tint itself (its box colour), shaded; tinting the near-black skin came out muddy
+        else collector.submitModel(model, state, pose, model.renderType(WHITE), light, overlay, tint, null, outline);
     }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static final Identifier WHITE = Identifier.fromNamespaceAndPath("engineerclient", "textures/misc/white.png");
 }

@@ -13,6 +13,7 @@ import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.drawText
+import com.adm.utils.render.drawTracer
 import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawBoxes
 import com.adm.utils.render.textDim
@@ -53,7 +54,8 @@ object WitherDragons : Module(
     }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
     private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.")
-    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Tints each dragon in its own colour.")
+    private val dragonTint by BooleanSetting("Dragon Tint", false, desc = "Colours each dragon solid in its box's colour.")
+    private val dragonTracers by BooleanSetting("Target Tracer", true, desc = "Draws a line to your spawning dragon.")
     private val aimTarget by BooleanSetting("Aim Target", true, desc = "Where to aim at your dragon: the middle of its spawn box while it spawns (what the RUN timer assumes), then ahead of it once alive.")
     private val aimColor by ColorSetting("Target Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Colour of the aim target.").withDependency { aimTarget }
     val split by BooleanSetting("Split", false, desc = "With two dragons spawning, the later one is yours if your class is listed.")
@@ -212,6 +214,9 @@ object WitherDragons : Module(
         }
         drawBoxes(boxes)
 
+        if (!dragonTracers || mc.player == null) return
+        val target = myDragon() ?: return
+        drawTracer(spawnCenters[target.ordinal], target.color, true)
     }
 
     private val stackTick = Runnable { ArrowStack.tick(arrowStack, stackDing, stackSolo) }
