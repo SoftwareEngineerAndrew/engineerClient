@@ -60,4 +60,20 @@ class ThornTest {
         assertTrue(HitDamage.parse("Spirit Bow").isNaN())
         assertTrue(HitDamage.parse("").isNaN())
     }
+
+    @Test fun lastBearIsNotHeld() {
+        Thorn.reset(true)
+        Thorn.health = 288_000.0
+        kill(30)
+        assertTrue(Thorn.voids)
+        Thorn.health = 135_000.0
+        assertTrue(Thorn.holding)
+        assertFalse(Thorn.voids)
+        Thorn.reset(false)
+        Thorn.health = 66_000.0
+        kill(Thorn.lamps)
+        assertFalse(Thorn.voids)
+        Thorn.health = 1.0
+        assertTrue(Thorn.voids)
+    }
 }

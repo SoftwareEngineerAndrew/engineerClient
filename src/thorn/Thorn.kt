@@ -64,6 +64,12 @@ object Thorn {
     // boss.thorn.void-kills: kills now light nothing and aren't carried over
     val holding: Boolean get() = starts > kills
 
+    // Thorn's tag health; boss.thorn.bow-hits: F4 300k -78k a hit, M4 900k -153k, a miss takes nothing
+    var health = Double.NaN
+    val lastHit: Boolean get() = health > 1 && health <= (if (master) 153_000.0 else 78_000.0)
+    // kills thrown away: held for a bear that isn't the last one
+    val voids: Boolean get() = holding && !lastHit
+
     val counts = IntArray(KINDS)
     var banked = 0
         private set
@@ -78,7 +84,7 @@ object Thorn {
     fun reset(master: Boolean) {
         this.master = master
         lit = 0; lampLit = 0; deathLit = 0; unconfirmed = false; starts = 0; spawns = 0; kills = 0
-        spawnStart = -1; firstLine = -1; hurt = -1
+        spawnStart = -1; firstLine = -1; hurt = -1; health = Double.NaN
         counts.fill(0); banked = 0; overkill.fill(0); overkillTotal = 0
         version++
     }

@@ -158,7 +158,7 @@ object M4 : Module(
         width to 62
     }.withStateHash { if (inBoss()) EngineerHudCache.mix(1L, Thorn.overkillTotal) else 0L }.withDependency { mobDropDown }
 
-    private val blockDropDown by DropdownSetting("Block Overkill", desc = "Stops your kills while a bear spawns or is alive: they would count for nothing.", label = "Block Overkill")
+    private val blockDropDown by DropdownSetting("Block Overkill", desc = "Stops your kills while a bear spawns or is alive: they would count for nothing. Off for the last bear, when one hit kills Thorn.", label = "Block Overkill")
     private val blockMelee by BooleanSetting("Block Melee", true, desc = "Cancels your hits on spirits. A mage's left click with a sword still beams, as a click on air.").withDependency { blockDropDown }
     private val blockWither by BooleanSetting("Block Wither Impact", true, desc = "Cancels Hyperion, Astraea, Scylla, Valkyrie and Necron's Blade right clicks.").withDependency { blockDropDown }
 
@@ -317,7 +317,7 @@ object M4 : Module(
         if (text == "Spirit Bow") { if (stand !in bows) bows.add(stand); return }
         val heart = text.indexOf('❤')
         if (heart < 0) { damageNumber(stand, text); return }
-        if (!text.contains("Spirit")) return
+        if (!text.contains("Spirit")) { if (text.contains("Thorn")) Thorn.health = health(text, heart); return }
         tagIds.add(stand.id)
         var spirit = tagSpirit.get(stand.id)
         if (spirit < 0) {
@@ -643,7 +643,7 @@ object M4 : Module(
             // Ahead of every other send listener: Zpew would jump the camera for a click that never goes out.
             onSend<ServerboundAttackPacket>(priority = BLOCK_PRIORITY) {
                 val id = entityId
-                if (blockMelee && Thorn.holding && index.containsKey(id)) {
+                if (blockMelee && Thorn.voids && index.containsKey(id)) {
                     it.cancel()
                     val p = mc.player ?: return@onSend
                     if (isClass(DungeonClass.MAGE) && p.mainHandItem.`is`(ItemTags.SWORDS)) mc.connection?.send(ServerboundPunchPacket())
@@ -655,7 +655,7 @@ object M4 : Module(
             onSend<ServerboundUseItemPacket>(priority = BLOCK_PRIORITY) {
                 val item = mc.player?.mainHandItem?.itemId ?: return@onSend
                 if (item !in WITHER_BLADES) return@onSend
-                if (blockWither && Thorn.holding) { it.cancel(); return@onSend }
+                if (blockWither && Thorn.voids) { it.cancel(); return@onSend }
                 useAt = ticks; useItem = item
             }
 
@@ -676,7 +676,7 @@ object M4 : Module(
                 if (thorn) box(thornEntity, thornColor)
                 if (bear) box(bearEntity, bearColor)
                 if (animals) {
-                    val hold = holdHighlight && Thorn.holding
+                    val hold = holdHighlight && Thorn.voids
                     val hit = myHit
                     for (i in spirits.indices) {
                         val tap = !hit.isNaN() && hp.getDouble(i) <= hit
@@ -703,7 +703,7 @@ object M4 : Module(
     private fun afterKill(now: Int) {
         if (Thorn.holding) {
             BearTrail.start = Thorn.spawnStart
-            title(stopTitle)
+            if (!Thorn.lastHit) title(stopTitle)
             return
         }
         val left = Thorn.lamps - Thorn.lit
