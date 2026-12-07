@@ -160,7 +160,7 @@ object M4 : Module(
 
     private val blockDropDown by DropdownSetting("Block Overkill", desc = "Stops your kills while a bear spawns or is alive: they would count for nothing.", label = "Block Overkill")
     private val blockMelee by BooleanSetting("Block Melee", true, desc = "Cancels your hits on spirits. A mage's left click with a sword still beams, as a click on air.").withDependency { blockDropDown }
-    private val blockWither by BooleanSetting("Block Wither Impact", true, desc = "Cancels Hyperion, Astraea, Scylla and Valkyrie right clicks.").withDependency { blockDropDown }
+    private val blockWither by BooleanSetting("Block Wither Impact", true, desc = "Cancels Hyperion, Astraea, Scylla, Valkyrie and Necron's Blade right clicks.").withDependency { blockDropDown }
 
     private val miscDropdown by DropdownSetting("Misc", desc = "Shows misc m4 settings", label = "Misc")
     private val hideCrowd by BooleanSetting("Hide Crowd", false, desc = "Stops drawing the crowd mobs you put decoys on, except the one at the best decoy spot.").withDependency { miscDropdown }
@@ -208,7 +208,8 @@ object M4 : Module(
         .map { AABB(it.x, it.y, it.z, it.x + 1, it.y, it.z + 1) }
     private val LEAVES = arrayOf(BlockPos(-5, 83, 27), BlockPos(27, 81, 18))
     private val LEAF_BOXES = Array(LEAVES.size) { AABB(LEAVES[it]) }
-    private val WITHER_BLADES = setOf("HYPERION", "ASTRAEA", "SCYLLA", "VALKYRIE")
+    private const val BLOCK_PRIORITY = 1000
+    private val WITHER_BLADES = setOf("HYPERION", "ASTRAEA", "SCYLLA", "VALKYRIE", "NECRON_BLADE")
     private val DECOY_NAMES = setOf("Lost Adventurer", "Crypt Souleater", "Crypt Dreadlord", "Diamond Guy")
     // boss.thorn.spirits: cow/sheep wall spots (y 79) and wolf floor spots (y 69)
     private val SPAWN_BOXES = (listOf(32 to 2, 32 to 8, 2 to 32, 8 to 32, -22 to 2, -22 to 8, 2 to -22, 8 to -22).map { (x, z) -> AABB(x.toDouble(), 79.0, z.toDouble(), x + 1.0, 80.0, z + 1.0) } +
@@ -639,7 +640,8 @@ object M4 : Module(
 
             on<EntityEvent.SetData> { (entity as? ArmorStand)?.let { if (it.customName != null) { unnamed.remove(it); named(it) } } }
 
-            onSend<ServerboundAttackPacket> {
+            // Ahead of every other send listener: Zpew would jump the camera for a click that never goes out.
+            onSend<ServerboundAttackPacket>(priority = BLOCK_PRIORITY) {
                 val id = entityId
                 if (blockMelee && Thorn.holding && index.containsKey(id)) {
                     it.cancel()
@@ -650,7 +652,7 @@ object M4 : Module(
                 hitId = id; hitAt = ticks; hitItem = mc.player?.mainHandItem?.itemId ?: ""
             }
 
-            onSend<ServerboundUseItemPacket> {
+            onSend<ServerboundUseItemPacket>(priority = BLOCK_PRIORITY) {
                 val item = mc.player?.mainHandItem?.itemId ?: return@onSend
                 if (item !in WITHER_BLADES) return@onSend
                 if (blockWither && Thorn.holding) { it.cancel(); return@onSend }
