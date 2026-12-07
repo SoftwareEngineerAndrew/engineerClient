@@ -13,12 +13,12 @@ object AbilityKeybind : Module(
     description = "Keybinds for your class ability and ultimate.",
     key = null
 ) {
-    // Hypixel reads the drop packets as abilities in dungeons: Q is the ability, Ctrl+Q the ultimate
+    // Hypixel reads the drop packets as abilities in dungeons: Q is the ultimate, Ctrl+Q the ability
     private fun bind(name: String, desc: String, action: ServerboundPlayerActionPacket.Action) =
         KeybindSetting(name, InputConstants.UNKNOWN, desc = desc).onPress {
             if (enabled && DungeonUtils.inDungeons) mc.connection?.send(ServerboundPlayerActionPacket(action, BlockPos.ZERO, Direction.DOWN))
         }
 
-    private val ability by bind("Ability", "Uses your class ability (Q).", ServerboundPlayerActionPacket.Action.DROP_ITEM)
-    private val ultimate by bind("Ultimate", "Uses your ultimate (Ctrl Q).", ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS)
+    private val ability by bind("Ability", "Uses your class ability (Ctrl Q).", ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS)
+    private val ultimate by bind("Ultimate", "Uses your ultimate (Q).", ServerboundPlayerActionPacket.Action.DROP_ITEM)
 }
