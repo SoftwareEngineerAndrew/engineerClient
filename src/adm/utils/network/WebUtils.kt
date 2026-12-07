@@ -37,49 +37,59 @@ object WebUtils {
         }
     }
 
-    suspend inline fun <reified T> fetchJson(url: String, json: Gson = gson): Result<T> = runCatching {
-        json.fromJson<T>(fetchString(url).getOrElse { return Result.failure(it) }, T::class.java)
+    suspend inline fun <reified T> fetchJson(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        json: Gson = gson,
+    ): Result<T> = runCatching {
+        json.fromJson<T>(fetchString(url, headers).getOrElse { return Result.failure(it) }, T::class.java)
     }
 
-    suspend fun fetchString(url: String): Result<String> =
-        executeRequest(createGetRequest(url))
+    suspend fun fetchString(url: String, headers: Map<String, String> = emptyMap()): Result<String> =
+        executeRequest(createGetRequest(url, headers))
             .mapCatching { response -> response.body() }
             .onFailure { logger.warn("Failed to fetch from $url: ${it.message} ${it.cause}") }
 
-    suspend fun getInputStream(url: String): Result<InputStream> =
-        executeRequest(createGetRequest(url))
+    suspend fun getInputStream(url: String, headers: Map<String, String> = emptyMap()): Result<InputStream> =
+        executeRequest(createGetRequest(url, headers))
             .map { response -> response.body().byteInputStream() }
             .onFailure { logger.warn("Failed to get input stream from $url: ${it.message} ${it.cause}") }
 
-    suspend fun <T> fetchReader(url: String, read: (Reader) -> T): Result<T> = runCatching {
-        val request = createGetRequest(url)
+    suspend fun <T> fetchReader(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        read: (Reader) -> T,
+    ): Result<T> = runCatching {
+        val request = createGetRequest(url, headers)
         logger.info("Making request to ${request.uri()}")
         val response = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).await()
         withContext(Dispatchers.IO) {
             val gzipped = response.headers().firstValue("Content-Encoding").orElse("").equals("gzip", ignoreCase = true)
             (if (gzipped) GZIPInputStream(response.body()) else response.body()).bufferedReader(Charsets.UTF_8).use { reader ->
-                if (response.statusCode() !in 200..299) throw InputStreamException(reader.readText(), url, response.statusCode())
+                if (response.statusCode() !in 200..299) {
+                    throw InputStreamException(reader.readText(), url, response.statusCode(), retryAfterMs(response))
+                }
                 read(reader)
             }
         }
     }.onFailure { logger.warn("Failed to fetch from $url: ${it.message} ${it.cause}") }
 
-    suspend fun postData(url: String, body: String): Result<String> =
-        executeRequest(
-            HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .header("Accept", "application/json")
-                .header("User-Agent", USER_AGENT)
-                .header("Content-Type", "application/json; charset=utf-8")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .timeout(Duration.ofSeconds(10))
-                .build()
-        )
+    suspend fun postData(url: String, body: String, headers: Map<String, String> = emptyMap()): Result<String> {
+        val builder = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .header("Content-Type", "application/json; charset=utf-8")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .timeout(Duration.ofSeconds(10))
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return executeRequest(builder.build())
             .mapCatching { response -> response.body() }
             .onFailure { logger.warn("Failed to post data to $url: ${it.message}") }
+    }
 
-    private fun createGetRequest(url: String): HttpRequest =
-        HttpRequest.newBuilder()
+    private fun createGetRequest(url: String, headers: Map<String, String> = emptyMap()): HttpRequest {
+        val builder = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
@@ -87,7 +97,13 @@ object WebUtils {
             .header("Accept-Encoding", "gzip")
             .GET()
             .timeout(Duration.ofSeconds(10))
-            .build()
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return builder.build()
+    }
+
+    // Retry-After is either seconds or an HTTP date; only the numeric form is useful here.
+    private fun retryAfterMs(response: HttpResponse<*>): Long? =
+        response.headers().firstValue("Retry-After").orElse(null)?.trim()?.toLongOrNull()?.times(1_000L)
 
     private suspend fun executeRequest(request: HttpRequest): Result<HttpResponse<String>> = suspendCancellableCoroutine { cont ->
         logger.info("Making request to ${request.uri()}")
@@ -110,7 +126,16 @@ object WebUtils {
 
                 if (response.statusCode() in 200..299) cont.resume(Result.success(response))
                 else {
-                    cont.resume(Result.failure(InputStreamException(response.body(), request.uri().toString(), response.statusCode())))
+                    cont.resume(
+                        Result.failure(
+                            InputStreamException(
+                                response.body(),
+                                request.uri().toString(),
+                                response.statusCode(),
+                                retryAfterMs(response),
+                            )
+                        )
+                    )
                     logger.error("Request to ${request.uri()} failed with status code ${response.statusCode()}: $response")
                 }
             }
@@ -123,5 +148,10 @@ object WebUtils {
         return mayor.get("name")?.asString == "Paul" && mayor.getAsJsonArray("perks")?.any { it.asJsonObject.get("name")?.asString == "EZPZ" } == true
     }
 
-    class InputStreamException(body: String, link: String, val status: Int = 0) : Exception("$body : $link")
+    class InputStreamException(
+        body: String,
+        link: String,
+        val status: Int = 0,
+        val retryAfterMs: Long? = null,
+    ) : Exception("$body : $link")
 }
