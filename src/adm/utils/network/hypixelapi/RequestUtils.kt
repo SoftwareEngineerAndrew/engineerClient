@@ -4,6 +4,7 @@ import com.adm.features.impl.render.ClickGUIModule.hypixelApiUrl
 import com.adm.utils.network.WebUtils
 import com.adm.utils.network.WebUtils.fetchJson
 import com.adm.utils.network.WebUtils.fetchReader
+import com.adm.utils.network.apikeys.ApiKeys
 import com.google.gson.stream.JsonReader
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,14 +42,19 @@ object RequestUtils {
         val uuidData = getUuid(name).getOrElse { return Result.failure(it) }
 
         // stream-read only selected profile's own member: full responses are MBs
-        return fetchReader(getServer(EndPoint.GET, uuidData.id)) { HypixelData.readSelected(JsonReader(it), uuidData.id) }.mapCatching { data ->
-            data.cause?.let { throw Exception("Failed to get hypixel data: $it") }
-            val member = data.member
-            val kept = HypixelData.ProfilesData(profileList = member?.let { listOf(HypixelData.Profiles(mapOf(uuidData.id to it), true)) }.orEmpty())
-            HypixelData.PlayerInfo(kept, uuidData.id, uuidData.name).also {
-                if (data.anyProfiles) playerCache[name] = it
+        val url = getServer(EndPoint.GET, uuidData.id)
+        val data = ApiKeys.withKey { lease ->
+            fetchReader(ApiKeys.decorate(url, lease), ApiKeys.headersFor(lease)) {
+                HypixelData.readSelected(JsonReader(it), uuidData.id)
             }
-        }
+        }.getOrElse { return Result.failure(it) }
+
+        data.cause?.let { return Result.failure(Exception("Failed to get hypixel data: $it")) }
+        val member = data.member
+        val kept = HypixelData.ProfilesData(profileList = member?.let { listOf(HypixelData.Profiles(mapOf(uuidData.id to it), true)) }.orEmpty())
+        return Result.success(HypixelData.PlayerInfo(kept, uuidData.id, uuidData.name).also {
+            if (data.anyProfiles) playerCache[name] = it
+        })
     }
 
     suspend fun getUuid(name: String): Result<UuidData> {
@@ -72,7 +78,10 @@ object RequestUtils {
 
     suspend fun pullSecrets(name: String): Result<Long> {
         val uuidData = getUuid(name).getOrElse { return Result.failure(it) }
-        return fetchJson<Long>(getServer(EndPoint.SECRETS, uuidData.id))
+        val url = getServer(EndPoint.SECRETS, uuidData.id)
+        return ApiKeys.withKey { lease ->
+            fetchJson<Long>(ApiKeys.decorate(url, lease), ApiKeys.headersFor(lease))
+        }
     }
 
     private enum class EndPoint { SECRETS, GET }

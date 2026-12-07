@@ -1,0 +1,35 @@
+{
+  "placement": "header",
+  "header": "X-API-Key",
+  "queryParam": "key",
+  "keys": [
+    {
+      "id": "andrew",
+      "owner": "engineerandrew",
+      "key": "REPLACE_ME_ANDREW",
+      "priority": 100,
+      "capacityPerMinute": 120
+    },
+    {
+      "id": "dev-2",
+      "owner": "dev-two",
+      "key": "REPLACE_ME_DEV_2",
+      "priority": 100,
+      "capacityPerMinute": 120
+    },
+    {
+      "id": "dev-3",
+      "owner": "dev-three",
+      "key": "REPLACE_ME_DEV_3",
+      "priority": 100,
+      "capacityPerMinute": 120
+    },
+    {
+      "id": "dev-4",
+      "owner": "dev-four",
+      "key": "REPLACE_ME_DEV_4",
+      "priority": 100,
+      "capacityPerMinute": 120
+    }
+  ]
+}

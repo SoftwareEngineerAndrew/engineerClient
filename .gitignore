@@ -6,3 +6,6 @@ logs/
 # superpowers plans, specs and scratch: local only
 docs/superpowers/
 .superpowers/
+
+# real API keys: never commit
+api-keys.json
