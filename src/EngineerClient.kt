@@ -104,6 +104,7 @@ object EngineerClient : ClientModInitializer {
         try { ConfigMigration.rename(mc.gameDirectory.toPath()) } catch (t: Throwable) { logger.warn("[ec] moving Engineer Client's settings to ADM failed", t) }
         try { ConfigMigration.run(com.adm.AdmMod.configFile.toPath()) } catch (t: Throwable) { logger.warn("[ec] module settings migration failed", t) }
         val firstRun = EcConfig.load()
+        safely("api keys") { com.adm.utils.network.apikeys.ApiKeys.init() }
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce() }
 
         // ADM addon path: own ClickGUI panel "Engineer Client", config config/core/addons/engineerclient.json
@@ -350,6 +351,10 @@ object EngineerClient : ClientModInitializer {
                             })))
                     .then(literal("memreport").executes {
                         com.engineerclient.debug.MemReport.write { line -> msg(line) }
+                        1
+                    })
+                    .then(literal("apikeys").executes { ctx ->
+                        ctx.source.sendFeedback(Component.literal("${EngineerClient.PREFIX}§7" + com.adm.utils.network.apikeys.ApiKeys.statusLine()))
                         1
                     })
             )
