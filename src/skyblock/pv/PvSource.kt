@@ -5,6 +5,7 @@ import com.adm.AdmMod.mc
 import com.adm.features.impl.render.ClickGUIModule.hypixelApiUrl
 import com.adm.utils.network.WebUtils.InputStreamException
 import com.adm.utils.network.WebUtils.fetchReader
+import com.adm.utils.network.apikeys.ApiKeys
 import com.adm.utils.network.hypixelapi.RequestUtils
 import com.google.gson.stream.JsonReader
 import kotlinx.coroutines.launch
@@ -39,8 +40,12 @@ object PvSource {
     private suspend fun fetch(name: String): Result<PvPlayer> {
         val r = RequestUtils.getUuid(name)
         val id: RequestUtils.UuidData = r.getOrNull() ?: return Result.failure(PvError(uuidError(r.exceptionOrNull())))
-        return fetchReader(hypixelApiUrl + "get/" + id.id) { PvReader.read(JsonReader(it), id.id, id.name) }
-            .mapCatching { it.getOrThrow() }
+        val url = hypixelApiUrl + "get/" + id.id
+        return ApiKeys.withKey { lease ->
+            fetchReader(ApiKeys.decorate(url, lease), ApiKeys.headersFor(lease)) {
+                PvReader.read(JsonReader(it), id.id, id.name)
+            }
+        }.mapCatching { it.getOrThrow() }
             .recoverCatching { throw PvError(loadError(it)) }
     }
 
