@@ -61,19 +61,30 @@ class ThornTest {
         assertTrue(HitDamage.parse("").isNaN())
     }
 
+    private fun bear() { kill(30); Thorn.bearAppeared(); Thorn.bowDropped() }
+
     @Test fun lastBearIsNotHeld() {
         Thorn.reset(true)
-        Thorn.health = 288_000.0
+        repeat(4) { bear() }
         kill(30)
         assertTrue(Thorn.voids)
-        Thorn.health = 135_000.0
-        assertTrue(Thorn.holding)
+        Thorn.bearAppeared(); Thorn.bowDropped()
+        // bear 6 starts before the tag shows bow 5's hit
+        Thorn.health = 441_000.0
+        kill(30)
         assertFalse(Thorn.voids)
-        Thorn.reset(false)
-        Thorn.health = 66_000.0
-        kill(Thorn.lamps)
-        assertFalse(Thorn.voids)
-        Thorn.health = 1.0
+        // a miss line for bow 5: bear 7 is the last
+        Thorn.missed()
         assertTrue(Thorn.voids)
+    }
+
+    @Test fun tagOutranksAWrongMissLine() {
+        Thorn.reset(false)
+        repeat(3) { bear() }
+        Thorn.missed()
+        kill(Thorn.lamps)
+        assertTrue(Thorn.voids)
+        Thorn.health = 66_000.0
+        assertFalse(Thorn.voids)
     }
 }

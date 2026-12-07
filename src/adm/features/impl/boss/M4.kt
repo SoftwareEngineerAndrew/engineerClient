@@ -158,7 +158,7 @@ object M4 : Module(
         width to 62
     }.withStateHash { if (inBoss()) EngineerHudCache.mix(1L, Thorn.overkillTotal) else 0L }.withDependency { mobDropDown }
 
-    private val blockDropDown by DropdownSetting("Block Overkill", desc = "Stops your kills while a bear spawns or is alive: they would count for nothing. Off for the last bear, when one hit kills Thorn.", label = "Block Overkill")
+    private val blockDropDown by DropdownSetting("Block Overkill", desc = "Stops your kills while a bear spawns or is alive: they would count for nothing. Off for the last bear: bear 6 on M4, 4 on F4, one later for each miss.", label = "Block Overkill")
     private val blockMelee by BooleanSetting("Block Melee", true, desc = "Cancels your hits on spirits. A mage's left click with a sword still beams, as a click on air.").withDependency { blockDropDown }
     private val blockWither by BooleanSetting("Block Wither Impact", true, desc = "Cancels Hyperion, Astraea, Scylla, Valkyrie and Necron's Blade right clicks.").withDependency { blockDropDown }
 
@@ -632,7 +632,7 @@ object M4 : Module(
                         BearTrail.clear()
                         title(killTitle)
                     }
-                    bowMissed.matches(message) -> title(missTitle)
+                    bowMissed.matches(message) -> { Thorn.missed(); title(missTitle) }
                 }
             }
 

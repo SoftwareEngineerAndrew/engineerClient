@@ -64,9 +64,19 @@ object Thorn {
     // boss.thorn.void-kills: kills now light nothing and aren't carried over
     val holding: Boolean get() = starts > kills
 
-    // Thorn's tag health; boss.thorn.bow-hits: F4 300k -78k a hit, M4 900k -153k, a miss takes nothing
+    // boss.thorn.bow-hits: F4 4 hits (tag 300k, -78k each), M4 6 (900k, -153k); a miss takes nothing. The tag lags its
+    // bow by 20-100 ticks, often past the next spawn's start, so every bow counts as a hit until a crowd miss line;
+    // the tag only raises the count.
     var health = Double.NaN
-    val lastHit: Boolean get() = health > 1 && health <= (if (master) 153_000.0 else 78_000.0)
+    var misses = 0
+        private set
+    val hitsNeeded: Int get() = if (master) 6 else 4
+    val hits: Int get() {
+        val tagged = if (health.isNaN()) 0 else Math.round(((if (master) 900_000.0 else 300_000.0) - health) / (if (master) 153_000.0 else 78_000.0)).toInt()
+        return maxOf(kills - misses, tagged)
+    }
+    val lastHit: Boolean get() = hits >= hitsNeeded - 1
+    fun missed() { misses++; version++ }
     // kills thrown away: held for a bear that isn't the last one
     val voids: Boolean get() = holding && !lastHit
 
@@ -84,7 +94,7 @@ object Thorn {
     fun reset(master: Boolean) {
         this.master = master
         lit = 0; lampLit = 0; deathLit = 0; unconfirmed = false; starts = 0; spawns = 0; kills = 0
-        spawnStart = -1; firstLine = -1; hurt = -1; health = Double.NaN
+        spawnStart = -1; firstLine = -1; hurt = -1; health = Double.NaN; misses = 0
         counts.fill(0); banked = 0; overkill.fill(0); overkillTotal = 0
         version++
     }
