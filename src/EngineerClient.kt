@@ -123,6 +123,7 @@ object EngineerClient : ClientModInitializer {
         // ADM addon path: own ClickGUI panel "Engineer Client", config config/core/addons/engineerclient.json
         ModuleManager.registerModules(ModuleConfig("engineerclient.json"), *MODULES.toTypedArray())
         safely("subscribe enabled") { subscribeEnabled(MODULES) }
+        safely("lossless logger") { com.engineerclient.adr.LosslessBridge.init() }
 
         // settings added to ADM modules (e.g. SplitsLook on ADM Splits) must exist before any config save, else saved values dropped
         safely("ss solver") { com.engineerclient.practice.SimonSaysTracker.install() }

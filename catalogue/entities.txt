@@ -1,0 +1,13 @@
+# Entities that never matter for a run, from the November recordings. Reviewed by a person: a tool never writes
+# this file.
+#
+# drop <how> <what>: left off the log, unless the recording keeps extras. how: model (an item display's item model starts
+# with it), head (a head's skin texture worn or held), name (a stand's name, exactly).
+drop model hypixel_skyblock:item/cosmetic/
+drop head 2f24ed6875304fa4a1f0c785b2cb6a6a72563e9f3e24ea55e18178452119aa66
+drop name I almost died last week!
+drop name What was that?
+drop name Dude.. we're undead.
+drop name What?
+drop name Thought I heard something...
+drop name Oh
