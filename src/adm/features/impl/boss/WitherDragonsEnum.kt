@@ -16,6 +16,7 @@ import kotlin.math.abs
 enum class WitherDragonsEnum(
     val spawnPos: BlockPos,
     val statuePos: BlockPos,
+    val lbStand: BlockPos,
     val aabbDimensions: AABB,
     val colorCode: Char,
     val color: Color,
@@ -28,11 +29,11 @@ enum class WitherDragonsEnum(
     var isSprayed: Boolean = false,
     var spawnedTime: Long = 0
 ) {
-    Red(BlockPos(27, 14, 59), BlockPos(32, 22, 59), AABB(14.5, 13.0, 45.5, 39.5, 28.0, 70.5), 'c', Colors.MINECRAFT_RED, 24.0..30.0, 56.0..62.0),
-    Orange(BlockPos(85, 14, 56), BlockPos(80, 23, 56), AABB(72.0, 8.0, 47.0, 102.0, 28.0, 77.0), '6', Colors.MINECRAFT_GOLD, 82.0..88.0, 53.0..59.0),
-    Green(BlockPos(27, 14, 94), BlockPos(32, 23, 94), AABB(7.0, 8.0, 80.0, 37.0, 28.0, 110.0), 'a', Colors.MINECRAFT_GREEN, 23.0..29.0, 91.0..97.0),
-    Blue(BlockPos(84, 14, 94), BlockPos(79, 23, 94), AABB(71.5, 13.0, 82.5, 96.5, 26.0, 107.5), 'b', Colors.MINECRAFT_AQUA, 82.0..88.0, 91.0..97.0),
-    Purple(BlockPos(56, 14, 125), BlockPos(56, 22, 120), AABB(45.5, 13.0, 113.5, 68.5, 23.0, 136.5), '5', Colors.MINECRAFT_DARK_PURPLE, 53.0..59.0, 122.0..128.0);
+    Red(BlockPos(27, 14, 59), BlockPos(32, 22, 59), BlockPos(27, 0, 56), AABB(14.5, 13.0, 45.5, 39.5, 28.0, 70.5), 'c', Colors.MINECRAFT_RED, 24.0..30.0, 56.0..62.0),
+    Orange(BlockPos(85, 14, 56), BlockPos(80, 23, 56), BlockPos(82, 0, 56), AABB(72.0, 8.0, 47.0, 102.0, 28.0, 77.0), '6', Colors.MINECRAFT_GOLD, 82.0..88.0, 53.0..59.0),
+    Green(BlockPos(27, 14, 94), BlockPos(32, 23, 94), BlockPos(27, 0, 92), AABB(7.0, 8.0, 80.0, 37.0, 28.0, 110.0), 'a', Colors.MINECRAFT_GREEN, 23.0..29.0, 91.0..97.0),
+    Blue(BlockPos(84, 14, 94), BlockPos(79, 23, 94), BlockPos(82, 0, 96), AABB(71.5, 13.0, 82.5, 96.5, 26.0, 107.5), 'b', Colors.MINECRAFT_AQUA, 82.0..88.0, 91.0..97.0),
+    Purple(BlockPos(56, 14, 125), BlockPos(56, 22, 120), BlockPos(56, 0, 124), AABB(45.5, 13.0, 113.5, 68.5, 23.0, 136.5), '5', Colors.MINECRAFT_DARK_PURPLE, 53.0..59.0, 122.0..128.0);
 
     var arrowHits = 0
 

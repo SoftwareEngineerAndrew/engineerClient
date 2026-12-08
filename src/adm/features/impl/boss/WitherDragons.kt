@@ -5,6 +5,7 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
+import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.clickgui.settings.impl.StringSetting
 import com.adm.events.*
@@ -12,6 +13,7 @@ import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.*
+import com.adm.utils.render.drawBeaconBeam
 import com.adm.utils.render.drawText
 import com.adm.utils.render.drawTracer
 import com.adm.utils.render.BoxBatch
@@ -76,6 +78,8 @@ object WitherDragons : Module(
     private val lastBreathDing by BooleanSetting("Last Breath Ding", true, desc = "Dings at each Last Breath release: when the first shot can reach, then at every full draw.").withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathBunch by BooleanSetting("Last Breath Aim Marker", true, desc = "Ring for a Last Breath shot released now to be in your dragon as it spawns: high early, flat late.").withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathColor by ColorSetting("Last Breath Marker Color", Colors.MINECRAFT_GREEN, true, desc = "Colour of the Last Breath ring.").withDependency { lastBreathDropDown && lastBreath && lastBreathBunch }
+    private val lbStands by BooleanSetting("LB Stand Waypoints", false, desc = "A beam in each spawning or alive dragon's colour where to stand for Last Breath.").withDependency { lastBreathDropDown }
+    private val lbStandHeight by NumberSetting("LB Stand Beam Height", 17, 1..64, 1, desc = "How high the stand beams reach.").withDependency { lastBreathDropDown && lbStands }
     private val lastBreathHud by HUD("Last Breath Status", "One line: your dragon, ticks to the first shot, then draw or release and arrows per shot.") { example ->
         if (example) return@HUD textDim("§cRed §ffirst shot in §e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
@@ -210,7 +214,9 @@ object WitherDragons : Module(
             val dragon = dragons[i]
             if (dragonTimer && dragon.timeToSpawn > 0)
                 drawText(timerLabel(dragon), spawnCenters[i], if (displayStyle == DisplayStyle.BLADE) 8f else 5f, false)
-            if (dragonBoxes && dragon.state != WitherDragonState.DEAD) boxes.outline(dragon.aabbDimensions, dragon.color, depth = true)
+            if (dragon.state == WitherDragonState.DEAD) continue
+            if (dragonBoxes) boxes.outline(dragon.aabbDimensions, dragon.color, depth = true)
+            if (lbStands) drawBeaconBeam(dragon.lbStand, dragon.color, lbStandHeight)
         }
         drawBoxes(boxes)
 

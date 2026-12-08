@@ -35,7 +35,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.world.entity.boss.wither.WitherBoss
-import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Blocks
@@ -175,7 +174,8 @@ object DungeonSplits : Module(
         storm.reset(); crushView.reset()
         goldorAt = null; goldorMoved = false; necronId = null; necronDiedAt = null; watcherAt = null
         barriers.clear(); cleared.clear(); keysSeen.clear(); crystalsSeen.clear(); watchedMobs.clear(); necronTnt.clear()
-        stormTag.clear(); necronTag.clear(); goldorTag.clear(); keyName.clear()
+        keyName.clear(); ents.off()
+        syncWatches()
     }
 
     // P3 Sim start at label's phase (client thread, before its lines): fresh run here + ADM (SimSplits); earlier phases = Pace targets.
@@ -208,11 +208,52 @@ object DungeonSplits : Module(
                 subs.startTerms(termsDone + 1, back.map { at.minus(it) })
             }
         } else tracker.startAt(label, before)
+        syncWatches()
     }
 
     fun simStop() {
         resetRun()
         SimSplits.stop()
+    }
+
+    // Block changes matter only in blood rush, Terms and Maxor: subscribed just then (mixin skips posting with no listener).
+    // Synced right after each chat line / reset, so updates later in the same tick are seen as before.
+    private object BlockWatch {
+        init {
+            // Door: 36 blocks -> barrier on start, -> air when down; nothing else in rush changes 36 at once.
+            on<BlockUpdateEvent> {
+                if (blood.active) {
+                    if (updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
+                    else if (old.block == Blocks.BARRIER && updated.isAir) cleared += pos.x to pos.z
+                }
+                // Section door: ~228 barriers -> air on the tick section ends (last completion + gate). Immune to chat cleaners.
+                if (old.block == Blocks.BARRIER && updated.isAir && open(SplitTracker.TERMS)) {
+                    val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
+                    if (section >= 0) sectionDoor[section]++
+                }
+                // Maxor beacon (73,221,73) -> bedrock = kill.
+                if (updated.block == Blocks.BEDROCK && pos.x == 73 && pos.y == 221 && pos.z == 73 && open(SplitTracker.MAXOR)) {
+                    subs.onMaxorKilled(now())
+                }
+            }
+        }
+    }
+
+    private object EntityWatch {
+        init {
+            on<EntityEvent.Add> { ents.add(entity) }
+            on<EntityEvent.Remove> { ents.remove(entity) }
+            on<EntityEvent.SetData> { ents.data(entity) }
+        }
+    }
+
+    private val ents = LoadedEntities(listOf("Storm", "Necron", "Goldor")) { if (it) EventBus.subscribe(EntityWatch) else EventBus.unsubscribe(EntityWatch) }
+
+    private fun syncWatches() {
+        val on = this in EventBus.activeSubscribers
+        val blocks = on && (blood.active || open(SplitTracker.TERMS) || open(SplitTracker.MAXOR))
+        if (blocks != (BlockWatch in EventBus.activeSubscribers)) if (blocks) EventBus.subscribe(BlockWatch) else EventBus.unsubscribe(BlockWatch)
+        if (!on) ents.off()
     }
 
     // Recore's Paste Last In Core uses Goldor tracking here -> subscribed if either wants it (nothing drawn).
@@ -221,6 +262,7 @@ object DungeonSplits : Module(
             val want = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
             val on = this in EventBus.activeSubscribers
             if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
+            syncWatches()
             // ADM splits graded regardless of this module/HUD.
             if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() }
         }
@@ -268,23 +310,7 @@ object DungeonSplits : Module(
                     if (text == F7Boss.CORE_OPEN) core.onCoreOpen(at.tick)
                     else if (text.startsWith(NECRON_LINE)) core.onNecron()
                 }
-            }
-        }
-
-        // Door: 36 blocks -> barrier on start, -> air when down; nothing else in rush changes 36 at once.
-        on<BlockUpdateEvent> {
-            if (blood.active) {
-                if (updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
-                else if (old.block == Blocks.BARRIER && updated.isAir) cleared += pos.x to pos.z
-            }
-            // Section door: ~228 barriers -> air on the tick section ends (last completion + gate). Immune to chat cleaners.
-            if (old.block == Blocks.BARRIER && updated.isAir && open(SplitTracker.TERMS)) {
-                val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
-                if (section >= 0) sectionDoor[section]++
-            }
-            // Maxor beacon (73,221,73) -> bedrock = kill.
-            if (updated.block == Blocks.BEDROCK && pos.x == 73 && pos.y == 221 && pos.z == 73 && open(SplitTracker.MAXOR)) {
-                subs.onMaxorKilled(now())
+                syncWatches()
             }
         }
 
@@ -295,6 +321,7 @@ object DungeonSplits : Module(
 
         on<TickEvent.End> {
             EngineerClient.safely("sim core splits") { SimSplits.tick() }
+            ents.tick()
             if (!DungeonUtils.inDungeons) return@on
             EngineerClient.safely("split bests") { recordSplitBests() }
             if (barriers.size >= DoorBlocks.DOOR_BLOCKS) door(barriers) { at, a, b -> blood.onDoorStart(at, a, b) }
@@ -318,8 +345,8 @@ object DungeonSplits : Module(
             }
 
             // Key = armor stand "Wither Key", spawns where last mob died.
-            if (blood.active) for (e in level.entitiesForRendering()) {
-                if (e !is ArmorStand || e.id in keysSeen) continue
+            if (blood.active) for (e in ents.newStands(level)) {
+                if (e.id in keysSeen) continue
                 val name = e.customName ?: continue
                 if (keyName[e, name]) {
                     keysSeen += e.id
@@ -471,33 +498,8 @@ object DungeonSplits : Module(
     // Wither removed 20-21 server ticks after burst in every recorded run -> backup.
     private val NECRON_GONE = 20
 
-    private val bossWithers = ArrayList<WitherBoss>()
+    private fun bossWither(level: net.minecraft.client.multiplayer.ClientLevel, name: String): WitherBoss? = ents.wither(level, name, mc.player)
 
-    private fun bossWither(level: net.minecraft.client.multiplayer.ClientLevel, name: String): WitherBoss? {
-        val memo = when (name) { "Storm" -> stormTag; "Necron" -> necronTag; else -> goldorTag }
-        var tag: net.minecraft.world.entity.Entity? = null
-        val withers = bossWithers
-        withers.clear()
-        for (e in level.entitiesForRendering()) {
-            if (e is WitherBoss) { if (Witherborn.isBoss(e)) withers += e; continue }
-            if (tag != null || e !is ArmorStand) continue
-            val n = e.customName ?: continue
-            if (memo[e, n]) tag = e
-        }
-        val anchor = tag ?: mc.player ?: return null.also { withers.clear() }
-        var best: WitherBoss? = null
-        var bestD = 0.0
-        for (e in withers) {
-            val d = e.distanceToSqr(anchor)
-            if (best == null || d < bestD) { best = e; bestD = d }
-        }
-        withers.clear()
-        return best
-    }
-
-    private val stormTag = NameMemo({ it.string.contains("Storm") })
-    private val necronTag = NameMemo({ it.string.contains("Necron") })
-    private val goldorTag = NameMemo({ it.string.contains("Goldor") })
     private val keyName = NameMemo({ it.string.contains("Wither Key") || it.string.contains("Blood Key") })
 
     private var goldorAt: Pair<Int, net.minecraft.world.phys.Vec3>? = null
@@ -521,7 +523,7 @@ object DungeonSplits : Module(
         }
     }
 
-    private fun open(label: String) = tracker.split(label)?.let { it.stop == null } == true
+    private fun open(label: String) = tracker.open(label)
 
     private fun teamNames(): Set<String> =
         DungeonUtils.dungeonTeammates.mapTo(HashSet()) { it.name }.also { set -> mc.player?.let { set += it.name.string } }

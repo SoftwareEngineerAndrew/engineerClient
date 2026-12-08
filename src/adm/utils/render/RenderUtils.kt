@@ -268,7 +268,7 @@ fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     poseStack.popPose()
 }
 
-fun RenderExtractEvent.drawBeaconBeam(position: BlockPos, color: Color) {
+fun RenderExtractEvent.drawBeaconBeam(position: BlockPos, color: Color, height: Int = BeaconRenderer.MAX_RENDER_Y) {
     val camera = mc.gameRenderer.mainCamera().position()
     val animationTime = (mc.level?.gameTime ?: 0L).mod(40L) +  mc.deltaTracker.getGameTimeDeltaPartialTick(false)
     val scale = if (mc.player?.isScoping == true) 1f else max(1f, camera.subtract(Vec3.atCenterOf(position)).horizontalDistance().toFloat() / 96f)
@@ -276,7 +276,7 @@ fun RenderExtractEvent.drawBeaconBeam(position: BlockPos, color: Color) {
     val poseStack = cameraRelativePose(Vec3.atLowerCornerOf(position))
     BeaconRenderer.submitBeaconBeam(
         poseStack, context.submitNodeCollector(), BeaconRenderer.BEAM_LOCATION, 1f,
-        animationTime, 0, BeaconRenderer.MAX_RENDER_Y, color.rgba,
+        animationTime, 0, height, color.rgba,
         BeaconRenderer.SOLID_BEAM_RADIUS * scale, BeaconRenderer.BEAM_GLOW_RADIUS * scale
     )
     poseStack.popPose()

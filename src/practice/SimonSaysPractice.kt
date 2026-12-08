@@ -87,11 +87,14 @@ object SimonSaysPractice {
         // In no world's list: only for drawing them.
         val signs = LinkedHashMap<BlockPos, net.minecraft.world.level.block.entity.SignBlockEntity>()
         val lightPos: BlockPos = origin.above()
-        val renders = HashMap<BlockPos, DeviceBlock>()
         val biome: net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> = level.getBiome(origin)
+        val mesh = DeviceMesh()
+        // Bumped on any block change: the mesh is rebuilt from it.
+        var version = 0
         // For a cheap miss before raycasting each one.
         var bounds: AABB? = null
         fun setWorld(pos: BlockPos, state: BlockState) {
+            version++
             if (state.isAir) { blocks.remove(pos); return }
             blocks[pos.immutable()] = state.rotate(rotation)
             val b = AABB(pos)
@@ -572,35 +575,119 @@ object SimonSaysPractice {
     private const val TURN_AROUND = 100.0
 
     // Lit from where it was summoned, so one summoned into a wall or the ground isn't drawn dark.
-    private class DeviceBlock(var lightPos: BlockPos) : net.minecraft.client.renderer.block.MovingBlockRenderState() {
+    private class DeviceBlock : net.minecraft.client.renderer.block.MovingBlockRenderState() {
+        var lightPos: BlockPos = BlockPos.ZERO
         override fun getBrightness(layer: net.minecraft.world.level.LightLayer, pos: BlockPos): Int =
             lightEngine.getLayerListener(layer).getLightValue(lightPos)
         override fun getRawBrightness(pos: BlockPos, darkening: Int): Int = lightEngine.getRawBrightness(lightPos, darkening)
+    }
+
+    // One layer's quads in device space around the summon eye; written out under one pose per frame.
+    private class Part(val type: net.minecraft.client.renderer.rendertype.RenderType) : net.minecraft.client.renderer.SubmitNodeCollector.CustomGeometryRenderer {
+        // x y z u v per vertex
+        val floats = it.unimi.dsi.fastutil.floats.FloatArrayList()
+        // colour, light, overlay, face per vertex
+        val ints = it.unimi.dsi.fastutil.ints.IntArrayList()
+        private val normals = Array(6) { org.joml.Vector3f() }
+        private val at = org.joml.Vector3f()
+        fun clear() { floats.clear(); ints.clear() }
+        override fun render(pose: com.mojang.blaze3d.vertex.PoseStack.Pose, buffer: com.mojang.blaze3d.vertex.VertexConsumer) {
+            for (d in FACES) pose.transformNormal(d.unitVec3f, normals[d.ordinal])
+            val m = pose.pose(); val f = floats.elements(); val i = ints.elements()
+            for (v in 0 until ints.size / 4) {
+                val a = v * 5; val b = v * 4
+                m.transformPosition(f[a], f[a + 1], f[a + 2], at)
+                val n = normals[i[b + 3]]
+                buffer.addVertex(at.x, at.y, at.z, i[b], f[a + 3], f[a + 4], i[b + 2], i[b + 1], n.x, n.y, n.z)
+            }
+        }
+    }
+
+    // Built on a block change, a light change at the light spot, AO toggle or resource reload; a frame only submits it.
+    private class DeviceMesh {
+        val parts = net.minecraft.client.renderer.chunk.ChunkSectionLayer.entries.map {
+            Part(when (it) {
+                net.minecraft.client.renderer.chunk.ChunkSectionLayer.CUTOUT -> net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock()
+                net.minecraft.client.renderer.chunk.ChunkSectionLayer.TRANSLUCENT -> net.minecraft.client.renderer.rendertype.RenderTypes.translucentMovingBlock()
+                else -> net.minecraft.client.renderer.rendertype.RenderTypes.solidMovingBlock()
+            })
+        }
+        val signs = ArrayList<Pair<BlockPos, net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState>>()
+        val lit = DeviceBlock()
+        var version = -1
+        var light = -1L
+        var ao = false
+        var models: Any? = null
+        var cardinal: Any? = null
+        var sampledTick = -1L
+        var sampledAt: BlockPos? = null
+        var sampled = 0L
+    }
+
+    private val FACES = Direction.entries.toTypedArray()
+
+    // Sky, block and sign light at the light spot, sampled once a tick (or when it moves to another block).
+    private fun lightKey(p: Placement, pos: BlockPos): Long {
+        val m = p.mesh
+        if (m.sampledTick == tick && m.sampledAt == pos) return m.sampled
+        val e = p.level.lightEngine
+        val sky = e.getLayerListener(net.minecraft.world.level.LightLayer.SKY).getLightValue(pos)
+        val block = e.getLayerListener(net.minecraft.world.level.LightLayer.BLOCK).getLightValue(pos)
+        val signs = net.minecraft.util.LightCoordsUtil.getLightCoords(p.level, pos)
+        m.sampledTick = tick; m.sampledAt = pos.immutable()
+        m.sampled = (signs.toLong() shl 8) or (sky.toLong() shl 4) or block.toLong()
+        return m.sampled
+    }
+
+    private fun ensureMesh(p: Placement, lightPos: BlockPos) {
+        val m = p.mesh
+        val light = lightKey(p, lightPos)
+        val ao = mc.options.ambientOcclusion().get()
+        val models = mc.modelManager.blockStateModelSet
+        val cardinal = p.level.cardinalLighting()
+        if (m.version == p.version && m.light == light && m.ao == ao && m.models === models && m.cardinal === cardinal) return
+        m.version = p.version; m.light = light; m.ao = ao; m.models = models; m.cardinal = cardinal
+        for (part in m.parts) part.clear()
+        val s = m.lit
+        s.lightPos = lightPos.immutable(); s.biome = p.biome; s.cardinalLighting = cardinal; s.lightEngine = p.level.lightEngine
+        val renderer = net.minecraft.client.renderer.block.ModelBlockRenderer(ao, false, mc.blockColors)
+        val out = net.minecraft.client.renderer.block.BlockQuadOutput { x, y, z, quad, q ->
+            val part = m.parts[quad.materialInfo().layer().ordinal]
+            val emission = quad.materialInfo().lightEmission()
+            for (i in 0 until 4) {
+                val v = quad.position(i); val uv = quad.packedUV(i)
+                part.floats.add(v.x() + x); part.floats.add(v.y() + y); part.floats.add(v.z() + z)
+                part.floats.add(net.minecraft.client.model.geom.builders.UVPair.unpackU(uv)); part.floats.add(net.minecraft.client.model.geom.builders.UVPair.unpackV(uv))
+                part.ints.add(q.getColor(i)); part.ints.add(q.getLightCoordsWithEmission(i, emission)); part.ints.add(q.overlayCoords()); part.ints.add(quad.direction().ordinal)
+            }
+        }
+        for ((pos, state) in p.blocks) {
+            if (pos in p.signs) continue
+            s.blockState = state; s.blockPos = pos; s.randomSeedPos = pos
+            renderer.tesselateBlock(out, (pos.x - p.eye.x).toFloat(), (pos.y - p.eye.y).toFloat(), (pos.z - p.eye.z).toFloat(),
+                s, pos, state, models.get(state), state.getSeed(pos))
+        }
+        m.signs.clear()
+        val dispatcher = mc.blockEntityRenderDispatcher
+        for ((pos, be) in p.signs) {
+            val st = dispatcher.tryExtractRenderState<net.minecraft.world.level.block.entity.SignBlockEntity, net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState>(be, 0f, null, false) ?: continue
+            st.lightCoords = (light shr 8).toInt()
+            m.signs += pos to st
+        }
     }
 
     private fun draw(p: Placement, v: View, context: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) {
         val pose = context.poseStack()
         val out = context.submitNodeCollector()
         val cam = mc.gameRenderer.mainCamera().position()
-        val level = p.level
-        val lightPos = if (Devices.followYou) v.lightPos else p.lightPos
-        val light = net.minecraft.util.LightCoordsUtil.getLightCoords(level, lightPos)
-        val cardinal = level.cardinalLighting()
-        for ((pos, state) in p.blocks) {
-            if (pos in p.signs) continue
-            val s = p.renders.getOrPut(pos) { DeviceBlock(lightPos).also { it.randomSeedPos = pos; it.blockPos = pos; it.biome = p.biome } }
-            s.blockState = state; s.lightPos = lightPos; s.cardinalLighting = cardinal; s.lightEngine = level.lightEngine
-            push(pose, v, pos, cam)
-            out.submitMovingBlock(pose, s, 0)
-            pose.popPose()
-        }
-        val signs = mc.blockEntityRenderDispatcher
+        ensureMesh(p, if (Devices.followYou) v.lightPos else p.lightPos)
+        push(pose, v, p.eye.x, p.eye.y, p.eye.z, cam)
+        for (part in p.mesh.parts) if (part.ints.size > 0) out.submitCustomGeometry(pose, part.type, part)
+        pose.popPose()
         val camera = context.levelState().cameraRenderState
-        for ((pos, be) in p.signs) {
-            val s = signs.tryExtractRenderState<net.minecraft.world.level.block.entity.SignBlockEntity, net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState>(be, 0f, null, false) ?: continue
-            s.lightCoords = light
+        for ((pos, s) in p.mesh.signs) {
             push(pose, v, pos, cam)
-            signs.submit(s, pose, out, camera)
+            mc.blockEntityRenderDispatcher.submit(s, pose, out, camera)
             pose.popPose()
         }
         val target = target() ?: return
@@ -613,11 +700,14 @@ object SimonSaysPractice {
 
     private val TURNS = Array(4) { org.joml.Matrix4f().rotateY(Math.toRadians(-90.0 * it).toFloat()) }
 
-    private fun push(pose: com.mojang.blaze3d.vertex.PoseStack, v: View, pos: BlockPos, cam: Vec3) {
-        var a = pos.x - v.p.eye.x; var b = pos.z - v.p.eye.z
+    private fun push(pose: com.mojang.blaze3d.vertex.PoseStack, v: View, pos: BlockPos, cam: Vec3) = push(pose, v, pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble(), cam)
+
+    // Device-space point (x, y, z) to its drawn place, turned and scaled with the view.
+    private fun push(pose: com.mojang.blaze3d.vertex.PoseStack, v: View, x: Double, y: Double, z: Double, cam: Vec3) {
+        var a = x - v.p.eye.x; var b = z - v.p.eye.z
         repeat(v.k) { val t = a; a = -b; b = t }
         pose.pushPose()
-        pose.translate(v.eye.x + a * v.s - cam.x, v.eye.y + (pos.y - v.p.eye.y) * v.s - cam.y, v.eye.z + b * v.s - cam.z)
+        pose.translate(v.eye.x + a * v.s - cam.x, v.eye.y + (y - v.p.eye.y) * v.s - cam.y, v.eye.z + b * v.s - cam.z)
         if (v.k != 0) pose.mulPose(TURNS[v.k])
         if (v.s != 1.0) pose.scale(v.s.toFloat(), v.s.toFloat(), v.s.toFloat())
     }

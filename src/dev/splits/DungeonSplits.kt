@@ -4,6 +4,7 @@ import com.devgineerclient.DevgineerClient
 import com.engineerclient.dungeon.F7Boss
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.misc.Witherborn
+import com.engineerclient.splits.LoadedEntities
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.StringSetting
@@ -13,6 +14,7 @@ import com.adm.events.BlockUpdateEvent
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Category
@@ -166,9 +168,79 @@ object DungeonSplits : Module(
         portalSeen = false; goldorHitNoted = false; coreUnseenNoted = false; watcherAt = null; watcherNotSeenNoted = false
         maxorAt = null; maxorCheck = null
         barriers.clear(); cleared.clear(); keysSeen.clear(); standNames.clear(); bossTags.clear(); crystalsSeen.clear(); watchedMobs.clear(); necronTnt.clear()
+        ents.off()
+        syncWatches()
     }
 
     private fun Stamp.minus(ticks: Int) = Stamp(realMs - ticks * 50L, tick - ticks)
+
+    // Block changes matter only in Portal, blood rush, Terms and Maxor: subscribed just then (mixin skips posting with no listener).
+    // Synced right after each chat line / reset / toggle, so updates later in the same tick are seen as before.
+    private object BlockWatch {
+        init {
+            // Door: 36 blocks -> barrier on start, -> air when down; nothing else in rush changes 36 at once.
+            on<BlockUpdateEvent> {
+                // Blood room exit portal opens a few s after Watcher releases.
+                if (open(SplitTracker.PORTAL) && updated.block == Blocks.NETHER_PORTAL) {
+                    card.onPortal(now())
+                    if (!portalSeen) {
+                        portalSeen = true
+                        boss.extra(SplitTracker.PORTAL, now(), "§dportal appeared", "its blocks seen - out of render distance this is missing")
+                    }
+                }
+                if (blood.active) {
+                    if (updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
+                    else if (old.block == Blocks.BARRIER && updated.isAir) cleared += pos.x to pos.z
+                }
+                // Section door: ~228 barriers -> air on the tick section ends (last completion + gate). Immune to chat cleaners.
+                if (open(SplitTracker.TERMS) && old.block == Blocks.BARRIER && updated.isAir) {
+                    val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
+                    if (section >= 0) sectionDoor[section]++
+                }
+                // Maxor beacon -> bedrock = kill.
+                if (open(SplitTracker.MAXOR) && pos.x == 73 && pos.y == 221 && pos.z == 73 && updated.block == Blocks.BEDROCK) {
+                    subs.onMaxorKilled(now())
+                }
+                // Simon Says face or start button pressed.
+                if (open(SplitTracker.TERMS) && pos.x == 110 && updated.block == Blocks.STONE_BUTTON &&
+                    old.block == Blocks.STONE_BUTTON && updated.getValue(BlockStateProperties.POWERED)
+                ) {
+                    val face = com.engineerclient.devices.DevSimonSays.onBoard(pos)
+                    if (face || (pos.y == 121 && pos.z == 91)) {
+                        val who = nearestTeammate(110.5, pos.y + 0.5, pos.z + 0.5)
+                        boss.onSimonPress(now(), who)
+                    }
+                }
+            }
+        }
+    }
+
+    private object EntityWatch {
+        init {
+            on<EntityEvent.Add> { ents.add(entity) }
+            on<EntityEvent.Remove> { ents.remove(entity) }
+            on<EntityEvent.SetData> { ents.data(entity) }
+        }
+    }
+
+    private val ents = LoadedEntities(listOf("Storm", "Necron", "Goldor", "Maxor")) { if (it) EventBus.subscribe(EntityWatch) else EventBus.unsubscribe(EntityWatch) }
+
+    private fun syncWatches() {
+        val on = this in EventBus.activeSubscribers
+        val blocks = on && (blood.active || open(SplitTracker.PORTAL) || open(SplitTracker.TERMS) || open(SplitTracker.MAXOR))
+        if (blocks != (BlockWatch in EventBus.activeSubscribers)) if (blocks) EventBus.subscribe(BlockWatch) else EventBus.unsubscribe(BlockWatch)
+        if (!on) ents.off()
+    }
+
+    override fun onEnable() {
+        super.onEnable()
+        syncWatches()
+    }
+
+    override fun onDisable() {
+        super.onDisable()
+        syncWatches()
+    }
 
     init {
         on<LevelEvent.Load> { resetRun() }
@@ -194,45 +266,12 @@ object DungeonSplits : Module(
                     boss.onChat(text, at)
                     blood.onChat(text, at)
                 }
-            }
-        }
-
-        // Door: 36 blocks -> barrier on start, -> air when down; nothing else in rush changes 36 at once.
-        on<BlockUpdateEvent> {
-            // Blood room exit portal opens a few s after Watcher releases.
-            if (open(SplitTracker.PORTAL) && updated.block == Blocks.NETHER_PORTAL) {
-                card.onPortal(now())
-                if (!portalSeen) {
-                    portalSeen = true
-                    boss.extra(SplitTracker.PORTAL, now(), "§dportal appeared", "its blocks seen - out of render distance this is missing")
-                }
-            }
-            if (blood.active) {
-                if (updated.block == Blocks.BARRIER && old.block != Blocks.BARRIER) barriers += pos.x to pos.z
-                else if (old.block == Blocks.BARRIER && updated.isAir) cleared += pos.x to pos.z
-            }
-            // Section door: ~228 barriers -> air on the tick section ends (last completion + gate). Immune to chat cleaners.
-            if (open(SplitTracker.TERMS) && old.block == Blocks.BARRIER && updated.isAir) {
-                val section = SECTION_DOORS.indexOfFirst { (x, z) -> pos.x in x && pos.z in z }
-                if (section >= 0) sectionDoor[section]++
-            }
-            // Maxor beacon -> bedrock = kill.
-            if (open(SplitTracker.MAXOR) && pos.x == 73 && pos.y == 221 && pos.z == 73 && updated.block == Blocks.BEDROCK) {
-                subs.onMaxorKilled(now())
-            }
-            // Simon Says face or start button pressed.
-            if (open(SplitTracker.TERMS) && pos.x == 110 && updated.block == Blocks.STONE_BUTTON &&
-                old.block == Blocks.STONE_BUTTON && updated.getValue(BlockStateProperties.POWERED)
-            ) {
-                val face = com.engineerclient.devices.DevSimonSays.onBoard(pos)
-                if (face || (pos.y == 121 && pos.z == 91)) {
-                    val who = nearestTeammate(110.5, pos.y + 0.5, pos.z + 0.5)
-                    boss.onSimonPress(now(), who)
-                }
+                syncWatches()
             }
         }
 
         on<TickEvent.End> {
+            ents.tick()
             if (!DungeonUtils.inDungeons) return@on
             DevgineerClient.safely("split bests") { recordSplitBests(); recordStepBests() }
             if (barriers.size >= DoorBlocks.DOOR_BLOCKS) door(barriers) { at, a, b -> blood.onDoorStart(at, a, b) }
@@ -258,8 +297,8 @@ object DungeonSplits : Module(
             }
 
             // Key = armor stand "Wither Key", spawns where last mob died.
-            if (blood.active) for (e in level.entitiesForRendering()) {
-                if (e !is ArmorStand || e.id in keysSeen) continue
+            if (blood.active) for (e in ents.newStands(level)) {
+                if (e.id in keysSeen) continue
                 val c = e.customName ?: continue
                 if (standNames.put(e.id, c) === c) continue
                 if (KEY.containsMatchIn(c.string)) {
@@ -444,16 +483,9 @@ object DungeonSplits : Module(
     private fun bossWither(level: net.minecraft.client.multiplayer.ClientLevel, name: String): WitherBoss? {
         fun isTag(e: net.minecraft.world.entity.Entity?) = e is ArmorStand && e.customName?.string?.contains(name) == true
         val tag = bossTags[name]?.let { level.getEntity(it) }?.takeIf { isTag(it) }
-            ?: level.entitiesForRendering().firstOrNull { isTag(it) }?.also { bossTags[name] = it.id }
+            ?: ents.tag(level, name)?.also { bossTags[name] = it.id }
         val anchor = tag ?: mc.player ?: return null
-        var best: WitherBoss? = null
-        var bestD = 0.0
-        for (e in level.entitiesForRendering()) {
-            if (e !is WitherBoss || !Witherborn.isBoss(e)) continue
-            val d = e.distanceToSqr(anchor)
-            if (best == null || d < bestD) { best = e; bestD = d }
-        }
-        return best
+        return ents.nearestBoss(level, anchor)
     }
 
     private var goldorAt: Pair<Int, net.minecraft.world.phys.Vec3>? = null

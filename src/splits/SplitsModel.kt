@@ -98,6 +98,17 @@ class SplitTracker {
         return false
     }
 
+    // = split(label)?.stop == null, without the Split.
+    fun open(label: String): Boolean {
+        for (i in PHASES.indices) {
+            if (PHASES[i].label != label) continue
+            if (starts[i] == null) return false
+            for (j in i + 1 until PHASES.size) if (starts[j] != null) return false
+            return end == null
+        }
+        return false
+    }
+
     fun split(label: String): Split? {
         for (i in PHASES.indices) {
             if (PHASES[i].label != label) continue
