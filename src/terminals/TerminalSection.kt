@@ -130,6 +130,9 @@ object TerminalSection : Module(
     val idleColor by ColorSetting("Other Section Out Of Range", Color(255, 128, 0, 1f), true, desc = "Another section's, out of reach.").withDependency { hitboxesDrop }
     val hitboxFill by BooleanSetting("Terminal Fill", false, desc = "Fills the boxes faintly.").withDependency { hitboxesDrop }
     val hitboxWalls by BooleanSetting("Terminals Through Walls", true, desc = "Drawn over blocks in the way.").withDependency { hitboxesDrop }
+    val clickFlash by BooleanSetting("Click Flash", true, desc = "Flashes a box when you click it.").withDependency { hitboxesDrop }
+    val clickFlashColor by ColorSetting("Click Flash Color", Color(255, 255, 255, 0.6f), true, desc = "Flash color.").withDependency { hitboxesDrop && clickFlash }
+    val clickFlashTime by NumberSetting("Click Flash Duration", 150, 50..1000, 10, desc = "How long the flash fades over.", unit = "ms").withDependency { hitboxesDrop && clickFlash }
     val hitboxNumbers by BooleanSetting("Hitbox Numbers", false, desc = "Each terminal's number above its box: 1 is nearest the section's entrance.").withDependency { hitboxesDrop }
     val hitboxNumberSize by NumberSetting("Hitbox Number Size", 1.5f, 0.5..4.0, 0.25f, desc = "Size of the hitbox numbers.").withDependency { hitboxesDrop && hitboxNumbers }
     val tracer by BooleanSetting("Tracer", false, desc = "A line to your role's next terminal.").withDependency { hitboxesDrop }

@@ -14,6 +14,7 @@ import com.adm.utils.render.textDim
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
 import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.misc.TabPuzzles
 import net.minecraft.core.BlockPos
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.ClickEvent
@@ -21,12 +22,14 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.Style
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.monster.Blaze
 import net.minecraft.world.level.block.Blocks
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 object PuzzleSolvers : Module(
     name = "Puzzles",
@@ -106,6 +109,21 @@ object PuzzleSolvers : Module(
     private val quizTracer by BooleanSetting("Quiz Tracer", false, desc = "Shows a tracer to the correct answer.").withDependency { quizDropdown && quizSolver }
     private val quizTracerColor by ColorSetting("Quiz Tracer Color", Colors.MINECRAFT_GREEN, true, desc = "Color for the quiz tracer.").withDependency { quizDropdown && quizSolver && quizTracer }
     private val quizBlockWrong by BooleanSetting("Quiz Block Wrong Clicks", true, desc = "Blocks clicking an answer that isn't the right one.").withDependency { quizDropdown }
+    private val quizSplits by BooleanSetting("Quiz Splits", true, desc = "Times each question from the question to its answer.").withDependency { quizDropdown }
+    private val quizSplitsHud by HUD("Quiz Splits Hud", "Each quiz question's time, the current one counting.") { example ->
+        if (!example && !QuizSolver.splitsShown()) return@HUD 0 to 0
+        var w = 0
+        var h = 0
+        for (q in 0 until 3) {
+            val line = QuizSolver.splitLine(q, example) ?: continue
+            w = maxOf(w, textDim(line, 0, h, Colors.WHITE).first)
+            h += mc.font.lineHeight + 1
+        }
+        w to h
+    }.withStateHash {
+        if (!quizSplits) 0L
+        else EngineerHudCache.countWhile(QuizSolver.counting()) { if (QuizSolver.splitsShown()) QuizSolver.splitsHash() else 0L }
+    }.withDependency { quizDropdown && quizSplits }
     private val quizReset by ActionSetting("Reset Quiz", desc = "Resets the solver.") { QuizSolver.reset() }.withDependency { quizDropdown && quizSolver }
 
     private val boulderDropDown by DropdownSetting("Boulder", desc = "Shows settings for the boulder puzzle solver.")
@@ -126,9 +144,16 @@ object PuzzleSolvers : Module(
     private val failRegex = Regex("^PUZZLE FAIL! (\\w{1,16}) .+$|^\\[STATUE] Oruo the Omniscient: (\\w{1,16}) chose the wrong answer! I shall never forget this moment of misrememberance\\.$")
     private val puzzleTimersMap = hashMapOf<String, PuzzleTimer>()
     private data class PuzzleTimer(val timeEntered: Long = System.currentTimeMillis(), var sentMessage: Boolean = false)
+    private val tabDone: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val iceFillChests = HashSet<BlockPos>(2)
     private val weirdosRegex = Regex("\\[NPC] (.+): (.+).?")
 
     private const val DRAFT_COMMAND = "gfs architect's first draft 1"
+    private const val BLAZE_TAB = "Higher Or Lower"
+    private val ICE_FILL_CHESTS = arrayOf(BlockPos(14, 75, 29), BlockPos(16, 75, 29))
+    private val BEAMS_CHEST = BlockPos(15, 69, 15)
+
+    internal val worker = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-puzzle-solver").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 
     fun moveToEnd(names: List<String>) {
         val moved = names.mapNotNull { n -> settings.remove(n)?.let { n to it } }
@@ -160,6 +185,8 @@ object PuzzleSolvers : Module(
 
         on<LevelEvent.Load> {
             puzzleTimersMap.clear()
+            tabDone.clear()
+            iceFillChests.clear()
             IceFillSolver.reset()
             IcePathSolver.reset()
             WeirdosSolver.reset()
@@ -171,31 +198,36 @@ object PuzzleSolvers : Module(
         }
 
         on<RoomEnterEvent> {
-            BoulderSolver.onRoomEnter(this)
-            IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
+            if (boulderSolver) BoulderSolver.onRoomEnter(this)
+            if (iceFillSolver) IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
             val name = room?.data?.name ?: return@on
-            if (puzzleTimers && room.data?.type == RoomType.PUZZLE && puzzleTimersMap.none { it.key == name }) puzzleTimersMap[name] = PuzzleTimer()
+            // already ticked in tab = solved before you came in
+            if (puzzleTimers && room.data?.type == RoomType.PUZZLE && name !in puzzleTimersMap && tabName(name) !in tabDone) puzzleTimersMap[name] = PuzzleTimer()
         }
 
         on<EntityEvent.SetData> {
-            if (blazeSolver) BlazeSolver.onEntityData(this)
+            if (blazeSolver || puzzleTimers) BlazeSolver.onEntityData(this)
         }
 
         on<EntityEvent.Remove> {
-            if (blazeSolver) BlazeSolver.onEntityRemove(this)
+            if (blazeSolver || puzzleTimers) BlazeSolver.onEntityRemove(this)
         }
 
         on<EntityEvent.Event> {
-            if (blazeSolver) BlazeSolver.onEntityDeath(this, blazeSendComplete)
+            if (blazeSolver || puzzleTimers) BlazeSolver.onEntityDeath(this, blazeSolver && blazeSendComplete)
         }
 
         on<BlockUpdateEvent> {
             if (!DungeonUtils.inClear) return@on
             if (beamsSolver) BeamsSolver.onBlockChange(this)
-            IceFillSolver.onBlockChange(this)
+            if (boulderSolver) BoulderSolver.onBlockChange(this)
+            IceFillSolver.onBlockChange(this, iceFillSolver)
+            // chest appears 30 ticks after the fourth beam
+            if (puzzleTimers && updated.block == Blocks.CHEST && old.isAir && DungeonUtils.currentRoomName == "Creeper Beams" &&
+                pos == DungeonUtils.currentRoom?.getRealCoords(BEAMS_CHEST)) onPuzzleComplete("Creeper Beams")
         }
 
         on<ParticleEvent> {
@@ -206,12 +238,9 @@ object PuzzleSolvers : Module(
 
         on<BlockInteractEvent> {
             if (!DungeonUtils.inClear) return@on
-            if ((weirdosBlockWrong && WeirdosSolver.isWrongClick(pos)) || (quizBlockWrong && QuizSolver.isWrongClick(pos))) { cancel(); blocked() }
-        }
-
-        on<UseItemOnPostEvent> {
-            if (!DungeonUtils.inClear || hand == InteractionHand.OFF_HAND) return@on
-            if (boulderSolver) BoulderSolver.playerInteract(this)
+            if ((weirdosBlockWrong && WeirdosSolver.isWrongClick(pos)) || (quizBlockWrong && QuizSolver.isWrongClick(pos))) { cancel(); blocked(); return@on }
+            if (quizSolver || quizSplits || puzzleTimers) QuizSolver.onInput(pos)
+            if (puzzleTimers && WeirdosSolver.isRight(pos)) onPuzzleComplete("Three Weirdos")
         }
 
         onReceive<ClientboundPlayerPositionPacket> {
@@ -229,33 +258,57 @@ object PuzzleSolvers : Module(
                     .withClickEvent(ClickEvent.RunCommand(DRAFT_COMMAND))
                     .withHoverEvent(HoverEvent.ShowText(Component.literal("Click to fetch the architect's draft"))))
             }
-            if (weirdosSolver && message.startsWith("[NPC] ") && DungeonUtils.currentRoomName == "Three Weirdos") weirdosRegex.find(message)?.destructured?.let { (npc, message) -> WeirdosSolver.onNPCMessage(npc, message) }
-            if (quizSolver) QuizSolver.onMessage(message)
+            if ((weirdosSolver || weirdosBlockWrong || puzzleTimers) && message.startsWith("[NPC] ") && DungeonUtils.currentRoomName == "Three Weirdos")
+                weirdosRegex.find(message)?.destructured?.let { (npc, message) -> WeirdosSolver.onNPCMessage(npc, message, weirdosSolver) }
+            if (quizSolver || quizSplits || puzzleTimers) QuizSolver.onMessage(message)
         }
 
         on<MessageEvent.ModifyChat> {
             if (quizSolver && DungeonUtils.inClear) QuizSolver.recolor(message)?.let { component = it }
         }
 
+        // chest opened (action 1, viewers > 0); netty thread -> stamped here, counted on the client thread
         onReceive<ClientboundBlockEventPacket> {
-            if (!DungeonUtils.inClear || block != Blocks.CHERRY_LOG) return@onReceive
-            val room = DungeonUtils.currentRoom?.takeIf { room -> room.data?.type == RoomType.PUZZLE } ?: return@onReceive
+            if (!puzzleTimers || b0 != 1 || b1 <= 0 || block != Blocks.CHEST || !DungeonUtils.inClear) return@onReceive
+            val at = System.currentTimeMillis()
+            val chest = pos
+            mc.execute {
+                val room = DungeonUtils.currentRoom?.takeIf { it.data?.type == RoomType.PUZZLE } ?: return@execute
+                val name = room.data?.name ?: return@execute
+                val rel = room.getRelativeCoords(chest)
+                val solved = when (name) {
+                    "Ice Fill"      -> rel in ICE_FILL_CHESTS && iceFillChests.add(rel) && iceFillChests.size == 2
+                    "Teleport Maze" -> rel == BlockPos(15, 70, 20)
+                    "Water Board"   -> rel == BlockPos(15, 56, 22)
+                    "Boulder"       -> rel == BlockPos(15, 66, 29)
+                    "Ice Path"      -> rel == BlockPos(15, 67, 28)
+                    else            -> false
+                }
+                if (solved) onPuzzleComplete(name, at)
+            }
+        }
 
-            when (room.data?.name) {
-                "Three Weirdos" -> pos.equalsOneOf(room.getRealCoords(BlockPos(18, 69, 24)), room.getRealCoords(BlockPos(16, 69, 25)), room.getRealCoords(BlockPos(14, 69, 24)))
-                "Ice Fill"      -> pos.equalsOneOf(room.getRealCoords(BlockPos(14, 75, 29)), room.getRealCoords(BlockPos(16, 75, 29)))
-                "Teleport Maze" -> pos == room.getRealCoords(BlockPos(15, 70, 20))
-                "Water Board"   -> pos == room.getRealCoords(BlockPos(15, 56, 22))
-                "Boulder"       -> pos == room.getRealCoords(BlockPos(15, 66, 29))
-                "Ice Path"      -> pos == room.getRealCoords(BlockPos(15, 67, 28))
-                else            -> false
-            }.takeIf { !it } ?: onPuzzleComplete(room.data?.name ?: return@onReceive)
+        // fallback: the tab list's puzzle line turns ✔ a while after the solve
+        onReceive<ClientboundPlayerInfoUpdatePacket> {
+            if (!puzzleTimers || !DungeonUtils.inDungeons) return@onReceive
+            val actions = actions()
+            if (!actions.contains(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME) && !actions.contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER)) return@onReceive
+            for (entry in entries()) {
+                val text = entry.displayName?.string ?: continue
+                if ('✔' !in text) continue
+                val slot = TabPuzzles.slotOf(text) ?: continue
+                val name = slot.name?.takeIf { slot.status == TabPuzzles.Status.COMPLETED } ?: continue
+                if (!tabDone.add(name)) continue
+                mc.execute {
+                    if (name == BLAZE_TAB) { onPuzzleComplete("Higher Blaze"); onPuzzleComplete("Lower Blaze") } else onPuzzleComplete(name)
+                }
+            }
         }
 
         on<TickEvent.End> {
             if (!DungeonUtils.inClear) return@on
             if (icePathRoute) IcePathSolver.onTick()
-            BlazeSolver.onTick(blazeSolver)
+            BlazeSolver.onTick(blazeSolver || puzzleTimers)
         }
 
         on<RenderExtractEvent> {
@@ -280,11 +333,18 @@ object PuzzleSolvers : Module(
 
     @JvmStatic fun shouldHideBlaze(entity: Entity) = enabled && blazeSolver && hideBlazes && DungeonUtils.inClear && (entity is Blaze || BlazeSolver.isBlazeTag(entity))
 
-    fun onPuzzleComplete(puzzleName: String) {
+    private fun tabName(room: String) = if (room == "Higher Blaze" || room == "Lower Blaze") BLAZE_TAB else room
+
+    fun quizSplit(question: Int, seconds: Float) {
+        if (quizSplits) puzzlePBs.time("Quiz Q$question", seconds, "s§7!", "§aQuiz Q$question §7answered in §6")
+    }
+
+    // at = when it was solved (the input, or a measured delay past it), may be ahead of now
+    fun onPuzzleComplete(puzzleName: String, at: Long = System.currentTimeMillis()) {
         puzzleTimersMap[puzzleName]?.let { puzzleTimer ->
             if (puzzleTimer.sentMessage) return
 
-            val puzzleTime = (System.currentTimeMillis() - puzzleTimer.timeEntered) / 1000f
+            val puzzleTime = (at - puzzleTimer.timeEntered) / 1000f
             if (puzzleTime < (Puzzle.entries.find { it.displayName == puzzleName }?.timeToBeat ?: 0)) return@onPuzzleComplete
 
             puzzlePBs.time(puzzleName, puzzleTime, "s§7!", "§a${puzzleName} §7solved in §6")

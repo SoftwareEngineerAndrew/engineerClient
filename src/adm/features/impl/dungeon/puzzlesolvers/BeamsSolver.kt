@@ -5,7 +5,6 @@ import com.adm.events.BlockUpdateEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.RoomEnterEvent
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
-import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers.onPuzzleComplete
 import com.adm.utils.*
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
@@ -108,7 +107,6 @@ object BeamsSolver {
 
     fun onBlockChange(event: BlockUpdateEvent) {
         if (DungeonUtils.currentRoomName != "Creeper Beams") return
-        if (event.old.isAir && event.updated.block == Blocks.CHEST && event.pos == DungeonUtils.currentRoom?.getRealCoords(BlockPos(15, 69, 15))) onPuzzleComplete("Creeper Beams")
         if (event.pos == selected && event.updated.block == Blocks.PRISMARINE) selected = null
         if (
             event.old.block.equalsOneOf(Blocks.PRISMARINE, Blocks.SEA_LANTERN) &&

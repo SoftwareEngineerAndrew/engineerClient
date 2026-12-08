@@ -38,6 +38,8 @@ object DungeonListener {
     private var bossRoomCounted = false
     var roomTotal = 0
         private set
+    var leapedAt = 0L
+        private set
 
     // Blood + boss-entry room count for score from start, until tab has them.
     val scoreRooms: Int
@@ -85,6 +87,7 @@ object DungeonListener {
             clearedTick = -100
             bossRoomCounted = false
             roomTotal = 0
+            leapedAt = 0L
             leapTeammates = emptyList()
             dungeonTeammates.clear()
             puzzles.clear()
@@ -149,6 +152,10 @@ object DungeonListener {
         on<MessageEvent.Chat> {
             if (!DungeonUtils.inDungeons) return@on
             if (message.startsWith("[BOSS] The Watcher: You have proven yourself") && expectingBloodRegex.matches(message) && watcherTick < 0) watcherTick = ServerUtils.serverTicks
+            if (message.startsWith("You have teleported to ")) leapedRegex.find(message)?.let {
+                leapedAt = System.currentTimeMillis()
+                LeapMenu.leaped(it.groupValues[1])
+            }
             if (message.contains(" opened a ")) doorOpenRegex.find(message)?.let { dungeonStats.doorOpener = it.groupValues[1] }
             if (message.contains(" and became a ghost")) deathRegex.find(message)?.let { match ->
                 dungeonTeammates.find { teammate ->
@@ -285,6 +292,7 @@ object DungeonListener {
 
     private val puzzleRegex = Regex("^ (\\w+(?: \\w+)*|\\?\\?\\?): \\[([✖✔✦])] ?(?:\\((\\w+)\\))?$")
     private val expectingBloodRegex = Regex("^\\[BOSS] The Watcher: You have proven yourself. You may pass.")
+    private val leapedRegex = Regex("^You have teleported to (\\w{1,16})!$")
     private val doorOpenRegex = Regex("^(?:\\[\\w+] )?(\\w+) opened a (?:WITHER|Blood) door!")
     private val secretPercentRegex = Regex("^ Secrets Found: ([\\d.]+)%$")
     private val deathRegex = Regex("☠ (\\w{1,16}) .* and became a ghost\\.")

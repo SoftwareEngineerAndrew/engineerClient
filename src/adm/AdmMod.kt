@@ -65,7 +65,7 @@ object AdmMod : ClientModInitializer {
             val temp = com.mojang.brigadier.CommandDispatcher<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource>()
             arrayOf(
                 soopyCommand,
-                dungeonWaypointsCommand, cataCommand, *PvCommand.commands.toTypedArray()
+                dungeonWaypointsCommand, cataCommand, pfsCommand, *PvCommand.commands.toTypedArray()
             ).forEach { commodore -> commodore.register(temp) }
             temp.root.children.toList()
         }

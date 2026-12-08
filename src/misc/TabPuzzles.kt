@@ -46,7 +46,7 @@ object TabPuzzles {
         return Line(info, name, false, null, slotOf(text))
     }
 
-    private fun slotOf(line: String): Slot? {
+    fun slotOf(line: String): Slot? {
         val m = PUZZLE_LINE.find(line) ?: return null
         val status = when (m.groupValues[2]) { "✔" -> Status.COMPLETED; "✖" -> Status.FAILED; else -> Status.INCOMPLETE }
         return Slot(m.groupValues[1].takeUnless { it == "???" }, status, m.groupValues[3].ifEmpty { null })

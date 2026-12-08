@@ -16,6 +16,7 @@ import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.misc.Witherborn
 import com.engineerclient.practice.TermInfo
 import com.engineerclient.storm.StormCrush
+import com.engineerclient.storm.StormCrushView
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
@@ -35,7 +36,10 @@ import com.adm.utils.Color
 import com.adm.utils.Colors
 import com.adm.utils.itemId
 import com.adm.utils.noControlCodes
+import com.adm.utils.createSoundSettings
 import com.adm.utils.playSoundAtPlayer
+import com.adm.utils.playSoundSettings
+import com.adm.utils.setTitle
 import com.adm.utils.render.text
 import com.adm.utils.render.textDim
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -56,7 +60,8 @@ import java.util.Locale
 // Purple Pad: pads read on eve of 20t crush checks; read 41|61t before check crushes on it; Storm in Purple zone for first
 // check from lightning line +109 -> those 2 reads. Giga: title countdown steps 25t, strikes 20t and 30t after "1" -> each number resyncs.
 // Storm Stuck: crushed pillar crumbles crush check +20. Crush line on its check unless held by Storm's line queue (line + d + 22;
-// script/taunts d40, crush d20) -> held line = unknown check, no timer.
+// script/taunts d40, crush d20); held up to 62t, so past the crumble. Timer starts from the check itself: Storm fits a lowered
+// pillar (StormCrush); line only when no check fit (Storm out of render range).
 // Necron DPS: damageable 89t after first line; no line marks it
 object TickTimers : Module(
     name = "Tick Timers",
@@ -120,6 +125,9 @@ object TickTimers : Module(
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->
         if (example) timer(12, PILLAR_BREAK) else act(breakAt, PILLAR_BREAK)?.let { timer(it, PILLAR_BREAK) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.tickWhile(act(breakAt, PILLAR_BREAK) != null) }.withDependency { stormDropdown }
+    private val crushTitle by BooleanSetting("Crush Title", false, desc = "\"Storm crushed!\" title when Storm is crushed.").withDependency { stormDropdown }
+    private val crushSound by BooleanSetting("Sound On Crush", false, desc = "Plays a sound when Storm is crushed.").withDependency { stormDropdown }
+    private val crushSoundSettings = createSoundSettings("Crush Sound", "entity.generic.explode") { stormDropdown && crushSound }
     private val stormDeathHud by HUD("Storm Death Time", "At \"Storm is enraged!\", how long Storm took to die, in chat and here for 2 s.", true, 10, 145, 1.5f) { example ->
         if (!example && (!enabled || stormShownUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§5" + fmt(if (example) 31 * 20 + 7 else stormDiedTicks))
@@ -253,6 +261,8 @@ object TickTimers : Module(
     private var necronDpsAt: Int? = null
     private var gigaAt: Int? = null
     private var breakAt: Int? = null
+    // check tick of the crush last known, from a check fit or its line
+    private var crushAt: Int? = null
     private var stormLineAt: Int? = null
     private var stormLineHold = 0
     private var tacReturnAt: Int? = null
@@ -338,6 +348,33 @@ object TickTimers : Module(
         return check.takeIf { kotlin.math.abs(t - it) <= CRUSH_SLACK }
     }
 
+    private fun watchesCrush() = stuckHud.enabled || crushTitle || crushSound
+
+    // each check from lightning: Storm in a lowered pillar's zone = crushed this tick
+    private fun checkCrush(now: Int) {
+        if (lightningAt == null || stormDead || !watchesCrush()) return
+        if (crushAt?.let { now - it <= PILLAR_BREAK } == true) return
+        val r = StormCrushView.read() ?: return
+        if (r.verdict.inside && StormCrush.armed(F7Boss.lastStep(r.verdict.pillar), now)) crushed(now)
+    }
+
+    private fun crushLine(t: Int) {
+        if (crushAt?.let { t - it in 0..LINE_HOLD + CRUSH_SLACK } == true) return
+        val check = crushCheck(t)
+        if (check != null) crushed(check) else { crushAt = t; alertCrush() }
+    }
+
+    private fun crushed(check: Int) {
+        crushAt = check
+        breakAt = check + PILLAR_BREAK
+        alertCrush()
+    }
+
+    private fun alertCrush() {
+        if (crushTitle) setTitle("§cStorm crushed!")
+        if (crushSound) playSoundSettings(crushSoundSettings())
+    }
+
     private fun purpleReads(): List<Int> {
         val light = lightningAt ?: return emptyList()
         if (crushes > 0 || stormDead) return emptyList()
@@ -395,7 +432,7 @@ object TickTimers : Module(
     private fun chat(message: String) {
         // "Fool" (M7, private) skips the queue
         if (message.startsWith(STORM) && !message.startsWith(FOOL) && stormStart != null) {
-            if (message in STORM_CRUSHED) breakAt = crushCheck(serverTicks)?.plus(PILLAR_BREAK)
+            if (message in STORM_CRUSHED) crushLine(serverTicks)
             stormLineAt = serverTicks
             stormLineHold = if (message in STORM_CRUSHED) CRUSH_HOLD else LINE_HOLD
         }
@@ -418,7 +455,7 @@ object TickTimers : Module(
                 phase = 2; stormTicks = 0; stormDead = false
                 inMaxor = false; crystalsAt = null
                 lightningAt = null; crushes = 0
-                breakAt = null; stormLineAt = serverTicks; stormLineHold = LINE_HOLD
+                breakAt = null; crushAt = null; stormLineAt = serverTicks; stormLineHold = LINE_HOLD
             }
             message == STORM_DEAD -> stormDead = true
             message == STORM_ENRAGED -> {
@@ -490,7 +527,7 @@ object TickTimers : Module(
         tacReturnAt = null; tacUsedAt = 0L
         bossAt = null; bloodSeen = false; portalOpen = false; portalUntil = 0; coreOpen = false; exitCoreUntil = 0
         maxorMoveAt = null; inMaxor = false; crystalsAt = null; lastHit = Int.MIN_VALUE / 2; maxorHealth = 0f
-        necronDpsAt = null; gigaAt = null; breakAt = null; stormLineAt = null
+        necronDpsAt = null; gigaAt = null; breakAt = null; crushAt = null; stormLineAt = null
         stormDiedTicks = 0; stormShownUntil = 0
         lightningAt = null; crushes = 0
     }
@@ -508,6 +545,8 @@ object TickTimers : Module(
                 2 -> if (!stormDead) stormTicks++
                 3 -> goldorTicks++
             }
+            val t = serverTicks
+            if (phase == 2 && stormStart?.let { StormCrush.isCheck(t - it) } == true) mc.execute { EngineerClient.safely("storm crush") { checkCrush(t) } }
             if (stormHurt && termStartLeft > 0) termStartLeft--
             if (fireFreezeTime >= 0 && DungeonUtils.inBoss) fireFreezeTime--
             val at = bossAt ?: return@on

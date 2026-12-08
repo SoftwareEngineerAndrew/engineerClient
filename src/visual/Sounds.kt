@@ -67,7 +67,7 @@ object Sounds : Module(
     private val keepBoom by BooleanSetting("Keep Superboom Explosions", false, desc = "Superboom TNT still booms.").withDependency { muteExplosions }
     private val muteAotv by BooleanSetting("Mute AOTV Sounds", false, desc = "Mutes the Aspect of the End and Aspect of the Void teleport sound.")
     private val muteBlessing by BooleanSetting("Mute Blessing Jingle", false, desc = "Mutes the five rising harp notes of a paying chest or essence skull in dungeons.")
-    private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's firework boom.")
+    private val muteBonzoStaff by BooleanSetting("Mute Bonzo Staff Sound", false, desc = "Mutes the Bonzo Staff's ghast shot and firework boom.")
     private val muteBlockHits by BooleanSetting("Mute Block Hit Sounds", false, desc = "Mutes the tapping of you or teammates hitting blocks in dungeons.")
     private val mobDeath by BooleanSetting("Mob Death Sound", false, desc = "Mobs in dungeons die with a sound of your choice.")
     private val deathSound = createSoundSettings("Death Sound", "entity.experience_orb.pickup") { mobDeath }
@@ -143,6 +143,8 @@ object Sounds : Module(
             }
             swap
         }
+        // staff shot: ghast ambient vol 1, pitch 88-113/63
+        of(SoundEvents.GHAST_AMBIENT).first = Drop { muteBonzoStaff && it.volume == 1f && it.pitch * 63f in 87.9f..113.1f }
         of(SoundEvents.GENERIC_EAT.value()).after = Drop { bonzoNewSound() && abs(it.pitch - 0.59f) < 0.02f }
         of(SoundEvents.ZOMBIE_VILLAGER_CURE).after = Drop { bonzoNewSound() && abs(it.pitch - 2f) < 0.01f }
         m

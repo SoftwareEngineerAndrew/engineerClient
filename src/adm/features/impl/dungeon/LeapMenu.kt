@@ -6,7 +6,6 @@ import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
 import com.adm.events.ScreenCloseEvent
 import com.adm.events.ScreenEvent
 import com.adm.events.SetSlotEvent
@@ -20,6 +19,7 @@ import com.adm.utils.Color.Companion.withAlphaRgba
 import com.adm.utils.render.roundedRect
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonClass
+import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonPlayer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils.leapTeammates
@@ -78,7 +78,6 @@ object LeapMenu : Module(
     private val hoverProgress = List(4) { Animatable(0f) }
 
     private val EMPTY = DungeonPlayer("Empty", DungeonClass.EMPTY, 0, null)
-    private val leapedRegex = Regex("^You have teleported to (\\w{1,16})!$")
     private val TITLES = setOf("Spirit Leap", "Teleport to Player")
     private val LEAPS = setOf("SPIRIT_LEAP", "INFINITE_SPIRIT_LEAP")
 
@@ -94,7 +93,6 @@ object LeapMenu : Module(
     private var pending: DungeonPlayer? = null
     private var clickedAt = 0L
     private var usedAt = 0L
-    private var leapedAt = 0L
     @Volatile private var serverTicks = 0
     private var pickedTick = 0
     private var clickedTick = 0
@@ -257,14 +255,12 @@ object LeapMenu : Module(
 
         onReceive<ClientboundPlayerPositionPacket> { if (clickedAt != 0L) moved = true }
 
-        on<MessageEvent.Chat> {
-            val leaped = leapedRegex.find(message)?.groupValues?.get(1) ?: return@on
-            leapedAt = System.currentTimeMillis()
-            if (leapAnnounce && DungeonUtils.inDungeons) PartyChat.say(announceText.replace("{name}", leaped))
-        }
-
-        on<LevelEvent.Load> { clear(); usedAt = 0L; leapedAt = 0L; dismissed = false }
+        on<LevelEvent.Load> { clear(); usedAt = 0L; dismissed = false }
         on<ScreenCloseEvent> { titleScreen = null; titleMatches = false }
+    }
+
+    fun leaped(name: String) {
+        if (enabled && leapAnnounce) PartyChat.say(announceText.replace("{name}", name))
     }
 
     private fun busy() = pending != null && clickedAt != 0L && usedAt == 0L && mc.gui.screen() !is LeapScreen
@@ -274,7 +270,7 @@ object LeapMenu : Module(
         if (mc.gui.screen() != null) return
         // server won't open menu during leap cd -> neither do we
         val cooldown = DungeonUtils.getAbilityCooldown(if (itemId == "SPIRIT_LEAP") 5000L else 2000L)
-        if (System.currentTimeMillis() - leapedAt < cooldown) return
+        if (System.currentTimeMillis() - DungeonListener.leapedAt < cooldown) return
         if (leapTeammates.isEmpty() || leapTeammates.all { it == EMPTY }) return
         usedAt = System.currentTimeMillis()
         usedTick = serverTicks

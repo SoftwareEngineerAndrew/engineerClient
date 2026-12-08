@@ -28,6 +28,7 @@ import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
+import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.noControlCodes
 import com.adm.utils.texture
@@ -156,6 +157,8 @@ object Visibility : Module(
     private val playersOnlyInDungeons by BooleanSetting("Hide Players Only In Dungeons", false, desc = "Players are only hidden in dungeons.").withDependency { cleanupDropdown && hidePlayers }
     private val hideAllPlayers by BooleanSetting("Hide All Players", false, desc = "Hides players at any distance.").withDependency { cleanupDropdown && hidePlayers }
     private val playerDistance by NumberSetting("Hide Players Distance", 3f, 0..32, .5, "Players this close are hidden.", unit = " blocks").withDependency { cleanupDropdown && hidePlayers && !hideAllPlayers }
+    private val playersAfterLeap by BooleanSetting("Hide Players Only After Leap", false, desc = "Players are only hidden just after you leap.").withDependency { cleanupDropdown && hidePlayers }
+    private val playersLeapTime by NumberSetting("Hide Players For", 3.5, 0.5..10.0, 0.1, desc = "How long players stay hidden after a leap.", unit = "s").withDependency { cleanupDropdown && hidePlayers && playersAfterLeap }
     private val hideDamageNumbers by BooleanSetting("Hide Damage Numbers", false, desc = "Hides the damage numbers that pop out of mobs.").withDependency { cleanupDropdown }
     private enum class DamageHide { ALL, CRITS, NON_CRITS }
     private val hideDamageWhich by SelectorSetting("Hide Which Damage", DamageHide.ALL, desc = "Every damage number, only crits or only non-crits.").withDependency { cleanupDropdown && hideDamageNumbers }
@@ -680,12 +683,13 @@ object Visibility : Module(
 
     fun hidesDyingArmorStands() = on(HIDE_DYING_STANDS)
 
-    fun hidesPlayers() = on(HIDE_PLAYERS)
+    fun hidesPlayers() = on(HIDE_PLAYERS) &&
+        (leapHideMsCached == 0L || System.currentTimeMillis() - DungeonListener.leapedAt < leapHideMsCached)
 
     // P3 Sim button: module off -> hides bots alone, without enabling other tweaks.
     private var simHidePlayers = false
 
-    fun hidesSimPlayers() = hidesPlayers() || simHidePlayers
+    fun hidesSimPlayers() = on(HIDE_PLAYERS) || simHidePlayers
 
     fun toggleHidePlayers() {
         if (hidesSimPlayers()) {
@@ -933,6 +937,7 @@ object Visibility : Module(
     private var damageWhereCached = DamageWhere.EVERYWHERE
     private var playersOnlyDungeonsCached = false
     private var hideAllPlayersCached = false
+    private var leapHideMsCached = 0L
 
     private fun on(flag: Int) = flags and flag != 0
 
@@ -946,6 +951,7 @@ object Visibility : Module(
                 armorHideModeCached = ArmorHide.OFF
                 playersOnlyDungeonsCached = false
                 hideAllPlayersCached = false
+                leapHideMsCached = 0L
             } else {
                 flags =
                     flag(noVignette, VIGNETTE) or flag(hidePortalOverlay, PORTAL) or flag(lavaAsWater, LAVA) or
@@ -967,6 +973,7 @@ object Visibility : Module(
                 damageWhereCached = hideDamageWhere
                 playersOnlyDungeonsCached = playersOnlyInDungeons
                 hideAllPlayersCached = hideAllPlayers
+                leapHideMsCached = if (playersAfterLeap) (playersLeapTime * 1000).toLong() else 0L
             }
         }
     }

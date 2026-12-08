@@ -12,6 +12,8 @@ import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.ServerUtils
+import com.adm.utils.skyblock.dungeon.M7Phases
+import com.engineerclient.splits.SplitTracker
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientboundBundlePacket
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
@@ -42,6 +44,8 @@ object F7Boss {
     @Volatile var goldorAt: Int? = null; private set
     @Volatile var coreOpen = false; private set
     @Volatile var ended = false; private set
+    // fight phase by boss lines; Unknown until Maxor's (rejoin)
+    @Volatile var phase = M7Phases.Unknown; private set
 
     // 1t early: crush checks count from there
     val stormStart: Int? get() = stormAt?.takeIf { goldorAt == null }?.minus(1)?.plus(stormFix)
@@ -58,16 +62,18 @@ object F7Boss {
 
     private fun reset() {
         stormFix = 0
-        stormAt = null; goldorAt = null; coreOpen = false; ended = false
+        stormAt = null; goldorAt = null; coreOpen = false; ended = false; phase = M7Phases.Unknown
         steps.clear()
     }
 
     private fun line(s: String, task: P3Progress.Task?) {
         when (s) {
-            MAXOR_START -> reset()
-            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear() }
-            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks }
+            MAXOR_START -> { reset(); phase = M7Phases.P1 }
+            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); phase = M7Phases.P2 }
+            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks; phase = M7Phases.P3 }
             CORE_OPEN -> coreOpen = true
+            in NECRON_START -> phase = M7Phases.P4
+            SplitTracker.RELICS_PLACED -> phase = M7Phases.P5
             else -> if (s.endsWith(RUN_END)) ended = true
         }
         P3Progress.line(s, task)
@@ -76,9 +82,9 @@ object F7Boss {
     private fun wanted(s: String): Boolean {
         if (s.isEmpty()) return false
         return when (s[s.length - 1]) {
-            '?' -> s == GOLDOR_START
+            '?' -> s == GOLDOR_START || s == SplitTracker.RELICS_PLACED
             '!' -> s == CORE_OPEN || s == GATE || s == MAXOR_START
-            '.' -> s == STORM_START
+            '.' -> s == STORM_START || s in NECRON_START
             '<' -> s.endsWith(RUN_END)
             else -> false
         }

@@ -8,6 +8,8 @@ import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.p3sim.Station
 import com.engineerclient.party.TermProgress
 import com.engineerclient.practice.TermInfo
+import com.adm.events.BlockUpdateEvent
+import com.adm.events.EntityEvent
 import com.adm.events.EventDispatcher
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
@@ -86,6 +88,9 @@ internal class DoneList(size: Int, private val told: (Int, String) -> Unit) {
 // P3's 17 terminals (index into all): yours, done, live section. Game thread.
 object P3Terminals {
     class DoneBy(val terminal: Int, val name: String) : Event
+    class Clicked(val terminal: Int) : Event
+    // a terminal done/undone or a door opened: what's shown changed
+    object Changed : Event
 
     // sim placement = Hypixel stand spots: "Inactive Terminal" stand spawns at Station.at, settles +0.02; "CLICK HERE" stand -0.355
     val all by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL } }
@@ -104,10 +109,14 @@ object P3Terminals {
     // index of terminal n (role-set numbering) in section, -1 if none
     fun indexOf(section: Int, n: Int) = all.indexOfFirst { it.section == section && it.label == "T$n" }
 
-    fun mark(i: Int, name: String? = null) = done.mark(i, name)
+    fun mark(i: Int, name: String? = null) {
+        val was = i in all.indices && done[i]
+        done.mark(i, name)
+        if (!was && i in all.indices) Changed.postAndCatch()
+    }
 
     // new P3/world (from TermInfo). Window kept: after rejoin your own line can be what starts P3
-    fun reset() = done.clear()
+    fun reset() { done.clear(); Changed.postAndCatch() }
 
     fun of(e: Entity): Int {
         if (e !is ArmorStand) return -1
@@ -158,6 +167,15 @@ object P3Terminals {
         }
     }
 
+    // stand load (position known) / name set: picked up at once, not at the next scan
+    private fun loaded(e: Entity) {
+        if (!tracking || e !is ArmorStand) return
+        val i = of(e)
+        if (i < 0) return
+        if (e !in stands[i]) stands[i].add(e)
+        if (!P3Sim.localSim && readsDone(stands[i])) mark(i)
+    }
+
     // stands come/go w/ tracking range -> done remembered. Done = top stand drops 0.375 onto bottom's height (visible at any distance, unlike names) or reads "Terminal Active"; up to 1s late
     private fun readsDone(stands: List<ArmorStand>): Boolean {
         if (stands.any { it.customName?.string?.contains("Terminal Active") == true }) return true
@@ -195,7 +213,7 @@ object P3Terminals {
     }
 
     private fun clicked(level: Level, e: Entity): InteractionResult {
-        if (level.isClientSide) of(e).let { if (it >= 0) lastClicked = it }
+        if (level.isClientSide) of(e).let { if (it >= 0) { lastClicked = it; Clicked(it).postAndCatch() } }
         return InteractionResult.PASS
     }
 
@@ -213,6 +231,9 @@ object P3Terminals {
         }
         Stands.listen({ TerminalSection.hitboxesOn || TerminalSection.tracerOn || TerminalSection.lastWarningOn || TerminalSection.stackAlertOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn }, { tracking = false; for (s in stands) s.clear() }) {
             on<TickEvent.End> { EngineerClient.safely("terminal stands") { findStands() } }
+            on<EntityEvent.Add> { loaded(entity) }
+            on<EntityEvent.SetData> { loaded(entity) }
+            on<BlockUpdateEvent> { if (tracking && pos in DOOR_PROBES) Changed.postAndCatch() }
         }
     }
 }

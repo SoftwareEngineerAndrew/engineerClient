@@ -11,6 +11,7 @@ import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.toFixed
+import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -47,6 +48,12 @@ object QuizSolver {
     // [t left, stage start t, stage 1..3]
     private val timer = IntArray(3)
 
+    // per question: question line -> answer (own correct click if any, else the answer line)
+    private val splits = FloatArray(3) { -1f }
+    private var asked = 0
+    private var askedAt = 0L
+    private var inputAt = 0L
+
     private var shownKey = -1L
     private var shownText = ""
     private val exampleText by lazy { format(START_TICKS, START_TICKS, 1) }
@@ -76,17 +83,20 @@ object QuizSolver {
     fun onMessage(msg: String) {
         if (msg.startsWith(ORUO)) {
             when (msg) {
-                "${ORUO}I am Oruo the Omniscient. I have lived many lives. I have learned all there is to know." -> startTimer(START_TICKS, 1)
+                "${ORUO}I am Oruo the Omniscient. I have lived many lives. I have learned all there is to know." -> { startTimer(START_TICKS, 1); clearSplits() }
                 "${ORUO}2 questions left... Then you will have proven your worth to me!" -> if (timer[2] != 2) startTimer(QUESTION_TICKS, 2)
                 "${ORUO}One more question!" -> if (timer[2] != 3) startTimer(QUESTION_TICKS, 3)
             }
             if (msg.endsWith("correctly!")) {
                 if ("answered the final question" in msg) {
-                    PuzzleSolvers.onPuzzleComplete("Quiz")
+                    val at = inputAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+                    answered(2)
+                    PuzzleSolvers.onPuzzleComplete("Quiz", at)
                     reset()
                     return
                 }
                 if ("answered Question #" in msg) {
+                    answered(if ("Question #1 " in msg) 0 else 1)
                     correct.fill(false)
                     // Oruo remark = right answer +40t (39t before "One more question!") -> timer starts here.
                     if ("Question #1 " in msg) startTimer(QUESTION_TICKS + 40, 2) else startTimer(QUESTION_TICKS + 39, 3)
@@ -102,12 +112,61 @@ object QuizSolver {
         if (slot >= 0 && isRight(msg)) correct[slot] = true
 
         if (line == "What SkyBlock year is it?") {
-            triviaAnswers = listOf("Year ${(((System.currentTimeMillis() / 1000) - 1560276000) / 446400).toInt() + 1}")
+            asked(listOf("Year ${(((System.currentTimeMillis() / 1000) - 1560276000) / 446400).toInt() + 1}"))
             return
         }
-        answers[line]?.let { triviaAnswers = it; return }
+        answers[line]?.let { asked(it); return }
         if (msg.length < shortest) return
-        for ((question, right) in answers) if (question in msg) { triviaAnswers = right; return }
+        for ((question, right) in answers) if (question in msg) { asked(right); return }
+    }
+
+    private fun asked(right: List<String>) {
+        triviaAnswers = right
+        if (asked < 3) asked++
+        askedAt = System.currentTimeMillis()
+        inputAt = 0L
+    }
+
+    private fun answered(q: Int) {
+        if (askedAt == 0L || q != asked - 1) return
+        val t = ((inputAt.takeIf { it > 0 } ?: System.currentTimeMillis()) - askedAt) / 1000f
+        askedAt = 0L
+        splits[q] = t
+        PuzzleSolvers.quizSplit(q + 1, t)
+    }
+
+    fun onInput(pos: BlockPos) {
+        if (askedAt == 0L || inputAt != 0L) return
+        for (i in 0 until 3) if (correct[i] && triviaOptions[i]?.let { it.distSqr(pos) <= 2.0 } == true) inputAt = System.currentTimeMillis()
+    }
+
+    fun counting() = askedAt != 0L && DungeonUtils.inClear
+
+    fun splitsShown() = DungeonUtils.inClear && (askedAt != 0L || (splits[0] >= 0f && DungeonUtils.currentRoomName == "Quiz"))
+
+    fun splitsHash(): Long {
+        var h = asked.toLong()
+        for (t in splits) h = EngineerHudCache.mix(h, java.lang.Float.floatToRawIntBits(t))
+        return h
+    }
+
+    private val exampleSplits = floatArrayOf(4.85f, 3.2f, -1f)
+
+    // live = running time of the question being asked
+    fun splitLine(q: Int, example: Boolean): String? {
+        val t = if (example) exampleSplits[q] else splits[q]
+        if (t >= 0f) return "§5Q${q + 1}§8: §f${t.toFixed(2)}s"
+        val live = if (example) q == 2 else askedAt != 0L && q == asked - 1
+        if (!live) return null
+        val running = if (example) 1.5f else (System.currentTimeMillis() - askedAt) / 1000f
+        return "§5Q${q + 1}§8: §e${running.toFixed(2)}s"
+    }
+
+    private fun clearSplits() {
+        splits.fill(-1f)
+        asked = 0
+        askedAt = 0L
+        inputAt = 0L
     }
 
     private fun slotOf(line: String) = when (line.firstOrNull()) {
@@ -179,6 +238,7 @@ object QuizSolver {
 
     fun unload() {
         reset()
+        clearSplits()
         triviaOptions.fill(null); below.fill(null); belowBox.fill(null)
     }
 }

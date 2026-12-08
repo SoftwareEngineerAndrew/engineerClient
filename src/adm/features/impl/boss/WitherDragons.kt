@@ -199,12 +199,10 @@ object WitherDragons : Module(
     private val spawnCenters = Array(dragons.size) { dragons[it].spawnPos.center }
     private val labelKeys = IntArray(dragons.size) { -1 }
     private val labels = arrayOfNulls<String>(dragons.size)
-    private val healthTexts = FormatCache(8) { healthText(it.toFloat()) }
 
     private fun RenderExtractEvent.drawDragons() {
-        if (dragonHealth) for (tracked in DragonCheck.dragonHealthMap.values) {
-            val (dragon, hp) = tracked
-            if (hp > 0 && !dragon.isRemoved) drawText(healthTexts(hp.toDouble()), dragon.renderPos, 5f, false)
+        if (dragonHealth) for (label in DragonCheck.labels.values) {
+            if (!label.dragon.isRemoved) drawText(label.text, label.dragon.renderPos, 5f, false)
         }
 
         boxes.clear()
@@ -312,20 +310,5 @@ object WitherDragons : Module(
         for (dragon in dragons)
             if (dragon.state == WitherDragonState.SPAWNING && dragon.timeToSpawn > 0 && (best < 0 || dragon.timeToSpawn < best)) best = dragon.timeToSpawn
         return best
-    }
-
-    private fun healthText(health: Float): String {
-        val colour = when {
-            health >= 750_000_000 -> "§a"
-            health >= 500_000_000 -> "§e"
-            health >= 250_000_000 -> "§6"
-            else -> "§c"
-        }
-        return when {
-            health >= 1_000_000_000 -> "$colour${(health / 1_000_000_000).toFixed(1)}b"
-            health >= 1_000_000 -> "$colour${(health / 1_000_000).toFixed(1)}m"
-            health >= 1_000 -> "$colour${(health / 1_000).toFixed(1)}k"
-            else -> "$colour${health.toInt()}"
-        }
     }
 }

@@ -20,7 +20,7 @@ object WeirdosSolver {
     private var correctPos: BlockPos? = null
     private var wrongPositions = CopyOnWriteArraySet<BlockPos>()
 
-    fun onNPCMessage(npc: String, msg: String) {
+    fun onNPCMessage(npc: String, msg: String, sound: Boolean) {
         if (solutions.none { it.matches(msg) } && wrong.none { it.matches(msg) }) return
         val correctNPC = mc.level?.entitiesForRendering()?.find { it is ArmorStand && it.name.string == npc } ?: return
         val room = DungeonUtils.currentRoom ?: return
@@ -29,7 +29,7 @@ object WeirdosSolver {
 
         if (solutions.any { it.matches(msg) }) {
             correctPos = pos
-            playSoundAtPlayer(SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 2f, 1f)
+            if (sound) playSoundAtPlayer(SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 2f, 1f)
         } else wrongPositions.add(pos)
     }
 
@@ -50,6 +50,8 @@ object WeirdosSolver {
         if (DungeonUtils.currentRoomName != "Three Weirdos" || mc.level?.getBlockState(pos)?.block != Blocks.CHEST) return false
         return correctPos?.let { it != pos } ?: (pos in wrongPositions)
     }
+
+    fun isRight(pos: BlockPos) = pos == correctPos && DungeonUtils.currentRoomName == "Three Weirdos"
 
     fun reset() {
         correctPos = null

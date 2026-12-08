@@ -58,6 +58,9 @@ object TicTacToeSolver {
     private const val ROOM = "Tic Tac Toe"
     private const val EMPTY = ' '
     private const val REPLY_TICKS = 59
+    // tie counts as solved this long after the last press (measured)
+    private const val TIE_SOLVE_TICKS = 60
+    private var pressedAt = 0L
     private val LINES = arrayOf(
         intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), intArrayOf(6, 7, 8),
         intArrayOf(0, 3, 6), intArrayOf(1, 4, 7), intArrayOf(2, 5, 8),
@@ -84,15 +87,16 @@ object TicTacToeSolver {
     fun install() {
         for (s in listOf(dropdown, solver, bestColorSetting, showNextSetting, nextColorSetting, countdownSetting, sendMessageSetting, messageToSetting, blockWrongSetting))
             PuzzleSolvers.registerSetting(s)
-        on<LevelEvent.Load> { reset(); sent = false }
+        on<LevelEvent.Load> { reset(); sent = false; pressedAt = 0L }
         on<TickEvent.End> {
             if (!PuzzleSolvers.enabled || !solver.value || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) { reset(); return@on }
             EngineerClient.safely("tic tac toe") { scan() }
         }
         on<BlockInteractEvent> {
-            if (!PuzzleSolvers.enabled || !blockWrongSetting.value || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) return@on
+            if (!PuzzleSolvers.enabled || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) return@on
             val index = cells[pos] ?: return@on
-            if (loses(lastBoard, index)) { cancel(); PuzzleSolvers.blocked() }
+            if (blockWrongSetting.value && loses(lastBoard, index)) { cancel(); PuzzleSolvers.blocked(); return@on }
+            pressedAt = System.currentTimeMillis()
         }
         on<RenderExtractEvent> {
             if (!PuzzleSolvers.enabled || !solver.value) return@on
@@ -158,7 +162,7 @@ object TicTacToeSolver {
         if (frames.size == 8) {
             if (!won(now, 'X')) {
                 done()
-                PuzzleSolvers.onPuzzleComplete("Tic Tac Toe")
+                PuzzleSolvers.onPuzzleComplete(ROOM, (pressedAt.takeIf { it > 0 } ?: System.currentTimeMillis()) + TIE_SOLVE_TICKS * 50L)
             }
             clear()
             return
