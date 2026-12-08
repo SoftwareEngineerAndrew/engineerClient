@@ -40,6 +40,7 @@ object EngineerHudCache {
     private var hudLastChangeTick = IntArray(128)
     private var hudLastDecayTick = IntArray(128)
     private var hudVolatile = IntArray(128)
+    private var hudSlowStreak = IntArray(128)
     private var hudDynamic = BooleanArray(128)
     private var hudTier = IntArray(128)
     private var cachedStaticFp = 0L
@@ -217,6 +218,7 @@ object EngineerHudCache {
             hudLastChangeTick = hudLastChangeTick.copyOf(newSize)
             hudLastDecayTick = hudLastDecayTick.copyOf(newSize)
             hudVolatile = hudVolatile.copyOf(newSize)
+            hudSlowStreak = hudSlowStreak.copyOf(newSize)
             hudDynamic = hudDynamic.copyOf(newSize)
             hudTier = hudTier.copyOf(newSize)
         }
@@ -233,9 +235,27 @@ object EngineerHudCache {
             if (!enabled) {
                 val tier = if (tickChanged) updateTier(i, hudTick, 0L, false) else prevTier
                 when (tier) {
-                    TIER_FAST -> dHash = mix(dHash, 0)
-                    TIER_SLOW -> if (tickChanged) slowHash = mix(slowHash, 0)
-                    else -> if (tickChanged) sHash = mix(sHash, 0)
+                    TIER_FAST -> {
+                        dHash = mix(dHash, 0)
+                        if (tickChanged) {
+                            sHash = mix(sHash, i xor 0x2222)
+                            slowHash = mix(slowHash, i xor 0x3333)
+                        }
+                    }
+                    TIER_SLOW -> {
+                        if (tickChanged) {
+                            slowHash = mix(slowHash, 0)
+                            sHash = mix(sHash, i xor 0x2222)
+                        }
+                        dHash = mix(dHash, i xor 0x1111)
+                    }
+                    else -> {
+                        if (tickChanged) {
+                            sHash = mix(sHash, 0)
+                            slowHash = mix(slowHash, i xor 0x3333)
+                        }
+                        dHash = mix(dHash, i xor 0x1111)
+                    }
                 }
                 continue
             }
@@ -245,9 +265,27 @@ object EngineerHudCache {
             if (gate == HudPhaseRules.HIDDEN) {
                 val tier = if (tickChanged) updateTier(i, hudTick, gate.toLong(), false) else prevTier
                 when (tier) {
-                    TIER_FAST -> dHash = mix(dHash, gate)
-                    TIER_SLOW -> if (tickChanged) slowHash = mix(slowHash, gate)
-                    else -> if (tickChanged) sHash = mix(sHash, gate)
+                    TIER_FAST -> {
+                        dHash = mix(dHash, gate)
+                        if (tickChanged) {
+                            sHash = mix(sHash, i xor 0x2222)
+                            slowHash = mix(slowHash, i xor 0x3333)
+                        }
+                    }
+                    TIER_SLOW -> {
+                        if (tickChanged) {
+                            slowHash = mix(slowHash, gate)
+                            sHash = mix(sHash, i xor 0x2222)
+                        }
+                        dHash = mix(dHash, i xor 0x1111)
+                    }
+                    else -> {
+                        if (tickChanged) {
+                            sHash = mix(sHash, gate)
+                            slowHash = mix(slowHash, i xor 0x3333)
+                        }
+                        dHash = mix(dHash, i xor 0x1111)
+                    }
                 }
                 continue
             }
@@ -300,10 +338,24 @@ object EngineerHudCache {
         return dHash
     }
 
+    internal fun resetTiersForTest() {
+        hudLastHash.fill(0L)
+        hudLastChangeTick.fill(0)
+        hudLastDecayTick.fill(0)
+        hudVolatile.fill(0)
+        hudSlowStreak.fill(0)
+        hudDynamic.fill(false)
+        hudTier.fill(TIER_STATIC)
+    }
+
+    internal fun stepTierForTest(i: Int, hudTick: Int, hash: Long, allowDynamic: Boolean = true): Int =
+        updateTier(i, hudTick, hash, allowDynamic)
+
     private fun updateTier(i: Int, hudTick: Int, hash: Long, allowDynamic: Boolean): Int {
         if (!allowDynamic) {
             hudLastHash[i] = hash
             hudVolatile[i] = 0
+            hudSlowStreak[i] = 0
             hudDynamic[i] = false
             hudTier[i] = TIER_STATIC
             return TIER_STATIC
@@ -313,9 +365,19 @@ object EngineerHudCache {
             hudLastHash[i] = hash
             val prevTick = hudLastChangeTick[i]
             val delta = hudTick - prevTick
-            if (prevTick != 0 && delta <= VOLATILE_WINDOW_TICKS) {
-                if (hudVolatile[i] < 4) hudVolatile[i]++
-                fastDelta = delta < SLOW_CADENCE_TICKS
+            // Ignore 0-tick deltas caused by screen open/close so 2 Hz widgets never falsely promote to TIER_FAST.
+            if (prevTick != 0 && delta > 0) {
+                if (delta <= VOLATILE_WINDOW_TICKS) {
+                    if (hudVolatile[i] < 4) hudVolatile[i]++
+                    if (delta < SLOW_CADENCE_TICKS) {
+                        fastDelta = true
+                        hudSlowStreak[i] = 0
+                    } else if (hudSlowStreak[i] < 4) {
+                        hudSlowStreak[i]++
+                    }
+                } else {
+                    hudSlowStreak[i] = 4
+                }
             } else if (hudVolatile[i] == 0) {
                 hudVolatile[i] = 1
             }
@@ -327,7 +389,8 @@ object EngineerHudCache {
         }
         val tier = when {
             hudVolatile[i] < 2 -> TIER_STATIC
-            fastDelta || hudTier[i] == TIER_FAST -> TIER_FAST
+            fastDelta -> TIER_FAST
+            hudTier[i] == TIER_FAST && hudSlowStreak[i] < 3 -> TIER_FAST
             else -> TIER_SLOW
         }
         hudDynamic[i] = tier != TIER_STATIC

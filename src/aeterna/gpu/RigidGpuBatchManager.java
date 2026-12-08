@@ -254,19 +254,10 @@ public final class RigidGpuBatchManager {
 
       Matrix4f baseMv = RenderSystem.getModelViewStack();
 
+      DynamicTransformBatcher.begin();
       for (int i = 0, n = DRAW_QUEUE.size(); i < n; i++) {
          RigidDrawItem item = DRAW_QUEUE.get(i);
          EntityResident resident = item.resident;
-         RigidMesh mesh = item.mesh;
-         CompiledSlice slice = item.slice;
-         RenderTypePrepareAccess access = slice.access;
-         CompiledRenderPipeline compiledPipeline = item.pipeline;
-
-         passState.bindPipeline(pass, compiledPipeline);
-         if (!passState.bindTextures(pass, slice.renderType, access)) {
-            continue;
-         }
-
          Entity e = resident.entity;
          float tx = (float)(Mth.lerp(partialTick, e.xOld, e.getX()) - camX);
          float ty = (float)(Mth.lerp(partialTick, e.yOld, e.getY()) - camY);
@@ -282,9 +273,24 @@ public final class RigidGpuBatchManager {
                item.mvCopy.rotateY((float)Math.toRadians(dYaw));
             }
          }
+         item.batchSlot = item.slice.usesDefaultDynamic ? DynamicTransformBatcher.add(item.mvCopy) : -1;
+      }
+      GpuBufferSlice[] batchedSlices = DynamicTransformBatcher.upload();
 
-         GpuBufferSlice dynamicSlice = slice.usesDefaultDynamic
-            ? RenderSystem.getDynamicUniforms().writeTransform(item.mvCopy)
+      for (int i = 0, n = DRAW_QUEUE.size(); i < n; i++) {
+         RigidDrawItem item = DRAW_QUEUE.get(i);
+         RigidMesh mesh = item.mesh;
+         CompiledSlice slice = item.slice;
+         RenderTypePrepareAccess access = slice.access;
+         CompiledRenderPipeline compiledPipeline = item.pipeline;
+
+         passState.bindPipeline(pass, compiledPipeline);
+         if (!passState.bindTextures(pass, slice.renderType, access)) {
+            continue;
+         }
+
+         GpuBufferSlice dynamicSlice = item.batchSlot >= 0
+            ? batchedSlices[item.batchSlot]
             : access.aeterna$writeDynamicTransforms(item.mvCopy);
          passState.bindDynamicTransforms(pass, dynamicSlice);
 
@@ -293,7 +299,7 @@ public final class RigidGpuBatchManager {
 
          GpuBufferSlice vSlice = slice.cachedVertexSlice != null
             ? slice.cachedVertexSlice
-            : mesh.gpuBuffer.slice(slice.byteOffset, slice.byteLength);
+            : mesh.allocation.slice(slice.byteOffset, slice.byteLength);
          passState.bindVertexBuffer(pass, vSlice);
          pass.drawIndexed(slice.indexCount, 1, 0, 0, 0);
          rigidDraws++;
@@ -560,12 +566,12 @@ public final class RigidGpuBatchManager {
       if (cursor <= 0) {
          return null;
       }
-      GpuBuffer gpuBuffer = GpuRetainedPool.createVertexBuffer("Aeterna RigidMesh " + hash, cursor);
-      GpuRetainedPool.uploadSegments(gpuBuffer, 0L, segments);
+      GpuVertexSlabPool.Allocation allocation = GpuVertexSlabPool.allocate("AeternaRigid", cursor);
+      GpuRetainedPool.uploadSegments(allocation.buffer, allocation.byteOffset, segments);
       for (CompiledSlice slice : compiled) {
-         slice.cachedVertexSlice = gpuBuffer.slice(slice.byteOffset, slice.byteLength);
+         slice.cachedVertexSlice = allocation.slice(slice.byteOffset, slice.byteLength);
       }
-      return new RigidMesh(hash, meshEpoch, gpuBuffer, compiled, input, phaseMask, phaseStart, phaseEnd, maxIdx);
+      return new RigidMesh(hash, meshEpoch, allocation, compiled, input, phaseMask, phaseStart, phaseEnd, maxIdx);
    }
 
    private static RigidDrawItem obtainDrawItem() {
@@ -581,7 +587,7 @@ public final class RigidGpuBatchManager {
    public static final class RigidMesh {
       final int hash;
       final int epoch;
-      final GpuBuffer gpuBuffer;
+      final GpuVertexSlabPool.Allocation allocation;
       final CompiledSlice[] slices;
       final List<RegionDrawSlice> sourceSlices;
       final int phaseMask;
@@ -594,7 +600,7 @@ public final class RigidGpuBatchManager {
       RigidMesh(
          int hash,
          int epoch,
-         GpuBuffer gpuBuffer,
+         GpuVertexSlabPool.Allocation allocation,
          CompiledSlice[] slices,
          List<RegionDrawSlice> sourceSlices,
          int phaseMask,
@@ -604,7 +610,7 @@ public final class RigidGpuBatchManager {
       ) {
          this.hash = hash;
          this.epoch = epoch;
-         this.gpuBuffer = gpuBuffer;
+         this.allocation = allocation;
          this.slices = slices;
          this.sourceSlices = List.copyOf(sourceSlices);
          this.phaseMask = phaseMask;
@@ -614,7 +620,7 @@ public final class RigidGpuBatchManager {
       }
 
       boolean isClosed() {
-         return this.retired || this.epoch != meshEpoch || this.gpuBuffer.isClosed();
+         return this.retired || this.epoch != meshEpoch || this.allocation.isClosed();
       }
 
       void retain() {
@@ -631,7 +637,7 @@ public final class RigidGpuBatchManager {
       void retire() {
          if (!this.retired) {
             this.retired = true;
-            GpuRetainedPool.retire(this.gpuBuffer);
+            this.allocation.release();
          }
       }
 
@@ -688,5 +694,6 @@ public final class RigidGpuBatchManager {
       CompiledSlice slice;
       CompiledRenderPipeline pipeline;
       final Matrix4f mvCopy = new Matrix4f();
+      int batchSlot = -1;
    }
 }

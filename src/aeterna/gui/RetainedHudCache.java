@@ -741,9 +741,9 @@ public final class RetainedHudCache {
             | (player.isFreezing() ? 4 : 0)
             | (hasRegen ? 8 : 0);
 
-         h = mix(h, Float.floatToRawIntBits(health));
-         h = mix(h, Float.floatToRawIntBits(absorption));
-         h = mix(h, Float.floatToRawIntBits(player.getMaxHealth()));
+         h = mix(h, Mth.ceil(health));
+         h = mix(h, Mth.ceil(absorption));
+         h = mix(h, Mth.ceil(player.getMaxHealth()));
          h = mix(h, player.hurtTime);
          h = mix(h, displayHealth);
          h = mix(h, heartFx);
@@ -760,7 +760,8 @@ public final class RetainedHudCache {
          int foodLevel = player.getFoodData().getFoodLevel();
          float sat = player.getFoodData().getSaturationLevel();
          h = mix(h, foodLevel);
-         h = mix(h, Float.floatToRawIntBits(sat));
+         // Vanilla hunger bar only depends on sat <= 0 (jitter) — raw float saturation decay is invisible.
+         h = mix(h, sat <= 0.0F ? 1 : 0);
          h = mix(h, player.hasEffect(MobEffects.HUNGER) ? 1 : 0);
          if (sat <= 0.0F && hudTick % (foodLevel * 3 + 1) == 0) {
             h = mix(h, hudTick);
@@ -772,7 +773,8 @@ public final class RetainedHudCache {
 
       if ((hideMask & 8) == 0) {
          h = mix(h, player.experienceLevel);
-         h = mix(h, Float.floatToRawIntBits(player.experienceProgress));
+         // Vanilla XP bar is 182px wide; ignore sub-pixel float jitter.
+         h = mix(h, (int)(player.experienceProgress * 183.0F));
       }
 
       if (player.getVehicle() instanceof LivingEntity vehicle) {
@@ -784,8 +786,12 @@ public final class RetainedHudCache {
       if ((hideMask & 16) == 0) {
          Inventory inv = player.getInventory();
          h = mix(h, inv.getSelectedSlot());
-         h = mix(h, clampToolHighlightTimer(hudAcc.aeterna$toolHighlightTimer()));
-         h = mix(h, System.identityHashCode(hudAcc.aeterna$lastToolHighlight()));
+         int highlightTimer = clampToolHighlightTimer(hudAcc.aeterna$toolHighlightTimer());
+         h = mix(h, highlightTimer);
+         if (highlightTimer > 0) {
+            ItemStack hl = hudAcc.aeterna$lastToolHighlight();
+            h = mix(h, hl != null && !hl.isEmpty() ? hl.getHoverName().hashCode() : 0);
+         }
 
          ItemCooldowns cooldowns = player.getCooldowns();
          for (int i = 0; i < 9; i++) {
@@ -805,13 +811,14 @@ public final class RetainedHudCache {
       if (stack.isEmpty()) {
          return mix(h, 0);
       }
-      h = mix(h, System.identityHashCode(stack));
+      // Hash visual item identity/components instead of Java object address so identical Hypixel packet replacements don't rebuild hotbar.
+      h = mix(h, GuiItemCache.visualFingerprint(stack));
       h = mix(h, stack.getCount());
-      h = mix(h, stack.getDamageValue());
+      h = mix(h, stack.isBarVisible() ? (stack.getBarWidth() | (stack.getBarColor() << 4)) : -1);
       h = mix(h, stack.getPopTime());
       float cd = cooldowns.getCooldownPercent(stack, 0.0F);
       if (cd > 0.0F) {
-         h = mix(h, Float.floatToRawIntBits(cd));
+         h = mix(h, Math.round(cd * 16.0F));
       }
       return h;
    }
@@ -834,17 +841,26 @@ public final class RetainedHudCache {
       h = mix(h, hideActionBar ? 1 : 0);
       h = mix(h, hidePotionHud ? 1 : 0);
       if (!hideActionBar) {
-         h = mix(h, clampOverlayMessageTime(hudAcc.aeterna$overlayMessageTime()));
-         h = mix(h, System.identityHashCode(hudAcc.aeterna$overlayMessageString()));
+         int overlayTime = clampOverlayMessageTime(hudAcc.aeterna$overlayMessageTime());
+         h = mix(h, overlayTime);
+         if (overlayTime > 0) {
+            net.minecraft.network.chat.Component overlay = hudAcc.aeterna$overlayMessageString();
+            h = mix(h, overlay != null ? overlay.hashCode() : 0);
+         }
       }
-      h = mix(h, clampTitleTime(
+      int titleTime = clampTitleTime(
          hudAcc.aeterna$titleTime(),
          hudAcc.aeterna$titleFadeInTime(),
          hudAcc.aeterna$titleStayTime(),
          hudAcc.aeterna$titleFadeOutTime()
-      ));
-      h = mix(h, System.identityHashCode(hudAcc.aeterna$title()));
-      h = mix(h, System.identityHashCode(hudAcc.aeterna$subtitle()));
+      );
+      h = mix(h, titleTime);
+      if (titleTime > 0) {
+         net.minecraft.network.chat.Component title = hudAcc.aeterna$title();
+         net.minecraft.network.chat.Component subtitle = hudAcc.aeterna$subtitle();
+         h = mix(h, title != null ? title.hashCode() : 0);
+         h = mix(h, subtitle != null ? subtitle.hashCode() : 0);
+      }
 
       if (!hidePotionHud) {
          var effects = player.getActiveEffects();
@@ -893,7 +909,8 @@ public final class RetainedHudCache {
             h = mix(h, event.getId().hashCode());
             // drawn width, not the lerping float: progress animates every frame after a health change
             h = mix(h, net.minecraft.util.Mth.lerpDiscrete(event.getProgress(), 0, 182));
-            h = mix(h, System.identityHashCode(event.getName()));
+            net.minecraft.network.chat.Component bossName = event.getName();
+            h = mix(h, bossName != null ? bossName.hashCode() : 0);
          }
       }
       return h;

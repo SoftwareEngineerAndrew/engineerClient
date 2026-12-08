@@ -79,5 +79,6 @@ public final class SodiumStagingPool {
       if (buf != null && !buf.isClosed()) {
          buf.close();
       }
+      SodiumUniformPool.closeAll();
    }
 }

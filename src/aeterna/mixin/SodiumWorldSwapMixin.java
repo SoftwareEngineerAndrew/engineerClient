@@ -2,6 +2,7 @@ package io.github.aeterna.mixin;
 
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.RenderStateCache;
+import io.github.aeterna.gpu.SodiumUniformPool;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +51,11 @@ abstract class SodiumWorldSwapMixin {
 
    @Inject(method = "reload()V", at = @At("HEAD"), cancellable = true, remap = false)
    private void aeterna$coalesceImmediateReload(CallbackInfo ci) {
+      // Skip reload() triggered by LevelExtractor.setLevel() -> allChanged() before Sodium's @RETURN setLevel() runs.
+      if (Aeterna.enabled && SodiumUniformPool.isInLevelSwap()) {
+         ci.cancel();
+         return;
+      }
       ClientLevel pending = this.aeterna$pendingCoalesceLevel;
       this.aeterna$pendingCoalesceLevel = null;
       if (Aeterna.enabled

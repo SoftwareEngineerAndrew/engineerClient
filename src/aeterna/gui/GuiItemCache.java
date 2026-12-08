@@ -117,7 +117,9 @@ public final class GuiItemCache {
       TrackingItemStackRenderState resolved = new TrackingItemStackRenderState();
       mc.getItemModelResolver().updateForTopItem(resolved, stack, ItemDisplayContext.GUI, level, entity, seed);
       misses++;
-      if (!resolved.isAnimated()) {
+      // Cache resolved item layers even for foil / Polydium-baked animated sprites (clocks/compasses/active-use items
+      // are already excluded by isCacheable(); foil & sprite animation run later in GuiRenderer, not updateForTopItem).
+      if (!resolved.isOversizedInGui()) {
          ItemStack snap = stack.copyWithCount(1);
          SHARED_CACHE.put(new Key(hash, seed, hasEntity, includeCustomData, snap), resolved);
          recordInstance(stack, inst, item, comps, version, seed, hasEntity, resolved);
@@ -181,6 +183,10 @@ public final class GuiItemCache {
          || type == DataComponents.TOOLTIP_STYLE
          || type == DataComponents.VILLAGER_FOOD
          || (!includeCustomData && (type == DataComponents.CUSTOM_DATA || type == DataComponents.CUSTOM_NAME || type == DataComponents.ITEM_NAME));
+   }
+
+   public static int visualFingerprint(ItemStack stack) {
+      return visualHash(stack, customDataAffectsModels);
    }
 
    private static int visualHash(ItemStack stack, boolean includeCustomData) {

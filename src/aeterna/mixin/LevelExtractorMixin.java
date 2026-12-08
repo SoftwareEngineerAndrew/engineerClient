@@ -1,12 +1,17 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import io.github.aeterna.MotionProbe;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.SubmitHolder;
 import io.github.aeterna.culling.NameTagVisibility;
+import io.github.aeterna.gpu.SodiumUniformPool;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.world.entity.Entity;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,6 +19,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
+   // In 26.3, LevelExtractor.setLevel calls allChanged() -> SodiumWorldRenderer.reload() BEFORE Sodium's
+   // @At("RETURN") hook calls SodiumWorldRenderer.setLevel(newLevel). Guard the whole call so SodiumWorldSwapMixin
+   // cancels the pointless old-level reload.
+   @WrapMethod(method = "setLevel")
+   private void aeterna$guardLevelSwap(@Nullable ClientLevel level, Operation<Void> original) {
+      SodiumUniformPool.enterLevelSwap();
+      try {
+         original.call(level);
+      } finally {
+         SodiumUniformPool.exitLevelSwap();
+      }
+   }
    @Inject(method = "extractEntity", at = @At("HEAD"), cancellable = true)
    private void aeterna$reuse(Entity entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
       EntityRenderState cached = RenderStateCache.reuse(entity, partialTick);

@@ -38,6 +38,13 @@ object CullState {
         return true
     }
 
+    // Thread-safe, counter-free check for Sodium OcclusionCuller graph traversal (may run off render thread).
+    @JvmStatic
+    fun cullsColumnQuiet(cx: Int, cz: Int): Boolean {
+        val m = mask ?: return false
+        return !m.keeps(cx, cz)
+    }
+
     @JvmStatic
     fun cullsVanilla(cx: Int, cz: Int): Boolean {
         val m = mask ?: return false

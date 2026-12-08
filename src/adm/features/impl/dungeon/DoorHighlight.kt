@@ -20,11 +20,14 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.Color
+import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.NameMemo
 import com.adm.utils.alert
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.BoxStyle
+import com.adm.utils.render.drawBoxes
 import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
 import com.adm.utils.render.drawTracer
@@ -78,10 +81,14 @@ object DoorHighlight : Module(
     private class Label(val found: Int?, val text: String)
     private val labels = IdentityHashMap<DungeonRoom, Label>()
     private val scannedDoors = LongOpenHashSet()
-    // Cached per-door lock state updated on tick / block update so RenderExtractEvent performs 0 chunk block reads per frame.
+    // Cached per-door lock state updated on block/room/key changes so RenderExtractEvent performs 0 chunk reads & 0 AABB allocs.
     private val doorLocks = Long2ObjectOpenHashMap<Any>()
     private val UNLOCKED = Any()
     private var locksDirty = true
+    private val doorBatch = BoxBatch()
+    private var doorBatchKey = Long.MIN_VALUE
+    private var lastDoorCount = -1
+    private var lastPredictedCount = -1
 
     private var links: Map<DungeonRoom, Set<DungeonRoom>> = emptyMap()
     private val exits = ArrayList<DungeonDoor>()
@@ -110,22 +117,39 @@ object DoorHighlight : Module(
 
         on<TickEvent.End> {
             if (!DungeonUtils.inClear) return@on
-            locksDirty = true
+            val dCount = DungeonScan.doors.size
+            val pCount = if (predictedDoors) MapPrediction.certainDoors().size else 0
+            if (dCount != lastDoorCount || pCount != lastPredictedCount) {
+                lastDoorCount = dCount
+                lastPredictedCount = pCount
+                locksDirty = true
+            }
             if (normalDoors) findExits()
         }
 
         on<RenderExtractEvent> {
             if (!DungeonUtils.inClear) return@on
             val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE)
-
-            scannedDoors.clear()
-            for (door in DungeonScan.doors.values) {
-                scannedDoors.add(spot(door))
-                lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
+            val batchKey = (witherKeys.toLong() shl 32) xor
+                ((if (bloodKey) 1L else 0L) shl 28) xor
+                ((if (bloodOpened) 1L else 0L) shl 27) xor
+                ((if (predictedDoors) 1L else 0L) shl 26) xor
+                (style.ordinal.toLong() shl 22) xor
+                (doorHighlightColor.rgba.toLong() shl 1) xor
+                openableColor.rgba.toLong()
+            if (locksDirty || batchKey != doorBatchKey) {
+                doorBatch.clear()
+                scannedDoors.clear()
+                for (door in DungeonScan.doors.values) {
+                    scannedDoors.add(spot(door))
+                    lock(door)?.let { addBatchStyledBox(doorBatch, boxOf(door), lockedColor(it), style) }
+                }
+                if (predictedDoors) for (door in MapPrediction.certainDoors()) {
+                    if (!scannedDoors.contains(spot(door))) lock(door)?.let { addBatchStyledBox(doorBatch, boxOf(door), lockedColor(it), style) }
+                }
+                doorBatchKey = batchKey
             }
-            if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-                if (!scannedDoors.contains(spot(door))) lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
-            }
+            if (doorBatch.size > 0) drawBoxes(doorBatch)
 
             if (normalDoors) drawNormalDoors()
             if (doorTracer && (alwaysTracer || witherKeys > 0 || bloodKey)) traceDoor()
@@ -155,6 +179,10 @@ object DoorHighlight : Module(
             doorCenters.clear()
             doorLocks.clear()
             locksDirty = true
+            doorBatch.clear()
+            doorBatchKey = Long.MIN_VALUE
+            lastDoorCount = -1
+            lastPredictedCount = -1
             labels.clear()
             links = emptyMap()
             exits.clear()
@@ -179,7 +207,10 @@ object DoorHighlight : Module(
                 witherKey()
                 pickedUp(witherKeyObtainRegex, message, "§8$WITHER_KEY")
             }
-            message.endsWith(" opened a WITHER door!") && witherDoorOpenRegex.matches(message) -> witherKeys = (witherKeys - 1).coerceAtLeast(0)
+            message.endsWith(" opened a WITHER door!") && witherDoorOpenRegex.matches(message) -> {
+                witherKeys = (witherKeys - 1).coerceAtLeast(0)
+                locksDirty = true
+            }
             message == "A Blood Key was picked up!" -> bloodKey = true
             message.endsWith(" has obtained Blood Key!") && bloodKeyObtainRegex.matches(message) -> {
                 bloodKey = true
@@ -188,6 +219,7 @@ object DoorHighlight : Module(
             message == "The BLOOD DOOR has been opened!" -> {
                 bloodKey = false
                 bloodOpened = true
+                locksDirty = true
             }
         }
     }
@@ -243,6 +275,17 @@ object DoorHighlight : Module(
         val text = "§f${data.name}$secrets"
         labels[room] = Label(found, text)
         return text
+    }
+
+    private fun addBatchStyledBox(batch: BoxBatch, aabb: AABB, color: Color, style: BoxStyle) {
+        when (style) {
+            BoxStyle.FILLED -> batch.filled(aabb, color, depth = false)
+            BoxStyle.OUTLINE -> batch.outline(aabb, color, depth = false)
+            BoxStyle.FILLED_OUTLINE -> {
+                batch.filled(aabb.inflate(0.00005), color.multiplyAlphaRgba(0.5f), depth = false)
+                batch.outline(aabb, color, depth = false)
+            }
+        }
     }
 
     private fun lock(door: DungeonDoor): DoorType? {

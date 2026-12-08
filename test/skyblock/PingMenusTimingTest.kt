@@ -197,6 +197,7 @@ class PingMenusTimingTest {
         assertTrue(PingMenus.isThrottleMessage("Whow! Slow down there!"))
         assertTrue(PingMenus.isThrottleMessage("§cWoah! Slow down there!"))
         assertTrue(PingMenus.isThrottleMessage("Woah slow down, you're doing that too fast!"))
+        assertTrue(PingMenus.isThrottleMessage("This menu has been throttled! Please slow down..."))
         assertFalse(PingMenus.isThrottleMessage("You equipped spring!"))
 
         assertTrue(PingMenus.isMenuResponseChat(PingMenus.Kind.LOADOUTS, "§aYou equipped spring!"))
@@ -236,5 +237,13 @@ class PingMenusTimingTest {
                 screenContainerId = 11,
             ),
         )
+    }
+
+    @Test
+    fun snapshotRejectsUnreadyOrAllEmptyMenus() {
+        assertFalse(PingMenus.canSnapshotMenu(pendingMatchesCurrent = true, contentReady = false, allChestSlotsEmpty = false))
+        assertFalse(PingMenus.canSnapshotMenu(pendingMatchesCurrent = false, contentReady = false, allChestSlotsEmpty = true))
+        assertTrue(PingMenus.canSnapshotMenu(pendingMatchesCurrent = true, contentReady = true, allChestSlotsEmpty = false))
+        assertTrue(PingMenus.canSnapshotMenu(pendingMatchesCurrent = false, contentReady = false, allChestSlotsEmpty = false))
     }
 }

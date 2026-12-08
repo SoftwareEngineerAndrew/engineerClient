@@ -174,7 +174,8 @@ object PingMenus : Module(
         val clean = CONTROL_CODES.replace(message, "").trim()
         return clean.equals("Whow! Slow down there!", ignoreCase = true) ||
             clean.equals("Woah! Slow down there!", ignoreCase = true) ||
-            clean.equals("Woah slow down, you're doing that too fast!", ignoreCase = true)
+            clean.equals("Woah slow down, you're doing that too fast!", ignoreCase = true) ||
+            clean.equals("This menu has been throttled! Please slow down...", ignoreCase = true)
     }
 
     internal fun isMenuResponseChat(kind: Kind, message: String): Boolean {
@@ -866,6 +867,16 @@ object PingMenus : Module(
         if (fake != null || p.clicks.isNotEmpty()) modMessage("§c${p.kind.name.lowercase()} $reason${if (p.clicks.isEmpty()) "." else ", ${p.clicks.size} click(s) dropped."}")
     }
 
+    internal fun canSnapshotMenu(
+        pendingMatchesCurrent: Boolean,
+        contentReady: Boolean,
+        allChestSlotsEmpty: Boolean,
+    ): Boolean {
+        if (pendingMatchesCurrent && !contentReady) return false
+        if (allChestSlotsEmpty) return false
+        return true
+    }
+
     private fun snapshotCurrent() {
         val player = mc.player ?: return
         val menu = player.containerMenu as? ChestMenu ?: return
@@ -878,6 +889,10 @@ object PingMenus : Module(
         @Suppress("UNCHECKED_CAST")
         val type = menu.type as MenuType<ChestMenu>
         val n = menu.rowCount * 9
+        val p = pending
+        val pendingMatchesCurrent = p != null && p.realId == curId
+        val allEmpty = (0 until n).all { menu.slots[it].item.isEmpty }
+        if (!canSnapshotMenu(pendingMatchesCurrent, p?.contentReady == true, allEmpty)) return
         cache[key] = Snapshot(title, type, menu.rowCount, (0 until n).map { menu.slots[it].item.copy() })
     }
 

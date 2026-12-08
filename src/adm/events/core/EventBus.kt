@@ -2,6 +2,7 @@ package com.adm.events.core
 
 import com.adm.AdmMod.mc
 import com.adm.events.PacketEvent
+import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.utils.logError
 import net.minecraft.network.protocol.Packet
@@ -92,11 +93,15 @@ object EventBus {
             .toTypedArray()
 
         val profilerName = "ADM: ${eventClass.simpleName}"
-        val isTick = TickEvent::class.java.isAssignableFrom(eventClass)
+        val bucket = when {
+            TickEvent::class.java.isAssignableFrom(eventClass) -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_TICK
+            RenderExtractEvent::class.java.isAssignableFrom(eventClass) -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_RENDER
+            else -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_EVENT
+        }
         when {
             activeListeners.isEmpty() -> into.remove(eventClass)
-            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(profilerName, isTick, activeListeners)
-            else -> into[eventClass] = InvokerFactory.build(profilerName, isTick, activeListeners)
+            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(profilerName, bucket, activeListeners)
+            else -> into[eventClass] = InvokerFactory.build(profilerName, bucket, activeListeners)
         }
     }
 
@@ -146,7 +151,7 @@ object EventBus {
     // Per packet class: own listeners + any-packet listeners, original order kept.
     private class PacketInvoker(
         private val profilerName: String,
-        private val isTick: Boolean,
+        private val bucket: Int,
         private val listeners: Array<EventListener<Event>>
     ) : Invoker {
         private val byClass = ConcurrentHashMap<Class<*>, Invoker>()
@@ -158,14 +163,14 @@ object EventBus {
 
         private fun resolve(packetClass: Class<*>): Invoker {
             val matching = listeners.filter { it.packetClass == null || it.packetClass.isAssignableFrom(packetClass) }.toTypedArray()
-            val invoker = if (matching.isEmpty()) EmptyInvoker else InvokerFactory.build(profilerName, isTick, matching)
+            val invoker = if (matching.isEmpty()) EmptyInvoker else InvokerFactory.build(profilerName, bucket, matching)
             byClass[packetClass] = invoker
             return invoker
         }
     }
 
     private object InvokerFactory {
-        fun build(profilerName: String, isTick: Boolean, listeners: Array<EventListener<Event>>): Invoker {
+        fun build(profilerName: String, bucket: Int, listeners: Array<EventListener<Event>>): Invoker {
             return object : Invoker {
                 override fun invoke(event: Event) {
                     val profiler = Profiler.get()
@@ -181,7 +186,7 @@ object EventBus {
                                 } catch (t: Throwable) {
                                     listener.failed(t, event)
                                 } finally {
-                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, isTick)
+                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, bucket)
                                 }
                             }
                         } else {
@@ -194,7 +199,7 @@ object EventBus {
                                 } catch (t: Throwable) {
                                     listener.failed(t, event)
                                 } finally {
-                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, isTick)
+                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, bucket)
                                 }
                             }
                         }

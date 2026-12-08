@@ -5,7 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChunkCullingCollectorMixin",
-    "ChunkCullingFrameMixin"
+    "ChunkCullingFrameMixin",
+    "ChunkCullingOcclusionMixin",
+    "RenderSectionCoordMixin"
   ],
   "injectors": {
     "defaultRequire": 0

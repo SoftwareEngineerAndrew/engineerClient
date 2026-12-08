@@ -177,7 +177,7 @@ object BrWaypoints2 : Module(
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
             boxes.clear(); boxesVer++; lastRebuildSig = Long.MIN_VALUE; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
             shapes = emptyList(); markers = emptyList(); target = null
-            rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null
+            rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null; lastMapPathKey = Long.MIN_VALUE
             beforeFairy = null; witherSeen = false
         }
 
@@ -206,7 +206,16 @@ object BrWaypoints2 : Module(
             ticks++
             if (barriers.size >= DoorBlocks.DOOR_BLOCKS) for (d in DoorBlocks.doors(barriers)) doorFalling(tileRoom(d.a), tileRoom(d.b), d)
             barriers.clear()
-            if (ticks % 10 == 0) mapPath()
+            if (ticks % 10 == 0) {
+                val pathKey = (DungeonScan.rooms.size.toLong() shl 32) xor
+                    (DungeonScan.doors.size.toLong() shl 16) xor
+                    (rushed.size.toLong() shl 8) xor
+                    witherSides.size.toLong()
+                if (pathKey != lastMapPathKey) {
+                    lastMapPathKey = pathKey
+                    mapPath()
+                }
+            }
             trackMyDoor()
             // walked into fairy on rush = reached, doors seen or not
             if (rushing && beforeFairy == null) DungeonUtils.currentRoom?.takeIf { it.type == RoomType.FAIRY && onRush(it.name) }?.let { reachFairy() }
@@ -396,7 +405,7 @@ object BrWaypoints2 : Module(
         if (!DungeonUtils.inDungeons) return
         when {
             // dungeon start = start door falling
-            msg == MORT -> { rushing = true; rushRoom = null; rushed.clear(); startDoor = true; beforeFairy = null; witherSeen = false }
+            msg == MORT -> { rushing = true; rushRoom = null; rushed.clear(); startDoor = true; beforeFairy = null; witherSeen = false; lastMapPathKey = Long.MIN_VALUE }
             // wither door line: start door done, seen or not. Blocks can fall 1t before line: door into fairy already taken = fairy reached.
             rushing && WITHER_DOOR.matches(msg) -> {
                 startDoor = false
@@ -436,6 +445,8 @@ object BrWaypoints2 : Module(
     private var lastRoom: String? = null
 
     private fun onRush(name: String?) = name != null && (name in path || name in rushed)
+
+    private var lastMapPathKey = Long.MIN_VALUE
 
     // Rooms form a tree; every wither door + blood door lie on Entrance->Blood path -> rush rooms = rooms on path to each such door (+ Blood), entered by Entrance-side door.
     // Others not on it however early walked into. Doors from world (worldDoors: whole dungeon as loaded) + ADM map.

@@ -68,8 +68,11 @@ public final class AeternaProfiler {
    private static final List<GarbageCollectorMXBean> GC_BEANS = ManagementFactory.getGarbageCollectorMXBeans();
    private static final List<BufferPoolMXBean> BUFFER_POOLS = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class);
 
-   // Per-module timing table (Render thread only): long[4] = { tickNs, tickMaxNs, renderNs, renderMaxNs }
+   // Per-module timing table (Render thread only): long[6] = { tickNs, tickMaxNs, renderNs, renderMaxNs, eventNs, eventMaxNs }
    private static final IdentityHashMap<Class<?>, long[]> MODULE_TIMINGS = new IdentityHashMap<>(128);
+   public static final int MODULE_BUCKET_TICK = 0;
+   public static final int MODULE_BUCKET_RENDER = 1;
+   public static final int MODULE_BUCKET_EVENT = 2;
    // Per-HUD-widget rebuild count (Render thread only)
    private static final java.util.HashMap<String, long[]> HUD_WIDGET_CHANGES = new java.util.HashMap<>(64);
    // Per-HUD-layer rebuild count (Render thread only, bits 0..5 matching FrameWatch.HUD_MASK_*)
@@ -572,6 +575,13 @@ public final class AeternaProfiler {
     * Optional zero-alloc per-listener module timing hook (Render thread only).
     */
    public static void recordModuleNs(Class<?> owner, long ns, boolean isTick) {
+      recordModuleNs(owner, ns, isTick ? MODULE_BUCKET_TICK : MODULE_BUCKET_RENDER);
+   }
+
+   /**
+    * Zero-alloc per-listener module timing hook split by bucket (tick / renderExtract / other events).
+    */
+   public static void recordModuleNs(Class<?> owner, long ns, int bucket) {
       if (!active || owner == null) {
          return;
       }
@@ -580,16 +590,16 @@ public final class AeternaProfiler {
          if (MODULE_TIMINGS.size() >= 128) {
             return;
          }
-         slot = new long[4];
+         slot = new long[6];
          MODULE_TIMINGS.put(owner, slot);
       }
-      if (isTick) {
-         slot[0] += ns;
-         if (ns > slot[1]) slot[1] = ns;
-      } else {
-         slot[2] += ns;
-         if (ns > slot[3]) slot[3] = ns;
-      }
+      int idx = switch (bucket) {
+         case MODULE_BUCKET_TICK -> 0;
+         case MODULE_BUCKET_RENDER -> 2;
+         default -> 4;
+      };
+      slot[idx] += ns;
+      if (ns > slot[idx + 1]) slot[idx + 1] = ns;
    }
 
    // --- Window & Session Finalization ---
@@ -812,9 +822,9 @@ public final class AeternaProfiler {
       }
       sb.append("],\n");
 
-      // Top 15 EngineerClient modules by total (tick + render) time
+      // Top 15 EngineerClient modules by total (tick + render + other event) time
       List<Map.Entry<Class<?>, long[]>> mods = new ArrayList<>(MODULE_TIMINGS.entrySet());
-      mods.sort(Comparator.comparingLong((Map.Entry<Class<?>, long[]> e) -> e.getValue()[0] + e.getValue()[2]).reversed());
+      mods.sort(Comparator.comparingLong((Map.Entry<Class<?>, long[]> e) -> e.getValue()[0] + e.getValue()[2] + e.getValue()[4]).reversed());
       sb.append("  \"topModules\": [");
       int mLimit = Math.min(15, mods.size());
       for (int i = 0; i < mLimit; i++) {
@@ -822,8 +832,8 @@ public final class AeternaProfiler {
          long[] v = e.getValue();
          if (i > 0) sb.append(", ");
          sb.append(String.format(Locale.ROOT,
-            "{\"name\": \"%s\", \"tickTotalMs\": %.3f, \"tickMaxMs\": %.3f, \"renderTotalMs\": %.3f, \"renderMaxMs\": %.3f}",
-            escapeJson(e.getKey().getSimpleName()), v[0] / 1e6, v[1] / 1e6, v[2] / 1e6, v[3] / 1e6
+            "{\"name\": \"%s\", \"tickTotalMs\": %.3f, \"tickMaxMs\": %.3f, \"renderTotalMs\": %.3f, \"renderMaxMs\": %.3f, \"eventTotalMs\": %.3f, \"eventMaxMs\": %.3f}",
+            escapeJson(e.getKey().getSimpleName()), v[0] / 1e6, v[1] / 1e6, v[2] / 1e6, v[3] / 1e6, v[4] / 1e6, v[5] / 1e6
          ));
       }
       sb.append("],\n");

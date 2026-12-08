@@ -217,6 +217,7 @@ public final class GpuRetainedPool {
          MemoryUtil.memFree(stagingDirect);
          stagingDirect = null;
       }
+      GpuVertexSlabPool.closeAll();
       SodiumStagingPool.closeAll();
    }
 
