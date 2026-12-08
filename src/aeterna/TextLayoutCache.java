@@ -24,7 +24,11 @@ public final class TextLayoutCache {
    private static final IdentityHashMap<Component, TextLayoutCache.Slot> widthSlots = new IdentityHashMap<>(2048);
    private static final IdentityHashMap<FormattedCharSequence, TextLayoutCache.Slot> textSlots = new IdentityHashMap<>(2048);
    private static final TextLayoutCache.ScrambleCheck SCRAMBLE_CHECK = new TextLayoutCache.ScrambleCheck();
+   static final long SLOT_IDLE_TTL_NS = 5_000_000_000L;
+   private static final long PRESSURE_IDLE_TTL_NS = 500_000_000L;
+   private static final int MAX_SLOT_COUNT = 8192;
    private static int frame;
+   private static long frameNowNs = System.nanoTime();
    public static long hits;
    public static long misses;
    private static final boolean DEBUG = Boolean.getBoolean("aeterna.debugText");
@@ -36,6 +40,7 @@ public final class TextLayoutCache {
 
    public static void newFrame() {
       frame++;
+      frameNowNs = System.nanoTime();
       if (DEBUG && frame % 600 == 0 && !reasons.isEmpty()) {
          Aeterna.LOG.info("Text layouts: {} hits, {} misses; why: {}; new names: {}", hits, misses, reasons, samples);
          reasons.clear();
@@ -43,28 +48,40 @@ public final class TextLayoutCache {
       }
 
       if ((frame & 31) == 0) {
-         if (!widthSlots.isEmpty()) {
-            widthSlots.values().removeIf(slot -> {
-               if (slot.lastFrame < frame - 1) {
-                  slot.retireGpu();
-                  return true;
-               }
-               return false;
-            });
-         }
-         if (!textSlots.isEmpty()) {
-            textSlots.values().removeIf(slot -> {
-               if (slot.lastFrame < frame - 1) {
-                  slot.retireGpu();
-                  return true;
-               }
-               return false;
-            });
-         }
+         sweepMap(widthSlots, frameNowNs);
+         sweepMap(textSlots, frameNowNs);
       }
    }
 
+   public static long frameNowNs() {
+      return frameNowNs;
+   }
+
+   static boolean isSlotExpired(int slotGen, int currentGen, long lastSeenNs, long nowNs, long ttlNs) {
+      return slotGen != currentGen || nowNs - lastSeenNs >= ttlNs;
+   }
+
+   private static void sweepMap(IdentityHashMap<?, TextLayoutCache.Slot> map, long nowNs) {
+      if (map.isEmpty()) {
+         return;
+      }
+      long ttl = map.size() > MAX_SLOT_COUNT ? PRESSURE_IDLE_TTL_NS : SLOT_IDLE_TTL_NS;
+      map.values().removeIf(slot -> {
+         if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, nowNs, ttl)) {
+            slot.retireGpu();
+            return true;
+         }
+         return false;
+      });
+   }
+
    public static void clear() {
+      for (TextLayoutCache.Slot slot : widthSlots.values()) {
+         slot.retireGpu();
+      }
+      for (TextLayoutCache.Slot slot : textSlots.values()) {
+         slot.retireGpu();
+      }
       widthSlots.clear();
       textSlots.clear();
       generation++;
@@ -106,7 +123,7 @@ public final class TextLayoutCache {
          } else {
             widthSlots.put(text, slot);
          }
-      } else if (slot.generation != generation || slot.lastFrame < frame - 1) {
+      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
          if (!create) {
             return null;
          }
@@ -114,7 +131,7 @@ public final class TextLayoutCache {
          slot.reset(isScrambledComponent(text));
       }
 
-      slot.lastFrame = frame;
+      slot.lastSeenNs = frameNowNs;
       return slot;
    }
 
@@ -165,14 +182,14 @@ public final class TextLayoutCache {
       if (slot == null) {
          slot = new TextLayoutCache.Slot(SCRAMBLE_CHECK.check(seq));
          textSlots.put(seq, slot);
-      } else if (slot.generation != generation || slot.lastFrame < frame - 1) {
+      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
          if (DEBUG) {
-            debug("not drawn last frame", null);
+            debug("expired idle", null);
          }
          slot.reset(SCRAMBLE_CHECK.check(seq));
       }
 
-      slot.lastFrame = frame;
+      slot.lastSeenNs = frameNowNs;
       return slot.scrambled ? null : slot;
    }
 
@@ -262,7 +279,7 @@ public final class TextLayoutCache {
 
    private static final class Slot {
       int generation;
-      int lastFrame;
+      long lastSeenNs;
       int width;
       TextLayoutCache.@Nullable Layout first;
       @Nullable List<TextLayoutCache.Layout> extra;
@@ -270,7 +287,7 @@ public final class TextLayoutCache {
 
       Slot(boolean scrambled) {
          this.generation = TextLayoutCache.generation;
-         this.lastFrame = TextLayoutCache.frame;
+         this.lastSeenNs = TextLayoutCache.frameNowNs;
          this.width = -1;
          this.scrambled = scrambled;
       }
@@ -321,7 +338,7 @@ public final class TextLayoutCache {
       void reset(boolean scrambled) {
          this.retireGpu();
          this.generation = TextLayoutCache.generation;
-         this.lastFrame = TextLayoutCache.frame;
+         this.lastSeenNs = TextLayoutCache.frameNowNs;
          this.width = -1;
          this.first = null;
          if (this.extra != null) {

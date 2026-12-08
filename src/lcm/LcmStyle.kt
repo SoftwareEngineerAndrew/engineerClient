@@ -84,6 +84,10 @@ object LcmStyle {
         for (s in listOf(borderWidth, princeCrowns, lockedChests, ownMarkerColor)) DungeonMap.registerSetting(s)
     }
 
+    fun warmTextures() {
+        mc.textureManager.getTexture(crown)
+    }
+
     @JvmStatic
     fun active(): Boolean = style.value
 

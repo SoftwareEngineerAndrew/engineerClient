@@ -158,6 +158,7 @@ object SplitsLook {
         all.remove(showPb.name)?.let { Splits.settings[showPb.name] = it }
         Splits.settings.putAll(all)
         ModuleManager.loadConfigurations()
+        PB_NAMES
     }
 
     // M7 only: ADM ends Necron / starts "Cleared" (Dragons) on "[BOSS] Necron: All this, for nothing...", dropped in Hypixel

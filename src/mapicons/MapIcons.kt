@@ -47,4 +47,12 @@ object MapIcons {
         DungeonMap.registerSetting(style)
         DungeonMap.registerSetting(questionMarks)
     }
+
+    fun warmTextures() {
+        for (s in Style.entries) {
+            com.adm.AdmMod.mc.textureManager.getTexture(s.green)
+            com.adm.AdmMod.mc.textureManager.getTexture(s.white)
+            com.adm.AdmMod.mc.textureManager.getTexture(s.cross)
+        }
+    }
 }

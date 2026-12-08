@@ -221,7 +221,9 @@ public final class GpuRegionBatchManager {
       for (int t = 0; t < topologies.length; t++) {
          int needed = MAX_INDEX_BY_TOPOLOGY[t];
          if (needed > 0) {
-            RenderSystem.getSequentialBuffer(topologies[t]).requestIndexCount(needed);
+            AutoStorageIndexBuffer seqIdx = RenderSystem.getSequentialBuffer(topologies[t]);
+            seqIdx.requestIndexCount(needed);
+            seqIdx.resizeToRequestedIndexCount();
          }
       }
    }

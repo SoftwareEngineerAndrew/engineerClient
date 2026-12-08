@@ -175,7 +175,19 @@ public final class Aeterna {
          );
    }
 
-   // called on disconnect, world swap, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
+   // called on world swap (handleLogin/handleRespawn): clears world-resident state while keeping VRAM pools,
+   // rigid/item mesh caches, HUD TextureTargets, and text/GUI glyph caches warm across warps.
+   public static void onWorldSwap() {
+      RenderStateCache.invalidateAll();
+      GpuRegionBatchManager.clearAll();
+      RigidGpuBatchManager.onWorldSwap();
+      HologramGpuBatchManager.clearAll();
+      ItemGpuBatchManager.onWorldSwap();
+      RetainedHudCache.invalidateAll();
+      SpatialVisibilityCache.reset();
+   }
+
+   // called on disconnect, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
    public static void clearAllCaches() {
       RenderStateCache.invalidateAll();
       TextLayoutCache.clear();
@@ -198,6 +210,7 @@ public final class Aeterna {
       } else {
          io.github.aeterna.latency.VirtualGuiCursor.forceReleaseIfDeferred();
          clearAllCaches();
+         GpuRetainedPool.closeAll();
       }
    }
 

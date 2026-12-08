@@ -253,6 +253,15 @@ public final class SubmitReplay {
 
       boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
       boolean rigidInstance = EntityResident.isRigidCandidate(resident.entity);
+      float captureYaw = rigidInstance
+         ? (resident.entity instanceof net.minecraft.world.entity.LivingEntity living ? living.yBodyRot : resident.entity.getYRot())
+         : 0.0F;
+      float captureHeadDelta = rigidInstance && resident.entity instanceof net.minecraft.world.entity.LivingEntity living
+         ? living.yHeadRot - living.yBodyRot
+         : 0.0F;
+      float captureXRot = rigidInstance ? resident.entity.getXRot() : 0.0F;
+      boolean allowYaw = rigidInstance && captureXRot == 0.0F && !(resident.entity instanceof net.minecraft.world.entity.Display);
+      float canonicalYaw = allowYaw ? captureYaw : 0.0F;
       long secKey = SectionPos.asLong(resident.entity.blockPosition());
       int originX = SectionPos.sectionToBlockCoord(SectionPos.x(secKey));
       int originY = SectionPos.sectionToBlockCoord(SectionPos.y(secKey));
@@ -320,7 +329,8 @@ public final class SubmitReplay {
                   snap.camZ(),
                   entityX,
                   entityY,
-                  entityZ
+                  entityZ,
+                  canonicalYaw
                )
                : GpuRegionBatchManager.toRegionLocal(
                   snap.data(),
@@ -359,16 +369,8 @@ public final class SubmitReplay {
          if (mesh == null) {
             return;
          }
-         float captureYaw = resident.entity instanceof net.minecraft.world.entity.LivingEntity living
-            ? living.yBodyRot
-            : resident.entity.getYRot();
-         float captureHeadDelta = resident.entity instanceof net.minecraft.world.entity.LivingEntity living
-            ? living.yHeadRot - living.yBodyRot
-            : 0.0F;
-         float captureXRot = resident.entity.getXRot();
-         boolean allowYaw = captureXRot == 0.0F && !(resident.entity instanceof net.minecraft.world.entity.Display);
          resident.promoteToRigidInstanceGpu(
-            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, captureYaw, captureHeadDelta, captureXRot, allowYaw
+            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, allowYaw ? 0.0F : captureYaw, captureHeadDelta, captureXRot, allowYaw
          );
          return;
       }

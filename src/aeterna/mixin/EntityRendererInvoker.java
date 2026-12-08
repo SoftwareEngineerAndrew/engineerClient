@@ -35,4 +35,10 @@ public interface EntityRendererInvoker {
 
    @Invoker("affectedByCulling")
    boolean aeterna$affectedByCulling(Entity var1);
+
+   @Invoker("extractRenderState")
+   void aeterna$extractRenderState(Entity var1, EntityRenderState var2, float var3);
+
+   @Invoker("finalizeRenderState")
+   void aeterna$finalizeRenderState(Entity var1, EntityRenderState var2);
 }

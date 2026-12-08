@@ -24,6 +24,10 @@ object ChunkCulling : Module(
     val cullClosedDoors by BooleanSetting("Hide Closed Doors", true, desc = "Skips drawing rooms behind locked Wither, Blood, and Entrance doors until they open.").withDependency { algorithmDropdown }
     val trackBrokenWalls by BooleanSetting("Broken Walls", true, desc = "Instantly reveals rooms when you break through a wall with a Stonk or Dungeonbreaker.").withDependency { algorithmDropdown }
 
+    private var lastStatsKey = Long.MIN_VALUE
+    private var cachedStatsLine: String? = null
+    private var cachedStatsWidth = 0
+
     private val hud by HUD(
         "Culling HUD",
         "Shows sections, dungeon chunks, entities, and particles culled in the current frame.",
@@ -32,27 +36,38 @@ object ChunkCulling : Module(
         120,
         1f,
     ) { example ->
-        val line = if (example) {
-            "Culling: 142/641 sections, 24/169 chunks | 38 ents, 64 ptcs"
+        val line: String
+        val w: Int
+        if (example) {
+            line = "Culling: 142/641 sections, 24/169 chunks | 38 ents, 64 ptcs"
+            w = mc.font.width(line)
         } else {
-            statsLine() ?: return@HUD 0 to 0
+            line = snapshotStatsLine() ?: return@HUD 0 to 0
+            w = cachedStatsWidth
         }
         text(line, 0, 0, Colors.WHITE, shadow = true)
-        mc.font.width(line) to mc.font.lineHeight
+        w to mc.font.lineHeight
     }.withStateHash {
         if (CullState.mask == null && CullState.visibleTiles == 0L) 0L
-        else (EngineerHudCache.tickToken() / 10L) + 1L
+        else ((EngineerHudCache.tickToken() / 10L) shl 1) + (if (CullState.mask != null) 2L else 1L)
     }
 
     init {
-        on<LevelEvent.Load> { DungeonCullEngine.reset() }
-        on<LevelEvent.Unload> { DungeonCullEngine.reset() }
+        on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
+        on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
     }
 
     override fun onDisable() {
         super.onDisable()
+        resetHudSnapshot()
         CullState.mask = null
         CullState.vanillaDirty = true
+    }
+
+    private fun resetHudSnapshot() {
+        lastStatsKey = Long.MIN_VALUE
+        cachedStatsLine = null
+        cachedStatsWidth = 0
     }
 
     // Called by Sodium RenderSectionManager.prepareFrame (render thread); also vanilla SectionOcclusionGraph path.
@@ -66,10 +81,26 @@ object ChunkCulling : Module(
         return DungeonCullEngine.update(mc.level, x, y, z, cam.yRot(), cam.xRot(), fov, aspect)
     }
 
-    private fun statsLine(): String? {
+    // Snapshots once per 10-tick window (2 Hz) so neighbor HUD rebuilds cannot leak per-frame cull numbers or re-scan chunks.
+    private fun snapshotStatsLine(): String? {
         val m = CullState.mask
         val tiles = CullState.visibleTiles
-        if (m == null && tiles == 0L) return null
+        if (m == null && tiles == 0L) {
+            resetHudSnapshot()
+            return null
+        }
+        val key = ((EngineerHudCache.tickToken() / 10L) shl 1) or (if (m != null) 1L else 0L)
+        if (key == lastStatsKey && cachedStatsLine != null) {
+            return cachedStatsLine
+        }
+        val line = buildStatsLine(m, tiles)
+        lastStatsKey = key
+        cachedStatsLine = line
+        cachedStatsWidth = mc.font.width(line)
+        return line
+    }
+
+    private fun buildStatsLine(m: CullMask?, tiles: Long): String {
         val sb = StringBuilder("Culling: ")
         if (m != null) {
             val missing = DungeonCullEngine.loadedChunksMissing(m)

@@ -125,10 +125,35 @@ public final class RenderStateCache {
          if (!Aeterna.refreshRateCap
             || StateVerifier.active
             || entity == dispatcher.crosshairPickEntity
-            || (entity == mc.getCameraEntity() && !(entity instanceof LocalPlayer && frameFirstPerson))
-            || RefreshRatePacer.shouldUpdate(entry.lastAnimUpdateNs)) {
+            || (entity == mc.getCameraEntity() && !(entity instanceof LocalPlayer && frameFirstPerson))) {
             holder.aeterna$setEntry(null);
             return null;
+         }
+         if (RefreshRatePacer.shouldUpdate(entry.lastAnimUpdateNs)) {
+            // Reuse existing RenderState in-place when safe to avoid allocating fresh AvatarRenderState/Entry at 240+ Hz.
+            if (entry.renderer == null
+               || !(state instanceof LivingEntityRenderState)
+               || (entity instanceof ClientAvatarEntity avatar && state instanceof AvatarRenderState avatarState && !avatarState.skin.equals(avatar.getSkin()))) {
+               holder.aeterna$setEntry(null);
+               return null;
+            }
+            ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
+            ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
+            if (!canCache(entity, state, mc, now)) {
+               holder.aeterna$setEntry(null);
+               return null;
+            }
+            if (state instanceof SubmitHolder stateHolder) {
+               stateHolder.aeterna$setStaticPose(false);
+               stateHolder.aeterna$setMovingPaced(true);
+               stateHolder.aeterna$bumpPoseVersion();
+               applyNametagVisibility(entity, state, stateHolder);
+            }
+            long nextNs = RefreshRatePacer.nextTimestamp(entity.getId(), entry.lastAnimUpdateNs);
+            entry.lastAnimUpdateNs = nextNs;
+            holder.aeterna$setAnimUpdateNs(nextNs);
+            rebuilt++;
+            return state;
          }
          // Sub-refresh frame: keep cached limb pose, lerp pos every frame -> no camera/strafe judder.
          state.x = Mth.lerp(partialTick, entity.xOld, entity.getX());
@@ -145,8 +170,20 @@ public final class RenderStateCache {
       }
 
       if (!isAt(entity, entry)) {
-         holder.aeterna$setEntry(null);
-         return null;
+         if (EntityResident.isRigidCandidate(entity)
+            && entity.getXRot() == entry.xRot
+            && sameYaw(entity, entry)
+            && isSettled(entity, mc, dispatcher, now)) {
+            entry.x = entity.getX();
+            entry.y = entity.getY();
+            entry.z = entity.getZ();
+            state.x = Mth.lerp(partialTick, entity.xOld, entity.getX());
+            state.y = Mth.lerp(partialTick, entity.yOld, entity.getY());
+            state.z = Mth.lerp(partialTick, entity.zOld, entity.getZ());
+         } else {
+            holder.aeterna$setEntry(null);
+            return null;
+         }
       }
       if (now >= entry.expires) {
          holder.aeterna$clearEntryOnly();
@@ -270,13 +307,13 @@ public final class RenderStateCache {
 
    public static void remember(Entity entity, EntityRenderState state, float partialTick) {
       if (Aeterna.enabled && entity instanceof CacheHolder holder && isCachedType(entity)) {
-         rebuilt++;
          Minecraft mc = Minecraft.getInstance();
          Level level = entity.level();
          long now = level.getGameTime();
          if (!canCache(entity, state, mc, now)) {
             holder.aeterna$setEntry(null);
          } else {
+            rebuilt++;
             boolean staticPose = isStaticPoseEntity(entity);
             EntityRenderer<?, ?> renderer = ((FastRendererAccess)mc.getEntityRenderDispatcher()).aeterna$fastRendererAccess(entity);
             if (staticPose
@@ -322,6 +359,7 @@ public final class RenderStateCache {
                && !EntityResident.isRigidCandidate(entity);
             if (state instanceof SubmitHolder stateHolder) {
                stateHolder.aeterna$setStaticPose(staticPose && !movingPaced);
+               stateHolder.aeterna$setMovingPaced(movingPaced);
                stateHolder.aeterna$bumpPoseVersion();
             }
             RenderStateCache.Entry entry = new RenderStateCache.Entry(entity, state, renderer, staticPose, epoch, frameShadows, level, now);
@@ -523,6 +561,19 @@ public final class RenderStateCache {
       return !(entity instanceof LivingEntity living) || (living.yBodyRot == living.yBodyRotO && living.yHeadRot == living.yHeadRotO);
    }
 
+   private static boolean sameYaw(Entity entity, RenderStateCache.Entry entry) {
+      if (entity.getYRot() != entry.yRot) {
+         return false;
+      }
+      if (entity instanceof LivingEntity living) {
+         return living.yBodyRot == entry.bodyRot
+            && living.yBodyRot == living.yBodyRotO
+            && living.yHeadRot == entry.headRot
+            && living.yHeadRot == living.yHeadRotO;
+      }
+      return entity.getYRot() == entity.yRotO;
+   }
+
    private static boolean isAt(Entity entity, RenderStateCache.Entry entry) {
       if (!isStill(entity)
          || entity.getX() != entry.x
@@ -631,7 +682,7 @@ public final class RenderStateCache {
 
          int id = entity.getId();
          this.nextSlowCheck = now + 1L + Math.floorMod(id, 5);
-         this.expires = now + 200L + Math.floorMod(id, 100);
+         this.expires = now + 1200L + Math.floorMod(id, 200);
          this.nameBuiltAtSq = state.distanceToCameraSq;
          RenderStateCache.readNameRanges(entity, this);
       }

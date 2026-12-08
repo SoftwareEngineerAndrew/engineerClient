@@ -1,6 +1,8 @@
 package com.adm.events.core
 
+import com.adm.AdmMod.mc
 import com.adm.events.PacketEvent
+import com.adm.events.TickEvent
 import com.adm.utils.logError
 import net.minecraft.network.protocol.Packet
 import net.minecraft.util.profiling.InactiveProfiler
@@ -58,7 +60,7 @@ object EventBus {
         handler: (T) -> Unit
     ) {
         val name = subscriberClass.simpleName.ifEmpty { subscriberClass.name }
-        val entry = ListenerEntry(subscriberClass, EventListener(priority, ignoreCancelled, name, packetClass, handler))
+        val entry = ListenerEntry(subscriberClass, EventListener(priority, ignoreCancelled, name, subscriberClass, packetClass, handler))
 
         val existing = listenerArrays[eventClass] ?: emptyArray()
         val newArray = (existing + entry).sortedByDescending { it.listener.priority }.toTypedArray()
@@ -90,10 +92,11 @@ object EventBus {
             .toTypedArray()
 
         val profilerName = "ADM: ${eventClass.simpleName}"
+        val isTick = TickEvent::class.java.isAssignableFrom(eventClass)
         when {
             activeListeners.isEmpty() -> into.remove(eventClass)
-            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(profilerName, activeListeners)
-            else -> into[eventClass] = InvokerFactory.build(profilerName, activeListeners)
+            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(profilerName, isTick, activeListeners)
+            else -> into[eventClass] = InvokerFactory.build(profilerName, isTick, activeListeners)
         }
     }
 
@@ -106,6 +109,7 @@ object EventBus {
         val priority: Int,
         ignoreCancelled: Boolean,
         val subscriberName: String,
+        @JvmField val subscriberClass: Class<*>,
         @JvmField val packetClass: Class<*>?,
         val handler: (T) -> Unit
     ) {
@@ -140,7 +144,11 @@ object EventBus {
     }
 
     // Per packet class: own listeners + any-packet listeners, original order kept.
-    private class PacketInvoker(private val profilerName: String, private val listeners: Array<EventListener<Event>>) : Invoker {
+    private class PacketInvoker(
+        private val profilerName: String,
+        private val isTick: Boolean,
+        private val listeners: Array<EventListener<Event>>
+    ) : Invoker {
         private val byClass = ConcurrentHashMap<Class<*>, Invoker>()
 
         override fun invoke(event: Event) {
@@ -150,36 +158,43 @@ object EventBus {
 
         private fun resolve(packetClass: Class<*>): Invoker {
             val matching = listeners.filter { it.packetClass == null || it.packetClass.isAssignableFrom(packetClass) }.toTypedArray()
-            val invoker = if (matching.isEmpty()) EmptyInvoker else InvokerFactory.build(profilerName, matching)
+            val invoker = if (matching.isEmpty()) EmptyInvoker else InvokerFactory.build(profilerName, isTick, matching)
             byClass[packetClass] = invoker
             return invoker
         }
     }
 
     private object InvokerFactory {
-        fun build(profilerName: String, listeners: Array<EventListener<Event>>): Invoker {
+        fun build(profilerName: String, isTick: Boolean, listeners: Array<EventListener<Event>>): Invoker {
             return object : Invoker {
                 override fun invoke(event: Event) {
                     val profiler = Profiler.get()
+                    val recordAeterna = io.github.aeterna.prof.AeternaProfiler.active && mc.isSameThread
                     if (profiler === InactiveProfiler.INSTANCE) {
                         val cancellable = event as? CancellableEvent
                         if (cancellable == null) {
                             for (i in listeners.indices) {
                                 val listener = listeners[i]
+                                val t0 = if (recordAeterna) System.nanoTime() else 0L
                                 try {
                                     listener.handler(event)
                                 } catch (t: Throwable) {
                                     listener.failed(t, event)
+                                } finally {
+                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, isTick)
                                 }
                             }
                         } else {
                             for (i in listeners.indices) {
                                 val listener = listeners[i]
                                 if (listener.checkCancelled && cancellable.isCancelled) continue
+                                val t0 = if (recordAeterna) System.nanoTime() else 0L
                                 try {
                                     listener.handler(event)
                                 } catch (t: Throwable) {
                                     listener.failed(t, event)
+                                } finally {
+                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, isTick)
                                 }
                             }
                         }

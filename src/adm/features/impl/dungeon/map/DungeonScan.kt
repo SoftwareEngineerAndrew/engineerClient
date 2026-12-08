@@ -67,6 +67,10 @@ object DungeonScan {
 
     private fun freshTile(index: Int) = DungeonTile(IVec2(index % 6, index / 6))
 
+    fun preloadRoomCores() {
+        check(roomCores.size >= 0)
+    }
+
     fun recordRoomCore(name: String, core: Int, blocks: List<String>) {
         val known = roomCores.getOrPut(name) { mutableListOf() }
         for (entry in known) if (entry.containsKey(core)) return

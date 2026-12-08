@@ -3,6 +3,7 @@ package com.adm.features.impl.dungeon
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
+import com.adm.events.BlockUpdateEvent
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
@@ -77,6 +78,10 @@ object DoorHighlight : Module(
     private class Label(val found: Int?, val text: String)
     private val labels = IdentityHashMap<DungeonRoom, Label>()
     private val scannedDoors = LongOpenHashSet()
+    // Cached per-door lock state updated on tick / block update so RenderExtractEvent performs 0 chunk block reads per frame.
+    private val doorLocks = Long2ObjectOpenHashMap<Any>()
+    private val UNLOCKED = Any()
+    private var locksDirty = true
 
     private var links: Map<DungeonRoom, Set<DungeonRoom>> = emptyMap()
     private val exits = ArrayList<DungeonDoor>()
@@ -99,8 +104,14 @@ object DoorHighlight : Module(
             if (announceKeySpawn) alert("§${if (name == WITHER_KEY) '8' else 'c'}$name§7 spawned!")
         }
 
+        on<BlockUpdateEvent> {
+            if (DungeonUtils.inClear && pos.y in 68..72) locksDirty = true
+        }
+
         on<TickEvent.End> {
-            if (normalDoors && DungeonUtils.inClear) findExits()
+            if (!DungeonUtils.inClear) return@on
+            locksDirty = true
+            if (normalDoors) findExits()
         }
 
         on<RenderExtractEvent> {
@@ -142,6 +153,8 @@ object DoorHighlight : Module(
             bloodOpened = false
             doorBoxes.clear()
             doorCenters.clear()
+            doorLocks.clear()
+            locksDirty = true
             labels.clear()
             links = emptyMap()
             exits.clear()
@@ -232,8 +245,20 @@ object DoorHighlight : Module(
         return text
     }
 
-    private fun lock(door: DungeonDoor): DoorType? =
-        mc.level?.let { DoorScan.lock(it, door) }?.takeIf { it != DoorType.Blood || !bloodOpened }
+    private fun lock(door: DungeonDoor): DoorType? {
+        if (locksDirty) {
+            doorLocks.clear()
+            locksDirty = false
+        }
+        val key = spot(door)
+        val cached = doorLocks.get(key)
+        if (cached != null) {
+            return (cached as? DoorType)?.takeIf { it != DoorType.Blood || !bloodOpened }
+        }
+        val computed = mc.level?.let { DoorScan.lock(it, door) }
+        doorLocks.put(key, computed ?: UNLOCKED)
+        return computed
+    }
 
     private fun hasKey(lock: DoorType): Boolean = if (lock == DoorType.Wither) witherKeys > 0 else bloodKey
 

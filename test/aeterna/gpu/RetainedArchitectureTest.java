@@ -983,7 +983,11 @@ class RetainedArchitectureTest {
    void engineerHudCacheAdaptivePassSplitsStaticByDefault() {
       assertTrue(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(0, true));
       assertFalse(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(0, false));
+      assertTrue(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInTier(0, com.engineerclient.hud.EngineerHudCache.TIER_STATIC));
+      assertFalse(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInTier(0, com.engineerclient.hud.EngineerHudCache.TIER_SLOW));
+      assertFalse(com.engineerclient.hud.EngineerHudCache.shouldRenderHudInTier(0, com.engineerclient.hud.EngineerHudCache.TIER_FAST));
       assertFalse(com.engineerclient.hud.EngineerHudCache.isHudDynamic(0));
+      assertEquals(16, RetainedHudCache.RING_BUFFER_SLOTS);
    }
 
    @Test
@@ -999,10 +1003,11 @@ class RetainedArchitectureTest {
       );
       assertEquals("none", io.github.aeterna.FrameWatch.formatHudMask(0));
       assertEquals(
-         "HOTBAR|ENG_STATIC|STATIC",
+         "HOTBAR|ENG_STATIC|ENG_SLOW|STATIC",
          io.github.aeterna.FrameWatch.formatHudMask(
             io.github.aeterna.FrameWatch.HUD_MASK_HOTBAR
                | io.github.aeterna.FrameWatch.HUD_MASK_ENG_STATIC
+               | io.github.aeterna.FrameWatch.HUD_MASK_ENG_SLOW
                | io.github.aeterna.FrameWatch.HUD_MASK_STATIC
          )
       );

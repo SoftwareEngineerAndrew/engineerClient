@@ -54,14 +54,14 @@ abstract class ClientPacketListenerMixin {
    @Inject(method = "handleLogin", at = @At("HEAD"))
    private void aeterna$onLogin(ClientboundLoginPacket packet, CallbackInfo ci) {
       if (Minecraft.getInstance().isSameThread()) {
-         Aeterna.clearAllCaches();
+         Aeterna.onWorldSwap();
       }
    }
 
    @Inject(method = "handleRespawn", at = @At("HEAD"))
    private void aeterna$onRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
       if (Minecraft.getInstance().isSameThread()) {
-         Aeterna.clearAllCaches();
+         Aeterna.onWorldSwap();
       }
    }
 

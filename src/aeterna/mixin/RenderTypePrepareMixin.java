@@ -109,4 +109,17 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
       }
       return true;
    }
+
+   @Override
+   public boolean aeterna$bindTextures(RenderPass pass, long frame, io.github.aeterna.gpu.GpuPassState passState) {
+      Texture[] textures = this.aeterna$cachedTextures;
+      if (frame != this.aeterna$resolvedFrame || textures == null) {
+         return false;
+      }
+      for (int i = 0; i < textures.length; i++) {
+         Texture tex = textures[i];
+         passState.bindSampler(pass, tex.name(), tex.textureView(), tex.sampler());
+      }
+      return true;
+   }
 }

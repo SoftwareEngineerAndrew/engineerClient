@@ -287,7 +287,8 @@ private const val ARROW_HALF_EXTENT = 5.0f
 private const val ARROW_OUTLINE_GROW = 0.75f
 private val arrowOutlineId = Identifier.fromNamespaceAndPath("engineerclient", "dynamic/map_arrow_outline")
 private val arrowFillId = Identifier.fromNamespaceAndPath("engineerclient", "dynamic/map_arrow_fill")
-private var arrowTexturesRegistered = false
+@Volatile private var arrowTexturesRegistered = false
+@Volatile private var precomputedArrowPixels: Pair<IntArray, IntArray>? = null
 
 private fun pointInArrowPoly(x: Float, y: Float, poly: Array<FloatArray>): Boolean {
     var inside = false
@@ -314,9 +315,7 @@ private fun distToSegmentSq(px: Float, py: Float, ax: Float, ay: Float, bx: Floa
     return dx * dx + dy * dy
 }
 
-private fun ensureArrowTextures() {
-    if (arrowTexturesRegistered) return
-    arrowTexturesRegistered = true
+private fun computeArrowPixels(): Pair<IntArray, IntArray> {
     val poly = arrayOf(
         floatArrayOf(0f, -4.25f),
         floatArrayOf(3.25f, 3.75f),
@@ -324,10 +323,11 @@ private fun ensureArrowTextures() {
         floatArrayOf(-3.25f, 3.75f),
     )
     val growSq = ARROW_OUTLINE_GROW * ARROW_OUTLINE_GROW
-    val imgOutline = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
-    val imgFill = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
+    val outline = IntArray(ARROW_TEX_SIZE * ARROW_TEX_SIZE)
+    val fill = IntArray(ARROW_TEX_SIZE * ARROW_TEX_SIZE)
     val scale = (ARROW_HALF_EXTENT * 2f) / ARROW_TEX_SIZE
     for (py in 0 until ARROW_TEX_SIZE) {
+        val row = py * ARROW_TEX_SIZE
         for (px in 0 until ARROW_TEX_SIZE) {
             var fillHits = 0
             var outlineHits = 0
@@ -353,12 +353,44 @@ private fun ensureArrowTextures() {
             }
             if (fillHits > 0) {
                 val alpha = Math.round(fillHits * (255f / 16f)).coerceIn(0, 255)
-                imgFill.setPixel(px, py, 0x00FFFFFF or (alpha shl 24))
+                fill[row + px] = 0x00FFFFFF or (alpha shl 24)
             }
             if (outlineHits > 0) {
                 val alpha = Math.round(outlineHits * (255f / 16f)).coerceIn(0, 255)
-                imgOutline.setPixel(px, py, 0x00FFFFFF or (alpha shl 24))
+                outline[row + px] = 0x00FFFFFF or (alpha shl 24)
             }
+        }
+    }
+    return outline to fill
+}
+
+fun precomputeMapArrowPixels() {
+    if (precomputedArrowPixels == null) {
+        precomputedArrowPixels = computeArrowPixels()
+    }
+}
+
+fun warmDungeonMapTextures() {
+    ensureArrowTextures()
+    mc.textureManager.getTexture(questionIcon)
+    mc.textureManager.getTexture(lcmSelfMarker)
+    MapIcons.warmTextures()
+    LcmStyle.warmTextures()
+}
+
+private fun ensureArrowTextures() {
+    if (arrowTexturesRegistered) return
+    arrowTexturesRegistered = true
+    val (outline, fill) = precomputedArrowPixels ?: computeArrowPixels().also { precomputedArrowPixels = it }
+    val imgOutline = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
+    val imgFill = NativeImage(ARROW_TEX_SIZE, ARROW_TEX_SIZE, true)
+    for (py in 0 until ARROW_TEX_SIZE) {
+        val row = py * ARROW_TEX_SIZE
+        for (px in 0 until ARROW_TEX_SIZE) {
+            val o = outline[row + px]
+            if (o != 0) imgOutline.setPixel(px, py, o)
+            val f = fill[row + px]
+            if (f != 0) imgFill.setPixel(px, py, f)
         }
     }
     mc.textureManager.register(arrowOutlineId, DynamicTexture({ "ec_map_arrow_outline" }, imgOutline))

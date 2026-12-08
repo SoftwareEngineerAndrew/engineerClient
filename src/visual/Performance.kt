@@ -16,6 +16,7 @@ import com.adm.utils.ServerUtils
 import com.adm.utils.render.text
 import com.adm.utils.FormatCache
 import com.adm.utils.toFixed
+import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.FrameStats
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.minecraft.client.gui.Font
@@ -80,13 +81,9 @@ object Performance : Module(
     private val leftClicks = ClickWindow()
     private val rightClicks = ClickWindow()
 
-    private val hud by HUD("Performance HUD", "Shows performance information on the screen.", true) {
+    private val hud by HUD("Performance HUD", "Shows performance information on the screen.", true) { example ->
         if (!showFPS && !show1Low && !show01Low && !showTPS && !showPing) return@HUD 0 to 0
-        if (show1Low || show01Low) {
-            FrameStats.trackingActive = true
-            FrameStats.updateIfDue()
-        }
-        refreshPerfHud()
+        refreshPerfHud(example)
         val font = mc.font
         if (direction == Direction.VERTICAL) {
             val lineHeight = font.lineHeight
@@ -122,8 +119,10 @@ object Performance : Module(
             leftClicks.clear()
             rightClicks.clear()
             FrameStats.clear()
-            lastTpsSampleNs = 0L
             sampledTpsTenths = 200
+            sampledBucket = Long.MIN_VALUE
+            perfRenderedBucket = Long.MIN_VALUE
+            lastPerfFpBucket = Long.MIN_VALUE
             PerfMonitor.mark("world load")
         }
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ -> PerfMonitor.mark("screen " + screen.javaClass.simpleName) }
@@ -151,8 +150,28 @@ object Performance : Module(
     private var perfPingRgba = 0
     private var perfVertical = false
     private var perfFont: Font? = null
-    private var lastTpsSampleNs = 0L
+    private var sampledBucket = Long.MIN_VALUE
     private var sampledTpsTenths = 200
+    private var sampledFps = -1
+    private var sampledLow1 = -1
+    private var sampledLow01 = -1
+    private var sampledPing = -1
+    private var perfRenderedBucket = Long.MIN_VALUE
+
+    // Strict 2 Hz aligned snapshot (every 10 ticks) so neighbor HUD redraws never leak live FPS/ping into the draw pass.
+    private fun ensurePerfSampled(bucket: Long) {
+        if (bucket == sampledBucket) return
+        sampledBucket = bucket
+        if (show1Low || show01Low) {
+            FrameStats.trackingActive = true
+            FrameStats.updateIfDue()
+        }
+        sampledTpsTenths = if (showTPS) Math.round(ServerUtils.averageTps * 10f).coerceIn(0, 200) else -1
+        sampledFps = if (showFPS) mc.fps else -1
+        sampledLow1 = if (show1Low) FrameStats.getLow1Fps() else -1
+        sampledLow01 = if (show01Low) FrameStats.getLow01Fps() else -1
+        sampledPing = if (showPing) ServerUtils.averagePing else -1
+    }
 
     private fun tpsColor(tpsTenths: Int): Color = when {
         tpsTenths >= 190 -> Colors.MINECRAFT_GREEN
@@ -166,19 +185,16 @@ object Performance : Module(
         else -> Colors.MINECRAFT_RED
     }
 
-    private fun refreshPerfHud() {
-        val nowNs = System.nanoTime()
-        val tpsTenths = if (showTPS) {
-            if (lastTpsSampleNs == 0L || nowNs - lastTpsSampleNs >= 250_000_000L) {
-                lastTpsSampleNs = nowNs
-                sampledTpsTenths = Math.round(ServerUtils.averageTps * 10f).coerceIn(0, 200)
-            }
-            sampledTpsTenths
-        } else -1
-        val fps = if (showFPS) mc.fps else -1
-        val low1 = if (show1Low) FrameStats.getLow1Fps() else -1
-        val low01 = if (show01Low) FrameStats.getLow01Fps() else -1
-        val ping = if (showPing) ServerUtils.averagePing else -1
+    private fun refreshPerfHud(example: Boolean = false) {
+        val bucket = EngineerHudCache.tickToken() / 10L
+        if (!example || perfRenderedBucket == Long.MIN_VALUE) {
+            ensurePerfSampled(bucket)
+        }
+        val tpsTenths = sampledTpsTenths
+        val fps = sampledFps
+        val low1 = sampledLow1
+        val low01 = sampledLow01
+        val ping = sampledPing
         val mask = (if (showTPS) 1 else 0) or
             (if (showFPS) 2 else 0) or
             (if (show1Low) 4 else 0) or
@@ -190,11 +206,12 @@ object Performance : Module(
         val pRgba = if (showPing && colorPing) pingColor(ping).rgba else vRgba
         val vertical = direction == Direction.VERTICAL
         val font = mc.font
-        if (tpsTenths == perfTpsTenths && fps == perfFps && low1 == perfLow1 && low01 == perfLow01 && ping == perfPing
+        if (bucket == perfRenderedBucket && tpsTenths == perfTpsTenths && fps == perfFps && low1 == perfLow1 && low01 == perfLow01 && ping == perfPing
             && mask == perfMask && nRgba == perfNameRgba && vRgba == perfValueRgba && tRgba == perfTpsRgba && pRgba == perfPingRgba
             && vertical == perfVertical && font === perfFont) {
             return
         }
+        perfRenderedBucket = bucket
         perfTpsTenths = tpsTenths
         perfFps = fps
         perfLow1 = low1
@@ -360,31 +377,14 @@ object Performance : Module(
         if (enabled) rightClicks.add(System.currentTimeMillis())
     }
 
-    private var lastPerfFpNs = 0L
+    private var lastPerfFpBucket = Long.MIN_VALUE
+    private var lastPerfFpColors = 0L
     private var cachedPerfFp = 0L
 
     fun hudFingerprint(hudName: String): Long = when (hudName) {
         "Performance HUD" -> {
-            val nowNs = System.nanoTime()
-            if (lastPerfFpNs != 0L && nowNs - lastPerfFpNs < 500_000_000L) {
-                return cachedPerfFp
-            }
-            lastPerfFpNs = nowNs
-            if (show1Low || show01Low) {
-                FrameStats.trackingActive = true
-                FrameStats.updateIfDue()
-            }
-            val tpsTenths = if (showTPS) {
-                if (lastTpsSampleNs == 0L || nowNs - lastTpsSampleNs >= 250_000_000L) {
-                    lastTpsSampleNs = nowNs
-                    sampledTpsTenths = Math.round(ServerUtils.averageTps * 10f).coerceIn(0, 200)
-                }
-                sampledTpsTenths
-            } else -1
-            val fps = if (showFPS) mc.fps else -1
-            val low1 = if (show1Low) FrameStats.getLow1Fps() else -1
-            val low01 = if (show01Low) FrameStats.getLow01Fps() else -1
-            val ping = if (showPing) ServerUtils.averagePing else -1
+            val bucket = EngineerHudCache.tickToken() / 10L
+            ensurePerfSampled(bucket)
             val mask = (if (showTPS) 1 else 0) or
                 (if (showFPS) 2 else 0) or
                 (if (show1Low) 4 else 0) or
@@ -392,22 +392,29 @@ object Performance : Module(
                 (if (showPing) 16 else 0)
             val nRgba = nameColor.rgba
             val vRgba = valueColor.rgba
-            val tRgba = if (showTPS && colorTps) tpsColor(tpsTenths).rgba else vRgba
-            val pRgba = if (showPing && colorPing) pingColor(ping).rgba else vRgba
-            var h = 0x517CC1B727220A95L
-            h = mixFp(h, tpsTenths)
-            h = mixFp(h, fps)
-            h = mixFp(h, low1)
-            h = mixFp(h, low01)
-            h = mixFp(h, ping)
-            h = mixFp(h, mask)
-            h = mixFp(h, nRgba)
-            h = mixFp(h, vRgba)
-            h = mixFp(h, tRgba)
-            h = mixFp(h, pRgba)
-            h = mixFp(h, direction.ordinal)
-            cachedPerfFp = h
-            h
+            val tRgba = if (showTPS && colorTps) tpsColor(sampledTpsTenths).rgba else vRgba
+            val pRgba = if (showPing && colorPing) pingColor(sampledPing).rgba else vRgba
+            val cfgSig = ((nRgba.toLong() * 31L + vRgba) * 31L + tRgba) * 31L + pRgba + (direction.ordinal.toLong() shl 48) + (mask.toLong() shl 52)
+            if (bucket == lastPerfFpBucket && cfgSig == lastPerfFpColors && cachedPerfFp != 0L) {
+                cachedPerfFp
+            } else {
+                lastPerfFpBucket = bucket
+                lastPerfFpColors = cfgSig
+                var h = 0x517CC1B727220A95L
+                h = mixFp(h, sampledTpsTenths)
+                h = mixFp(h, sampledFps)
+                h = mixFp(h, sampledLow1)
+                h = mixFp(h, sampledLow01)
+                h = mixFp(h, sampledPing)
+                h = mixFp(h, mask)
+                h = mixFp(h, nRgba)
+                h = mixFp(h, vRgba)
+                h = mixFp(h, tRgba)
+                h = mixFp(h, pRgba)
+                h = mixFp(h, direction.ordinal)
+                cachedPerfFp = if (h == 0L) 1L else h
+                cachedPerfFp
+            }
         }
         "Clock HUD" -> {
             val bucket = Math.floorDiv(System.currentTimeMillis(), if (seconds) 1000L else 60_000L)

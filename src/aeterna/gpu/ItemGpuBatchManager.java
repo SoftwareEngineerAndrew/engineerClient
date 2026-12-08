@@ -111,9 +111,22 @@ public final class ItemGpuBatchManager {
 
    public static void syncLevel(@Nullable Level level) {
       if (level != activeLevel) {
-         clearAll();
+         onWorldSwap();
          activeLevel = level;
       }
+   }
+
+   public static void onWorldSwap() {
+      SOLID_DRAWS.clear();
+      OIT_DRAWS.clear();
+      TRANSLUCENT_DRAWS.clear();
+      activePoolIndex = 0;
+      activeLevel = null;
+      framePhaseMask = 0;
+      preparedThisFrame = false;
+      activeHandStorage = null;
+      preparingHandFrame = false;
+      clearCapture();
    }
 
    public static void clearAll() {
@@ -398,7 +411,7 @@ public final class ItemGpuBatchManager {
       meshUploads++;
 
       int indexCount = PrimitiveTopology.QUADS.indexCount(count);
-      ItemMesh mesh = new ItemMesh(buffer, renderType, phase, indexCount);
+      ItemMesh mesh = new ItemMesh(buffer, totalBytes, renderType, phase, indexCount);
       ItemMesh prev = MESH_CACHE.put(key, mesh);
       if (prev != null) {
          prev.retire();
@@ -750,9 +763,9 @@ public final class ItemGpuBatchManager {
       @Nullable OitStage cachedOitStage;
       boolean retired;
 
-      ItemMesh(GpuBuffer buffer, RenderType renderType, GpuPassPhase phase, int indexCount) {
+      ItemMesh(GpuBuffer buffer, int byteLength, RenderType renderType, GpuPassPhase phase, int indexCount) {
          this.buffer = buffer;
-         this.wholeSlice = buffer.slice(0L, buffer.size());
+         this.wholeSlice = buffer.slice(0L, byteLength);
          this.renderType = renderType;
          this.access = (RenderTypePrepareAccess)(Object)renderType;
          this.usesDefaultDynamic = this.access.aeterna$usesDefaultDynamicTransform();

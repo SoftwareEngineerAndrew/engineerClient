@@ -16,42 +16,80 @@ object HudLayer {
 
     private var editing by mutableStateOf(false)
     private var composed: UiHost? = null
-    private var activeStaticPassFilter: Boolean? = null
+    private var activeTierFilter: Int? = null
+
+    var lastSlowestWidget: String = ""
+        private set
+    var lastSlowestWidgetNs: Long = 0L
+        private set
 
     fun renderFiltered(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int, staticPass: Boolean) {
-        val prev = activeStaticPassFilter
-        activeStaticPassFilter = staticPass
+        renderFiltered(
+            graphics,
+            example,
+            mouseX,
+            mouseY,
+            if (staticPass) com.engineerclient.hud.EngineerHudCache.TIER_STATIC else com.engineerclient.hud.EngineerHudCache.TIER_FAST
+        )
+    }
+
+    fun renderFiltered(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int, tier: Int) {
+        val prev = activeTierFilter
+        activeTierFilter = tier
+        lastSlowestWidget = ""
+        lastSlowestWidgetNs = 0L
         try {
             render(graphics, example, mouseX, mouseY)
         } finally {
-            activeStaticPassFilter = prev
+            activeTierFilter = prev
         }
     }
 
     fun render(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int) {
-        val filterStaticPass = activeStaticPassFilter
+        val filterTier = activeTierFilter
         val screenW = mc.window.guiScaledWidth
         val screenH = mc.window.guiScaledHeight
         if (screenW <= 0 || screenH <= 0) return
 
         val snapped = graphics.pushPixelSnap(0, 0, screenW, screenH)
         var needsCompose = false
+        val profActive = io.github.aeterna.prof.AeternaProfiler.active
+        val measureWidgets = filterTier != null || profActive
         val list = hudSettingsCache
         for (i in list.indices) {
-            if (filterStaticPass != null && !com.engineerclient.hud.EngineerHudCache.shouldRenderHudInPass(i, filterStaticPass)) {
+            if (filterTier != null && !com.engineerclient.hud.EngineerHudCache.shouldRenderHudInTier(i, filterTier)) {
                 continue
             }
             val setting = list[i]
             val draw = setting.drawer
-            if (draw == null) { if (setting.isEnabled && (filterStaticPass == null || !filterStaticPass)) needsCompose = true }
-            else if (setting.isEnabled) paint(graphics, setting.hud, draw, example, mouseX, mouseY)
+            if (draw == null) { if (setting.isEnabled && (filterTier == null || filterTier == com.engineerclient.hud.EngineerHudCache.TIER_FAST)) needsCompose = true }
+            else if (setting.isEnabled) {
+                val t0 = if (measureWidgets) System.nanoTime() else 0L
+                paint(graphics, setting.hud, draw, example, mouseX, mouseY)
+                if (t0 != 0L) {
+                    val dt = System.nanoTime() - t0
+                    if (profActive) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(setting.module.javaClass, dt, false)
+                    if (dt > lastSlowestWidgetNs) {
+                        lastSlowestWidgetNs = dt
+                        lastSlowestWidget = setting.name
+                    }
+                }
+            }
         }
         if (snapped) graphics.pose().popMatrix()
 
         if (needsCompose) {
             editing = example
+            val t0 = if (filterTier != null) System.nanoTime() else 0L
             val host = composed ?: UiHost { ComposedHuds() }.also { composed = it }
             host.render(graphics, screenW, screenH, mouseX, mouseY)
+            if (t0 != 0L) {
+                val dt = System.nanoTime() - t0
+                if (dt > lastSlowestWidgetNs) {
+                    lastSlowestWidgetNs = dt
+                    lastSlowestWidget = "ComposeHuds"
+                }
+            }
         }
     }
 

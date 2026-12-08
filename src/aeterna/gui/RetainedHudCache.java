@@ -62,8 +62,8 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   // ring slots: (6 layer flushes incl. composite + 1 main) per frame x 2 frames in flight
-   public static final int RING_BUFFER_SLOTS = 14;
+   // ring slots: (7 layer flushes incl. composite + 1 main) per frame x 2 frames in flight
+   public static final int RING_BUFFER_SLOTS = 16;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
    private static final Matrix3x2f IDENTITY_POSE = new Matrix3x2f();
@@ -75,8 +75,9 @@ public final class RetainedHudCache {
       new HudLayerTarget("aeterna:hud_static_packets")
    };
    private static final HudLayerTarget ENGINEER_STATIC_LAYER = new HudLayerTarget("aeterna:hud_engineer_static");
-   // Single pre-composited HUD target (all 5 layers merged in z-order); rebuilt only when any layer changes.
-   // Cuts steady-state HUD compositing from 5 full-screen RGBA blits/frame down to 1.
+   private static final HudLayerTarget ENGINEER_SLOW_LAYER = new HudLayerTarget("aeterna:hud_engineer_slow");
+   // Single pre-composited HUD target (all layers merged in z-order); rebuilt only when any layer changes.
+   // Cuts steady-state HUD compositing down to 1 blit when >= 3 layers are active.
    private static final HudLayerTarget COMPOSITE_LAYER = new HudLayerTarget("aeterna:hud_composite");
 
    private static int capturingLayer = LAYER_NONE;
@@ -123,9 +124,18 @@ public final class RetainedHudCache {
       long lastRebuildNs;
       long rebuildCount;
       long reuseCount;
+      boolean hasTightBounds;
+      int bx0;
+      int by0;
+      int bx1;
+      int by1;
 
       HudLayerTarget(String name) {
          this.name = name;
+      }
+
+      long tightArea() {
+         return this.hasTightBounds ? (long)(this.bx1 - this.bx0) * (this.by1 - this.by0) : Long.MAX_VALUE;
       }
 
       void invalidate() {
@@ -158,7 +168,7 @@ public final class RetainedHudCache {
    }
 
    public static long totalRebuilds() {
-      long sum = 0L;
+      long sum = ENGINEER_STATIC_LAYER.rebuildCount + ENGINEER_SLOW_LAYER.rebuildCount;
       for (int i = 0; i < LAYER_COUNT; i++) {
          sum += LAYERS[i].rebuildCount;
       }
@@ -166,7 +176,7 @@ public final class RetainedHudCache {
    }
 
    public static long totalReuses() {
-      long sum = ENGINEER_STATIC_LAYER.reuseCount + COMPOSITE_LAYER.reuseCount;
+      long sum = ENGINEER_STATIC_LAYER.reuseCount + ENGINEER_SLOW_LAYER.reuseCount + COMPOSITE_LAYER.reuseCount;
       for (int i = 0; i < LAYER_COUNT; i++) {
          sum += LAYERS[i].reuseCount;
       }
@@ -178,6 +188,7 @@ public final class RetainedHudCache {
          LAYERS[layerId].invalidate();
          if (layerId == LAYER_ENGINEER_HUDS) {
             ENGINEER_STATIC_LAYER.invalidate();
+            ENGINEER_SLOW_LAYER.invalidate();
          }
          COMPOSITE_LAYER.invalidate();
       }
@@ -188,6 +199,7 @@ public final class RetainedHudCache {
          LAYERS[i].invalidate();
       }
       ENGINEER_STATIC_LAYER.invalidate();
+      ENGINEER_SLOW_LAYER.invalidate();
       COMPOSITE_LAYER.invalidate();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
    }
@@ -197,6 +209,7 @@ public final class RetainedHudCache {
          LAYERS[i].destroyTarget();
       }
       ENGINEER_STATIC_LAYER.destroyTarget();
+      ENGINEER_SLOW_LAYER.destroyTarget();
       COMPOSITE_LAYER.destroyTarget();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
       cachedWidth = -1;
@@ -256,7 +269,8 @@ public final class RetainedHudCache {
             LAYERS[i].destroyTarget();
          }
          ENGINEER_STATIC_LAYER.destroyTarget();
-      COMPOSITE_LAYER.destroyTarget();
+         ENGINEER_SLOW_LAYER.destroyTarget();
+         COMPOSITE_LAYER.destroyTarget();
          cachedWidth = width;
          cachedHeight = height;
          cachedGuiScale = guiScale;
@@ -305,11 +319,13 @@ public final class RetainedHudCache {
 
       long engineerFp = com.engineerclient.hud.EngineerHudCache.computeFingerprint(hudTick, nowNs);
       long engineerStaticFp = com.engineerclient.hud.EngineerHudCache.lastStaticFp();
+      long engineerSlowFp = com.engineerclient.hud.EngineerHudCache.lastSlowFp();
       boolean engineerStaticDirty = !ENGINEER_STATIC_LAYER.hasContent || engineerStaticFp != ENGINEER_STATIC_LAYER.lastFingerprint;
+      boolean engineerSlowDirty = !ENGINEER_SLOW_LAYER.hasContent || engineerSlowFp != ENGINEER_SLOW_LAYER.lastFingerprint;
       boolean engineerDirty = !LAYERS[LAYER_ENGINEER_HUDS].hasContent || engineerFp != LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint;
 
       // Stagger full-HUD rebuilds (e.g. first frame after a warp) to 1 layer per frame
-      // (~2.5ms total across 5 frames at 2,000 FPS) so no single frame stalls on multi-layer rebuilds.
+      // (~2.5ms total across 6 frames at 2,000 FPS) so no single frame stalls on multi-layer rebuilds.
       int rebuildBudget = 1;
       boolean anyRebuilt = false;
 
@@ -339,7 +355,7 @@ public final class RetainedHudCache {
          }
       }
       if (engineerStaticDirty && rebuildBudget > 0) {
-         if (captureEngineerLayer(ENGINEER_STATIC_LAYER, true, mainGraphics, delta, mc, width, height)) {
+         if (captureEngineerLayer(ENGINEER_STATIC_LAYER, com.engineerclient.hud.EngineerHudCache.TIER_STATIC, mainGraphics, delta, mc, width, height)) {
             ENGINEER_STATIC_LAYER.lastFingerprint = engineerStaticFp;
             ENGINEER_STATIC_LAYER.lastTick = hudTick;
             ENGINEER_STATIC_LAYER.lastRebuildNs = nowNs;
@@ -351,8 +367,21 @@ public final class RetainedHudCache {
             }
          }
       }
+      if (engineerSlowDirty && rebuildBudget > 0) {
+         if (captureEngineerLayer(ENGINEER_SLOW_LAYER, com.engineerclient.hud.EngineerHudCache.TIER_SLOW, mainGraphics, delta, mc, width, height)) {
+            ENGINEER_SLOW_LAYER.lastFingerprint = engineerSlowFp;
+            ENGINEER_SLOW_LAYER.lastTick = hudTick;
+            ENGINEER_SLOW_LAYER.lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
+            if (ENGINEER_SLOW_LAYER.hasDrawnContent) {
+               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_SLOW);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_SLOW);
+            }
+         }
+      }
       if (engineerDirty && rebuildBudget > 0) {
-         if (captureEngineerLayer(LAYERS[LAYER_ENGINEER_HUDS], false, mainGraphics, delta, mc, width, height)) {
+         if (captureEngineerLayer(LAYERS[LAYER_ENGINEER_HUDS], com.engineerclient.hud.EngineerHudCache.TIER_FAST, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint = engineerFp;
             LAYERS[LAYER_ENGINEER_HUDS].lastTick = hudTick;
             LAYERS[LAYER_ENGINEER_HUDS].lastRebuildNs = nowNs;
@@ -378,13 +407,39 @@ public final class RetainedHudCache {
          }
       }
 
-      if (activeThisFrame && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
-         rebuildComposite(mainGraphics, mc, width, height);
+      if (activeThisFrame) {
+         boolean preferDirectTight = shouldPreferDirectTightBlits(width, height, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+         if (!preferDirectTight && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
+            rebuildComposite(mainGraphics, mc, width, height);
+         }
+         compositeActiveThisFrame = !preferDirectTight
+            && COMPOSITE_LAYER.hasContent
+            && COMPOSITE_LAYER.hasDrawnContent
+            && !com.engineerclient.hud.EngineerHudCache.hasActiveOverlay();
+      } else {
+         compositeActiveThisFrame = false;
       }
-      compositeActiveThisFrame = activeThisFrame
-         && COMPOSITE_LAYER.hasContent
-         && COMPOSITE_LAYER.hasDrawnContent
-         && !com.engineerclient.hud.EngineerHudCache.hasActiveOverlay();
+   }
+
+   // Bypass composite only when <= 2 active layers exist; with >= 3 layers, 1 composite blit
+   // avoids 4-6 separate swapchain texture/pipeline binds per frame.
+   private static boolean shouldPreferDirectTightBlits(int fbW, int fbH, int guiW, int guiH) {
+      if (guiW <= 0 || guiH <= 0 || com.engineerclient.hud.EngineerHudCache.hasActiveOverlay()) {
+         return false;
+      }
+      int activeLayers = 0;
+
+      for (int i = 0; i <= LAYER_STATIC_PACKETS + 2; i++) {
+         HudLayerTarget t = (i < LAYER_COUNT) ? LAYERS[i] : (i == LAYER_COUNT ? ENGINEER_STATIC_LAYER : ENGINEER_SLOW_LAYER);
+         if (!t.hasContent || !t.hasDrawnContent) {
+            continue;
+         }
+         activeLayers++;
+         if (activeLayers > 2) {
+            return false;
+         }
+      }
+      return activeLayers >= 1;
    }
 
    private static void rebuildComposite(GuiGraphicsExtractor mainGraphics, Minecraft mc, int width, int height) {
@@ -395,6 +450,7 @@ public final class RetainedHudCache {
          any |= queueCompositeBlit(LAYERS[LAYER_HOTBAR_BARS], mainGraphics, any);
          any |= queueCompositeBlit(LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], mainGraphics, any);
          any |= queueCompositeBlit(ENGINEER_STATIC_LAYER, mainGraphics, any);
+         any |= queueCompositeBlit(ENGINEER_SLOW_LAYER, mainGraphics, any);
          any |= queueCompositeBlit(LAYERS[LAYER_ENGINEER_HUDS], mainGraphics, any);
          any |= queueCompositeBlit(LAYERS[LAYER_STATIC_PACKETS], mainGraphics, any);
          if (!any) {
@@ -425,25 +481,60 @@ public final class RetainedHudCache {
       if (needStratum) {
          graphics.nextStratum();
       }
+      enqueueBlit(src, graphics);
+      return true;
+   }
+
+   private static void enqueueBlit(HudLayerTarget layer, GuiGraphicsExtractor graphics) {
+      TextureTarget target = layer.target;
+      if (target == null) {
+         return;
+      }
+      GpuTextureView colorView = target.getColorTextureView();
+      if (colorView == null) {
+         return;
+      }
+      int guiW = graphics.guiWidth();
+      int guiH = graphics.guiHeight();
+      int x0 = 0;
+      int y0 = 0;
+      int x1 = guiW;
+      int y1 = guiH;
+      float u0 = 0.0F;
+      float u1 = 1.0F;
+      float v0 = 1.0F;
+      float v1 = 0.0F;
+      if (layer.hasTightBounds && guiW > 0 && guiH > 0) {
+         x0 = Math.max(0, Math.min(guiW, layer.bx0));
+         y0 = Math.max(0, Math.min(guiH, layer.by0));
+         x1 = Math.max(0, Math.min(guiW, layer.bx1));
+         y1 = Math.max(0, Math.min(guiH, layer.by1));
+         if (x0 >= x1 || y0 >= y1) {
+            return;
+         }
+         u0 = (float)x0 / (float)guiW;
+         u1 = (float)x1 / (float)guiW;
+         v0 = 1.0F - (float)y0 / (float)guiH;
+         v1 = 1.0F - (float)y1 / (float)guiH;
+      }
       GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
       graphics.guiRenderState.addGuiElement(
          new BlitRenderState(
             RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
             TextureSetup.singleTexture(colorView, sampler),
             IDENTITY_POSE,
-            0,
-            0,
-            graphics.guiWidth(),
-            graphics.guiHeight(),
-            0.0F,
-            1.0F,
-            1.0F,
-            0.0F,
+            x0,
+            y0,
+            x1,
+            y1,
+            u0,
+            u1,
+            v0,
+            v1,
             -1,
             null
          )
       );
-      return true;
    }
 
    public static void endMainHudFrame() {
@@ -463,6 +554,13 @@ public final class RetainedHudCache {
       blitTarget(ENGINEER_STATIC_LAYER, graphics);
    }
 
+   public static void blitEngineerSlowLayer(GuiGraphicsExtractor graphics) {
+      if (compositeActiveThisFrame) {
+         return;
+      }
+      blitTarget(ENGINEER_SLOW_LAYER, graphics);
+   }
+
    public static void blitLayer(int layerId, GuiGraphicsExtractor graphics) {
       if (compositeActiveThisFrame) {
          if (layerId == LAYER_HOTBAR_BARS) {
@@ -479,32 +577,10 @@ public final class RetainedHudCache {
    }
 
    private static void blitTarget(HudLayerTarget layer, GuiGraphicsExtractor graphics) {
-      TextureTarget target = layer.target;
-      if (target == null || !layer.hasContent || !layer.hasDrawnContent) {
+      if (layer.target == null || !layer.hasContent || !layer.hasDrawnContent) {
          return;
       }
-      GpuTextureView colorView = target.getColorTextureView();
-      if (colorView == null) {
-         return;
-      }
-      GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-      graphics.guiRenderState.addGuiElement(
-         new BlitRenderState(
-            RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
-            TextureSetup.singleTexture(colorView, sampler),
-            IDENTITY_POSE,
-            0,
-            0,
-            graphics.guiWidth(),
-            graphics.guiHeight(),
-            0.0F,
-            1.0F,
-            1.0F,
-            0.0F,
-            -1,
-            null
-         )
-      );
+      enqueueBlit(layer, graphics);
       layer.reuseCount++;
    }
 
@@ -533,15 +609,31 @@ public final class RetainedHudCache {
    }
 
    private static boolean captureEngineerLayer(
-      HudLayerTarget layer, boolean staticPass, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
+      HudLayerTarget layer, int tier, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
    ) {
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
       capturingLayer = LAYER_ENGINEER_HUDS;
       try {
-         com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(staticPass);
-         com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta, staticPass);
-         return flushCapturedLayer(layer, mainGraphics, gr, width, height);
+         long t0 = System.nanoTime();
+         com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(tier == com.engineerclient.hud.EngineerHudCache.TIER_STATIC);
+         com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta, tier);
+         long tExtract = System.nanoTime();
+         boolean ok = flushCapturedLayer(layer, mainGraphics, gr, width, height);
+         long tFlush = System.nanoTime();
+         long totalNs = tFlush - t0;
+         if (totalNs > 4_000_000L) {
+            Aeterna.LOG.warn(
+               "[HUD][SLOW_REBUILD] layer={} totalMs={} extractMs={} flushMs={} topWidget={} widgetMs={}",
+               layer.name,
+               String.format(java.util.Locale.ROOT, "%.2f", totalNs / 1_000_000.0),
+               String.format(java.util.Locale.ROOT, "%.2f", (tExtract - t0) / 1_000_000.0),
+               String.format(java.util.Locale.ROOT, "%.2f", (tFlush - tExtract) / 1_000_000.0),
+               com.adm.clickgui.HudLayer.INSTANCE.getLastSlowestWidget(),
+               String.format(java.util.Locale.ROOT, "%.2f", com.adm.clickgui.HudLayer.INSTANCE.getLastSlowestWidgetNs() / 1_000_000.0)
+            );
+         }
+         return ok;
       } catch (Throwable t) {
          mainGraphics.guiRenderState.reset();
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
@@ -559,10 +651,23 @@ public final class RetainedHudCache {
    private static boolean flushCapturedLayer(
       HudLayerTarget layer, GuiGraphicsExtractor mainGraphics, GameRendererHudAccessor gr, int width, int height
    ) {
-      if (!((GuiRenderStateFlag)mainGraphics.guiRenderState).aeterna$hasSubmittedElements()) {
+      GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)mainGraphics.guiRenderState;
+      if (!stateFlag.aeterna$hasSubmittedElements()) {
          layer.hasContent = true;
          layer.hasDrawnContent = false;
+         layer.hasTightBounds = false;
          return true;
+      }
+      if (stateFlag.aeterna$hasTightBounds()) {
+         int guiW = mainGraphics.guiWidth();
+         int guiH = mainGraphics.guiHeight();
+         layer.bx0 = Math.max(0, stateFlag.aeterna$minX() - 1);
+         layer.by0 = Math.max(0, stateFlag.aeterna$minY() - 1);
+         layer.bx1 = Math.min(guiW, stateFlag.aeterna$maxX() + 1);
+         layer.by1 = Math.min(guiH, stateFlag.aeterna$maxY() + 1);
+         layer.hasTightBounds = layer.bx0 < layer.bx1 && layer.by0 < layer.by1;
+      } else {
+         layer.hasTightBounds = false;
       }
       TextureTarget target = layer.target;
       if (target == null || target.width != width || target.height != height) {

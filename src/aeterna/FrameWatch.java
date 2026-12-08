@@ -36,6 +36,7 @@ public final class FrameWatch {
    public static final int HUD_MASK_ENG_STATIC = 1 << 2;
    public static final int HUD_MASK_ENG_DYN = 1 << 3;
    public static final int HUD_MASK_STATIC = 1 << 4;
+   public static final int HUD_MASK_ENG_SLOW = 1 << 5;
 
    // Sample from 1 ms so any frame hitting 2 ms slow threshold has stack samples.
    private static final long LOOK_AFTER_NANOS = 1_000_000L;
@@ -259,6 +260,7 @@ public final class FrameWatch {
       if ((mask & HUD_MASK_HOTBAR) != 0) sb.append("HOTBAR");
       if ((mask & HUD_MASK_MODS) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("MODS"); }
       if ((mask & HUD_MASK_ENG_STATIC) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("ENG_STATIC"); }
+      if ((mask & HUD_MASK_ENG_SLOW) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("ENG_SLOW"); }
       if ((mask & HUD_MASK_ENG_DYN) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("ENG_DYN"); }
       if ((mask & HUD_MASK_STATIC) != 0) { if (sb.length() > 0) sb.append('|'); sb.append("STATIC"); }
       return sb.toString();

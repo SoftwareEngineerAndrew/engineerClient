@@ -30,13 +30,21 @@ abstract class ProfVulkanDeviceMixin {
    )
    private void aeterna$profCreateBufEnd(Supplier<String> label, int usage, long size, CallbackInfoReturnable<VulkanGpuBuffer> cir) {
       if (this.aeterna$profBufStartNs != 0L) {
-         AeternaProfiler.recordVmaCreate(System.nanoTime() - this.aeterna$profBufStartNs, size);
+         String lbl = null;
+         if (label != null) {
+            try {
+               lbl = label.get();
+            } catch (Throwable ignored) {
+            }
+         }
+         AeternaProfiler.recordVmaCreate(System.nanoTime() - this.aeterna$profBufStartNs, size, lbl);
          this.aeterna$profBufStartNs = 0L;
       }
    }
 
    @Inject(method = "close", at = @At("HEAD"))
    private void aeterna$profDeviceClose(CallbackInfo ci) {
+      io.github.aeterna.gpu.GpuRetainedPool.closeAll();
       AeternaProfiler.onDeviceClose();
    }
 }

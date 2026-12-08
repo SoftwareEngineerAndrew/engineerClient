@@ -24,4 +24,9 @@ public interface RenderTypePrepareAccess {
 
    // false: not resolved this frame, nothing bound
    boolean aeterna$bindTextures(RenderPass pass, long frame);
+
+   // per-slot deduplicated bind through GpuPassState -> skips Sampler1/2 and shared atlas rebinds across RenderTypes
+   default boolean aeterna$bindTextures(RenderPass pass, long frame, GpuPassState passState) {
+      return aeterna$bindTextures(pass, frame);
+   }
 }

@@ -1,5 +1,9 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.platform.SDLEventHandler;
+import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.aeterna.FrameWatch;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import io.github.aeterna.latency.MouseModeState;
@@ -40,6 +44,23 @@ abstract class MinecraftLatencyMixin {
          Minecraft self = (Minecraft)(Object)this;
          FrameWatch.updateTickContext(self);
          AeternaProfiler.updateTickContext(self);
+      }
+   }
+
+   @WrapOperation(
+      method = "run()V",
+      at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;pollEvents(Lcom/mojang/blaze3d/platform/SDLEventHandler;)V")
+   )
+   private void aeterna$profPollEvents(SDLEventHandler handler, Operation<Void> original) {
+      if (!AeternaProfiler.active) {
+         original.call(handler);
+         return;
+      }
+      long t0 = System.nanoTime();
+      try {
+         original.call(handler);
+      } finally {
+         AeternaProfiler.recordPollEventsNs(System.nanoTime() - t0);
       }
    }
 

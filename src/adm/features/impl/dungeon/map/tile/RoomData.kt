@@ -16,9 +16,15 @@ data class RoomData private constructor(
     val trappedChests: Int,
 ) {
     companion object {
-        private val byCore = HashMap<Int, RoomData>(1024).also { index ->
-            val all = JsonResourceLoader.loadJson<ArrayList<RoomData>>(Identifier.fromNamespaceAndPath("engineerclient", "rooms.json"))
-            all?.forEach { room -> for (core in room.cores) index[core] = room }
+        private val byCore by lazy {
+            HashMap<Int, RoomData>(1024).also { index ->
+                val all = JsonResourceLoader.loadJson<ArrayList<RoomData>>(Identifier.fromNamespaceAndPath("engineerclient", "rooms.json"))
+                all?.forEach { room -> for (core in room.cores) index[core] = room }
+            }
+        }
+
+        fun preload() {
+            byCore
         }
 
         fun getRoomData(core: Int): RoomData? = byCore[core]

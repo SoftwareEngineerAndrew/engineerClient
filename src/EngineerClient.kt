@@ -33,7 +33,21 @@ object EngineerClient : ClientModInitializer {
 
     private var tickCounter = 0
     @Volatile private var packsWarmed = false
+    @Volatile private var dungeonAssetsWarmed = false
     private object PackWarm
+
+    private fun warmDungeonAssets() {
+        if (dungeonAssetsWarmed) return
+        dungeonAssetsWarmed = true
+        Thread({
+            safely("warm dungeon assets") {
+                com.adm.features.impl.dungeon.map.tile.RoomData.preload()
+                com.adm.features.impl.dungeon.map.DungeonScan.preloadRoomCores()
+                com.adm.features.impl.dungeon.map.precomputeMapArrowPixels()
+                mc.execute { safely("warm dungeon map textures") { com.adm.features.impl.dungeon.map.warmDungeonMapTextures() } }
+            }
+        }, "ec warm dungeon assets").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+    }
 
     private fun warmPacks() {
         if (packsWarmed || !com.adm.utils.skyblock.dungeon.DungeonUtils.inDungeons) return
@@ -104,7 +118,7 @@ object EngineerClient : ClientModInitializer {
         try { ConfigMigration.rename(mc.gameDirectory.toPath()) } catch (t: Throwable) { logger.warn("[ec] moving Engineer Client's settings to ADM failed", t) }
         try { ConfigMigration.run(com.adm.AdmMod.configFile.toPath()) } catch (t: Throwable) { logger.warn("[ec] module settings migration failed", t) }
         val firstRun = EcConfig.load()
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce() }
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce(); warmDungeonAssets() }
 
         // ADM addon path: own ClickGUI panel "Engineer Client", config config/core/addons/engineerclient.json
         ModuleManager.registerModules(ModuleConfig("engineerclient.json"), *MODULES.toTypedArray())

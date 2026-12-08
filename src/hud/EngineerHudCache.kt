@@ -19,6 +19,10 @@ import org.joml.Matrix3x2fc
 // fingerprints for RetainedHudCache.LAYER_ENGINEER_HUDS. each HUD gives zero-alloc stateHash (HUDSetting.withStateHash);
 // 0 when idle -> no redraw. Dungeon Map: static grid cached, live player markers drawn here
 object EngineerHudCache {
+    const val TIER_STATIC = 0
+    const val TIER_SLOW = 1
+    const val TIER_FAST = 2
+
     private const val LIVE_NONE = 0
     private const val LIVE_ADM = 1
     private const val LIVE_LCM = 2
@@ -29,13 +33,17 @@ object EngineerHudCache {
     private var currentFrame = 0L
     private const val FRAME_NS = 1_000_000_000L / 60
     private const val VOLATILE_WINDOW_TICKS = 40
+    // Slow-updating widgets (>= 8 ticks between changes, <= 2.5 Hz such as 2 Hz stats/clock) get their own isolated layer.
+    private const val SLOW_CADENCE_TICKS = 8
 
     private var hudLastHash = LongArray(128)
     private var hudLastChangeTick = IntArray(128)
     private var hudLastDecayTick = IntArray(128)
     private var hudVolatile = IntArray(128)
     private var hudDynamic = BooleanArray(128)
+    private var hudTier = IntArray(128)
     private var cachedStaticFp = 0L
+    private var cachedSlowFp = 0L
     private var cachedDynamicFp = 0L
     private var lastFpTick = Int.MIN_VALUE
     private var lastFpFrame = Long.MIN_VALUE
@@ -47,12 +55,21 @@ object EngineerHudCache {
     fun lastStaticFp(): Long = cachedStaticFp
 
     @JvmStatic
+    fun lastSlowFp(): Long = cachedSlowFp
+
+    @JvmStatic
     fun lastDynamicFp(): Long = cachedDynamicFp
 
     @JvmStatic
     fun shouldRenderHudInPass(index: Int, staticPass: Boolean): Boolean {
-        val dyn = index in hudDynamic.indices && hudDynamic[index]
-        return if (staticPass) !dyn else dyn
+        val tier = if (index in hudTier.indices) hudTier[index] else TIER_STATIC
+        return if (staticPass) tier == TIER_STATIC else tier != TIER_STATIC
+    }
+
+    @JvmStatic
+    fun shouldRenderHudInTier(index: Int, tier: Int): Boolean {
+        val current = if (index in hudTier.indices) hudTier[index] else TIER_STATIC
+        return current == tier
     }
 
     @JvmStatic
@@ -183,11 +200,15 @@ object EngineerHudCache {
         base = mix(base, if (inSim) 1 else 0)
 
         var sHash = if (tickChanged) base else cachedStaticFp
+        var slowHash = if (tickChanged) base else cachedSlowFp
         var dHash = base
-        // ClickGUI open -> 20Hz dynamic preview, 4Hz static preview
+        // ClickGUI open -> 20Hz fast preview, 2Hz slow preview, 4Hz static preview
         if (screen is AdmClickGui) {
             dHash = mix(dHash, hudTick)
-            if (tickChanged) sHash = mix(sHash, hudTick / 5)
+            if (tickChanged) {
+                slowHash = mix(slowHash, hudTick / 10)
+                sHash = mix(sHash, hudTick / 5)
+            }
         }
 
         if (list.size > hudLastHash.size) {
@@ -197,28 +218,37 @@ object EngineerHudCache {
             hudLastDecayTick = hudLastDecayTick.copyOf(newSize)
             hudVolatile = hudVolatile.copyOf(newSize)
             hudDynamic = hudDynamic.copyOf(newSize)
+            hudTier = hudTier.copyOf(newSize)
         }
 
         for (i in list.indices) {
-            val wasDyn = hudDynamic[i]
-            // Static HUDs only re-hash on tick/screen changes unless editing in HudEditor
-            if (!tickChanged && !editing && !wasDyn) {
+            val prevTier = hudTier[i]
+            // Static & 2 Hz slow HUDs only re-hash on tick/screen changes unless editing in HudEditor
+            if (!tickChanged && !editing && prevTier != TIER_FAST) {
                 dHash = mix(dHash, i xor 0x1111)
                 continue
             }
             val setting = list[i]
             val enabled = setting.isEnabled
             if (!enabled) {
-                val dyn = if (tickChanged) updateVolatility(i, hudTick, 0L, false) else wasDyn
-                if (dyn) dHash = mix(dHash, 0) else if (tickChanged) sHash = mix(sHash, 0)
+                val tier = if (tickChanged) updateTier(i, hudTick, 0L, false) else prevTier
+                when (tier) {
+                    TIER_FAST -> dHash = mix(dHash, 0)
+                    TIER_SLOW -> if (tickChanged) slowHash = mix(slowHash, 0)
+                    else -> if (tickChanged) sHash = mix(sHash, 0)
+                }
                 continue
             }
 
             val hud = setting.hud
             val gate = if (editing) HudPhaseRules.ALWAYS_PATH else HudPhases.gate(hud)
             if (gate == HudPhaseRules.HIDDEN) {
-                val dyn = if (tickChanged) updateVolatility(i, hudTick, gate.toLong(), false) else wasDyn
-                if (dyn) dHash = mix(dHash, gate) else if (tickChanged) sHash = mix(sHash, gate)
+                val tier = if (tickChanged) updateTier(i, hudTick, gate.toLong(), false) else prevTier
+                when (tier) {
+                    TIER_FAST -> dHash = mix(dHash, gate)
+                    TIER_SLOW -> if (tickChanged) slowHash = mix(slowHash, gate)
+                    else -> if (tickChanged) sHash = mix(sHash, gate)
+                }
                 continue
             }
             val state = setting.stateHash?.invoke() ?: hudTick.toLong()
@@ -234,35 +264,58 @@ object EngineerHudCache {
             if (io.github.aeterna.prof.AeternaProfiler.active && tickChanged && itemHash != hudLastHash[i]) {
                 io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
             }
-            val dyn = if (tickChanged) updateVolatility(i, hudTick, itemHash, allowDynamic) else wasDyn
-            if (dyn) {
-                dHash = mixLong(dHash, itemHash)
-                if (tickChanged) sHash = mix(sHash, i xor 0x2222)
-            } else {
-                if (tickChanged) sHash = mixLong(sHash, itemHash)
-                dHash = mix(dHash, i xor 0x1111)
+            val tier = if (tickChanged) updateTier(i, hudTick, itemHash, allowDynamic) else prevTier
+            when (tier) {
+                TIER_FAST -> {
+                    dHash = mixLong(dHash, itemHash)
+                    if (tickChanged) {
+                        sHash = mix(sHash, i xor 0x2222)
+                        slowHash = mix(slowHash, i xor 0x3333)
+                    }
+                }
+                TIER_SLOW -> {
+                    if (tickChanged) {
+                        slowHash = mixLong(slowHash, itemHash)
+                        sHash = mix(sHash, i xor 0x2222)
+                    }
+                    dHash = mix(dHash, i xor 0x1111)
+                }
+                else -> {
+                    if (tickChanged) {
+                        sHash = mixLong(sHash, itemHash)
+                        slowHash = mix(slowHash, i xor 0x3333)
+                    }
+                    dHash = mix(dHash, i xor 0x1111)
+                }
             }
         }
         val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
             !DungeonUtils.inBoss && mc.level != null && mc.player != null && !editing
         if (liveMapMode != LIVE_NONE && !liveActive) liveMapMode = LIVE_NONE
-        if (tickChanged) cachedStaticFp = sHash
+        if (tickChanged) {
+            cachedStaticFp = sHash
+            cachedSlowFp = slowHash
+        }
         cachedDynamicFp = dHash
         return dHash
     }
 
-    private fun updateVolatility(i: Int, hudTick: Int, hash: Long, allowDynamic: Boolean): Boolean {
+    private fun updateTier(i: Int, hudTick: Int, hash: Long, allowDynamic: Boolean): Int {
         if (!allowDynamic) {
             hudLastHash[i] = hash
             hudVolatile[i] = 0
             hudDynamic[i] = false
-            return false
+            hudTier[i] = TIER_STATIC
+            return TIER_STATIC
         }
+        var fastDelta = false
         if (hash != hudLastHash[i]) {
             hudLastHash[i] = hash
             val prevTick = hudLastChangeTick[i]
-            if (prevTick != 0 && hudTick - prevTick <= VOLATILE_WINDOW_TICKS) {
+            val delta = hudTick - prevTick
+            if (prevTick != 0 && delta <= VOLATILE_WINDOW_TICKS) {
                 if (hudVolatile[i] < 4) hudVolatile[i]++
+                fastDelta = delta < SLOW_CADENCE_TICKS
             } else if (hudVolatile[i] == 0) {
                 hudVolatile[i] = 1
             }
@@ -272,9 +325,14 @@ object EngineerHudCache {
             hudVolatile[i]--
             hudLastDecayTick[i] = hudTick
         }
-        val dyn = hudVolatile[i] >= 2
-        hudDynamic[i] = dyn
-        return dyn
+        val tier = when {
+            hudVolatile[i] < 2 -> TIER_STATIC
+            fastDelta || hudTier[i] == TIER_FAST -> TIER_FAST
+            else -> TIER_SLOW
+        }
+        hudDynamic[i] = tier != TIER_STATIC
+        hudTier[i] = tier
+        return tier
     }
 
     @JvmStatic

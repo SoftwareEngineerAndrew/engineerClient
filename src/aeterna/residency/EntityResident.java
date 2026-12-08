@@ -40,6 +40,7 @@ public final class EntityResident implements ResidentEntry {
    public RenderStateCache.@Nullable Entry legacyEntry;
    public @Nullable RegionCell cell;
    public @Nullable RigidMesh rigidMesh;
+   public int rigidWorldEpoch;
    public double rigidCaptureX;
    public double rigidCaptureY;
    public double rigidCaptureZ;
@@ -105,8 +106,9 @@ public final class EntityResident implements ResidentEntry {
          this.cell = null;
       }
       if (this.rigidMesh != null) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh);
+         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
          this.rigidMesh = null;
+         this.rigidWorldEpoch = 0;
       }
       this.gpuSlices = Collections.emptyList();
       if (this.mode == Mode.RETAINED_GPU
@@ -199,9 +201,10 @@ public final class EntityResident implements ResidentEntry {
          this.cell = null;
       }
       if (this.rigidMesh != null && this.rigidMesh != mesh) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh);
+         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
       }
       this.rigidMesh = mesh;
+      this.rigidWorldEpoch = RigidGpuBatchManager.currentWorldEpoch();
       this.legacyEntry = null;
       this.rigidCaptureX = captureX;
       this.rigidCaptureY = captureY;

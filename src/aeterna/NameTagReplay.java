@@ -212,8 +212,12 @@ public final class NameTagReplay {
          entry.z = captureZ;
          if (nextStatus == VertexReplay.Status.READY || nextStatus == VertexReplay.Status.CHECKING) {
             entry.computeInverse();
+            if (nextStatus == VertexReplay.Status.READY && entry.firstReadyNs == 0L) {
+               entry.firstReadyNs = TextLayoutCache.frameNowNs();
+            }
          } else {
             entry.hasInverse = false;
+            entry.firstReadyNs = 0L;
          }
       }
       parts.clear();
@@ -487,6 +491,7 @@ public final class NameTagReplay {
       private @Nullable List<NameTagReplay.Part> parts;
       private HologramGpuBatchManager.@Nullable HologramMesh gpuMesh;
       private boolean gpuFailed;
+      private long firstReadyNs;
 
       void retireGpu() {
          if (this.gpuMesh != null) {
@@ -494,6 +499,7 @@ public final class NameTagReplay {
             this.gpuMesh = null;
          }
          this.gpuFailed = false;
+         this.firstReadyNs = 0L;
       }
 
       private boolean matchesBase(int light, DisplayMode mode) {
@@ -547,6 +553,12 @@ public final class NameTagReplay {
       }
    }
 
+   static final long GPU_SETTLE_NS = 250_000_000L;
+
+   static boolean isSettledForGpu(long firstReadyNs, long nowNs) {
+      return firstReadyNs != 0L && nowNs - firstReadyNs >= GPU_SETTLE_NS;
+   }
+
    private static boolean tryGpuReplay(
       NameTagReplay.Entry entry, float targetX, float targetY, float targetZ, @Nullable Matrix3f delta
    ) {
@@ -555,6 +567,9 @@ public final class NameTagReplay {
       }
       HologramGpuBatchManager.HologramMesh mesh = entry.gpuMesh;
       if (mesh == null || mesh.isRetired()) {
+         if (!isSettledForGpu(entry.firstReadyNs, TextLayoutCache.frameNowNs())) {
+            return false;
+         }
          List<NameTagReplay.Part> parts = entry.parts;
          if (parts == null || parts.isEmpty()) {
             entry.gpuFailed = true;

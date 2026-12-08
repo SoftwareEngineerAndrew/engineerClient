@@ -16,6 +16,10 @@ public interface SubmitHolder {
 
    void aeterna$setStaticPose(boolean var1);
 
+   boolean aeterna$movingPaced();
+
+   void aeterna$setMovingPaced(boolean var1);
+
    @Nullable EntityResident aeterna$resident();
 
    void aeterna$setResident(@Nullable EntityResident var1);

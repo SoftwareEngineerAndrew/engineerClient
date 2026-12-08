@@ -127,6 +127,7 @@ object BrWaypoints2 : Module(
     // per room name: x1 y1 z1 x2 y2 z2 in room coords rotated to north (as ADM waypoints)
     private val savedFile = lazy { read() }
     private val saved: MutableMap<String, MutableList<IntArray>> by savedFile
+    @Volatile private var preloadedFile = false
     private val loadedRooms = HashMap<String, String>()
 
     private class Mob(val spawn: AABB, val x: Double, val y: Double, val z: Double, val room: String?, var entity: Entity?, var tag: Entity?, val boss: Boolean) {
@@ -167,10 +168,14 @@ object BrWaypoints2 : Module(
 
     init {
         on<LevelEvent.Load> {
+            if (!preloadedFile) {
+                preloadedFile = true
+                io.execute { runCatching { savedFile.value } }
+            }
             BrRoles.newRun(dungeonOver = wasInDungeon)
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
-            boxes.clear(); boxesVer++; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
+            boxes.clear(); boxesVer++; lastRebuildSig = Long.MIN_VALUE; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
             shapes = emptyList(); markers = emptyList(); target = null
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null
             beforeFairy = null; witherSeen = false
@@ -235,6 +240,8 @@ object BrWaypoints2 : Module(
     private var shapes: List<Shape> = emptyList()
     private var markers: List<AABB> = emptyList()
     private var target: Vec3? = null
+    private var lastRebuildSig = Long.MIN_VALUE
+    private var lastMovingMini = false
 
     private val hlColour by lazy { Highlight.settings["Highlight color"] as? ColorSetting }
     private val hlStyle by lazy { Highlight.settings["Render Style"] as? SelectorSetting<*> }
@@ -247,7 +254,24 @@ object BrWaypoints2 : Module(
         return fills.getOrPut((c.rgba.toLong() shl 32) or (a.toRawBits().toLong() and 0xffffffffL)) { c.withAlpha(a) }
     }
 
+    private fun rebuildSig(): Long {
+        val cur = DungeonUtils.currentRoom
+        var h = boxesVer * 1_000_003L + System.identityHashCode(cur)
+        h = h * 31L + (cur?.checkmark?.ordinal ?: -1)
+        h = h * 31L + (if (rushing) 1 else 0) + (if (allRooms) 2 else 0) + (if (tracer) 4 else 0) + (if (spawnMarkers) 8 else 0) + (if (recolorDone) 16 else 0)
+        h = h * 31L + (rushRoom?.hashCode() ?: 0)
+        h = h * 31L + mobs.size
+        var dead = 0
+        for (i in mobs.indices) if (mobs[i].dead) dead++
+        h = h * 31L + dead
+        h = h * 31L + (myRole.ordinal * 16 + killers.ordinal * 4 + doorKills.ordinal)
+        return h
+    }
+
     private fun rebuild() {
+        val sig = rebuildSig()
+        if (sig == lastRebuildSig && !lastMovingMini) return
+        lastRebuildSig = sig
         val out = ArrayList<Shape>()
         val drawn = drawn()
         for ((box, colour, label, next, done) in drawn) {
@@ -258,6 +282,7 @@ object BrWaypoints2 : Module(
         shapes = out
         val here = DungeonUtils.currentRoom?.name
         val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
+        lastMovingMini = next != null && next.mini
         // miniboss patrols off its spawn: trace the mob while loaded
         target = next?.let { b -> if (b.mini) mobs.firstOrNull { !it.dead && cachedClaim(it) === b }?.entity?.boundingBox?.center ?: b.bb.center else b.bb.center }
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {

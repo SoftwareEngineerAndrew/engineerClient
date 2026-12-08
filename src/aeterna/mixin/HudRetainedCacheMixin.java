@@ -76,6 +76,8 @@ abstract class HudRetainedCacheMixin {
          graphics.nextStratum();
          RetainedHudCache.blitEngineerStaticLayer(graphics);
          graphics.nextStratum();
+         RetainedHudCache.blitEngineerSlowLayer(graphics);
+         graphics.nextStratum();
          RetainedHudCache.blitLayer(RetainedHudCache.LAYER_ENGINEER_HUDS, graphics);
       }
    }

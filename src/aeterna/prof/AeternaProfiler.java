@@ -72,6 +72,10 @@ public final class AeternaProfiler {
    private static final IdentityHashMap<Class<?>, long[]> MODULE_TIMINGS = new IdentityHashMap<>(128);
    // Per-HUD-widget rebuild count (Render thread only)
    private static final java.util.HashMap<String, long[]> HUD_WIDGET_CHANGES = new java.util.HashMap<>(64);
+   // Per-HUD-layer rebuild count (Render thread only, bits 0..5 matching FrameWatch.HUD_MASK_*)
+   private static final long[] HUD_LAYER_REBUILDS = new long[6];
+   // Per-VMA-label create stats (Render thread only): long[2] = { count, bytes }
+   private static final java.util.HashMap<String, long[]> VMA_LABELS = new java.util.HashMap<>(64);
    private static boolean screenOpen;
 
    private static long sessionStartNs;
@@ -119,6 +123,7 @@ public final class AeternaProfiler {
    private static long startGuiItemHits, startGuiItemMisses;
    private static long startGuiTextHits, startGuiTextMisses;
    private static long startEntitiesSkipped, startCellsCulled, startHologramsSkipped;
+   private static long startPoolHits, startPoolMisses;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -191,6 +196,7 @@ public final class AeternaProfiler {
       COUNTERS.resetFrame();
       MODULE_TIMINGS.clear();
       HUD_WIDGET_CHANGES.clear();
+      VMA_LABELS.clear();
       WINDOW_LINES.clear();
 
       boolean gpuOk = GPU_RING.init();
@@ -387,7 +393,13 @@ public final class AeternaProfiler {
    }
 
    public static void recordHudRebuild(int maskBit) {
-      if (active) COUNTERS.hudRebuiltMask |= maskBit;
+      if (active) {
+         COUNTERS.hudRebuiltMask |= maskBit;
+         int idx = Integer.numberOfTrailingZeros(maskBit);
+         if (idx >= 0 && idx < HUD_LAYER_REBUILDS.length) {
+            HUD_LAYER_REBUILDS[idx]++;
+         }
+      }
    }
 
    public static void recordWorldSubmitNs(long ns) {
@@ -443,11 +455,32 @@ public final class AeternaProfiler {
    }
 
    public static void recordVmaCreate(long ns, long bytes) {
+      recordVmaCreate(ns, bytes, null);
+   }
+
+   public static void recordVmaCreate(long ns, long bytes, @Nullable String label) {
       if (active) {
          COUNTERS.vmaBufferCreates++;
          COUNTERS.vmaBufferCreateNs += ns;
          COUNTERS.vmaBufferBytes += bytes;
+         if (label != null) {
+            String key = normalizeVmaLabel(label);
+            long[] slot = VMA_LABELS.get(key);
+            if (slot == null) {
+               if (VMA_LABELS.size() >= 128) return;
+               slot = new long[2];
+               VMA_LABELS.put(key, slot);
+            }
+            slot[0]++;
+            slot[1] += bytes;
+         }
       }
+   }
+
+   private static String normalizeVmaLabel(String label) {
+      if (label.startsWith("Aeterna Cell ")) return "Aeterna Cell";
+      if (label.startsWith("Aeterna RigidMesh ")) return "Aeterna RigidMesh";
+      return label;
    }
 
    public static void recordStagingUpload(long bytes) {
@@ -623,6 +656,9 @@ public final class AeternaProfiler {
       startEntitiesSkipped = SpatialVisibilityCache.entitiesSkipped;
       startCellsCulled = SpatialVisibilityCache.cellsCulled;
       startHologramsSkipped = SpatialVisibilityCache.hologramsSkipped;
+      startPoolHits = GpuRetainedPool.poolHits;
+      startPoolMisses = GpuRetainedPool.poolMisses;
+      Arrays.fill(HUD_LAYER_REBUILDS, 0L);
    }
 
    private static void writeFiles(@Nullable FabricClientCommandSource source, boolean isStop) {
@@ -744,8 +780,9 @@ public final class AeternaProfiler {
       ));
 
       sb.append(String.format(Locale.ROOT,
-         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"rigidGpu\": {\"uploads\": %d, \"hits\": %d, \"draws\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
+         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d, \"byLayer\": {\"hotbar\": %d, \"thirdParty\": %d, \"engStatic\": %d, \"engFast\": %d, \"staticPackets\": %d, \"engSlow\": %d}}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"rigidGpu\": {\"uploads\": %d, \"hits\": %d, \"draws\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pooledBytes\": %d, \"pooledBuffers\": %d, \"hits\": %d, \"misses\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
          RetainedHudCache.totalRebuilds() - startHudRebuilds, RetainedHudCache.totalReuses() - startHudReuses,
+         HUD_LAYER_REBUILDS[0], HUD_LAYER_REBUILDS[1], HUD_LAYER_REBUILDS[2], HUD_LAYER_REBUILDS[3], HUD_LAYER_REBUILDS[4], HUD_LAYER_REBUILDS[5],
          RenderStateCache.hits - startStateHits, RenderStateCache.rebuilt - startStateRebuilt,
          VertexReplay.replayed - startVertexHits, VertexReplay.built - startVertexMisses,
          SubmitReplay.replayed - startSubmitHits, SubmitReplay.built - startSubmitMisses,
@@ -757,9 +794,23 @@ public final class AeternaProfiler {
          GpuRegionBatchManager.cellUploads - startCellUploads, GpuRegionBatchManager.retainedDraws - startCellDraws,
          ItemGpuBatchManager.meshUploads - startItemUploads, ItemGpuBatchManager.itemHits - startItemHits,
          HologramGpuBatchManager.meshUploads - startHoloUploads, HologramGpuBatchManager.hologramDraws - startHoloDraws,
-         GpuRetainedPool.liveBytes(), GpuRetainedPool.liveBuffers(), GpuRetainedPool.pendingRetireCount(),
+         GpuRetainedPool.liveBytes(), GpuRetainedPool.liveBuffers(), GpuRetainedPool.pooledBytes(), GpuRetainedPool.pooledBuffers(),
+         GpuRetainedPool.poolHits - startPoolHits, GpuRetainedPool.poolMisses - startPoolMisses, GpuRetainedPool.pendingRetireCount(),
          SpatialVisibilityCache.entitiesSkipped - startEntitiesSkipped, SpatialVisibilityCache.cellsCulled - startCellsCulled, SpatialVisibilityCache.hologramsSkipped - startHologramsSkipped
       ));
+
+      // Top 15 VMA buffer create labels
+      List<Map.Entry<String, long[]>> vmaLabels = new ArrayList<>(VMA_LABELS.entrySet());
+      vmaLabels.sort(Comparator.comparingLong((Map.Entry<String, long[]> e) -> e.getValue()[1]).reversed());
+      sb.append("  \"topVmaLabels\": [");
+      int vLimit = Math.min(15, vmaLabels.size());
+      for (int i = 0; i < vLimit; i++) {
+         var e = vmaLabels.get(i);
+         long[] v = e.getValue();
+         if (i > 0) sb.append(", ");
+         sb.append(String.format(Locale.ROOT, "{\"label\": \"%s\", \"creates\": %d, \"bytes\": %d}", escapeJson(e.getKey()), v[0], v[1]));
+      }
+      sb.append("],\n");
 
       // Top 15 EngineerClient modules by total (tick + render) time
       List<Map.Entry<Class<?>, long[]>> mods = new ArrayList<>(MODULE_TIMINGS.entrySet());

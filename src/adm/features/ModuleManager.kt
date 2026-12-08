@@ -123,6 +123,12 @@ object ModuleManager {
         HudLayer.renderFiltered(guiGraphics, example = false, mouseX = -1, mouseY = -1, staticPass = staticPass)
     }
 
+    fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker, tier: Int) {
+        if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
+
+        HudLayer.renderFiltered(guiGraphics, example = false, mouseX = -1, mouseY = -1, tier = tier)
+    }
+
     fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 

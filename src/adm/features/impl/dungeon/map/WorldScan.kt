@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.chunk.status.ChunkStatus
 import java.util.concurrent.ConcurrentHashMap
 
 object WorldScan {
@@ -28,9 +29,11 @@ object WorldScan {
         private set
 
     private const val UNMAPPED_CORE = -318865360
+    private const val PENDING_CHUNKS_PER_TICK = 8
 
     private val roomsByData = HashMap<RoomData, DungeonRoom>()
     private val pending = HashSet<IVec2>()
+    @Volatile private var pendingDrainActive = false
     @Volatile private var refreshDue = false
     private val blockNames = ConcurrentHashMap<Block, String>()
 
@@ -38,6 +41,7 @@ object WorldScan {
         on<LevelEvent.Load> {
             roomsByData.clear()
             pending.clear()
+            pendingDrainActive = false
             currentRoom = null
         }
 
@@ -73,33 +77,71 @@ object WorldScan {
         }
 
         ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
-            if (DungeonUtils.inDungeons) scan(chunk) else pending.add(IVec2(chunk.pos.x, chunk.pos.z))
+            val cx = chunk.pos.x
+            val cz = chunk.pos.z
+            if (!isRoomCenterChunk(cx, cz)) return@register
+            pending.add(IVec2(cx, cz))
+            if (DungeonUtils.inDungeons) pendingDrainActive = true
         }
 
         ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk ->
-            if (!DungeonUtils.inDungeons) pending.remove(IVec2(chunk.pos.x, chunk.pos.z))
+            val cx = chunk.pos.x
+            val cz = chunk.pos.z
+            if (isRoomCenterChunk(cx, cz)) pending.remove(IVec2(cx, cz))
         }
 
         on<LocationChangeEvent> {
-            if (DungeonUtils.inDungeons) {
-                val level = mc.level ?: return@on
-                for (pos in pending) scan(level.getChunk(pos.x, pos.z))
+            if (DungeonUtils.inDungeons && pending.isNotEmpty()) {
+                pendingDrainActive = true
+                drainPending(PENDING_CHUNKS_PER_TICK)
+            } else {
+                pendingDrainActive = false
+                pending.clear()
             }
-            pending.clear()
         }
 
-        // room chunks arrive together on join; one refresh covers all
+        // room chunks arrive together on join; spread pending scans across ticks (< 2ms/tick) and batch refresh once
         on<TickEvent.End> {
+            if (pendingDrainActive) {
+                if (DungeonUtils.inDungeons) drainPending(PENDING_CHUNKS_PER_TICK)
+                else {
+                    pendingDrainActive = false
+                    pending.clear()
+                }
+            }
             if (!refreshDue) return@on
             refreshDue = false
             DungeonScan.refresh()
         }
     }
 
+    private fun drainPending(budget: Int) {
+        val level = mc.level ?: run {
+            pendingDrainActive = false
+            pending.clear()
+            return
+        }
+        val it = pending.iterator()
+        var done = 0
+        while (it.hasNext() && done < budget) {
+            val pos = it.next()
+            it.remove()
+            val chunk = level.chunkSource.getChunk(pos.x, pos.z, ChunkStatus.FULL, false) ?: continue
+            scan(chunk)
+            done++
+        }
+        if (!it.hasNext()) {
+            pendingDrainActive = false
+        }
+    }
+
+    private fun isRoomCenterChunk(cx: Int, cz: Int): Boolean =
+        cx in -12..-2 && cz in -12..-2 && (cx and 1) == 0 && (cz and 1) == 0
+
     private fun scan(chunk: LevelChunk) {
         val cx = chunk.pos.x
         val cz = chunk.pos.z
-        if (cx !in -12..-2 || cz !in -12..-2 || cx and 1 != 0 || cz and 1 != 0) return
+        if (!isRoomCenterChunk(cx, cz)) return
         val tile = DungeonScan.tiles[(cz / 2 + 6) * 6 + cx / 2 + 6]
         if (tile.room?.data == null) identify(chunk, tile.position, IVec2(cx * 16 + 7, cz * 16 + 7))
     }
