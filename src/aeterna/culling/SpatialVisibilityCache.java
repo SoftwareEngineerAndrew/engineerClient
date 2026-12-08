@@ -68,6 +68,10 @@ public final class SpatialVisibilityCache {
    private static double prevCamX = Double.NaN;
    private static double prevCamY = Double.NaN;
    private static double prevCamZ = Double.NaN;
+   private static float prevCamYaw = Float.NaN;
+   private static float prevCamPitch = Float.NaN;
+   private static boolean cameraStationary;
+   private static long levelLoadTick = Long.MIN_VALUE;
    private static boolean cameraJumpedThisFrame = true;
    private static boolean frameDisableGlowing;
    private static boolean frameHideEntityFire;
@@ -192,6 +196,9 @@ public final class SpatialVisibilityCache {
       prevCamX = Double.NaN;
       prevCamY = Double.NaN;
       prevCamZ = Double.NaN;
+      prevCamYaw = Float.NaN;
+      prevCamPitch = Float.NaN;
+      levelLoadTick = Long.MIN_VALUE;
       cameraJumpedThisFrame = true;
       tickRanSinceLastExtract = false;
       extractIsTickFrame = false;
@@ -222,12 +229,18 @@ public final class SpatialVisibilityCache {
       camX = pos.x;
       camY = pos.y;
       camZ = pos.z;
+      float camYaw = camera.yRot();
+      float camPitch = camera.xRot();
+      cameraStationary = camX == prevCamX && camY == prevCamY && camZ == prevCamZ
+         && camYaw == prevCamYaw && camPitch == prevCamPitch;
       cameraJumpedThisFrame = !(Math.abs(camX - prevCamX) < 2.0
          && Math.abs(camY - prevCamY) < 2.0
          && Math.abs(camZ - prevCamZ) < 2.0);
       prevCamX = camX;
       prevCamY = camY;
       prevCamZ = camZ;
+      prevCamYaw = camYaw;
+      prevCamPitch = camPitch;
       frameMc = mc;
       partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
       frameShadows = mc.options.entityShadows().get();
@@ -238,6 +251,9 @@ public final class SpatialVisibilityCache {
       frameDispatcher = mc.getEntityRenderDispatcher();
       frameLevel = level;
       frameTick = level.getGameTime();
+      if (levelLoadTick == Long.MIN_VALUE) {
+         levelLoadTick = frameTick;
+      }
       extractIsTickFrame = tickRanSinceLastExtract;
       tickRanSinceLastExtract = false;
       frameRaycastBudget = extractIsTickFrame ? 0 : NON_TICK_RAYCAST_BUDGET;
@@ -256,14 +272,26 @@ public final class SpatialVisibilityCache {
       }
 
       FrustumAccessor frustumAccess = (FrustumAccessor)frustum;
+      boolean reuseCellVis = cameraStationary && !extractIsTickFrame;
       List<RegionCell> activeCells = GpuRegionBatchManager.activeCells();
       for (int ci = 0, cn = activeCells.size(); ci < cn; ci++) {
          RegionCell cell = activeCells.get(ci);
          if (cell.residents().isEmpty()) {
             continue;
          }
+         boolean hadCleanBounds = !cell.boundsDirty;
          cell.ensureBounds();
          if (Double.isInfinite(cell.minX)) {
+            continue;
+         }
+         if (reuseCellVis && hadCleanBounds) {
+            if (!cell.frustumVisible || (!cell.sodiumVisible && !cell.hasNamedOrGlowing)) {
+               cell.visibleFrame = -1;
+               cellsCulled++;
+               continue;
+            }
+            cell.visibleFrame = frameId;
+            GpuRegionBatchManager.markCellVisible(cell);
             continue;
          }
          if (com.engineerclient.culling.EntityCulling.cullsCell(cell.sectionKey, cell.hasNamedOrGlowing)) {
@@ -280,7 +308,7 @@ public final class SpatialVisibilityCache {
             cellsCulled++;
             continue;
          }
-         boolean sodiumVisible = ModCompat.isBoxVisibleInSodium(cell.minX, cell.minY, cell.minZ, cell.maxX, cell.maxY, cell.maxZ);
+         boolean sodiumVisible = isSodiumBoxVisible(cell.minX, cell.minY, cell.minZ, cell.maxX, cell.maxY, cell.maxZ);
          cell.frustumVisible = true;
          cell.sodiumVisible = sodiumVisible;
          if (!sodiumVisible && !cell.hasNamedOrGlowing) {
@@ -295,6 +323,15 @@ public final class SpatialVisibilityCache {
 
    private static boolean isCellVisible(RegionCell cell) {
       return cell.visibleFrame == frameId;
+   }
+
+   // During the first ~1s after a lobby/world swap, Sodium's chunk occlusion graph is still meshing,
+   // causing isBoxVisibleInSodium() to return false for NPCs whose nametags already loaded.
+   private static boolean isSodiumBoxVisible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+      if (levelLoadTick == Long.MIN_VALUE || frameTick - levelLoadTick < 20L) {
+         return true;
+      }
+      return ModCompat.isBoxVisibleInSodium(minX, minY, minZ, maxX, maxY, maxZ);
    }
 
    public static void invalidateSection(int secX, int secY, int secZ) {
@@ -670,10 +707,10 @@ public final class SpatialVisibilityCache {
       if (precomputedSodium >= 0) {
          sodiumVisible = precomputedSodium != 0;
       } else if (resident != null && resident.hasFreshBounds()) {
-         sodiumVisible = ModCompat.isBoxVisibleInSodium(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ);
+         sodiumVisible = isSodiumBoxVisible(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ);
       } else {
          AABB bb = entity.getBoundingBox();
-         sodiumVisible = ModCompat.isBoxVisibleInSodium(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ);
+         sodiumVisible = isSodiumBoxVisible(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ);
       }
       if (!sodiumVisible) {
          visible = false;

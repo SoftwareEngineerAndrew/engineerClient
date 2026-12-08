@@ -166,7 +166,7 @@ public final class RetainedHudCache {
    }
 
    public static long totalReuses() {
-      long sum = 0L;
+      long sum = ENGINEER_STATIC_LAYER.reuseCount + COMPOSITE_LAYER.reuseCount;
       for (int i = 0; i < LAYER_COUNT; i++) {
          sum += LAYERS[i].reuseCount;
       }
@@ -225,10 +225,18 @@ public final class RetainedHudCache {
    public static void beginMainHudFrame(Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       if (shouldBypass(mc, hud)) {
-         if (cachedWidth != -1) {
-            destroy();
+         // Keep offscreen TextureTargets alive across brief bypasses (warps, loading screens, F1/F3)
+         // so returning to gameplay doesn't re-allocate 6 Vulkan framebuffers in one frame.
+         // Only destroy targets when Aeterna itself is disabled.
+         if (!Aeterna.enabled) {
+            if (cachedWidth != -1) {
+               destroy();
+            }
+         } else {
+            invalidateAll();
          }
          activeThisFrame = false;
+         compositeActiveThisFrame = false;
          return;
       }
 
@@ -300,54 +308,69 @@ public final class RetainedHudCache {
       boolean engineerStaticDirty = !ENGINEER_STATIC_LAYER.hasContent || engineerStaticFp != ENGINEER_STATIC_LAYER.lastFingerprint;
       boolean engineerDirty = !LAYERS[LAYER_ENGINEER_HUDS].hasContent || engineerFp != LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint;
 
-      if (hotbarDirty) {
+      // Stagger full-HUD rebuilds (e.g. first frame after a warp) to 1 layer per frame
+      // (~2.5ms total across 5 frames at 2,000 FPS) so no single frame stalls on multi-layer rebuilds.
+      int rebuildBudget = 1;
+      boolean anyRebuilt = false;
+
+      if (hotbarDirty && rebuildBudget > 0) {
          if (captureLayer(LAYER_HOTBAR_BARS, hud, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_HOTBAR_BARS].lastFingerprint = hotbarFp;
             LAYERS[LAYER_HOTBAR_BARS].lastTick = hudTick;
             LAYERS[LAYER_HOTBAR_BARS].lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
             if (LAYERS[LAYER_HOTBAR_BARS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
                io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
             }
          }
       }
-      if (thirdPartyDirty) {
+      if (thirdPartyDirty && rebuildBudget > 0) {
          if (captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastTick = hudTick;
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
             if (LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
                io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
             }
          }
       }
-      if (engineerStaticDirty) {
+      if (engineerStaticDirty && rebuildBudget > 0) {
          if (captureEngineerLayer(ENGINEER_STATIC_LAYER, true, mainGraphics, delta, mc, width, height)) {
             ENGINEER_STATIC_LAYER.lastFingerprint = engineerStaticFp;
             ENGINEER_STATIC_LAYER.lastTick = hudTick;
             ENGINEER_STATIC_LAYER.lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
             if (ENGINEER_STATIC_LAYER.hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
                io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
             }
          }
       }
-      if (engineerDirty) {
+      if (engineerDirty && rebuildBudget > 0) {
          if (captureEngineerLayer(LAYERS[LAYER_ENGINEER_HUDS], false, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint = engineerFp;
             LAYERS[LAYER_ENGINEER_HUDS].lastTick = hudTick;
             LAYERS[LAYER_ENGINEER_HUDS].lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
             if (LAYERS[LAYER_ENGINEER_HUDS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
                io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
             }
          }
       }
-      if (staticDirty) {
+      if (staticDirty && rebuildBudget > 0) {
          if (captureLayer(LAYER_STATIC_PACKETS, hud, mainGraphics, delta, mc, width, height)) {
             LAYERS[LAYER_STATIC_PACKETS].lastFingerprint = staticFp;
             LAYERS[LAYER_STATIC_PACKETS].lastTick = hudTick;
             LAYERS[LAYER_STATIC_PACKETS].lastRebuildNs = nowNs;
+            anyRebuilt = true;
+            rebuildBudget--;
             if (LAYERS[LAYER_STATIC_PACKETS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
                io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
@@ -355,7 +378,6 @@ public final class RetainedHudCache {
          }
       }
 
-      boolean anyRebuilt = hotbarDirty || thirdPartyDirty || engineerStaticDirty || engineerDirty || staticDirty;
       if (activeThisFrame && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
          rebuildComposite(mainGraphics, mc, width, height);
       }
