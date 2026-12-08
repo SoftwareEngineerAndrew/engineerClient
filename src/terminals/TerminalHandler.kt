@@ -147,8 +147,12 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     fun canClick(slot: Int, button: Int) = slot in 0 until area && (ready || (early && received[slot])) && canClickShown(slot, button)
 
     // Only a click the solver asks for goes out.
-    fun click(slot: Int, button: Int): Boolean {
+    open fun click(slot: Int, button: Int): Boolean {
         if (!canClick(slot, button)) return false
+        return sendClick(slot, button)
+    }
+
+    protected fun sendClick(slot: Int, button: Int): Boolean {
         val sim = mc.gui.screen() is TermSimGUI
         if (!sim && ClickLimit.blocks()) return false
         val sent = containerButton(button)

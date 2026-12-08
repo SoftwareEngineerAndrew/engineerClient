@@ -188,6 +188,14 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
 
     private fun activeButton() = if (button >= 0) button else -1
 
+    // Skip: next row's button sent too, betting its column is the one just hit; wrong = Hypixel's 1s lockout.
+    override fun click(slot: Int, button: Int): Boolean {
+        if (!super.click(slot, button)) return false
+        val row = BUTTONS.indexOf(slot)
+        if (Terminals.melodySkip && row in 0 until BUTTONS.lastIndex) sendClick(BUTTONS[row + 1], button)
+        return true
+    }
+
     override fun buildSolution(out: ArrayList<Int>) {
         column = (0 until 9).firstOrNull { items[it].`is`(MAGENTA_PANE) } ?: -1
         pointer = (9 until 36).lastOrNull { items[it].`is`(LIME_PANE) } ?: -1
