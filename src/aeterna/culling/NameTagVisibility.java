@@ -1,53 +1,35 @@
 package io.github.aeterna.culling;
 
-import io.github.aeterna.CacheHolder;
-import io.github.aeterna.Aeterna;
+import io.github.aeterna.*;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientChunkCache;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.jspecify.annotations.Nullable;
 
-// per client tick 1-ray voxel LOS for nametags (Instant Hide). Starred + LOS cached on CacheHolder (the Entity): retained/hologram/moving paths share it
+// Per-client-tick 1-ray voxel LOS for nametags (Instant Hide). Starred + LOS cached on CacheHolder (Entity).
 public final class NameTagVisibility {
-   public static final int NAMETAG_HIDDEN = 0;
-   public static final int NAMETAG_PARTIAL = 1;
-   public static final int NAMETAG_VISIBLE = 2;
-
+   public static final int NAMETAG_HIDDEN = 0, NAMETAG_PARTIAL = 1, NAMETAG_VISIBLE = 2;
    private static final double MIN_CULL_DIST_SQ = 9.0;
-   private static final double NAMETAG_HALF_WIDTH = 0.6;
-   private static final int MAX_STEPS = 128;
    private static final Optional<Boolean> FOUND_STAR = Optional.of(Boolean.TRUE);
 
-   private NameTagVisibility() {
-   }
+   private NameTagVisibility() {}
 
    public static boolean isStarredName(@Nullable Component name) {
       return name != null && name.visit(s -> s.indexOf('\u272f') >= 0 ? FOUND_STAR : Optional.empty()).isPresent();
    }
 
    // INVARIANT: Hypixel mob starred (✯) or not at spawn, never changes; DATA_CUSTOM_NAME updates = HP text.
-   // don't invalidate aeterna$starredKnown on name update, else rescan every damage tick
    public static boolean isStarredEntity(Entity entity, @Nullable Component name) {
-      if (!(entity instanceof CacheHolder holder)) {
-         return isStarredName(name);
-      }
-      if (holder.aeterna$starredKnown()) {
-         return holder.aeterna$starred();
-      }
-      if (name == null) {
-         return false;
-      }
-      boolean starred = isStarredName(name);
-      holder.aeterna$setStarred(starred);
+      if (!(entity instanceof CacheHolder holder)) return isStarredName(name);
+      if (holder.aeterna$starredKnown()) return holder.aeterna$starred();
+      if (name == null) return false;
+      boolean starred = isStarredName(name); holder.aeterna$setStarred(starred);
       return starred;
    }
 
@@ -59,212 +41,82 @@ public final class NameTagVisibility {
       return nametagState(entity, name, alreadyStarred) != NAMETAG_HIDDEN;
    }
 
-   // default: 1 ray at tag centre. partialNametagOcclusion: centre blocked -> L/R edges, NAMETAG_PARTIAL = render depth-clipped (seeThrough=false)
    public static int nametagState(Entity entity, @Nullable Component name, boolean alreadyStarred) {
-      if (Aeterna.nametagWallMode != Aeterna.NAMETAG_WALL_INSTANT || alreadyStarred || SpatialVisibilityCache.isGlowingFast(entity)) {
-         return NAMETAG_VISIBLE;
-      }
-      Minecraft mc = Minecraft.getInstance();
-      ClientLevel level = mc.level;
-      if (level == null) {
-         return NAMETAG_VISIBLE;
-      }
-      boolean partialMode = Aeterna.partialNametagOcclusion;
-      long tick = level.getGameTime();
-      int modeFlag = partialMode ? 4 : 0;
+      if (Aeterna.nametagWallMode != Aeterna.NAMETAG_WALL_INSTANT || alreadyStarred || SpatialVisibilityCache.isGlowingFast(entity)) return NAMETAG_VISIBLE;
+      ClientLevel level = Minecraft.getInstance().level;
+      if (level == null) return NAMETAG_VISIBLE;
+      boolean partialMode = Aeterna.partialNametagOcclusion; long tick = level.getGameTime(); int modeFlag = partialMode ? 4 : 0;
       if (entity instanceof CacheHolder holder) {
-         long prevTick = holder.aeterna$nametagLosTick();
-         int packed = holder.aeterna$nametagLosState();
-         if (prevTick == tick && (packed & 4) == modeFlag) {
-            return packed & 3;
-         }
-         if (prevTick >= 0L
-            && (packed & 4) == modeFlag
-            && SpatialVisibilityCache.canDeferRoutineRaycast(
-               SpatialVisibilityCache.isTickFrame(),
-               SpatialVisibilityCache.remainingRaycastBudget(),
-               tick - prevTick,
-               true,
-               SpatialVisibilityCache.cameraJumpedThisFrame()
-            )) {
-            return packed & 3;
-         }
+         long prevTick = holder.aeterna$nametagLosTick(); int packed = holder.aeterna$nametagLosState();
+         if ((packed & 4) == modeFlag && (prevTick == tick || (prevTick >= 0L && SpatialVisibilityCache.canDeferRoutineRaycast(
+               SpatialVisibilityCache.isTickFrame(), SpatialVisibilityCache.remainingRaycastBudget(),
+               tick - prevTick, true, SpatialVisibilityCache.cameraJumpedThisFrame())))) return packed & 3;
       }
-
       SpatialVisibilityCache.tryConsumeRaycastBudget();
-      double tx = entity.getX();
-      double ty = entity.getY();
-      double tz = entity.getZ();
-      float height = entity.getBbHeight();
-      int result;
-      if (hasLineOfSight(level, tx, ty, tz, height)) {
-         result = NAMETAG_VISIBLE;
-      } else if (partialMode && hasNametagEdgeLineOfSight(level, tx, ty + height + 0.3, tz)) {
-         result = NAMETAG_PARTIAL;
-      } else {
-         result = NAMETAG_HIDDEN;
-      }
-
-      if (entity instanceof CacheHolder holder) {
-         holder.aeterna$setNametagLos(tick, result | modeFlag);
-      }
+      double tx = entity.getX(), ty = entity.getY(), tz = entity.getZ(); float height = entity.getBbHeight();
+      double cx = SpatialVisibilityCache.camX(), cy = SpatialVisibilityCache.camY(), cz = SpatialVisibilityCache.camZ();
+      double dx = tx - cx, dz = tz - cz;
+      int result = hasLineOfSight(level, tx, ty, tz, height) ? NAMETAG_VISIBLE
+         : (partialMode && hasLateralClearRay(level, cx, cy, cz, tx, ty + height + 0.3, tz, dx, dz, dx * dx + dz * dz, 0.6)) ? NAMETAG_PARTIAL : NAMETAG_HIDDEN;
+      if (entity instanceof CacheHolder holder) holder.aeterna$setNametagLos(tick, result | modeFlag);
       return result;
    }
 
    public static boolean hasLineOfSight(ClientLevel level, double tx, double ty, double tz, float height) {
-      double cx = SpatialVisibilityCache.camX();
-      double cy = SpatialVisibilityCache.camY();
-      double cz = SpatialVisibilityCache.camZ();
-      double dx = tx - cx;
-      double dy = ty + height + 0.3 - cy;
-      double dz = tz - cz;
-      if (dx * dx + dy * dy + dz * dz < MIN_CULL_DIST_SQ) {
-         return true;
-      }
-      return isRayClear(level, cx, cy, cz, tx, ty + height + 0.3, tz);
+      double cx = SpatialVisibilityCache.camX(), cy = SpatialVisibilityCache.camY(), cz = SpatialVisibilityCache.camZ();
+      double dx = tx - cx, dy = ty + height + 0.3 - cy, dz = tz - cz;
+      return dx * dx + dy * dy + dz * dz < MIN_CULL_DIST_SQ || isRayClear(level, cx, cy, cz, tx, ty + height + 0.3, tz);
    }
 
-   private static boolean hasNametagEdgeLineOfSight(ClientLevel level, double tx, double tagY, double tz) {
-      double cx = SpatialVisibilityCache.camX();
-      double cy = SpatialVisibilityCache.camY();
-      double cz = SpatialVisibilityCache.camZ();
-      double dx = tx - cx;
-      double dz = tz - cz;
-      double horizSq = dx * dx + dz * dz;
-      if (horizSq <= 1.0E-6) {
-         return true;
-      }
-      double invLen = 1.0 / Math.sqrt(horizSq);
-      double px = -dz * invLen * NAMETAG_HALF_WIDTH;
-      double pz = dx * invLen * NAMETAG_HALF_WIDTH;
-      return isRayClear(level, cx, cy, cz, tx + px, tagY, tz + pz)
-         || isRayClear(level, cx, cy, cz, tx - px, tagY, tz - pz);
+   private static boolean hasLateralClearRay(ClientLevel level, double cx, double cy, double cz,
+      double tx, double targetY, double tz, double dx, double dz, double horizSq, double halfWidth) {
+      if (horizSq <= 1.0E-6) return false;
+      double invLen = halfWidth / Math.sqrt(horizSq), px = -dz * invLen, pz = dx * invLen;
+      return isRayClear(level, cx, cy, cz, tx + px, targetY, tz + pz) || isRayClear(level, cx, cy, cz, tx - px, targetY, tz - pz);
    }
 
    // centre, then top/head (slabs/fences), then cam-relative L/R shoulders at chest height (pillars)
    public static boolean hasBodyLineOfSight(ClientLevel level, double tx, double ty, double tz, float width, float height) {
-      double cx = SpatialVisibilityCache.camX();
-      double cy = SpatialVisibilityCache.camY();
-      double cz = SpatialVisibilityCache.camZ();
-      double dx = tx - cx;
-      double dy = ty + height * 0.5 - cy;
-      double dz = tz - cz;
-      double horizSq = dx * dx + dz * dz;
-      if (horizSq + dy * dy < MIN_CULL_DIST_SQ) {
-         return true;
-      }
-
-      if (isRayClear(level, cx, cy, cz, tx, ty + height * 0.5, tz)) {
-         return true;
-      }
-      if (isRayClear(level, cx, cy, cz, tx, ty + height * 0.9, tz)) {
-         return true;
-      }
-      if (horizSq > 1.0E-6) {
-         double invLen = 1.0 / Math.sqrt(horizSq);
-         double halfW = width * 0.45;
-         double px = -dz * invLen * halfW;
-         double pz = dx * invLen * halfW;
-         double chestY = ty + height * 0.65;
-         if (isRayClear(level, cx, cy, cz, tx + px, chestY, tz + pz)) {
-            return true;
-         }
-         return isRayClear(level, cx, cy, cz, tx - px, chestY, tz - pz);
-      }
-      return false;
+      double cx = SpatialVisibilityCache.camX(), cy = SpatialVisibilityCache.camY(), cz = SpatialVisibilityCache.camZ();
+      double dx = tx - cx, dy = ty + height * 0.5 - cy, dz = tz - cz, horizSq = dx * dx + dz * dz;
+      return horizSq + dy * dy < MIN_CULL_DIST_SQ || isRayClear(level, cx, cy, cz, tx, ty + height * 0.5, tz)
+         || isRayClear(level, cx, cy, cz, tx, ty + height * 0.9, tz) || hasLateralClearRay(level, cx, cy, cz, tx, ty + height * 0.65, tz, dx, dz, horizSq, width * 0.45);
    }
 
    // Amanatides-Woo DDA; occluders = canOcclude && isSolidRender only
    static boolean isRayClear(ClientLevel level, double x0, double y0, double z0, double x1, double y1, double z1) {
-      int bx = Mth.floor(x0);
-      int by = Mth.floor(y0);
-      int bz = Mth.floor(z0);
-      int endX = Mth.floor(x1);
-      int endY = Mth.floor(y1);
-      int endZ = Mth.floor(z1);
-
-      if (bx == endX && by == endY && bz == endZ) {
-         return true;
-      }
-
-      double dx = x1 - x0;
-      double dy = y1 - y0;
-      double dz = z1 - z0;
-
-      int stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
-      int stepY = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
-      int stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
-
-      double tDeltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx);
-      double tDeltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dy);
-      double tDeltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dz);
-
-      double tMaxX = stepX == 0 ? Double.POSITIVE_INFINITY : ((stepX > 0 ? (bx + 1.0 - x0) : (x0 - bx)) * tDeltaX);
-      double tMaxY = stepY == 0 ? Double.POSITIVE_INFINITY : ((stepY > 0 ? (by + 1.0 - y0) : (y0 - by)) * tDeltaY);
-      double tMaxZ = stepZ == 0 ? Double.POSITIVE_INFINITY : ((stepZ > 0 ? (bz + 1.0 - z0) : (z0 - bz)) * tDeltaZ);
+      int bx = Mth.floor(x0), by = Mth.floor(y0), bz = Mth.floor(z0), endX = Mth.floor(x1), endY = Mth.floor(y1), endZ = Mth.floor(z1);
+      if (bx == endX && by == endY && bz == endZ) return true;
+      double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+      int sX = Double.compare(dx, 0.0), sY = Double.compare(dy, 0.0), sZ = Double.compare(dz, 0.0);
+      double tDX = sX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx), tDY = sY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dy), tDZ = sZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dz);
+      double tMX = sX == 0 ? Double.POSITIVE_INFINITY : ((sX > 0 ? (bx + 1.0 - x0) : (x0 - bx)) * tDX);
+      double tMY = sY == 0 ? Double.POSITIVE_INFINITY : ((sY > 0 ? (by + 1.0 - y0) : (y0 - by)) * tDY);
+      double tMZ = sZ == 0 ? Double.POSITIVE_INFINITY : ((sZ > 0 ? (bz + 1.0 - z0) : (z0 - bz)) * tDZ);
 
       ClientChunkCache chunkSource = level.getChunkSource();
-      int minSectionY = level.getMinSectionY();
-      int cachedChunkX = Integer.MIN_VALUE;
-      int cachedChunkZ = Integer.MIN_VALUE;
-      int cachedSectionY = Integer.MIN_VALUE;
-      LevelChunkSection[] cachedSections = null;
-      boolean cachedSectionAir = true;
-      PalettedContainer<BlockState> cachedStates = null;
+      int minSY = level.getMinSectionY(), cCX = Integer.MIN_VALUE, cCZ = Integer.MIN_VALUE, cSY = Integer.MIN_VALUE;
+      LevelChunkSection[] cSections = null; boolean cAir = true; PalettedContainer<BlockState> cStates = null;
 
-      for (int i = 0; i < MAX_STEPS; i++) {
-         if (tMaxX < tMaxY) {
-            if (tMaxX < tMaxZ) {
-               bx += stepX;
-               tMaxX += tDeltaX;
-            } else {
-               bz += stepZ;
-               tMaxZ += tDeltaZ;
-            }
-         } else if (tMaxY < tMaxZ) {
-            by += stepY;
-            tMaxY += tDeltaY;
-         } else {
-            bz += stepZ;
-            tMaxZ += tDeltaZ;
+      for (int i = 0; i < 128; i++) {
+         if (tMX < tMY) { if (tMX < tMZ) { bx += sX; tMX += tDX; } else { bz += sZ; tMZ += tDZ; } }
+         else if (tMY < tMZ) { by += sY; tMY += tDY; } else { bz += sZ; tMZ += tDZ; }
+         if (bx == endX && by == endY && bz == endZ) return true;
+         int cx = bx >> 4, cz = bz >> 4;
+         if (cx != cCX || cz != cCZ) {
+            cCX = cx; cCZ = cz; LevelChunk chunk = chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false);
+            cSections = chunk != null ? chunk.getSections() : null; cSY = Integer.MIN_VALUE;
          }
-
-         if (bx == endX && by == endY && bz == endZ) {
-            return true;
-         }
-
-         int cx = bx >> 4;
-         int cz = bz >> 4;
-         if (cx != cachedChunkX || cz != cachedChunkZ) {
-            cachedChunkX = cx;
-            cachedChunkZ = cz;
-            LevelChunk chunk = chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false);
-            cachedSections = chunk != null ? chunk.getSections() : null;
-            cachedSectionY = Integer.MIN_VALUE;
-         }
-
          int sy = by >> 4;
-         if (sy != cachedSectionY) {
-            cachedSectionY = sy;
-            int sIdx = sy - minSectionY;
-            LevelChunkSection section = (cachedSections != null && sIdx >= 0 && sIdx < cachedSections.length)
-               ? cachedSections[sIdx]
-               : null;
-            if (section == null || section.hasOnlyAir()) {
-               cachedSectionAir = true;
-               cachedStates = null;
-            } else {
-               cachedSectionAir = false;
-               cachedStates = section.getStates();
-            }
+         if (sy != cSY) {
+            cSY = sy; int sIdx = sy - minSY;
+            LevelChunkSection sec = (cSections != null && sIdx >= 0 && sIdx < cSections.length) ? cSections[sIdx] : null;
+            cAir = sec == null || sec.hasOnlyAir(); cStates = cAir ? null : sec.getStates();
          }
-
-         if (!cachedSectionAir) {
+         if (!cAir) {
             // read PalettedContainer directly: AsyncParticles @WrapMethod on getBlockState allocs Object[3]+3 boxed ints/call
-            BlockState state = cachedStates.get(bx & 15, by & 15, bz & 15);
-            if (state.canOcclude() && state.isSolidRender()) {
-               return false;
-            }
+            BlockState state = cStates.get(bx & 15, by & 15, bz & 15);
+            if (state.canOcclude() && state.isSolidRender()) return false;
          }
       }
       return true;

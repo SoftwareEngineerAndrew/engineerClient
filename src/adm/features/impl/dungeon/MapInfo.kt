@@ -1,12 +1,7 @@
 package com.adm.features.impl.dungeon
 
-import com.engineerclient.dungeon.ClearInfo
 import com.adm.AdmMod.mc
-import com.adm.events.LevelEvent
-import com.adm.events.RenderExtractEvent
-import com.adm.events.RoomEnterEvent
-import com.adm.events.ScoreUpdateEvent
-import com.adm.events.TickEvent
+import com.adm.events.*
 import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.map.DungeonScan
@@ -16,10 +11,10 @@ import com.adm.utils.alert
 import com.adm.utils.modMessage
 import com.adm.utils.render.drawFilledBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.dungeon.ClearInfo
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 
-// Clear Info's Map Info: 300-score alert + blood portal highlight; HUD = com.engineerclient.lcm.LcmMapInfo.
 object MapInfo {
     private var portalAABB: AABB? = null
     private var shownTitle = false
@@ -32,20 +27,11 @@ object MapInfo {
             mc.execute { alert(ClearInfo.scoreAlertText.replace('&', '§')) }
             modMessage("§b${DungeonUtils.score} §ascore reached in §6${DungeonUtils.dungeonTime} §8|| §e${DungeonUtils.floor?.name}§8.")
         }
-
-        on<RoomEnterEvent> {
-            if (portalAABB == null && room?.type == RoomType.BLOOD) portalAABB = portalOf(room)
-        }
-
-        // Scanned map knows blood pos+rotation long before anyone enters.
+        on<RoomEnterEvent> { if (portalAABB == null && room?.type == RoomType.BLOOD) portalAABB = portalOf(room) }
         on<TickEvent.End> {
-            if (portalAABB != null || ++ticks % 10 != 0 || !ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
-            for (room in DungeonScan.rooms) if (room.type == RoomType.BLOOD) {
-                portalAABB = portalOf(room)
-                break
-            }
+            if (portalAABB == null && ++ticks % 10 == 0 && ClearInfo.mapInfoOn && ClearInfo.highlightPortal && DungeonUtils.inClear)
+                DungeonScan.rooms.firstOrNull { it.type == RoomType.BLOOD }?.let { portalAABB = portalOf(it) }
         }
-
         on<RenderExtractEvent> {
             val box = portalAABB ?: return@on
             if (!ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
@@ -53,16 +39,10 @@ object MapInfo {
             val color = if (score >= 300) ClearInfo.portalSPlus else if (score >= 270) ClearInfo.portalS else ClearInfo.portalUnderS
             if (!color.isTransparent) drawFilledBox(box, color, depth = true)
         }
-
-        on<LevelEvent.Load> {
-            shownTitle = false
-            portalAABB = null
-        }
+        on<LevelEvent.Load> { shownTitle = false; portalAABB = null }
         EventBus.subscribe(this)
     }
 
-    private fun portalOf(room: DungeonRoom): AABB? {
-        if (room.rotation == null || room.clayPos == null) return null
-        return AABB.encapsulatingFullBlocks(room.getRealCoords(BlockPos(16, 69, 29)), room.getRealCoords(BlockPos(14, 69, 29))).inflate(0.0, 4.0, 0.0)
-    }
+    private fun portalOf(room: DungeonRoom) = if (room.rotation == null || room.clayPos == null) null
+    else AABB.encapsulatingFullBlocks(room.getRealCoords(BlockPos(16, 69, 29)), room.getRealCoords(BlockPos(14, 69, 29))).inflate(0.0, 4.0, 0.0)
 }

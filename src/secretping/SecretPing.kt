@@ -1,72 +1,38 @@
 package com.engineerclient.secretping
 
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.engineerclient.early.EarlyClick
-import com.engineerclient.early.Sent
-import net.minecraft.world.level.EmptyBlockGetter
-import net.minecraft.world.phys.shapes.Shapes
-import net.minecraft.world.phys.shapes.VoxelShape
+import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.events.*
+import com.adm.events.core.*
+import com.adm.features.*
+import com.adm.features.impl.dungeon.map.DungeonScan
+import com.adm.features.impl.dungeon.map.tile.DungeonRoom
+import com.adm.utils.*
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.dungeon.SecretWaypoints
-import com.engineerclient.dungeonpack.pack.secrets.SecretSite
-import com.engineerclient.dungeonpack.pack.secrets.SecretSpawn
-import com.engineerclient.dungeonpack.pack.secrets.SecretType
+import com.engineerclient.dungeonpack.pack.secrets.*
+import com.engineerclient.early.*
 import com.engineerclient.misc.Zpew
-import com.engineerclient.visual.Sounds
-import com.engineerclient.visual.superboom
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
-import com.adm.events.RenderExtractEvent
-import com.adm.events.TickEvent
-import com.adm.events.core.EventPriority
-import com.adm.events.core.on
-import com.adm.events.core.onReceive
-import com.adm.events.core.onSend
-import com.adm.features.Category
-import com.adm.features.Module
-import com.adm.features.impl.dungeon.map.DungeonScan
-import com.adm.features.impl.dungeon.map.tile.DungeonRoom
-import com.adm.utils.itemId
-import com.adm.utils.loreString
-import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.visual.*
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.blockentity.SkullBlockRenderer
-import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState
-import net.minecraft.client.renderer.blockentity.state.ChestRenderState
-import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState
-import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
+import net.minecraft.client.renderer.blockentity.state.*
+import net.minecraft.core.*
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
-import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
-import net.minecraft.sounds.SoundEvent
-import net.minecraft.sounds.SoundEvents
-import net.minecraft.sounds.SoundSource
-import net.minecraft.util.LightCoordsUtil
-import net.minecraft.util.Mth
+import net.minecraft.network.protocol.game.*
+import net.minecraft.sounds.*
+import net.minecraft.util.*
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.level.block.AbstractSkullBlock
-import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.block.LeverBlock
-import net.minecraft.world.level.block.SkullBlock
-import net.minecraft.world.level.block.entity.BlockEntity
-import net.minecraft.world.level.block.entity.BlockEntityTypes
-import net.minecraft.world.level.block.entity.ChestBlockEntity
-import net.minecraft.world.level.block.entity.EnderChestBlockEntity
-import net.minecraft.world.level.block.entity.SkullBlockEntity
+import net.minecraft.world.level.EmptyBlockGetter
+import net.minecraft.world.level.block.*
+import net.minecraft.world.level.block.entity.*
 import net.minecraft.world.level.block.state.properties.ChestType
-import java.lang.invoke.MethodHandle
-import java.lang.invoke.MethodHandles
-import java.lang.invoke.MethodType
-import java.util.Collections
-import java.util.IdentityHashMap
-import kotlin.math.abs
-import kotlin.math.floor
+import net.minecraft.world.phys.shapes.*
+import java.lang.invoke.*
+import java.util.*
+import kotlin.math.*
 import kotlin.random.Random
 
 object SecretPing : Module(
@@ -82,15 +48,11 @@ object SecretPing : Module(
     private val boomSound by BooleanSetting("0 Ping Superboom Sound", true, desc = "Superboom TNT booms as you click. Silent if Sounds mutes it.")
 
     private class Spawn(val room: DungeonRoom, val pos: BlockPos, val watch: SpawnWatch, val look: BlockEntityRenderState, val reach: Int?, val shape: VoxelShape)
-
     private class Target(val kind: ClickEcho.Kind, val locked: Boolean, val lever: BlockPos?)
 
-    private const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
-    private const val LOCKED = "That chest is locked!"
     private const val FIRST_NOTE = 50f / 63f
     private const val PLING = 255f / 63f
     private const val LEVER_ON = 37f / 63f
-
     private val known: MutableSet<DungeonRoom> = Collections.newSetFromMap(IdentityHashMap())
     private val spawns = ArrayList<Spawn>()
     private val targets = HashMap<BlockPos, Target>()
@@ -100,33 +62,24 @@ object SecretPing : Module(
     private var started = false
     private var anyComing = false
     private var tick = 0
-
     val earlyPickupOn get() = enabled && earlyPickup
-
     private val CHEST_SHAPE: VoxelShape by lazy { Blocks.CHEST.defaultBlockState().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) }
 
-    // Hypixel places approach secret the tick you're in reach: click sent 1t later lands after it
-    private const val TICK_NS = 50_000_000L
-
-    private val early = object : EarlyClick.Spots {
-        override fun spots(out: MutableMap<BlockPos, VoxelShape>) {
-            if (!SecretPing.enabled || !earlySpawns || !earlyClicks || !DungeonUtils.inClear) return
-            val level = mc.level ?: return
-            for (s in spawns) if (s.reach != null && s.watch.coming && empty(level, s.pos)) out[s.pos] = s.shape
-        }
-
-        override fun sendAt(pos: BlockPos): Long? {
-            val level = mc.level ?: return null
-            val s = spawns.firstOrNull { it.pos == pos }
-            if (s == null || !empty(level, pos)) return 0L
-            return Sent.arrived(pos.x, pos.y, pos.z, s.reach ?: return null)?.plus(TICK_NS)
-        }
-    }
-
     init {
-        EarlyClick.add(early)
+        EarlyClick.add(object : EarlyClick.Spots {
+            override fun spots(out: MutableMap<BlockPos, VoxelShape>) {
+                if (!SecretPing.enabled || !earlySpawns || !earlyClicks || !DungeonUtils.inClear) return
+                val level = mc.level ?: return
+                for (s in spawns) if (s.reach != null && s.watch.coming && empty(level, s.pos)) out[s.pos] = s.shape
+            }
+            override fun sendAt(pos: BlockPos): Long? {
+                val level = mc.level ?: return null
+                val s = spawns.firstOrNull { it.pos == pos }
+                if (s == null || !empty(level, pos)) return 0L
+                return Sent.arrived(pos.x, pos.y, pos.z, s.reach ?: return null)?.plus(50_000_000L)
+            }
+        })
         on<LevelEvent.Load> { reset() }
-
         on<TickEvent.End> {
             tick++
             while (true) show(echo.due(tick) ?: break, level)
@@ -136,34 +89,26 @@ object SecretPing : Module(
             val room = DungeonUtils.currentRoom
             if (room !== lastRoom || tick % 10 == 0) EngineerClient.safely("secret ping") { findSecrets() }
             lastRoom = room
-            if (earlySpawns && hasStarted()) watchSpawns(level, room)
+            if (earlySpawns && (started || DungeonUtils.clockRunning.also { started = it })) watchSpawns(level, room)
         }
-
         on<RenderExtractEvent> {
             if (!anyComing) return@on
             val level = mc.level ?: return@on
-            val camera = context.levelState().cameraRenderState
-            val pose = context.poseStack()
-            for (i in spawns.indices) {
-                val s = spawns[i]
+            val cam = context.levelState().cameraRenderState; val pose = context.poseStack()
+            for (s in spawns) {
                 if (!s.watch.coming || !empty(level, s.pos)) continue
                 s.look.lightCoords = LightCoordsUtil.getLightCoords(level, s.pos)
-                pose.pushPose()
-                pose.translate(s.pos.x - camera.pos.x, s.pos.y - camera.pos.y, s.pos.z - camera.pos.z)
-                mc.blockEntityRenderDispatcher.submit(s.look, pose, context.submitNodeCollector(), camera)
-                pose.popPose()
+                pose.pushPose(); pose.translate(s.pos.x - cam.pos.x, s.pos.y - cam.pos.y, s.pos.z - cam.pos.z)
+                mc.blockEntityRenderDispatcher.submit(s.look, pose, context.submitNodeCollector(), cam); pose.popPose()
             }
         }
-
         onSend<ServerboundUseItemOnPacket>(EventPriority.LOW, ignoreCancelled = true) {
             if (interact && hand == InteractionHand.MAIN_HAND && DungeonUtils.inClear) clicked(hitResult.blockPos)
             if (hand == InteractionHand.MAIN_HAND && !takesClick(hitResult.blockPos)) boom(hitResult.blockPos, hitResult.direction)
         }
-
         onSend<ServerboundPlayerActionPacket>(EventPriority.LOW, ignoreCancelled = true) {
             if (action == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK) boom(pos, direction)
         }
-
         onReceive<ClientboundSoundPacket> {
             val heard = when (sound.value()) {
                 SoundEvents.CHEST_OPEN -> echo.heard(ClickEcho.Kind.CHEST, Mth.floor(x), Mth.floor(y), Mth.floor(z))
@@ -175,34 +120,17 @@ object SecretPing : Module(
             }
             if (heard) it.cancel()
         }
-
         onReceive<ClientboundBlockEventPacket> {
             if (block === Blocks.CHEST && b0 == 1 && b1 > 0) echo.heard(ClickEcho.Kind.CHEST, pos.x, pos.y, pos.z)
         }
-
         on<MessageEvent.Chat> {
-            if (message == MORT) started = true
-            else if (message == LOCKED) echo.refused(ClickEcho.Kind.CHEST)?.let { c -> mc.level?.let { takeBack(c, it) } }
+            if (message == "[NPC] Mort: Here, I found this map when I first entered the dungeon.") started = true
+            else if (message == "That chest is locked!") echo.refused(ClickEcho.Kind.CHEST)?.let { c -> mc.level?.let { takeBack(c, it) } }
         }
     }
 
-    override fun onDisable() {
-        super.onDisable()
-        reset()
-    }
-
-    private fun reset() {
-        known.clear(); spawns.clear(); targets.clear(); echo.clear(); booms.clear()
-        lastRoom = null
-        started = false
-        anyComing = false
-    }
-
-    // nothing spawns pre-run; joined mid-run -> run time in tab list
-    private fun hasStarted(): Boolean {
-        if (!started) started = DungeonUtils.clockRunning
-        return started
-    }
+    override fun onDisable() { super.onDisable(); reset() }
+    private fun reset() { known.clear(); spawns.clear(); targets.clear(); echo.clear(); booms.clear(); lastRoom = null; started = false; anyComing = false }
 
     private fun findSecrets() {
         for (room in DungeonScan.rooms) {
@@ -219,8 +147,8 @@ object SecretPing : Module(
                 targets[pos] = Target(kind, site.type == SecretType.LOCKED_CHEST, site.lever?.let(at::world))
                 if (site.spawn != SecretSpawn.APPROACH && site.spawn != SecretSpawn.DISCOVERY) continue
                 val reach = if (site.spawn == SecretSpawn.APPROACH) site.radius?.toInt() ?: continue else null
-                val shape = if (kind == ClickEcho.Kind.CHEST) CHEST_SHAPE else Shapes.block()
-                spawns += Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue, reach, shape)
+                spawns += Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue, reach,
+                    if (kind == ClickEcho.Kind.CHEST) CHEST_SHAPE else Shapes.block())
             }
             for (lever in at.levers) targets[at.world(lever.pos)] = Target(ClickEcho.Kind.LEVER, false, null)
         }
@@ -228,113 +156,68 @@ object SecretPing : Module(
 
     private fun look(site: SecretSite, rot: Int, pos: BlockPos): BlockEntityRenderState? {
         val state = if (site.type == SecretType.CHEST) ChestRenderState().apply {
-            type = ChestType.SINGLE
-            facing = Direction.byName(site.facings?.get(rot) ?: return null) ?: return null
-            material = ChestRenderState.ChestMaterialType.ENDER_CHEST
-            blockEntityType = BlockEntityTypes.ENDER_CHEST
+            type = ChestType.SINGLE; facing = Direction.byName(site.facings?.get(rot) ?: return null) ?: return null
+            material = ChestRenderState.ChestMaterialType.ENDER_CHEST; blockEntityType = BlockEntityTypes.ENDER_CHEST
         } else SkullBlockRenderState().apply {
             transformation = SkullBlockRenderer.TRANSFORMATIONS.freeTransformations(site.turns?.get(rot) ?: return null)
-            skullType = SkullBlock.Types.SKELETON
-            renderType = SkullBlockRenderer.getSkullRenderType(SkullBlock.Types.SKELETON, null)
+            skullType = SkullBlock.Types.SKELETON; renderType = SkullBlockRenderer.getSkullRenderType(SkullBlock.Types.SKELETON, null)
             blockEntityType = BlockEntityTypes.SKULL
         }
-        state.blockPos = pos
-        ObeCompat.attachDummy(state, site.type == SecretType.CHEST)
-        return state
+        state.blockPos = pos; ObeCompat.attachDummy(state, site.type == SecretType.CHEST); return state
     }
 
-    // optional OBE compat: OBE NPEs on synthetic states w/o BlockEntity -> attach forced-entity dummy
     private object ObeCompat {
         private val setBlockEntity: MethodHandle?
         private val dummyChest: EnderChestBlockEntity?
         private val dummySkull: SkullBlockEntity?
-
         init {
-            var bind: MethodHandle? = null
-            var chest: EnderChestBlockEntity? = null
-            var skull: SkullBlockEntity? = null
-            try {
+            var bind: MethodHandle? = null; var chest: EnderChestBlockEntity? = null; var skull: SkullBlockEntity? = null
+            runCatching {
                 val lookup = MethodHandles.publicLookup()
-                val stateExt = Class.forName("fr.madu59.obe.client.renderer.blockentity.ext.BlockEntityRenderStateExt")
-                val entityExt = Class.forName("fr.madu59.obe.client.renderer.entity.ext.EntityExt")
-                bind = lookup.findVirtual(stateExt, "blockEntity", MethodType.methodType(Void.TYPE, BlockEntity::class.java))
-                val force = lookup.findVirtual(entityExt, "obe\$forceEntity", MethodType.methodType(Void.TYPE, Boolean::class.javaPrimitiveType))
-                val c = EnderChestBlockEntity(BlockPos.ZERO, Blocks.ENDER_CHEST.defaultBlockState())
-                val s = SkullBlockEntity(BlockPos.ZERO, Blocks.SKELETON_SKULL.defaultBlockState())
-                force.invoke(c, true)
-                force.invoke(s, true)
-                chest = c
-                skull = s
-            } catch (_: Throwable) {
+                bind = lookup.findVirtual(Class.forName("fr.madu59.obe.client.renderer.blockentity.ext.BlockEntityRenderStateExt"), "blockEntity", MethodType.methodType(Void.TYPE, BlockEntity::class.java))
+                val force = lookup.findVirtual(Class.forName("fr.madu59.obe.client.renderer.entity.ext.EntityExt"), "obe\$forceEntity", MethodType.methodType(Void.TYPE, Boolean::class.javaPrimitiveType))
+                chest = EnderChestBlockEntity(BlockPos.ZERO, Blocks.ENDER_CHEST.defaultBlockState()).also { force.invoke(it, true) }
+                skull = SkullBlockEntity(BlockPos.ZERO, Blocks.SKELETON_SKULL.defaultBlockState()).also { force.invoke(it, true) }
             }
-            setBlockEntity = bind
-            dummyChest = chest
-            dummySkull = skull
+            setBlockEntity = bind; dummyChest = chest; dummySkull = skull
         }
-
         fun attachDummy(state: BlockEntityRenderState, isChest: Boolean) {
-            val handle = setBlockEntity ?: return
-            val dummy = (if (isChest) dummyChest else dummySkull) ?: return
-            try {
-                handle.invoke(state, dummy)
-            } catch (_: Throwable) {
-            }
+            val h = setBlockEntity ?: return; val d = (if (isChest) dummyChest else dummySkull) ?: return
+            runCatching { h.invoke(state, d) }
         }
     }
 
-    // pre-spawn placeholder: air or iron bars
-    private fun empty(level: ClientLevel, pos: BlockPos): Boolean {
-        val state = level.getBlockState(pos)
-        return state.isAir || state.block === Blocks.IRON_BARS
-    }
-
+    private fun empty(level: ClientLevel, pos: BlockPos) = level.getBlockState(pos).let { it.isAir || it.block === Blocks.IRON_BARS }
     private fun watchSpawns(level: ClientLevel, room: DungeonRoom?) {
         val p = mc.player ?: return
         for (i in spawns.indices.reversed()) {
-            val s = spawns[i]
-            if (!empty(level, s.pos)) { spawns.removeAt(i); continue }
-            s.watch.step(p.x, p.y, p.z, s.room === room, tick)
-            if (s.watch.coming) anyComing = true
+            val s = spawns[i]; if (!empty(level, s.pos)) { spawns.removeAt(i); continue }
+            s.watch.step(p.x, p.y, p.z, s.room === room, tick); if (s.watch.coming) anyComing = true
         }
     }
 
     private fun clicked(pos: BlockPos) {
-        val target = targets[pos] ?: return
-        val level = mc.level ?: return
-        val state = level.getBlockState(pos)
+        val target = targets[pos] ?: return; val level = mc.level ?: return; val state = level.getBlockState(pos)
         val counts = when (target.kind) {
             ClickEcho.Kind.CHEST -> state.block === Blocks.CHEST && (level.getBlockEntity(pos) as? ChestBlockEntity)?.getOpenNess(1f) == 0f &&
-                (!target.locked || target.lever?.let { pulled(level, it) } == true)
+                (!target.locked || target.lever?.let { level.getBlockState(it).let { s -> s.block === Blocks.LEVER && s.getValue(LeverBlock.POWERED) } } == true)
             ClickEcho.Kind.LEVER -> state.block === Blocks.LEVER && !state.getValue(LeverBlock.POWERED) && handPullsLever()
             ClickEcho.Kind.ESSENCE -> state.block is AbstractSkullBlock
         }
         if (counts) echo.click(target.kind, pos.x, pos.y, pos.z, tick)
     }
 
-    private fun pulled(level: ClientLevel, lever: BlockPos): Boolean {
-        val state = level.getBlockState(lever)
-        return state.block === Blocks.LEVER && state.getValue(LeverBlock.POWERED)
-    }
-
-    // sneaking w/ item leaves lever unchanged; shortbow shot consumes click
     private fun handPullsLever(): Boolean {
         val p = mc.player ?: return false
-        if (p.isShiftKeyDown && !(p.mainHandItem.isEmpty && p.offhandItem.isEmpty)) return false
-        return p.mainHandItem.loreString.none { "Shortbow" in it }
+        return !(p.isShiftKeyDown && !(p.mainHandItem.isEmpty && p.offhandItem.isEmpty)) && p.mainHandItem.loreString.none { "Shortbow" in it }
     }
 
-    private fun takesClick(pos: BlockPos): Boolean {
-        val block = mc.level?.getBlockState(pos)?.block ?: return false
-        return Zpew.ACTS.containsMatchIn(BuiltInRegistries.BLOCK.getKey(block).path)
-    }
+    private fun takesClick(pos: BlockPos) = mc.level?.getBlockState(pos)?.block?.let { Zpew.ACTS.containsMatchIn(BuiltInRegistries.BLOCK.getKey(it).path) } ?: false
 
-    // explodes in front of clicked face, either button
     private fun boom(clicked: BlockPos, face: Direction) {
         if (!boomSound || !DungeonUtils.inDungeons) return
-        val id = mc.player?.mainHandItem?.itemId
-        if (id != "SUPERBOOM_TNT" && id != "INFINITE_SUPERBOOM_TNT") return
-        val level = mc.level ?: return
-        val at = clicked.relative(face)
+        val id = mc.player?.mainHandItem?.itemId; if (id != "SUPERBOOM_TNT" && id != "INFINITE_SUPERBOOM_TNT") return
+        val level = mc.level ?: return; val at = clicked.relative(face)
         if (!booms.click(at.x, at.y, at.z, tick) || Sounds.mutesSuperboom()) return
         val pitch = floor(63f * (0.8f + 0.2f * Random.nextFloat())) / 63f
         Sounds.asServer { level.playLocalSound(at.x + 0.5, at.y + 0.5, at.z + 0.5, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.MASTER, 1f, pitch, false) }
@@ -343,13 +226,9 @@ object SecretPing : Module(
     private fun show(c: ClickEcho.Click, level: ClientLevel) {
         val pos = BlockPos(c.x, c.y, c.z)
         when (c.kind) {
-            ClickEcho.Kind.CHEST -> {
-                level.blockEvent(pos, Blocks.CHEST, 1, 1)
-                play(level, pos, SoundEvents.CHEST_OPEN, 0.5f, 0.95f)
-            }
+            ClickEcho.Kind.CHEST -> { level.blockEvent(pos, Blocks.CHEST, 1, 1); play(level, pos, SoundEvents.CHEST_OPEN, 0.5f, 0.95f) }
             ClickEcho.Kind.LEVER -> {
-                val state = level.getBlockState(pos)
-                if (state.block === Blocks.LEVER) level.setBlock(pos, state.setValue(LeverBlock.POWERED, true), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE)
+                level.getBlockState(pos).takeIf { it.block === Blocks.LEVER }?.let { level.setBlock(pos, it.setValue(LeverBlock.POWERED, true), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE) }
                 play(level, pos, SoundEvents.LEVER_CLICK, 0.3f, LEVER_ON)
             }
             ClickEcho.Kind.ESSENCE -> {
@@ -362,7 +241,6 @@ object SecretPing : Module(
     private fun play(level: ClientLevel, pos: BlockPos, sound: SoundEvent, volume: Float, pitch: Float) =
         level.playLocalSound(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, sound, SoundSource.BLOCKS, volume, pitch, false)
 
-    // server answers every use w/ block -> only chest lid must be shut here
     private fun takeBack(c: ClickEcho.Click, level: ClientLevel) {
         if (c.kind == ClickEcho.Kind.CHEST) level.blockEvent(BlockPos(c.x, c.y, c.z), Blocks.CHEST, 1, 0)
     }

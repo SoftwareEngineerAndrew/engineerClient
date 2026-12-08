@@ -8,11 +8,8 @@ import com.google.gson.stream.JsonToken
 object PvReader {
     private val gson = Gson()
     private val invBlobs = mapOf(
-        "inv_contents" to Blob.INV,
-        "inv_armor" to Blob.ARMOR,
-        "equipment_contents" to Blob.EQUIPMENT,
-        "ender_chest_contents" to Blob.ENDER,
-        "personal_vault_contents" to Blob.VAULT,
+        "inv_contents" to Blob.INV, "inv_armor" to Blob.ARMOR, "equipment_contents" to Blob.EQUIPMENT,
+        "ender_chest_contents" to Blob.ENDER, "personal_vault_contents" to Blob.VAULT,
     )
 
     fun read(reader: JsonReader, uuid: String, name: String): Result<PvPlayer> = runCatching {
@@ -33,12 +30,7 @@ object PvReader {
 
     private fun profile(r: JsonReader, uuid: String): PvProfile? {
         if (r.peek() == JsonToken.NULL) { r.nextNull(); return null }
-        var id = ""
-        var cute = ""
-        var mode: String? = null
-        var selected = false
-        var bank: Double? = null
-        var member: PvMember? = null
+        var id = ""; var cute = ""; var mode: String? = null; var selected = false; var bank: Double? = null; var member: PvMember? = null
         r.obj { key ->
             when (key) {
                 "profile_id" -> id = nullOr { nextString() } ?: ""
@@ -54,81 +46,56 @@ object PvReader {
     }
 
     private fun member(r: JsonReader): PvMember {
-        var purse = 0.0
-        var souls = 0
-        var sbXp = 0
-        val skills = HashMap<String, Double>()
-        val slayers = HashMap<String, Slayer>()
-        val pets = ArrayList<Pet>()
+        var purse = 0.0; var souls = 0; var sbXp = 0; var power: String? = null
+        var prism = false; var contacts = 0; var farmingCap = 50; var tamingCap = 50; var wornSet = 0; var wornSlot = 0
         var dungeons = HypixelData.DungeonsData()
-        var power: String? = null
-        val tunings = HashMap<String, Int>()
-        val blobs = HashMap<Blob, String>()
-        val backpacks = HashMap<Int, String>()
-        val wardrobe = HashMap<Int, Map<String, String>>()
-        var prism = false
-        var contacts = 0
-        var farmingCap = 50
-        var tamingCap = 50
-        var wornSet = 0
-        var wornSlot = 0
+        val skills = HashMap<String, Double>(); val slayers = HashMap<String, Slayer>(); val pets = ArrayList<Pet>()
+        val tunings = HashMap<String, Int>(); val blobs = HashMap<Blob, String>()
+        val backpacks = HashMap<Int, String>(); val wardrobe = HashMap<Int, Map<String, String>>()
         r.obj { key ->
             when (key) {
-                "currencies" -> obj { if (it == "coin_purse") purse = nullOr { nextDouble() } ?: 0.0 else skipValue() }
-                "fairy_soul" -> obj { if (it == "total_collected") souls = nullOr { nextInt() } ?: 0 else skipValue() }
-                "leveling" -> obj { if (it == "experience") sbXp = nullOr { nextDouble().toInt() } ?: 0 else skipValue() }
-                "player_data" -> obj {
-                    if (it == "experience") obj { s -> if (peek() == JsonToken.NUMBER) skills[s] = nextDouble() else skipValue() }
-                    else skipValue()
-                }
-                "slayer" -> obj { if (it == "slayer_bosses") obj { boss -> slayer(this)?.let { s -> slayers[boss] = s } } else skipValue() }
+                "currencies" -> field("coin_purse") { purse = nullOr { nextDouble() } ?: 0.0 }
+                "fairy_soul" -> field("total_collected") { souls = nullOr { nextInt() } ?: 0 }
+                "leveling" -> field("experience") { sbXp = nullOr { nextDouble().toInt() } ?: 0 }
+                "player_data" -> field("experience") { obj { s -> if (peek() == JsonToken.NUMBER) skills[s] = nextDouble() else skipValue() } }
+                "slayer" -> field("slayer_bosses") { obj { boss -> slayer(this)?.let { slayers[boss] = it } } }
                 "pets_data" -> obj {
                     when (it) {
                         "pets" -> arr { pet(this)?.let(pets::add) }
-                        "pet_care" -> obj { c -> if (c == "pet_types_sacrificed") tamingCap = minOf(60, 50 + count(this)) else skipValue() }
+                        "pet_care" -> field("pet_types_sacrificed") { tamingCap = minOf(60, 50 + count(this)) }
                         else -> skipValue()
                     }
                 }
-                "jacobs_contest" -> obj {
-                    if (it == "perks") obj { k -> if (k == "farming_level_cap" && peek() == JsonToken.NUMBER) farmingCap = 50 + nextInt().coerceIn(0, 10) else skipValue() }
-                    else skipValue()
-                }
-                "dungeons" -> dungeons = nullOr { gson.fromJson<HypixelData.DungeonsData>(this, HypixelData.DungeonsData::class.java) } ?: dungeons
+                "jacobs_contest" -> field("perks") { field("farming_level_cap") { if (peek() == JsonToken.NUMBER) farmingCap = 50 + nextInt().coerceIn(0, 10) else skipValue() } }
+                "dungeons" -> dungeons = nullOr { gson.fromJson(this, HypixelData.DungeonsData::class.java) } ?: dungeons
                 "accessory_bag_storage" -> obj {
                     when (it) {
                         "selected_power" -> power = nullOr { nextString() }
-                        "tuning" -> obj { slot ->
-                            if (slot == "slot_0") obj { stat -> if (peek() == JsonToken.NUMBER) tunings[stat] = nextInt() else skipValue() }
-                            else skipValue()
-                        }
+                        "tuning" -> field("slot_0") { obj { stat -> if (peek() == JsonToken.NUMBER) tunings[stat] = nextInt() else skipValue() } }
                         else -> skipValue()
                     }
                 }
                 "inventory" -> obj {
                     when (it) {
                         in invBlobs -> data(this)?.let { d -> blobs[invBlobs.getValue(it)] = d }
-                        "bag_contents" -> obj { bag -> if (bag == "talisman_bag") data(this)?.let { d -> blobs[Blob.TALISMAN] = d } else skipValue() }
+                        "bag_contents" -> field("talisman_bag") { data(this)?.let { d -> blobs[Blob.TALISMAN] = d } }
                         "backpack_contents" -> obj { n -> val i = n.toIntOrNull(); data(this)?.let { d -> if (i != null) backpacks[i] = d } }
                         "wardrobe_equipped_slot" -> wornSlot = int(this)
                         else -> skipValue()
                     }
                 }
-                // worn set keeps only its id; its armor is in inv_armor
-                "loadout" -> obj {
-                    if (it == "armor") obj { n ->
+                "loadout" -> field("armor") {
+                    obj { n ->
                         if (n == "equipped_set") wornSet = int(this)
                         else {
                             val set = HashMap<String, String>(4)
                             obj { slot -> if (peek() == JsonToken.BEGIN_OBJECT) data(this)?.let { d -> set[slot] = d } else skipValue() }
-                            val i = n.toIntOrNull()
-                            if (i != null && set.isNotEmpty()) wardrobe[i] = set
+                            n.toIntOrNull()?.let { i -> if (set.isNotEmpty()) wardrobe[i] = set }
                         }
-                    } else skipValue()
+                    }
                 }
-                "rift" -> obj { if (it == "access") obj { a -> if (a == "consumed_prism") prism = nullOr { nextBoolean() } ?: false else skipValue() } else skipValue() }
-                "nether_island_player_data" -> obj {
-                    if (it == "abiphone") obj { a -> if (a == "active_contacts") contacts = count(this) else skipValue() } else skipValue()
-                }
+                "rift" -> field("access") { field("consumed_prism") { prism = nullOr { nextBoolean() } ?: false } }
+                "nether_island_player_data" -> field("abiphone") { field("active_contacts") { contacts = count(this) } }
                 else -> skipValue()
             }
         }
@@ -138,8 +105,7 @@ object PvReader {
 
     private fun slayer(r: JsonReader): Slayer? {
         if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); return null }
-        var xp = 0L
-        val kills = IntArray(5)
+        var xp = 0L; val kills = IntArray(5)
         r.obj { key ->
             when {
                 key == "xp" -> xp = nullOr { nextDouble().toLong() } ?: 0L
@@ -155,12 +121,7 @@ object PvReader {
 
     private fun pet(r: JsonReader): Pet? {
         if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); return null }
-        var type = ""
-        var tier = ""
-        var exp = 0.0
-        var held: String? = null
-        var active = false
-        var skin: String? = null
+        var type = ""; var tier = ""; var exp = 0.0; var held: String? = null; var active = false; var skin: String? = null
         r.obj { key ->
             when (key) {
                 "type" -> type = nullOr { nextString() } ?: ""
@@ -177,32 +138,21 @@ object PvReader {
 
     private fun data(r: JsonReader): String? {
         var data: String? = null
-        r.obj { if (it == "data") data = nullOr { nextString() } else skipValue() }
+        r.field("data") { data = nullOr { nextString() } }
         return data?.takeIf { it.isNotEmpty() }
     }
 
     private fun int(r: JsonReader): Int = if (r.peek() == JsonToken.NUMBER) r.nextInt() else { r.skipValue(); 0 }
-
-    private fun count(r: JsonReader): Int {
-        var n = 0
-        r.arr { skipValue(); n++ }
-        return n
-    }
-
+    private fun count(r: JsonReader): Int { var n = 0; r.arr { skipValue(); n++ }; return n }
+    private inline fun JsonReader.field(name: String, block: JsonReader.() -> Unit) = obj { if (it == name) block() else skipValue() }
     private inline fun JsonReader.obj(field: JsonReader.(String) -> Unit) {
         if (peek() != JsonToken.BEGIN_OBJECT) { skipValue(); return }
-        beginObject()
-        while (hasNext()) field(nextName())
-        endObject()
+        beginObject(); while (hasNext()) field(nextName()); endObject()
     }
-
     private inline fun JsonReader.arr(item: JsonReader.() -> Unit) {
         if (peek() != JsonToken.BEGIN_ARRAY) { skipValue(); return }
-        beginArray()
-        while (hasNext()) item()
-        endArray()
+        beginArray(); while (hasNext()) item(); endArray()
     }
-
     private inline fun <T> JsonReader.nullOr(read: JsonReader.() -> T): T? =
         if (peek() == JsonToken.NULL) { nextNull(); null } else read()
 }

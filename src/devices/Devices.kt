@@ -1,7 +1,5 @@
 package com.engineerclient.devices
 
-import com.engineerclient.practice.SimonSaysPractice
-import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.events.TickEvent
@@ -13,15 +11,10 @@ import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.createSoundSettings
 import com.adm.utils.render.BoxStyle
+import com.engineerclient.practice.SimonSaysPractice
+import com.mojang.blaze3d.platform.InputConstants
 
-// Settings only; logic in DevSimonSays, SimonSaysPractice, DevArrowAlign, DevArrows.
-object Devices : Module(
-    name = "Devices",
-    key = null,
-    category = Category.custom("Engineer Client", 860, 10),
-    description = "Floor 7 devices: P3 Start Countdown, Simon Says (and SS Practice), Arrow Align and the Arrows Device (i4).",
-    toggled = true,
-) {
+object Devices : Module("Devices", null, Category.custom("Engineer Client", 860, 10), "Floor 7 devices: P3 Start Countdown, Simon Says (and SS Practice), Arrow Align and the Arrows Device (i4).", true) {
     private val startDrop by DropdownSetting("P3 Start", false, desc = "The start of P3 at devices 1-3.")
     val startCountdown by BooleanSetting("Start Countdown", true, desc = "Over devices 1-3, time until your clicks count, after your ping.").withDependency { startDrop }
 
@@ -85,19 +78,10 @@ object Devices : Module(
     val arrowsOn get() = enabled && arrowsDevice
     val ssPracticeOn get() = enabled && ssPractice
 
-    enum class Target(private val label: String) {
-        PARTY("Party"), SELF("Self");
-        override fun toString() = label
-    }
+    enum class Target(private val label: String) { PARTY("Party"), SELF("Self"); override fun toString() = label }
 
-    init {
-        on<TickEvent.End> { syncSections() }
-    }
-
-    override fun onDisable() {
-        super.onDisable()
-        syncSections()
-    }
+    init { on<TickEvent.End> { syncSections() } }
+    override fun onDisable() { super.onDisable(); syncSections() }
 
     private fun syncSections() {
         sync(DevArrowAlign, arrowAlignOn) { DevArrowAlign.forget() }
@@ -106,16 +90,8 @@ object Devices : Module(
     }
 
     private inline fun sync(section: Any, on: Boolean, reset: () -> Unit) {
-        if (on == section in EventBus.activeSubscribers) return
-        if (on) { reset(); EventBus.subscribe(section) } else EventBus.unsubscribe(section)
+        if (on != section in EventBus.activeSubscribers) if (on) { reset(); EventBus.subscribe(section) } else EventBus.unsubscribe(section)
     }
 
-    fun install() {
-        DevStartCountdown.install()
-        DevSimonSays.install()
-        DevSsRoundCountdown.install()
-        DevArrowAlign.install()
-        DevArrows.install()
-        SimonSaysPractice.install()
-    }
+    fun install() { DevStartCountdown.install(); DevSimonSays.install(); DevSsRoundCountdown.install(); DevArrowAlign.install(); DevArrows.install(); SimonSaysPractice.install() }
 }

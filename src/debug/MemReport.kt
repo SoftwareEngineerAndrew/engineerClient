@@ -1,63 +1,45 @@
 package com.engineerclient.debug
 
 import com.engineerclient.EngineerClient
-import org.lwjgl.system.Configuration
-import org.lwjgl.system.MemoryUtil
-import java.nio.file.Files
+import org.lwjgl.system.*
+import java.nio.file.*
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-// /adm memreport: live LWJGL MemoryUtil (jemalloc) allocs by call site -> logs/engineerclient/memreport-*.txt. Needs
-// -Dorg.lwjgl.util.DebugAllocator=true (+ .internal=true for LWJGL's C libs); stack per alloc, costs frame time: diagnostics only
 object MemReport {
-
-    private const val FRAMES = 14
-
     fun write(say: (String) -> Unit) {
         if (!Configuration.DEBUG_MEMORY_ALLOCATOR.get(false)) {
-            say("§cnot tracking native memory: start the game with §f-Dorg.lwjgl.util.DebugAllocator=true§c (and §f-Dorg.lwjgl.util.DebugAllocator.internal=true§c)")
-            return
+            say("§cnot tracking native memory: start the game with §f-Dorg.lwjgl.util.DebugAllocator=true§c (and §f-Dorg.lwjgl.util.DebugAllocator.internal=true§c)"); return
         }
         say("§7collecting LWJGL's live allocations...")
         Thread({
             EngineerClient.safely("memreport") {
-                val sites = HashMap<String, LongArray>()     // call site -> [bytes, count]
-                val threads = HashMap<String, Long>()
-                var total = 0L
-                var count = 0L
-                MemoryUtil.memReport { _, memory, _, threadName, stacktrace ->
-                    total += memory; count++
-                    threads.merge(threadName ?: "?", memory, Long::plus)
-                    val frames = stacktrace.orEmpty().dropWhile { it.className.startsWith("org.lwjgl.") }.take(FRAMES)
+                val sites = HashMap<String, LongArray>(); val threads = HashMap<String, Long>()
+                var total = 0L; var count = 0L
+                MemoryUtil.memReport { _, mem, _, tn, st ->
+                    total += mem; count++; threads.merge(tn ?: "?", mem, Long::plus)
+                    val frames = st.orEmpty().dropWhile { it.className.startsWith("org.lwjgl.") }.take(14)
                     val key = if (frames.isEmpty()) "(no stack trace)" else frames.joinToString("\n") { "    at $it" }
-                    val a = sites.getOrPut(key) { LongArray(2) }
-                    a[0] += memory; a[1]++
+                    sites.getOrPut(key) { LongArray(2) }.let { it[0] += mem; it[1]++ }
                 }
                 val ranked = sites.entries.sortedByDescending { it.value[0] }
-                val anon = runCatching {
-                    Files.readAllLines(java.nio.file.Path.of("/proc/self/status")).firstOrNull { it.startsWith("RssAnon") }?.trim()
-                }.getOrNull()
+                val anon = runCatching { Files.readAllLines(Path.of("/proc/self/status")).firstOrNull { it.startsWith("RssAnon") }?.trim() }.getOrNull()
                 val rt = Runtime.getRuntime()
-                val out = StringBuilder()
-                out.append("LWJGL native memory still allocated: ${mb(total)} in $count allocations, ${sites.size} call sites\n")
-                out.append("process ${anon ?: "RssAnon ?"}; Java heap used ${mb(rt.totalMemory() - rt.freeMemory())} of ${mb(rt.maxMemory())}\n")
-                out.append("by thread: " + threads.entries.sortedByDescending { it.value }.take(8).joinToString { "${it.key} ${mb(it.value)}" } + "\n\n")
-                for ((stack, a) in ranked) {
-                    out.append("${mb(a[0])} in ${a[1]} allocations\n").append(stack).append("\n\n")
+                val out = buildString {
+                    append("LWJGL native memory still allocated: ${mb(total)} in $count allocations, ${sites.size} call sites\n")
+                    append("process ${anon ?: "RssAnon ?"}; Java heap used ${mb(rt.totalMemory() - rt.freeMemory())} of ${mb(rt.maxMemory())}\n")
+                    append("by thread: ${threads.entries.sortedByDescending { it.value }.take(8).joinToString { "${it.key} ${mb(it.value)}" }}\n\n")
+                    ranked.forEach { (stack, a) -> append("${mb(a[0])} in ${a[1]} allocations\n$stack\n\n") }
                 }
-                val dir = EngineerClient.mc.gameDirectory.toPath().resolve("logs").resolve("engineerclient")
-                Files.createDirectories(dir)
-                val file = dir.resolve("memreport-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt")
+                val dir = EngineerClient.mc.gameDirectory.toPath().resolve("logs/engineerclient").also { Files.createDirectories(it) }
+                val file = dir.resolve("memreport-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.txt")
                 Files.writeString(file, out)
                 say("§7LWJGL native memory: §f${mb(total)}§7 in $count allocations. Top call sites:")
-                for ((stack, a) in ranked.take(3)) {
-                    val top = stack.lineSequence().firstOrNull()?.trim()?.removePrefix("at ") ?: "?"
-                    say("§f ${mb(a[0])} §7(${a[1]}) §8$top")
-                }
+                ranked.take(3).forEach { (stack, a) -> say("§f ${mb(a[0])} §7(${a[1]}) §8${stack.lineSequence().firstOrNull()?.trim()?.removePrefix("at ") ?: "?"}") }
                 say("§7full report: §f$file")
             }
         }, "engineerclient-memreport").apply { isDaemon = true }.start()
     }
-
-    private fun mb(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+    private fun mb(bytes: Long) = String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
 }

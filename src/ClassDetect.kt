@@ -10,11 +10,8 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.world.item.ItemStack
 
-// Own class: tab in dungeons, else Mort's "Dungeon Classes" item lore (also after a swap outside a run); stashed in EcConfig.
 object ClassDetect {
-
-    var detected: DungeonClass? = null
-        private set
+    var detected: DungeonClass? = null; private set
 
     fun register() {
         onReceive<ClientboundContainerSetContentPacket> {
@@ -40,9 +37,7 @@ object ClassDetect {
         return null
     }
 
-    fun reset() {
-        detected = null
-    }
+    fun reset() { detected = null }
 
     fun poll() {
         if (!DungeonUtils.inDungeons) return
@@ -54,18 +49,11 @@ object ClassDetect {
         if (clazz == detected) return
         detected = clazz
         EngineerClient.logger.info("[ec] own class from $from: ${clazz.name}")
-        if (EcConfig.data.lastKnownClass != clazz.name) {
-            EcConfig.data.lastKnownClass = clazz.name
-            EcConfig.save()
-        }
+        if (EcConfig.data.lastKnownClass != clazz.name) { EcConfig.data.lastKnownClass = clazz.name; EcConfig.save() }
     }
 
-    fun myClass(): DungeonClass? =
-        detected ?: EcConfig.data.lastKnownClass?.let { stash ->
-            DungeonClass.entries.firstOrNull { it != DungeonClass.EMPTY && (it.name == stash || stashName(it) == stash) }
-        }
-
-    // Old configs stored title-case ("Berserker").
-    private fun stashName(clazz: DungeonClass): String =
-        if (clazz == DungeonClass.BERSERK) "Berserker" else clazz.name.lowercase().replaceFirstChar(Char::titlecase)
+    fun myClass(): DungeonClass? = detected ?: EcConfig.data.lastKnownClass?.let { stash ->
+        DungeonClass.entries.firstOrNull { it != DungeonClass.EMPTY && (it.name == stash || stashName(it) == stash) }
+    }
+    private fun stashName(c: DungeonClass) = if (c == DungeonClass.BERSERK) "Berserker" else c.name.lowercase().replaceFirstChar(Char::titlecase)
 }

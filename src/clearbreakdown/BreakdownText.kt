@@ -2,13 +2,11 @@ package com.engineerclient.clearbreakdown
 
 data class LineParts(val name: String, val rooms: String, val roomsHover: String, val secrets: String, val secretsHover: String)
 
-// Line "Player: 3-5 12 secrets" = solo clears-all clears, API secrets ("?" no answer). Hovers: rooms in clear order; secrets per room ("~" estimate) + unknown. Legacy § colours.
 object BreakdownText {
     fun line(name: String, colour: String, clears: List<Clear>, secrets: PlayerSecrets?): LineParts {
         val rooms = "§f${clears.count { it.solo }}§7-§f${clears.size}"
         val roomsHover = if (clears.isEmpty()) "§7No rooms cleared"
         else clears.withIndex().joinToString("\n") { (i, c) -> "§7${i + 1}. §f${c.room}${if (c.solo) " §a(solo)" else ""}" }
-
         val total = secrets?.total
         val seen = secrets?.rooms.orEmpty().map { "§f${if (it.estimate) "~" else ""}${it.count} §7${it.room}" }
         val secretsHover = when {
@@ -19,8 +17,6 @@ object BreakdownText {
         return LineParts("$colour$name§7: ", rooms, roomsHover, "§f${total ?: "?"} §7secrets", secretsHover)
     }
 
-    fun deaths(causes: List<String>): Pair<String, String>? {
-        if (causes.isEmpty()) return null
-        return "§c${causes.size} §7death${if (causes.size == 1) "" else "s"}" to causes.withIndex().joinToString("\n") { (i, c) -> "§7${i + 1}. §f$c" }
-    }
+    fun deaths(causes: List<String>): Pair<String, String>? = if (causes.isEmpty()) null else
+        "§c${causes.size} §7death${if (causes.size == 1) "" else "s"}" to causes.withIndex().joinToString("\n") { (i, c) -> "§7${i + 1}. §f$c" }
 }

@@ -1,205 +1,116 @@
 package io.github.aeterna;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.TreeMap;
+import java.util.*;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.Font.GlyphVisitor;
-import net.minecraft.client.gui.Font.PreparedText;
-import net.minecraft.client.gui.font.EmptyArea;
-import net.minecraft.client.gui.font.TextRenderable;
+import net.minecraft.client.gui.Font.*;
+import net.minecraft.client.gui.font.*;
 import net.minecraft.client.gui.font.TextRenderable.Styled;
 import net.minecraft.client.renderer.feature.TextFeatureRenderer.Content.Text;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.FormattedCharSink;
+import net.minecraft.network.chat.*;
+import net.minecraft.util.*;
 import org.jspecify.annotations.Nullable;
 
 public final class TextLayoutCache {
-   private static int generation;
-   private static final IdentityHashMap<Component, TextLayoutCache.Slot> widthSlots = new IdentityHashMap<>(2048);
-   private static final IdentityHashMap<FormattedCharSequence, TextLayoutCache.Slot> textSlots = new IdentityHashMap<>(2048);
-   private static final TextLayoutCache.ScrambleCheck SCRAMBLE_CHECK = new TextLayoutCache.ScrambleCheck();
    static final long SLOT_IDLE_TTL_NS = 5_000_000_000L;
    private static final long PRESSURE_IDLE_TTL_NS = 500_000_000L;
    private static final int MAX_SLOT_COUNT = 8192;
-   private static int frame;
+   private static int generation, frame;
    private static long frameNowNs = System.nanoTime();
-   public static long hits;
-   public static long misses;
+   private static final IdentityHashMap<Component, Slot> widthSlots = new IdentityHashMap<>(2048);
+   private static final IdentityHashMap<FormattedCharSequence, Slot> textSlots = new IdentityHashMap<>(2048);
+   private static final ScrambleCheck SCRAMBLE_CHECK = new ScrambleCheck();
+   public static long hits, misses;
    private static final boolean DEBUG = Boolean.getBoolean("aeterna.debugText");
    private static final Map<String, Integer> reasons = new TreeMap<>();
-   private static final Map<String, Integer> samples = new TreeMap<>();
 
-   private TextLayoutCache() {
-   }
+   private TextLayoutCache() {}
 
    public static void newFrame() {
       frame++;
       frameNowNs = System.nanoTime();
-      if (DEBUG && frame % 600 == 0 && !reasons.isEmpty()) {
-         Aeterna.LOG.info("Text layouts: {} hits, {} misses; why: {}; new names: {}", hits, misses, reasons, samples);
-         reasons.clear();
-         samples.clear();
-      }
-
-      if ((frame & 31) == 0) {
-         sweepMap(widthSlots, frameNowNs);
-         sweepMap(textSlots, frameNowNs);
-      }
+      if (DEBUG && frame % 600 == 0 && !reasons.isEmpty()) { Aeterna.LOG.info("Text layouts: {} hits, {} misses; why: {}", hits, misses, reasons); reasons.clear(); }
+      if ((frame & 31) == 0) { sweepMap(widthSlots, frameNowNs); sweepMap(textSlots, frameNowNs); }
    }
 
-   public static long frameNowNs() {
-      return frameNowNs;
-   }
+   public static long frameNowNs() { return frameNowNs; }
+   static boolean isSlotExpired(int slotGen, int currentGen, long lastSeenNs, long nowNs, long ttlNs) { return slotGen != currentGen || nowNs - lastSeenNs >= ttlNs; }
 
-   static boolean isSlotExpired(int slotGen, int currentGen, long lastSeenNs, long nowNs, long ttlNs) {
-      return slotGen != currentGen || nowNs - lastSeenNs >= ttlNs;
-   }
-
-   private static void sweepMap(IdentityHashMap<?, TextLayoutCache.Slot> map, long nowNs) {
-      if (map.isEmpty()) {
-         return;
-      }
+   private static void sweepMap(IdentityHashMap<?, Slot> map, long nowNs) {
+      if (map.isEmpty()) return;
       long ttl = map.size() > MAX_SLOT_COUNT ? PRESSURE_IDLE_TTL_NS : SLOT_IDLE_TTL_NS;
-      map.values().removeIf(slot -> {
-         if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, nowNs, ttl)) {
-            slot.retireGpu();
-            return true;
-         }
-         return false;
-      });
+      map.values().removeIf(s -> { if (isSlotExpired(s.generation, generation, s.lastSeenNs, nowNs, ttl)) { s.retireGpu(); return true; } return false; });
    }
 
    public static void clear() {
-      for (TextLayoutCache.Slot slot : widthSlots.values()) {
-         slot.retireGpu();
-      }
-      for (TextLayoutCache.Slot slot : textSlots.values()) {
-         slot.retireGpu();
-      }
-      widthSlots.clear();
-      textSlots.clear();
-      generation++;
+      for (Slot s : widthSlots.values()) s.retireGpu();
+      for (Slot s : textSlots.values()) s.retireGpu();
+      widthSlots.clear(); textSlots.clear(); generation++;
    }
 
    public static int cachedWidth(Component text) {
-      if (!Aeterna.enabled || !Aeterna.nameTagLayouts) {
-         return -1;
-      }
-
-      TextLayoutCache.Slot slot = widthSlot(text, false);
-      if (slot == null || slot.scrambled) {
-         return -1;
-      }
-
-      return slot.width;
+      if (!Aeterna.enabled || !Aeterna.nameTagLayouts) return -1;
+      Slot slot = widthSlot(text, false);
+      return slot == null || slot.scrambled ? -1 : slot.width;
    }
 
    public static void storeWidth(Component text, int width) {
-      if (Aeterna.enabled && Aeterna.nameTagLayouts) {
-         TextLayoutCache.Slot slot = widthSlot(text, true);
-         if (slot != null && !slot.scrambled) {
-            slot.width = width;
-         }
-      }
+      if (!Aeterna.enabled || !Aeterna.nameTagLayouts) return;
+      Slot slot = widthSlot(text, true);
+      if (slot != null && !slot.scrambled) slot.width = width;
    }
 
-   private static TextLayoutCache.@Nullable Slot widthSlot(Component text, boolean create) {
+   private static @Nullable Slot widthSlot(Component text, boolean create) {
       LayoutHolder holder = text instanceof LayoutHolder h ? h : null;
-      TextLayoutCache.Slot slot = holder != null ? (TextLayoutCache.Slot)holder.aeterna$layoutSlot() : widthSlots.get(text);
+      Slot slot = holder != null ? (Slot)holder.aeterna$layoutSlot() : widthSlots.get(text);
       if (slot == null) {
-         if (!create) {
-            return null;
-         }
-
-         slot = new TextLayoutCache.Slot(isScrambledComponent(text));
-         if (holder != null) {
-            holder.aeterna$setLayoutSlot(slot);
-         } else {
-            widthSlots.put(text, slot);
-         }
+         if (!create) return null;
+         slot = new Slot(isScrambledComponent(text));
+         if (holder != null) holder.aeterna$setLayoutSlot(slot); else widthSlots.put(text, slot);
       } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
-         if (!create) {
-            return null;
-         }
-
+         if (!create) return null;
          slot.reset(isScrambledComponent(text));
       }
-
       slot.lastSeenNs = frameNowNs;
       return slot;
    }
 
-   static TextLayoutCache.@Nullable Layout layoutFor(Text text, Font font, boolean allowPrepare) {
-      TextLayoutCache.Slot slot = textSlot(text.string());
-      if (slot == null) {
-         return null;
-      }
+   static @Nullable Layout layoutFor(Text text, Font font, boolean allowPrepare) {
+      Slot slot = textSlot(text.string());
+      if (slot == null) return null;
+      float x = text.x(), y = text.y();
+      int color = text.color(), bg = text.backgroundColor(), outline = text.outlineColor();
+      boolean shadow = text.dropShadow(), canPrepare = allowPrepare && outline == 0;
 
-      float x = text.x();
-      float y = text.y();
-      int color = text.color();
-      int bg = text.backgroundColor();
-      boolean shadow = text.dropShadow();
-      int outline = text.outlineColor();
-
-      TextLayoutCache.Layout matched = slot.match(x, y, color, bg, shadow, outline);
+      Layout matched = slot.match(x, y, color, bg, shadow, outline);
       if (matched != null) {
-         if (allowPrepare && outline == 0) {
+         if (canPrepare) {
             if (matched.text != null) {
                hits++;
-               if (StateVerifier.active) {
-                  StateVerifier.checkText(matched.text, font.prepareText(text.string(), x, y, color, shadow, false, bg));
-               }
-            } else {
-               misses++;
-               matched.text = font.prepareText(text.string(), x, y, color, shadow, false, bg);
-            }
+               if (StateVerifier.active) StateVerifier.checkText(matched.text, font.prepareText(text.string(), x, y, color, shadow, false, bg));
+            } else { misses++; matched.text = font.prepareText(text.string(), x, y, color, shadow, false, bg); }
          }
-
          return matched;
       }
-
       PreparedText prepared = null;
-      if (allowPrepare && outline == 0) {
+      if (canPrepare) {
          misses++;
-         debug(slot.first == null ? "first layout" : "other position " + slot.count(), null);
+         if (DEBUG) reasons.merge(slot.first == null ? "first layout" : "other position " + slot.count(), 1, Integer::sum);
          prepared = font.prepareText(text.string(), x, y, color, shadow, false, bg);
       }
-
-      TextLayoutCache.Layout layout = new TextLayoutCache.Layout(x, y, color, bg, shadow, outline, prepared);
+      Layout layout = new Layout(x, y, color, bg, shadow, outline, prepared);
       slot.add(layout);
       return layout;
    }
 
-   private static TextLayoutCache.@Nullable Slot textSlot(FormattedCharSequence seq) {
-      TextLayoutCache.Slot slot = textSlots.get(seq);
-      if (slot == null) {
-         slot = new TextLayoutCache.Slot(SCRAMBLE_CHECK.check(seq));
-         textSlots.put(seq, slot);
-      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
-         if (DEBUG) {
-            debug("expired idle", null);
-         }
+   private static @Nullable Slot textSlot(FormattedCharSequence seq) {
+      Slot slot = textSlots.get(seq);
+      if (slot == null) { slot = new Slot(SCRAMBLE_CHECK.check(seq)); textSlots.put(seq, slot); }
+      else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
+         if (DEBUG) reasons.merge("expired idle", 1, Integer::sum);
          slot.reset(SCRAMBLE_CHECK.check(seq));
       }
-
       slot.lastSeenNs = frameNowNs;
       return slot.scrambled ? null : slot;
-   }
-
-   private static void debug(String reason, @Nullable Component text) {
-      if (DEBUG) {
-         reasons.merge(reason, 1, Integer::sum);
-         if (text != null && samples.size() < 40) {
-            samples.merge(text.getString(), 1, Integer::sum);
-         }
-      }
    }
 
    private static boolean isScrambledComponent(Component text) {
@@ -207,144 +118,44 @@ public final class TextLayoutCache {
    }
 
    static List<Object> contents(PreparedText text) {
-      final List<Object> out = new ArrayList<>();
+      List<Object> out = new ArrayList<>();
       text.visit(new GlyphVisitor() {
-         @Override
-         public void acceptGlyph(Styled glyph) {
-            out.add(glyph);
-         }
-
-         @Override
-         public void acceptEffect(TextRenderable effect) {
-            out.add(effect);
-         }
-
-         @Override
-         public void acceptEmptyArea(EmptyArea area) {
-            out.add(area);
-         }
+         @Override public void acceptGlyph(Styled g) { out.add(g); }
+         @Override public void acceptEffect(TextRenderable e) { out.add(e); }
+         @Override public void acceptEmptyArea(EmptyArea a) { out.add(a); }
       });
       return out;
    }
 
    static final class Layout {
-      final float x;
-      final float y;
-      final int color;
-      final int backgroundColor;
-      final boolean dropShadow;
-      final int outlineColor;
-      @Nullable PreparedText text;
-      final NameTagReplay.Entry replay = new NameTagReplay.Entry();
-
-      Layout(float x, float y, int color, int backgroundColor, boolean dropShadow, int outlineColor, @Nullable PreparedText text) {
-         this.x = x;
-         this.y = y;
-         this.color = color;
-         this.backgroundColor = backgroundColor;
-         this.dropShadow = dropShadow;
-         this.outlineColor = outlineColor;
-         this.text = text;
+      final float x, y; final int color, backgroundColor, outlineColor; final boolean dropShadow;
+      @Nullable PreparedText text; final NameTagReplay.Entry replay = new NameTagReplay.Entry();
+      Layout(float x, float y, int color, int bg, boolean shadow, int outline, @Nullable PreparedText text) {
+         this.x = x; this.y = y; this.color = color; this.backgroundColor = bg; this.dropShadow = shadow; this.outlineColor = outline; this.text = text;
       }
-
-      boolean matches(float x, float y, int color, int backgroundColor, boolean dropShadow, int outlineColor) {
-         return this.x == x
-            && this.y == y
-            && this.color == color
-            && this.backgroundColor == backgroundColor
-            && this.dropShadow == dropShadow
-            && this.outlineColor == outlineColor;
+      boolean matches(float x, float y, int color, int bg, boolean shadow, int outline) {
+         return this.x == x && this.y == y && this.color == color && this.backgroundColor == bg && this.dropShadow == shadow && this.outlineColor == outline;
       }
    }
 
    private static final class ScrambleCheck implements FormattedCharSink {
       private boolean scrambled;
-
-      boolean check(FormattedCharSequence seq) {
-         this.scrambled = false;
-         seq.accept(this);
-         return this.scrambled;
-      }
-
-      @Override
-      public boolean accept(int position, Style style, int codepoint) {
-         if (style.isObfuscated()) {
-            this.scrambled = true;
-            return false;
-         }
-
-         return true;
-      }
+      boolean check(FormattedCharSequence seq) { scrambled = false; seq.accept(this); return scrambled; }
+      @Override public boolean accept(int pos, Style style, int cp) { if (style.isObfuscated()) { scrambled = true; return false; } return true; }
    }
 
    private static final class Slot {
-      int generation;
-      long lastSeenNs;
-      int width;
-      TextLayoutCache.@Nullable Layout first;
-      @Nullable List<TextLayoutCache.Layout> extra;
-      boolean scrambled;
-
-      Slot(boolean scrambled) {
-         this.generation = TextLayoutCache.generation;
-         this.lastSeenNs = TextLayoutCache.frameNowNs;
-         this.width = -1;
-         this.scrambled = scrambled;
-      }
-
-      TextLayoutCache.@Nullable Layout match(float x, float y, int color, int backgroundColor, boolean dropShadow, int outlineColor) {
-         TextLayoutCache.Layout f = this.first;
-         if (f != null && f.matches(x, y, color, backgroundColor, dropShadow, outlineColor)) {
-            return f;
-         }
-         List<TextLayoutCache.Layout> list = this.extra;
-         if (list != null) {
-            for (int i = 0, n = list.size(); i < n; i++) {
-               TextLayoutCache.Layout l = list.get(i);
-               if (l.matches(x, y, color, backgroundColor, dropShadow, outlineColor)) {
-                  return l;
-               }
-            }
-         }
+      int generation = TextLayoutCache.generation, width = -1; long lastSeenNs = TextLayoutCache.frameNowNs;
+      @Nullable Layout first; @Nullable List<Layout> extra; boolean scrambled;
+      Slot(boolean scrambled) { this.scrambled = scrambled; }
+      @Nullable Layout match(float x, float y, int color, int bg, boolean shadow, int outline) {
+         if (first != null && first.matches(x, y, color, bg, shadow, outline)) return first;
+         if (extra != null) for (int i = 0, n = extra.size(); i < n; i++) if (extra.get(i).matches(x, y, color, bg, shadow, outline)) return extra.get(i);
          return null;
       }
-
-      void add(TextLayoutCache.Layout layout) {
-         if (this.first == null) {
-            this.first = layout;
-         } else {
-            if (this.extra == null) {
-               this.extra = new ArrayList<>(2);
-            }
-            this.extra.add(layout);
-         }
-      }
-
-      int count() {
-         return (this.first == null ? 0 : 1) + (this.extra == null ? 0 : this.extra.size());
-      }
-
-      void retireGpu() {
-         if (this.first != null) {
-            this.first.replay.retireGpu();
-         }
-         if (this.extra != null) {
-            for (int i = 0, n = this.extra.size(); i < n; i++) {
-               this.extra.get(i).replay.retireGpu();
-            }
-         }
-      }
-
-      void reset(boolean scrambled) {
-         this.retireGpu();
-         this.generation = TextLayoutCache.generation;
-         this.lastSeenNs = TextLayoutCache.frameNowNs;
-         this.width = -1;
-         this.first = null;
-         if (this.extra != null) {
-            this.extra.clear();
-         }
-         this.scrambled = scrambled;
-      }
+      void add(Layout l) { if (first == null) first = l; else { if (extra == null) extra = new ArrayList<>(2); extra.add(l); } }
+      int count() { return (first == null ? 0 : 1) + (extra == null ? 0 : extra.size()); }
+      void retireGpu() { if (first != null) first.replay.retireGpu(); if (extra != null) for (int i = 0, n = extra.size(); i < n; i++) extra.get(i).replay.retireGpu(); }
+      void reset(boolean scrambled) { retireGpu(); generation = TextLayoutCache.generation; lastSeenNs = TextLayoutCache.frameNowNs; width = -1; first = null; if (extra != null) extra.clear(); this.scrambled = scrambled; }
    }
 }

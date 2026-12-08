@@ -1,29 +1,19 @@
 package io.github.aeterna.mixin;
-
 import io.github.aeterna.gui.RetainedHudCache;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.MappableRingBuffer;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.Constant;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.*;
+import org.spongepowered.asm.mixin.injection.*;
 
-// retainedHud: expand only GUI ring buffers (3 -> 12 slots for 5 layers + main x 2 in-flight) instead of all world/staging rings
 @Mixin(MappableRingBuffer.class)
 abstract class MappableRingBufferHudMixin {
-   @Unique
-   private boolean aeterna$isGuiRing;
+   @Unique private boolean aeterna$isGuiRing;
 
    @Unique
    private static boolean aeterna$checkGuiRing(Supplier<String> nameSupplier) {
-      if (nameSupplier == null) {
-         return false;
-      }
+      if (nameSupplier == null) return false;
       String name = nameSupplier.get();
-      if (name == null) {
-         return false;
-      }
-      return name.contains("GUI") || name.contains("Gui") || name.contains("DynamicTransforms") || name.contains("Projection");
+      return name != null && (name.contains("GUI") || name.contains("Gui") || name.contains("DynamicTransforms") || name.contains("Projection"));
    }
 
    @ModifyConstant(method = "<init>", constant = @Constant(intValue = 3))

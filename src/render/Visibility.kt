@@ -1,249 +1,90 @@
 package com.engineerclient.render
 
-import net.minecraft.util.ARGB
-import net.minecraft.core.component.DataComponents
-import com.engineerclient.mixin.HudItemNameAccessor
-import com.engineerclient.EngineerClient
-import com.engineerclient.chat.ChatHider
-import com.engineerclient.misc.ScoreboardLines
-import com.engineerclient.mixin.ChatCopyAccessor
-import com.engineerclient.terminals.TerminalUtils
-import com.engineerclient.terminals.sim.TermSimGUI
-import com.mojang.blaze3d.platform.InputConstants
-import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.adm.clickgui.settings.impl.ActionSetting
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.clickgui.settings.impl.ColorSetting
-import com.adm.clickgui.settings.impl.DropdownSetting
-import com.adm.clickgui.settings.impl.NumberSetting
-import com.adm.clickgui.settings.impl.SelectorSetting
-import com.adm.clickgui.settings.impl.StringSetting
-import com.adm.events.EntityEvent
-import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
-import com.adm.events.ParticleEvent
-import com.adm.events.TickEvent
-import com.adm.events.core.SubscribeWhile
-import com.adm.events.core.on
-import com.adm.features.Category
-import com.adm.features.Module
-import com.adm.utils.Color
-import com.adm.utils.skyblock.dungeon.DungeonUtils
-import com.adm.utils.noControlCodes
-import com.adm.utils.texture
-import com.adm.utils.itemId
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
-import net.fabricmc.fabric.api.client.screen.v1.Screens
-import net.minecraft.ChatFormatting
-import net.minecraft.sounds.SoundSource
-import net.minecraft.sounds.SoundEvents
-import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.Button
-import net.minecraft.client.gui.components.FriendsButton
-import net.minecraft.client.gui.components.PlainTextButton
-import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.gui.screens.TitleScreen
-import net.minecraft.client.input.MouseButtonEvent
-import net.minecraft.client.particle.Particle
-import net.minecraft.client.particle.SmokeParticle
-import net.minecraft.client.particle.TerrainParticle
-import net.minecraft.core.particles.ParticleTypes
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.client.multiplayer.chat.GuiMessage
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.Style
-import net.minecraft.client.gui.font.glyphs.BakedGlyph
-import com.mojang.blaze3d.font.GlyphInfo
-import net.minecraft.network.chat.contents.TranslatableContents
-import net.minecraft.resources.Identifier
-import net.minecraft.util.FormattedCharSequence
-import net.minecraft.util.Mth
-import net.minecraft.world.effect.MobEffects
-import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.EntityTypes
-import net.minecraft.world.entity.EquipmentSlot
-import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.entity.item.ItemEntity
-import net.minecraft.world.entity.player.Player
-import net.minecraft.world.inventory.InventoryMenu
-import net.minecraft.world.inventory.Slot
-import net.minecraft.world.item.ItemDisplayContext
-import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.ItemLore
-import net.minecraft.world.level.material.FogType
-import java.time.LocalTime
+import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency; import com.adm.clickgui.settings.impl.*
+import com.adm.events.*; import com.adm.events.core.*; import com.adm.features.*; import com.adm.utils.*
+import com.adm.utils.skyblock.dungeon.DungeonUtils; import com.engineerclient.EngineerClient; import com.engineerclient.chat.ChatHider
+import com.engineerclient.hud.EngineerHudCache; import com.engineerclient.misc.ScoreboardLines; import com.engineerclient.mixin.*; import com.engineerclient.terminals.TerminalUtils
+import com.engineerclient.terminals.sim.TermSimGUI; import com.mojang.blaze3d.font.GlyphInfo; import com.mojang.blaze3d.platform.InputConstants
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet; import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement as FabricHudElement; import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry; import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements; import net.fabricmc.fabric.api.client.screen.v1.*
+import net.minecraft.ChatFormatting; import net.minecraft.client.gui.GuiGraphicsExtractor; import net.minecraft.client.gui.components.*
+import net.minecraft.client.gui.font.glyphs.BakedGlyph; import net.minecraft.client.gui.screens.*; import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.multiplayer.chat.GuiMessage; import net.minecraft.client.particle.*; import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.core.component.DataComponents; import net.minecraft.core.particles.*; import net.minecraft.network.chat.*
+import net.minecraft.network.chat.contents.TranslatableContents; import net.minecraft.resources.Identifier; import net.minecraft.sounds.*
+import net.minecraft.util.*; import net.minecraft.world.effect.MobEffects; import net.minecraft.world.entity.*
+import net.minecraft.world.entity.decoration.ArmorStand; import net.minecraft.world.entity.item.ItemEntity; import net.minecraft.world.entity.player.*
+import net.minecraft.world.inventory.*; import net.minecraft.world.item.*; import net.minecraft.world.item.component.*
+import net.minecraft.world.level.block.*; import net.minecraft.world.level.material.FogType
+import java.time.LocalTime; import java.util.*; import java.util.concurrent.ConcurrentHashMap; import java.util.function.BooleanSupplier
 
-object Visibility : Module(
-    name = "Visibility",
-    category = Category.RENDER,
-    description = "Screen effects, clutter, menus, sidebar, chat and tab list tweaks.",
-    key = null,
-) {
+object Visibility : Module(name = "Visibility", category = Category.RENDER, description = "Screen effects, clutter, menus, sidebar, chat and tab list tweaks.", key = null) {
     private val screenDropdown by DropdownSetting("Screen", desc = "Overlays, fog, light, dark mode, sky and items.")
-    private val noVignette by BooleanSetting("No Vignette", false, desc = "No dark screen edges.").withDependency { screenDropdown }
-    private val noWaterOverlay by BooleanSetting("No Water Overlay", false, desc = "No underwater screen texture.").withDependency { screenDropdown }
-    private val noSuffocationOverlay by BooleanSetting("No Suffocation Overlay", false, desc = "No block texture when your head is inside a block.").withDependency { screenDropdown }
-    private val hidePotionHud by BooleanSetting("Hide Potion Effect HUD", true, desc = "Hides the effect icons at the top right and effect swirl particles.").withDependency { screenDropdown }
-    private val hideInventoryEffects by BooleanSetting("Hide Inventory Effects", false, desc = "Hides the potion effects in your inventory screen.").withDependency { screenDropdown }
-    private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; lava, water, blindness and darkness fog stay.").withDependency { screenDropdown }
-    private val fullbright by BooleanSetting("Fullbright", false, desc = "Everything fully lit.").withDependency { screenDropdown }
-    private val noTextShadow by BooleanSetting("No Text Shadow", false, desc = "Text is drawn without its shadow.").withDependency { screenDropdown }
-    private val fixObfuscated by BooleanSetting("Fix Obfuscated Text", false, desc = "Scrambled text keeps its width instead of jittering.").withDependency { screenDropdown }
-    private val noPaneHighlight by BooleanSetting("No Glass Pane Highlight", false, desc = "No hover highlight on unnamed glass panes in menus.").withDependency { screenDropdown }
-    private val hideOffhandBackground by BooleanSetting("Hide Offhand Slot Background", false, desc = "No shield outline in the empty offhand slot.").withDependency { screenDropdown }
-    private val darkMode by BooleanSetting("Dark Mode", false, desc = "Darkens the screen.").withDependency { screenDropdown }
-    private val darkOpacity by NumberSetting("Dark Mode Opacity", 25, 1..80, 1, desc = "Strength of the dark tint.", unit = "%").withDependency { screenDropdown && darkMode }
-    private val darkTintHud by BooleanSetting("Dark Mode Tint HUD", false, desc = "The tint covers the HUD too.").withDependency { screenDropdown && darkMode }
-
+    private val noVignette by BooleanSetting("No Vignette", false, desc = "No dark screen edges.").withDependency { screenDropdown }; private val noWaterOverlay by BooleanSetting("No Water Overlay", false, desc = "No underwater screen texture.").withDependency { screenDropdown }; private val noSuffocationOverlay by BooleanSetting("No Suffocation Overlay", false, desc = "No block texture when your head is inside a block.").withDependency { screenDropdown }
+    private val hidePotionHud by BooleanSetting("Hide Potion Effect HUD", true, desc = "Hides the effect icons at the top right and effect swirl particles.").withDependency { screenDropdown }; private val hideInventoryEffects by BooleanSetting("Hide Inventory Effects", false, desc = "Hides the potion effects in your inventory screen.").withDependency { screenDropdown }; private val noFog by BooleanSetting("No Fog", false, desc = "No world fog; lava, water, blindness and darkness fog stay.").withDependency { screenDropdown }
+    private val fullbright by BooleanSetting("Fullbright", false, desc = "Everything fully lit.").withDependency { screenDropdown }; private val noTextShadow by BooleanSetting("No Text Shadow", false, desc = "Text is drawn without its shadow.").withDependency { screenDropdown }; private val fixObfuscated by BooleanSetting("Fix Obfuscated Text", false, desc = "Scrambled text keeps its width instead of jittering.").withDependency { screenDropdown }
+    private val noPaneHighlight by BooleanSetting("No Glass Pane Highlight", false, desc = "No hover highlight on unnamed glass panes in menus.").withDependency { screenDropdown }; private val hideOffhandBackground by BooleanSetting("Hide Offhand Slot Background", false, desc = "No shield outline in the empty offhand slot.").withDependency { screenDropdown }; private val darkMode by BooleanSetting("Dark Mode", false, desc = "Darkens the screen.").withDependency { screenDropdown }
+    private val darkOpacity by NumberSetting("Dark Mode Opacity", 25, 1..80, 1, desc = "Strength of the dark tint.", unit = "%").withDependency { screenDropdown && darkMode }; private val darkTintHud by BooleanSetting("Dark Mode Tint HUD", false, desc = "The tint covers the HUD too.").withDependency { screenDropdown && darkMode }
     private enum class Time(val ticks: Long) { DAY(1000), NOON(6000), SUNSET(12000), NIGHT(13000), MIDNIGHT(18000), SUNRISE(23000), REAL_TIME(-1), CUSTOM(-1) }
-
-    private val timeChanger by BooleanSetting("Time Changer", false, desc = "Changes the time of day the sky shows.").withDependency { screenDropdown }
-    private val timeMode by SelectorSetting("Time", Time.NOON, desc = "Time of day to show.").withDependency { screenDropdown && timeChanger }
-    private val customTime by NumberSetting("Custom Time", 6000, 0..23999, 100, desc = "World time in ticks.").withDependency { screenDropdown && timeChanger && timeMode == Time.CUSTOM }
-    private val blackSky by BooleanSetting("Black Sky", true, desc = "Black sky and distant fog instead of blue.").withDependency { screenDropdown }
-    private val noGlint by BooleanSetting("No Enchant Glint", true, desc = "No enchantment glint on items, except in terminals.").withDependency { screenDropdown }
+    private val timeChanger by BooleanSetting("Time Changer", false, desc = "Changes the time of day the sky shows.").withDependency { screenDropdown }; private val timeMode by SelectorSetting("Time", Time.NOON, desc = "Time of day to show.").withDependency { screenDropdown && timeChanger }; private val customTime by NumberSetting("Custom Time", 6000, 0..23999, 100, desc = "World time in ticks.").withDependency { screenDropdown && timeChanger && timeMode == Time.CUSTOM }
+    private val blackSky by BooleanSetting("Black Sky", true, desc = "Black sky and distant fog instead of blue.").withDependency { screenDropdown }; private val noGlint by BooleanSetting("No Enchant Glint", true, desc = "No enchantment glint on items, except in terminals.").withDependency { screenDropdown }
     private enum class RarityShape { SQUARE, CIRCLE }
-    private val rarityBackground by BooleanSetting("Rarity Background", false, desc = "Colors the slot behind SkyBlock items by their rarity.").withDependency { screenDropdown }
-    private val rarityShape by SelectorSetting("Rarity Shape", RarityShape.SQUARE, desc = "A full square or a circle behind the item.").withDependency { screenDropdown && rarityBackground }
-    private val rarityOpacity by NumberSetting("Rarity Opacity", 50, 10..100, 5, desc = "Opacity of the rarity background.", unit = "%").withDependency { screenDropdown && rarityBackground }
-    private val rarityHotbar by BooleanSetting("Rarity In Hotbar", true, desc = "Also draws it behind hotbar items.").withDependency { screenDropdown && rarityBackground }
-    private val highlightJunk by BooleanSetting("Highlight Junk", false, desc = "Colors the slot behind cheap items in your inventory, stash and storage.").withDependency { screenDropdown }
-    private val junkBelow by NumberSetting("Junk Below", 100, 1..10000, 10, desc = "Items worth less than this are junk.", unit = "k").withDependency { screenDropdown && highlightJunk }
-    private val junkColor by ColorSetting("Junk Color", Color(255, 40, 40, 0.5f), true, desc = "The junk highlight color.").withDependency { screenDropdown && highlightJunk }
-    private val junkIgnore by StringSetting("Junk Ignore", JUNK_IGNORE, 256, desc = "Item ids never marked as junk, comma separated.", placeholder = "").withDependency { screenDropdown && highlightJunk }
-    private val bookPreview by BooleanSetting("Book Enchant Preview", false, desc = "Shows a book's enchant and level on its icon.").withDependency { screenDropdown }
-    private val hideItemNames by BooleanSetting("Hide Item Names", false, desc = "No item name above the hotbar when you switch items.").withDependency { screenDropdown }
-    private val itemNameHud by HUD("Item Name HUD", "Moves the name shown when you switch items. Off: it stays above the hotbar.", true, 380, 400, 1f) { example ->
-        drawItemName(this, example)
-    }.withStateHash {
-        if (hideItemNames) return@withStateHash 0L
-        val hudAcc = mc.gui.hud as io.github.aeterna.mixin.HudStateAccessor
-        val timer = hudAcc.`aeterna$toolHighlightTimer`()
-        if (timer <= 0) 0L else com.engineerclient.hud.EngineerHudCache.mix(timer.toLong(), System.identityHashCode(hudAcc.`aeterna$lastToolHighlight`()))
+    private val rarityBackground by BooleanSetting("Rarity Background", false, desc = "Colors the slot behind SkyBlock items by their rarity.").withDependency { screenDropdown }; private val rarityShape by SelectorSetting("Rarity Shape", RarityShape.SQUARE, desc = "A full square or a circle behind the item.").withDependency { screenDropdown && rarityBackground }; private val rarityOpacity by NumberSetting("Rarity Opacity", 50, 10..100, 5, desc = "Opacity of the rarity background.", unit = "%").withDependency { screenDropdown && rarityBackground }; private val rarityHotbar by BooleanSetting("Rarity In Hotbar", true, desc = "Also draws it behind hotbar items.").withDependency { screenDropdown && rarityBackground }
+    private val highlightJunk by BooleanSetting("Highlight Junk", false, desc = "Colors the slot behind cheap items in your inventory, stash and storage.").withDependency { screenDropdown }; private val junkBelow by NumberSetting("Junk Below", 100, 1..10000, 10, desc = "Items worth less than this are junk.", unit = "k").withDependency { screenDropdown && highlightJunk }; private val junkColor by ColorSetting("Junk Color", Color(255, 40, 40, 0.5f), true, desc = "The junk highlight color.").withDependency { screenDropdown && highlightJunk }; private val junkIgnore by StringSetting("Junk Ignore", JUNK_IGNORE, 256, desc = "Item ids never marked as junk, comma separated.", placeholder = "").withDependency { screenDropdown && highlightJunk }
+    private val bookPreview by BooleanSetting("Book Enchant Preview", false, desc = "Shows a book's enchant and level on its icon.").withDependency { screenDropdown }; private val hideItemNames by BooleanSetting("Hide Item Names", false, desc = "No item name above the hotbar when you switch items.").withDependency { screenDropdown }
+    private val itemNameHud by HUD("Item Name HUD", "Moves the name shown when you switch items. Off: it stays above the hotbar.", true, 380, 400, 1f) { example -> drawItemName(this, example) }.withStateHash {
+        if (hideItemNames) return@withStateHash 0L; val hudAcc = mc.gui.hud as io.github.aeterna.mixin.HudStateAccessor; val timer = hudAcc.`aeterna$toolHighlightTimer`()
+        if (timer <= 0) 0L else EngineerHudCache.mix(timer.toLong(), System.identityHashCode(hudAcc.`aeterna$lastToolHighlight`()))
     }.withDependency { screenDropdown && !hideItemNames }
-    private val hideActionBar by BooleanSetting("Hide Action Bar", false, desc = "Hides the whole action bar above the hotbar.").withDependency { screenDropdown }
-    private val noDropAnimation by BooleanSetting("No Drop Animation", false, desc = "In dungeons, a rejected drop leaves the held item raised.").withDependency { screenDropdown }
-    private val lavaAsWater by BooleanSetting("Lava As Water", false, desc = "Lava looks like water.").withDependency { screenDropdown }
-    private val hidePortalOverlay by BooleanSetting("Hide Portal Overlay", false, desc = "No purple overlay inside a nether portal.").withDependency { screenDropdown }
-    private val noBlindness by BooleanSetting("Disable Blindness", false, desc = "No blindness fog or blacked out sky.").withDependency { screenDropdown }
-    private val noNausea by BooleanSetting("Disable Nausea", false, desc = "No nausea screen warp or overlay.").withDependency { screenDropdown }
+    private val hideActionBar by BooleanSetting("Hide Action Bar", false, desc = "Hides the whole action bar above the hotbar.").withDependency { screenDropdown }; private val noDropAnimation by BooleanSetting("No Drop Animation", false, desc = "In dungeons, a rejected drop leaves the held item raised.").withDependency { screenDropdown }; private val lavaAsWater by BooleanSetting("Lava As Water", false, desc = "Lava looks like water.").withDependency { screenDropdown }
+    private val hidePortalOverlay by BooleanSetting("Hide Portal Overlay", false, desc = "No purple overlay inside a nether portal.").withDependency { screenDropdown }; private val noBlindness by BooleanSetting("Disable Blindness", false, desc = "No blindness fog or blacked out sky.").withDependency { screenDropdown }; private val noNausea by BooleanSetting("Disable Nausea", false, desc = "No nausea screen warp or overlay.").withDependency { screenDropdown }
 
     private val cleanupDropdown by DropdownSetting("Cleanup", desc = "Particles, entities and players that clutter the screen.")
-    private val hideAllParticles by BooleanSetting("Hide All Particles", false, desc = "No particles at all.").withDependency { cleanupDropdown }
-    private val hideBlockBreak by BooleanSetting("Hide Block Break Particles", true, desc = "No block crack and break particles.").withDependency { cleanupDropdown }
-    private val hideSmoke by BooleanSetting("Hide Smoke Particles", true, desc = "No smoke particles.").withDependency { cleanupDropdown }
-    private val disableExplosion by BooleanSetting("Hide Explosion Particles", true, desc = "No explosion particles.").withDependency { cleanupDropdown }
-    private val hypeOnly by BooleanSetting("Only Hyperion Explosions", false, desc = "Only Hyperion's Implosion is hidden.").withDependency { cleanupDropdown && disableExplosion }
-    private val hideEntityFire by BooleanSetting("Hide Entity Fire", true, desc = "No fire drawn on burning entities.").withDependency { cleanupDropdown }
-    private val hideHurt by BooleanSetting("Hide Hurt Flash", false, desc = "Mobs don't flash red when hit.").withDependency { cleanupDropdown }
-    private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }
-    private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
-    private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }
-    private val hideLightning by BooleanSetting("Hide Lightning", false, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }
-    private val hideExperienceOrbs by BooleanSetting("Hide Experience Orbs", true, desc = "No experience orbs.").withDependency { cleanupDropdown }
-    private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", true, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }
-    private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", true, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }
-    private val hideZeroHpTags by BooleanSetting("Hide 0 HP Name Tags", true, desc = "No name tags of mobs at 0 health.").withDependency { cleanupDropdown }
-    private val hideDeathAnimation by BooleanSetting("Hide Death Animation", true, desc = "Hides mobs that are dying.").withDependency { cleanupDropdown }
-    private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", true, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }
-    private val hideArcherBoneMeal by BooleanSetting("Hide Archer Passive", true, desc = "Hides the archer passive's floating bone meal.").withDependency { cleanupDropdown }
-    private val hideFairy by BooleanSetting("Hide Healer Fairy", true, desc = "Hides the healer fairy held by some mobs.").withDependency { cleanupDropdown }
-    private val hideWeaver by BooleanSetting("Hide Soul Weaver", true, desc = "Hides the soul weaver helmet worn by some mobs.").withDependency { cleanupDropdown }
-    private val hideTentacle by BooleanSetting("Hide Tentacle Head", true, desc = "Hides the tentacle head worn by some mobs.").withDependency { cleanupDropdown }
-    private val hideBoneShield by BooleanSetting("Hide Skeleton Helmet Bones", true, desc = "Hides the bones circling a Skeleton's Helmet wearer.").withDependency { cleanupDropdown }
-    private var hidePlayers by BooleanSetting("Hide Players", false, desc = "Hides players near you.").withDependency { cleanupDropdown }
-    private val playersOnlyInDungeons by BooleanSetting("Hide Players Only In Dungeons", false, desc = "Players are only hidden in dungeons.").withDependency { cleanupDropdown && hidePlayers }
-    private val hideAllPlayers by BooleanSetting("Hide All Players", false, desc = "Hides players at any distance.").withDependency { cleanupDropdown && hidePlayers }
-    private val playerDistance by NumberSetting("Hide Players Distance", 3f, 0..32, .5, "Players this close are hidden.", unit = " blocks").withDependency { cleanupDropdown && hidePlayers && !hideAllPlayers }
-    private val hideDamageNumbers by BooleanSetting("Hide Damage Numbers", false, desc = "Hides the damage numbers that pop out of mobs.").withDependency { cleanupDropdown }
-    private enum class DamageHide { ALL, CRITS, NON_CRITS }
-    private val hideDamageWhich by SelectorSetting("Hide Which Damage", DamageHide.ALL, desc = "Every damage number, only crits or only non-crits.").withDependency { cleanupDropdown && hideDamageNumbers }
-    private enum class DamageWhere { EVERYWHERE, CLEAR_ONLY, BOSS_ONLY }
-    private val hideDamageWhere by SelectorSetting("Hide Damage Where", DamageWhere.EVERYWHERE, desc = "Hides damage numbers everywhere, only in the dungeon clear or only in boss.").withDependency { cleanupDropdown && hideDamageNumbers }
-    private fun hidesDamageHere() = when (hideDamageWhere) {
-        DamageWhere.EVERYWHERE -> true
-        DamageWhere.CLEAR_ONLY -> DungeonUtils.inClear
-        DamageWhere.BOSS_ONLY -> DungeonUtils.inBoss
-    }
-    private val compactDamage by BooleanSetting("Compact Damage", false, desc = "Damage numbers in short form, like 1.2M.").withDependency { cleanupDropdown }
-    private val hideSheep by BooleanSetting("Hide Dungeon Sheep", true, desc = "Sheep are not drawn in dungeons.").withDependency { cleanupDropdown }
-    enum class ArmorHide(private val label: String) {
-        OFF("Off"), YOU("You"), OTHERS("Other Players"), ALL("Everyone");
-        override fun toString() = label
-    }
-    private val hideArmor by SelectorSetting("Hide Armor", ArmorHide.OFF, desc = "Armor and helmets not drawn on you, other players or both.").withDependency { cleanupDropdown }
+    private val hideAllParticles by BooleanSetting("Hide All Particles", false, desc = "No particles at all.").withDependency { cleanupDropdown }; private val hideBlockBreak by BooleanSetting("Hide Block Break Particles", true, desc = "No block crack and break particles.").withDependency { cleanupDropdown }; private val hideSmoke by BooleanSetting("Hide Smoke Particles", true, desc = "No smoke particles.").withDependency { cleanupDropdown }
+    private val disableExplosion by BooleanSetting("Hide Explosion Particles", true, desc = "No explosion particles.").withDependency { cleanupDropdown }; private val hypeOnly by BooleanSetting("Only Hyperion Explosions", false, desc = "Only Hyperion's Implosion is hidden.").withDependency { cleanupDropdown && disableExplosion }; private val hideEntityFire by BooleanSetting("Hide Entity Fire", true, desc = "No fire drawn on burning entities.").withDependency { cleanupDropdown }
+    private val hideHurt by BooleanSetting("Hide Hurt Flash", false, desc = "Mobs don't flash red when hit.").withDependency { cleanupDropdown }; private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }; private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
+    private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }; private val hideLightning by BooleanSetting("Hide Lightning", false, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }; private val hideExperienceOrbs by BooleanSetting("Hide Experience Orbs", true, desc = "No experience orbs.").withDependency { cleanupDropdown }
+    private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", true, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }; private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", true, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }; private val hideZeroHpTags by BooleanSetting("Hide 0 HP Name Tags", true, desc = "No name tags of mobs at 0 health.").withDependency { cleanupDropdown }
+    private val hideDeathAnimation by BooleanSetting("Hide Death Animation", true, desc = "Hides mobs that are dying.").withDependency { cleanupDropdown }; private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", true, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }; private val hideArcherBoneMeal by BooleanSetting("Hide Archer Passive", true, desc = "Hides the archer passive's floating bone meal.").withDependency { cleanupDropdown }
+    private val hideFairy by BooleanSetting("Hide Healer Fairy", true, desc = "Hides the healer fairy held by some mobs.").withDependency { cleanupDropdown }; private val hideWeaver by BooleanSetting("Hide Soul Weaver", true, desc = "Hides the soul weaver helmet worn by some mobs.").withDependency { cleanupDropdown }; private val hideTentacle by BooleanSetting("Hide Tentacle Head", true, desc = "Hides the tentacle head worn by some mobs.").withDependency { cleanupDropdown }
+    private val hideBoneShield by BooleanSetting("Hide Skeleton Helmet Bones", true, desc = "Hides the bones circling a Skeleton's Helmet wearer.").withDependency { cleanupDropdown }; private var hidePlayers by BooleanSetting("Hide Players", false, desc = "Hides players near you.").withDependency { cleanupDropdown }; private val playersOnlyInDungeons by BooleanSetting("Hide Players Only In Dungeons", false, desc = "Players are only hidden in dungeons.").withDependency { cleanupDropdown && hidePlayers }
+    private val hideAllPlayers by BooleanSetting("Hide All Players", false, desc = "Hides players at any distance.").withDependency { cleanupDropdown && hidePlayers }; private val playerDistance by NumberSetting("Hide Players Distance", 3f, 0..32, .5, "Players this close are hidden.", unit = " blocks").withDependency { cleanupDropdown && hidePlayers && !hideAllPlayers }; private val hideDamageNumbers by BooleanSetting("Hide Damage Numbers", false, desc = "Hides the damage numbers that pop out of mobs.").withDependency { cleanupDropdown }
+    private enum class DamageHide { ALL, CRITS, NON_CRITS }; private val hideDamageWhich by SelectorSetting("Hide Which Damage", DamageHide.ALL, desc = "Every damage number, only crits or only non-crits.").withDependency { cleanupDropdown && hideDamageNumbers }; private enum class DamageWhere { EVERYWHERE, CLEAR_ONLY, BOSS_ONLY }; private val hideDamageWhere by SelectorSetting("Hide Damage Where", DamageWhere.EVERYWHERE, desc = "Hides damage numbers everywhere, only in the dungeon clear or only in boss.").withDependency { cleanupDropdown && hideDamageNumbers }
+    private val compactDamage by BooleanSetting("Compact Damage", false, desc = "Damage numbers in short form, like 1.2M.").withDependency { cleanupDropdown }; private val hideSheep by BooleanSetting("Hide Dungeon Sheep", true, desc = "Sheep are not drawn in dungeons.").withDependency { cleanupDropdown }
+    enum class ArmorHide(private val label: String) { OFF("Off"), YOU("You"), OTHERS("Other Players"), ALL("Everyone"); override fun toString() = label }; private val hideArmor by SelectorSetting("Hide Armor", ArmorHide.OFF, desc = "Armor and helmets not drawn on you, other players or both.").withDependency { cleanupDropdown }
 
     private val menusDropdown by DropdownSetting("Menus", desc = "Title, Esc, loading and container screens.")
-    private val cleanMenus by BooleanSetting("Clean Menus", true, desc = "Fewer buttons on the title and Esc screens, and a Mods button.").withDependency { menusDropdown }
-    private val skipLoadingScreen by BooleanSetting("Clean Loading Screen", true, desc = "Hides the \"Loading terrain\" screen visually so the world shows as it loads, while keeping vanilla movement and packet timing.").withDependency { menusDropdown }
-    private val earlyMoveLoading by BooleanSetting("Allow Early Movement", false, desc = "Closes the loading screen early so you can move before vanilla finishes loading.").withDependency { menusDropdown && skipLoadingScreen }
-    private val hideRecipeBook by BooleanSetting("Hide Recipe Book", false, desc = "No recipe book in the inventory and crafting screens.").withDependency { menusDropdown }
-    private val noContainerBackground by BooleanSetting("Remove Container Background", false, desc = "No dark tint behind open containers.").withDependency { menusDropdown }
-    private val hideCraftingText by BooleanSetting("Hide Crafting Text", false, desc = "No \"Crafting\" label in your inventory.").withDependency { menusDropdown }
-    private val blurInGui by BooleanSetting("Blur In GUI", false, desc = "Blurs the world behind any open GUI; the HUD stays sharp.").withDependency { menusDropdown }
-    private val blurStrength by NumberSetting("Blur Strength", 4, 1..10, 1, desc = "Blur radius in pixels.").withDependency { menusDropdown && blurInGui }
+    private val cleanMenus by BooleanSetting("Clean Menus", true, desc = "Fewer buttons on the title and Esc screens, and a Mods button.").withDependency { menusDropdown }; private val skipLoadingScreen by BooleanSetting("Clean Loading Screen", true, desc = "Hides the \"Loading terrain\" screen visually so the world shows as it loads, while keeping vanilla movement and packet timing.").withDependency { menusDropdown }; private val earlyMoveLoading by BooleanSetting("Allow Early Movement", false, desc = "Closes the loading screen early so you can move before vanilla finishes loading.").withDependency { menusDropdown && skipLoadingScreen }
+    private val hideRecipeBook by BooleanSetting("Hide Recipe Book", false, desc = "No recipe book in the inventory and crafting screens.").withDependency { menusDropdown }; private val noContainerBackground by BooleanSetting("Remove Container Background", false, desc = "No dark tint behind open containers.").withDependency { menusDropdown }; private val hideCraftingText by BooleanSetting("Hide Crafting Text", false, desc = "No \"Crafting\" label in your inventory.").withDependency { menusDropdown }
+    private val blurInGui by BooleanSetting("Blur In GUI", false, desc = "Blurs the world behind any open GUI; the HUD stays sharp.").withDependency { menusDropdown }; private val blurStrength by NumberSetting("Blur Strength", 4, 1..10, 1, desc = "Blur radius in pixels.").withDependency { menusDropdown && blurInGui }
 
     private val scoreboardDropdown by DropdownSetting("Scoreboard", desc = "Position, colors, lines and server id.")
-    internal val scoreboardHud by HUD("Scoreboard HUD", "Moves and scales the scoreboard. Off: it stays where the game puts it.", true, 400, 100, 1f) { example ->
-        ScoreboardNametags.hud(this, example)
-    }.withStateHash {
-        var h = 0x517CC1B727220A95L
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.version)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.settingsMask())
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (com.engineerclient.misc.ScoreboardLines.hideAll) 1 else 0)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (ScoreboardNametags.moving) 1 else 0)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, sidebarBack(0, false))
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, sidebarBack(0, true))
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, if (sidebarShadow(false)) 1 else 0)
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, ScoreboardNametags.sidebarFill(0))
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, System.identityHashCode(ScoreboardNametags.resolveObjective()))
-        h
+    internal val scoreboardHud by HUD("Scoreboard HUD", "Moves and scales the scoreboard. Off: it stays where the game puts it.", true, 400, 100, 1f) { example -> ScoreboardNametags.hud(this, example) }.withStateHash {
+        var h = EngineerHudCache.mix(EngineerHudCache.mix(0x517CC1B727220A95L, ScoreboardLines.version), ScoreboardLines.settingsMask())
+        h = EngineerHudCache.mix(EngineerHudCache.mix(h, if (ScoreboardLines.hideAll) 1 else 0), if (ScoreboardNametags.moving) 1 else 0)
+        h = EngineerHudCache.mix(EngineerHudCache.mix(h, sidebarBack(0, false)), sidebarBack(0, true))
+        EngineerHudCache.mix(EngineerHudCache.mix(EngineerHudCache.mix(h, if (sidebarShadow(false)) 1 else 0), ScoreboardNametags.sidebarFill(0)), System.identityHashCode(ScoreboardNametags.resolveObjective()))
     }.withDependency { scoreboardDropdown }
-    internal val customOpacity by BooleanSetting("Custom Opacity", false, desc = "Uses your own scoreboard background opacity.").withDependency { scoreboardDropdown }
-    internal val opacity by NumberSetting("Background Opacity", 30, 0..100, 5, desc = "Opacity of the scoreboard background.", unit = "%").withDependency { scoreboardDropdown && customOpacity }
-    private val sidebarColors by BooleanSetting("Sidebar Colors", false, desc = "Custom scoreboard background colors.").withDependency { scoreboardDropdown }
-    private val sidebarTitleColor by ColorSetting("Sidebar Title Color", Color(0, 0, 0, 0.4f), true, desc = "Behind the scoreboard title.").withDependency { scoreboardDropdown && sidebarColors }
-    private val sidebarBodyColor by ColorSetting("Sidebar Body Color", Color(0, 0, 0, 0.3f), true, desc = "Behind the scoreboard lines.").withDependency { scoreboardDropdown && sidebarColors }
-    private val sidebarShadow by BooleanSetting("Scoreboard Text Shadow", false, desc = "Draws the sidebar text with a shadow.").withDependency { scoreboardDropdown }
-    private val hideSidebar by BooleanSetting("Hide Scoreboard", false, desc = "Hides the whole sidebar.").withDependency { scoreboardDropdown }
-    private val hideSbLines by BooleanSetting("Clean Scoreboard", false, desc = "Hides the noisy sidebar lines; Purse, Bits and teammates stay.").withDependency { scoreboardDropdown }
-    private val hideSbCatacombs by BooleanSetting("Scoreboard: Hide Catacombs Location", true, desc = "Hides The Catacombs location line in dungeons.").withDependency { scoreboardDropdown && hideSbLines }
-    private val hideSbElapsed by BooleanSetting("Scoreboard: Hide Time Elapsed", false, desc = "Hides the dungeon's Time Elapsed line.").withDependency { scoreboardDropdown && hideSbLines }
-    private val hideSbCleared by BooleanSetting("Scoreboard: Hide Cleared %", false, desc = "Hides the dungeon's Cleared % line.").withDependency { scoreboardDropdown && hideSbLines }
-    internal val serverIdHider by BooleanSetting("Server ID Hider", false, desc = "Hides the server id and lobby address on the sidebar.").withDependency { scoreboardDropdown }
-    internal val serverReplacement by StringSetting("Server Text", "m1A", 16, desc = "Shown instead of the server id.", placeholder = "").withDependency { scoreboardDropdown && serverIdHider }
-    internal val ipReplacement by StringSetting("Address Text", "", 32, desc = "Shown instead of the lobby address; empty hides it.", placeholder = "").withDependency { scoreboardDropdown && serverIdHider }
-    internal val hideIp by BooleanSetting("Hide Address", true, desc = "Also replace www.hypixel.net.").withDependency { scoreboardDropdown && serverIdHider }
+    internal val customOpacity by BooleanSetting("Custom Opacity", false, desc = "Uses your own scoreboard background opacity.").withDependency { scoreboardDropdown }; internal val opacity by NumberSetting("Background Opacity", 30, 0..100, 5, desc = "Opacity of the scoreboard background.", unit = "%").withDependency { scoreboardDropdown && customOpacity }; private val sidebarColors by BooleanSetting("Sidebar Colors", false, desc = "Custom scoreboard background colors.").withDependency { scoreboardDropdown }
+    private val sidebarTitleColor by ColorSetting("Sidebar Title Color", Color(0, 0, 0, 0.4f), true, desc = "Behind the scoreboard title.").withDependency { scoreboardDropdown && sidebarColors }; private val sidebarBodyColor by ColorSetting("Sidebar Body Color", Color(0, 0, 0, 0.3f), true, desc = "Behind the scoreboard lines.").withDependency { scoreboardDropdown && sidebarColors }; private val sidebarShadow by BooleanSetting("Scoreboard Text Shadow", false, desc = "Draws the sidebar text with a shadow.").withDependency { scoreboardDropdown }
+    private val hideSidebar by BooleanSetting("Hide Scoreboard", false, desc = "Hides the whole sidebar.").withDependency { scoreboardDropdown }; private val hideSbLines by BooleanSetting("Clean Scoreboard", false, desc = "Hides the noisy sidebar lines; Purse, Bits and teammates stay.").withDependency { scoreboardDropdown }; private val hideSbCatacombs by BooleanSetting("Scoreboard: Hide Catacombs Location", true, desc = "Hides The Catacombs location line in dungeons.").withDependency { scoreboardDropdown && hideSbLines }
+    private val hideSbElapsed by BooleanSetting("Scoreboard: Hide Time Elapsed", false, desc = "Hides the dungeon's Time Elapsed line.").withDependency { scoreboardDropdown && hideSbLines }; private val hideSbCleared by BooleanSetting("Scoreboard: Hide Cleared %", false, desc = "Hides the dungeon's Cleared % line.").withDependency { scoreboardDropdown && hideSbLines }; internal val serverIdHider by BooleanSetting("Server ID Hider", false, desc = "Hides the server id and lobby address on the sidebar.").withDependency { scoreboardDropdown }
+    internal val serverReplacement by StringSetting("Server Text", "m1A", 16, desc = "Shown instead of the server id.", placeholder = "").withDependency { scoreboardDropdown && serverIdHider }; internal val ipReplacement by StringSetting("Address Text", "", 32, desc = "Shown instead of the lobby address; empty hides it.", placeholder = "").withDependency { scoreboardDropdown && serverIdHider }; internal val hideIp by BooleanSetting("Hide Address", true, desc = "Also replace www.hypixel.net.").withDependency { scoreboardDropdown && serverIdHider }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "Nametags, and a fake name for yours.")
-    internal val showOwn by BooleanSetting("Show Own Nametag", false, desc = "Draws your own nametag above your head.").withDependency { nametagsDropdown }
-    internal val noBackground by BooleanSetting("Hide Nametag Background", false, desc = "Removes the black box behind nametags.").withDependency { nametagsDropdown }
-    internal val shadow by BooleanSetting("Shadowed Nametag", false, desc = "Draws nametag text with a shadow.").withDependency { nametagsDropdown }
-    internal val hideDinnerbone by BooleanSetting("Hide Dinnerbone Nametag", false, desc = "Hides the nametag of anything named Dinnerbone.").withDependency { nametagsDropdown }
-    internal val hideMobDialogue by BooleanSetting("Hide Mob Dialogue", false, desc = "Hides what mobs and bosses say over their heads in dungeons.").withDependency { nametagsDropdown }
-    internal val nameChanger by BooleanSetting("Name Changer", false, desc = "Shows a fake name instead of yours everywhere text is drawn.").withDependency { nametagsDropdown }
+    internal val showOwn by BooleanSetting("Show Own Nametag", false, desc = "Draws your own nametag above your head.").withDependency { nametagsDropdown }; internal val noBackground by BooleanSetting("Hide Nametag Background", false, desc = "Removes the black box behind nametags.").withDependency { nametagsDropdown }; internal val shadow by BooleanSetting("Shadowed Nametag", false, desc = "Draws nametag text with a shadow.").withDependency { nametagsDropdown }
+    internal val hideDinnerbone by BooleanSetting("Hide Dinnerbone Nametag", false, desc = "Hides the nametag of anything named Dinnerbone.").withDependency { nametagsDropdown }; internal val hideMobDialogue by BooleanSetting("Hide Mob Dialogue", false, desc = "Hides what mobs and bosses say over their heads in dungeons.").withDependency { nametagsDropdown }; internal val nameChanger by BooleanSetting("Name Changer", false, desc = "Shows a fake name instead of yours everywhere text is drawn.").withDependency { nametagsDropdown }
     internal val fakeName by StringSetting("Fake Name", "Player", 16, desc = "The name shown instead of yours.", placeholder = "").withDependency { nametagsDropdown && nameChanger }
 
     private val chatDropdown by DropdownSetting("Chat", desc = "Chat history, stacking, copying and hiding.")
-    private val removeLimit by BooleanSetting("Remove Chat Limit", false, desc = "Keeps more than vanilla's 100 chat lines.").withDependency { chatDropdown }
-    private val maxMessages by NumberSetting("Max Messages", 10000, 100..10000, 100, desc = "How many lines the chat keeps; high values slow chat resizing.").withDependency { chatDropdown && removeLimit }
-    private val compactChat by BooleanSetting("Compact Chat", false, desc = "A message repeated within the last 100 replaces its older copy, with a count.").withDependency { chatDropdown }
-    private val hideEmpty by BooleanSetting("Hide Empty Messages", false, desc = "Drops chat lines with nothing but spaces.").withDependency { chatDropdown }
-    private val compactHoppity by BooleanSetting("Compact Hoppity Messages", true, desc = "Joins the two lines of a Hoppity rabbit find into one.").withDependency { chatDropdown }
-    private val copyChat by BooleanSetting("Copy On Right Click", true, desc = "Right click a chat message to copy it, shift for one line.").withDependency { chatDropdown }
-    private val copyLineOnly by BooleanSetting("Copy Line Only", false, desc = "Always copies just the clicked line.").withDependency { chatDropdown && copyChat }
-    private val cleanChat by BooleanSetting("Clean Chat", true, desc = "Hides the lines its rules block (config/engineerclient/chat-hider.json).").withDependency { chatDropdown }
-    private val logHidden by BooleanSetting("Log Hidden Lines", false, desc = "Logs each hidden line and its rule to the session log.").withDependency { chatDropdown && cleanChat }
+    private val removeLimit by BooleanSetting("Remove Chat Limit", false, desc = "Keeps more than vanilla's 100 chat lines.").withDependency { chatDropdown }; private val maxMessages by NumberSetting("Max Messages", 10000, 100..10000, 100, desc = "How many lines the chat keeps; high values slow chat resizing.").withDependency { chatDropdown && removeLimit }; private val compactChat by BooleanSetting("Compact Chat", false, desc = "A message repeated within the last 100 replaces its older copy, with a count.").withDependency { chatDropdown }
+    private val hideEmpty by BooleanSetting("Hide Empty Messages", false, desc = "Drops chat lines with nothing but spaces.").withDependency { chatDropdown }; private val compactHoppity by BooleanSetting("Compact Hoppity Messages", true, desc = "Joins the two lines of a Hoppity rabbit find into one.").withDependency { chatDropdown }; private val copyChat by BooleanSetting("Copy On Right Click", true, desc = "Right click a chat message to copy it, shift for one line.").withDependency { chatDropdown }
+    private val copyLineOnly by BooleanSetting("Copy Line Only", false, desc = "Always copies just the clicked line.").withDependency { chatDropdown && copyChat }; private val cleanChat by BooleanSetting("Clean Chat", true, desc = "Hides the lines its rules block (config/engineerclient/chat-hider.json).").withDependency { chatDropdown }; private val logHidden by BooleanSetting("Log Hidden Lines", false, desc = "Logs each hidden line and its rule to the session log.").withDependency { chatDropdown && cleanChat }
     private val reloadChatRules by ActionSetting("Reload Rules", desc = "Re-reads the chat rules.") { ChatHider.reload() }.withDependency { chatDropdown && cleanChat }
 
     private val tabDropdown by DropdownSetting("Tab", desc = "Tab list cleanup.")
-    private val removePing by BooleanSetting("Remove Tab Ping", false, desc = "Hides the ping bars next to each name.").withDependency { tabDropdown }
-    private val removeHeads by BooleanSetting("Remove Useless Tab Heads", false, desc = "Hides the gray heads Hypixel puts on its info lines.").withDependency { tabDropdown }
+    private val removePing by BooleanSetting("Remove Tab Ping", false, desc = "Hides the ping bars next to each name.").withDependency { tabDropdown }; private val removeHeads by BooleanSetting("Remove Useless Tab Heads", false, desc = "Hides the gray heads Hypixel puts on its info lines.").withDependency { tabDropdown }
 
-    // Time sky/fog drawn at; -1 outside that or Time Changer off.
     @JvmField var skyTime = -1L
-
     private const val TENTACLE_TEXTURE = "ewogICJ0aW1lc3RhbXAiIDogMTcxOTg1NzI3NzI0OSwKICAicHJvZmlsZUlkIiA6ICIxODA1Y2E2MmM0ZDI0M2NiOWQxYmY4YmM5N2E1YjgyNCIsCiAgInByb2ZpbGVOYW1lIiA6ICJSdWxsZWQiLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMzdkODM2NzQ5MjZiODk3MTRlNmI1YTU1NDcwNTAxYzA0YjA2NmRkODdiZjZjMzM1Y2RkYzZlNjBhMWExYTVmNSIKICAgIH0KICB9Cn0="
     private const val HEALER_FAIRY_TEXTURE = "ewogICJ0aW1lc3RhbXAiIDogMTcxOTQ2MzA5MTA0NywKICAicHJvZmlsZUlkIiA6ICIyNjRkYzBlYjVlZGI0ZmI3OTgxNWIyZGY1NGY0OTgyNCIsCiAgInByb2ZpbGVOYW1lIiA6ICJxdWludHVwbGV0IiwKICAic2lnbmF0dXJlUmVxdWlyZWQiIDogdHJ1ZSwKICAidGV4dHVyZXMiIDogewogICAgIlNLSU4iIDogewogICAgICAidXJsIiA6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzJlZWRjZmZjNmExMWEzODM0YTI4ODQ5Y2MzMTZhZjdhMjc1MmEzNzZkNTM2Y2Y4NDAzOWNmNzkxMDhiMTY3YWUiCiAgICB9CiAgfQp9"
     private val COIN_TEXTURES = setOf(
@@ -253,721 +94,222 @@ object Visibility : Module(
         "ewogICJ0aW1lc3RhbXAiIDogMTU5ODg0NzA4MjYxMywKICAicHJvZmlsZUlkIiA6ICI0MWQzYWJjMmQ3NDk0MDBjOTA5MGQ1NDM0ZDAzODMxYiIsCiAgInByb2ZpbGVOYW1lIiA6ICJNZWdha2xvb24iLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNzQwZDZlMzYyYmM3ZWVlNGY5MTFkYmQwNDQ2MzA3ZTc0NThkMTA1MGQwOWFlZTUzOGViY2IwMjczY2Y3NTc0MiIKICAgIH0KICB9Cn0=",
     )
     private const val SOUL_WEAVER_TEXTURE = "eyJ0aW1lc3RhbXAiOjE1NTk1ODAzNjI1NTMsInByb2ZpbGVJZCI6ImU3NmYwZDlhZjc4MjQyYzM5NDY2ZDY3MjE3MzBmNDUzIiwicHJvZmlsZU5hbWUiOiJLbGxscmFoIiwic2lnbmF0dXJlUmVxdWlyZWQiOnRydWUsInRleHR1cmVzIjp7IlNLSU4iOnsidXJsIjoiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yZjI0ZWQ2ODc1MzA0ZmE0YTFmMGM3ODViMmNiNmE2YTcyNTYzZTlmM2UyNGVhNTVlMTgxNzg0NTIxMTlhYTY2In19fQ=="
-
-    // Hypixel tab info lines use a real downloaded skin (plain gray), not vanilla default -> identified only by texture path.
     private const val FILLER_FACE = "skins/f712b3a0a04da402d569cc02f3fcbc9228b2303a"
-
+    private const val JUNK_IGNORE = "ENDER_PEARL,SUPERBOOM_TNT,INFINITE_SUPERBOOM_TNT,SPIRIT_LEAP,INFINITE_SPIRIT_LEAP,DECOY,INFLATABLE_JERRY,DUNGEON_TRAP,ARROW_SWAPPER"
     private const val STACK_RANGE = 100
     private val stacks = LinkedHashMap<String, Pair<Component, Int>>()
+    private val hoppityFind = Regex("^§D§LHOPPITY'S HUNT §7You found (.+) §.\\(.+\\)!$", RegexOption.IGNORE_CASE); private val hoppityResult = Regex("^(§.§.)(DUPLICATE|NEW) RABBIT! (.+)"); private var pendingRabbit = ""
 
-    private val hoppityFind = Regex("^§D§LHOPPITY'S HUNT §7You found (.+) §.\\(.+\\)!$", RegexOption.IGNORE_CASE)
-    private val hoppityResult = Regex("^(§.§.)(DUPLICATE|NEW) RABBIT! (.+)")
-    private var pendingRabbit = ""
-
-    // Plain text check first so other chat lines never build styled text.
     private fun joinHoppity(plain: String, component: Component): Boolean {
-        val find = plain.contains("HOPPITY'S HUNT", ignoreCase = true)
-        if (!find && !plain.contains("RABBIT! ")) return false
-        if (plain == "HOPPITY'S HUNT You found a Hitman Egg!") return true
-        val styled = component.string
-        if (find) hoppityFind.find(styled)?.let {
-            pendingRabbit = it.groupValues[1]
-            return true
-        }
-        val result = hoppityResult.find(styled) ?: return false
-        val (style, status, chocolate) = result.destructured
-        val joined = Component.literal("$style$status $pendingRabbit $chocolate")
-        mc.execute { mc.gui.hud.chat.addClientSystemMessage(joined) }
-        pendingRabbit = ""
-        return true
+        val find = plain.contains("HOPPITY'S HUNT", ignoreCase = true); if (!find && !plain.contains("RABBIT! ")) return false
+        if (plain == "HOPPITY'S HUNT You found a Hitman Egg!") return true; val styled = component.string
+        if (find) hoppityFind.find(styled)?.let { pendingRabbit = it.groupValues[1]; return true }
+        val (style, status, chocolate) = (hoppityResult.find(styled) ?: return false).destructured
+        val joined = Component.literal("$style$status $pendingRabbit $chocolate"); mc.execute { mc.gui.hud.chat.addClientSystemMessage(joined) }; pendingRabbit = ""; return true
     }
 
     init {
         on<TickEvent.End> {
-            ScoreboardLines.hideLines = enabled && hideSbLines
-            ScoreboardLines.hideAll = enabled && hideSidebar
-            ScoreboardLines.hideCatacombsLocation = hideSbCatacombs
-            ScoreboardLines.hideTimeElapsed = hideSbElapsed
-            ScoreboardLines.hideCleared = hideSbCleared
+            ScoreboardLines.hideLines = enabled && hideSbLines; ScoreboardLines.hideAll = enabled && hideSidebar
+            ScoreboardLines.hideCatacombsLocation = hideSbCatacombs; ScoreboardLines.hideTimeElapsed = hideSbElapsed; ScoreboardLines.hideCleared = hideSbCleared
             ScoreboardNametags.moving = enabled && scoreboardHud.enabled
             if (lavaAsWater() != lavaShown) { lavaShown = lavaAsWater(); mc.level?.let { mc.levelRenderer.invalidateCompiledGeometry(it, mc.options, mc.gameRenderer.mainCamera(), mc.blockColors) } }
         }
         on<LevelEvent.Unload> { ScoreboardLines.hideLines = false }
-        on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); clearOrbs() }
+        on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); orbIds.clear(); orbs.clear(); orbTags.clear() }
         on<EntityEvent.Remove> { if (orbIds.remove(entity.id)) { orbs.remove(entity); orbTags.remove(entity) } }
-
-        // Hidden at draw only; action bar readers (secrets, mana) still get it.
-        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.OVERLAY_MESSAGE) { original ->
-            net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement { g, dt -> if (!enabled || !hideActionBar) original.extractRenderState(g, dt) }
-        }
-
-        ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-            if (screen is TitleScreen && cleansMenus()) cleanTitleScreen(screen)
-        }
-
-        on<ParticleEvent> {
-            if (hidePotionHud && particle.type == ParticleTypes.ENTITY_EFFECT) cancel()
-        }
-
-        on<EntityEvent.Add> {
-            when (entity.type) {
-                EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> entity.remove(Entity.RemovalReason.DISCARDED)
-                EntityTypes.FALLING_BLOCK if hideFallingBlocks -> entity.remove(Entity.RemovalReason.DISCARDED)
-                EntityTypes.LIGHTNING_BOLT if hideLightning -> {
-                    // Bolt plays its thunder on its 2nd tick -> hidden bolt would be silent.
-                    if (!entity.isSilent) mc.level?.let { level ->
-                        val r = level.random
-                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, 10000f, 0.8f + r.nextFloat() * 0.2f, false)
-                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.WEATHER, 2f, 0.5f + r.nextFloat() * 0.2f, false)
-                    }
-                    entity.remove(Entity.RemovalReason.DISCARDED)
-                }
-            }
-        }
-
+        HudElementRegistry.replaceElement(VanillaHudElements.OVERLAY_MESSAGE) { original -> FabricHudElement { g, dt -> if (!enabled || !hideActionBar) original.extractRenderState(g, dt) } }
+        ScreenEvents.AFTER_INIT.register { _, screen, _, _ -> if (screen is TitleScreen && cleansMenus()) cleanTitleScreen(screen) }
+        on<EntityEvent.Add> { when (entity.type) {
+            EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> entity.remove(Entity.RemovalReason.DISCARDED)
+            EntityTypes.FALLING_BLOCK if hideFallingBlocks -> entity.remove(Entity.RemovalReason.DISCARDED)
+            EntityTypes.LIGHTNING_BOLT if hideLightning -> { if (!entity.isSilent) mc.level?.let { l -> val r = l.random; l.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, 10000f, 0.8f + r.nextFloat() * 0.2f, false); l.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.WEATHER, 2f, 0.5f + r.nextFloat() * 0.2f, false) }; entity.remove(Entity.RemovalReason.DISCARDED) }
+        } }
         on<EntityEvent.SetData> {
-            val boneMeal = hideArcherBoneMeal && DungeonUtils.inDungeons
-            val coins = hideTalismanCoins && entity is ItemEntity
-            if (!boneMeal && !coins) return@on
-            val item = synchedDataValues.find { it.id == 8 }?.value as? ItemStack ?: return@on
-            if (item.isEmpty) return@on
-            if (boneMeal && item.item == Items.BONE_MEAL || coins && item.item == Items.PLAYER_HEAD && item.texture in COIN_TEXTURES)
-                entity.remove(Entity.RemovalReason.DISCARDED)
+            val boneMeal = hideArcherBoneMeal && DungeonUtils.inDungeons; val coins = hideTalismanCoins && entity is ItemEntity; if (!boneMeal && !coins) return@on
+            val item = synchedDataValues.find { it.id == 8 }?.value as? ItemStack ?: return@on; if (!item.isEmpty && (boneMeal && item.item == Items.BONE_MEAL || coins && item.item == Items.PLAYER_HEAD && item.texture in COIN_TEXTURES)) entity.remove(Entity.RemovalReason.DISCARDED)
         }
-
-        on<ParticleEvent> {
-            if (orbs.isEmpty() || !hideHealerOrbs || particle.type != ParticleTypes.DUST) return@on
-            for (i in orbs.indices) {
-                val o = orbs[i]
-                val dx = o.x - x; val dy = o.y - y; val dz = o.z - z
-                if (dx * dx + dy * dy + dz * dz < 4.0) { cancel(); return@on }
-            }
-        }
-
-        // Implosion = only Hypixel explosion w/ both overrideLimiter + alwaysShow set.
-        on<ParticleEvent> {
-            if (!disableExplosion || (particle != ParticleTypes.EXPLOSION && particle != ParticleTypes.EXPLOSION_EMITTER)) return@on
-            if (!hypeOnly || particle == ParticleTypes.EXPLOSION && overrideLimiter && alwaysShowParticles) cancel()
-        }
-
         on<EntityEvent.SetItemSlot> {
-            if (orbTags.isNotEmpty() && hideHealerOrbs && slot == EquipmentSlot.HEAD && entity is ArmorStand && stack.item == Items.PLAYER_HEAD &&
-                orbTags.any { nearOrbTag(entity, it) }) addOrb(entity)
-            if (hideBoneShield && stack.item == Items.BONE && entity is net.minecraft.world.entity.decoration.ArmorStand && DungeonUtils.inDungeons) {
-                entity.remove(Entity.RemovalReason.DISCARDED)
-                return@on
-            }
-            val head = slot == EquipmentSlot.HEAD
-            val wanted = if (head) hideWeaver || hideTentacle else slot == EquipmentSlot.MAINHAND && hideFairy
-            if (!wanted || !DungeonUtils.inDungeons || stack.item != Items.PLAYER_HEAD) return@on
-            val texture = stack.texture ?: return@on
-            val hidden = if (head) hideWeaver && texture == SOUL_WEAVER_TEXTURE || hideTentacle && texture == TENTACLE_TEXTURE
-                else texture == HEALER_FAIRY_TEXTURE
-            if (hidden) entity.remove(Entity.RemovalReason.DISCARDED)
+            if (orbTags.isNotEmpty() && hideHealerOrbs && slot == EquipmentSlot.HEAD && entity is ArmorStand && stack.item == Items.PLAYER_HEAD && orbTags.any { nearOrbTag(entity, it) }) addOrb(entity)
+            if (hideBoneShield && stack.item == Items.BONE && entity is ArmorStand && DungeonUtils.inDungeons) { entity.remove(Entity.RemovalReason.DISCARDED); return@on }
+            val head = slot == EquipmentSlot.HEAD; if (!(if (head) hideWeaver || hideTentacle else slot == EquipmentSlot.MAINHAND && hideFairy) || !DungeonUtils.inDungeons || stack.item != Items.PLAYER_HEAD) return@on
+            val tex = stack.texture ?: return@on; if (if (head) hideWeaver && tex == SOUL_WEAVER_TEXTURE || hideTentacle && tex == TENTACLE_TEXTURE else tex == HEALER_FAIRY_TEXTURE) entity.remove(Entity.RemovalReason.DISCARDED)
         }
-
-        on<MessageEvent.Chat> {
-            if (compactHoppity && joinHoppity(message, component)) cancel()
-        }
+        on<MessageEvent.Chat> { if (compactHoppity && joinHoppity(message, component)) cancel() }
+        SubscribeWhile.watch { if (!enabled) { flags = 0L; armorHideModeCached = ArmorHide.OFF; playersOnlyDungeonsCached = false; hideAllPlayersCached = false } else { var f = 0L; for (i in flagChecks.indices) if (flagChecks[i]()) f = f or (1L shl i); flags = f; armorHideModeCached = hideArmor; damageWhichCached = hideDamageWhich; damageWhereCached = hideDamageWhere; playersOnlyDungeonsCached = playersOnlyInDungeons; hideAllPlayersCached = hideAllPlayers } }
     }
 
-    @JvmStatic fun drawsVignette() = !on(VIGNETTE)
-    @JvmStatic fun hidesPortalOverlay() = on(PORTAL)
-
-    // Damage tags: "1,234", "✧1,234✧", crits "✯1,234✯", w/ Hypixel separators/icons.
-    private val DAMAGE = Regex("""^[^\p{L}]*\d[\d,.]*[kKmMbB]?[^\p{L}]*$""")
-
-    private val ZERO_HP = Regex("""\s0(?:/\S+)?❤$""")
-    private val ORB_TAG = Regex("""^(?:DAMAGE|DEFENSE|ABILITY DAMAGE) \d+s$""")
-    private const val TAG_DAMAGE_CRIT = 1
-    private const val TAG_DAMAGE_NON_CRIT = 2
-    private const val TAG_DAMAGE = TAG_DAMAGE_CRIT or TAG_DAMAGE_NON_CRIT
-    private const val TAG_ZERO_HP = 4
-    private const val TAG_ORB = 8
-
-    private val tagKinds = com.adm.utils.NameMemo { name ->
-        val raw = name.string
-        if ('❤' !in raw && DAMAGE.matches(raw)) {
-            return@NameMemo if ('✧' in raw) TAG_DAMAGE_CRIT else TAG_DAMAGE_NON_CRIT
-        }
-        val text = ChatFormatting.stripFormatting(raw) ?: ""
-        when {
-            ZERO_HP.containsMatchIn(text) -> TAG_ZERO_HP
-            ORB_TAG.matches(text) -> TAG_ORB
-            else -> 0
-        }
-    }
-
-    // Healer orb = head on one stand + timer on another; identified by timer name.
-    private val orbIds = it.unimi.dsi.fastutil.ints.IntOpenHashSet()
-    private val orbs = ArrayList<Entity>()
-    private val orbTags = ArrayList<Entity>()
-
-    private fun clearOrbs() { orbIds.clear(); orbs.clear(); orbTags.clear() }
-
+    private val DAMAGE = Regex("""^[^\p{L}]*\d[\d,.]*[kKmMbB]?[^\p{L}]*$"""); private val ZERO_HP = Regex("""\s0(?:/\S+)?❤$"""); private val ORB_TAG = Regex("""^(?:DAMAGE|DEFENSE|ABILITY DAMAGE) \d+s$""")
+    private const val TAG_DAMAGE_CRIT = 1; private const val TAG_DAMAGE_NON_CRIT = 2; private const val TAG_DAMAGE = 3; private const val TAG_ZERO_HP = 4; private const val TAG_ORB = 8
+    private val tagKinds = NameMemo { name -> val raw = name.string; if ('❤' !in raw && DAMAGE.matches(raw)) return@NameMemo if ('✧' in raw) TAG_DAMAGE_CRIT else TAG_DAMAGE_NON_CRIT; val t = ChatFormatting.stripFormatting(raw) ?: ""; when { ZERO_HP.containsMatchIn(t) -> TAG_ZERO_HP; ORB_TAG.matches(t) -> TAG_ORB; else -> 0 } }
+    private val orbIds = IntOpenHashSet(); private val orbs = ArrayList<Entity>(); private val orbTags = ArrayList<Entity>()
     private fun addOrb(entity: Entity) { if (orbIds.add(entity.id)) orbs += entity }
+    private fun nearOrbTag(a: Entity, b: Entity) = (a.x - b.x).let { dx -> (a.z - b.z).let { dz -> dx * dx + dz * dz < 1.0 } } && kotlin.math.abs(a.y - b.y) < 3.0
+    private fun noteOrbTag(tag: ArmorStand) { if (!orbIds.contains(tag.id)) { addOrb(tag); orbTags += tag; for (s in tag.level().getEntitiesOfClass(ArmorStand::class.java, tag.boundingBox.inflate(1.0, 3.0, 1.0))) if (s !== tag && s.getItemBySlot(EquipmentSlot.HEAD).item == Items.PLAYER_HEAD && nearOrbTag(s, tag)) addOrb(s) } }
 
-    private fun nearOrbTag(stand: Entity, tag: Entity): Boolean {
-        val dx = stand.x - tag.x; val dz = stand.z - tag.z
-        return dx * dx + dz * dz < 1.0 && kotlin.math.abs(stand.y - tag.y) < 3.0
-    }
-
-    private fun noteOrbTag(tag: ArmorStand) {
-        if (orbIds.contains(tag.id)) return
-        addOrb(tag)
-        orbTags += tag
-        for (stand in tag.level().getEntitiesOfClass(ArmorStand::class.java, tag.boundingBox.inflate(1.0, 3.0, 1.0)))
-            if (stand !== tag && stand.getItemBySlot(EquipmentSlot.HEAD).item == Items.PLAYER_HEAD && nearOrbTag(stand, tag)) addOrb(stand)
-    }
-
-    private class DamageName(val name: Component, val plain: String, val crit: Boolean) {
-        val compact: Component by lazy(LazyThreadSafetyMode.NONE) { compactDamage(this) }
-    }
-
-    private val damageNames = com.adm.utils.NameMemo { name ->
-        name.string.takeIf { '❤' !in it && DAMAGE.matches(it) }?.let { DamageName(name, it, '✧' in it) }
-    }
+    private class DamageName(val name: Component, val plain: String, val crit: Boolean) { val compact: Component by lazy(LazyThreadSafetyMode.NONE) { compactDamage(this) } }
+    private val damageNames = NameMemo { name -> name.string.takeIf { '❤' !in it && DAMAGE.matches(it) }?.let { DamageName(name, it, '✧' in it) } }
 
     @JvmStatic fun hidesDamageNumber(entity: Entity): Boolean {
-        if ((flags and TAG_HIDE_ANY) == 0 && !(on(HIDE_HEALER_ORBS) && orbs.isNotEmpty())) return false
-        if (entity !is ArmorStand) return false
+        if ((flags and TAG_HIDE_ANY) == 0L && !(on(HIDE_HEALER_ORBS) && orbs.isNotEmpty())) return false; if (entity !is ArmorStand) return false
         if (on(HIDE_HEALER_ORBS) && orbs.isNotEmpty() && orbIds.contains(entity.id)) return true
         var mask = (if (on(HIDE_ZERO_HP)) TAG_ZERO_HP else 0) or (if (on(HIDE_HEALER_ORBS)) TAG_ORB else 0)
-        if (on(HIDE_DAMAGE_NUMS) && hidesDamageHereCached()) {
-            mask = mask or when (damageWhichCached) {
-                DamageHide.ALL -> TAG_DAMAGE
-                DamageHide.CRITS -> TAG_DAMAGE_CRIT
-                DamageHide.NON_CRITS -> TAG_DAMAGE_NON_CRIT
-            }
-        }
-        if (mask == 0 || !entity.isInvisible) return false
-        val name = entity.customName ?: return false
-        val kind = tagKinds[entity, name] and mask
-        if (kind == TAG_ORB) noteOrbTag(entity)
-        return kind != 0
+        if (on(HIDE_DAMAGE_NUMS) && when (damageWhereCached) { DamageWhere.EVERYWHERE -> true; DamageWhere.CLEAR_ONLY -> DungeonUtils.inClear; DamageWhere.BOSS_ONLY -> DungeonUtils.inBoss })
+            mask = mask or when (damageWhichCached) { DamageHide.ALL -> TAG_DAMAGE; DamageHide.CRITS -> TAG_DAMAGE_CRIT; DamageHide.NON_CRITS -> TAG_DAMAGE_NON_CRIT }
+        if (mask == 0 || !entity.isInvisible) return false; val name = entity.customName ?: return false; val kind = tagKinds[entity, name] and mask
+        if (kind == TAG_ORB) noteOrbTag(entity); return kind != 0
     }
-
-    private fun hidesDamageHereCached() = when (damageWhereCached) {
-        DamageWhere.EVERYWHERE -> true
-        DamageWhere.CLEAR_ONLY -> DungeonUtils.inClear
-        DamageWhere.BOSS_ONLY -> DungeonUtils.inBoss
-    }
-
-    @JvmStatic fun damageName(entity: Entity, shown: Component): Component {
-        if ((extraFlags and COMPACT_DAMAGE) == 0 || entity !is net.minecraft.world.entity.decoration.ArmorStand || !entity.isInvisible) return shown
-        val name = entity.customName ?: return shown
-        return damageNames[entity, name]?.compact ?: shown
-    }
-
+    @JvmStatic fun damageName(entity: Entity, shown: Component): Component = if (!on(COMPACT_DAMAGE) || entity !is ArmorStand || !entity.isInvisible) shown else damageNames[entity, entity.customName ?: return shown]?.compact ?: shown
     private val CRIT_COLORS = arrayOf(ChatFormatting.WHITE, ChatFormatting.WHITE, ChatFormatting.YELLOW, ChatFormatting.GOLD, ChatFormatting.RED, ChatFormatting.RED)
-
     private fun compactDamage(d: DamageName): Component {
-        val raw = d.plain
-        val text = raw.noControlCodes
-        val first = text.indexOfFirst { it.isDigit() }
-        if (first < 0) return d.name
-        var last = first
-        var value = 0L
-        for (i in first until text.length) {
-            val c = text[i]
-            if (c.isDigit()) { value = value * 10 + (c - '0'); last = i; if (value > 1_000_000_000_000L) return d.name }
-            else if (c != ',') break
-        }
-        // Already short or not a plain whole number.
+        val raw = d.plain; val text = raw.noControlCodes; val first = text.indexOfFirst { it.isDigit() }; if (first < 0) return d.name
+        var last = first; var value = 0L
+        for (i in first until text.length) { val c = text[i]; if (c.isDigit()) { value = value * 10 + (c - '0'); last = i; if (value > 1_000_000_000_000L) return d.name } else if (c != ',') break }
         if (value < 1000 || last + 1 < text.length && text[last + 1].let { it == '.' || it.isLetter() }) return d.name
-        val (unit, suffix) = when {
-            value >= 1_000_000_000L -> 1_000_000_000L to "B"
-            value >= 1_000_000L -> 1_000_000L to "M"
-            else -> 1_000L to "k"
-        }
-        val tenths = value * 10 / unit
-        val short = buildString {
-            append(text, 0, first)
-            append(tenths / 10)
-            if (tenths % 10 != 0L) append('.').append(tenths % 10)
-            append(suffix)
-            append(text, last + 1, text.length)
-        }
-        if (d.crit) {
-            val out = Component.empty()
-            for (i in short.indices) out.append(Component.literal(short[i].toString()).withStyle(CRIT_COLORS[i % CRIT_COLORS.size]))
-            return out
-        }
-        val style = d.name.visit({ style, part -> if (part.any { it.isDigit() }) java.util.Optional.of(style) else java.util.Optional.empty() }, Style.EMPTY).orElse(Style.EMPTY)
-        // Legacy-text name keeps its colour code.
-        var code = ""
-        var at = 0
-        while (at < raw.length && !raw[at].isDigit()) {
-            if (raw[at] == '§' && at + 1 < raw.length) { code = raw.substring(at, at + 2); at += 2 } else at++
-        }
+        val (unit, suffix) = when { value >= 1_000_000_000L -> 1_000_000_000L to "B"; value >= 1_000_000L -> 1_000_000L to "M"; else -> 1_000L to "k" }
+        val tenths = value * 10 / unit; val short = buildString { append(text, 0, first); append(tenths / 10); if (tenths % 10 != 0L) append('.').append(tenths % 10); append(suffix); append(text, last + 1, text.length) }
+        if (d.crit) return Component.empty().apply { for (i in short.indices) append(Component.literal(short[i].toString()).withStyle(CRIT_COLORS[i % CRIT_COLORS.size])) }
+        val style = d.name.visit({ style, part -> if (part.any { it.isDigit() }) Optional.of(style) else Optional.empty() }, Style.EMPTY).orElse(Style.EMPTY)
+        var code = ""; var at = 0; while (at < raw.length && !raw[at].isDigit()) { if (raw[at] == '§' && at + 1 < raw.length) { code = raw.substring(at, at + 2); at += 2 } else at++ }
         return Component.literal(code + short).setStyle(style)
     }
-    @JvmStatic fun lavaAsWater() = on(LAVA)
+
     private var lavaShown = false
-    @JvmStatic fun drawsWaterOverlay() = !on(WATER)
-    @JvmStatic fun drawsInWallOverlay() = !on(IN_WALL)
-    @JvmStatic fun drawsEffectHud() = !on(EFFECT_HUD)
-    fun hideInventoryEffects() = on(INVENTORY_EFFECTS)
-    fun noFog(): Boolean {
-        if (!on(FOG)) return false
-        val player = mc.player ?: return true
-        return mc.gameRenderer.mainCamera().fluidInCamera == FogType.NONE &&
-            (on(BLINDNESS) || !player.hasEffect(MobEffects.BLINDNESS)) && !player.hasEffect(MobEffects.DARKNESS)
-    }
-    @JvmStatic fun hidesBlindness() = on(BLINDNESS)
-    @JvmStatic fun hidesNausea() = on(NAUSEA)
-    fun fullbright() = on(FULLBRIGHT)
-    fun noTextShadow() = on(TEXT_SHADOW)
-
-    private class KeptAdvance(val glyph: BakedGlyph, val width: GlyphInfo) : BakedGlyph {
-        override fun info() = width
-        override fun createGlyph(x: Float, y: Float, color: Int, shadowColor: Int, style: Style, boldOffset: Float, shadowOffset: Float) =
-            glyph.createGlyph(x, y, color, shadowColor, style, boldOffset, shadowOffset)
-    }
-    private val keptAdvance = java.util.concurrent.ConcurrentHashMap<BakedGlyph, java.util.concurrent.ConcurrentHashMap<GlyphInfo, BakedGlyph>>()
-
-    // Vanilla obfuscation picks same-rounded-width glyph -> fractional/missing width makes line jitter.
+    @JvmStatic fun drawsVignette() = !on(VIGNETTE); @JvmStatic fun hidesPortalOverlay() = on(PORTAL); @JvmStatic fun lavaAsWater() = on(LAVA); @JvmStatic fun drawsWaterOverlay() = !on(WATER); @JvmStatic fun drawsInWallOverlay() = !on(IN_WALL); @JvmStatic fun drawsEffectHud() = !on(EFFECT_HUD)
+    fun hideInventoryEffects() = on(INVENTORY_EFFECTS); @JvmStatic fun hidesBlindness() = on(BLINDNESS); @JvmStatic fun hidesNausea() = on(NAUSEA); fun fullbright() = on(FULLBRIGHT); fun noTextShadow() = on(TEXT_SHADOW)
+    fun noFog(): Boolean { val p = mc.player; return on(FOG) && (p == null || mc.gameRenderer.mainCamera().fluidInCamera == FogType.NONE && (on(BLINDNESS) || !p.hasEffect(MobEffects.BLINDNESS)) && !p.hasEffect(MobEffects.DARKNESS)) }
+    private class KeptAdvance(val glyph: BakedGlyph, val width: GlyphInfo) : BakedGlyph { override fun info() = width; override fun createGlyph(x: Float, y: Float, color: Int, shadowColor: Int, style: Style, boldOffset: Float, shadowOffset: Float) = glyph.createGlyph(x, y, color, shadowColor, style, boldOffset, shadowOffset) }
+    private val keptAdvance = ConcurrentHashMap<BakedGlyph, ConcurrentHashMap<GlyphInfo, BakedGlyph>>()
     @JvmStatic fun obfuscatedGlyph(random: BakedGlyph, original: BakedGlyph): BakedGlyph {
-        if (!enabled || !fixObfuscated) return random
-        val info = original.info()
-        if (random.info().getAdvance(false) == info.getAdvance(false)) return random
-        if (keptAdvance.size > 4096) keptAdvance.clear()
-        val byInfo = keptAdvance[random] ?: java.util.concurrent.ConcurrentHashMap<GlyphInfo, BakedGlyph>().also { keptAdvance[random] = it }
-        return byInfo[info] ?: KeptAdvance(random, info).also { byInfo[info] = it }
+        if (!enabled || !fixObfuscated) return random; val info = original.info(); if (random.info().getAdvance(false) == info.getAdvance(false)) return random
+        if (keptAdvance.size > 4096) keptAdvance.clear(); return keptAdvance.getOrPut(random) { ConcurrentHashMap() }.getOrPut(info) { KeptAdvance(random, info) }
     }
 
     private val RARITY_CIRCLE = Identifier.fromNamespaceAndPath("engineerclient", "textures/rarity_circle.png")
-
-    // Keyed by lore Component identity: Hypixel sends changed item as new stack -> same lore ref = same answer.
-    private val rarityColors = java.util.IdentityHashMap<ItemLore, Int>()
-
+    private var rarityColors = IdentityHashMap<ItemLore, Int>(); private var prevRarityColors = IdentityHashMap<ItemLore, Int>()
     private fun rarityColor(stack: ItemStack): Int {
-        val lore = stack.get(DataComponents.LORE) ?: return 0
-        rarityColors[lore]?.let { return it }
-        if (rarityColors.size >= 2048) rarityColors.clear()
-        val rarity = com.adm.utils.getSkyblockRarity(lore.lines().map { it.string })
-        val rgb = rarity?.color?.rgba?.and(0xFFFFFF) ?: 0
-        rarityColors[lore] = rgb
-        return rgb
+        val lore = stack.get(DataComponents.LORE) ?: return 0; rarityColors[lore]?.let { return it }; prevRarityColors[lore]?.let { putRarityColor(lore, it); return it }
+        return (getSkyblockRarity(lore.lines().map { it.string })?.color?.rgba?.and(0xFFFFFF) ?: 0).also { putRarityColor(lore, it) }
     }
-
+    private fun putRarityColor(lore: ItemLore, rgb: Int) { if (rarityColors.size >= 2048) { prevRarityColors.clear(); val t = prevRarityColors; prevRarityColors = rarityColors; rarityColors = t }; rarityColors[lore] = rgb }
     @JvmStatic fun drawRarity(g: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int, hotbar: Boolean) {
-        if (!on(RARITY) || stack.isEmpty || hotbar && !rarityHotbar) return
-        val rgb = rarityColor(stack)
-        if (rgb == 0) return
-        val color = (rarityOpacity * 255 / 100) shl 24 or rgb
-        if (rarityShape == RarityShape.CIRCLE) g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, RARITY_CIRCLE, x, y, 0f, 0f, 16, 16, 16, 16, color)
-        else g.fill(x, y, x + 16, y + 16, color)
+        if (!on(RARITY) || stack.isEmpty || hotbar && !rarityHotbar) return; val rgb = rarityColor(stack); if (rgb == 0) return; val color = (rarityOpacity * 255 / 100) shl 24 or rgb
+        if (rarityShape == RarityShape.CIRCLE) g.blit(RenderPipelines.GUI_TEXTURED, RARITY_CIRCLE, x, y, 0f, 0f, 16, 16, 16, 16, color) else g.fill(x, y, x + 16, y + 16, color)
     }
 
-    private var ignoreText = ""
-    private var ignored = emptySet<String>()
-    private var lastScreen: Any? = null
-    private var storageScreen = false
-
-    private fun storage(screen: Screen): Boolean {
-        if (screen !== lastScreen) {
-            lastScreen = screen
-            val title = screen.title.string
-            storageScreen = "Stash" in title || "Chest" in title || "Backpack" in title || "Storage" in title
-        }
-        return storageScreen
-    }
-
+    private var ignoreText = ""; private var ignored = emptySet<String>(); private var lastScreen: Any? = null; private var storageScreen = false
+    private fun storage(screen: Screen): Boolean { if (screen !== lastScreen) { lastScreen = screen; val t = screen.title.string; storageScreen = "Stash" in t || "Chest" in t || "Backpack" in t || "Storage" in t }; return storageScreen }
     @JvmStatic fun drawJunk(g: GuiGraphicsExtractor, screen: Screen, slot: Slot, stack: ItemStack, x: Int, y: Int) {
-        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return
-        val id = stack.itemId.ifEmpty { return }
-        val text = junkIgnore
+        if (!on(JUNK) || stack.isEmpty || slot.container !is Inventory && !storage(screen)) return; val id = stack.itemId.ifEmpty { return }; val text = junkIgnore
         if (text !== ignoreText) { ignoreText = text; ignored = text.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet() }
-        if (id in ignored) return
-        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return
-        if (worth < junkBelow * 1000.0) g.fill(x, y, x + 16, y + 16, junkColor.rgba)
+        if (id !in ignored && (com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return) < junkBelow * 1000.0) g.fill(x, y, x + 16, y + 16, junkColor.rgba)
     }
 
     private class BookLabel(val name: String, val level: String)
-    private val NO_LABEL = BookLabel("", "")
-    private val bookLabels = java.util.IdentityHashMap<net.minecraft.world.item.component.CustomData, BookLabel>()
-
+    private val NO_LABEL = BookLabel("", ""); private val bookLabels = IdentityHashMap<CustomData, BookLabel>()
     private fun bookLabel(stack: ItemStack): BookLabel? {
-        val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null
-        bookLabels[data]?.let { return it.takeIf { it !== NO_LABEL } }
-        if (bookLabels.size >= 1024) bookLabels.clear()
-        val tag = data.tag
-        val enchants = tag.getCompoundOrEmpty("enchantments")
-        val name = enchants.keySet().firstOrNull()
+        val data = stack.get(DataComponents.CUSTOM_DATA) ?: return null; bookLabels[data]?.let { return it.takeIf { it !== NO_LABEL } }; if (bookLabels.size >= 1024) bookLabels.clear()
+        val tag = data.tag; val enchants = tag.getCompoundOrEmpty("enchantments"); val name = enchants.keySet().firstOrNull()
         val label = if (tag.getString("id").orElse("") != "ENCHANTED_BOOK" || name == null) NO_LABEL else {
-            val ultimate = name.startsWith("ultimate_")
             val words = name.removePrefix("ultimate_").split('_').filter { it.isNotEmpty() }
-            val short = if (words.size > 1) words.joinToString("") { it.take(1) }.uppercase().take(4)
-                else words.firstOrNull().orEmpty().take(4).replaceFirstChar { it.uppercase() }
-            BookLabel((if (ultimate) "§d" else "§f") + short, enchants.getInt(name).orElse(0).toString())
+            val short = if (words.size > 1) words.joinToString("") { it.take(1) }.uppercase().take(4) else words.firstOrNull().orEmpty().take(4).replaceFirstChar { it.uppercase() }
+            BookLabel((if (name.startsWith("ultimate_")) "§d" else "§f") + short, enchants.getInt(name).orElse(0).toString())
         }
-        bookLabels[data] = label
-        return label.takeIf { it !== NO_LABEL }
+        bookLabels[data] = label; return label.takeIf { it !== NO_LABEL }
     }
-
     @JvmStatic fun drawBook(g: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
-        if (!on(BOOKS) || stack.item !== Items.ENCHANTED_BOOK) return
-        val label = bookLabel(stack) ?: return
-        val pose = g.pose()
-        pose.pushMatrix()
-        pose.translate(x.toFloat(), y.toFloat())
-        pose.scale(2f / 3f)
-        g.text(mc.font, label.name, 0, 0, -1, true)
-        pose.popMatrix()
-        g.text(mc.font, label.level, x + 17 - mc.font.width(label.level), y + 9, -1, true)
+        if (!on(BOOKS) || stack.item !== Items.ENCHANTED_BOOK) return; val label = bookLabel(stack) ?: return; val pose = g.pose()
+        pose.pushMatrix(); pose.translate(x.toFloat(), y.toFloat()); pose.scale(2f / 3f); g.text(mc.font, label.name, 0, 0, -1, true); pose.popMatrix(); g.text(mc.font, label.level, x + 17 - mc.font.width(label.level), y + 9, -1, true)
     }
+    @JvmStatic fun highlightsSlot(slot: Slot) = !enabled || !noPaneHighlight || !(slot.item.item.let { it is BlockItem && (it.block is StainedGlassPaneBlock || it.block === Blocks.GLASS_PANE) } && slot.item.hoverName.string.isBlank())
+    @JvmStatic fun emptySlotIcon(icon: Identifier?) = if (icon != null && enabled && hideOffhandBackground && icon == InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD) null else icon
+    fun drawDarkMode(graphics: GuiGraphicsExtractor, afterHud: Boolean) { if (enabled && darkMode && darkTintHud == afterHud) graphics.fill(0, 0, mc.window.guiScaledWidth, mc.window.guiScaledHeight, (darkOpacity * 255 / 100) shl 24) }
+    @JvmStatic fun shownTime(): Long = if (!on(TIME)) -1L else when (val m = timeMode) { Time.CUSTOM -> customTime.toLong(); Time.REAL_TIME -> LocalTime.now().let { Math.floorMod(it.hour * 1000L + it.minute * 1000L / 60 - 6000, 24000L) }; else -> m.ticks }
+    @JvmStatic fun sidebarShadow(vanilla: Boolean) = vanilla || (enabled && sidebarShadow); @JvmStatic fun sidebarBack(vanilla: Int, title: Boolean) = if (!enabled || !sidebarColors) vanilla else if (title) sidebarTitleColor.rgba else sidebarBodyColor.rgba
 
-    @JvmStatic fun highlightsSlot(slot: Slot): Boolean = !enabled || !noPaneHighlight || !isFillerPane(slot.item)
-
-    // Menu fillers = glass panes named empty.
-    private fun isFillerPane(stack: ItemStack): Boolean =
-        BuiltInRegistries.ITEM.getKey(stack.item).path.endsWith("glass_pane") && stack.hoverName.string.isBlank()
-
-    @JvmStatic fun emptySlotIcon(icon: Identifier?): Identifier? =
-        if (icon != null && enabled && hideOffhandBackground && icon == InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD) null else icon
-
-    fun drawDarkMode(graphics: GuiGraphicsExtractor, afterHud: Boolean) {
-        if (!enabled || !darkMode || darkTintHud != afterHud) return
-        val alpha = (darkOpacity * 255 / 100) shl 24
-        graphics.fill(0, 0, mc.window.guiScaledWidth, mc.window.guiScaledHeight, alpha)
+    fun hidesParticle(particle: Particle) = (flags and PARTICLE_HIDE_ANY) != 0L && (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle)
+    @JvmStatic fun hidesParticleOptions(options: ParticleOptions): Boolean {
+        if ((flags and PARTICLE_HIDE_ANY) == 0L) return false; if (on(ALL_PARTICLES)) return true; val t = options.type
+        return on(BLOCK_BREAK_PARTICLES) && (t === ParticleTypes.BLOCK || t === ParticleTypes.BLOCK_CRUMBLE) ||
+            on(SMOKE_PARTICLES) && (t === ParticleTypes.SMOKE || t === ParticleTypes.LARGE_SMOKE || t === ParticleTypes.CAMPFIRE_COSY_SMOKE || t === ParticleTypes.CAMPFIRE_SIGNAL_SMOKE || t === ParticleTypes.WHITE_SMOKE)
     }
-
-    @JvmStatic
-    fun shownTime(): Long {
-        if (!on(TIME)) return -1L
-        val mode = timeMode
-        if (mode == Time.CUSTOM) return customTime.toLong()
-        if (mode != Time.REAL_TIME) return mode.ticks
-        // Midnight = 18000 -> hour h = (h-6)*1000.
-        val now = LocalTime.now()
-        return Math.floorMod(now.hour * 1000L + now.minute * 1000L / 60 - 6000, 24000L)
-    }
-
-    @JvmStatic fun sidebarShadow(vanilla: Boolean): Boolean = vanilla || (enabled && sidebarShadow)
-
-    @JvmStatic fun sidebarBack(vanilla: Int, title: Boolean): Int = when {
-        !enabled || !sidebarColors -> vanilla
-        title -> sidebarTitleColor.rgba
-        else -> sidebarBodyColor.rgba
-    }
-
-    fun hidesParticle(particle: Particle): Boolean =
-        (flags and PARTICLE_HIDE_ANY) != 0 &&
-            (on(ALL_PARTICLES) || on(BLOCK_BREAK_PARTICLES) && particle is TerrainParticle || on(SMOKE_PARTICLES) && particle is SmokeParticle)
-
-    @JvmStatic
-    fun hidesParticleOptions(options: net.minecraft.core.particles.ParticleOptions): Boolean {
-        if ((flags and PARTICLE_HIDE_ANY) == 0) return false
-        if (on(ALL_PARTICLES)) return true
-        val type = options.type
-        if (on(BLOCK_BREAK_PARTICLES) && (type === ParticleTypes.BLOCK || type === ParticleTypes.BLOCK_CRUMBLE)) return true
-        if (on(SMOKE_PARTICLES) && (type === ParticleTypes.SMOKE || type === ParticleTypes.LARGE_SMOKE ||
-                type === ParticleTypes.CAMPFIRE_COSY_SMOKE || type === ParticleTypes.CAMPFIRE_SIGNAL_SMOKE || type === ParticleTypes.WHITE_SMOKE)
-        ) return true
+    @JvmStatic fun hidesParticleOptions(particle: ParticleOptions, overrideLimiter: Boolean, alwaysShowParticles: Boolean, x: Double, y: Double, z: Double): Boolean {
+        if (!enabled) return false; val t = particle.type; if (hidePotionHud && t == ParticleTypes.ENTITY_EFFECT) return true
+        if (disableExplosion && (particle === ParticleTypes.EXPLOSION || particle === ParticleTypes.EXPLOSION_EMITTER) && (!hypeOnly || particle === ParticleTypes.EXPLOSION && overrideLimiter && alwaysShowParticles)) return true
+        if (hideHealerOrbs && t == ParticleTypes.DUST && orbs.isNotEmpty()) for (i in orbs.indices) { val o = orbs[i]; val dx = o.x - x; val dy = o.y - y; val dz = o.z - z; if (dx * dx + dy * dy + dz * dz < 4.0) return true }
         return false
     }
 
-    fun hidesEntityFire() = on(ENTITY_FIRE)
+    fun hidesEntityFire() = on(ENTITY_FIRE); fun hidesHurt() = on(HURT); fun disablesGlowing() = on(GLOWING); fun hidesFireOverlay() = on(FIRE_OVERLAY)
+    fun hidesDeathAnimation() = on(DEATH_ANIMATION); fun hidesDyingArmorStands() = on(HIDE_DYING_STANDS); fun hidesPlayers() = on(HIDE_PLAYERS)
+    private var simHidePlayers = false; fun hidesSimPlayers() = hidesPlayers() || simHidePlayers
+    fun toggleHidePlayers() { if (hidesSimPlayers()) { simHidePlayers = false; if (enabled) hidePlayers = false } else if (enabled) hidePlayers = true else simHidePlayers = true }
+    fun withinHideRange(entity: Entity): Boolean = hideAllPlayersCached || (playerDistance * playerDistance).let { r -> entity.distanceToSqr(mc.player ?: return false) <= r || entity.eyePosition.distanceToSqr(mc.gameRenderer.mainCamera().position()) <= r }
+    fun shouldRenderPlayer(entity: Entity) = !hidesPlayers() || entity !is Player || entity.uuid.version() != 4 || entity === mc.player || playersOnlyDungeonsCached && !DungeonUtils.inDungeons || !withinHideRange(entity)
 
-    fun hidesHurt() = on(HURT)
-
-    fun disablesGlowing() = on(GLOWING)
-
-    fun hidesFireOverlay() = on(FIRE_OVERLAY)
-
-    fun hidesDeathAnimation() = on(DEATH_ANIMATION)
-
-    fun hidesDyingArmorStands() = on(HIDE_DYING_STANDS)
-
-    fun hidesPlayers() = on(HIDE_PLAYERS)
-
-    // P3 Sim button: module off -> hides bots alone, without enabling other tweaks.
-    private var simHidePlayers = false
-
-    fun hidesSimPlayers() = hidesPlayers() || simHidePlayers
-
-    fun toggleHidePlayers() {
-        if (hidesSimPlayers()) {
-            simHidePlayers = false
-            if (enabled) hidePlayers = false
-        } else if (enabled) hidePlayers = true
-        else simHidePlayers = true
-    }
-
-    fun withinHideRange(entity: Entity): Boolean {
-        if (hideAllPlayersCached) return true
-        val r = playerDistance * playerDistance
-        if (entity.distanceToSqr(mc.player ?: return false) <= r) return true
-        // View can be away from player (Legit Zpew, leap in flight, 3rd person): near view counts too.
-        return entity.eyePosition.distanceToSqr(mc.gameRenderer.mainCamera().position()) <= r
-    }
-
-    fun shouldRenderPlayer(entity: Entity): Boolean =
-        !hidesPlayers() || entity !is Player || entity.uuid.version() != 4 || entity === mc.player ||
-            playersOnlyDungeonsCached && !DungeonUtils.inDungeons || !withinHideRange(entity)
-
-    fun chatLimit(vanilla: Int): Int = if (enabled && removeLimit) maxMessages else vanilla
-
-    fun hides(contents: Component): Boolean = enabled && hideEmpty && blank(contents.string)
-
-    private val INVISIBLE = Regex("§.|[\\s\u00A0\u200B-\u200D\u2800\uFEFF]")
-    private fun blank(s: String) = INVISIBLE.replace(s, "").isEmpty()
-
-    // Wrapped lines minus blank gaps in Hypixel multi-line messages.
-    @JvmStatic
-    fun dropBlankLines(lines: List<FormattedCharSequence>): List<FormattedCharSequence> {
-        if (!enabled || !hideEmpty || lines.size < 2) return lines
-        val kept = lines.filter { l -> val sb = StringBuilder(); appendPlain(sb, l); !blank(sb.toString()) }
-        return kept.ifEmpty { lines }
-    }
-
-    fun compactOn(): Boolean = enabled && compactChat
-
-    // Repeat within STACK_RANGE msgs: older copy removed, this one shows count.
+    fun chatLimit(vanilla: Int) = if (enabled && removeLimit) maxMessages else vanilla
+    fun hides(contents: Component) = enabled && hideEmpty && blank(contents.string)
+    private val INVISIBLE = Regex("§.|[\\s\u00A0\u200B-\u200D\u2800\uFEFF]"); private fun blank(s: String) = INVISIBLE.replace(s, "").isEmpty()
+    @JvmStatic fun dropBlankLines(lines: List<FormattedCharSequence>) = if (!enabled || !hideEmpty || lines.size < 2) lines else lines.filter { l -> val sb = StringBuilder(); appendPlain(sb, l); !blank(sb.toString()) }.ifEmpty { lines }
+    fun compactOn() = enabled && compactChat; private fun appendPlain(sb: StringBuilder, text: FormattedCharSequence) { text.accept { _, _, cp -> sb.appendCodePoint(cp); true } }
     fun compact(contents: Component, all: MutableList<GuiMessage>, lines: MutableList<GuiMessage.Line>): Component {
-        val key = ChatFormatting.stripFormatting(contents.string) ?: ""
-        if (blank(key)) return contents
-        val prev = stacks.remove(key)
-        var count = 1
-        if (prev != null) {
-            val i = (0 until minOf(STACK_RANGE, all.size)).firstOrNull { all[it].content() === prev.first }
-            if (i != null) {
-                val old = all.removeAt(i)
-                lines.removeIf { it.parent() === old }
-                count = prev.second + 1
-            }
-        }
-        // Wrapped so counter doesn't inherit line style (Hypixel separators are strikethrough).
+        val key = ChatFormatting.stripFormatting(contents.string) ?: ""; if (blank(key)) return contents; val prev = stacks.remove(key); var count = 1
+        if (prev != null) (0 until minOf(STACK_RANGE, all.size)).firstOrNull { all[it].content() === prev.first }?.let { i -> val old = all.removeAt(i); lines.removeIf { it.parent() === old }; count = prev.second + 1 }
         val out = if (count > 1) Component.empty().append(contents).append(Component.literal(" ($count)").withStyle(ChatFormatting.GRAY)) else contents
-        stacks[key] = out to count
-        if (stacks.size > STACK_RANGE) stacks.remove(stacks.keys.first())
-        return out
+        stacks[key] = out to count; if (stacks.size > STACK_RANGE) stacks.remove(stacks.keys.first()); return out
     }
-
     fun copyChat(event: MouseButtonEvent) {
-        if (!enabled || !copyChat || event.button() != InputConstants.MOUSE_BUTTON_RIGHT) return
-        val chat = mc.gui.hud.chat as ChatCopyAccessor
-        if (chat.`ec$width`() + 4 < event.x()) return
-        val lineHeight = (9 * (mc.options.chatLineSpacing().get() + 1.0) * chat.`ec$scale`()).toInt()
-        if (lineHeight <= 0) return
-        val index = ((Mth.floor(mc.window.guiScaledHeight - 40.0) - event.y()) / lineHeight).toInt() + chat.`ec$scroll`()
-        val lines = chat.`ec$lines`()
-        if (index !in lines.indices) return
-
-        val clicked = lines[index]
-        val sb = StringBuilder()
-        if (copyLineOnly || event.hasShiftDown()) appendPlain(sb, clicked.content())
-        else for (i in lines.indices.reversed()) if (lines[i].parent() === clicked.parent()) appendPlain(sb, lines[i].content())
-
-        mc.keyboardHandler.clipboard = sb.toString().replace(Regex("§."), "")
-        EngineerClient.msg("§7Copied chat message.")
+        if (!enabled || !copyChat || event.button() != InputConstants.MOUSE_BUTTON_RIGHT) return; val chat = mc.gui.hud.chat as ChatCopyAccessor; if (chat.`ec$width`() + 4 < event.x()) return
+        val lineHeight = (9 * (mc.options.chatLineSpacing().get() + 1.0) * chat.`ec$scale`()).toInt(); if (lineHeight <= 0) return
+        val index = ((Mth.floor(mc.window.guiScaledHeight - 40.0) - event.y()) / lineHeight).toInt() + chat.`ec$scroll`(); val lines = chat.`ec$lines`(); if (index !in lines.indices) return
+        val clicked = lines[index]; val sb = StringBuilder(); if (copyLineOnly || event.hasShiftDown()) appendPlain(sb, clicked.content()) else for (i in lines.indices.reversed()) if (lines[i].parent() === clicked.parent()) appendPlain(sb, lines[i].content())
+        mc.keyboardHandler.clipboard = sb.toString().replace(Regex("§."), ""); EngineerClient.msg("§7Copied chat message.")
     }
 
-    private fun appendPlain(sb: StringBuilder, text: FormattedCharSequence) {
-        text.accept { _, _, codePoint -> sb.appendCodePoint(codePoint); true }
-    }
+    @JvmStatic fun drawsTabPing() = !enabled || !removePing; @JvmStatic fun drawsTabFace(skin: Identifier) = !enabled || !removeHeads || skin.path != FILLER_FACE
+    @JvmStatic fun hidesLoadingScreenVisuals() = enabled && skipLoadingScreen && !earlyMoveLoading; @JvmStatic fun closesLoadingScreenEarly() = enabled && skipLoadingScreen && earlyMoveLoading
+    fun cleansMenus() = enabled && cleanMenus; fun cleansChat() = enabled && cleanChat; fun logsHiddenChat() = logHidden
+    fun blackSkyActive() = on(BLACK_SKY); fun hidesItemNames() = enabled && (hideItemNames || itemNameHud.enabled)
 
-    @JvmStatic fun drawsTabPing(): Boolean = !enabled || !removePing
-
-    @JvmStatic fun drawsTabFace(skin: Identifier): Boolean = !enabled || !removeHeads || skin.path != FILLER_FACE
-
-    @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
-
-    @JvmStatic fun closesLoadingScreenEarly(): Boolean = enabled && skipLoadingScreen && earlyMoveLoading
-
-    fun cleansMenus(): Boolean = enabled && cleanMenus
-
-    fun cleansChat(): Boolean = enabled && cleanChat
-
-    fun logsHiddenChat(): Boolean = logHidden
-
-    fun blackSkyActive(): Boolean = on(BLACK_SKY)
-
-    fun hidesItemNames(): Boolean = enabled && (hideItemNames || itemNameHud.enabled)
-
-    private const val ITEM_NAME_WIDTH = 200
-    private var nameFor: ItemStack? = null
-    private var nameStars = false
-    private var heldName: Component = Component.empty()
-    private var heldNameW = 0
-    private val EXAMPLE_NAME: Component = Component.literal("Item Name")
-
+    private const val ITEM_NAME_WIDTH = 200; private var nameFor: ItemStack? = null; private var nameStars = false
+    private var heldName: Component = Component.empty(); private var heldNameW = 0; private val EXAMPLE_NAME: Component = Component.literal("Item Name")
     private fun heldName(stack: ItemStack): Component {
-        val stars = com.engineerclient.skyblock.ItemTweaks.redStarsOn()
-        if (stack === nameFor && stars == nameStars) return heldName
-        heldName = Component.empty().append(stack.hoverName).withStyle(stack.rarity.color())
-            .let { if (stack.has(DataComponents.CUSTOM_NAME)) it.withStyle(ChatFormatting.ITALIC) else it }
-        heldNameW = mc.font.width(heldName)
-        nameFor = stack
-        nameStars = stars
-        return heldName
+        val stars = com.engineerclient.skyblock.ItemTweaks.redStarsOn(); if (stack === nameFor && stars == nameStars) return heldName
+        heldName = Component.empty().append(stack.hoverName).withStyle(stack.rarity.color()).let { if (stack.has(DataComponents.CUSTOM_NAME)) it.withStyle(ChatFormatting.ITALIC) else it }
+        heldNameW = mc.font.width(heldName); nameFor = stack; nameStars = stars; return heldName
     }
-
     private fun drawItemName(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val hud = mc.gui.hud as HudItemNameAccessor
-        val stack = hud.`ec$lastToolHighlight`()
-        val timer = hud.`ec$toolHighlightTimer`()
-        val shown = !hideItemNames && timer > 0 && stack != null && !stack.isEmpty
-        val name: Component = when {
-            shown -> heldName(stack)
-            example -> EXAMPLE_NAME
-            else -> return ITEM_NAME_WIDTH to 12
-        }
-        val alpha = if (shown) minOf(timer * 256 / 10, 255) else 255
-        if (alpha > 0) {
-            val w = if (shown) heldNameW else mc.font.width(name)
-            g.textWithBackdrop(mc.font, name, (ITEM_NAME_WIDTH - w) / 2, 2, w, ARGB.white(alpha))
-        }
+        val hud = mc.gui.hud as HudItemNameAccessor; val stack = hud.`ec$lastToolHighlight`(); val timer = hud.`ec$toolHighlightTimer`()
+        val shown = !hideItemNames && timer > 0 && stack != null && !stack.isEmpty; val name: Component = when { shown -> heldName(stack); example -> EXAMPLE_NAME; else -> return ITEM_NAME_WIDTH to 12 }
+        val alpha = if (shown) minOf(timer * 256 / 10, 255) else 255; if (alpha > 0) { val w = if (shown) heldNameW else mc.font.width(name); g.textWithBackdrop(mc.font, name, (ITEM_NAME_WIDTH - w) / 2, 2, w, ARGB.white(alpha)) }
         return ITEM_NAME_WIDTH to 12
     }
-
-    @JvmStatic fun recipeBookHidden(): Boolean = enabled && hideRecipeBook
-
-    @JvmStatic fun hidesContainerBackground(): Boolean = enabled && noContainerBackground
-
-    @JvmStatic fun hidesCraftingText(): Boolean = enabled && hideCraftingText
-
-    @JvmStatic fun hidesActionBar(): Boolean = (extraFlags and EXTRA_ACTION_BAR) != 0
-
-    @JvmStatic fun hidesPotionHud(): Boolean = on(EFFECT_HUD)
-
-    // Hypixel mobs/NPCs are players w/ v2 UUIDs; only real players (v4) lose armor.
-    @JvmStatic fun hidesArmor(entity: Entity): Boolean {
-        val mode = armorHideModeCached
-        if (mode == ArmorHide.OFF) return false
-        if (entity === mc.player) return mode == ArmorHide.YOU || mode == ArmorHide.ALL
-        return (mode == ArmorHide.OTHERS || mode == ArmorHide.ALL) && entity is net.minecraft.world.entity.player.Player && entity.uuid.version() == 4
-    }
-
-    @JvmStatic fun hasAnyTagHideActive(): Boolean = (flags and TAG_HIDE_ANY) != 0
-    @JvmStatic fun compactsDamage(): Boolean = (extraFlags and COMPACT_DAMAGE) != 0
-    @JvmStatic fun armorHideOrdinal(): Int = armorHideModeCached.ordinal
-    @JvmStatic fun hidesSheep(): Boolean = on(HIDE_SHEEP) && DungeonUtils.inDungeons
-
-    fun hidesDropAnimation(): Boolean = enabled && noDropAnimation
-
-    // In terminals glint shows clicked state; solvers read component, not render.
-    fun hidesGlint(context: ItemDisplayContext): Boolean =
-        on(GLINT) && !(context == ItemDisplayContext.GUI && (TerminalUtils.currentTerm != null || mc.gui.screen() is TermSimGUI))
-
-    fun hidesArmorGlint(): Boolean = on(GLINT)
-
-    // Read by 3 mixins in same extract pass so they agree; game throws if a frame blurs twice.
-    fun blursGui(): Boolean = enabled && blurInGui && mc.gui.screen() != null && mc.level != null
-
-    // Set by GuiBlurMixin while frame GUI built; render thread only.
-    var buildingGui = false
-
-    fun blursAfterReset(): Boolean = buildingGui && blursGui()
-
-    fun blurRadius(): Int = blurStrength.toInt()
-
-    // Mod Menu list over parent; null w/o Mod Menu (Esc menu Options stays full width).
-    fun modsScreen(parent: Screen): Screen? = runCatching {
-        Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen::class.java).newInstance(parent) as Screen
-    }.getOrNull()
-
+    @JvmStatic fun recipeBookHidden() = enabled && hideRecipeBook; @JvmStatic fun hidesContainerBackground() = enabled && noContainerBackground; @JvmStatic fun hidesCraftingText() = enabled && hideCraftingText
+    @JvmStatic fun hidesActionBar() = on(EXTRA_ACTION_BAR); @JvmStatic fun hidesPotionHud() = on(EFFECT_HUD); @JvmStatic fun hasAnyTagHideActive() = (flags and TAG_HIDE_ANY) != 0L; @JvmStatic fun compactsDamage() = on(COMPACT_DAMAGE)
+    @JvmStatic fun hidesArmor(entity: Entity) = when (armorHideModeCached) { ArmorHide.OFF -> false; ArmorHide.YOU -> entity === mc.player; ArmorHide.OTHERS -> entity !== mc.player && entity is Player && entity.uuid.version() == 4; ArmorHide.ALL -> entity === mc.player || entity is Player && entity.uuid.version() == 4 }
+    @JvmStatic fun armorHideOrdinal() = armorHideModeCached.ordinal; @JvmStatic fun hidesSheep() = on(HIDE_SHEEP) && DungeonUtils.inDungeons; fun hidesDropAnimation() = enabled && noDropAnimation
+    fun hidesGlint(context: ItemDisplayContext) = on(GLINT) && !(context == ItemDisplayContext.GUI && (TerminalUtils.currentTerm != null || mc.gui.screen() is TermSimGUI))
+    fun hidesArmorGlint() = on(GLINT); fun blursGui() = enabled && blurInGui && mc.gui.screen() != null && mc.level != null; var buildingGui = false; fun blursAfterReset() = buildingGui && blursGui(); fun blurRadius() = blurStrength.toInt()
+    fun modsScreen(parent: Screen) = runCatching { Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen::class.java).newInstance(parent) as Screen }.getOrNull()
     private val titleIconKeys = setOf("options.language", "options.accessibility", "accessibility.onboarding.accessibility.button")
+    private fun cleanTitleScreen(screen: TitleScreen) { val w = Screens.getWidgets(screen); val icons = w.filter { it is FriendsButton || (it is Button && (it.message.contents as? TranslatableContents)?.key in titleIconKeys) }; val row = icons.firstOrNull()?.y ?: return; w.removeAll(icons); w.filter { it.y > row && it !is PlainTextButton }.forEach { it.y -= 24 } }
+    override fun onDisable() { super.onDisable(); ScoreboardLines.hideLines = false; ScoreboardLines.hideAll = false; ScoreboardNametags.moving = false }
 
-    private fun cleanTitleScreen(screen: TitleScreen) {
-        val widgets = Screens.getWidgets(screen)
-        val icons = widgets.filter { it is FriendsButton || (it is Button && (it.message.contents as? TranslatableContents)?.key in titleIconKeys) }
-        val row = icons.firstOrNull()?.y ?: return
-        widgets.removeAll(icons)
-        widgets.filter { it.y > row && it !is PlainTextButton }.forEach { it.y -= 24 }
-    }
+    private const val VIGNETTE = 0; private const val PORTAL = 1; private const val LAVA = 2; private const val WATER = 3; private const val IN_WALL = 4; private const val EFFECT_HUD = 5; private const val INVENTORY_EFFECTS = 6; private const val FOG = 7; private const val BLINDNESS = 8
+    private const val NAUSEA = 9; private const val FULLBRIGHT = 10; private const val TEXT_SHADOW = 11; private const val TIME = 12; private const val ENTITY_FIRE = 13; private const val GLOWING = 14; private const val FIRE_OVERLAY = 15; private const val DEATH_ANIMATION = 16; private const val BLACK_SKY = 17
+    private const val GLINT = 18; private const val RARITY = 19; private const val JUNK = 20; private const val BOOKS = 21; private const val HURT = 22; private const val ALL_PARTICLES = 23; private const val BLOCK_BREAK_PARTICLES = 24; private const val SMOKE_PARTICLES = 25; private const val HIDE_PLAYERS = 26
+    private const val HIDE_DYING_STANDS = 27; private const val HIDE_SHEEP = 28; private const val HIDE_DAMAGE_NUMS = 29; private const val HIDE_ZERO_HP = 30; private const val HIDE_HEALER_ORBS = 31; private const val COMPACT_DAMAGE = 32; private const val EXTRA_ACTION_BAR = 33
+    private const val PARTICLE_HIDE_ANY = (1L shl ALL_PARTICLES) or (1L shl BLOCK_BREAK_PARTICLES) or (1L shl SMOKE_PARTICLES); private const val TAG_HIDE_ANY = (1L shl HIDE_DAMAGE_NUMS) or (1L shl HIDE_ZERO_HP) or (1L shl HIDE_HEALER_ORBS)
+    private var flags = 0L; private var armorHideModeCached = ArmorHide.OFF; private var damageWhichCached = DamageHide.ALL; private var damageWhereCached = DamageWhere.EVERYWHERE; private var playersOnlyDungeonsCached = false; private var hideAllPlayersCached = false
+    private val flagChecks = arrayOf(
+        { noVignette }, { hidePortalOverlay }, { lavaAsWater }, { noWaterOverlay }, { noSuffocationOverlay }, { hidePotionHud }, { hideInventoryEffects }, { noFog }, { noBlindness }, { noNausea }, { fullbright }, { noTextShadow },
+        { timeChanger }, { hideEntityFire }, { disableGlowing }, { disableFireOverlay }, { hideDeathAnimation }, { blackSky }, { noGlint }, { rarityBackground }, { highlightJunk }, { bookPreview }, { hideHurt }, { hideAllParticles },
+        { hideBlockBreak }, { hideSmoke }, { hidePlayers }, { hideDyingMobsArmorStand }, { hideSheep }, { hideDamageNumbers }, { hideZeroHpTags }, { hideHealerOrbs }, { compactDamage }, { hideActionBar },
+    )
+    private fun on(bit: Int) = (flags and (1L shl bit)) != 0L
+}
 
-    // When off, the tick writing hider flag stops -> sidebar returned whole here.
-    override fun onDisable() {
-        super.onDisable()
-        ScoreboardLines.hideLines = false
-        ScoreboardLines.hideAll = false
-        ScoreboardNametags.moving = false
-    }
-
-    // Read by mixins per frame/item/glyph/entity: one int vs module + setting delegates each time.
-    private const val VIGNETTE = 1
-    private const val PORTAL = 1 shl 1
-    private const val LAVA = 1 shl 2
-    private const val WATER = 1 shl 3
-    private const val IN_WALL = 1 shl 4
-    private const val EFFECT_HUD = 1 shl 5
-    private const val INVENTORY_EFFECTS = 1 shl 6
-    private const val FOG = 1 shl 7
-    private const val BLINDNESS = 1 shl 8
-    private const val NAUSEA = 1 shl 9
-    private const val FULLBRIGHT = 1 shl 10
-    private const val TEXT_SHADOW = 1 shl 11
-    private const val TIME = 1 shl 12
-    private const val ENTITY_FIRE = 1 shl 13
-    private const val GLOWING = 1 shl 14
-    private const val FIRE_OVERLAY = 1 shl 15
-    private const val DEATH_ANIMATION = 1 shl 16
-    private const val BLACK_SKY = 1 shl 17
-    private const val GLINT = 1 shl 18
-    private const val RARITY = 1 shl 19
-    private const val JUNK = 1 shl 20
-    private const val BOOKS = 1 shl 21
-    private const val HURT = 1 shl 22
-    private const val ALL_PARTICLES = 1 shl 23
-    private const val BLOCK_BREAK_PARTICLES = 1 shl 24
-    private const val SMOKE_PARTICLES = 1 shl 25
-    private const val HIDE_PLAYERS = 1 shl 26
-    private const val HIDE_DYING_STANDS = 1 shl 27
-    private const val HIDE_SHEEP = 1 shl 28
-    private const val HIDE_DAMAGE_NUMS = 1 shl 29
-    private const val HIDE_ZERO_HP = 1 shl 30
-    private const val HIDE_HEALER_ORBS = 1 shl 31
-    private const val PARTICLE_HIDE_ANY = ALL_PARTICLES or BLOCK_BREAK_PARTICLES or SMOKE_PARTICLES
-    private const val TAG_HIDE_ANY = HIDE_DAMAGE_NUMS or HIDE_ZERO_HP or HIDE_HEALER_ORBS
-    private const val JUNK_IGNORE = "ENDER_PEARL,SUPERBOOM_TNT,INFINITE_SUPERBOOM_TNT,SPIRIT_LEAP,INFINITE_SPIRIT_LEAP,DECOY,INFLATABLE_JERRY,DUNGEON_TRAP,ARROW_SWAPPER"
-
-    private const val COMPACT_DAMAGE = 1 shl 0
-    private const val EXTRA_ACTION_BAR = 1 shl 1
-
-    private var flags = 0
-    private var extraFlags = 0
-    private var armorHideModeCached = ArmorHide.OFF
-    private var damageWhichCached = DamageHide.ALL
-    private var damageWhereCached = DamageWhere.EVERYWHERE
-    private var playersOnlyDungeonsCached = false
-    private var hideAllPlayersCached = false
-
-    private fun on(flag: Int) = flags and flag != 0
-
-    private fun flag(set: Boolean, flag: Int) = if (set) flag else 0
-
-    init {
-        SubscribeWhile.watch {
-            if (!enabled) {
-                flags = 0
-                extraFlags = 0
-                armorHideModeCached = ArmorHide.OFF
-                playersOnlyDungeonsCached = false
-                hideAllPlayersCached = false
-            } else {
-                flags =
-                    flag(noVignette, VIGNETTE) or flag(hidePortalOverlay, PORTAL) or flag(lavaAsWater, LAVA) or
-                    flag(noWaterOverlay, WATER) or flag(noSuffocationOverlay, IN_WALL) or flag(hidePotionHud, EFFECT_HUD) or
-                    flag(hideInventoryEffects, INVENTORY_EFFECTS) or flag(noFog, FOG) or flag(noBlindness, BLINDNESS) or
-                    flag(noNausea, NAUSEA) or flag(fullbright, FULLBRIGHT) or flag(noTextShadow, TEXT_SHADOW) or
-                    flag(timeChanger, TIME) or flag(hideEntityFire, ENTITY_FIRE) or flag(disableGlowing, GLOWING) or
-                    flag(disableFireOverlay, FIRE_OVERLAY) or flag(hideDeathAnimation, DEATH_ANIMATION) or
-                    flag(blackSky, BLACK_SKY) or flag(noGlint, GLINT) or flag(rarityBackground, RARITY) or
-                    flag(highlightJunk, JUNK) or flag(bookPreview, BOOKS) or flag(hideHurt, HURT) or
-                    flag(hideAllParticles, ALL_PARTICLES) or flag(hideBlockBreak, BLOCK_BREAK_PARTICLES) or
-                    flag(hideSmoke, SMOKE_PARTICLES) or flag(hidePlayers, HIDE_PLAYERS) or
-                    flag(hideDyingMobsArmorStand, HIDE_DYING_STANDS) or flag(hideSheep, HIDE_SHEEP) or
-                    flag(hideDamageNumbers, HIDE_DAMAGE_NUMS) or flag(hideZeroHpTags, HIDE_ZERO_HP) or
-                    flag(hideHealerOrbs, HIDE_HEALER_ORBS)
-                extraFlags = flag(compactDamage, COMPACT_DAMAGE) or flag(hideActionBar, EXTRA_ACTION_BAR)
-                armorHideModeCached = hideArmor
-                damageWhichCached = hideDamageWhich
-                damageWhereCached = hideDamageWhere
-                playersOnlyDungeonsCached = playersOnlyInDungeons
-                hideAllPlayersCached = hideAllPlayers
-            }
-        }
-    }
+class FullbrightLightmapHook : BooleanSupplier {
+    override fun getAsBoolean(): Boolean { val on = Visibility.fullbright(); if (on == last) return false; last = on; return true }
+    private companion object { var last = false }
 }

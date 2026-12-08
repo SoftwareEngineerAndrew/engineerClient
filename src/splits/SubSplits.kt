@@ -2,285 +2,113 @@ package com.engineerclient.splits
 
 import com.engineerclient.dungeon.F7Boss.CORE_OPEN
 import com.engineerclient.dungeon.F7Boss.GATE
-import com.engineerclient.terminals.P3Progress
+import com.engineerclient.dungeon.F7Boss.GOLDOR_DEAD
 import com.engineerclient.dungeon.F7Boss.GOLDOR_START
 import com.engineerclient.dungeon.F7Boss.MAXOR_START
 import com.engineerclient.dungeon.F7Boss.NECRON_START
+import com.engineerclient.dungeon.F7Boss.RUN_END
 import com.engineerclient.dungeon.F7Boss.STORM_CRUSHED
 import com.engineerclient.dungeon.F7Boss.STORM_DEAD
 import com.engineerclient.dungeon.F7Boss.STORM_ENRAGED
 import com.engineerclient.dungeon.F7Boss.STORM_LIGHTNING
 import com.engineerclient.dungeon.F7Boss.STORM_START
+import com.engineerclient.terminals.P3Progress
 import kotlin.math.hypot
 
-// Boss sub-splits, both clocks: Watcher camp, Maxor, Storm, 4 terminal sections, Goldor, Necron (+M7 relics). Pure; module feeds world.
-// Each step = game script (fixed) or party time, never mixed -> long fixed step = lag/missed tick; controlled step over floor =
-// party loss. Step runs until next starts. Triggers: chat (most); section door barriers -> air (or last completion + "The gate
-// has been destroyed!"); Maxor beacon -> bedrock, placed crystals vanish (+42t, silent hits); Storm leaves spot / reaches Yellow;
-// Necron leaves/returns mid, TNT death burst; Watcher move; camp's last mob; Storm leaves 99 server ticks after lightning line.
-class SubSplitTracker {
-
-    // id -> colour bands + best (SubSplitGrades). label null = ends split, hidden.
+class SubSplitTracker(private val trackSources: Boolean = false, private val detailedBlood: Boolean = true) {
     private class Step(val split: String, val label: String?, val id: String = "")
+    private val steps = if (detailedBlood) SEQUENCE else DEV_BLOOD + SEQUENCE.subList(5, SEQUENCE.size)
+    private val sh = if (detailedBlood) 0 else 2
+    private val wCamp = if (detailedBlood) 2 else 1; private val wEnd = if (detailedBlood) 4 else 2
+    private val starts = arrayOfNulls<Stamp>(steps.size); private val sources = if (trackSources) arrayOfNulls<String>(steps.size) else null
+    private var current = -1; private var ticks = 0; private var lightning: Stamp? = null; private var bloodMobs = 0; private var gateBlown = false; private var gateWaiting = false
+    var watchingCore = false; private set
+    val s4Start: Stamp? get() = starts[20 - sh]
 
-    private val steps = SEQUENCE
-    private val starts = arrayOfNulls<Stamp>(SEQUENCE.size)
-
-    private var current = -1
-
-    private var ticks = 0
-    private var lightning: Stamp? = null
-
-    // 19th = last.
-    private var bloodMobs = 0
-
-    // Gate + last completion arrive in either order; section ends on second.
-    private var gateBlown = false
-    private var gateWaiting = false
-
-    var watchingCore = false
-        private set
-
-    val s4Start: Stamp? get() = starts[T_S4]
-
-    fun reset() {
-        java.util.Arrays.fill(starts, null)
-        current = -1; ticks = 0; lightning = null; bloodMobs = 0
-        gateBlown = false; gateWaiting = false; watchingCore = false
+    fun reset() { starts.fill(null); sources?.fill(null); current = -1; ticks = 0; lightning = null; bloodMobs = 0; gateBlown = false; gateWaiting = false; watchingCore = false }
+    fun counting(split: String): Boolean { for (i in steps.indices.reversed()) if (starts[i] != null) return steps[i].split == split && steps[i].label != null; return false }
+    fun forSplit(split: String) = steps.indices.mapNotNull { i -> steps[i].takeIf { it.split == split && it.label != null }?.let { s -> starts[i]?.let { Split(s.label!!, it, (i + 1 until starts.size).firstNotNullOfOrNull { k -> starts[k] }) } } }
+    fun idsForSplit(split: String) = steps.indices.filter { steps[it].split == split && steps[it].label != null && starts[it] != null }.map { steps[it].id }
+    fun endSources(split: String) = steps.indices.mapNotNull { i ->
+        val s = steps[i]; if (s.split != split || s.label == null || starts[i] == null) return@mapNotNull null
+        val next = (i + 1 until starts.size).firstOrNull { starts[it] != null }
+        when { next == null -> "running"; next != i + 1 && steps[i + 1].split == split -> (sources?.get(next) ?: "?") + " - the steps between were never seen"; else -> sources?.get(next) ?: "?" }
     }
 
-    fun counting(split: String): Boolean {
-        for (i in steps.indices.reversed()) if (starts[i] != null) return steps[i].split == split && steps[i].label != null
-        return false
-    }
-
-    fun forSplit(split: String): List<Split> {
-        val out = mutableListOf<Split>()
-        steps.forEachIndexed { i, step ->
-            if (step.split != split || step.label == null) return@forEachIndexed
-            val start = starts[i] ?: return@forEachIndexed
-            val stop = (i + 1 until starts.size).firstNotNullOfOrNull { starts[it] }
-            out += Split(step.label, start, stop)
-        }
-        return out
-    }
-
-    fun idsForSplit(split: String): List<String> =
-        steps.indices.filter { steps[it].split == split && steps[it].label != null && starts[it] != null }.map { steps[it].id }
-
-    // ADM server tick; Storm leaves spot fixed 99 after lightning line.
-    fun onServerTick() {
-        ticks++
-        val from = lightning ?: return
-        if (current == S_OPENING && ticks >= STORM_LEAVES) {
-            lightning = null
-            jumpTo(S_CRUSH1, from.plus(STORM_LEAVES))
-        }
-    }
-
-    fun onWatcherMoved(at: Stamp) {
-        if (current == W_WAIT) jumpTo(W_CAMP, at)
-    }
-
-    fun onBloodMobSpawn(at: Stamp) {
-        if (current !in W_DIALOGUE..W_CAMP) return
-        if (++bloodMobs >= BLOOD_MOBS) jumpTo(W_CLEAR, at)
-    }
-
-    fun onMaxorKilled(at: Stamp) {
-        if (current in M_CRYSTALS until M_ANIMATION) jumpTo(M_ANIMATION, at)
-    }
-
-    // Maxor wither gone nearby = died 54t earlier. Only if beacon unseen; before last step = just left view.
-    fun onMaxorDead(at: Stamp) {
-        if (current == M_KILL) jumpTo(M_ANIMATION, maxOf(at.minus(MAXOR_DESPAWN), starts[M_KILL]!!))
-    }
-
-    // Top crystals return 41t after laser hit -> detects hit whose stun line an ability suppressed. Placed ones vanishing +42 fails
-    // for hit 2 (kill takes them first). Initial fresh pair precedes laser line -> counted only from Lure.
+    fun onServerTick() { ticks++; val from = lightning ?: return; if (current == 10 - sh && ticks >= 99) { lightning = null; jumpTo(11 - sh, Stamp(from.realMs + 4950L, from.tick + 99), src { "99 server ticks after the lightning line - he wasn't seen leaving, so counted" }) } }
+    fun onWatcherMoved(at: Stamp) { if (detailedBlood && current == 1) jumpTo(wCamp, at) }
+    fun onBloodMobSpawn(at: Stamp) { if (detailedBlood && current in 0..wCamp && ++bloodMobs >= 19) jumpTo(3, at) }
+    fun onMaxorKilled(at: Stamp) { if (current in (5 - sh) until (9 - sh)) jumpTo(9 - sh, at, src { "his beacon turning to bedrock" }) }
+    fun onMaxorDead(at: Stamp) { val k = 8 - sh; if (current == k) jumpTo(9 - sh, maxOf(at.minus(54), starts[k]!!), src { "his wither going, 54 ticks after the kill - the beacon wasn't seen" }) }
     fun onTopCrystal(at: Stamp) {
-        val hit = at.minus(CRYSTALS_BACK)
-        when (current) {
-            M_LURE -> jumpTo(M_COOLDOWN, maxOf(hit, starts[current]!!))
-            M_COOLDOWN -> if (hit.tick - starts[M_COOLDOWN]!!.tick >= MIN_HIT_GAP)
-                jumpTo(M_KILL, maxOf(hit, starts[current]!!))
-        }
+        val hit = at.minus(41); val cd = 7 - sh; val s = src { "crystals back on top, 41 ticks after a silent hit" }
+        when (current) { 6 - sh -> jumpTo(cd, maxOf(hit, starts[current]!!), s); cd -> if (hit.tick - starts[cd]!!.tick >= 60) jumpTo(8 - sh, maxOf(hit, starts[current]!!), s) }
     }
-
     fun onStormPosition(at: Stamp, x: Double, y: Double, z: Double) {
         when (current) {
-            S_OPENING -> if (lightning != null && hypot(x - STORM_SPOT_X, z - STORM_SPOT_Z) > 0.5) {
-                lightning = null
-                jumpTo(S_CRUSH1, at)
-            }
-            S_FLIGHT -> if (hypot(x - YELLOW_X, z - YELLOW_Z) <= YELLOW_REACHED) jumpTo(S_CRUSH2, at)
+            10 - sh -> if (lightning != null && hypot(x - 102.375, z - 52.375) > 0.5) { lightning = null; jumpTo(11 - sh, at, src { "Storm seen leaving his spot" }) }
+            13 - sh -> if (hypot(x - 46.0, z - 65.0) <= 2.4) jumpTo(14 - sh, at, src { "Storm seen reaching Yellow" })
         }
     }
-
-    // Necron dist from mid (server). Put back exactly after sidestep; lock hops (off 235-244t in, back +3-18) and slow kill's
-    // 2nd trip belong to lock/kill.
     fun onNecronPosition(at: Stamp, fromMid: Double) {
-        when (current) {
-            N_INTRO -> if (fromMid > OFF_MID) jumpTo(N_TRIP1, at)
-            N_TRIP1 -> if (fromMid < ON_MID) jumpTo(N_LOCK1, at)
-        }
+        when (current) { 23 - sh -> if (fromMid > 0.5) jumpTo(24 - sh, at, src { "Necron seen leaving mid" }); 24 - sh -> if (fromMid < 0.05) jumpTo(25 - sh, at, src { "Necron seen back at mid" }) }
     }
-
-    // M7: TNT burst death (3+ in 2 server ticks), then relics until Wither King's first line. F7: fight runs to EXTRA STATS (no end animation since boss update).
-    fun onNecronDeath(at: Stamp) {
-        if (current in N_INTRO until N_RELICS) jumpTo(N_RELICS, at)
-    }
-
-    fun onSectionDoor(at: Stamp, section: Int) {
-        val step = T_S1 + section - 1
-        if (current == step) jumpTo(step + 1, at)
-    }
-
-    // P3 Sim S2-S4 start: no Goldor line -> sections 1..section started back at starts.
-    fun startTerms(section: Int, starts: List<Stamp>) {
-        reset()
-        for (s in 1..section.coerceAtMost(4)) jumpTo(T_S1 + s - 1, starts[s - 1])
-    }
-
-    fun onEveryoneInCore(at: Stamp) {
-        if (!watchingCore) return
-        watchingCore = false
-        if (current == G_LEAPS) jumpTo(G_KILL, at)
-    }
+    fun onNecronDeath(at: Stamp) { if (current in (23 - sh) until (27 - sh)) jumpTo(27 - sh, at, src { "his death's TNT burst" }) }
+    fun onSectionDoor(at: Stamp, section: Int) { val step = 17 - sh + section - 1; if (current == step) jumpTo(step + 1, at, src { "S$section's door opening" }) }
+    fun startTerms(section: Int, starts: List<Stamp>) { reset(); for (s in 1..section.coerceAtMost(4)) jumpTo(17 - sh + s - 1, starts[s - 1], src { "the sim's start" }) }
+    fun onEveryoneInCore(at: Stamp, how: String = "") { if (watchingCore) { watchingCore = false; if (current == 21 - sh) jumpTo(22 - sh, at, if (trackSources) how else null) } }
 
     fun onChat(msg: String, at: Stamp) {
+        val s1 = 17 - sh; val s3 = 19 - sh; val s4 = 20 - sh
         when {
-            // Any Watcher line starts camp (as Blood split).
-            msg.startsWith(WATCHER) && current < W_DIALOGUE -> { reset(); jumpTo(W_DIALOGUE, at) }
-            msg == WATCHER_HANDLE -> if (current == W_DIALOGUE) jumpTo(W_WAIT, at)
-            msg == WATCHER_DONE -> if (current in W_DIALOGUE..W_CLEAR) jumpTo(W_END, at)
-
-            // Jump, not step: missed earlier moment can't misalign rest.
-            msg == MAXOR_START -> jumpTo(M_CRYSTALS, at)
-            msg == STORM_START -> { lightning = null; jumpTo(S_OPENING, at) }
-            msg == GOLDOR_START -> { gateBlown = false; gateWaiting = false; jumpTo(T_S1, at) }
-            msg == CORE_OPEN -> if (current in T_S1..T_S4) { jumpTo(G_LEAPS, at); watchingCore = true }
-            msg in NECRON_START -> { watchingCore = false; jumpTo(N_INTRO, at) }
-            SplitTracker.EXTRA_STATS.matches(msg) -> if (current in N_INTRO until N_END) jumpTo(N_END, at)
-            // M7 all relics placed: Necron over, Dragons begin.
-            msg == SplitTracker.RELICS_PLACED -> if (current in N_INTRO until N_END) jumpTo(N_END, at)
-
+            msg.startsWith("[BOSS] The Watcher: ") && current < 0 -> { reset(); jumpTo(0, at, src { said(msg) }) }
+            msg == WATCHER_HANDLE -> if (current == 0) jumpTo(if (detailedBlood) 1 else wCamp, at, src { said(msg) })
+            msg == WATCHER_DONE -> if (current in 0 until wEnd) jumpTo(wEnd, at, src { said(msg) })
+            msg == MAXOR_START -> jumpTo(5 - sh, at, src { said(msg) })
+            msg == STORM_START -> { lightning = null; jumpTo(10 - sh, at, src { said(msg) }) }
+            msg == GOLDOR_START -> { gateBlown = false; gateWaiting = false; jumpTo(s1, at, src { said(msg) }) }
+            msg == CORE_OPEN -> if (current in s1..s4) { jumpTo(21 - sh, at, src { "\"$CORE_OPEN\"" }); watchingCore = true }
+            msg in NECRON_START -> { watchingCore = false; jumpTo(23 - sh, at, src { said(msg) }) }
+            SplitTracker.EXTRA_STATS.matches(msg) -> if (current in (23 - sh) until (28 - sh)) jumpTo(28 - sh, at, src { "the run's end (EXTRA STATS)" })
+            msg == SplitTracker.RELICS_PLACED -> if (current in (23 - sh) until (28 - sh)) jumpTo(28 - sh, at, src { said(msg) })
             current < 0 -> return
-
-            msg == LASER_CHARGING -> if (current == M_CRYSTALS) jumpTo(M_LURE, at)
-            msg in MAXOR_STUN -> when (current) {
-                M_CRYSTALS, M_LURE -> jumpTo(M_COOLDOWN, at)
-                // Late stun line after silent hit = same hit.
-                M_COOLDOWN -> if (at.tick - starts[M_COOLDOWN]!!.tick >= MIN_HIT_GAP) jumpTo(M_KILL, at)
-            }
-
-            // Storm: lightning arms leave count; crushes, pin end, death.
-            msg in STORM_LIGHTNING -> if (current == S_OPENING && lightning == null) { lightning = at; ticks = 0 }
+            msg == "The Energy Laser is charging up!" -> if (current == 5 - sh) jumpTo(6 - sh, at, src { "\"$msg\"" })
+            msg in MAXOR_STUN -> when (current) { 5 - sh, 6 - sh -> jumpTo(7 - sh, at, src { said(msg) }); 7 - sh -> if (at.tick - starts[7 - sh]!!.tick >= 60) jumpTo(8 - sh, at, src { said(msg) }) }
+            msg in STORM_LIGHTNING -> if (current == 10 - sh && lightning == null) { lightning = at; ticks = 0 }
             msg in STORM_CRUSHED -> when (current) {
-                S_OPENING, S_CRUSH1 -> jumpTo(S_PIN, at)
-                S_CRUSH2 -> jumpTo(S_KILL, at)
-                // Crushed before seen within 2.4 of Yellow (happens): Crush = 0.
-                S_FLIGHT -> { jumpTo(S_CRUSH2, at); jumpTo(S_KILL, at) }
+                10 - sh, 11 - sh -> jumpTo(12 - sh, at, src { said(msg) }); 14 - sh -> jumpTo(15 - sh, at, src { said(msg) })
+                13 - sh -> { jumpTo(14 - sh, at, src { said(msg) + ", before he was seen reaching Yellow" }); jumpTo(15 - sh, at, src { said(msg) }) }
             }
-            msg == STORM_ENRAGED -> if (current == S_PIN) jumpTo(S_FLIGHT, at)
-            // Some deaths lack 2nd crush line: death ends whatever runs.
-            msg == STORM_DEAD -> if (current in S_OPENING until S_ANIMATION) jumpTo(S_ANIMATION, at)
-
-            // Necron: first ARGH! ends lock; second (slow kill) is part of kill.
-            msg == NECRON_ARGH -> if (current in N_INTRO..N_LOCK1) jumpTo(N_KILL, at)
-
-            msg == GATE -> if (current in T_S1..T_S3) {
-                if (gateWaiting) jumpTo(current + 1, at) else gateBlown = true
-            }
+            msg == STORM_ENRAGED -> if (current == 12 - sh) jumpTo(13 - sh, at, src { "\"$STORM_ENRAGED\"" })
+            msg == STORM_DEAD -> if (current in (10 - sh) until (16 - sh)) jumpTo(16 - sh, at, src { said(msg) })
+            msg == "[BOSS] Necron: ARGH!" -> if (current in (23 - sh)..(25 - sh)) jumpTo(26 - sh, at, src { said(msg) })
+            msg == GATE -> if (current in s1..s3) { if (gateWaiting) jumpTo(current + 1, at, src { "the gate destroyed, after the last completion" }) else gateBlown = true }
             else -> {
-                if (current !in T_S1..T_S4) return
-                if (P3Progress.parse(msg)?.last != true) return
-                when {
-                    current == T_S4 -> { jumpTo(G_LEAPS, at); watchingCore = true }
-                    gateBlown -> jumpTo(current + 1, at)
-                    else -> gateWaiting = true
-                }
+                if (current !in s1..s4) return
+                val t = P3Progress.parse(msg)?.takeIf { it.last } ?: return; val done = src { "the last completion (${t.total}/${t.total})" }
+                when { current == s4 -> { jumpTo(21 - sh, at, src { "$done - no gate after S4" }); watchingCore = true }; gateBlown -> jumpTo(current + 1, at, src { "$done, after the gate" }); else -> gateWaiting = true }
             }
         }
     }
 
-    private fun jumpTo(step: Int, at: Stamp) {
-        ticks = 0
-        gateBlown = false
-        gateWaiting = false
-        current = step
-        starts[step] = at
-    }
-
-    private fun Stamp.plus(n: Int) = Stamp(realMs + n * 50L, tick + n)
+    private inline fun src(f: () -> String) = if (trackSources) f() else null
+    private fun said(msg: String) = "\"${msg.substringAfter(": ").let { if (it.length > 32) it.take(30) + "..." else it }}\""
+    private fun jumpTo(step: Int, at: Stamp, source: String? = null) { ticks = 0; gateBlown = false; gateWaiting = false; current = step; starts[step] = at; if (sources != null) sources[step] = source }
     private fun Stamp.minus(n: Int) = Stamp(realMs - n * 50L, tick - n)
     private fun maxOf(a: Stamp, b: Stamp) = if (a.tick >= b.tick) a else b
 
     private companion object {
-        const val WATCHER = "[BOSS] The Watcher: "
         const val WATCHER_HANDLE = "[BOSS] The Watcher: Let's see how you can handle this."
         const val WATCHER_DONE = "[BOSS] The Watcher: You have proven yourself. You may pass."
-        const val LASER_CHARGING = "The Energy Laser is charging up!"
-        const val NECRON_ARGH = "[BOSS] Necron: ARGH!"
-
         val MAXOR_STUN = setOf("[BOSS] Maxor: YOU TRICKED ME!", "[BOSS] Maxor: THAT BEAM! IT HURTS! IT HURTS!!")
-
-        // Camp always 19: 17 regulars, Giant, 1 mini-boss.
-        const val BLOOD_MOBS = 19
-
-        // Top crystals back 41-42t after hit (less vs a held-back stun line). Wither despawns 51-55t after kill (bedrock).
-        const val CRYSTALS_BACK = 41
-        const val MAXOR_DESPAWN = 54
-        // No hit cooldown; hit 2 waits on crystals (back +41, placed, laser +27) -> hits >= 81t apart. Held-back stun line trails
-        // hit by <= ~41 -> < 60 = same hit.
-        const val MIN_HIT_GAP = 60
-
-        // Parks at (102.375, 183, 52.375), leaves 99t after lightning line (98-102 most recorded runs).
-        const val STORM_LEAVES = 99
-        const val STORM_SPOT_X = 102.375
-        const val STORM_SPOT_Z = 52.375
-        // Flight -> chase ~2.4 blocks from Yellow (46, 65).
-        const val YELLOW_X = 46.0
-        const val YELLOW_Z = 65.0
-        const val YELLOW_REACHED = 2.4
-
-        // Leaving mid = scripted sidestep; return = teleport to exact mid.
-        const val OFF_MID = 0.5
-        const val ON_MID = 0.05
-
-        // SEQUENCE indices.
-        const val W_DIALOGUE = 0; const val W_WAIT = 1; const val W_CAMP = 2; const val W_CLEAR = 3; const val W_END = 4
-        const val M_CRYSTALS = 5; const val M_LURE = 6; const val M_COOLDOWN = 7; const val M_KILL = 8; const val M_ANIMATION = 9
-        const val S_OPENING = 10; const val S_CRUSH1 = 11; const val S_PIN = 12; const val S_FLIGHT = 13
-        const val S_CRUSH2 = 14; const val S_KILL = 15; const val S_ANIMATION = 16
-        const val T_S1 = 17; const val T_S4 = 20; const val T_S3 = 19
-        const val G_LEAPS = 21; const val G_KILL = 22
-        const val N_INTRO = 23; const val N_TRIP1 = 24; const val N_LOCK1 = 25; const val N_KILL = 26; const val N_RELICS = 27; const val N_END = 28
-
-        // Fixed (script): Dialogue, Wait, Animation, Opening, Flight, Intro, Lock; rest party-controlled. Storm repeats a name on
-        // purpose: crush 2 shows whether crush 1 was slow. Necron: intro to sidestep off mid (81-84t), trip until back, lock until
-        // ARGH! (always 269-273t in), kill -> run end (F7, no end animation since Oct 2026) or TNT burst (M7); M7 relics -> Wither King.
-        val SEQUENCE: List<Step> = listOf(
-            Step(SplitTracker.BLOOD, "&7Dialogue", "watcher.dialogue"), Step(SplitTracker.BLOOD, "&5Wait", "watcher.wait"), Step(SplitTracker.BLOOD, "&cCamp", "watcher.camp"),
-            Step(SplitTracker.BLOOD, "&aClear", "watcher.clear"), Step(SplitTracker.BLOOD, null),
-
-            Step(SplitTracker.MAXOR, "&dCrystals", "maxor.crystals"), Step(SplitTracker.MAXOR, "&6Lure", "maxor.lure"), Step(SplitTracker.MAXOR, "&5Cooldown", "maxor.cooldown"),
-            Step(SplitTracker.MAXOR, "&cKill", "maxor.kill"), Step(SplitTracker.MAXOR, "&dAnimation", "maxor.animation"),
-
-            Step(SplitTracker.STORM, "&aOpening", "storm.opening"), Step(SplitTracker.STORM, "&6Crush", "storm.crush1"),
-            Step(SplitTracker.STORM, "&cPin", "storm.pin"), Step(SplitTracker.STORM, "&bFlight", "storm.flight"),
-            Step(SplitTracker.STORM, "&6Crush", "storm.crush2"), Step(SplitTracker.STORM, "&cKill", "storm.kill"),
-            Step(SplitTracker.STORM, "&aAnimation", "storm.animation"),
-
-            Step(SplitTracker.TERMS, "&6S1", "terms.s1"), Step(SplitTracker.TERMS, "&6S2", "terms.s2"),
-            Step(SplitTracker.TERMS, "&6S3", "terms.s3"), Step(SplitTracker.TERMS, "&6S4", "terms.s4"),
-
+        val DEV_BLOOD = listOf(Step(SplitTracker.BLOOD, "&7Dialogue", "watcher.dialogue"), Step(SplitTracker.BLOOD, "&cCamp", "watcher.fight"), Step(SplitTracker.BLOOD, null))
+        val SEQUENCE = listOf(
+            Step(SplitTracker.BLOOD, "&7Dialogue", "watcher.dialogue"), Step(SplitTracker.BLOOD, "&5Wait", "watcher.wait"), Step(SplitTracker.BLOOD, "&cCamp", "watcher.camp"), Step(SplitTracker.BLOOD, "&aClear", "watcher.clear"), Step(SplitTracker.BLOOD, null),
+            Step(SplitTracker.MAXOR, "&dCrystals", "maxor.crystals"), Step(SplitTracker.MAXOR, "&6Lure", "maxor.lure"), Step(SplitTracker.MAXOR, "&5Cooldown", "maxor.cooldown"), Step(SplitTracker.MAXOR, "&cKill", "maxor.kill"), Step(SplitTracker.MAXOR, "&dAnimation", "maxor.animation"),
+            Step(SplitTracker.STORM, "&aOpening", "storm.opening"), Step(SplitTracker.STORM, "&6Crush", "storm.crush1"), Step(SplitTracker.STORM, "&cPin", "storm.pin"), Step(SplitTracker.STORM, "&bFlight", "storm.flight"), Step(SplitTracker.STORM, "&6Crush", "storm.crush2"), Step(SplitTracker.STORM, "&cKill", "storm.kill"), Step(SplitTracker.STORM, "&aAnimation", "storm.animation"),
+            Step(SplitTracker.TERMS, "&6S1", "terms.s1"), Step(SplitTracker.TERMS, "&6S2", "terms.s2"), Step(SplitTracker.TERMS, "&6S3", "terms.s3"), Step(SplitTracker.TERMS, "&6S4", "terms.s4"),
             Step(SplitTracker.GOLDOR, "&5Leaps", "goldor.leaps"), Step(SplitTracker.GOLDOR, "&cKill", "goldor.kill"),
-
-            Step(SplitTracker.NECRON, "&dIntro", "necron.intro"), Step(SplitTracker.NECRON, "&cTrip", "necron.trip1"),
-            Step(SplitTracker.NECRON, "&aLock", "necron.lock1"), Step(SplitTracker.NECRON, "&cKill", "necron.kill"),
-            Step(SplitTracker.NECRON, "&3Relics", "necron.relics"),
-            Step(SplitTracker.NECRON, null),
+            Step(SplitTracker.NECRON, "&dIntro", "necron.intro"), Step(SplitTracker.NECRON, "&cTrip", "necron.trip1"), Step(SplitTracker.NECRON, "&aLock", "necron.lock1"), Step(SplitTracker.NECRON, "&cKill", "necron.kill"), Step(SplitTracker.NECRON, "&3Relics", "necron.relics"), Step(SplitTracker.NECRON, null),
         )
     }
 }

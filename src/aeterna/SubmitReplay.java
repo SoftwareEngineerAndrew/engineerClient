@@ -2,1067 +2,356 @@ package io.github.aeterna;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.PoseStack.Pose;
-import io.github.aeterna.gpu.GpuPassPhase;
-import io.github.aeterna.gpu.GpuRegionBatchManager;
-import io.github.aeterna.gpu.RegionDrawSlice;
-import io.github.aeterna.gpu.RenderTypePrepareAccess;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
+import io.github.aeterna.culling.SpatialVisibilityCache;
+import io.github.aeterna.gpu.*;
 import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
 import io.github.aeterna.mixin.EntityRendererInvoker;
 import io.github.aeterna.residency.EntityResident;
 import io.github.aeterna.residency.EntityResident.Mode;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeMap;
+import java.util.*;
 import net.fabricmc.fabric.api.client.rendering.v1.SubmitRenderPhase;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font.DisplayMode;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.object.skull.SkullModelBase.State;
-import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.SubmitNodeCollector.CustomGeometryRenderer;
 import net.minecraft.client.renderer.block.MovingBlockRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.client.renderer.entity.state.ArmorStandRenderState;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.entity.state.EntityRenderState.LeashState;
-import net.minecraft.client.renderer.entity.state.EntityRenderState.ShadowPiece;
+import net.minecraft.client.renderer.entity.state.*;
+import net.minecraft.client.renderer.entity.state.EntityRenderState.*;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer.CrumblingOverlay;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives.Group;
 import net.minecraft.client.renderer.item.ItemStackRenderState.FoilType;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
+import net.minecraft.client.renderer.state.level.*;
 import net.minecraft.client.renderer.texture.UvMapping;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.Display.BillboardConstraints;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemDisplayContext;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
-import org.joml.Quaternionf;
+import java.lang.Math;
+import org.joml.*;
 import org.jspecify.annotations.Nullable;
 
 public final class SubmitReplay {
    private static final float POSITION_TOLERANCE = 1.0E-4F;
    private static final int[] EMPTY_INTS = new int[0];
-   public static long replayed;
-   public static long built;
+   public static long replayed, built;
    private static int frame;
    private static final boolean DEBUG = Boolean.getBoolean("aeterna.debugSubmit");
    private static final Map<String, Integer> reasons = new TreeMap<>();
    private static final PoseStack replayPose = new PoseStack();
-   private static final SubmitReplay.Recorder REUSABLE_RECORDER = new SubmitReplay.Recorder();
-   private static SubmitReplay.@Nullable Recorder current;
-   private static SubmitReplay.@Nullable Record activeRecord;
-   private static final ArrayDeque<SubmitReplay.@Nullable Record> NESTED_RECORDS = new ArrayDeque<>(4);
-   private static final ArrayDeque<SubmitReplay.@Nullable Recorder> NESTED_RECORDERS = new ArrayDeque<>(4);
+   private static final Recorder REUSABLE_RECORDER = new Recorder();
+   private static @Nullable Recorder current;
+   private static @Nullable Record activeRecord;
+   private static final ArrayDeque<@Nullable Record> NESTED_RECORDS = new ArrayDeque<>(4);
+   private static final ArrayDeque<@Nullable Recorder> NESTED_RECORDERS = new ArrayDeque<>(4);
 
-   private SubmitReplay() {
-   }
+   private SubmitReplay() {}
+   public static void newFrame() { frame++; if (DEBUG && frame % 600 == 0 && !reasons.isEmpty()) { Aeterna.LOG.info("Submit replay: {} replayed, {} run; why run: {}", replayed, built, reasons); reasons.clear(); } }
+   private static void debug(String reason) { if (DEBUG) reasons.merge(reason, 1, Integer::sum); }
 
-   public static void newFrame() {
-      frame++;
-      if (DEBUG && frame % 600 == 0 && !reasons.isEmpty()) {
-         Aeterna.LOG.info("Submit replay: {} replayed, {} run; why run: {}", replayed, built, reasons);
-         reasons.clear();
-      }
-   }
-
-   private static void debug(String reason) {
-      if (DEBUG) {
-         reasons.merge(reason, 1, Integer::sum);
-      }
-   }
-
-   private static String difference(List<SubmitReplay.Call> a, List<SubmitReplay.Call> b, float dx, float dy, float dz) {
-      if (a.size() != b.size()) {
-         return "count " + a.size() + " -> " + b.size();
-      }
-
+   private static String difference(List<Call> a, List<Call> b, float dx, float dy, float dz) {
+      if (a.size() != b.size()) return "count " + a.size() + " -> " + b.size();
       for (int i = 0; i < a.size(); i++) {
-         SubmitReplay.Call p = a.get(i);
-         SubmitReplay.Call q = b.get(i);
+         Call p = a.get(i), q = b.get(i);
          if (!p.sameAs(q, dx, dy, dz)) {
-            String field = p.kind != q.kind
-               ? "kind"
-               : (
-                  p.order != q.order
-                     ? "order"
-                     : (
-                        p.model != q.model
-                           ? "model"
-                           : (
-                              !SubmitReplay.Call.sameState(p.state, q.state)
-                                 ? "state " + (p.state == null ? "null" : p.state.getClass().getSimpleName())
-                                 : (
-                                    p.part != q.part
-                                       ? "part"
-                                       : (
-                                          p.renderType != q.renderType
-                                             ? "renderType"
-                                             : (
-                                                p.uvMapping != q.uvMapping
-                                                   ? "uvMapping"
-                                                   : (
-                                                      p.light != q.light
-                                                         ? "light"
-                                                         : (
-                                                            p.overlay != q.overlay
-                                                               ? "overlay"
-                                                               : (
-                                                                  p.tint != q.tint
-                                                                     ? "tint"
-                                                                     : (
-                                                                        p.outline != q.outline
-                                                                           ? "outline"
-                                                                           : (
-                                                                              p.displayContext != q.displayContext
-                                                                                 ? "context"
-                                                                                 : (
-                                                                                    !Arrays.equals(p.tintLayers, q.tintLayers)
-                                                                                       ? "tints"
-                                                                                       : (
-                                                                                          !Objects.equals(p.quads, q.quads)
-                                                                                             ? "quads"
-                                                                                             : (p.foilType != q.foilType ? "foil" : "pose")
-                                                                                       )
-                                                                                 )
-                                                                           )
-                                                                     )
-                                                               )
-                                                         )
-                                                   )
-                                             )
-                                       )
-                                 )
-                           )
-                     )
-               );
-            return p.kind + " " + field;
+            return p.kind + " " + (p.kind != q.kind ? "kind" : p.order != q.order ? "order" : p.model != q.model ? "model"
+               : !Call.sameState(p.state, q.state) ? "state " + (p.state == null ? "null" : p.state.getClass().getSimpleName())
+               : p.part != q.part ? "part" : p.renderType != q.renderType ? "renderType" : p.uvMapping != q.uvMapping ? "uvMapping"
+               : p.light != q.light ? "light" : p.overlay != q.overlay ? "overlay" : p.tint != q.tint ? "tint"
+               : p.outline != q.outline ? "outline" : p.displayContext != q.displayContext ? "context"
+               : !Arrays.equals(p.tintLayers, q.tintLayers) ? "tints" : !Objects.equals(p.quads, q.quads) ? "quads" : p.foilType != q.foilType ? "foil" : "pose");
          }
       }
-
       return "?";
    }
 
-   public static boolean tryReplay(
-      EntityRenderer<?, ?> renderer,
-      EntityRenderState state,
-      PoseStack poseStack,
-      SubmitNodeCollector collector,
-      CameraRenderState camera
-   ) {
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) {
-         return false;
-      }
-
-      SubmitReplay.Record record = holder.aeterna$submitRecord();
-      int poseVersion = holder.aeterna$poseVersion();
-      if (record == null || record.lastFrame != frame - 1 || record.poseVersion != poseVersion || record.status != VertexReplay.Status.READY || StateVerifier.active) {
-         return false;
-      }
-
+   public static boolean tryReplay(EntityRenderer<?, ?> renderer, EntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) return false;
+      Record record = holder.aeterna$submitRecord();
+      if (record == null || record.lastFrame != frame - 1 || record.poseVersion != holder.aeterna$poseVersion() || record.status != VertexReplay.Status.READY || StateVerifier.active) return false;
       Matrix4f base = poseStack.last().pose();
-      if (!sameLinear(record.baseLinear, base)) {
-         return false;
-      }
+      if (!VertexReplay.sameLinear9(record.baseLinear, base)) return false;
 
       record.lastFrame = frame;
-      float dx = base.m30() - record.baseX;
-      float dy = base.m31() - record.baseY;
-      float dz = base.m32() - record.baseZ;
-      replay(renderer, state, record, poseStack, collector, camera, dx, dy, dz);
+      replay(renderer, state, record, poseStack, collector, camera, base.m30() - record.baseX, base.m31() - record.baseY, base.m32() - record.baseZ);
       replayed++;
-      if (Aeterna.gpuRetained) {
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null && resident.mode == Mode.SETTLING) {
-            tryPromoteToGpu(resident, state, record);
-         }
-      }
+      if (Aeterna.gpuRetained) { EntityResident res = holder.aeterna$resident(); if (res != null && res.mode == Mode.SETTLING) tryPromoteToGpu(res, state, record); }
       return true;
    }
 
-   private static final long LIVING_SETTLE_TICKS = 10L;
+   private static void rejectGpu(EntityResident resident, String reason) { Diagnostics.noteGpuReject(reason); resident.mode = Mode.RETAINED_ANIMATED; }
 
    private static void tryPromoteToGpu(EntityResident resident, EntityRenderState state, Record record) {
       List<Call> calls = record.calls;
       if (calls == null || calls.isEmpty()) {
-         if (calls != null
-            && resident.entity instanceof net.minecraft.world.entity.Interaction
-            && state.nameTag == null
-            && state.shadowRadius <= 0.0F
-            && state.leashStates == null
-            && state.outlineColor == 0
-            && !state.displayFireAnimation) {
-            long secKey = SectionPos.asLong(resident.entity.blockPosition());
-            resident.promoteToEmptyHologram(
-               secKey,
-               new net.minecraft.world.phys.AABB(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ),
-               resident.affectedByCulling
-            );
+         if (calls != null && resident.entity instanceof Interaction && state.nameTag == null && state.shadowRadius <= 0.0F
+            && state.leashStates == null && state.outlineColor == 0 && !state.displayFireAnimation) {
+            resident.promoteToEmptyHologram(SectionPos.asLong(resident.entity.blockPosition()),
+               new AABB(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ), resident.affectedByCulling);
          }
          return;
       }
-      if (resident.entity instanceof net.minecraft.world.entity.LivingEntity
-         && !(resident.entity instanceof net.minecraft.world.entity.decoration.ArmorStand)) {
+      if (resident.entity instanceof LivingEntity && !(resident.entity instanceof ArmorStand)) {
          long now = resident.entity.level().getGameTime();
-         if (resident.settledTick < 0L) {
-            resident.settledTick = now;
-            return;
-         }
-         if (now - resident.settledTick < LIVING_SETTLE_TICKS) {
-            return;
-         }
+         if (resident.settledTick < 0L) { resident.settledTick = now; return; }
+         if (now - resident.settledTick < 10L) return;
       }
-      if (state.outlineColor != 0
-         || state.leashStates != null
-         || state.passengerOffset != null
-         || state.displayFireAnimation
-         || io.github.aeterna.culling.SpatialVisibilityCache.isDisplayFireFast(resident.entity)
-         || (state instanceof AvatarRenderState avatar && avatar.scoreText != null)
-         || (state instanceof DisplayEntityRenderState display
-            && (display.renderState == null || display.renderState.billboardConstraints() != BillboardConstraints.FIXED))) {
-         if (state.outlineColor != 0) {
-            Diagnostics.noteGpuReject("outlineColor");
-         } else if (state.leashStates != null || state.passengerOffset != null || state.displayFireAnimation) {
-            Diagnostics.noteGpuReject("leashOrPassengerOrFire");
-         } else if (state instanceof AvatarRenderState) {
-            Diagnostics.noteGpuReject("avatarScoreText");
-         } else {
-            Diagnostics.noteGpuReject("nonFixedDisplay");
-         }
-         resident.mode = Mode.RETAINED_ANIMATED;
+      if (state.outlineColor != 0 || state.leashStates != null || state.passengerOffset != null || state.displayFireAnimation
+         || SpatialVisibilityCache.isDisplayFireFast(resident.entity) || (state instanceof AvatarRenderState avatar && avatar.scoreText != null)
+         || (state instanceof DisplayEntityRenderState display && (display.renderState == null || display.renderState.billboardConstraints() != BillboardConstraints.FIXED))) {
+         rejectGpu(resident, state.outlineColor != 0 ? "outlineColor"
+            : (state.leashStates != null || state.passengerOffset != null || state.displayFireAnimation) ? "leashOrPassengerOrFire"
+            : state instanceof AvatarRenderState ? "avatarScoreText" : "nonFixedDisplay");
          return;
       }
 
-      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-      boolean rigidInstance = EntityResident.isRigidCandidate(resident.entity);
-      float captureYaw = rigidInstance
-         ? (resident.entity instanceof net.minecraft.world.entity.LivingEntity living ? living.yBodyRot : resident.entity.getYRot())
-         : 0.0F;
-      float captureHeadDelta = rigidInstance && resident.entity instanceof net.minecraft.world.entity.LivingEntity living
-         ? living.yHeadRot - living.yBodyRot
-         : 0.0F;
+      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency(), rigidInstance = EntityResident.isRigidCandidate(resident.entity);
+      float captureYaw = rigidInstance ? (resident.entity instanceof LivingEntity l ? l.yBodyRot : resident.entity.getYRot()) : 0.0F;
+      float captureHeadDelta = rigidInstance && resident.entity instanceof LivingEntity l ? l.yHeadRot - l.yBodyRot : 0.0F;
       float captureXRot = rigidInstance ? resident.entity.getXRot() : 0.0F;
-      boolean allowYaw = rigidInstance && captureXRot == 0.0F && !(resident.entity instanceof net.minecraft.world.entity.Display);
+      boolean allowYaw = rigidInstance && captureXRot == 0.0F && !(resident.entity instanceof Display);
       float canonicalYaw = allowYaw ? captureYaw : 0.0F;
       long secKey = SectionPos.asLong(resident.entity.blockPosition());
-      int originX = SectionPos.sectionToBlockCoord(SectionPos.x(secKey));
-      int originY = SectionPos.sectionToBlockCoord(SectionPos.y(secKey));
-      int originZ = SectionPos.sectionToBlockCoord(SectionPos.z(secKey));
-      double entityX = state.x;
-      double entityY = state.y;
-      double entityZ = state.z;
+      int ox = SectionPos.sectionToBlockCoord(SectionPos.x(secKey)), oy = SectionPos.sectionToBlockCoord(SectionPos.y(secKey)), oz = SectionPos.sectionToBlockCoord(SectionPos.z(secKey));
+      double entityX = state.x, entityY = state.y, entityZ = state.z;
 
       List<RegionDrawSlice> slices = new ArrayList<>(calls.size());
       for (int i = 0, n = calls.size(); i < n; i++) {
          Call call = calls.get(i);
-         if (call.kind == Kind.NAME_DISPLAY) {
-            continue;
-         }
-         if (call.kind == Kind.TEXT || call.kind == Kind.TEXT_BACKGROUND) {
-            Diagnostics.noteGpuReject("textSubmit");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (call.kind == Kind.ITEM && call.foilType == FoilType.SPECIAL) {
-            Diagnostics.noteGpuReject("specialFoilItem");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (call.uvMapping != null || call.outline != 0) {
-            Diagnostics.noteGpuReject(call.uvMapping != null ? "uvMapping" : "callOutline");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (VertexReplay.isAnimatedHint(call.hint)) {
-            Diagnostics.noteGpuReject("animatedHint:" + call.kind);
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         List<VertexReplay.ReadySnapshot> snapshots = VertexReplay.readySnapshots(
-            call.hint, call.pose.pose(), record.camX, record.camY, record.camZ
-         );
-         if (snapshots == null) {
-            if (++resident.settleFailures > 6) {
-               Diagnostics.noteGpuReject("settleTimeout:" + call.kind);
-               resident.mode = Mode.RETAINED_ANIMATED;
-            }
-            return;
-         }
+         if (call.kind == Kind.NAME_DISPLAY) continue;
+         if (call.kind == Kind.TEXT || call.kind == Kind.TEXT_BACKGROUND) { rejectGpu(resident, "textSubmit"); return; }
+         if (call.kind == Kind.ITEM && call.foilType == FoilType.SPECIAL) { rejectGpu(resident, "specialFoilItem"); return; }
+         if (call.uvMapping != null || call.outline != 0) { rejectGpu(resident, call.uvMapping != null ? "uvMapping" : "callOutline"); return; }
+         if (VertexReplay.isAnimatedHint(call.hint)) { rejectGpu(resident, "animatedHint:" + call.kind); return; }
+         List<VertexReplay.ReadySnapshot> snapshots = VertexReplay.readySnapshots(call.hint, call.pose.pose(), record.camX, record.camY, record.camZ);
+         if (snapshots == null) { if (++resident.settleFailures > 6) rejectGpu(resident, "settleTimeout:" + call.kind); return; }
          for (int s = 0, sn = snapshots.size(); s < sn; s++) {
             VertexReplay.ReadySnapshot snap = snapshots.get(s);
-            if (VertexReplay.positionOffset(snap.format()) < 0) {
-               Diagnostics.noteGpuReject("noPositionElement");
-               resident.mode = Mode.RETAINED_ANIMATED;
-               return;
-            }
+            if (VertexReplay.positionOffset(snap.format()) < 0) { rejectGpu(resident, "noPositionElement"); return; }
             GpuPassPhase phase = GpuPassPhase.classify(snap.renderType(), useOit);
-            if (phase == null) {
-               Diagnostics.noteGpuReject("phaseNull:" + ((RenderTypePrepareAccess)(Object)snap.renderType()).aeterna$name());
-               resident.mode = Mode.RETAINED_ANIMATED;
-               return;
-            }
+            if (phase == null) { rejectGpu(resident, "phaseNull:" + ((RenderTypePrepareAccess)(Object)snap.renderType()).aeterna$name()); return; }
             byte[] localBytes = rigidInstance
-               ? RigidGpuBatchManager.toEntityLocal(
-                  snap.data(),
-                  snap.format(),
-                  snap.vertexCount(),
-                  snap.camX(),
-                  snap.camY(),
-                  snap.camZ(),
-                  entityX,
-                  entityY,
-                  entityZ,
-                  canonicalYaw
-               )
-               : GpuRegionBatchManager.toRegionLocal(
-                  snap.data(),
-                  snap.format(),
-                  snap.vertexCount(),
-                  snap.camX(),
-                  snap.camY(),
-                  snap.camZ(),
-                  originX,
-                  originY,
-                  originZ
-               );
+               ? RigidGpuBatchManager.toEntityLocal(snap.data(), snap.format(), snap.vertexCount(), snap.camX(), snap.camY(), snap.camZ(), entityX, entityY, entityZ, canonicalYaw)
+               : GpuRegionBatchManager.toRegionLocal(snap.data(), snap.format(), snap.vertexCount(), snap.camX(), snap.camY(), snap.camZ(), ox, oy, oz);
             slices.add(new RegionDrawSlice(phase, snap.renderType(), snap.renderType().primitiveTopology(), snap.format(), snap.vertexCount(), localBytes));
          }
       }
+      if (slices.isEmpty()) return;
 
-      if (slices.isEmpty()) {
-         return;
-      }
-
-      resident.hasNameTag = state.nameTag != null;
-      resident.cachedNameTag = state.nameTag;
-      resident.cachedNameAttachment = state.nameTagAttachment;
-      resident.cachedLightCoords = state.lightCoords;
-      resident.cachedDiscrete = state.isDiscrete;
-      resident.dirtyName = false;
-      resident.hasShadow = state.shadowRadius > 0.0F && !state.shadowPieces.isEmpty();
-      resident.cachedShadowRadius = state.shadowRadius;
-      resident.cachedShadows = resident.hasShadow ? List.copyOf(state.shadowPieces) : Collections.emptyList();
-      resident.legacyEntry = null;
-      net.minecraft.world.phys.AABB cullBox = new net.minecraft.world.phys.AABB(
-         resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ
-      );
+      resident.hasNameTag = state.nameTag != null; resident.cachedNameTag = state.nameTag; resident.cachedNameAttachment = state.nameTagAttachment;
+      resident.cachedLightCoords = state.lightCoords; resident.cachedDiscrete = state.isDiscrete; resident.dirtyName = false;
+      resident.hasShadow = state.shadowRadius > 0.0F && !state.shadowPieces.isEmpty(); resident.cachedShadowRadius = state.shadowRadius;
+      resident.cachedShadows = resident.hasShadow ? List.copyOf(state.shadowPieces) : Collections.emptyList(); resident.legacyEntry = null;
+      AABB cullBox = new AABB(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ);
       if (rigidInstance) {
-         RigidMesh mesh = RigidGpuBatchManager.acquireMesh(slices);
-         if (mesh == null) {
-            return;
-         }
-         resident.promoteToRigidInstanceGpu(
-            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, allowYaw ? 0.0F : captureYaw, captureHeadDelta, captureXRot, allowYaw
-         );
+         RigidMesh mesh = RigidGpuBatchManager.acquireMesh(slices); if (mesh == null) return;
+         resident.promoteToRigidInstanceGpu(mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ,
+            allowYaw ? 0.0F : captureYaw, captureHeadDelta, captureXRot, allowYaw);
          return;
       }
       resident.promoteToRetainedGpu(secKey, slices, cullBox, resident.affectedByCulling);
    }
 
    public static SubmitNodeCollector beginRecord(EntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector) {
-      if (activeRecord != null) {
-         NESTED_RECORDS.push(activeRecord);
-         NESTED_RECORDERS.push(current);
-         activeRecord = null;
-         current = null;
-      }
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) {
-         return collector;
-      }
+      if (activeRecord != null) { NESTED_RECORDS.push(activeRecord); NESTED_RECORDERS.push(current); activeRecord = null; current = null; }
+      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) return collector;
 
-      Matrix4f base = poseStack.last().pose();
-      int poseVersion = holder.aeterna$poseVersion();
-      SubmitReplay.Record record = holder.aeterna$submitRecord();
+      Matrix4f base = poseStack.last().pose(); int poseVersion = holder.aeterna$poseVersion(); Record record = holder.aeterna$submitRecord();
       if (record == null || record.lastFrame < frame - 1 || record.poseVersion != poseVersion) {
          debug(record == null ? "new state" : "not drawn last frame");
-         if (record == null) {
-            record = new SubmitReplay.Record(poseVersion);
-            holder.aeterna$setSubmitRecord(record);
-         } else {
-            record.reset(poseVersion);
-         }
-      } else if (!sameLinear(record.baseLinear, base)) {
-         return collector;
-      }
+         if (record == null) { record = new Record(poseVersion); holder.aeterna$setSubmitRecord(record); } else record.reset(poseVersion);
+      } else if (!VertexReplay.sameLinear9(record.baseLinear, base)) return collector;
+      if (record.lastFrame == frame) return collector;
 
-      if (record.lastFrame == frame) {
-         return collector;
-      }
-
-      record.lastFrame = frame;
-      built++;
-      if (record.status == VertexReplay.Status.ANIMATED) {
-         debug("animated");
-         return collector;
-      }
-
-      activeRecord = record;
-      SubmitReplay.Recorder recorder = NESTED_RECORDERS.isEmpty() ? REUSABLE_RECORDER : new SubmitReplay.Recorder();
-      recorder.reset(collector);
-      current = recorder;
-      return recorder;
+      record.lastFrame = frame; built++;
+      if (record.status == VertexReplay.Status.ANIMATED) { debug("animated"); return collector; }
+      activeRecord = record; Recorder recorder = NESTED_RECORDERS.isEmpty() ? REUSABLE_RECORDER : new Recorder(); recorder.reset(collector);
+      return current = recorder;
    }
 
-   public static void endSubmit(EntityRenderState state, PoseStack poseStack) {
-      endRecord(state, poseStack);
-   }
+   public static void endSubmit(EntityRenderState state, PoseStack poseStack) { endRecord(state, poseStack); }
 
    public static void endRecord(EntityRenderState state, PoseStack poseStack) {
-      SubmitReplay.Record record = activeRecord;
-      SubmitReplay.Recorder recorder = current;
-      if (!NESTED_RECORDS.isEmpty()) {
-         activeRecord = NESTED_RECORDS.pop();
-         current = NESTED_RECORDERS.pop();
-      } else {
-         activeRecord = null;
-         current = null;
-      }
-      if (record == null || recorder == null) {
-         return;
-      }
-      Matrix4f m = poseStack.last().pose();
-      float[] l = record.baseLinear;
-      l[0] = m.m00();
-      l[1] = m.m01();
-      l[2] = m.m02();
-      l[3] = m.m10();
-      l[4] = m.m11();
-      l[5] = m.m12();
-      l[6] = m.m20();
-      l[7] = m.m21();
-      l[8] = m.m22();
+      Record record = activeRecord; Recorder recorder = current;
+      if (!NESTED_RECORDS.isEmpty()) { activeRecord = NESTED_RECORDS.pop(); current = NESTED_RECORDERS.pop(); } else { activeRecord = null; current = null; }
+      if (record == null || recorder == null) return;
 
-      float x = m.m30();
-      float y = m.m31();
-      float z = m.m32();
+      Matrix4f m = poseStack.last().pose(); VertexReplay.copyLinear9(m, record.baseLinear); float x = m.m30(), y = m.m31(), z = m.m32();
       if (recorder.unsupported) {
-         Diagnostics.noteUnsupportedSubmit(recorder.why == null ? "unknown" : recorder.why);
-         debug("unsupported " + recorder.why);
-         record.status = VertexReplay.Status.ANIMATED;
-         record.calls = null;
-         record.counters = null;
-         recorder.calls = null;
-         return;
+         Diagnostics.noteUnsupportedSubmit(recorder.why == null ? "unknown" : recorder.why); debug("unsupported " + recorder.why);
+         record.status = VertexReplay.Status.ANIMATED; record.calls = null; record.counters = null; recorder.calls = null; return;
       }
-
-      float dx = x - record.baseX;
-      float dy = y - record.baseY;
-      float dz = z - record.baseZ;
-      List<SubmitReplay.Call> was = record.calls;
-      List<SubmitReplay.Call> calls = recorder.calls;
-      recorder.calls = null;
+      float dx = x - record.baseX, dy = y - record.baseY, dz = z - record.baseZ;
+      List<Call> was = record.calls, calls = recorder.calls; recorder.calls = null;
       boolean same = was != null && sameCalls(was, calls, dx, dy, dz);
-      if (record.status == VertexReplay.Status.READY) {
-         StateVerifier.checkVertices(
-            "replayed submits",
-            same,
-            () -> "armor stand " + (was == null ? "-" : was.size() + " " + was) + " -> " + calls.size() + " " + calls
-         );
-      }
+      if (record.status == VertexReplay.Status.READY) StateVerifier.checkVertices("replayed submits", same, () -> "armor stand " + (was == null ? "-" : was.size() + " " + was) + " -> " + calls.size() + " " + calls);
+      if (DEBUG) debug(record.status + (same ? " same" : (was == null ? " first" : " differs: " + difference(was, calls, dx, dy, dz))));
 
-      if (DEBUG) {
-         debug(record.status + (same ? " same" : (was == null ? " first" : " differs: " + difference(was, calls, dx, dy, dz))));
-      }
-
-      VertexReplay.Status nextStatus = same
-         ? VertexReplay.Status.READY
-         : (record.status == VertexReplay.Status.SEEN ? VertexReplay.Status.CHECKING : VertexReplay.Status.ANIMATED);
-      record.status = nextStatus;
-      if (nextStatus == VertexReplay.Status.ANIMATED) {
-         record.calls = null;
-         record.counters = null;
-      } else {
-         record.calls = calls;
-         record.counters = ModCompat.readCounters(state);
-         record.baseX = x;
-         record.baseY = y;
-         record.baseZ = z;
-         record.camX = io.github.aeterna.culling.SpatialVisibilityCache.camX();
-         record.camY = io.github.aeterna.culling.SpatialVisibilityCache.camY();
-         record.camZ = io.github.aeterna.culling.SpatialVisibilityCache.camZ();
+      VertexReplay.Status nextStatus = VertexReplay.nextStatus(record.status, same); record.status = nextStatus;
+      if (nextStatus == VertexReplay.Status.ANIMATED) { record.calls = null; record.counters = null; }
+      else {
+         record.calls = calls; record.counters = ModCompat.readCounters(state);
+         record.baseX = x; record.baseY = y; record.baseZ = z;
+         record.camX = SpatialVisibilityCache.camX(); record.camY = SpatialVisibilityCache.camY(); record.camZ = SpatialVisibilityCache.camZ();
       }
    }
 
-   private static void replay(
-      EntityRenderer<?, ?> renderer,
-      EntityRenderState state,
-      SubmitReplay.Record record,
-      PoseStack poseStack,
-      SubmitNodeCollector collector,
-      CameraRenderState camera,
-      float dx,
-      float dy,
-      float dz
-   ) {
-      List<SubmitReplay.Call> calls = Objects.requireNonNull(record.calls);
-      int lastOrder = Integer.MIN_VALUE;
-      OrderedSubmitNodeCollector lastTarget = collector;
+   private static void replay(EntityRenderer<?, ?> renderer, EntityRenderState state, Record record, PoseStack poseStack,
+      SubmitNodeCollector collector, CameraRenderState camera, float dx, float dy, float dz) {
+      List<Call> calls = Objects.requireNonNull(record.calls); int lastOrder = Integer.MIN_VALUE; OrderedSubmitNodeCollector lastTarget = collector;
       for (int i = 0, n = calls.size(); i < n; i++) {
-         SubmitReplay.Call call = calls.get(i);
-         if (call.kind == SubmitReplay.Kind.NAME_DISPLAY) {
-            poseStack.pushPose();
-            setShifted(poseStack.last(), call.pose, dx, dy, dz);
-            ((EntityRendererInvoker)renderer).aeterna$submitNameDisplay(state, poseStack, collector, camera);
-            poseStack.popPose();
+         Call call = calls.get(i);
+         if (call.kind == Kind.NAME_DISPLAY) {
+            poseStack.pushPose(); setShifted(poseStack.last(), call.pose, dx, dy, dz);
+            ((EntityRendererInvoker)renderer).aeterna$submitNameDisplay(state, poseStack, collector, camera); poseStack.popPose();
          } else {
-            PoseStack pose = replayPose;
-            setShifted(pose.last(), call.pose, dx, dy, dz);
-            OrderedSubmitNodeCollector target;
-            if (call.order < 0) {
-               target = collector;
-            } else {
-               if (call.order != lastOrder) {
-                  lastOrder = call.order;
-                  lastTarget = collector.order(call.order);
-               }
-               target = lastTarget;
-            }
-            replayCall(target, call, pose);
+            setShifted(replayPose.last(), call.pose, dx, dy, dz);
+            OrderedSubmitNodeCollector target = call.order < 0 ? collector : (call.order != lastOrder ? (lastTarget = collector.order(lastOrder = call.order)) : lastTarget);
+            if (call.hint == null) call.hint = new VertexReplay.Hint();
+            VertexReplay.pending = call.hint;
+            try { replayCallWith(target, call, replayPose); } finally { VertexReplay.pending = null; }
          }
       }
-
       ModCompat.writeCounters(state, record.counters);
    }
 
-   private static void replayCall(OrderedSubmitNodeCollector target, SubmitReplay.Call call, PoseStack pose) {
-      if (call.hint == null) {
-         call.hint = new VertexReplay.Hint();
-      }
-
-      VertexReplay.pending = call.hint;
-      try {
-         replayCallWith(target, call, pose);
-      } finally {
-         VertexReplay.pending = null;
-      }
-   }
-
-   private static void replayCallWith(OrderedSubmitNodeCollector target, SubmitReplay.Call call, PoseStack pose) {
-      switch (call.kind) {
-         case MODEL -> target.submitModel(call.model, call.state, pose, call.renderType, call.light, call.overlay, call.tint, call.uvMapping, call.outline);
-         case MODEL_PART -> target.submitModelPart(call.part, pose, call.renderType, call.light, call.overlay, call.uvMapping, call.tint, call.outline);
-         case ITEM -> target.submitItem(pose, call.displayContext, call.light, call.overlay, call.outline, call.tintLayers, call.quads, call.foilType);
-         case BLOCK_MODEL -> target.submitBlockModel(pose, call.renderType, call.blockParts, call.tintLayers, call.light, call.overlay, call.outline);
-         case TEXT -> target.submitText(
-            pose,
-            call.textX,
-            call.textY,
-            call.formattedText,
-            call.dropShadow,
-            call.displayMode,
-            call.light,
-            call.textColor,
-            call.backgroundColor,
-            call.outline
-         );
-         case TEXT_BACKGROUND -> target.submitTextBackground(
-            pose, call.textX, call.textY, call.textX1, call.textY1, call.textColor, call.displayMode, call.light
-         );
+   private static void replayCallWith(OrderedSubmitNodeCollector target, Call c, PoseStack pose) {
+      switch (c.kind) {
+         case MODEL -> target.submitModel(c.model, c.state, pose, c.renderType, c.light, c.overlay, c.tint, c.uvMapping, c.outline);
+         case MODEL_PART -> target.submitModelPart(c.part, pose, c.renderType, c.light, c.overlay, c.uvMapping, c.tint, c.outline);
+         case ITEM -> target.submitItem(pose, c.displayContext, c.light, c.overlay, c.outline, c.tintLayers, c.quads, c.foilType);
+         case BLOCK_MODEL -> target.submitBlockModel(pose, c.renderType, c.blockParts, c.tintLayers, c.light, c.overlay, c.outline);
+         case TEXT -> target.submitText(pose, c.textX, c.textY, c.formattedText, c.dropShadow, c.displayMode, c.light, c.textColor, c.backgroundColor, c.outline);
+         case TEXT_BACKGROUND -> target.submitTextBackground(pose, c.textX, c.textY, c.textX1, c.textY1, c.textColor, c.displayMode, c.light);
          default -> throw new IllegalStateException();
       }
    }
 
    private static void setShifted(Pose target, Pose source, float dx, float dy, float dz) {
       target.set(source);
-      if (dx != 0.0F || dy != 0.0F || dz != 0.0F) {
-         Matrix4f m = target.pose();
-         m.m30(m.m30() + dx);
-         m.m31(m.m31() + dy);
-         m.m32(m.m32() + dz);
-      }
+      if (dx != 0.0F || dy != 0.0F || dz != 0.0F) { Matrix4f m = target.pose(); m.m30(m.m30() + dx); m.m31(m.m31() + dy); m.m32(m.m32() + dz); }
    }
 
-   private static boolean sameCalls(List<SubmitReplay.Call> a, List<SubmitReplay.Call> b, float dx, float dy, float dz) {
-      int n = a.size();
-      if (n != b.size()) {
-         return false;
-      }
-
-      for (int i = 0; i < n; i++) {
-         if (!a.get(i).sameAs(b.get(i), dx, dy, dz)) {
-            return false;
-         }
-      }
-
+   private static boolean sameCalls(List<Call> a, List<Call> b, float dx, float dy, float dz) {
+      int n = a.size(); if (n != b.size()) return false;
+      for (int i = 0; i < n; i++) if (!a.get(i).sameAs(b.get(i), dx, dy, dz)) return false;
       return true;
    }
 
-   private static boolean sameLinear(float[] l, Matrix4f m) {
-      return l[0] == m.m00()
-         && l[1] == m.m01()
-         && l[2] == m.m02()
-         && l[3] == m.m10()
-         && l[4] == m.m11()
-         && l[5] == m.m12()
-         && l[6] == m.m20()
-         && l[7] == m.m21()
-         && l[8] == m.m22();
-   }
-
    private static boolean samePose(Pose a, Pose b, float dx, float dy, float dz) {
-      Matrix4f p = a.pose();
-      Matrix4f q = b.pose();
-      Matrix3f n = a.normal();
-      Matrix3f o = b.normal();
-      return p.m00() == q.m00()
-         && p.m01() == q.m01()
-         && p.m02() == q.m02()
-         && p.m03() == q.m03()
-         && p.m10() == q.m10()
-         && p.m11() == q.m11()
-         && p.m12() == q.m12()
-         && p.m13() == q.m13()
-         && p.m20() == q.m20()
-         && p.m21() == q.m21()
-         && p.m22() == q.m22()
-         && p.m23() == q.m23()
-         && p.m33() == q.m33()
-         && Math.abs(p.m30() + dx - q.m30()) <= POSITION_TOLERANCE
-         && Math.abs(p.m31() + dy - q.m31()) <= POSITION_TOLERANCE
-         && Math.abs(p.m32() + dz - q.m32()) <= POSITION_TOLERANCE
-         && n.m00 == o.m00
-         && n.m01 == o.m01
-         && n.m02 == o.m02
-         && n.m10 == o.m10
-         && n.m11 == o.m11
-         && n.m12 == o.m12
-         && n.m20 == o.m20
-         && n.m21 == o.m21
-         && n.m22 == o.m22;
+      Matrix4f p = a.pose(), q = b.pose(); Matrix3f n = a.normal(), o = b.normal();
+      return p.m00() == q.m00() && p.m01() == q.m01() && p.m02() == q.m02() && p.m03() == q.m03()
+         && p.m10() == q.m10() && p.m11() == q.m11() && p.m12() == q.m12() && p.m13() == q.m13()
+         && p.m20() == q.m20() && p.m21() == q.m21() && p.m22() == q.m22() && p.m23() == q.m23() && p.m33() == q.m33()
+         && Math.abs(p.m30() + dx - q.m30()) <= POSITION_TOLERANCE && Math.abs(p.m31() + dy - q.m31()) <= POSITION_TOLERANCE && Math.abs(p.m32() + dz - q.m32()) <= POSITION_TOLERANCE
+         && n.m00 == o.m00 && n.m01 == o.m01 && n.m02 == o.m02 && n.m10 == o.m10 && n.m11 == o.m11 && n.m12 == o.m12 && n.m20 == o.m20 && n.m21 == o.m21 && n.m22 == o.m22;
    }
 
    public static SubmitNodeCollector redirectNameDisplay(SubmitNodeCollector collector, PoseStack poseStack) {
-      SubmitReplay.Recorder recorder = current;
-      if (recorder != null && collector == recorder) {
-         recorder.calls.add(new SubmitReplay.Call(SubmitReplay.Kind.NAME_DISPLAY, -1, poseStack));
-         return Objects.requireNonNull(recorder.root);
-      }
-
+      Recorder r = current;
+      if (r != null && collector == r) { r.calls.add(new Call(Kind.NAME_DISPLAY, -1, poseStack)); return Objects.requireNonNull(r.root); }
       return collector;
    }
 
    private static final class Call {
-      final SubmitReplay.Kind kind;
-      final int order;
-      final Pose pose;
-      @Nullable Model model;
-      @Nullable Object state;
-      @Nullable ModelPart part;
-      @Nullable RenderType renderType;
-      @Nullable UvMapping uvMapping;
-      int light;
-      int overlay;
-      int tint;
-      int outline;
-      @Nullable ItemDisplayContext displayContext;
-      int @Nullable [] tintLayers;
-      @Nullable ItemQuads quads;
-      @Nullable FoilType foilType;
-      @Nullable List<BlockStateModelPart> blockParts;
-      float textX;
-      float textY;
-      float textX1;
-      float textY1;
-      @Nullable FormattedCharSequence formattedText;
-      boolean dropShadow;
-      @Nullable DisplayMode displayMode;
-      int textColor;
-      int backgroundColor;
-      VertexReplay.@Nullable Hint hint;
+      final Kind kind; final int order; final Pose pose;
+      @Nullable Model model; @Nullable Object state; @Nullable ModelPart part; @Nullable RenderType renderType; @Nullable UvMapping uvMapping;
+      int light, overlay, tint, outline, textColor, backgroundColor;
+      @Nullable ItemDisplayContext displayContext; int @Nullable [] tintLayers; @Nullable ItemQuads quads; @Nullable FoilType foilType;
+      @Nullable List<BlockStateModelPart> blockParts; float textX, textY, textX1, textY1;
+      @Nullable FormattedCharSequence formattedText; boolean dropShadow; @Nullable DisplayMode displayMode; VertexReplay.@Nullable Hint hint;
 
-      Call(SubmitReplay.Kind kind, int order, PoseStack poseStack) {
-         this.kind = kind;
-         this.order = order;
-         this.pose = poseStack.last().copy();
+      Call(Kind kind, int order, PoseStack poseStack) { this.kind = kind; this.order = order; this.pose = poseStack.last().copy(); }
+      boolean sameAs(Call o, float dx, float dy, float dz) {
+         return kind == o.kind && order == o.order && model == o.model && sameState(state, o.state) && part == o.part && renderType == o.renderType
+            && Objects.equals(uvMapping, o.uvMapping) && light == o.light && overlay == o.overlay && tint == o.tint && outline == o.outline
+            && displayContext == o.displayContext && Arrays.equals(tintLayers, o.tintLayers) && Objects.equals(quads, o.quads) && foilType == o.foilType
+            && Objects.equals(blockParts, o.blockParts) && textX == o.textX && textY == o.textY && textX1 == o.textX1 && textY1 == o.textY1
+            && Objects.equals(formattedText, o.formattedText) && dropShadow == o.dropShadow && displayMode == o.displayMode
+            && textColor == o.textColor && backgroundColor == o.backgroundColor && samePose(pose, o.pose, dx, dy, dz);
       }
-
-      boolean sameAs(SubmitReplay.Call o, float dx, float dy, float dz) {
-         return this.kind == o.kind
-            && this.order == o.order
-            && this.model == o.model
-            && sameState(this.state, o.state)
-            && this.part == o.part
-            && this.renderType == o.renderType
-            && Objects.equals(this.uvMapping, o.uvMapping)
-            && this.light == o.light
-            && this.overlay == o.overlay
-            && this.tint == o.tint
-            && this.outline == o.outline
-            && this.displayContext == o.displayContext
-            && Arrays.equals(this.tintLayers, o.tintLayers)
-            && Objects.equals(this.quads, o.quads)
-            && this.foilType == o.foilType
-            && Objects.equals(this.blockParts, o.blockParts)
-            && this.textX == o.textX
-            && this.textY == o.textY
-            && this.textX1 == o.textX1
-            && this.textY1 == o.textY1
-            && Objects.equals(this.formattedText, o.formattedText)
-            && this.dropShadow == o.dropShadow
-            && this.displayMode == o.displayMode
-            && this.textColor == o.textColor
-            && this.backgroundColor == o.backgroundColor
-            && SubmitReplay.samePose(this.pose, o.pose, dx, dy, dz);
-      }
-
       private static boolean sameState(@Nullable Object a, @Nullable Object b) {
-         if (a == b) {
-            return true;
-         }
-
-         return a instanceof State p && b instanceof State q
-            ? p.getClass() == q.getClass() && p.animationPos == q.animationPos && p.yRot == q.yRot && p.xRot == q.xRot
-            : a instanceof Float && a.equals(b);
+         return a == b || (a instanceof State p && b instanceof State q ? p.getClass() == q.getClass() && p.animationPos == q.animationPos && p.yRot == q.yRot && p.xRot == q.xRot : a instanceof Float && a.equals(b));
       }
-
-      @Override
-      public String toString() {
-         return this.kind
-            + "@"
-            + this.order
-            + " "
-            + (this.model != null ? this.model.getClass().getSimpleName() : "")
-            + (this.renderType != null ? " " + this.renderType : "")
-            + (this.displayContext != null ? " " + this.displayContext : "");
+      @Override public String toString() {
+         return kind + "@" + order + " " + (model != null ? model.getClass().getSimpleName() : "") + (renderType != null ? " " + renderType : "") + (displayContext != null ? " " + displayContext : "");
       }
    }
 
-   private enum Kind {
-      MODEL,
-      MODEL_PART,
-      ITEM,
-      BLOCK_MODEL,
-      TEXT,
-      TEXT_BACKGROUND,
-      NAME_DISPLAY;
-   }
+   private enum Kind { MODEL, MODEL_PART, ITEM, BLOCK_MODEL, TEXT, TEXT_BACKGROUND, NAME_DISPLAY }
 
    public static final class Record {
-      VertexReplay.Status status = VertexReplay.Status.SEEN;
-      int lastFrame;
-      int poseVersion;
-      final float[] baseLinear = new float[9];
-      float baseX;
-      float baseY;
-      float baseZ;
-      double camX;
-      double camY;
-      double camZ;
-      @Nullable List<SubmitReplay.Call> calls;
-      int @Nullable [] counters;
-
-      Record(int poseVersion) {
-         this.poseVersion = poseVersion;
-      }
-
-      void reset(int poseVersion) {
-         this.status = VertexReplay.Status.SEEN;
-         this.lastFrame = 0;
-         this.poseVersion = poseVersion;
-         this.calls = null;
-         this.counters = null;
-      }
+      VertexReplay.Status status = VertexReplay.Status.SEEN; int lastFrame, poseVersion; final float[] baseLinear = new float[9];
+      float baseX, baseY, baseZ; double camX, camY, camZ; @Nullable List<Call> calls; int @Nullable [] counters;
+      Record(int poseVersion) { this.poseVersion = poseVersion; }
+      void reset(int poseVersion) { status = VertexReplay.Status.SEEN; lastFrame = 0; this.poseVersion = poseVersion; calls = null; counters = null; }
    }
 
    private static final class Recorder implements SubmitNodeCollector {
-      OrderedSubmitNodeCollector target;
-      @Nullable SubmitNodeCollector root;
-      int order;
-      List<SubmitReplay.Call> calls;
-      boolean unsupported;
-      @Nullable String why;
-      private final SubmitReplay.Recorder top;
+      OrderedSubmitNodeCollector target; @Nullable SubmitNodeCollector root; int order = -1;
+      List<Call> calls; boolean unsupported; @Nullable String why; private final Recorder top;
 
-      Recorder() {
-         this.order = -1;
-         this.top = this;
+      Recorder() { this.top = this; }
+      private Recorder(Recorder top, OrderedSubmitNodeCollector target, int order) { this.top = top; this.target = target; this.order = order; this.calls = top.calls; }
+      void reset(SubmitNodeCollector root) { this.target = this.root = root; order = -1; calls = new ArrayList<>(8); unsupported = false; why = null; }
+      private void unsupported(String method) { this.top.unsupported = true; if (this.top.why == null) this.top.why = method; }
+
+      @Override public OrderedSubmitNodeCollector order(int order) { SubmitNodeCollector r = this.top.root; if (r == null) { unsupported("order"); return this; } return new Recorder(this.top, r.order(order), order); }
+
+      @Override public <S> void submitModel(Model<? super S> m, S s, PoseStack ps, RenderType rt, int l, int o, int t, @Nullable UvMapping uv, int out) {
+         Call c = new Call(Kind.MODEL, order, ps); c.model = m; c.state = s; c.renderType = rt; c.light = l; c.overlay = o; c.tint = t; c.uvMapping = uv; c.outline = out;
+         VertexReplay.pending = c.hint = new VertexReplay.Hint();
+         try { target.submitModel(m, s, ps, rt, l, o, t, uv, out); } finally { VertexReplay.pending = null; }
+         calls.add(c);
       }
-
-      private Recorder(SubmitReplay.Recorder top, OrderedSubmitNodeCollector target, int order) {
-         this.target = target;
-         this.root = null;
-         this.order = order;
-         this.calls = top.calls;
-         this.top = top;
+      @Override public void submitModelPart(ModelPart mp, PoseStack ps, RenderType rt, int l, int o, @Nullable UvMapping uv, int t, int out) {
+         Call c = new Call(Kind.MODEL_PART, order, ps); c.part = mp; c.renderType = rt; c.light = l; c.overlay = o; c.uvMapping = uv; c.tint = t; c.outline = out;
+         target.submitModelPart(mp, ps, rt, l, o, uv, t, out); calls.add(c);
       }
-
-      void reset(SubmitNodeCollector root) {
-         this.target = root;
-         this.root = root;
-         this.order = -1;
-         this.calls = new ArrayList<>(8);
-         this.unsupported = false;
-         this.why = null;
+      @Override public void submitItem(PoseStack ps, ItemDisplayContext dc, int l, int o, int out, int[] tl, ItemQuads q, FoilType ft) {
+         Call c = new Call(Kind.ITEM, order, ps); c.displayContext = dc; c.light = l; c.overlay = o; c.outline = out;
+         c.tintLayers = tl.length == 0 ? EMPTY_INTS : tl.clone(); c.quads = q; c.foilType = ft;
+         VertexReplay.pending = c.hint = new VertexReplay.Hint();
+         try { target.submitItem(ps, dc, l, o, out, tl, q, ft); } finally { VertexReplay.pending = null; }
+         calls.add(c);
       }
-
-      private void unsupported(String methodName) {
-         this.top.unsupported = true;
-         if (this.top.why == null) {
-            this.top.why = methodName;
-         }
+      @Override public void submitText(PoseStack ps, float x, float y, FormattedCharSequence s, boolean ds, DisplayMode dm, int l, int col, int bg, int out) {
+         if (!this.top.unsupported) { Call c = new Call(Kind.TEXT, order, ps); c.textX = x; c.textY = y; c.formattedText = s; c.dropShadow = ds; c.displayMode = dm; c.light = l; c.textColor = col; c.backgroundColor = bg; c.outline = out; calls.add(c); }
+         target.submitText(ps, x, y, s, ds, dm, l, col, bg, out);
       }
-
-      @Override
-      public OrderedSubmitNodeCollector order(int order) {
-         SubmitNodeCollector root = this.top.root;
-         if (root == null) {
-            this.unsupported("order");
-            return this;
-         }
-
-         return new SubmitReplay.Recorder(this.top, root.order(order), order);
+      @Override public void submitTextBackground(PoseStack ps, float x0, float y0, float x1, float y1, int col, DisplayMode dm, int l) {
+         if (!this.top.unsupported) { Call c = new Call(Kind.TEXT_BACKGROUND, order, ps); c.textX = x0; c.textY = y0; c.textX1 = x1; c.textY1 = y1; c.textColor = col; c.displayMode = dm; c.light = l; calls.add(c); }
+         target.submitTextBackground(ps, x0, y0, x1, y1, col, dm, l);
       }
-
-      @Override
-      public <S> void submitModel(
-         Model<? super S> model,
-         S state,
-         PoseStack poseStack,
-         RenderType renderType,
-         int lightCoords,
-         int overlayCoords,
-         int tintedColor,
-         @Nullable UvMapping uvMapping,
-         int outlineColor
-      ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.MODEL, this.order, poseStack);
-         call.model = model;
-         call.state = state;
-         call.renderType = renderType;
-         call.light = lightCoords;
-         call.overlay = overlayCoords;
-         call.tint = tintedColor;
-         call.uvMapping = uvMapping;
-         call.outline = outlineColor;
-         call.hint = new VertexReplay.Hint();
-         VertexReplay.pending = call.hint;
-         try {
-            this.target.submitModel(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, uvMapping, outlineColor);
-         } finally {
-            VertexReplay.pending = null;
-         }
-         this.calls.add(call);
+      @Override public void submitBlockModel(PoseStack ps, RenderType rt, List<BlockStateModelPart> parts, int[] tl, int l, int o, int out) {
+         Call c = new Call(Kind.BLOCK_MODEL, order, ps); c.renderType = rt; c.blockParts = parts; c.tintLayers = tl.length == 0 ? EMPTY_INTS : tl.clone(); c.light = l; c.overlay = o; c.outline = out;
+         VertexReplay.pending = c.hint = new VertexReplay.Hint();
+         try { target.submitBlockModel(ps, rt, parts, tl, l, o, out); } finally { VertexReplay.pending = null; }
+         calls.add(c);
       }
-
-      @Override
-      public <S> void submitCrumblingOverlay(
-         Model<? super S> model,
-         S state,
-         PoseStack poseStack,
-         RenderType renderType,
-         int lightCoords,
-         int overlayCoords,
-         int tintedColor,
-         CrumblingOverlay crumblingOverlay
-      ) {
-         this.unsupported("submitCrumblingOverlay");
-         this.target.submitCrumblingOverlay(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, crumblingOverlay);
-      }
-
-      @Override
-      public void submitModelPart(
-         ModelPart modelPart,
-         PoseStack poseStack,
-         RenderType renderType,
-         int lightCoords,
-         int overlayCoords,
-         @Nullable UvMapping uvMapping,
-         int tintedColor,
-         int outlineColor
-      ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.MODEL_PART, this.order, poseStack);
-         call.part = modelPart;
-         call.renderType = renderType;
-         call.light = lightCoords;
-         call.overlay = overlayCoords;
-         call.uvMapping = uvMapping;
-         call.tint = tintedColor;
-         call.outline = outlineColor;
-         this.target.submitModelPart(modelPart, poseStack, renderType, lightCoords, overlayCoords, uvMapping, tintedColor, outlineColor);
-         this.calls.add(call);
-      }
-
-      @Override
-      public void submitItem(
-         PoseStack poseStack,
-         ItemDisplayContext displayContext,
-         int lightCoords,
-         int overlayCoords,
-         int outlineColor,
-         int[] tintLayers,
-         ItemQuads quads,
-         FoilType foilType
-      ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.ITEM, this.order, poseStack);
-         call.displayContext = displayContext;
-         call.light = lightCoords;
-         call.overlay = overlayCoords;
-         call.outline = outlineColor;
-         call.tintLayers = tintLayers.length == 0 ? EMPTY_INTS : tintLayers.clone();
-         call.quads = quads;
-         call.foilType = foilType;
-         call.hint = new VertexReplay.Hint();
-         VertexReplay.pending = call.hint;
-         try {
-            this.target.submitItem(poseStack, displayContext, lightCoords, overlayCoords, outlineColor, tintLayers, quads, foilType);
-         } finally {
-            VertexReplay.pending = null;
-         }
-         this.calls.add(call);
-      }
-
-      @Override
-      public void submitShadow(PoseStack poseStack, float radius, List<ShadowPiece> pieces) {
-         this.unsupported("submitShadow");
-         this.target.submitShadow(poseStack, radius, pieces);
-      }
-
-      @Override
-      public void submitNameTag(
-         PoseStack poseStack, @Nullable Vec3 nameTagAttachment, int offset, Component name, boolean seeThrough, int lightCoords, CameraRenderState camera
-      ) {
-         this.unsupported("submitNameTag");
-         this.target.submitNameTag(poseStack, nameTagAttachment, offset, name, seeThrough, lightCoords, camera);
-      }
-
-      @Override
-      public void submitText(
-         PoseStack poseStack,
-         float x,
-         float y,
-         FormattedCharSequence string,
-         boolean dropShadow,
-         DisplayMode displayMode,
-         int lightCoords,
-         int color,
-         int backgroundColor,
-         int outlineColor
-      ) {
-         if (!this.top.unsupported) {
-            SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.TEXT, this.order, poseStack);
-            call.textX = x;
-            call.textY = y;
-            call.formattedText = string;
-            call.dropShadow = dropShadow;
-            call.displayMode = displayMode;
-            call.light = lightCoords;
-            call.textColor = color;
-            call.backgroundColor = backgroundColor;
-            call.outline = outlineColor;
-            this.calls.add(call);
-         }
-         this.target.submitText(poseStack, x, y, string, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor);
-      }
-
-      @Override
-      public void submitTextBackground(
-         PoseStack poseStack, float x0, float y0, float x1, float y1, int color, DisplayMode displayMode, int lightCoords
-      ) {
-         if (!this.top.unsupported) {
-            SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.TEXT_BACKGROUND, this.order, poseStack);
-            call.textX = x0;
-            call.textY = y0;
-            call.textX1 = x1;
-            call.textY1 = y1;
-            call.textColor = color;
-            call.displayMode = displayMode;
-            call.light = lightCoords;
-            this.calls.add(call);
-         }
-         this.target.submitTextBackground(poseStack, x0, y0, x1, y1, color, displayMode, lightCoords);
-      }
-
-      @Override
-      public void submitFlame(PoseStack poseStack, EntityRenderState renderState, Quaternionf rotation) {
-         this.unsupported("submitFlame");
-         this.target.submitFlame(poseStack, renderState, rotation);
-      }
-
-      @Override
-      public void submitLeash(PoseStack poseStack, LeashState leashState) {
-         this.unsupported("submitLeash");
-         this.target.submitLeash(poseStack, leashState);
-      }
-
-      @Override
-      public void submitMovingBlock(PoseStack poseStack, MovingBlockRenderState movingBlockRenderState, int outlineColor) {
-         this.unsupported("submitMovingBlock");
-         this.target.submitMovingBlock(poseStack, movingBlockRenderState, outlineColor);
-      }
-
-      @Override
-      public void submitBlockModel(
-         PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> parts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor
-      ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.BLOCK_MODEL, this.order, poseStack);
-         call.renderType = renderType;
-         call.blockParts = parts;
-         call.tintLayers = tintLayers.length == 0 ? EMPTY_INTS : tintLayers.clone();
-         call.light = lightCoords;
-         call.overlay = overlayCoords;
-         call.outline = outlineColor;
-         call.hint = new VertexReplay.Hint();
-         VertexReplay.pending = call.hint;
-         try {
-            this.target.submitBlockModel(poseStack, renderType, parts, tintLayers, lightCoords, overlayCoords, outlineColor);
-         } finally {
-            VertexReplay.pending = null;
-         }
-         this.calls.add(call);
-      }
-
-      @Override
-      public void submitBreakingBlockModel(PoseStack poseStack, List<BlockStateModelPart> parts, int progress, boolean hasBreaking) {
-         this.unsupported("submitBreakingBlockModel");
-         this.target.submitBreakingBlockModel(poseStack, parts, progress, hasBreaking);
-      }
-
-      @Override
-      public void submitShapeOutline(PoseStack poseStack, VoxelShape shape, RenderType renderType, int color, float width, boolean afterTerrain) {
-         this.unsupported("submitShapeOutline");
-         this.target.submitShapeOutline(poseStack, shape, renderType, color, width, afterTerrain);
-      }
-
-      @Override
-      public void submitCustomGeometry(PoseStack poseStack, RenderType renderType, CustomGeometryRenderer customGeometryRenderer) {
-         this.unsupported("submitCustomGeometry");
-         this.target.submitCustomGeometry(poseStack, renderType, customGeometryRenderer);
-      }
-
-      @Override
-      public void submitQuadParticleGroup(QuadParticleRenderState particles) {
-         this.unsupported("submitQuadParticleGroup");
-         this.target.submitQuadParticleGroup(particles);
-      }
-
-      @Override
-      public void submitGizmoPrimitives(Group group, CameraRenderState camera, boolean onTop) {
-         this.unsupported("submitGizmoPrimitives");
-         this.target.submitGizmoPrimitives(group, camera, onTop);
-      }
-
-      @Override
-      public <T extends SubmitNode> void submitCustom(SubmitRenderPhase<T> phase, T node) {
-         this.unsupported("submitCustom");
-         this.target.submitCustom(phase, node);
-      }
+      @Override public <S> void submitCrumblingOverlay(Model<? super S> m, S s, PoseStack ps, RenderType rt, int l, int o, int t, CrumblingOverlay co) { unsupported("submitCrumblingOverlay"); target.submitCrumblingOverlay(m, s, ps, rt, l, o, t, co); }
+      @Override public void submitShadow(PoseStack ps, float r, List<ShadowPiece> p) { unsupported("submitShadow"); target.submitShadow(ps, r, p); }
+      @Override public void submitNameTag(PoseStack ps, @Nullable Vec3 a, int o, Component n, boolean st, int l, CameraRenderState c) { unsupported("submitNameTag"); target.submitNameTag(ps, a, o, n, st, l, c); }
+      @Override public void submitFlame(PoseStack ps, EntityRenderState rs, Quaternionf rot) { unsupported("submitFlame"); target.submitFlame(ps, rs, rot); }
+      @Override public void submitLeash(PoseStack ps, LeashState ls) { unsupported("submitLeash"); target.submitLeash(ps, ls); }
+      @Override public void submitMovingBlock(PoseStack ps, MovingBlockRenderState mb, int o) { unsupported("submitMovingBlock"); target.submitMovingBlock(ps, mb, o); }
+      @Override public void submitBreakingBlockModel(PoseStack ps, List<BlockStateModelPart> p, int prog, boolean hb) { unsupported("submitBreakingBlockModel"); target.submitBreakingBlockModel(ps, p, prog, hb); }
+      @Override public void submitShapeOutline(PoseStack ps, VoxelShape s, RenderType rt, int c, float w, boolean at) { unsupported("submitShapeOutline"); target.submitShapeOutline(ps, s, rt, c, w, at); }
+      @Override public void submitCustomGeometry(PoseStack ps, RenderType rt, CustomGeometryRenderer cgr) { unsupported("submitCustomGeometry"); target.submitCustomGeometry(ps, rt, cgr); }
+      @Override public void submitQuadParticleGroup(QuadParticleRenderState p) { unsupported("submitQuadParticleGroup"); target.submitQuadParticleGroup(p); }
+      @Override public void submitGizmoPrimitives(Group g, CameraRenderState c, boolean ot) { unsupported("submitGizmoPrimitives"); target.submitGizmoPrimitives(g, c, ot); }
+      @Override public <T extends SubmitNode> void submitCustom(SubmitRenderPhase<T> p, T n) { unsupported("submitCustom"); target.submitCustom(p, n); }
    }
 }

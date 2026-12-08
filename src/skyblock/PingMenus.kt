@@ -1,21 +1,16 @@
 package com.engineerclient.skyblock
 
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.clickgui.settings.impl.NumberSetting
-import com.adm.events.LevelEvent
-import com.adm.events.MessageEvent
-import com.adm.events.RenderExtractEvent
+import com.adm.clickgui.settings.impl.*
+import com.adm.events.*
 import com.adm.events.core.on
-import com.adm.features.Category
-import com.adm.features.Module
+import com.adm.features.*
 import com.adm.utils.modMessage
 import com.engineerclient.EngineerClient
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.client.gui.screens.inventory.ContainerScreen
+import net.minecraft.client.gui.screens.inventory.*
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
@@ -25,10 +20,7 @@ import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import java.util.concurrent.ThreadLocalRandom
 import net.minecraft.world.SimpleContainer
 import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.inventory.ChestMenu
-import net.minecraft.world.inventory.ContainerInput
-import net.minecraft.world.inventory.MenuType
-import net.minecraft.world.inventory.Slot
+import net.minecraft.world.inventory.*
 import net.minecraft.world.item.ItemStack
 
 object PingMenus : Module(
@@ -42,11 +34,7 @@ object PingMenus : Module(
     private val statsOn by BooleanSetting("Stats", true, desc = "/stats.")
     private val menuOn by BooleanSetting("SkyBlock Menu Buttons", true, desc = "The SkyBlock Menu's Pets, Loadouts and Stats buttons too.")
     private val highlight by BooleanSetting("Show Queued", true, desc = "Marks the slots of clicks still waiting.")
-    private val queueClose by BooleanSetting(
-        "Queue Close Until Clicks Finish",
-        false,
-        desc = "Off: closing the menu drops unsent queued clicks immediately. On: pressing Esc/Close keeps the menu open until queued clicks finish, then closes cleanly.",
-    )
+    private val queueClose by BooleanSetting("Queue Close Until Clicks Finish", false, desc = "Off: closing the menu drops unsent queued clicks immediately. On: pressing Esc/Close keeps the menu open until queued clicks finish, then closes cleanly.")
     private val timeout by NumberSetting("Timeout", 4000, 500..10000, 100, unit = "ms", desc = "Gives up on a menu that hasn't finished opening by then.")
 
     private const val FIRST_CLICK_DELAY_MS = 65L
@@ -73,322 +61,146 @@ object PingMenus : Module(
 
     private val NAV = setOf("Next Page", "Previous Page", "Go Back")
     private val PAGED = Regex("""^\((\d+)/(\d+)\) (.*)$""")
+    private val CONTROL_CODES = Regex("""§.""")
 
     private class Snapshot(val title: Component, val type: MenuType<ChestMenu>, val rows: Int, val items: List<ItemStack>)
-    private val cache = object : LinkedHashMap<String, Snapshot>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Snapshot>?) = size > 48
-    }
+    private val cache = object : LinkedHashMap<String, Snapshot>(16, 0.75f, true) { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Snapshot>?) = size > 48 }
     private val firstTitle = HashMap<Kind, String>()
-
     private class Click(val slot: Int, val button: Int, val input: ContainerInput, val name: String?, val nav: Boolean, val petClose: Boolean, val page: String)
 
     private class Pending(val kind: Kind, val coveredId: Int, val sentAt: Long = System.currentTimeMillis()) {
-        val clicks = ArrayDeque<Click>()
-        var fake: FakeScreen? = null
-        var closeAfterDrain = false
-        var droppedBeforeOpen = false
-        var deferredCloseId = -1
-        var deferredCloseAt = -1L
-        var nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
-        var frozen = false
-        var petsLocked = false
-        var awaitingOpen = true
-        var firstOpen = true
-        var contentReady = false
-        var expectedChestSlots = 54
-        var sawInitSlot = false
-        var lastInitSlotAt = -1L
-        var realId = -1
-        var since = sentAt
-        var openRttMs = 100L
-        var realPageArrivedAt = -1L
-        var lastReopenArrivedAt = -1L
-        var pendingScreenSwap = false
-        var staleDisplayId = -1
-        var openedEarly = false
-        var clickCount = 0
-        var prevClickSentAt = -1L
-        var lastClickSentAt = -1L
-        var awaitingClickResponse = false
-        var clickResponseArrivedAt = -1L
-        var throttleUntil = -1L
+        val clicks = ArrayDeque<Click>(); var fake: FakeScreen? = null
+        var closeAfterDrain = false; var droppedBeforeOpen = false
+        var deferredCloseId = -1; var deferredCloseAt = -1L; var nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
+        var frozen = false; var petsLocked = false
+        var awaitingOpen = true; var firstOpen = true; var contentReady = false; var expectedChestSlots = 54
+        var sawInitSlot = false; var lastInitSlotAt = -1L; var realId = -1; var since = sentAt; var openRttMs = 100L
+        var realPageArrivedAt = -1L; var lastReopenArrivedAt = -1L; var pendingScreenSwap = false; var staleDisplayId = -1
+        var openedEarly = false; var clickCount = 0; var prevClickSentAt = -1L; var lastClickSentAt = -1L
+        var awaitingClickResponse = false; var clickResponseArrivedAt = -1L; var throttleUntil = -1L
     }
 
-    private var pending: Pending? = null
-    private var replaying = false
-    private var openerKind: Kind? = null
-    private var openerId = -1
-    private var curId = -1
-    private var curTitle: Component? = null
-
-    private fun rollJitter(maxMs: Long): Long =
-        if (maxMs <= 0L) 0L else ThreadLocalRandom.current().nextLong(maxMs + 1L)
+    private var pending: Pending? = null; private var replaying = false; private var openerKind: Kind? = null
+    private var openerId = -1; private var curId = -1; private var curTitle: Component? = null
+    private fun rollJitter(maxMs: Long): Long = if (maxMs <= 0L) 0L else ThreadLocalRandom.current().nextLong(maxMs + 1L)
 
     private fun on(kind: Kind) = enabled && when (kind) {
-        Kind.WARDROBE, Kind.EQUIPMENT -> wardrobeOn
-        Kind.LOADOUTS -> loadoutsOn
-        Kind.PETS -> petsOn
-        Kind.STATS -> statsOn
+        Kind.WARDROBE, Kind.EQUIPMENT -> wardrobeOn; Kind.LOADOUTS -> loadoutsOn; Kind.PETS -> petsOn; Kind.STATS -> statsOn
     }
 
     internal enum class CloseAction { CLOSE_NOW_DROP_QUEUE, HOLD_OPEN_UNTIL_DRAINED }
-
-    internal fun decideCloseAction(
-        queueCloseEnabled: Boolean,
-        hasQueuedClicks: Boolean,
-        alreadyHoldingClose: Boolean,
-    ): CloseAction =
-        if (queueCloseEnabled && hasQueuedClicks && !alreadyHoldingClose) CloseAction.HOLD_OPEN_UNTIL_DRAINED
-        else CloseAction.CLOSE_NOW_DROP_QUEUE
-
+    internal fun decideCloseAction(queueCloseEnabled: Boolean, hasQueuedClicks: Boolean, alreadyHoldingClose: Boolean) =
+        if (queueCloseEnabled && hasQueuedClicks && !alreadyHoldingClose) CloseAction.HOLD_OPEN_UNTIL_DRAINED else CloseAction.CLOSE_NOW_DROP_QUEUE
     internal fun nextContainerId(lastId: Int): Int = if (lastId in 1..100) (lastId % 100) + 1 else 1
-
     internal fun isPetGridSlot(slot: Int, rows: Int): Boolean = rows >= 6 && slot in 10..43 && (slot % 9) in 1..7
-
-    internal fun computeFirstClickDispatchAt(
-        realGuiArrivedAt: Long,
-        firstClickDelayMs: Long = FIRST_CLICK_DELAY_MS,
-        jitterMs: Long = 0L,
-    ): Long {
-        if (realGuiArrivedAt < 0L) return Long.MAX_VALUE
-        return realGuiArrivedAt + firstClickDelayMs + jitterMs
+    internal fun nextClickDelayMs(kind: Kind): Long = if (kind == Kind.STATS) STATS_CLICK_DELAY_MS else NEXT_CLICK_DELAY_MS
+    internal fun isTrackedSlot(kind: Kind, slot: Int, rows: Int): Boolean = slot in 0 until (rows * 9 + if (kind == Kind.STATS) 36 else 0)
+    internal fun isPerSlotSyncComplete(slot: Int, expectedChestSlots: Int): Boolean = slot >= expectedChestSlots - 1
+    internal fun computeNoOpResponseCeilingMs(clickDelayMs: Long, openRttMs: Long): Long = maxOf(clickDelayMs, openRttMs + 100L, NO_OP_RESPONSE_MIN_MS).coerceAtMost(NO_OP_RESPONSE_MAX_MS)
+    internal fun computeStatsReopenFloor(lastReopenArrivedAt: Long): Long = if (lastReopenArrivedAt < 0L) -1L else lastReopenArrivedAt + STATS_CLICK_DELAY_MS - 75L
+    internal fun computeFirstClickDispatchAt(realGuiArrivedAt: Long, firstClickDelayMs: Long = FIRST_CLICK_DELAY_MS, jitterMs: Long = 0L): Long =
+        if (realGuiArrivedAt < 0L) Long.MAX_VALUE else realGuiArrivedAt + firstClickDelayMs + jitterMs
+    internal fun computeNextClickDispatchAt(prevClickSentAt: Long, lastResponseArrivedAt: Long, nextClickDelayMs: Long = NEXT_CLICK_DELAY_MS, throttleUntil: Long = -1L, jitterMs: Long = 0L): Long =
+        if (lastResponseArrivedAt < 0L) Long.MAX_VALUE else maxOf(prevClickSentAt + nextClickDelayMs + jitterMs, throttleUntil, lastResponseArrivedAt + (jitterMs / 2L))
+    internal fun isThrottleMessage(message: String): Boolean = CONTROL_CODES.replace(message, "").trim().let {
+        it.equals("Whow! Slow down there!", true) || it.equals("Woah! Slow down there!", true) || it.equals("Woah slow down, you're doing that too fast!", true)
     }
-
-    internal fun nextClickDelayMs(kind: Kind): Long =
-        if (kind == Kind.STATS) STATS_CLICK_DELAY_MS else NEXT_CLICK_DELAY_MS
-
-    internal fun isTrackedSlot(kind: Kind, slot: Int, rows: Int): Boolean {
-        val chestSlots = rows * 9
-        return if (kind == Kind.STATS) slot in 0 until (chestSlots + 36) else slot in 0 until chestSlots
-    }
-
-    internal fun isPerSlotSyncComplete(slot: Int, expectedChestSlots: Int): Boolean =
-        slot >= expectedChestSlots - 1
-
-    internal fun computeNoOpResponseCeilingMs(clickDelayMs: Long, openRttMs: Long): Long =
-        maxOf(clickDelayMs, openRttMs + 100L, NO_OP_RESPONSE_MIN_MS).coerceAtMost(NO_OP_RESPONSE_MAX_MS)
-
-    private val CONTROL_CODES = Regex("""§.""")
-
-    internal fun isThrottleMessage(message: String): Boolean {
-        val clean = CONTROL_CODES.replace(message, "").trim()
-        return clean.equals("Whow! Slow down there!", ignoreCase = true) ||
-            clean.equals("Woah! Slow down there!", ignoreCase = true) ||
-            clean.equals("Woah slow down, you're doing that too fast!", ignoreCase = true)
-    }
-
-    internal fun isMenuResponseChat(kind: Kind, message: String): Boolean {
-        val clean = CONTROL_CODES.replace(message, "").trim()
-        return when (kind) {
-            Kind.LOADOUTS -> clean.startsWith("You equipped ") || clean.endsWith(" is already equipped!")
-            Kind.PETS -> clean.startsWith("You summoned your ") || clean.startsWith("You despawned your ")
+    internal fun isMenuResponseChat(kind: Kind, message: String): Boolean = CONTROL_CODES.replace(message, "").trim().let {
+        when (kind) {
+            Kind.LOADOUTS -> it.startsWith("You equipped ") || it.endsWith(" is already equipped!")
+            Kind.PETS -> it.startsWith("You summoned your ") || it.startsWith("You despawned your ")
             else -> false
         }
     }
+    internal fun shouldHideInitialEmptyScreen(awaitingOpen: Boolean, contentReady: Boolean, hasFakeScreen: Boolean, staleDisplayId: Int, realId: Int, screenContainerId: Int) =
+        !awaitingOpen && !contentReady && !hasFakeScreen && staleDisplayId < 0 && realId >= 0 && screenContainerId == realId
 
-    private fun chestSlotCount(type: MenuType<*>): Int = when (type) {
-        MenuType.GENERIC_9x1 -> 9
-        MenuType.GENERIC_9x2 -> 18
-        MenuType.GENERIC_9x3 -> 27
-        MenuType.GENERIC_9x4 -> 36
-        MenuType.GENERIC_9x5 -> 45
-        MenuType.GENERIC_9x6 -> 54
-        else -> 54
+    private fun chestSlotCount(type: MenuType<*>) = when (type) {
+        MenuType.GENERIC_9x1 -> 9; MenuType.GENERIC_9x2 -> 18; MenuType.GENERIC_9x3 -> 27; MenuType.GENERIC_9x4 -> 36; MenuType.GENERIC_9x5 -> 45; else -> 54
     }
-
-    internal fun computeStatsReopenFloor(lastReopenArrivedAt: Long): Long =
-        if (lastReopenArrivedAt < 0L) -1L else lastReopenArrivedAt + STATS_CLICK_DELAY_MS - 75L
-
-    private fun effectiveThrottleUntil(p: Pending): Long {
-        val statsFloor = if (p.kind == Kind.STATS) computeStatsReopenFloor(p.lastReopenArrivedAt) else -1L
-        return maxOf(p.throttleUntil, statsFloor)
+    private fun effectiveThrottleUntil(p: Pending) = maxOf(p.throttleUntil, if (p.kind == Kind.STATS) computeStatsReopenFloor(p.lastReopenArrivedAt) else -1L)
+    private fun dispatchAt(p: Pending, realReady: Boolean): Long {
+        val throttle = effectiveThrottleUntil(p)
+        return if (p.clickCount == 0) maxOf(computeFirstClickDispatchAt(if (realReady) p.realPageArrivedAt else -1L, FIRST_CLICK_DELAY_MS, p.nextJitterMs), throttle)
+        else computeNextClickDispatchAt(p.lastClickSentAt, if (realReady && !p.awaitingClickResponse) p.clickResponseArrivedAt else -1L, nextClickDelayMs(p.kind), throttle, p.nextJitterMs)
     }
-
-    internal fun computeNextClickDispatchAt(
-        prevClickSentAt: Long,
-        lastResponseArrivedAt: Long,
-        nextClickDelayMs: Long = NEXT_CLICK_DELAY_MS,
-        throttleUntil: Long = -1L,
-        jitterMs: Long = 0L,
-    ): Long {
-        if (lastResponseArrivedAt < 0L) return Long.MAX_VALUE
-        val floor = maxOf(prevClickSentAt + nextClickDelayMs + jitterMs, throttleUntil)
-        return maxOf(floor, lastResponseArrivedAt + (jitterMs / 2L))
-    }
-
-    private fun isPetClosingClick(kind: Kind, slot: Int, rows: Int, item: ItemStack?, nav: Boolean, input: ContainerInput): Boolean {
-        if (kind != Kind.PETS || nav || input != ContainerInput.PICKUP) return false
-        if (!isPetGridSlot(slot, rows)) return false
-        if (item == null || item.isEmpty) return false
-        val path = BuiltInRegistries.ITEM.getKey(item.item).path
-        return !path.endsWith("stained_glass_pane")
-    }
+    private fun isPetClosingClick(kind: Kind, slot: Int, rows: Int, item: ItemStack?, nav: Boolean, input: ContainerInput) =
+        kind == Kind.PETS && !nav && input == ContainerInput.PICKUP && isPetGridSlot(slot, rows) && item != null && !item.isEmpty && !BuiltInRegistries.ITEM.getKey(item.item).path.endsWith("stained_glass_pane")
 
     init {
-        on<RenderExtractEvent> {
-            guard("show") {
-                tryShow()
-                pending?.let(::drainReady)
-            }
-        }
+        on<RenderExtractEvent> { guard("show") { tryShow(); pending?.let(::drainReady) } }
         on<MessageEvent.Chat> {
             if (!mc.isSameThread) return@on
             guard("chat") {
-                val p = pending ?: return@guard
-                val now = System.currentTimeMillis()
+                val p = pending ?: return@guard; val now = System.currentTimeMillis()
                 if (isThrottleMessage(message)) {
                     val delay = nextClickDelayMs(p.kind)
                     val delta = if (p.prevClickSentAt > 0L && p.lastClickSentAt > 0L) p.lastClickSentAt - p.prevClickSentAt else -1L
-                    EngineerClient.logger.info(
-                        "[ec] 50 ping menus throttled: kind={} clickDeltaMs={} configuredDelayMs={} queuedRemaining={}",
-                        p.kind, delta, delay, p.clicks.size,
-                    )
-                    p.throttleUntil = maxOf(p.throttleUntil, now + maxOf(delay, THROTTLE_BACKOFF_MS))
-                    if (p.awaitingClickResponse && !p.petsLocked) {
-                        p.awaitingClickResponse = false
-                        p.clickResponseArrivedAt = now
-                    }
+                    EngineerClient.logger.info("[ec] 50 ping menus throttled: kind={} clickDeltaMs={} configuredDelayMs={} queuedRemaining={}", p.kind, delta, delay, p.clicks.size)
+                    p.throttleUntil = maxOf(p.throttleUntil, now + maxOf(delay, 500L))
+                    if (p.awaitingClickResponse && !p.petsLocked) { p.awaitingClickResponse = false; p.clickResponseArrivedAt = now }
                     p.since = now
-                } else if (p.awaitingClickResponse && !p.petsLocked && isMenuResponseChat(p.kind, message)) {
-                    p.awaitingClickResponse = false
-                    p.clickResponseArrivedAt = now
-                    p.since = now
-                    drainReady(p)
-                }
+                } else if (p.awaitingClickResponse && !p.petsLocked && isMenuResponseChat(p.kind, message)) onClickResponse(p, now)
             }
         }
     }
 
-    @JvmStatic
-    fun onCommand(command: String) = guard("command") {
-        val c = command.trim()
-        if (c.contains(' ')) return@guard
-        val kind = Kind.entries.firstOrNull { c.lowercase() in it.commands } ?: return@guard
-        begin(kind, -1)
+    @JvmStatic fun onCommand(command: String) = guard("command") {
+        val c = command.trim(); if (' ' !in c) Kind.entries.firstOrNull { c.lowercase() in it.commands }?.let { begin(it, -1) }
     }
 
-    @JvmStatic
-    fun onClick(containerId: Int, slot: Int, button: Int, input: ContainerInput): Boolean {
+    @JvmStatic fun onClick(containerId: Int, slot: Int, button: Int, input: ContainerInput): Boolean {
         if (replaying) return false
-        if (containerId == FAKE_ID) {
-            guard("queue") { queue(slot, button, input) }
-            return true
-        }
+        if (containerId == FAKE_ID) { guard("queue") { queue(slot, button, input) }; return true }
         val active = pending
-        val matchesRealOrStale = active != null && !active.awaitingOpen &&
-            (containerId == active.realId || (active.staleDisplayId >= 0 && containerId == active.staleDisplayId))
-        if (matchesRealOrStale) {
+        if (active != null && !active.awaitingOpen && matchesContainer(active, containerId)) {
             var handled = false
             guard("real-queue") {
-                if (active.petsLocked || active.closeAfterDrain) {
-                    handled = true
-                    return@guard
-                }
+                if (active.petsLocked || active.closeAfterDrain) { handled = true; return@guard }
                 val isStale = active.staleDisplayId >= 0 && containerId == active.staleDisplayId
                 val screenMenu = if (isStale) (mc.gui.screen() as? AbstractContainerScreen<*>)?.menu else mc.player?.containerMenu
                 val rows = (screenMenu as? ChestMenu)?.rowCount ?: 6
                 if (!isTrackedSlot(active.kind, slot, rows)) return@guard
                 val item = if (screenMenu != null && screenMenu.containerId == containerId) screenMenu.slots.getOrNull(slot)?.item else null
                 val name = item?.hoverName?.string
-                if (name == "Close" && input == ContainerInput.PICKUP) {
-                    when (decideCloseAction(queueClose, active.clicks.isNotEmpty(), active.closeAfterDrain)) {
-                        CloseAction.HOLD_OPEN_UNTIL_DRAINED -> {
-                            active.closeAfterDrain = true
-                            active.frozen = true
-                            handled = true
-                        }
-                        CloseAction.CLOSE_NOW_DROP_QUEUE -> {
-                            active.clicks.clear()
-                            if (isStale) closeHeadless(active.realId)
-                            pending = null
-                        }
-                    }
-                    return@guard
-                }
-                val nav = name in NAV
-                val petClose = isPetClosingClick(active.kind, slot, rows, item, nav, input)
+                if (name == "Close" && input == ContainerInput.PICKUP) { if (holdOrDrop(active, isStale)) handled = true; return@guard }
+                val nav = name in NAV; val petClose = isPetClosingClick(active.kind, slot, rows, item, nav, input)
                 val now = System.currentTimeMillis()
-                finalizePerSlotInitIfQuiet(active, now)
-                releaseStaleClickResponse(active, now)
-                val throttle = effectiveThrottleUntil(active)
-                val realReady = active.contentReady
-                val dispatchAt = if (active.clickCount == 0) {
-                    maxOf(
-                        computeFirstClickDispatchAt(if (realReady) active.realPageArrivedAt else -1L, FIRST_CLICK_DELAY_MS, active.nextJitterMs),
-                        throttle,
-                    )
-                } else {
-                    val respAt = if (realReady && !active.awaitingClickResponse) active.clickResponseArrivedAt else -1L
-                    computeNextClickDispatchAt(active.lastClickSentAt, respAt, nextClickDelayMs(active.kind), throttle, active.nextJitterMs)
-                }
-                if (active.clicks.isEmpty() && realReady && now >= dispatchAt && !petClose) {
-                    active.clickCount++
-                    active.prevClickSentAt = active.lastClickSentAt
-                    active.lastClickSentAt = now
-                    active.since = now
-                    active.nextJitterMs = rollJitter(if (active.kind == Kind.STATS) STATS_CLICK_JITTER_MS else NEXT_CLICK_JITTER_MS)
-                    active.awaitingClickResponse = true
-                    active.clickResponseArrivedAt = -1L
-                    if (nav) {
-                        active.awaitingOpen = true
-                        active.contentReady = false
-                        active.sawInitSlot = false
-                        active.lastInitSlotAt = -1L
-                        active.realPageArrivedAt = -1L
-                    }
-                    // real menu replaced the clicked one
+                finalizePerSlotInitIfQuiet(active, now); releaseStaleClickResponse(active, now)
+                if (active.clicks.isEmpty() && active.contentReady && now >= dispatchAt(active, true) && !petClose) {
+                    recordSent(active, now, nav)
                     if (containerId != active.realId) {
-                        val p = mc.player
-                        val gm = mc.gameMode
-                        if (p != null && gm != null) {
-                            replaying = true
-                            try { gm.handleContainerInput(active.realId, slot, button, input, p) } finally { replaying = false }
-                            handled = true
-                        }
+                        val p = mc.player; val gm = mc.gameMode
+                        if (p != null && gm != null) { replaying = true; try { gm.handleContainerInput(active.realId, slot, button, input, p) } finally { replaying = false }; handled = true }
                     }
                     return@guard
                 }
                 active.clicks.addLast(Click(slot, button, input, name, nav, petClose, curTitle?.string ?: ""))
                 if (petClose) active.petsLocked = true
-                drainReady(active)
-                handled = true
+                drainReady(active); handled = true
             }
             if (handled) return true
         }
         guard("opener") {
-            openerKind = null
-            if (!enabled || !menuOn || pending != null) return@guard
+            openerKind = null; if (!enabled || !menuOn || pending != null) return@guard
             val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return@guard
             if (screen.title.string != "SkyBlock Menu" || input != ContainerInput.PICKUP) return@guard
             val name = screen.menu.slots.getOrNull(slot)?.item?.hoverName?.string ?: return@guard
-            openerKind = Kind.entries.firstOrNull { it.button == name }
-            openerId = containerId
+            openerKind = Kind.entries.firstOrNull { it.button == name }; openerId = containerId
         }
         return false
     }
 
-    @JvmStatic
-    fun afterClick() {
-        val kind = openerKind ?: return
-        openerKind = null
-        guard("opener") { begin(kind, openerId) }
-    }
+    @JvmStatic fun afterClick() { val kind = openerKind ?: return; openerKind = null; guard("opener") { begin(kind, openerId) } }
 
-    private fun begin(kind: Kind, coveredId: Int) {
-        if (!on(kind) || pending != null) return
-        pending = Pending(kind, coveredId)
-        tryShow()
-    }
+    private fun begin(kind: Kind, coveredId: Int) { if (on(kind) && pending == null) { pending = Pending(kind, coveredId); tryShow() } }
 
     private fun tryShow() {
         val p = pending ?: return
         if (p.fake != null || p.droppedBeforeOpen || p.closeAfterDrain || !p.awaitingOpen || !p.firstOpen) return
-        val title = firstTitle[p.kind] ?: return
-        val snap = cache[title] ?: return
+        val title = firstTitle[p.kind] ?: return; val snap = cache[title] ?: return
         val screen = mc.gui.screen()
-        val free = if (p.coveredId < 0) screen == null
-            else screen is AbstractContainerScreen<*> && screen.menu.containerId == p.coveredId
-        if (free) show(p, title, snap)
+        if (if (p.coveredId < 0) screen == null else screen is AbstractContainerScreen<*> && screen.menu.containerId == p.coveredId) show(p, title, snap)
     }
 
     private fun show(p: Pending, title: String, snap: Snapshot) {
@@ -396,505 +208,246 @@ object PingMenus : Module(
         val menu = ChestMenu(snap.type, FAKE_ID, player.inventory, SimpleContainer(snap.rows * 9), snap.rows)
         for (i in 0 until snap.rows * 9) menu.slots[i].set(snap.items[i].copy())
         val screen = FakeScreen(menu, player.inventory, snap.title, title)
-        p.fake = screen
-        p.openedEarly = true
-        player.containerMenu = menu
-        mc.gui.setScreen(screen)
+        p.fake = screen; player.containerMenu = menu; mc.gui.setScreen(screen)
     }
 
     private class FakeScreen(menu: ChestMenu, inventory: Inventory, title: Component, val key: String) : ContainerScreen(menu, inventory, title) {
         val rows = menu.rowCount
-
         override fun onClose() = guard("close") { closedByPlayer(this) }
-
         override fun extractSlot(g: GuiGraphicsExtractor, slot: Slot, mouseX: Int, mouseY: Int) {
             super.extractSlot(g, slot, mouseX, mouseY)
             val p = pending ?: return
-            if (highlight && p.fake === this && p.clicks.any { it.slot == slot.index && it.page == key })
-                g.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x8055FF55.toInt())
+            if (highlight && p.fake === this && p.clicks.any { it.slot == slot.index && it.page == key }) g.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x8055FF55.toInt())
         }
     }
 
     private fun queue(slot: Int, button: Int, input: ContainerInput) {
-        val p = pending ?: return
-        val fake = p.fake ?: return
-        if (p.frozen || p.petsLocked || p.closeAfterDrain) return
-        if (!isTrackedSlot(p.kind, slot, fake.rows)) return
-        val item = fake.menu.slots[slot].item
-        val name = item.hoverName.string
+        val p = pending ?: return; val fake = p.fake ?: return
+        if (p.frozen || p.petsLocked || p.closeAfterDrain || !isTrackedSlot(p.kind, slot, fake.rows)) return
+        val item = fake.menu.slots[slot].item; val name = item.hoverName.string
         if (name == "Close" && input == ContainerInput.PICKUP) { closedByPlayer(fake); return }
-        val nav = name in NAV
-        val petClose = isPetClosingClick(p.kind, slot, fake.rows, item, nav, input)
+        val nav = name in NAV; val petClose = isPetClosingClick(p.kind, slot, fake.rows, item, nav, input)
         p.clicks.addLast(Click(slot, button, input, name, nav, petClose, fake.key))
-        if (petClose) {
-            p.petsLocked = true
-            drainReady(p)
-            return
-        }
-        if (nav) {
-            val target = turn(fake.key, name)
-            val snap = target?.let(cache::get)
-            if (snap != null) show(p, target, snap) else p.frozen = true
-        }
+        if (petClose) { p.petsLocked = true; drainReady(p); return }
+        if (nav) { val target = turn(fake.key, name); val snap = target?.let(cache::get); if (snap != null) show(p, target, snap) else p.frozen = true }
         drainReady(p)
     }
 
     private fun turn(title: String, arrow: String): String? {
         val m = PAGED.matchEntire(title) ?: return null
-        val page = m.groupValues[1].toInt()
-        val pages = m.groupValues[2].toInt()
+        val page = m.groupValues[1].toInt(); val pages = m.groupValues[2].toInt()
         val to = when (arrow) { "Next Page" -> page + 1; "Previous Page" -> page - 1; else -> return null }
-        if (to !in 1..pages) return null
-        return "($to/$pages) ${m.groupValues[3]}"
+        return if (to in 1..pages) "($to/$pages) ${m.groupValues[3]}" else null
     }
 
     private fun closedByPlayer(screen: FakeScreen) {
         val p = pending
-        if (p != null && p.fake === screen &&
-            decideCloseAction(queueClose, p.clicks.isNotEmpty(), p.closeAfterDrain) == CloseAction.HOLD_OPEN_UNTIL_DRAINED
-        ) {
-            p.closeAfterDrain = true
-            p.frozen = true
-            return
-        }
-        val player = mc.player
-        if (p == null || p.fake !== screen) {
-            if (player != null && player.containerMenu === screen.menu) player.containerMenu = player.inventoryMenu
-            if (mc.gui.screen() === screen) mc.gui.setScreen(null)
-            return
-        }
-        p.clicks.clear()
-        p.closeAfterDrain = false
-        p.fake = null
-        if (!p.awaitingOpen && p.realId >= 0) {
-            // server window already open behind FakeScreen (multi-page chain): close on wire too
-            pending = null
-            closeHeadless(p.realId)
-            if (mc.gui.screen() === screen) mc.gui.setScreen(null)
-            return
-        }
-        if (player != null && player.containerMenu === screen.menu) player.containerMenu = player.inventoryMenu
-        if (mc.gui.screen() === screen) mc.gui.setScreen(null)
-        p.droppedBeforeOpen = true
+        if (p != null && p.fake === screen && holdOrDrop(p, closeStale = false, clear = false)) return
+        detachFake(screen)
+        if (p == null || p.fake !== screen) return
+        p.clicks.clear(); p.closeAfterDrain = false; p.fake = null
+        if (!p.awaitingOpen && p.realId >= 0) { pending = null; closeHeadless(p.realId) } else p.droppedBeforeOpen = true
     }
 
-    @JvmStatic
-    fun onOpen(packet: ClientboundOpenScreenPacket): Boolean {
+    @JvmStatic fun onOpen(packet: ClientboundOpenScreenPacket): Boolean {
         var cancel = false
         guard("open") {
             snapshotCurrent()
             val now = System.currentTimeMillis()
-            curId = packet.containerId
-            curTitle = packet.title
-            val title = packet.title.string
+            curId = packet.containerId; curTitle = packet.title; val title = packet.title.string
             val p = pending ?: run {
                 if (!enabled) return@guard
                 val matched = Kind.entries.firstOrNull { it.match.matches(title) }?.takeIf(::on) ?: return@guard
-                Pending(matched, -1, now).also {
-                    it.firstOpen = false
-                    pending = it
-                }
+                Pending(matched, -1, now).also { it.firstOpen = false; pending = it }
             }
-            if (p.deferredCloseId >= 0) {
-                p.deferredCloseId = -1
-                pending = null
-            }
+            if (p.deferredCloseId >= 0) { p.deferredCloseId = -1; pending = null }
             if (!p.kind.match.matches(title)) { abort(p); return@guard }
             if (p.droppedBeforeOpen) {
-                // fake menu already closed + queued clicks dropped: close server window after a natural 65-100 ms delay
                 p.deferredCloseId = packet.containerId
                 p.deferredCloseAt = now + ABANDONED_CLOSE_DELAY_MS + rollJitter(ABANDONED_CLOSE_JITTER_MS)
-                p.awaitingOpen = false
-                cancel = true
-                return@guard
+                p.awaitingOpen = false; cancel = true; return@guard
             }
-            if (p.firstOpen || p.realId < 0) {
-                firstTitle.putIfAbsent(p.kind, title)
-                if (p.firstOpen) p.openRttMs = (now - p.sentAt).coerceIn(20L, 400L)
-            } else {
-                p.lastReopenArrivedAt = now
-                if (p.awaitingClickResponse) {
-                    p.awaitingClickResponse = false
-                    p.clickResponseArrivedAt = now
-                }
-            }
-            p.firstOpen = false
-            p.awaitingOpen = false
-            p.contentReady = false
-            p.sawInitSlot = false
-            p.lastInitSlotAt = -1L
-            p.expectedChestSlots = chestSlotCount(packet.type)
-            p.realId = packet.containerId
-            p.since = now
-            val player = mc.player ?: return@guard
-            val curScreen = mc.gui.screen()
-            if (p.fake != null) {
-                // keep FakeScreen until real contents arrive (avoids ~220 ms empty-chest flash)
-                p.pendingScreenSwap = true
-                p.staleDisplayId = -1
-                player.containerMenu = packet.type.create(packet.containerId, player.inventory)
-                cancel = true
-            } else if (curScreen is ContainerScreen && curScreen.menu.containerId != packet.containerId) {
-                // same-kind refresh (/stats, /loadouts reopen after click): keep filled screen, swap atomically on contentReady
-                p.pendingScreenSwap = true
-                p.staleDisplayId = curScreen.menu.containerId
-                player.containerMenu = packet.type.create(packet.containerId, player.inventory)
-                cancel = true
-            } else {
-                p.pendingScreenSwap = false
-                p.staleDisplayId = -1
-            }
+            if (p.firstOpen || p.realId < 0) { firstTitle.putIfAbsent(p.kind, title); if (p.firstOpen) p.openRttMs = (now - p.sentAt).coerceIn(20L, 400L) }
+            else { p.lastReopenArrivedAt = now; if (p.awaitingClickResponse) { p.awaitingClickResponse = false; p.clickResponseArrivedAt = now } }
+            p.firstOpen = false; p.awaitingOpen = false; p.contentReady = false; p.sawInitSlot = false; p.lastInitSlotAt = -1L
+            p.expectedChestSlots = chestSlotCount(packet.type); p.realId = packet.containerId; p.since = now
+            val player = mc.player ?: return@guard; val curScreen = mc.gui.screen()
+            if (p.fake != null || (curScreen is ContainerScreen && curScreen.menu.containerId != packet.containerId)) {
+                p.pendingScreenSwap = true; p.staleDisplayId = if (p.fake != null) -1 else (curScreen as ContainerScreen).menu.containerId
+                player.containerMenu = packet.type.create(packet.containerId, player.inventory); cancel = true
+            } else { p.pendingScreenSwap = false; p.staleDisplayId = -1 }
         }
         return cancel
     }
 
-    @JvmStatic
-    fun onContent(packet: ClientboundContainerSetContentPacket) = guard("content") {
+    @JvmStatic fun onContent(packet: ClientboundContainerSetContentPacket) = guard("content") {
         if (packet.containerId() == curId) snapshotCurrent()
-        val p = pending ?: return@guard
-        if (p.awaitingOpen) return@guard
+        val p = pending ?: return@guard; if (p.awaitingOpen) return@guard
         val now = System.currentTimeMillis()
         if (packet.containerId() == p.realId) {
             if (mc.player?.containerMenu?.containerId != p.realId) return@guard
-            if (!p.contentReady) {
-                p.contentReady = true
-                p.realPageArrivedAt = now
-                promoteDisplayToReal(p)
-            }
-            if (p.awaitingClickResponse) {
-                p.awaitingClickResponse = false
-                p.clickResponseArrivedAt = now
-                if (p.petsLocked && p.clicks.isEmpty()) p.petsLocked = false
-            }
-            p.since = now
-            drainReady(p)
-        } else if (p.contentReady && p.awaitingClickResponse && packet.containerId() == 0) {
-            p.awaitingClickResponse = false
-            p.clickResponseArrivedAt = now
-            if (p.petsLocked && p.clicks.isEmpty()) p.petsLocked = false
-            p.since = now
-            drainReady(p)
-        }
+            if (!p.contentReady) markContentReady(p, now)
+            if (p.awaitingClickResponse) onClickResponse(p, now, drain = false)
+            p.since = now; drainReady(p)
+        } else if (p.contentReady && p.awaitingClickResponse && packet.containerId() == 0) onClickResponse(p, now)
     }
 
-    @JvmStatic
-    fun onSlotUpdate(packet: ClientboundContainerSetSlotPacket) = guard("slot") {
-        val p = pending
-        val now = System.currentTimeMillis()
+    @JvmStatic fun onSlotUpdate(packet: ClientboundContainerSetSlotPacket) = guard("slot") {
+        val p = pending; val now = System.currentTimeMillis()
         if (p != null && !p.awaitingOpen && !p.contentReady && packet.containerId == p.realId) {
             if (mc.player?.containerMenu?.containerId != p.realId) return@guard
-            p.sawInitSlot = true
-            p.lastInitSlotAt = now
-            p.since = now
-            if (isPerSlotSyncComplete(packet.slot, p.expectedChestSlots)) {
-                p.contentReady = true
-                p.realPageArrivedAt = now
-                snapshotCurrent()
-                promoteDisplayToReal(p)
-                drainReady(p)
-            }
+            p.sawInitSlot = true; p.lastInitSlotAt = now; p.since = now
+            if (isPerSlotSyncComplete(packet.slot, p.expectedChestSlots)) { markContentReady(p, now, snap = true); drainReady(p) }
             return@guard
         }
         if (packet.containerId == curId) {
             if (p == null) {
                 val chestSlots = ((mc.player?.containerMenu as? ChestMenu)?.rowCount ?: 6) * 9
                 if (packet.slot >= chestSlots - 1 || cache.containsKey(curTitle?.string)) snapshotCurrent()
-            } else if (p.contentReady) {
-                snapshotCurrent()
-            }
+            } else if (p.contentReady) snapshotCurrent()
         }
-        if (p == null || p.awaitingOpen || !p.contentReady || !p.awaitingClickResponse) return@guard
-        if (packet.containerId != p.realId && packet.containerId != -1 && packet.containerId != 0) return@guard
-        p.awaitingClickResponse = false
-        p.clickResponseArrivedAt = now
+        if (p != null && !p.awaitingOpen && p.contentReady && p.awaitingClickResponse &&
+            (packet.containerId == p.realId || packet.containerId == -1 || packet.containerId == 0)) onClickResponse(p, now)
+    }
+
+    private fun markContentReady(p: Pending, now: Long, arrivedAt: Long = now, snap: Boolean = false) {
+        p.contentReady = true; p.realPageArrivedAt = arrivedAt; if (snap) snapshotCurrent(); promoteDisplayToReal(p)
+    }
+    private fun onClickResponse(p: Pending, now: Long, drain: Boolean = true) {
+        p.awaitingClickResponse = false; p.clickResponseArrivedAt = now
         if (p.petsLocked && p.clicks.isEmpty()) p.petsLocked = false
-        p.since = now
-        drainReady(p)
+        p.since = now; if (drain) drainReady(p)
     }
-
     private fun finalizePerSlotInitIfQuiet(p: Pending, now: Long) {
-        if (!p.awaitingOpen && !p.contentReady && p.sawInitSlot && p.lastInitSlotAt > 0L &&
-            now - p.lastInitSlotAt >= PER_SLOT_QUIET_MS && mc.player?.containerMenu?.containerId == p.realId
-        ) {
-            p.contentReady = true
-            p.realPageArrivedAt = p.lastInitSlotAt
-            p.since = now
-            snapshotCurrent()
-            promoteDisplayToReal(p)
+        if (!p.awaitingOpen && !p.contentReady && p.sawInitSlot && p.lastInitSlotAt > 0L && now - p.lastInitSlotAt >= PER_SLOT_QUIET_MS && mc.player?.containerMenu?.containerId == p.realId) {
+            p.since = now; markContentReady(p, now, p.lastInitSlotAt, snap = true)
         }
     }
-
     private fun promoteDisplayToReal(p: Pending) {
-        if (!p.pendingScreenSwap || p.awaitingOpen || !p.contentReady) return
-        if (p.fake != null && p.clicks.any { it.nav }) return
-        val player = mc.player ?: return
-        val realMenu = player.containerMenu as? ChestMenu ?: return
+        if (!p.pendingScreenSwap || p.awaitingOpen || !p.contentReady || (p.fake != null && p.clicks.any { it.nav })) return
+        val player = mc.player ?: return; val realMenu = player.containerMenu as? ChestMenu ?: return
         if (realMenu.containerId != p.realId) return
         val screen = mc.gui.screen()
-        val expectedDisplay = (p.fake != null && screen === p.fake) ||
-            (p.staleDisplayId >= 0 && screen is ContainerScreen && screen.menu.containerId == p.staleDisplayId)
-        p.pendingScreenSwap = false
-        p.staleDisplayId = -1
-        p.fake = null
-        if (expectedDisplay) {
-            val title = curTitle ?: screen?.title ?: return
-            mc.gui.setScreen(ContainerScreen(realMenu, player.inventory, title))
-        }
+        val expected = (p.fake != null && screen === p.fake) || (p.staleDisplayId >= 0 && screen is ContainerScreen && screen.menu.containerId == p.staleDisplayId)
+        p.pendingScreenSwap = false; p.staleDisplayId = -1; p.fake = null
+        if (expected) mc.gui.setScreen(ContainerScreen(realMenu, player.inventory, curTitle ?: screen?.title ?: return))
     }
-
     private fun releaseStaleClickResponse(p: Pending, now: Long) {
-        if (!p.awaitingOpen && p.contentReady && p.awaitingClickResponse && !p.petsLocked && p.lastClickSentAt > 0L) {
-            val ceiling = computeNoOpResponseCeilingMs(nextClickDelayMs(p.kind), p.openRttMs)
-            if (now - p.lastClickSentAt >= ceiling) {
-                p.awaitingClickResponse = false
-                p.clickResponseArrivedAt = now
-            }
+        if (!p.awaitingOpen && p.contentReady && p.awaitingClickResponse && !p.petsLocked && p.lastClickSentAt > 0L &&
+            now - p.lastClickSentAt >= computeNoOpResponseCeilingMs(nextClickDelayMs(p.kind), p.openRttMs)) {
+            p.awaitingClickResponse = false; p.clickResponseArrivedAt = now
         }
     }
 
-    @JvmStatic
-    fun onServerClose(): Boolean {
+    @JvmStatic fun onServerClose(): Boolean {
         var cancel = false
         guard("server close") {
-            snapshotCurrent()
-            val p = pending ?: return@guard
-            // Only ignore close packets for the previous covered menu before our real menu opens.
+            snapshotCurrent(); val p = pending ?: return@guard
             if (p.fake != null && mc.gui.screen() === p.fake && p.awaitingOpen && p.realId < 0) { cancel = true; return@guard }
             if (p.fake != null) abort(p)
             else if (p.realId >= 0) pending = null
         }
         return cancel
     }
-
-    @JvmStatic
-    fun shouldHideEmptyRender(screen: AbstractContainerScreen<*>): Boolean {
-        if (screen is FakeScreen) return false
-        val p = pending ?: return false
-        return shouldHideInitialEmptyScreen(
-            awaitingOpen = p.awaitingOpen,
-            contentReady = p.contentReady,
-            hasFakeScreen = p.fake != null,
-            staleDisplayId = p.staleDisplayId,
-            realId = p.realId,
-            screenContainerId = screen.menu.containerId,
-        )
-    }
-
-    internal fun shouldHideInitialEmptyScreen(
-        awaitingOpen: Boolean,
-        contentReady: Boolean,
-        hasFakeScreen: Boolean,
-        staleDisplayId: Int,
-        realId: Int,
-        screenContainerId: Int,
-    ): Boolean = !awaitingOpen && !contentReady && !hasFakeScreen && staleDisplayId < 0 && realId >= 0 && screenContainerId == realId
-
-    @JvmStatic
-    fun shouldHoldScreenClose(screen: AbstractContainerScreen<*>): Boolean {
-        if (screen is FakeScreen) return false
-        var hold = false
+    @JvmStatic fun shouldHideEmptyRender(screen: AbstractContainerScreen<*>): Boolean =
+        if (screen is FakeScreen) false else pending?.let { shouldHideInitialEmptyScreen(it.awaitingOpen, it.contentReady, it.fake != null, it.staleDisplayId, it.realId, screen.menu.containerId) } ?: false
+    @JvmStatic fun shouldHoldScreenClose(screen: AbstractContainerScreen<*>): Boolean {
+        if (screen is FakeScreen) return false; var hold = false
         guard("screen close") {
             val p = pending ?: return@guard
-            val matchesReal = screen.menu.containerId == p.realId
-            val matchesStale = p.staleDisplayId >= 0 && screen.menu.containerId == p.staleDisplayId
-            if (!p.awaitingOpen && p.realId >= 0 && (matchesReal || matchesStale)) {
-                when (decideCloseAction(queueClose, p.clicks.isNotEmpty(), p.closeAfterDrain)) {
-                    CloseAction.HOLD_OPEN_UNTIL_DRAINED -> {
-                        p.closeAfterDrain = true
-                        p.frozen = true
-                        hold = true
-                    }
-                    CloseAction.CLOSE_NOW_DROP_QUEUE -> {
-                        p.clicks.clear()
-                        p.closeAfterDrain = false
-                        if (matchesStale) closeHeadless(p.realId)
-                        pending = null
-                    }
-                }
-            }
+            if (!p.awaitingOpen && p.realId >= 0 && matchesContainer(p, screen.menu.containerId)) hold = holdOrDrop(p, p.staleDisplayId >= 0 && screen.menu.containerId == p.staleDisplayId)
         }
         return hold
     }
-
-    @JvmStatic
-    fun onLocalClose() = guard("local close") {
-        snapshotCurrent()
-        val p = pending ?: return@guard
-        if (!p.awaitingOpen && p.realId >= 0 && !p.closeAfterDrain &&
-            (mc.player?.containerMenu?.containerId == p.realId || p.staleDisplayId >= 0)
-        ) {
-            p.clicks.clear()
-            if (p.staleDisplayId >= 0) closeHeadless(p.realId)
-            pending = null
+    @JvmStatic fun onLocalClose() = guard("local close") {
+        snapshotCurrent(); val p = pending ?: return@guard
+        if (!p.awaitingOpen && p.realId >= 0 && !p.closeAfterDrain && (mc.player?.containerMenu?.containerId == p.realId || p.staleDisplayId >= 0)) {
+            p.clicks.clear(); if (p.staleDisplayId >= 0) closeHeadless(p.realId); pending = null
         }
     }
-
-    @JvmStatic
-    fun drawQueuedHighlight(g: GuiGraphicsExtractor, screen: AbstractContainerScreen<*>, slot: Slot) {
-        if (!highlight) return
-        val p = pending ?: return
-        if (p.fake != null || p.clicks.isEmpty()) return
-        if (screen.menu.containerId != p.realId && (p.staleDisplayId < 0 || screen.menu.containerId != p.staleDisplayId)) return
-        if (p.clicks.any { it.slot == slot.index }) {
-            g.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x8055FF55.toInt())
-        }
+    @JvmStatic fun drawQueuedHighlight(g: GuiGraphicsExtractor, screen: AbstractContainerScreen<*>, slot: Slot) {
+        if (!highlight) return; val p = pending ?: return
+        if (p.fake != null || p.clicks.isEmpty() || !matchesContainer(p, screen.menu.containerId)) return
+        if (p.clicks.any { it.slot == slot.index }) g.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x8055FF55.toInt())
     }
 
     private fun drainReady(p: Pending) {
-        val player = mc.player ?: return
-        val gm = mc.gameMode ?: return
-        val menu = player.containerMenu
+        val player = mc.player ?: return; val gm = mc.gameMode ?: return; val menu = player.containerMenu
         if (p.deferredCloseId >= 0) {
-            if (System.currentTimeMillis() >= p.deferredCloseAt) {
-                mc.connection?.send(ServerboundContainerClosePacket(p.deferredCloseId))
-                p.deferredCloseId = -1
-                pending = null
-            }
+            if (System.currentTimeMillis() >= p.deferredCloseAt) { mc.connection?.send(ServerboundContainerClosePacket(p.deferredCloseId)); p.deferredCloseId = -1; pending = null }
             return
         }
         while (p.clicks.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            finalizePerSlotInitIfQuiet(p, now)
-            releaseStaleClickResponse(p, now)
-            val realReady = !p.awaitingOpen && p.contentReady && p.realId >= 0 &&
-                menu.containerId == p.realId && mc.gui.screen() is AbstractContainerScreen<*>
-            if (!realReady) return
-            val throttle = effectiveThrottleUntil(p)
-            val dispatchAt = if (p.clickCount == 0) {
-                maxOf(
-                    computeFirstClickDispatchAt(p.realPageArrivedAt, FIRST_CLICK_DELAY_MS, p.nextJitterMs),
-                    throttle,
-                )
-            } else {
-                val respAt = if (!p.awaitingClickResponse) p.clickResponseArrivedAt else -1L
-                computeNextClickDispatchAt(p.lastClickSentAt, respAt, nextClickDelayMs(p.kind), throttle, p.nextJitterMs)
-            }
-            if (now < dispatchAt) return
+            val now = System.currentTimeMillis(); finalizePerSlotInitIfQuiet(p, now); releaseStaleClickResponse(p, now)
+            val realReady = !p.awaitingOpen && p.contentReady && p.realId >= 0 && menu.containerId == p.realId && mc.gui.screen() is AbstractContainerScreen<*>
+            if (!realReady || now < dispatchAt(p, true)) return
             val c = p.clicks.removeFirst()
             if (c.name != null) {
                 val itemNow = menu.slots.getOrNull(c.slot)?.item?.hoverName?.string
                 if (itemNow != c.name) {
                     modMessage("§cSlot ${c.slot} changed (${c.name} → ${itemNow ?: "nothing"}), click dropped.")
-                    if (c.petClose) p.petsLocked = false
-                    if (c.nav) p.clicks.clear()
-                    continue
+                    if (c.petClose) p.petsLocked = false; if (c.nav) p.clicks.clear(); continue
                 }
             }
-            replaying = true
-            try { gm.handleContainerInput(p.realId, c.slot, c.button, c.input, player) } finally { replaying = false }
-            p.clickCount++
-            p.prevClickSentAt = p.lastClickSentAt
-            p.lastClickSentAt = now
-            p.since = now
-            p.nextJitterMs = rollJitter(if (p.kind == Kind.STATS) STATS_CLICK_JITTER_MS else NEXT_CLICK_JITTER_MS)
-            if (c.petClose) {
-                // wait for Hypixel ClientboundContainerClosePacket: no moving while server thinks /pets open; petsLocked blocks repeat clicks
-                p.awaitingClickResponse = true
-                p.clickResponseArrivedAt = -1L
-                return
-            }
-            if (c.nav) {
-                p.awaitingOpen = true
-                p.contentReady = false
-                p.sawInitSlot = false
-                p.lastInitSlotAt = -1L
-                p.realPageArrivedAt = -1L
-                p.awaitingClickResponse = true
-                p.clickResponseArrivedAt = -1L
-                p.nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
-                return
-            }
-            p.awaitingClickResponse = true
-            p.clickResponseArrivedAt = -1L
+            replaying = true; try { gm.handleContainerInput(p.realId, c.slot, c.button, c.input, player) } finally { replaying = false }
+            recordSent(p, now, c.nav)
             return
         }
-        if (p.pendingScreenSwap && p.contentReady && (p.fake == null || p.clicks.none { it.nav })) {
-            promoteDisplayToReal(p)
-        }
-        if (p.closeAfterDrain && !p.awaitingOpen && p.contentReady && p.realId >= 0) {
-            p.closeAfterDrain = false
-            pending = null
-            val screen = mc.gui.screen()
-            if (screen is AbstractContainerScreen<*> && screen.menu.containerId == p.realId) {
-                screen.onClose()
-            } else {
-                player.closeContainer()
-            }
-        }
+        if (p.pendingScreenSwap && p.contentReady && (p.fake == null || p.clicks.none { it.nav })) promoteDisplayToReal(p)
+        if (p.closeAfterDrain && !p.awaitingOpen && p.contentReady && p.realId >= 0) { p.closeAfterDrain = false; pending = null; closeRealScreen(p.realId) }
     }
 
+    private fun recordSent(p: Pending, now: Long, nav: Boolean) {
+        p.clickCount++; p.prevClickSentAt = p.lastClickSentAt; p.lastClickSentAt = now; p.since = now
+        p.nextJitterMs = rollJitter(if (p.kind == Kind.STATS) STATS_CLICK_JITTER_MS else NEXT_CLICK_JITTER_MS)
+        p.awaitingClickResponse = true; p.clickResponseArrivedAt = -1L
+        if (nav) { p.awaitingOpen = true; p.contentReady = false; p.sawInitSlot = false; p.lastInitSlotAt = -1L; p.realPageArrivedAt = -1L; p.nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS) }
+    }
+    private fun matchesContainer(p: Pending, id: Int) = id == p.realId || (p.staleDisplayId >= 0 && id == p.staleDisplayId)
+    private fun holdOrDrop(p: Pending, closeStale: Boolean, clear: Boolean = true): Boolean {
+        if (decideCloseAction(queueClose, p.clicks.isNotEmpty(), p.closeAfterDrain) == CloseAction.HOLD_OPEN_UNTIL_DRAINED) { p.closeAfterDrain = true; p.frozen = true; return true }
+        if (clear) { p.clicks.clear(); p.closeAfterDrain = false; if (closeStale) closeHeadless(p.realId); pending = null }
+        return false
+    }
+    private fun detachFake(fake: FakeScreen?) {
+        val player = mc.player
+        if (fake != null) { if (player != null && player.containerMenu === fake.menu) player.containerMenu = player.inventoryMenu; if (mc.gui.screen() === fake) mc.gui.setScreen(null) }
+    }
+    private fun closeRealScreen(realId: Int) {
+        val s = mc.gui.screen(); if (s is AbstractContainerScreen<*> && s.menu.containerId == realId) s.onClose() else mc.player?.closeContainer()
+    }
     private fun closeHeadless(id: Int) {
-        val player = mc.player ?: return
-        if (id < 0) return
+        val player = mc.player ?: return; if (id < 0) return
         mc.connection?.send(ServerboundContainerClosePacket(id))
-        if (player.containerMenu.containerId == id) {
-            snapshotCurrent()
-            player.containerMenu = player.inventoryMenu
-        }
+        if (player.containerMenu.containerId == id) { snapshotCurrent(); player.containerMenu = player.inventoryMenu }
         if (curId == id) curId = -1
     }
-
-    private fun abort(p: Pending) {
-        val player = mc.player
-        val fake = p.fake
-        p.pendingScreenSwap = false
-        p.staleDisplayId = -1
-        if (fake != null) {
-            if (player != null && player.containerMenu === fake.menu) player.containerMenu = player.inventoryMenu
-            if (mc.gui.screen() === fake) mc.gui.setScreen(null)
-        }
-        if (pending === p) pending = null
-    }
+    private fun abort(p: Pending) { p.pendingScreenSwap = false; p.staleDisplayId = -1; detachFake(p.fake); if (pending === p) pending = null }
 
     private fun tick() {
-        val p = pending ?: return
-        drainReady(p)
-        if (pending !== p) return
-        val waitingForWindow = p.awaitingOpen || !p.contentReady
-        if (!waitingForWindow) return
-        if (System.currentTimeMillis() - p.since < timeout) return
-        val fake = p.fake
-        abort(p)
+        val p = pending ?: return; drainReady(p)
+        if (pending !== p || (!p.awaitingOpen && p.contentReady) || System.currentTimeMillis() - p.since < timeout) return
+        val fake = p.fake; abort(p)
         if (p.realId < 0 && p.coveredId >= 0 && fake != null) mc.connection?.send(ServerboundContainerClosePacket(p.coveredId))
-        if (p.closeAfterDrain && p.realId >= 0) {
-            val player = mc.player
-            val screen = mc.gui.screen()
-            if (screen is AbstractContainerScreen<*> && screen.menu.containerId == p.realId) screen.onClose()
-            else player?.closeContainer()
-        }
+        if (p.closeAfterDrain && p.realId >= 0) closeRealScreen(p.realId)
         val reason = if (p.realId < 0) "didn't open" else "timed out loading"
         if (fake != null || p.clicks.isNotEmpty()) modMessage("§c${p.kind.name.lowercase()} $reason${if (p.clicks.isEmpty()) "." else ", ${p.clicks.size} click(s) dropped."}")
     }
 
     private fun snapshotCurrent() {
-        val player = mc.player ?: return
-        val menu = player.containerMenu as? ChestMenu ?: return
-        val title = curTitle ?: return
-        if (menu.containerId != curId || curId == FAKE_ID) return
-        // clicked item on cursor until server returns it
-        if (!menu.carried.isEmpty) return
-        val key = title.string
-        if (Kind.entries.none { it.match.matches(key) }) return
+        val player = mc.player ?: return; val menu = player.containerMenu as? ChestMenu ?: return; val title = curTitle ?: return
+        if (menu.containerId != curId || curId == FAKE_ID || !menu.carried.isEmpty) return
+        val key = title.string; if (Kind.entries.none { it.match.matches(key) }) return
         @Suppress("UNCHECKED_CAST")
-        val type = menu.type as MenuType<ChestMenu>
-        val n = menu.rowCount * 9
-        cache[key] = Snapshot(title, type, menu.rowCount, (0 until n).map { menu.slots[it].item.copy() })
+        cache[key] = Snapshot(title, menu.type as MenuType<ChestMenu>, menu.rowCount, List(menu.rowCount * 9) { menu.slots[it].item.copy() })
     }
 
-    private fun reset() {
-        pending?.let(::abort)
-        pending = null
-        curId = -1
-        curTitle = null
-        openerKind = null
-    }
-
+    private fun reset() { pending?.let(::abort); pending = null; curId = -1; curTitle = null; openerKind = null }
     fun install() {
         ClientTickEvents.END_CLIENT_TICK.register { guard("tick") { tick() } }
         on<LevelEvent.Load> { guard("world") { reset() } }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> mc.execute { guard("reset") { reset(); cache.clear(); firstTitle.clear() } } }
         ClientPlayConnectionEvents.JOIN.register { _, _, _ -> mc.execute { guard("reset") { reset() } } }
     }
-
     private inline fun guard(what: String, block: () -> Unit) = EngineerClient.safely("50 ping menus $what", block)
 }

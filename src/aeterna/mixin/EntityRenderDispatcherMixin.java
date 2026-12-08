@@ -1,163 +1,47 @@
 package io.github.aeterna.mixin;
-
-import io.github.aeterna.Aeterna;
-import io.github.aeterna.FastRendererAccess;
-import io.github.aeterna.RendererCacheHolder;
-import java.util.Map;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.client.renderer.entity.player.AvatarRenderer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.player.PlayerModelType;
-import org.jspecify.annotations.Nullable;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.llamalad7.mixinextras.injector.wrapoperation.*; import com.mojang.blaze3d.vertex.PoseStack; import io.github.aeterna.*; import java.util.Map; import net.minecraft.client.entity.ClientAvatarEntity; import net.minecraft.client.renderer.SubmitNodeCollector; import net.minecraft.client.renderer.entity.*; import net.minecraft.client.renderer.entity.player.AvatarRenderer; import net.minecraft.client.renderer.entity.state.*; import net.minecraft.client.renderer.state.level.CameraRenderState; import net.minecraft.server.packs.resources.ResourceManager; import net.minecraft.world.entity.*; import net.minecraft.world.entity.player.PlayerModelType; import org.jspecify.annotations.Nullable; import org.spongepowered.asm.mixin.*; import org.spongepowered.asm.mixin.injection.*; import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityRenderDispatcher.class)
 abstract class EntityRenderDispatcherMixin implements FastRendererAccess {
-   @Shadow
-   private Map<EntityType<?>, EntityRenderer<?, ?>> renderers;
+   @Shadow private Map<EntityType<?>, EntityRenderer<?, ?>> renderers;
+   @Shadow private Map<PlayerModelType, AvatarRenderer<?>> playerRenderers;
+   @Shadow public abstract <T extends Entity> EntityRenderer<? super T, ?> getRenderer(T entity);
+   @Shadow public abstract <S extends EntityRenderState> EntityRenderer<?, ? super S> getRenderer(S state);
+   @Unique private int aeterna$epoch = 1;
+   @Unique private @Nullable AvatarRenderer<?> aeterna$wideRenderer, aeterna$slimRenderer;
 
-   @Shadow
-   private Map<PlayerModelType, AvatarRenderer<?>> playerRenderers;
-
-   @Shadow
-   public abstract <T extends Entity> EntityRenderer<? super T, ?> getRenderer(T entity);
-
-   @Shadow
-   public abstract <S extends EntityRenderState> EntityRenderer<?, ? super S> getRenderer(S state);
-
-   @Unique
-   private int aeterna$epoch = 1;
-
-   @Unique
-   private @Nullable AvatarRenderer<?> aeterna$wideRenderer;
-
-   @Unique
-   private @Nullable AvatarRenderer<?> aeterna$slimRenderer;
-
-   @Inject(method = "onResourceManagerReload", at = @At("RETURN"))
-   private void aeterna$reload(ResourceManager resourceManager, CallbackInfo ci) {
-      this.aeterna$epoch++;
-      this.aeterna$wideRenderer = this.playerRenderers.get(PlayerModelType.WIDE);
-      this.aeterna$slimRenderer = this.playerRenderers.get(PlayerModelType.SLIM);
-      Aeterna.clearAllCaches();
+   @Inject(method = "onResourceManagerReload", at = @At("RETURN")) private void aeterna$reload(ResourceManager rm, CallbackInfo ci) {
+      this.aeterna$epoch++; this.aeterna$wideRenderer = this.playerRenderers.get(PlayerModelType.WIDE); this.aeterna$slimRenderer = this.playerRenderers.get(PlayerModelType.SLIM); Aeterna.clearAllCaches();
    }
-
-   @Override
-   public EntityRenderer<?, ?> aeterna$fastRendererAccess(Entity entity) {
-      return this.aeterna$getFastRenderer(entity);
+   @Override public int aeterna$rendererEpoch() { return this.aeterna$epoch; }
+   @Unique private EntityRenderer<?, ?> aeterna$cachedTypeRenderer(EntityType<?> type, @Nullable Entity e, @Nullable EntityRenderState s) {
+      RendererCacheHolder h = (RendererCacheHolder)(Object)type;
+      if (h.aeterna$cachedDispatcher() == this && h.aeterna$cachedEpoch() == this.aeterna$epoch) return h.aeterna$cachedRenderer();
+      EntityRenderer<?, ?> r = this.renderers.get(type);
+      if (r == null) r = e != null ? this.getRenderer(e) : this.getRenderer(s);
+      if (r != null) h.aeterna$setCachedRenderer(this, this.aeterna$epoch, r);
+      return r;
    }
-
-   @Override
-   public EntityRenderer<?, ?> aeterna$fastStateRendererAccess(EntityRenderState state) {
-      return this.aeterna$getFastStateRenderer(state);
+   @Override public EntityRenderer<?, ?> aeterna$fastRendererAccess(Entity e) {
+      if (e == null) return null;
+      if (!Aeterna.enabled) return this.getRenderer(e);
+      if (e instanceof ClientAvatarEntity av) { AvatarRenderer<?> c = this.aeterna$avatarRenderer(av.getSkin().model()); return c != null ? c : this.getRenderer(e); }
+      return this.aeterna$cachedTypeRenderer(e.getType(), e, null);
    }
-
-   @Override
-   public int aeterna$rendererEpoch() {
-      return this.aeterna$epoch;
+   @Override public EntityRenderer<?, ?> aeterna$fastStateRendererAccess(EntityRenderState s) {
+      if (!Aeterna.enabled) return this.getRenderer(s);
+      if (s instanceof AvatarRenderState av) { AvatarRenderer<?> c = av.skin != null ? this.aeterna$avatarRenderer(av.skin.model()) : null; return c != null ? c : this.getRenderer(s); }
+      return s.entityType == null ? this.getRenderer(s) : this.aeterna$cachedTypeRenderer(s.entityType, null, s);
    }
-
-   @Unique
-   private EntityRenderer<?, ?> aeterna$getFastRenderer(Entity entity) {
-      if (entity == null) {
-         return null;
-      }
-      if (!Aeterna.enabled) {
-         return this.getRenderer(entity);
-      }
-
-      EntityType<?> type = entity.getType();
-      RendererCacheHolder holder = (RendererCacheHolder)(Object)type;
-      int epoch = this.aeterna$epoch;
-      if (holder.aeterna$cachedDispatcher() == this && holder.aeterna$cachedEpoch() == epoch) {
-         return holder.aeterna$cachedRenderer();
-      }
-
-      // avatars checked only on miss: never cached per EntityType since renderer depends on wide/slim skin
-      if (entity instanceof net.minecraft.client.entity.ClientAvatarEntity avatar) {
-         AvatarRenderer<?> cached = this.aeterna$avatarRenderer(avatar.getSkin().model());
-         if (cached != null) {
-            return cached;
-         }
-         return this.getRenderer(entity);
-      }
-
-      EntityRenderer<?, ?> renderer = this.renderers.get(type);
-      if (renderer == null) {
-         renderer = this.getRenderer(entity);
-      }
-      if (renderer != null) {
-         holder.aeterna$setCachedRenderer(this, epoch, renderer);
-      }
-      return renderer;
+   @Unique private @Nullable AvatarRenderer<?> aeterna$avatarRenderer(PlayerModelType model) {
+      if (model == PlayerModelType.SLIM) { if (this.aeterna$slimRenderer == null) this.aeterna$slimRenderer = this.playerRenderers.get(PlayerModelType.SLIM); if (this.aeterna$slimRenderer != null) return this.aeterna$slimRenderer; }
+      if (this.aeterna$wideRenderer == null) this.aeterna$wideRenderer = this.playerRenderers.get(PlayerModelType.WIDE);
+      return this.aeterna$wideRenderer;
    }
-
-   @Unique
-   private EntityRenderer<?, ?> aeterna$getFastStateRenderer(EntityRenderState state) {
-      if (!Aeterna.enabled) {
-         return this.getRenderer(state);
-      }
-
-      if (state instanceof AvatarRenderState avatar) {
-         AvatarRenderer<?> cached = avatar.skin != null ? this.aeterna$avatarRenderer(avatar.skin.model()) : null;
-         if (cached != null) {
-            return cached;
-         }
-         return this.getRenderer(state);
-      }
-
-      EntityType<?> type = state.entityType;
-      if (type == null) {
-         return this.getRenderer(state);
-      }
-      RendererCacheHolder holder = (RendererCacheHolder)(Object)type;
-      int epoch = this.aeterna$epoch;
-      if (holder.aeterna$cachedDispatcher() == this && holder.aeterna$cachedEpoch() == epoch) {
-         return holder.aeterna$cachedRenderer();
-      }
-
-      EntityRenderer<?, ?> renderer = this.renderers.get(type);
-      if (renderer == null) {
-         renderer = this.getRenderer(state);
-      }
-      if (renderer != null) {
-         holder.aeterna$setCachedRenderer(this, epoch, renderer);
-      }
-      return renderer;
-   }
-
-   @Unique
-   private @Nullable AvatarRenderer<?> aeterna$avatarRenderer(PlayerModelType model) {
-      if (model == PlayerModelType.SLIM) {
-         AvatarRenderer<?> slim = this.aeterna$slimRenderer;
-         if (slim == null) {
-            slim = this.playerRenderers.get(PlayerModelType.SLIM);
-            if (slim != null) {
-               this.aeterna$slimRenderer = slim;
-            }
-         }
-         if (slim != null) {
-            return slim;
-         }
-      }
-
-      AvatarRenderer<?> wide = this.aeterna$wideRenderer;
-      if (wide == null) {
-         wide = this.playerRenderers.get(PlayerModelType.WIDE);
-         if (wide != null) {
-            this.aeterna$wideRenderer = wide;
-         }
-      }
-      return wide;
+   @WrapOperation(method = "submit", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
+   private void aeterna$replaySubmit(EntityRenderer<?, ?> r, EntityRenderState s, PoseStack ps, SubmitNodeCollector c, CameraRenderState cam, Operation<Void> orig) {
+      if (SubmitReplay.tryReplay(r, s, ps, c, cam)) return;
+      SubmitNodeCollector target = SubmitReplay.beginRecord(s, ps, c);
+      try { orig.call(r, s, ps, target, cam); } finally { if (target != c) SubmitReplay.endRecord(s, ps); }
    }
 }

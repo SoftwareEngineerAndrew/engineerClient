@@ -1,13 +1,6 @@
 package io.github.aeterna.mixin;
+import java.util.*; import net.fabricmc.loader.api.FabricLoader; import org.objectweb.asm.tree.ClassNode; import org.spongepowered.asm.mixin.extensibility.*;
 
-import java.util.List;
-import java.util.Set;
-import net.fabricmc.loader.api.FabricLoader;
-import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
-import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
-
-// Disables mixins fully superseded by installed perf mods (e.g. Polydium) at classload; avoids MixinExtras lambda bridge overhead on hot paths.
 public final class AeternaMixinPlugin implements IMixinConfigPlugin {
    private static final boolean HAS_POLYDIUM = FabricLoader.getInstance().isModLoaded("polydium");
    private static final boolean HAS_SODIUM = FabricLoader.getInstance().isModLoaded("sodium");
@@ -15,54 +8,27 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
    private static final boolean POLYDIUM_TEXT_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class");
    private static final boolean POLYDIUM_ENTITY_RENDERER_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/mixin/client/perf/MixinEntityRendererCache.class");
 
-   private static boolean hasResource(String resourcePath) {
+   private static boolean hasResource(String path) {
       ClassLoader cl = AeternaMixinPlugin.class.getClassLoader();
-      return cl != null && cl.getResource(resourcePath) != null;
+      return cl != null && cl.getResource(path) != null;
    }
 
-   @Override
-   public void onLoad(String mixinPackage) {
-   }
-
-   @Override
-   public String getRefMapperConfig() {
-      return null;
-   }
+   @Override public void onLoad(String pkg) {}
+   @Override public String getRefMapperConfig() { return null; }
+   @Override public void acceptTargets(Set<String> my, Set<String> other) {}
+   @Override public List<String> getMixins() { return null; }
+   @Override public void preApply(String tc, ClassNode cn, String mc, IMixinInfo mi) {}
+   @Override public void postApply(String tc, ClassNode cn, String mc, IMixinInfo mi) {}
 
    @Override
    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
       if (POLYDIUM_TEXT_CACHE && ("io.github.aeterna.mixin.GuiTextRenderStateMixin".equals(mixinClassName)
-            || "io.github.aeterna.mixin.StringSplitterWidthMixin".equals(mixinClassName))) {
-         return false;
-      }
-      if (POLYDIUM_ENTITY_RENDERER_CACHE && "io.github.aeterna.mixin.EntityRenderDispatcherWrapMixin".equals(mixinClassName)) {
-         return false;
-      }
-      if ("io.github.aeterna.mixin.SodiumExtraFrameCounterMixin".equals(mixinClassName)) {
-         return HAS_SODIUM_EXTRA;
-      }
+            || "io.github.aeterna.mixin.StringSplitterWidthMixin".equals(mixinClassName))) return false;
+      if (POLYDIUM_ENTITY_RENDERER_CACHE && "io.github.aeterna.mixin.EntityRenderDispatcherWrapMixin".equals(mixinClassName)) return false;
+      if ("io.github.aeterna.mixin.SodiumExtraFrameCounterMixin".equals(mixinClassName)) return HAS_SODIUM_EXTRA;
       if ("io.github.aeterna.mixin.SodiumMappedStagingMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumMappedBufferDeleteMixin".equals(mixinClassName)
-            || "io.github.aeterna.mixin.SodiumWorldSwapMixin".equals(mixinClassName)) {
-         return HAS_SODIUM;
-      }
+            || "io.github.aeterna.mixin.SodiumWorldSwapMixin".equals(mixinClassName)) return HAS_SODIUM;
       return true;
-   }
-
-   @Override
-   public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
-   }
-
-   @Override
-   public List<String> getMixins() {
-      return null;
-   }
-
-   @Override
-   public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-   }
-
-   @Override
-   public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
    }
 }

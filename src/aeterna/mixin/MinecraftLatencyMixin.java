@@ -1,29 +1,10 @@
 package io.github.aeterna.mixin;
-
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.platform.SDLEventHandler;
-import com.mojang.blaze3d.systems.RenderSystem;
-import io.github.aeterna.FrameWatch;
-import io.github.aeterna.culling.SpatialVisibilityCache;
-import io.github.aeterna.latency.MouseModeState;
-import io.github.aeterna.latency.VirtualGuiCursor;
-import io.github.aeterna.prof.AeternaProfiler;
-import net.minecraft.client.Minecraft;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.llamalad7.mixinextras.injector.wrapoperation.*; import com.mojang.blaze3d.platform.SDLEventHandler; import io.github.aeterna.FrameWatch; import io.github.aeterna.culling.SpatialVisibilityCache; import io.github.aeterna.latency.*; import io.github.aeterna.prof.AeternaProfiler; import net.minecraft.client.Minecraft; import org.spongepowered.asm.mixin.*; import org.spongepowered.asm.mixin.injection.*; import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 abstract class MinecraftLatencyMixin {
-   @Shadow
-   public abstract boolean isWindowActive();
-
-   @Unique
-   private boolean aeterna$lastWindowActive = true;
+   @Shadow public abstract boolean isWindowActive();
+   @Unique private boolean aeterna$lastWindowActive = true;
 
    @Unique
    private long aeterna$tickStartNs;
@@ -72,9 +53,7 @@ abstract class MinecraftLatencyMixin {
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
          MouseModeState.reset();
-         if (!active) {
-            VirtualGuiCursor.forceReleaseIfDeferred();
-         }
+         if (!active) VirtualGuiCursor.forceReleaseIfDeferred();
       }
       VirtualGuiCursor.tickDeferredRelease();
    }

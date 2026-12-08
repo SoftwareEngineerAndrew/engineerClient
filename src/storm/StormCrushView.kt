@@ -1,40 +1,27 @@
 package com.engineerclient.storm
 
-import com.engineerclient.EngineerClient.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.utils.Color
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.adm.utils.render.*
+import com.engineerclient.EngineerClient.mc
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.boss.wither.WitherBoss
-import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.*
 import java.util.Locale
+import kotlin.math.abs
 
-// Sub Splits > Show Crush Info: from Storm's lightning, at each 20t crush check with Storm within RANGE of a pillar, his hitbox as the check had it
-// (hitbox from recorded runs, StormCrush) for a few s: green fit (in pillar square, head up into pillar) else red, + margin.
-// pos = last server-sent (positionCodec.base); drawn wither trails it by the 3t the game takes to slide him
 class StormCrushView {
-
-    // boss rooms stack vertically; Storm's floor y 150-215
     private val arena = AABB(0.0, 150.0, 0.0, 140.0, 215.0, 145.0)
-
-    // server tick each pillar last stepped down
     private val lastStep = HashMap<StormCrush.Pillar, Int>()
-
     private class Snapshot(val box: AABB, val verdict: StormCrush.Verdict, val bottom: Int?, val armed: Boolean, val at: Long)
     private val snapshots = ArrayList<Snapshot>()
 
     fun reset() { lastStep.clear(); snapshots.clear() }
-
     fun inArena(): Boolean = mc.player?.let { arena.contains(it.position()) } == true
-
     fun onStep(pillar: StormCrush.Pillar, tick: Int) { lastStep[pillar] = tick }
 
-    // now = server tick; -> verdict + whether pillar was lowered (armed), or null
     fun check(now: Int): Pair<StormCrush.Verdict, Boolean>? {
         val level = mc.level ?: return null
         val storm = level.entitiesForRendering().filterIsInstance<WitherBoss>()
@@ -46,15 +33,13 @@ class StormCrushView {
         val bottom = bottomOf(level, pillar)
         val verdict = StormCrush.judge(pillar, at.x, at.y, at.z, bottom)
         val armed = StormCrush.armed(lastStep[pillar], now)
-        val box = AABB(at.x, at.y, at.z, at.x + 1, at.y + StormCrush.HEAD, at.z + 1)
-        snapshots += Snapshot(box, verdict, bottom, armed, System.currentTimeMillis())
+        snapshots += Snapshot(AABB(at.x, at.y, at.z, at.x + 1, at.y + StormCrush.HEAD, at.z + 1), verdict, bottom, armed, System.currentTimeMillis())
         return verdict to armed
     }
 
     fun RenderExtractEvent.render(seconds: Int, margins: Boolean, outline: Boolean, insideColor: Color, outsideColor: Color) {
         if (snapshots.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val life = seconds * 1000L
+        val now = System.currentTimeMillis(); val life = seconds * 1000L
         snapshots.removeIf { now - it.at > life }
         if (!inArena()) return
         for (s in snapshots) {
@@ -65,14 +50,12 @@ class StormCrushView {
             val p = s.verdict.pillar
             if (outline && s.bottom != null) {
                 val y = s.bottom.toDouble()
-                val square = AABB(p.minX.toDouble(), y, p.minZ.toDouble(), (p.minX + StormCrush.PILLAR).toDouble(), y + 0.02, (p.minZ + StormCrush.PILLAR).toDouble())
-                drawWireFrameBox(square, colour.withAlpha(0.6f * fade), depth = false)
+                drawWireFrameBox(AABB(p.minX.toDouble(), y, p.minZ.toDouble(), (p.minX + StormCrush.PILLAR).toDouble(), y + 0.02, (p.minZ + StormCrush.PILLAR).toDouble()), colour.withAlpha(0.6f * fade), depth = false)
             }
             if (margins) drawText(label(s), Vec3((s.box.minX + s.box.maxX) / 2, s.box.maxY + 0.5, (s.box.minZ + s.box.maxZ) / 2), 1f, false)
         }
     }
 
-    // pillar's lowest block: down piston column from top to first air
     private fun bottomOf(level: ClientLevel, p: StormCrush.Pillar): Int? {
         val pos = BlockPos.MutableBlockPos(p.columnX, StormCrush.TOP, p.columnZ)
         if (level.getBlockState(pos).isAir) return null
@@ -83,14 +66,11 @@ class StormCrushView {
 
     private fun label(s: Snapshot): String {
         val v = s.verdict
-        val side = (if (v.inset >= 0) "§a" else "§c") + fmt(kotlin.math.abs(v.inset)) + if (v.inset >= 0) " in" else " out"
-        val head = v.head?.let { (if (it >= 0) "§a" else "§c") + "head " + (if (it >= 0) "+" else "-") + fmt(kotlin.math.abs(it)) } ?: "§7no pillar"
-        return v.pillar.colour + v.pillar.name + " §7· " + side + " §7· " + head + if (s.armed) "" else " §8(not lowered)"
+        val side = (if (v.inset >= 0) "§a" else "§c") + fmt(abs(v.inset)) + if (v.inset >= 0) " in" else " out"
+        val head = v.head?.let { (if (it >= 0) "§a" else "§c") + "head " + (if (it >= 0) "+" else "-") + fmt(abs(it)) } ?: "§7no pillar"
+        return "${v.pillar.colour}${v.pillar.name} §7· $side §7· $head" + if (s.armed) "" else " §8(not lowered)"
     }
 
     private fun fmt(d: Double) = String.format(Locale.ROOT, "%.2f", d)
-
-    companion object {
-        const val RANGE = 5.0
-    }
+    companion object { const val RANGE = 5.0 }
 }

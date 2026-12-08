@@ -6,8 +6,6 @@ import net.minecraft.world.entity.Entity;
 
 public interface FastRendererAccess {
    EntityRenderer<?, ?> aeterna$fastRendererAccess(Entity entity);
-
    EntityRenderer<?, ?> aeterna$fastStateRendererAccess(EntityRenderState state);
-
    int aeterna$rendererEpoch();
 }

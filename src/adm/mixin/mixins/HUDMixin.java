@@ -1,44 +1,17 @@
 package com.adm.mixin.mixins;
-
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.adm.features.impl.skyblock.OverlayType;
-import com.adm.features.impl.skyblock.PlayerDisplay;
-import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.Hud;
-import net.minecraft.world.entity.player.Player;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
+import com.adm.features.impl.skyblock.OverlayType; import com.adm.features.impl.skyblock.PlayerDisplay; import com.llamalad7.mixinextras.injector.ModifyExpressionValue; import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.gui.GuiGraphicsExtractor; import net.minecraft.client.gui.Hud; import net.minecraft.world.entity.player.Player; import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At; import org.spongepowered.asm.mixin.injection.Inject; import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Hud.class)
 public class HUDMixin {
-
-    @Inject(method = "extractArmor", at = @At("HEAD"), cancellable = true)
-    private static void cancelArmorBar(GuiGraphicsExtractor graphics, Player player, int yLineBase, int numHealthRows, int healthRowHeight, int xLeft, CallbackInfo ci) {
-        if (PlayerDisplay.shouldCancelOverlay(OverlayType.ARMOR)) ci.cancel();
-    }
-
-    @Inject(method = "extractHearts", at = @At("HEAD"), cancellable = true)
-    private void cancelHealthBar(GuiGraphicsExtractor graphics, Player player, int xLeft, int yLineBase, int healthRowHeight, int heartOffsetIndex, float maxHealth, int currentHealth, int oldHealth, int absorption, boolean blink, CallbackInfo ci) {
-        if (PlayerDisplay.shouldCancelOverlay(OverlayType.HEARTS)) ci.cancel();
-    }
-
-    @Inject(method = "extractFood", at = @At("HEAD"), cancellable = true)
-    private void cancelFoodBar(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight, CallbackInfo ci) {
-        if (PlayerDisplay.shouldCancelOverlay(OverlayType.FOOD)) ci.cancel();
-    }
-
-    @Inject(method = "extractItemHotbar", at = @At("HEAD"), cancellable = true)
-    private void cancelHotbar(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
-        if (PlayerDisplay.shouldCancelOverlay(OverlayType.HOTBAR)) ci.cancel();
-    }
-
-    @ModifyExpressionValue(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;hasExperience()Z"))
-    private boolean cancelXPLevelRender(boolean original) {
-        if (PlayerDisplay.shouldCancelOverlay(OverlayType.XP)) return false;
-        return original;
-    }
+@Inject(method = "extractArmor", at = @At("HEAD"), cancellable = true)
+private static void cancelArmorBar(GuiGraphicsExtractor graphics, Player player, int yLineBase, int numHealthRows, int healthRowHeight, int xLeft, CallbackInfo ci) { if (PlayerDisplay.shouldCancelOverlay(OverlayType.ARMOR)) ci.cancel(); }
+@Inject(method = "extractHearts", at = @At("HEAD"), cancellable = true)
+private void cancelHealthBar(GuiGraphicsExtractor graphics, Player player, int xLeft, int yLineBase, int healthRowHeight, int heartOffsetIndex, float maxHealth, int currentHealth, int oldHealth, int absorption, boolean blink, CallbackInfo ci) {
+if (PlayerDisplay.shouldCancelOverlay(OverlayType.HEARTS)) ci.cancel();
 }
-
+@Inject(method = "extractFood", at = @At("HEAD"), cancellable = true) private void cancelFoodBar(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight, CallbackInfo ci) { if (PlayerDisplay.shouldCancelOverlay(OverlayType.FOOD)) ci.cancel(); }
+@Inject(method = "extractItemHotbar", at = @At("HEAD"), cancellable = true) private void cancelHotbar(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) { if (PlayerDisplay.shouldCancelOverlay(OverlayType.HOTBAR)) ci.cancel(); }
+@ModifyExpressionValue(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;hasExperience()Z"))
+private boolean cancelXPLevelRender(boolean original) { if (PlayerDisplay.shouldCancelOverlay(OverlayType.XP)) return false; return original; }
+}

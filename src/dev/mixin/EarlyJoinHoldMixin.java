@@ -1,27 +1,8 @@
 package com.devgineerclient.mixin;
-
-import com.devgineerclient.misc.EarlyJoin;
-import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
-import net.minecraft.network.protocol.configuration.ClientboundFinishConfigurationPacket;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-// config->play switch waits for first resource load (EarlyJoin)
+import com.devgineerclient.misc.EarlyJoin; import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl; import net.minecraft.network.protocol.configuration.ClientboundFinishConfigurationPacket;
+import org.spongepowered.asm.mixin.Mixin; import org.spongepowered.asm.mixin.injection.At; import org.spongepowered.asm.mixin.injection.Inject; import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientConfigurationPacketListenerImpl.class)
 public class EarlyJoinHoldMixin {
-
-    @Inject(
-        method = "handleConfigurationFinished",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
-            shift = At.Shift.AFTER
-        ),
-        cancellable = true
-    )
-    private void dc$holdUntilLoaded(ClientboundFinishConfigurationPacket packet, CallbackInfo ci) {
-        if (EarlyJoin.hold((ClientConfigurationPacketListenerImpl) (Object) this, packet)) ci.cancel();
-    }
+@Inject( method = "handleConfigurationFinished", at = @At( value = "INVOKE", target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V", shift = At.Shift.AFTER ), cancellable = true )
+private void dc$holdUntilLoaded(ClientboundFinishConfigurationPacket packet, CallbackInfo ci) { if (EarlyJoin.hold((ClientConfigurationPacketListenerImpl) (Object) this, packet)) ci.cancel(); }
 }
