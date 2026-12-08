@@ -67,6 +67,15 @@ object Camera : Module(
         }
     }
 
+    override fun onDisable() {
+        super.onDisable()
+        if (zooming) {
+            zooming = false
+            mc.options.smoothCamera = smoothBefore
+            scrollMul = 1.0
+        }
+    }
+
     private var shownFactor = 1.0
     private var scrollMul = 1.0
 
