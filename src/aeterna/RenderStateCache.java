@@ -313,11 +313,6 @@ public final class RenderStateCache {
                return;
             }
 
-            if (state instanceof SubmitHolder stateHolder) {
-               stateHolder.aeterna$setStaticPose(staticPose);
-               stateHolder.aeterna$bumpPoseVersion();
-            }
-            RenderStateCache.Entry entry = new RenderStateCache.Entry(entity, state, renderer, staticPose, epoch, frameShadows, level, now);
             boolean movingPaced = Aeterna.refreshRateCap
                && !StateVerifier.active
                && (entity instanceof LocalPlayer
@@ -325,6 +320,11 @@ public final class RenderStateCache {
                   || isContinuouslyAnimatedPacedMob(entity)
                   || (entity instanceof LivingEntity living && !sameAnimationEndpoints(living)))
                && !EntityResident.isRigidCandidate(entity);
+            if (state instanceof SubmitHolder stateHolder) {
+               stateHolder.aeterna$setStaticPose(staticPose && !movingPaced);
+               stateHolder.aeterna$bumpPoseVersion();
+            }
+            RenderStateCache.Entry entry = new RenderStateCache.Entry(entity, state, renderer, staticPose, epoch, frameShadows, level, now);
             entry.movingPaced = movingPaced;
             if (movingPaced) {
                long nextNs = RefreshRatePacer.nextTimestamp(entity.getId(), holder.aeterna$animUpdateNs());

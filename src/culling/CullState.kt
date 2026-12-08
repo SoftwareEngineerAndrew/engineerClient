@@ -51,12 +51,15 @@ object CullState {
     fun keepsBlock(bx: Int, bz: Int): Boolean {
         val m = visibleTiles
         if (m == 0L) return true
-        val txRange = TileRule.tilesAt(bx)
-        val tzRange = TileRule.tilesAt(bz)
-        if (txRange.isEmpty() || tzRange.isEmpty()) return true
-        for (tz in tzRange) {
-            for (tx in txRange) {
-                if ((m and (1L shl (tz * 6 + tx))) != 0L) return true
+        val sx = TileRule.span(bx)
+        val sz = TileRule.span(bz)
+        if (sx < 0 || sz < 0) return true
+        val x0 = sx / 6; val x1 = sx % 6
+        val z0 = sz / 6; val z1 = sz % 6
+        for (tz in z0..z1) {
+            val row = tz * 6
+            for (tx in x0..x1) {
+                if ((m and (1L shl (row + tx))) != 0L) return true
             }
         }
         return false

@@ -19,6 +19,10 @@ public final class ObfuscatedGlyphs {
    private ObfuscatedGlyphs() {
    }
 
+   public static void clear() {
+      POOLS.clear();
+   }
+
    public static @Nullable BakedGlyph pick(GlyphSource source, RandomSource random, int width) {
       if (width <= 0 || width > MAX_WIDTH) {
          return null;

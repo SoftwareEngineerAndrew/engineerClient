@@ -20,10 +20,17 @@ object PosMsgCommand {
     private typealias Ctx = CommandContext<FabricClientCommandSource>
     private typealias Node = ArgumentBuilder<FabricClientCommandSource, *>
 
+    private val cachedNodes by lazy {
+        val posmsg = tree("posmsg").build()
+        buildList(EngineerClient.COMMANDS.size + 1) {
+            add(posmsg)
+            for (name in EngineerClient.COMMANDS) add(literal(name).then(posmsg).build())
+        }
+    }
+
     fun install() {
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
-            dispatcher.register(tree("posmsg"))
-            for (name in EngineerClient.COMMANDS) dispatcher.register(literal(name).then(tree("posmsg")))
+            for (node in cachedNodes) dispatcher.root.addChild(node)
         }
     }
 

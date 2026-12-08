@@ -141,7 +141,12 @@ object PacketFate {
         else -> if (dispatchSeen) "cancelled_read0" else null
     }
 
+    @Volatile private var installed = false
+    @Volatile private var subscribed = false
+
     fun install() {
+        if (installed) return
+        installed = true
         // Last listener, ignores cancel: detects Odin-bus cancels. Network thread for top-level, game thread for bundle subs.
         onReceive<Packet<*>>(priority = Int.MIN_VALUE) { ev ->
             if (!Rec.active || !ev.isCancelled) return@onReceive
@@ -151,7 +156,14 @@ object PacketFate {
             if (!Rec.active) return@on
             DevgineerClient.safely("recorder fate tick") { flushApplied(); prune() }
         }
-        EventBus.subscribe(this)
+        if (Rec.active) setActive(true)
+    }
+
+    @Synchronized
+    fun setActive(active: Boolean) {
+        if (!installed || subscribed == active) return
+        subscribed = active
+        if (active) EventBus.subscribe(this) else EventBus.unsubscribe(this)
     }
 
     private fun odinCancelled(p: Packet<*>) {

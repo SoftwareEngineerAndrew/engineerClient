@@ -49,6 +49,7 @@ import kotlin.math.sign
 object MimicFinder {
     private val dropdown = DropdownSetting("Mimic Prediction", desc = "The chance each room and split holds the Mimic.")
     private val enabled = BooleanSetting("Mimic Chances", true, desc = "Colours a room likely to hold the Mimic and adds its chance to split labels.").withDependency { dropdown.value }
+    val packWanted: Boolean get() = enabled.value
     private val threshold = NumberSetting("Mimic Chance", 50, 1..100, 1, unit = "%", desc = "A room this likely to hold the Mimic gets the Mimic Room colour.").withDependency { dropdown.value && enabled.value }
     private val message = BooleanSetting("Mimic Message", true, desc = "Says the Mimic's room in party chat once it's certain.").withDependency { dropdown.value && enabled.value }
     val steerNames = BooleanSetting("Mimic Steers Names", false, desc = "Exact Last Rooms guesses names with chests the Mimic could still be in.").withDependency { dropdown.value && enabled.value }
@@ -172,24 +173,52 @@ object MimicFinder {
         pending = sites.values.any { it == null }
     }
 
+    private var lookCursor = 0
+    private const val MAX_RAYS_PER_TICK = 8
+
     // Plain chest rules site out; trapped chest = Mimic.
     private fun look(level: ClientLevel, eye: Vec3, sites: Map<DungeonRoom, List<SecretWaypoints.ChestSite>?>) {
         looks++
-        for ((room, list) in sites) for (s in list ?: continue) {
-            if (seen.containsKey(s.pos)) continue
-            val miss = misses[s.pos] ?: 0
-            val d2 = eye.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5)
-            // Nearby: check every look; chest behind lever wall visible only while opened.
-            if (miss >= 4 && d2 > NEAR * NEAR && looks % (1 shl (miss - 3).coerceAtMost(4)) != 0) continue
-            if (d2 > RANGE * RANGE || !level.isLoaded(s.pos)) continue
-            val st = level.getBlockState(s.pos)
-            val what = when {
-                st.`is`(Blocks.TRAPPED_CHEST) -> if (s.extra && room.name in OWN_TRAPPED) continue else TRAPPED
-                st.`is`(Blocks.CHEST) -> PLAIN
-                else -> continue
+        var total = 0
+        for ((_, list) in sites) if (list != null) total += list.size
+        if (total > 0) {
+            val start = lookCursor % total
+            var idx = 0
+            var raysUsed = 0
+            outer@ for (pass in 0..1) {
+                for ((room, list) in sites) {
+                    if (list == null) continue
+                    for (s in list) {
+                        val cur = idx++
+                        val inPass = if (pass == 0) cur >= start else cur < start
+                        if (!inPass) continue
+                        if (seen.containsKey(s.pos)) continue
+                        val miss = misses[s.pos] ?: 0
+                        val d2 = eye.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5)
+                        // Nearby: check every look; chest behind lever wall visible only while opened.
+                        if (miss >= 4 && d2 > NEAR * NEAR && looks % (1 shl (miss - 3).coerceAtMost(4)) != 0) continue
+                        if (d2 > RANGE * RANGE || !level.isLoaded(s.pos)) continue
+                        val st = level.getBlockState(s.pos)
+                        val what = when {
+                            st.`is`(Blocks.TRAPPED_CHEST) -> if (s.extra && room.name in OWN_TRAPPED) continue else TRAPPED
+                            st.`is`(Blocks.CHEST) -> PLAIN
+                            else -> continue
+                        }
+                        raysUsed++
+                        if (!visible(level, eye, s.pos)) {
+                            misses[s.pos] = miss + 1
+                        } else {
+                            mark(s.pos, what, true)
+                        }
+                        if (raysUsed >= MAX_RAYS_PER_TICK) {
+                            lookCursor = (cur + 1) % total
+                            break@outer
+                        }
+                    }
+                }
+                idx = 0
             }
-            if (!visible(level, eye, s.pos)) { misses[s.pos] = miss + 1; continue }
-            mark(s.pos, what, true)
+            if (raysUsed < MAX_RAYS_PER_TICK) lookCursor = 0
         }
         if (found != null) return
         for (e in level.entitiesForRendering()) {

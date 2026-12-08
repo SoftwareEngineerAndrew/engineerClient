@@ -197,7 +197,7 @@ object EngineerClient : ClientModInitializer {
             packsWarmed = false
             com.engineerclient.dungeonpack.pack.doors.DoorPack.release()
             com.engineerclient.dungeonpack.pack.secrets.SecretPack.release()
-        }) { PosePov.enabled || com.engineerclient.secretping.SecretPing.enabled || com.engineerclient.dungeon.SecretWaypoints.packWanted }
+        }) { PosePov.enabled || com.engineerclient.secretping.SecretPing.enabled || com.engineerclient.dungeon.SecretWaypoints.packWanted || com.engineerclient.mimic.MimicFinder.packWanted }
         EventBus.subscribe(this)
 
         // own-class tab poll 1/s; ADM keeps teammate list fresh from packets

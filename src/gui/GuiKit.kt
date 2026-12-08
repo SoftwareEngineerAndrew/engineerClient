@@ -37,7 +37,7 @@ object Theme {
 }
 
 fun blend(from: Int, to: Int, t: Float): Int = if (t <= 0f) from else if (t >= 1f) to else ARGB.srgbLerp(t, from, to)
-fun Color.hoverTint(t: Float, factor: Float = 1.3f): Int = blend(rgba, brighter(factor).rgba, t)
+fun Color.hoverTint(t: Float, factor: Float = 1.3f): Int = if (t <= 0f) rgba else blend(rgba, brighter(factor).rgba, t)
 
 class Anim(private val ms: Float, start: Boolean = false, private val easing: Easing = Easing.EASE_IN_OUT) {
     private var raw = if (start) 1f else 0f

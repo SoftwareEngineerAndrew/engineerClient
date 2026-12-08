@@ -149,7 +149,10 @@ class RunRecorder(
     private val frames = StringBuilder()
     private var lastFrameYaw = Float.NaN
     private var lastFramePitch = Float.NaN
-    private var heldFrame: String? = null
+    private var hasHeldFrame = false
+    private var heldPartialTick = 0f
+    private var heldYaw = 0f
+    private var heldPitch = 0f
     private var lastFrameNs = 0L
 
     fun onFrame(partialTick: Float, yaw: Float, pitch: Float) {
@@ -157,13 +160,21 @@ class RunRecorder(
         val now = System.nanoTime()
         if (now - lastFrameNs < 960_000_000L / ADR.cameraFps.coerceIn(20, 160)) return
         lastFrameNs = now
-        val entry = "[${f2(partialTick)},${f2(Mth.wrapDegrees(yaw))},${f2(pitch)}]"
-        if (yaw == lastFrameYaw && pitch == lastFramePitch) { heldFrame = entry; return }
-        heldFrame?.let { if (frames.isNotEmpty()) frames.append(','); frames.append(it) }
-        heldFrame = null
+        if (yaw == lastFrameYaw && pitch == lastFramePitch) {
+            heldPartialTick = partialTick
+            heldYaw = yaw
+            heldPitch = pitch
+            hasHeldFrame = true
+            return
+        }
+        if (hasHeldFrame) {
+            if (frames.isNotEmpty()) frames.append(',')
+            frames.append('[').append(f2(heldPartialTick)).append(',').append(f2(Mth.wrapDegrees(heldYaw))).append(',').append(f2(heldPitch)).append(']')
+            hasHeldFrame = false
+        }
         lastFrameYaw = yaw; lastFramePitch = pitch
         if (frames.isNotEmpty()) frames.append(',')
-        frames.append(entry)
+        frames.append('[').append(f2(partialTick)).append(',').append(f2(Mth.wrapDegrees(yaw))).append(',').append(f2(pitch)).append(']')
     }
 
     private fun flushFrames() {
@@ -320,8 +331,11 @@ class RunRecorder(
     fun finish() {
         if (!confirmed) { abandon(); return }
         if (!began) { discard(); return }
-        heldFrame?.let { if (frames.isNotEmpty()) frames.append(','); frames.append(it) }
-        heldFrame = null
+        if (hasHeldFrame) {
+            if (frames.isNotEmpty()) frames.append(',')
+            frames.append('[').append(f2(heldPartialTick)).append(',').append(f2(Mth.wrapDegrees(heldYaw))).append(',').append(f2(heldPitch)).append(']')
+            hasHeldFrame = false
+        }
         heldMouse?.let { if (mouse.isNotEmpty()) mouse.append(','); mouse.append(it) }
         heldMouse = null
         flushFrames()
@@ -353,10 +367,16 @@ class RunRecorder(
 
     private fun confirm() {
         confirmed = true
-        Files.createDirectories(dir)
         val temp = dir.resolve("recording-${startedAt.format(STAMP)}.jsonl.gz.part")
         tempFile = temp
-        writer = BufferedWriter(OutputStreamWriter(GZIPOutputStream(Files.newOutputStream(temp)), Charsets.UTF_8), 1 shl 16)
+        io.execute {
+            try {
+                Files.createDirectories(dir)
+                writer = BufferedWriter(OutputStreamWriter(GZIPOutputStream(Files.newOutputStream(temp)), Charsets.UTF_8), 1 shl 16)
+            } catch (t: Throwable) {
+                EngineerClient.logger.error("[ec] adr failed to open recording file", t)
+            }
+        }
         val self = EngineerClient.mc.player?.name?.string ?: "?"
         fun modVersion(id: String) = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id)
             .map { it.metadata.version.friendlyString }.orElse("?")
@@ -399,9 +419,10 @@ class RunRecorder(
     }
 
     private fun emitLater(line: () -> String) {
-        val w = writer ?: return
+        if (!confirmed || abandoned) return
         linesWritten++
         io.execute {
+            val w = writer ?: return@execute
             try { w.write(line() + "\n") } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
         }
     }
@@ -409,20 +430,24 @@ class RunRecorder(
     private val pending = StringBuilder(1 shl 14)
 
     private fun writeNow(line: String) {
-        if (writer == null) return
+        if (!confirmed || abandoned) return
         linesWritten++
         pending.append(line).append('\n')
     }
 
     private fun flushPending() {
-        val w = writer ?: return
+        if (!confirmed || abandoned) return
         if (pending.isEmpty()) return
         val chunk = pending.toString()
         pending.setLength(0)
         io.execute {
+            val w = writer ?: return@execute
             try { w.write(chunk) } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
         }
     }
+
+    private var partyHash = 0
+    private var partySize = 0
 
     private fun recordFloorAndParty() {
         val floor = DungeonUtils.floor?.name
@@ -431,10 +456,22 @@ class RunRecorder(
             emit("""{"k":"floor","t":$tick,"floor":${str(floor)}}""")
         }
         val party = DungeonUtils.dungeonTeammates
-        val key = party.joinToString("|") { "${it.name}:${it.clazz.name}" }
-        if (key != partyKey && party.isNotEmpty()) {
-            partyKey = key
-            emit("""{"k":"party","t":$tick,"m":[${party.joinToString(",") { "[${str(it.name)},${str(it.clazz.name)}]" }}]}""")
+        if (party.isNotEmpty()) {
+            var h = 1
+            for (i in 0 until party.size) {
+                val m = party[i]
+                h = 31 * h + m.name.hashCode()
+                h = 31 * h + m.clazz.ordinal
+            }
+            if (h != partyHash || party.size != partySize) {
+                partyHash = h
+                partySize = party.size
+                val key = party.joinToString("|") { "${it.name}:${it.clazz.name}" }
+                if (key != partyKey) {
+                    partyKey = key
+                    emit("""{"k":"party","t":$tick,"m":[${party.joinToString(",") { "[${str(it.name)},${str(it.clazz.name)}]" }}]}""")
+                }
+            }
         }
     }
 
@@ -682,7 +719,9 @@ class RunRecorder(
                 }
                 t.flight = NO_FLIGHT
             }
-            if (e is LivingEntity) recordEntityEquipment(e, id)
+            if (e is LivingEntity && (e !is ArmorStand || (!e.isMarker && (!e.isInvisible || e.showArms() || !e.getItemBySlot(EquipmentSlot.HEAD).isEmpty || !e.mainHandItem.isEmpty || entityStacks.containsKey(id))))) {
+                recordEntityEquipment(e, id)
+            }
             if (e is ArmorStand) recordStand(e)
             if (e is ItemFrame) recordFrame(e)
             if (colored != t.name) {

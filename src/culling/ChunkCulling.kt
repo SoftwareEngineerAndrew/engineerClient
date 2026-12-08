@@ -39,7 +39,10 @@ object ChunkCulling : Module(
         }
         text(line, 0, 0, Colors.WHITE, shadow = true)
         mc.font.width(line) to mc.font.lineHeight
-    }.withStateHash { EngineerHudCache.tickWhile(CullState.mask != null || CullState.visibleTiles != 0L) }
+    }.withStateHash {
+        if (CullState.mask == null && CullState.visibleTiles == 0L) 0L
+        else (EngineerHudCache.tickToken() / 10L) + 1L
+    }
 
     init {
         on<LevelEvent.Load> { DungeonCullEngine.reset() }

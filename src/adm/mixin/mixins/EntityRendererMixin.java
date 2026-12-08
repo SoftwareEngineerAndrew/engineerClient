@@ -25,14 +25,7 @@ public abstract class EntityRendererMixin<T extends Entity> {
         if (entity == Minecraft.getInstance().player && Zpew.cameraPos() != null) return true;
         if (!shown) return false;
 
-        return !(shouldHideDeadEntity(entity) ||
-                PuzzleSolvers.shouldHideBlaze(entity) ||
-                com.adm.features.impl.boss.LividSolver.hidesWrong(entity) ||
-                Highlight.hidesTag(entity) ||
-                com.engineerclient.render.ScoreboardNametags.hidesMobDialogue(entity) ||
-                com.engineerclient.render.Visibility.hidesDamageNumber(entity) ||
-                !Visibility.INSTANCE.shouldRenderPlayer(entity) ||
-                shouldHideDyingArmorStand(entity));
+        return !com.engineerclient.culling.EntityVisibilityBridge.shouldHideForRenderer(entity);
     }
 
     @ModifyReturnValue(method = "getNameTag", at = @At("RETURN"))

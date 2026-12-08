@@ -360,13 +360,20 @@ object Performance : Module(
         if (enabled) rightClicks.add(System.currentTimeMillis())
     }
 
+    private var lastPerfFpNs = 0L
+    private var cachedPerfFp = 0L
+
     fun hudFingerprint(hudName: String): Long = when (hudName) {
         "Performance HUD" -> {
+            val nowNs = System.nanoTime()
+            if (lastPerfFpNs != 0L && nowNs - lastPerfFpNs < 500_000_000L) {
+                return cachedPerfFp
+            }
+            lastPerfFpNs = nowNs
             if (show1Low || show01Low) {
                 FrameStats.trackingActive = true
                 FrameStats.updateIfDue()
             }
-            val nowNs = System.nanoTime()
             val tpsTenths = if (showTPS) {
                 if (lastTpsSampleNs == 0L || nowNs - lastTpsSampleNs >= 250_000_000L) {
                     lastTpsSampleNs = nowNs
@@ -399,6 +406,7 @@ object Performance : Module(
             h = mixFp(h, tRgba)
             h = mixFp(h, pRgba)
             h = mixFp(h, direction.ordinal)
+            cachedPerfFp = h
             h
         }
         "Clock HUD" -> {

@@ -192,6 +192,22 @@ class BoxBatch {
         size++
     }
 
+    internal fun addAll(other: BoxBatch) {
+        val addN = other.size
+        if (addN == 0) return
+        val needed = size + addN
+        if (needed > colors.size) {
+            var cap = colors.size
+            while (cap < needed) cap *= 2
+            bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
+        }
+        System.arraycopy(other.bounds, 0, bounds, size * 6, addN * 6)
+        System.arraycopy(other.colors, 0, colors, size, addN)
+        System.arraycopy(other.widths, 0, widths, size, addN)
+        System.arraycopy(other.kinds, 0, kinds, size, addN)
+        size = needed
+    }
+
     internal companion object {
         const val KIND_OUTLINE = 1
         const val KIND_DEPTH = 2
@@ -219,6 +235,10 @@ class BoxBatch {
 fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     val n = batch.size
     if (n == 0) return
+    if (batch !== frameBoxes) {
+        frameBoxes.addAll(batch)
+        return
+    }
     val bounds = batch.bounds.copyOf(n * 6)
     val colors = batch.colors.copyOf(n)
     val widths = batch.widths.copyOf(n)

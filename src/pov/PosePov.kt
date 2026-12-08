@@ -125,7 +125,16 @@ object PosePov : Module(
     private val shareFps by NumberSetting("Sharing FPS ❗", 60, ShareFps.NONE..240, 5, desc = "How many times a second your look goes to teammates (whether or not this module is on). Higher is smoother for them. At the lowest, off: nothing of yours is shared.")
     private val onlyBloodRush by BooleanSetting("Only In Blood Rush", false, desc = "Shows the views on blood rush: from the dungeon starting until the blood door opens. Adds to the other Only In place; neither ticked is everywhere.")
     private val onlyTerms by BooleanSetting("Only In Terms", false, desc = "Shows the views in terms: F7/M7 phase 3, the terminals, devices and levers, and the Goldor split after them until you drop to Necron. Adds to the other Only In place; neither ticked is everywhere.")
-    private val places get() = buildList { if (onlyBloodRush) add(ShowIn.Place.BLOOD_RUSH); if (onlyTerms) add(ShowIn.Place.GOLDOR) }
+    private fun allowsPlace(): Boolean {
+        val br = onlyBloodRush
+        val tm = onlyTerms
+        if (!br && !tm) return true
+        if (br && ShowIn.allows(PLACES_BLOOD_RUSH)) return true
+        if (tm && ShowIn.allows(PLACES_GOLDOR)) return true
+        return false
+    }
+    private val PLACES_BLOOD_RUSH = listOf(ShowIn.Place.BLOOD_RUSH)
+    private val PLACES_GOLDOR = listOf(ShowIn.Place.GOLDOR)
     private enum class HudsOver { NONE, MOD_HUDS, ALL }
     private val hudsOver by com.adm.clickgui.settings.impl.SelectorSetting("HUDs Over Views", HudsOver.MOD_HUDS, desc = "What's drawn over the views. None: just the views. Mod HUDs: every mod's HUD (the HUD editor's timers, Term Progress..., other mods' HUDs, and titles such as alerts), one that turns up while the menu is open too, but not ADM's Dungeon Map or the rest of vanilla's HUD (hotbar, health, chat, scoreboard...). All: everything, maps and vanilla's HUD too. The leap menu's own boxes and names stay on top either way.")
     // All/Mod HUDs: views go under whole GUI (PosePovUnderGuiMixin) so every mod's HUD (incl ones appearing while open) draws over.
@@ -297,8 +306,8 @@ object PosePov : Module(
 
     private fun wants(): Boolean {
         if (!enabled || !LeapMenu.enabled) return false
-        if (!ShowIn.allows(places)) return false
-        return LeapMenu.isLeapScreen(mc.gui.screen())
+        if (!LeapMenu.isLeapScreen(mc.gui.screen())) return false
+        return allowsPlace()
     }
 
     // shared pose stands for teammate game also has within 4 blocks, and for 1 s after up to 30 off: fast move/teleport reaches both at

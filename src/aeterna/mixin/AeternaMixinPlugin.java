@@ -30,7 +30,8 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
 
    @Override
    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-      if (POLYDIUM_TEXT_CACHE && "io.github.aeterna.mixin.GuiTextRenderStateMixin".equals(mixinClassName)) {
+      if (POLYDIUM_TEXT_CACHE && ("io.github.aeterna.mixin.GuiTextRenderStateMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.StringSplitterWidthMixin".equals(mixinClassName))) {
          return false;
       }
       if (POLYDIUM_ENTITY_RENDERER_CACHE && "io.github.aeterna.mixin.EntityRenderDispatcherWrapMixin".equals(mixinClassName)) {

@@ -123,6 +123,10 @@ class ModuleView(val module: Module) {
 
     fun draw(ui: Ui, x: Int, y: Int, height: Int) {
         if (height <= 0) return
+        if (shownP >= 1f && expandP <= 0f) {
+            header(ui, x, y)
+            return
+        }
         ui.clipped(x, y, x + Theme.WIDTH, y + height) {
             header(ui, x, y)
             if (expandP <= 0f) return@clipped

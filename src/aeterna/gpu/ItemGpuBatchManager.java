@@ -125,6 +125,9 @@ public final class ItemGpuBatchManager {
       OIT_DRAWS.clear();
       TRANSLUCENT_DRAWS.clear();
       QUAD_LIST_CACHE.clear();
+      POOL_ITEMS.clear();
+      activePoolIndex = 0;
+      activeLevel = null;
       framePhaseMask = 0;
       preparedThisFrame = false;
       activeHandStorage = null;
@@ -313,7 +316,7 @@ public final class ItemGpuBatchManager {
          return false;
       }
       Object state = submit.state();
-      if (state != Unit.INSTANCE && !(state instanceof Float)) {
+      if (state != Unit.INSTANCE && !(state instanceof Float) && !(state instanceof SkullModelBase.State)) {
          return false;
       }
 

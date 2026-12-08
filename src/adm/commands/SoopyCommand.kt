@@ -9,7 +9,7 @@ import com.adm.utils.network.WebUtils.fetchString
 import kotlinx.coroutines.launch
 
 val soopyCommand = Commodore("soopycmd", "spcmd", "spc") {
-    val commands = listOf(
+    val commands = hashSetOf(
         "auctions", "bestiary", "bank", "classaverage", "currdungeon", "dojo", "dungeon", "essence", "faction",
         "guildof", "kuudra", "nucleus", "nw", "overflowskillaverage", "overflowskills", "pet", "rtca", "sblvl",
         "secrets", "skillaverage", "skills"

@@ -178,11 +178,20 @@ object Rec {
         lastKeyframeMs = 0L
         lastSettings = null
         changedMap.clear()
+        PacketFate.setActive(true)
     }
 
-    fun end(): RecorderSession? = current.getAndSet(null)
+    fun end(): RecorderSession? {
+        val prev = current.getAndSet(null)
+        PacketFate.setActive(false)
+        return prev
+    }
 
-    fun end(expected: RecorderSession): Boolean = current.compareAndSet(expected, null)
+    fun end(expected: RecorderSession): Boolean {
+        val ok = current.compareAndSet(expected, null)
+        if (ok) PacketFate.setActive(false)
+        return ok
+    }
 
     private var lastSettings: Map<String, String>? = null
 

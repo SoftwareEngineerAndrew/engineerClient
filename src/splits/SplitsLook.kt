@@ -336,7 +336,7 @@ object SplitsLook {
     private fun layout(example: Boolean): Layout? {
         val now = System.nanoTime()
         drawnAt = now
-        val key = now / 16_000_000 * 2 + if (example) 1 else 0
+        val key = now / 50_000_000 * 2 + if (example) 1 else 0
         val state = state()
         if (key == cachedKey && state == cachedState) return cached
         cached = computeLayout(example)

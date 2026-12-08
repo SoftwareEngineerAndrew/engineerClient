@@ -89,13 +89,19 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         else mutableListOf(Panel(one.name, listOf(view(one).also { it.expanded = true }), (vw - Theme.WIDTH) / 2, 20))
         for (p in panels) p.layout()
         tipShown = null
+        lastTextInputFocus = null
         focus(search)
         runCatching { SplitsLook.refreshPlaceholders() }
     }
 
+    private var lastTextInputFocus: Any? = null
+
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        // MC 26.3 sends typed chars only while text input on
-        (focus as? TextField)?.let { mc.textInputManager().startTextInput(it) }
+        // MC 26.3 sends typed chars only while text input on; only call on focus change.
+        if (focus !== lastTextInputFocus) {
+            lastTextInputFocus = focus
+            (focus as? TextField)?.let { mc.textInputManager().startTextInput(it) }
+        }
         val mx = mouseX / scale.toDouble()
         val my = mouseY / scale.toDouble()
         val frameHits = ArrayList<Hit>()
@@ -111,7 +117,9 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         graphics.pose().pushMatrix()
         graphics.pose().scale(scale, scale)
         val openMatches = query.isNotEmpty()
-        for (panel in panels) {
+        for (i in panels.indices) {
+            if (i > 0) graphics.nextStratum()
+            val panel = panels[i]
             ui.hoverEnabled = panel === top
             panel.draw(ui, vw, vh, query, openMatches)
         }

@@ -103,35 +103,39 @@ object DungeonListener {
         onReceive<ClientboundPlayerInfoUpdatePacket> {
             if (!DungeonUtils.inDungeons) return@onReceive
             val tabListEntries = entries().mapNotNull { it.displayName?.string }.ifEmpty { return@onReceive }
-            updateDungeonTeammates(tabListEntries)
-            val rooms = dungeonStats.completedRooms
-            updateDungeonStats(tabListEntries)
-            if (dungeonStats.completedRooms != rooms) roomsChanged(dungeonStats.completedRooms > rooms)
-            getDungeonPuzzles(tabListEntries)
-            DungeonUtils.updateScore()
+            mc.execute {
+                if (!DungeonUtils.inDungeons) return@execute
+                updateDungeonTeammates(tabListEntries)
+                val rooms = dungeonStats.completedRooms
+                updateDungeonStats(tabListEntries)
+                if (dungeonStats.completedRooms != rooms) roomsChanged(dungeonStats.completedRooms > rooms)
+                getDungeonPuzzles(tabListEntries)
+                DungeonUtils.updateScore()
+            }
         }
 
         onReceive<ClientboundSetPlayerTeamPacket> {
             val text = parameters.getOrNull()?.let { it.playerPrefix.string.plus(it.playerSuffix.string).noControlCodes } ?: return@onReceive
-
-            if (floor == null && text.contains("The Catacombs (")) floorRegex.find(text)?.groupValues?.get(1)?.let {
-                scope.launch(Dispatchers.IO) { paul = hasBonusPaulScore() }
-                val detectedFloor = Floor.valueOf(it)
-                floor = detectedFloor
-                FloorEnterEvent(detectedFloor).postAndCatch()
-            }
-            if (!DungeonUtils.inDungeons) return@onReceive
-
-            if (text.startsWith("Cleared: ")) clearedRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let {
-                if (dungeonStats.percentCleared != it) {
-                    dungeonStats.percentCleared = it
-                    clearedTick = ServerUtils.serverTicks
-                    updateRoomTotal()
+            mc.execute {
+                if (floor == null && text.contains("The Catacombs (")) floorRegex.find(text)?.groupValues?.get(1)?.let {
+                    scope.launch(Dispatchers.IO) { paul = hasBonusPaulScore() }
+                    val detectedFloor = Floor.valueOf(it)
+                    floor = detectedFloor
+                    FloorEnterEvent(detectedFloor).postAndCatch()
                 }
-                DungeonUtils.updateScore()
-            }
+                if (!DungeonUtils.inDungeons) return@execute
 
-            if (text.startsWith(" Time: ")) dungeonStats.elapsedTime = timeRegex.find(text)?.groupValues?.get(1) ?: dungeonStats.elapsedTime
+                if (text.startsWith("Cleared: ")) clearedRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let {
+                    if (dungeonStats.percentCleared != it) {
+                        dungeonStats.percentCleared = it
+                        clearedTick = ServerUtils.serverTicks
+                        updateRoomTotal()
+                    }
+                    DungeonUtils.updateScore()
+                }
+
+                if (text.startsWith(" Time: ")) dungeonStats.elapsedTime = timeRegex.find(text)?.groupValues?.get(1) ?: dungeonStats.elapsedTime
+            }
         }
 
         onReceive<ClientboundTabListPacket> {

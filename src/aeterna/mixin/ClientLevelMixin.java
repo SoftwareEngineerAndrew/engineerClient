@@ -39,30 +39,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientLevel.class)
 abstract class ClientLevelMixin {
    @Unique
-   private static final Reference2BooleanOpenHashMap<Holder<Biome>> AETERNA$BIOME_AMBIENT_CACHE = new Reference2BooleanOpenHashMap<>();
+   private static final boolean AETERNA$POLYDIUM_LOADED = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("polydium");
 
    @Unique
-   private static @Nullable Holder<Biome> aeterna$lastSafeBiome;
+   private final RandomSource aeterna$animRandom = new net.minecraft.world.level.levelgen.SingleThreadedRandomSource(0L);
 
    @Unique
-   private static final Predicate<Holder<Biome>> AETERNA$HAS_AMBIENT_PARTICLES = holder -> {
-      if (holder == null || holder == aeterna$lastSafeBiome || !holder.isBound()) {
-         return false;
-      }
-      if (AETERNA$BIOME_AMBIENT_CACHE.containsKey(holder)) {
-         boolean has = AETERNA$BIOME_AMBIENT_CACHE.getBoolean(holder);
-         if (!has) {
-            aeterna$lastSafeBiome = holder;
-         }
-         return has;
-      }
-      boolean has = holder.value().getAttributes().keySet().contains(EnvironmentAttributes.AMBIENT_PARTICLES);
-      AETERNA$BIOME_AMBIENT_CACHE.put(holder, has);
-      if (!has) {
-         aeterna$lastSafeBiome = holder;
-      }
-      return has;
-   };
+   private static final Predicate<Holder<Biome>> AETERNA$HAS_AMBIENT_PARTICLES = SpatialVisibilityCache::hasBiomeAmbientParticles;
 
    @Unique
    private @Nullable BlockState aeterna$lastAnimateState;
@@ -111,6 +94,17 @@ abstract class ClientLevelMixin {
 
    @Unique
    private boolean aeterna$biomeDirty = true;
+
+   @WrapOperation(
+      method = "animateTick",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/util/RandomSource;createThreadLocalInstance()Lnet/minecraft/util/RandomSource;"
+      )
+   )
+   private RandomSource aeterna$fastAnimateRandom(Operation<RandomSource> original) {
+      return Aeterna.enabled ? this.aeterna$animRandom : original.call();
+   }
 
    @Inject(method = "animateTick", at = @At("HEAD"))
    private void aeterna$beginAnimateTick(int x, int y, int z, CallbackInfo ci) {
@@ -192,9 +186,9 @@ abstract class ClientLevelMixin {
          boolean cullRooms = com.engineerclient.culling.ParticleCulling.spawnCullActive
             && com.engineerclient.culling.CullState.visibleTiles != 0L
             && com.engineerclient.culling.CullState.mask != null;
-         for (int dx = -3; dx <= 3; dx++) {
+         for (int dx = -2; dx <= 2; dx++) {
             int cx = pcx + dx;
-            for (int dz = -3; dz <= 3; dz++) {
+            for (int dz = -2; dz <= 2; dz++) {
                int cz = pcz + dz;
                if (cullRooms && !com.engineerclient.culling.CullState.mask.keeps(cx, cz)) {
                   continue;
@@ -350,7 +344,7 @@ abstract class ClientLevelMixin {
       )
    )
    private FluidState aeterna$fastAnimateFluidState(ClientLevel self, BlockPos pos, Operation<FluidState> original) {
-      if (Aeterna.enabled && this.aeterna$lastAnimateState != null && pos.asLong() == this.aeterna$lastAnimatePosLong) {
+      if (!AETERNA$POLYDIUM_LOADED && Aeterna.enabled && this.aeterna$lastAnimateState != null && pos.asLong() == this.aeterna$lastAnimatePosLong) {
          return this.aeterna$lastAnimateState.getFluidState();
       }
       return original.call(self, pos);

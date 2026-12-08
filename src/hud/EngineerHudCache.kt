@@ -93,6 +93,14 @@ object EngineerHudCache {
     }
 
     @JvmStatic
+    fun hasActiveOverlay(): Boolean {
+        for (i in 0 until overlays.size) {
+            if (overlays[i].hash() != 0L) return true
+        }
+        return false
+    }
+
+    @JvmStatic
     fun drawOverlays(g: GuiGraphicsExtractor) {
         if (mc.gui.hud.isHidden) return
         for (i in overlays.indices) {
@@ -223,6 +231,9 @@ object EngineerHudCache {
             itemHash = mixLong(itemHash, state)
 
             val allowDynamic = setting.name != "Dungeon Map"
+            if (io.github.aeterna.prof.AeternaProfiler.active && tickChanged && itemHash != hudLastHash[i]) {
+                io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
+            }
             val dyn = if (tickChanged) updateVolatility(i, hudTick, itemHash, allowDynamic) else wasDyn
             if (dyn) {
                 dHash = mixLong(dHash, itemHash)
@@ -235,10 +246,6 @@ object EngineerHudCache {
         val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
             !DungeonUtils.inBoss && mc.level != null && mc.player != null && !editing
         if (liveMapMode != LIVE_NONE && !liveActive) liveMapMode = LIVE_NONE
-        if (liveActive) {
-            dHash = mix(dHash, liveMapMode)
-            dHash = mixLong(dHash, frame)
-        }
         if (tickChanged) cachedStaticFp = sHash
         cachedDynamicFp = dHash
         return dHash

@@ -74,6 +74,11 @@ public final class HologramGpuBatchManager {
       ACTIVE_SLABS_BY_STRIDE.clear();
       FRAME_DRAWS.clear();
       PASS_QUEUE.clear();
+      POOL_ITEMS.clear();
+      SLICE_POOL.clear();
+      activePoolIndex = 0;
+      activeSlicePoolIndex = 0;
+      activeLevel = null;
       framePhaseMask = 0;
       preparedThisFrame = false;
    }

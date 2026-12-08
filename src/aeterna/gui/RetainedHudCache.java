@@ -62,8 +62,8 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   // ring slots: (4 layer flushes + 1 main) per frame x 2 frames in flight
-   public static final int RING_BUFFER_SLOTS = 10;
+   // ring slots: (6 layer flushes incl. composite + 1 main) per frame x 2 frames in flight
+   public static final int RING_BUFFER_SLOTS = 14;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
    private static final Matrix3x2f IDENTITY_POSE = new Matrix3x2f();
@@ -75,10 +75,14 @@ public final class RetainedHudCache {
       new HudLayerTarget("aeterna:hud_static_packets")
    };
    private static final HudLayerTarget ENGINEER_STATIC_LAYER = new HudLayerTarget("aeterna:hud_engineer_static");
+   // Single pre-composited HUD target (all 5 layers merged in z-order); rebuilt only when any layer changes.
+   // Cuts steady-state HUD compositing from 5 full-screen RGBA blits/frame down to 1.
+   private static final HudLayerTarget COMPOSITE_LAYER = new HudLayerTarget("aeterna:hud_composite");
 
    private static int capturingLayer = LAYER_NONE;
    private static boolean flushing;
    private static boolean activeThisFrame;
+   private static boolean compositeActiveThisFrame;
 
    private static int cachedWidth = -1;
    private static int cachedHeight = -1;
@@ -86,6 +90,28 @@ public final class RetainedHudCache {
    private static int cachedEpoch = -1;
    private static @Nullable ClientLevel cachedLevel;
    private static long hudFrameStartNs;
+   private static int lastHotbarFpTick = Integer.MIN_VALUE;
+   private static long lastHotbarFp;
+   private static int lastStaticFpTick = Integer.MIN_VALUE;
+   private static long lastStaticFp;
+
+   public static int clampOverlayMessageTime(int t) {
+      return t <= 20 ? t : 21;
+   }
+
+   public static int clampToolHighlightTimer(int t) {
+      return t <= 10 ? t : 11;
+   }
+
+   public static int clampTitleTime(int time, int fadeIn, int stay, int fadeOut) {
+      if (time <= 0) {
+         return 0;
+      }
+      if (time > fadeOut && time <= stay + fadeOut) {
+         return fadeOut + 1;
+      }
+      return time;
+   }
 
    private static final class HudLayerTarget {
       final String name;
@@ -153,6 +179,7 @@ public final class RetainedHudCache {
          if (layerId == LAYER_ENGINEER_HUDS) {
             ENGINEER_STATIC_LAYER.invalidate();
          }
+         COMPOSITE_LAYER.invalidate();
       }
    }
 
@@ -161,6 +188,7 @@ public final class RetainedHudCache {
          LAYERS[i].invalidate();
       }
       ENGINEER_STATIC_LAYER.invalidate();
+      COMPOSITE_LAYER.invalidate();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
    }
 
@@ -169,6 +197,7 @@ public final class RetainedHudCache {
          LAYERS[i].destroyTarget();
       }
       ENGINEER_STATIC_LAYER.destroyTarget();
+      COMPOSITE_LAYER.destroyTarget();
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
       cachedWidth = -1;
       cachedHeight = -1;
@@ -176,6 +205,8 @@ public final class RetainedHudCache {
       cachedEpoch = -1;
       cachedLevel = null;
       activeThisFrame = false;
+      lastHotbarFpTick = Integer.MIN_VALUE;
+      lastStaticFpTick = Integer.MIN_VALUE;
    }
 
    public static boolean shouldSkipDuringCapture(int activeCaptureLayer, int elementLayer) {
@@ -194,6 +225,9 @@ public final class RetainedHudCache {
    public static void beginMainHudFrame(Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       if (shouldBypass(mc, hud)) {
+         if (cachedWidth != -1) {
+            destroy();
+         }
          activeThisFrame = false;
          return;
       }
@@ -214,6 +248,7 @@ public final class RetainedHudCache {
             LAYERS[i].destroyTarget();
          }
          ENGINEER_STATIC_LAYER.destroyTarget();
+      COMPOSITE_LAYER.destroyTarget();
          cachedWidth = width;
          cachedHeight = height;
          cachedGuiScale = guiScale;
@@ -227,16 +262,30 @@ public final class RetainedHudCache {
       }
 
       activeThisFrame = true;
-      hudFrameStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+      hudFrameStartNs = (FrameWatch.running() || io.github.aeterna.prof.AeternaProfiler.active) ? System.nanoTime() : 0L;
       HudStateAccessor hudAcc = (HudStateAccessor)hud;
       int hudTick = hudAcc.aeterna$tickCount();
       LocalPlayer player = mc.player;
       long nowNs = System.nanoTime();
 
-      long hotbarFp = computeHotbarBarsFingerprint(mc, player, hudAcc, hudTick);
+      long hotbarFp;
+      if (!LAYERS[LAYER_HOTBAR_BARS].hasContent || hudTick != lastHotbarFpTick) {
+         hotbarFp = computeHotbarBarsFingerprint(mc, player, hudAcc, hudTick);
+         lastHotbarFp = hotbarFp;
+         lastHotbarFpTick = hudTick;
+      } else {
+         hotbarFp = lastHotbarFp;
+      }
       boolean hotbarDirty = !LAYERS[LAYER_HOTBAR_BARS].hasContent || hotbarFp != LAYERS[LAYER_HOTBAR_BARS].lastFingerprint;
 
-      long staticFp = computeStaticPacketsFingerprint(mc, player, hud, hudAcc, hudTick);
+      long staticFp;
+      if (!LAYERS[LAYER_STATIC_PACKETS].hasContent || hudTick != lastStaticFpTick) {
+         staticFp = computeStaticPacketsFingerprint(mc, player, hud, hudAcc, hudTick);
+         lastStaticFp = staticFp;
+         lastStaticFpTick = hudTick;
+      } else {
+         staticFp = lastStaticFp;
+      }
       boolean staticDirty = !LAYERS[LAYER_STATIC_PACKETS].hasContent || staticFp != LAYERS[LAYER_STATIC_PACKETS].lastFingerprint;
 
       boolean thirdPartyDirty = shouldRebuildThirdPartyModHuds(
@@ -258,6 +307,7 @@ public final class RetainedHudCache {
             LAYERS[LAYER_HOTBAR_BARS].lastRebuildNs = nowNs;
             if (LAYERS[LAYER_HOTBAR_BARS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
             }
          }
       }
@@ -267,6 +317,7 @@ public final class RetainedHudCache {
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastRebuildNs = nowNs;
             if (LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
             }
          }
       }
@@ -277,9 +328,7 @@ public final class RetainedHudCache {
             ENGINEER_STATIC_LAYER.lastRebuildNs = nowNs;
             if (ENGINEER_STATIC_LAYER.hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
-            }
-            if (com.engineerclient.hud.EngineerHudCache.hasLiveMapPlayers()) {
-               engineerDirty = true;
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
             }
          }
       }
@@ -290,6 +339,7 @@ public final class RetainedHudCache {
             LAYERS[LAYER_ENGINEER_HUDS].lastRebuildNs = nowNs;
             if (LAYERS[LAYER_ENGINEER_HUDS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
             }
          }
       }
@@ -300,25 +350,110 @@ public final class RetainedHudCache {
             LAYERS[LAYER_STATIC_PACKETS].lastRebuildNs = nowNs;
             if (LAYERS[LAYER_STATIC_PACKETS].hasDrawnContent) {
                FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
             }
          }
       }
+
+      boolean anyRebuilt = hotbarDirty || thirdPartyDirty || engineerStaticDirty || engineerDirty || staticDirty;
+      if (activeThisFrame && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
+         rebuildComposite(mainGraphics, mc, width, height);
+      }
+      compositeActiveThisFrame = activeThisFrame
+         && COMPOSITE_LAYER.hasContent
+         && COMPOSITE_LAYER.hasDrawnContent
+         && !com.engineerclient.hud.EngineerHudCache.hasActiveOverlay();
+   }
+
+   private static void rebuildComposite(GuiGraphicsExtractor mainGraphics, Minecraft mc, int width, int height) {
+      GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
+      RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
+      try {
+         boolean any = false;
+         any |= queueCompositeBlit(LAYERS[LAYER_HOTBAR_BARS], mainGraphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], mainGraphics, any);
+         any |= queueCompositeBlit(ENGINEER_STATIC_LAYER, mainGraphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_ENGINEER_HUDS], mainGraphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_STATIC_PACKETS], mainGraphics, any);
+         if (!any) {
+            COMPOSITE_LAYER.hasContent = true;
+            COMPOSITE_LAYER.hasDrawnContent = false;
+            return;
+         }
+         flushCapturedLayer(COMPOSITE_LAYER, mainGraphics, gr, width, height);
+      } catch (Throwable t) {
+         mainGraphics.guiRenderState.reset();
+         COMPOSITE_LAYER.hasContent = false;
+         COMPOSITE_LAYER.hasDrawnContent = false;
+      } finally {
+         flushing = false;
+         gr.aeterna$setMainRenderTarget(savedMain);
+      }
+   }
+
+   private static boolean queueCompositeBlit(HudLayerTarget src, GuiGraphicsExtractor graphics, boolean needStratum) {
+      TextureTarget target = src.target;
+      if (target == null || !src.hasContent || !src.hasDrawnContent) {
+         return false;
+      }
+      GpuTextureView colorView = target.getColorTextureView();
+      if (colorView == null) {
+         return false;
+      }
+      if (needStratum) {
+         graphics.nextStratum();
+      }
+      GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+      graphics.guiRenderState.addGuiElement(
+         new BlitRenderState(
+            RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+            TextureSetup.singleTexture(colorView, sampler),
+            IDENTITY_POSE,
+            0,
+            0,
+            graphics.guiWidth(),
+            graphics.guiHeight(),
+            0.0F,
+            1.0F,
+            1.0F,
+            0.0F,
+            -1,
+            null
+         )
+      );
+      return true;
    }
 
    public static void endMainHudFrame() {
       if (hudFrameStartNs != 0L) {
-         FrameWatch.recordHudNs(System.nanoTime() - hudFrameStartNs);
+         long dt = System.nanoTime() - hudFrameStartNs;
+         FrameWatch.recordHudNs(dt);
+         io.github.aeterna.prof.AeternaProfiler.recordHudCaptureNs(dt);
          hudFrameStartNs = 0L;
       }
       activeThisFrame = false;
    }
 
    public static void blitEngineerStaticLayer(GuiGraphicsExtractor graphics) {
+      if (compositeActiveThisFrame) {
+         return;
+      }
       blitTarget(ENGINEER_STATIC_LAYER, graphics);
    }
 
    public static void blitLayer(int layerId, GuiGraphicsExtractor graphics) {
+      if (compositeActiveThisFrame) {
+         if (layerId == LAYER_HOTBAR_BARS) {
+            blitTarget(COMPOSITE_LAYER, graphics);
+         } else if (layerId == LAYER_ENGINEER_HUDS) {
+            com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(graphics);
+         }
+         return;
+      }
       blitTarget(LAYERS[layerId], graphics);
+      if (layerId == LAYER_ENGINEER_HUDS) {
+         com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(graphics);
+      }
    }
 
    private static void blitTarget(HudLayerTarget layer, GuiGraphicsExtractor graphics) {
@@ -522,7 +657,7 @@ public final class RetainedHudCache {
       if ((hideMask & 16) == 0) {
          Inventory inv = player.getInventory();
          h = mix(h, inv.getSelectedSlot());
-         h = mix(h, hudAcc.aeterna$toolHighlightTimer());
+         h = mix(h, clampToolHighlightTimer(hudAcc.aeterna$toolHighlightTimer()));
          h = mix(h, System.identityHashCode(hudAcc.aeterna$lastToolHighlight()));
 
          ItemCooldowns cooldowns = player.getCooldowns();
@@ -572,10 +707,15 @@ public final class RetainedHudCache {
       h = mix(h, hideActionBar ? 1 : 0);
       h = mix(h, hidePotionHud ? 1 : 0);
       if (!hideActionBar) {
-         h = mix(h, hudAcc.aeterna$overlayMessageTime());
+         h = mix(h, clampOverlayMessageTime(hudAcc.aeterna$overlayMessageTime()));
          h = mix(h, System.identityHashCode(hudAcc.aeterna$overlayMessageString()));
       }
-      h = mix(h, hudAcc.aeterna$titleTime());
+      h = mix(h, clampTitleTime(
+         hudAcc.aeterna$titleTime(),
+         hudAcc.aeterna$titleFadeInTime(),
+         hudAcc.aeterna$titleStayTime(),
+         hudAcc.aeterna$titleFadeOutTime()
+      ));
       h = mix(h, System.identityHashCode(hudAcc.aeterna$title()));
       h = mix(h, System.identityHashCode(hudAcc.aeterna$subtitle()));
 

@@ -9,43 +9,40 @@ import java.io.File
 class PingMenusTimingTest {
 
     @Test
-    fun defaultModeFirstClickWaitsForRealGuiAndEnforces50msMinimum() {
+    fun firstClickAlwaysWaitsForRealGuiPlusPostLoadDelay() {
         assertEquals(
             Long.MAX_VALUE,
             PingMenus.computeFirstClickDispatchAt(
-                menuRequestedAt = 1000L,
                 realGuiArrivedAt = -1L,
-                preSendWarning = false,
             ),
         )
 
         assertEquals(
-            1150L,
+            1215L,
             PingMenus.computeFirstClickDispatchAt(
-                menuRequestedAt = 1000L,
                 realGuiArrivedAt = 1150L,
-                preSendWarning = false,
+                firstClickDelayMs = 65L,
+                jitterMs = 0L,
             ),
         )
 
         assertEquals(
-            1050L,
+            1240L,
             PingMenus.computeFirstClickDispatchAt(
-                menuRequestedAt = 1000L,
-                realGuiArrivedAt = 1030L,
-                preSendWarning = false,
+                realGuiArrivedAt = 1150L,
+                firstClickDelayMs = 65L,
+                jitterMs = 25L,
             ),
         )
     }
 
     @Test
-    fun defaultModeSubsequentClicksWaitForServerResponseAnd100msMinimum() {
+    fun subsequentClicksWaitForServerResponseAndMinimumDelay() {
         assertEquals(
             Long.MAX_VALUE,
             PingMenus.computeNextClickDispatchAt(
                 prevClickSentAt = 2000L,
                 lastResponseArrivedAt = -1L,
-                preSendWarning = false,
             ),
         )
 
@@ -54,39 +51,27 @@ class PingMenusTimingTest {
             PingMenus.computeNextClickDispatchAt(
                 prevClickSentAt = 2000L,
                 lastResponseArrivedAt = 2140L,
-                preSendWarning = false,
+                nextClickDelayMs = 110L,
+                jitterMs = 0L,
             ),
         )
 
         assertEquals(
-            2100L,
+            2110L,
             PingMenus.computeNextClickDispatchAt(
                 prevClickSentAt = 2000L,
                 lastResponseArrivedAt = 2040L,
-                preSendWarning = false,
+                nextClickDelayMs = 110L,
+                jitterMs = 0L,
             ),
         )
     }
 
     @Test
-    fun warningModePreSendsOn50msAnd100msScheduleWithoutWaitingForLoad() {
-        assertEquals(
-            1050L,
-            PingMenus.computeFirstClickDispatchAt(
-                menuRequestedAt = 1000L,
-                realGuiArrivedAt = -1L,
-                preSendWarning = true,
-            ),
-        )
-
-        assertEquals(
-            2100L,
-            PingMenus.computeNextClickDispatchAt(
-                prevClickSentAt = 2000L,
-                lastResponseArrivedAt = -1L,
-                preSendWarning = true,
-            ),
-        )
+    fun pingMenusNeverForgesRawClickPackets() {
+        val src = File("src/skyblock/PingMenus.kt").readText()
+        assertFalse("ServerboundContainerClickPacket" in src)
+        assertFalse("preSendWarning" in src)
     }
 
     @Test
@@ -140,9 +125,9 @@ class PingMenusTimingTest {
     @Test
     fun statsUsesDedicatedHigherCooldownWhileOtherMenusStayAt100ms() {
         assertEquals(350L, PingMenus.nextClickDelayMs(PingMenus.Kind.STATS))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.LOADOUTS))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.WARDROBE))
-        assertEquals(100L, PingMenus.nextClickDelayMs(PingMenus.Kind.PETS))
+        assertEquals(110L, PingMenus.nextClickDelayMs(PingMenus.Kind.LOADOUTS))
+        assertEquals(110L, PingMenus.nextClickDelayMs(PingMenus.Kind.WARDROBE))
+        assertEquals(110L, PingMenus.nextClickDelayMs(PingMenus.Kind.PETS))
     }
 
     @Test
@@ -158,18 +143,7 @@ class PingMenusTimingTest {
             PingMenus.computeNextClickDispatchAt(
                 prevClickSentAt = 2000L,
                 lastResponseArrivedAt = 2040L,
-                preSendWarning = false,
-                nextClickDelayMs = 100L,
-                throttleUntil = 2600L,
-            ),
-        )
-        assertEquals(
-            2600L,
-            PingMenus.computeNextClickDispatchAt(
-                prevClickSentAt = 2000L,
-                lastResponseArrivedAt = -1L,
-                preSendWarning = true,
-                nextClickDelayMs = 100L,
+                nextClickDelayMs = 110L,
                 throttleUntil = 2600L,
             ),
         )

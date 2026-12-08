@@ -27,6 +27,15 @@ public interface HudStateAccessor {
    @Accessor("titleTime")
    int aeterna$titleTime();
 
+   @Accessor("titleFadeInTime")
+   int aeterna$titleFadeInTime();
+
+   @Accessor("titleStayTime")
+   int aeterna$titleStayTime();
+
+   @Accessor("titleFadeOutTime")
+   int aeterna$titleFadeOutTime();
+
    @Accessor("title")
    @Nullable Component aeterna$title();
 

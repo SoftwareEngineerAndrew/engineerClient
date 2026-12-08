@@ -17,13 +17,12 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.HashedStack
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
-import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
+import java.util.concurrent.ThreadLocalRandom
 import net.minecraft.world.SimpleContainer
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ChestMenu
@@ -35,7 +34,7 @@ import net.minecraft.world.item.ItemStack
 object PingMenus : Module(
     name = "50 Ping Menus",
     category = Category.SKYBLOCK,
-    description = "Wardrobe, loadouts, pets and stats open visually in 0ms; clicks queue safely for server load and per-menu timing (50ms first, 100ms between clicks, 350ms in /stats).",
+    description = "Wardrobe, loadouts, pets and stats open visually in 0ms; clicks always wait for real server load plus a natural reaction delay.",
 ) {
     private val wardrobeOn by BooleanSetting("Wardrobe", true, desc = "/wardrobe, /armor and /equipment.")
     private val loadoutsOn by BooleanSetting("Loadouts", true, desc = "/loadouts and /loadout.")
@@ -48,17 +47,17 @@ object PingMenus : Module(
         false,
         desc = "Off: closing the menu drops unsent queued clicks immediately. On: pressing Esc/Close keeps the menu open until queued clicks finish, then closes cleanly.",
     )
-    private val preSendWarning by BooleanSetting(
-        "§cPre-Send Before Load",
-        false,
-        desc = "§cWARNING: Sends clicks using a predicted window ID before the server menu loads (50ms first click, 100ms between clicks). May carry ban risk — keep OFF for zero-risk mode.",
-    )
     private val timeout by NumberSetting("Timeout", 4000, 500..10000, 100, unit = "ms", desc = "Gives up on a menu that hasn't finished opening by then.")
 
-    private const val FIRST_CLICK_DELAY_MS = 50L
-    private const val NEXT_CLICK_DELAY_MS = 100L
+    private const val FIRST_CLICK_DELAY_MS = 65L
+    private const val FIRST_CLICK_JITTER_MS = 45L
+    private const val NEXT_CLICK_DELAY_MS = 110L
+    private const val NEXT_CLICK_JITTER_MS = 50L
     private const val STATS_CLICK_DELAY_MS = 350L
-    private const val PER_SLOT_QUIET_MS = 25L
+    private const val STATS_CLICK_JITTER_MS = 60L
+    private const val PER_SLOT_QUIET_MS = 100L
+    private const val ABANDONED_CLOSE_DELAY_MS = 65L
+    private const val ABANDONED_CLOSE_JITTER_MS = 35L
     private const val THROTTLE_BACKOFF_MS = 500L
     private const val NO_OP_RESPONSE_MIN_MS = 250L
     private const val NO_OP_RESPONSE_MAX_MS = 1000L
@@ -83,12 +82,14 @@ object PingMenus : Module(
 
     private class Click(val slot: Int, val button: Int, val input: ContainerInput, val name: String?, val nav: Boolean, val petClose: Boolean, val page: String)
 
-    private class Pending(val kind: Kind, val coveredId: Int, var predictedId: Int, val sentAt: Long = System.currentTimeMillis()) {
+    private class Pending(val kind: Kind, val coveredId: Int, val sentAt: Long = System.currentTimeMillis()) {
         val clicks = ArrayDeque<Click>()
-        val skipOpenIds = HashSet<Int>()
         var fake: FakeScreen? = null
         var closeAfterDrain = false
         var droppedBeforeOpen = false
+        var deferredCloseId = -1
+        var deferredCloseAt = -1L
+        var nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
         var frozen = false
         var petsLocked = false
         var awaitingOpen = true
@@ -119,8 +120,9 @@ object PingMenus : Module(
     private var openerId = -1
     private var curId = -1
     private var curTitle: Component? = null
-    private var lastServerContainerId = 0
-    private val suppressOpenIds = HashMap<Int, Pair<Long, Boolean>>()
+
+    private fun rollJitter(maxMs: Long): Long =
+        if (maxMs <= 0L) 0L else ThreadLocalRandom.current().nextLong(maxMs + 1L)
 
     private fun on(kind: Kind) = enabled && when (kind) {
         Kind.WARDROBE, Kind.EQUIPMENT -> wardrobeOn
@@ -144,15 +146,12 @@ object PingMenus : Module(
     internal fun isPetGridSlot(slot: Int, rows: Int): Boolean = rows >= 6 && slot in 10..43 && (slot % 9) in 1..7
 
     internal fun computeFirstClickDispatchAt(
-        menuRequestedAt: Long,
         realGuiArrivedAt: Long,
-        preSendWarning: Boolean,
         firstClickDelayMs: Long = FIRST_CLICK_DELAY_MS,
+        jitterMs: Long = 0L,
     ): Long {
-        val floor = menuRequestedAt + firstClickDelayMs
-        if (preSendWarning) return floor
         if (realGuiArrivedAt < 0L) return Long.MAX_VALUE
-        return maxOf(floor, realGuiArrivedAt)
+        return realGuiArrivedAt + firstClickDelayMs + jitterMs
     }
 
     internal fun nextClickDelayMs(kind: Kind): Long =
@@ -208,14 +207,13 @@ object PingMenus : Module(
     internal fun computeNextClickDispatchAt(
         prevClickSentAt: Long,
         lastResponseArrivedAt: Long,
-        preSendWarning: Boolean,
         nextClickDelayMs: Long = NEXT_CLICK_DELAY_MS,
         throttleUntil: Long = -1L,
+        jitterMs: Long = 0L,
     ): Long {
-        val floor = maxOf(prevClickSentAt + nextClickDelayMs, throttleUntil)
-        if (preSendWarning) return floor
         if (lastResponseArrivedAt < 0L) return Long.MAX_VALUE
-        return maxOf(floor, lastResponseArrivedAt)
+        val floor = maxOf(prevClickSentAt + nextClickDelayMs + jitterMs, throttleUntil)
+        return maxOf(floor, lastResponseArrivedAt + (jitterMs / 2L))
     }
 
     private fun isPetClosingClick(kind: Kind, slot: Int, rows: Int, item: ItemStack?, nav: Boolean, input: ContainerInput): Boolean {
@@ -316,18 +314,19 @@ object PingMenus : Module(
                 val realReady = active.contentReady
                 val dispatchAt = if (active.clickCount == 0) {
                     maxOf(
-                        computeFirstClickDispatchAt(active.sentAt, if (realReady) active.realPageArrivedAt else -1L, preSendWarning),
+                        computeFirstClickDispatchAt(if (realReady) active.realPageArrivedAt else -1L, FIRST_CLICK_DELAY_MS, active.nextJitterMs),
                         throttle,
                     )
                 } else {
                     val respAt = if (realReady && !active.awaitingClickResponse) active.clickResponseArrivedAt else -1L
-                    computeNextClickDispatchAt(active.lastClickSentAt, respAt, preSendWarning, nextClickDelayMs(active.kind), throttle)
+                    computeNextClickDispatchAt(active.lastClickSentAt, respAt, nextClickDelayMs(active.kind), throttle, active.nextJitterMs)
                 }
                 if (active.clicks.isEmpty() && realReady && now >= dispatchAt && !petClose) {
                     active.clickCount++
                     active.prevClickSentAt = active.lastClickSentAt
                     active.lastClickSentAt = now
                     active.since = now
+                    active.nextJitterMs = rollJitter(if (active.kind == Kind.STATS) STATS_CLICK_JITTER_MS else NEXT_CLICK_JITTER_MS)
                     active.awaitingClickResponse = true
                     active.clickResponseArrivedAt = -1L
                     if (nav) {
@@ -377,8 +376,7 @@ object PingMenus : Module(
 
     private fun begin(kind: Kind, coveredId: Int) {
         if (!on(kind) || pending != null) return
-        val predicted = nextContainerId(lastServerContainerId)
-        pending = Pending(kind, coveredId, predicted)
+        pending = Pending(kind, coveredId)
         tryShow()
     }
 
@@ -485,34 +483,28 @@ object PingMenus : Module(
         var cancel = false
         guard("open") {
             snapshotCurrent()
-            if (packet.containerId in 1..100) lastServerContainerId = packet.containerId
             val now = System.currentTimeMillis()
-            suppressOpenIds.entries.removeIf { it.value.first < now }
-            suppressOpenIds.remove(packet.containerId)?.let { (_, sendClose) ->
-                if (sendClose) mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
-                cancel = true
-                return@guard
-            }
             curId = packet.containerId
             curTitle = packet.title
             val title = packet.title.string
             val p = pending ?: run {
                 if (!enabled) return@guard
                 val matched = Kind.entries.firstOrNull { it.match.matches(title) }?.takeIf(::on) ?: return@guard
-                Pending(matched, -1, nextContainerId(lastServerContainerId), now).also {
+                Pending(matched, -1, now).also {
                     it.firstOpen = false
                     pending = it
                 }
             }
-            if (p.skipOpenIds.remove(packet.containerId)) {
-                cancel = true
-                return@guard
+            if (p.deferredCloseId >= 0) {
+                p.deferredCloseId = -1
+                pending = null
             }
             if (!p.kind.match.matches(title)) { abort(p); return@guard }
             if (p.droppedBeforeOpen) {
-                // fake menu already closed + queued clicks dropped: close server window cleanly
-                mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
-                pending = null
+                // fake menu already closed + queued clicks dropped: close server window after a natural 65-100 ms delay
+                p.deferredCloseId = packet.containerId
+                p.deferredCloseAt = now + ABANDONED_CLOSE_DELAY_MS + rollJitter(ABANDONED_CLOSE_JITTER_MS)
+                p.awaitingOpen = false
                 cancel = true
                 return@guard
             }
@@ -525,11 +517,6 @@ object PingMenus : Module(
                     p.awaitingClickResponse = false
                     p.clickResponseArrivedAt = now
                 }
-            }
-            if (preSendWarning && p.clickCount > 0 && packet.containerId != p.predictedId) {
-                modMessage("§cPredicted menu ID mismatch (${p.predictedId} → ${packet.containerId}), resynced.")
-                p.predictedId = packet.containerId
-                p.skipOpenIds.clear()
             }
             p.firstOpen = false
             p.awaitingOpen = false
@@ -671,8 +658,10 @@ object PingMenus : Module(
         guard("server close") {
             snapshotCurrent()
             val p = pending ?: return@guard
-            if (p.fake != null && mc.gui.screen() === p.fake) { cancel = true; return@guard }
-            if (p.realId >= 0) pending = null
+            // Only ignore close packets for the previous covered menu before our real menu opens.
+            if (p.fake != null && mc.gui.screen() === p.fake && p.awaitingOpen && p.realId < 0) { cancel = true; return@guard }
+            if (p.fake != null) abort(p)
+            else if (p.realId >= 0) pending = null
         }
         return cancel
     }
@@ -755,112 +744,81 @@ object PingMenus : Module(
         val player = mc.player ?: return
         val gm = mc.gameMode ?: return
         val menu = player.containerMenu
+        if (p.deferredCloseId >= 0) {
+            if (System.currentTimeMillis() >= p.deferredCloseAt) {
+                mc.connection?.send(ServerboundContainerClosePacket(p.deferredCloseId))
+                p.deferredCloseId = -1
+                pending = null
+            }
+            return
+        }
         while (p.clicks.isNotEmpty()) {
             val now = System.currentTimeMillis()
             finalizePerSlotInitIfQuiet(p, now)
             releaseStaleClickResponse(p, now)
-            val realReady = !p.awaitingOpen && p.contentReady && p.realId >= 0 && menu.containerId == p.realId
-            if (!realReady && !preSendWarning) return
+            val realReady = !p.awaitingOpen && p.contentReady && p.realId >= 0 &&
+                menu.containerId == p.realId && mc.gui.screen() is AbstractContainerScreen<*>
+            if (!realReady) return
             val throttle = effectiveThrottleUntil(p)
             val dispatchAt = if (p.clickCount == 0) {
                 maxOf(
-                    computeFirstClickDispatchAt(p.sentAt, if (realReady) p.realPageArrivedAt else -1L, preSendWarning),
+                    computeFirstClickDispatchAt(p.realPageArrivedAt, FIRST_CLICK_DELAY_MS, p.nextJitterMs),
                     throttle,
                 )
             } else {
-                val respAt = if (realReady && !p.awaitingClickResponse) p.clickResponseArrivedAt else -1L
-                computeNextClickDispatchAt(p.lastClickSentAt, respAt, preSendWarning, nextClickDelayMs(p.kind), throttle)
+                val respAt = if (!p.awaitingClickResponse) p.clickResponseArrivedAt else -1L
+                computeNextClickDispatchAt(p.lastClickSentAt, respAt, nextClickDelayMs(p.kind), throttle, p.nextJitterMs)
             }
             if (now < dispatchAt) return
             val c = p.clicks.removeFirst()
-            if (realReady) {
-                if (c.name != null) {
-                    val itemNow = menu.slots.getOrNull(c.slot)?.item?.hoverName?.string
-                    if (itemNow != c.name) {
-                        modMessage("§cSlot ${c.slot} changed (${c.name} → ${itemNow ?: "nothing"}), click dropped.")
-                        if (c.petClose) p.petsLocked = false
-                        if (c.nav) p.clicks.clear()
-                        continue
-                    }
-                }
-                replaying = true
-                try { gm.handleContainerInput(p.realId, c.slot, c.button, c.input, player) } finally { replaying = false }
-                p.clickCount++
-                p.prevClickSentAt = p.lastClickSentAt
-                p.lastClickSentAt = now
-                p.since = now
-                if (c.petClose) {
-                    // wait for Hypixel ClientboundContainerClosePacket: no moving while server thinks /pets open; petsLocked blocks repeat clicks
-                    p.awaitingClickResponse = true
-                    p.clickResponseArrivedAt = -1L
-                    return
-                }
-                if (c.nav) {
-                    p.awaitingOpen = true
-                    p.contentReady = false
-                    p.sawInitSlot = false
-                    p.lastInitSlotAt = -1L
-                    p.realPageArrivedAt = -1L
-                    p.awaitingClickResponse = true
-                    p.clickResponseArrivedAt = -1L
-                    return
-                }
-                p.awaitingClickResponse = true
-                p.clickResponseArrivedAt = -1L
-                if (!preSendWarning) return
-            } else {
-                val cid = p.predictedId
-                mc.connection?.send(
-                    ServerboundContainerClickPacket(
-                        cid,
-                        0,
-                        c.slot.toShort(),
-                        c.button.toByte(),
-                        c.input,
-                        Int2ObjectOpenHashMap(),
-                        HashedStack.EMPTY,
-                    )
-                )
-                p.clickCount++
-                p.prevClickSentAt = p.lastClickSentAt
-                p.lastClickSentAt = now
-                p.since = now
-                if (c.petClose) {
-                    suppressOpenIds[cid] = (now + timeout) to false
-                    val fake = p.fake
-                    if (fake != null && player.containerMenu === fake.menu) player.containerMenu = player.inventoryMenu
-                    mc.gui.setScreen(null)
-                    p.fake = null
-                    pending = null
-                    return
-                }
-                if (c.nav) {
-                    p.skipOpenIds.add(cid)
-                    p.predictedId = nextContainerId(cid)
+            if (c.name != null) {
+                val itemNow = menu.slots.getOrNull(c.slot)?.item?.hoverName?.string
+                if (itemNow != c.name) {
+                    modMessage("§cSlot ${c.slot} changed (${c.name} → ${itemNow ?: "nothing"}), click dropped.")
+                    if (c.petClose) p.petsLocked = false
+                    if (c.nav) p.clicks.clear()
+                    continue
                 }
             }
+            replaying = true
+            try { gm.handleContainerInput(p.realId, c.slot, c.button, c.input, player) } finally { replaying = false }
+            p.clickCount++
+            p.prevClickSentAt = p.lastClickSentAt
+            p.lastClickSentAt = now
+            p.since = now
+            p.nextJitterMs = rollJitter(if (p.kind == Kind.STATS) STATS_CLICK_JITTER_MS else NEXT_CLICK_JITTER_MS)
+            if (c.petClose) {
+                // wait for Hypixel ClientboundContainerClosePacket: no moving while server thinks /pets open; petsLocked blocks repeat clicks
+                p.awaitingClickResponse = true
+                p.clickResponseArrivedAt = -1L
+                return
+            }
+            if (c.nav) {
+                p.awaitingOpen = true
+                p.contentReady = false
+                p.sawInitSlot = false
+                p.lastInitSlotAt = -1L
+                p.realPageArrivedAt = -1L
+                p.awaitingClickResponse = true
+                p.clickResponseArrivedAt = -1L
+                p.nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
+                return
+            }
+            p.awaitingClickResponse = true
+            p.clickResponseArrivedAt = -1L
+            return
         }
         if (p.pendingScreenSwap && p.contentReady && (p.fake == null || p.clicks.none { it.nav })) {
             promoteDisplayToReal(p)
         }
-        if (p.closeAfterDrain) {
-            if (!p.awaitingOpen && p.contentReady && p.realId >= 0) {
-                p.closeAfterDrain = false
-                pending = null
-                val screen = mc.gui.screen()
-                if (screen is AbstractContainerScreen<*> && screen.menu.containerId == p.realId) {
-                    screen.onClose()
-                } else {
-                    player.closeContainer()
-                }
-            } else if (preSendWarning && p.fake != null) {
-                suppressOpenIds[p.predictedId] = (System.currentTimeMillis() + timeout) to true
-                val fake = p.fake
-                if (fake != null && player.containerMenu === fake.menu) player.containerMenu = player.inventoryMenu
-                mc.gui.setScreen(null)
-                p.fake = null
-                p.closeAfterDrain = false
-                pending = null
+        if (p.closeAfterDrain && !p.awaitingOpen && p.contentReady && p.realId >= 0) {
+            p.closeAfterDrain = false
+            pending = null
+            val screen = mc.gui.screen()
+            if (screen is AbstractContainerScreen<*> && screen.menu.containerId == p.realId) {
+                screen.onClose()
+            } else {
+                player.closeContainer()
             }
         }
     }
@@ -933,9 +891,9 @@ object PingMenus : Module(
 
     fun install() {
         ClientTickEvents.END_CLIENT_TICK.register { guard("tick") { tick() } }
-        on<LevelEvent.Load> { guard("world") { reset(); lastServerContainerId = 0; suppressOpenIds.clear() } }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> mc.execute { guard("reset") { reset(); cache.clear(); firstTitle.clear(); lastServerContainerId = 0; suppressOpenIds.clear() } } }
-        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> mc.execute { guard("reset") { reset(); lastServerContainerId = 0; suppressOpenIds.clear() } } }
+        on<LevelEvent.Load> { guard("world") { reset() } }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> mc.execute { guard("reset") { reset(); cache.clear(); firstTitle.clear() } } }
+        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> mc.execute { guard("reset") { reset() } } }
     }
 
     private inline fun guard(what: String, block: () -> Unit) = EngineerClient.safely("50 ping menus $what", block)

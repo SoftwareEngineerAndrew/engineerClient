@@ -11,6 +11,8 @@ import io.github.aeterna.gpu.ResidentEntry;
 import io.github.aeterna.residency.EntityResident;
 import io.github.aeterna.residency.EntityResident.Mode;
 import io.github.aeterna.residency.SkullBlockResident;
+import it.unimi.dsi.fastutil.objects.Reference2LongMap;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +38,7 @@ public final class Diagnostics {
    private static final Map<String, Long> GPU_REJECTIONS = new LinkedHashMap<>();
    private static final Map<String, Long> UNSUPPORTED_SUBMITS = new LinkedHashMap<>();
    private static final Map<String, Long> INVALIDATIONS = new LinkedHashMap<>();
-   private static final IdentityHashMap<Class<?>, Long> MODEL_MISSES = new IdentityHashMap<>();
+   private static final Reference2LongOpenHashMap<Class<?>> MODEL_MISSES = new Reference2LongOpenHashMap<>();
    private static int peakPendingRetire;
 
    private Diagnostics() {
@@ -52,7 +54,7 @@ public final class Diagnostics {
 
    public static void noteModelMiss(Object model) {
       if (model != null) {
-         MODEL_MISSES.merge(model.getClass(), 1L, Long::sum);
+         MODEL_MISSES.addTo(model.getClass(), 1L);
       }
    }
 
@@ -326,11 +328,11 @@ public final class Diagnostics {
          return;
       }
       sb.append('\n');
-      List<Map.Entry<Class<?>, Long>> list = new ArrayList<>(MODEL_MISSES.entrySet());
-      list.sort(Map.Entry.<Class<?>, Long>comparingByValue().reversed());
+      List<Reference2LongMap.Entry<Class<?>>> list = new ArrayList<>(MODEL_MISSES.reference2LongEntrySet());
+      list.sort(Comparator.comparingLong((Reference2LongMap.Entry<Class<?>> e) -> e.getLongValue()).reversed());
       for (int i = 0, n = Math.min(10, list.size()); i < n; i++) {
          var e = list.get(i);
-         sb.append(String.format("  %-42s %d%n", e.getKey().getSimpleName(), e.getValue()));
+         sb.append(String.format("  %-42s %d%n", e.getKey().getSimpleName(), e.getLongValue()));
       }
    }
 

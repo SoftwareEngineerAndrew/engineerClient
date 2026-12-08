@@ -121,7 +121,6 @@ object ModuleManager {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 
         HudLayer.renderFiltered(guiGraphics, example = false, mouseX = -1, mouseY = -1, staticPass = staticPass)
-        if (!staticPass) com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(guiGraphics)
     }
 
     fun renderForCache(guiGraphics: GuiGraphicsExtractor, tickCounter: DeltaTracker) {

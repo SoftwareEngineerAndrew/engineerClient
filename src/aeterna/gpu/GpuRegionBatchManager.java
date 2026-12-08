@@ -89,7 +89,10 @@ public final class GpuRegionBatchManager {
       }
       ACTIVE_CELLS.clear();
       VISIBLE_CELLS.clear();
+      POOL_SOLID_DRAWS.clear();
+      activeSolidPoolIndex = 0;
       framePhaseMask = 0;
+      activeLevel = null;
       activeLevelStorage = null;
       preparingLevelFrame = false;
    }

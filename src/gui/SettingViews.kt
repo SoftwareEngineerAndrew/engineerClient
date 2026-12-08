@@ -196,8 +196,12 @@ class NumberView(override val setting: NumberSetting<*>) : SettingView(setting) 
     }
 }
 
+private val OPTION_LABEL_CACHE = java.util.IdentityHashMap<Enum<*>, String>()
+
 val Enum<*>.optionLabel: String
-    get() = toString().takeIf { it != name } ?: name.split('_').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+    get() = OPTION_LABEL_CACHE.getOrPut(this) {
+        toString().takeIf { it != name } ?: name.split('_').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+    }
 
 @Suppress("UNCHECKED_CAST")
 class SelectorView(override val setting: SelectorSetting<*>) : SettingView(setting) {
@@ -207,7 +211,18 @@ class SelectorView(override val setting: SelectorSetting<*>) : SettingView(setti
     private var progress = 0f
     private val listHeight get() = setting.options.size * OPTION + 5
 
-    private val control get() = pillWidth(setting.value.optionLabel)
+    private var cachedOption: Enum<*>? = null
+    private var cachedControlW = 0
+
+    private val control: Int
+        get() {
+            val v = setting.value
+            if (v !== cachedOption) {
+                cachedOption = v
+                cachedControlW = pillWidth(v.optionLabel)
+            }
+            return cachedControlW
+        }
 
     private val longestWordWidth by lazy {
         setting.name.split(' ').maxOfOrNull { mc.font.width(it) } ?: 0

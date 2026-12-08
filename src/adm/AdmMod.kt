@@ -61,11 +61,17 @@ object AdmMod : ClientModInitializer {
     override fun onInitializeClient() {
         FeatureRendererRegistry.register(NoDepthFeatureRenderer.TYPE) { NoDepthFeatureRenderer() }
 
-        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+        val cachedCommandNodes by lazy {
+            val temp = com.mojang.brigadier.CommandDispatcher<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource>()
             arrayOf(
                 soopyCommand,
                 dungeonWaypointsCommand, cataCommand, *PvCommand.commands.toTypedArray()
-            ).forEach { commodore -> commodore.register(dispatcher) }
+            ).forEach { commodore -> commodore.register(temp) }
+            temp.root.children.toList()
+        }
+
+        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            for (node in cachedCommandNodes) dispatcher.root.addChild(node)
         }
 
         listOf(

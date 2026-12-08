@@ -4,6 +4,7 @@ import io.github.aeterna.FrameWatch;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import io.github.aeterna.latency.MouseModeState;
 import io.github.aeterna.latency.VirtualGuiCursor;
+import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,22 +26,27 @@ abstract class MinecraftLatencyMixin {
 
    @Inject(method = "tick", at = @At("HEAD"))
    private void aeterna$noteTickStarted(CallbackInfo ci) {
-      this.aeterna$tickStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+      this.aeterna$tickStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
       SpatialVisibilityCache.noteTickRan();
    }
 
    @Inject(method = "tick", at = @At("RETURN"))
    private void aeterna$noteTickEnded(CallbackInfo ci) {
       if (this.aeterna$tickStartNs != 0L) {
-         FrameWatch.recordTickNs(System.nanoTime() - this.aeterna$tickStartNs);
+         long dt = System.nanoTime() - this.aeterna$tickStartNs;
+         FrameWatch.recordTickNs(dt);
+         AeternaProfiler.recordTickNs(dt);
          this.aeterna$tickStartNs = 0L;
-         FrameWatch.updateTickContext((Minecraft)(Object)this);
+         Minecraft self = (Minecraft)(Object)this;
+         FrameWatch.updateTickContext(self);
+         AeternaProfiler.updateTickContext(self);
       }
    }
 
    @Inject(method = "renderFrame", at = @At("HEAD"))
    private void aeterna$syncWindowFocusState(boolean renderLevel, CallbackInfo ci) {
       FrameWatch.newFrame();
+      AeternaProfiler.onFrameStart();
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;

@@ -99,7 +99,14 @@ object EntityVisibilityBridge {
         vh = 31 * vh + ScoreboardNametags.fakeName.hashCode()
         if (vh == 0) vh = 1
         visualHashCached = vh
+        frameSeq++
+        lastCheckedEntity = null
     }
+
+    private var frameSeq = 0
+    private var lastCheckedFrame = -1
+    private var lastCheckedEntity: Entity? = null
+    private var lastCheckedResult = false
 
     @JvmStatic fun isDisableGlowing(): Boolean = disableGlowingCached
     @JvmStatic fun isHideEntityFire(): Boolean = hideEntityFireCached
@@ -107,7 +114,23 @@ object EntityVisibilityBridge {
     @JvmStatic fun visualConfigHash(): Int = visualHashCached
 
     @JvmStatic
+    fun shouldHideForRenderer(entity: Entity): Boolean {
+        if (lastCheckedFrame == frameSeq && lastCheckedEntity === entity) {
+            return lastCheckedResult
+        }
+        return shouldHideByEngineerClient(entity)
+    }
+
+    @JvmStatic
     fun shouldHideByEngineerClient(entity: Entity): Boolean {
+        val result = computeShouldHideByEngineerClient(entity)
+        lastCheckedFrame = frameSeq
+        lastCheckedEntity = entity
+        lastCheckedResult = result
+        return result
+    }
+
+    private fun computeShouldHideByEngineerClient(entity: Entity): Boolean {
         val mask = activeHideMask
         if (mask == 0) return false
 

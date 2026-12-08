@@ -142,6 +142,24 @@ public final class Aeterna {
                            }
                         )
                   )
+                  .then(
+                     ClientCommands.literal("prof")
+                        .executes(c -> io.github.aeterna.prof.AeternaProfiler.status(c.getSource()))
+                        .then(
+                           ClientCommands.literal("start")
+                              .executes(c -> io.github.aeterna.prof.AeternaProfiler.start(c.getSource(), 30))
+                              .then(
+                                 ClientCommands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 300))
+                                    .executes(c -> io.github.aeterna.prof.AeternaProfiler.start(
+                                       c.getSource(),
+                                       com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds")
+                                    ))
+                              )
+                        )
+                        .then(ClientCommands.literal("stop").executes(c -> io.github.aeterna.prof.AeternaProfiler.stop(c.getSource())))
+                        .then(ClientCommands.literal("status").executes(c -> io.github.aeterna.prof.AeternaProfiler.status(c.getSource())))
+                        .then(ClientCommands.literal("dump").executes(c -> io.github.aeterna.prof.AeternaProfiler.dump(c.getSource())))
+                  )
                   .then(ClientCommands.literal("verify").executes(c -> {
                      StateVerifier.active = !StateVerifier.active;
                      StateVerifier.reset();
@@ -168,6 +186,7 @@ public final class Aeterna {
       ItemGpuBatchManager.clearAll();
       GuiItemCache.clear();
       GuiTextCache.clear();
+      io.github.aeterna.gui.ObfuscatedGlyphs.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();
    }

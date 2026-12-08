@@ -10,19 +10,21 @@ public final class RefreshRatePacer {
    private static final float DEFAULT_HZ = 60.0F;
    private static final float MIN_HZ = 30.0F;
    private static final float MAX_HZ = 1000.0F;
-   private static final int REFRESH_CHECK_INTERVAL_FRAMES = 120;
+   private static final long REFRESH_CHECK_INTERVAL_NS = 2_000_000_000L;
 
    private static float detectedHz = DEFAULT_HZ;
    private static long intervalNs = (long)(1_000_000_000.0 / DEFAULT_HZ);
    private static long frameNowNs = System.nanoTime();
-   private static int frameCounter;
+   private static long lastCheckNs;
 
    private RefreshRatePacer() {
    }
 
    public static void beginFrame(@Nullable Window window) {
-      frameNowNs = System.nanoTime();
-      if ((frameCounter++ % REFRESH_CHECK_INTERVAL_FRAMES) == 0 && window != null) {
+      long now = System.nanoTime();
+      frameNowNs = now;
+      if (window != null && (lastCheckNs == 0L || now - lastCheckNs >= REFRESH_CHECK_INTERVAL_NS)) {
+         lastCheckNs = now;
          updateRefreshRate(detectMonitorRefreshHz(window));
       }
    }

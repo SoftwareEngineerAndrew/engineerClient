@@ -101,7 +101,9 @@ public final class RigidGpuBatchManager {
       UNREFERENCED_LRU.clear();
       VISIBLE_RIGID.clear();
       DRAW_QUEUE.clear();
+      POOL_DRAW_ITEMS.clear();
       activePoolIndex = 0;
+      activeLevel = null;
       framePhaseMask = 0;
       preparedThisFrame = false;
    }

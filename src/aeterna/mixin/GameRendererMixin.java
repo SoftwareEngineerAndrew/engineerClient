@@ -14,6 +14,7 @@ import io.github.aeterna.TextLayoutCache;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.gpu.GpuTextures;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
+import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -41,26 +42,30 @@ abstract class GameRendererMixin {
 
    @Inject(method = "extract", at = @At("HEAD"))
    private void aeterna$beginExtractWatch(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
-      this.aeterna$extractStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+      this.aeterna$extractStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
    }
 
    @Inject(method = "extract", at = @At("RETURN"))
    private void aeterna$endExtractWatch(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
       if (this.aeterna$extractStartNs != 0L) {
-         FrameWatch.recordExtractNs(System.nanoTime() - this.aeterna$extractStartNs);
+         long dt = System.nanoTime() - this.aeterna$extractStartNs;
+         FrameWatch.recordExtractNs(dt);
+         AeternaProfiler.recordExtractTotalNs(dt);
          this.aeterna$extractStartNs = 0L;
       }
    }
 
    @Inject(method = "renderLevel", at = @At("HEAD"))
    private void aeterna$beginWorldWatch(CallbackInfo ci) {
-      this.aeterna$worldStartNs = FrameWatch.running() ? System.nanoTime() : 0L;
+      this.aeterna$worldStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
    }
 
    @Inject(method = "renderLevel", at = @At("RETURN"))
    private void aeterna$endWorldWatch(CallbackInfo ci) {
       if (this.aeterna$worldStartNs != 0L) {
-         FrameWatch.recordWorldNs(System.nanoTime() - this.aeterna$worldStartNs);
+         long dt = System.nanoTime() - this.aeterna$worldStartNs;
+         FrameWatch.recordWorldNs(dt);
+         AeternaProfiler.recordWorldSubmitNs(dt);
          this.aeterna$worldStartNs = 0L;
       }
    }
