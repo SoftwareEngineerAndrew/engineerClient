@@ -1,37 +1,26 @@
 package com.adm.features.impl.dungeon
 
-import com.engineerclient.party.PartyChat
-import com.engineerclient.dungeon.SecretWaypoints
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.clickgui.settings.impl.ColorSetting
-import com.adm.events.LevelEvent
-import com.adm.events.RenderExtractEvent
-import com.adm.events.TickEvent
+import com.adm.clickgui.settings.impl.*
+import com.adm.events.*
+import com.adm.events.core.*
+import com.adm.features.Module
 import com.adm.features.impl.dungeon.map.DungeonScan
-import com.adm.features.impl.dungeon.map.tile.DungeonRoom
-import com.adm.features.impl.dungeon.map.tile.RoomRotation
-import com.adm.features.impl.dungeon.map.tile.RoomShape
+import com.adm.features.impl.dungeon.map.tile.*
 import com.adm.utils.Color
 import com.adm.utils.render.drawFilledBox
+import com.adm.utils.skyblock.dungeon.*
+import com.engineerclient.dungeon.SecretWaypoints
+import com.engineerclient.party.PartyChat
 import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
-import com.adm.events.MessageEvent
-import com.adm.events.core.on
-import com.adm.events.core.onReceive
-import com.adm.features.Module
-import com.adm.utils.skyblock.dungeon.DungeonListener
-import com.adm.utils.skyblock.dungeon.DungeonUtils
 import java.util.IdentityHashMap
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.sounds.SoundEvents
 
-object Mimic : Module(
-    name = "Mimic",
-    description = "Detects and announces Mimic, Prince and Bat kills in dungeons."
-) {
+object Mimic : Module("Mimic", description = "Detects and announces Mimic, Prince and Bat kills in dungeons.") {
     private val mimicMessageToggle by BooleanSetting("Send Mimic Message", true, desc = "Toggles the mimic killed message.")
     private val princeMessageToggle by BooleanSetting("Send Prince Message", true, desc = "Toggles the prince killed message.")
     private val batMessageToggle by BooleanSetting("Send Bat Message", true, desc = "Toggles the bat killed message.")
@@ -39,175 +28,75 @@ object Mimic : Module(
     val chestHighlightOn get() = enabled && chestHighlight
     private val chestColor by ColorSetting("Mimic Chest Color", Color(255, 0, 0, 0.75f), true, desc = "Color of the mimic chest.").withDependency { chestHighlight }
 
-    private const val BAT_LINE = "A Bat has been slain. +1 Bonus Score"
-
-    private val chests = HashMap<BlockPos, AABB>()
-    // boxed on BE arrival, before room chest spots can confirm secret
-    private val unconfirmed = HashSet<BlockPos>()
+    private val chests = HashMap<BlockPos, AABB>(); private val unconfirmed = HashSet<BlockPos>()
     private class RoomSpots(val tiles: Int, val rotation: RoomRotation?, val clay: BlockPos?, val spots: List<BlockPos>)
-    private val roomSpots: MutableMap<DungeonRoom, RoomSpots> = IdentityHashMap()
-    // spots already scanned while loaded; later trapped chest here comes via BE hook
-    private val checked = HashSet<BlockPos>()
-    // all rooms' spots scanned -> only BE-hook arrivals left to confirm
-    private var settled = false
-    private var ticks = 0
-    private var batX = 0.0
-    private var batY = 0.0
-    private var batZ = 0.0
-    private var batAt = 0L
-    private var batLineAt = 0L
+    private val roomSpots: MutableMap<DungeonRoom, RoomSpots> = IdentityHashMap(); private val checked = HashSet<BlockPos>()
+    private var settled = false; private var ticks = 0; private var batX = 0.0; private var batY = 0.0; private var batZ = 0.0; private var batAt = 0L; private var batLineAt = 0L
 
     init {
-        on<LevelEvent.Load> {
-            chests.clear()
-            unconfirmed.clear()
-            unsettle()
-        }
-
+        on<LevelEvent.Load> { chests.clear(); unconfirmed.clear(); unsettle() }
         on<TickEvent.End> {
             if (!chestHighlight) { if (settled || roomSpots.isNotEmpty()) unsettle(); return@on }
-            if (!DungeonUtils.inClear || DungeonUtils.mimicKilled || ++ticks % 10 != 0) return@on
-            findChests()
+            if (DungeonUtils.inClear && !DungeonUtils.mimicKilled && ++ticks % 10 == 0) findChests()
         }
-
-        on<RenderExtractEvent> {
-            if (chests.isEmpty() || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
-            for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
-        }
-
-        onReceive<ClientboundSoundPacket> {
-            if (!isSecretBat(this) || sound.value() != SoundEvents.BAT_DEATH) return@onReceive
-            val x = x; val y = y; val z = z
-            mc.execute { batX = x; batY = y; batZ = z; batAt = System.currentTimeMillis() }
-        }
-
+        on<RenderExtractEvent> { if (chests.isNotEmpty() && chestHighlight && DungeonUtils.inClear && !DungeonUtils.mimicKilled) for (b in chests.values) drawFilledBox(b, chestColor, depth = true) }
+        onReceive<ClientboundSoundPacket> { if (isSecretBat(this) && sound.value() == SoundEvents.BAT_DEATH) { val x = x; val y = y; val z = z; mc.execute { batX = x; batY = y; batZ = z; batAt = System.currentTimeMillis() } } }
         on<MessageEvent.Chat> {
-            if (!DungeonUtils.inClear) return@on
-            if (message == BAT_LINE) {
-                if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) PartyChat.say("Bat Killed!")
-                batKiller()?.let { DungeonListener.dungeonStats.batKillers.add(it) }
-                batLineAt = System.currentTimeMillis()
-                DungeonListener.dungeonStats.batKilled = true
-                DungeonUtils.updateScore()
-            }
+            if (!DungeonUtils.inClear || message != "A Bat has been slain. +1 Bonus Score") return@on
+            if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) PartyChat.say("Bat Killed!")
+            batKiller()?.let { DungeonListener.dungeonStats.batKillers.add(it) }
+            batLineAt = System.currentTimeMillis(); DungeonListener.dungeonStats.batKilled = true; DungeonUtils.updateScore()
         }
     }
 
-    // secret bats squeak at 0.1x usual volume
-    fun isSecretBat(p: ClientboundSoundPacket): Boolean {
-        if (p.volume != 0.1f) return false
-        val sound = p.sound.value()
-        return sound == SoundEvents.BAT_HURT || sound == SoundEvents.BAT_DEATH
+    fun isSecretBat(p: ClientboundSoundPacket) = p.volume == 0.1f && (p.sound.value() == SoundEvents.BAT_HURT || p.sound.value() == SoundEvents.BAT_DEATH)
+    fun ownBatCall(name: String) = enabled && System.currentTimeMillis() - batLineAt < 5000 && name == mc.player?.gameProfile?.name
+    fun announcePrince() { if (enabled && princeMessageToggle) PartyChat.say("Prince Killed!") }
+    fun announceMimic() { if (enabled && mimicMessageToggle) PartyChat.say("Mimic Killed!") }
+    @JvmStatic fun trappedChestLoaded(pos: BlockPos) {
+        if (!enabled || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled || pos in chests) return
+        val p = pos.immutable(); chests[p] = boxOf(p); unconfirmed += p
     }
+    override fun onEnable() { super.onEnable(); unsettle() }
+    private fun unsettle() { settled = false; roomSpots.clear(); checked.clear() }
+    private fun boxOf(pos: BlockPos) = AABB(pos.x + 0.06, pos.y.toDouble(), pos.z + 0.06, pos.x + 0.94, pos.y + 0.88, pos.z + 0.94)
 
-    // own "Bat Killed!" echo: its bat already credited from the line
-    fun ownBatCall(name: String): Boolean =
-        enabled && System.currentTimeMillis() - batLineAt < 5000 && name == mc.player?.gameProfile?.name
-
-    // line omits killer -> credit player nearest last dead bat
     private fun batKiller(): String? {
         if (System.currentTimeMillis() - batAt > 3000) return null
-        val me = mc.player ?: return null
-        val myName = me.gameProfile.name
-        var best: String? = null
-        var bestSq = 12.0 * 12.0
-        for (p in DungeonUtils.dungeonTeammates) {
-            if (p.isDead) continue
-            val e = (if (p.name == myName) me else p.entity) ?: continue
-            val d = e.distanceToSqr(batX, batY, batZ)
-            if (d < bestSq) { bestSq = d; best = p.name }
-        }
+        val me = mc.player ?: return null; val myName = me.gameProfile.name; var best: String? = null; var bestSq = 144.0
+        for (p in DungeonUtils.dungeonTeammates) if (!p.isDead) (if (p.name == myName) me else p.entity)?.distanceToSqr(batX, batY, batZ)?.let { if (it < bestSq) { bestSq = it; best = p.name } }
         return best
-    }
-
-    fun announcePrince() {
-        if (enabled && princeMessageToggle) PartyChat.say("Prince Killed!")
-    }
-
-    fun announceMimic() {
-        if (enabled && mimicMessageToggle) PartyChat.say("Mimic Killed!")
-    }
-
-    @JvmStatic
-    fun trappedChestLoaded(pos: BlockPos) {
-        if (!enabled || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled || pos in chests) return
-        val p = pos.immutable()
-        chests[p] = boxOf(p)
-        unconfirmed += p
-    }
-
-    override fun onEnable() {
-        super.onEnable()
-        unsettle()
-    }
-
-    private fun unsettle() {
-        settled = false
-        roomSpots.clear()
-        checked.clear()
     }
 
     private fun findChests() {
         val level = mc.level ?: return
-        if (chests.isNotEmpty()) {
-            val it = chests.keys.iterator()
-            while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) it.remove()
-            unconfirmed.retainAll(chests.keys)
-        }
+        if (chests.isNotEmpty()) { chests.keys.removeIf { !level.getBlockState(it).`is`(Blocks.TRAPPED_CHEST) }; unconfirmed.retainAll(chests.keys) }
         if (!settled) scanSpots(level)
         if (unconfirmed.isEmpty()) return
         val it = unconfirmed.iterator()
         while (it.hasNext()) {
-            val pos = it.next()
-            val room = roomAt(pos) ?: continue
-            if (room.data == null) continue
-            val spots = spotsOf(room)
-            if (spots.isEmpty()) continue
-            it.remove()
-            if (pos !in spots) chests.remove(pos)
+            val pos = it.next(); val col = Math.floorDiv(pos.x + 200, 32); val row = Math.floorDiv(pos.z + 200, 32)
+            val room = (if (col in 0..5 && row in 0..5) DungeonScan.tiles.getOrNull(row * 6 + col)?.room else null) ?: continue
+            if (room.data == null) continue; val spots = spotsOf(room).ifEmpty { continue }; it.remove(); if (pos !in spots) chests.remove(pos)
         }
     }
 
     private fun scanSpots(level: Level) {
-        var done = true
-        var packKnown = false
+        var done = true; var packKnown = false
         for (room in DungeonScan.rooms) {
-            val spots = spotsOf(room)
-            if (spots.isNotEmpty()) packKnown = true
+            val spots = spotsOf(room); if (spots.isNotEmpty()) packKnown = true
             for (pos in spots) {
-                unconfirmed.remove(pos)
-                if (pos in checked) continue
+                unconfirmed.remove(pos); if (pos in checked) continue
                 if (!level.isLoaded(pos)) { done = false; continue }
-                checked += pos
-                if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) chests[pos] = boxOf(pos)
+                checked += pos; if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) chests[pos] = boxOf(pos)
             }
-            if (spots.isEmpty() && !identified(room)) done = false
+            if (spots.isEmpty() && !(room.data != null && room.rotation != null && (room.shape != RoomShape.OneByOne || room.clayPos != null || room.data?.name == "Fairy"))) done = false
         }
-        if (done && packKnown && DungeonScan.rooms.isNotEmpty()) {
-            settled = true
-            roomSpots.clear()
-            checked.clear()
-        }
+        if (done && packKnown && DungeonScan.rooms.isNotEmpty()) { settled = true; roomSpots.clear(); checked.clear() }
     }
-
-    // empty spot list = no secret chests only once room+rotation known
-    private fun identified(room: DungeonRoom): Boolean =
-        room.data != null && room.rotation != null && (room.shape != RoomShape.OneByOne || room.clayPos != null || room.data?.name == "Fairy")
 
     private fun spotsOf(room: DungeonRoom): List<BlockPos> {
-        val cached = roomSpots[room]
-        if (cached != null && cached.spots.isNotEmpty() && cached.tiles == room.tiles.size && cached.rotation == room.rotation && cached.clay == room.clayPos) return cached.spots
-        val spots = SecretWaypoints.chestSpots(room)
-        if (!settled) roomSpots[room] = RoomSpots(room.tiles.size, room.rotation, room.clayPos, spots)
-        return spots
+        roomSpots[room]?.let { if (it.spots.isNotEmpty() && it.tiles == room.tiles.size && it.rotation == room.rotation && it.clay == room.clayPos) return it.spots }
+        return SecretWaypoints.chestSpots(room).also { if (!settled) roomSpots[room] = RoomSpots(room.tiles.size, room.rotation, room.clayPos, it) }
     }
-
-    private fun roomAt(pos: BlockPos): DungeonRoom? {
-        val col = Math.floorDiv(pos.x + 200, 32)
-        val row = Math.floorDiv(pos.z + 200, 32)
-        if (col !in 0..5 || row !in 0..5) return null
-        return DungeonScan.tiles.getOrNull(row * 6 + col)?.room
-    }
-
-    private fun boxOf(pos: BlockPos) = AABB(pos.x + 0.06, pos.y.toDouble(), pos.z + 0.06, pos.x + 0.94, pos.y + 0.88, pos.z + 0.94)
 }

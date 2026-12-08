@@ -1,21 +1,17 @@
 package com.engineerclient.culling
 
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.clickgui.settings.impl.DropdownSetting
+import com.adm.clickgui.settings.impl.*
 import com.adm.events.LevelEvent
 import com.adm.events.core.on
-import com.adm.features.Category
-import com.adm.features.Module
+import com.adm.features.*
 import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.Minecraft
 
 object ChunkCulling : Module(
-    name = "Chunk Culling",
-    key = null,
-    category = Category.custom("Performance", 10, 230),
+    name = "Chunk Culling", key = null, category = Category.custom("Performance", 10, 230),
     description = "In a dungeon, culls out-of-sight rooms behind walls, closed doors, and outside your view. Works on Sodium and Vanilla.",
     toggled = true,
 ) {

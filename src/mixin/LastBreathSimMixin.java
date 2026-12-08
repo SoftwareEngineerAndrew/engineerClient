@@ -1,21 +1,11 @@
 package com.engineerclient.mixin;
-
-import com.engineerclient.p3sim.SimItems;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.BowItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
+import com.engineerclient.p3sim.SimItems; import net.minecraft.world.entity.LivingEntity; import net.minecraft.world.item.BowItem; import net.minecraft.world.item.ItemStack; import net.minecraft.world.level.Level;
+import org.spongepowered.asm.mixin.Mixin; import org.spongepowered.asm.mixin.injection.At; import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-// P3 Sim server only: Last Breath fires Hypixel arrows (Duplex, Terror Hydra Strike) via Bows, not vanilla single arrow
 @Mixin(BowItem.class)
 public class LastBreathSimMixin {
-    @Inject(method = "releaseUsing", at = @At("HEAD"), cancellable = true)
-    private void ec$lastBreath(ItemStack itemStack, Level level, LivingEntity entity, int remainingTime, CallbackInfoReturnable<Boolean> cir) {
-        Boolean handled = SimItems.releaseBow(itemStack, level, entity, remainingTime);
-        if (handled != null) cir.setReturnValue(handled);
-    }
+@Inject(method = "releaseUsing", at = @At("HEAD"), cancellable = true) private void ec$lastBreath(ItemStack itemStack, Level level, LivingEntity entity, int remainingTime, CallbackInfoReturnable<Boolean> cir) {
+Boolean handled = SimItems.releaseBow(itemStack, level, entity, remainingTime);
+if (handled != null) cir.setReturnValue(handled);
+}
 }

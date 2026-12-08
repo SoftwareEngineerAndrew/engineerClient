@@ -1,218 +1,116 @@
 package io.github.aeterna.residency;
 
-import io.github.aeterna.Aeterna;
-import io.github.aeterna.ModCompat;
-import io.github.aeterna.RenderStateCache;
-import io.github.aeterna.gpu.GpuRegionBatchManager;
-import io.github.aeterna.gpu.GpuRegionBatchManager.RegionCell;
-import io.github.aeterna.gpu.RegionDrawSlice;
-import io.github.aeterna.gpu.ResidentEntry;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
+import io.github.aeterna.*;
+import io.github.aeterna.culling.SpatialVisibilityCache;
+import io.github.aeterna.gpu.*;
 import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState.ShadowPiece;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.Display;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
 import org.jspecify.annotations.Nullable;
 
-public final class EntityResident implements ResidentEntry {
-   public enum Mode {
-      DYNAMIC,
-      SETTLING,
-      RETAINED_GPU,
-      RIGID_INSTANCE_GPU,
-      RETAINED_ANIMATED,
-      HOLOGRAM_ONLY
-   }
+public final class EntityResident extends BaseResident {
+   public enum Mode { DYNAMIC, SETTLING, RETAINED_GPU, RIGID_INSTANCE_GPU, RETAINED_ANIMATED, HOLOGRAM_ONLY }
 
    public final Entity entity;
    public Mode mode = Mode.DYNAMIC;
-
    public RenderStateCache.@Nullable Entry legacyEntry;
-   public @Nullable RegionCell cell;
    public @Nullable RigidMesh rigidMesh;
    public int rigidWorldEpoch;
-   public double rigidCaptureX;
-   public double rigidCaptureY;
-   public double rigidCaptureZ;
-   public float rigidCaptureYaw;
-   public float rigidCaptureHeadDelta;
-   public float rigidCaptureXRot;
+   public double rigidCaptureX, rigidCaptureY, rigidCaptureZ;
+   public float rigidCaptureYaw, rigidCaptureHeadDelta, rigidCaptureXRot;
    public boolean rigidAllowYaw;
-   private List<RegionDrawSlice> gpuSlices = Collections.emptyList();
 
-   public long sectionKey;
-   public double minX;
-   public double minY;
-   public double minZ;
-   public double maxX;
-   public double maxY;
-   public double maxZ;
-   public double boundsEntityX = Double.NaN;
-   public double boundsEntityY;
-   public double boundsEntityZ;
-   public float boundsWidth = -1.0F;
-   public float boundsHeight = -1.0F;
-   public boolean affectedByCulling = true;
-   public boolean oversized;
+   public double boundsEntityX = Double.NaN, boundsEntityY, boundsEntityZ;
+   public float boundsWidth = -1.0F, boundsHeight = -1.0F;
+   public boolean affectedByCulling = true, oversized;
 
-   public boolean hasNameTag;
+   public boolean hasNameTag, cachedDiscrete, dirtyName, cachedShouldRender = true;
    public @Nullable Component cachedNameTag;
    public @Nullable Vec3 cachedNameAttachment;
    public double nameRangeSq = 4096.0;
    public int cachedLightCoords;
-   public boolean cachedDiscrete;
-   public long nextNameOrLightCheckTick;
-   public boolean dirtyName;
-   public long lastShouldRenderTick = -1L;
-   public boolean cachedShouldRender = true;
+   public long nextNameOrLightCheckTick, lastShouldRenderTick = -1L;
 
-   public boolean cachedGlowing;
-   public boolean lastRawGlowing;
+   public boolean cachedGlowing, lastRawGlowing;
    public int glowEpoch = -1;
-
    public boolean hasShadow;
    public float cachedShadowRadius;
    public List<ShadowPiece> cachedShadows = Collections.emptyList();
 
-   public int settleFailures;
+   public int settleFailures, culledFrame = -1, rendererEpoch = -1;
    public long settledTick = -1L;
-   public int uploadedBuildId;
-   public boolean needsLightRecheck;
-   public int culledFrame = -1;
-   public boolean culledCached;
+   public boolean needsLightRecheck, culledCached, hologramDenied;
    public @Nullable EntityRenderer<?, ?> cachedRenderer;
-   public int rendererEpoch = -1;
-   public boolean hologramDenied;
 
    public EntityResident(Entity entity) {
       this.entity = entity;
       this.sectionKey = SectionPos.asLong(entity.blockPosition());
    }
 
-   // drops region membership now (buffers retired behind fences on rebuild); back to DYNAMIC same frame
    public void invalidateGeometry() {
-      if (this.cell != null) {
-         GpuRegionBatchManager.unregisterResident(this, this.cell);
-         this.cell = null;
-      }
-      if (this.rigidMesh != null) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
-         this.rigidMesh = null;
-         this.rigidWorldEpoch = 0;
-      }
+      detachCell();
+      if (this.rigidMesh != null) { RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch); this.rigidMesh = null; this.rigidWorldEpoch = 0; }
       this.gpuSlices = Collections.emptyList();
-      if (this.mode == Mode.RETAINED_GPU
-         || this.mode == Mode.RIGID_INSTANCE_GPU
-         || this.mode == Mode.RETAINED_ANIMATED
-         || this.mode == Mode.SETTLING) {
-         this.mode = Mode.DYNAMIC;
-      }
-      this.settleFailures = 0;
+      if (this.mode != Mode.DYNAMIC && this.mode != Mode.HOLOGRAM_ONLY) this.mode = Mode.DYNAMIC;
+      this.settleFailures = this.uploadedBuildId = 0;
       this.settledTick = -1L;
-      this.uploadedBuildId = 0;
-      this.needsLightRecheck = false;
+      this.needsLightRecheck = this.culledCached = false;
       this.culledFrame = -1;
-      this.culledCached = false;
    }
 
    public void invalidateAll() {
       invalidateGeometry();
-      this.legacyEntry = null;
-      this.mode = Mode.DYNAMIC;
-      this.boundsEntityX = Double.NaN;
-      this.dirtyName = true;
+      this.legacyEntry = null; this.mode = Mode.DYNAMIC; this.boundsEntityX = Double.NaN;
+      this.dirtyName = this.cachedShouldRender = true;
       this.cachedShadows = Collections.emptyList();
-      this.hasShadow = false;
-      this.cachedNameTag = null;
-      this.cachedNameAttachment = null;
-      this.hologramDenied = false;
+      this.hasShadow = this.hologramDenied = false;
+      this.cachedNameTag = null; this.cachedNameAttachment = null;
       this.lastShouldRenderTick = -1L;
-      this.cachedShouldRender = true;
    }
 
    public void onNameDataChanged() {
-      // starredKnown not reset: Hypixel mob star (✯) fixed for lifetime; name updates = HP/status only
       this.dirtyName = true;
-      if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) {
-         this.legacyEntry = null;
-      } else if (this.cell != null) {
-         this.cell.boundsDirty = true;
-      }
+      if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) this.legacyEntry = null;
+      else if (this.cell != null) this.cell.boundsDirty = true;
    }
 
    public void promoteToHologram(long sectionKey, AABB cullBox, boolean affectedByCulling) {
-      invalidateGeometry();
-      this.legacyEntry = null;
-      this.sectionKey = sectionKey;
-      setBoundsFromBox(cullBox, affectedByCulling);
-      this.hasNameTag = true;
-      this.dirtyName = true;
-      this.mode = Mode.HOLOGRAM_ONLY;
+      initHologram(true); this.sectionKey = sectionKey; setBoundsFromBox(cullBox, affectedByCulling);
       GpuRegionBatchManager.registerResident(this);
    }
 
-   public void promoteToMovingHologram() {
-      invalidateGeometry();
-      this.legacyEntry = null;
-      this.hasNameTag = true;
-      this.dirtyName = true;
-      this.mode = Mode.HOLOGRAM_ONLY;
-   }
+   public void promoteToMovingHologram() { initHologram(true); }
 
    public void promoteToEmptyHologram(long sectionKey, AABB cullBox, boolean affectedByCulling) {
-      invalidateGeometry();
-      this.legacyEntry = null;
-      this.sectionKey = sectionKey;
-      setBoundsFromBox(cullBox, affectedByCulling);
-      this.hasNameTag = false;
-      this.dirtyName = false;
-      this.cachedNameTag = null;
-      this.cachedNameAttachment = null;
-      this.hologramDenied = false;
-      this.hasShadow = false;
-      this.mode = Mode.HOLOGRAM_ONLY;
+      initHologram(false); this.sectionKey = sectionKey; setBoundsFromBox(cullBox, affectedByCulling);
+      this.cachedNameTag = null; this.cachedNameAttachment = null;
+      this.hologramDenied = this.hasShadow = false;
       GpuRegionBatchManager.registerResident(this);
+   }
+
+   private void initHologram(boolean named) {
+      invalidateGeometry(); this.legacyEntry = null;
+      this.hasNameTag = this.dirtyName = named;
+      this.mode = Mode.HOLOGRAM_ONLY;
    }
 
    public void promoteToRigidInstanceGpu(
-      RigidMesh mesh,
-      AABB cullBox,
-      boolean affectedByCulling,
-      double captureX,
-      double captureY,
-      double captureZ,
-      float captureYaw,
-      float captureHeadDelta,
-      float captureXRot,
-      boolean allowYaw
+      RigidMesh mesh, AABB cullBox, boolean affectedByCulling,
+      double captureX, double captureY, double captureZ,
+      float captureYaw, float captureHeadDelta, float captureXRot, boolean allowYaw
    ) {
-      if (this.cell != null) {
-         GpuRegionBatchManager.unregisterResident(this, this.cell);
-         this.cell = null;
-      }
-      if (this.rigidMesh != null && this.rigidMesh != mesh) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
-      }
-      this.rigidMesh = mesh;
-      this.rigidWorldEpoch = RigidGpuBatchManager.currentWorldEpoch();
-      this.legacyEntry = null;
-      this.rigidCaptureX = captureX;
-      this.rigidCaptureY = captureY;
-      this.rigidCaptureZ = captureZ;
-      this.rigidCaptureYaw = captureYaw;
-      this.rigidCaptureHeadDelta = captureHeadDelta;
-      this.rigidCaptureXRot = captureXRot;
-      this.rigidAllowYaw = allowYaw;
+      detachCell();
+      if (this.rigidMesh != null && this.rigidMesh != mesh) RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
+      this.rigidMesh = mesh; this.rigidWorldEpoch = RigidGpuBatchManager.currentWorldEpoch(); this.legacyEntry = null;
+      this.rigidCaptureX = captureX; this.rigidCaptureY = captureY; this.rigidCaptureZ = captureZ;
+      this.rigidCaptureYaw = captureYaw; this.rigidCaptureHeadDelta = captureHeadDelta;
+      this.rigidCaptureXRot = captureXRot; this.rigidAllowYaw = allowYaw;
       this.gpuSlices = Collections.emptyList();
       setBoundsFromBox(cullBox, affectedByCulling);
       this.mode = Mode.RIGID_INSTANCE_GPU;
@@ -220,10 +118,8 @@ public final class EntityResident implements ResidentEntry {
 
    public static boolean isRigidCandidate(Entity entity) {
       if (entity instanceof ArmorStand stand) {
-         return stand.isInvisible()
-            && !stand.isVehicle()
-            && stand.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
-            && stand.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+         return stand.isInvisible() && !stand.isVehicle()
+            && stand.getItemBySlot(EquipmentSlot.CHEST).isEmpty() && stand.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
             && stand.getItemBySlot(EquipmentSlot.FEET).isEmpty()
             && (!stand.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
                || !stand.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()
@@ -237,134 +133,41 @@ public final class EntityResident implements ResidentEntry {
    }
 
    public void promoteToRetainedGpu(long sectionKey, List<RegionDrawSlice> slices, AABB cullBox, boolean affectedByCulling) {
-      if (this.cell != null && this.sectionKey != sectionKey) {
-         GpuRegionBatchManager.unregisterResident(this, this.cell);
-         this.cell = null;
-      }
+      if (this.cell != null && this.sectionKey != sectionKey) detachCell();
       this.sectionKey = sectionKey;
       setBoundsFromBox(cullBox, affectedByCulling);
-      if (this.oversized) {
-         invalidateGeometry();
-         return;
-      }
+      if (this.oversized) { invalidateGeometry(); return; }
       this.gpuSlices = slices;
       this.mode = Mode.RETAINED_GPU;
       GpuRegionBatchManager.registerResident(this);
    }
 
    public void setBoundsFromBox(AABB box, boolean affectedByCulling) {
-      this.minX = box.minX;
-      this.minY = box.minY;
-      this.minZ = box.minZ;
-      this.maxX = box.maxX;
-      this.maxY = box.maxY;
-      this.maxZ = box.maxZ;
+      this.minX = box.minX; this.minY = box.minY; this.minZ = box.minZ;
+      this.maxX = box.maxX; this.maxY = box.maxY; this.maxZ = box.maxZ;
       this.oversized = (this.maxX - this.minX) > 8.0 || (this.maxY - this.minY) > 8.0 || (this.maxZ - this.minZ) > 8.0;
       this.affectedByCulling = affectedByCulling;
-      this.boundsEntityX = this.entity.getX();
-      this.boundsEntityY = this.entity.getY();
-      this.boundsEntityZ = this.entity.getZ();
-      this.boundsWidth = this.entity.getBbWidth();
-      this.boundsHeight = this.entity.getBbHeight();
-      if (this.cell != null) {
-         this.cell.boundsDirty = true;
-      }
+      this.boundsEntityX = this.entity.getX(); this.boundsEntityY = this.entity.getY(); this.boundsEntityZ = this.entity.getZ();
+      this.boundsWidth = this.entity.getBbWidth(); this.boundsHeight = this.entity.getBbHeight();
+      if (this.cell != null) this.cell.boundsDirty = true;
    }
 
    public boolean hasFreshBounds() {
       return !Double.isNaN(this.boundsEntityX)
-         && this.entity.getX() == this.boundsEntityX
-         && this.entity.getY() == this.boundsEntityY
-         && this.entity.getZ() == this.boundsEntityZ
-         && this.entity.getBbWidth() == this.boundsWidth
-         && this.entity.getBbHeight() == this.boundsHeight;
+         && this.entity.getX() == this.boundsEntityX && this.entity.getY() == this.boundsEntityY && this.entity.getZ() == this.boundsEntityZ
+         && this.entity.getBbWidth() == this.boundsWidth && this.entity.getBbHeight() == this.boundsHeight;
    }
+
+   public void setCulledForFrame(int frameId, boolean culled) { this.culledFrame = frameId; this.culledCached = culled; }
+
+   @Override public boolean hasNameTag() { return this.hasNameTag; }
+   @Override public boolean isGlowing() { return this.cachedGlowing; }
+   @Override public boolean isCulledByMods() { return this.culledFrame == SpatialVisibilityCache.currentFrameId() && this.culledCached; }
+   @Override public boolean isReadyForGpu() { return this.mode == Mode.RETAINED_GPU && !this.gpuSlices.isEmpty() && Aeterna.gpuRetained; }
 
    @Override
-   public long sectionKey() {
-      return this.sectionKey;
-   }
-
-   @Override
-   public double minX() {
-      return this.minX;
-   }
-
-   @Override
-   public double minY() {
-      return this.minY;
-   }
-
-   @Override
-   public double minZ() {
-      return this.minZ;
-   }
-
-   @Override
-   public double maxX() {
-      return this.maxX;
-   }
-
-   @Override
-   public double maxY() {
-      return this.maxY;
-   }
-
-   @Override
-   public double maxZ() {
-      return this.maxZ;
-   }
-
-   @Override
-   public boolean hasNameTag() {
-      return this.hasNameTag;
-   }
-
-   @Override
-   public boolean isGlowing() {
-      return this.cachedGlowing;
-   }
-
-   public void setCulledForFrame(int frameId, boolean culled) {
-      this.culledFrame = frameId;
-      this.culledCached = culled;
-   }
-
-   @Override
-   public boolean isCulledByMods() {
-      return this.culledFrame == io.github.aeterna.culling.SpatialVisibilityCache.currentFrameId() && this.culledCached;
-   }
-
-   @Override
-   public boolean isReadyForGpu() {
-      return this.mode == Mode.RETAINED_GPU && !this.gpuSlices.isEmpty() && Aeterna.gpuRetained;
-   }
-
-   @Override
-   public List<RegionDrawSlice> gpuSlices() {
-      return this.gpuSlices;
-   }
-
-   @Override
-   public void attachCell(@Nullable RegionCell cell) {
-      this.cell = cell;
-      if (cell == null) {
-         this.gpuSlices = Collections.emptyList();
-         this.uploadedBuildId = 0;
-         this.settledTick = -1L;
-         if (this.mode == Mode.RETAINED_GPU) {
-            this.mode = Mode.DYNAMIC;
-         }
-      }
-   }
-
-   @Override
-   public int uploadedBuildId() {
-      return this.uploadedBuildId;
-   }
-
-   @Override
-   public void markUploadedBuild(int buildId) {
-      this.uploadedBuildId = buildId;
+   protected void onDetached() {
+      this.settledTick = -1L;
+      if (this.mode == Mode.RETAINED_GPU) this.mode = Mode.DYNAMIC;
    }
 }

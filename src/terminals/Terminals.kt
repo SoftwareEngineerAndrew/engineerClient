@@ -1,25 +1,16 @@
 package com.engineerclient.terminals
 
-import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.features.Category
 import com.adm.features.Module
-import com.adm.utils.Color
+import com.adm.utils.*
 import com.adm.utils.Color.Companion.darker
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.Colors
-import com.adm.utils.PersonalBest
-import com.adm.utils.createSoundSettings
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.world.inventory.Slot
 
-object Terminals : Module(
-    name = "Terminal GUIs",
-    key = null,
-    category = Category.custom("Engineer Client", 860, 10),
-    description = "Floor 7 terminal GUIs: solver, research-backed speed aids, terminal open guard, sounds, and simulator.",
-    toggled = true,
-) {
+object Terminals : Module("Terminal GUIs", null, Category.custom("Engineer Client", 860, 10), "Floor 7 terminal GUIs: solver, research-backed speed aids, terminal open guard, sounds, and simulator.", true) {
     private val solverDrop by DropdownSetting("Solver", true, desc = "The terminal solver.")
     val solver by BooleanSetting("Enable Solver", true, desc = "Shows what to click and only lets the right clicks through.").withDependency { solverDrop }
     val style by SelectorSetting("Solver Style", Style.CUSTOM, desc = "Odin, Noamm and Soshimee draw their own grid; Vanilla marks the slots in the normal window.").withDependency { solverDrop }
@@ -74,67 +65,27 @@ object Terminals : Module(
     val melodyWrong by ColorSetting("Melody Wrong Button", Colors.MINECRAFT_RED, true, desc = "Noamm and Soshimee: the buttons not to press.").withDependency { colors() }
     val melodyFirstBackground by ColorSetting("Melody First Click Background", Colors.gray38, true, desc = "The lanes and the buttons while row 1 slot 1 can be clicked.").withDependency { colors() }
 
-    private val researchDrop by DropdownSetting(
-        "Research-Backed Speed Aids",
-        false,
-        desc = "Optional visual and sound aids based on human vision, hearing, and motor-control research (Fitts's Law, Hick-Hyman Law, saccadic lookahead, and auditory reaction time). Every toggle starts OFF and works in both real F7/M7 terminals and /termsim so you can test what makes you faster.",
-    )
-    val researchPathLines by BooleanSetting(
-        "Next-Target Path Lines",
-        false,
-        desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers; in Panes, Select All, Starts With, and Rubix, the fastest order over every target in the window by Fitts's Law, kept until you click off it). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.",
-    ).withDependency { researchDrop }
+    private val researchDrop by DropdownSetting("Research-Backed Speed Aids", false, desc = "Optional visual and sound aids based on human vision, hearing, and motor-control research (Fitts's Law, Hick-Hyman Law, saccadic lookahead, and auditory reaction time). Every toggle starts OFF and works in both real F7/M7 terminals and /termsim so you can test what makes you faster.")
+    val researchPathLines by BooleanSetting("Next-Target Path Lines", false, desc = "Draws thin guide lines linking your next clicks (1→2→3 in Numbers; in Panes, Select All, Starts With, and Rubix, the fastest order over every target in the window by Fitts's Law, kept until you click off it). Why: your eyes jump to the next target before your hand finishes clicking—a path line removes the pause spent hunting for the next square. Works in /termsim.").withDependency { researchDrop }
     val pathLineColor by ColorSetting("Next Line Color", Colors.WHITE.withAlpha(0.9f), true, desc = "The line from this click to the next.").withDependency { researchDrop && researchPathLines }
     val pathLineColor2 by ColorSetting("Second Line Color", Colors.WHITE.withAlpha(0.47f), true, desc = "The line from the next click to the one after.").withDependency { researchDrop && researchPathLines }
     val pathLineWidth by NumberSetting("Path Line Thickness", 1.8f, 0.5..5.0, 0.1, desc = "Width of the next line; the second is two thirds of it.").withDependency { researchDrop && researchPathLines }
-    val researchNextPopOut by BooleanSetting(
-        "Highlight Next Target Only",
-        false,
-        desc = "Keeps the immediate next click bright while dimming later targets (Panes, Select All, Starts With, and Rubix). Why: picking between many equally bright squares adds a 50–100ms decision delay (Hick-Hyman Law)—making one target pop out turns choice into an instant reflex. Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchNextPopOut by BooleanSetting("Highlight Next Target Only", false, desc = "Keeps the immediate next click bright while dimming later targets (Panes, Select All, Starts With, and Rubix). Why: picking between many equally bright squares adds a 50–100ms decision delay (Hick-Hyman Law)—making one target pop out turns choice into an instant reflex. Works in /termsim.").withDependency { researchDrop }
     val popOutNumbers by BooleanSetting("On Numbers", false, desc = "Also in Numbers: the next number stays bright and the rest dim.").withDependency { researchDrop && researchNextPopOut }
-    val researchHoverOutline by BooleanSetting(
-        "Hover Confirmation Outline",
-        false,
-        desc = "Draws a crisp border around the clickable slot your cursor is currently inside. Why: peripheral vision confirms 'cursor is on target' 30–50ms faster than tracking the pointer alone, reducing hesitation and edge misclicks (Fitts's Law). Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchHoverOutline by BooleanSetting("Hover Confirmation Outline", false, desc = "Draws a crisp border around the clickable slot your cursor is currently inside. Why: peripheral vision confirms 'cursor is on target' 30–50ms faster than tracking the pointer alone, reducing hesitation and edge misclicks (Fitts's Law). Works in /termsim.").withDependency { researchDrop }
     val hoverOutlineColor by ColorSetting("Hover Outline Color", Colors.WHITE, true, desc = "The border around the hovered slot.").withDependency { researchDrop && researchHoverOutline }
-    val researchMelodyMetronome by BooleanSetting(
-        "Melody Countdown Metronome",
-        false,
-        desc = "Plays a rising 2-beat countdown tick right before Melody lines up, synced to its 500ms step rhythm. Why: human hearing reacts ~40ms faster than vision (150ms vs 190ms), and timing a predictable beat cuts error to ~25ms instead of clicking late after seeing green. Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchMelodyMetronome by BooleanSetting("Melody Countdown Metronome", false, desc = "Plays a rising 2-beat countdown tick right before Melody lines up, synced to its 500ms step rhythm. Why: human hearing reacts ~40ms faster than vision (150ms vs 190ms), and timing a predictable beat cuts error to ~25ms instead of clicking late after seeing green. Works in /termsim.").withDependency { researchDrop }
     val metronomeVolume by NumberSetting("Metronome Volume", 1f, 0.1..3.0, 0.05f, desc = "Volume of the countdown ticks.").withDependency { researchDrop && researchMelodyMetronome }
-    val researchMelodyApproach by BooleanSetting(
-        "Melody Button Approach Bar",
-        false,
-        desc = "Shows a filling bar inside the active Melody button as the moving pane nears the target column, flashing bright on the hit step. Why: lets you keep your eyes locked on the button you are clicking instead of flicking back and forth to the lane. Works in /termsim.",
-    ).withDependency { researchDrop }
-    val researchContrastNumbers by BooleanSetting(
-        "High-Contrast Numbers Colors",
-        false,
-        desc = "Replaces Numbers' 4 shades of green with distinct high-contrast colors (Bright Yellow → Cyan → Soft Blue → Dim Violet). Why: your brain separates distinct hues and brightnesses in parallel (<50ms), whereas telling shades of green apart requires slower double-checking. Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchMelodyApproach by BooleanSetting("Melody Button Approach Bar", false, desc = "Shows a filling bar inside the active Melody button as the moving pane nears the target column, flashing bright on the hit step. Why: lets you keep your eyes locked on the button you are clicking instead of flicking back and forth to the lane. Works in /termsim.").withDependency { researchDrop }
+    val researchContrastNumbers by BooleanSetting("High-Contrast Numbers Colors", false, desc = "Replaces Numbers' 4 shades of green with distinct high-contrast colors (Bright Yellow → Cyan → Soft Blue → Dim Violet). Why: your brain separates distinct hues and brightnesses in parallel (<50ms), whereas telling shades of green apart requires slower double-checking. Works in /termsim.").withDependency { researchDrop }
     val threeNumberColors by BooleanSetting("Only 3 Colors", false, desc = "Colors the next three panes instead of four, in three colors further apart.").withDependency { researchDrop && researchContrastNumbers }
     val contrast1 by ColorSetting("Contrast 1", Color(0xFF, 0xFF, 0x33), true, desc = "The next pane.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
     val contrast2 by ColorSetting("Contrast 2", Color(0x00, 0xBB, 0x99), true, desc = "The one after.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
     val contrast3 by ColorSetting("Contrast 3", Color(0x99, 0x66, 0xFF), true, desc = "Third.").withDependency { researchDrop && researchContrastNumbers && threeNumberColors }
-    val researchRisingPitch by BooleanSetting(
-        "Rising Progress Click Pitch",
-        false,
-        desc = "Raises your click pitch step-by-step as you finish a terminal, with a crisp chime when 1 click remains. Why: your ears process pitch changes 30–50ms faster than your eyes count remaining squares, so you can prepare your next movement before the last click lands. Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchRisingPitch by BooleanSetting("Rising Progress Click Pitch", false, desc = "Raises your click pitch step-by-step as you finish a terminal, with a crisp chime when 1 click remains. Why: your ears process pitch changes 30–50ms faster than your eyes count remaining squares, so you can prepare your next movement before the last click lands. Works in /termsim.").withDependency { researchDrop }
     val risingPitchVolume by NumberSetting("Rising Pitch Volume", 1f, 0.1..3.0, 0.05f, desc = "Volume of the rising clicks and chime.").withDependency { researchDrop && researchRisingPitch }
-    val researchBgDim by BooleanSetting(
-        "Dim Background Behind Terminal",
-        false,
-        desc = "Darkens the 3D world behind open terminals. Why: moving dungeon mobs, teammates, and particles behind the grid trigger involuntary peripheral eye reflexes that slow visual search by 50–100ms. Works in /termsim.",
-    ).withDependency { researchDrop }
-    val researchClickGauge by BooleanSetting(
-        "Click-Limit Budget Bar",
-        false,
-        desc = "Shows a 5-segment bar under the terminal tracking Hypixel's 5 clicks per 500ms server cap. Why: seeing how many clicks are left in your 500ms window prevents rhythm-breaking dead clicks on Panes, Select All, and Starts With. Works in /termsim.",
-    ).withDependency { researchDrop }
+    val researchBgDim by BooleanSetting("Dim Background Behind Terminal", false, desc = "Darkens the 3D world behind open terminals. Why: moving dungeon mobs, teammates, and particles behind the grid trigger involuntary peripheral eye reflexes that slow visual search by 50–100ms. Works in /termsim.").withDependency { researchDrop }
+    val researchClickGauge by BooleanSetting("Click-Limit Budget Bar", false, desc = "Shows a 5-segment bar under the terminal tracking Hypixel's 5 clicks per 500ms server cap. Why: seeing how many clicks are left in your 500ms window prevents rhythm-breaking dead clicks on Panes, Select All, and Starts With. Works in /termsim.").withDependency { researchDrop }
 
     private val soundsDrop by DropdownSetting("Sounds", false, desc = "Terminal sounds.")
     val sounds by BooleanSetting("Enable Sounds", false, desc = "Replaces terminal sounds.").withDependency { soundsDrop }
@@ -156,7 +107,6 @@ object Terminals : Module(
     val termOpenBlockClicks by BooleanSetting("Block Repeat Clicks", true, desc = "Blocks additional clicks that would reopen the same terminal until it opens (re-enables after closing it).").withDependency { termOpenDrop && termOpen }
     val termOpenTimeout by NumberSetting("Unlock Timeout", 1500, 400..5000, 100, unit = "ms", desc = "Unlocks automatically if a dropped packet never opens the terminal.").withDependency { termOpenDrop && termOpen && termOpenBlockClicks }
 
-    // Open GUI Instantly set to skip terminal n of section.
     fun instantSkips(section: Int, n: Int): Boolean {
         val list = when (section) { 1 -> instantOffS1; 2 -> instantOffS2; 3 -> instantOffS3; 4 -> instantOffS4; else -> return false }
         return list.split(',', ' ').any { it.trim().removePrefix("T").removePrefix("t").toIntOrNull() == n }
@@ -170,51 +120,25 @@ object Terminals : Module(
     private val simKey by KeybindSetting("Simulator Key", InputConstants.UNKNOWN, "Opens the simulator.").onPress { TermSimulator.open() }.withDependency { simDrop }
 
     val termSimPBs = PersonalBest(this, "TermsimPBs")
-
     val solverOn get() = enabled && solver
     val soundsOn get() = enabled && sounds
     val mutesClicks get() = enabled && muteClicks
     val termOpenOn get() = enabled && termOpen
 
-    @JvmStatic
-    fun hidesTerminalNumbers(): Boolean = enabled && hideNumbers
-
-    // Terminal's own slots only; inventory below keeps stack sizes.
-    @JvmStatic
-    fun hidesTerminalNumber(slot: Slot): Boolean {
+    @JvmStatic fun hidesTerminalNumbers(): Boolean = enabled && hideNumbers
+    @JvmStatic fun hidesTerminalNumber(slot: Slot): Boolean {
         if (!hidesTerminalNumbers()) return false
         val term = TerminalUtils.currentTerm ?: return false
         return term.type == TerminalTypes.NUMBERS && slot.index < term.type.windowSize && !showsTerminalNumber(slot.index, term.solution)
     }
+    @JvmStatic fun showsTerminalNumber(slotIndex: Int, solution: List<Int>): Boolean = solution.indexOf(slotIndex) in 0 until numbersShown
 
-    @JvmStatic
-    // slotIndex among next numbersShown Show Next Numbers clicks.
-    fun showsTerminalNumber(slotIndex: Int, solution: List<Int>): Boolean = solution.indexOf(slotIndex) in 0 until numbersShown
+    enum class Style(private val label: String) { CUSTOM("Odin"), VANILLA("Vanilla"), NOAMM("Noamm"), SOSHIMEE("Soshimee"); override fun toString() = label }
+    enum class NoammSlot(private val label: String) { RECT("Rect"), BORDERED("Bordered Rect"), BUTTON("Button"); override fun toString() = label }
+    enum class RubixMode(private val label: String) { FEWEST_CLICKS("Fewest Clicks"), LEFT_CLICKS_ONLY("Left Clicks Only"), LEAST_MOVEMENT("Least Movement"), LEFT_LEAST_MOVEMENT("Left Clicks, Least Movement"); override fun toString() = label }
 
-    enum class Style(private val label: String) {
-        CUSTOM("Odin"), VANILLA("Vanilla"), NOAMM("Noamm"), SOSHIMEE("Soshimee");
-        override fun toString() = label
-    }
-
-    enum class NoammSlot(private val label: String) {
-        RECT("Rect"), BORDERED("Bordered Rect"), BUTTON("Button");
-        override fun toString() = label
-    }
-
-    enum class RubixMode(private val label: String) {
-        FEWEST_CLICKS("Fewest Clicks"), LEFT_CLICKS_ONLY("Left Clicks Only"), LEAST_MOVEMENT("Least Movement"), LEFT_LEAST_MOVEMENT("Left Clicks, Least Movement");
-        override fun toString() = label
-    }
-
-    // GUI-side subsystems only; section-side (times, status, warnings, party progress) via TerminalSection.install. Terminal Hitboxes stays here: its armour-stand tracking feeds Open GUI Instantly + Terminal Open (outline settings live in Terminal Section).
     fun install() {
-        TerminalUtils.install()
-        P3Terminals.install()
-        TermSolver.install()
-        ClickLimit.install()
-        TermSounds.install()
-        InstantGui.install()
-        TermKeys.install()
-        TermOpenGuard.install()
+        TerminalUtils.install(); P3Terminals.install(); TermSolver.install(); ClickLimit.install()
+        TermSounds.install(); InstantGui.install(); TermKeys.install(); TermOpenGuard.install()
     }
 }

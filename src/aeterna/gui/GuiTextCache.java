@@ -1,73 +1,45 @@
 package io.github.aeterna.gui;
 
-import io.github.aeterna.Aeterna;
-import io.github.aeterna.ModCompat;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import io.github.aeterna.*;
+import java.util.*;
 import net.minecraft.client.gui.Font;
 import net.minecraft.locale.Language;
-import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.FormattedCharSink;
+import net.minecraft.network.chat.*;
+import net.minecraft.util.*;
 import org.jspecify.annotations.Nullable;
 
 public final class GuiTextCache {
-   private static final int MAX_STRING_ENTRIES = 2048;
-   private static final int MAX_PREPARED_ENTRIES = 2048;
+   private static final int MAX_ENTRIES = 2048;
    private static final FormattedCharSequence OBFUSCATED_STRING = sink -> true;
 
-   // accessOrder LRU: persistent HUD labels survive chat/tooltip churn.
    private static final LinkedHashMap<String, FormattedCharSequence> STRING_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
-      @Override
-      protected boolean removeEldestEntry(Map.Entry<String, FormattedCharSequence> eldest) {
-         return this.size() > MAX_STRING_ENTRIES;
-      }
+      @Override protected boolean removeEldestEntry(Map.Entry<String, FormattedCharSequence> eldest) { return this.size() > MAX_ENTRIES; }
    };
-
    private static final LinkedHashMap<FormattedCharSequence, CachedText> PREPARED_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
-      @Override
-      protected boolean removeEldestEntry(Map.Entry<FormattedCharSequence, CachedText> eldest) {
-         return this.size() > MAX_PREPARED_ENTRIES;
-      }
+      @Override protected boolean removeEldestEntry(Map.Entry<FormattedCharSequence, CachedText> eldest) { return this.size() > MAX_ENTRIES; }
    };
    private static final CachedText NON_CACHEABLE = new CachedText();
    private static final ObfuscationSniffSequence SNIFF_SEQUENCE = new ObfuscationSniffSequence();
 
-   public static long hits;
-   public static long misses;
+   public static long hits, misses;
 
-   private GuiTextCache() {
-   }
+   private GuiTextCache() {}
 
-   public static void clear() {
-      STRING_CACHE.clear();
-      PREPARED_CACHE.clear();
-   }
+   public static void clear() { STRING_CACHE.clear(); PREPARED_CACHE.clear(); }
 
    public static boolean containsObfuscatedCode(String text) {
-      int len = text.length();
-      for (int i = text.indexOf('\u00a7'); i >= 0 && i + 1 < len; i = text.indexOf('\u00a7', i + 1)) {
+      for (int i = text.indexOf('\u00a7'), len = text.length(); i >= 0 && i + 1 < len; i = text.indexOf('\u00a7', i + 1)) {
          char code = text.charAt(i + 1);
-         if (code == 'k' || code == 'K') {
-            return true;
-         }
+         if (code == 'k' || code == 'K') return true;
       }
       return false;
    }
 
    public static @Nullable FormattedCharSequence getOrShapeString(String text) {
-      if (!Aeterna.enabled || !Aeterna.guiTextCache || text.isEmpty()) {
-         return null;
-      }
+      if (!Aeterna.enabled || !Aeterna.guiTextCache || text.isEmpty()) return null;
       FormattedCharSequence cached = STRING_CACHE.get(text);
-      if (cached != null) {
-         return cached == OBFUSCATED_STRING ? null : cached;
-      }
-      if (containsObfuscatedCode(text)) {
-         STRING_CACHE.put(text, OBFUSCATED_STRING);
-         return null;
-      }
+      if (cached != null) return cached == OBFUSCATED_STRING ? null : cached;
+      if (containsObfuscatedCode(text)) { STRING_CACHE.put(text, OBFUSCATED_STRING); return null; }
       FormattedCharSequence visual = Language.getInstance().getVisualOrder(FormattedText.of(text));
       // Polydium seen() fast path is identity-based -> return raw lambda unwrapped.
       cached = ModCompat.HAS_POLYDIUM_TEXT_CACHE ? visual : new SafeCharSequence(visual);
@@ -76,66 +48,40 @@ public final class GuiTextCache {
    }
 
    public static Font.@Nullable PreparedText getOrPrepare(
-      Font font,
-      FormattedCharSequence text,
-      int x,
-      int y,
-      int color,
-      boolean dropShadow,
-      boolean includeEmpty,
-      int backgroundColor
+      Font font, FormattedCharSequence text, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int backgroundColor
    ) {
-      // Polydium MixinPreparedTextCache already caches prepareText (content+identity, FontGeneration invalidation); double-caching + ObfuscationSniffSequence would break its identity fast path.
-      if (!Aeterna.enabled || !Aeterna.guiTextCache || ModCompat.HAS_POLYDIUM_TEXT_CACHE) {
-         return null;
-      }
-
+      if (!Aeterna.enabled || !Aeterna.guiTextCache || ModCompat.HAS_POLYDIUM_TEXT_CACHE) return null;
       CachedText entry = PREPARED_CACHE.get(text);
-      if (entry == NON_CACHEABLE) {
-         return null;
-      }
+      if (entry == NON_CACHEABLE) return null;
       if (entry != null) {
          Font.PreparedText hit = entry.find(font, x, y, color, dropShadow, includeEmpty, backgroundColor);
-         if (hit != null) {
-            hits++;
-            return hit;
-         }
+         if (hit != null) { hits++; return hit; }
          Font.PreparedText prepared = font.prepareText(text, (float)x, (float)y, color, dropShadow, includeEmpty, backgroundColor);
          misses++;
          entry.store(font, x, y, color, dropShadow, includeEmpty, backgroundColor, prepared);
          return prepared;
       }
 
-      if (text instanceof SafeCharSequence) {
-         Font.PreparedText prepared = font.prepareText(text, (float)x, (float)y, color, dropShadow, includeEmpty, backgroundColor);
-         misses++;
-         entry = new CachedText();
-         entry.store(font, x, y, color, dropShadow, includeEmpty, backgroundColor, prepared);
-         PREPARED_CACHE.put(text, entry);
-         return prepared;
-      }
-
-      // prepareText calls accept() synchronously, keeps no ref -> sniff obfuscation in-pass, no pre-walk.
-      ObfuscationSniffSequence sniffer = SNIFF_SEQUENCE;
-      FormattedCharSequence prevTarget = sniffer.target;
-      boolean prevObfuscated = sniffer.obfuscated;
-      sniffer.target = text;
-      sniffer.obfuscated = false;
       Font.PreparedText prepared;
-      boolean obfuscated;
-      try {
-         prepared = font.prepareText(sniffer, (float)x, (float)y, color, dropShadow, includeEmpty, backgroundColor);
-         obfuscated = sniffer.obfuscated;
-      } finally {
-         sniffer.target = prevTarget;
-         sniffer.obfuscated = prevObfuscated;
+      boolean obfuscated = false;
+      if (text instanceof SafeCharSequence) {
+         prepared = font.prepareText(text, (float)x, (float)y, color, dropShadow, includeEmpty, backgroundColor);
+      } else {
+         ObfuscationSniffSequence sniffer = SNIFF_SEQUENCE;
+         FormattedCharSequence prevTarget = sniffer.target;
+         boolean prevObf = sniffer.obfuscated;
+         sniffer.target = text;
+         sniffer.obfuscated = false;
+         try {
+            prepared = font.prepareText(sniffer, (float)x, (float)y, color, dropShadow, includeEmpty, backgroundColor);
+            obfuscated = sniffer.obfuscated;
+         } finally {
+            sniffer.target = prevTarget;
+            sniffer.obfuscated = prevObf;
+         }
       }
       misses++;
-      if (obfuscated) {
-         PREPARED_CACHE.put(text, NON_CACHEABLE);
-         return prepared;
-      }
-
+      if (obfuscated) { PREPARED_CACHE.put(text, NON_CACHEABLE); return prepared; }
       entry = new CachedText();
       entry.store(font, x, y, color, dropShadow, includeEmpty, backgroundColor, prepared);
       PREPARED_CACHE.put(text, entry);
@@ -145,7 +91,7 @@ public final class GuiTextCache {
    public static boolean sniffAndAccept(FormattedCharSequence seq, FormattedCharSink sink) {
       ObfuscationSniffSequence sniffer = SNIFF_SEQUENCE;
       FormattedCharSequence prevTarget = sniffer.target;
-      boolean prevObfuscated = sniffer.obfuscated;
+      boolean prevObf = sniffer.obfuscated;
       sniffer.target = seq;
       sniffer.obfuscated = false;
       try {
@@ -153,7 +99,7 @@ public final class GuiTextCache {
          return sniffer.obfuscated;
       } finally {
          sniffer.target = prevTarget;
-         sniffer.obfuscated = prevObfuscated;
+         sniffer.obfuscated = prevObf;
       }
    }
 
@@ -162,14 +108,8 @@ public final class GuiTextCache {
       public @Nullable Object cachedWidthSplitter;
       public float cachedWidth;
 
-      public SafeCharSequence(FormattedCharSequence delegate) {
-         this.delegate = delegate;
-      }
-
-      @Override
-      public boolean accept(FormattedCharSink sink) {
-         return this.delegate.accept(sink);
-      }
+      public SafeCharSequence(FormattedCharSequence delegate) { this.delegate = delegate; }
+      @Override public boolean accept(FormattedCharSink sink) { return this.delegate.accept(sink); }
    }
 
    private static final class ObfuscationSniffSequence implements FormattedCharSequence, FormattedCharSink {
@@ -180,23 +120,15 @@ public final class GuiTextCache {
       @Override
       public boolean accept(FormattedCharSink sink) {
          FormattedCharSequence seq = this.target;
-         if (seq == null) {
-            return true;
-         }
-         FormattedCharSink prevDownstream = this.downstream;
+         if (seq == null) return true;
+         FormattedCharSink prev = this.downstream;
          this.downstream = sink;
-         try {
-            return seq.accept(this);
-         } finally {
-            this.downstream = prevDownstream;
-         }
+         try { return seq.accept(this); } finally { this.downstream = prev; }
       }
 
       @Override
       public boolean accept(int index, Style style, int codePoint) {
-         if (style.isObfuscated()) {
-            this.obfuscated = true;
-         }
+         if (style.isObfuscated()) this.obfuscated = true;
          FormattedCharSink sink = this.downstream;
          return sink == null || sink.accept(index, style, codePoint);
       }
@@ -208,37 +140,19 @@ public final class GuiTextCache {
       private @Nullable Variant lastHit;
       private int nextSlot;
 
-      Font.@Nullable PreparedText find(
-         Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int backgroundColor
-      ) {
+      Font.@Nullable PreparedText find(Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int bgColor) {
          Variant last = this.lastHit;
-         if (last != null && last.matches(font, x, y, color, dropShadow, includeEmpty, backgroundColor)) {
-            return last.prepared;
-         }
+         if (last != null && last.matches(font, x, y, color, dropShadow, includeEmpty, bgColor)) return last.prepared;
          for (int i = 0; i < MAX_VARIANTS; i++) {
             Variant v = this.variants[i];
-            if (v == null) {
-               return null;
-            }
-            if (v != last && v.matches(font, x, y, color, dropShadow, includeEmpty, backgroundColor)) {
-               this.lastHit = v;
-               return v.prepared;
-            }
+            if (v == null) return null;
+            if (v != last && v.matches(font, x, y, color, dropShadow, includeEmpty, bgColor)) { this.lastHit = v; return v.prepared; }
          }
          return null;
       }
 
-      void store(
-         Font font,
-         int x,
-         int y,
-         int color,
-         boolean dropShadow,
-         boolean includeEmpty,
-         int backgroundColor,
-         Font.PreparedText prepared
-      ) {
-         Variant v = new Variant(font, x, y, color, dropShadow, includeEmpty, backgroundColor, prepared);
+      void store(Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int bgColor, Font.PreparedText prepared) {
+         Variant v = new Variant(font, x, y, color, dropShadow, includeEmpty, bgColor, prepared);
          this.variants[this.nextSlot] = v;
          this.lastHit = v;
          this.nextSlot = (this.nextSlot + 1) % MAX_VARIANTS;
@@ -246,23 +160,11 @@ public final class GuiTextCache {
    }
 
    private record Variant(
-      Font font,
-      int x,
-      int y,
-      int color,
-      boolean dropShadow,
-      boolean includeEmpty,
-      int backgroundColor,
-      Font.PreparedText prepared
+      Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int backgroundColor, Font.PreparedText prepared
    ) {
-      boolean matches(Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int backgroundColor) {
-         return this.font == font
-            && this.x == x
-            && this.y == y
-            && this.color == color
-            && this.dropShadow == dropShadow
-            && this.includeEmpty == includeEmpty
-            && this.backgroundColor == backgroundColor;
+      boolean matches(Font font, int x, int y, int color, boolean dropShadow, boolean includeEmpty, int bgColor) {
+         return this.font == font && this.x == x && this.y == y && this.color == color
+            && this.dropShadow == dropShadow && this.includeEmpty == includeEmpty && this.backgroundColor == bgColor;
       }
    }
 }

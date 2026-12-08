@@ -1,23 +1,10 @@
 package com.engineerclient.hud
 
-import com.adm.AdmMod.mc
-import com.adm.clickgui.HudManager
-import com.adm.clickgui.settings.impl.HudElement
-import com.adm.features.ModuleManager
-import com.adm.features.impl.dungeon.map.DungeonMap
-import com.adm.features.impl.dungeon.map.renderPlayers
-import com.adm.utils.skyblock.LocationUtils
-import com.adm.utils.skyblock.dungeon.DungeonUtils
-import com.engineerclient.EngineerClient
-import com.engineerclient.gui.AdmClickGui
-import com.engineerclient.lcm.LcmStyle
-import com.engineerclient.p3sim.P3Sim
-import net.minecraft.client.gui.GuiGraphicsExtractor
-import org.joml.Matrix3x2f
-import org.joml.Matrix3x2fc
+import com.adm.AdmMod.mc; import com.adm.clickgui.HudManager; import com.adm.clickgui.settings.impl.HudElement; import com.adm.features.ModuleManager
+import com.adm.features.impl.dungeon.map.*; import com.adm.utils.skyblock.LocationUtils; import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.EngineerClient; import com.engineerclient.gui.AdmClickGui; import com.engineerclient.lcm.LcmStyle; import com.engineerclient.p3sim.P3Sim
+import net.minecraft.client.gui.GuiGraphicsExtractor; import org.joml.*
 
-// fingerprints for RetainedHudCache.LAYER_ENGINEER_HUDS. each HUD gives zero-alloc stateHash (HUDSetting.withStateHash);
-// 0 when idle -> no redraw. Dungeon Map: static grid cached, live player markers drawn here
 object EngineerHudCache {
     const val TIER_STATIC = 0
     const val TIER_SLOW = 1
@@ -33,7 +20,6 @@ object EngineerHudCache {
     private var currentFrame = 0L
     private const val FRAME_NS = 1_000_000_000L / 60
     private const val VOLATILE_WINDOW_TICKS = 40
-    // Slow-updating widgets (>= 8 ticks between changes, <= 2.5 Hz such as 2 Hz stats/clock) get their own isolated layer.
     private const val SLOW_CADENCE_TICKS = 8
 
     private var hudLastHash = LongArray(128)
@@ -51,64 +37,31 @@ object EngineerHudCache {
     private var lastLayoutEpoch = 0
     private var lastHudCount = -1
 
-    @JvmStatic
-    fun lastStaticFp(): Long = cachedStaticFp
-
-    @JvmStatic
-    fun lastSlowFp(): Long = cachedSlowFp
-
-    @JvmStatic
-    fun lastDynamicFp(): Long = cachedDynamicFp
-
-    @JvmStatic
-    fun shouldRenderHudInPass(index: Int, staticPass: Boolean): Boolean {
+    @JvmStatic fun lastStaticFp(): Long = cachedStaticFp
+    @JvmStatic fun lastSlowFp(): Long = cachedSlowFp
+    @JvmStatic fun lastDynamicFp(): Long = cachedDynamicFp
+    @JvmStatic fun shouldRenderHudInPass(index: Int, staticPass: Boolean): Boolean {
         val tier = if (index in hudTier.indices) hudTier[index] else TIER_STATIC
         return if (staticPass) tier == TIER_STATIC else tier != TIER_STATIC
     }
-
-    @JvmStatic
-    fun shouldRenderHudInTier(index: Int, tier: Int): Boolean {
+    @JvmStatic fun shouldRenderHudInTier(index: Int, tier: Int): Boolean {
         val current = if (index in hudTier.indices) hudTier[index] else TIER_STATIC
         return current == tier
     }
-
-    @JvmStatic
-    fun isHudDynamic(index: Int): Boolean = index in hudDynamic.indices && hudDynamic[index]
-
-    @JvmStatic
-    fun tickToken(): Long = currentHudTick.toLong()
-
+    @JvmStatic fun isHudDynamic(index: Int): Boolean = index in hudDynamic.indices && hudDynamic[index]
+    @JvmStatic fun tickToken(): Long = currentHudTick.toLong()
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
-
-    // 60/s while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
-
     fun frameToken(): Long = currentFrame
-
     fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
-
-    // hash computed once/tick for slow hashes
     fun oncePerTick(hash: () -> Long): () -> Long {
-        var tick = Int.MIN_VALUE
-        var last = 0L
-        return {
-            if (tick != currentHudTick) {
-                tick = currentHudTick
-                // map may change under it: redraw then + next tick
-                last = try { hash() } catch (_: RuntimeException) { tickToken() }
-            }
-            last
-        }
+        var tick = Int.MIN_VALUE; var last = 0L
+        return { if (tick != currentHudTick) { tick = currentHudTick; last = try { hash() } catch (_: RuntimeException) { tickToken() } }; last }
     }
 
     private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
     private val overlays = ArrayList<Overlay>()
-
-    // fullscreen under HUDs; redrawn on hash change; 0 = nothing
-    fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
-        overlays += Overlay(name, hash, draw)
-    }
-
+    fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) { overlays += Overlay(name, hash, draw) }
     @JvmStatic
     fun hasActiveOverlay(): Boolean {
         for (i in 0 until overlays.size) {
@@ -334,10 +287,6 @@ object EngineerHudCache {
         hudTier[i] = tier
         return tier
     }
-
-    @JvmStatic
-    fun mix(h: Long, v: Int): Long = (h xor (v.toLong() and 0xFFFFFFFFL)) * 0x100000001B3L
-
-    @JvmStatic
-    fun mixLong(h: Long, v: Long): Long = (h xor v) * 0x100000001B3L
+    @JvmStatic fun mix(h: Long, v: Int): Long = (h xor (v.toLong() and 0xFFFFFFFFL)) * 0x100000001B3L
+    @JvmStatic fun mixLong(h: Long, v: Long): Long = (h xor v) * 0x100000001B3L
 }

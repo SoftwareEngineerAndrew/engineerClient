@@ -4,32 +4,23 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.features.Category
 import com.adm.features.Module
-import com.adm.utils.Color
-import com.adm.utils.Colors
-import com.adm.utils.PersonalBest
-import com.adm.utils.createSoundSettings
-import com.adm.utils.modMessage
+import com.adm.utils.*
+import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.party.TermProgress
+import com.engineerclient.practice.TerminalHitboxes
 import com.engineerclient.terminals.roles.StackClass
 import com.engineerclient.terminals.roles.StackSet
 
-object TerminalSection : Module(
-    name = "Terminal Section",
-    key = null,
-    category = Category.custom("Engineer Client", 860, 10),
-    description = "Floor 7 P3 terminal section: progress, status, times, gate/done warnings, titles, and hitboxes.",
-    toggled = true,
-) {
+object TerminalSection : Module("Terminal Section", null, Category.custom("Engineer Client", 860, 10), "Floor 7 P3 terminal section: progress, status, times, gate/done warnings, titles, and hitboxes.", true) {
     private val timesDrop by DropdownSetting("Times", false, desc = "Terminal times and section splits.")
     val times by BooleanSetting("Enable Times", true, desc = "Times terminals and sections.").withDependency { timesDrop }
     val chatTimes by BooleanSetting("Chat Times", true, desc = "Each terminal's time and PB in chat.").withDependency { timesDrop }
     val sectionSplits by BooleanSetting("Section Splits", true, desc = "Section times on the completion lines, and every section's when terms end.").withDependency { timesDrop }
     val realTime by BooleanSetting("Real Time", true, desc = "Real time instead of server ticks.").withDependency { timesDrop }
     val twoDecimals by BooleanSetting("Two Decimals", false, desc = "Times as 5.12s, not 5.123s (PBs stay exact).").withDependency { timesDrop }
-    private val resetPbs by ActionSetting("Reset PBs", desc = "Resets the terminal PBs.") {
-        terminalPBs.reset()
-        modMessage("§6Terminal PBs §fhave been reset.")
-    }.withDependency { timesDrop }
+    private val resetPbs by ActionSetting("Reset PBs", desc = "Resets the terminal PBs.") { terminalPBs.reset(); modMessage("§6Terminal PBs §fhave been reset.") }.withDependency { timesDrop }
 
     private val progressDrop by DropdownSetting("Progress", false, desc = "Teammates' terminals and Simon Says as they do them.")
     val progress by BooleanSetting("Enable Progress", true, desc = "Shows teammates' terminal and Simon Says progress (shared over the party link).").withDependency { progressDrop }
@@ -37,19 +28,14 @@ object TerminalSection : Module(
     val progressLabelSize by NumberSetting("Label Size", 1.5f, 0.5..4.0, 0.1f, desc = "Size of the terminal labels.").withDependency { progressDrop }
     val progressChatMelody by BooleanSetting("Chat Melody", true, desc = "Teammates who only post melody progress in party chat get a row too.").withDependency { progressDrop }
     val progressCountdown by BooleanSetting("Countdown", true, desc = "A countdown to when each should be done, from ADR history.").withDependency { progressDrop }
-    private val termProgressHud by HUD("Terminal Progress", "Each teammate on a terminal: name, progress and countdown.", true, 10, 200, 1f) { TermProgress.drawTerms(this, it) }
-        .withStateHash { p3TickToken() }
-    private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }
-        .withStateHash { p3TickToken() }
+    private val termProgressHud by HUD("Terminal Progress", "Each teammate on a terminal: name, progress and countdown.", true, 10, 200, 1f) { TermProgress.drawTerms(this, it) }.withStateHash { p3TickToken() }
+    private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }.withStateHash { p3TickToken() }
 
     private val statusDrop by DropdownSetting("Status", false, desc = "Inactive terminals, devices and levers, and section progress.")
     val status by BooleanSetting("Enable Status", false, desc = "Marks what's left in P3 and counts each section.").withDependency { statusDrop }
-    private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }
-        .withStateHash { p3TickToken() }
-    private val currentSectionHud by HUD("Current Section", "The terminal section you're on.", true, 900, 520, 1f) { TermStatus.drawSection(this, it) }
-        .withStateHash { p3TickToken() }
-    private val sectionProgressHud by HUD("Section Progress", "The current section's tasks done.", true, 420, 180, 3.6f) { TermStatus.drawProgress(this, it) }
-        .withStateHash { p3TickToken() }
+    private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }.withStateHash { p3TickToken() }
+    private val currentSectionHud by HUD("Current Section", "The terminal section you're on.", true, 900, 520, 1f) { TermStatus.drawSection(this, it) }.withStateHash { p3TickToken() }
+    private val sectionProgressHud by HUD("Section Progress", "The current section's tasks done.", true, 420, 180, 3.6f) { TermStatus.drawProgress(this, it) }.withStateHash { p3TickToken() }
     val colorProgress by BooleanSetting("Color Progress", true, desc = "Section progress goes red, yellow, green, gold as it fills.").withDependency { statusDrop }
     val waypoints by BooleanSetting("Waypoints", true, desc = "Marks inactive terminals, devices and levers in the world.").withDependency { statusDrop }
     val waypointsFor by SelectorSetting("Waypoints For", TermStatus.Show.All, desc = "Which inactive ones to mark.").withDependency { statusDrop && waypoints }
@@ -63,8 +49,7 @@ object TerminalSection : Module(
     val gateWarning by BooleanSetting("Enable Gate Warning", true, desc = "Warns in sections 1-3 when the gate isn't blown near the end.").withDependency { gateDrop }
     val gateWarningLeft by NumberSetting("Tasks Left", 2, 1..6, 1, desc = "Warns with this many tasks left (2: 5/7, 6/8).").withDependency { gateDrop }
     val gateWarningTime by NumberSetting("Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless the gate goes first.", unit = "s").withDependency { gateDrop }
-    private val gateWarningHud by HUD("Gate Warning HUD", "The gate warning text.", true, 400, 150, 2f) { GateWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+    private val gateWarningHud by HUD("Gate Warning HUD", "The gate warning text.", true, 400, 150, 2f) { GateWarning.draw(this, it) }.withStateHash { p3TickToken() }
     val gateWarningSound by BooleanSetting("Gate Warning Sound", true, desc = "A sound with the warning.").withDependency { gateDrop }
     val gateSound = createSoundSettings("Gate Sound", "block.note_block.pling") { gateDrop && gateWarningSound }
 
@@ -75,23 +60,18 @@ object TerminalSection : Module(
     private val doneS3 by SelectorSetting("Section 3", TermDoneWarning.Pick.Off, "Which section 3 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
     private val doneS4 by SelectorSetting("Section 4", TermDoneWarning.Pick.Off, "Which section 4 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
     val doneWarningTime by NumberSetting("Done Warning Duration", 2f, 0.5..10.0, 0.5, desc = "How long it shows.", unit = "s").withDependency { doneDrop }
-    private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+    private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }.withStateHash { p3TickToken() }
     val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
     val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
 
     private val lastDrop by DropdownSetting("Last Warning", false, desc = "A warning saying which terminal or device is the section's last.")
     val lastWarning by BooleanSetting("Enable Last Warning", false, desc = "Names the last terminal or device left in a section (levers aside).").withDependency { lastDrop }
     val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
-    private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+    private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }.withStateHash { p3TickToken() }
     val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
     val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
 
-    private fun p3TickToken(): Long =
-        if (!com.adm.utils.skyblock.dungeon.DungeonUtils.inBoss && !com.engineerclient.p3sim.P3Sim.inSim) 0L
-        else com.engineerclient.hud.EngineerHudCache.tickToken()
-
+    private fun p3TickToken(): Long = if (!DungeonUtils.inBoss && !P3Sim.inSim) 0L else EngineerHudCache.tickToken()
     fun donePick(section: Int) = when (section) { 1 -> doneS1; 2 -> doneS2; 3 -> doneS3; 4 -> doneS4; else -> TermDoneWarning.Pick.Off }
 
     private val titlesDrop by DropdownSetting("Titles", false, desc = "Custom completion titles.")
@@ -108,8 +88,7 @@ object TerminalSection : Module(
     val replaceGate by BooleanSetting("Replace Gate", false, desc = "The gate's destroyed and opening titles.").withDependency { titlesDrop }
     val phaseDone by BooleanSetting("Phase Done", false, desc = "The title that finishes a section reads Phase Done.").withDependency { titlesDrop }
     val progressColor by BooleanSetting("Progress Color", false, desc = "{current} goes red, yellow, green as the section fills.").withDependency { titlesDrop }
-    val customTitle by StringSetting("Custom Title", "&6{name} &8[&c{current}&8/&a{total}&8]", 128,
-        "{name}, {class}, {action}, {type}, {current}, {total}; & color codes.", placeholder = "&6{name} &8[&c{current}&8/&a{total}&8]").withDependency { titlesDrop }
+    val customTitle by StringSetting("Custom Title", "&6{name} &8[&c{current}&8/&a{total}&8]", 128, "{name}, {class}, {action}, {type}, {current}, {total}; & color codes.", placeholder = "&6{name} &8[&c{current}&8/&a{total}&8]").withDependency { titlesDrop }
 
     private val stackDrop by DropdownSetting("Melody Stack", false, desc = "Tells you what to stack when melody lands on a terminal your role covers.")
     val stackAlert by BooleanSetting("Stack Alert", false, desc = "Alerts from your role once melody's terminal is known.").withDependency { stackDrop }
@@ -138,26 +117,12 @@ object TerminalSection : Module(
     val tracerColor by ColorSetting("Tracer Color", Color(0, 255, 255, 1f), true, desc = "Tracer color.").withDependency { hitboxesDrop && tracer }
 
     val terminalPBs = PersonalBest(this, "TerminalPBs")
+    val timesOn get() = enabled && times; val progressOn get() = enabled && progress; val statusOn get() = enabled && status
+    val titlesOn get() = enabled && titles; val gateWarningOn get() = enabled && gateWarning; val doneWarningOn get() = enabled && doneWarning
+    val lastWarningOn get() = enabled && lastWarning; val hitboxesOn get() = enabled && hitboxes; val tracerOn get() = enabled && tracer; val stackAlertOn get() = enabled && stackAlert
 
-    val timesOn get() = enabled && times
-    val progressOn get() = enabled && progress
-    val statusOn get() = enabled && status
-    val titlesOn get() = enabled && titles
-    val gateWarningOn get() = enabled && gateWarning
-    val doneWarningOn get() = enabled && doneWarning
-    val lastWarningOn get() = enabled && lastWarning
-    val hitboxesOn get() = enabled && hitboxes
-    val tracerOn get() = enabled && tracer
-    val stackAlertOn get() = enabled && stackAlert
-
-    // Called once from EngineerClient after Terminals.install (P3Terminals/TerminalUtils must exist).
     fun install() {
-        TermTimes.install()
-        TermStatus.install()
-        GateWarning.install()
-        TermDoneWarning.install()
-        LastWarning.install()
-        TermProgress.install()
-        com.engineerclient.practice.TerminalHitboxes.install()
+        TermTimes.install(); TermStatus.install(); GateWarning.install(); TermDoneWarning.install()
+        LastWarning.install(); TermProgress.install(); TerminalHitboxes.install()
     }
 }

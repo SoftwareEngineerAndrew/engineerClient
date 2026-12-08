@@ -6,8 +6,6 @@ import net.minecraft.core.component.DataComponentType;
 
 public interface ComponentVersionHolder {
    int aeterna$componentVersion();
-
    Reference2ObjectMap<DataComponentType<?>, Object> aeterna$patchMap();
-
    DataComponentMap aeterna$prototypeMap();
 }

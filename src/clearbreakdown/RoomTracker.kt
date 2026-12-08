@@ -1,47 +1,29 @@
 package com.engineerclient.clearbreakdown
 
+import com.adm.events.*
+import com.adm.events.core.*
+import com.adm.features.impl.dungeon.Mimic
+import com.adm.features.impl.dungeon.map.DungeonScan
+import com.adm.features.impl.dungeon.map.tile.*
+import com.adm.utils.skyblock.dungeon.*
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.adr.OnlineLink
 import com.engineerclient.dungeon.ClearInfo
-import com.adm.events.BlockInteractEvent
-import com.adm.events.BlockUpdateEvent
-import com.adm.events.TickEvent
-import com.adm.events.core.SubscribeWhile
-import com.adm.events.core.on
-import com.adm.events.core.onReceive
-import com.adm.features.impl.dungeon.Mimic
-import com.adm.features.impl.dungeon.map.DungeonScan
-import com.adm.features.impl.dungeon.map.tile.DungeonRoom
-import com.adm.features.impl.dungeon.map.tile.MapCheckmark
-import com.adm.features.impl.dungeon.map.tile.RoomType
-import com.adm.utils.skyblock.dungeon.DungeonPlayer
-import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
-import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket
+import net.minecraft.network.protocol.game.*
 import net.minecraft.world.entity.ambient.Bat
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.level.block.AbstractSkullBlock
-import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.*
 import net.minecraft.world.level.block.entity.SkullBlockEntity
 import net.minecraft.world.phys.AABB
-import java.util.IdentityHashMap
-import java.util.UUID
+import java.util.*
 import kotlin.math.floor
 
-// Full Breakdown mode only. Player pos: entity in render distance (ours or party's via ADR Online), else ADM map icon.
-// Seen secrets (item pickup, chest lid, essence skull, bat) -> [secrets] + party. ADM room counts/checkmarks (carry ADM + Odin map sync) read off map each tick for unseen ones.
 object RoomTracker {
     var clears = ClearCredit(); private set
     var secrets = SecretCredit(); private set
-
-    // Periodic full resend heals lost frames.
-    private const val FULL_RESEND_TICKS = 100
-    private const val REACH_SQ = 6.0 * 6.0
-    private const val CLICK_MS = 1000L
     private val NOT_CLEARS = setOf(RoomType.FAIRY, RoomType.ENTRANCE)
     private val WITHER_ESSENCE_ID = UUID.fromString("2865274b-3097-394e-8149-ec629c72d850")
     private val SECRET_ITEMS = listOf(
@@ -51,39 +33,23 @@ object RoomTracker {
     )
 
     private class Key(val tiles: Int, val text: String)
-    private val keys = IdentityHashMap<DungeonRoom, Key>()
-    private val byKey = HashMap<String, DungeonRoom>()
-    private val marks = IdentityHashMap<DungeonRoom, MapCheckmark>()
-    private val counts = IdentityHashMap<DungeonRoom, Int>()
-    private val clicks = HashMap<BlockPos, Long>()
-    private val outbox = ArrayList<Relayed>()
-    private val toldSeen = HashMap<String, String>()
-    // Reused per tick; credits keep only latest presence.
-    private val where = HashMap<String, String?>()
-    private val relayed = RelayedPresence()
-    private var ticks = 0
-
+    private val keys = IdentityHashMap<DungeonRoom, Key>(); private val byKey = HashMap<String, DungeonRoom>()
+    private val marks = IdentityHashMap<DungeonRoom, MapCheckmark>(); private val counts = IdentityHashMap<DungeonRoom, Int>()
+    private val clicks = HashMap<BlockPos, Long>(); private val outbox = ArrayList<Relayed>()
+    private val toldSeen = HashMap<String, String>(); private val where = HashMap<String, String?>()
+    private val relayed = RelayedPresence(); private var ticks = 0
     private val tracking get() = ClearBreakdown.active && DungeonUtils.inClear
 
     init {
         on<TickEvent.End> { EngineerClient.safely("clear breakdown tick") { tick() } }
-
-        onReceive<ClientboundTakeItemEntityPacket> {
-            val item = itemId; val by = playerId
-            mc.execute { EngineerClient.safely("clear breakdown pickup") { onPickup(item, by) } }
-        }
+        onReceive<ClientboundTakeItemEntityPacket> { val i = itemId; val b = playerId; mc.execute { EngineerClient.safely("clear breakdown pickup") { onPickup(i, b) } } }
         onReceive<ClientboundBlockEventPacket> {
-            if (b0 != 1 || b1 <= 0 || (block != Blocks.CHEST && block != Blocks.TRAPPED_CHEST)) return@onReceive
-            val at = pos.immutable()
-            mc.execute { EngineerClient.safely("clear breakdown chest") { if (tracking) seenBlock("chest", at) } }
+            if (b0 == 1 && b1 > 0 && (block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST)) {
+                val at = pos.immutable(); mc.execute { EngineerClient.safely("clear breakdown chest") { if (tracking) seenBlock("chest", at) } }
+            }
         }
-        onReceive<ClientboundSoundPacket> {
-            if (!Mimic.isSecretBat(this)) return@onReceive
-            val x = x; val y = y; val z = z
-            mc.execute { EngineerClient.safely("clear breakdown bat") { onBat(x, y, z) } }
-        }
+        onReceive<ClientboundSoundPacket> { if (Mimic.isSecretBat(this)) { val lx = x; val ly = y; val lz = z; mc.execute { EngineerClient.safely("clear breakdown bat") { onBat(lx, ly, lz) } } } }
         on<BlockInteractEvent> { if (tracking) clicks[pos.immutable()] = System.currentTimeMillis() }
-        // Skull block entity still in chunk when its block changes.
         on<BlockUpdateEvent> {
             if (old.block !is AbstractSkullBlock || updated.block is AbstractSkullBlock || !tracking) return@on
             val skull = mc.level?.getChunkAt(pos)?.blockEntities?.get(pos) as? SkullBlockEntity ?: return@on
@@ -93,90 +59,59 @@ object RoomTracker {
 
     fun install() {
         SubscribeWhile.add(this) { ClearInfo.clearBreakdownOn && ClearBreakdown.active && ClearBreakdown.mode == ClearBreakdown.Mode.FULL }
-        OnlineLink.onRelay = { text ->
-            RelayCodec.decode(text)?.let { (from, items) -> mc.execute { EngineerClient.safely("clear breakdown relay") { fromParty(from, items) } } }
-        }
+        OnlineLink.onRelay = { text -> RelayCodec.decode(text)?.let { (from, items) -> mc.execute { EngineerClient.safely("clear breakdown relay") { fromParty(from, items) } } } }
     }
 
     fun reset() {
-        clears = ClearCredit(); secrets = SecretCredit()
-        keys.clear(); byKey.clear(); marks.clear(); counts.clear(); clicks.clear()
-        outbox.clear(); toldSeen.clear(); where.clear(); relayed.clear()
+        clears = ClearCredit(); secrets = SecretCredit(); keys.clear(); byKey.clear(); marks.clear()
+        counts.clear(); clicks.clear(); outbox.clear(); toldSeen.clear(); where.clear(); relayed.clear()
     }
 
     fun roomAt(x: Double, z: Double): DungeonRoom? {
-        val tx = (floor(x).toInt() + 201) shr 5
-        val tz = (floor(z).toInt() + 201) shr 5
-        if (tx !in 0..5 || tz !in 0..5) return null
-        return DungeonScan.tiles[tx + tz * 6].room
+        val tx = (floor(x).toInt() + 201) shr 5; val tz = (floor(z).toInt() + 201) shr 5
+        return if (tx in 0..5 && tz in 0..5) DungeonScan.tiles[tx + tz * 6].room else null
     }
 
-    // Same on every client; key changes only when map adds a tile to the room.
     private fun roomKey(room: DungeonRoom): String {
         val size = room.tiles.size
         keys[room]?.let { if (it.tiles == size) return it.text }
         val text = room.tiles.map { it.data }.sorted().joinToString(",")
-        keys[room] = Key(size, text)
-        byKey[text] = room
-        return text
+        keys[room] = Key(size, text); byKey[text] = room; return text
     }
 
-    private fun roomName(room: DungeonRoom): String = room.name ?: room.type.name
-
-    private fun roomByKey(key: String): DungeonRoom? =
-        byKey[key] ?: run { for (room in DungeonScan.rooms) roomKey(room); byKey[key] }
+    private fun roomName(room: DungeonRoom) = room.name ?: room.type.name
+    private fun roomByKey(key: String) = byKey[key] ?: run { DungeonScan.rooms.forEach(::roomKey); byKey[key] }
 
     private fun tick() {
         if (!tracking) return
-        val team = DungeonUtils.dungeonTeammates
-        val now = System.currentTimeMillis()
-        where.clear()
+        val team = DungeonUtils.dungeonTeammates; val now = System.currentTimeMillis(); where.clear()
         for (name in ClearBreakdown.roster.keys) {
-            var p: DungeonPlayer? = null
-            for (i in team.indices) if (team[i].name == name) { p = team[i]; break }
+            val p = team.firstOrNull { it.name == name }
             where[name] = if (p == null || p.isDead) null else roomOf(p, now)
         }
-        clears.tick(where)
-        secrets.tick(where)
-        readMap()
-        if (++ticks % 20 == 0) toParty(full = ticks % FULL_RESEND_TICKS == 0)
-    }
-
-    // ADM action bar reading, map sync, green checkmarks all land on its map.
-    private fun readMap() {
+        clears.tick(where); secrets.tick(where)
         for (room in DungeonScan.rooms) {
             val mark = room.checkmark
             if (marks.put(room, mark) != mark && room.type !in NOT_CLEARS) {
-                val m = when (mark) {
-                    MapCheckmark.WHITE -> Mark.WHITE
-                    MapCheckmark.GREEN -> Mark.GREEN
-                    MapCheckmark.RED -> Mark.RED
-                    else -> Mark.OTHER
-                }
+                val m = when (mark) { MapCheckmark.WHITE -> Mark.WHITE; MapCheckmark.GREEN -> Mark.GREEN; MapCheckmark.RED -> Mark.RED; else -> Mark.OTHER }
                 if (m != Mark.OTHER) clears.onCheckmark(roomKey(room), roomName(room), m)
             }
-            val found = room.foundSecrets ?: continue
-            if (counts.put(room, found) != found) secrets.observe(roomKey(room), roomName(room), found)
+            room.foundSecrets?.let { found -> if (counts.put(room, found) != found) secrets.observe(roomKey(room), roomName(room), found) }
         }
+        if (++ticks % 20 == 0) toParty(full = ticks % 100 == 0)
     }
 
     private fun roomOf(p: DungeonPlayer, now: Long): String? {
-        val entity = if (p.name == ClearBreakdown.me) mc.player else p.entity
-        if (entity != null) return roomAt(entity.x, entity.z)?.let(::roomKey)
+        (if (p.name == ClearBreakdown.me) mc.player else p.entity)?.let { return roomAt(it.x, it.z)?.let(::roomKey) }
         relayed.roomOf(p.name, now)?.let { return it.ifEmpty { null } }
-        // ADM's map icon is 0 until placed.
         if (p.mapPos.data == 0L) return null
-        val x = ((p.mapPos.x + 128) / 2.0 - DungeonScan.startX) * 32.0 / DungeonScan.roomGap - 200
-        val z = ((p.mapPos.z + 128) / 2.0 - DungeonScan.startY) * 32.0 / DungeonScan.roomGap - 200
-        return roomAt(x, z)?.let(::roomKey)
+        return roomAt(((p.mapPos.x + 128) / 2.0 - DungeonScan.startX) * 32.0 / DungeonScan.roomGap - 200,
+            ((p.mapPos.z + 128) / 2.0 - DungeonScan.startY) * 32.0 / DungeonScan.roomGap - 200)?.let(::roomKey)
     }
 
     private fun onPickup(itemId: Int, playerId: Int) {
-        if (!tracking) return
-        val level = mc.level ?: return
-        val item = level.getEntity(itemId) as? ItemEntity ?: return
-        val name = item.item.hoverName.string
-        if (SECRET_ITEMS.none { name.contains(it, ignoreCase = true) }) return
+        if (!tracking) return; val level = mc.level ?: return; val item = level.getEntity(itemId) as? ItemEntity ?: return
+        val name = item.item.hoverName.string; if (SECRET_ITEMS.none { name.contains(it, true) }) return
         val by = (level.getEntity(playerId) as? Player)?.name?.string
         if (by != null && by in ClearBreakdown.roster) seen("item:$itemId", item.x, item.z, setOf(by), true)
         else seen("item:$itemId", item.x, item.z, near(item.x, item.y, item.z), false)
@@ -184,67 +119,48 @@ object RoomTracker {
 
     private fun onBat(x: Double, y: Double, z: Double) {
         if (!tracking) return
-        // Key by bat id (server's; hurt+death squeaks share key); by place+second if bat gone.
         val bat = mc.level?.getEntitiesOfClass(Bat::class.java, AABB(x - 3, y - 3, z - 3, x + 3, y + 3, z + 3))?.minByOrNull { it.distanceToSqr(x, y, z) }
-        val key = if (bat != null) "bat:${bat.id}"
-        else "bat:${Math.floorDiv(x.toInt(), 2)},${Math.floorDiv(y.toInt(), 2)},${Math.floorDiv(z.toInt(), 2)}:${System.currentTimeMillis() / 1000}"
+        val key = if (bat != null) "bat:${bat.id}" else "bat:${Math.floorDiv(x.toInt(), 2)},${Math.floorDiv(y.toInt(), 2)},${Math.floorDiv(z.toInt(), 2)}:${System.currentTimeMillis() / 1000}"
         seen(key, x, z, near(x, y, z), false)
     }
 
     private fun seenBlock(kind: String, pos: BlockPos) {
         val key = "$kind:${pos.x},${pos.y},${pos.z}"
-        val clicked = clicks[pos]?.let { System.currentTimeMillis() - it <= CLICK_MS } == true
-        val x = pos.x + 0.5; val y = pos.y + 0.5; val z = pos.z + 0.5
-        if (clicked) seen(key, x, z, setOf(ClearBreakdown.me), true) else seen(key, x, z, near(x, y, z), false)
+        val clicked = clicks[pos]?.let { System.currentTimeMillis() - it <= 1000L } == true
+        if (clicked) seen(key, pos.x + 0.5, pos.z + 0.5, setOf(ClearBreakdown.me), true)
+        else seen(key, pos.x + 0.5, pos.z + 0.5, near(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5), false)
     }
 
-    // Unreached secret left to ADM room count (credits whoever was in room).
     private fun seen(key: String, x: Double, z: Double, candidates: Set<String>, exact: Boolean) {
-        if (candidates.isEmpty()) return
-        val room = roomAt(x, z) ?: return
-        val roomKey = roomKey(room)
-        val roomName = roomName(room)
-        secrets.sighting(key, roomKey, roomName, candidates, exact, System.currentTimeMillis())
-        outbox += Relayed.Secret(key, roomKey, roomName, candidates.toList(), exact)
+        if (candidates.isEmpty()) return; val room = roomAt(x, z) ?: return
+        val rk = roomKey(room); val rn = roomName(room)
+        secrets.sighting(key, rk, rn, candidates, exact, System.currentTimeMillis())
+        outbox += Relayed.Secret(key, rk, rn, candidates.toList(), exact)
     }
 
-    private fun near(x: Double, y: Double, z: Double): Set<String> {
-        val out = HashSet<String>()
-        for (p in DungeonUtils.dungeonTeammates) {
-            if (p.isDead || p.name !in ClearBreakdown.roster) continue
-            val e = (if (p.name == ClearBreakdown.me) mc.player else p.entity) ?: continue
-            if (e.distanceToSqr(x, y, z) <= REACH_SQ) out += p.name
-        }
-        return out
+    private fun near(x: Double, y: Double, z: Double) = HashSet<String>().apply {
+        for (p in DungeonUtils.dungeonTeammates) if (!p.isDead && p.name in ClearBreakdown.roster)
+            (if (p.name == ClearBreakdown.me) mc.player else p.entity)?.let { if (it.distanceToSqr(x, y, z) <= 36.0) add(p.name) }
     }
 
-    // 1/s: own sightings + entity-seen player rooms (changes, all if [full]). Nothing marked told without socket.
     private fun toParty(full: Boolean) {
         val seenNow = HashMap<String, String>()
-        for (p in DungeonUtils.dungeonTeammates) {
-            if (p.isDead || p.name !in ClearBreakdown.roster) continue
-            val e = (if (p.name == ClearBreakdown.me) mc.player else p.entity) ?: continue
-            seenNow[p.name] = roomAt(e.x, e.z)?.let(::roomKey) ?: ""
-        }
+        for (p in DungeonUtils.dungeonTeammates) if (!p.isDead && p.name in ClearBreakdown.roster)
+            (if (p.name == ClearBreakdown.me) mc.player else p.entity)?.let { seenNow[p.name] = roomAt(it.x, it.z)?.let(::roomKey) ?: "" }
         val items = ArrayList<Relayed>(outbox)
         for ((name, room) in seenNow) if (full || toldSeen[name] != room) items += Relayed.Presence(name, room)
         for (name in toldSeen.keys) if (name !in seenNow) items += Relayed.Presence(name, null)
         if (items.isEmpty() || !OnlineLink.sendRelay(RelayCodec.frames(items))) return
-        outbox.clear()
-        toldSeen.clear(); toldSeen.putAll(seenNow)
+        outbox.clear(); toldSeen.clear(); toldSeen.putAll(seenNow)
     }
 
-    // Only items about this run's roster, sender must be in it.
     private fun fromParty(from: String, items: List<Relayed>) {
-        val roster = ClearBreakdown.roster
-        if (!tracking || from == ClearBreakdown.me || from !in roster) return
+        val roster = ClearBreakdown.roster; if (!tracking || from == ClearBreakdown.me || from !in roster) return
         val now = System.currentTimeMillis()
         for (item in items) when (item) {
             is Relayed.Secret -> {
-                val candidates = item.candidates.filterTo(HashSet()) { it in roster }
-                // Room name from local game, never sender's text; unknown key dropped.
-                val room = roomByKey(item.roomKey) ?: continue
-                if (candidates.isNotEmpty()) secrets.sighting(item.key, item.roomKey, roomName(room), candidates, item.exact, now)
+                val c = item.candidates.filterTo(HashSet()) { it in roster }; val room = roomByKey(item.roomKey) ?: continue
+                if (c.isNotEmpty()) secrets.sighting(item.key, item.roomKey, roomName(room), c, item.exact, now)
             }
             is Relayed.Presence -> if (item.player in roster) relayed.update(from, item.player, item.roomKey, now)
         }

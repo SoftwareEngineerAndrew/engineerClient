@@ -1,17 +1,11 @@
 package com.engineerclient.cleargallery
 
-import com.adm.events.CheckmarkUpdateEvent
-import com.adm.events.MessageEvent
-import com.adm.events.TickEvent
-import com.adm.events.core.EventBus
-import com.adm.events.core.on
+import com.adm.events.*
+import com.adm.events.core.*
 import com.adm.features.impl.dungeon.map.DungeonScan
-import com.adm.features.impl.dungeon.map.tile.MapCheckmark
-import com.adm.features.impl.dungeon.map.tile.RoomType
+import com.adm.features.impl.dungeon.map.tile.*
 import com.adm.utils.skyblock.LocationUtils
-import com.adm.utils.skyblock.dungeon.DungeonListener
-import com.adm.utils.skyblock.dungeon.DungeonUtils
-import com.adm.utils.skyblock.dungeon.PuzzleStatus
+import com.adm.utils.skyblock.dungeon.*
 import com.engineerclient.EngineerClient.mc
 import java.nio.file.Path
 
@@ -36,10 +30,8 @@ object ClearCapture {
         on<TickEvent.End> {
             if (!DungeonUtils.inDungeons) return@on
             if (DungeonUtils.inBoss) reachedBoss = true
-            val mates = DungeonUtils.dungeonTeammates
-            for (i in mates.indices) players += mates[i].name
+            for (m in DungeonUtils.dungeonTeammates) players += m.name
             if (lobby == null) lobby = LocationUtils.lobbyId
-            // Mort speaks as timer starts -> timer running without him = rejoined run.
             if (!checkedRejoin && !wholeRun && DungeonUtils.dungeonTime != "0s") lobby?.let { id ->
                 checkedRejoin = true
                 mc.level?.let { ClearStore.takeBack(id, it.gameTime, System.currentTimeMillis()) }
@@ -48,70 +40,45 @@ object ClearCapture {
         }
         on<MessageEvent.Chat> {
             if (!DungeonUtils.inDungeons) return@on
-            if (message.startsWith(MORT)) { wholeRun = true; startMs = System.currentTimeMillis() }
+            if (message.startsWith("[NPC] Mort: Here, I found this map when I first entered the dungeon.")) { wholeRun = true; startMs = System.currentTimeMillis() }
             else if (message.startsWith("[BOSS] ") && !message.startsWith("[BOSS] The Watcher")) reachedBoss = true
         }
-        on<CheckmarkUpdateEvent> {
-            marked = true
-            if (checkmark == MapCheckmark.WHITE || checkmark == MapCheckmark.GREEN) lastMark = System.currentTimeMillis()
-        }
+        on<CheckmarkUpdateEvent> { marked = true; if (checkmark == MapCheckmark.WHITE || checkmark == MapCheckmark.GREEN) lastMark = System.currentTimeMillis() }
         EventBus.subscribe(this)
     }
 
-    // Called by RunRecorder init (new ADR recording).
     fun begin() {
         players = LinkedHashSet(); startMs = 0L; wholeRun = false; reachedBoss = false; lastMark = 0L; marked = true
-        facts = null; floor = ""; rooms = emptyList(); doors = emptyList(); lobby = null; gameTime = 0L
-        checkedRejoin = false; ticks = 0; pending = null
+        facts = null; floor = ""; rooms = emptyList(); doors = emptyList(); lobby = null; gameTime = 0L; checkedRejoin = false; ticks = 0; pending = null
     }
 
-    // Snapshot kept while dungeon loaded: survives world state reset before ADR finishes.
     private fun refresh() {
         val f = DungeonUtils.floor ?: return
-        if (DungeonScan.rooms.isEmpty()) return
-        marked = false
-        floor = f.name
-        gameTime = mc.level?.gameTime ?: gameTime
-        val scan = DungeonScan.rooms
+        val scan = DungeonScan.rooms; if (scan.isEmpty()) return
+        marked = false; floor = f.name; gameTime = mc.level?.gameTime ?: gameTime
         facts = RunFacts(
-            floor = f.floorNumber, master = f.isMM, required = f.requiredPercentage,
-            totalSecrets = DungeonUtils.totalSecrets, secrets = DungeonUtils.secretCount,
-            totalRooms = DungeonUtils.totalRooms, roomsDone = DungeonListener.dungeonStats.completedRooms, bloodDone = DungeonUtils.bloodDone,
-            deaths = DungeonUtils.deathCount, crypts = DungeonUtils.cryptCount,
-            mimic = DungeonUtils.mimicKilled, prince = DungeonUtils.princeKilled, paul = DungeonUtils.isPaul,
-            puzzlesLeft = DungeonUtils.puzzles.filter { it.status != PuzzleStatus.Completed }.map { it.displayName },
-            trapLeft = scan.any { it.type == RoomType.TRAP && it.checkmark != MapCheckmark.WHITE && it.checkmark != MapCheckmark.GREEN },
-            reachedBoss = false, players = 0, wholeRun = false,
+            f.floorNumber, f.isMM, f.requiredPercentage, DungeonUtils.totalSecrets, DungeonUtils.secretCount,
+            DungeonUtils.totalRooms, DungeonListener.dungeonStats.completedRooms, DungeonUtils.bloodDone,
+            DungeonUtils.deathCount, DungeonUtils.cryptCount, DungeonUtils.mimicKilled, DungeonUtils.princeKilled, DungeonUtils.isPaul,
+            DungeonUtils.puzzles.filter { it.status != PuzzleStatus.Completed }.map { it.displayName },
+            scan.any { it.type == RoomType.TRAP && it.checkmark != MapCheckmark.WHITE && it.checkmark != MapCheckmark.GREEN },
+            false, 0, false,
         )
         rooms = scan.filter { it.isViewable }.map { r ->
             SavedRoom(r.name ?: "", r.type.name, r.shape.name, r.rotation?.name ?: "", r.checkmark.name,
-                r.tiles.toList().map { listOf(it.x, it.z) }, r.data?.cores?.firstOrNull(), r.foundSecrets)
+                r.tiles.map { listOf(it.x, it.z) }, r.data?.cores?.firstOrNull(), r.foundSecrets)
         }
         doors = DungeonScan.doors.values.map { SavedDoor(it.position.x, it.position.z, it.rotation.name, it.type.name, it.color.rgba) }
     }
 
-    private fun final(): RunFacts? = facts?.copy(reachedBoss = reachedBoss, players = players.size, wholeRun = wholeRun)
-
-    // (isClear, players); decided once as ADR finishes.
     fun verdict(): Pair<Boolean, Int> {
         if (DungeonUtils.inDungeons) refresh()
-        val f = final() ?: return false to players.size
+        val f = facts?.copy(reachedBoss = reachedBoss, players = players.size, wholeRun = wholeRun) ?: return false to players.size
         val clear = ClearRules.isClear(f)
-        pending = if (!clear) null else Clear(
-            recording = "", floor = floor, startMs = startMs, timeMs = (lastMark - startMs).coerceAtLeast(0), paul = f.paul,
-            players = players.toList(), skipped = ClearRules.skipped(f), rooms = rooms, doors = doors,
-            lobby = lobby, gameTime = gameTime, viewer = null,
-        )
+        pending = if (!clear) null else Clear("", floor, startMs, (lastMark - startMs).coerceAtLeast(0), f.paul, players.toList(), ClearRules.skipped(f), rooms, doors, lobby, gameTime, null)
         return clear to players.size
     }
 
-    // Recording got final name: its clear stored beside it.
-    fun saved(recording: Path, clear: Clear?) {
-        clear ?: return
-        ClearStore.save(clear.copy(recording = recording.fileName.toString()))
-    }
-
+    fun saved(recording: Path, clear: Clear?) { clear?.let { ClearStore.save(it.copy(recording = recording.fileName.toString())) } }
     fun take(): Clear? = pending.also { pending = null }
-
-    private const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
 }

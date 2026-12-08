@@ -1,35 +1,23 @@
 package io.github.aeterna.gpu;
 
-import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.rendertype.*;
 import org.jspecify.annotations.Nullable;
 
-// phases mirror FeatureRenderDispatcher.PreparedFrame
+// Phases mirror FeatureRenderDispatcher.PreparedFrame.
 public enum GpuPassPhase {
-   SOLID,
-   WATER_MASK,
-   TRANSLUCENT,
-   OIT,
-   OUTLINE;
+   SOLID, WATER_MASK, TRANSLUCENT, OIT, OUTLINE;
 
-   public int bit() {
-      return 1 << this.ordinal();
-   }
+   public int bit() { return 1 << this.ordinal(); }
 
-   // null -> still needs per-frame quad sort (classic transparency)
+   // null -> still needs per-frame quad sort (classic transparency).
    public static @Nullable GpuPassPhase classify(RenderType renderType, boolean useImprovedTransparency) {
-      if (renderType == RenderTypes.waterMask()) {
-         return WATER_MASK;
-      }
-      if (renderType.isOutline()) {
-         return OUTLINE;
-      }
+      if (renderType == RenderTypes.waterMask()) return WATER_MASK;
+      if (renderType.isOutline()) return OUTLINE;
       if (!renderType.forceSolidModelPhase() && renderType.hasBlending()) {
-         if (useImprovedTransparency && ((RenderTypePrepareAccess)(Object)renderType).aeterna$hasOit()) {
-            return OIT;
-         }
+         RenderTypePrepareAccess access = (RenderTypePrepareAccess)(Object)renderType;
+         if (useImprovedTransparency && access.aeterna$hasOit()) return OIT;
          if (!useImprovedTransparency && renderType.sortOnUpload()) {
-            String name = ((RenderTypePrepareAccess)(Object)renderType).aeterna$name();
+            String name = access.aeterna$name();
             if (!"entity_translucent".equals(name) && !"eyes".equals(name) && !"item_translucent".equals(name)) {
                return null;
             }

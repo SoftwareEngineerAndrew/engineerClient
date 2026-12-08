@@ -1,22 +1,7 @@
 package com.engineerclient.mixin;
-
-import com.adm.features.impl.dungeon.LeapMenu;
-import net.minecraft.client.player.ClientInput;
-import net.minecraft.client.player.KeyboardInput;
-import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.phys.Vec2;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
+import com.adm.features.impl.dungeon.LeapMenu; import net.minecraft.client.player.ClientInput; import net.minecraft.client.player.KeyboardInput; import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.Vec2; import org.spongepowered.asm.mixin.Mixin; import org.spongepowered.asm.mixin.injection.At; import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-// Freeze movement while a leap is previewed before landing.
 @Mixin(KeyboardInput.class)
 public abstract class LeapLockInputMixin extends ClientInput {
-    @Inject(method = "tick", at = @At("RETURN"))
-    private void ec$leapStill(CallbackInfo ci) {
-        if (!LeapMenu.locked()) return;
-        this.keyPresses = Input.EMPTY;
-        this.moveVector = Vec2.ZERO;
-    }
-}
+@Inject(method = "tick", at = @At("RETURN")) private void ec$leapStill(CallbackInfo ci) { if (!LeapMenu.locked()) return; this.keyPresses = Input.EMPTY; this.moveVector = Vec2.ZERO; } }

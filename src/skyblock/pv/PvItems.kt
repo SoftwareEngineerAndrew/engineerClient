@@ -31,10 +31,8 @@ class PvItems(
         return load(blob) { LegacyItems.decode(data).also { if (blob == Blob.TALISMAN) mp = power(it) } }
     }
 
-    fun backpack(n: Int): ItemsState {
-        val data = member.backpacks[n]?.takeIf { it.isNotEmpty() } ?: return ItemsState.Off
-        return load("bp$n") { LegacyItems.decode(data) }
-    }
+    fun backpack(n: Int): ItemsState =
+        member.backpacks[n]?.takeIf { it.isNotEmpty() }?.let { load("bp$n") { LegacyItems.decode(it) } } ?: ItemsState.Off
 
     fun wardrobePage(page: Int): ItemsState {
         val sets = (page * 9 + 1..page * 9 + 9).map { member.wardrobe[it] }
@@ -66,7 +64,6 @@ class PvItems(
 
     fun magicalPower(): Int? = mp ?: if (get(Blob.TALISMAN) == ItemsState.Off) 0 else mp
 
-    // Same rules as HypixelData.MemberData.calculateMagicalPower; lore matched as plain text.
     private fun power(items: List<ItemStack>): Int {
         val best = HashMap<String, Int>()
         for (item in items) {

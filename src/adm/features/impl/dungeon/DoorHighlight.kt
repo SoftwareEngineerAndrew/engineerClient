@@ -1,48 +1,24 @@
 package com.adm.features.impl.dungeon
 
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.adm.clickgui.settings.impl.BooleanSetting
-import com.adm.clickgui.settings.impl.ColorSetting
-import com.adm.events.BlockUpdateEvent
-import com.adm.events.EntityEvent
-import com.adm.events.LevelEvent
-import com.adm.events.RenderExtractEvent
-import com.adm.events.TickEvent
-import com.adm.events.MessageEvent
+import com.adm.clickgui.settings.impl.*
+import com.adm.events.*
 import com.adm.events.core.on
 import com.adm.features.Module
-import com.adm.features.impl.dungeon.map.DoorGraph
-import com.adm.features.impl.dungeon.map.DoorScan
-import com.adm.features.impl.dungeon.map.DungeonScan
-import com.adm.features.impl.dungeon.map.tile.DoorType
-import com.adm.features.impl.dungeon.map.tile.DungeonDoor
-import com.adm.features.impl.dungeon.map.tile.DungeonRoom
-import com.adm.features.impl.dungeon.map.tile.MapCheckmark
-import com.adm.features.impl.dungeon.map.tile.RoomType
-import com.adm.utils.Color
+import com.adm.features.impl.dungeon.map.*
+import com.adm.features.impl.dungeon.map.tile.*
+import com.adm.utils.*
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.Colors
-import com.adm.utils.NameMemo
-import com.adm.utils.alert
-import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
-import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
+import com.adm.utils.render.*
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.mappred.MapPrediction
 import com.engineerclient.misc.DoorOutline
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.*
 import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.Vec3
-import java.util.Collections
-import java.util.IdentityHashMap
+import net.minecraft.world.phys.*
+import java.util.*
 
-object DoorHighlight : Module(
-    name = "Door Highlight",
-    description = "Highlights wither, blood and normal doors and keys in dungeons."
-) {
+object DoorHighlight : Module("Door Highlight", description = "Highlights wither, blood and normal doors and keys in dungeons.") {
     private val announceKeySpawn by BooleanSetting("Announce Key Spawn", true, desc = "Announces when a key is spawned.")
     private val doorHighlightColor by ColorSetting("Door Highlight Color", Colors.MINECRAFT_RED.withAlpha(0.8f), true, desc = "Color for locked doors.")
     private val openableColor by ColorSetting("Openable Door Color", Colors.MINECRAFT_GREEN.withAlpha(0.8f), true, desc = "Color for doors that can be opened with a held key.")
@@ -58,268 +34,102 @@ object DoorHighlight : Module(
     private val keyTracer by BooleanSetting("Key Tracer", false, desc = "A line to the key while you're in its room.")
     private val keyPickupTitle by BooleanSetting("Key Pickup Title", false, desc = "A title naming who picked up a key.")
 
-    private const val WITHER_KEY = "Wither Key"
-    private const val BLOOD_KEY = "Blood Key"
-
-    private var witherKeys = 0
-    private var bloodKey = false
-    private var bloodOpened = false
-
-    private var keyStand: ArmorStand? = null
-    private var keyName: String? = null
-    private val keyNames = NameMemo { name -> name.string.takeIf { it == WITHER_KEY || it == BLOOD_KEY } }
-
+    private var witherKeys = 0; private var bloodKey = false; private var bloodOpened = false; private var lastWitherKey = 0L
+    private var keyStand: ArmorStand? = null; private var keyName: String? = null
+    private val keyNames = NameMemo { it.string.takeIf { s -> s == "Wither Key" || s == "Blood Key" } }
     private val witherKeyObtainRegex = Regex("^(\\[[^]]*?])? ?(\\w{1,16}) has obtained Wither Key!?$")
     private val witherDoorOpenRegex = Regex("^(\\[[^]]*?])? ?(\\w{1,16}) opened a WITHER door!$")
     private val bloodKeyObtainRegex = Regex("^(\\[[^]]*?])? ?(\\w{1,16}) has obtained Blood Key!$")
-
-    private val doorBoxes = Long2ObjectOpenHashMap<AABB>()
-    private val doorCenters = Long2ObjectOpenHashMap<Vec3>()
+    private val doorBoxes = Long2ObjectOpenHashMap<AABB>(); private val doorCenters = Long2ObjectOpenHashMap<Vec3>()
     private class Label(val found: Int?, val text: String)
-    private val labels = IdentityHashMap<DungeonRoom, Label>()
-    private val scannedDoors = LongOpenHashSet()
-    // Cached per-door lock state updated on tick / block update so RenderExtractEvent performs 0 chunk block reads per frame.
-    private val doorLocks = Long2ObjectOpenHashMap<Any>()
-    private val UNLOCKED = Any()
-    private var locksDirty = true
-
+    private val labels = IdentityHashMap<DungeonRoom, Label>(); private val scannedDoors = LongOpenHashSet()
+    private val doorLocks = Long2ObjectOpenHashMap<Any>(); private val UNLOCKED = Any(); private var locksDirty = true
     private var links: Map<DungeonRoom, Set<DungeonRoom>> = emptyMap()
-    private val exits = ArrayList<DungeonDoor>()
-    private val pastExits = ArrayList<DungeonRoom>()
-    private val visited: MutableSet<DungeonRoom> = Collections.newSetFromMap(IdentityHashMap())
-    private var exitsKey = 0L
+    private val exits = ArrayList<DungeonDoor>(); private val pastExits = ArrayList<DungeonRoom>()
+    private val visited: MutableSet<DungeonRoom> = Collections.newSetFromMap(IdentityHashMap()); private var exitsKey = 0L
 
     init {
         on<MessageEvent.Chat> {
-            if (DungeonUtils.inClear) onChat(message)
+            if (!DungeonUtils.inClear) return@on
+            when {
+                message == "A Wither Key was picked up!" -> witherKey()
+                (message.endsWith(" has obtained Wither Key!") || message.endsWith(" has obtained Wither Key")) && witherKeyObtainRegex.matches(message) -> {
+                    witherKey(); if (keyPickupTitle) witherKeyObtainRegex.find(message)?.groupValues?.get(2)?.let { alert("§a$it §7has the §8Wither Key") }
+                }
+                message.endsWith(" opened a WITHER door!") && witherDoorOpenRegex.matches(message) -> witherKeys = (witherKeys - 1).coerceAtLeast(0)
+                message == "A Blood Key was picked up!" -> bloodKey = true
+                message.endsWith(" has obtained Blood Key!") && bloodKeyObtainRegex.matches(message) -> {
+                    bloodKey = true; if (keyPickupTitle) bloodKeyObtainRegex.find(message)?.groupValues?.get(2)?.let { alert("§a$it §7has the §cBlood Key") }
+                }
+                message == "The BLOOD DOOR has been opened!" -> { bloodKey = false; bloodOpened = true }
+            }
         }
-
         on<EntityEvent.SetData> {
             if (!DungeonUtils.inClear) return@on
-            val stand = entity as? ArmorStand ?: return@on
-            if (stand === keyStand) return@on
+            val stand = (entity as? ArmorStand)?.takeIf { it !== keyStand } ?: return@on
             val name = keyNames[stand, stand.name] ?: return@on
-            keyStand = stand
-            keyName = name
-            if (announceKeySpawn) alert("§${if (name == WITHER_KEY) '8' else 'c'}$name§7 spawned!")
+            keyStand = stand; keyName = name; if (announceKeySpawn) alert("§${if (name == "Wither Key") '8' else 'c'}$name§7 spawned!")
         }
-
-        on<BlockUpdateEvent> {
-            if (DungeonUtils.inClear && pos.y in 68..72) locksDirty = true
-        }
-
-        on<TickEvent.End> {
-            if (!DungeonUtils.inClear) return@on
-            locksDirty = true
-            if (normalDoors) findExits()
-        }
-
+        on<BlockUpdateEvent> { if (DungeonUtils.inClear && pos.y in 68..72) locksDirty = true }
+        on<TickEvent.End> { if (DungeonUtils.inClear) { locksDirty = true; if (normalDoors) findExits() } }
         on<RenderExtractEvent> {
             if (!DungeonUtils.inClear) return@on
-            val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE)
-
-            scannedDoors.clear()
-            for (door in DungeonScan.doors.values) {
-                scannedDoors.add(spot(door))
-                lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
+            val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE); scannedDoors.clear()
+            for (d in DungeonScan.doors.values) { scannedDoors.add(spot(d)); lock(d)?.let { drawStyledBox(boxOf(d), if (hasKey(it)) openableColor else doorHighlightColor, style, false) } }
+            if (predictedDoors) for (d in MapPrediction.certainDoors()) if (!scannedDoors.contains(spot(d))) lock(d)?.let { drawStyledBox(boxOf(d), if (hasKey(it)) openableColor else doorHighlightColor, style, false) }
+            if (normalDoors && DungeonUtils.currentRoom != null) for (i in exits.indices) if (lock(exits[i]) == null) {
+                drawStyledBox(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
+                if (doorLabels) labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
             }
-            if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-                if (!scannedDoors.contains(spot(door))) lock(door)?.let { drawStyledBox(boxOf(door), lockedColor(it), style, false) }
-            }
-
-            if (normalDoors) drawNormalDoors()
             if (doorTracer && (alwaysTracer || witherKeys > 0 || bloodKey)) traceDoor()
-
             val stand = keyStand ?: return@on
-            if (!stand.isAlive) {
-                keyStand = null
-                keyName = null
-                return@on
-            }
-            val x = stand.x + -0.5
-            val y = stand.y + 1.0
-            val z = stand.z + -0.5
-            val color = if (keyName == WITHER_KEY) witherColor else bloodColor
+            if (!stand.isAlive) { keyStand = null; keyName = null; return@on }
+            val x = stand.x - 0.5; val y = stand.y + 1.0; val z = stand.z - 0.5; val color = if (keyName == "Wither Key") witherColor else bloodColor
             drawStyledBox(AABB(x, y, z, x + 1.0, y + 1.0, z + 1.0), color, style, true)
-            if (keyTracer && roomAt(stand.blockX, stand.blockZ).let { it != null && it === DungeonUtils.currentRoom })
-                drawTracer(Vec3(stand.x, y + 0.5, stand.z), color, false)
-        }
-
-        on<LevelEvent.Load> {
-            keyStand = null
-            keyName = null
-            witherKeys = 0
-            bloodKey = false
-            bloodOpened = false
-            doorBoxes.clear()
-            doorCenters.clear()
-            doorLocks.clear()
-            locksDirty = true
-            labels.clear()
-            links = emptyMap()
-            exits.clear()
-            pastExits.clear()
-            exitsKey = 0L
-        }
-    }
-
-    private var lastWitherKey = 0L
-
-    // Both pickup lines can arrive for one key.
-    private fun witherKey() {
-        val now = System.currentTimeMillis()
-        if (now - lastWitherKey > 1000) witherKeys++
-        lastWitherKey = now
-    }
-
-    private fun onChat(message: String) {
-        when {
-            message == "A Wither Key was picked up!" -> witherKey()
-            (message.endsWith(" has obtained Wither Key!") || message.endsWith(" has obtained Wither Key")) && witherKeyObtainRegex.matches(message) -> {
-                witherKey()
-                pickedUp(witherKeyObtainRegex, message, "§8$WITHER_KEY")
-            }
-            message.endsWith(" opened a WITHER door!") && witherDoorOpenRegex.matches(message) -> witherKeys = (witherKeys - 1).coerceAtLeast(0)
-            message == "A Blood Key was picked up!" -> bloodKey = true
-            message.endsWith(" has obtained Blood Key!") && bloodKeyObtainRegex.matches(message) -> {
-                bloodKey = true
-                pickedUp(bloodKeyObtainRegex, message, "§c$BLOOD_KEY")
-            }
-            message == "The BLOOD DOOR has been opened!" -> {
-                bloodKey = false
-                bloodOpened = true
+            if (keyTracer) {
+                val col = (stand.blockX + 201) shr 5; val row = (stand.blockZ + 201) shr 5
+                if (col in 0..5 && row in 0..5 && roomAt(row * 6 + col) === DungeonUtils.currentRoom) drawTracer(Vec3(stand.x, y + 0.5, stand.z), color, false)
             }
         }
+        on<LevelEvent.Load> { keyStand = null; keyName = null; witherKeys = 0; bloodKey = false; bloodOpened = false; doorBoxes.clear(); doorCenters.clear(); doorLocks.clear(); locksDirty = true; labels.clear(); links = emptyMap(); exits.clear(); pastExits.clear(); exitsKey = 0L }
     }
 
-    private fun pickedUp(regex: Regex, message: String, key: String) {
-        if (!keyPickupTitle) return
-        val name = regex.find(message)?.groupValues?.get(2) ?: return
-        alert("§a$name §7has the $key")
-    }
-
-    private fun roomAt(x: Int, z: Int): DungeonRoom? {
-        val col = (x + 201) shr 5
-        val row = (z + 201) shr 5
-        if (col !in 0..5 || row !in 0..5) return null
-        return roomAt(row * 6 + col)
-    }
-
-    private fun traceable(door: DungeonDoor): DoorType? = lock(door)?.takeIf { alwaysTracer || hasKey(it) }
-
+    private fun witherKey() { val now = System.currentTimeMillis(); if (now - lastWitherKey > 1000) witherKeys++; lastWitherKey = now }
+    private fun traceable(door: DungeonDoor) = lock(door)?.takeIf { alwaysTracer || hasKey(it) }
+    private fun lockedColor(lock: DoorType) = if (hasKey(lock)) openableColor else doorHighlightColor
     private fun RenderExtractEvent.traceDoor() {
-        val player = mc.player ?: return
-        var best: DungeonDoor? = null
-        var bestLock: DoorType? = null
-        var bestDist = Double.MAX_VALUE
-        for (door in DungeonScan.doors.values) {
-            val lock = traceable(door) ?: continue
-            val d = player.distanceToSqr(door.worldX + 0.5, 70.0, door.worldZ + 0.5)
-            if (d < bestDist) { bestDist = d; best = door; bestLock = lock }
-        }
-        if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-            if (scannedDoors.contains(spot(door))) continue
-            val lock = traceable(door) ?: continue
-            val d = player.distanceToSqr(door.worldX + 0.5, 70.0, door.worldZ + 0.5)
-            if (d < bestDist) { bestDist = d; best = door; bestLock = lock }
-        }
-        val door = best ?: return
-        drawTracer(centerOf(door), lockedColor(bestLock ?: return), false)
+        val p = mc.player ?: return; var best: DungeonDoor? = null; var bestLock: DoorType? = null; var bd = Double.MAX_VALUE
+        fun check(d: DungeonDoor) { val lk = traceable(d) ?: return; val dist = p.distanceToSqr(d.worldX + 0.5, 70.0, d.worldZ + 0.5); if (dist < bd) { bd = dist; best = d; bestLock = lk } }
+        for (d in DungeonScan.doors.values) check(d)
+        if (predictedDoors) for (d in MapPrediction.certainDoors()) if (!scannedDoors.contains(spot(d))) check(d)
+        val door = best ?: return; drawTracer(centerOf(door), lockedColor(bestLock ?: return), false)
     }
-
-    private fun centerOf(door: DungeonDoor): Vec3 {
-        val key = spot(door)
-        doorCenters.get(key)?.let { return it }
-        val center = Vec3(door.worldX + 0.5, 71.0, door.worldZ + 0.5)
-        doorCenters.put(key, center)
-        return center
-    }
-
+    private fun centerOf(d: DungeonDoor) = doorCenters.get(spot(d)) ?: Vec3(d.worldX + 0.5, 71.0, d.worldZ + 0.5).also { doorCenters.put(spot(d), it) }
     private fun labelOf(room: DungeonRoom): String? {
-        val data = room.data ?: return null
-        val found = room.foundSecrets
-        labels[room]?.let { if (it.found == found) return it.text }
-        val secrets = if (data.maxSecrets > 0) " §7(§b${found ?: "?"}§7/§b${data.maxSecrets}§7)" else ""
-        val text = "§f${data.name}$secrets"
-        labels[room] = Label(found, text)
-        return text
+        val data = room.data ?: return null; val found = room.foundSecrets; labels[room]?.let { if (it.found == found) return it.text }
+        return "§f${data.name}${if (data.maxSecrets > 0) " §7(§b${found ?: "?"}§7/§b${data.maxSecrets}§7)" else ""}".also { labels[room] = Label(found, it) }
     }
-
     private fun lock(door: DungeonDoor): DoorType? {
-        if (locksDirty) {
-            doorLocks.clear()
-            locksDirty = false
-        }
-        val key = spot(door)
-        val cached = doorLocks.get(key)
-        if (cached != null) {
-            return (cached as? DoorType)?.takeIf { it != DoorType.Blood || !bloodOpened }
-        }
-        val computed = mc.level?.let { DoorScan.lock(it, door) }
-        doorLocks.put(key, computed ?: UNLOCKED)
-        return computed
+        if (locksDirty) { doorLocks.clear(); locksDirty = false }
+        val key = spot(door); val cached = doorLocks.get(key)
+        if (cached != null) return (cached as? DoorType)?.takeIf { it != DoorType.Blood || !bloodOpened }
+        val computed = mc.level?.let { DoorScan.lock(it, door) }; doorLocks.put(key, computed ?: UNLOCKED); return computed
     }
-
-    private fun hasKey(lock: DoorType): Boolean = if (lock == DoorType.Wither) witherKeys > 0 else bloodKey
-
-    private fun lockedColor(lock: DoorType): Color = if (hasKey(lock)) openableColor else doorHighlightColor
-
-    private fun spot(door: DungeonDoor): Long = (door.worldX.toLong() shl 32) or (door.worldZ.toLong() and 0xFFFFFFFFL)
-
-    private fun boxOf(door: DungeonDoor): AABB {
-        val key = spot(door)
-        doorBoxes.get(key)?.let { return it }
-        val box = AABB(door.worldX - 1.0, 69.0, door.worldZ - 1.0, door.worldX + 2.0, 73.0, door.worldZ + 2.0)
-        doorBoxes.put(key, box)
-        return box
-    }
-
-    private fun roomAt(tile: Int): DungeonRoom? = DungeonScan.tiles.getOrNull(tile)?.room
-
-    // Recomputed only on door/room/checkmark change.
+    private fun hasKey(lock: DoorType) = if (lock == DoorType.Wither) witherKeys > 0 else bloodKey
+    private fun spot(door: DungeonDoor) = (door.worldX.toLong() shl 32) or (door.worldZ.toLong() and 0xFFFFFFFFL)
+    private fun boxOf(d: DungeonDoor) = doorBoxes.get(spot(d)) ?: AABB(d.worldX - 1.0, 69.0, d.worldZ - 1.0, d.worldX + 2.0, 73.0, d.worldZ + 2.0).also { doorBoxes.put(spot(d), it) }
+    private fun roomAt(tile: Int) = DungeonScan.tiles.getOrNull(tile)?.room
     private fun findExits() {
-        val here = DungeonUtils.currentRoom
-        val graph = DoorGraph.links()
+        val here = DungeonUtils.currentRoom; val graph = DoorGraph.links()
         var key = (DoorGraph.version.toLong() * 31 + System.identityHashCode(here)) * 31 + if (hideDone) 1 else 0
-        val rooms = DungeonScan.rooms
-        for (i in rooms.indices) key = key * 31 + rooms[i].checkmark.ordinal * 16 + rooms[i].type.ordinal
-        if (key == exitsKey) return
-        exitsKey = key
-        links = graph
-        exits.clear()
-        pastExits.clear()
-        if (here == null) return
-        for (door in DungeonScan.doors.values) {
-            if (door.type == DoorType.Blood) continue
-            val a = roomAt(door.originTileIndex) ?: continue
-            val b = roomAt(door.destinationTileIndex) ?: continue
+        for (r in DungeonScan.rooms) key = key * 31 + r.checkmark.ordinal * 16 + r.type.ordinal
+        if (key == exitsKey) return; exitsKey = key; links = graph; exits.clear(); pastExits.clear(); if (here == null) return
+        for (d in DungeonScan.doors.values) {
+            if (d.type == DoorType.Blood) continue; val a = roomAt(d.originTileIndex) ?: continue; val b = roomAt(d.destinationTileIndex) ?: continue
             val past = if (a === here) b else if (b === here) a else continue
-            if (hideDone) {
-                visited.clear()
-                visited.add(here)
-                visited.add(past)
-                if (!leadsSomewhere(past)) continue
-            }
-            exits.add(door)
-            pastExits.add(past)
+            if (hideDone) { visited.clear(); visited.add(here); visited.add(past); if (!leadsSomewhere(past)) continue }
+            exits.add(d); pastExits.add(past)
         }
     }
-
-    private fun RenderExtractEvent.drawNormalDoors() {
-        if (DungeonUtils.currentRoom == null) return
-        for (i in exits.indices) {
-            if (lock(exits[i]) != null) continue
-            drawStyledBox(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
-            if (doorLabels) labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
-        }
-    }
-
-    // True while room or any room reachable only past it isn't green.
-    private fun leadsSomewhere(room: DungeonRoom): Boolean {
-        if (room.type == RoomType.ENTRANCE) return false
-        if (room.checkmark != MapCheckmark.GREEN) return true
-        val next = links[room] ?: return false
-        for (n in next) if (visited.add(n) && leadsSomewhere(n)) return true
-        return false
-    }
+    private fun leadsSomewhere(r: DungeonRoom): Boolean = r.type != RoomType.ENTRANCE && (r.checkmark != MapCheckmark.GREEN || links[r]?.any { visited.add(it) && leadsSomewhere(it) } == true)
 }

@@ -1,18 +1,6 @@
 package com.engineerclient.mixin.core;
-
-import com.engineerclient.pov.ShareFps;
-import com.adm.clickgui.settings.Setting;
-import com.adm.clickgui.settings.impl.NumberSetting;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-// POV Previews Sharing FPS min shows "off". ADM slider text = NumberSetting.format, computed on set.
+import com.adm.clickgui.settings.Setting; import com.adm.clickgui.settings.impl.NumberSetting; import com.engineerclient.pov.ShareFps; import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At; import org.spongepowered.asm.mixin.injection.Inject; import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = NumberSetting.class, remap = false)
 public class NumberSettingNoneMixin {
-    @Inject(method = "format", at = @At("RETURN"), cancellable = true, remap = false)
-    private void ec$none(Number value, CallbackInfoReturnable<String> cir) {
-        if (ShareFps.showsNone(((Setting<?>) (Object) this).getName(), value)) cir.setReturnValue("off");
-    }
-}
+@Inject(method = "format", at = @At("RETURN"), cancellable = true, remap = false) private void ec$none(Number value, CallbackInfoReturnable<String> cir) { if (ShareFps.showsNone(((Setting<?>) (Object) this).getName(), value)) cir.setReturnValue("off"); } }

@@ -1,183 +1,94 @@
 package com.engineerclient.splits
 
-// boss sub split grade colours: 6 bands (COLOURS: dark green..black) from recorded F7 runs, gold = PB, gray = never-varying filler step.
-// each step graded on its mechanics' clock: server ticks, except terminal sections (players -> lag counts) on real time. no MC deps (headless tests)
 object SubSplitGrades {
-
     enum class Clock { TICKS, REAL }
-
-    // limits: 5 inclusive upper bounds (dark green..dark red) in t or ms, slower = black; null = filler.
-    // floor: fastest recordings allow; faster = missed moment, never a best. fromStart: graded on t since split start (Maxor Lure: tick 1st hit lands, not after laser line).
-    // lateAfter: filler that turns dark red once it ends > this t after split start (Necron locks when ARGH missed 1st grid tick)
     class Bands(val clock: Clock, val limits: LongArray?, val floor: Long, val fromStart: Boolean = false, val lateAfter: Long? = null)
 
-    // set by SplitsLook: Color Based Off Time (ADM Splits); off = no grading, split's own colour
     @JvmStatic var byTime: () -> Boolean = { true }
-
-    // Show PB (SplitsLook); off = best not gold, graded normally
     @JvmStatic var showBest: () -> Boolean = { false }
-
     val COLOURS = listOf("§2", "§a", "§e", "§c", "§4", "§0")
-    const val BEST = "§6"
-    const val FILLER = "§7"
+    const val BEST = "§6"; const val FILLER = "§7"
 
-    private fun ticks(floor: Long, vararg l: Long) = Bands(Clock.TICKS, l, floor)
-    private fun real(floor: Long, vararg l: Long) = Bands(Clock.REAL, l, floor)
-    private fun filler() = Bands(Clock.TICKS, null, 0)
+    private fun t(floor: Long, vararg l: Long) = Bands(Clock.TICKS, l, floor)
+    private fun r(floor: Long, vararg l: Long) = Bands(Clock.REAL, l, floor)
+    private fun filler(late: Long? = null) = Bands(Clock.TICKS, null, 0, lateAfter = late)
+    private fun grid(floor: Long, onTime: Long, step: Long, fromStart: Boolean = false) =
+        Bands(Clock.TICKS, longArrayOf(onTime, onTime, onTime + step, onTime + 2 * step, onTime + 3 * step), floor, fromStart)
 
-    // grid step: on time up to onTime, then 1 colour down per step missed
-    private fun stepped(clock: Clock, floor: Long, onTime: Long, step: Long, fromStart: Boolean = false) =
-        Bands(clock, longArrayOf(onTime, onTime, onTime + step, onTime + 2 * step, onTime + 3 * step), floor, fromStart)
-
-    // key = SubSplitTracker step id. fixed hard-coded, same for everyone. from recorded F7 runs since Hypixel 5 Oct 2026 boss update, timed as
-    // SubSplitTracker/SplitTracker do; ranges = recorded min-max. continuous: floor = fastest, then p5/p25/p50/p75/p90.
-    // check-grid steps: stepped() by checks missed (percentiles would split identical outcomes); on-time incl 1-2t jitter = dark green
     val BANDS: Map<String, Bands> = mapOf(
-        // 1st line -> "handle this": 229-516
-        "watcher.dialogue" to ticks(229, 255, 294, 307, 324, 355),
-        // "handle this" -> Watcher seen moving: 45-692 (in view); long tail = already moving when seen, so dark red at 200 not p90 455
-        "watcher.wait" to ticks(45, 63, 78, 114, 155, 200),
-        // pre-boss-update bands: camp now 12-14 named mobs not 19, so 19th player entity ending Camp is often another room's mob, before "handle this".
-        // last named mob -> "proven yourself": 0-337 (p5 1, p25 6, p50 10, p75 20, p90 49)
-        "watcher.camp" to ticks(485, 520, 560, 600, 640, 670),
-        "watcher.clear" to ticks(0, 2, 6, 10, 16, 25),
-
-        // 10t checks: both crystals on s0+81 check -> "charging up" at 107-110 (~half of runs; 107-559 all), then 118-120, 129-130, 138...
-        "maxor.crystals" to stepped(Clock.TICKS, 107, 110, 10),
-        // 1st hit tick from his 1st line: 124-128 on time (124-752 all)
-        "maxor.lure" to stepped(Clock.TICKS, 124, 128, 10, fromStart = true),
-        // crystals back, placed, recharged: 83-85 on time (83-580 all), then +10t check (91-105 next cluster)
-        "maxor.cooldown" to stepped(Clock.TICKS, 83, 85, 10),
-        // 2nd hit -> beacon: 0-655
-        "maxor.kill" to ticks(0, 1, 3, 5, 7, 17),
-        // almost always 61-63
-        "maxor.animation" to filler(),
-
-        // almost always 646-648
-        "storm.opening" to filler(),
-        // 20t crush checks: 1st at 10-13 (10-412 all)
-        "storm.crush1" to stepped(Clock.TICKS, 10, 13, 20),
-        // crush -> enraged: 0-32
-        "storm.pin" to ticks(0, 1, 2, 3, 6, 14),
-        // enraged -> reaches Yellow: 78-478 if flew whole way; crushed near Yellow (0-24) is under floor, never a best
-        "storm.flight" to ticks(78, 86, 90, 93, 99, 168),
-        // 1st check after reaching Yellow <=20t away: 0-20 (0-371 all)
-        "storm.crush2" to stepped(Clock.TICKS, 0, 20, 20),
-        // 2nd crush -> death line: 1-41
-        "storm.kill" to ticks(1, 2, 3, 5, 18, 24),
-        // almost always 60-63
-        "storm.animation" to filler(),
-
-        // real time. S1 8.10-37.95 s, S2 6.75-38.75, S3 6.70-26.30, S4 4.45-27.20
-        "terms.s1" to real(8100, 8700, 9500, 11000, 13200, 17200),
-        "terms.s2" to real(6700, 7700, 9400, 12600, 16100, 21800),
-        "terms.s3" to real(6650, 7800, 11400, 13000, 16700, 18800),
-        "terms.s4" to real(4450, 5000, 7600, 8800, 12600, 25100),
-
-        // core opening -> all inside: 0-80 (0 is under floor)
-        "goldor.leaps" to ticks(7, 9, 15, 21, 29, 43),
-        // all in -> Necron 1st line (incl his death's fixed ticks): 77-258
-        "goldor.kill" to ticks(77, 85, 96, 108, 124, 134),
-
-        // Necron fight: intro -> sidestep 81-84t; trip back 11-37
-        "necron.intro" to filler(),
-        "necron.trip1" to ticks(11, 12, 14, 16, 18, 26),
-        // ARGH! at 269-273t into fight every run; back at 152-178 before it
-        "necron.lock1" to Bands(Clock.TICKS, null, 0, lateAfter = 275),
-        // ARGH! -> run end (EXTRA STATS; no end animation): 140-155 on time; dies on 20t check: 161-169 one check late, 271-384 second trip
-        "necron.kill" to stepped(Clock.TICKS, 140, 155, 20),
-
-        // run's own splits (ADM's), F7, all but terms in ticks. Open: Mort line -> blood door, 8/14/19/25/32 s; 5 s floor only blocks missed-moment bests
-        "split.open" to ticks(100, 160, 280, 380, 500, 640),
-        // Blood (camp): Watcher 1st line -> "proven yourself", 907-1370
-        // limits below hand-picked, not percentiles
-        "split.blood" to ticks(907, 920, 1000, 1100, 1200, 1400),
-        // Portal: "proven yourself" -> Maxor line (mostly warp): usually 4.10|4.60 s; 3.1-4.0 if opened early; >9 s (~1/4 runs) if someone late
-        "split.portal" to ticks(40, 76, 88, 100, 120, 160),
-        // Enter: ADM Boss Entry, Mort -> Maxor line (Open+Blood+Portal): 59.15-162.65 s, median 71.35
-        "split.enter" to ticks(1100, 1240, 1400, 1560, 1700, 1900),
-        // Maxor 263-1498, Storm 820-1624; perfect ~263-277, ~820-829
-        "split.maxor" to ticks(263, 272, 280, 300, 340, 400),
-        "split.storm" to ticks(820, 824, 840, 870, 960, 1080),
-        // Goldor line -> "The Core entrance is opening!": 34.00-91.80 s; floor below fastest so a new record can still be a best
-        "split.terms" to real(25000, 28000, 31000, 37000, 41000, 48000),
-        // core opening -> Necron line: 96-269
-        "split.goldor" to ticks(96, 100, 126, 140, 160, 180),
-        // Necron 1st line -> run end (EXTRA STATS): 409-425 on time, 430-440 one 20t check late, 541-714 later
-        "split.necron" to ticks(409, 425, 436, 447, 490, 540),
+        "watcher.dialogue" to t(229, 255, 294, 307, 324, 355), "watcher.wait" to t(45, 63, 78, 114, 155, 200),
+        "watcher.camp" to t(485, 520, 560, 600, 640, 670), "watcher.clear" to t(0, 2, 6, 10, 16, 25),
+        "maxor.crystals" to grid(107, 110, 10), "maxor.lure" to grid(124, 128, 10, true), "maxor.cooldown" to grid(83, 85, 10),
+        "maxor.kill" to t(0, 1, 3, 5, 7, 17), "maxor.animation" to filler(), "storm.opening" to filler(), "storm.crush1" to grid(10, 13, 20),
+        "storm.pin" to t(0, 1, 2, 3, 6, 14), "storm.flight" to t(78, 86, 90, 93, 99, 168), "storm.crush2" to grid(0, 20, 20),
+        "storm.kill" to t(1, 2, 3, 5, 18, 24), "storm.animation" to filler(),
+        "terms.s1" to r(8100, 8700, 9500, 11000, 13200, 17200), "terms.s2" to r(6700, 7700, 9400, 12600, 16100, 21800),
+        "terms.s3" to r(6650, 7800, 11400, 13000, 16700, 18800), "terms.s4" to r(4450, 5000, 7600, 8800, 12600, 25100),
+        "goldor.leaps" to t(7, 9, 15, 21, 29, 43), "goldor.kill" to t(77, 85, 96, 108, 124, 134),
+        "necron.intro" to filler(), "necron.trip1" to t(11, 12, 14, 16, 18, 26), "necron.lock1" to filler(275), "necron.kill" to grid(140, 155, 20),
+        "split.open" to t(100, 160, 280, 380, 500, 640), "split.blood" to t(907, 920, 1000, 1100, 1200, 1400),
+        "split.portal" to t(40, 76, 88, 100, 120, 160), "split.enter" to t(1100, 1240, 1400, 1560, 1700, 1900),
+        "split.maxor" to t(263, 272, 280, 300, 340, 400), "split.storm" to t(820, 824, 840, 870, 960, 1080),
+        "split.terms" to r(25000, 28000, 31000, 37000, 41000, 48000), "split.goldor" to t(96, 100, 126, 140, 160, 180), "split.necron" to t(409, 425, 436, 447, 490, 540),
     )
-
-    // M7's own, from 753 cleared M7 runs since boss update (1 per run however many party members recorded); other M7 steps gold/gray only
     val BANDS_M7: Map<String, Bands> = mapOf(
-        // ARGH! -> TNT burst he dies in, on 20t check: 99-104, 118-127, 139-149, 159-170, 180-190 (p25 121, med 141, p75 162); band per check
-        "necron.kill" to Bands(Clock.TICKS, longArrayOf(106, 128, 150, 172, 192), 99),
-        // his death -> Wither King 1st line (all relics placed + 64-69t he takes to say so): 89 up, p5 101, p25 111, med 121, p75 150, p90 212
-        "necron.relics" to ticks(89, 101, 111, 121, 150, 212),
-        // Necron 1st line -> Wither King's: 457-1504, p5 482, p25 510, med 533, p75 570, p90 633
-        "split.necron" to ticks(457, 482, 510, 533, 570, 633),
-        // Wither King 1st line -> run end: 523 up, p5 533, p25 547, med 566, p75 591, p90 623
-        "split.dragons" to ticks(523, 533, 547, 566, 591, 623),
+        "necron.kill" to t(99, 106, 128, 150, 172, 192), "necron.relics" to t(89, 101, 111, 121, 150, 212),
+        "split.necron" to t(457, 482, 510, 533, 570, 633), "split.dragons" to t(523, 533, 547, 566, 591, 623),
+    )
+    private val DEV_BANDS: Map<String, Bands> = mapOf(
+        "watcher.dialogue" to t(230, 261, 290, 303, 322, 344), "watcher.fight" to t(559, 616, 674, 712, 752, 804),
+        "maxor.lure" to Bands(Clock.TICKS, longArrayOf(127, 131, 141, 151, 161), 124, fromStart = true), "maxor.cooldown" to grid(74, 86, 10),
+        "maxor.kill" to t(0, 1, 3, 4, 7, 12), "storm.pin" to t(0, 1, 2, 5, 16, 27), "storm.flight" to t(78, 86, 90, 94, 102, 161),
+        "storm.kill" to t(0, 2, 3, 6, 12, 23), "terms.s1" to r(6950, 7450, 8600, 9800, 13550, 17200), "terms.s2" to r(5100, 7100, 9100, 11700, 14600, 19000),
+        "terms.s3" to r(5300, 6600, 8750, 10750, 13350, 16900), "terms.s4" to r(3650, 4350, 6650, 8000, 10100, 14450),
+        "goldor.kill" to t(73, 80, 94, 109, 130, 148), "necron.trip1" to t(9, 11, 13, 16, 19, 26), "necron.kill" to grid(139, 155, 20),
+    )
+    private val DEV_BANDS_M7: Map<String, Bands> = mapOf(
+        "storm.pin" to t(4, 5, 8, 9, 13, 16), "storm.flight" to t(78, 83, 87, 90, 92, 102), "storm.kill" to t(4, 5, 7, 10, 17, 26),
+        "terms.s1" to r(7600, 8150, 8450, 8950, 9900, 12150), "terms.s2" to r(5700, 6500, 8400, 9950, 11800, 14900),
+        "terms.s3" to r(6500, 6950, 8450, 10200, 12350, 14350), "terms.s4" to r(4200, 5050, 6600, 8000, 9400, 10750),
+        "goldor.kill" to t(118, 123, 134, 139, 147, 157), "necron.trip1" to t(18, 19, 24, 26, 32, 41),
+        "split.storm" to t(822, 826, 829, 832, 857, 887), "split.goldor" to t(134, 144, 153, 157, 166, 180),
     )
 
-    fun bands(id: String, floor: String?): Bands? = when (floor) {
-        "F7" -> BANDS[id]
-        "M7" -> BANDS_M7[id]
+    fun bands(id: String, floor: String?, dev: Boolean = false) = when (floor) {
+        "F7" -> if (dev) DEV_BANDS[id] ?: BANDS[id] else BANDS[id]
+        "M7" -> if (dev) DEV_BANDS_M7[id] ?: BANDS_M7[id] ?: DEV_BANDS[id] ?: BANDS[id] else BANDS_M7[id]
         else -> null
     }
+    private fun anyBands(id: String, floor: String?, dev: Boolean) =
+        bands(id, floor, dev) ?: (if (dev) DEV_BANDS[id] else null) ?: BANDS[id] ?: (if (dev) DEV_BANDS_M7[id] else null) ?: BANDS_M7[id]
 
-    private fun anyBands(id: String, floor: String?) = bands(id, floor) ?: BANDS[id] ?: BANDS_M7[id]
-
-    // ADM split names (colour stripped) -> ids
     val MAIN_SPLITS = mapOf(
-        "Blood Open" to "split.open", "Blood Clear" to "split.blood", "Portal Entry" to "split.portal", "Boss Entry" to "split.enter", "Maxor" to "split.maxor", "Storm" to "split.storm",
-        "Terminals" to "split.terms", "Goldor" to "split.goldor", "Necron" to "split.necron",
-        // M7 Dragons (ADM's last floor-7 split; F7 never starts it)
-        "Cleared" to "split.dragons",
+        "Blood Open" to "split.open", "Blood Clear" to "split.blood", "Portal Entry" to "split.portal", "Boss Entry" to "split.enter",
+        "Maxor" to "split.maxor", "Storm" to "split.storm", "Terminals" to "split.terms", "Goldor" to "split.goldor", "Necron" to "split.necron", "Cleared" to "split.dragons",
     )
 
-    fun value(id: String, realMs: Long, ticks: Long, fromStartTicks: Long = ticks): Long {
-        val b = BANDS[id] ?: return ticks
-        return when {
-            b.clock == Clock.REAL -> realMs
-            b.fromStart || b.lateAfter != null -> fromStartTicks
-            else -> ticks
-        }
+    fun value(id: String, realMs: Long, ticks: Long, fromStartTicks: Long = ticks, dev: Boolean = false): Long {
+        val b = (if (dev) DEV_BANDS[id] else null) ?: BANDS[id] ?: return ticks
+        return if (b.clock == Clock.REAL) realMs else if (b.fromStart || b.lateAfter != null) fromStartTicks else ticks
     }
+    fun clock(id: String) = (DEV_BANDS[id] ?: BANDS[id])?.clock ?: Clock.TICKS
 
-    fun clock(id: String): Clock = BANDS[id]?.clock ?: Clock.TICKS
-
-    // finished value <= best = gold (ties count: it's the run that set it). no bands on floor (off F7; M7 except BANDS_M7): only gold + filler gray, else fallback
-    fun colour(id: String, value: Long, finished: Boolean, best: Long?, floor: String?, fallback: String): String {
+    fun colour(id: String, value: Long, finished: Boolean, best: Long?, floor: String?, fallback: String, dev: Boolean = false): String {
         if (!byTime()) return fallback
-        val banded = bands(id, floor) != null
-        val b = anyBands(id, floor) ?: return fallback
+        val banded = if (dev) (floor == "F7" || floor == "M7") else bands(id, floor) != null
+        val b = anyBands(id, floor, dev) ?: return fallback
         b.lateAfter?.let { return if (finished && value > it) COLOURS[4] else FILLER }
         val limits = b.limits ?: return FILLER
         if (showBest() && finished && best != null && value <= best && value >= b.floor) return BEST
         if (!banded) return fallback
-        val i = limits.indexOfFirst { value <= it }
-        return COLOURS[if (i < 0) COLOURS.lastIndex else i]
+        return COLOURS[limits.indexOfFirst { value <= it }.let { if (it < 0) COLOURS.lastIndex else it }]
     }
 
-    fun canBeBest(id: String, value: Long, floor: String? = "F7"): Boolean {
-        val b = anyBands(id, floor) ?: return false
-        return b.limits != null && value >= b.floor
-    }
-
-    // config format: "id=value" pairs, comma-separated
-    fun parseBests(text: String): MutableMap<String, Long> = HashMap(bestsView(text))
-
-    // parsed once per text instance (splits HUD asks every frame); read-only
+    fun canBeBest(id: String, value: Long, floor: String? = "F7", dev: Boolean = false) = anyBands(id, floor, dev)?.let { it.limits != null && value >= it.floor } == true
+    fun parseBests(text: String) = HashMap(bestsView(text))
     fun bestsView(text: String): Map<String, Long> {
-        lastBests?.let { (t, m) -> if (t === text) return m }
-        val m = text.split(',').mapNotNull { e ->
-            val (k, v) = e.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
-            v.trim().toLongOrNull()?.let { k.trim() to it }
-        }.toMap(HashMap())
-        lastBests = text to m
-        return m
+        lastBests?.let { (t, m) -> if (t == text) return m }
+        val m = HashMap<String, Long>()
+        if (text.isNotEmpty()) for (e in text.split(',')) { val eq = e.indexOf('='); if (eq > 0) e.substring(eq + 1).trim().toLongOrNull()?.let { m[e.substring(0, eq).trim()] = it } }
+        return m.also { lastBests = text to it }
     }
     @Volatile private var lastBests: Pair<String, Map<String, Long>>? = null
-
-    fun formatBests(bests: Map<String, Long>): String = bests.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+    fun formatBests(bests: Map<String, Long>) = bests.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
 }

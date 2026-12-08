@@ -1,52 +1,32 @@
 package com.engineerclient.party
 
+import com.adm.events.MessageEvent
+import com.adm.events.core.*
+import com.adm.utils.*
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.pov.PoseShare
 import com.engineerclient.terminals.TermDoneWarning
-import com.adm.events.MessageEvent
-import com.adm.events.core.listen
-import com.adm.events.core.on
-import com.adm.utils.modMessage
-import com.adm.utils.sendCommand
-import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.chat.Component
 import java.nio.ByteBuffer
 import kotlin.random.Random
 
-// Mod's own party-chat lines. Muted -> sent over party link: [TermDoneWarning.KIND][LINE][id][text].
 object PartyChat {
     const val LINE = 4
-    // TURN packet capacity minus header + id.
     private const val MAX_BYTES = 240
-    private const val MAX_CHARS = 100
-    private const val FLOOD = 8
-    private const val FLOOD_MS = 5000L
     private val MUTED = Regex("^(?:You are (?:currently )?muted\\b|Your mute will expire in )")
     private val PARTY = Regex("^Party > (?:\\[[^]]*] )?(\\w{1,16})(?: [ቾ⚒])?: ")
     private val CODES = Regex("§.?")
 
-    // Hypixel never announces unmute -> retry chat after RETRY_MS or when own line gets through.
     internal class Mute {
         private val sent = ArrayDeque<Pair<String, Long>>()
         private var until = 0L
-
         fun muted(now: Long) = now < until
-
         fun over() { until = 0L }
-
-        fun sent(text: String, now: Long) {
-            sent += text to now
-            while (now - sent.first().second > ANSWER_MS) sent.removeFirst()
-        }
-
+        fun sent(text: String, now: Long) { sent += text to now; while (now - sent.first().second > 3000L) sent.removeFirst() }
         fun refused(now: Long): List<String> {
-            until = now + RETRY_MS
-            return sent.filter { now - it.second <= ANSWER_MS }.map { it.first }.also { sent.clear() }
-        }
-
-        private companion object {
-            const val ANSWER_MS = 3000L
-            const val RETRY_MS = 30 * 60_000L
+            until = now + 30 * 60_000L
+            return sent.filter { now - it.second <= 3000L }.map { it.first }.also { sent.clear() }
         }
     }
 
@@ -58,8 +38,7 @@ object PartyChat {
     fun say(text: String) = mc.execute {
         val now = System.currentTimeMillis()
         if (mute.muted(now)) return@execute link(text)
-        mute.sent(text, now)
-        sendCommand("pc $text")
+        mute.sent(text, now); sendCommand("pc $text")
     }
 
     fun install() = listen {
@@ -74,7 +53,6 @@ object PartyChat {
     }
 
     internal fun refusal(message: String) = message.lineSequence().any { MUTED.containsMatchIn(it.trim()) }
-
     internal fun speaker(message: String) = if (message.startsWith("Party > ")) PARTY.find(message)?.groupValues?.get(1) else null
 
     private fun link(text: String) {
@@ -87,32 +65,26 @@ object PartyChat {
 
     fun heard(sender: String, b: ByteBuffer) {
         if (b.remaining() !in 5..MAX_BYTES + 4) return
-        val id = b.int
-        val line = clean(Charsets.UTF_8.decode(b).toString()) ?: return
+        val id = b.int; val line = clean(Charsets.UTF_8.decode(b).toString()) ?: return
         mc.execute {
             val name = DungeonUtils.dungeonTeammatesNoSelf.firstOrNull { it.name.equals(sender, ignoreCase = true) }?.name ?: return@execute
             if (!seen.add(id)) return@execute
             if (seen.size > 256) seen.remove(seen.first())
-            val now = System.currentTimeMillis()
-            val times = heardAt.getOrPut(name) { ArrayDeque() }
-            while (times.isNotEmpty() && now - times.first() > FLOOD_MS) times.removeFirst()
-            if (times.size >= FLOOD) return@execute
-            times += now
-            show(name, line)
+            val now = System.currentTimeMillis(); val times = heardAt.getOrPut(name, ::ArrayDeque)
+            while (times.isNotEmpty() && now - times.first() > 5000L) times.removeFirst()
+            if (times.size >= 8) return@execute
+            times += now; show(name, line)
         }
     }
 
     internal fun clean(text: String): String? {
-        var line = CODES.replace(text, "").filterNot { it.isISOControl() || it == '\u2028' || it == '\u2029' }.trim().take(MAX_CHARS)
+        var line = CODES.replace(text, "").filterNot { it.isISOControl() || it == '\u2028' || it == '\u2029' }.trim().take(100)
         while (line.toByteArray().size > MAX_BYTES) line = line.dropLast(1)
         return line.takeIf { it.isNotEmpty() && it[0] != '!' }
     }
 
-    // Formatted like Hypixel party chat so its readers parse it.
-    private fun show(name: String, line: String) =
-        mc.schedule {
-            showing = true
-            try { mc.gui.chatListener().handleSystemMessage(Component.literal("§9Party §8> §7$name§f: $line"), false) }
-            finally { showing = false }
-        }
+    private fun show(name: String, line: String) = mc.schedule {
+        showing = true
+        try { mc.gui.chatListener().handleSystemMessage(Component.literal("§9Party §8> §7$name§f: $line"), false) } finally { showing = false }
+    }
 }
