@@ -288,4 +288,41 @@ class LosslessLogTest {
             Values.registries = prevRegs
         }
     }
+
+    @Test
+    fun prunesLogsOlderThan30DaysAndStaleParts(@TempDir tempDir: Path) {
+        val now = 1_800_000_000_000L
+        val dayMs = 86_400_000L
+        fun touch(name: String, ageMs: Long): Path {
+            val p = tempDir.resolve(name)
+            Files.writeString(p, "x")
+            Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(now - ageMs))
+            return p
+        }
+
+        val oldXz = touch("old.admp.xz", 31 * dayMs)
+        val oldManifest = touch("old.manifest.json", 31 * dayMs)
+        val oldRaw = touch("old.admlog", 31 * dayMs)
+        val stalePart = touch("crashed.admlog.part", 2 * dayMs)
+        val staleTmp = touch("crashed.admp.xz.tmp", 2 * dayMs)
+
+        val recentXz = touch("recent.admp.xz", 29 * dayMs)
+        val recentManifest = touch("recent.manifest.json", 29 * dayMs)
+        val livePart = touch("live.admlog.part", 60_000L)
+        val unrelated = touch("notes.txt", 90 * dayMs)
+
+        val deleted = LosslessUploader.pruneOldLogs(tempDir, now)
+        assertEquals(5, deleted)
+
+        assertFalse(Files.exists(oldXz))
+        assertFalse(Files.exists(oldManifest))
+        assertFalse(Files.exists(oldRaw))
+        assertFalse(Files.exists(stalePart))
+        assertFalse(Files.exists(staleTmp))
+
+        assertTrue(Files.exists(recentXz))
+        assertTrue(Files.exists(recentManifest))
+        assertTrue(Files.exists(livePart))
+        assertTrue(Files.exists(unrelated))
+    }
 }

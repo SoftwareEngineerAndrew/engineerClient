@@ -49,6 +49,7 @@ object LosslessBridge {
         }
 
         syncEnabled()
+        LosslessUploader.schedulePrune(losslessDir)
     }
 
     // Collects only enabled EngineerClient modules and their non-hidden safe settings (enabled booleans, numbers, selectors).

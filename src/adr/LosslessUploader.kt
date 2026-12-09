@@ -21,6 +21,8 @@ object LosslessUploader {
     private const val MAX_PACKED_BYTES = 4L shl 20
     private const val MIN_TICKS = 100
     private const val AUTO_DAYS = 3L
+    private const val KEEP_DAYS = 30L
+    private const val PART_EXPIRE_MS = 24 * 3_600_000L
     private const val RATE_BACKOFF_MS = 15 * 60_000L
 
     private val http: HttpClient = HttpClient.newBuilder()
@@ -30,6 +32,7 @@ object LosslessUploader {
     @Volatile private var sessionBlocked = false
     @Volatile private var backoffUntil = 0L
     private val catchUpStarted = AtomicBoolean(false)
+    private val pruneStarted = AtomicBoolean(false)
 
     private fun manifestPathFor(xzPath: Path): Path {
         val name = xzPath.fileName.toString()
@@ -43,6 +46,43 @@ object LosslessUploader {
         Thread.ofPlatform().name("ec-lossless-upload").daemon(true).priority(Thread.MIN_PRIORITY).start {
             uploadOne(xzPath, quiet = false)
         }
+    }
+
+    fun schedulePrune(dir: Path) {
+        if (!pruneStarted.compareAndSet(false, true)) return
+        if (!Files.isDirectory(dir)) return
+        Thread.ofPlatform().name("ec-lossless-prune").daemon(true).priority(Thread.MIN_PRIORITY).start {
+            try {
+                val deleted = pruneOldLogs(dir)
+                if (deleted > 0) {
+                    EngineerClient.logger.info("[ec] lossless: pruned $deleted file(s) older than $KEEP_DAYS days")
+                }
+            } catch (t: Throwable) {
+                EngineerClient.logger.warn("[ec] lossless prune failed: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        }
+    }
+
+    internal fun pruneOldLogs(dir: Path, nowMs: Long = System.currentTimeMillis()): Int {
+        if (!Files.isDirectory(dir)) return 0
+        val logCutoff = nowMs - KEEP_DAYS * 86_400_000L
+        val partCutoff = nowMs - PART_EXPIRE_MS
+        val entries = Files.list(dir).use { it.toList() }
+        var deleted = 0
+        for (p in entries) {
+            if (!Files.isRegularFile(p)) continue
+            val name = p.fileName.toString()
+            val cutoff = when {
+                name.endsWith(".admp.xz") || name.endsWith(".admlog") || name.endsWith(".manifest.json") -> logCutoff
+                name.endsWith(".admlog.part") || name.endsWith(".admp.xz.tmp") || name.endsWith(".manifest.json.tmp") -> partCutoff
+                else -> continue
+            }
+            val mtime = runCatching { Files.getLastModifiedTime(p).toMillis() }.getOrNull() ?: continue
+            if (mtime < cutoff && runCatching { Files.deleteIfExists(p) }.getOrDefault(false)) {
+                deleted++
+            }
+        }
+        return deleted
     }
 
     fun scheduleCatchUp(dir: Path) {
