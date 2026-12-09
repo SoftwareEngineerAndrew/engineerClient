@@ -46,6 +46,9 @@ object ItemWorth {
 
     val fetchedAt: Long get() = lastFetch
 
+    // changes whenever a refresh replaces the price tables (Item Protection's "protect above price" plan epoch)
+    fun priceEpoch(): Int = System.identityHashCode(lbin) * 31 + System.identityHashCode(bazaarSell)
+
     fun install() {
         for (s in listOf(dropdown, showLbin, showBazaar, showWorth, showNpc, onlyShift)) Croesus.registerSetting(s)
         ItemTooltipCallback.EVENT.register { stack, _, _, lines ->
@@ -67,6 +70,8 @@ object ItemWorth {
             } finally {
                 lastFetch = System.currentTimeMillis()
                 fetching = false
+                // cached tooltips carry price lines: rebuild them against the new tables
+                io.github.aeterna.gui.TooltipCache.bumpEpoch()
             }
         }
     }

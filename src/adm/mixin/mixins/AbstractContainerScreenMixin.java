@@ -17,12 +17,15 @@ public class AbstractContainerScreenMixin {
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
     private void onRender(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a, CallbackInfo ci) {
+        com.engineerclient.gui.SlotPlan.beginFrame((Screen) (Object) this);
         if (new GuiEvent.Render((Screen) (Object) this, graphics, mouseX, mouseY).postAndCatch()) ci.cancel();
     }
 
+    // Slot decorations come from SlotPlan (planned when a slot's stack or a provider's state changes, replayed as fills);
+    // GuiEvent.RenderSlot is still posted for per-frame listeners, only while one is subscribed.
     @Inject(method = "extractSlot", at = @At("HEAD"), cancellable = true)
     private void onDrawSlot(GuiGraphicsExtractor graphics, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
-        if (EventBus.hasListeners(GuiEvent.RenderSlot.class) && new GuiEvent.RenderSlot((Screen) (Object) this, graphics, slot).postAndCatch()) ci.cancel();
+        if (com.engineerclient.gui.SlotPlan.beginSlot((Screen) (Object) this, graphics, slot)) ci.cancel();
     }
 
     @Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ContainerInput;)V", at = @At("HEAD"), cancellable = true)

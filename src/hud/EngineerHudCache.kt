@@ -51,6 +51,7 @@ object EngineerHudCache {
     private var lastFpScreen: Any? = null
     private var lastLayoutEpoch = 0
     private var lastHudCount = -1
+    private var lastPovHide = false
 
     @JvmStatic
     fun lastStaticFp(): Long = cachedStaticFp
@@ -105,27 +106,88 @@ object EngineerHudCache {
     private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
     private val overlays = ArrayList<Overlay>()
 
-    // fullscreen under HUDs; redrawn on hash change; 0 = nothing
+    // Overlay activity is event-driven: re-evaluated once per gui tick (computeFingerprint's tick branch, or lazily on the
+    // first read of a new tick while the retained cache is bypassed) and on HudVersions.markOverlayDirty() (LeapMenu's
+    // packet path). Per-frame callers read the cached flags.
+    private var overlayFlags = BooleanArray(0)
+    private var overlayActive = false
+    private var overlayTick = Int.MIN_VALUE
+    private var overlaySeenVersion = Int.MIN_VALUE
+
+    // fullscreen under HUDs; drawn live every frame while hash != 0 (tracked on the tick)
     fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
         overlays += Overlay(name, hash, draw)
+        overlayTick = Int.MIN_VALUE
+    }
+
+    private fun refreshOverlays() {
+        if (overlayFlags.size != overlays.size) overlayFlags = BooleanArray(overlays.size)
+        var any = false
+        for (i in overlays.indices) {
+            val on = try { overlays[i].hash() != 0L } catch (_: RuntimeException) { false }
+            overlayFlags[i] = on
+            if (on) any = true
+        }
+        overlayActive = any
+        io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_RECOMPUTES)
+    }
+
+    private fun ensureOverlays() = ensureOverlays(mc.gui.hud.guiTicks)
+
+    // test seam: overlay activity as seen on gui tick `tick`
+    internal fun overlayActiveAt(tick: Int): Boolean {
+        ensureOverlays(tick)
+        return overlayActive
+    }
+
+    private fun ensureOverlays(tick: Int) {
+        val v = io.github.aeterna.gui.HudVersions.overlay
+        if (v != overlaySeenVersion) {
+            if (overlaySeenVersion != Int.MIN_VALUE) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_DIRTY_MARKS)
+            overlaySeenVersion = v
+            overlayTick = tick
+            refreshOverlays()
+        } else if (tick != overlayTick) {
+            overlayTick = tick
+            refreshOverlays()
+        }
     }
 
     @JvmStatic
     fun hasActiveOverlay(): Boolean {
-        for (i in 0 until overlays.size) {
-            if (overlays[i].hash() != 0L) return true
+        if (!io.github.aeterna.gui.HudWaveStats.eventOverlays) {
+            for (i in 0 until overlays.size) {
+                if (overlays[i].hash() != 0L) return true
+            }
+            return false
         }
-        return false
+        ensureOverlays()
+        return overlayActive
     }
 
     @JvmStatic
     fun drawOverlays(g: GuiGraphicsExtractor) {
         if (mc.gui.hud.isHidden) return
+        if (!io.github.aeterna.gui.HudWaveStats.eventOverlays) {
+            for (i in overlays.indices) {
+                val o = overlays[i]
+                if (o.hash() != 0L) EngineerClient.safely(o.name) { o.draw(g) }
+            }
+            return
+        }
+        ensureOverlays()
+        if (!overlayActive) return
         for (i in overlays.indices) {
-            val o = overlays[i]
-            if (o.hash() != 0L) EngineerClient.safely(o.name) { o.draw(g) }
+            if (i < overlayFlags.size && overlayFlags[i]) {
+                val o = overlays[i]
+                EngineerClient.safely(o.name) { o.draw(g) }
+            }
         }
     }
+
+    // true when drawOverlays will queue something this frame (callers skip the empty stratum otherwise)
+    @JvmStatic
+    fun willDrawOverlays(): Boolean = !mc.gui.hud.isHidden && hasActiveOverlay()
 
     @JvmStatic
     fun beginEngineerCapture() {
@@ -156,7 +218,8 @@ object EngineerHudCache {
         val mode = liveMapMode
         if (mode == LIVE_NONE) return
         if (!DungeonMap.enabled || !DungeonUtils.inDungeons || DungeonUtils.inBoss ||
-            mc.level == null || mc.player == null || HudEditor.isOpen()
+            mc.level == null || mc.player == null || HudEditor.isOpen() ||
+            io.github.aeterna.gui.RetainedHudCache.povHidesVanilla()
         ) {
             liveMapMode = LIVE_NONE
             return
@@ -179,10 +242,15 @@ object EngineerHudCache {
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache
         val layout = HudElement.layoutEpoch
-        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount && layout == lastLayoutEpoch) {
+        // POV Previews (Mod HUDs) hides the Dungeon Map while its views cover the screen: part of every tier's key so no
+        // layer keeps a stale shown/hidden map after covering starts/ends
+        val povHide = io.github.aeterna.gui.RetainedHudCache.povHidesVanilla()
+        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount && layout == lastLayoutEpoch && povHide == lastPovHide) {
             return cachedDynamicFp
         }
-        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch
+        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide
+        lastPovHide = povHide
+        if (tickChanged && io.github.aeterna.gui.HudWaveStats.eventOverlays) ensureOverlays()
         lastLayoutEpoch = layout
         lastFpTick = hudTick
         lastFpFrame = frame
@@ -199,6 +267,7 @@ object EngineerHudCache {
         base = mix(base, if (DungeonUtils.inBoss) 1 else 0)
         base = mix(base, if (DungeonUtils.inClear) 1 else 0)
         base = mix(base, if (inSim) 1 else 0)
+        base = mix(base, if (povHide) 1 else 0)
 
         var sHash = if (tickChanged) base else cachedStaticFp
         var slowHash = if (tickChanged) base else cachedSlowFp

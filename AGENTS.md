@@ -5,11 +5,17 @@
 EngineerClient uses Aeterna's event-driven 4-layer Retained HUD Cache (`io.github.aeterna.gui.RetainedHudCache` + `com.engineerclient.hud.EngineerHudCache`) instead of redrawing every HUD widget at full FPS:
 
 1. **`LAYER_HOTBAR_BARS`:** Vanilla hotbar, selected item name, health/armor/food/air/XP bars (rebuilds only when slot/HP/item fingerprint changes).
-2. **`LAYER_THIRD_PARTY_MOD_HUDS`:** Third-party Fabric HUD mods attached via `HudElementRegistry` (strictly capped at 20 FPS on client ticks).
+2. **`LAYER_THIRD_PARTY_MOD_HUDS`:** Third-party Fabric HUD mods attached via `HudElementRegistry` under the SLEEP root (strictly capped at 20 FPS on client ticks; not captured at all while the registry has nothing attached there and the player isn't sleeping — `HudRegistryScan`).
 3. **`LAYER_ENGINEER_HUDS`:** All EngineerClient HUDs rendered via `ModuleManager.renderForCache` -> `HudLayer.render` (purely event-driven via each widget's `stateHash`).
 4. **`LAYER_STATIC_PACKETS`:** Vanilla scoreboard sidebar, boss bar, effects, actionbar, titles, chat (rebuilds only on packet/state change).
 
-Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, subtitles, open screens, and the Dungeon Map's 5 player markers (`EngineerHudCache.renderLiveMapPlayers`).
+Live every frame (cheap or per-frame): camera overlays (per-tick plan: only the vignette runs per frame unless a pumpkin/spyglass/frost/portal/nausea overlay is active), subtitles, open screens, and the Dungeon Map's 5 player markers (`EngineerHudCache.renderLiveMapPlayers`).
+
+Also retained (outside the 4 scheduled layers):
+- **Tab list:** its own target (`TAB_LAYER`), drawn live above the composite and never merged into it; captured immediately (not scheduled) on the first visible frame and whenever its key changes: `HudVersions.tab` (bumped at RETURN of the player-info/team/objective/score/header handlers), listed players' skin identities (per tick, only while visible), GUI width, background opacity, `Visibility.tabSettingsHash()`, and the gui tick only while a HEARTS objective is animating. Vanilla's `setVisible` decision stays live.
+- **Static crosshair:** baked into the bottom of the hotbar capture (same place in vanilla's draw order) when nothing else is attached to the CROSSHAIR root; inverted/spectator crosshair stays live.
+
+Hide routing: while POV Previews covers the screen (Mod HUDs), `HudRetainedCacheMixin` replaces every vanilla element except titles/subtitles with "only the mod elements Fabric attached to its root" (`HudRegistryScan.extractAttachedOnly`). That state (`RetainedHudCache.povHidesVanilla()`) is part of the hotbar, static and Engineer layer keys. Never hide vanilla HUD parts with `HudElementRegistry.replaceElement` wrappers.
 
 ---
 
@@ -24,10 +30,13 @@ Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, sub
    - **Times shown to the hundredth (splits):** `EngineerHudCache.countWhile(counting) { idle }` redraws 60 times a second while counting. Once it stops, `idle` must not change on its own: hash the recorded times, or use `linesHash { lines() }`.
    - **Never hash a running time in milliseconds:** it changes every frame and redraws the whole layer at full FPS. Hash what is shown, or the tick.
    - **Dynamic-per-frame map/overlay splits:** Draw static geometry/text inside `LAYER_ENGINEER_HUDS` and record the transform matrix for a separate lightweight live overlay pass (see `DungeonMap` / `LcmStyle` / `MapSizes` + `EngineerHudCache.recordLiveMapPlayersPose`).
-3. **Full-screen overlays** (vignettes, leap highlights) go through `EngineerHudCache.overlay(name, hash) { draw }`. Drawing only draws: anything tracked is tracked on the tick, since a cached overlay isn't drawn every frame.
+3. **Full-screen overlays** (vignettes, leap highlights) go through `EngineerHudCache.overlay(name, hash) { draw }`. They are not cached into a layer: each is drawn live every frame while active, between the third-party and Engineer layers (an active overlay disables the composite for that frame). `hash` is only an activity test (`!= 0` = active), evaluated once per gui tick and again when something calls `HudVersions.markOverlayDirty()` — call it from the code path that turns an overlay on/off between ticks (LeapMenu does on pick/clear/teleport packet). Drawing only draws: anything tracked is tracked on the tick.
 4. **Never break the Mixin priority invariant:** `HudRetainedCacheMixin` MUST stay at `priority > 1000` (currently `1100`) so it wraps strictly outside Fabric API's `HudMixin` (`1000`). Lowering it inside `1000` causes Fabric's `RootLayer` callbacks to run during every capture pass and duplicate/freeze HUDs. This invariant is pinned by a unit test in `test/aeterna/gpu/RetainedArchitectureTest.java`.
 
 5. **Captures are isolated from the live frame:** layer captures and the composite are extracted into `RetainedHudCache`'s own `GuiRenderState` and drawn by its own `GuiRenderer`; never flush the game's GUI state mid-frame. Anything full-screen or frame-wide (tints, blur markers, POV feeds) must stay live: gate it on `RetainedHudCache.capturingLayer() == LAYER_NONE`. A frame that rebuilds a layer must look identical to one that doesn't.
 6. **Rebuild scheduling is oldest-dirty-first** (`pickLayerToRebuild`), 1 layer per frame; never reintroduce fixed priority (chat/scoreboard starve behind layers that are dirty every frame).
 
-Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt`; rules 4 to 6 by `test/aeterna/gpu/RetainedArchitectureTest.java`.
+7. **Event-driven state, never per-frame polling:** retained keys read version counters (`io.github.aeterna.gui.HudVersions`) bumped by the code that changes the state, plus cheap per-tick reads; a new input to a layer must be added to that layer's key (per-term, so `HudWaveStats` can attribute rebuilds), or the layer goes stale.
+8. **Open container screens:** slot decorations go through `com.engineerclient.gui.SlotPlan.Provider` (planned when a slot's stack or the provider's `epoch()` changes, replayed as fills). Only listeners that genuinely change every frame may use `GuiEvent.RenderSlot` (it is still posted per slot while one is subscribed). Tooltip contributors whose output changes over time must call `TooltipCache.markAnimated()`; owners of tooltip inputs other than the stack/keys/screen call `TooltipCache.bumpEpoch()` when they change.
+
+Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt` and `test/hud/HudWaveCOverlayTest.kt`; rules 4 to 6 by `test/aeterna/gpu/RetainedArchitectureTest.java`; rules 7-8, hide routing and every HUD-wave mixin target by `test/aeterna/gui/HudWaveCTest.java`. A/B switches for all of it: Render Engine > HUD Engine; live counters: the "HUD Engine HUD" debug overlay and `hudWave` in `/aeterna prof` summaries.

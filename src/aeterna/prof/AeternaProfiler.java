@@ -810,6 +810,7 @@ public final class AeternaProfiler {
       startStateRebuilt = RenderStateCache.rebuilt;
       startLiveState = io.github.aeterna.LiveStateStats.snapshot();
       RetainedHudCache.resetSchedulerStats();
+      io.github.aeterna.gui.HudWaveStats.resetSession();
       startLayoutHits = TextLayoutCache.hits;
       startLayoutMisses = TextLayoutCache.misses;
       startNameTagHits = NameTagReplay.replayed;
@@ -981,6 +982,7 @@ public final class AeternaProfiler {
 
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
       sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");
+      sb.append("  \"hudWave\": ").append(io.github.aeterna.gui.HudWaveStats.toJson()).append(",\n");
 
       // Frame window phases outside the core counters (runTick packets/tasks, renderFrame bookkeeping, end of frame)
       sb.append("  \"framePhases\": {");

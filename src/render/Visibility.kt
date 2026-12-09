@@ -772,6 +772,9 @@ object Visibility : Module(
 
     @JvmStatic fun drawsTabFace(skin: Identifier): Boolean = !enabled || !removeHeads || skin.path != FILLER_FACE
 
+    // retained tab list layer key: every setting the two tab hooks above read
+    @JvmStatic fun tabSettingsHash(): Int = (if (enabled) 1 else 0) or (if (removePing) 2 else 0) or (if (removeHeads) 4 else 0)
+
     @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
 
     @JvmStatic fun closesLoadingScreenEarly(): Boolean = enabled && skipLoadingScreen && earlyMoveLoading
