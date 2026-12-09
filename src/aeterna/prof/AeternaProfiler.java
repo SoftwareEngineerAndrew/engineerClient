@@ -89,6 +89,8 @@ public final class AeternaProfiler {
    // Per-VMA-label create stats (Render thread only): long[2] = { count, bytes }
    private static final java.util.HashMap<String, long[]> VMA_LABELS = new java.util.HashMap<>(64);
    private static boolean screenOpen;
+   // HUD widget names / VMA labels not recorded because Tunables.profNameCap was reached (session).
+   private static long droppedNames;
 
    private static long sessionStartNs;
    private static long sessionEndTargetNs;
@@ -225,6 +227,7 @@ public final class AeternaProfiler {
       HUD_WIDGET_CHANGES.clear();
       VMA_LABELS.clear();
       WINDOW_LINES.clear();
+      droppedNames = 0L;
 
       boolean gpuOk = GPU_RING.init();
       long now = System.nanoTime();
@@ -612,7 +615,10 @@ public final class AeternaProfiler {
       if (!active || name == null) return;
       long[] c = HUD_WIDGET_CHANGES.get(name);
       if (c == null) {
-         if (HUD_WIDGET_CHANGES.size() >= 128) return;
+         if (HUD_WIDGET_CHANGES.size() >= io.github.aeterna.Tunables.profNameCap) {
+            droppedNames++;
+            return;
+         }
          c = new long[1];
          HUD_WIDGET_CHANGES.put(name, c);
       }
@@ -644,7 +650,10 @@ public final class AeternaProfiler {
             String key = normalizeVmaLabel(label);
             long[] slot = VMA_LABELS.get(key);
             if (slot == null) {
-               if (VMA_LABELS.size() >= 128) return;
+               if (VMA_LABELS.size() >= io.github.aeterna.Tunables.profNameCap) {
+                  droppedNames++;
+                  return;
+               }
                slot = new long[2];
                VMA_LABELS.put(key, slot);
             }
@@ -1054,6 +1063,8 @@ public final class AeternaProfiler {
       ));
 
       DriverStats.snapshot(DRV_NOW);
+      sb.append("  \"tunables\": ").append(io.github.aeterna.Tunables.toJson()).append(",\n");
+      sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");
       sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
       sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");

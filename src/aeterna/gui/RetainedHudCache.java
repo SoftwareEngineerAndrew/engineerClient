@@ -611,7 +611,7 @@ public final class RetainedHudCache {
          && HudRegistryScan.attached(HudRegistryScan.SLEEP) == 0;
    }
 
-   // Bypass composite only when <= 2 active layers exist; with >= 3 layers, 1 composite blit
+   // Bypass composite only when <= Tunables.hudDirectBlitMaxLayers (2) active layers exist; with more, 1 composite blit
    // avoids 4-6 separate swapchain texture/pipeline binds per frame.
    private static boolean shouldPreferDirectTightBlits(int fbW, int fbH, int guiW, int guiH, boolean overlayActive) {
       if (guiW <= 0 || guiH <= 0 || overlayActive) {
@@ -625,7 +625,7 @@ public final class RetainedHudCache {
             continue;
          }
          activeLayers++;
-         if (activeLayers > 2) {
+         if (activeLayers > io.github.aeterna.Tunables.hudDirectBlitMaxLayers) {
             return false;
          }
       }

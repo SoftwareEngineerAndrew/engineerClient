@@ -120,7 +120,7 @@ class PortalRuleTest {
         val cx = DungeonFrame.tileCentre(2).toDouble()
         val cz = DungeonFrame.tileCentre(2).toDouble()
 
-        assertEquals(0L, solver.relevantAt(cx, PortalRule.ROOF_Y + 2.0, cz, 0f, 0f, 110f, 1.77f, true, true, true, null) { map[it] })
+        assertEquals(0L, solver.relevantAt(cx, CullTunables.roofY + 2.0, cz, 0f, 0f, 110f, 1.77f, true, true, true, null) { map[it] })
         assertEquals(0L, solver.relevantAt(-500.0, 70.0, -500.0, 0f, 0f, 110f, 1.77f, true, true, true, null) { map[it] })
 
         val allJoin = Array(Links.COUNT) { Link.JOIN }

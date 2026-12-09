@@ -12,9 +12,26 @@ object DungeonFrame {
 
     const val DUNGEON_MAX = ORIGIN + PITCH * (TILES - 1) + TILE_SIZE - 1 // -10
 
-    // Doors 3w x 4h (69..72, frame top 73) x 3 deep (FORMAT-layouts 2).
+    // Doors 3w x 4h (69..72, frame top 73) x 3 deep (FORMAT-layouts 2). Verified on lossless captures
+    // (dungeon-recorder-data-2026-10-16, 18 doors / 3 runs): every door opening changes exactly y 69..72, along 14..16,
+    // across offsets {30, 31, 0}; y 73 (lintel) and along 13/17 (pillars) never change. Opening = door block -> barrier,
+    // then barrier -> air ~13-15 ticks later (barrier is invisible and not solid-render, so the first step already reads open).
     const val DOOR_Y_MIN = 69
     const val DOOR_Y_MAX = 72
+    // Lintel block row = exclusive top face of the opening in world coordinates.
+    const val DOOR_TOP_EXCLUSIVE = DOOR_Y_MAX + 1
+    // Door blocks along the wall, offset from the tile's min corner (centre = tileCentre offset 15; pillars at 13 and 17).
+    const val DOOR_ALONG_MIN = 14
+    const val DOOR_ALONG_MAX = 16
+    // Early-out band for door/wall block changes: the grid plus the gap column on either side
+    // (ORIGIN - 1 .. DUNGEON_MAX + 1 = -201..-9); slots outside 0..TILES-1 are rejected by Links.index anyway.
+    const val DOOR_BAND_MIN = ORIGIN - 1
+    const val DOOR_BAND_MAX = DUNGEON_MAX + 1
+
+    // Across-wall offset (floorMod(c - ORIGIN, PITCH)) of a door block: last column of a tile, the gap column, first column of the next.
+    fun isDoorAcross(offset: Int): Boolean = offset == TILE_SIZE - 1 || offset == TILE_SIZE || offset == 0
+
+    fun inDoorBand(c: Int): Boolean = c in DOOR_BAND_MIN..DOOR_BAND_MAX
 
     fun tileMin(t: Int): Int = ORIGIN + PITCH * t
 

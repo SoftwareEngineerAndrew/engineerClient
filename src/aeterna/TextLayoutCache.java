@@ -24,9 +24,7 @@ public final class TextLayoutCache {
    private static final IdentityHashMap<Component, TextLayoutCache.Slot> widthSlots = new IdentityHashMap<>(2048);
    private static final IdentityHashMap<FormattedCharSequence, TextLayoutCache.Slot> textSlots = new IdentityHashMap<>(2048);
    private static final TextLayoutCache.ScrambleCheck SCRAMBLE_CHECK = new TextLayoutCache.ScrambleCheck();
-   static final long SLOT_IDLE_TTL_NS = 5_000_000_000L;
-   private static final long PRESSURE_IDLE_TTL_NS = 500_000_000L;
-   private static final int MAX_SLOT_COUNT = 8192;
+   // TTLs and pressure cap: Tunables.text* (Render Engine > Tuning, shown on the HUD Engine HUD).
    private static int frame;
    private static long frameNowNs = System.nanoTime();
    public static long hits;
@@ -53,6 +51,10 @@ public final class TextLayoutCache {
       }
    }
 
+   public static int slotCount() {
+      return widthSlots.size() + textSlots.size();
+   }
+
    public static long frameNowNs() {
       return frameNowNs;
    }
@@ -65,7 +67,7 @@ public final class TextLayoutCache {
       if (map.isEmpty()) {
          return;
       }
-      long ttl = map.size() > MAX_SLOT_COUNT ? PRESSURE_IDLE_TTL_NS : SLOT_IDLE_TTL_NS;
+      long ttl = map.size() > Tunables.textMaxSlots ? Tunables.textPressureTtlNs : Tunables.textIdleTtlNs;
       map.values().removeIf(slot -> {
          if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, nowNs, ttl)) {
             slot.retireGpu();
@@ -123,7 +125,7 @@ public final class TextLayoutCache {
          } else {
             widthSlots.put(text, slot);
          }
-      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
+      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, Tunables.textIdleTtlNs)) {
          if (!create) {
             return null;
          }
@@ -182,7 +184,7 @@ public final class TextLayoutCache {
       if (slot == null) {
          slot = new TextLayoutCache.Slot(SCRAMBLE_CHECK.check(seq));
          textSlots.put(seq, slot);
-      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, SLOT_IDLE_TTL_NS)) {
+      } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, Tunables.textIdleTtlNs)) {
          if (DEBUG) {
             debug("expired idle", null);
          }

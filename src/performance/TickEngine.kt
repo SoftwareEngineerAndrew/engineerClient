@@ -56,6 +56,7 @@ object TickEngine : Module(
     private val adrShadowLog by NumberSetting("ADR Shadow Log Lines", 20, 0..1000, 1, desc = "How many shadow mismatches are written to the log.").withDependency { entityDropdown }
     private val adrHud by BooleanSetting("ADR HUD On Change", true, desc = "ADR reads the scoreboard and tab list only after a packet changed them. Off = every tick.").withDependency { entityDropdown }
     private val adrHudShadow by BooleanSetting("ADR HUD Shadow", false, desc = "Also reads them every tick and counts changes no packet announced.").withDependency { entityDropdown }
+    private val adrFarHalf by NumberSetting("ADR Far Distance", AdrStats.DEF_FAR_HALF, 8..256, 1, desc = "Mobs farther than this are recorded every other tick (applies from the next recording). Guessed: overlay shows the value.", unit = " blocks").withDependency { entityDropdown }
     private val catalogueCap by NumberSetting("ADR Catalogue Cap", 512, 64..4096, 64, desc = "Largest upload catalogue kept in memory between uploads (estimated MB; logged on load). Guessed: tune from the log.", unit = " MB").withDependency { entityDropdown }
 
     private val pollsDropdown by DropdownSetting("Polls", desc = "Former timed polls now driven by change events, each with an A/B switch and a shadow check.")
@@ -124,6 +125,7 @@ object TickEngine : Module(
         AdrStats.dirtyDiff = on && adrDirty
         AdrStats.shadow = on && adrShadow
         AdrStats.shadowLogLimit = adrShadowLog
+        AdrStats.farHalf = adrFarHalf
         HudVersions.gate = on && adrHud
         HudVersions.shadow = on && adrHudShadow
         Catalogue.cacheCapMb = catalogueCap
@@ -171,9 +173,9 @@ object TickEngine : Module(
             if (BusStats.enabled) "timed" else "untimed", per(0, 1) / 1e3, per(2, 3) / 1e3, per(4, 5) / 1e3, rate[6] / 1e3)
         lines += String.format(f, "EntIdx %s %.1fus/t (max %.0fus) | %d ents | %s",
             if (EntityIndex.enabled) "on" else "OFF", per(7, 8) / 1e3, EntityIndex.maxBuildNs / 1e3, EntityIndex.all.size, EntityIndex.categoryCounts())
-        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d",
+        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d | far %d",
             if (AdrStats.dirtyDiff) "dirty" else "FULL", rate[15] / 20.0 / 1e3, rate[9], rate[10], rate[11],
-            if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips)
+            if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
         lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% | shadow %s %d",
             if (ChatKeys.dispatch) "keys" else "ALL", rate[12], per(13, 12), per(16, 12), ChatLines.ringSize,
             pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches)
@@ -239,7 +241,7 @@ object TickEngine : Module(
         sb.append("}}")
         sb.append(", \"config\": {")
         sb.append("\"entityIndex\": ").append(EntityIndex.enabled).append(", \"adrDirtyDiff\": ").append(AdrStats.dirtyDiff).append(", \"adrShadow\": ").append(AdrStats.shadow)
-        sb.append(", \"adrShadowLogLimit\": ").append(AdrStats.shadowLogLimit).append(", \"adrHudGate\": ").append(HudVersions.gate).append(", \"adrHudShadow\": ").append(HudVersions.shadow)
+        sb.append(", \"adrShadowLogLimit\": ").append(AdrStats.shadowLogLimit).append(", \"adrFarHalf\": ").append(AdrStats.farHalf).append(", \"adrHudGate\": ").append(HudVersions.gate).append(", \"adrHudShadow\": ").append(HudVersions.shadow)
         sb.append(", \"chatDispatch\": ").append(ChatKeys.dispatch).append(", \"chatShadow\": ").append(ChatKeys.shadow).append(", \"chatRing\": ").append(ChatLines.ringSize)
         sb.append(", \"secretPingEvents\": ").append(SecretPing.Tw.events).append(", \"mimicEvents\": ").append(Mimic.Tw.events).append(", \"mapPredEvents\": ").append(MapPrediction.Tw.events)
         sb.append(", \"splitsOnChange\": ").append(SplitsLook.Bests.onChange).append(", \"frameBoxPool\": ").append(FrameBoxPool.enabled)

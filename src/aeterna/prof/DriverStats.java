@@ -1,6 +1,7 @@
 package io.github.aeterna.prof;
 
-import io.github.aeterna.Aeterna;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,8 @@ import java.util.Locale;
  */
 public final class DriverStats {
    private DriverStats() {}
+
+   private static final Logger LOG = LoggerFactory.getLogger("Aeterna");
 
    /** Overlay wants live counters while the profiler is off. */
    public static volatile boolean live;
@@ -206,7 +209,7 @@ public final class DriverStats {
 
    private static void log(String event, String detail) {
       String line = "[AETERNA][SWAPCHAIN][" + event + "] " + detail;
-      Aeterna.LOG.info(line);
+      LOG.info(line);
       synchronized (EVENTS) {
          if (EVENTS.size() >= MAX_EVENTS) EVENTS.pollFirst();
          EVENTS.addLast(String.format(Locale.ROOT, "t=%.1fs %s %s", System.nanoTime() / 1e9, event, detail));

@@ -53,6 +53,11 @@ class RunRecorder(
     private val captureGeometry: Boolean,
     private val onSaved: (Path) -> Unit = {},
 ) {
+    // Mobs farther than this (blocks) written every other tick. Captured once per recording (the meta line records it, so a
+    // setting change mid-run cannot desync the viewer). Guessed: Tick Engine > Entities > ADR Far Distance.
+    private val farHalf = AdrStats.farHalf
+    private val farHalfSq = (farHalf * farHalf).toDouble()
+
 
     private var tick = 0
 
@@ -391,7 +396,7 @@ class RunRecorder(
         val version = modVersion("engineerclient")
         // Runtime MC version, not literal: file ships on multiple MC versions.
         val mc = modVersion("minecraft")
-        writeNow("""{"k":"meta","format":2,"mod":${str(version)},"mc":${str(mc)},"self":${str(self)},"startMs":${System.currentTimeMillis() - tick * 50L},"confirmedAtTick":$tick,"geometry":$captureGeometry,"farHalf":$FAR_HALF,"stx":1}""")
+        writeNow("""{"k":"meta","format":2,"mod":${str(version)},"mc":${str(mc)},"self":${str(self)},"startMs":${System.currentTimeMillis() - tick * 50L},"confirmedAtTick":$tick,"geometry":$captureGeometry,"farHalf":$farHalf,"stx":1}""")
         for (item in backlog) if (item is String) writeNow(item) else writeDeferred(item as Deferred)
         backlog.clear()
         flushPending()
@@ -755,7 +760,7 @@ class RunRecorder(
         seenIds.clear()
         mCount = 0
         val me = EngineerClient.mc.player
-        // Mobs > FAR_HALF blocks away written every other tick (viewer interpolates): 10/s enough, and they're most moves.
+        // Mobs > farHalf blocks away written every other tick (viewer interpolates): 10/s enough, and they're most moves.
         val oddTick = tick % 2 == 1
         val dirtyDiff = AdrStats.dirtyDiff
         val shadow = dirtyDiff && AdrStats.shadow
@@ -910,7 +915,7 @@ class RunRecorder(
                 tags.remove(id)
                 emit("""{"k":"tag","t":$tick,"id":$id,"of":null}""")
             }
-            if (oddTick && me != null && e.distanceToSqr(me) > FAR_HALF * FAR_HALF) return result
+            if (oddTick && me != null && e.distanceToSqr(me) > farHalfSq) return result
             if (qx != t.x || qy != t.y || qz != t.z || qYaw != t.yaw || qHead != t.headYaw) {
                 t.x = qx; t.y = qy; t.z = qz; t.yaw = qYaw; t.headYaw = qHead
                 addMove(id, e.x, e.y, e.z, qYaw.toInt(), if (e is LivingEntity) qHead.toInt() else NO_HEAD)
@@ -1176,8 +1181,6 @@ class RunRecorder(
         // SS start button + 16 grid buttons.
         private val SS_BUTTONS = listOf(BlockPos(110, 121, 91)) + (120..123).flatMap { y -> (92..95).map { z -> BlockPos(110, y, z) } }
 
-        // Mobs farther than this (blocks) written every other tick.
-        const val FAR_HALF = 32
         const val NO_EQUIPMENT = """["","","","",""]"""
         // Dye suffix, ignored when comparing equipment.
         private val DYE = Regex("#[0-9a-f]{6}")

@@ -798,8 +798,8 @@ public final class RenderStateCache {
          }
 
          int id = entity.getId();
-         this.nextSlowCheck = now + 1L + Math.floorMod(id, 5);
-         this.expires = now + 1200L + Math.floorMod(id, 200);
+         this.nextSlowCheck = now + 1L + Math.floorMod(id, Math.max(1, Tunables.stateSlowCheckSpread));
+         this.expires = now + Tunables.stateExpiryTicks + Math.floorMod(id, Math.max(1, Tunables.stateExpirySpread));
          this.nameBuiltAtSq = state.distanceToCameraSq;
          this.nameCustom = entity.getCustomName();
          this.nameTeam = entity.getTeam();

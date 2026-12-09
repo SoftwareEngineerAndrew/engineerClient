@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "ArmedItemModelCacheMixin",
+    "ArmorStandDimensionsAccessor",
     "ArmorStandTickMixin",
     "AvatarRendererInvoker",
     "BlockEntityMixin",

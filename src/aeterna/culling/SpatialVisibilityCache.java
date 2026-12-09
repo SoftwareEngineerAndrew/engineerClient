@@ -46,12 +46,11 @@ public final class SpatialVisibilityCache {
 
    private static final List<EntityResident> VISIBLE_DYNAMIC_PARTS = new ArrayList<>(128);
 
-   private static final int NON_TICK_RAYCAST_BUDGET = 16;
 
    private static int frameId = 1;
    private static boolean tickRanSinceLastExtract;
    private static boolean extractIsTickFrame;
-   private static int frameRaycastBudget = NON_TICK_RAYCAST_BUDGET;
+   private static int frameRaycastBudget = io.github.aeterna.Tunables.raycastBudget;
    private static double camX;
    private static double camY;
    private static double camZ;
@@ -138,7 +137,7 @@ public final class SpatialVisibilityCache {
    public static boolean canDeferRoutineRaycast(
       boolean isTickFrame, int budgetRemaining, long ageTicks, boolean sameGeoEpoch, boolean cameraJumped
    ) {
-      return sameGeoEpoch && !cameraJumped && ageTicks < 4L && (isTickFrame || budgetRemaining <= 0);
+      return sameGeoEpoch && !cameraJumped && ageTicks < io.github.aeterna.Tunables.losDeferAge && (isTickFrame || budgetRemaining <= 0);
    }
 
    public static boolean canSkipClientArmorStandTick(
@@ -202,7 +201,7 @@ public final class SpatialVisibilityCache {
       cameraJumpedThisFrame = true;
       tickRanSinceLastExtract = false;
       extractIsTickFrame = false;
-      frameRaycastBudget = NON_TICK_RAYCAST_BUDGET;
+      frameRaycastBudget = io.github.aeterna.Tunables.raycastBudget;
       worldGeometryEpoch++;
    }
 
@@ -233,9 +232,10 @@ public final class SpatialVisibilityCache {
       float camPitch = camera.xRot();
       cameraStationary = camX == prevCamX && camY == prevCamY && camZ == prevCamZ
          && camYaw == prevCamYaw && camPitch == prevCamPitch;
-      cameraJumpedThisFrame = !(Math.abs(camX - prevCamX) < 2.0
-         && Math.abs(camY - prevCamY) < 2.0
-         && Math.abs(camZ - prevCamZ) < 2.0);
+      double jump = io.github.aeterna.Tunables.cameraJump;
+      cameraJumpedThisFrame = !(Math.abs(camX - prevCamX) < jump
+         && Math.abs(camY - prevCamY) < jump
+         && Math.abs(camZ - prevCamZ) < jump);
       prevCamX = camX;
       prevCamY = camY;
       prevCamZ = camZ;
@@ -256,7 +256,7 @@ public final class SpatialVisibilityCache {
       }
       extractIsTickFrame = tickRanSinceLastExtract;
       tickRanSinceLastExtract = false;
-      frameRaycastBudget = extractIsTickFrame ? 0 : NON_TICK_RAYCAST_BUDGET;
+      frameRaycastBudget = extractIsTickFrame ? 0 : io.github.aeterna.Tunables.raycastBudget;
       spectatorOutlines = mc.player != null && mc.player.isSpectator() && mc.options.keySpectatorOutlines.isDown();
       frameId++;
       VISIBLE_DYNAMIC_PARTS.clear();
@@ -328,7 +328,7 @@ public final class SpatialVisibilityCache {
    // During the first ~1s after a lobby/world swap, Sodium's chunk occlusion graph is still meshing,
    // causing isBoxVisibleInSodium() to return false for NPCs whose nametags already loaded.
    private static boolean isSodiumBoxVisible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-      if (levelLoadTick == Long.MIN_VALUE || frameTick - levelLoadTick < 20L) {
+      if (levelLoadTick == Long.MIN_VALUE || frameTick - levelLoadTick < io.github.aeterna.Tunables.loadGraceTicks) {
          return true;
       }
       return ModCompat.isBoxVisibleInSodium(minX, minY, minZ, maxX, maxY, maxZ);
@@ -456,7 +456,7 @@ public final class SpatialVisibilityCache {
          if (curSec != resident.sectionKey || now >= resident.nextNameOrLightCheckTick) {
             resident.sectionKey = curSec;
             resident.needsLightRecheck = true;
-            resident.nextNameOrLightCheckTick = now + 5L;
+            resident.nextNameOrLightCheckTick = now + io.github.aeterna.Tunables.rigidLightRecheck;
          }
          if (needsLightInvalidate(resident, entity, mc)) {
             io.github.aeterna.Diagnostics.noteInvalidation("lightChanged");
@@ -648,17 +648,18 @@ public final class SpatialVisibilityCache {
       double movingDisp;
       if (currentlyVisible) {
          movingMaxAge = 1L + (staggerTicks & 1L);
-         movingDisp = 2.0;
+         movingDisp = io.github.aeterna.Tunables.losVisibleDisp;
       } else {
          double dx = ex - cx;
          double dy = ey - cy;
          double dz = ez - cz;
-         if (dx * dx + dy * dy + dz * dz < 576.0) {
+         double near = io.github.aeterna.Tunables.losNearDist;
+         if (dx * dx + dy * dy + dz * dz < near * near) {
             movingMaxAge = 0L;
-            movingDisp = 0.5;
+            movingDisp = io.github.aeterna.Tunables.losNearOccludedDisp;
          } else {
             movingMaxAge = 1L + (staggerTicks & 1L);
-            movingDisp = 1.5;
+            movingDisp = io.github.aeterna.Tunables.losFarOccludedDisp;
          }
       }
       if (age <= movingMaxAge) {
@@ -669,14 +670,15 @@ public final class SpatialVisibilityCache {
             && Math.abs(ey - lastEy) < movingDisp
             && Math.abs(ez - lastEz) < movingDisp;
       }
-      if (age <= 7L) {
-         // Entity+camera ~static: reuse up to 8t.
-         return Math.abs(ex - lastEx) < 0.25
-            && Math.abs(ey - lastEy) < 0.25
-            && Math.abs(ez - lastEz) < 0.25
-            && Math.abs(cx - lastCx) < 0.25
-            && Math.abs(cy - lastCy) < 0.25
-            && Math.abs(cz - lastCz) < 0.25;
+      if (age <= io.github.aeterna.Tunables.losStaticMaxAge) {
+         // Entity+camera ~static: reuse up to losStaticMaxAge+1 ticks.
+         double s = io.github.aeterna.Tunables.losStaticDisp;
+         return Math.abs(ex - lastEx) < s
+            && Math.abs(ey - lastEy) < s
+            && Math.abs(ez - lastEz) < s
+            && Math.abs(cx - lastCx) < s
+            && Math.abs(cy - lastCy) < s
+            && Math.abs(cz - lastCz) < s;
       }
       return false;
    }
@@ -708,7 +710,7 @@ public final class SpatialVisibilityCache {
                holder.aeterna$losGeoEpoch() == worldGeometryEpoch,
                cameraJumpedThisFrame
             )
-            || (!cameraJumpedThisFrame && frameRaycastBudget <= 0 && frameTick - prevTick < 4L))) {
+            || (!cameraJumpedThisFrame && frameRaycastBudget <= 0 && frameTick - prevTick < io.github.aeterna.Tunables.losDeferAge))) {
          return !holder.aeterna$losVisible();
       }
       boolean visible;
@@ -730,7 +732,7 @@ public final class SpatialVisibilityCache {
          // Marker ArmorStands (e.g. sleeping Fel heads buried in dungeon floors) report 0x0 AABB at their feet underground.
          // Use their visual stand height so line-of-sight rays test the visible head above the floor.
          if (entity instanceof ArmorStand stand) {
-            float visualH = stand.isSmall() ? 0.9875F : 1.975F;
+            float visualH = ArmorStandHeights.visualHeight(stand.isSmall());
             if (losH < visualH) {
                losH = visualH;
             }

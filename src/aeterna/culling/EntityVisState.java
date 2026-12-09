@@ -1,6 +1,7 @@
 package io.github.aeterna.culling;
 
 import io.github.aeterna.CacheHolder;
+import io.github.aeterna.Tunables;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
@@ -20,12 +21,7 @@ import net.minecraft.world.phys.AABB;
  * Re-stamped when the game tick OR the entity position changes (a snap teleport mid-tick must not leave stale bounds).
  */
 public final class EntityVisState {
-   // Culling box padding around the swept bounding box (pre-existing values from SpatialVisibilityCache; surfaced here).
-   public static final double PAD = 0.55;
-   public static final double TOP_PAD_NAMED = 0.75;
-   // Bigger entities always go to vanilla (pre-existing heuristics; surfaced here).
-   public static final float FALLBACK_WIDTH = 2.0F;
-   public static final float FALLBACK_HEIGHT = 3.0F;
+   // Padding and fallback sizes: Tunables.vis* (Render Engine > Tuning, shown on the Entity States HUD).
 
    public static long refreshes;
    public static long reuses;
@@ -76,19 +72,20 @@ public final class EntityVisState {
       s.isPlayer = entity instanceof Player;
       s.structuralFallback = entity instanceof Display
          || entity.isVehicle()
-         || entity.getBbWidth() > FALLBACK_WIDTH
-         || entity.getBbHeight() > FALLBACK_HEIGHT;
+         || entity.getBbWidth() > Tunables.visFallbackWidth
+         || entity.getBbHeight() > Tunables.visFallbackHeight;
       AABB bb = entity.getBoundingBox();
       double dx = entity.xo - x;
       double dy = entity.yo - y;
       double dz = entity.zo - z;
-      double yTopPad = s.isPlayer || customNameVisible ? TOP_PAD_NAMED : PAD;
-      s.minX = (dx < 0.0 ? bb.minX + dx : bb.minX) - PAD;
-      s.minY = (dy < 0.0 ? bb.minY + dy : bb.minY) - PAD;
-      s.minZ = (dz < 0.0 ? bb.minZ + dz : bb.minZ) - PAD;
-      s.maxX = (dx > 0.0 ? bb.maxX + dx : bb.maxX) + PAD;
+      double pad = Tunables.visPad;
+      double yTopPad = s.isPlayer || customNameVisible ? Tunables.visTopPadNamed : pad;
+      s.minX = (dx < 0.0 ? bb.minX + dx : bb.minX) - pad;
+      s.minY = (dy < 0.0 ? bb.minY + dy : bb.minY) - pad;
+      s.minZ = (dz < 0.0 ? bb.minZ + dz : bb.minZ) - pad;
+      s.maxX = (dx > 0.0 ? bb.maxX + dx : bb.maxX) + pad;
       s.maxY = (dy > 0.0 ? bb.maxY + dy : bb.maxY) + yTopPad;
-      s.maxZ = (dz > 0.0 ? bb.maxZ + dz : bb.maxZ) + PAD;
+      s.maxZ = (dz > 0.0 ? bb.maxZ + dz : bb.maxZ) + pad;
       s.canFrustumSkip = !bb.hasNaN()
          && !(entity instanceof Guardian)
          && !(entity instanceof EndCrystal)

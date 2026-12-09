@@ -81,7 +81,7 @@ abstract class BlockEntityRenderDispatcherMixin {
                      resident.invalidate();
                      return;
                   }
-                  resident.nextLightCheckTick = now + 10L;
+                  resident.nextLightCheckTick = now + io.github.aeterna.Tunables.skullLightRecheck;
                }
             }
             cir.setReturnValue(resident.cachedExtractState);
@@ -107,7 +107,7 @@ abstract class BlockEntityRenderDispatcherMixin {
                   resident.invalidate();
                   return;
                }
-               resident.nextLightCheckTick = now + 10L;
+               resident.nextLightCheckTick = now + io.github.aeterna.Tunables.skullLightRecheck;
             }
          }
          cir.setReturnValue(null);
@@ -155,7 +155,7 @@ abstract class BlockEntityRenderDispatcherMixin {
          resident.lastBlockState = skull.getBlockState();
          resident.lastLightCoords = state.lightCoords;
          Level level = skull.getLevel();
-         resident.nextLightCheckTick = level != null ? level.getGameTime() + 10L : 10L;
+         resident.nextLightCheckTick = (level != null ? level.getGameTime() : 0L) + io.github.aeterna.Tunables.skullLightRecheck;
          return;
       }
 
@@ -171,7 +171,7 @@ abstract class BlockEntityRenderDispatcherMixin {
       resident.lastBlockState = skull.getBlockState();
       resident.lastLightCoords = state.lightCoords;
       Level level = skull.getLevel();
-      resident.nextLightCheckTick = level != null ? level.getGameTime() + 10L : 10L;
+      resident.nextLightCheckTick = (level != null ? level.getGameTime() : 0L) + io.github.aeterna.Tunables.skullLightRecheck;
       ((SkullRenderStateHolder)state).aeterna$setSkullResident(resident);
    }
 }
