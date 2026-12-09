@@ -40,3 +40,16 @@ Hide routing: while POV Previews covers the screen (Mod HUDs), `HudRetainedCache
 8. **Open container screens:** slot decorations go through `com.engineerclient.gui.SlotPlan.Provider` (planned when a slot's stack or the provider's `epoch()` changes, replayed as fills). Only listeners that genuinely change every frame may use `GuiEvent.RenderSlot` (it is still posted per slot while one is subscribed). Tooltip contributors whose output changes over time must call `TooltipCache.markAnimated()`; owners of tooltip inputs other than the stack/keys/screen call `TooltipCache.bumpEpoch()` when they change.
 
 Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt` and `test/hud/HudWaveCOverlayTest.kt`; rules 4 to 6 by `test/aeterna/gpu/RetainedArchitectureTest.java`; rules 7-8, hide routing and every HUD-wave mixin target by `test/aeterna/gui/HudWaveCTest.java`. A/B switches for all of it: Render Engine > HUD Engine; live counters: the "HUD Engine HUD" debug overlay and `hudWave` in `/aeterna prof` summaries.
+
+---
+
+## Retained World Overlays (boxes, lines, tracers in the world)
+
+World-space overlays are retained on the GPU (`io.github.aeterna.gpu.OverlayGpuBatchManager`, Kotlin API in `com.engineerclient.render.overlay`):
+
+1. **Static or event-driven geometry → `OverlayLayer(owner, name).draw(event, key) { batch -> ... }`.** The lambda fills a `BoxBatch` (filled/outline/styled boxes, `segment`, camera `tracer`) and only runs when `key` changes. Keys are zero-alloc mixes of exactly the drawn inputs (`OverlayKeys`, `BoxBatchKeys.mix`), usually a version counter the owner bumps where its state changes plus the colours/settings it draws with. A missing input shows up as `[Overlay][Shadow] kind=keyMiss` (shadow verify) — add it to the key, never widen the verify interval to hide it.
+2. **Camera-anchored lines → `OverlayTracer`** (camera end resolved in the shader; rebuilt only when the target/colour changes). **Boxes that follow entities every frame → `OverlayDynamic`** (instanced unit cube, 32 B per box per frame). Never call `drawBoxes`/`drawTracer`/`drawLine` directly for these.
+3. **Visual identity with the old path is a contract:** the tessellator writes exactly what `PrimitiveRenderer` + `BufferBuilder` wrote (trusted-normal clamping, LINES duplication, vertex order), pipelines are the per-frame pipeline state plus the overlay vertex shaders (shared builders in `CustomRenderPipelines`), depth-ignoring variants draw at HEAD of the see-through pass (`GpuPassPhase.SEE_THROUGH`). Anything the GPU path can't reproduce (classic transparency + sorted quads, shader packs, non-identity level pose, missing pipeline) falls back to the old path per frame, counted by reason.
+4. **Every new overlay owner gets an `OverlayOwner` entry** (its own A/B switch under World Overlays > Features and its own row of counters).
+
+Pinned by `test/render/OverlayEngineTest.kt` (old-path vertex equivalence, precision, key semantics, pipeline mirroring, hook targets), `test/render/OverlayShaderTest.kt` (shaders compile + link like RenderPearl's PipelineBuilder) and `test/aeterna/gpu/OverlayGpuBatchManagerTest.java` (world-swap release, tripwires). A/B: World Overlays module; live counters: "Overlay Engine HUD" and `worldOverlays` in `/aeterna prof` summaries.

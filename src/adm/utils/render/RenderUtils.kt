@@ -131,9 +131,6 @@ object FrameBoxPool {
     // submitted geometry ran after its batch was refilled (would have drawn a later frame's boxes): skipped, counted
     @JvmField var lateExec = 0L
     @JvmField var copiedFrames = 0L
-    // MageBeam-style segment scratch
-    @JvmField var segmentFrames = 0L
-    @JvmField var segmentLate = 0L
 }
 
 @Suppress("UnusedReceiverParameter")
@@ -148,35 +145,6 @@ fun RenderExtractEvent.flushFrameBoxes() {
         frameBoxIdx = frameBoxIdx xor 1
         frameBoxes.clear()
     } else fb.clear()
-}
-
-// Gradient segments (x1 y1 z1 x2 y2 z2 each, count doubles) copied into a double-buffered scratch, one submit for all:
-// the caller may change coords right after. Lambda checks the scratch generation (late run = skipped, counted).
-private val segScratch = arrayOf(DoubleArray(96), DoubleArray(96))
-private val segGen = IntArray(2)
-private var segIdx = 0
-
-fun RenderExtractEvent.drawSegmentsGradient(coords: DoubleArray, count: Int, rgba1: Int, rgba2: Int, depth: Boolean, thickness: Float = 3f) {
-    if (count < 6) return
-    val slot = segIdx
-    segIdx = segIdx xor 1
-    if (segScratch[slot].size < count) segScratch[slot] = DoubleArray(count * 2)
-    val buf = segScratch[slot]
-    System.arraycopy(coords, 0, buf, 0, count)
-    val gen = ++segGen[slot]
-    FrameBoxPool.segmentFrames++
-    val poseStack = cameraRelativePose()
-    submitGeometry(poseStack, resolveLineRenderType(depth, rgba1.isFullyOpaque() && rgba2.isFullyOpaque()), depth) { pose, buffer ->
-        if (segGen[slot] != gen) FrameBoxPool.segmentLate++
-        else {
-            var i = 0
-            while (i + 5 < count) {
-                PrimitiveRenderer.renderSegment(pose, buffer, buf[i], buf[i + 1], buf[i + 2], buf[i + 3], buf[i + 4], buf[i + 5], rgba1, rgba2, thickness)
-                i += 6
-            }
-        }
-    }
-    poseStack.popPose()
 }
 
 fun RenderExtractEvent.drawFilledBox(aabb: AABB, color: Color, depth: Boolean = false) {
