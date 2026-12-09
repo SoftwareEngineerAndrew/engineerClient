@@ -56,6 +56,35 @@ public final class Tunables {
    public static final int DEF_SKULL_LIGHT_RECHECK = 10;
    public static int skullLightRecheck = DEF_SKULL_LIGHT_RECHECK;
 
+   // --- Retained world overlays (World Overlays > Tuning writes these on the client tick; read on the render thread).
+   // Draws between shadow rebuilds of a key-driven layer (0 = off).
+   public static final int DEF_OVERLAY_SHADOW_FRAMES = 30;
+   // First this many draws of each overlay owner are timed + logged ([Overlay][ColdStart]).
+   public static final int DEF_OVERLAY_COLD_DRAWS = 20;
+   // Frames in a row with queued-but-never-drawn layers before the GPU path turns itself off (0 = never).
+   public static final int DEF_OVERLAY_AUTO_OFF_FRAMES = 3;
+   // Rebuild/upload/fallback log lines per owner per second (and tripwire lines per kind per second).
+   public static final int DEF_OVERLAY_LOG_PER_SECOND = 20;
+   // A layer whose content changed on this many consecutive draws is per-frame content: drawn on the old path (no per-frame
+   // re-upload) until it holds still for one draw. 0 = never (always re-upload). Guessed: 3 = a change on every frame for longer
+   // than a one-off rebuild plus one settle frame.
+   public static final int DEF_OVERLAY_VOLATILE_STREAK = 3;
+   public static int overlayShadowFrames = DEF_OVERLAY_SHADOW_FRAMES;
+   public static int overlayColdDraws = DEF_OVERLAY_COLD_DRAWS;
+   public static int overlayAutoOffFrames = DEF_OVERLAY_AUTO_OFF_FRAMES;
+   public static int overlayLogPerSecond = DEF_OVERLAY_LOG_PER_SECOND;
+   public static int overlayVolatileStreak = DEF_OVERLAY_VOLATILE_STREAK;
+
+   public static String describeOverlays() {
+      return String.format(Locale.ROOT, "shadow %df cold %d autoOff %df log %d/s volatile %df",
+         overlayShadowFrames, overlayColdDraws, overlayAutoOffFrames, overlayLogPerSecond, overlayVolatileStreak);
+   }
+
+   public static String overlaysJson() {
+      return String.format(Locale.ROOT, "{\"overlayShadowFrames\": %d, \"overlayColdDraws\": %d, \"overlayAutoOffFrames\": %d, \"overlayLogPerSecond\": %d, \"overlayVolatileStreak\": %d}",
+         overlayShadowFrames, overlayColdDraws, overlayAutoOffFrames, overlayLogPerSecond, overlayVolatileStreak);
+   }
+
    // --- RenderStateCache: slow-path check spread (ticks, staggered by entity id) and entry expiry (+ spread).
    public static final int DEF_STATE_SLOW_CHECK_SPREAD = 5;
    public static final int DEF_STATE_EXPIRY_TICKS = 1200;

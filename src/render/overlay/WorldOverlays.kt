@@ -17,6 +17,7 @@ import com.adm.utils.render.text
 import com.adm.utils.skyblock.LocationUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.hud.EngineerHudCache
+import io.github.aeterna.Tunables
 import io.github.aeterna.gpu.OverlayGpuBatchManager
 import io.github.aeterna.prof.AeternaProfiler
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -45,10 +46,12 @@ object WorldOverlays : Module(
     const val C_IRIS = C_MASTER_OFF + 4
     const val C_POSE = C_MASTER_OFF + 5
     const val C_KIND = C_MASTER_OFF + 6
-    const val FALLBACK_COUNT = C_MASTER_OFF + 7
+    // content changed on Tunables.overlayVolatileStreak consecutive draws: per-frame content, drawn per frame instead of re-uploaded
+    const val C_VOLATILE = C_MASTER_OFF + 7
+    const val FALLBACK_COUNT = C_MASTER_OFF + 8
     val FALLBACK_NAMES: Array<String> = Array(FALLBACK_COUNT) { i ->
         if (i < OverlayGpuBatchManager.REASON_COUNT) OverlayGpuBatchManager.REFUSAL_NAMES[i]
-        else arrayOf("masterOff", "ownerOff", "tracersOff", "instancingOff", "iris", "pose", "notABox")[i - C_MASTER_OFF]
+        else arrayOf("masterOff", "ownerOff", "tracersOff", "instancingOff", "iris", "pose", "notABox", "volatile")[i - C_MASTER_OFF]
     }
 
     // rebuild (CPU batch build / GPU upload) reasons
@@ -61,21 +64,26 @@ object WorldOverlays : Module(
     val RB_NAMES = RetainedBatch.RB_NAMES
 
     private val OWNERS = OverlayOwner.entries.size
+    // ownerCounters() row: 10 fixed counters, then builds / uploads by RB_*, then old-path frames by fallback reason
+    private const val OWNER_FIXED = 10
+    private const val OWNER_PER = OWNER_FIXED + RB_COUNT * 2 + FALLBACK_COUNT
 
     // -- settings
     private val master by BooleanSetting("GPU Overlays", true, desc = "Keeps world boxes/lines on the graphics card, rebuilt only when they change. Off = every overlay rebuilt on the CPU every frame (old path).")
     private val instancing by BooleanSetting("Instanced Mob Boxes", true, desc = "Boxes that follow mobs (Mob Highlight, Blood Camp, keys) as one small record per box per frame instead of rebuilding each box. Off = old path.")
     private val tracers by BooleanSetting("GPU Tracers", true, desc = "Tracer lines kept on the graphics card, the camera end worked out on the GPU. Off = tracers rebuilt every frame (old path).")
+    private val pooledSeeThrough by BooleanSetting("Pooled See-Through Submits", true, desc = "Old-path boxes/lines drawn through walls reuse their draw records (and pose copies) from frame to frame instead of allocating new ones per draw. Off = a new record per draw (old behaviour).")
     private val seeThroughLabels by BooleanSetting("See-Through Labels Pass", true, desc = "World labels and name tags drawn through walls, when kept on the graphics card (Render Engine), are drawn in the see-through pass like vanilla. Off = old routing (with improved transparency they could go missing).")
     private val ownersDropdown by DropdownSetting("Features", desc = "Per feature A/B: on = GPU path, off = old per-frame path.")
     private val ownerOn: List<BooleanSetting> = OverlayOwner.entries.map { o ->
         registerSetting(BooleanSetting("GPU ${o.label}", true, desc = "${o.label} overlays on the GPU path. Off = old per-frame path.").withDependency { ownersDropdown })
     }
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed constants (not derived from data): shown on the Overlay Engine HUD.")
-    private val shadowInterval by NumberSetting("Shadow Verify Frames", 30, 0..600, 1, desc = "Every this many draws a retained overlay is rebuilt on the side and compared; a difference means its change key misses an input (logged, counted, fixed). 0 = off. Guessed.").withDependency { tuningDropdown }
-    private val coldN by NumberSetting("Cold Start Log Draws", 20, 0..500, 1, desc = "First this many draws of each feature are timed and logged with context (finds first-use hitches). Guessed.").withDependency { tuningDropdown }
-    private val autoOffFrames by NumberSetting("Undrawn Auto-Off Frames", 3, 0..600, 1, desc = "Frames in a row where queued overlays were never drawn before the GPU path turns itself off (tripwire). 0 = never. Guessed.").withDependency { tuningDropdown }
-    private val logPerSecond by NumberSetting("Log Lines/s", 20, 0..10000, 1, desc = "Rebuild/upload/fallback log lines per feature per second, and tripwire lines per kind per second (the rest are counted as suppressed, shown on the HUD). Guessed.").withDependency { tuningDropdown }
+    private val shadowInterval by NumberSetting("Shadow Verify Frames", Tunables.DEF_OVERLAY_SHADOW_FRAMES, 0..600, 1, desc = "Every this many draws a retained overlay is rebuilt on the side and compared; a difference means its change key misses an input (logged, counted, fixed). 0 = off. Guessed.").withDependency { tuningDropdown }
+    private val coldN by NumberSetting("Cold Start Log Draws", Tunables.DEF_OVERLAY_COLD_DRAWS, 0..500, 1, desc = "First this many draws of each feature are timed and logged with context (finds first-use hitches). Guessed.").withDependency { tuningDropdown }
+    private val autoOffFrames by NumberSetting("Undrawn Auto-Off Frames", Tunables.DEF_OVERLAY_AUTO_OFF_FRAMES, 0..600, 1, desc = "Frames in a row where queued overlays were never drawn before the GPU path turns itself off (tripwire). 0 = never. Guessed.").withDependency { tuningDropdown }
+    private val logPerSecond by NumberSetting("Log Lines/s", Tunables.DEF_OVERLAY_LOG_PER_SECOND, 0..10000, 1, desc = "Rebuild/upload/fallback log lines per feature per second, and tripwire lines per kind per second (the rest are counted as suppressed, shown on the HUD). Guessed.").withDependency { tuningDropdown }
+    private val volatileStreak by NumberSetting("Volatile Streak Frames", Tunables.DEF_OVERLAY_VOLATILE_STREAK, 0..600, 1, desc = "An overlay whose shape changed on this many frames in a row (a line following a moving mob, a fading box) is drawn the old per-frame way until it holds still, instead of being re-sent to the graphics card every frame. 0 = always re-send. Guessed.").withDependency { tuningDropdown }
 
     // -- per-owner counters (monotonic; windows diff them)
     private val gpuFrames = LongArray(OWNERS)
@@ -91,6 +99,9 @@ object WorldOverlays : Module(
     private val shadowMismatches = LongArray(OWNERS)
     private val instanceCount = LongArray(OWNERS)
     private val instanceCpu = LongArray(OWNERS)
+    // drawContent (content-keyed) draws and how many of them changed content
+    private val contentDraws = LongArray(OWNERS)
+    private val contentChanges = LongArray(OWNERS)
     private val coldCount = IntArray(OWNERS)
     private val coldFirstNs = LongArray(OWNERS)
     private val coldMaxNs = LongArray(OWNERS)
@@ -110,9 +121,10 @@ object WorldOverlays : Module(
     private var tracersOn = true
     private var instancingOn = true
     private val ownerEnabled = BooleanArray(OWNERS) { true }
-    private var shadowEvery = 30
-    private var coldLimit = 20
-    private var logLimit = 20
+    private var shadowEvery = Tunables.DEF_OVERLAY_SHADOW_FRAMES
+    private var coldLimit = Tunables.DEF_OVERLAY_COLD_DRAWS
+    private var logLimit = Tunables.DEF_OVERLAY_LOG_PER_SECOND
+    private var volatileLimit = Tunables.DEF_OVERLAY_VOLATILE_STREAK
     private var lastMaster = true
 
     init {
@@ -122,6 +134,7 @@ object WorldOverlays : Module(
         }
         AeternaProfiler.worldOverlaysJson = java.util.function.Supplier { json() }
         AeternaProfiler.worldOverlaysStart = Runnable { snapshotStart() }
+        AeternaProfiler.worldOverlaysWindowJson = java.util.function.Supplier { windowJson() }
     }
 
     // client init, before the first resource reload: pipelines registered (precompiled at reload), render types / renderers class-loaded
@@ -160,18 +173,26 @@ object WorldOverlays : Module(
         OverlayGpuBatchManager.instancingEnabled = instancingOn
         tracersOn = m && tracers
         io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughPhase = seeThroughLabels
+        com.adm.utils.render.NoDepthSubmits.pooled = pooledSeeThrough
         for (o in 0 until OWNERS) ownerEnabled[o] = ownerOn[o].value
-        shadowEvery = shadowInterval
-        coldLimit = coldN
-        OverlayGpuBatchManager.autoOffAfterUndrawnFrames = autoOffFrames
-        logLimit = logPerSecond
-        OverlayGpuBatchManager.logsPerSecond = logPerSecond
+        Tunables.overlayShadowFrames = shadowInterval
+        Tunables.overlayColdDraws = coldN
+        Tunables.overlayAutoOffFrames = autoOffFrames
+        Tunables.overlayLogPerSecond = logPerSecond
+        Tunables.overlayVolatileStreak = volatileStreak
+        shadowEvery = Tunables.overlayShadowFrames
+        coldLimit = Tunables.overlayColdDraws
+        OverlayGpuBatchManager.autoOffAfterUndrawnFrames = Tunables.overlayAutoOffFrames
+        logLimit = Tunables.overlayLogPerSecond
+        OverlayGpuBatchManager.logsPerSecond = Tunables.overlayLogPerSecond
+        volatileLimit = Tunables.overlayVolatileStreak
         overlayOn = on && overlay.enabled
     }
 
     // COLLECT_SUBMITS, before any RenderExtractEvent handler (EventDispatcher)
     @JvmStatic
     fun beginFrame(context: LevelRenderContext) {
+        com.adm.utils.render.NoDepthSubmits.beginFrame()
         val cam = mc.gameRenderer.mainCamera().position()
         val crs = mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState
         // = drawTracer's start (camera render state + look direction), relative to the camera the old path posed against
@@ -220,6 +241,15 @@ object WorldOverlays : Module(
     }
 
     // -- counters
+
+    // per-frame content (see C_VOLATILE): streak = consecutive content-changing draws of one layer
+    fun isVolatile(streak: Int): Boolean = RetainedBatch.isVolatile(volatileLimit, streak)
+
+    fun noteContentDraw(owner: OverlayOwner, changed: Boolean) {
+        val o = owner.ordinal
+        contentDraws[o]++
+        if (changed) contentChanges[o]++
+    }
 
     fun shadowDue(layer: OverlayLayer): Boolean {
         val every = shadowEvery
@@ -276,8 +306,8 @@ object WorldOverlays : Module(
         cpuFrames[o]++
         cpuByReason[o][reason]++
         fallbackTotals[reason]++
-        // switches are a choice, not a failure: log only real fallbacks
-        if (reason != C_MASTER_OFF && reason != C_OWNER_OFF && reason != C_TRACERS_OFF && reason != C_INSTANCING_OFF && logAllowed(o))
+        // switches are a choice, not a failure, and per-frame content is a routing decision: log only real fallbacks
+        if (reason != C_MASTER_OFF && reason != C_OWNER_OFF && reason != C_TRACERS_OFF && reason != C_INSTANCING_OFF && reason != C_VOLATILE && logAllowed(o))
             EngineerClient.logger.warn(
                 "[Overlay][Fallback] owner={} layer={} reason={} count={} variants={} improvedTransparency={}",
                 layer.owner.name, layer.name, FALLBACK_NAMES[reason], cpuByReason[o][reason], OverlayGpuBatchManager.describeVariants(),
@@ -467,8 +497,11 @@ object WorldOverlays : Module(
         lines += cold.toString()
         lines += "Variants " + OverlayGpuBatchManager.describeVariants() + (if (OverlayGpuBatchManager.improvedTransparency()) " | OIT" else " | classic") +
             " | labels see-through " + (if (io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughPhase) "pass" else "OLD") + " " + io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughSlices
-        lines += String.format(f, "Cfg shadow %df cold %d autoOff %df log %d/s (suppressed %d) inst %s tracers %s | grows %d",
-            shadowEvery, coldLimit, OverlayGpuBatchManager.autoOffAfterUndrawnFrames, logLimit,
+        val nd = com.adm.utils.render.NoDepthSubmits
+        lines += String.format(f, "See-through submits %s | pool %d | obtained %d created %d drawn %d | lateSkips %d",
+            if (nd.pooled) "pooled" else "OLD (alloc)", nd.poolSize, nd.obtained, nd.created, nd.drawn, nd.unconsumedSkips)
+        lines += String.format(f, "Cfg shadow %df cold %d autoOff %df log %d/s volatile %df (suppressed %d) inst %s tracers %s | grows %d",
+            shadowEvery, coldLimit, OverlayGpuBatchManager.autoOffAfterUndrawnFrames, logLimit, volatileLimit,
             logSuppressed.sum() + poseLogSuppressed + OverlayGpuBatchManager.tripLogsSuppressed, if (instancingOn) "on" else "off", if (tracersOn) "on" else "off",
             OverlayGpuBatchManager.bufferGrows + OverlayTessellator.grows)
         hudLines = lines
@@ -498,6 +531,8 @@ object WorldOverlays : Module(
         OverlayGpuBatchManager.tripStaleFrame, OverlayGpuBatchManager.tripLogsSuppressed, OverlayGpuBatchManager.bufferGrows, OverlayTessellator.grows,
         logSuppressed.sum(), poseLogSuppressed,
         io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughSlices,
+        com.adm.utils.render.NoDepthSubmits.obtained, com.adm.utils.render.NoDepthSubmits.created, com.adm.utils.render.NoDepthSubmits.drawn,
+        com.adm.utils.render.NoDepthSubmits.unconsumedSkips,
     )
 
     private val MANAGER_NAMES = arrayOf(
@@ -505,16 +540,17 @@ object WorldOverlays : Module(
         "layersQueued", "worldSwaps", "clears", "freedBytes", "releases", "tripStaleQueued", "tripStaleAtDraw", "tripUndrawnFrames", "tripUploadFailures",
         "tripOffThread", "tripDuplicateQueue", "tripMissingPipelineAtDraw", "tripTransformFailures", "tripPose", "irisFrames",
         "tripStaleFrame", "tripLogsSuppressed", "bufferGrows", "tessellatorGrows", "logSuppressed", "poseLogSuppressed",
-        "hologramSeeThroughSlices",
+        "hologramSeeThroughSlices", "noDepthObtained", "noDepthCreated", "noDepthDrawn", "noDepthLateSkips",
     )
 
     private fun ownerCounters(): LongArray {
-        val per = 8 + RB_COUNT * 2 + FALLBACK_COUNT
+        val per = OWNER_PER
         val out = LongArray(OWNERS * per)
         for (o in 0 until OWNERS) {
             var i = o * per
             out[i++] = gpuFrames[o]; out[i++] = cpuFrames[o]; out[i++] = buildNs[o]; out[i++] = uploadBytes[o]; out[i++] = uploadNs[o]
             out[i++] = shadowChecks[o]; out[i++] = shadowMismatches[o]; out[i++] = instanceCount[o]
+            out[i++] = contentDraws[o]; out[i++] = contentChanges[o]
             for (r in 0 until RB_COUNT) out[i++] = builds[o][r]
             for (r in 0 until RB_COUNT) out[i++] = uploads[o][r]
             for (r in 0 until FALLBACK_COUNT) out[i++] = cpuByReason[o][r]
@@ -526,6 +562,60 @@ object WorldOverlays : Module(
         sync()
         startManager = managerCounters()
         startOwner = ownerCounters()
+        windowJson() // the session's first window line counts from here, not from game start
+    }
+
+    // -- /aeterna prof windows.jsonl "wo": what changed in the last window (since the previous call), compact; owners/reasons only when non-zero
+
+    private val WIN_MANAGER = intArrayOf(0, 2, 3, 4, 5, 6, 9, 16) // indices into managerCounters()
+    private val WIN_NAMES = arrayOf("frames", "uploads", "uploadBytes", "drawCalls", "instanceDraws", "instances", "layersQueued", "tripUndrawn")
+    private var winPrevManager = LongArray(0)
+    private val winPrevBuilds = LongArray(OWNERS)
+    private val winPrevUploads = LongArray(OWNERS)
+    private val winPrevCpu = LongArray(OWNERS)
+    private val winPrevGpu = LongArray(OWNERS)
+    private val winPrevContentChanges = LongArray(OWNERS)
+    private val winPrevFallback = LongArray(FALLBACK_COUNT)
+    private val winPrevShadowMiss = LongArray(1)
+
+    fun windowJson(): String {
+        val m = managerCounters()
+        val first = winPrevManager.size != m.size
+        val sb = StringBuilder(512).append('{')
+        sb.append("\"gpu\":").append(masterOn).append(",\"live\":").append(OverlayGpuBatchManager.liveLayerCount())
+            .append(",\"retainedKB\":").append(OverlayGpuBatchManager.retainedBytes / 1024)
+        for (k in WIN_MANAGER.indices) {
+            val i = WIN_MANAGER[k]
+            sb.append(",\"").append(WIN_NAMES[k]).append("\":").append(if (first) 0L else m[i] - winPrevManager[i])
+        }
+        winPrevManager = m
+        val miss = shadowMismatches.sum()
+        sb.append(",\"shadowMiss\":").append(miss - winPrevShadowMiss[0]); winPrevShadowMiss[0] = miss
+        // per owner: gpu frames / old-path frames / builds / uploads / content changes
+        sb.append(",\"owners\":{")
+        var any = false
+        for (o in 0 until OWNERS) {
+            val b = builds[o].sum(); val u = uploads[o].sum()
+            val db = b - winPrevBuilds[o]; val du = u - winPrevUploads[o]
+            val dc = cpuFrames[o] - winPrevCpu[o]; val dg = gpuFrames[o] - winPrevGpu[o]; val dk = contentChanges[o] - winPrevContentChanges[o]
+            winPrevBuilds[o] = b; winPrevUploads[o] = u; winPrevCpu[o] = cpuFrames[o]; winPrevGpu[o] = gpuFrames[o]; winPrevContentChanges[o] = contentChanges[o]
+            if (db == 0L && du == 0L && dc == 0L && dg == 0L) continue
+            if (any) sb.append(',')
+            any = true
+            sb.append('"').append(OverlayOwner.entries[o].name).append("\":[").append(dg).append(',').append(dc).append(',').append(db).append(',').append(du).append(',').append(dk).append(']')
+        }
+        sb.append("},\"ownerCols\":\"gpuFrames,cpuFrames,builds,uploads,contentChanges\",\"oldPath\":{")
+        any = false
+        for (r in 0 until FALLBACK_COUNT) {
+            val d = fallbackTotals[r] - winPrevFallback[r]
+            winPrevFallback[r] = fallbackTotals[r]
+            if (d == 0L) continue
+            if (any) sb.append(',')
+            any = true
+            sb.append('"').append(FALLBACK_NAMES[r]).append("\":").append(d)
+        }
+        sb.append("}}")
+        return sb.toString()
     }
 
     fun json(): String {
@@ -535,7 +625,9 @@ object WorldOverlays : Module(
         sb.append(", \"config\": {\"instancing\": ").append(instancingOn).append(", \"tracers\": ").append(tracersOn)
         sb.append(", \"shadowVerifyFrames\": ").append(shadowEvery).append(", \"coldStartDraws\": ").append(coldLimit)
         sb.append(", \"undrawnAutoOffFrames\": ").append(OverlayGpuBatchManager.autoOffAfterUndrawnFrames).append(", \"logLinesPerSecond\": ").append(logLimit)
+        sb.append(", \"volatileStreakFrames\": ").append(volatileLimit).append(", \"tunables\": ").append(Tunables.overlaysJson())
         sb.append(", \"seeThroughLabelsPass\": ").append(io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughPhase)
+        sb.append(", \"pooledSeeThroughSubmits\": ").append(com.adm.utils.render.NoDepthSubmits.pooled)
         sb.append(", \"owners\": {")
         OverlayOwner.entries.forEachIndexed { i, o -> if (i > 0) sb.append(", "); sb.append('"').append(o.name).append("\": ").append(ownerEnabled[o.ordinal]) }
         sb.append("}}")
@@ -548,7 +640,7 @@ object WorldOverlays : Module(
         for (i in m.indices) { if (i > 0) sb.append(", "); sb.append('"').append(MANAGER_NAMES[i]).append("\": ").append(m[i] - startManager.getOrElse(i) { 0L }) }
         sb.append('}')
         val oc = ownerCounters()
-        val per = 8 + RB_COUNT * 2 + FALLBACK_COUNT
+        val per = OWNER_PER
         sb.append(", \"byOwner\": {")
         var first = true
         for (o in OverlayOwner.entries) {
@@ -560,14 +652,15 @@ object WorldOverlays : Module(
             sb.append(", \"buildUs\": ").append(d(2) / 1000).append(", \"uploadBytes\": ").append(d(3)).append(", \"uploadUs\": ").append(d(4) / 1000)
             sb.append(", \"uploadMaxUs\": ").append(uploadMaxNs[o.ordinal] / 1000)
             sb.append(", \"shadowChecks\": ").append(d(5)).append(", \"shadowMismatches\": ").append(d(6)).append(", \"instances\": ").append(d(7))
+            sb.append(", \"contentDraws\": ").append(d(8)).append(", \"contentChanges\": ").append(d(9))
             sb.append(", \"builds\": {")
-            for (r in 0 until RB_COUNT) { if (r > 0) sb.append(", "); sb.append('"').append(RB_NAMES[r]).append("\": ").append(d(8 + r)) }
+            for (r in 0 until RB_COUNT) { if (r > 0) sb.append(", "); sb.append('"').append(RB_NAMES[r]).append("\": ").append(d(OWNER_FIXED + r)) }
             sb.append("}, \"uploads\": {")
-            for (r in 0 until RB_COUNT) { if (r > 0) sb.append(", "); sb.append('"').append(RB_NAMES[r]).append("\": ").append(d(8 + RB_COUNT + r)) }
+            for (r in 0 until RB_COUNT) { if (r > 0) sb.append(", "); sb.append('"').append(RB_NAMES[r]).append("\": ").append(d(OWNER_FIXED + RB_COUNT + r)) }
             sb.append("}, \"oldPathByReason\": {")
             var f2 = true
             for (r in 0 until FALLBACK_COUNT) {
-                val v = d(8 + RB_COUNT * 2 + r)
+                val v = d(OWNER_FIXED + RB_COUNT * 2 + r)
                 if (v == 0L) continue
                 if (!f2) sb.append(", ")
                 f2 = false

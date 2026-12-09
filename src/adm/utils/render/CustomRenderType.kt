@@ -33,12 +33,13 @@ object CustomRenderType {
 
     // RenderTypes.DEBUG_FILLED_BOX / RenderTypes.debugFilledBox() || QUADS_OPAQUE / QUADS_TRANSLUCENT / QUADS_ESP / QUADS_TRANSLUCENT_ESP
 
+    // Truly opaque (no blending, no OIT, no per-frame quad sorting), like vanilla RenderTypes.LINES: only fully opaque colours are
+    // routed here. Was translucent + OIT + sortOnUpload inherited from the debug-filled-box setup (sorting opaque quads every frame and
+    // refusing the retained GPU path under classic transparency for nothing).
     val QUADS_OPAQUE: RenderType = RenderType.create(
         "quads-opaque",
         RenderSetup.builder(CustomRenderPipelines.QUADS_OPAQUE)
-            .setOitPipelines(RenderPipelines.OIT_DEBUG_FILLED_BOX)
             .setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING)
-            .sortOnUpload()
             .createRenderSetup()
     )
 

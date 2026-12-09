@@ -46,7 +46,7 @@ private fun resolveQuadRenderType(depth: Boolean, fullyOpaque: Boolean) = when {
 private fun RenderExtractEvent.submitGeometry(poseStack: PoseStack, renderType: RenderType, depth: Boolean, renderer: SubmitNodeCollector.CustomGeometryRenderer) {
     val collector = context.submitNodeCollector()
     if (depth) return collector.submitCustomGeometry(poseStack, renderType, renderer)
-    collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmit(poseStack.last().copy(), renderType, renderer))
+    collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmits.obtain(poseStack.last(), renderType, renderer))
 }
 
 private fun RenderExtractEvent.cameraRelativePose(offset: Vec3 = Vec3.ZERO): PoseStack {
@@ -277,6 +277,10 @@ class BoxBatch {
     fun segment(a: Vec3, b: Vec3, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
         segment(a.x, a.y, a.z, b.x, b.y, b.z, rgba, rgba, thickness, depth)
 
+    // = RenderExtractEvent.drawCylinder (same segments, same order)
+    fun cylinder(cx: Double, cy: Double, cz: Double, radius: Float, height: Float, rgba: Int, segments: Int = 32, thickness: Float = 5f, depth: Boolean = false) =
+        cylinderSegments(cx, cy, cz, radius, height, segments) { ax, ay, az, bx, by, bz -> segment(ax, ay, az, bx, by, bz, rgba, rgba, thickness, depth) }
+
     // = RenderExtractEvent.drawTracer: from 1 block ahead of the camera to the target (camera end resolved at draw time)
     fun tracer(x: Double, y: Double, z: Double, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
         put(x, y, z, x, y, z, rgba, rgba, thickness, KIND_TRACER or kindOf(true, depth, rgba.isFullyOpaque()))
@@ -426,7 +430,7 @@ fun RenderExtractEvent.drawBoxes(batch: BoxBatch, tint: Int = -1) {
             }
         }
     }
-    if (anyNoDepth) collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmit(poseStack.last().copy()) { pose, buffers ->
+    if (anyNoDepth) collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmits.obtain(poseStack.last()) { pose, buffers ->
         if (owner != null && owner.gen != gen) FrameBoxPool.lateExec++
         else for (i in 0 until n) {
             val k = kinds[i].toInt()
@@ -523,30 +527,33 @@ fun RenderExtractEvent.drawCylinder(
 ) {
     val rgba = color.rgba
     val renderType = resolveLineRenderType(depth, rgba.isFullyOpaque())
-    val angleStep = 2.0 * Math.PI / segments
-    val cx = center.x
-    val cy = center.y
-    val cz = center.z
-    val top = cy + height.toDouble()
-    val bottom = cy + 0.0
-
     val poseStack = cameraRelativePose()
     submitGeometry(poseStack, renderType, depth) { pose, buffer ->
-        var x1 = cx + (radius * cos(0 * angleStep)).toFloat().toDouble()
-        var z1 = cz + (radius * sin(0 * angleStep)).toFloat().toDouble()
-        for (i in 0 until segments) {
-            val angle2 = (i + 1) * angleStep
-            val x2 = cx + (radius * cos(angle2)).toFloat().toDouble()
-            val z2 = cz + (radius * sin(angle2)).toFloat().toDouble()
-
-            PrimitiveRenderer.renderSegment(pose, buffer, x1, top, z1, x2, top, z2, rgba, rgba, thickness)
-            PrimitiveRenderer.renderSegment(pose, buffer, x1, bottom, z1, x2, bottom, z2, rgba, rgba, thickness)
-            PrimitiveRenderer.renderSegment(pose, buffer, x1, bottom, z1, x1, top, z1, rgba, rgba, thickness)
-            x1 = x2
-            z1 = z2
+        cylinderSegments(center.x, center.y, center.z, radius, height, segments) { ax, ay, az, bx, by, bz ->
+            PrimitiveRenderer.renderSegment(pose, buffer, ax, ay, az, bx, by, bz, rgba, rgba, thickness)
         }
     }
     poseStack.popPose()
+}
+
+// drawCylinder's segments (top ring, bottom ring, verticals per step; offsets rounded through float as it always did), shared by the
+// per-frame path and BoxBatch.cylinder (retained layers) so both draw exactly the same lines.
+inline fun cylinderSegments(cx: Double, cy: Double, cz: Double, radius: Float, height: Float, segments: Int, emit: (Double, Double, Double, Double, Double, Double) -> Unit) {
+    val angleStep = 2.0 * Math.PI / segments
+    val top = cy + height.toDouble()
+    val bottom = cy + 0.0
+    var x1 = cx + (radius * cos(0 * angleStep)).toFloat().toDouble()
+    var z1 = cz + (radius * sin(0 * angleStep)).toFloat().toDouble()
+    for (i in 0 until segments) {
+        val angle2 = (i + 1) * angleStep
+        val x2 = cx + (radius * cos(angle2)).toFloat().toDouble()
+        val z2 = cz + (radius * sin(angle2)).toFloat().toDouble()
+        emit(x1, top, z1, x2, top, z2)
+        emit(x1, bottom, z1, x2, bottom, z2)
+        emit(x1, bottom, z1, x1, top, z1)
+        x1 = x2
+        z1 = z2
+    }
 }
 
 object PrimitiveRenderer {

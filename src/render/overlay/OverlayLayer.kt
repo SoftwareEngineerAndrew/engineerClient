@@ -27,6 +27,25 @@ enum class OverlayOwner(val label: String, val instanced: Boolean = false) {
     SECRET_WAYPOINTS("Secret Waypoints"),
     BOSS_WAYPOINTS("Boss Waypoints"),
     CHAT_WAYPOINTS("Chat Waypoints"),
+    M4("M4 (Thorn)"),
+    LIVID("Livid Solver", instanced = true),
+    RELICS("Relics"),
+    TERMINAL_HITBOXES("Terminal Hitboxes"),
+    WATER_BOARD("Water Board"),
+    DEV_ARROWS("Device Arrows"),
+    DEV_SIMON_SAYS("Device Simon Says"),
+    GYRO_WAND("Gyro Wand"),
+    SPRING_BOOTS("Spring Boots", instanced = true),
+    MAP_INFO("Map Info Portal"),
+    CRIT_HIGHLIGHTS("Crit Highlights", instanced = true),
+    POSITIONAL_MESSAGES("Positional Messages"),
+    TIC_TAC_TOE("Tic Tac Toe"),
+    ITEM_HIGHLIGHT("Item Highlight"),
+    EE_HIGHLIGHT("EE Spots"),
+    SS_PRACTICE("SS Practice"),
+    ARROW_HITBOXES("Arrow Hitboxes", instanced = true),
+    STORM_CRUSH("Storm Crush View"),
+    TERM_STATUS("Terminal Waypoints"),
 }
 
 /**
@@ -43,6 +62,10 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
     internal var uploadedHash = 0L
     internal var uploadedEpoch = -1
     internal var everUploaded = false
+    // consecutive draws whose content changed (key/shadow/content rebuild); >= WorldOverlays volatile streak = per-frame content -> old path
+    @PublishedApi internal var changeStreak = 0
+    // drawContent's per-frame fill target (lazy: key-driven layers never need it)
+    @PublishedApi internal var content: BoxBatch? = null
 
     val batch: BoxBatch get() = cache.batch
 
@@ -54,9 +77,30 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
         val tb = System.nanoTime()
         val r = cache.update(key, if (WorldOverlays.shadowDue(this)) WorldOverlays.shadowScratch else null, build)
         if (r != RetainedBatch.NONE) noteUpdate(r, System.nanoTime() - tb)
+        changeStreak = RetainedBatch.nextStreak(changeStreak, r)
         val path = submit(event, tint)
         if (t0 != 0L) WorldOverlays.coldEnd(this, t0, path, r)
     }
+
+    /**
+     * Content-keyed retained layer, for owners whose drawn set is derived every frame (raycasts, distances, entity reads, timers) but
+     * rarely changes: [fill] runs every frame into a scratch batch (array writes only, no tessellation / no GPU work) and the batch's
+     * content hash is the key, so the GPU copy is rebuilt exactly when the geometry changes and the key can never miss an input
+     * (no shadow verify: it would compare the batch with itself). Content that changes on many consecutive frames is routed to the
+     * old path by the volatile-streak rule (World Overlays > Tuning) instead of re-uploading every frame.
+     */
+    inline fun drawContent(event: RenderExtractEvent, tint: Int = -1, fill: (BoxBatch) -> Unit) {
+        val t0 = WorldOverlays.coldBegin(owner)
+        val tb = System.nanoTime()
+        val r = cache.updateContent(contentBatch(), fill)
+        if (r != RetainedBatch.NONE) noteUpdate(r, System.nanoTime() - tb)
+        changeStreak = RetainedBatch.nextStreak(changeStreak, r)
+        WorldOverlays.noteContentDraw(owner, r >= 0)
+        val path = submit(event, tint)
+        if (t0 != 0L) WorldOverlays.coldEnd(this, t0, path, r)
+    }
+
+    @PublishedApi internal fun contentBatch(): BoxBatch = content ?: BoxBatch().also { content = it }
 
     @PublishedApi internal fun noteUpdate(r: Int, ns: Long) {
         if (r == RetainedBatch.NONE) return
@@ -76,6 +120,7 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
             return OverlayGpuBatchManager.R_NONE
         }
         var r = WorldOverlays.route(owner, tracerLayer)
+        if (r == OverlayGpuBatchManager.R_NONE && WorldOverlays.isVolatile(changeStreak)) r = WorldOverlays.C_VOLATILE
         if (r == OverlayGpuBatchManager.R_NONE) {
             r = OverlayGpuBatchManager.variantRefusal(cache.mask)
             if (r == OverlayGpuBatchManager.R_NONE && (uploadedHash != cache.hash || !everUploaded || !OverlayGpuBatchManager.isLive(gpu))) r = upload()

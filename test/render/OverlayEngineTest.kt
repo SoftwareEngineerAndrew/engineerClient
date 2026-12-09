@@ -288,13 +288,11 @@ class OverlayEngineTest {
         assertEveryInputMatters("etherwarp", listOf(5L, true, false, 9L, -1, 2, 50, 100, 3f, false), listOf(6L, false, true, 10L, 0, 1, 55, 95, 3.5f, true)) { a ->
             OverlayKeys.etherwarp(a[0] as Long, a[1] as Boolean, a[2] as Boolean, a[3] as Long, a[4] as Int, a[5] as Int, a[6] as Int, a[7] as Int, a[8] as Float, a[9] as Boolean)
         }
-        val ids = listOf(
-            OverlayKeys.L_SECRETS, OverlayKeys.L_MIMIC, OverlayKeys.L_ROOM_WAYPOINTS, OverlayKeys.L_WAYPOINT_CURSOR, OverlayKeys.L_TEAM_TP_MAZE,
-            OverlayKeys.L_BR_SHAPES, OverlayKeys.L_BR_MARKERS, OverlayKeys.L_DRAGONS, OverlayKeys.L_MAGE_BEAM, OverlayKeys.L_BEAMS,
-            OverlayKeys.L_TP_MAZE_SOLVER, OverlayKeys.L_ICE_PATH, OverlayKeys.L_ICE_FILL, OverlayKeys.L_WEIRDOS, OverlayKeys.L_BOULDER,
-            OverlayKeys.L_QUIZ, OverlayKeys.L_BLAZE, OverlayKeys.L_BLAZE_SPOT, OverlayKeys.L_SECRET_WAYPOINTS, OverlayKeys.L_BOSS_WAYPOINTS,
-            OverlayKeys.L_CHAT_WAYPOINTS,
-        )
+        val ids = OverlayKeys.ALL_LAYER_IDS.toList()
+        // every L_* constant is in ALL_LAYER_IDS (a new layer id can't skip this test)
+        val declared = OverlayKeys::class.java.declaredFields.filter { it.name.startsWith("L_") && it.type == Int::class.javaPrimitiveType }.map { it.getInt(null) }
+        assertEquals(declared.toSet(), ids.toSet(), "ALL_LAYER_IDS lists every L_* id")
+        assertEquals(29, ids.size)
         assertEquals(ids.size, ids.toSet().size, "layer ids unique")
         for (id in ids) assertEveryInputMatters("versioned#$id", listOf(1L, 2L, 3L, 4L, 5L), listOf(2L, 3L, 4L, 5L, 6L)) { a ->
             OverlayKeys.versioned(id, a[0] as Long, a[1] as Long, a[2] as Long, a[3] as Long, a[4] as Long)

@@ -32,6 +32,21 @@ object OverlayKeys {
     const val L_SECRET_WAYPOINTS = 19
     const val L_BOSS_WAYPOINTS = 20
     const val L_CHAT_WAYPOINTS = 21
+    const val L_MAP_INFO = 22
+    const val L_RELICS = 23
+    const val L_EE_SPOTS = 24
+    const val L_DEV_ARROWS = 25
+    const val L_DEV_SIMON_SAYS = 26
+    const val L_GYRO_WAND = 27
+    const val L_POSITIONAL = 28
+    const val L_TIC_TAC_TOE = 29
+
+    // every versioned() layer id (OverlayEngineTest: unique, every input matters)
+    @JvmField val ALL_LAYER_IDS = intArrayOf(
+        L_SECRETS, L_MIMIC, L_ROOM_WAYPOINTS, L_WAYPOINT_CURSOR, L_TEAM_TP_MAZE, L_BR_SHAPES, L_BR_MARKERS, L_DRAGONS, L_MAGE_BEAM, L_BEAMS,
+        L_TP_MAZE_SOLVER, L_ICE_PATH, L_ICE_FILL, L_WEIRDOS, L_BOULDER, L_QUIZ, L_BLAZE, L_BLAZE_SPOT, L_SECRET_WAYPOINTS, L_BOSS_WAYPOINTS,
+        L_CHAT_WAYPOINTS, L_MAP_INFO, L_RELICS, L_EE_SPOTS, L_DEV_ARROWS, L_DEV_SIMON_SAYS, L_GYRO_WAND, L_POSITIONAL, L_TIC_TAC_TOE,
+    )
 
     // DoorHighlight: locked/openable wither + blood doors (scanned + predicted)
     fun doors(witherKeys: Int, bloodKey: Boolean, bloodOpened: Boolean, predicted: Boolean, style: Int, lockedRgba: Int, openableRgba: Int, locksEpoch: Int): Long {

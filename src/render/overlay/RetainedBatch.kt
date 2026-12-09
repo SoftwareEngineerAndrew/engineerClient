@@ -43,6 +43,18 @@ class RetainedBatch {
         return verify(shadow)
     }
 
+    /**
+     * Content-keyed update (OverlayLayer.drawContent): [fill] writes into [scratch] every call (array writes only); the key is the
+     * scratch's content hash, so the batch is rebuilt (copied) exactly when the geometry changed and no input can be missed.
+     */
+    inline fun updateContent(scratch: BoxBatch, fill: (BoxBatch) -> Unit): Int {
+        scratch.clear()
+        fill(scratch)
+        return update(scratch.contentHash(), null) { copy(scratch, it) }
+    }
+
+    @PublishedApi internal fun copy(from: BoxBatch, into: BoxBatch) = into.addAll(from)
+
     @PublishedApi internal fun changed(r: Int) {
         hash = batch.contentHash()
         mask = batch.variantMask()
@@ -71,5 +83,11 @@ class RetainedBatch {
         const val RB_EVICTED = 4
         const val RB_COUNT = 5
         val RB_NAMES = arrayOf("first", "key", "shadow", "worldSwap", "evicted")
+
+        // consecutive content-changing draws of a layer: update() result >= 0 = rebuilt this draw
+        fun nextStreak(streak: Int, result: Int): Int = if (result >= 0) streak + 1 else 0
+
+        // per-frame content (WorldOverlays.C_VOLATILE): changed on [limit] draws in a row; limit 0 = rule off
+        fun isVolatile(limit: Int, streak: Int): Boolean = limit in 1..streak
     }
 }

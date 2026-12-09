@@ -30,8 +30,12 @@ object CustomRenderPipelines {
     internal fun linesVanillaBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
         .withColorTargetState(ColorTargetState.DEFAULT)
 
+    // Depth-tested boxes whose colour is fully opaque (the only ones BoxBatch / resolveQuadRenderType route here): no blending. The
+    // vanilla DEBUG_FILLED_SNIPPET it starts from is translucent; overriding the colour target makes it a solid-phase type
+    // (GpuPassPhase.SOLID), like vanilla's opaque LINES. Same pixels as before (alpha 255 over translucent blending = replace).
     internal fun quadsOpaqueBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
         .withDepthStencilState(DEPTH_WRITE)
+        .withColorTargetState(ColorTargetState.DEFAULT)
         .withCull(false)
 
     internal fun quadsEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)

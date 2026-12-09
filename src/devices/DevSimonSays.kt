@@ -11,7 +11,8 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.utils.playSoundSettings
-import com.adm.utils.render.drawStyledBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.core.BlockPos
@@ -26,6 +27,8 @@ object DevSimonSays {
 
     fun onBoard(pos: BlockPos, x: Int = BUTTONS_X) = pos.x == x && pos.y in 120..123 && pos.z in 92..95
     val clickInOrder = ArrayList<BlockPos>()
+    // retained solution boxes (World Overlays): content-keyed (order + progress + colours/style; a handful of boxes)
+    private val layer = OverlayLayer(OverlayOwner.DEV_SIMON_SAYS, "solution")
     var clickNeeded = 0
     private var startClickCounter = 0
     // pre-first-buttons phase: start button spammable only now; fail's restart re-arms
@@ -72,13 +75,15 @@ object DevSimonSays {
 
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
             if (!Devices.simonSaysOn || DungeonUtils.getF7Phase() != M7Phases.P3 || clickNeeded >= clickInOrder.size) return@on
-            for (index in clickNeeded until clickInOrder.size) with(clickInOrder[index]) {
-                val color = when (index) {
-                    clickNeeded -> Devices.ssFirstColor
-                    clickNeeded + 1 -> Devices.ssSecondColor
-                    else -> Devices.ssThirdColor
+            layer.drawContent(this) { batch ->
+                for (index in clickNeeded until clickInOrder.size) with(clickInOrder[index]) {
+                    val color = when (index) {
+                        clickNeeded -> Devices.ssFirstColor
+                        clickNeeded + 1 -> Devices.ssSecondColor
+                        else -> Devices.ssThirdColor
+                    }
+                    batch.styled(AABB(x + 0.05, y + 0.37, z + 0.3, x - 0.15, y + 0.63, z + 0.7), color, Devices.ssStyle, true)
                 }
-                drawStyledBox(AABB(x + 0.05, y + 0.37, z + 0.3, x - 0.15, y + 0.63, z + 0.7), color, Devices.ssStyle, true)
             }
         }
         SubscribeWhile.add(this, ::reset, {}) { Devices.simonSaysOn }
