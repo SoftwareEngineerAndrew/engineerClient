@@ -203,6 +203,8 @@ object Grids {
         }
     }
 
+    fun warmUp() = load()
+
     private fun load() {
         if (loaded) return
         loaded = true

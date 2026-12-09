@@ -51,6 +51,10 @@ object TabLog {
         val index: Map<SkinKey, Int>,
     )
 
+    fun warmUp() {
+        catSkins.list.size
+    }
+
     // Static skin catalogue loaded lazily from catalogue/skins.txt (universal tab/NPC skins, 1-byte varint IDs)
     // followed by all (value, sig) pairs extracted from catalogue/heads.txt.
     private val catSkins: CatSkins by lazy {

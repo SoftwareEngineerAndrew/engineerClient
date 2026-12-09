@@ -128,7 +128,9 @@ object RunManifest {
         reset()
         active = true
         instanceId = server
-        serverAddress = if (Encoder.live) Encoder.mc.currentServer?.ip else "hypixel.net"
+        serverAddress = if (Encoder.live) {
+            if (Encoder.async) Encoder.liveServerIp else Encoder.mc.currentServer?.ip
+        } else "hypixel.net"
         baseTick = tick
         startUtcMs = startMs
     }
@@ -230,10 +232,18 @@ object RunManifest {
     fun snapshotAndReset(): Payload? {
         if (!active) return null
         val endMs = System.currentTimeMillis()
-        val livePlayer = if (Encoder.live) runCatching { Encoder.mc.player }.getOrNull() else null
-        if (livePlayer != null) {
-            val gp = livePlayer.gameProfile
-            recentUuids.putIfAbsent(gp.name().lowercase(), gp.id())
+        if (Encoder.live) {
+            if (Encoder.async) {
+                val n = Encoder.livePlayerName
+                val u = Encoder.livePlayerUuid
+                if (n != null && u != null) recentUuids.putIfAbsent(n.lowercase(), u)
+            } else {
+                val livePlayer = runCatching { Encoder.mc.player }.getOrNull()
+                if (livePlayer != null) {
+                    val gp = livePlayer.gameProfile
+                    recentUuids.putIfAbsent(gp.name().lowercase(), gp.id())
+                }
+            }
         }
         val members = roster.entries.map { (key, e) ->
             PartyMember(
@@ -255,7 +265,9 @@ object RunManifest {
                 p90 = percentile(sorted, 90),
             )
         }
-        val clientEnv = if (Encoder.live) collectClientEnv() else null
+        val clientEnv = if (Encoder.live) {
+            if (Encoder.async) Encoder.liveClientEnv else collectClientEnvNow()
+        } else null
         val installedMods = if (Encoder.live) cachedInstalledMods else null
         val payload = Payload(
             format_version = Log.VERSION,
@@ -333,7 +345,7 @@ object RunManifest {
         } catch (_: Throwable) {}
     }
 
-    private fun collectClientEnv(): ClientEnv? = runCatching {
+    internal fun collectClientEnvNow(): ClientEnv? = runCatching {
         val opts = Encoder.mc.options
         val rawMouse = runCatching {
             opts.javaClass.getMethod("rawMouseInput").invoke(opts)?.let { opt ->

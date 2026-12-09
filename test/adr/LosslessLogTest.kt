@@ -1,11 +1,13 @@
 package com.engineerclient.adr
 
+import adm.line.AsyncEncoder
 import adm.line.BlockBreak
 import adm.line.Encoder
 import adm.line.Line
 import adm.line.Location
 import adm.line.Log
 import adm.line.LogPack
+import adm.line.MenuSlot
 import adm.line.Rooms
 import adm.line.SessBend
 import adm.line.SessBstart
@@ -14,12 +16,19 @@ import adm.line.SessDt
 import adm.line.SessPing1
 import adm.line.SessRtt
 import adm.line.SessionLocation
+import adm.line.Values
 import adm.line.YouAt
 import com.google.gson.JsonParser
 import net.minecraft.SharedConstants
+import net.minecraft.client.multiplayer.ClientRegistryLayer
 import net.minecraft.server.Bootstrap
 import net.minecraft.network.protocol.common.ClientboundPingPacket
+import net.minecraft.network.protocol.game.ClientboundBundlePacket
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket
 import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items as McItems
 import org.junit.jupiter.api.io.TempDir
 import org.tukaani.xz.XZInputStream
 import java.io.ByteArrayInputStream
@@ -100,6 +109,9 @@ class LosslessLogTest {
     fun endToEndPackCompressAndRoundTrip(@TempDir tempDir: Path) {
         SharedConstants.tryDetectVersion()
         Bootstrap.bootStrap()
+        net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS
+            .build(net.minecraft.data.registries.VanillaRegistries.createWorldLookup())
+            .forEach { it.apply() }
         val prevDir = Log.dir
         val prevPack = Log.packAndCompress
         val prevKeepRaw = Log.keepRaw
@@ -192,6 +204,88 @@ class LosslessLogTest {
             Encoder.live = prevLive
             Encoder.enabled = prevEnabled
             Rooms.on = prevRooms
+        }
+    }
+
+    @Test
+    fun asyncEncoderSnapshotsMutableItemsAndRoundTrips(@TempDir tempDir: Path) {
+        SharedConstants.tryDetectVersion()
+        Bootstrap.bootStrap()
+        net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS
+            .build(net.minecraft.data.registries.VanillaRegistries.createWorldLookup())
+            .forEach { it.apply() }
+        val prevDir = Log.dir
+        val prevPack = Log.packAndCompress
+        val prevKeepRaw = Log.keepRaw
+        val prevReadBack = Log.readBackToCore
+        val prevLive = Encoder.live
+        val prevAsync = Encoder.async
+        val prevEnabled = Encoder.enabled
+        val prevInDungeon = Encoder.inDungeon
+        val prevRegs = Values.registries
+        try {
+            Log.dir = tempDir
+            Log.packAndCompress = true
+            Log.keepRaw = true
+            Log.readBackToCore = false
+            Encoder.live = false
+            Encoder.async = true
+            Encoder.enabled = true
+            Encoder.inDungeon = false
+            val reg = ClientRegistryLayer.createRegistryAccess().compositeAccess()
+            AsyncEncoder.enqueueEnv(AsyncEncoder.EnvSnapshot(reg, "hypixel.net", 1, null, null, null))
+
+            // Outside dungeon: non-session packets must be fast-skipped.
+            assertFalse(AsyncEncoder.needsPreDungeon(ClientboundPingPacket(99)))
+
+            // Enter dungeon and send bundle + mutable ItemStack slot update + tick end.
+            Encoder.hypixel(Location("mini77Q", "SKYBLOCK", null, "dungeon", "Dungeon"))
+            assertTrue(Encoder.inDungeon)
+
+            val mutableStack = ItemStack(McItems.DIAMOND_SWORD, 3)
+            val slotPkt = ClientboundContainerSetSlotPacket(0, 1, 36, mutableStack)
+            val bundle = ClientboundBundlePacket(listOf<net.minecraft.network.protocol.Packet<in net.minecraft.network.protocol.game.ClientGamePacketListener>>(ClientboundPingPacket(10), slotPkt))
+            Encoder.told(bundle)
+            // Mutate original stack immediately on game thread right after enqueueing:
+            mutableStack.count = 64
+
+            Encoder.netty(ClientboundPongResponsePacket(1000L), 1042L)
+            Encoder.sent(ServerboundClientTickEndPacket.INSTANCE)
+            Encoder.hypixel(Location("hub1", "SKYBLOCK", "hub", "hub", "Hub"))
+            assertFalse(Encoder.inDungeon)
+
+            assertTrue(AsyncEncoder.awaitIdle(10_000L), "ec-lossless-enc did not drain in time")
+            assertTrue(Log.awaitIdle(10_000L), "ec-lossless-io did not finish in time")
+
+            val xzPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".admp.xz") }.toList() }.single()
+            val packed = XZInputStream(ByteArrayInputStream(Files.readAllBytes(xzPath))).use { it.readBytes() }
+            val raw = LogPack.unpack(packed)
+
+            val lines = ArrayList<Line>()
+            Log.read(raw) { _, l -> lines += l }
+
+            assertTrue(lines.any { it is SessionLocation && it.server == "mini77Q" })
+            assertTrue(lines.any { it is SessBstart })
+            assertTrue(lines.any { it is SessBend })
+            assertTrue(lines.any { it is adm.line.SessPing })
+            assertTrue(lines.any { it is SessRtt && it.ms == 42 })
+            assertTrue(lines.any { it is SessDt })
+            val slotLine = lines.filterIsInstance<MenuSlot>().single()
+            assertEquals(3, slotLine.item.count, "Async snapshot must preserve count=3 before game-thread mutation to 64")
+        } finally {
+            Encoder.inDungeon = false
+            AsyncEncoder.enqueueEndRun()
+            AsyncEncoder.awaitIdle(5_000L)
+            Log.awaitIdle(5_000L)
+            Log.dir = prevDir
+            Log.packAndCompress = prevPack
+            Log.keepRaw = prevKeepRaw
+            Log.readBackToCore = prevReadBack
+            Encoder.live = prevLive
+            Encoder.async = prevAsync
+            Encoder.enabled = prevEnabled
+            Encoder.inDungeon = prevInDungeon
+            Values.registries = prevRegs
         }
     }
 }

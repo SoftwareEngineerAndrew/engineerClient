@@ -61,7 +61,7 @@ interface Session : Family {
             Encoder.write(SessBstart)
         }
         raw { Bundle(true) }
-        for (s in p.subPackets()) Encoder.told(s)
+        for (s in p.subPackets()) Encoder.takeDirect(s, 0)
         if (inDungeon && Rooms.on) Encoder.write(SessBend)
         raw { Bundle(false) }
     }
@@ -72,7 +72,7 @@ interface Session : Family {
     override fun handleTickingState(p: ClientboundTickingStatePacket) = raw { Rate(p.tickRate(), p.isFrozen()) }
     override fun handleTickingStep(p: ClientboundTickingStepPacket) = raw { Step(p.tickSteps()) }
     override fun handleLogin(p: ClientboundLoginPacket) {
-        if (Encoder.live) Values.registries = Encoder.mc.connection?.registryAccess()
+        if (Encoder.live && !Encoder.async) Values.registries = Encoder.mc.connection?.registryAccess()
         You.entityId = p.playerId()
         val s = p.commonPlayerSpawnInfo()
         val minY = s.dimensionType().value().minY()

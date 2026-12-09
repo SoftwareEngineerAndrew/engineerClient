@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class LosslessMouseHandlerMixin {
     @Inject(method = "handleAccumulatedMovement", at = @At("RETURN"))
     private void ec$losslessFrame(CallbackInfo ci) {
-        if (Encoder.enabled) Encoder.INSTANCE.frame();
+        if (Encoder.inDungeon) Encoder.INSTANCE.frame();
     }
 }

@@ -209,6 +209,8 @@ class Blocks(val xyz: IntArray, val states: IntArray) : Event {
             }
         }
 
+        fun warmUp() = load()
+
         private fun load() {
             if (loaded) return
             loaded = true

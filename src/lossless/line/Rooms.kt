@@ -62,6 +62,8 @@ object Rooms {
         Grids.reset()
     }
 
+    fun warmUp() = load()
+
     private fun load() {
         if (nameOf.isNotEmpty()) return
         for (cls in 0 until 9) {

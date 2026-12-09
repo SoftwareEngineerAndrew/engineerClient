@@ -23,6 +23,11 @@ object Items {
     val runHeads = ArrayList<String>()
     val runHeadAt = HashMap<String, Int>()
 
+    fun warmUp() {
+        templates.size
+        heads.size
+    }
+
     fun resetRun() {
         runTemplates.clear(); runTemplateAt.clear()
         runHeads.clear(); runHeadAt.clear()

@@ -54,6 +54,8 @@ object BinItems {
     private var staticHeadProfs: Array<ResolvableProfile?> = arrayOfNulls(Items.heads.size)
     private val runHeadProfs = ArrayList<ResolvableProfile?>()
 
+    fun warmUp() = load()
+
     private fun load() {
         if (loaded) return
         loaded = true
@@ -196,12 +198,12 @@ object BinItems {
     private fun parseProfile(json: String): ResolvableProfile =
         ResolvableProfile.CODEC.parse(jsonOps(), JsonParser.parseString(json)).getOrThrow { IllegalStateException("bad head profile: $it") }
 
-    fun encode(stack: ItemStack, emit: (Line) -> Unit): BinItem {
+    fun encode(stack: ItemStack, emit: (Line) -> Unit, precomputedPatch: DataComponentPatch? = null): BinItem {
         if (stack.isEmpty) return BinItem.EMPTY
         load()
         checkRegistries()
         val itemId = BuiltInRegistries.ITEM.getId(stack.item)
-        val patch = stack.componentsPatch
+        val patch = precomputedPatch ?: stack.componentsPatch
         val dye = patch.get(DataComponentMap.EMPTY, DataComponents.DYED_COLOR)
         val hasDye = dye != null && (dye.rgb and 0xFFFFFF.inv()) == 0
         val prof = patch.get(DataComponentMap.EMPTY, DataComponents.PROFILE)

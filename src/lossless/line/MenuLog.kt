@@ -228,32 +228,42 @@ object MenuLog {
             stats?.merge("menus: scnt", 1, Int::plus)
             return
         }
+        var cachedItemPatch: net.minecraft.core.component.DataComponentPatch? = null
         if (!prev.isEmpty && prev.item === item.item && prev.count == item.count) {
-            val pPatch = prev.componentsPatch
-            val iPatch = item.componentsPatch
-            val newDye = iPatch.get(DataComponentMap.EMPTY, DataComponents.DYED_COLOR)
-            if (newDye != null && (newDye.rgb and 0xFFFFFF.inv()) == 0 &&
-                pPatch.forget { it === DataComponents.DYED_COLOR } == iPatch.forget { it === DataComponents.DYED_COLOR }
-            ) {
-                setSlotState(cid, slot, item)
-                write(MenuSdye(cid, slot, dstate, newDye.rgb))
-                stats?.merge("menus: sdye", 1, Int::plus)
-                return
-            }
-            val newProf = iPatch.get(DataComponentMap.EMPTY, DataComponents.PROFILE)
-            if (newProf != null &&
-                pPatch.forget { it === DataComponents.PROFILE } == iPatch.forget { it === DataComponents.PROFILE }
-            ) {
-                val headIdx = BinItems.ensureHead(newProf, write)
-                if (headIdx != null) {
-                    setSlotState(cid, slot, item)
-                    write(MenuShead(cid, slot, dstate, headIdx))
-                    stats?.merge("menus: shead", 1, Int::plus)
-                    return
+            val maybeDye = item.has(DataComponents.DYED_COLOR)
+            val maybeProf = item.has(DataComponents.PROFILE)
+            if (maybeDye || maybeProf) {
+                val pPatch = prev.componentsPatch
+                val iPatch = item.componentsPatch
+                cachedItemPatch = iPatch
+                if (maybeDye) {
+                    val newDye = iPatch.get(DataComponentMap.EMPTY, DataComponents.DYED_COLOR)
+                    if (newDye != null && (newDye.rgb and 0xFFFFFF.inv()) == 0 &&
+                        pPatch.forget { it === DataComponents.DYED_COLOR } == iPatch.forget { it === DataComponents.DYED_COLOR }
+                    ) {
+                        setSlotState(cid, slot, item)
+                        write(MenuSdye(cid, slot, dstate, newDye.rgb))
+                        stats?.merge("menus: sdye", 1, Int::plus)
+                        return
+                    }
+                }
+                if (maybeProf) {
+                    val newProf = iPatch.get(DataComponentMap.EMPTY, DataComponents.PROFILE)
+                    if (newProf != null &&
+                        pPatch.forget { it === DataComponents.PROFILE } == iPatch.forget { it === DataComponents.PROFILE }
+                    ) {
+                        val headIdx = BinItems.ensureHead(newProf, write)
+                        if (headIdx != null) {
+                            setSlotState(cid, slot, item)
+                            write(MenuShead(cid, slot, dstate, headIdx))
+                            stats?.merge("menus: shead", 1, Int::plus)
+                            return
+                        }
+                    }
                 }
             }
         }
-        val bi = BinItems.encode(item, write)
+        val bi = BinItems.encode(item, write, cachedItemPatch)
         setSlotState(cid, slot, item)
         write(MenuSlot(cid, slot, dstate, bi))
         stats?.merge("menus: slot", 1, Int::plus)

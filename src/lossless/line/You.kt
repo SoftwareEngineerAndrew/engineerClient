@@ -237,11 +237,41 @@ interface You : Family {
             SoundLog.youAt(px, py, pz)
         }
 
+        private var liveLastY = Float.NaN
+        private var liveLastX = Float.NaN
+        private var liveLastSens = Double.NaN
+
+        fun resetLiveFrameCache() {
+            liveLastY = Float.NaN
+            liveLastX = Float.NaN
+            liveLastSens = Double.NaN
+        }
+
+        fun pollSensitivity(force: Boolean = false) {
+            if (!Encoder.live) return
+            val s = Encoder.mc.options.sensitivity().get()
+            if (!force && s == liveLastSens) return
+            liveLastSens = s
+            val d = s * 0.6000000238418579 + 0.20000000298023224
+            val f = d * d * d * 8.0
+            if (Encoder.async) AsyncEncoder.enqueueFactor(f) else factor = f
+        }
+
         fun frame() {
             val p = Encoder.mc.player ?: return
+            val y = p.getYRot()
+            val x = p.getXRot()
+            if (Encoder.async) {
+                if (y == liveLastY && x == liveLastX) return
+                liveLastY = y
+                liveLastX = x
+                AsyncEncoder.enqueueEye(System.nanoTime(), y, x)
+                return
+            }
+            if (y == eyeY && x == eyeX) return
             val d = Encoder.mc.options.sensitivity().get() * 0.6000000238418579 + 0.20000000298023224
             factor = d * d * d * 8.0
-            eye(p.getYRot(), p.getXRot(), System.nanoTime())
+            eye(y, x, System.nanoTime())
         }
 
         // A look that the game's own turn of whole mouse counts gives exactly is written as the counts; any other (a
@@ -313,12 +343,12 @@ interface You : Family {
 
         fun isSelf(id: Int): Boolean {
             if (!Rooms.on) return false
-            if (entityId < 0 && Encoder.live) Encoder.mc.player?.let { entityId = it.id }
+            if (entityId < 0 && Encoder.live && !Encoder.async) Encoder.mc.player?.let { entityId = it.id }
             return entityId >= 0 && id == entityId
         }
 
         fun hasKnownSelf(): Boolean {
-            if (entityId < 0 && Encoder.live) Encoder.mc.player?.let { entityId = it.id }
+            if (entityId < 0 && Encoder.live && !Encoder.async) Encoder.mc.player?.let { entityId = it.id }
             return entityId >= 0
         }
 

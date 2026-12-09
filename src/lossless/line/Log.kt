@@ -40,6 +40,8 @@ object Log {
     var keepRaw = false
     // pack with LogPack (ADMP) and compress with XZ (LZMA2 preset 4) on Log.end()
     var packAndCompress = true
+    // decode every written line back into Core.read() (needed by ADM map/replay; disabled in EngineerClient live mode)
+    var readBackToCore = true
     // invoked on ec-lossless-io after a run finishes saving: (savedPath, rawBytes, savedBytes)
     var onSaved: ((Path, Long, Long) -> Unit)? = null
     // bytes of the last line written
@@ -104,6 +106,7 @@ object Log {
         if (workerStarted.compareAndSet(false, true)) {
             Thread(::workerLoop, "ec-lossless-io").apply {
                 isDaemon = true
+                priority = Thread.MIN_PRIORITY
                 start()
             }
         }
@@ -288,13 +291,16 @@ object Log {
         }
         out(e)
         bytes = rec.size
-        // RawPacket never enters Core live; only read it back when a check or tap is listening (e.g. run/run.sh).
-        if (e is RawPacket && check == null && tap == null) return
-        back.of(rec.b, rec.size)
-        val got = Lines.read(back, back.varint())
-        check?.invoke(e, got)
-        tap?.invoke(tick - base, got)
-        if (got !is RawPacket) Core.read(tick - base, got)
+        // Only read back from bytes when Core/check/tap needs it; skipped in live EngineerClient to avoid GC/CPU waste.
+        if (readBackToCore || check != null || tap != null) {
+            if (e !is RawPacket || check != null || tap != null) {
+                back.of(rec.b, rec.size)
+                val got = Lines.read(back, back.varint())
+                check?.invoke(e, got)
+                tap?.invoke(tick - base, got)
+                if (readBackToCore && got !is RawPacket) Core.read(tick - base, got)
+            }
+        }
         if (began) {
             val clk = Encoder.clockUs
             if (clk != null) {
@@ -431,7 +437,10 @@ object Log {
         server = s
         base = tick
         last = tick
-        if (Encoder.live && !isHypixelHost(Encoder.mc.currentServer?.ip)) return
+        if (Encoder.live) {
+            val liveIp = if (Encoder.async) Encoder.liveServerIp else Encoder.mc.currentServer?.ip
+            if (!isHypixelHost(liveIp)) return
+        }
         val d = dir ?: return
         val stem = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + "_" + s.filter(Char::isLetterOrDigit)
         val baseName = if (stem == lastBaseStem) {

@@ -23,14 +23,30 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     @JvmField
     @Volatile
     var enabled: Boolean = false
+    @JvmField
+    @Volatile
+    var inDungeon: Boolean = false
+    // When true, told/sent/frame/netty/hypixel push into AsyncEncoder's lock-free SPSC ring (ec-lossless-enc thread).
+    var async: Boolean = false
+        set(value) {
+            field = value
+            if (value && (clockUs === LIVE_CLOCK_US || clockUs == null)) clockUs = ASYNC_CLOCK_US
+            else if (!value && clockUs === ASYNC_CLOCK_US) clockUs = if (live) LIVE_CLOCK_US else null
+        }
     private val LIVE_CLOCK_US: () -> Long = { System.nanoTime() / 1000L }
+    private val ASYNC_CLOCK_US: () -> Long = { AsyncEncoder.currentTsUs }
     var clockUs: (() -> Long)? = LIVE_CLOCK_US
     var live = true
         set(value) {
             field = value
-            if (!value && clockUs === LIVE_CLOCK_US) clockUs = null
-            else if (value && clockUs == null) clockUs = LIVE_CLOCK_US
+            if (!value && (clockUs === LIVE_CLOCK_US || clockUs === ASYNC_CLOCK_US)) clockUs = null
+            else if (value && clockUs == null) clockUs = if (async) ASYNC_CLOCK_US else LIVE_CLOCK_US
         }
+    // Worker-owned snapshots captured on the game thread so ec-lossless-enc never touches Minecraft.getInstance().
+    internal var liveServerIp: String? = null
+    internal var livePlayerUuid: java.util.UUID? = null
+    internal var livePlayerName: String? = null
+    internal var liveClientEnv: RunManifest.ClientEnv? = null
     // every packet as a raw event: the run harness, and the log once it keeps raw
     var all = false
     // cosmetics and mining progress go on the log too: the recording's extras setting
@@ -85,14 +101,39 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
         Bus.post(e)
     }
 
+    fun captureEnvSnapshot(): AsyncEncoder.EnvSnapshot? {
+        if (!live) return null
+        val client = mc
+        val player = client.player
+        return AsyncEncoder.EnvSnapshot(
+            registries = client.connection?.registryAccess(),
+            serverIp = client.currentServer?.ip,
+            playerId = player?.id ?: -1,
+            playerUuid = player?.gameProfile?.id() ?: player?.uuid,
+            playerName = player?.gameProfile?.name(),
+            clientEnv = RunManifest.collectClientEnvNow(),
+        )
+    }
+
     fun told(p: Packet<*>) {
         if (!enabled) return
+        if (async) {
+            if (!inDungeon && !AsyncEncoder.needsPreDungeon(p)) return
+            if (p is ClientboundLoginPacket) captureEnvSnapshot()?.let(AsyncEncoder::enqueueEnv)
+            AsyncEncoder.enqueueTold(p)
+            return
+        }
         take(p, 0)
     }
 
     fun sent(p: Packet<*>) {
         if (!enabled) return
         if (live && !mc.isSameThread) return mc.execute { sent(p) }
+        if (async) {
+            if (!inDungeon) return
+            AsyncEncoder.enqueueSent(p)
+            return
+        }
         take(p, 1)
     }
 
@@ -104,20 +145,52 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     @JvmOverloads
     fun netty(p: Packet<*>, now: Long = Util.getMillis()) {
         if (!enabled) return
-        if (p is ClientboundPongResponsePacket) later {
-            if (!enabled) return@later
-            if (Rooms.on) {
-                val ms = (now - p.time()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-                write(SessRtt(ms))
-                RunManifest.recordRtt(ms)
+        if (p is ClientboundPongResponsePacket) {
+            val ms = (now - p.time()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            later {
+                if (!enabled) return@later
+                if (async) {
+                    if (inDungeon) AsyncEncoder.enqueuePong(ms)
+                } else {
+                    recordPongDirect(ms)
+                }
             }
-            raw { Rtt(now - p.time()) }
         }
+    }
+
+    internal fun recordPongDirect(ms: Int) {
+        if (Rooms.on) {
+            write(SessRtt(ms))
+            RunManifest.recordRtt(ms)
+        }
+        raw { Rtt(ms.toLong()) }
     }
 
     fun hypixel(e: Event) {
         if (!enabled) return
-        later { if (enabled) Session.hypixel(e) }
+        later {
+            if (!enabled) return@later
+            if (async) {
+                if (e is Location) {
+                    val entering = e.mode == "dungeon"
+                    if (entering) {
+                        captureEnvSnapshot()?.let(AsyncEncoder::enqueueEnv)
+                        You.resetLiveFrameCache()
+                        You.pollSensitivity(force = true)
+                        inDungeon = true
+                        AsyncEncoder.enqueueHypixel(e)
+                    } else {
+                        AsyncEncoder.enqueueHypixel(e)
+                        inDungeon = false
+                    }
+                } else {
+                    AsyncEncoder.enqueueHypixel(e)
+                }
+            } else {
+                if (e is Location) inDungeon = e.mode == "dungeon"
+                Session.hypixel(e)
+            }
+        }
     }
 
     fun reset() {
@@ -146,6 +219,8 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
         GearDefs.resetRun()
         Grids.resetBiomes()
     }
+
+    internal fun takeDirect(p: Packet<*>, dir: Int) = take(p, dir)
 
     @Suppress("UNCHECKED_CAST")
     private fun take(p: Packet<*>, dir: Int) {
