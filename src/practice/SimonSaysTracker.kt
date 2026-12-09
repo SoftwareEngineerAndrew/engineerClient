@@ -87,8 +87,7 @@ object SimonSaysTracker {
 
     // read by boxes, Block Wrong Clicks, announcements
     private fun sync() {
-        DevSimonSays.clickInOrder.clear(); DevSimonSays.clickInOrder.addAll(solver.answer)
-        DevSimonSays.clickNeeded = solver.next
+        DevSimonSays.set(solver.answer, solver.next)
     }
 
     private fun lampPacket(packet: Packet<*>) {

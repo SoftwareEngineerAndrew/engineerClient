@@ -136,6 +136,7 @@ object HookEngine : Module(
             // settings sync on SubscribeWhile.changed(); a HUD toggle sends none
             overlayOn = enabled && overlay.enabled
             ParticleCulling.hookHudOn = overlayOn
+            PostGuard.counting = overlayOn || AeternaProfiler.active
             if (!overlayOn) winTick = -1L
             else if (++winTick % 20L == 0L) counters.window()
         }
@@ -176,7 +177,7 @@ object HookEngine : Module(
             r("particleRenderCulled"), r("particleRenderChecked"))
         lines += String.format(f, "Entity hide | sim bots %d/s hidden of %d/s checked", r("simBotHidden"), r("simBotChecks"))
         val top = PostGuard.skippedByClass().entries.sortedByDescending { it.value }.take(4).joinToString(" ") { "${it.key} ${it.value}" }
-        lines += String.format(f, "Events %s | unheard skipped %d/s | since launch: %s",
+        lines += String.format(f, "Events %s | unheard skipped %d/s | while counted: %s",
             if (PostGuard.enabled) "skip" else "ALL BUILT", r("eventsSkipped"), top.ifEmpty { "none" })
         lines += String.format(f, "Hot events %s | reused %d/s fresh %d/s (nested/off-thread) %d/s (off) | particle gate %d/s bar gate %d/s",
             if (com.adm.events.core.EventReuse.enabled) "reuse" else "NEW", r("eventsReused"), r("eventsFreshBusy"), r("eventsFreshOff"),
@@ -211,6 +212,7 @@ object HookEngine : Module(
 
     private fun snapshotStart() {
         sync()
+        PostGuard.counting = true
         counters.snapshotStart()
     }
 
@@ -238,7 +240,7 @@ object HookEngine : Module(
         sb.append(", \"usedBytes\": ").append(PiecePool.usedBytes).append(", \"capBytes\": ").append(PiecePool.CAP_BYTES)
         sb.append(", \"resident\": ").append(PiecePool.residentCount).append(", \"runId\": ").append(PiecePool.runId)
         sb.append("}")
-        sb.append(", \"eventsSkippedByClassSinceLaunch\": {")
+        sb.append(", \"eventsSkippedByClassWhileCounted\": {")
         PostGuard.skippedByClass().entries.sortedByDescending { it.value }.forEachIndexed { i, e ->
             if (i > 0) sb.append(", ")
             sb.append('"').append(e.key).append("\": ").append(e.value)

@@ -50,13 +50,25 @@ class RetainedBatch {
     inline fun updateContent(scratch: BoxBatch, fill: (BoxBatch) -> Unit): Int {
         scratch.clear()
         fill(scratch)
-        return update(scratch.contentHash(), null) { copy(scratch, it) }
+        return adopt(scratch)
     }
 
-    @PublishedApi internal fun copy(from: BoxBatch, into: BoxBatch) = into.addAll(from)
+    // the copy has the scratch's content hash: computed once
+    @PublishedApi internal fun adopt(scratch: BoxBatch): Int {
+        draws++
+        val h = scratch.contentHash()
+        if (built && h == key) return NONE
+        val r = if (builds == 0L) RB_FIRST else RB_KEY
+        batch.clear()
+        batch.addAll(scratch)
+        key = h
+        built = true
+        changed(r, h)
+        return r
+    }
 
-    @PublishedApi internal fun changed(r: Int) {
-        hash = batch.contentHash()
+    @PublishedApi internal fun changed(r: Int, h: Long = batch.contentHash()) {
+        hash = h
         mask = batch.variantMask()
         reason = r
         builds++

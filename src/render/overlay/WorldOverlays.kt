@@ -197,7 +197,11 @@ object WorldOverlays : Module(
         OverlayGpuBatchManager.logsPerSecond = Tunables.overlayLogPerSecond
         volatileLimit = Tunables.overlayVolatileStreak
         overlayOn = on && overlay.enabled
+        timeBuilds = overlayOn || debugChecks || AeternaProfiler.active
     }
+
+    // layer rebuild timing (buildNs, rebuild log) only while something reads it
+    @JvmField @Volatile var timeBuilds = false
 
     // COLLECT_SUBMITS, before any RenderExtractEvent handler (EventDispatcher)
     @JvmStatic
@@ -589,6 +593,7 @@ object WorldOverlays : Module(
 
     private fun snapshotStart() {
         sync()
+        timeBuilds = true
         startManager = managerCounters()
         startOwner = ownerCounters()
         windowJson() // the session's first window line counts from here, not from game start

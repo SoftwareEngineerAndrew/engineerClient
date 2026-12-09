@@ -11,6 +11,7 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.utils.playSoundSettings
+import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -27,9 +28,11 @@ object DevSimonSays {
 
     fun onBoard(pos: BlockPos, x: Int = BUTTONS_X) = pos.x == x && pos.y in 120..123 && pos.z in 92..95
     val clickInOrder = ArrayList<BlockPos>()
-    // retained solution boxes (World Overlays): content-keyed (order + progress + colours/style; a handful of boxes)
     private val layer = OverlayLayer(OverlayOwner.DEV_SIMON_SAYS, "solution")
     var clickNeeded = 0
+        private set
+    // bumped whenever clickInOrder or clickNeeded changes (solution layer key)
+    private var version = 0
     private var startClickCounter = 0
     // pre-first-buttons phase: start button spammable only now; fail's restart re-arms
     private var firstPhase = true
@@ -76,7 +79,9 @@ object DevSimonSays {
 
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
             if (!Devices.simonSaysOn || DungeonUtils.getF7Phase() != M7Phases.P3 || clickNeeded >= clickInOrder.size) return@on
-            layer.drawContent(this) { batch ->
+            val key = OverlayKeys.versioned(OverlayKeys.L_DEV_SIMON_SAYS, version.toLong(),
+                OverlayKeys.pack(Devices.ssFirstColor.rgba, Devices.ssSecondColor.rgba), OverlayKeys.pack(Devices.ssThirdColor.rgba, Devices.ssStyle.ordinal))
+            layer.draw(this, key) { batch ->
                 for (index in clickNeeded until clickInOrder.size) with(clickInOrder[index]) {
                     val color = when (index) {
                         clickNeeded -> Devices.ssFirstColor
@@ -90,5 +95,12 @@ object DevSimonSays {
         SubscribeWhile.add(this, ::reset, {}) { Devices.simonSaysOn && com.engineerclient.terminals.P3Terminals.inF7Boss() }
     }
 
-    private fun reset() { clickInOrder.clear(); clickNeeded = 0; startClickCounter = 0; firstPhase = true; stopped = true }
+    fun set(order: List<BlockPos>, next: Int) {
+        if (next == clickNeeded && order == clickInOrder) return
+        clickInOrder.clear(); clickInOrder.addAll(order)
+        clickNeeded = next
+        version++
+    }
+
+    private fun reset() { clickInOrder.clear(); clickNeeded = 0; version++; startClickCounter = 0; firstPhase = true; stopped = true }
 }

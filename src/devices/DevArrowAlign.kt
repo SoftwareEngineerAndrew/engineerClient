@@ -1,6 +1,7 @@
 package com.engineerclient.devices
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.GateState
 import com.adm.clickgui.settings.impl.KeybindSetting.Companion.isDown
 import com.adm.events.EntityEvent
 import com.adm.events.EntityInteractEvent
@@ -49,7 +50,8 @@ object DevArrowAlign {
     fun install() {
         on<TickEvent.Server> { if (active) mc.execute(refresh) }
 
-        on<EntityEvent.SetData> {
+        // gate F7: active needs getF7Phase() == P3
+        on<EntityEvent.SetData>(gate = GateState.F7) {
             val frame = entity as? ItemFrame ?: return@on
             if (!cached) return@on
             val pos = frame.blockPosition()

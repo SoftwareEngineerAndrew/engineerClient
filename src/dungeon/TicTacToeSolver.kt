@@ -17,6 +17,8 @@ import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.Color
 import com.adm.utils.FormatCache
 import com.adm.utils.ServerUtils
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.drawText
@@ -27,6 +29,7 @@ import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.decoration.ItemFrame
 import net.minecraft.world.item.MapItem
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -101,8 +104,7 @@ object TicTacToeSolver {
         }
         on<RenderExtractEvent> {
             if (!PuzzleSolvers.enabled || !solver.value) return@on
-            // retained button boxes (World Overlays): content-keyed (moves + button shapes read from the world)
-            layer.drawContent(this) { batch ->
+            layer.draw(this, movesKey()) { batch ->
                 if (showNext) for (pos in next) buttonBox(pos)?.let { batch.filled(it, if (next.size == 1) bestColor else nextColor, depth = true) }
                 for (pos in best) buttonBox(pos)?.let { batch.filled(it, bestColor, depth = true) }
             }
@@ -120,6 +122,17 @@ object TicTacToeSolver {
     private fun reset() { clear(); planned = emptyMap(); cells = emptyMap(); lastBoard = "" }
 
     private fun clear() { best = emptyList(); next = emptyList(); above = null; replyAt = 0 }
+
+    // the boxes' inputs: moves, colours, and each button's block state (its pressed shape)
+    private fun movesKey(): Long {
+        val level = mc.level
+        var k = OverlayKeys.versioned(OverlayKeys.L_TIC_TAC_TOE, OverlayKeys.pack(next.size, best.size),
+            OverlayKeys.pack(bestColor.rgba, nextColor.rgba), OverlayKeys.bits(showNext, level != null))
+        if (level == null) return k
+        for (i in next.indices) { val pos = next[i]; k = BoxBatchKeys.mix(BoxBatchKeys.mix(k, pos.asLong()), Block.getId(level.getBlockState(pos))) }
+        for (i in best.indices) { val pos = best[i]; k = BoxBatchKeys.mix(BoxBatchKeys.mix(k, pos.asLong()), Block.getId(level.getBlockState(pos))) }
+        return k
+    }
 
     private fun buttonBox(pos: BlockPos): AABB? {
         val level = mc.level ?: return null

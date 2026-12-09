@@ -173,7 +173,7 @@ object LividSolver : Module(
             }
         }
 
-        on<EntityEvent.SetData> {
+        on<EntityEvent.SetData>(gate = com.adm.events.core.GateState.BOSS) {
             val player = entity as? Player ?: return@on
             if (inF5Boss() && player.plainTextName == bodyNames[livid]) bodies[livid] = player
         }

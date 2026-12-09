@@ -58,6 +58,36 @@ final class OverlaySortTest {
       }
    }
 
+   // the skip test: the stored permutation is still ascending exactly when a fresh sort returns it
+   @Test
+   void lastOrderHoldsExactlyWhenASortReturnsIt() {
+      Random rnd = new Random(11);
+      for (int round = 0; round < 500; round++) {
+         int n = 1 + rnd.nextInt(12);
+         long[] keys = new long[n];
+         for (int i = 0; i < n; i++) {
+            keys[i] = OverlayGpuBatchManager.sortKey(rnd.nextInt(5) - 2, rnd.nextInt(3), rnd.nextInt(5) - 2, i);
+         }
+         long[] sorted = keys.clone();
+         Arrays.sort(sorted);
+         int[] perm = new int[n + 3];
+         for (int i = 0; i < n; i++) {
+            perm[i + 3] = (int)sorted[i];
+         }
+         assertEquals(true, OverlayGpuBatchManager.ascendingAlong(keys, perm, n + 3, 3, n));
+         for (int i = 0; i < n; i++) {
+            keys[i] = OverlayGpuBatchManager.sortKey(rnd.nextInt(5) - 2, rnd.nextInt(3), rnd.nextInt(5) - 2, i);
+         }
+         long[] again = keys.clone();
+         Arrays.sort(again);
+         boolean same = true;
+         for (int i = 0; i < n; i++) {
+            same &= (int)again[i] == perm[i + 3];
+         }
+         assertEquals(same, OverlayGpuBatchManager.ascendingAlong(keys, perm, n + 3, 3, n));
+      }
+   }
+
    @Test
    void ringCapacityIsNextPowerOfTwo() {
       assertEquals(4096, OverlayStreamRing.capacityFor(10, 4096));

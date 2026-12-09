@@ -1277,7 +1277,158 @@ public final class OverlayGpuBatchManager {
       sortDraws++;
    }
 
+   // Last written order: same layers (identity, order, upload count), same sorted variants and the same quad permutation = the
+   // same index data, so the ring keeps last frame's slot and nothing is sorted or written. Keys are unique (index in the low
+   // bits), so "last permutation still ascending" means a fresh sort would return exactly it.
+   private static Layer[] sortedLayers = new Layer[0];
+   private static long[] sortedUploads = new long[0];
+   private static int sortedLayerCount = -1;
+   private static int sortedVariantMask;
+   private static double sortedCamX;
+   private static double sortedCamY;
+   private static double sortedCamZ;
+   private static int[] sortedPerm = new int[0];
+   private static int sortedPermLen;
+   private static int sortedDrawCount;
+   private static int sortedAt;
+   private static @Nullable OverlayStreamRing sortedRing;
+
+   private static int sortedVariants() {
+      int mask = 0;
+      for (int v = 0; v < VARIANTS; v++) {
+         Variant var = VARIANT[v];
+         if (var != null && var.sorted) {
+            mask |= 1 << v;
+         }
+      }
+      return mask;
+   }
+
+   private static boolean sameSortInputs(int variantMask) {
+      int n = FRAME_LAYERS.size();
+      if (n != sortedLayerCount || variantMask != sortedVariantMask || (sortedAt != 0 && (sortedRing == null || sortedRing != indexRing))) {
+         return false;
+      }
+      for (int i = 0; i < n; i++) {
+         Layer layer = FRAME_LAYERS.get(i);
+         if (sortedLayers[i] != layer || sortedUploads[i] != layer.uploads) {
+            return false;
+         }
+      }
+      return true;
+   }
+
+   // keys of the frame's sorted sections in sortQuads' order, checked against the stored permutation
+   private static boolean lastOrderHolds() {
+      int p = 0;
+      for (int v = 0; v < VARIANTS; v++) {
+         Variant var = VARIANT[v];
+         if (var == null || !var.sorted || var.phase != GpuPassPhase.TRANSLUCENT) {
+            continue;
+         }
+         int g = 0;
+         for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+            Layer layer = FRAME_LAYERS.get(i);
+            if ((layer.variantMask & (1 << v)) == 0) {
+               continue;
+            }
+            float[] c = layer.centroids[v];
+            float ox = (float)(layer.originX - camX);
+            float oy = (float)(layer.originY - camY);
+            float oz = (float)(layer.originZ - camZ);
+            for (int q = 0, quads = layer.quads[v]; q < quads; q++) {
+               sortKeys[g] = sortKey(c[q * 3] + ox, c[q * 3 + 1] + oy, c[q * 3 + 2] + oz, g);
+               g++;
+            }
+         }
+         if (!ascending(p, g)) {
+            return false;
+         }
+         p += g;
+      }
+      for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+         Layer layer = FRAME_LAYERS.get(i);
+         for (int k = 0; k < layer.runLen; k++) {
+            int v = layer.runVariant[k];
+            Variant var = VARIANT[v];
+            if (!var.sorted || var.phase != GpuPassPhase.SEE_THROUGH) {
+               continue;
+            }
+            int q0 = (layer.runStart[k] / 4);
+            int n = layer.runCount[k] / 4;
+            float[] c = layer.centroids[v];
+            float ox = (float)(layer.originX - camX);
+            float oy = (float)(layer.originY - camY);
+            float oz = (float)(layer.originZ - camZ);
+            for (int q = 0; q < n; q++) {
+               int at = (q0 + q) * 3;
+               sortKeys[q] = sortKey(c[at] + ox, c[at + 1] + oy, c[at + 2] + oz, q);
+            }
+            if (!ascending(p, n)) {
+               return false;
+            }
+            p += n;
+         }
+      }
+      return p == sortedPermLen;
+   }
+
+   private static boolean ascending(int from, int n) {
+      return ascendingAlong(sortKeys, sortedPerm, sortedPermLen, from, n);
+   }
+
+   /** keys (indexed by quad) visited in perm[from, from + n) order are strictly ascending = sorting them yields that perm. */
+   static boolean ascendingAlong(long[] keys, int[] perm, int permLen, int from, int n) {
+      if (from + n > permLen) {
+         return false;
+      }
+      for (int k = from + 1, end = from + n; k < end; k++) {
+         if (keys[perm[k - 1]] >= keys[perm[k]]) {
+            return false;
+         }
+      }
+      return true;
+   }
+
+   private static void keepLastSort() {
+      sortDraws = sortedDrawCount;
+      for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+         FRAME_LAYERS.get(i).sortFrame = frameId;
+      }
+      sortedCamX = camX;
+      sortedCamY = camY;
+      sortedCamZ = camZ;
+   }
+
+   private static void notePerm(int at, int idx) {
+      if (at == sortedPerm.length) {
+         sortedPerm = java.util.Arrays.copyOf(sortedPerm, Math.max(64, at * 2));
+      }
+      sortedPerm[at] = idx;
+   }
+
    private static void sortQuads() {
+      int variantMask = sortedVariants();
+      if (sameSortInputs(variantMask)) {
+         if (camX == sortedCamX && camY == sortedCamY && camZ == sortedCamZ) {
+            keepLastSort();
+            return;
+         }
+         int total = 0;
+         for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+            Layer layer = FRAME_LAYERS.get(i);
+            for (int v = 0; v < VARIANTS; v++) {
+               total += layer.quads[v];
+            }
+         }
+         ensureSort(total);
+         if (lastOrderHolds()) {
+            keepLastSort();
+            return;
+         }
+      }
+      sortedLayerCount = -1;
+      sortedPermLen = 0;
       sortDraws = 0;
       int at = 0;
       for (int v = 0; v < VARIANTS; v++) {
@@ -1328,6 +1479,7 @@ public final class OverlayGpuBatchManager {
                runFirst = at;
             }
             putQuad(at, sortQuad[idx]);
+            notePerm(sortedPermLen++, idx);
             at += 6;
          }
          addSortDraw(FRAME_LAYERS.get(runLayer), v, runFirst, at - runFirst);
@@ -1356,7 +1508,9 @@ public final class OverlayGpuBatchManager {
             ensureIndices(at, n);
             layer.runSortFirst[k] = at;
             for (int j = 0; j < n; j++) {
-               putQuad(at, (int)sortKeys[j]);
+               int q = (int)sortKeys[j];
+               putQuad(at, q);
+               notePerm(sortedPermLen++, q);
                at += 6;
             }
             sortedThisFrame += n;
@@ -1364,6 +1518,7 @@ public final class OverlayGpuBatchManager {
          layer.sortFrame = frameId;
       }
       if (at == 0) {
+         noteSort(0);
          return;
       }
       try {
@@ -1375,6 +1530,7 @@ public final class OverlayGpuBatchManager {
          ring.write(indexStage, at * 4);
          sortedQuads += sortedThisFrame;
          sortedDraws += sortDraws;
+         noteSort(at);
       } catch (Throwable t) {
          tripUploadFailures++;
          sortDraws = 0;
@@ -1383,6 +1539,30 @@ public final class OverlayGpuBatchManager {
          }
          if (logAllowed(LOG_UPLOAD)) LOG.error("[Overlay][Tripwire] kind=uploadFail op=sortedIndices quads={} error={}", sortedThisFrame, t.toString());
       }
+   }
+
+   private static void noteSort(int at) {
+      int n = FRAME_LAYERS.size();
+      if (sortedLayers.length < n) {
+         sortedLayers = new Layer[Math.max(n, sortedLayers.length * 2)];
+         sortedUploads = new long[sortedLayers.length];
+      }
+      for (int i = 0; i < n; i++) {
+         Layer layer = FRAME_LAYERS.get(i);
+         sortedLayers[i] = layer;
+         sortedUploads[i] = layer.uploads;
+      }
+      for (int i = n; i < sortedLayers.length && sortedLayers[i] != null; i++) {
+         sortedLayers[i] = null;
+      }
+      sortedLayerCount = n;
+      sortedVariantMask = sortedVariants();
+      sortedCamX = camX;
+      sortedCamY = camY;
+      sortedCamZ = camZ;
+      sortedDrawCount = sortDraws;
+      sortedAt = at;
+      sortedRing = indexRing;
    }
 
    private static @Nullable GpuBuffer sortedIndexBuffer() {

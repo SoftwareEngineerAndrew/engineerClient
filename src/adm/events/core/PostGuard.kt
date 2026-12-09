@@ -11,6 +11,9 @@ import java.util.concurrent.atomic.LongAdder
 object PostGuard {
     @JvmField @Volatile var enabled = true
 
+    // skip counters run only while Hook Engine HUD or the profiler reads them
+    @JvmField @Volatile var counting = false
+
     private val seen: MutableSet<Class<*>> = ConcurrentHashMap.newKeySet()
     private val skips = object : ClassValue<LongAdder>() {
         override fun computeValue(type: Class<*>): LongAdder = LongAdder().also { seen += type }
@@ -20,8 +23,10 @@ object PostGuard {
     @JvmStatic
     fun wants(eventClass: Class<out Event>): Boolean {
         if (EventBus.hasListeners(eventClass) || !enabled) return true
-        skips.get(eventClass).increment()
-        total.increment()
+        if (counting) {
+            skips.get(eventClass).increment()
+            total.increment()
+        }
         return false
     }
 
@@ -35,13 +40,13 @@ object PostGuard {
     fun wantsPacket(eventClass: Class<out com.adm.events.PacketEvent>, packet: Any): Boolean {
         if (!EventBus.hasListeners(eventClass)) return false
         if (!packetClassCheck || EventBus.wantsPacket(eventClass, packet.javaClass)) return true
-        BusStats.packetEventsSkipped.increment()
+        if (counting) BusStats.packetEventsSkipped.increment()
         return false
     }
 
     @JvmStatic fun skipped(): Long = total.sum()
 
-    // simple class name -> skipped posts (overlay/prof, 2 Hz)
+    // simple class name -> skipped posts while counting (overlay/prof, 2 Hz)
     fun skippedByClass(): Map<String, Long> {
         val out = HashMap<String, Long>()
         for (c in seen) out[c.name.substringAfterLast('.')] = skips.get(c).sum()

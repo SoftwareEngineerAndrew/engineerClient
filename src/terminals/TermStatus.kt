@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.GateState
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.practice.TermInfo
 import com.adm.events.EntityEvent
@@ -137,7 +138,7 @@ object TermStatus {
             on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
         }
         Live.listen({ TerminalSection.statusOn && P3Terminals.inF7Boss() }, ::off) {
-            on<EntityEvent.SetData> {
+            on<EntityEvent.SetData>(gate = GateState.F7) {
                 val stand = entity as? ArmorStand ?: return@on
                 if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)
             }

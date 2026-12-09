@@ -77,9 +77,9 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
 
     inline fun draw(event: RenderExtractEvent, key: Long, tint: Int = -1, build: (BoxBatch) -> Unit) {
         val t0 = WorldOverlays.coldBegin(owner)
-        val tb = System.nanoTime()
+        val tb = if (WorldOverlays.timeBuilds) System.nanoTime() else 0L
         val r = cache.update(key, if (WorldOverlays.shadowDue(this)) WorldOverlays.shadowScratch else null, build)
-        if (r != RetainedBatch.NONE) noteUpdate(r, System.nanoTime() - tb)
+        if (r != RetainedBatch.NONE) noteUpdate(r, if (tb != 0L) System.nanoTime() - tb else 0L)
         changeStreak = RetainedBatch.nextStreak(changeStreak, r)
         val path = submit(event, tint)
         if (t0 != 0L) WorldOverlays.coldEnd(this, t0, path, r)
@@ -94,9 +94,9 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
      */
     inline fun drawContent(event: RenderExtractEvent, tint: Int = -1, fill: (BoxBatch) -> Unit) {
         val t0 = WorldOverlays.coldBegin(owner)
-        val tb = System.nanoTime()
+        val tb = if (WorldOverlays.timeBuilds) System.nanoTime() else 0L
         val r = cache.updateContent(contentBatch(), fill)
-        if (r != RetainedBatch.NONE) noteUpdate(r, System.nanoTime() - tb)
+        if (r != RetainedBatch.NONE) noteUpdate(r, if (tb != 0L) System.nanoTime() - tb else 0L)
         changeStreak = RetainedBatch.nextStreak(changeStreak, r)
         WorldOverlays.noteContentDraw(owner, r >= 0)
         val path = submit(event, tint)

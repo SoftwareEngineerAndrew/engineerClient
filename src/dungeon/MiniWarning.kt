@@ -1,6 +1,7 @@
 package com.engineerclient.dungeon
 
 import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.events.core.GateState
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
@@ -115,7 +116,8 @@ object MiniWarning : Module(
     init {
         onSend<ServerboundPunchPacket> { clicked() }
 
-        on<EntityEvent.SetData> {
+        // gate DUNGEON: watches start in F7 clear and LevelEvent.Load clears them
+        on<EntityEvent.SetData>(gate = GateState.DUNGEON) {
             val stand = entity as? ArmorStand ?: return@on
             if (watched.isEmpty() || counted.contains(stand.id)) return@on
             val name = stand.customName ?: return@on

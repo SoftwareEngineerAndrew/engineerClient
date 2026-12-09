@@ -208,7 +208,8 @@ object PuzzleSolvers : Module(
             if (puzzleTimers && room.data?.type == RoomType.PUZZLE && name !in puzzleTimersMap && tabName(name) !in tabDone) puzzleTimersMap[name] = PuzzleTimer()
         }
 
-        on<EntityEvent.SetData> {
+        // gate CLEAR: BlazeSolver.consider returns unless inClear
+        on<EntityEvent.SetData>(gate = GateState.CLEAR) {
             if (blazeSolver || puzzleTimers) BlazeSolver.onEntityData(this)
         }
 

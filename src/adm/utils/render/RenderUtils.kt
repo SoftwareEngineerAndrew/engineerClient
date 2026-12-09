@@ -483,10 +483,13 @@ private fun visualOrder(text: String): FormattedCharSequence {
 fun RenderExtractEvent.drawText(text: String, pos: Vec3, scale: Float, depth: Boolean) =
     drawText(visualOrder(text), pos, scale, depth)
 
-internal fun textPose(pose: Matrix4f, offset: Vec3, rotation: Quaternionfc, scale: Float): Matrix4f {
+internal fun textPose(pose: Matrix4f, offset: Vec3, rotation: Quaternionfc, scale: Float): Matrix4f =
+    textPose(pose, offset.x, offset.y, offset.z, rotation, scale)
+
+internal fun textPose(pose: Matrix4f, dx: Double, dy: Double, dz: Double, rotation: Quaternionfc, scale: Float): Matrix4f {
     val s = scale * 0.025f
     // z unscaled: font puts glyphs 0.03 before shadow; scaled down that's below depth precision -> z-fight.
-    return pose.translate(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat()).rotate(rotation).scale(s, -s, 1f)
+    return pose.translate(dx.toFloat(), dy.toFloat(), dz.toFloat()).rotate(rotation).scale(s, -s, 1f)
 }
 
 fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale: Float, depth: Boolean) {
@@ -497,7 +500,7 @@ fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale:
 
     val poseStack = context.poseStack()
     poseStack.pushPose()
-    textPose(poseStack.last().pose(), pos.subtract(cameraPos), camera.rotation(), scale)
+    textPose(poseStack.last().pose(), pos.x - cameraPos.x, pos.y - cameraPos.y, pos.z - cameraPos.z, camera.rotation(), scale)
 
     context.submitNodeCollector().submitText(poseStack, x, 0f, string, true, displayMode, LightCoordsUtil.FULL_BRIGHT, -1, 0, 0)
     poseStack.popPose()

@@ -1,6 +1,7 @@
 package com.engineerclient.devices
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.GateState
 import com.adm.events.*
 import com.adm.events.core.on
 import com.adm.utils.alert
@@ -107,7 +108,8 @@ object DevArrows {
             if (deviceCompleteRegex.find(message)?.groupValues?.get(1) == mc.player?.name?.string) onComplete("Chat")
         }
 
-        on<EntityEvent.SetData> {
+        // gate F7: inP3 needs getF7Phase() == P3
+        on<EntityEvent.SetData>(gate = GateState.F7) {
             val stand = entity as? ArmorStand ?: return@on
             if (isDeviceComplete || !inP3 || !isPlayerInRoom) return@on
             if (stand.customName?.string == "Active") onComplete("Entity")

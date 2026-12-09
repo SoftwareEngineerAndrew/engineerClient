@@ -16,11 +16,17 @@ import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
 import com.engineerclient.render.overlay.WorldOverlays
 import net.minecraft.core.BlockPos
+import net.minecraft.world.item.Item
+import net.minecraft.world.level.block.LightBlock
+import net.minecraft.world.level.block.ScaffoldingBlock
+import net.minecraft.world.level.block.ShulkerBoxBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.shapes.BooleanOp
 import net.minecraft.world.phys.shapes.CollisionContext
+import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
 
 object BlockOverlay : Module(
@@ -52,8 +58,15 @@ object BlockOverlay : Module(
             if (hideWithEtherwarp && player.isShiftKeyDown && player.mainHandItem.isEtherwarpItem() != null) return@on
             val pos = hit.blockPos
             val state = level.getBlockState(pos)
-            val recached = state !== cachedState || pos != cachedPos
-            if (recached) cache(state, state.getShape(level, pos, CollisionContext.of(player)), pos)
+            val block = state.block
+            // the only outline shapes that read the context: held item (scaffolding, light) and the box's open animation (shulker)
+            val held = if (block is ScaffoldingBlock || block is LightBlock) player.mainHandItem.item else null
+            var recached = state !== cachedState || pos != cachedPos || held !== cachedHeld
+            if (recached) cache(state, state.getShape(level, pos, CollisionContext.of(player)), pos, held)
+            else if (block is ShulkerBoxBlock) {
+                val shape = state.getShape(level, pos, CollisionContext.of(player))
+                if (Shapes.joinIsNotEmpty(shape, cachedShape, BooleanOp.NOT_SAME)) { cache(state, shape, pos, held); recached = true }
+            }
             if (edgeCount == 0) {
                 if (t0 != 0L) WorldOverlays.coldHandler(OverlayOwner.BLOCK_OVERLAY, "handler", t0, "empty shape recached=$recached")
                 return@on
@@ -79,6 +92,8 @@ object BlockOverlay : Module(
     // shape's own boxes+edges -> stairs/fences/hoppers outlined as-is
     private var cachedState: BlockState? = null
     private val cachedPos = BlockPos.MutableBlockPos()
+    private var cachedHeld: Item? = null
+    private var cachedShape: VoxelShape = Shapes.empty()
     private var boxes: List<AABB> = emptyList()
     private var edges = DoubleArray(0)
     private var edgeCount = 0
@@ -86,10 +101,12 @@ object BlockOverlay : Module(
     private var shapeVer = 0
     private val layer = OverlayLayer(OverlayOwner.BLOCK_OVERLAY, "target")
 
-    private fun cache(state: BlockState, shape: VoxelShape, pos: BlockPos) {
+    private fun cache(state: BlockState, shape: VoxelShape, pos: BlockPos, held: Item?) {
         shapeVer++
         cachedState = state
         cachedPos.set(pos)
+        cachedHeld = held
+        cachedShape = shape
         if (shape.isEmpty) { boxes = emptyList(); edgeCount = 0; return }
         boxes = shape.toAabbs().map { it.move(pos) }
         val out = ArrayList<Double>()

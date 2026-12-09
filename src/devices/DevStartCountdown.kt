@@ -23,6 +23,8 @@ object DevStartCountdown {
 
     private var active = false
     private var ticksLeft = 0
+    private var shownTicks = Int.MIN_VALUE
+    private var shown = ""
 
     private fun start(ticks: Int) {
         if (!DungeonUtils.inBoss) return
@@ -44,8 +46,11 @@ object DevStartCountdown {
             if (!active) return@on
             // click lands ping/2 after send, ticks arrive ping/2 late; lowest ping -> click on GO never early
             val ticks = ticksLeft - ServerUtils.lowestPingTicks
-            val text = if (ticks <= 0) "§a§lGO!" else "§b${String.format(Locale.ROOT, "%.2f", ticks / 20.0)}s"
-            for (p in spots) drawText(text, p, 1.2f, false)
+            if (ticks != shownTicks) {
+                shownTicks = ticks
+                shown = if (ticks <= 0) "§a§lGO!" else "§b${String.format(Locale.ROOT, "%.2f", ticks / 20.0)}s"
+            }
+            for (p in spots) drawText(shown, p, 1.2f, false)
         }
         SubscribeWhile.add(this, { active = false; ticksLeft = 0 }) {
             Devices.startCountdownOn && DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7

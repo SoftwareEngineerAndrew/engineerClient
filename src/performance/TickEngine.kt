@@ -109,8 +109,8 @@ object TickEngine : Module(
 
     @Volatile private var overlayOn = false
 
-    // window for rates
-    private var winTick = 0L
+    // window for rates; -1 = HUD off: the first tick it is on primes the window
+    private var winTick = -1L
     private val prev = LongArray(17)
     private val now = LongArray(17)
     private val rate = DoubleArray(17)
@@ -125,7 +125,8 @@ object TickEngine : Module(
         on<TickEvent.End> {
             live()
             if (enabled && driftCheck) GateState.checkDrift()
-            if (++winTick % 20L == 0L) window()
+            if (!overlayOn) winTick = -1L
+            else if (++winTick % 20L == 0L) window()
         }
         SubscribeWhile.watch { sync() }
         AeternaProfiler.tickWaveJson = java.util.function.Supplier { json() }
