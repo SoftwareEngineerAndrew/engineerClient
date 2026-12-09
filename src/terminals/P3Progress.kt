@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.dungeon.F7Boss
+import com.adm.events.core.PostGuard
 import com.adm.events.core.Event
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
@@ -77,7 +78,7 @@ object P3Progress {
                 // Count went back = next section (gate line missed).
                 if (t.done < count) end()
                 count = t.done
-                Done(t).postAndCatch()
+                if (PostGuard.wants<Done>()) Done(t).postAndCatch()
                 if (t.last) { if (gate || section == 4) end() else last = true }
             }
         }
@@ -92,7 +93,7 @@ object P3Progress {
     private fun end() {
         val ended = section
         section++; gate = false; last = false; count = 0
-        SectionEnd(ended).postAndCatch()
+        if (PostGuard.wants<SectionEnd>()) SectionEnd(ended).postAndCatch()
     }
 
     // P3 Sim start at section n without prior lines.

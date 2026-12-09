@@ -1,6 +1,7 @@
 package com.adm.mixin.mixins;
 
 import com.adm.events.ScreenCloseEvent;
+import com.adm.events.core.PostGuard;
 import com.adm.events.ScreenEvent;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.Screen;
@@ -14,7 +15,7 @@ public class GUIMixin {
 
     @Inject(method = "setScreen", at = @At("TAIL"))
     private void setScreen(Screen screen, CallbackInfo ci) {
-        if (screen != null) new ScreenEvent.Open(screen).postAndCatch();
+        if (screen != null) { if (PostGuard.wants(ScreenEvent.Open.class)) new ScreenEvent.Open(screen).postAndCatch(); }
         else ScreenCloseEvent.INSTANCE.postAndCatch();
     }
 }

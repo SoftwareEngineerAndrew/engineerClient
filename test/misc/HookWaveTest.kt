@@ -87,4 +87,40 @@ class HookWaveTest {
         assertTrue("\"EarlyPickupTakeMixin\"" in json && "\"OwnArrowsHideMixin\"" in json)
     }
 
+
+    // -- item 7: event allocation policy. Every method that builds an event object and posts it must first ask the bus
+    // (PostGuard.wants / EventBus.hasListeners), else it allocates per call even with no listener.
+    @Test fun everyEventPosterAsksTheBusFirst() {
+        val event = Class.forName("com.adm.events.core.Event")
+        val loader = HookWaveTest::class.java.classLoader
+        val dirs = System.getProperty("java.class.path").split(java.io.File.pathSeparator)
+            .map { java.io.File(it) }.filter { it.isDirectory && it.name == "main" && it.parentFile.parentFile.name == "classes" }
+        assertTrue(dirs.isNotEmpty())
+        val isEvent = HashMap<String, Boolean>()
+        fun eventType(internal: String): Boolean = isEvent.getOrPut(internal) {
+            runCatching { event.isAssignableFrom(Class.forName(internal.replace('/', '.'), false, loader)) }.getOrDefault(false)
+        }
+        val unguarded = ArrayList<String>()
+        var posters = 0
+        for (dir in dirs) for (f in dir.walk().filter { it.extension == "class" }) {
+            val c = ClassNode().also { ClassReader(f.readBytes()).accept(it, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES) }
+            if (c.name.startsWith("com/adm/events/core/")) continue
+            for (m in c.methods) {
+                val insns = m.instructions.toArray()
+                val posts = insns.any { it is MethodInsnNode && it.name == "postAndCatch" && it.desc == "()Z" }
+                if (!posts) continue
+                val builds = insns.any { it.opcode == Opcodes.NEW && eventType((it as org.objectweb.asm.tree.TypeInsnNode).desc) }
+                if (!builds) continue
+                posters++
+                val guarded = insns.any {
+                    it is MethodInsnNode && ((it.owner == "com/adm/events/core/PostGuard" && it.name == "wants") ||
+                        (it.owner == "com/adm/events/core/EventBus" && it.name == "hasListeners"))
+                }
+                if (!guarded) unguarded += "${c.name}.${m.name}"
+            }
+        }
+        assertTrue(posters > 30, "only $posters posting methods found: is the scan still right?")
+        assertEquals(emptyList(), unguarded, "event posters that build the event without asking the bus first")
+    }
+
 }

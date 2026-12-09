@@ -5,6 +5,7 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.events.TickEvent
+import com.adm.events.core.PostGuard
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.Category
@@ -29,6 +30,9 @@ object HookEngine : Module(
 ) {
     private val particlesDropdown by DropdownSetting("Particles", desc = "Particle Culling's per-particle draw hook.")
     private val lazyParticleCull by BooleanSetting("Lazy Particle Cull", true, desc = "The hidden-room check runs only for particles the camera would draw. Off = every particle is checked (old order).").withDependency { particlesDropdown }
+
+    private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
+    private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
 
     // -- overlay (2 Hz)
     private var hudBucket = Long.MIN_VALUE
@@ -61,6 +65,7 @@ object HookEngine : Module(
         "particleRenderCulled" to { CullState.totalParticlesRenderCulled },
         "simBotChecks" to { HookStats.simBotChecks },
         "simBotHidden" to { HookStats.simBotHidden },
+        "eventsSkipped" to { PostGuard.skipped() },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -80,6 +85,7 @@ object HookEngine : Module(
     private fun sync() {
         val on = enabled
         ParticleCulling.lazyRenderCheck = on && lazyParticleCull
+        PostGuard.enabled = on && skipUnheard
         overlayOn = on && overlay.enabled
     }
 
@@ -102,6 +108,9 @@ object HookEngine : Module(
             if (ParticleCulling.lazyRenderCheck) "lazy" else "ALL", r("particleSpawnCulled"), r("particleSpawnChecked"),
             r("particleRenderCulled"), r("particleRenderChecked"))
         lines += String.format(f, "Entity hide | sim bots %d/s hidden of %d/s checked", r("simBotHidden"), r("simBotChecks"))
+        val top = PostGuard.skippedByClass().entries.sortedByDescending { it.value }.take(4).joinToString(" ") { "${it.key} ${it.value}" }
+        lines += String.format(f, "Events %s | unheard skipped %d/s | since launch: %s",
+            if (PostGuard.enabled) "skip" else "ALL BUILT", r("eventsSkipped"), top.ifEmpty { "none" })
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -117,6 +126,13 @@ object HookEngine : Module(
         sb.append("\"enabled\": ").append(enabled)
         sb.append(", \"config\": {")
         sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
+        sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
+        sb.append("}")
+        sb.append(", \"eventsSkippedByClassSinceLaunch\": {")
+        PostGuard.skippedByClass().entries.sortedByDescending { it.value }.forEachIndexed { i, e ->
+            if (i > 0) sb.append(", ")
+            sb.append('"').append(e.key).append("\": ").append(e.value)
+        }
         sb.append("}")
         sb.append(", \"deltas\": {")
         for (i in counters.indices) {

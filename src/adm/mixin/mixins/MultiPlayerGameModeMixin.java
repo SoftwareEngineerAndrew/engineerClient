@@ -1,6 +1,7 @@
 package com.adm.mixin.mixins;
 
 import com.adm.events.UseItemOnPostEvent;
+import com.adm.events.core.PostGuard;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
@@ -16,6 +17,6 @@ public class MultiPlayerGameModeMixin {
 
     @Inject(method = "useItemOn(Lnet/minecraft/client/player/LocalPlayer;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;", at = @At("RETURN"))
     void useItemOnReturn(LocalPlayer player, InteractionHand hand, BlockHitResult blockHit, CallbackInfoReturnable<InteractionResult> cir) {
-        new UseItemOnPostEvent(hand, blockHit, cir.getReturnValue()).postAndCatch();
+        if (PostGuard.wants(UseItemOnPostEvent.class)) new UseItemOnPostEvent(hand, blockHit, cir.getReturnValue()).postAndCatch();
     }
 }

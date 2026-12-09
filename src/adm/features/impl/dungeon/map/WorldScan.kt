@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon.map
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.LevelEvent
 import com.adm.events.LocationChangeEvent
 import com.adm.events.RoomEnterEvent
@@ -51,7 +52,7 @@ object WorldScan {
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) {
                 if (currentRoom != null) {
                     currentRoom = null
-                    RoomEnterEvent(null).postAndCatch()
+                    if (PostGuard.wants<RoomEnterEvent>()) RoomEnterEvent(null).postAndCatch()
                 }
                 return@on
             }
@@ -72,7 +73,7 @@ object WorldScan {
 
             currentRoom = room
             room.walkedInto = true
-            RoomEnterEvent(room).postAndCatch()
+            if (PostGuard.wants<RoomEnterEvent>()) RoomEnterEvent(room).postAndCatch()
             devMessage("${room.data?.name ?: room.type} - ${room.rotation} || clay: ${room.clayPos}")
         }
 

@@ -1,10 +1,12 @@
 package com.adm.events
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.containsOneOf
 import com.adm.utils.render.flushFrameBoxes
+import com.adm.utils.render.frameBoxesPending
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils.isSecret
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents
@@ -40,26 +42,28 @@ object EventDispatcher {
             // positional gate bits (F7 phase) as getF7Phase() reads them now, before any tick handler runs
             com.adm.events.core.GateState.refreshAll()
             beforeTick?.let { try { it(world) } catch (t: Throwable) { com.adm.utils.logError(t, "TickWave beforeTick") } }
-            TickEvent.End(world).postAndCatch()
+            if (PostGuard.wants<TickEvent.End>()) TickEvent.End(world).postAndCatch()
         }
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
             com.adm.events.core.GateState.refreshAll()
-            RenderExtractEvent(context).apply { postAndCatch(); flushFrameBoxes() }
+            // frame boxes may be queued outside a listener: the event (their draw context) is still built to flush them
+            val heard = PostGuard.wants<RenderExtractEvent>()
+            if (heard || frameBoxesPending()) RenderExtractEvent(context).apply { if (heard) postAndCatch(); flushFrameBoxes() }
         }
 
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
             ScreenMouseEvents.allowMouseClick(screen).register { screen, event ->
-                !ScreenEvent.MouseClick(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.MouseClick>() && ScreenEvent.MouseClick(screen, event).postAndCatch())
             }
             ScreenMouseEvents.allowMouseRelease(screen).register { screen, event ->
-                !ScreenEvent.MouseRelease(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.MouseRelease>() && ScreenEvent.MouseRelease(screen, event).postAndCatch())
             }
             ScreenKeyboardEvents.allowKeyPress(screen).register { screen, event ->
-                !ScreenEvent.KeyPress(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.KeyPress>() && ScreenEvent.KeyPress(screen, event).postAndCatch())
             }
             ScreenKeyboardEvents.allowKeyRelease(screen).register { screen, event ->
-                !ScreenEvent.KeyRelease(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.KeyRelease>() && ScreenEvent.KeyRelease(screen, event).postAndCatch())
             }
         }
 
@@ -70,17 +74,17 @@ object EventDispatcher {
             if (com.adm.events.core.EventBus.hasListeners(ChunkEvent.Unload::class.java)) ChunkEvent.Unload(chunk).postAndCatch()
         }
 
-        ClientEntityEvents.ENTITY_LOAD.register { entity, _ -> EntityEvent.Add(entity).postAndCatch() }
-        ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ -> EntityEvent.Remove(entity).postAndCatch() }
+        ClientEntityEvents.ENTITY_LOAD.register { entity, _ -> if (PostGuard.wants<EntityEvent.Add>()) EntityEvent.Add(entity).postAndCatch() }
+        ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ -> if (PostGuard.wants<EntityEvent.Remove>()) EntityEvent.Remove(entity).postAndCatch() }
 
         ClientReceiveMessageEvents.MODIFY_GAME.register { message, overlay ->
-            if (overlay) MessageEvent.ModifyOverlay(plain(message), message).apply { postAndCatch() }.component
-            else MessageEvent.ModifyChat(plain(message), message).apply { postAndCatch() }.component
+            if (overlay) { if (PostGuard.wants<MessageEvent.ModifyOverlay>()) MessageEvent.ModifyOverlay(plain(message), message).apply { postAndCatch() }.component else message }
+            else if (PostGuard.wants<MessageEvent.ModifyChat>()) MessageEvent.ModifyChat(plain(message), message).apply { postAndCatch() }.component else message
         }
 
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
-            if (overlay) !MessageEvent.Overlay(plain(message), message).postAndCatch()
-            else !MessageEvent.Chat(plain(message), message).postAndCatch()
+            if (overlay) !(PostGuard.wants<MessageEvent.Overlay>() && MessageEvent.Overlay(plain(message), message).postAndCatch())
+            else !(PostGuard.wants<MessageEvent.Chat>() && MessageEvent.Chat(plain(message), message).postAndCatch())
         }
 
         onReceive<ClientboundTakeItemEntityPacket> {
@@ -89,7 +93,7 @@ object EventDispatcher {
             if (playerId != player.id) return@onReceive
             val itemEntity = mc.level?.getEntity(itemId) as? ItemEntity ?: return@onReceive
             if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6)
-                mc.execute { SecretPickupEvent.Item(itemEntity).postAndCatch() }
+                mc.execute { if (PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(itemEntity).postAndCatch() }
         }
 
         on<EntityEvent.Remove> {
@@ -98,14 +102,14 @@ object EventDispatcher {
             if (
                 entity.distanceTo(mc.player ?: return@on) <= 6 &&
                 entity.item.hoverName.string.containsOneOf(dungeonItemDrops, true)
-            ) SecretPickupEvent.Item(entity).postAndCatch()
+            ) { if (PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(entity).postAndCatch() }
         }
 
         onReceive<ClientboundSoundPacket> {
             if (!DungeonUtils.inClear) return@onReceive
             if (volume == 0.1f) {
                 val s = sound.value()
-                if (s == SoundEvents.BAT_HURT || s == SoundEvents.BAT_DEATH) SecretPickupEvent.Bat(this).postAndCatch()
+                if ((s == SoundEvents.BAT_HURT || s == SoundEvents.BAT_DEATH) && PostGuard.wants<SecretPickupEvent.Bat>()) SecretPickupEvent.Bat(this).postAndCatch()
             }
         }
 
@@ -117,7 +121,7 @@ object EventDispatcher {
                 if (distance > 23) return@on
             }
 
-            if (isSecret(blockState, pos)) SecretPickupEvent.Interact(pos, blockState).postAndCatch()
+            if (isSecret(blockState, pos) && PostGuard.wants<SecretPickupEvent.Interact>()) SecretPickupEvent.Interact(pos, blockState).postAndCatch()
         }
     }
 

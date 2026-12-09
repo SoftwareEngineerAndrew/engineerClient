@@ -303,7 +303,7 @@ object Visibility : Module(
             if (screen is TitleScreen && cleansMenus()) cleanTitleScreen(screen)
         }
 
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (hidePotionHud && particle.type == ParticleTypes.ENTITY_EFFECT) cancel()
         }
 
@@ -333,7 +333,7 @@ object Visibility : Module(
                 entity.remove(Entity.RemovalReason.DISCARDED)
         }
 
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (orbs.isEmpty() || !hideHealerOrbs || particle.type != ParticleTypes.DUST) return@on
             for (i in orbs.indices) {
                 val o = orbs[i]
@@ -343,10 +343,12 @@ object Visibility : Module(
         }
 
         // Implosion = only Hypixel explosion w/ both overrideLimiter + alwaysShow set.
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (!disableExplosion || (particle != ParticleTypes.EXPLOSION && particle != ParticleTypes.EXPLOSION_EMITTER)) return@on
             if (!hypeOnly || particle == ParticleTypes.EXPLOSION && overrideLimiter && alwaysShowParticles) cancel()
         }
+        // particle hides on the bus only while one is on: no ParticleEvent is built per particle otherwise
+        SubscribeWhile.add(ParticleHides) { enabled && (hidePotionHud || hideHealerOrbs || disableExplosion) }
 
         on<EntityEvent.SetItemSlot> {
             if (orbTags.isNotEmpty() && hideHealerOrbs && slot == EquipmentSlot.HEAD && entity is ArmorStand && stack.item == Items.PLAYER_HEAD &&
@@ -368,6 +370,9 @@ object Visibility : Module(
             if (compactHoppity && joinHoppity(message, component)) cancel()
         }
     }
+
+    // subscriber for the three ParticleEvent hides (own object: subscribed only while one of them is on)
+    private object ParticleHides
 
     @JvmStatic fun drawsVignette() = !on(VIGNETTE)
     @JvmStatic fun hidesPortalOverlay() = on(PORTAL)

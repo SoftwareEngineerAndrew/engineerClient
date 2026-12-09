@@ -1,6 +1,7 @@
 package com.adm.utils.skyblock.dungeon
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.AdmMod.scope
 import com.adm.events.*
 import com.adm.events.core.on
@@ -132,7 +133,7 @@ object DungeonListener {
                     scope.launch(Dispatchers.IO) { paul = hasBonusPaulScore() }
                     val detectedFloor = Floor.valueOf(it)
                     floor = detectedFloor
-                    FloorEnterEvent(detectedFloor).postAndCatch()
+                    if (PostGuard.wants<FloorEnterEvent>()) FloorEnterEvent(detectedFloor).postAndCatch()
                 }
                 if (!DungeonUtils.inDungeons) return@execute
 
