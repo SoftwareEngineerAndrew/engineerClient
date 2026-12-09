@@ -59,6 +59,8 @@ object HookEngine : Module(
         "particleSpawnCulled" to { CullState.totalParticlesSpawnCulled },
         "particleRenderChecked" to { CullState.totalParticlesRenderChecked },
         "particleRenderCulled" to { CullState.totalParticlesRenderCulled },
+        "simBotChecks" to { HookStats.simBotChecks },
+        "simBotHidden" to { HookStats.simBotHidden },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -99,6 +101,7 @@ object HookEngine : Module(
         lines += String.format(f, "Particles %s | spawn culled %d/s of %d/s | render culled %d/s of %d/s checked",
             if (ParticleCulling.lazyRenderCheck) "lazy" else "ALL", r("particleSpawnCulled"), r("particleSpawnChecked"),
             r("particleRenderCulled"), r("particleRenderChecked"))
+        lines += String.format(f, "Entity hide | sim bots %d/s hidden of %d/s checked", r("simBotHidden"), r("simBotChecks"))
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines

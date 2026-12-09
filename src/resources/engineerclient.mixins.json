@@ -16,7 +16,6 @@
     "EtherSoundCoreMixin",
     "ArmorFoilMixin",
     "HideArmorMixin",
-    "HideBotsSimMixin",
     "EarlyClickMixin",
     "EarlyPickupTakeMixin",
     "OwnArrowsHideMixin",

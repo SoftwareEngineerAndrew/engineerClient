@@ -68,4 +68,23 @@ class HookWaveTest {
         assertTrue(WRAP_OPERATION !in used && INJECT !in used, "per-particle hook must not box: $used")
         assertTrue("\"ParticlePosAccessor\"" in mixinsJson("engineerclient.mixins.json"))
     }
+
+    // -- item 6: entity hide hooks folded into one @ModifyReturnValue
+    @Test fun shouldRenderTargetExistsIn26_3() {
+        method(node("net/minecraft/client/renderer/entity/EntityRenderDispatcher"), "shouldRender",
+            "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDF)Z")
+        assertNotNull(HookWaveTest::class.java.classLoader.getResource("net/minecraft/world/entity/decoration/Mannequin.class"))
+    }
+
+    @Test fun entityHideIsOneZeroAllocHookAndOldMixinsAreGone() {
+        val used = injectors("com/engineerclient/mixin/OwnArrowsHideMixin")
+        assertEquals(listOf(MODIFY_RETURN), used.filter { it != "Lorg/spongepowered/asm/mixin/Overwrite;" })
+        val json = mixinsJson("engineerclient.mixins.json")
+        for (gone in listOf("EarlyPickupMixin", "HideBotsSimMixin")) {
+            assertTrue("\"$gone\"" !in json, "$gone still listed in engineerclient.mixins.json")
+            assertEquals(null, HookWaveTest::class.java.classLoader.getResource("com/engineerclient/mixin/$gone.class"), "$gone.class still built")
+        }
+        assertTrue("\"EarlyPickupTakeMixin\"" in json && "\"OwnArrowsHideMixin\"" in json)
+    }
+
 }
