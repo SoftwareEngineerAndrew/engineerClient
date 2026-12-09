@@ -68,7 +68,7 @@ object SecretClicked : Module(
 
         on<SecretPickupEvent.Item> {
             if (toggleItems) secretBox(entity.blockPosition())
-            secretChime()
+            if (!com.engineerclient.misc.InstantChime.alreadyChimed(entity)) secretChime()
         }
 
         on<MessageEvent.Chat> {

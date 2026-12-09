@@ -8,7 +8,6 @@
     "HudElementMixin",
     "HudOnScreenMixin",
     "PersonalBestSimMixin",
-    "SecretItemChimeMixin",
     "PaulScoreMixin",
     "TpMazeRenderMixin",
     "NumberSettingNoneMixin",

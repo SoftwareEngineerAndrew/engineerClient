@@ -8,6 +8,7 @@ import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.events.InputEvent
+import com.adm.events.PacketEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.EventPriority
 import com.adm.events.core.listen
@@ -67,42 +68,10 @@ object Etherwarp : Module(
 
     init {
         SoundSwap.listen({ enabled && sounds }) {
-            onReceive<ClientboundSoundPacket> {
-                if (sound.value() != SoundEvents.ENDER_DRAGON_HURT || volume != 1f || pitch != 0.53968257f) return@onReceive
-                it.cancel()
-                // Zpew's 0 ping sound already played this warp: drop the server's copy instead of replaying it.
-                if (com.engineerclient.misc.EtherSound.swallow(this)) return@onReceive
-                playSoundSettings(soundSettings())
-            }
+            onReceive<ClientboundSoundPacket> { swapSound(this, it) }
         }
 
-        on<RenderExtractEvent> (EventPriority.LOW) {
-            if (mc.gui.screen() != null || !render) return@on
-            val player = mc.player ?: return@on
-
-            val mainHandItem = player.mainHandItem
-            if (cachedMainHandItem !== mainHandItem) {
-                cachedMainHandItem = mainHandItem
-                val data = mainHandItem.isEtherwarpItem()
-                cachedEtherDistance = data?.let(::getEtherwarpDistance)
-                cachedIsConduit = data?.itemId == "ETHERWARP_CONDUIT"
-            }
-
-            val distance = cachedEtherDistance ?: return@on
-            if (!player.isShiftKeyDown && !cachedIsConduit) return@on
-
-            val etherPos = (
-                if (useServerPosition) castEther(com.engineerclient.misc.Zpew.cameraPos() ?: Vec3(player.xLast, player.yLast, player.zLast), distance, false, true, player.lastSentInput.shift(), player.lookAngle)
-                else getEtherPos(player.position(), distance, etherWarp = true)
-            ).also { etherPos = it }
-            if (!etherPos.succeeded && !renderFail) return@on
-            val pos = etherPos.pos ?: return@on
-
-            val box = if (fullBlock) AABB(pos) else pos.getBlockBounds()?.move(pos) ?: AABB(pos)
-            val boxColor = (if (etherPos.succeeded) color else failColor).withAlpha(1f)
-            if (renderStyle != BoxStyle.OUTLINE) drawFilledBox(box.inflate(0.00005), boxColor.multiplyAlphaRgba(fillOpacity / 100f), depth)
-            if (renderStyle != BoxStyle.FILLED) drawWireFrameBox(box, boxColor.multiplyAlphaRgba(outlineOpacity / 100f), outlineThickness, depth)
-        }
+        on<RenderExtractEvent> (EventPriority.LOW) { renderEther() }
 
         on<InputEvent> {
             if (key.type != InputConstants.Type.MOUSE || key.value != InputConstants.MOUSE_BUTTON_RIGHT || !LocationUtils.isCurrentArea(Island.SinglePlayer)) return@on
@@ -122,6 +91,43 @@ object Etherwarp : Module(
                 else playSoundAtPlayer(SoundEvents.ENDER_DRAGON_HURT, pitch = 0.53968257f)
             }
         }
+    }
+
+    // swapSound, renderEther: named so other mods can hook them (ascentclient), lambda class numbers shift on any edit
+    private fun swapSound(packet: ClientboundSoundPacket, event: PacketEvent.Receive) {
+        if (packet.sound.value() != SoundEvents.ENDER_DRAGON_HURT || packet.volume != 1f || packet.pitch != 0.53968257f) return
+        event.cancel()
+        // Zpew's 0 ping sound already played this warp: drop the server's copy instead of replaying it.
+        if (com.engineerclient.misc.EtherSound.swallow(packet)) return
+        playSoundSettings(soundSettings())
+    }
+
+    private fun RenderExtractEvent.renderEther() {
+        if (mc.gui.screen() != null || !render) return
+        val player = mc.player ?: return
+
+        val mainHandItem = player.mainHandItem
+        if (cachedMainHandItem !== mainHandItem) {
+            cachedMainHandItem = mainHandItem
+            val data = mainHandItem.isEtherwarpItem()
+            cachedEtherDistance = data?.let(::getEtherwarpDistance)
+            cachedIsConduit = data?.itemId == "ETHERWARP_CONDUIT"
+        }
+
+        val distance = cachedEtherDistance ?: return
+        if (!player.isShiftKeyDown && !cachedIsConduit) return
+
+        val etherPos = (
+            if (useServerPosition) castEther(com.engineerclient.misc.Zpew.cameraPos() ?: Vec3(player.xLast, player.yLast, player.zLast), distance, false, true, player.lastSentInput.shift(), player.lookAngle)
+            else getEtherPos(player.position(), distance, etherWarp = true)
+        ).also { etherPos = it }
+        if (!etherPos.succeeded && !renderFail) return
+        val pos = etherPos.pos ?: return
+
+        val box = if (fullBlock) AABB(pos) else pos.getBlockBounds()?.move(pos) ?: AABB(pos)
+        val boxColor = (if (etherPos.succeeded) color else failColor).withAlpha(1f)
+        if (renderStyle != BoxStyle.OUTLINE) drawFilledBox(box.inflate(0.00005), boxColor.multiplyAlphaRgba(fillOpacity / 100f), depth)
+        if (renderStyle != BoxStyle.FILLED) drawWireFrameBox(box, boxColor.multiplyAlphaRgba(outlineOpacity / 100f), outlineThickness, depth)
     }
 
     private object SoundSwap
