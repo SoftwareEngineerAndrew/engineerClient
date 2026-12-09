@@ -209,7 +209,10 @@ abstract class HudRetainedCacheMixin {
    )
    private void aeterna$staticOverlayMessage(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         if (RetainedHudCache.povHidesVanilla()) {
+         // Visibility "Hide Action Bar" hides the vanilla element only (other mods' action-bar elements still draw); it is
+         // part of the static layer key (Visibility.hidesActionBar in computeStaticPacketsFingerprint). Readers of the action
+         // bar text (secrets, mana) are unaffected: only the draw is skipped.
+         if (RetainedHudCache.povHidesVanilla() || com.engineerclient.render.Visibility.hidesActionBar()) {
             HudRegistryScan.extractAttachedOnly(HudRegistryScan.OVERLAY_MESSAGE, graphics, delta);
          } else {
             original.call(self, graphics, delta);

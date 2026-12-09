@@ -163,6 +163,23 @@ public final class RetainedHudCache {
       long waitNsMax;
       long waitedRebuilds;
       long starvedFrames;
+      // Content hash of the extracted capture that produced the target's pixels (GuiContentHasher); valid only when the
+      // capture had no volatile element. A capture hashing equal skips the flush and the composite.
+      long contentHash;
+      boolean contentHashValid;
+      // target was created with a D32 depth attachment (only when a captured element's pipeline wants depth)
+      boolean targetHasDepth;
+      long compared;
+      long unchanged;
+      long emptySkips;
+      long changed;
+      long volatileFlushes;
+      long depthFlushes;
+      long allocs;
+      // content changes in the current 1 s window / last window's rate; excluded = blitted directly, outside the composite
+      int windowChanges;
+      int churnPerSec;
+      boolean excluded;
       // Cached blit element (immutable record): rebuilt only when the target view, tight bounds or GUI size change.
       @Nullable BlitRenderState blitState;
       @Nullable GpuTextureView blitView;
@@ -194,9 +211,50 @@ public final class RetainedHudCache {
          }
          this.hasContent = false;
          this.hasDrawnContent = false;
+         this.contentHashValid = false;
+         this.targetHasDepth = false;
          this.blitState = null;
          this.blitView = null;
       }
+
+      // device memory held by this target: RGBA8 colour + optional D32 depth
+      long bytes() {
+         TextureTarget t = this.target;
+         return t == null ? 0L : (long)t.width * t.height * (this.targetHasDepth ? 8L : 4L);
+      }
+
+      String shortName() {
+         return this.name.substring(this.name.indexOf(':') + 5);
+      }
+   }
+
+   // flushCapturedLayer / capture results
+   static final int CAPTURE_FAILED = 0;
+   static final int CAPTURE_UNCHANGED = 1;
+   static final int CAPTURE_CHANGED = 2;
+
+   // Change probe of third-party elements attached to roots drawn inside a layer capture (never a real layer)
+   public static final int LAYER_PROBE = -2;
+
+   // Why the retained cache is bypassed this frame (HUD Engine HUD / prof). The first three never end on their own
+   // (engine off, HUD Caching off, Gnetum installed): retained targets are freed there. The rest are short (warps, F1,
+   // HUD editor) and keep the targets so returning to gameplay doesn't re-allocate them in one frame.
+   static final int BYPASS_NONE = 0;
+   static final int BYPASS_ENGINE_OFF = 1;
+   static final int BYPASS_HUD_CACHING_OFF = 2;
+   static final int BYPASS_GNETUM = 3;
+   static final int BYPASS_STATE_VERIFIER = 4;
+   static final int BYPASS_NO_WORLD = 5;
+   static final int BYPASS_HUD_HIDDEN = 6;
+   static final int BYPASS_LOADING_SCREEN = 7;
+   static final int BYPASS_HUD_EDITOR = 8;
+   static final String[] BYPASS_NAMES = {"none", "engineOff", "hudCachingOff", "gnetum", "stateVerifier", "noWorld", "hudHidden", "loadingScreen", "hudEditor"};
+   private static int currentBypass;
+   private static String lastFreedReason = "-";
+   private static long lastFreedBytes;
+
+   static boolean isPersistentBypass(int reason) {
+      return reason == BYPASS_ENGINE_OFF || reason == BYPASS_HUD_CACHING_OFF || reason == BYPASS_GNETUM;
    }
 
    // POV Previews (Mod HUDs) covering the screen this frame: vanilla HUD elements (except titles/subtitles) are routed to
@@ -271,15 +329,32 @@ public final class RetainedHudCache {
          }
          sb.append(String.format(
             java.util.Locale.ROOT,
-            "\"%s\": {\"rebuilds\": %d, \"avgWaitMs\": %.3f, \"maxWaitMs\": %.3f, \"starvedFrames\": %d}",
+            "\"%s\": {\"rebuilds\": %d, \"avgWaitMs\": %.3f, \"maxWaitMs\": %.3f, \"starvedFrames\": %d, \"compared\": %d, \"unchanged\": %d,"
+               + " \"emptySkips\": %d, \"changed\": %d, \"volatileFlushes\": %d, \"depthFlushes\": %d, \"churnPerSec\": %d, \"excluded\": %b,"
+               + " \"bytes\": %d, \"depth\": %b, \"allocs\": %d}",
             t.name.substring(t.name.indexOf(':') + 1),
             t.waitedRebuilds,
             t.waitedRebuilds == 0L ? 0.0 : t.waitNsTotal / 1_000_000.0 / t.waitedRebuilds,
             t.waitNsMax / 1_000_000.0,
-            t.starvedFrames
+            t.starvedFrames,
+            t.compared,
+            t.unchanged,
+            t.emptySkips,
+            t.changed,
+            t.volatileFlushes,
+            t.depthFlushes,
+            t.churnPerSec,
+            t.excluded,
+            t.bytes(),
+            t.targetHasDepth,
+            t.allocs
          ));
       }
-      return sb.append(", \"liveElementsAtCapture\": ").append(liveElementsAtCapture).append('}').toString();
+      return sb.append(", \"liveElementsAtCapture\": ").append(liveElementsAtCapture)
+         .append(", \"compositeMask\": ").append(compositeMask)
+         .append(", \"unhookedAddCaptures\": ").append(unhookedAddCaptures)
+         .append(", \"targets\": ").append(targetsJson())
+         .append('}').toString();
    }
 
    public static void resetSchedulerStats() {
@@ -288,8 +363,99 @@ public final class RetainedHudCache {
          t.waitNsMax = 0L;
          t.waitedRebuilds = 0L;
          t.starvedFrames = 0L;
+         t.compared = 0L;
+         t.unchanged = 0L;
+         t.emptySkips = 0L;
+         t.changed = 0L;
+         t.volatileFlushes = 0L;
+         t.depthFlushes = 0L;
+         t.allocs = 0L;
       }
       liveElementsAtCapture = 0L;
+   }
+
+   // ---- retained VRAM (HUD Engine HUD line 4 / prof) ----
+   private static final HudLayerTarget[] ALL_TARGETS = {
+      LAYERS[LAYER_HOTBAR_BARS], LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], ENGINEER_STATIC_LAYER, ENGINEER_SLOW_LAYER, LAYERS[LAYER_ENGINEER_HUDS],
+      LAYERS[LAYER_STATIC_PACKETS], TAB_LAYER, COMPOSITE_LAYER
+   };
+
+   public static long retainedBytes() {
+      long sum = 0L;
+      for (HudLayerTarget t : ALL_TARGETS) {
+         sum += t.bytes();
+      }
+      return sum;
+   }
+
+   // what the same targets would hold with the previous RGBA8 + D32 layout (for the overlay's "saved" figure)
+   public static long retainedBytesWithDepth() {
+      long sum = 0L;
+      for (HudLayerTarget t : ALL_TARGETS) {
+         TextureTarget tt = t.target;
+         if (tt != null) {
+            sum += (long)tt.width * tt.height * 8L;
+         }
+      }
+      return sum;
+   }
+
+   private static boolean anyTargetAllocated() {
+      for (HudLayerTarget t : ALL_TARGETS) {
+         if (t.target != null) {
+            return true;
+         }
+      }
+      return captureRenderer != null;
+   }
+
+   public static String targetsJson() {
+      StringBuilder sb = new StringBuilder(256).append('{');
+      for (HudLayerTarget t : ALL_TARGETS) {
+         sb.append('"').append(t.shortName()).append("\": {\"bytes\": ").append(t.bytes()).append(", \"depth\": ").append(t.targetHasDepth).append("}, ");
+      }
+      return sb.append("\"totalBytes\": ").append(retainedBytes())
+         .append(", \"captureRenderer\": ").append(captureRenderer != null)
+         .append(", \"bypassReason\": \"").append(BYPASS_NAMES[currentBypass]).append('"')
+         .append(", \"lastFreedReason\": \"").append(lastFreedReason).append('"')
+         .append(", \"lastFreedBytes\": ").append(lastFreedBytes)
+         .append('}').toString();
+   }
+
+   private static final String[] SHORT = {"hot", "tp", "es", "sl", "eng", "st"};
+
+   // 1 Hz overlay lines (allocation is fine at that cadence)
+   public static String vramLine() {
+      StringBuilder sb = new StringBuilder(160).append("VRAM ").append(HudWaveStats.fmtBytes(retainedBytes()))
+         .append(" (was ").append(HudWaveStats.fmtBytes(retainedBytesWithDepth())).append(" w/ depth) |");
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         HudLayerTarget t = SCHEDULE_ORDER[i];
+         sb.append(' ').append(SHORT[i]).append(' ').append(HudWaveStats.fmtBytes(t.bytes()));
+         if (t.targetHasDepth) {
+            sb.append("+D");
+         }
+      }
+      sb.append(" tab ").append(HudWaveStats.fmtBytes(TAB_LAYER.bytes())).append(" comp ").append(HudWaveStats.fmtBytes(COMPOSITE_LAYER.bytes()));
+      sb.append(" | bypass ").append(BYPASS_NAMES[currentBypass]).append(" freed ").append(lastFreedReason).append(' ')
+         .append(HudWaveStats.fmtBytes(lastFreedBytes)).append(" | add-hook tripwire ").append(unhookedAddCaptures);
+      return sb.toString();
+   }
+
+   public static String churnLine() {
+      StringBuilder sb = new StringBuilder(160).append("Churn/s");
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         HudLayerTarget t = SCHEDULE_ORDER[i];
+         sb.append(' ').append(SHORT[i]).append(' ').append(t.churnPerSec);
+         if (t.excluded) {
+            sb.append('*');
+         }
+      }
+      sb.append(" (limit ").append(io.github.aeterna.Tunables.hudCompositeChurnLimit).append("/s, direct<=")
+         .append(io.github.aeterna.Tunables.hudDirectBlitMaxLayers).append(" layers, * = outside composite) | comp mask ");
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         sb.append((compositeMask & (1 << i)) != 0 ? SHORT[i].charAt(0) : '-');
+      }
+      return sb.toString();
    }
 
    public static void invalidateLayer(int layerId) {
@@ -322,11 +488,16 @@ public final class RetainedHudCache {
       ENGINEER_SLOW_LAYER.destroyTarget();
       COMPOSITE_LAYER.destroyTarget();
       TAB_LAYER.destroyTarget();
+      ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
       CAPTURE_STATE.reset();
       if (captureRenderer != null) {
          captureRenderer.close();
          captureRenderer = null;
       }
+      compositeMask = 0;
+      compositeFirst = -1;
+      compositeBuiltMask = 0;
+      compositeActiveThisFrame = false;
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
       cachedWidth = -1;
       cachedHeight = -1;
@@ -378,13 +549,21 @@ public final class RetainedHudCache {
       frameCounter++;
       // hide routing applies in bypass mode too (wraps call vanilla directly there)
       updatePovHide();
-      if (shouldBypass(mc, hud)) {
-         // Keep offscreen TextureTargets alive across brief bypasses (warps, loading screens, F1/F3)
-         // so returning to gameplay doesn't re-allocate 6 Vulkan framebuffers in one frame.
-         // Only destroy targets when Aeterna itself is disabled.
-         if (!Aeterna.enabled) {
-            if (cachedWidth != -1) {
+      int reason = bypassReason(mc, hud);
+      currentBypass = reason;
+      if (reason != BYPASS_NONE) {
+         // Keep offscreen TextureTargets alive across brief bypasses (warps, loading screens, F1, HUD editor) so returning
+         // to gameplay doesn't re-allocate them in one frame. Persistent bypasses (engine off, HUD Caching off, Gnetum)
+         // free every target and the capture renderer: nothing will draw from them until the setting changes back.
+         boolean persistent = HudWaveStats.freeTargetsWhenOff ? isPersistentBypass(reason) : !Aeterna.enabled;
+         if (persistent) {
+            if (anyTargetAllocated() || cachedWidth != -1) {
+               long bytes = retainedBytes();
                destroy();
+               lastFreedReason = BYPASS_NAMES[reason];
+               lastFreedBytes = bytes;
+               HudWaveStats.inc(HudWaveStats.TARGETS_FREED);
+               Aeterna.LOG.info("[HUD][TARGETS_FREED] reason={} bytes={} captureRendererClosed=true", BYPASS_NAMES[reason], bytes);
             }
          } else {
             invalidateAll();
@@ -448,7 +627,7 @@ public final class RetainedHudCache {
       long hotbarFp;
       boolean hotbarPovChanged = povHide != hotbarFpPovHide;
       if (!LAYERS[LAYER_HOTBAR_BARS].hasContent || hudTick != lastHotbarFpTick || hotbarPovChanged) {
-         hotbarFp = computeHotbarBarsFingerprint(mc, player, hudAcc, hudTick);
+         hotbarFp = computeHotbarBarsFingerprint(mc, player, hudAcc, hudTick, delta);
          lastHotbarFp = hotbarFp;
          lastHotbarFpTick = hudTick;
          hotbarFpPovHide = povHide;
@@ -459,7 +638,7 @@ public final class RetainedHudCache {
 
       long staticFp;
       if (!LAYERS[LAYER_STATIC_PACKETS].hasContent || hudTick != lastStaticFpTick || povHide != staticFpPovHide) {
-         staticFp = computeStaticPacketsFingerprint(mc, player, hud, hudAcc, hudTick);
+         staticFp = computeStaticPacketsFingerprint(mc, player, hud, hudAcc, hudTick, delta);
          lastStaticFp = staticFp;
          lastStaticFpTick = hudTick;
          staticFpPovHide = povHide;
@@ -518,12 +697,13 @@ public final class RetainedHudCache {
          }
       }
 
-      boolean anyRebuilt = false;
+      // bit per schedule index whose retained pixels changed this frame (a flush ran; content differed or first build)
+      int changedMask = 0;
       if (pick >= 0) {
          HudLayerTarget layer = order[pick];
          long dirtySince = since[pick];
          boolean firstBuild = !layer.hasContent;
-         boolean ok = switch (pick) {
+         int result = switch (pick) {
             case 0 -> captureLayer(LAYER_HOTBAR_BARS, hud, delta, mc, width, height);
             case 1 -> captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, delta, mc, width, height);
             case 2 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_STATIC, delta, mc, width, height);
@@ -531,7 +711,7 @@ public final class RetainedHudCache {
             case 4 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_FAST, delta, mc, width, height);
             default -> captureLayer(LAYER_STATIC_PACKETS, hud, delta, mc, width, height);
          };
-         if (ok) {
+         if (result != CAPTURE_FAILED) {
             layer.lastFingerprint = switch (pick) {
                case 0 -> hotbarFp;
                case 1 -> layer.lastFingerprint;
@@ -549,9 +729,9 @@ public final class RetainedHudCache {
                layer.waitNsMax = waited;
             }
             since[pick] = 0L;
-            anyRebuilt = true;
             HudWaveStats.inc(REBUILD_COUNTERS[pick]);
             if (pick == 0) {
+               // an unchanged capture has the same pixels as the new one, crosshair included
                hotbarCapturedCrosshairTerm = currentCrosshairTerm;
                if (firstBuild) {
                   HudWaveStats.hotbarFirstBuilds++;
@@ -563,33 +743,128 @@ public final class RetainedHudCache {
                }
                HudWaveStats.attributeTerms(STATIC_TERMS, STATIC_TERMS_AT_CAPTURE, HudWaveStats.STATIC_TERM_CHANGES, firstBuild);
             }
-            if (layer.hasDrawnContent) {
-               int mask = SCHEDULE_MASKS[pick];
-               FrameWatch.recordHudRebuild(mask);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(mask);
+            if (result == CAPTURE_CHANGED) {
+               changedMask |= 1 << pick;
+               layer.windowChanges++;
+               if (layer.hasDrawnContent) {
+                  int mask = SCHEDULE_MASKS[pick];
+                  FrameWatch.recordHudRebuild(mask);
+                  io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(mask);
+               }
             }
          }
       }
+      rollChurnWindow(nowNs);
 
       if (activeThisFrame) {
          boolean overlayActive = com.engineerclient.hud.EngineerHudCache.hasActiveOverlay();
-         boolean preferDirectTight = shouldPreferDirectTightBlits(width, height, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight(), overlayActive);
-         if (!preferDirectTight && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
-            rebuildComposite(mc, width, height);
-            HudWaveStats.inc(HudWaveStats.REBUILD_COMPOSITE);
+         int drawn = 0;
+         int excluded = 0;
+         for (int i = 0; i < order.length; i++) {
+            if (hasBlittable(order[i])) {
+               drawn |= 1 << i;
+            }
+            if (order[i].excluded) {
+               excluded |= 1 << i;
+            }
          }
-         compositeActiveThisFrame = !preferDirectTight
-            && COMPOSITE_LAYER.hasContent
-            && COMPOSITE_LAYER.hasDrawnContent
-            && !overlayActive;
+         // an active full-screen overlay sits between the third-party and Engineer layers: no composite that frame
+         int mask = overlayActive ? 0 : planCompositeRun(drawn, HudWaveStats.splitChurnLayers ? excluded : 0, order.length);
+         boolean rebuilt = false;
+         if (mask != 0 && (mask != compositeBuiltMask || (changedMask & (mask | compositeBuiltMask)) != 0 || !COMPOSITE_LAYER.hasContent)) {
+            compositeBuiltMask = rebuildComposite(mc, width, height, mask) ? mask : 0;
+            rebuilt = true;
+            HudWaveStats.inc(HudWaveStats.REBUILD_COMPOSITE);
+         } else if (pick >= 0) {
+            // a capture ran without touching the composite (unchanged content, or the layer is blitted directly)
+            HudWaveStats.inc(HudWaveStats.COMPOSITE_SKIPS);
+         }
+         compositeMask = mask;
+         compositeFirst = mask == 0 ? -1 : Integer.numberOfTrailingZeros(mask);
+         compositeActiveThisFrame = mask != 0 && compositeBuiltMask == mask && COMPOSITE_LAYER.hasContent && COMPOSITE_LAYER.hasDrawnContent;
+         if (compositeActiveThisFrame && (excluded & drawn) != 0 && HudWaveStats.splitChurnLayers) {
+            HudWaveStats.inc(HudWaveStats.COMPOSITE_SPLIT_FRAMES);
+         }
+         if (rebuilt && compositeLogBudget > 0 && mask != lastLoggedCompositeMask) {
+            compositeLogBudget--;
+            lastLoggedCompositeMask = mask;
+            Aeterna.LOG.info("[HUD][COMPOSITE_PLAN] mask={} drawn={} excluded={} first={}", Integer.toBinaryString(mask), Integer.toBinaryString(drawn),
+               Integer.toBinaryString(excluded), compositeFirst);
+         }
          // live crosshair skipped only while the blitted hotbar layer was captured with the same crosshair state
          crosshairBakedThisFrame = currentCrosshairTerm != 0
             && hotbarCapturedCrosshairTerm == currentCrosshairTerm
             && LAYERS[LAYER_HOTBAR_BARS].hasContent;
       } else {
          compositeActiveThisFrame = false;
+         compositeMask = 0;
+         compositeFirst = -1;
          crosshairBakedThisFrame = false;
          cameraFastPathThisFrame = false;
+      }
+   }
+
+   // ---- composite planning ----
+   // The composite merges one run of consecutive (z-order) schedule layers into a single target blitted in the slot of
+   // the run's first drawn layer. Layers whose content changes often (churnPerSec >= Tunables.hudCompositeChurnLimit) split the runs:
+   // they are blitted directly with tight bounds, so their per-tick changes never re-composite the stable layers. Only
+   // the run with the most drawn layers is composited, and only when that is worth a target (compositePaysOff); with the
+   // default threshold (> 2 layers of 6) at most one run can qualify, and only the best run is ever composited, so one
+   // composite target is enough at any threshold.
+   private static int compositeMask;
+   private static int compositeFirst = -1;
+   private static int compositeBuiltMask;
+   private static int compositeLogBudget = 64;
+   private static int lastLoggedCompositeMask = -1;
+   private static long churnWindowStartNs;
+
+   // The original composite rule: more than Tunables.hudDirectBlitMaxLayers (2) drawn layers -> 1 composite blit instead of
+   // per-layer blits (guessed, tunable under Render Engine > Tuning).
+   static boolean compositePaysOff(int drawnLayers) {
+      return drawnLayers > io.github.aeterna.Tunables.hudDirectBlitMaxLayers;
+   }
+
+   // Pure: drawn/excluded are bitmasks over schedule indices [0, n). Returns the drawn layers of the best run, or 0.
+   static int planCompositeRun(int drawn, int excluded, int n) {
+      int bestMask = 0;
+      int bestCount = 0;
+      int runMask = 0;
+      for (int i = 0; i <= n; i++) {
+         if (i == n || (excluded & (1 << i)) != 0) {
+            int runDrawn = runMask & drawn;
+            int count = Integer.bitCount(runDrawn);
+            if (count > bestCount) {
+               bestCount = count;
+               bestMask = runDrawn;
+            }
+            runMask = 0;
+         } else {
+            runMask |= 1 << i;
+         }
+      }
+      return compositePaysOff(bestCount) ? bestMask : 0;
+   }
+
+   // 1 s window of content changes per schedule layer -> churnPerSec and the excluded flag
+   private static void rollChurnWindow(long nowNs) {
+      if (churnWindowStartNs == 0L) {
+         churnWindowStartNs = nowNs;
+         return;
+      }
+      long elapsed = nowNs - churnWindowStartNs;
+      if (elapsed < 1_000_000_000L) {
+         return;
+      }
+      churnWindowStartNs = nowNs;
+      int limit = io.github.aeterna.Tunables.hudCompositeChurnLimit;
+      for (HudLayerTarget t : SCHEDULE_ORDER) {
+         t.churnPerSec = (int)Math.round(t.windowChanges * 1e9 / elapsed);
+         t.windowChanges = 0;
+         boolean ex = HudWaveStats.splitChurnLayers && limit > 0 && t.churnPerSec >= limit;
+         if (ex != t.excluded) {
+            t.excluded = ex;
+            Aeterna.LOG.info("[HUD][CHURN_SPLIT] layer={} changesPerSec={} limit={} outsideComposite={}", t.name, t.churnPerSec, limit, ex);
+         }
       }
    }
 
@@ -611,50 +886,33 @@ public final class RetainedHudCache {
          && HudRegistryScan.attached(HudRegistryScan.SLEEP) == 0;
    }
 
-   // Bypass composite only when <= Tunables.hudDirectBlitMaxLayers (2) active layers exist; with more, 1 composite blit
-   // avoids 4-6 separate swapchain texture/pipeline binds per frame.
-   private static boolean shouldPreferDirectTightBlits(int fbW, int fbH, int guiW, int guiH, boolean overlayActive) {
-      if (guiW <= 0 || guiH <= 0 || overlayActive) {
-         return false;
-      }
-      int activeLayers = 0;
-
-      for (int i = 0; i <= LAYER_STATIC_PACKETS + 2; i++) {
-         HudLayerTarget t = (i < LAYER_COUNT) ? LAYERS[i] : (i == LAYER_COUNT ? ENGINEER_STATIC_LAYER : ENGINEER_SLOW_LAYER);
-         if (!t.hasContent || !t.hasDrawnContent) {
-            continue;
-         }
-         activeLayers++;
-         if (activeLayers > io.github.aeterna.Tunables.hudDirectBlitMaxLayers) {
-            return false;
-         }
-      }
-      return activeLayers >= 1;
-   }
-
-   private static void rebuildComposite(Minecraft mc, int width, int height) {
+   // Composites the drawn layers in `mask` (schedule indices, z-order). True when the composite target now holds them.
+   private static boolean rebuildComposite(Minecraft mc, int width, int height, int mask) {
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
       GuiGraphicsExtractor graphics = beginCapture(mc);
       try {
          boolean any = false;
-         any |= queueCompositeBlit(LAYERS[LAYER_HOTBAR_BARS], graphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], graphics, any);
-         any |= queueCompositeBlit(ENGINEER_STATIC_LAYER, graphics, any);
-         any |= queueCompositeBlit(ENGINEER_SLOW_LAYER, graphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_ENGINEER_HUDS], graphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_STATIC_PACKETS], graphics, any);
+         for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+            if ((mask & (1 << i)) != 0) {
+               any |= queueCompositeBlit(SCHEDULE_ORDER[i], graphics, any);
+            }
+         }
          if (!any) {
+            ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
             CAPTURE_STATE.reset();
             COMPOSITE_LAYER.hasContent = true;
             COMPOSITE_LAYER.hasDrawnContent = false;
-            return;
+            return true;
          }
-         flushCapturedLayer(COMPOSITE_LAYER, graphics, gr, width, height);
+         return flushCapturedLayer(COMPOSITE_LAYER, graphics, gr, width, height) != CAPTURE_FAILED;
       } catch (Throwable t) {
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          COMPOSITE_LAYER.hasContent = false;
          COMPOSITE_LAYER.hasDrawnContent = false;
+         Aeterna.LOG.warn("[HUD][COMPOSITE_FAILED] mask={}", mask, t);
+         return false;
       } finally {
          flushing = false;
          gr.aeterna$setMainRenderTarget(savedMain);
@@ -770,32 +1028,40 @@ public final class RetainedHudCache {
    }
 
    public static void blitEngineerStaticLayer(GuiGraphicsExtractor graphics) {
-      if (compositeActiveThisFrame) {
-         return;
-      }
-      blitTarget(ENGINEER_STATIC_LAYER, graphics);
+      blitScheduled(2, graphics);
    }
 
    public static void blitEngineerSlowLayer(GuiGraphicsExtractor graphics) {
-      if (compositeActiveThisFrame) {
-         return;
-      }
-      blitTarget(ENGINEER_SLOW_LAYER, graphics);
+      blitScheduled(3, graphics);
+   }
+
+   // public layer id -> schedule index (z-order position in SCHEDULE_ORDER)
+   static int scheduleIndexOf(int layerId) {
+      return switch (layerId) {
+         case LAYER_HOTBAR_BARS -> 0;
+         case LAYER_THIRD_PARTY_MOD_HUDS -> 1;
+         case LAYER_ENGINEER_HUDS -> 4;
+         default -> 5;
+      };
    }
 
    public static void blitLayer(int layerId, GuiGraphicsExtractor graphics) {
-      if (compositeActiveThisFrame) {
-         if (layerId == LAYER_HOTBAR_BARS) {
-            blitTarget(COMPOSITE_LAYER, graphics);
-         } else if (layerId == LAYER_ENGINEER_HUDS) {
-            com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(graphics);
-         }
-         return;
-      }
-      blitTarget(LAYERS[layerId], graphics);
+      blitScheduled(scheduleIndexOf(layerId), graphics);
       if (layerId == LAYER_ENGINEER_HUDS) {
          com.engineerclient.hud.EngineerHudCache.renderLiveMapPlayers(graphics);
       }
+   }
+
+   // Composite members draw nothing in their own slot except the first, which blits the composite; everything else
+   // (layers outside the composite run, excluded high-churn layers) blits its own target with tight bounds.
+   private static void blitScheduled(int idx, GuiGraphicsExtractor graphics) {
+      if (compositeActiveThisFrame && (compositeMask & (1 << idx)) != 0) {
+         if (idx == compositeFirst) {
+            blitTarget(COMPOSITE_LAYER, graphics);
+         }
+         return;
+      }
+      blitTarget(SCHEDULE_ORDER[idx], graphics);
    }
 
    private static void blitTarget(HudLayerTarget layer, GuiGraphicsExtractor graphics) {
@@ -812,23 +1078,26 @@ public final class RetainedHudCache {
 
    // What blitLayer/blitEngineer*Layer will queue this frame: HudRetainedCacheMixin opens a GUI stratum only for content
    // (each nextStratum allocates a GuiRenderState$Node). Toggle off = always open the stratum (previous behaviour).
-   public static boolean willBlitLayer(int layerId) {
+   private static boolean willBlitScheduled(int idx) {
       if (!HudWaveStats.zeroAllocFrame) {
          return true;
       }
-      if (compositeActiveThisFrame) {
-         // composite is blitted in the hotbar slot; the Engineer slot only draws live map markers, which open their own stratum
-         return layerId == LAYER_HOTBAR_BARS && hasBlittable(COMPOSITE_LAYER);
+      if (compositeActiveThisFrame && (compositeMask & (1 << idx)) != 0) {
+         return idx == compositeFirst && hasBlittable(COMPOSITE_LAYER);
       }
-      return hasBlittable(LAYERS[layerId]);
+      return hasBlittable(SCHEDULE_ORDER[idx]);
+   }
+
+   public static boolean willBlitLayer(int layerId) {
+      return willBlitScheduled(scheduleIndexOf(layerId));
    }
 
    public static boolean willBlitEngineerStatic() {
-      return !HudWaveStats.zeroAllocFrame || !compositeActiveThisFrame && hasBlittable(ENGINEER_STATIC_LAYER);
+      return willBlitScheduled(2);
    }
 
    public static boolean willBlitEngineerSlow() {
-      return !HudWaveStats.zeroAllocFrame || !compositeActiveThisFrame && hasBlittable(ENGINEER_SLOW_LAYER);
+      return willBlitScheduled(3);
    }
 
    // opens a stratum only when content follows; counts the skipped (empty) ones
@@ -851,6 +1120,8 @@ public final class RetainedHudCache {
          liveElementsAtCapture++;
       }
       CAPTURE_STATE.reset();
+      // every capture is content-hashed while it is extracted (switched off again before its flush renders)
+      ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(true);
       int mouseX = (int)mc.mouseHandler.getScaledXPos(mc.getWindow());
       int mouseY = (int)mc.mouseHandler.getScaledYPos(mc.getWindow());
       return new GuiGraphicsExtractor(mc, CAPTURE_STATE, mouseX, mouseY);
@@ -880,7 +1151,7 @@ public final class RetainedHudCache {
       return state == CAPTURE_STATE;
    }
 
-   private static boolean captureLayer(int layerId, Hud hud, DeltaTracker delta, Minecraft mc, int width, int height) {
+   private static int captureLayer(int layerId, Hud hud, DeltaTracker delta, Minecraft mc, int width, int height) {
       HudLayerTarget layer = LAYERS[layerId];
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
@@ -890,12 +1161,13 @@ public final class RetainedHudCache {
          hud.extractRenderState(graphics, delta);
          return flushCapturedLayer(layer, graphics, gr, width, height);
       } catch (Throwable t) {
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache layer {} capture failed; falling back to live HUD", layerId, t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
          activeThisFrame = false;
-         return false;
+         return CAPTURE_FAILED;
       } finally {
          capturingLayer = LAYER_NONE;
          flushing = false;
@@ -903,7 +1175,7 @@ public final class RetainedHudCache {
       }
    }
 
-   private static boolean captureEngineerLayer(HudLayerTarget layer, int tier, DeltaTracker delta, Minecraft mc, int width, int height) {
+   private static int captureEngineerLayer(HudLayerTarget layer, int tier, DeltaTracker delta, Minecraft mc, int width, int height) {
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
       GuiGraphicsExtractor graphics = beginCapture(mc);
@@ -913,28 +1185,30 @@ public final class RetainedHudCache {
          com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(tier == com.engineerclient.hud.EngineerHudCache.TIER_STATIC);
          com.adm.features.ModuleManager.INSTANCE.renderForCache(graphics, delta, tier);
          long tExtract = System.nanoTime();
-         boolean ok = flushCapturedLayer(layer, graphics, gr, width, height);
+         int result = flushCapturedLayer(layer, graphics, gr, width, height);
          long tFlush = System.nanoTime();
          long totalNs = tFlush - t0;
          if (totalNs > 4_000_000L) {
             Aeterna.LOG.warn(
-               "[HUD][SLOW_REBUILD] layer={} totalMs={} extractMs={} flushMs={} topWidget={} widgetMs={}",
+               "[HUD][SLOW_REBUILD] layer={} totalMs={} extractMs={} flushMs={} result={} topWidget={} widgetMs={}",
                layer.name,
                String.format(java.util.Locale.ROOT, "%.2f", totalNs / 1_000_000.0),
                String.format(java.util.Locale.ROOT, "%.2f", (tExtract - t0) / 1_000_000.0),
                String.format(java.util.Locale.ROOT, "%.2f", (tFlush - tExtract) / 1_000_000.0),
+               result == CAPTURE_CHANGED ? "flushed" : "unchanged",
                com.adm.clickgui.HudLayer.INSTANCE.getLastSlowestWidget(),
                String.format(java.util.Locale.ROOT, "%.2f", com.adm.clickgui.HudLayer.INSTANCE.getLastSlowestWidgetNs() / 1_000_000.0)
             );
          }
-         return ok;
+         return result;
       } catch (Throwable t) {
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
          activeThisFrame = false;
-         return false;
+         return CAPTURE_FAILED;
       } finally {
          capturingLayer = LAYER_NONE;
          flushing = false;
@@ -942,15 +1216,82 @@ public final class RetainedHudCache {
       }
    }
 
-   private static boolean flushCapturedLayer(
+   private static boolean unhookedAddLogged;
+   public static long unhookedAddCaptures;
+
+   // Pure decision (pinned by HudContentHashTest): may a capture skip its flush because the target already holds exactly
+   // these pixels? submitted=false is the empty case (target keeps nothing drawn).
+   static boolean captureUnchanged(
+      boolean enabled, boolean hasContent, boolean hasDrawnContent, boolean targetAlive, boolean submitted, boolean volatileContent,
+      boolean hashValid, long previousHash, long hash, boolean depthMatches
+   ) {
+      if (!enabled || !hasContent) {
+         return false;
+      }
+      if (!submitted) {
+         return !hasDrawnContent;
+      }
+      return hasDrawnContent && targetAlive && !volatileContent && hashValid && previousHash == hash && depthMatches;
+   }
+
+   // Flushes the extracted capture into the layer's target unless its content hash says the target already holds it.
+   // Targets carry no depth buffer (no vanilla GUI pipeline has a depth state; GuiRenderer.executeDrawRange handles
+   // !hasDepth) unless a captured element's pipeline wants one or the capture requested blur (GuiRenderer clears the
+   // target's depth there): then that layer gets a D32 target and the transition is logged.
+   private static int flushCapturedLayer(
       HudLayerTarget layer, GuiGraphicsExtractor graphics, GameRendererHudAccessor gr, int width, int height
    ) {
       GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)graphics.guiRenderState;
-      if (!stateFlag.aeterna$hasSubmittedElements()) {
+      GuiContentHasher hasher = stateFlag.aeterna$contentHasher();
+      // the hash covers extraction only: glyphs/blits GuiRenderer adds while preparing are derived from it
+      stateFlag.aeterna$setContentHashing(false);
+      boolean submitted = stateFlag.aeterna$hasSubmittedElements();
+      long hash = hasher != null ? hasher.hash() : 0L;
+      int unhooked = stateFlag.aeterna$unhookedAdds();
+      if (unhooked > 0) {
+         unhookedAddCaptures++;
+         if (!unhookedAddLogged) {
+            unhookedAddLogged = true;
+            Aeterna.LOG.error(
+               "[HUD][TRIPWIRE] layer={} unhookedAdds={}: an add* on GuiRenderState skipped findAppropriateNode (another mod reroutes it);"
+                  + " captures are treated as changed every time (no content-hash skip) until this is fixed",
+               layer.name, unhooked
+            );
+         }
+      }
+      boolean volatileContent = hasher == null || hasher.isVolatile() || unhooked > 0;
+      boolean blur = stateFlag.aeterna$blurRequested();
+      boolean wantsDepth = !HudWaveStats.noDepthTargets || blur || hasher != null && hasher.depthPipelines() > 0;
+      if (submitted) {
+         layer.compared++;
+         HudWaveStats.inc(HudWaveStats.CONTENT_COMPARED);
+      }
+      if (captureUnchanged(
+         HudWaveStats.contentHash, layer.hasContent, layer.hasDrawnContent, layer.target != null, submitted, volatileContent,
+         layer.contentHashValid, layer.contentHash, hash, wantsDepth == layer.targetHasDepth
+      )) {
+         CAPTURE_STATE.reset();
+         if (submitted) {
+            layer.unchanged++;
+            HudWaveStats.inc(HudWaveStats.CONTENT_UNCHANGED);
+         } else {
+            layer.emptySkips++;
+            HudWaveStats.inc(HudWaveStats.CONTENT_EMPTY_SKIPS);
+         }
+         return CAPTURE_UNCHANGED;
+      }
+      layer.changed++;
+      HudWaveStats.inc(HudWaveStats.CONTENT_CHANGED);
+      if (!submitted) {
          layer.hasContent = true;
          layer.hasDrawnContent = false;
          layer.hasTightBounds = false;
-         return true;
+         layer.contentHashValid = false;
+         return CAPTURE_CHANGED;
+      }
+      if (volatileContent) {
+         layer.volatileFlushes++;
+         HudWaveStats.inc(HudWaveStats.CONTENT_VOLATILE);
       }
       if (stateFlag.aeterna$hasTightBounds()) {
          int guiW = graphics.guiWidth();
@@ -964,37 +1305,70 @@ public final class RetainedHudCache {
          layer.hasTightBounds = false;
       }
       TextureTarget target = layer.target;
-      if (target == null || target.width != width || target.height != height) {
+      if (target == null || target.width != width || target.height != height || layer.targetHasDepth != wantsDepth) {
          if (target != null) {
             target.destroyBuffers();
          }
-         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+         if (wantsDepth && HudWaveStats.noDepthTargets && !layer.targetHasDepth) {
+            com.mojang.renderpearl.api.pipeline.RenderPipeline p = hasher != null ? hasher.firstDepthPipeline() : null;
+            Aeterna.LOG.warn(
+               "[HUD][DEPTH_TARGET] layer={} pipeline={} depthElements={} blur={} -> this layer's target gets a D32 depth buffer",
+               layer.name, p != null ? p.getLocation() : "-", hasher != null ? hasher.depthPipelines() : -1, blur
+            );
+         } else if (!wantsDepth && layer.targetHasDepth) {
+            Aeterna.LOG.info("[HUD][DEPTH_TARGET] layer={} depth no longer needed -> colour-only target", layer.name);
+         }
+         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, wantsDepth ? GpuFormat.D32_FLOAT : null);
          layer.target = target;
+         layer.targetHasDepth = wantsDepth;
+         layer.allocs++;
+         HudWaveStats.inc(HudWaveStats.TARGET_ALLOCS);
       }
 
-      RenderSystem.getDevice()
-         .createCommandEncoder()
-         .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
+      if (wantsDepth) {
+         layer.depthFlushes++;
+         HudWaveStats.inc(HudWaveStats.DEPTH_TARGET_FLUSHES);
+         RenderSystem.getDevice()
+            .createCommandEncoder()
+            .clearColorAndDepthTextures(target.getColorTexture(), CLEAR_ZERO, target.getDepthTexture(), 1.0);
+      } else {
+         RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(), CLEAR_ZERO);
+      }
 
       gr.aeterna$setMainRenderTarget(target);
       flushing = true;
       captureRenderer(Minecraft.getInstance()).render();
       layer.hasContent = true;
       layer.hasDrawnContent = true;
+      layer.contentHash = hash;
+      layer.contentHashValid = !volatileContent;
       layer.rebuildCount++;
-      return true;
+      return CAPTURE_CHANGED;
    }
 
-   private static boolean shouldBypass(Minecraft mc, Hud hud) {
-      return !Aeterna.enabled
-         || !Aeterna.retainedHud
-         || ModCompat.HAS_GNETUM
-         || StateVerifier.active
-         || mc.level == null
-         || mc.player == null
-         || hud.isHidden()
-         || mc.gui.screen() instanceof LevelLoadingScreen
-         || HudEditor.isOpen();
+   private static int bypassReason(Minecraft mc, Hud hud) {
+      if (!Aeterna.enabled) {
+         return BYPASS_ENGINE_OFF;
+      }
+      if (!Aeterna.retainedHud) {
+         return BYPASS_HUD_CACHING_OFF;
+      }
+      if (ModCompat.HAS_GNETUM) {
+         return BYPASS_GNETUM;
+      }
+      if (StateVerifier.active) {
+         return BYPASS_STATE_VERIFIER;
+      }
+      if (mc.level == null || mc.player == null) {
+         return BYPASS_NO_WORLD;
+      }
+      if (hud.isHidden()) {
+         return BYPASS_HUD_HIDDEN;
+      }
+      if (mc.gui.screen() instanceof LevelLoadingScreen) {
+         return BYPASS_LOADING_SCREEN;
+      }
+      return HudEditor.isOpen() ? BYPASS_HUD_EDITOR : BYPASS_NONE;
    }
 
    public static boolean shouldAnimateHearts(
@@ -1037,7 +1411,7 @@ public final class RetainedHudCache {
       return HOTBAR_TERMS;
    }
 
-   private static long computeHotbarBarsFingerprint(Minecraft mc, LocalPlayer player, HudStateAccessor hudAcc, int hudTick) {
+   private static long computeHotbarBarsFingerprint(Minecraft mc, LocalPlayer player, HudStateAccessor hudAcc, int hudTick, DeltaTracker delta) {
       long[] t = HOTBAR_TERMS;
       java.util.Arrays.fill(t, 0L);
       int hideMask = PlayerDisplay.vanillaHideMask();
@@ -1125,6 +1499,7 @@ public final class RetainedHudCache {
       currentCrosshairTerm = crosshairTerm(mc);
       t[HudWaveStats.HT_CROSSHAIR] = currentCrosshairTerm;
       t[HudWaveStats.HT_POV_HIDE] = povHide ? 1 : 0;
+      t[HudWaveStats.HT_ATTACHED] = probeAttachedTerm(HudRegistryScan.HOTBAR_LAYER_ROOTS, mc, delta, hudTick);
 
       long h = 0xCBF29CE484222325L;
       for (int i = 0; i < t.length; i++) {
@@ -1213,9 +1588,56 @@ public final class RetainedHudCache {
       return h;
    }
 
+   // ---- Third-party elements attached to roots drawn inside the hotbar / static captures ----
+   // Fabric's HudMixin draws them around their vanilla element, so they end up inside that layer's capture, whose key knows
+   // nothing about them. Once per HUD tick (the third-party cadence) they alone are extracted into the capture state and
+   // content-hashed (no GPU work); that hash is the layer's "attached" term, so the layer recaptures (in vanilla draw order)
+   // exactly when their output changes. Volatile output (identity-hashed / PiP / obfuscated) changes the term every tick.
+   private static boolean probeFailureLogged;
+
+   static long probeAttachedTerm(int[] roots, Minecraft mc, DeltaTracker delta, int hudTick) {
+      if (!HudWaveStats.attachedProbe) {
+         return 0L;
+      }
+      if (HudRegistryScan.unavailable()) {
+         // registry internals unknown: assume attachments change every tick (third-party cadence)
+         return hudTick;
+      }
+      if (HudRegistryScan.attachedSum(roots) == 0) {
+         return 0L;
+      }
+      GuiGraphicsExtractor graphics = beginCapture(mc, false);
+      int saved = capturingLayer;
+      capturingLayer = LAYER_PROBE;
+      try {
+         int ran = HudRegistryScan.extractAttachedProbe(roots, graphics, delta);
+         HudWaveStats.inc(HudWaveStats.ATTACH_PROBES);
+         HudWaveStats.add(HudWaveStats.ATTACH_PROBE_ELEMENTS, ran);
+         GuiContentHasher hasher = ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$contentHasher();
+         if (hasher == null) {
+            return hudTick;
+         }
+         long h = hasher.hash();
+         if (hasher.isVolatile()) {
+            h = GuiContentHasher.mix(h, hudTick);
+         }
+         return h == 0L ? 1L : h;
+      } catch (Throwable t) {
+         if (!probeFailureLogged) {
+            probeFailureLogged = true;
+            Aeterna.LOG.warn("[HUD][ATTACH_PROBE_FAILED] roots={} falling back to per-tick recapture", roots.length, t);
+         }
+         return hudTick;
+      } finally {
+         capturingLayer = saved;
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
+         CAPTURE_STATE.reset();
+      }
+   }
+
    // ---- Static packets layer fingerprint (per-term) ----
    private static long computeStaticPacketsFingerprint(
-      Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor hudAcc, int hudTick
+      Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor hudAcc, int hudTick, DeltaTracker delta
    ) {
       long[] t = STATIC_TERMS;
       java.util.Arrays.fill(t, 0L);
@@ -1314,6 +1736,7 @@ public final class RetainedHudCache {
       }
       t[HudWaveStats.ST_BOSS] = b;
       t[HudWaveStats.ST_POV_HIDE] = povHide ? 1 : 0;
+      t[HudWaveStats.ST_ATTACHED] = probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS, mc, delta, hudTick);
 
       long h = 0x9E3779B97F4A7C15L;
       for (int i = 0; i < t.length; i++) {
@@ -1572,8 +1995,9 @@ public final class RetainedHudCache {
       GuiGraphicsExtractor graphics = beginCapture(mc, false);
       try {
          tab.extractRenderState(graphics, screenWidth, scoreboard, objective);
-         return flushCapturedLayer(TAB_LAYER, graphics, gr, cachedWidth, cachedHeight);
+         return flushCapturedLayer(TAB_LAYER, graphics, gr, cachedWidth, cachedHeight) != CAPTURE_FAILED;
       } catch (Throwable t) {
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache tab list capture failed; drawing it live", t);
          TAB_LAYER.hasContent = false;

@@ -67,6 +67,10 @@ public final class Tunables {
    // --- RetainedHudCache: with more than this many active layers one composite blit is drawn instead of per-layer blits.
    public static final int DEF_HUD_DIRECT_BLIT_MAX_LAYERS = 2;
    public static int hudDirectBlitMaxLayers = DEF_HUD_DIRECT_BLIT_MAX_LAYERS;
+   // Content changes per second at which a retained layer leaves the composite and is blitted directly. 3 = first integer
+   // above the Engineer slow tier's 2.5 Hz ceiling (20 ticks / EngineerHudCache.SLOW_CADENCE_TICKS); not measured.
+   public static final int DEF_HUD_COMPOSITE_CHURN_LIMIT = 3;
+   public static int hudCompositeChurnLimit = DEF_HUD_COMPOSITE_CHURN_LIMIT;
 
    // --- TextLayoutCache: idle slot TTL, TTL under pressure, slot count that counts as pressure.
    public static final long DEF_TEXT_IDLE_TTL_MS = 5_000L;
@@ -89,8 +93,8 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers | text ttl %dms/%dms cap %d | prof names %d",
-         hudDirectBlitMaxLayers, textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s | text ttl %dms/%dms cap %d | prof names %d",
+         hudDirectBlitMaxLayers, hudCompositeChurnLimit, textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
    }
 
    public static String toJson() {
@@ -98,11 +102,11 @@ public final class Tunables {
          "{\"visPad\": %.3f, \"visTopPadNamed\": %.3f, \"visFallbackWidth\": %.2f, \"visFallbackHeight\": %.2f, \"raycastBudget\": %d, \"cameraJump\": %.2f, "
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, \"skullLightRecheck\": %d, "
-            + "\"stateSlowCheckSpread\": %d, \"stateExpiryTicks\": %d, \"stateExpirySpread\": %d, \"hudDirectBlitMaxLayers\": %d, "
+            + "\"stateSlowCheckSpread\": %d, \"stateExpiryTicks\": %d, \"stateExpirySpread\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
-         skullLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers,
+         skullLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers, hudCompositeChurnLimit,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
    }
 }

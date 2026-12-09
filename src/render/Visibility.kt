@@ -296,10 +296,8 @@ object Visibility : Module(
         on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); clearOrbs() }
         on<EntityEvent.Remove> { if (orbIds.remove(entity.id)) { orbs.remove(entity); orbTags.remove(entity) } }
 
-        // Hidden at draw only; action bar readers (secrets, mana) still get it.
-        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.OVERLAY_MESSAGE) { original ->
-            net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement { g, dt -> if (!enabled || !hideActionBar) original.extractRenderState(g, dt) }
-        }
+        // Hide Action Bar: routed in HudRetainedCacheMixin (hidesActionBar(), static layer key), hidden at draw only;
+        // action bar readers (secrets, mana) still get it. No HudElementRegistry.replaceElement wrappers (AGENTS.md).
 
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen is TitleScreen && cleansMenus()) cleanTitleScreen(screen)
