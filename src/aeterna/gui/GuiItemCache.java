@@ -127,9 +127,9 @@ public final class GuiItemCache {
       return resolved;
    }
 
-   // Pack Disabler picks the look from custom_data id
+   // Pack Disabler and Custom Textures pick the look from custom_data id
    private static boolean shouldIncludeCustomData(Minecraft mc) {
-      if (com.engineerclient.render.PackDisabler.getActive()) {
+      if (com.engineerclient.render.PackDisabler.getActive() || com.engineerclient.render.CustomTextures.getActive()) {
          return true;
       }
       if (CUSTOM_DATA_SCAN_STARTED.compareAndSet(false, true)) {
@@ -190,7 +190,7 @@ public final class GuiItemCache {
    }
 
    public static int visualFingerprint(ItemStack stack) {
-      return visualHash(stack, customDataAffectsModels || com.engineerclient.render.PackDisabler.getActive());
+      return visualHash(stack, customDataAffectsModels || com.engineerclient.render.PackDisabler.getActive() || com.engineerclient.render.CustomTextures.getActive());
    }
 
    private static int visualHash(ItemStack stack, boolean includeCustomData) {

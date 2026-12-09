@@ -1,5 +1,6 @@
 package com.engineerclient.mixin;
 
+import com.engineerclient.render.CustomTextures;
 import com.engineerclient.render.PackDisabler;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -14,6 +15,8 @@ public class ItemModelMixin {
 
     @WrapOperation(method = "appendItemLayers", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;get(Lnet/minecraft/core/component/DataComponentType;)Ljava/lang/Object;"))
     private Object ec$packDisabler(ItemStack stack, DataComponentType<?> type, Operation<Object> original) {
-        return PackDisabler.model(stack, original.call(stack, type));
+        Object model = original.call(stack, type);
+        Object custom = CustomTextures.model(stack);
+        return custom != null ? custom : PackDisabler.model(stack, model);
     }
 }

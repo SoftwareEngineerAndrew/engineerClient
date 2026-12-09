@@ -622,7 +622,7 @@ public final class RenderStateCache {
       }
 
       if (!stack.is(Items.CLOCK) && !stack.is(Items.COMPASS) && !stack.is(Items.RECOVERY_COMPASS)) {
-         ResolvableProfile profile = stack.get(DataComponents.PROFILE);
+         ResolvableProfile profile = com.engineerclient.render.PackDisabler.profile(stack, stack.get(DataComponents.PROFILE));
          return profile == null || mc.playerSkinRenderCache().lookup(profile).isDone();
       } else {
          return false;

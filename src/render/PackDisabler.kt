@@ -82,6 +82,8 @@ object PackDisabler : Module(
     fun look(table: Map<String, Look>, id: String): Look? =
         table[id] ?: if (id.startsWith(STARRED)) table[id.substring(STARRED.length)] else null
 
+    fun vanilla(id: String): Identifier? = look(table, id.replace(':', '-'))?.model
+
     // Hypixel ids may hold ':' (BANNER:1); the table writes them with '-'
     private fun id(stack: ItemStack, key: String): String? = stack.customData.getString(key).orElse(null)?.replace(':', '-')
 

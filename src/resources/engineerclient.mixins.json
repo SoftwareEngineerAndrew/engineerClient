@@ -61,6 +61,7 @@
     "GuiItemNameMixin",
     "ItemFoilMixin",
     "ItemModelMixin",
+    "ModelManagerMixin",
     "PlayerHeadMixin",
     "TooltipStyleMixin",
     "TextShaderMixin",
