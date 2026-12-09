@@ -16,6 +16,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 fun webSocket(func: WebSocketConnection.() -> Unit) = WebSocketConnection().apply(func)
 
+// larger than any party-link message; a server sending more is broken or hostile
+internal const val MAX_WS_MESSAGE = 4 shl 20
+
 class WebSocketConnection {
     private val _webSocket = AtomicReference<WebSocket?>(null)
     private val generation = AtomicInteger()
@@ -87,7 +90,17 @@ class WebSocketConnection {
                 webSocket.request(1)
             }
 
+            private fun tooBig(webSocket: WebSocket): CompletionStage<*>? {
+                messageBuilder.setLength(0)
+                binaryBuffer.reset()
+                logger.warn("WebSocket message over ${MAX_WS_MESSAGE shr 20} MB; closing")
+                _webSocket.compareAndSet(webSocket, null)
+                webSocket.sendClose(1009, "Message too big")
+                return null
+            }
+
             override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
+                if (messageBuilder.length.toLong() + data.length > MAX_WS_MESSAGE) return tooBig(webSocket)
                 messageBuilder.append(data)
                 if (last) {
                     val message = messageBuilder.toString()
@@ -99,6 +112,7 @@ class WebSocketConnection {
             }
 
             override fun onBinary(webSocket: WebSocket, data: ByteBuffer, last: Boolean): CompletionStage<*>? {
+                if (binaryBuffer.size().toLong() + data.remaining() > MAX_WS_MESSAGE) return tooBig(webSocket)
                 val bytes = ByteArray(data.remaining())
                 data.get(bytes)
                 binaryBuffer.write(bytes)

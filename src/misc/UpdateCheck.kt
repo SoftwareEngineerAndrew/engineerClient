@@ -14,6 +14,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import net.fabricmc.loader.api.metadata.ModOrigin
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -183,7 +184,13 @@ object UpdateCheck {
                 val dir = FabricLoader.getInstance().configDir.resolve("engineerclient")
                 Files.createDirectories(dir)
                 val file = dir.resolve("update.jar")
-                Files.write(file, bytes)
+                val tmp = dir.resolve("update.jar.tmp")
+                Files.write(tmp, bytes)
+                try {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
+                }
                 file
             }
             EngineerClient.mc.execute {
