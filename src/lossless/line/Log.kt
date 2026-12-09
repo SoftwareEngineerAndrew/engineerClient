@@ -48,7 +48,7 @@ object Log {
     var bytes = 0
         private set
     private const val MAGIC = 0x41444d4c
-    const val VERSION = 16
+    const val VERSION = 17
     private const val CHUNK_SIZE = 32 * 1024
     private val HEADER get() = 4 + 2 + 4 + 4 * Catalogue.sizes.size + 8
     private val rec = LogOut()

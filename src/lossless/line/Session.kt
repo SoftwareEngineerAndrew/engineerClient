@@ -53,6 +53,9 @@ interface Session : Family {
         if (MiscLog.ping(p)) Encoder.claim()
         raw { Stick(p.getId()) }
     }
+    override fun handlePong(p: ServerboundPongPacket) {
+        if (MiscLog.pong(p)) Encoder.claim() else Encoder.drop()
+    }
     override fun handleBundlePacket(p: ClientboundBundlePacket) {
         Encoder.claim()
         val inDungeon = Rooms.on

@@ -302,7 +302,6 @@ interface Dropped : Family {
     override fun handlePlaceRecipe(p: ClientboundPlaceGhostRecipePacket) = Encoder.drop()
     override fun handlePlaceRecipe(p: ServerboundPlaceRecipePacket) = Encoder.drop()
     override fun handlePongResponse(p: ClientboundPongResponsePacket) = Encoder.drop()
-    override fun handlePong(p: ServerboundPongPacket) = Encoder.drop()
     override fun handleRecipeBookAdd(p: ClientboundRecipeBookAddPacket) = Encoder.drop()
     override fun handleRecipeBookChangeSettingsPacket(p: ServerboundRecipeBookChangeSettingsPacket) = Encoder.drop()
     override fun handleRecipeBookRemove(p: ClientboundRecipeBookRemovePacket) = Encoder.drop()

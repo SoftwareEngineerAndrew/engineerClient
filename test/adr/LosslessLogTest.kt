@@ -2,6 +2,7 @@ package com.engineerclient.adr
 
 import adm.line.AsyncEncoder
 import adm.line.BlockBreak
+import adm.line.ChunkForget
 import adm.line.Encoder
 import adm.line.EntUuid
 import adm.line.EntUuids
@@ -16,11 +17,17 @@ import adm.line.SessBstart
 import adm.line.SessClock
 import adm.line.SessDt
 import adm.line.SessPing1
+import adm.line.SessPong
+import adm.line.SessPong1
 import adm.line.SessRtt
 import adm.line.SessionLocation
+import adm.line.SoundSeed
+import adm.line.SoundSeedCodec
 import adm.line.UuidCodec
 import adm.line.Values
 import adm.line.YouAt
+import adm.line.YouMove
+import adm.line.YouRot
 import com.google.gson.JsonParser
 import net.minecraft.SharedConstants
 import net.minecraft.client.multiplayer.ClientRegistryLayer
@@ -331,6 +338,8 @@ class LosslessLogTest {
 
     @Test
     fun uuidCodecAndEntUuidRoundTrip(@TempDir tempDir: Path) {
+        SharedConstants.tryDetectVersion()
+        Bootstrap.bootStrap()
         // Synthetic Hypixel 1.8 java.util.Random UUID stream: LCG seeds + k>0 jumps + genuine v4 UUIDs + unsorted eids.
         val mask48 = (1L shl 48) - 1L
         val uniq = 1181783497276652981L
@@ -404,7 +413,7 @@ class LosslessLogTest {
             val xzPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".admp.xz") }.toList() }.single()
             val manifestPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".manifest.json") }.toList() }.single()
             val manifest = JsonParser.parseString(Files.readString(manifestPath)).asJsonObject
-            assertEquals(16, manifest["format_version"].asInt)
+            assertEquals(17, manifest["format_version"].asInt)
 
             val packed = XZInputStream(ByteArrayInputStream(Files.readAllBytes(xzPath))).use { it.readBytes() }
             val unpacked = LogPack.unpack(packed)
@@ -416,6 +425,87 @@ class LosslessLogTest {
                 assertEquals(shufEids[i], gotUuids[i].id)
                 assertEquals(java.util.UUID(bb.long, bb.long), gotUuids[i].uuid)
             }
+        } finally {
+            Log.end()
+            Log.awaitIdle(5_000L)
+            Log.dir = prevDir
+            Log.packAndCompress = prevPack
+            Log.keepRaw = prevKeepRaw
+            Encoder.live = prevLive
+            Encoder.enabled = prevEnabled
+            Rooms.on = prevRooms
+        }
+    }
+
+    @Test
+    fun soundSeedCodecAndV17LinesRoundTrip(@TempDir tempDir: Path) {
+        SharedConstants.tryDetectVersion()
+        Bootstrap.bootStrap()
+        // Synthetic 2-thread JDK 17+ ThreadLocalRandom sound seed stream + reset + LogPack round-trip.
+        val goldenGamma = -7046029254386353131L
+        val tidA = 54
+        val tidB = 127
+        val gammaA = goldenGamma + 2L * tidA
+        val gammaB = goldenGamma + 2L * tidB
+        var stA = 0x1234_5678_9abc_def0L
+        var stB = -0x0fed_cba9_8765_4321L
+        val seeds = LongArray(120)
+        for (i in seeds.indices) {
+            when {
+                i == 70 -> {
+                    // Sudden reset to an unrelated stream
+                    stA = 0x7777_6666_5555_4444L
+                    seeds[i] = SoundSeedCodec.mix64(stA)
+                }
+                i % 7 == 3 -> {
+                    stB += gammaB * (1L + (i % 5))
+                    seeds[i] = SoundSeedCodec.mix64(stB)
+                }
+                else -> {
+                    stA += gammaA * (1L + (i % 11))
+                    seeds[i] = SoundSeedCodec.mix64(stA)
+                }
+            }
+            assertEquals(if (i % 7 == 3) stB else stA, SoundSeedCodec.unmix64(seeds[i]))
+        }
+
+        val prevDir = Log.dir
+        val prevPack = Log.packAndCompress
+        val prevKeepRaw = Log.keepRaw
+        val prevLive = Encoder.live
+        val prevEnabled = Encoder.enabled
+        val prevRooms = Rooms.on
+        try {
+            Log.dir = tempDir
+            Log.packAndCompress = true
+            Log.keepRaw = true
+            Encoder.live = false
+            Encoder.enabled = true
+            Rooms.on = true
+            Log.write(0, SessionLocation("mini17V", "SKYBLOCK", null, "dungeon", "Dungeon"))
+            for (s in seeds) Log.write(1, SoundSeed(s))
+            Log.write(1, ChunkForget(3, -2))
+            Log.write(1, SessPong1)
+            Log.write(1, SessPong(-4))
+            Log.write(2, YouMove(3))
+            Log.write(2, YouRot(123.5f, -12.25f))
+            Log.end()
+            assertTrue(Log.awaitIdle(10_000L))
+
+            val xzPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".admp.xz") }.toList() }.single()
+            val packed = XZInputStream(ByteArrayInputStream(Files.readAllBytes(xzPath))).use { it.readBytes() }
+            val unpacked = LogPack.unpack(packed)
+            val lines = ArrayList<Line>()
+            Log.read(unpacked) { _, l -> lines += l }
+
+            val gotSeeds = lines.filterIsInstance<SoundSeed>()
+            assertEquals(seeds.size, gotSeeds.size)
+            for (i in seeds.indices) assertEquals(seeds[i], gotSeeds[i].seed, "SoundSeed mismatch at $i")
+            assertTrue(ChunkForget(3, -2).same(lines.filterIsInstance<ChunkForget>().single()))
+            assertEquals(1, lines.filterIsInstance<SessPong1>().size)
+            assertTrue(SessPong(-4).same(lines.filterIsInstance<SessPong>().single()))
+            assertTrue(YouMove(3).same(lines.filterIsInstance<YouMove>().single()))
+            assertTrue(YouRot(123.5f, -12.25f).same(lines.filterIsInstance<YouRot>().single()))
         } finally {
             Log.end()
             Log.awaitIdle(5_000L)

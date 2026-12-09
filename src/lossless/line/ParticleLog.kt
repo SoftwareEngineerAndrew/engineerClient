@@ -348,13 +348,9 @@ object ParticleLog {
         return encodeOptions(type, opt)
     }
 
-    // Returns 0 = fallback to raw, 1 = claimed, 2 = dropped.
+    // Returns 0 = fallback to raw, 1 = claimed. (ADML v17 keeps all particles losslessly.)
     fun particle(p: ClientboundLevelParticlesPacket): Int {
         if (!Rooms.on) return 0
-        if (!Encoder.extras && isDroppedCosmetic(p)) {
-            stats?.merge("particles: dropped", 1, Int::plus)
-            return 2
-        }
 
         // Verify bit-exact invariants before claiming.
         val x = p.x()

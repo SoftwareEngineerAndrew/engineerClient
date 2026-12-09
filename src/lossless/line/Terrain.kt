@@ -27,10 +27,13 @@ interface Terrain : Family {
     override fun handleLevelChunkWithLight(p: ClientboundLevelChunkWithLightPacket) {
         val sections = p.chunkData.getReadBuffer().array()
         raw { chunk(p, sections) }
-        if (Rooms.chunk(p.x, p.z, sections, Encoder.write)) Encoder.claim()
+        if (Rooms.chunk(p.x, p.z, sections, Encoder.write)) {
+            MiscLog.chunkBlockEntities(p)
+            Encoder.claim()
+        }
     }
     override fun handleForgetLevelChunk(p: ClientboundForgetLevelChunkPacket) {
-        Encoder.drop()
+        if (MiscLog.forgetChunk(p)) Encoder.claim() else Encoder.drop()
         raw { Unchunk(p.pos().x(), p.pos().z()) }
     }
     override fun handleBlockUpdate(p: ClientboundBlockUpdatePacket) {
@@ -73,13 +76,9 @@ interface Terrain : Family {
         if (Rooms.on) {
             val prog = p.getProgress()
             if (prog in 0..255) {
-                if (Encoder.extras) {
-                    val pos = p.getPos()
-                    Encoder.write(BlockCrack(id, pos.x, pos.y, pos.z, prog))
-                    Encoder.claim()
-                } else {
-                    Encoder.drop()
-                }
+                val pos = p.getPos()
+                Encoder.write(BlockCrack(id, pos.x, pos.y, pos.z, prog))
+                Encoder.claim()
             }
         }
         raw { p.getPos().let { Breaking(id, it.x, it.y, it.z, p.getProgress()) } }

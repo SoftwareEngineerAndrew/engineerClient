@@ -295,19 +295,8 @@ object Mates {
         return true
     }
 
-    // A gear packet that only changes dye or a head's skin (animated armour/helmets) is cosmetic: skipped unless extras
-    // is on, checked directly on the game's components before anything is converted to JSON.
-    fun cosmetic(p: ClientboundSetEquipmentPacket): Boolean {
-        if (Encoder.extras) return false
-        val m = mateOf(p.getEntity()) ?: return false
-        val s = stacks.getOrPut(m) { HashMap() }
-        if (p.getSlots().all { e -> s[e.first.ordinal]?.let { looks(it, e.second) } == true }) {
-            note("mates: cosmetic gear")
-            return true
-        }
-        for (e in p.getSlots()) s[e.first.ordinal] = e.second.copy()
-        return false
-    }
+    // Always keep all teammate equipment updates (ADML v17).
+    fun cosmetic(p: ClientboundSetEquipmentPacket): Boolean = false
 
     private val animated = setOf<Any>(DataComponents.DYED_COLOR, DataComponents.PROFILE)
 
@@ -382,10 +371,9 @@ object Mates {
         return true
     }
 
-    // Hypixel's mining progress on a block, in 255ths: only with extras (the block's own change says it broke).
+    // Hypixel's mining progress on a block, in 255ths (always kept in ADML v17).
     fun mine(e: Breaking): Boolean {
         val m = mateOf(e.id) ?: return false
-        if (!Encoder.extras) return true
         if (e.progress !in 0..255) { note("mates: mining progress"); return false }
         write(MateMine(m, e.x, e.y, e.z, e.progress))
         return true

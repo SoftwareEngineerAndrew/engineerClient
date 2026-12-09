@@ -61,6 +61,7 @@ object LogPack {
     private const val CODEC_INT_DELTA1 = 6
     private const val CODEC_INT_DELTA2 = 7
     private const val CODEC_UUID_LCG = 8
+    private const val CODEC_SOUND_SEED = 9
 
     class FormSchema(
         val id: Int,
@@ -77,6 +78,7 @@ object LogPack {
     private val partStyleId: Int
     private val partBurstId: Int
     private val entUuidId: Int
+    private val soundSeedId: Int
     private val staticItemFlags: ByteArray
 
     init {
@@ -89,6 +91,7 @@ object LogPack {
         var pStyleId = -1
         var pBurstId = -1
         var eUuidId = -1
+        var sSeedId = -1
         for (line in Catalogue.text("lines.txt")) {
             val w = line.trim().split(Regex("\\s+"))
             val id = list.size
@@ -99,6 +102,7 @@ object LogPack {
             if (name == "part.style") pStyleId = id
             if (name == "part.burst") pBurstId = id
             if (name == "ent.uuid") eUuidId = id
+            if (name == "sound.seed") sSeedId = id
             val fam = name.substringBefore('.')
             val fields = ByteArray(w.size - 1)
             var fixed = 0
@@ -151,6 +155,7 @@ object LogPack {
         partStyleId = pStyleId
         partBurstId = pBurstId
         entUuidId = eUuidId
+        soundSeedId = sSeedId
         staticItemFlags = ByteArray(Items.templates.size) { idx ->
             val k = Items.templates[idx]
             ((if (Items.hasDye(k)) 1 else 0) or (if (Items.hasProfile(k)) 2 else 0)).toByte()
@@ -1363,6 +1368,9 @@ object LogPack {
                         }
                         val enc = UuidCodec.encode(eids, fCols[ci].b, fCols[ci].size)
                         if (enc.size < fCols[ci].size) CODEC_UUID_LCG to enc else CODEC_RAW to fCols[ci].toByteArray()
+                    } else if (fid == soundSeedId && fi == 0 && sub == 0 && n >= 8) {
+                        val enc = SoundSeedCodec.encode(fCols[ci].b, fCols[ci].size, n)
+                        if (enc.size < fCols[ci].size) CODEC_SOUND_SEED to enc else CODEC_RAW to fCols[ci].toByteArray()
                     } else {
                         encodeCol(fCols[ci], effCode, n, fi == 0 && sub == 0 && groupedFlags[k], hist)
                     }
@@ -1476,6 +1484,9 @@ object LogPack {
                     (raw ushr 1) xor -(raw and 1)
                 }
                 val raw = UuidCodec.decode(eids, packed, start, m.len)
+                Cursor(raw, 0, raw.size)
+            } else if (m.codec == CODEC_SOUND_SEED) {
+                val raw = SoundSeedCodec.decode(packed, start, m.len, counts[m.formLocal])
                 Cursor(raw, 0, raw.size)
             } else {
                 decodeCol(packed, start, m.len, m.effCode, counts[m.formLocal], m.codec)

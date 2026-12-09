@@ -2,6 +2,7 @@ package adm.line
 
 import io.netty.buffer.Unpooled
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Holder
 import net.minecraft.core.registries.BuiltInRegistries
@@ -14,6 +15,7 @@ import net.minecraft.network.chat.ComponentSerialization
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.common.ClientboundPingPacket
+import net.minecraft.network.protocol.common.ServerboundPongPacket
 import net.minecraft.network.protocol.game.*
 import net.minecraft.world.clock.ClockNetworkState
 import net.minecraft.world.clock.WorldClock
@@ -58,8 +60,16 @@ object MiscLog {
         val pixels = ByteArray(16384)
     }
 
-    // Ping state
+    // Ping / Pong state
     private var prevPing = 0
+    private var prevPong = 0
+
+    // Chunk unload state
+    private var lastForgetX = 0
+    private var lastForgetZ = 0
+
+    // Chunk-embedded BlockEntity dedup: BlockPos.asLong -> (defId << 16) | (rot & 0xffff)
+    private val seenBePos = Long2LongOpenHashMap(1024).apply { defaultReturnValue(Long.MIN_VALUE) }
 
     // SetTime state
     private var hasTime = false
@@ -101,6 +111,10 @@ object MiscLog {
 
     fun reset() {
         prevPing = 0
+        prevPong = 0
+        lastForgetX = 0
+        lastForgetZ = 0
+        seenBePos.clear()
         hasTime = false
         prevGameTime = 0L
         prevClocks = null
@@ -137,6 +151,34 @@ object MiscLog {
             write(SessPing(d))
             stats?.merge("misc: ping", 1, Int::plus)
         }
+        return true
+    }
+
+    fun pong(p: ServerboundPongPacket): Boolean {
+        if (!Rooms.on) return false
+        rawTap?.invoke(p)
+        val id = p.getId()
+        val d = id - prevPong
+        prevPong = id
+        if (d == -1) {
+            write(SessPong1)
+            stats?.merge("misc: pong1", 1, Int::plus)
+        } else {
+            write(SessPong(d))
+            stats?.merge("misc: pong", 1, Int::plus)
+        }
+        return true
+    }
+
+    fun forgetChunk(p: ClientboundForgetLevelChunkPacket): Boolean {
+        if (!Rooms.on) return false
+        rawTap?.invoke(p)
+        val cx = p.pos().x()
+        val cz = p.pos().z()
+        write(ChunkForget(cx - lastForgetX, cz - lastForgetZ))
+        lastForgetX = cx
+        lastForgetZ = cz
+        stats?.merge("misc: forgetChunk", 1, Int::plus)
         return true
     }
 
@@ -232,6 +274,8 @@ object MiscLog {
             write(BlockBedef(typeId, nbtBytes))
             stats?.merge("misc: bedef", 1, Int::plus)
         }
+        val posKey = pos.asLong()
+        seenBePos.put(posKey, (defId.toLong() shl 16) or (rot.toLong() and 0xffffL))
         val dx = pos.x - lastBeX
         val dy = pos.y - lastBeY
         val dz = pos.z - lastBeZ
@@ -246,6 +290,51 @@ object MiscLog {
             stats?.merge("misc: be", 1, Int::plus)
         }
         return true
+    }
+
+    // Emits chunk-embedded block entities (initial skulls, signs, chests, banners in ClientboundLevelChunkWithLightPacket)
+    // via block.bedef / block.be3 / block.be, deduplicating identical (pos, defId, rot) across chunk reloads.
+    fun chunkBlockEntities(p: ClientboundLevelChunkWithLightPacket) {
+        if (!Rooms.on) return
+        p.chunkData.forEachBlockEntityTag(p.x, p.z) { pos, type, tag ->
+            val typeId = BuiltInRegistries.BLOCK_ENTITY_TYPE.getId(type)
+            if (typeId < 0) return@forEachBlockEntityTag
+            val stripped = tag?.copy() ?: CompoundTag()
+            stripped.remove("x")
+            stripped.remove("y")
+            stripped.remove("z")
+            val rotTag = stripped.get("Rot")
+            val rot = if (rotTag is ByteTag) {
+                stripped.remove("Rot")
+                rotTag.value().toInt() and 0xff
+            } else -1
+            val nbtBytes = encodeTag(stripped)
+            val key = BeKey(typeId, nbtBytes)
+            var defId = beDefs[key]
+            if (defId == null) {
+                defId = nextBeDef++
+                beDefs[key] = defId
+                write(BlockBedef(typeId, nbtBytes))
+                stats?.merge("misc: bedef", 1, Int::plus)
+            }
+            val posKey = pos.asLong()
+            val sig = (defId.toLong() shl 16) or (rot.toLong() and 0xffffL)
+            if (seenBePos.get(posKey) == sig) return@forEachBlockEntityTag
+            seenBePos.put(posKey, sig)
+            val dx = pos.x - lastBeX
+            val dy = pos.y - lastBeY
+            val dz = pos.z - lastBeZ
+            lastBeX = pos.x
+            lastBeY = pos.y
+            lastBeZ = pos.z
+            if (rot == 3) {
+                write(BlockBe3(dx, dy, dz, defId))
+                stats?.merge("misc: chunk.be3", 1, Int::plus)
+            } else {
+                write(BlockBe(dx, dy, dz, defId, rot))
+                stats?.merge("misc: chunk.be", 1, Int::plus)
+            }
+        }
     }
 
     fun blockEvent(p: ClientboundBlockEventPacket): Boolean {

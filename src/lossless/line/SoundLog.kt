@@ -161,6 +161,7 @@ object SoundLog {
         prevY8 = y8
         prevZ8 = z8
         hasPrevPos = true
+        write(SoundSeed(p.getSeed()))
         return true
     }
 

@@ -352,3 +352,9 @@ sess.clock        wallMs:ulong monoUs:ulong
 room.biomedef     data:blob
 room.biome        cx:int cz:int id:uint
 ent.uuid          id:int uuid:uuid
+sound.seed        seed:ulong
+chunk.forget      dx:int dz:int
+sess.pong1
+sess.pong         d:int
+you.move          flags:byte
+you.rot           yaw:float pitch:float

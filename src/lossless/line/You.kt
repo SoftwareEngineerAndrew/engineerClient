@@ -89,6 +89,16 @@ interface You : Family {
 
     override fun handleMovePlayer(p: ServerboundMovePlayerPacket) {
         val flags = (if (p.isOnGround()) 1 else 0) or (if (p.horizontalCollision()) 2 else 0)
+        if (Rooms.on) {
+            val hasPos = p.hasPosition()
+            val hasRot = p.hasRotation()
+            val rotMatchesEye = hasRot && !eyeY.isNaN() && !eyeX.isNaN() &&
+                p.getYRot(0f).toRawBits() == eyeY.toRawBits() &&
+                p.getXRot(0f).toRawBits() == eyeX.toRawBits()
+            val mFlags = (if (hasPos) 1 else 0) or (if (hasRot) 2 else 0) or (flags shl 2) or (if (rotMatchesEye) 16 else 0)
+            Encoder.write(YouMove(mFlags))
+            if (hasRot && !rotMatchesEye) Encoder.write(YouRot(p.getYRot(0f), p.getXRot(0f)))
+        }
         if (p.hasPosition()) moved(p.getX(0.0), p.getY(0.0), p.getZ(0.0), flags)
         else if (Rooms.on && posSent && flags != lflags) {
             lflags = flags
