@@ -44,6 +44,10 @@ class HUDSetting(
     // the Dungeon Map's tier is never reclassified (its live player markers are recorded in the static capture)
     internal val alwaysStatic = name == "Dungeon Map"
 
+    // binary compat: mods built against the () -> Long signature
+    @Deprecated("use StateHash", level = DeprecationLevel.HIDDEN)
+    fun withStateHash(provider: () -> Long): HUDSetting = withStateHash(StateHash { provider() })
+
     fun withStateHash(provider: StateHash): HUDSetting {
         stateHash = provider
         return this

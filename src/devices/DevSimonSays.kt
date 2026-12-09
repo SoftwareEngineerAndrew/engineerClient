@@ -30,7 +30,7 @@ object DevSimonSays {
     val clickInOrder = ArrayList<BlockPos>()
     private val layer = OverlayLayer(OverlayOwner.DEV_SIMON_SAYS, "solution")
     var clickNeeded = 0
-        private set
+        set(value) { if (field != value) { field = value; version++ } }
     // bumped whenever clickInOrder or clickNeeded changes (solution layer key)
     private var version = 0
     private var startClickCounter = 0

@@ -93,6 +93,20 @@ abstract class Module(
         }
     }
 
+    // binary compat: mods built against the () -> Long signature
+    @Deprecated("use StateHash", level = DeprecationLevel.HIDDEN)
+    @Suppress("FunctionName")
+    fun HUD(
+        name: String,
+        desc: String,
+        toggleable: Boolean = true,
+        x: Int = 10,
+        y: Int = 10,
+        scale: Float = 1f,
+        stateHash: (() -> Long)? = null,
+        block: GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>
+    ): HUDSetting = HUD(name, desc, toggleable, x, y, scale, stateHash?.let { f -> com.engineerclient.hud.StateHash { f() } }, block)
+
     private companion object {
         private fun getCategoryFromPackage(clazz: Class<out Module>): Category {
             val packageName = clazz.packageName

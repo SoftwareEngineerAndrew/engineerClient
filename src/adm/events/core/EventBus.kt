@@ -98,6 +98,20 @@ object EventBus {
         handler: (Any?, Any?) -> Unit
     ) = add(eventClass, listener(subscriberClass, eventClass, priority, ignoreCancelled, packetClass, gate, null, null, handler))
 
+    // binary compat: mods built against the (event) -> Unit packet-listener signature
+    @Deprecated("use the gated overload", level = DeprecationLevel.HIDDEN)
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized
+    fun <T : Event> registerListener(
+        subscriberClass: Class<*>,
+        eventClass: Class<T>,
+        priority: Int,
+        ignoreCancelled: Boolean,
+        packetClass: Class<*>?,
+        handler: (T) -> Unit
+    ) = if (packetClass == null) registerListener(subscriberClass, eventClass, priority, ignoreCancelled, handler)
+        else add(eventClass, listener(subscriberClass, eventClass, priority, ignoreCancelled, packetClass, 0L, null, null) { _, e -> handler(e as T) })
+
     private fun listener(
         subscriberClass: Class<*>, eventClass: Class<out Event>, priority: Int, ignoreCancelled: Boolean, packetClass: Class<*>?,
         gate: Long, chat: ChatKeys?, h1: ((Any?) -> Unit)?, h2: ((Any?, Any?) -> Unit)?
