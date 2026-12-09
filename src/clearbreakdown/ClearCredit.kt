@@ -7,7 +7,9 @@ data class Clear(val room: String, val solo: Boolean)
 // Helper = > helpTicks in room (summed over visits) while uncleared, or present at checkmark. Credit at first WHITE/GREEN, once, to all helpers; solo = one helper.
 // RED credits nobody + drops time so far: ADM never signals a reset puzzle is normal again (stays red until white/green).
 class ClearCredit(private val helpTicks: Int = 40) {
-    private val ticks = HashMap<String, HashMap<String, Int>>()
+    // mutable count: boxed Int per player per tick otherwise
+    private class Count { var n = 0 }
+    private val ticks = HashMap<String, HashMap<String, Count>>()
     private val credited = HashSet<String>()
     private val order = ArrayList<Pair<String, Set<String>>>()
     private var present: Map<String, String?> = emptyMap()
@@ -18,7 +20,7 @@ class ClearCredit(private val helpTicks: Int = 40) {
         for ((player, room) in presence) {
             if (room == null || room in credited) continue
             val inRoom = ticks.getOrPut(room) { HashMap() }
-            inRoom[player] = (inRoom[player] ?: 0) + 1
+            inRoom.getOrPut(player) { Count() }.n++
         }
     }
 
@@ -29,7 +31,7 @@ class ClearCredit(private val helpTicks: Int = 40) {
             Mark.RED -> ticks.remove(roomKey)
             Mark.WHITE, Mark.GREEN -> {
                 val helpers = LinkedHashSet<String>()
-                ticks[roomKey]?.forEach { (player, n) -> if (n > helpTicks) helpers += player }
+                ticks[roomKey]?.forEach { (player, c) -> if (c.n > helpTicks) helpers += player }
                 present.forEach { (player, room) -> if (room == roomKey) helpers += player }
                 credited += roomKey
                 ticks.remove(roomKey)

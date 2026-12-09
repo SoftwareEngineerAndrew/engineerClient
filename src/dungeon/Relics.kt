@@ -5,6 +5,7 @@ import com.engineerclient.EngineerClient
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.practice.LeapHighlightLook
 import com.engineerclient.practice.LeapTeammates
+import com.engineerclient.terminals.P3Terminals
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.BlockInteractEvent
 import com.adm.events.LevelEvent
@@ -12,6 +13,7 @@ import com.adm.events.MessageEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.SetSlotEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Category
@@ -137,20 +139,23 @@ object Relics : Module(
         look.draw(gfx, targets)
     }
 
+    // everything below only acts in the F7/M7 boss (or a local world); Load reset kept as off
+    private object Boss
+
     init {
-        on<SetSlotEvent> {
+        Boss.on<SetSlotEvent> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5 || menu !== mc.player?.inventoryMenu || slotIndex != 44) return@on
             currentRelic = Relic.entries.find { it.id == itemStack.itemId }
             if (currentRelic != null && relicPlaceTick == -1) relicPlaceTick = 0
         }
 
-        on<MessageEvent.Chat> {
+        Boss.on<MessageEvent.Chat> {
             if (!message.contains(" picked the Corrupted ")) return@on
             val m = PICKED.matchEntire(message) ?: return@on
             if (m.groupValues[1] == mc.user.name) currentRelic = Relic.entries.find { it.name == m.groupValues[2] }
         }
 
-        on<BlockInteractEvent> {
+        Boss.on<BlockInteractEvent> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val relic = currentRelic ?: return@on
             val clicked = relicAt(pos) ?: return@on
@@ -167,7 +172,7 @@ object Relics : Module(
             relicPlaceTick = -2
         }
 
-        on<RenderExtractEvent> {
+        Boss.on<RenderExtractEvent> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val relic = currentRelic ?: return@on
             if (relicBeacon) drawCustomBeacon("", relic.cauldron, relic.color, distance = false)
@@ -180,19 +185,19 @@ object Relics : Module(
 
         // Necron death throes start with this sound at arena middle; relics spawn 59t later.
         // Players often already on relic floor -> distinguish from Storm's by sound height, not player phase.
-        onReceive<ClientboundSoundPacket> {
+        Boss.onReceive<ClientboundSoundPacket> {
             if (spawnIn != 0 || volume != 15f || pitch != 1f || y > THROES_MAX_Y || sound.value() != SoundEvents.WITHER_HURT) return@onReceive
             if (DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss) spawnIn = THROES_TO_RELICS
         }
 
-        on<TickEvent.Server> {
+        Boss.on<TickEvent.Server> {
             if (spawnIn > 0) { spawnIn--; if (spawnIn == 0) spawnIn = -1 }
             if (DungeonUtils.getF7Phase() == M7Phases.P5 && relicPlaceTick >= 0) relicPlaceTick++
             // M7 only: on F7 nothing ends the scan.
             if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = F7Boss.ticks
         }
 
-        on<TickEvent.End> {
+        Boss.on<TickEvent.End> {
             if (!allTimes || sent || p5Ticks < 0 || F7Boss.ended || !DungeonUtils.inBoss) return@on
             val level = mc.level ?: return@on
             for (e in level.entitiesForRendering()) {
@@ -211,9 +216,10 @@ object Relics : Module(
             }
         }
 
-        on<LevelEvent.Load> { reset() }
+        Boss.on<LevelEvent.Load> { reset() }
 
-        on<TickEvent.End> { trackBox() }
+        Boss.on<TickEvent.End> { trackBox() }
+        SubscribeWhile.add(Boss, { if (!P3Terminals.inF7Boss()) reset() }) { enabled && P3Terminals.inF7Boss() }
         EngineerHudCache.overlay("relic leap", { EngineerHudCache.tickWhile(highlighting()) }, ::drawHighlight)
     }
 }

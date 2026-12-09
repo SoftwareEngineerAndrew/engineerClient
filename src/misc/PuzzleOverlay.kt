@@ -134,7 +134,7 @@ object PuzzleOverlay {
         on<LevelEvent.Load> { started = false; section = null }
         on<MessageEvent.Chat> { if (message.contains(MORT_START)) started = true }
         on<TickEvent.End> {
-            section = if (PuzzleSolvers.enabled && hud.value.enabled && mayShow()) TabPuzzles.read().takeIf { it != section } ?: section else null
+            section = if (PuzzleSolvers.enabled && hud.value.enabled && mayShow()) TabPuzzles.readIfChanged().takeIf { it != section } ?: section else null
         }
         // Mort's line missed while off -> ADM splits have it
         SubscribeWhile.add(this, { started = DungeonUtils.inDungeons && SplitsManager.currentSplitName() != null }, { section = null }) {

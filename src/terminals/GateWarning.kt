@@ -14,6 +14,8 @@ object GateWarning {
     private var shownUntil = 0L
     private var progress = ""
 
+    fun showing() = TerminalSection.gateWarningOn && System.currentTimeMillis() < shownUntil
+
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§c§lGate not blown! §7(5/7)"

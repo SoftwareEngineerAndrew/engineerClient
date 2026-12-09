@@ -78,7 +78,7 @@ object SimonSaysTracker {
                 sync()
             }
         }
-        SubscribeWhile.add(this, ::reset, {}) { active() }
+        SubscribeWhile.add(this, ::reset, {}) { active() && com.engineerclient.terminals.P3Terminals.inF7Boss() }
     }
 
     private fun reset() { solver.reset(); lampLit.clear(); buttonTick.clear() }

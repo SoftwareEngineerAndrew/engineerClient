@@ -61,7 +61,24 @@ object MelodyMessage : Module(
             }
         }
         (cell * 5 + 2 + captionWidth) to (cell * rows)
-    }.withStateHash { EngineerHudCache.tickWhile(melodies.isNotEmpty()) }
+    }.withStateHash(EngineerHudCache.oncePerTick { guiHash() })
+
+    // what the rows show; was redrawn every tick while any row existed
+    private fun guiHash(): Long {
+        if (melodies.isEmpty()) return 0L
+        val self = mc.user.name
+        var h = EngineerHudCache.mix(1L, showPlayer.ordinal)
+        for ((name, d) in melodies) {
+            if (name == self) continue
+            h = EngineerHudCache.mix(h, name.hashCode())
+            h = EngineerHudCache.mix(h, d.pane ?: -1)
+            h = EngineerHudCache.mix(h, d.purple ?: -1)
+            h = EngineerHudCache.mix(h, d.clay ?: -1)
+            h = EngineerHudCache.mix(h, if (d.chat) 1 else 0)
+            h = EngineerHudCache.mix(h, d.dungeonClass.ordinal)
+        }
+        return h
+    }
 
     private val showPlayer by SelectorSetting("Show Player", ShowPlayer.NONE, desc = "How player details should be rendered in the Melody GUI.")
 
@@ -143,6 +160,13 @@ object MelodyMessage : Module(
             if (!data.chat && name != self) out[name] = (clay - 1).coerceIn(0, 4) / 4.0
         }
         return out
+    }
+
+    // = socketProgress().isNotEmpty(), no map
+    fun hasSocketProgress(): Boolean {
+        val self = mc.user.name
+        for ((name, data) in melodies) if (data.clay != null && !data.chat && name != self) return true
+        return false
     }
 
     fun socketMelody(): Set<String> = socketNames

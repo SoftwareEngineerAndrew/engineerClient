@@ -147,7 +147,7 @@ object LeapMenu : Module(
     }
 
     @JvmStatic
-    fun visualPos(): Vec3? = view(mc.deltaTracker.getGameTimeDeltaPartialTick(false))?.pos
+    fun visualPos(): Vec3? = if (!locked()) null else view(mc.deltaTracker.getGameTimeDeltaPartialTick(false))?.pos
 
     @JvmStatic
     fun visualLook(partialTicks: Float): FloatArray? {
@@ -226,7 +226,7 @@ object LeapMenu : Module(
         }
 
         UseItemCallback.EVENT.register { player, level, hand ->
-            if (hand == InteractionHand.MAIN_HAND && level.isClientSide && player === mc.player) open(player.getItemInHand(hand).itemId)
+            if (enabled && instant && hand == InteractionHand.MAIN_HAND && level.isClientSide && player === mc.player) open(player.getItemInHand(hand).itemId)
             InteractionResult.PASS
         }
 

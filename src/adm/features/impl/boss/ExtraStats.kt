@@ -3,7 +3,7 @@ package com.adm.features.impl.boss
 import com.engineerclient.dungeon.ClearInfo
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
-import com.adm.events.core.EventBus
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.utils.*
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -49,7 +49,7 @@ object ExtraStats {
 
     fun install() {
         on<MessageEvent.Chat> {
-            if (!DungeonUtils.inDungeons || !ClearInfo.extraStatsOn) return@on
+            if (!DungeonUtils.inDungeons) return@on
             if (message == SHOW_EXTRA_STATS) return@on sendCommand("showextrastats")
             if (!mayBeStatsLine(message)) return@on
             if (read(message)) cancel()
@@ -57,7 +57,7 @@ object ExtraStats {
         }
 
         on<LevelEvent.Load> { run.reset() }
-        EventBus.subscribe(this)
+        SubscribeWhile.add(this, { run.reset() }) { ClearInfo.extraStatsOn }
     }
 
     // = Java regex \s: exactly these six.

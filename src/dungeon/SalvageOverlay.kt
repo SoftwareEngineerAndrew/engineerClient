@@ -4,6 +4,7 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.events.GuiEvent
+import com.adm.events.ScreenCloseEvent
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -75,6 +76,9 @@ object SalvageOverlay : Module(
     }
 
     init {
+        // Cache only lives while a screen is open: old stacks and the screen aren't held after.
+        on<ScreenCloseEvent> { decisions.clear(); menuScreen = null }
+
         on<GuiEvent.RenderSlot> {
             if (!LocationUtils.isInSkyblock) return@on
             val stack = slot.item.takeUnless { it.isEmpty } ?: return@on

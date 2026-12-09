@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.practice.TermInfo
 import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
@@ -92,6 +93,24 @@ object TermStatus {
         return g.line("§f($c$done§f/§a$total§f)")
     }
 
+    fun infoHash(): Long {
+        if (!(TerminalSection.statusOn && DungeonUtils.inBoss && shouldRender)) return 0L
+        var h = 1L
+        h = EngineerHudCache.mix(h, levers)
+        h = EngineerHudCache.mix(h, terminals)
+        h = EngineerHudCache.mix(h, if (device) 1 else 0)
+        h = EngineerHudCache.mix(h, P3Progress.section)
+        return EngineerHudCache.mix(h, if (P3Progress.gate) 1 else 0)
+    }
+
+    fun sectionHash(): Long = if (!TerminalSection.statusOn) 0L else TermInfo.sectionNumber()?.toLong() ?: 0L
+
+    fun progressHash(): Long {
+        if (!TerminalSection.statusOn) return 0L
+        val (done, total) = TermInfo.sectionProgress() ?: return 0L
+        return EngineerHudCache.mix(EngineerHudCache.mix(EngineerHudCache.mix(1L, done), total), if (TerminalSection.colorProgress) 1 else 0)
+    }
+
     private fun GuiGraphicsExtractor.line(s: String): Pair<Int, Int> {
         text(s, 0, 0, Colors.WHITE, true)
         return mc.font.width(s) to 9
@@ -115,7 +134,7 @@ object TermStatus {
 
             on<LevelEvent.Load> { inactive.clear(); shouldRender = false; resetState() }
         }
-        Live.listen({ TerminalSection.statusOn }, ::off) {
+        Live.listen({ TerminalSection.statusOn && P3Terminals.inF7Boss() }, ::off) {
             on<EntityEvent.SetData> {
                 val stand = entity as? ArmorStand ?: return@on
                 if (DungeonUtils.getF7Phase() == M7Phases.P3) track(stand)

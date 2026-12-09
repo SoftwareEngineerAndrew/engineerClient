@@ -12,6 +12,9 @@ import com.adm.events.core.EventBus
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.ServerUtils
+import com.adm.utils.skyblock.Island
+import com.adm.utils.skyblock.LocationUtils
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import com.engineerclient.splits.SplitTracker
 import net.minecraft.network.protocol.Packet
@@ -64,13 +67,21 @@ object F7Boss {
         stormFix = 0
         stormAt = null; goldorAt = null; coreOpen = false; ended = false; phase = M7Phases.Unknown
         steps.clear()
+        syncPillars()
     }
+
+    // pillar steps only matter while stormStart != null
+    private fun syncPillars() {
+        if (stormAt != null && goldorAt == null) EventBus.subscribe(Pillars) else EventBus.unsubscribe(Pillars)
+    }
+
+    private object Pillars
 
     private fun line(s: String, task: P3Progress.Task?) {
         when (s) {
             MAXOR_START -> { reset(); phase = M7Phases.P1 }
-            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); phase = M7Phases.P2 }
-            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks; phase = M7Phases.P3 }
+            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); phase = M7Phases.P2; syncPillars() }
+            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks; phase = M7Phases.P3; syncPillars() }
             CORE_OPEN -> coreOpen = true
             in NECRON_START -> phase = M7Phases.P4
             SplitTracker.RELICS_PLACED -> phase = M7Phases.P5
@@ -101,8 +112,15 @@ object F7Boss {
         true
     }
 
+    // boss lines only come in F7/M7 or a local practice world; area/floor not known yet -> keep reading
+    private fun mayCarry(): Boolean = when (LocationUtils.currentArea) {
+        Island.SinglePlayer, Island.Unknown -> true
+        Island.Dungeon -> DungeonUtils.floor.let { it == null || it.floorNumber == 7 }
+        else -> false
+    }
+
     private fun take(p: ClientboundSystemChatPacket) {
-        if (p.overlay()) return
+        if (p.overlay() || !mayCarry()) return
         val text = EventDispatcher.chatText(p)
         val task = P3Progress.parse(text)
         if ((task == null && !wanted(text)) || !firstTake(p)) return
@@ -137,7 +155,7 @@ object F7Boss {
         on<LevelEvent.Load> { reset(); P3Progress.reset() }
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { take(this) }
         // stepping down moves layers via moving pistons; going up doesn't
-        on<BlockUpdateEvent> {
+        Pillars.on<BlockUpdateEvent> {
             if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
             val pillar = StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ } ?: return@on
             val t = ticks

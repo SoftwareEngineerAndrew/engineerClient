@@ -10,6 +10,7 @@ import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.events.InputEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.core.EventPriority
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -65,10 +66,12 @@ object Etherwarp : Module(
     private var cachedIsConduit = false
 
     init {
-        onReceive<ClientboundSoundPacket> {
-            if (!sounds || sound.value() != SoundEvents.ENDER_DRAGON_HURT || volume != 1f || pitch != 0.53968257f) return@onReceive
-            playSoundSettings(soundSettings())
-            it.cancel()
+        SoundSwap.listen({ enabled && sounds }) {
+            onReceive<ClientboundSoundPacket> {
+                if (sound.value() != SoundEvents.ENDER_DRAGON_HURT || volume != 1f || pitch != 0.53968257f) return@onReceive
+                playSoundSettings(soundSettings())
+                it.cancel()
+            }
         }
 
         on<RenderExtractEvent> (EventPriority.LOW) {
@@ -118,6 +121,8 @@ object Etherwarp : Module(
             }
         }
     }
+
+    private object SoundSwap
 
     data class EtherPos(val succeeded: Boolean, val pos: BlockPos?, val state: BlockState?) {
 

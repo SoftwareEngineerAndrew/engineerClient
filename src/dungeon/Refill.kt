@@ -50,7 +50,7 @@ object Refill : Module(
     init {
         for (i in items) { registerSetting(i.enabled); registerSetting(i.amount) }
 
-        ClientTickEvents.END_CLIENT_TICK.register { if (enabled) tick() else { queue.clear(); sent = null } }
+        ClientTickEvents.END_CLIENT_TICK.register { if (enabled) tick() }
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             val p = sent
             if (!enabled || overlay || p == null) return@register
@@ -77,6 +77,12 @@ object Refill : Module(
             }
         }
         EngineerClient.HELP += "§f /adm refill§7 — top up your Refill items; §f/adm ep§7, §fsl§7, §fsb§7, §fij§7, §fdd§7, §ftap§7, §ftwap§7 [amount]"
+    }
+
+    override fun onDisable() {
+        super.onDisable()
+        queue.clear()
+        sent = null
     }
 
     private fun off(): Boolean {

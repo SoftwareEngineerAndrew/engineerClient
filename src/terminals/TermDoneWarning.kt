@@ -29,6 +29,8 @@ object TermDoneWarning {
     private var shown = ""
     private var shownUntil = 0L
 
+    fun showing() = TerminalSection.doneWarningOn && System.currentTimeMillis() < shownUntil
+
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§a§lS2 T4 done §7(Player)"

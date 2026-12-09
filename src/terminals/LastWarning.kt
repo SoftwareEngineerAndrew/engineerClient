@@ -21,6 +21,8 @@ object LastWarning {
     private var shown = ""
     private var shownUntil = 0L
 
+    fun showing() = TerminalSection.lastWarningOn && System.currentTimeMillis() < shownUntil
+
     fun draw(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         val s = when {
             example -> "§e§lLast: S2 T4"
@@ -31,7 +33,7 @@ object LastWarning {
         return mc.font.width(s) to 9
     }
 
-    fun install() = listen({ TerminalSection.lastWarningOn }, ::reset) {
+    fun install() = listen({ TerminalSection.lastWarningOn && P3Terminals.inF7Boss() }, ::reset) {
         on<TickEvent.End> { check() }
     }
 

@@ -126,7 +126,8 @@ object EeHighlight : Module(
         val sec = if (me != null && level != null && (DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim)) TermInfo.sectionNumber() ?: 0 else 0
         if (sec != section) sectionChanged(sec)
         if (me == null || level == null) { leapMax = 0; leapNow = 0; return }
-        val inBoss = DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim
+        // leap spots are all in the F7/M7 boss
+        val inBoss = com.engineerclient.terminals.P3Terminals.inFight()
         if (sec !in 1..3 && !(inBoss && enabled && leapCount)) { leapMax = 0; leapNow = 0; return }
         val now = System.currentTimeMillis()
 

@@ -171,7 +171,7 @@ object Zpew {
         // Hypixel also sends near-in-place position packets (often just before a TP landing). Unless one matches a waiting click it
         // answers nothing: taking it as the oldest click made the real landing look unasked.
         if (was != null && !queue.isEmpty && !queue.matches(tp) && isMovementSync(tp, was)) {
-            log("SYNC to=${fmt(tp)} was=${fmt(was)} waiting=$waited")
+            if (debug) log("SYNC to=${fmt(tp)} was=${fmt(was)} waiting=$waited")
             queue.synced(tp)
             sync("server-sync")
             return
@@ -184,9 +184,9 @@ object Zpew {
             val answered = queue.lastAnswered
             if (captureHits && queue.lastMatch >= 0 && answered != null) miss("hit", answered, tp, tp)
             lastTeleportMs = System.currentTimeMillis()
-            log("TP to=${fmt(tp)} expected=${fmt(e)} off=${off?.let { "%.3f".format(it) } ?: "-"} match=${queue.lastMatch} waiting=$waited left=${queue.size}")
+            if (debug) log("TP to=${fmt(tp)} expected=${fmt(e)} off=${off?.let { "%.3f".format(it) } ?: "-"} match=${queue.lastMatch} waiting=$waited left=${queue.size}")
             sync("tp")
-        } else log("TP-UNASKED to=${fmt(tp)}")
+        } else if (debug) log("TP-UNASKED to=${fmt(tp)}")
     }
 
     private fun sync(why: String = "") {
@@ -448,7 +448,7 @@ object Zpew {
                 if (land(from, c) != null) EtherSound.played(sound)
             }
             queue.click(c, serverTicks.get(), serverFrom, counts, ticks)
-            log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.ether) " sneakAge=${ticks - lastSneakStartTick}" else ""}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
+            if (debug) log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.ether) " sneakAge=${ticks - lastSneakStartTick}" else ""}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
             sync("click")
         }
         SubscribeWhile.add(this, { reset(); wasEnabled = false }) { enabled }

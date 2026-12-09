@@ -100,8 +100,9 @@ object Devices : Module(
     }
 
     private fun syncSections() {
-        sync(DevArrowAlign, arrowAlignOn) { DevArrowAlign.forget() }
-        sync(DevArrows, arrowsOn) { DevArrows.restart() }
+        val f7 = com.engineerclient.terminals.P3Terminals.inF7Boss()
+        sync(DevArrowAlign, arrowAlignOn && f7) { DevArrowAlign.forget() }
+        sync(DevArrows, arrowsOn && f7) { DevArrows.restart() }
         sync(com.engineerclient.misc.SimonSaysAlerts, simonSaysOn) { com.engineerclient.misc.SimonSaysAlerts.reset() }
     }
 

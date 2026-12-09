@@ -189,6 +189,7 @@ object LeapOrder {
         } else if (revertTo == null) revertTo = LeapMenu.Sorting.DEFAULT
         orderParty = party()
         aloneSince = null
+        seenVersion = -1
         saveAuto()
     }
 
@@ -196,23 +197,36 @@ object LeapOrder {
         val back = revertTo ?: return
         val s = sorting ?: return
         // Changed manually: nothing to restore.
-        if (s.value != LeapMenu.Sorting.CUSTOM) { revertTo = null; orderParty = null; aloneSince = null; saveAuto(); return }
+        if (s.value != LeapMenu.Sorting.CUSTOM) { revertTo = null; orderParty = null; aloneSince = null; seenVersion = -1; saveAuto(); return }
         val why = dropReason(System.currentTimeMillis()) ?: return
         s.value = back
         revertTo = null
         orderParty = null
         aloneSince = null
+        seenVersion = -1
         ModuleManager.saveConfigurations()
         saveAuto()
         EngineerClient.msg("§7Leap Menu sorting back to §f${label(back)}§7: $why")
     }
 
     // Any of: out of party ALONE_MS straight; > MAX_SWAPPED gone; none of order's players left. Quiet while party unknown.
+    // Same party version + order -> only the alone timer can change the answer.
+    private var seenVersion = -1
+    private var seenOrder: List<String>? = null
+    private var seenAlone = false
+
     private fun dropReason(now: Long): String? {
+        val orderNow = DungeonUtils.customLeapOrder
+        if (PartyTracker.state.version == seenVersion && orderNow === seenOrder) {
+            val since = aloneSince?.takeIf { seenAlone } ?: return null
+            return if (now - since > ALONE_MS) "out of a party for ${ALONE_MS / 60_000} minutes" else null
+        }
         val me = mc.user.name.lowercase(Locale.ROOT)
-        val order = DungeonUtils.customLeapOrder.map { it.lowercase(Locale.ROOT) }.filter { it != me }.toSet()
+        val order = orderNow.map { it.lowercase(Locale.ROOT) }.filter { it != me }.toSet()
 
         val party = party()
+        seenOrder = orderNow
+        seenAlone = party != null && party.isEmpty()
         if (party != null && party.isEmpty()) {
             val since = aloneSince ?: now.also { aloneSince = it; saveAuto() }
             if (now - since > ALONE_MS) return "out of a party for ${ALONE_MS / 60_000} minutes"
@@ -230,6 +244,7 @@ object LeapOrder {
     private fun party(): Set<String>? {
         val me = mc.user.name.lowercase(Locale.ROOT)
         val names = synchronized(PartyTracker.state) {
+            seenVersion = PartyTracker.state.version
             PartyTracker.state.members.keys.toList().takeIf { PartyTracker.state.known && PartyTracker.state.doubt == null }
         } ?: return null
         return names.map { it.lowercase(Locale.ROOT) }.filter { it != me }.toSet()
@@ -240,8 +255,15 @@ object LeapOrder {
     private val EMPTY = DungeonPlayer("Empty", DungeonClass.EMPTY, 0, null)
 
     // ADM Custom packs by rank (leaver shifts everyone up); here spots persist, newcomer takes first free; changed order resets from ranks.
+    // Output is a fixed point: same list ref + order ref -> nothing to do (clazz only changes with a new list).
+    private var keptList: List<DungeonPlayer>? = null
+    private var keptOrder: List<String>? = null
+
     private fun keepSpots() {
         if (!custom || !DungeonUtils.inDungeons) return
+        if (DungeonListener.leapTeammates === keptList && DungeonUtils.customLeapOrder === keptOrder) return
+        keptOrder = DungeonUtils.customLeapOrder
+        keptList = DungeonListener.leapTeammates
         val team = DungeonListener.leapTeammates.filter { it.clazz != DungeonClass.EMPTY }
         if (team.isEmpty()) return
         val byName = team.associateBy { it.name.lowercase(Locale.ROOT) }
@@ -257,6 +279,7 @@ object LeapOrder {
         for (i in 0 until 4) spots[i] = out[i]?.name?.lowercase(Locale.ROOT) ?: spots[i].takeIf { it.isNotEmpty() && it !in byName }.orEmpty()
         val list = out.map { it ?: EMPTY }
         if (list != DungeonListener.leapTeammates) DungeonListener.leapTeammates = list
+        keptList = DungeonListener.leapTeammates
     }
 
     private fun label(s: LeapMenu.Sorting) = s.toString()

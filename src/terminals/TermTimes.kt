@@ -30,40 +30,47 @@ object TermTimes {
         return decimal.replace(message) { String.format(Locale.ROOT, "%.2f", it.value.toDouble()) }
     }
 
-    fun install() = listen({ TerminalSection.timesOn }) {
-        on<TerminalEvent.Solve> {
-            if (!TerminalSection.timesOn) return@on
-            val sim = mc.gui.screen() is TermSimGUI
-            val pbs = if (sim) Terminals.termSimPBs else TerminalSection.terminalPBs
-            pbs.time(terminal.type.name, (System.currentTimeMillis() - terminal.timeOpened) / 1000f, "s§7!",
-                "§a${terminal.type.termName}${if (sim) " §7(termsim)" else ""} §7solved in §6", sendMessage = TerminalSection.chatTimes)
-        }
-
-        on<P3Progress.Done> { if (splitsOn()) lastSplit = split() }
-        on<P3Progress.Gate> { if (splitsOn()) lastSplit = split() }
-        on<P3Progress.SectionEnd> { if (splitsOn() && section < 4) resetSection() }
-        on<P3Progress.Start> { if (splitsOn()) resetSection(true) }
-        on<P3Progress.Core> {
-            if (!splitsOn()) return@on
-            resetSection()
-            modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s") as String)
-        }
-
-        on<MessageEvent.ModifyChat> {
-            if (!splitsOn()) return@on
-            F7Boss.drain()
-            if (message == F7Boss.GATE) {
-                component = component.copy().append(" $lastSplit")
-                return@on
+    fun install() {
+        listen({ TerminalSection.timesOn }) {
+            on<TerminalEvent.Solve> {
+                if (!TerminalSection.timesOn) return@on
+                val sim = mc.gui.screen() is TermSimGUI
+                val pbs = if (sim) Terminals.termSimPBs else TerminalSection.terminalPBs
+                pbs.time(terminal.type.name, (System.currentTimeMillis() - terminal.timeOpened) / 1000f, "s§7!",
+                    "§a${terminal.type.termName}${if (sim) " §7(termsim)" else ""} §7solved in §6", sendMessage = TerminalSection.chatTimes)
             }
-            val t = P3Progress.taskOf(message) ?: return@on
-            component = Component.empty().append(nameOf(component, t.name))
-                .append("§a ${t.action} a ${t.kind.word}! (§c${t.done}§a/${t.total}) $lastSplit")
-        }
 
-        on<TickEvent.Server> { if (!TerminalSection.realTime) currentTick += 50 }
-        on<LevelEvent.Load> { resetSection(true) }
+            on<P3Progress.Done> { if (splitsOn()) lastSplit = split() }
+            on<P3Progress.Gate> { if (splitsOn()) lastSplit = split() }
+            on<P3Progress.SectionEnd> { if (splitsOn() && section < 4) resetSection() }
+            on<P3Progress.Start> { if (splitsOn()) resetSection(true) }
+            on<P3Progress.Core> {
+                if (!splitsOn()) return@on
+                resetSection()
+                modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s") as String)
+            }
+
+            on<LevelEvent.Load> { resetSection(true) }
+        }
+        // P3 lines + tick clock only matter where P3 runs
+        Boss.listen({ TerminalSection.timesOn && P3Terminals.inF7Boss() }) {
+            on<MessageEvent.ModifyChat> {
+                if (!splitsOn()) return@on
+                F7Boss.drain()
+                if (message == F7Boss.GATE) {
+                    component = component.copy().append(" $lastSplit")
+                    return@on
+                }
+                val t = P3Progress.taskOf(message) ?: return@on
+                component = Component.empty().append(nameOf(component, t.name))
+                    .append("§a ${t.action} a ${t.kind.word}! (§c${t.done}§a/${t.total}) $lastSplit")
+            }
+
+            on<TickEvent.Server> { if (!TerminalSection.realTime) currentTick += 50 }
+        }
     }
+
+    private object Boss
 
     private fun splitsOn() = TerminalSection.timesOn && TerminalSection.sectionSplits
 

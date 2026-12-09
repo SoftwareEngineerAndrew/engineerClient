@@ -250,7 +250,8 @@ object DungeonSplits : Module(
 
         // Raw off network: chat cleaners drop the terminal/gate lines splits use.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
-            if (overlay) return@onReceive
+            // area read off-thread: out of dungeons nothing below would run
+            if (overlay || !DungeonUtils.inDungeons) return@onReceive
             val text = content.string.replace(CONTROL_CODES, "")
             val at = now()
             DevgineerClient.mc.execute {
@@ -373,6 +374,7 @@ object DungeonSplits : Module(
 
         // Wither hurt: Goldor hits, Necron first hit. No attacker in packet -> uncredited.
         onReceive<ClientboundDamageEventPacket> {
+            if (!DungeonUtils.inDungeons) return@onReceive
             val id = entityId()
             DevgineerClient.mc.execute {
                 val e = DevgineerClient.mc.level?.getEntity(id) as? WitherBoss ?: return@execute

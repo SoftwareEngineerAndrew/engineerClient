@@ -7,6 +7,7 @@ import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.*
 import com.adm.events.core.EventBus
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.*
@@ -254,62 +255,78 @@ object BloodCamp : Module(
             moveTicks = 0
         }
 
-        on<RenderBossBarEvent> {
-            if (!watcherBar || !hideOutsideBlood || !DungeonUtils.inClear) return@on
-            if (isWatcherBar(bossBar.name) && DungeonUtils.currentRoom?.type != RoomType.BLOOD) cancel()
+        BarHide
+        Assist
+    }
+
+    // listeners only while their setting is on
+    private object BarHide {
+        init {
+            on<RenderBossBarEvent> {
+                if (!DungeonUtils.inClear) return@on
+                if (isWatcherBar(bossBar.name) && DungeonUtils.currentRoom?.type != RoomType.BLOOD) cancel()
+            }
+            SubscribeWhile.add(this) { enabled && watcherBar && hideOutsideBlood }
         }
+    }
 
-        on<RenderExtractEvent> {
-            clickMs = Long.MIN_VALUE
-            if (spawns.isEmpty() || !bloodAssist || !DungeonUtils.inClear) return@on
-            val size = boxSize
-            val half = size / -2.0
-            val lead = if (pingOffset) ServerUtils.averagePing.toFloat() else manualOffset
-            val hitAt = if (hitSound && soundForMe()) ServerUtils.averagePing + hitLead else Int.MIN_VALUE
-            val now = serverMs
-            val ping = ServerUtils.averagePing
-            var nextUntil = Long.MAX_VALUE
-            var nextX = 0.0
-            var nextY = 0.0
-            var nextZ = 0.0
-            var due = 0
-            boxes.clear()
-            for ((stand, spawn) in spawns) {
-                if (!stand.isAlive) continue
-                val blend = min(now - spawn.landingMs, 100) / 100f
-                val from = spawn.prevLanding
-                val to = spawn.landing
-                val landX = from.x + (to.x - from.x) * blend
-                val landY = from.y + (to.y - from.y) * blend
-                val landZ = from.z + (to.z - from.z) * blend
-                val untilSpawn = msUntilSpawn(spawn)
-                if (untilSpawn <= hitAt && !spawn.hitPlayed) {
-                    spawn.hitPlayed = true
-                    playSoundAtPlayer(SoundEvents.NOTE_BLOCK_BELL.value())
-                }
+    private object Assist {
+        init {
+            on<RenderExtractEvent> { assistFrame() }
+            SubscribeWhile.add(this, { clickMs = Long.MIN_VALUE }) { enabled && bloodAssist }
+        }
+    }
 
-                val landBox = cube(landX, landY, landZ, half, size)
-                if (lead < untilSpawn) {
-                    boxes.outline(cube(stand.x + spawn.velX * lead, stand.y + spawn.velY * lead, stand.z + spawn.velZ * lead, half, size), mboxColor, depth = true)
-                    boxes.outline(landBox, pboxColor, depth = true)
-                } else boxes.outline(landBox, fboxColor, depth = true)
+    private fun RenderExtractEvent.assistFrame() {
+        clickMs = Long.MIN_VALUE
+        if (spawns.isEmpty() || !DungeonUtils.inClear) return
+        val size = boxSize
+        val half = size / -2.0
+        val lead = if (pingOffset) ServerUtils.averagePing.toFloat() else manualOffset
+        val hitAt = if (hitSound && soundForMe()) ServerUtils.averagePing + hitLead else Int.MIN_VALUE
+        val now = serverMs
+        val ping = ServerUtils.averagePing
+        var nextUntil = Long.MAX_VALUE
+        var nextX = 0.0
+        var nextY = 0.0
+        var nextZ = 0.0
+        var due = 0
+        boxes.clear()
+        for ((stand, spawn) in spawns) {
+            if (!stand.isAlive) continue
+            val blend = min(now - spawn.landingMs, 100) / 100f
+            val from = spawn.prevLanding
+            val to = spawn.landing
+            val landX = from.x + (to.x - from.x) * blend
+            val landY = from.y + (to.y - from.y) * blend
+            val landZ = from.z + (to.z - from.z) * blend
+            val untilSpawn = msUntilSpawn(spawn)
+            if (untilSpawn <= hitAt && !spawn.hitPlayed) {
+                spawn.hitPlayed = true
+                playSoundAtPlayer(SoundEvents.NOTE_BLOCK_BELL.value())
+            }
 
-                val label = Vec3(landX, landY + 2.0, landZ)
-                if (drawLine) drawLine(listOf(spawn.at.add(0.0, 2.0, 0.0), label), Colors.MINECRAFT_RED, depth = true)
-                if (untilSpawn > 0) {
-                    if (untilSpawn - ping <= 1000) due++
-                    if (untilSpawn < nextUntil) {
-                        nextUntil = untilSpawn
-                        nextX = landX; nextY = landY; nextZ = landZ
-                    }
+            val landBox = cube(landX, landY, landZ, half, size)
+            if (lead < untilSpawn) {
+                boxes.outline(cube(stand.x + spawn.velX * lead, stand.y + spawn.velY * lead, stand.z + spawn.velZ * lead, half, size), mboxColor, depth = true)
+                boxes.outline(landBox, pboxColor, depth = true)
+            } else boxes.outline(landBox, fboxColor, depth = true)
+
+            val label = Vec3(landX, landY + 2.0, landZ)
+            if (drawLine) drawLine(listOf(spawn.at.add(0.0, 2.0, 0.0), label), Colors.MINECRAFT_RED, depth = true)
+            if (untilSpawn > 0) {
+                if (untilSpawn - ping <= 1000) due++
+                if (untilSpawn < nextUntil) {
+                    nextUntil = untilSpawn
+                    nextX = landX; nextY = landY; nextZ = landZ
                 }
             }
-            drawBoxes(boxes)
-            if (nextUntil == Long.MAX_VALUE) return@on
-            clickMs = nextUntil - ping
-            clickDue = due
-            if (clickCountdown) drawText(clickText(ticksLeft(clickMs).toDouble()), clickPosAt(nextX, nextY + 2.0, nextZ), 1.2f, true)
         }
+        drawBoxes(boxes)
+        if (nextUntil == Long.MAX_VALUE) return
+        clickMs = nextUntil - ping
+        clickDue = due
+        if (clickCountdown) drawText(clickText(ticksLeft(clickMs).toDouble()), clickPosAt(nextX, nextY + 2.0, nextZ), 1.2f, true)
     }
 
     override fun onEnable() {

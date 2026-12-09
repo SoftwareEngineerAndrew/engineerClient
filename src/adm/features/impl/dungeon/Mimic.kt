@@ -19,12 +19,14 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import com.adm.events.MessageEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import java.util.IdentityHashMap
+import java.lang.ref.WeakReference
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
 
@@ -57,23 +59,35 @@ object Mimic : Module(
     private var batAt = 0L
     private var batLineAt = 0L
 
+    // chest highlight listeners only while it is on
+    private object ChestWatch {
+        private var offIn = WeakReference<Any?>(null)
+
+        init {
+            on<LevelEvent.Load> { clearChests() }
+
+            on<TickEvent.End> {
+                if (!DungeonUtils.inClear || DungeonUtils.mimicKilled || ++ticks % 10 != 0) return@on
+                findChests()
+            }
+
+            on<RenderExtractEvent> {
+                if (chests.isEmpty() || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
+                for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
+            }
+            // back on after a world load missed while off -> cleared as that load would have
+            SubscribeWhile.add(this, { if (offIn.get() !== mc.level) clearChests() }, { unsettle(); offIn = WeakReference(mc.level) }) { chestHighlightOn }
+        }
+    }
+
+    private fun clearChests() {
+        chests.clear()
+        unconfirmed.clear()
+        unsettle()
+    }
+
     init {
-        on<LevelEvent.Load> {
-            chests.clear()
-            unconfirmed.clear()
-            unsettle()
-        }
-
-        on<TickEvent.End> {
-            if (!chestHighlight) { if (settled || roomSpots.isNotEmpty()) unsettle(); return@on }
-            if (!DungeonUtils.inClear || DungeonUtils.mimicKilled || ++ticks % 10 != 0) return@on
-            findChests()
-        }
-
-        on<RenderExtractEvent> {
-            if (chests.isEmpty() || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
-            for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
-        }
+        ChestWatch
 
         onReceive<ClientboundSoundPacket> {
             if (!isSecretBat(this) || sound.value() != SoundEvents.BAT_DEATH) return@onReceive

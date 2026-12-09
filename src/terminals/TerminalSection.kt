@@ -38,18 +38,18 @@ object TerminalSection : Module(
     val progressChatMelody by BooleanSetting("Chat Melody", true, desc = "Teammates who only post melody progress in party chat get a row too.").withDependency { progressDrop }
     val progressCountdown by BooleanSetting("Countdown", true, desc = "A countdown to when each should be done, from ADR history.").withDependency { progressDrop }
     private val termProgressHud by HUD("Terminal Progress", "Each teammate on a terminal: name, progress and countdown.", true, 10, 200, 1f) { TermProgress.drawTerms(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3TickWhile { progressOn && TermProgress.hasTermRows() })
     private val ssProgressHud by HUD("Simon Says Progress", "Who's on Simon Says, how far and the countdown.", true, 10, 250, 1f) { TermProgress.drawSs(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3TickWhile { progressOn && TermProgress.hasSs() })
 
     private val statusDrop by DropdownSetting("Status", false, desc = "Inactive terminals, devices and levers, and section progress.")
     val status by BooleanSetting("Enable Status", false, desc = "Marks what's left in P3 and counts each section.").withDependency { statusDrop }
     private val termInfoHud by HUD("Term Info", "The section's terms, levers, device and gate.", true, 10, 10, 1f) { TermStatus.drawInfo(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3Hash { TermStatus.infoHash() })
     private val currentSectionHud by HUD("Current Section", "The terminal section you're on.", true, 900, 520, 1f) { TermStatus.drawSection(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3Hash { TermStatus.sectionHash() })
     private val sectionProgressHud by HUD("Section Progress", "The current section's tasks done.", true, 420, 180, 3.6f) { TermStatus.drawProgress(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3Hash { TermStatus.progressHash() })
     val colorProgress by BooleanSetting("Color Progress", true, desc = "Section progress goes red, yellow, green, gold as it fills.").withDependency { statusDrop }
     val waypoints by BooleanSetting("Waypoints", true, desc = "Marks inactive terminals, devices and levers in the world.").withDependency { statusDrop }
     val waypointsFor by SelectorSetting("Waypoints For", TermStatus.Show.All, desc = "Which inactive ones to mark.").withDependency { statusDrop && waypoints }
@@ -64,7 +64,7 @@ object TerminalSection : Module(
     val gateWarningLeft by NumberSetting("Tasks Left", 2, 1..6, 1, desc = "Warns with this many tasks left (2: 5/7, 6/8).").withDependency { gateDrop }
     val gateWarningTime by NumberSetting("Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless the gate goes first.", unit = "s").withDependency { gateDrop }
     private val gateWarningHud by HUD("Gate Warning HUD", "The gate warning text.", true, 400, 150, 2f) { GateWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3TickWhile { GateWarning.showing() })
     val gateWarningSound by BooleanSetting("Gate Warning Sound", true, desc = "A sound with the warning.").withDependency { gateDrop }
     val gateSound = createSoundSettings("Gate Sound", "block.note_block.pling") { gateDrop && gateWarningSound }
 
@@ -76,7 +76,7 @@ object TerminalSection : Module(
     private val doneS4 by SelectorSetting("Section 4", TermDoneWarning.Pick.Off, "Which section 4 terminal.", TermDoneWarning.Pick.entries - TermDoneWarning.Pick.T5).withDependency { doneDrop }
     val doneWarningTime by NumberSetting("Done Warning Duration", 2f, 0.5..10.0, 0.5, desc = "How long it shows.", unit = "s").withDependency { doneDrop }
     private val doneWarningHud by HUD("Done Warning HUD", "The terminal done warning text.", false, 400, 170, 2f) { TermDoneWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3TickWhile { TermDoneWarning.showing() })
     val doneWarningSound by BooleanSetting("Done Warning Sound", true, desc = "A sound with the warning.").withDependency { doneDrop }
     val doneSound = createSoundSettings("Done Sound", "block.note_block.pling") { doneDrop && doneWarningSound }
 
@@ -84,13 +84,19 @@ object TerminalSection : Module(
     val lastWarning by BooleanSetting("Enable Last Warning", false, desc = "Names the last terminal or device left in a section (levers aside).").withDependency { lastDrop }
     val lastWarningTime by NumberSetting("Last Warning Duration", 3f, 0.5..10.0, 0.5, desc = "How long it shows, unless it's done first.", unit = "s").withDependency { lastDrop }
     private val lastWarningHud by HUD("Last Warning HUD", "The last terminal or device text.", false, 400, 190, 2f) { LastWarning.draw(this, it) }
-        .withStateHash { p3TickToken() }
+        .withStateHash(p3TickWhile { LastWarning.showing() })
     val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
     val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
 
-    private fun p3TickToken(): Long =
-        if (!com.adm.utils.skyblock.dungeon.DungeonUtils.inBoss && !com.engineerclient.p3sim.P3Sim.inSim) 0L
-        else com.engineerclient.hud.EngineerHudCache.tickToken()
+    private fun inBossOrSim() = com.adm.utils.skyblock.dungeon.DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim
+
+    // Sampled at tick start like the old per-tick redraw, so shows/hides land on the same frames; 0 while it draws nothing.
+    private fun p3TickWhile(shown: () -> Boolean) = com.engineerclient.hud.EngineerHudCache.oncePerTick {
+        com.engineerclient.hud.EngineerHudCache.tickWhile(inBossOrSim() && shown())
+    }
+
+    // Output changes only with these values.
+    private fun p3Hash(hash: () -> Long) = com.engineerclient.hud.EngineerHudCache.oncePerTick { if (inBossOrSim()) hash() else 0L }
 
     fun donePick(section: Int) = when (section) { 1 -> doneS1; 2 -> doneS2; 3 -> doneS3; 4 -> doneS4; else -> TermDoneWarning.Pick.Off }
 

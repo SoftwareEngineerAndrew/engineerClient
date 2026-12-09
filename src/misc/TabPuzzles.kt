@@ -35,6 +35,25 @@ object TabPuzzles {
         return Section(count, slots)
     }
 
+    private var readKey = 0L
+    private var lastRead: Section? = null
+
+    // read() only when an entry, its display name instance or its sort keys changed since the last call
+    fun readIfChanged(): Section {
+        val infos = mc.connection?.listedOnlinePlayers ?: return Section(null, emptyList())
+        var h = infos.size.toLong()
+        for (info in infos) {
+            h = (h xor System.identityHashCode(info).toLong()) * 0x100000001B3L
+            h = (h xor System.identityHashCode(info.tabListDisplayName).toLong()) * 0x100000001B3L
+            h = (h xor info.tabListOrder.toLong()) * 0x100000001B3L
+            h = (h xor (info.gameMode?.ordinal ?: -1).toLong()) * 0x100000001B3L
+            h = (h xor System.identityHashCode(info.team).toLong()) * 0x100000001B3L
+        }
+        lastRead?.let { if (h == readKey) return it }
+        readKey = h
+        return read().also { lastRead = it }
+    }
+
     // parse cached while display name is same Component instance (new name = new instance)
     private class Line(val info: PlayerInfo, val name: Component, val counts: Boolean, val count: Int?, val slot: Slot?)
 

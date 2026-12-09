@@ -560,13 +560,13 @@ object TickTimers : Module(
         // Storm death = loud wither hurt sound; terms open 3s after
         onReceive<ClientboundSoundPacket> {
             if (!stormHurt && phase in 2..3 && sound.value() == SoundEvents.WITHER_HURT && volume == 15f && pitch == 1f) stormHurt = true
-            if (sound.value() != SoundEvents.FLINTANDSTEEL_USE || kotlin.math.abs(pitch - 0.746f) > 0.01f) return@onReceive
+            if (!tacHud.enabled || sound.value() != SoundEvents.FLINTANDSTEEL_USE || kotlin.math.abs(pitch - 0.746f) > 0.01f) return@onReceive
             mc.execute { if (holdingTac() || System.currentTimeMillis() - tacUsedAt < TAC_USE_MS) { tacUsedAt = 0L; tacReturnAt = serverTicks + TAC_RETURN } }
         }
 
         // sound arrives 1 ping later (hotbar may have changed) -> remember click
-        onSend<ServerboundUseItemPacket> { if (holdingTac()) tacUsedAt = System.currentTimeMillis() }
-        onSend<ServerboundUseItemOnPacket> { if (holdingTac()) tacUsedAt = System.currentTimeMillis() }
+        onSend<ServerboundUseItemPacket> { if (tacHud.enabled && holdingTac()) tacUsedAt = System.currentTimeMillis() }
+        onSend<ServerboundUseItemOnPacket> { if (tacHud.enabled && holdingTac()) tacUsedAt = System.currentTimeMillis() }
 
         onReceive<ClientboundSetTitleTextPacket> {
             if (stormStart == null || !gigaHud.enabled) return@onReceive

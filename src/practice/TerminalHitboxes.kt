@@ -139,7 +139,7 @@ object TerminalHitboxes {
         return false
     }
 
-    fun install() = listen({ TerminalSection.hitboxesOn || TerminalSection.tracerOn }, ::clear) {
+    fun install() = listen({ (TerminalSection.hitboxesOn || TerminalSection.tracerOn) && P3Terminals.inF7Boss() }, ::clear) {
         // After P3Terminals' stand scan (priority 0) and its stand-load pickup.
         on<TickEvent.End>(priority = -1) { com.engineerclient.EngineerClient.safely("terminal hitboxes") { refresh() } }
         on<EntityEvent.Add>(priority = -1) { if (P3Terminals.of(entity) >= 0) com.engineerclient.EngineerClient.safely("terminal hitboxes") { refresh() } }

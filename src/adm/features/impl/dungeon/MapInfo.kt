@@ -7,7 +7,7 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.RoomEnterEvent
 import com.adm.events.ScoreUpdateEvent
 import com.adm.events.TickEvent
-import com.adm.events.core.EventBus
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
@@ -18,16 +18,18 @@ import com.adm.utils.render.drawFilledBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
+import java.lang.ref.WeakReference
 
 // Clear Info's Map Info: 300-score alert + blood portal highlight; HUD = com.engineerclient.lcm.LcmMapInfo.
 object MapInfo {
     private var portalAABB: AABB? = null
     private var shownTitle = false
     private var ticks = 0
+    private var offIn = WeakReference<Any?>(null)
 
     fun install() {
         on<ScoreUpdateEvent> {
-            if (shownTitle || !DungeonUtils.inDungeons || !ClearInfo.mapInfoOn || !ClearInfo.scoreAlert || score < 300) return@on
+            if (shownTitle || !DungeonUtils.inDungeons || !ClearInfo.scoreAlert || score < 300) return@on
             shownTitle = true
             mc.execute { alert(ClearInfo.scoreAlertText.replace('&', '§')) }
             modMessage("§b${DungeonUtils.score} §ascore reached in §6${DungeonUtils.dungeonTime} §8|| §e${DungeonUtils.floor?.name}§8.")
@@ -39,7 +41,7 @@ object MapInfo {
 
         // Scanned map knows blood pos+rotation long before anyone enters.
         on<TickEvent.End> {
-            if (portalAABB != null || ++ticks % 10 != 0 || !ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
+            if (portalAABB != null || ++ticks % 10 != 0 || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
             for (room in DungeonScan.rooms) if (room.type == RoomType.BLOOD) {
                 portalAABB = portalOf(room)
                 break
@@ -48,7 +50,7 @@ object MapInfo {
 
         on<RenderExtractEvent> {
             val box = portalAABB ?: return@on
-            if (!ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
+            if (!ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
             val score = DungeonUtils.score
             val color = if (score >= 300) ClearInfo.portalSPlus else if (score >= 270) ClearInfo.portalS else ClearInfo.portalUnderS
             if (!color.isTransparent) drawFilledBox(box, color, depth = true)
@@ -58,7 +60,10 @@ object MapInfo {
             shownTitle = false
             portalAABB = null
         }
-        EventBus.subscribe(this)
+        // off: no listeners; back on in another world -> fresh state as a missed world load would give
+        SubscribeWhile.add(this, { if (offIn.get() !== mc.level) { shownTitle = false; portalAABB = null } }, { offIn = WeakReference(mc.level) }) {
+            ClearInfo.mapInfoOn && (ClearInfo.scoreAlert || ClearInfo.highlightPortal)
+        }
     }
 
     private fun portalOf(room: DungeonRoom): AABB? {

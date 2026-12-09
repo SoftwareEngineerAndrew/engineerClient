@@ -9,6 +9,7 @@ import com.adm.events.MessageEvent
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.ModuleManager
 import com.engineerclient.EngineerClient
@@ -244,23 +245,29 @@ object Sounds : Module(
         on<LevelEvent.Load> { recentSounds.clear(); drawTicks = 0; syncBalance() }
         SubscribeWhile.watch { if (mc.level != null) syncBalance() }
 
-        onReceive<ClientboundSoundPacket> { event ->
-            val route = routes[sound.value().location()]
-            var drop = route?.first?.test(this) == true
-            if (!drop && muteF7 && DungeonUtils.inBoss && DungeonUtils.isFloor(7)) drop = dropInBoss(this, route)
-            if (route?.after?.test(this) == true) drop = true
-            if (drop) event.cancel()
+        // Every route Drop and dropInBoss is false with all these off.
+        PacketRoutes.listen({ enabled && (muteBlessing || muteExplosions || mobDeath || muteAotv || muteCooldown || muteWitherborn ||
+            oldTuba || oldRagnarock || muteBonzoStaff || bonzo && bonzoMute || muteF7) }) {
+            onReceive<ClientboundSoundPacket> { event ->
+                val route = routes[sound.value().location()]
+                var drop = route?.first?.test(this) == true
+                if (!drop && muteF7 && DungeonUtils.inBoss && DungeonUtils.isFloor(7)) drop = dropInBoss(this, route)
+                if (route?.after?.test(this) == true) drop = true
+                if (drop) event.cancel()
+            }
         }
 
-        on<MessageEvent.Chat> {
-            if (hideCooldownMessage && cooldownLine.matches(message)) cancel()
-            if (golemSound && message == GOLEM_RISE) mc.player?.playSound(SoundEvents.ANVIL_PLACE, 1f, 1f)
-            if (bonzo && message.startsWith("Your") && message.endsWith("Bonzo's Mask saved your life!"))
-                mc.player?.playSound(SoundEvents.GHAST_AMBIENT, bonzoVolume, bonzoPitch)
+        ChatLines.listen({ enabled && (hideCooldownMessage || golemSound || bonzo) }) {
+            on<MessageEvent.Chat> {
+                if (hideCooldownMessage && cooldownLine.matches(message)) cancel()
+                if (golemSound && message == GOLEM_RISE) mc.player?.playSound(SoundEvents.ANVIL_PLACE, 1f, 1f)
+                if (bonzo && message.startsWith("Your") && message.endsWith("Bonzo's Mask saved your life!"))
+                    mc.player?.playSound(SoundEvents.GHAST_AMBIENT, bonzoVolume, bonzoPitch)
+            }
         }
 
-        on<TickEvent.End> {
-            if (!lastBreath) { drawTicks = 0; return@on }
+        LastBreathTicks.listen({ enabled && lastBreath }, { drawTicks = 0 }) {
+            on<TickEvent.End> {
             val player = mc.player
             val using = player?.useItem
             if (player == null || !player.isUsingItem || using == null || using !== player.mainHandItem || using.isEmpty || !isLastBreath(using)) {
@@ -271,8 +278,13 @@ object Sounds : Module(
             val pitch = 0.5f + minOf(n, 20) * 0.075f
             val tick = if (n >= lastBreathThreshold) SoundEvents.ARROW_HIT_PLAYER else SoundEvents.NOTE_BLOCK_PLING.value()
             player.playSound(tick, lastBreathVolume, pitch)
+            }
         }
     }
+
+    private object PacketRoutes
+    private object ChatLines
+    private object LastBreathTicks
 
     @JvmStatic
     fun monoActive(): Boolean = enabled && monoAudio

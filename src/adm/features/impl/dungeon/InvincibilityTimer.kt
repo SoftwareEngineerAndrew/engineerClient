@@ -10,6 +10,7 @@ import com.adm.events.GuiEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.Color
@@ -180,8 +181,9 @@ object InvincibilityTimer : Module(
 
         on<LevelEvent.Load> { resetTimers(); MasksUsed.clearUsed() }
 
-        on<GuiEvent.RenderSlot> {
-            if (!showOnItem || (spirit.cooldownLeft <= 0 && bonzo.cooldownLeft <= 0)) return@on
+        // Own subscriber: with Show on Item off no RenderSlot event is built per slot for this.
+        OnItem.listen({ enabled && showOnItem }) { on<GuiEvent.RenderSlot> {
+            if (spirit.cooldownLeft <= 0 && bonzo.cooldownLeft <= 0) return@on
             val stack = slot.item
             val id = stack.itemId
             val mask = if (id in spirit.maskIds) spirit else if (id in bonzo.maskIds) bonzo else return@on
@@ -193,8 +195,10 @@ object InvincibilityTimer : Module(
                 guiGraphics.fill(slot.x + 2, slot.y + 13, slot.x + 14 - (left * 12).toInt(), slot.y + 14, cdColor.rgba)
             } else guiGraphics.fill(slot.x, slot.y + (left * 16).toInt(), slot.x + 16, slot.y + 16, cdColor.rgba)
             cancel()
-        }
+        } }
     }
+
+    private object OnItem
 
     fun resetTimers() {
         for (item in items) {

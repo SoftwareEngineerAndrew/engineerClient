@@ -14,12 +14,16 @@ import com.adm.events.EventDispatcher
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.Event
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.ServerUtils
+import com.adm.utils.skyblock.Island
+import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
 import net.fabricmc.fabric.api.event.player.UseEntityCallback
 import net.minecraft.core.BlockPos
@@ -155,6 +159,11 @@ object P3Terminals {
 
     fun inFight() = P3Sim.inSim || DungeonUtils.inBoss && DungeonUtils.floor?.floorNumber == 7
 
+    // Where P3 events can come: superset of inFight() and getF7Phase() != Unknown. Gates P3 listeners off everywhere else.
+    fun inF7Boss() = inFight() || LocationUtils.currentArea == Island.SinglePlayer
+
+    private var wasInF7Boss = false
+
     private fun findStands() {
         val level = mc.level
         tracking = level != null && inFight() && (P3Sim.inSim ||
@@ -218,6 +227,11 @@ object P3Terminals {
     }
 
     fun install() {
+        // area/sim flips don't all call SubscribeWhile.changed() (boss enter/leave does)
+        ClientTickEvents.START_CLIENT_TICK.register {
+            val now = inF7Boss()
+            if (now != wasInF7Boss) { wasInF7Boss = now; SubscribeWhile.changed() }
+        }
         UseEntityCallback.EVENT.register { _, level, _, entity, _ -> clicked(level, entity) }
         AttackEntityCallback.EVENT.register { _, level, _, entity, _ -> clicked(level, entity) }
         listen {
@@ -229,7 +243,7 @@ object P3Terminals {
                 mark(if (name == mc.player?.name?.string) opened else TermProgress.lastTerminalOf(name.lowercase()) ?: -1, name)
             }
         }
-        Stands.listen({ TerminalSection.hitboxesOn || TerminalSection.tracerOn || TerminalSection.lastWarningOn || TerminalSection.stackAlertOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn }, { tracking = false; for (s in stands) s.clear() }) {
+        Stands.listen({ (TerminalSection.hitboxesOn || TerminalSection.tracerOn || TerminalSection.lastWarningOn || TerminalSection.stackAlertOn || (Terminals.enabled && Terminals.instantGui) || Terminals.termOpenOn) && inF7Boss() }, { tracking = false; for (s in stands) s.clear() }) {
             on<TickEvent.End> { EngineerClient.safely("terminal stands") { findStands() } }
             on<EntityEvent.Add> { loaded(entity) }
             on<EntityEvent.SetData> { loaded(entity) }

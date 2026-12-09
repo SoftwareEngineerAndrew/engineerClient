@@ -94,6 +94,22 @@ object EngineerLook {
         return out
     }
 
+    // Exactly the splits lines() grades as over (finished, nonzero), incl. Boss Entry, without building lines: (ADM name, ms, ticks).
+    fun finished(rows: List<Row>, place: Place, master: Boolean, each: (String, Long, Long) -> Unit) {
+        if (rows.isEmpty()) return
+        val segments = segments(rows, place, master)
+        val current = segments.indexOfFirst { it.current }
+        val started = current >= 0 || rows.any { it.ms > 0 }
+        for (i in segments.indices) {
+            val s = segments[i]
+            if (s.ms != 0L && (current < 0 || i < current)) each(s.name, s.ms, s.ticks)
+            if (i == 2 && rows.size > 3 && (current > 2 || (current == -1 && started))) {
+                val ms = segments[0].ms + segments[1].ms + segments[2].ms
+                if (ms != 0L) each(BOSS_ENTRY, ms, segments[0].ticks + segments[1].ticks + segments[2].ticks)
+            }
+        }
+    }
+
     // All labels possibly shown: Fixed Width sizes name column by these.
     fun allLabels(rows: List<Row>, opts: Options, place: Place, master: Boolean): List<String> {
         val segments = segments(rows, place, master)

@@ -111,7 +111,6 @@ object WaterBoardSolver {
 
     fun install() {
         for (s in listOf(dropdown, on, lead, objective, clickSound, tracer, firstColor, secondColor, showSim)) PuzzleSolvers.registerSetting(s)
-        coordinator.execute { PlanTable.load() }
         on<LevelEvent.Load> { EngineerClient.safely("water board reset") { newWorld() } }
         onReceive<ClientboundBlockUpdatePacket> { val f = frame ?: return@onReceive; packet(f, pos, blockState) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { val f = frame ?: return@onReceive; runUpdates { p, s -> packet(f, p, s) } }
@@ -119,7 +118,8 @@ object WaterBoardSolver {
         on<TickEvent.End> { EngineerClient.safely("water board tick") { tick() } }
         on<RenderExtractEvent> { EngineerClient.safely("water board render") { render(this) } }
         // Puzzle Timers' water time also comes from this tick -> gated on Puzzle Solvers itself.
-        SubscribeWhile.add(this, { if (offIn.get() !== mc.level) newWorld() }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) { PuzzleSolvers.enabled }
+        // table read on first enable, ahead of any board; never with Puzzle Solvers off
+        SubscribeWhile.add(this, { coordinator.execute { PlanTable.load() }; if (offIn.get() !== mc.level) newWorld() }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) { PuzzleSolvers.enabled }
     }
 
     // World it was disabled in: missed world load since -> reset.

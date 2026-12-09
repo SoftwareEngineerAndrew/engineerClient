@@ -1,6 +1,7 @@
 package com.adm.mixin.mixins;
 
 import com.adm.events.RenderBossBarEvent;
+import com.adm.events.core.EventBus;
 import com.adm.features.impl.dungeon.BloodCamp;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -19,7 +20,7 @@ public abstract class BossBarHealthOverlayMixin {
 
     @Inject(method = "extractBar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/BossEvent;)V", at = @At("HEAD"), cancellable = true)
     private void onRenderBossBar(GuiGraphicsExtractor graphics, int x, int y, BossEvent event, CallbackInfo ci) {
-        if (new RenderBossBarEvent(event).postAndCatch()) ci.cancel();
+        if (EventBus.hasListeners(RenderBossBarEvent.class) && new RenderBossBarEvent(event).postAndCatch()) ci.cancel();
     }
 
     @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/LerpingBossEvent;getName()Lnet/minecraft/network/chat/Component;"))

@@ -186,11 +186,13 @@ object SplitsLook {
     private var failed = false
 
     // size as ADM's draw returns; null -> ADM draws (other HUDs, or after one logged error)
+    private var displaySetting: HUDSetting? = null
+
     @JvmStatic
     fun render(hud: HudElement, g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         if (failed) return null
-        val display = (Splits.settings["Splits Display HUD"] as? HUDSetting)?.value
-        if (hud !== display) return null
+        val setting = displaySetting ?: (Splits.settings["Splits Display HUD"] as? HUDSetting)?.also { displaySetting = it }
+        if (hud !== setting?.value) return null
         return try {
             drawDisplay(g, example)
         } catch (t: Throwable) {
@@ -291,15 +293,28 @@ object SplitsLook {
             .takeIf { it.isNotEmpty() }
     }
 
-    // per tick: bests kept even when HUD undrawn
+    private var bestsKey = 0L
+
+    // per tick: bests kept even when HUD undrawn. Only finished splits record, so rework only once a split time, the floor,
+    // Split Location or the saved bests change; no display lines built
     fun recordBests() {
-        val (place, master) = place()
-        if (place != EngineerLook.Place.FLOOR7) return
-        EngineerLook.lines(rows(), options(), place, master, null, { name, ms, ticks, over ->
-            SubSplitGrades.MAIN_SPLITS[strip(name)]?.let { DungeonSplits.recordBest(if (master) "M7" else "F7", it, SubSplitGrades.value(it, ms, ticks), over) }
-            null
-        })
+        if (LocationUtils.currentArea != Island.Dungeon) { bestsKey = 0L; return }
+        val floor = DungeonUtils.floor
+        if (floor == null || floor.floorNumber != 7) { bestsKey = 0L; return }
+        val master = floor.name.startsWith("M")
+        val name = if (master) "M7" else "F7"
+        var key = EngineerHudCache.mixLong(SplitsManager.timesHash(), floor.ordinal.toLong())
+        key = EngineerHudCache.mix(key, Splits.splitLocation.ordinal)
+        key = EngineerHudCache.mix(key, DungeonSplits.bestsStamp(name))
+        if (key == bestsKey) return
+        bestsKey = key
+        EngineerLook.finished(rows(), EngineerLook.Place.FLOOR7, master) { split, ms, ticks ->
+            SubSplitGrades.MAIN_SPLITS[strip(split)]?.let { DungeonSplits.recordBest(name, it, SubSplitGrades.value(it, ms, ticks), true) }
+        }
     }
+
+    // run left / bests not kept this tick: next recordBests reworks
+    fun forgetBests() { bestsKey = 0L }
 
     private fun rows(): List<EngineerLook.Row> =
         SplitsManager.currentRows().map { EngineerLook.Row(it.name, it.time, it.tickTime, it.isCurrent) }

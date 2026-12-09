@@ -119,6 +119,8 @@ object DungeonListener {
 
         onReceive<ClientboundSetPlayerTeamPacket> {
             val text = parameters.getOrNull()?.let { it.playerPrefix.string.plus(it.playerSuffix.string).noControlCodes } ?: return@onReceive
+            // Only these lines do anything below; skip the main-thread hop for the rest.
+            if (!text.contains("The Catacombs (") && !text.startsWith("Cleared: ") && !text.startsWith(" Time: ")) return@onReceive
             mc.execute {
                 if (floor == null && text.contains("The Catacombs (")) floorRegex.find(text)?.groupValues?.get(1)?.let {
                     scope.launch(Dispatchers.IO) { paul = hasBonusPaulScore() }

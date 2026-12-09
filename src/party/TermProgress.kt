@@ -104,7 +104,10 @@ object TermProgress {
         val me = mc.player
         if (me == null || !DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P3) {
             if (inP3) { inP3 = false; EngineerClient.safely("term progress report") { report() } }
-            terms.clear(); sses.clear(); countdowns.clear(); closed.clear()
+            if (terms.isNotEmpty()) terms.clear()
+            if (sses.isNotEmpty()) sses.clear()
+            if (countdowns.isNotEmpty()) countdowns.clear()
+            if (closed.isNotEmpty()) closed.clear()
             sentTerm = null; termFrame = null; ssStart = 0L; ssRounds = 0; ssShown = 0; ssFrame = null
             return
         }
@@ -299,6 +302,16 @@ object TermProgress {
         }
         return w to rows.size * ROW_H
     }
+
+    // Exactly when drawTerms/drawSs draw rows.
+    fun hasTermRows(): Boolean {
+        if (terms.isNotEmpty() || MelodyMessage.hasSocketProgress()) return true
+        if (!TerminalSection.progressChatMelody) return false
+        val now = System.nanoTime()
+        return MelodyChat.heard().values.any { now - it.at <= CHAT_MELODY_NS }
+    }
+
+    fun hasSs(): Boolean = sses.isNotEmpty()
 
     fun drawTerms(gfx: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         if (!example && !TerminalSection.progressOn) return 0 to 0

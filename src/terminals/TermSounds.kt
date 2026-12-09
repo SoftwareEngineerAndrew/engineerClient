@@ -41,9 +41,9 @@ object TermSounds {
                     com.engineerclient.render.Vignette.draw(graphics, c.rgba, (c.alphaFloat * 255).toInt())
                 }
             }
-            // every init/resize gives screen fresh events -> re-register each time
+            // every init/resize gives screen fresh events -> re-register each time; settings can't change while a container is open
             ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-                if (screen is AbstractContainerScreen<*>) ScreenEvents.afterExtract(screen).register(glow)
+                if (screen is AbstractContainerScreen<*> && Terminals.melodyAlert && Terminals.melodyVignette) ScreenEvents.afterExtract(screen).register(glow)
             }
 
             on<TerminalEvent.Open> { totalClicks = 0 }

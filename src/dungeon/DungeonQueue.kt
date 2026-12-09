@@ -14,6 +14,7 @@ import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.PartyEvent
 import com.adm.events.TickEvent
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -164,8 +165,7 @@ object DungeonQueue : Module(
             else if (command != null) onReply(message)
         }
 
-        on<TickEvent.End> {
-            if (!soloClear) return@on
+        SoloClearTicks.listen({ enabled && soloClear }) { on<TickEvent.End> {
             retry()
             if (fired || !soloSeven() || DungeonUtils.inBoss) return@on
             if (fivePuzzles && puzzles() >= 5) return@on trigger("5 Puzzles")
@@ -180,7 +180,7 @@ object DungeonQueue : Module(
                 val pb = pbSeconds(if (DungeonUtils.floor == Floor.M7) pbM7 else pbF7)
                 if (pb >= 0 && t > pb) trigger("PB Pace Lost")
             }
-        }
+        } }
 
         ClientCommandRegistrationCallback.EVENT.register { d, _ ->
             d.register(literal("scq").then(literal("pb").then(argument("time", StringArgumentType.word()).executes { c ->
@@ -188,6 +188,8 @@ object DungeonQueue : Module(
             })))
         }
     }
+
+    private object SoloClearTicks
 
     private fun reset() {
         fired = false; mapChecked = false; startedAt = 0L

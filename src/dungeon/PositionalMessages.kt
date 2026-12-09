@@ -60,8 +60,15 @@ object PositionalMessages : Module(
     ) {
         val isBox get() = x2 != null && y2 != null && z2 != null
         fun box() = AABB(x, y, z, x2 ?: x, y2 ?: y, z2 ?: z)
-        fun contains(px: Double, py: Double, pz: Double) =
-            if (isBox) box().contains(px, py, pz) else Vec3(x, y, z).distanceTo(Vec3(px, py, pz)) <= (distance ?: 0.0)
+        // = box().contains / Vec3.distanceTo, without allocating (checked every tick)
+        fun contains(px: Double, py: Double, pz: Double): Boolean {
+            val bx = x2; val by = y2; val bz = z2
+            if (bx != null && by != null && bz != null) {
+                return px >= minOf(x, bx) && px < maxOf(x, bx) && py >= minOf(y, by) && py < maxOf(y, by) && pz >= minOf(z, bz) && pz < maxOf(z, bz)
+            }
+            val dx = x - px; val dy = y - py; val dz = z - pz
+            return kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) <= (distance ?: 0.0)
+        }
     }
 
     val messages by ListSetting("Pos Messages", mutableListOf<PosMsg>())

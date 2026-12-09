@@ -67,14 +67,19 @@ object BlockInstaclear : Module(
             ticks++
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
             EngineerClient.safely("block instaclear tiles") {
-                val names = DungeonUtils.dungeonTeammates.mapTo(HashSet()) { it.name }
+                val mates = DungeonUtils.dungeonTeammates
                 for (p in level.players()) {
-                    if (p !== mc.player && p.gameProfile.name() !in names) continue
+                    if (p !== mc.player && !isMate(mates, p.gameProfile.name())) continue
                     val t = tileAt(p.x, p.z) ?: continue
                     if (firstIn[t] < 0) firstIn[t] = ticks
                 }
             }
         }
+    }
+
+    private fun isMate(mates: List<com.adm.utils.skyblock.dungeon.DungeonPlayer>, name: String): Boolean {
+        for (i in mates.indices) if (mates[i].name == name) return true
+        return false
     }
 
     private class Door(val near: Int, val behind: Int)

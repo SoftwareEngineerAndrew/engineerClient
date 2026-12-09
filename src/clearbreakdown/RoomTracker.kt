@@ -130,8 +130,10 @@ object RoomTracker {
         if (!tracking) return
         val team = DungeonUtils.dungeonTeammates
         val now = System.currentTimeMillis()
-        where.clear()
-        for (name in ClearBreakdown.roster.keys) {
+        val roster = ClearBreakdown.roster
+        // roster only grows within a run (reset() clears both): same size = same keys, values overwritten in place
+        if (where.size != roster.size) where.clear()
+        for (name in roster.keys) {
             var p: DungeonPlayer? = null
             for (i in team.indices) if (team[i].name == name) { p = team[i]; break }
             where[name] = if (p == null || p.isDead) null else roomOf(p, now)

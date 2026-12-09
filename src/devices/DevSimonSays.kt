@@ -81,7 +81,7 @@ object DevSimonSays {
                 drawStyledBox(AABB(x + 0.05, y + 0.37, z + 0.3, x - 0.15, y + 0.63, z + 0.7), color, Devices.ssStyle, true)
             }
         }
-        SubscribeWhile.add(this, ::reset, {}) { Devices.simonSaysOn }
+        SubscribeWhile.add(this, ::reset, {}) { Devices.simonSaysOn && com.engineerclient.terminals.P3Terminals.inF7Boss() }
     }
 
     private fun reset() { clickInOrder.clear(); clickNeeded = 0; startClickCounter = 0; firstPhase = true; stopped = true }

@@ -6,6 +6,7 @@ import com.engineerclient.terminals.TerminalHandler.Companion.RIGHT
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.events.GuiEvent
 import com.adm.events.ScreenEvent
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.utils.Color
@@ -114,12 +115,14 @@ object TermSolver {
             },
         ))
 
-        listen({
-            Terminals.solverOn || Terminals.hoverTerms ||
-                Terminals.researchPathLines || Terminals.researchNextPopOut || Terminals.researchHoverOutline ||
-                Terminals.researchMelodyApproach || Terminals.researchContrastNumbers ||
-                Terminals.researchBgDim || Terminals.researchClickGauge
-        }) {
+        listen(::wanted) {
+            on<TerminalEvent.Open> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
+            on<TerminalEvent.Close> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
+        }
+
+        // per-slot/frame GUI handlers do nothing without an open terminal
+        SubscribeWhile.add(Gui, null, TerminalUtils.whileOpen(Gui, ::wanted))
+        Gui.run {
             on<GuiEvent.Render> {
                 val t = term ?: return@on
                 if (Terminals.style != Terminals.Style.VANILLA) return@on
@@ -167,12 +170,16 @@ object TermSolver {
 
             on<GuiEvent.DrawTooltip> { if (term != null) cancel() }
 
-            on<TerminalEvent.Open> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
-            on<TerminalEvent.Close> { if (Terminals.style == Terminals.Style.VANILLA) mc.resizeGui() }
-
             on<GuiEvent.Render> { hoverClick(screen, mouseX, mouseY) }
         }
     }
+
+    private object Gui
+
+    private fun wanted() = Terminals.solverOn || Terminals.hoverTerms ||
+        Terminals.researchPathLines || Terminals.researchNextPopOut || Terminals.researchHoverOutline ||
+        Terminals.researchMelodyApproach || Terminals.researchContrastNumbers ||
+        Terminals.researchBgDim || Terminals.researchClickGauge
 
     private fun drawCustom(g: GuiGraphicsExtractor, grid: Grid, t: TerminalHandler, mouseX: Int, mouseY: Int) {
         hovered = grid.slotAt(mouseX.toDouble(), mouseY.toDouble())

@@ -41,6 +41,7 @@ object ExplosiveShot : Module(
 
     private const val LEAD = "Your Explosive Shot hit "
     private const val USED = "Used Explosive Shot!"
+    private const val COOLDOWN_LEAD = "Your Regular Ability is currently on cooldown for "
     private val hitLine = Regex("(\\d+) enem(?:y|ies) for ([\\d,.]+) damage\\.")
     private val cooldownLine = Regex("^Your Regular Ability is currently on cooldown for (\\d+) more seconds?\\.$")
     private val perEnemy = DecimalFormat("###,###,###,###")
@@ -65,7 +66,7 @@ object ExplosiveShot : Module(
                 if (DungeonUtils.currentDungeonPlayer.clazz == DungeonClass.ARCHER) readyAt = System.currentTimeMillis() + cooldownMs()
                 return@on
             }
-            cooldownLine.matchEntire(message)?.let { m ->
+            if (message.startsWith(COOLDOWN_LEAD)) cooldownLine.matchEntire(message)?.let { m ->
                 if (DungeonUtils.currentDungeonPlayer.clazz != DungeonClass.ARCHER) return@on
                 val secs = m.groupValues[1].toLongOrNull() ?: return@on
                 val left = readyAt - System.currentTimeMillis()

@@ -93,7 +93,7 @@ object ClickLimit {
 
     @JvmStatic
     fun tap(packet: Packet<*>) {
-        if (!Terminals.clickLimit) return
+        if (!Terminals.clickLimit || !P3Terminals.inF7Boss()) return
         EngineerClient.safely("click limit tap") { read(packet, System.nanoTime(), false) }
     }
 

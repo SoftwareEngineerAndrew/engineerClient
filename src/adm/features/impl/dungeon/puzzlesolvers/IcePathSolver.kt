@@ -151,7 +151,8 @@ object IcePathSolver {
 
     // route rebuilt only when fish (or sent push) moves; drawn per frame
     fun onTick() {
-        val room = room() ?: return clearRoute()
+        // out of the room: distance cache dropped too (it only lives 1 s anyway)
+        val room = room() ?: run { cached = null; return clearRoute() }
         val fish = routeFish?.takeIf { it.isAlive && !it.isRemoved } ?: fish(room)?.also { routeFish = it } ?: return clearRoute()
         val key = fish.blockPosition().asLong()
         val moving = moving(fish)

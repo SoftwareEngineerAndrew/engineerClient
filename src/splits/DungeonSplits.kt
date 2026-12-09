@@ -264,7 +264,7 @@ object DungeonSplits : Module(
             if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
             syncWatches()
             // ADM splits graded regardless of this module/HUD.
-            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() }
+            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() } else SplitsLook.forgetBests()
         }
     }
 
@@ -277,6 +277,8 @@ object DungeonSplits : Module(
 
         // ADM server tick: lags behind real time.
         on<TickEvent.Server> {
+            // all of it is run state, empty outside dungeons (reset on world load; P3 Sim sets the dungeon area)
+            if (!DungeonUtils.inDungeons) return@on
             val now = serverTicks
             val at = now()
             EngineerClient.mc.execute {
@@ -293,7 +295,7 @@ object DungeonSplits : Module(
 
         // Raw off network: chat cleaners drop the terminal/gate lines splits use.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
-            if (overlay) return@onReceive
+            if (overlay || !DungeonUtils.inDungeons) return@onReceive
             val text = it.chatText
             val at = now()
             EngineerClient.mc.execute {
@@ -692,6 +694,9 @@ object DungeonSplits : Module(
             if ((lagSamples.minOrNull() ?: 0) >= 50) lagShown = true
         }
     }
+
+    // changes whenever that floor's saved bests do
+    fun bestsStamp(floor: String): Int = bestsText(floor).hashCode()
 
     fun bestOf(floor: String, id: String): Long? = validBest(id, SubSplitGrades.bestsView(bestsText(floor))[id], floor)
 

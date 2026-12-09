@@ -195,6 +195,9 @@ object BetterPartyFinder : Module(
 
         on<ScreenCloseEvent> {
             seen.fill(null)
+            // fresh() already ignores these; dropped so the map doesn't grow with every listed player
+            val now = System.currentTimeMillis()
+            profiles.values.removeIf { now >= it.until }
             synchronized(queued) {
                 pending.removeAll(queued.keys)
                 queued.clear()
@@ -301,18 +304,18 @@ object BetterPartyFinder : Module(
             (ignoreOwnClass || finderClass.let { it == null || it !in m.taken })
 
     fun drawSlotBack(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, slot: Slot) {
-        if (!canJoinHighlight || slot.index !in listingSlots) return
+        if (!enabled || !canJoinHighlight || slot.index !in listingSlots) return
         val stack = slot.item.takeUnless { it.isEmpty || !it.`is`(Items.PLAYER_HEAD) } ?: return
-        if (!enabled || !inDungeonFinder(screen)) return
+        if (!inDungeonFinder(screen)) return
         val color = if (canJoin(marksOf(slot.index, stack))) 0xA055FF55.toInt() else 0xA0FF5555.toInt()
         graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color)
     }
 
     fun drawSlot(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, slot: Slot) {
-        if (!showLevelReq && !showMissingOverlay && !showMemberCount) return
+        if (!enabled || !showLevelReq && !showMissingOverlay && !showMemberCount) return
         if (slot.index !in listingSlots) return
         val stack = slot.item.takeUnless { it.isEmpty || !it.`is`(Items.PLAYER_HEAD) } ?: return
-        if (!enabled || !inDungeonFinder(screen)) return
+        if (!inDungeonFinder(screen)) return
 
         val m = marksOf(slot.index, stack)
         if (showLevelReq && m.levelReq != null)
