@@ -424,4 +424,19 @@ class OverlayEngineTest {
         val setup = node("net/minecraft/client/renderer/rendertype/RenderSetup")
         assertTrue(setup.fields.any { it.name == "layeringTransform" } && setup.fields.any { it.name == "oitPipelineSet" })
     }
+
+    @Test
+    fun seeThroughTextBelongsInTheSeeThroughPass() {
+        // HologramGpuBatchManager routes depth-less text to GpuPassPhase.SEE_THROUGH: its rule is "no depth state"
+        assertNull(RenderPipelines.TEXT_SEE_THROUGH.depthStencilState)
+        assertNull(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH.depthStencilState)
+        assertNotNull(RenderPipelines.TEXT.depthStencilState)
+        assertNotNull(RenderPipelines.TEXT_POLYGON_OFFSET.depthStencilState)
+        // why the old TRANSLUCENT routing lost it with improved transparency: executeTranslucent only runs in classic transparency
+        val lr = node("net/minecraft/client/renderer/LevelRenderer")
+        val frameOwner = "net/minecraft/client/renderer/feature/FeatureRenderDispatcher\$PreparedFrame"
+        val callers = lr.methods.filter { calls(it, frameOwner, "executeTranslucent") > 0 }.map { it.name }
+        assertEquals(listOf("executeClassicTransparency"), callers)
+        assertTrue(lr.methods.any { it.name == "executeOit" && calls(it, frameOwner, "executeOit") == 1 })
+    }
 }

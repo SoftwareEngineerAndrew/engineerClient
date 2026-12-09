@@ -5,7 +5,9 @@ import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import io.github.aeterna.gpu.GpuPassPhase;
 import io.github.aeterna.gpu.GpuPassState;
+import io.github.aeterna.Aeterna;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
+import io.github.aeterna.gpu.HologramGpuBatchManager;
 import io.github.aeterna.gpu.OverlayGpuBatchManager;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.oit.OitStage;
@@ -75,11 +77,22 @@ abstract class OverlayPreparedFrameMixin {
          ec$begin(pass);
          OverlayGpuBatchManager.executePhase(GpuPassPhase.SEE_THROUGH, null, pass, EC_OVERLAY_PASS_STATE);
       }
+      // retained see-through text (labels, name tags through walls) after the overlays: vanilla sorts NoDepthSubmit (distance MAX) first
+      if (this.ec$hologramSeeThrough()) {
+         ec$begin(pass);
+         HologramGpuBatchManager.executePhase(GpuPassPhase.SEE_THROUGH, null, pass, EC_OVERLAY_PASS_STATE);
+      }
+   }
+
+   @Unique
+   private boolean ec$hologramSeeThrough() {
+      return Aeterna.enabled && Aeterna.gpuRetained && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)
+         && GpuRegionBatchManager.isActiveLevelStorage(this.submitNodeStorage);
    }
 
    @Inject(method = "hasAnySeeThrough", at = @At("HEAD"), cancellable = true)
    private void ec$overlayHasSeeThrough(CallbackInfoReturnable<Boolean> cir) {
-      if (this.ec$overlayFrame(GpuPassPhase.SEE_THROUGH)) {
+      if (this.ec$overlayFrame(GpuPassPhase.SEE_THROUGH) || this.ec$hologramSeeThrough()) {
          cir.setReturnValue(true);
       }
    }
@@ -90,7 +103,8 @@ abstract class OverlayPreparedFrameMixin {
          && (OverlayGpuBatchManager.hasPhase(GpuPassPhase.SOLID)
             || OverlayGpuBatchManager.hasPhase(GpuPassPhase.TRANSLUCENT)
             || OverlayGpuBatchManager.hasPhase(GpuPassPhase.OIT)
-            || OverlayGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH))) {
+            || OverlayGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)
+            || (Aeterna.enabled && Aeterna.gpuRetained && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)))) {
          cir.setReturnValue(false);
       }
    }

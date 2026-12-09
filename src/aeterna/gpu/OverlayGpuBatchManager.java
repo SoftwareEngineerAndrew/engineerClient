@@ -141,6 +141,20 @@ public final class OverlayGpuBatchManager {
    // frames in a row with queued-but-never-executed phases before the GPU path turns itself off (guessed; module setting + overlay)
    public static volatile int autoOffAfterUndrawnFrames = 3;
    public static volatile boolean autoOff;
+   // tripwire log lines per kind per second (guessed; module setting "Log Lines/s" + overlay); the rest counted in tripLogsSuppressed
+   public static volatile int logsPerSecond = 20;
+   private static final int LOG_KINDS = 6;
+   private static final int LOG_UNDRAWN = 0;
+   private static final int LOG_STALE_QUEUED = 1;
+   private static final int LOG_STALE_FRAME = 2;
+   private static final int LOG_STALE_DRAW = 3;
+   private static final int LOG_UPLOAD = 4;
+   private static final int LOG_OFF_THREAD = 5;
+   private static final int[] LOG_USED = new int[LOG_KINDS];
+   private static long logWindowNs;
+   public static long tripLogsSuppressed;
+   // scratch/staging buffer reallocations (initial sizes are structural, not tuning: their only effect is how often this grows)
+   public static long bufferGrows;
 
    // stats (monotonic; readers diff windows)
    public static long frames;
@@ -233,6 +247,21 @@ public final class OverlayGpuBatchManager {
 
    static Backend backend = new SlabBackend();
 
+   // per-kind per-second budget for tripwire lines (a broken invariant can fire every frame at thousands of fps)
+   private static boolean logAllowed(int kind) {
+      long now = System.nanoTime();
+      if (now - logWindowNs >= 1_000_000_000L) {
+         logWindowNs = now;
+         java.util.Arrays.fill(LOG_USED, 0);
+      }
+      if (LOG_USED[kind] < logsPerSecond) {
+         LOG_USED[kind]++;
+         return true;
+      }
+      tripLogsSuppressed++;
+      return false;
+   }
+
    // -- registration (client init, before the first resource reload so the pipelines are precompiled)
 
    public static void registerVariant(
@@ -306,7 +335,7 @@ public final class OverlayGpuBatchManager {
          if (undrawn != 0) {
             tripUndrawnFrames++;
             consecutiveUndrawn++;
-            if (tripUndrawnFrames <= 50 || tripUndrawnFrames % 1000 == 0) {
+            if (logAllowed(LOG_UNDRAWN)) {
                LOG.warn(
                   "[Overlay][Tripwire] kind=undrawn phases={} queued={} executed={} consecutive={} total={}",
                   phaseNames(undrawn), phaseNames(lastQueuedMask), phaseNames(lastExecutedMask), consecutiveUndrawn, tripUndrawnFrames
@@ -480,7 +509,7 @@ public final class OverlayGpuBatchManager {
    ) {
       if (!backend.onRenderThread()) {
          tripOffThread++;
-         LOG.error("[Overlay][Tripwire] kind=offThread op=upload owner={} layer={} thread={}", layer.owner, layer.name, Thread.currentThread().getName());
+         if (logAllowed(LOG_OFF_THREAD)) LOG.error("[Overlay][Tripwire] kind=offThread op=upload owner={} layer={} thread={}", layer.owner, layer.name, Thread.currentThread().getName());
          return R_OFF_THREAD;
       }
       releaseAlloc(layer);
@@ -496,7 +525,7 @@ public final class OverlayGpuBatchManager {
          backend.write(alloc, data, totalBytes);
       } catch (Throwable t) {
          tripUploadFailures++;
-         LOG.error("[Overlay][Tripwire] kind=uploadFail owner={} layer={} bytes={} error={}", layer.owner, layer.name, totalBytes, t.toString());
+         if (logAllowed(LOG_UPLOAD)) LOG.error("[Overlay][Tripwire] kind=uploadFail owner={} layer={} bytes={} error={}", layer.owner, layer.name, totalBytes, t.toString());
          return R_UPLOAD_FAIL;
       } finally {
          data.clear();
@@ -631,7 +660,7 @@ public final class OverlayGpuBatchManager {
       if (r == R_NONE && !isLive(layer)) {
          r = R_STALE;
          tripStaleQueued++;
-         if (tripStaleQueued <= 50 || tripStaleQueued % 1000 == 0) {
+         if (logAllowed(LOG_STALE_QUEUED)) {
             LOG.warn(
                "[Overlay][Tripwire] kind=staleQueued owner={} layer={} layerEpoch={} epoch={} allocClosed={} total={}",
                layer.owner, layer.name, layer.epoch, epoch, layer.alloc == null || backend.isClosed(layer.alloc), tripStaleQueued
@@ -699,6 +728,7 @@ public final class OverlayGpuBatchManager {
          }
          INST_STAGE[v] = grown;
          b = grown;
+         bufferGrows++;
       }
       int o = n * INSTANCE_STRIDE;
       b.putFloat(o, (float)(minX - originX));
@@ -729,7 +759,7 @@ public final class OverlayGpuBatchManager {
          if (preparedRenderFrame != now) {
             if (queuedPhaseMask != 0 || !FRAME_LAYERS.isEmpty()) {
                tripStaleFrame++;
-               if (tripStaleFrame <= 20 || tripStaleFrame % 1000 == 0) {
+               if (logAllowed(LOG_STALE_FRAME)) {
                   LOG.warn("[Overlay][Tripwire] kind=staleFrame queued={} layers={} total={} (prepare without a beginFrame this frame: dropped)", phaseNames(queuedPhaseMask), FRAME_LAYERS.size(), tripStaleFrame);
                }
             }
@@ -788,6 +818,7 @@ public final class OverlayGpuBatchManager {
          if (up == null || up.capacity() < total) {
             up = ByteBuffer.allocateDirect(Math.max(total, 4096) * 2).order(ByteOrder.nativeOrder());
             instUpload = up;
+            bufferGrows++;
          }
          up.clear();
          int offset = 0;
@@ -820,7 +851,7 @@ public final class OverlayGpuBatchManager {
          return true;
       } catch (Throwable t) {
          tripUploadFailures++;
-         LOG.error("[Overlay][Tripwire] kind=uploadFail op=instances count={} error={}", instTotal, t.toString());
+         if (logAllowed(LOG_UPLOAD)) LOG.error("[Overlay][Tripwire] kind=uploadFail op=instances count={} error={}", instTotal, t.toString());
          return false;
       }
    }
@@ -930,6 +961,7 @@ public final class OverlayGpuBatchManager {
          grown[i] = new TSlot();
       }
       tslots = grown;
+      bufferGrows++;
    }
 
    private static void sizeIndexBuffers() {
@@ -989,7 +1021,7 @@ public final class OverlayGpuBatchManager {
          Object alloc = layer.alloc;
          if (alloc == null || backend.isClosed(alloc)) {
             tripStaleAtDraw++;
-            if (tripStaleAtDraw <= 50) {
+            if (logAllowed(LOG_STALE_DRAW)) {
                LOG.warn("[Overlay][Tripwire] kind=staleAtDraw owner={} layer={} phase={} (released between queue and draw)", layer.owner, layer.name, phase);
             }
             continue;

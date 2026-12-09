@@ -51,6 +51,11 @@ public final class HologramGpuBatchManager {
 
    public static long meshUploads;
    public static long hologramDraws;
+   // A/B (World Overlays > "See-Through Labels Pass"): text without a depth test (DisplayMode.SEE_THROUGH: labels / name tags
+   // through walls) is drawn where vanilla draws it, the see-through pass. Off = old routing (TRANSLUCENT/OIT by OIT set), where a
+   // depth-less text type without an OIT set lands in TRANSLUCENT, which never runs with improved transparency.
+   public static volatile boolean seeThroughPhase = true;
+   public static long seeThroughSlices;
 
    private HologramGpuBatchManager() {
    }
@@ -151,9 +156,13 @@ public final class HologramGpuBatchManager {
          if (topology != PrimitiveTopology.QUADS) {
             return null;
          }
-         GpuPassPhase phase = useOit && ((RenderTypePrepareAccess)(Object)part.renderType()).aeterna$hasOit()
-            ? GpuPassPhase.OIT
-            : GpuPassPhase.TRANSLUCENT;
+         GpuPassPhase phase;
+         if (seeThroughPhase && part.renderType().pipeline().getDepthStencilState() == null) {
+            phase = GpuPassPhase.SEE_THROUGH;
+            seeThroughSlices++;
+         } else {
+            phase = useOit && ((RenderTypePrepareAccess)(Object)part.renderType()).aeterna$hasOit() ? GpuPassPhase.OIT : GpuPassPhase.TRANSLUCENT;
+         }
 
          int stride = part.format().getVertexSize();
          int byteLen = part.vertexCount() * stride;

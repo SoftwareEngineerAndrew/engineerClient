@@ -46,6 +46,8 @@ object OverlayTessellator {
     }
 
     val result = Result()
+    // scratch reallocations (initial 64 KiB is structural: it only decides how often this grows; on the Overlay Engine HUD)
+    @JvmField var grows = 0L
     var buffer: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
         private set
     private val cursor = IntArray(OverlayGpuBatchManager.VARIANTS)
@@ -99,7 +101,7 @@ object OverlayTessellator {
             if (r.counts[v] > 0) total = align(total + r.counts[v] * strideOf(v), REGION_ALIGN)
         }
         r.totalBytes = total
-        if (buffer.capacity() < total) buffer = ByteBuffer.allocateDirect(maxOf(total, buffer.capacity() * 2)).order(ByteOrder.nativeOrder())
+        if (buffer.capacity() < total) { buffer = ByteBuffer.allocateDirect(maxOf(total, buffer.capacity() * 2)).order(ByteOrder.nativeOrder()); grows++ }
         val buf = buffer
         buf.clear()
         val ox = r.originX.toDouble(); val oy = r.originY.toDouble(); val oz = r.originZ.toDouble()
