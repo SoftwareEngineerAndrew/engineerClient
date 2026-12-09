@@ -15,8 +15,10 @@ import com.adm.utils.render.text
 import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.Aeterna
 import io.github.aeterna.LiveStateStats
+import io.github.aeterna.Tunables
 import io.github.aeterna.gpu.StagedBufferWarmPool
 import io.github.aeterna.gui.HudWaveStats
+import io.github.aeterna.prof.DriverStats as D
 import java.util.Locale
 
 object AeternaModule : Module(
@@ -52,6 +54,8 @@ object AeternaModule : Module(
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Safety-net recheck for entity lighting and team name formatting, which have no change signal. Lower = fresher, higher = cheaper.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val coalesceLevelSwaps by BooleanSetting("Fast World Swaps", true, desc = "When Hypixel moves you between servers it swaps worlds 3 times in one moment; this builds the chunk renderer once for the final world instead of 4 times. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
+    private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
+    private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
     private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "How mob and player nametags behave behind walls.")
@@ -77,7 +81,36 @@ object AeternaModule : Module(
     private val waveZeroAllocFrame by BooleanSetting("Zero-Alloc HUD Frame", true, desc = "Reuses the HUD layer draw entries and skips empty draw groups every frame.").withDependency { hudEngineDropdown }
     private val waveCameraPlan by BooleanSetting("Camera Overlay Plan", true, desc = "Pumpkin/spyglass/frost/portal overlays are checked once a tick; when none is active only the vignette is drawn.").withDependency { hudEngineDropdown }
     private val waveBakeCrosshair by BooleanSetting("Bake Crosshair", true, desc = "The (non-inverted) crosshair is stored with the hotbar instead of drawn separately every frame.").withDependency { hudEngineDropdown }
+    private val waveVignetteCache by BooleanSetting("Vignette Tick Cache", true, desc = "The vignette's colour and size are worked out once a tick and the same blit is replayed on the other frames (it still draws every frame: it darkens the world under it). Off = vanilla every frame.").withDependency { hudEngineDropdown }
     private val waveEffectsTickBlink by BooleanSetting("Vanilla Effect Blink", true, desc = "Ending potion effect icons blink every tick like vanilla (off: 4 times a second).").withDependency { hudEngineDropdown }
+
+    // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
+    // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
+    private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed engine numbers (not measured). Defaults are the old built-in values; overlays show the live values.")
+    private val tVisPad by NumberSetting("Cull Box Pad", Tunables.DEF_VIS_PAD, 0.0..2.0, 0.05, desc = "Padding around a mob's moving box before it counts as off-screen. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tVisTopPad by NumberSetting("Cull Box Top Pad", Tunables.DEF_VIS_TOP_PAD_NAMED, 0.0..3.0, 0.05, desc = "Top padding for players and named mobs (room for the nametag). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tVisFbW by NumberSetting("Vanilla Above Width", Tunables.DEF_VIS_FALLBACK_WIDTH, 0.5..10.0, 0.25, desc = "Mobs wider than this are always left to vanilla culling. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tVisFbH by NumberSetting("Vanilla Above Height", Tunables.DEF_VIS_FALLBACK_HEIGHT, 0.5..10.0, 0.25, desc = "Mobs taller than this are always left to vanilla culling. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tRays by NumberSetting("Raycast Budget", Tunables.DEF_RAYCAST_BUDGET, 0..256, 1, desc = "Wall line-of-sight checks allowed on frames between ticks. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
+    private val tJump by NumberSetting("Camera Jump", Tunables.DEF_CAMERA_JUMP, 0.25..16.0, 0.25, desc = "Camera move in one frame that counts as a teleport (fresh wall checks). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tGrace by NumberSetting("Load Grace", Tunables.DEF_LOAD_GRACE_TICKS, 0..200, 1, desc = "After a world load, Sodium's occlusion is ignored this long while chunks mesh. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tLosNear by NumberSetting("LOS Near Distance", Tunables.DEF_LOS_NEAR_DIST, 0.0..128.0, 1.0, desc = "Hidden mobs closer than this are rechecked every tick. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tLosStatic by NumberSetting("LOS Still Move", Tunables.DEF_LOS_STATIC_DISP, 0.0..4.0, 0.05, desc = "Move below which a mob and camera count as still (old wall check reused). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tLosNearOcc by NumberSetting("LOS Near Hidden Move", Tunables.DEF_LOS_NEAR_OCCLUDED_DISP, 0.0..4.0, 0.05, desc = "Move that rechecks a nearby hidden mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tLosFarOcc by NumberSetting("LOS Far Hidden Move", Tunables.DEF_LOS_FAR_OCCLUDED_DISP, 0.0..8.0, 0.05, desc = "Move that rechecks a far hidden mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tLosVis by NumberSetting("LOS Visible Move", Tunables.DEF_LOS_VISIBLE_DISP, 0.0..8.0, 0.05, desc = "Move that rechecks a visible mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tLosDefer by NumberSetting("LOS Defer Age", Tunables.DEF_LOS_DEFER_AGE, 0..40, 1, desc = "A wall check younger than this may be reused when the frame's budget is spent. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tLosStaticAge by NumberSetting("LOS Still Age", Tunables.DEF_LOS_STATIC_MAX_AGE, 0..80, 1, desc = "How long a still mob's wall check is reused. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tSkullLight by NumberSetting("Skull Light Recheck", Tunables.DEF_SKULL_LIGHT_RECHECK, 1..200, 1, desc = "Kept skull blocks recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tStateExpirySpread by NumberSetting("State Expiry Spread", Tunables.DEF_STATE_EXPIRY_SPREAD, 1..2000, 1, desc = "Rebuilds are spread over this many ticks so they don't land together. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
+    private val tTextTtl by NumberSetting("Text Cache Idle", Tunables.DEF_TEXT_IDLE_TTL_MS.toInt(), 100..60000, 100, desc = "Unused text layouts are dropped after this long. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tTextPressureTtl by NumberSetting("Text Cache Idle Full", Tunables.DEF_TEXT_PRESSURE_TTL_MS.toInt(), 50..60000, 50, desc = "Same, once the cache holds more than the cap. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tTextCap by NumberSetting("Text Cache Cap", Tunables.DEF_TEXT_MAX_SLOTS, 256..65536, 256, desc = "Text layouts kept before the shorter idle time applies. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
+    private val tProfNames by NumberSetting("Prof Name Cap", Tunables.DEF_PROF_NAME_CAP, 16..4096, 16, desc = "Distinct HUD widget names / buffer labels a profile keeps (the rest are counted as dropped). Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
 
     private var syncingFromEngine = false
 
@@ -86,6 +119,7 @@ object AeternaModule : Module(
     private var waveHudLine1 = ""
     private var waveHudLine2 = ""
     private var waveHudLine3 = ""
+    private var waveHudLine4 = ""
     private var waveHudWidth = 0
 
     private val hudWaveHud by HUD(
@@ -99,13 +133,14 @@ object AeternaModule : Module(
         if (example) {
             val l = "HUD/s rb hot 3 (hearts2 items1) tp 0 skip 60 | eng 0/0/5 sp 1 comp 4 | tab 0 | ovl 0/20"
             text(l, 0, 0, Colors.WHITE, shadow = true)
-            return@HUD mc.font.width(l) to mc.font.lineHeight * 3
+            return@HUD mc.font.width(l) to mc.font.lineHeight * 4
         }
         waveHudLines()
         text(waveHudLine1, 0, 0, Colors.WHITE, shadow = true)
         text(waveHudLine2, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
         text(waveHudLine3, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
-        waveHudWidth to mc.font.lineHeight * 3
+        text(waveHudLine4, 0, mc.font.lineHeight * 3, Colors.WHITE, shadow = true)
+        waveHudWidth to mc.font.lineHeight * 4
     }.withStateHash {
         if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
     }
@@ -137,22 +172,30 @@ object AeternaModule : Module(
         )
         waveHudLine3 = String.format(
             Locale.ROOT,
-            "Pool %s %s/%d pk %s/%d miss %d | strata-%d blit %d/%d | cam fast %d full %d | pov hide %d | unversioned %d resend %d",
+            "Pool %s %s/%d pk %s/%d miss %d | strata-%d blit %d/%d | cam fast %d full %d vig %d/%d off %d | pov hide %d | unversioned %d resend %d",
             if (StagedBufferWarmPool.peakMode()) "peak" else "ttl10s",
             HudWaveStats.fmtBytes(StagedBufferWarmPool.retainedBytes), StagedBufferWarmPool.retainedBuffers,
             HudWaveStats.fmtBytes(StagedBufferWarmPool.peakRetainedBytes), StagedBufferWarmPool.peakRetainedBuffers,
             StagedBufferWarmPool.warmMisses,
             r[HudWaveStats.STRATA_SKIPPED], r[HudWaveStats.BLIT_STATE_REUSES], r[HudWaveStats.BLIT_STATE_REBUILDS],
             r[HudWaveStats.CAMERA_FAST_FRAMES], r[HudWaveStats.CAMERA_FULL_FRAMES],
+            r[HudWaveStats.VIGNETTE_REPLAYS], r[HudWaveStats.VIGNETTE_RECOMPUTES], r[HudWaveStats.VIGNETTE_SUPPRESSED],
             r[HudWaveStats.POV_HIDDEN_FRAMES], c[HudWaveStats.HOTBAR_UNVERSIONED], c[HudWaveStats.HOTBAR_IDENTICAL_RESENDS],
         )
-        waveHudWidth = maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3))
+        waveHudLine4 = "Tun " + Tunables.describeHud() + " | text slots " + io.github.aeterna.TextLayoutCache.slotCount() +
+            " miss first " + io.github.aeterna.TextLayoutCache.missFirstLayout + " pos " + io.github.aeterna.TextLayoutCache.missOtherPosition +
+            " expired " + io.github.aeterna.TextLayoutCache.expiredResets
+        waveHudWidth = maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4))
     }
 
     // Debug overlay for live entity states + appearance cache, 2 Hz snapshot (same cadence as Culling HUD).
     private var entityHudBucket = Long.MIN_VALUE
     private var entityHudLine = ""
     private var entityHudWidth = 0
+    private var entityHudTunLine = "Tun " + Tunables.describeVisibility()
+    private var entityHudBeLine = ""
+    private val beFrom = LongArray(8)
+    private val beNow = LongArray(8)
 
     private val entityStatesHud by HUD(
         "Entity States HUD",
@@ -165,12 +208,88 @@ object AeternaModule : Module(
         val line = if (example) "Ent: 6.0/f 2.1us 0B max 9us | eq 100% item 97% (dyn 4) light 95% name 99% | fb 2 | recheck 5t" else entityStatesLine()
         if (line.isEmpty()) return@HUD 0 to 0
         text(line, 0, 0, Colors.WHITE, shadow = true)
-        (if (example) mc.font.width(line) else entityHudWidth) to mc.font.lineHeight
+        text(entityHudTunLine, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
+        text(entityHudBeLine, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
+        (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 3
     }.withStateHash {
-        if (!Aeterna.enabled || !Aeterna.reuseEntityStates) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
+        // tunables + block entity lines are shown whenever the engine is on
+        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
     }
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
+
+    // Driver submit/sync/swapchain overlay (1 Hz window over DriverStats' monotonic totals). Answers "is a slower
+    // vkQueueSubmit/vkWaitSemaphores ours (more submits / command buffers) or the driver/compositor (same work, slower call,
+    // present mode / image count change, suboptimal presents after alt-tab)".
+    private val drvFrom = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
+    private val drvNow = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
+    private var drvBucket = Long.MIN_VALUE
+    private var drvLines = arrayOf("", "", "")
+    private var drvWidth = 0
+
+    private val driverHud by HUD(
+        "Driver Sync HUD",
+        "Debug: Vulkan submits per frame, command buffers per submit, driver submit time and histogram, real semaphore waits, present/acquire time, swapchain mode, images and recreations.",
+        true,
+        10,
+        180,
+        1f,
+    ) { example ->
+        val lines = if (example) arrayOf(
+            "Vk/f sub 1.00 (enc 1.00) cb 2.0 | drv 40us (40/call) incl 210 excl 50 | wait 0.95x 150us fast 5% fence 0",
+            "Swap FIFO x3 1920x1080 | recreate 1 (initial, 12s ago) | pres 60us acq 20us blit 15us | subopt 0 ood 0 | thr Render thread",
+            "drv hist <8:0 <16:0 <32:12 <64:48 <128:0 ... | wait hist <64:3 <128:20 <256:37",
+        ) else driverLines()
+        var y = 0
+        for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
+        (if (example) lines.maxOf { mc.font.width(it) } else drvWidth) to y
+    }.withStateHash {
+        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+    }
+
+    private fun drvHist(base: Int): String {
+        val sb = StringBuilder(96)
+        for (i in 0 until io.github.aeterna.prof.DriverStats.HIST_BUCKETS) {
+            val v = drvNow[base + i] - drvFrom[base + i]
+            if (v == 0L) continue
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(io.github.aeterna.prof.DriverStats.HIST_LABELS[i]).append(':').append(v)
+        }
+        return if (sb.isEmpty()) "-" else sb.toString()
+    }
+
+    private fun driverLines(): Array<String> {
+        val bucket = EngineerHudCache.tickToken() / 20L
+        if (bucket == drvBucket) return drvLines
+        drvBucket = bucket
+
+        D.snapshot(drvNow)
+        val n = drvNow
+        val f = drvFrom
+        val ago = if (D.lastRecreateNs == 0L) -1L else (System.nanoTime() - D.lastRecreateNs) / 1_000_000_000L
+        drvLines = arrayOf(
+            String.format(
+                Locale.ROOT,
+                "Vk/f sub %.2f (enc %.2f) cb %.1f | drv %.0fus (%.0f/call) incl %.0f excl %.0f | wait %.2fx %.0fus fast %.0f%% fence %d",
+                D.perFrame(n, f, D.QUEUE_SUBMITS), D.perFrame(n, f, D.ENCODER_SUBMITS), D.ratio(n, f, D.CMD_BUFFERS, D.QUEUE_SUBMITS),
+                D.usPerFrame(n, f, D.DRIVER_SUBMIT_NS), D.usPerCall(n, f, D.DRIVER_SUBMIT_NS, D.QUEUE_SUBMITS),
+                D.usPerFrame(n, f, D.ENC_SUBMIT_INCL_NS), D.usPerFrame(n, f, D.ENC_SUBMIT_EXCL_NS),
+                D.perFrame(n, f, D.SEM_WAIT_CALLS), D.usPerFrame(n, f, D.SEM_WAIT_NS),
+                D.pct(D.d(n, f, D.AWAIT_FAST), D.d(n, f, D.AWAIT_CALLS)), D.d(n, f, D.FENCE_AWAITS),
+            ),
+            String.format(
+                Locale.ROOT,
+                "Swap %s x%d %dx%d | recreate %d (%s, %ss ago) | pres %.0fus acq %.0fus blit %.0fus | subopt %d ood %d | thr %s / %s",
+                D.presentMode, D.imageCount, D.width, D.height, n[D.SWAPCHAIN_RECREATES], D.lastReason, if (ago < 0) "-" else ago.toString(),
+                D.usPerFrame(n, f, D.PRESENT_NS), D.usPerFrame(n, f, D.ACQUIRE_NS), D.usPerFrame(n, f, D.BLIT_NS),
+                D.d(n, f, D.PRESENT_SUBOPTIMAL), D.d(n, f, D.PRESENT_OUT_OF_DATE), D.submitThread, D.presentThread,
+            ),
+            "drv hist " + drvHist(D.H_SUBMIT) + " | wait hist " + drvHist(D.H_SEMWAIT),
+        )
+        System.arraycopy(drvNow, 0, drvFrom, 0, drvNow.size)
+        drvWidth = drvLines.maxOf { mc.font.width(it) }
+        return drvLines
+    }
 
     private fun entityStatesLine(): String {
         val bucket = EngineerHudCache.tickToken() / 10L
@@ -185,7 +304,13 @@ object AeternaModule : Module(
             pctText(LiveStateStats.winLightPct), pctText(LiveStateStats.winNamePct), LiveStateStats.winFallbacks,
             Aeterna.entityStateRecheckTicks,
         )
-        entityHudWidth = mc.font.width(entityHudLine)
+        entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f",
+            Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small())
+        io.github.aeterna.residency.BlockEntityFilter.snapshot(beNow)
+        entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
+            " | " + io.github.aeterna.PolydiumProbe.describe()
+        System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
+        entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine))
         return entityHudLine
     }
 
@@ -233,6 +358,34 @@ object AeternaModule : Module(
         Aeterna.highPriorityNetworkThread = true
         Aeterna.fastPacketCompression = true
 
+        io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
+        io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled
+        io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
+        io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
+        Tunables.visPad = tVisPad
+        Tunables.visTopPadNamed = tVisTopPad
+        Tunables.visFallbackWidth = tVisFbW
+        Tunables.visFallbackHeight = tVisFbH
+        Tunables.raycastBudget = tRays
+        Tunables.cameraJump = tJump
+        Tunables.loadGraceTicks = tGrace
+        Tunables.losNearDist = tLosNear
+        Tunables.losStaticDisp = tLosStatic
+        Tunables.losNearOccludedDisp = tLosNearOcc
+        Tunables.losFarOccludedDisp = tLosFarOcc
+        Tunables.losVisibleDisp = tLosVis
+        Tunables.losDeferAge = tLosDefer
+        Tunables.losStaticMaxAge = tLosStaticAge
+        Tunables.rigidLightRecheck = tRigidLight
+        Tunables.skullLightRecheck = tSkullLight
+        Tunables.stateSlowCheckSpread = tStateSpread
+        Tunables.stateExpiryTicks = tStateExpiry
+        Tunables.stateExpirySpread = tStateExpirySpread
+        Tunables.hudDirectBlitMaxLayers = tHudLayers
+        Tunables.textIdleTtlNs = tTextTtl * 1_000_000L
+        Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
+        Tunables.textMaxSlots = tTextCap
+        Tunables.profNameCap = tProfNames
         Aeterna.reuseEntityStates = reuseEntityStates
         Aeterna.entityAppearanceCache = entityAppearanceCache
         Aeterna.entityStateRecheckTicks = entityStateRecheck
@@ -258,6 +411,7 @@ object AeternaModule : Module(
         HudWaveStats.cameraOverlayPlan = waveCameraPlan
         HudWaveStats.bakeCrosshair = waveBakeCrosshair
         HudWaveStats.effectsTickBlink = waveEffectsTickBlink
+        HudWaveStats.vignetteTickCache = waveVignetteCache
     }
 
     private fun syncFromEngine() {

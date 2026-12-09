@@ -56,6 +56,7 @@ object TickEngine : Module(
     private val adrShadowLog by NumberSetting("ADR Shadow Log Lines", 20, 0..1000, 1, desc = "How many shadow mismatches are written to the log.").withDependency { entityDropdown }
     private val adrHud by BooleanSetting("ADR HUD On Change", true, desc = "ADR reads the scoreboard and tab list only after a packet changed them. Off = every tick.").withDependency { entityDropdown }
     private val adrHudShadow by BooleanSetting("ADR HUD Shadow", false, desc = "Also reads them every tick and counts changes no packet announced.").withDependency { entityDropdown }
+    private val adrFarHalf by NumberSetting("ADR Far Distance", AdrStats.DEF_FAR_HALF, 8..256, 1, desc = "Mobs farther than this are recorded every other tick (applies from the next recording). Guessed: overlay shows the value.", unit = " blocks").withDependency { entityDropdown }
     private val catalogueCap by NumberSetting("ADR Catalogue Cap", 512, 64..4096, 64, desc = "Largest upload catalogue kept in memory between uploads (estimated MB; logged on load). Guessed: tune from the log.", unit = " MB").withDependency { entityDropdown }
 
     private val pollsDropdown by DropdownSetting("Polls", desc = "Former timed polls now driven by change events, each with an A/B switch and a shadow check.")
@@ -66,6 +67,10 @@ object TickEngine : Module(
     private val mapPredEvents by BooleanSetting("Map Prediction Events", true, desc = "Room prediction reruns on room/door/tab/setting changes. Off = every 20 ticks.").withDependency { pollsDropdown }
     private val mapPredShadow by BooleanSetting("Map Prediction Shadow", false, desc = "Runs the old 20 tick check too and counts what it catches first.").withDependency { pollsDropdown }
     private val highlightShadow by BooleanSetting("Mob Highlight Shadow", false, desc = "Runs Mob Highlight's old 5 tick full rescan and counts mobs it finds that events missed.").withDependency { pollsDropdown }
+    private val secretWaypointsEvents by BooleanSetting("Secret Waypoints Events", true, desc = "Secret waypoints recomputed on room/pack/chunk/setting changes. Off = every 10 ticks.").withDependency { pollsDropdown }
+    private val secretWaypointsShadow by BooleanSetting("Secret Waypoints Shadow", false, desc = "Runs the old 10 tick refresh too and counts changes it finds first.").withDependency { pollsDropdown }
+    private val splitsBusGate by BooleanSetting("Splits Bus Gate", true, desc = "Dungeon Splits joins/leaves the event bus when it or Recore's Paste Last is toggled. Off = checked every tick.").withDependency { pollsDropdown }
+    private val splitsBusShadow by BooleanSetting("Splits Bus Shadow", false, desc = "Checks every tick that the bus subscription matches and counts disagreements.").withDependency { pollsDropdown }
     private val splitsOnChange by BooleanSetting("Splits Bests On Change", true, desc = "Split bests recorded when a split finishes. Off = rebuilt every tick.").withDependency { pollsDropdown }
     private val splitsShadow by BooleanSetting("Splits Bests Shadow", false, desc = "Rebuilds every tick too and counts bests the change check missed.").withDependency { pollsDropdown }
 
@@ -124,6 +129,7 @@ object TickEngine : Module(
         AdrStats.dirtyDiff = on && adrDirty
         AdrStats.shadow = on && adrShadow
         AdrStats.shadowLogLimit = adrShadowLog
+        AdrStats.farHalf = adrFarHalf
         HudVersions.gate = on && adrHud
         HudVersions.shadow = on && adrHudShadow
         Catalogue.cacheCapMb = catalogueCap
@@ -135,6 +141,14 @@ object TickEngine : Module(
         MapPrediction.Tw.shadow = on && mapPredShadow
         HighlightLook.Shadow.on = on && highlightShadow
         SplitsLook.Bests.onChange = on && splitsOnChange
+        com.engineerclient.dungeon.SecretWaypoints.Tw.events = on && secretWaypointsEvents
+        com.engineerclient.dungeon.SecretWaypoints.Tw.shadow = on && secretWaypointsShadow
+        val gate = on && splitsBusGate
+        if (com.engineerclient.splits.DungeonSplits.Tw.gate != gate) {
+            com.engineerclient.splits.DungeonSplits.Tw.gate = gate
+            com.adm.events.core.SubscribeWhile.changed()
+        }
+        com.engineerclient.splits.DungeonSplits.Tw.shadow = on && splitsBusShadow
         SplitsLook.Bests.shadow = on && splitsShadow
         FrameBoxPool.enabled = on && frameBoxPool
         VisualOrderCache.cap = textCap
@@ -171,16 +185,20 @@ object TickEngine : Module(
             if (BusStats.enabled) "timed" else "untimed", per(0, 1) / 1e3, per(2, 3) / 1e3, per(4, 5) / 1e3, rate[6] / 1e3)
         lines += String.format(f, "EntIdx %s %.1fus/t (max %.0fus) | %d ents | %s",
             if (EntityIndex.enabled) "on" else "OFF", per(7, 8) / 1e3, EntityIndex.maxBuildNs / 1e3, EntityIndex.all.size, EntityIndex.categoryCounts())
-        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d",
+        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d | far %d",
             if (AdrStats.dirtyDiff) "dirty" else "FULL", rate[15] / 20.0 / 1e3, rate[9], rate[10], rate[11],
-            if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips)
+            if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
         lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% | shadow %s %d",
             if (ChatKeys.dispatch) "keys" else "ALL", rate[12], per(13, 12), per(16, 12), ChatLines.ringSize,
             pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches)
-        lines += String.format(f, "Polls->events SP %d/%d spawn %d | Mimic %d/%d | MapPred %d/%d | Splits %d/%d | HL %d/%d",
+        lines += String.format(f, "Polls->events SP %d/%d spawn %d | Mimic %d/%d | MapPred %d/%d | Splits %d/%d | HL %d/%d | SW %s %d/%d skip %d | SplitBus %s %d tog %d",
             SecretPing.Tw.finds, SecretPing.Tw.mismatches + SecretPing.Tw.spawnShadowMismatches, SecretPing.Tw.spawnsDropped,
             Mimic.Tw.scans, Mimic.Tw.mismatches, MapPrediction.Tw.updates, MapPrediction.Tw.mismatches,
-            SplitsLook.Bests.runs, SplitsLook.Bests.mismatches, HighlightLook.Shadow.gateRescans, HighlightLook.Shadow.mismatches)
+            SplitsLook.Bests.runs, SplitsLook.Bests.mismatches, HighlightLook.Shadow.gateRescans, HighlightLook.Shadow.mismatches,
+            if (com.engineerclient.dungeon.SecretWaypoints.Tw.events) "ev" else "POLL", com.engineerclient.dungeon.SecretWaypoints.Tw.refreshes,
+            com.engineerclient.dungeon.SecretWaypoints.Tw.mismatches, com.engineerclient.dungeon.SecretWaypoints.Tw.skipped,
+            if (com.engineerclient.splits.DungeonSplits.Tw.gate) "gate" else "TICK", com.engineerclient.splits.DungeonSplits.Tw.mismatches,
+            com.engineerclient.splits.DungeonSplits.Tw.tickToggles)
         lines += String.format(f, "Boxes %d/f late %d copied %d | segs late %d | text %d/%d clears %d | cat %dMB/%d hits %d loads %d",
             if (FrameBoxPool.frames == 0L) 0 else FrameBoxPool.boxes / FrameBoxPool.frames, FrameBoxPool.lateExec, FrameBoxPool.copiedFrames,
             FrameBoxPool.segmentLate, VisualOrderCache.size, VisualOrderCache.cap, VisualOrderCache.clears,
@@ -216,6 +234,11 @@ object TickEngine : Module(
         "mimicScans" to { Mimic.Tw.scans }, "mimicSkipped" to { Mimic.Tw.skipped }, "mimicMismatches" to { Mimic.Tw.mismatches },
         "mapPredUpdates" to { MapPrediction.Tw.updates }, "mapPredSkipped" to { MapPrediction.Tw.skipped }, "mapPredMismatches" to { MapPrediction.Tw.mismatches },
         "splitsBestsRuns" to { SplitsLook.Bests.runs }, "splitsBestsSkipped" to { SplitsLook.Bests.skipped }, "splitsBestsMismatches" to { SplitsLook.Bests.mismatches },
+        "secretWaypointsRefreshes" to { com.engineerclient.dungeon.SecretWaypoints.Tw.refreshes },
+        "secretWaypointsSkipped" to { com.engineerclient.dungeon.SecretWaypoints.Tw.skipped },
+        "secretWaypointsMismatches" to { com.engineerclient.dungeon.SecretWaypoints.Tw.mismatches },
+        "splitsBusMismatches" to { com.engineerclient.splits.DungeonSplits.Tw.mismatches },
+        "splitsBusTickToggles" to { com.engineerclient.splits.DungeonSplits.Tw.tickToggles },
         "highlightGateRescans" to { HighlightLook.Shadow.gateRescans }, "highlightShadowMismatches" to { HighlightLook.Shadow.mismatches },
         "frameBoxFrames" to { FrameBoxPool.frames }, "frameBoxBoxes" to { FrameBoxPool.boxes }, "frameBoxLateExec" to { FrameBoxPool.lateExec },
         "segmentLate" to { FrameBoxPool.segmentLate }, "textLayoutClears" to { VisualOrderCache.clears }, "textLayoutMisses" to { VisualOrderCache.misses },
@@ -239,7 +262,7 @@ object TickEngine : Module(
         sb.append("}}")
         sb.append(", \"config\": {")
         sb.append("\"entityIndex\": ").append(EntityIndex.enabled).append(", \"adrDirtyDiff\": ").append(AdrStats.dirtyDiff).append(", \"adrShadow\": ").append(AdrStats.shadow)
-        sb.append(", \"adrShadowLogLimit\": ").append(AdrStats.shadowLogLimit).append(", \"adrHudGate\": ").append(HudVersions.gate).append(", \"adrHudShadow\": ").append(HudVersions.shadow)
+        sb.append(", \"adrShadowLogLimit\": ").append(AdrStats.shadowLogLimit).append(", \"adrFarHalf\": ").append(AdrStats.farHalf).append(", \"adrHudGate\": ").append(HudVersions.gate).append(", \"adrHudShadow\": ").append(HudVersions.shadow)
         sb.append(", \"chatDispatch\": ").append(ChatKeys.dispatch).append(", \"chatShadow\": ").append(ChatKeys.shadow).append(", \"chatRing\": ").append(ChatLines.ringSize)
         sb.append(", \"secretPingEvents\": ").append(SecretPing.Tw.events).append(", \"mimicEvents\": ").append(Mimic.Tw.events).append(", \"mapPredEvents\": ").append(MapPrediction.Tw.events)
         sb.append(", \"splitsOnChange\": ").append(SplitsLook.Bests.onChange).append(", \"frameBoxPool\": ").append(FrameBoxPool.enabled)

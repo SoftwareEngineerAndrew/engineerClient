@@ -119,9 +119,9 @@ final class WaveCRegressionTest {
    void textLayoutAndHologramSettleUseWallClockWindows() {
       long t0 = 10_000_000_000L;
       // Same generation within 5s TTL stays cached across arbitrary frame counts.
-      assertFalse(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + 4_999_999_999L, TextLayoutCache.SLOT_IDLE_TTL_NS));
-      assertTrue(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + TextLayoutCache.SLOT_IDLE_TTL_NS, TextLayoutCache.SLOT_IDLE_TTL_NS));
-      assertTrue(TextLayoutCache.isSlotExpired(1, 2, t0, t0 + 1_000L, TextLayoutCache.SLOT_IDLE_TTL_NS));
+      assertFalse(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + 4_999_999_999L, io.github.aeterna.Tunables.textIdleTtlNs));
+      assertTrue(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + io.github.aeterna.Tunables.textIdleTtlNs, io.github.aeterna.Tunables.textIdleTtlNs));
+      assertTrue(TextLayoutCache.isSlotExpired(1, 2, t0, t0 + 1_000L, io.github.aeterna.Tunables.textIdleTtlNs));
 
       // NameTagReplay requires 250ms settle window before promoting to GPU slabs.
       assertFalse(NameTagReplay.isSettledForGpu(0L, t0 + 1_000_000_000L));

@@ -91,6 +91,8 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    // bytecode pins of Sodium mixin targets (SodiumBlockEntityFilterMixin) read the real classes; never shipped
+    testRuntimeOnly("maven.modrinth:sodium:mc26.3-0.9.4-fabric")
 
     "benchImplementation"("me.owdding:item-data-fixer:1.0.15:26.3-dev")
 }

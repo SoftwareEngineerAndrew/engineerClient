@@ -38,6 +38,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientLevel.class)
 abstract class ClientLevelMixin {
+   // Block breaking progress starts/changes/ends: a crumbling block entity must go through vanilla extraction (BlockEntityFilter).
+   @Inject(method = "destroyBlockProgress", at = @At("HEAD"))
+   private void aeterna$onDestroyProgress(int id, BlockPos pos, int progress, CallbackInfo ci) {
+      io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_DESTROY);
+   }
+
+   @Inject(method = "removeProgress", at = @At("HEAD"))
+   private void aeterna$onRemoveProgress(net.minecraft.server.level.BlockDestructionProgress progress, CallbackInfo ci) {
+      io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_DESTROY);
+   }
+
    @Unique
    private static final boolean AETERNA$POLYDIUM_LOADED = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("polydium");
 

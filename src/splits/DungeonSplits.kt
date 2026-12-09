@@ -215,12 +215,30 @@ object DungeonSplits : Module(
         SimSplits.stop()
     }
 
+    // Tick wave: bus subscription follows its inputs via SubscribeWhile (module toggles and BooleanSetting changes call
+    // SubscribeWhile.changed()) instead of a per-tick check (A/B: Tick Engine > Polls > Splits Bus Gate; shadow counts ticks
+    // where the subscription disagreed with the wish).
+    object Tw {
+        @JvmField @Volatile var gate = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var mismatches = 0L
+        @JvmField var tickToggles = 0L
+    }
+
     // Recore's Paste Last In Core uses Goldor tracking here -> subscribed if either wants it (nothing drawn).
+    private fun wantsBus() = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
+
     fun install() {
+        com.adm.events.core.SubscribeWhile.add(this) { Tw.gate && wantsBus() || !Tw.gate && this in EventBus.activeSubscribers }
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
-            val want = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
+            val want = wantsBus()
             val on = this in EventBus.activeSubscribers
-            if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
+            if (!Tw.gate) {
+                if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
+            } else if (Tw.shadow && want != on) {
+                Tw.mismatches++
+                if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+            }
             // ADM splits graded regardless of this module/HUD.
             if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() }
         }

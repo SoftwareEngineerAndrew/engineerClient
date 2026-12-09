@@ -18,7 +18,6 @@
     "HideArmorMixin",
     "HideBotsSimMixin",
     "EarlyClickMixin",
-    "EarlyPickupMixin",
     "EarlyPickupTakeMixin",
     "OwnArrowsHideMixin",
     "ArrowInGroundInvoker",

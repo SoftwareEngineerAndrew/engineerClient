@@ -7,6 +7,9 @@ object AdrStats {
     // Shadow: clean entities checked anyway; changes found = missed SetData/SetItemSlot events (logged up to shadowLogLimit).
     @JvmField @Volatile var shadow = true
     @JvmField @Volatile var shadowLogLimit = 20
+    // Mobs farther than this (blocks) recorded every other tick; guessed, captured per recording (meta "farHalf").
+    const val DEF_FAR_HALF = 32
+    @JvmField @Volatile var farHalf = DEF_FAR_HALF
 
     @JvmField var ticks = 0L
     @JvmField var entitiesVisited = 0L

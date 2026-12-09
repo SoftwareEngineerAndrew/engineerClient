@@ -193,6 +193,7 @@ public final class Aeterna {
       ItemGpuBatchManager.onWorldSwap();
       RetainedHudCache.invalidateAll();
       SpatialVisibilityCache.reset();
+      io.github.aeterna.residency.BlockEntityFilter.onUnload();
    }
 
    // called on disconnect, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
@@ -210,6 +211,7 @@ public final class Aeterna {
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();
+      io.github.aeterna.residency.BlockEntityFilter.onUnload();
    }
 
    public static void setEnabled(boolean on) {

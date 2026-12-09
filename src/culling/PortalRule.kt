@@ -9,13 +9,14 @@ import kotlin.math.tan
 
 // 3D portal-frustum BFS over dungeon's 6x6 tile grid; pure, alloc-free hot path. Start: all tiles of camera's room(s), kept unconditionally;
 // traverse OPEN_DOOR/UNKNOWN/broken-wall edges, clipping 2D NDC screen rect through each doorway's padded 3D box.
+// Tuning numbers (steps, margins, FOV clamp, roof, depth): CullTunables. Door geometry: DungeonFrame (opening y DOOR_Y_MIN..
+// DOOR_TOP_EXCLUSIVE in world coordinates = blocks 69..72, along DOOR_ALONG_MIN..DOOR_ALONG_MAX).
 object PortalRule {
-    const val ROOF_Y = 105.0
-    const val MAX_STEPS = 5
-    const val MARGIN = 1.5
-    const val ANGLE_MARGIN_DEG = 15.0
-    const val DOOR_Y_MIN = 69.0
-    const val DOOR_Y_MAX = 73.0
+    // Door opening box in world coordinates (block 72's top face = lintel y 73).
+    const val DOOR_Y_MIN = DungeonFrame.DOOR_Y_MIN.toDouble()
+    const val DOOR_Y_TOP = DungeonFrame.DOOR_TOP_EXCLUSIVE.toDouble()
+    private const val DOOR_ALONG_MIN = DungeonFrame.DOOR_ALONG_MIN.toDouble()
+    private const val DOOR_ALONG_END = (DungeonFrame.DOOR_ALONG_MAX + 1).toDouble()
     private const val QUEUE_CAP = 64
     private const val QUEUE_MASK = QUEUE_CAP - 1
 
@@ -46,7 +47,7 @@ object PortalRule {
             broken: BooleanArray?,
             link: (Int) -> Link,
         ): Long {
-            if (cy > ROOF_Y) return 0L
+            if (cy > CullTunables.roofY) return 0L
             val bx = Math.floor(cx).toInt()
             val bz = Math.floor(cz).toInt()
             val txRange = TileRule.tilesAt(bx)
@@ -58,7 +59,7 @@ object PortalRule {
             for (tz in tzRange) {
                 for (tx in txRange) {
                     val joinRoom = TileRule.room(tx, tz) { link(it) == Link.JOIN }
-                    if (java.lang.Long.bitCount(joinRoom) > TileRule.MAX_ROOM) return 0L
+                    if (java.lang.Long.bitCount(joinRoom) > CullTunables.maxRoom) return 0L
                     cameraMask = cameraMask or TileRule.bit(tx, tz)
                     startMask = startMask or TileRule.room(tx, tz) { link(it).joins }
                 }
@@ -99,9 +100,12 @@ object PortalRule {
             val uy = rz * fx - rx * fz
             val uz = rx * fy
 
-            val clampedFov = min(150.0, max(30.0, fovDeg.toDouble()) + ANGLE_MARGIN_DEG)
+            val clampedFov = min(CullTunables.fovMax, max(CullTunables.fovMin, fovDeg.toDouble()) + CullTunables.angleMarginDeg)
             val tanY = tan(Math.toRadians(clampedFov * 0.5))
-            val tanX = tanY * max(0.5, aspect.toDouble())
+            val tanX = tanY * max(CullTunables.aspectFloor, aspect.toDouble())
+            val maxSteps = CullTunables.maxSteps
+            val margin = CullTunables.margin
+            val joinTop = CullTunables.joinTopY
 
             while (head < tail) {
                 val t = queue[head++ and QUEUE_MASK]
@@ -123,7 +127,7 @@ object PortalRule {
                     val isJoin = lk == Link.JOIN
                     val isBroken = !isJoin && trackBrokenWalls && broken != null && slot < broken.size && broken[slot]
                     if (!isJoin) {
-                        if (curSteps >= MAX_STEPS) continue
+                        if (curSteps >= maxSteps) continue
                         if (lk == Link.GAP && !isBroken) continue
                         if (lk == Link.CLOSED_DOOR && cullClosedDoors && !isBroken) continue
                     }
@@ -134,19 +138,19 @@ object PortalRule {
                         val a0 = DungeonFrame.tileMin(if (acrossX) tz else tx).toDouble()
                         val y0: Double; val y1: Double; val s0: Double; val s1: Double
                         if (isJoin || isBroken) {
-                            y0 = 0.0; y1 = 140.0
-                            s0 = a0 - MARGIN; s1 = a0 + DungeonFrame.TILE_SIZE + MARGIN
+                            y0 = 0.0; y1 = joinTop
+                            s0 = a0 - margin; s1 = a0 + DungeonFrame.TILE_SIZE + margin
                         } else {
-                            y0 = DOOR_Y_MIN - MARGIN; y1 = DOOR_Y_MAX + MARGIN
-                            s0 = a0 + 14.0 - MARGIN; s1 = a0 + 17.0 + MARGIN
+                            y0 = DOOR_Y_MIN - margin; y1 = DOOR_Y_TOP + margin
+                            s0 = a0 + DOOR_ALONG_MIN - margin; s1 = a0 + DOOR_ALONG_END + margin
                         }
                         val ok = if (acrossX) {
                             projectBox(cx, cy, cz, fx, fy, fz, rx, rz, ux, uy, uz, tanX, tanY,
-                                gap - 1.0 - MARGIN, y0, s0, gap + 2.0 + MARGIN, y1, s1,
+                                gap - 1.0 - margin, y0, s0, gap + 2.0 + margin, y1, s1,
                                 c0, c1, c2, c3, projOut)
                         } else {
                             projectBox(cx, cy, cz, fx, fy, fz, rx, rz, ux, uy, uz, tanX, tanY,
-                                s0, y0, gap - 1.0 - MARGIN, s1, y1, gap + 2.0 + MARGIN,
+                                s0, y0, gap - 1.0 - margin, s1, y1, gap + 2.0 + margin,
                                 c0, c1, c2, c3, projOut)
                         }
                         if (!ok) continue
@@ -207,7 +211,7 @@ object PortalRule {
                 val dy = (if ((k and 2) == 0) y0 else y1) - cy
                 val dz = (if ((k and 4) == 0) z0 else z1) - cz
                 val depth = dx * fx + dy * fy + dz * fz
-                if (depth <= 0.1) {
+                if (depth <= CullTunables.depthEpsilon) {
                     anyBehind = true
                 } else {
                     anyFront = true

@@ -574,14 +574,49 @@ object Visibility : Module(
         return storageScreen
     }
 
-    @JvmStatic fun drawJunk(g: GuiGraphicsExtractor, screen: Screen, slot: Slot, stack: ItemStack, x: Int, y: Int) {
-        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return
-        val id = stack.itemId.ifEmpty { return }
+    private fun isJunk(screen: Screen, slot: Slot, stack: ItemStack): Boolean {
+        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return false
+        val id = stack.itemId.ifEmpty { return false }
         val text = junkIgnore
         if (text !== ignoreText) { ignoreText = text; ignored = text.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet() }
-        if (id in ignored) return
-        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return
-        if (worth < junkBelow * 1000.0) g.fill(x, y, x + 16, y + 16, junkColor.rgba)
+        if (id in ignored) return false
+        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return false
+        return worth < junkBelow * 1000.0
+    }
+
+    // Container slots: rarity background, junk fill, book label planned per slot (SlotPlan) instead of a per-slot draw hook
+    // wrapped around vanilla's item call. Hotbar rarity stays on drawRarity (hotbar = true).
+    val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Visibility (rarity/junk/books)"
+        override fun epoch(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>): Long {
+            val f = flags and (RARITY or JUNK or BOOKS)
+            if (f == 0) return 0L
+            var e = f.toLong()
+            e = e * 31 + rarityOpacity
+            e = e * 31 + rarityShape.ordinal
+            e = e * 31 + junkBelow
+            e = e * 31 + junkColor.rgba
+            e = e * 31 + System.identityHashCode(junkIgnore)
+            e = e * 31 + com.engineerclient.skyblock.ItemWorth.priceEpoch()
+            return e
+        }
+
+        override fun decorate(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>, slot: Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+            if (stack.isEmpty) return
+            if (on(RARITY)) {
+                val rgb = rarityColor(stack)
+                if (rgb != 0) {
+                    val color = (rarityOpacity * 255 / 100) shl 24 or rgb
+                    if (rarityShape == RarityShape.CIRCLE) out.blit(RARITY_CIRCLE, color) else out.fill(0, 0, 16, 16, color)
+                }
+            }
+            if (isJunk(screen, slot, stack)) out.fill(0, 0, 16, 16, junkColor.rgba)
+            if (on(BOOKS) && stack.item === Items.ENCHANTED_BOOK) {
+                val label = bookLabel(stack) ?: return
+                out.textOver(label.name, 0f, 0f, 2f / 3f, -1)
+                out.textOver(label.level, (17 - mc.font.width(label.level)).toFloat(), 9f, 1f, -1)
+            }
+        }
     }
 
     private class BookLabel(val name: String, val level: String)
@@ -604,18 +639,6 @@ object Visibility : Module(
         }
         bookLabels[data] = label
         return label.takeIf { it !== NO_LABEL }
-    }
-
-    @JvmStatic fun drawBook(g: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
-        if (!on(BOOKS) || stack.item !== Items.ENCHANTED_BOOK) return
-        val label = bookLabel(stack) ?: return
-        val pose = g.pose()
-        pose.pushMatrix()
-        pose.translate(x.toFloat(), y.toFloat())
-        pose.scale(2f / 3f)
-        g.text(mc.font, label.name, 0, 0, -1, true)
-        pose.popMatrix()
-        g.text(mc.font, label.level, x + 17 - mc.font.width(label.level), y + 9, -1, true)
     }
 
     @JvmStatic fun highlightsSlot(slot: Slot): Boolean = !enabled || !noPaneHighlight || !isFillerPane(slot.item)

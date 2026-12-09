@@ -134,8 +134,11 @@ public final class RenderStateCache {
          applyNametagVisibility(entity, state, stateHolder);
       }
       hits++;
+      PolydiumProbe.onHit(entity, state);
       if (StateVerifier.active) {
-         StateVerifier.check(entity, state, dispatcher.extractEntity(entity, partialTick));
+         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         PolydiumProbe.onVerify(state, fresh);
+         StateVerifier.check(entity, state, fresh);
       }
       return state;
    }
@@ -410,6 +413,7 @@ public final class RenderStateCache {
       }
 
       hits++;
+      PolydiumProbe.onHit(entity, state);
       if (state instanceof SubmitHolder stateHolder) {
          applyNametagVisibility(entity, state, stateHolder);
          if (entry.staticPose) {
@@ -421,13 +425,16 @@ public final class RenderStateCache {
          }
       }
       if (StateVerifier.active) {
-         StateVerifier.check(entity, state, dispatcher.extractEntity(entity, partialTick));
+         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         PolydiumProbe.onVerify(state, fresh);
+         StateVerifier.check(entity, state, fresh);
       }
 
       return state;
    }
 
    public static void remember(Entity entity, EntityRenderState state, float partialTick) {
+      PolydiumProbe.onMiss(entity, state);
       if (Aeterna.enabled && entity instanceof CacheHolder holder && isCachedType(entity)) {
          Minecraft mc = Minecraft.getInstance();
          Level level = entity.level();
@@ -798,8 +805,8 @@ public final class RenderStateCache {
          }
 
          int id = entity.getId();
-         this.nextSlowCheck = now + 1L + Math.floorMod(id, 5);
-         this.expires = now + 1200L + Math.floorMod(id, 200);
+         this.nextSlowCheck = now + 1L + Math.floorMod(id, Math.max(1, Tunables.stateSlowCheckSpread));
+         this.expires = now + Tunables.stateExpiryTicks + Math.floorMod(id, Math.max(1, Tunables.stateExpirySpread));
          this.nameBuiltAtSq = state.distanceToCameraSq;
          this.nameCustom = entity.getCustomName();
          this.nameTeam = entity.getTeam();

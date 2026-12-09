@@ -30,6 +30,11 @@ object SlotPlan {
     const val OP_FILL = 0
     const val OP_OUTLINE = 1
     const val OP_ITEM = 2
+    // [code, xBits, yBits, scaleBits, objIndex, argb]: text (String or FormattedCharSequence) at a slot-relative float
+    // position, scaled, with shadow
+    const val OP_TEXT = 3
+    // [code, x0, y0, -, objIndex, argb]: 16x16 texture (Identifier), tinted
+    const val OP_BLIT = 4
     private const val OP_INTS = 6
 
     class Deco {
@@ -42,6 +47,9 @@ object SlotPlan {
         var hide = false
         // count text override (PetDisplay candy) when vanilla shows none; null = vanilla
         var countText: String? = null
+        // texts / textures referenced by OP_TEXT / OP_BLIT
+        internal var objs = arrayOfNulls<Any>(4)
+        internal var objCount = 0
 
         internal var stack: ItemStack? = null
         internal var count = 0
@@ -53,6 +61,17 @@ object SlotPlan {
         fun fillOver(x0: Int, y0: Int, x1: Int, y1: Int, argb: Int) = add(OP_FILL, x0, y0, x1, y1, argb, true)
         fun outline(argb: Int) = add(OP_OUTLINE, 0, 0, 16, 16, argb, false)
         fun itemNoDecorations() = add(OP_ITEM, 0, 0, 16, 16, 0, false)
+        // text after vanilla's slot body (over the item); text = String or FormattedCharSequence
+        fun textOver(text: Any, x: Float, y: Float, scale: Float, argb: Int) =
+            add(OP_TEXT, x.toRawBits(), y.toRawBits(), scale.toRawBits(), obj(text), argb, true)
+        // 16x16 texture behind the item
+        fun blit(texture: net.minecraft.resources.Identifier, argb: Int) = add(OP_BLIT, 0, 0, 0, obj(texture), argb, false)
+
+        private fun obj(o: Any): Int {
+            if (objCount == objs.size) objs = objs.copyOf(objs.size * 2)
+            objs[objCount] = o
+            return objCount++
+        }
 
         private fun add(op: Int, x0: Int, y0: Int, x1: Int, y1: Int, argb: Int, atTail: Boolean) {
             if (atTail) {
@@ -74,6 +93,8 @@ object SlotPlan {
             tailCount = 0
             hide = false
             countText = null
+            for (i in 0 until objCount) objs[i] = null
+            objCount = 0
         }
     }
 
@@ -127,7 +148,7 @@ object SlotPlan {
         if (s != null && providers.isNotEmpty()) {
             val d = plan(s, slot)
             if (d != null) {
-                emit(graphics, slot, d.head, d.headCount)
+                emit(graphics, slot, d.head, d.headCount, d.objs)
                 cancel = d.hide
                 HudWaveStats.inc(HudWaveStats.SLOT_PLANNED_DRAWS)
             }
@@ -145,7 +166,7 @@ object SlotPlan {
     fun endSlot(graphics: GuiGraphicsExtractor, slot: Slot) {
         val d = entries.getOrNull(slot.index) ?: return
         if (d.screen !== frameScreen || d.stack !== slot.item) return
-        emit(graphics, slot, d.tail, d.tailCount)
+        emit(graphics, slot, d.tail, d.tailCount, d.objs)
     }
 
     // plan count text for the slot being drawn (null = vanilla text)
@@ -188,7 +209,7 @@ object SlotPlan {
         return d
     }
 
-    private fun emit(g: GuiGraphicsExtractor, slot: Slot, ops: IntArray, count: Int) {
+    private fun emit(g: GuiGraphicsExtractor, slot: Slot, ops: IntArray, count: Int, objs: Array<Any?>) {
         val x = slot.x
         val y = slot.y
         for (i in 0 until count) {
@@ -197,8 +218,25 @@ object SlotPlan {
                 OP_FILL -> g.fill(x + ops[o + 1], y + ops[o + 2], x + ops[o + 3], y + ops[o + 4], ops[o + 5])
                 OP_OUTLINE -> g.roundedOutline(x + ops[o + 1], y + ops[o + 2], x + ops[o + 3], y + ops[o + 4], ops[o + 5], 1f)
                 OP_ITEM -> g.fakeItem(slot.item, x, y)
+                OP_TEXT -> text(g, objs[ops[o + 4]], x + Float.fromBits(ops[o + 1]), y + Float.fromBits(ops[o + 2]), Float.fromBits(ops[o + 3]), ops[o + 5])
+                OP_BLIT -> (objs[ops[o + 4]] as? net.minecraft.resources.Identifier)?.let {
+                    g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, it, x + ops[o + 1], y + ops[o + 2], 0f, 0f, 16, 16, 16, 16, ops[o + 5])
+                }
             }
         }
+    }
+
+    private fun text(g: GuiGraphicsExtractor, t: Any?, x: Float, y: Float, scale: Float, argb: Int) {
+        val font = net.minecraft.client.Minecraft.getInstance().font
+        val pose = g.pose()
+        pose.pushMatrix()
+        pose.translate(x, y)
+        if (scale != 1f) pose.scale(scale)
+        when (t) {
+            is String -> g.text(font, t, 0, 0, argb, true)
+            is net.minecraft.util.FormattedCharSequence -> g.text(font, t, 0, 0, argb, true)
+        }
+        pose.popMatrix()
     }
 
     internal fun resetForTest() {

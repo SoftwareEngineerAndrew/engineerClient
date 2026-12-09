@@ -131,6 +131,8 @@ object EntityVisibilityBridge {
     }
 
     private fun computeShouldHideByEngineerClient(entity: Entity): Boolean {
+        // Early Pickup: an item already taken client-side (was a cancellable shouldRender HEAD inject per entity per frame)
+        if (entity is ItemEntity && com.engineerclient.secretping.EarlyPickup.hides(entity)) return true
         val mask = activeHideMask
         if (mask == 0) return false
 

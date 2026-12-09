@@ -98,6 +98,29 @@ object SecretWaypoints {
     private var ticks = 0
     private var lastRoom: DungeonRoom? = null
 
+    // Tick wave: refresh on input changes instead of every 10 t (A/B: Tick Engine > Polls > Secret Waypoints Events).
+    object Tw {
+        @JvmField @Volatile var events = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var refreshes = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+
+    private var seenVersion = -1
+    private var seenRoom: DungeonRoom? = null
+    private var seenPack: RoomPack? = null
+    private var seenCurrentOnly = false
+    private var worldDirty = true
+
+    private fun inputsChanged(room: DungeonRoom?, pack: RoomPack): Boolean {
+        val v = DungeonRoom.version
+        val only = currentRoomOnly.value
+        val changed = worldDirty || v != seenVersion || pack !== seenPack || only != seenCurrentOnly || (only && room !== seenRoom)
+        seenVersion = v; seenPack = pack; seenCurrentOnly = only; seenRoom = room; worldDirty = false
+        return changed
+    }
+
     fun install() {
         for (s in listOf(dropdown, show, style, lineWidth, fillOpacity, smallBoxes, chestColor, itemColor, essenceColor, batColor, keyColor, leverColor, text, hideCollected, throughWalls, currentRoomOnly, hideGreen))
             SecretClicked.registerSetting(s)
@@ -106,13 +129,34 @@ object SecretWaypoints {
 
         on<TickEvent.End>(gate = com.adm.events.core.GateState.CLEAR) { // gate: active() = inClear, checked first
             if (!active()) return@on
-            // new room: immediate; else refresh every 10t as rooms get found/rotated
             val room = DungeonUtils.currentRoom
-            if (++ticks % 10 != 0 && room === lastRoom) return@on
-            lastRoom = room
+            if (!Tw.events) {
+                // old path: new room immediate, else every 10t as rooms get found/rotated
+                if (++ticks % 10 != 0 && room === lastRoom) return@on
+                lastRoom = room
+                val pack = roomsPack ?: return@on load()
+                Tw.refreshes++
+                EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+                return@on
+            }
             val pack = roomsPack ?: return@on load()
-            EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+            if (inputsChanged(room, pack)) {
+                Tw.refreshes++
+                EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+            } else if (Tw.shadow && ++ticks % 10 == 0) {
+                // old 10t poll: a change it makes was missed by the triggers
+                var changed = false
+                EngineerClient.safely("secret waypoints shadow") { changed = refresh(room, pack) }
+                if (changed) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SecretWaypointsShadow] 10t refresh changed shown rooms with no trigger room={} rooms={}", room?.name, DungeonScan.rooms.size)
+                }
+            } else Tw.skipped++
         }
+
+        // Triggers for refresh(): rooms (DungeonRoom.version: data, rotation, clay, tiles, new rooms), current room, rooms pack
+        // identity, "Current Room Only", and chunks arriving (a room's core is read from its chunk).
+        on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
 
         on<SecretPickupEvent.Interact> {
             val spot = spots.firstOrNull { it.pos == blockPos } ?: return@on
@@ -171,7 +215,7 @@ object SecretWaypoints {
         SubscribeWhile.add(this, ::reset) { SecretClicked.enabled && show.value }
     }
 
-    private fun reset() { placed.clear(); sitesCache.clear(); byRoom.clear(); shown.clear(); spots = emptyList(); collected.clear(); cores.clear(); lastChest = null; lastRoom = null }
+    private fun reset() { placed.clear(); sitesCache.clear(); byRoom.clear(); shown.clear(); spots = emptyList(); collected.clear(); cores.clear(); lastChest = null; lastRoom = null; worldDirty = true; seenVersion = -1 }
 
     private fun active() = DungeonUtils.inClear
 
@@ -183,7 +227,8 @@ object SecretWaypoints {
 
     val packWanted get() = SecretClicked.enabled && show.value || com.adm.features.impl.dungeon.Mimic.chestHighlightOn
 
-    private fun refresh(here: DungeonRoom?, pack: RoomPack) {
+    // true when the shown rooms / their spots changed
+    private fun refresh(here: DungeonRoom?, pack: RoomPack): Boolean {
         var changed = false
         var n = 0
         fun add(room: DungeonRoom) {
@@ -201,6 +246,7 @@ object SecretWaypoints {
         if (currentRoomOnly.value) here?.let(::add) else for (room in DungeonScan.rooms) add(room)
         while (shown.size > n) { shown.removeAt(shown.size - 1); changed = true }
         if (changed) spots = shown.flatMap { it.spots }
+        return changed
     }
 
     fun chestSpots(room: DungeonRoom): List<BlockPos> {

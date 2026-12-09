@@ -25,8 +25,7 @@ object TileRule {
         return if (first > last) -1 else first * N + last
     }
 
-    // Hypixel rooms <= 4 tiles; more joined = singleplayer world (ADM counts it as dungeon) -> cull nothing.
-    const val MAX_ROOM = 8
+    // Max joined room size before "not a Hypixel dungeon, cull nothing": CullTunables.maxRoom.
 
     fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
         var set = bit(tx, tz)
@@ -62,7 +61,7 @@ object TileRule {
     fun relevantAt(x: Int, z: Int, link: (Int) -> Link): Long {
         var set = 0L
         for (tz in tilesAt(z)) for (tx in tilesAt(x)) {
-            if (java.lang.Long.bitCount(room(tx, tz) { link(it) == Link.JOIN }) > MAX_ROOM) return 0L
+            if (java.lang.Long.bitCount(room(tx, tz) { link(it) == Link.JOIN }) > CullTunables.maxRoom) return 0L
             set = set or relevant(tx, tz, link)
         }
         return set

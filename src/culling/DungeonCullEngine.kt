@@ -11,11 +11,6 @@ import kotlin.math.abs
 
 // shared visibility for Chunk/Entity/Particle Culling: 36-bit visible tile mask <=1/frame from live blocks (Links), block-change invalidation, portal-frustum BFS (PortalRule)
 object DungeonCullEngine {
-    private const val GAP_MS = 1000L
-    private const val OPEN_MS = 10_000L
-    private const val UNKNOWN_MS = 100L
-    private const val STAGGER_MS = 16L
-
     private val solver = PortalRule.Solver()
     private var cache: LinkCache? = null
     private var brokenIn: ClientLevel? = null
@@ -30,6 +25,7 @@ object DungeonCullEngine {
     private var lastPitch = Float.NaN
     private var lastFov = Float.NaN
     private var lastGraphVersion = -1L
+    private var lastTunablesVersion = -1
     private var lastChunkEnabled = false
     private var lastPortalFrustum = true
     private var lastClosedDoors = true
@@ -46,17 +42,18 @@ object DungeonCullEngine {
     // doorway open/close + wall broken across tile boundary (Stonk/Dungeonbreaker)
     @JvmStatic
     fun onBlockChanged(x: Int, y: Int, z: Int, oldSolid: Boolean, newSolid: Boolean) {
-        if (x !in -201..-9 || z !in -201..-9) return
+        if (!DungeonFrame.inDoorBand(x) || !DungeonFrame.inDoorBand(z)) return
         val ox = Math.floorMod(x - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
         val oz = Math.floorMod(z - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
         val linkCache = cache ?: return
+        val inDoorY = y in DungeonFrame.DOOR_Y_MIN..DungeonFrame.DOOR_Y_MAX
 
-        if (ox == 30 || ox == 31 || ox == 0) {
+        if (DungeonFrame.isDoorAcross(ox)) {
             val tx = Math.floorDiv(x - DungeonFrame.ORIGIN - 15, DungeonFrame.PITCH)
             val tz = Math.floorDiv(z - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
             val slot = Links.index('E', tx, tz)
             if (slot >= 0) {
-                if (oz in 14..16 && y in 69..72) {
+                if (oz in DungeonFrame.DOOR_ALONG_MIN..DungeonFrame.DOOR_ALONG_MAX && inDoorY) {
                     linkCache.invalidateSlot(slot)
                     graphVersion++
                 } else if (oldSolid && !newSolid) {
@@ -65,12 +62,12 @@ object DungeonCullEngine {
                 }
             }
         }
-        if (oz == 30 || oz == 31 || oz == 0) {
+        if (DungeonFrame.isDoorAcross(oz)) {
             val tx = Math.floorDiv(x - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
             val tz = Math.floorDiv(z - DungeonFrame.ORIGIN - 15, DungeonFrame.PITCH)
             val slot = Links.index('S', tx, tz)
             if (slot >= 0) {
-                if (ox in 14..16 && y in 69..72) {
+                if (ox in DungeonFrame.DOOR_ALONG_MIN..DungeonFrame.DOOR_ALONG_MAX && inDoorY) {
                     linkCache.invalidateSlot(slot)
                     graphVersion++
                 } else if (oldSolid && !newSolid) {
@@ -129,8 +126,10 @@ object DungeonCullEngine {
 
         if (level === lastLevel
             && bx == lastBx && by == lastBy && bz == lastBz
-            && abs(yaw - lastYaw) < 0.25f && abs(pitch - lastPitch) < 0.25f && abs(fovDeg - lastFov) < 0.5f
+            && abs(yaw - lastYaw) < CullTunables.resolveAngleDeg && abs(pitch - lastPitch) < CullTunables.resolveAngleDeg
+            && abs(fovDeg - lastFov) < CullTunables.resolveFovDeg
             && graphVersion == lastGraphVersion
+            && CullTunables.version == lastTunablesVersion
             && chunkOn == lastChunkEnabled
             && portalFrustum == lastPortalFrustum
             && closedDoors == lastClosedDoors
@@ -143,6 +142,7 @@ object DungeonCullEngine {
         lastBx = bx; lastBy = by; lastBz = bz
         lastYaw = yaw; lastPitch = pitch; lastFov = fovDeg
         lastGraphVersion = graphVersion
+        lastTunablesVersion = CullTunables.version
         lastChunkEnabled = chunkOn
         lastPortalFrustum = portalFrustum
         lastClosedDoors = closedDoors
@@ -207,9 +207,9 @@ object DungeonCullEngine {
             val known = link[i]
             if (known != null) {
                 val good = when (known) {
-                    Link.UNKNOWN -> UNKNOWN_MS
-                    Link.GAP -> GAP_MS + STAGGER_MS * i
-                    else -> OPEN_MS + STAGGER_MS * i
+                    Link.UNKNOWN -> CullTunables.linkUnknownMs
+                    Link.GAP -> CullTunables.linkGapMs + CullTunables.linkStaggerMs * i
+                    else -> CullTunables.linkOpenMs + CullTunables.linkStaggerMs * i
                 }
                 if (now - readAt[i] < good) return known
             }
@@ -228,13 +228,13 @@ object DungeonCullEngine {
         }
 
         override fun isSealed(axis: Char, tx: Int, tz: Int): Boolean {
-            for (along in 14..16) {
+            for (along in DungeonFrame.DOOR_ALONG_MIN..DungeonFrame.DOOR_ALONG_MAX) {
                 val x = Links.cellX(axis, tx, along)
                 val z = Links.cellZ(axis, tz, along)
                 val chunk = level.chunkSource.getChunk(x shr 4, z shr 4, ChunkStatus.FULL, false) ?: return false
                 val lx = x and 15
                 val lz = z and 15
-                for (y in 69..72) {
+                for (y in DungeonFrame.DOOR_Y_MIN..DungeonFrame.DOOR_Y_MAX) {
                     val secIdx = level.getSectionIndex(y)
                     val sections = chunk.sections
                     if (secIdx < 0 || secIdx >= sections.size) return false

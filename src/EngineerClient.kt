@@ -141,6 +141,12 @@ object EngineerClient : ClientModInitializer {
         safely("core link") { com.engineerclient.party.OdinLink.install() }
         safely("splits look") { SplitsLook.install() }
         safely("sub splits tracking") { com.engineerclient.splits.DungeonSplits.install() }
+        // SlotPlan providers that replaced per-slot draw hooks; registration order = old draw order (PF fill, rarity, junk, then over-item)
+        safely("slot plan providers") {
+            com.engineerclient.gui.SlotPlan.register(com.adm.features.impl.dungeon.BetterPartyFinder.slotPlanProvider)
+            com.engineerclient.gui.SlotPlan.register(com.engineerclient.render.Visibility.slotPlanProvider)
+            com.engineerclient.gui.SlotPlan.register(com.engineerclient.skyblock.PingMenus.slotPlanProvider)
+        }
         safely("f7 boss") { com.engineerclient.dungeon.F7Boss.init() }
         safely("term info") { com.engineerclient.practice.TermInfo.init() }
         safely("hud phases") { com.engineerclient.hud.HudPhases.install() }
