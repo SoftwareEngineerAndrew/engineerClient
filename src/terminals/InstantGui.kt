@@ -62,7 +62,7 @@ object InstantGui {
             InteractionResult.PASS
         }
         listen({ Terminals.enabled && Terminals.instantGui }) {
-            on<MessageEvent.Chat> {
+            on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(COMPLETED, UNRESPONSIVE)) {
                 if (message != COMPLETED && message != UNRESPONSIVE || mc.gui.screen() !is WaitScreen) return@on
                 if (message == COMPLETED) P3Terminals.mark(terminal)
                 close()

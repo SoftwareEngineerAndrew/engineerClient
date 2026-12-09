@@ -734,7 +734,7 @@ class RunRecorder(
         mCount++
     }
 
-    private class Moves(val t: Int, val ids: IntArray, val xs: DoubleArray, val ys: DoubleArray, val zs: DoubleArray, val yaw: IntArray, val head: IntArray) : Deferred {
+    internal class Moves(val t: Int, val ids: IntArray, val xs: DoubleArray, val ys: DoubleArray, val zs: DoubleArray, val yaw: IntArray, val head: IntArray) : Deferred {
         // = {"k":"e","t":T,"d":[[id,x,y,z,yaw(,head)],...]} as the client thread used to build it
         override fun format(sb: StringBuilder) {
             sb.append("{\"k\":\"e\",\"t\":").append(t).append(",\"d\":[")
@@ -838,7 +838,8 @@ class RunRecorder(
                 val named0 = namesOf(e)
                 val name = named0.name
                 val colored = named0.colored
-                if (dirtyDiff) carry.add(id)
+                // first name/gear/pose check next visit, as the full diff did (also if the diff mode is switched meanwhile)
+                carry.add(id)
                 // Arrows/skulls/fireballs: flight = spawn pos + velocity "v" (blocks/t), viewer simulates; new "arc" only when off by > ARC_SLACK (hit, server correction). Stuck arrow -> ordinary entity (one move), "gone" ends it.
                 val flight = when {
                     name.isNotEmpty() -> NO_FLIGHT

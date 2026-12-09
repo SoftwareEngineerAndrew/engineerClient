@@ -70,7 +70,7 @@ object KuudraUtils {
             scan()
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = GateSource.island(Island.Kuudra)) {
             if (!inKuudra) return@on
             val was = phase
             when (message) {

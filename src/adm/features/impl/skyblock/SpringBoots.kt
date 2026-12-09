@@ -122,13 +122,13 @@ object SpringBoots : Module(
             if (!serverSneak && (lowSteps != 0 || highSteps != 0)) reset()
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.SKYBLOCK) { // gate: returns unless isInSkyblock (no side effects before)
             if (lowSteps == 0 && highSteps == 0 && height == 0f) return@on
             if (!LocationUtils.isInSkyblock || EquipmentSlot.FEET.isItem("SPRING_BOOTS")) return@on
             reset()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.SKYBLOCK) { // gate: returns unless isInSkyblock (no side effects before)
             val blocks = height
             if (blocks == 0f || !LocationUtils.isInSkyblock) return@on
             val player = mc.player ?: return@on

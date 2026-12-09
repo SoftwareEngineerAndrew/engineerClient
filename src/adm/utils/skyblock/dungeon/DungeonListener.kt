@@ -157,7 +157,7 @@ object DungeonListener {
             }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON) {
             if (!DungeonUtils.inDungeons) return@on
             if (message.startsWith("[BOSS] The Watcher: You have proven yourself") && expectingBloodRegex.matches(message) && watcherTick < 0) watcherTick = ServerUtils.serverTicks
             if (message.contains(" opened a ")) doorOpenRegex.find(message)?.let { dungeonStats.doorOpener = it.groupValues[1] }

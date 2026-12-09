@@ -168,7 +168,7 @@ object MapPrediction {
             } else Tw.skipped++
         }
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> { if (message == "Starting in 1 second.") startAt = System.currentTimeMillis() + 1000L }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("Starting in 1 second.")) { if (message == "Starting in 1 second.") startAt = System.currentTimeMillis() + 1000L }
         SubscribeWhile.add(this, { mapChanged = true }, ::reset) { DungeonMap.enabled }
     }
 

@@ -89,7 +89,7 @@ object LividSolver : Module(
     }
 
     init {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON, chat = com.adm.events.core.ChatKeys.exact(START_LINE)) {
             if (message == START_LINE && DungeonUtils.inDungeons && DungeonUtils.floor?.floorNumber == 5) invulnTicks = INVULN_TICKS
         }
 
@@ -101,7 +101,7 @@ object LividSolver : Module(
         }
 
         // Wool update can land before boss start -> reread block each tick.
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.BOSS) { // gate: returns at once unless inF5Boss
             if (!inF5Boss()) return@on
             val block = level.getBlockState(WOOL_POS).block
             val index = wools.indexOfFirst { it === block }
@@ -124,7 +124,7 @@ object LividSolver : Module(
             if (inF5Boss() && player.plainTextName == bodyNames[livid]) bodies[livid] = player
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: draws only inF5Boss (no side effects before)
             if (!known) return@on
             val body = bodies[livid] ?: return@on
             if (!inF5Boss() || mc.player?.getEffect(MobEffects.BLINDNESS) != null) return@on

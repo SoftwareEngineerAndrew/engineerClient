@@ -170,7 +170,7 @@ object WitherDragons : Module(
             }
         }
 
-        on<MessageEvent.Chat>(gate = GateState.F7) {
+        on<MessageEvent.Chat>(gate = GateState.F7, chat = com.adm.events.core.ChatKeys.contains("☠ Defeated ")) {
             if (runOver || DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val i = message.indexOf("☠ Defeated ")
             if (i < 0 || i > 8) return@on

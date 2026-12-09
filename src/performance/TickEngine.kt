@@ -138,7 +138,7 @@ object TickEngine : Module(
         SplitsLook.Bests.shadow = on && splitsShadow
         FrameBoxPool.enabled = on && frameBoxPool
         VisualOrderCache.cap = textCap
-        overlayOn = overlay.enabled
+        overlayOn = on && overlay.enabled
         BusStats.enabled = overlayOn || busTiming || AeternaProfiler.active
     }
 

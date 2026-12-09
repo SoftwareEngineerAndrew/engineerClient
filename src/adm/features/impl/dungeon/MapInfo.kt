@@ -46,7 +46,7 @@ object MapInfo {
             }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) { // gate: draws only inClear (no side effects before)
             val box = portalAABB ?: return@on
             if (!ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
             val score = DungeonUtils.score

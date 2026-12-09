@@ -96,7 +96,7 @@ object MimicFinder {
     fun install() {
         for (s in listOf(dropdown, enabled, threshold, message, steerNames)) DungeonMap.registerSetting(s)
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.prefix("[NPC] Mort: ", "Party > ").verifiedBy { MORT_REGEX.matches(it) || (it.startsWith("Party > ") && it.contains(": Mimic is in ")) }) {
             if (MORT_REGEX.matches(message) && mortTick < 0) mortTick = mc().level?.gameTime ?: 0L
             if (message.startsWith("Party > ") && message.contains(": Mimic is in ")) sent = true
         }

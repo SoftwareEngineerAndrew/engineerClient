@@ -30,7 +30,7 @@ object DevStartCountdown {
     }
 
     fun install() {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(STORM_DEAD, SON, F7Boss.GOLDOR_START)) {
             when (message) {
                 STORM_DEAD -> start(START_TICKS)
                 // SON fixed 42t after death line -> resyncs to server ticks

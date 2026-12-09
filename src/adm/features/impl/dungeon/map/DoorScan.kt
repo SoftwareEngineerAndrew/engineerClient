@@ -46,7 +46,7 @@ object DoorScan {
         }
         on<RoomEnterEvent> { reveal() }
         on<MapUpdateEvent> { reveal() }
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.CLEAR) { // gate: returns at once unless inDungeons && !inBoss
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
             mc.player?.let { if (it.blockY in 69..72) seeFairy(doorway(it.blockX, it.blockZ)) }
             if (++ticks % 10 != 0) return@on

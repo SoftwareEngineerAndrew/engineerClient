@@ -149,10 +149,4 @@ object GateState {
         return if (sb.isEmpty()) "none" else sb.toString()
     }
 
-    // For tests: reset to defaults.
-    internal fun resetForTest() {
-        listeners.clear()
-        setterSource = { ALL }; positionalSource = { POSITIONAL }
-        enabled = true; computed = ALL; mask = ALL; epoch = 0; changes = 0; drifts = 0; driftChecks = 0; positionalNow = POSITIONAL
-    }
 }

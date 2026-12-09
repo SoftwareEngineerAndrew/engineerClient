@@ -117,7 +117,8 @@ object WaterBoardSolver {
         onReceive<ClientboundSectionBlocksUpdatePacket> { val f = frame ?: return@onReceive; runUpdates { p, s -> packet(f, p, s) } }
         on<UseItemOnPostEvent> { EngineerClient.safely("water board click") { clicked(hitResult.blockPos) } }
         on<TickEvent.End> { EngineerClient.safely("water board tick") { tick() } }
-        on<RenderExtractEvent> { EngineerClient.safely("water board render") { render(this) } }
+        // gate: render() returns at once unless active() (includes inDungeons)
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("water board render") { render(this) } }
         // Puzzle Timers' water time also comes from this tick -> gated on Puzzle Solvers itself.
         SubscribeWhile.add(this, { if (offIn.get() !== mc.level) newWorld() }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) { PuzzleSolvers.enabled }
     }

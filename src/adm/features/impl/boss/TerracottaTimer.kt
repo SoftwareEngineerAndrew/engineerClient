@@ -45,7 +45,7 @@ object TerracottaTimer : Module(
             if (expired > 0) pots = current.filter { it.ticks > 0 }.toTypedArray()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: returns at once unless inBoss (F6)
             val current = pots
             if (current.isEmpty() || !DungeonUtils.inBoss || DungeonUtils.floor?.floorNumber != 6) return@on
             for (p in current) {
@@ -60,7 +60,7 @@ object TerracottaTimer : Module(
             }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("[BOSS] Sadan: ENOUGH!")) {
             if (message != "[BOSS] Sadan: ENOUGH!" || DungeonUtils.floor?.floorNumber != 6) return@on
             giants = true
             pots = emptyArray()

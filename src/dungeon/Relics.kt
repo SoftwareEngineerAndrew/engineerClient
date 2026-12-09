@@ -144,7 +144,7 @@ object Relics : Module(
             if (currentRelic != null && relicPlaceTick == -1) relicPlaceTick = 0
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains(" picked the Corrupted ")) {
             if (!message.contains(" picked the Corrupted ")) return@on
             val m = PICKED.matchEntire(message) ?: return@on
             if (m.groupValues[1] == mc.user.name) currentRelic = Relic.entries.find { it.name == m.groupValues[2] }
@@ -167,7 +167,7 @@ object Relics : Module(
             relicPlaceTick = -2
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P5) { // gate: returns at once unless getF7Phase() == P5
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val relic = currentRelic ?: return@on
             if (relicBeacon) drawCustomBeacon("", relic.cauldron, relic.color, distance = false)
@@ -192,7 +192,7 @@ object Relics : Module(
             if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = F7Boss.ticks
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.BOSS) { // gate: returns at once unless inBoss (last of its first checks, none with side effects)
             if (!allTimes || sent || p5Ticks < 0 || F7Boss.ended || !DungeonUtils.inBoss) return@on
             val level = mc.level ?: return@on
             for (e in level.entitiesForRendering()) {

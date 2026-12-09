@@ -116,8 +116,9 @@ object TeamTpMaze {
         replaceCoreSettings(listOf(dropdown, on, tracer, labels, nextColor, finalColor, usedColor, mateColor))
         on<LevelEvent.Load> { EngineerClient.safely("team tp maze reset") { reset() } }
         on<RoomEnterEvent> { EngineerClient.safely("team tp maze room") { room?.takeIf { it.data?.name == ROOM }?.let { enter(it) }; watchMates() } }
-        on<TickEvent.End> { EngineerClient.safely("team tp maze tick") { tick() } }
-        on<RenderExtractEvent> { EngineerClient.safely("team tp maze render") { render(this) } }
+        // gates: tick() and render() do nothing outside a dungeon (active() includes inDungeons; tick's off-branch needs it too)
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("team tp maze tick") { tick() } }
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("team tp maze render") { render(this) } }
         SubscribeWhile.add(this, {
             if (offIn.get() !== mc.level) reset()
             DungeonUtils.currentRoom?.takeIf { it.data?.name == ROOM }?.let { enter(it) }
@@ -127,7 +128,7 @@ object TeamTpMaze {
 
     private object MateMoves {
         init {
-            on<EntityEvent.Move> {
+            on<EntityEvent.Move>(gate = com.adm.events.core.GateState.DUNGEON) {
                 if (!inMaze()) return@on
                 val e = entity as? Player ?: return@on
                 if (e === mc.player || e.name.string !in mates) return@on

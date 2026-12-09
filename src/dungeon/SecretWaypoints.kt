@@ -104,7 +104,7 @@ object SecretWaypoints {
 
         on<LevelEvent.Load> { reset() }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.CLEAR) { // gate: active() = inClear, checked first
             if (!active()) return@on
             // new room: immediate; else refresh every 10t as rooms get found/rotated
             val room = DungeonUtils.currentRoom
@@ -124,12 +124,12 @@ object SecretWaypoints {
 
         on<SecretPickupEvent.Bat> { take(Kind.BAT, packet.x, packet.z, 10.0) }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) {
             // locked chest still holds its secret
             if (message == "That chest is locked!" && System.currentTimeMillis() - lastChestAt < 1000) lastChest?.let { collected -= it }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) { // gate: active() = inClear, checked first
             if (!active()) return@on
             val depth = !throughWalls.value
             val st = style.value

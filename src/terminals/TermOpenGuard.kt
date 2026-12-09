@@ -79,7 +79,7 @@ object TermOpenGuard {
     }
 
     fun install() = listen({ Terminals.termOpenOn }, ::reset) {
-        on<MessageEvent.Chat> { if (message in refused) reset() }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(refused)) { if (message in refused) reset() }
         on<LevelEvent.Load> { reset() }
     }
 }

@@ -227,7 +227,7 @@ object BrWaypoints2 : Module(
             rebuild()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!DungeonUtils.inDungeons) return@on
             // seen through walls
             for (sh in shapes) {
