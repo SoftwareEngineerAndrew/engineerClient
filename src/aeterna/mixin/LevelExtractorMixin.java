@@ -40,6 +40,11 @@ abstract class LevelExtractorMixin {
          SodiumUniformPool.exitLevelSwap();
       }
    }
+   @Inject(method = "allChanged", at = @At("HEAD"))
+   private void aeterna$countAllChanged(CallbackInfo ci) {
+      SodiumUniformPool.allChangedCalls++;
+   }
+
    // A frame rendered mid-packet-batch (handleLogin's loading screen) must extract the level the game now has.
    @Inject(method = "extract", at = @At("HEAD"))
    private void aeterna$applyDeferredLevel(net.minecraft.client.DeltaTracker delta, net.minecraft.client.Camera camera, float partialTick, CallbackInfo ci) {

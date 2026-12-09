@@ -219,6 +219,10 @@ public final class SodiumRendererPool {
       return n;
    }
 
+   public static boolean holding() {
+      return pooledRing != null || pooledArenas() > 0;
+   }
+
    public static long pooledBytes() {
       long n = pooledRing != null ? 3L * pooledRingSize : 0L;
       for (GpuBuffer b : ARENAS) {

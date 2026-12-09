@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import io.github.aeterna.terrain.TerrainDrawStats;
 import io.github.aeterna.terrain.TerrainMdiRenderer;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.context.DrawContext;
@@ -78,6 +79,9 @@ abstract class SodiumTerrainMdiMixin extends ShaderChunkRenderer {
       @Local(argsOnly = true) GpuBuffer sectionTimeInfo,
       @Local(argsOnly = true) @Nullable OitStage stage
    ) {
+      if (!TerrainDrawStats.hooksOn) {
+         return shouldDraw;
+      }
       int passIndex = DefaultTerrainRenderPasses.getPassIndex(renderPass);
       if (!shouldDraw[passIndex]) {
          return shouldDraw;
@@ -108,7 +112,7 @@ abstract class SodiumTerrainMdiMixin extends ShaderChunkRenderer {
       remap = false
    )
    private boolean aeterna$countOldDraw(MultiDrawBatch batch, DrawContext context) {
-      return TerrainMdiRenderer.noteOldDraw(batch);
+      return !TerrainDrawStats.hooksOn || TerrainMdiRenderer.noteOldDraw(batch);
    }
 
    @WrapWithCondition(
@@ -120,7 +124,9 @@ abstract class SodiumTerrainMdiMixin extends ShaderChunkRenderer {
       DrawContext context, @Local(argsOnly = true) TerrainRenderPass renderPass, @Local(argsOnly = true) boolean indexedRenderingEnabled,
       @Local(argsOnly = true) RenderPass pass
    ) {
-      TerrainMdiRenderer.noteOldEnd(renderPass.isTranslucent() && indexedRenderingEnabled, pass);
+      if (TerrainDrawStats.hooksOn) {
+         TerrainMdiRenderer.noteOldEnd(renderPass.isTranslucent() && indexedRenderingEnabled, pass);
+      }
       return true;
    }
 

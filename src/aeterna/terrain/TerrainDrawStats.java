@@ -16,6 +16,8 @@ public final class TerrainDrawStats {
    /** A/B: true = one multi-draw-indirect per pass (new), false = Sodium's per-region draws (old). */
    public static volatile boolean mdiEnabled = true;
    /** Shadow verification: every this many frames each MDI pass is re-derived from Sodium's batches and compared (0 = off). */
+   /** Terrain Draw module on: off = the render hooks return Sodium's behaviour without counting. */
+   public static volatile boolean hooksOn = true;
    public static volatile int shadowEveryFrames = Tunables.DEF_TERRAIN_SHADOW_EVERY_FRAMES;
    public static volatile int logLinesPerSecond = Tunables.DEF_TERRAIN_LOG_LINES_PER_SECOND;
    /** Iris shader pack active (module, per tick): its pipelines replace Sodium's; the old path runs. */

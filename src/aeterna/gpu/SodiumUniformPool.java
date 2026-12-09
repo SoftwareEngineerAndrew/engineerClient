@@ -21,6 +21,8 @@ public final class SodiumUniformPool {
    private static int pooledUniformCap;
 
    private static int levelSwapDepth;
+   // LevelExtractor.allChanged calls (render thread): any call after a renderer was built means its inputs may have changed
+   public static int allChangedCalls;
 
    private SodiumUniformPool() {
    }

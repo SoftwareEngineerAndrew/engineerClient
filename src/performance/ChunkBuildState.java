@@ -2,77 +2,109 @@ package com.engineerclient.performance;
 
 import java.util.List;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJob;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobCollector;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Render-thread state of the Chunk Build engine (Sodium RenderSectionManager hooks): the display-refresh deadline for
- * Sodium's ONE_FRAME "important" rebuilds (lever/door/chest/ghost-block changes next to the player), every chunk-build wait's
- * timing, and the dungeon pre-mesh / graph-skip counters. Session totals never reset (HUD rates and prof deltas are taken by
- * ChunkBuildEngine); written on the render thread, read by the HUD on the same thread.
+ * State of the Chunk Build engine (Sodium RenderSectionManager / ChunkJob* hooks). Session totals never reset; render thread
+ * unless marked otherwise.
  *
- * Deadline: Sodium waits for last frame's important rebuilds at the start of the next frame, i.e. one frame. At ~2,000 FPS a
- * frame is ~0.5 ms and a mesh ~2 ms, so every such change blocked the render thread. What the player sees only changes at the
- * monitor's refresh, so the rebuild only has to be in the last frame presented before the next refresh after it was
- * submitted: deadline = submit time + refresh period (measured: the window's display mode refresh rate, read every client
- * tick). A frame waits only when the next frame would start past the deadline (now + last frame interval >= deadline).
- * Without a refresh rate (0 / unknown display) the old one-frame wait is used and counted.
+ * Late-latch (C1-1): Sodium waits for this frame's blocking set (last frame's ONE_FRAME rebuilds + this frame's ZERO_FRAMES
+ * tasks) inside updateChunks. With the latch, an unfinished set is waited for later in the same frame, right before block-entity
+ * extraction (the build hides behind entity extraction); the latch then uploads the results and refreshes the render lists the
+ * way finalizeRenderLists would have, and entities the visibility test dropped on section state the latch changed are tested
+ * again. Same frame as Sodium's ONE_FRAME, never later. Off = Sodium's own wait.
  */
 public final class ChunkBuildState {
    private ChunkBuildState() {}
 
-   // --- switches (written on the client tick by ChunkBuildEngine)
-   public static volatile boolean deadlineEnabled = true;
-   // measured refresh period of the window's display (ns); 0 = unknown -> one-frame fallback
-   public static volatile long refreshPeriodNs;
-   public static volatile float refreshHz;
+   // --- switches (client tick, ChunkBuildEngine)
+   public static volatile boolean engineOn = true;
+   public static volatile boolean latchEnabled = true;
 
-   // --- frame interval (render thread): time between updateChunks calls, the prediction of when the next frame starts
-   private static long lastUpdateNs;
-   public static long lastFrameIntervalNs;
-
-   // --- wait counters (render thread). Kinds: deferred (a carried ONE_FRAME set at its deadline), legacy (deadline off: Sodium's
-   // one-frame wait), zero (Sodium's ZERO_FRAMES / this-frame set), immediate (updateChunksImmediately).
-   public static final int KIND_DEFERRED = 0;
-   public static final int KIND_LEGACY = 1;
-   public static final int KIND_ZERO = 2;
-   public static final int KIND_IMMEDIATE = 3;
-   public static final String[] KIND_NAMES = {"deferred", "legacy", "zeroFrame", "immediate"};
+   // --- waits. Kinds: latch (blocking set at the latch), head (Sodium's point: latch off, set already complete, Iris shadow pass),
+   // immediate (updateChunksImmediately), missed (an armed latch that never ran, waited at the next updateChunks: tripwire).
+   public static final int KIND_LATCH = 0;
+   public static final int KIND_HEAD = 1;
+   public static final int KIND_IMMEDIATE = 2;
+   public static final int KIND_MISSED = 3;
+   public static final String[] KIND_NAMES = {"latch", "head", "immediate", "missed"};
    public static final long[] waits = new long[4];
    public static final long[] waitJobs = new long[4];
    public static final long[] waitNanos = new long[4];
    public static final long[] waitMaxNanos = new long[4];
-   // waits that actually blocked (> 0 jobs still running when the wait began)
    public static final long[] blockedWaits = new long[4];
+   public static long lastStolenNanos;
 
-   // deadline outcomes of carried ONE_FRAME sets
-   public static long carriedSets;
-   public static long carriedJobs;
-   public static long onTime;          // finished before its deadline, never waited on
-   public static long deadlineWaits;   // had to block at its deadline
-   public static long lateWaits;       // blocking ran past the deadline (the refresh was missed anyway)
-   public static long fallbackNoRefresh; // carried sets handled with the one-frame fallback (no refresh rate)
-   public static long cancelledJobsSkipped; // cancelled jobs a wait did not wait for (they never signal: Sodium would hang)
-   public static int pendingSets;      // carried sets in flight right now
-   public static int pendingPeak;
+   // --- late-latch. Sites: where an armed latch ran.
+   public static final int SITE_EXTRACT = 0;
+   public static final int SITE_RENDER = 1;
+   public static final int SITE_HEAD = 2;
+   public static final String[] SITE_NAMES = {"extract", "render", "nextFrame"};
+   public static final long[] latchRuns = new long[3];
+   public static long latchArmed;
+   // sets still running when Sodium would have waited / still running at the latch
+   public static long latchHeadPending;
+   public static long latchBlocked;
+   // estimated stall at Sodium's point, measured stall at the latch, the difference (hidden behind extraction)
+   public static long latchWouldWaitNanos;
+   public static long latchWaitNanos;
+   public static long latchHiddenNanos;
+   public static long latchHiddenMax;
+   public static long latchRelists;
+   public static long latchWalks;
+   public static long latchFlippedSections;
+   // armed right now by some RenderSectionManager (gate for the LevelExtractor hooks)
+   public static boolean anyArmed;
+   public static @Nullable Thread renderThread;
 
-   // --- dungeon pre-mesh: every section of the dungeon grid (CullMask's chunk columns x the level's section range) is meshed
-   // at low priority (after Sodium's own build tasks, inside its budgets) once in a dungeon, so a door never opens onto
-   // unmeshed rooms. ChunkCulling still prunes hidden rooms from the graph walk (traversal cost) and the render lists.
+   // --- entity recheck after the latch
+   public static long recheckFrames;
+   public static long recheckCandidates;
+   public static long recheckRecovered;
+
+   // --- exact permits (C1-3)
+   public static long signalsConsumer;
+   public static long signalsCancelledUnstarted;
+   public static long signalsCancelledReturn;
+   public static long signalsClaimLost;
+   public static long tripOverRelease;     // must stay 0
+   public static long tripStalls;          // must stay 0
+   public static long tripUnsignalledExit; // must stay 0
+   private static long overReleaseLogged;
+   private static long stallLogged;
+   private static long unsignalledLogged;
+
+   // --- dungeon pre-mesh: sections of the dungeon grid in mask-culled columns (Sodium never builds those) are meshed once in a
+   // dungeon, so a door never opens onto unmeshed rooms. Idle lane (C1-2): the jobs run only when Sodium's own queue is empty.
    public static volatile boolean premeshEnabled = true;
-   // written on the client tick: in a dungeon clear (not boss) with the switch on
+   public static volatile boolean premeshIdleLane = true;
+   // client tick: dungeon clear (not boss), switch on, a culling mask exists
    public static volatile boolean premeshActive;
    public static long premeshFullScans;
    public static long premeshEnqueued;
    public static long premeshSubmitted;
    public static long premeshAlreadyDone;
    public static long premeshBudgetStops;
+   public static long premeshDepthStops;
+   public static long premeshSkippedImportant;
+   public static long premeshSkippedKept;
    public static int premeshQueued;
    public static int premeshPendingAtScan;
    public static long premeshResults;
    public static long premeshLatencyNanos;
    public static long premeshLatencyMaxNanos;
+   public static long premeshDirtyRebuilds;
+   // C1-4: pre-mesh results in mask-culled columns whose graph-dirty bit was dropped
+   public static long premeshGraphDirtySkipped;
+   public static long idleRouted;
+   public static long idlePromoted;
+   public static int idleQueuedNow;
+   // render thread: the next ChunkJobQueue.add goes to the idle lane
+   public static boolean routeIdle;
 
    // --- room reveal tracking (CullState growth: door opened / mask removed): frames until every newly kept section is meshed
    public static long reveals;
@@ -86,6 +118,9 @@ public final class ChunkBuildState {
    // reveal is consumed, the frame's lists come from Sodium's frustum walk (renderOutOfGraph) instead of the stale tree.
    public static volatile boolean staleFallbackEnabled = true;
    public static volatile long passStartEpoch; // CullState.maskEpoch read by the async cull thread when its pass started
+   // the fallback is armed only once both epoch hooks have run (a skipped hook would otherwise leave it on all session)
+   public static volatile boolean passStartHooked;
+   public static boolean passConsumeHooked;
    public static long staleFallbackFrames;
 
    // --- graph-skip experiment (default off): while a dungeon mask is active, no occlusion-graph pass; the lists come from the
@@ -141,90 +176,209 @@ public final class ChunkBuildState {
       return cx >= GRID_MIN && cx < GRID_MIN + GRID_SPAN && cz >= GRID_MIN && cz < GRID_MIN + GRID_SPAN;
    }
 
-   public static void frameStart(long now) {
-      if (lastUpdateNs != 0L) {
-         lastFrameIntervalNs = now - lastUpdateNs;
-      }
-      lastUpdateNs = now;
+   public static boolean onRenderThread() {
+      return Thread.currentThread() == renderThread;
    }
 
-   // Refresh period (ns) of a display refresh rate; 0 when the rate is unknown (SDL reports 0) or not a number.
-   public static long periodFor(float hz) {
-      return hz > 0.0F && Float.isFinite(hz) ? Math.round(1.0E9 / hz) : 0L;
+   public static boolean staleFallbackArmed() {
+      return staleFallbackEnabled && passStartHooked && passConsumeHooked;
    }
 
-   // Deadline of a set submitted at submitNs; the old one-frame behaviour (due on the next frame) when no refresh is known.
-   public static long deadlineFor(long submitNs) {
-      long p = refreshPeriodNs;
-      return p > 0L ? submitNs + p : submitNs;
+   // Iris shadow pass: Sodium's own wait, no pre-mesh
+   public static boolean shadowPass() {
+      return IrisShadow.PRESENT && IrisShadow.active();
    }
 
-   // The frame starting now must include the set: the next frame would start at or after its deadline.
-   public static boolean due(long now, long deadline) {
-      return now + lastFrameIntervalNs >= deadline;
-   }
+   // ===================================================================== exact permits
 
-   // Every job of the set that can still signal has signalled (cancelled jobs never do; see await).
+   // Every job of the set has signalled (permits are exact: one per submitted job).
    public static boolean complete(ChunkJobCollector collector) {
       ChunkJobCollectorAccess a = (ChunkJobCollectorAccess)(Object)collector;
-      return a.ec$semaphore().availablePermits() >= signalling(a.ec$submitted());
+      return a.ec$semaphore().availablePermits() >= a.ec$submitted().size();
    }
 
    public static int jobs(ChunkJobCollector collector) {
       return ((ChunkJobCollectorAccess)(Object)collector).ec$submitted().size();
    }
 
-   // Sodium's awaitCompletion, minus its hang: it acquires one permit per submitted job, but a job cancelled by
-   // RenderSection.delete before it started never runs its consumer (no permit). Cancellation only happens on this (render)
-   // thread, so the set of cancelled jobs cannot change while we block: wait for exactly the jobs that will signal.
-   public static void await(ChunkJobCollector collector, ChunkBuilder builder, int kind) {
+   // Consumer path (onJobFinished): true = this exit owes the permit.
+   public static boolean claimOnResult(ChunkJobSignal job) {
+      if (job.ec$claimSignal()) {
+         signalsConsumer++;
+         return true;
+      }
+      signalsClaimLost++;
+      return false;
+   }
+
+   // RenderSection.delete / ChunkBuilder.shutdown cancelled a job that had not started: it never reaches its consumer.
+   public static void onCancelledUnstarted(ChunkJobSignal job) {
+      ChunkJobCollector c = job.ec$collector();
+      if (c == null) {
+         return;
+      }
+      if (job.ec$claimSignal()) {
+         signalsCancelledUnstarted++;
+         release(c);
+      } else {
+         signalsClaimLost++;
+      }
+   }
+
+   // execute() returned. Cancelled and unsignalled = skipped or the task returned null: no consumer call. Not cancelled and
+   // unsignalled = an exit we do not know: released (no hang) and logged.
+   public static void onExecuteReturn(ChunkJobSignal job, boolean cancelled) {
+      ChunkJobCollector c = job.ec$collector();
+      if (c == null || job.ec$signalled() || !job.ec$claimSignal()) {
+         return;
+      }
+      release(c);
+      if (cancelled) {
+         signalsCancelledReturn++;
+      } else {
+         tripUnsignalledExit++;
+         if (Long.bitCount(++unsignalledLogged) == 1) {
+            io.github.aeterna.Aeterna.LOG.error("[CHUNKBUILD][PERMIT_TRIP] kind=unsignalledExit count={} job={}", tripUnsignalledExit, job);
+         }
+      }
+   }
+
+   private static void release(ChunkJobCollector c) {
+      ChunkJobCollectorAccess a = (ChunkJobCollectorAccess)(Object)c;
+      a.ec$semaphore().release(1);
+      if (!onRenderThread()) {
+         a.ec$noteWorkerSignal(System.nanoTime());
+      }
+   }
+
+   // Sodium's awaitCompletion (steal every job not started and not cancelled, then one permit per submitted job), timed per kind.
+   // The acquire is sliced by Tunables.chunkBuildStallLogMs only to log a stall; it never gives up. Returns the time spent (ns).
+   public static long await(ChunkJobCollector collector, ChunkBuilder builder, int kind) {
       ChunkJobCollectorAccess a = (ChunkJobCollectorAccess)(Object)collector;
       List<ChunkJob> submitted = a.ec$submitted();
       int n = submitted.size();
+      lastStolenNanos = 0L;
       if (n == 0) {
-         return;
+         return 0L;
       }
       long t0 = System.nanoTime();
       Semaphore sem = a.ec$semaphore();
-      int need = 0;
-      int cancelled = 0;
+      boolean blocked = sem.availablePermits() < n;
+      long stolen = 0L;
       for (int i = 0; i < n; i++) {
          ChunkJob job = submitted.get(i);
-         if (job.isCancelled()) {
-            // started-then-cancelled jobs may or may not signal: not waited for either way
-            cancelled++;
-            continue;
-         }
-         need++;
-         if (!job.isStarted()) {
+         if (!job.isStarted() && !job.isCancelled()) {
+            long s = System.nanoTime();
             builder.tryStealTask(job);
+            stolen += System.nanoTime() - s;
          }
       }
-      boolean blocked = sem.availablePermits() < need;
-      sem.acquireUninterruptibly(need);
+      if (sem.availablePermits() > n) {
+         overRelease(collector, sem.availablePermits(), n);
+      }
+      acquire(sem, n, collector);
       long dt = System.nanoTime() - t0;
       waits[kind]++;
       waitJobs[kind] += n;
       waitNanos[kind] += dt;
+      lastStolenNanos = stolen;
       if (dt > waitMaxNanos[kind]) {
          waitMaxNanos[kind] = dt;
       }
       if (blocked) {
          blockedWaits[kind]++;
       }
-      if (cancelled > 0) {
-         cancelledJobsSkipped += cancelled;
+      return dt;
+   }
+
+   private static void acquire(Semaphore sem, int n, ChunkJobCollector collector) {
+      boolean interrupted = false;
+      long sliceMs = Math.max(1L, io.github.aeterna.Tunables.chunkBuildStallLogMs);
+      long t0 = System.nanoTime();
+      while (true) {
+         try {
+            if (sem.tryAcquire(n, sliceMs, TimeUnit.MILLISECONDS)) {
+               break;
+            }
+         } catch (InterruptedException e) {
+            interrupted = true;
+            continue;
+         }
+         tripStalls++;
+         if (Long.bitCount(++stallLogged) == 1) {
+            io.github.aeterna.Aeterna.LOG.error("[CHUNKBUILD][PERMIT_STALL] waitedMs={} permits={} need={} jobs={} count={}",
+               (System.nanoTime() - t0) / 1_000_000L, sem.availablePermits(), n, describeJobs(collector), tripStalls);
+         }
+      }
+      if (interrupted) {
+         Thread.currentThread().interrupt();
       }
    }
 
-   private static int signalling(List<ChunkJob> submitted) {
-      int need = 0;
-      for (int i = 0, n = submitted.size(); i < n; i++) {
-         if (!submitted.get(i).isCancelled()) {
-            need++;
-         }
+   private static void overRelease(ChunkJobCollector collector, int permits, int jobs) {
+      tripOverRelease++;
+      if (Long.bitCount(++overReleaseLogged) == 1) {
+         io.github.aeterna.Aeterna.LOG.error("[CHUNKBUILD][PERMIT_TRIP] kind=overRelease permits={} jobs={} count={} detail={}",
+            permits, jobs, tripOverRelease, describeJobs(collector));
       }
-      return need;
+   }
+
+   // s=started c=cancelled g=signalled
+   static String describeJobs(ChunkJobCollector collector) {
+      List<ChunkJob> submitted = ((ChunkJobCollectorAccess)(Object)collector).ec$submitted();
+      StringBuilder sb = new StringBuilder();
+      int n = Math.min(submitted.size(), 32);
+      for (int i = 0; i < n; i++) {
+         ChunkJob j = submitted.get(i);
+         sb.append(j.isStarted() ? 's' : '-').append(j.isCancelled() ? 'c' : '-');
+         sb.append(j instanceof ChunkJobSignal s && s.ec$signalled() ? 'g' : '-').append(' ');
+      }
+      if (submitted.size() > n) {
+         sb.append("... ").append(submitted.size() - n).append(" more");
+      }
+      return sb.toString();
+   }
+
+   // ===================================================================== late-latch accounting
+
+   // wouldWait (estimate) = Sodium's stall: it steals the same not-started jobs and otherwise waits for the last worker signal.
+   public static void noteLatch(int site, long headNs, boolean headPending, long lastWorkerSignalNs, boolean latchPending, long waited) {
+      latchRuns[site]++;
+      long wouldWait = 0L;
+      if (headPending) {
+         latchHeadPending++;
+         wouldWait = Math.max(lastWorkerSignalNs > headNs ? lastWorkerSignalNs - headNs : 0L, lastStolenNanos);
+      }
+      if (latchPending) {
+         latchBlocked++;
+      }
+      long hidden = Math.max(0L, wouldWait - waited);
+      latchWouldWaitNanos += wouldWait;
+      latchWaitNanos += waited;
+      latchHiddenNanos += hidden;
+      if (hidden > latchHiddenMax) {
+         latchHiddenMax = hidden;
+      }
+   }
+
+   // RenderSectionManager.finalizeRenderLists' choice with the state after the latch's uploads: TREE = readRenderListFromTree,
+   // WALK = renderOutOfGraph, KEEP = lists stay. syncRender is the value finalizeRenderLists got this frame (getShouldRenderSync
+   // is stateful: never asked twice).
+   public static final int LIST_KEEP = 0;
+   public static final int LIST_TREE = 1;
+   public static final int LIST_WALK = 2;
+
+   public static int listDecision(boolean updateImmediately, boolean syncRender, boolean needsGraphUpdate, boolean needsRenderListUpdate) {
+      if (updateImmediately || syncRender && (needsGraphUpdate || needsRenderListUpdate)) {
+         return LIST_WALK;
+      }
+      return needsRenderListUpdate ? LIST_TREE : LIST_KEEP;
+   }
+
+   // A result changed what an entity visibility test reads for its section: built / geometry / block entities / sprites flags,
+   // or a cull-tree patch (changes bit 2).
+   public static boolean entityStateFlipped(int prevFlags, int newFlags, int changes) {
+      return (prevFlags & 15) != (newFlags & 15) || (changes & 2) != 0;
    }
 
    public static long totalWaitNanos() {

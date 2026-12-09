@@ -30,6 +30,7 @@ public abstract class ChunkCullingOcclusionMixin {
         // epoch first: a mask change between the two reads leaves the published epoch older than the mask = one extra
         // stale-graph fallback pass (safe), never a newer epoch than the mask the pass prunes with
         com.engineerclient.performance.ChunkBuildState.passStartEpoch = CullState.maskEpoch;
+        com.engineerclient.performance.ChunkBuildState.passStartHooked = true;
         CullMask m = CullState.mask;
         // CullHealth: a mask older than the previous rendered frame is never pruned with (fail open, counted)
         this.ec$passMask = m != null && !com.engineerclient.culling.CullHealth.freshForGraph() ? null : m;

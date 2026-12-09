@@ -11,6 +11,7 @@ import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.culling.CullState
 import com.engineerclient.culling.CullTunables
 import com.engineerclient.culling.DungeonCullEngine
 import com.engineerclient.culling.LinkStats
@@ -22,7 +23,7 @@ import io.github.aeterna.gui.GuiTileMask
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
 
-// Project I: Sodium chunk-build stalls (refresh-deadline waits), dungeon pre-meshing + reveal tracking, stale-graph fallback,
+// Project I: Sodium chunk-build stalls (late-latch, exact permits), dungeon pre-meshing + reveal tracking, stale-graph fallback,
 // graph-skip experiment, event-driven doorway links (switches in Chunk Culling), renderer buffer pools across level swaps,
 // HUD tile blits (switch in Render Engine). "Chunk Build HUD" debug overlay + /aeterna prof "chunkBuild" section + a per-second
 // fragment on every windows.jsonl line. Module off = every switched path on its old behaviour.
@@ -35,10 +36,11 @@ object ChunkBuildEngine : Module(
     toggled = true,
 ) {
     private val waitsDropdown by DropdownSetting("Build Waits", desc = "How long a frame waits for chunk meshes it asked for.")
-    private val deadlineWaits by BooleanSetting("Refresh Deadline Waits", true, desc = "A chunk mesh Sodium wants on screen 'next frame' is waited for only when the next frame would start after one screen refresh (measured from your monitor). Off = always waited for on the next frame (old, stalls when building is slow).").withDependency { waitsDropdown }
+    private val latch by BooleanSetting("Late Latch", true, desc = "A chunk mesh Sodium waits for at the start of a frame is waited for later in the same frame, after entities are prepared, so the wait overlaps that work. Shows on the same frame as before. Off = Sodium's wait (old).").withDependency { waitsDropdown }
 
     private val premeshDropdown by DropdownSetting("Dungeon Pre-Mesh", desc = "Building every dungeon room before it is seen.")
     private val premesh by BooleanSetting("Pre-Mesh Dungeon", true, desc = "After entering a dungeon (not boss), every chunk section of the 6x6 room grid is built at low priority with Sodium's spare budget, so opening a door never shows unbuilt chunks. Culling still hides them at draw time. Off = sections build only when seen (old).").withDependency { premeshDropdown }
+    private val idleLane by BooleanSetting("Idle Pre-Mesh Lane", true, desc = "Pre-mesh jobs only run when Sodium has nothing else queued and don't count against its per-frame build budget. Off = they queue behind Sodium's own jobs and use its budget (old).").withDependency { premeshDropdown }
     private val staleFallback by BooleanSetting("Stale Graph Fallback", true, desc = "When a door opens, frames until the background visibility pass catches up draw the new rooms straight from the frustum. Off = the new rooms appear one background pass later (old).").withDependency { premeshDropdown }
 
     private val graphDropdown by DropdownSetting("Graph Skip (Experiment)", desc = "Skipping Sodium's visibility graph inside dungeons.")
@@ -56,13 +58,13 @@ object ChunkBuildEngine : Module(
 
     private val overlay by HUD(
         "Chunk Build HUD",
-        "Debug: chunk build waits vs the refresh deadline, dungeon pre-mesh, door reveals with unbuilt sections (target 0), graph skip, doorway link events, renderer buffer pools, HUD tile blits.",
+        "Debug: chunk build waits (late-latch, exact permits), dungeon pre-mesh, door reveals with unbuilt sections (target 0), graph skip, doorway link events, renderer buffer pools, HUD tile blits.",
         true,
         10,
         260,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Waits deadline 144Hz | carried 12/s on time 11/s waited 1/s") else hudLines()
+        val lines = if (example) listOf("Waits latch | armed 12/s blocked 1/s hidden 0.40ms/s") else hudLines()
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
@@ -74,28 +76,49 @@ object ChunkBuildEngine : Module(
     // -- counters: name -> session-total reader. Overlay shows per-second rates, prof the session deltas, windows.jsonl the
     // per-window deltas.
     private val counters: List<Pair<String, () -> Long>> = listOf(
-        "carriedSets" to { ChunkBuildState.carriedSets },
-        "carriedJobs" to { ChunkBuildState.carriedJobs },
-        "onTime" to { ChunkBuildState.onTime },
-        "deadlineWaits" to { ChunkBuildState.deadlineWaits },
-        "lateWaits" to { ChunkBuildState.lateWaits },
-        "fallbackNoRefresh" to { ChunkBuildState.fallbackNoRefresh },
-        "cancelledJobsSkipped" to { ChunkBuildState.cancelledJobsSkipped },
-        "waitsDeferred" to { ChunkBuildState.waits[ChunkBuildState.KIND_DEFERRED] },
-        "waitsLegacy" to { ChunkBuildState.waits[ChunkBuildState.KIND_LEGACY] },
-        "waitsZero" to { ChunkBuildState.waits[ChunkBuildState.KIND_ZERO] },
+        "latchArmed" to { ChunkBuildState.latchArmed },
+        "latchExtract" to { ChunkBuildState.latchRuns[ChunkBuildState.SITE_EXTRACT] },
+        "latchRender" to { ChunkBuildState.latchRuns[ChunkBuildState.SITE_RENDER] },
+        "latchMissed" to { ChunkBuildState.latchRuns[ChunkBuildState.SITE_HEAD] },
+        "latchHeadPending" to { ChunkBuildState.latchHeadPending },
+        "latchBlocked" to { ChunkBuildState.latchBlocked },
+        "latchWouldWaitNanos" to { ChunkBuildState.latchWouldWaitNanos },
+        "latchWaitNanos" to { ChunkBuildState.latchWaitNanos },
+        "latchHiddenNanos" to { ChunkBuildState.latchHiddenNanos },
+        "latchRelists" to { ChunkBuildState.latchRelists },
+        "latchWalks" to { ChunkBuildState.latchWalks },
+        "latchFlippedSections" to { ChunkBuildState.latchFlippedSections },
+        "recheckFrames" to { ChunkBuildState.recheckFrames },
+        "recheckCandidates" to { ChunkBuildState.recheckCandidates },
+        "recheckRecovered" to { ChunkBuildState.recheckRecovered },
+        "signalsConsumer" to { ChunkBuildState.signalsConsumer },
+        "signalsCancelledUnstarted" to { ChunkBuildState.signalsCancelledUnstarted },
+        "signalsCancelledReturn" to { ChunkBuildState.signalsCancelledReturn },
+        "signalsClaimLost" to { ChunkBuildState.signalsClaimLost },
+        "tripOverRelease" to { ChunkBuildState.tripOverRelease },
+        "tripStalls" to { ChunkBuildState.tripStalls },
+        "tripUnsignalledExit" to { ChunkBuildState.tripUnsignalledExit },
+        "waitsLatch" to { ChunkBuildState.waits[ChunkBuildState.KIND_LATCH] },
+        "waitsHead" to { ChunkBuildState.waits[ChunkBuildState.KIND_HEAD] },
         "waitsImmediate" to { ChunkBuildState.waits[ChunkBuildState.KIND_IMMEDIATE] },
+        "waitsMissed" to { ChunkBuildState.waits[ChunkBuildState.KIND_MISSED] },
         "blockedWaits" to { ChunkBuildState.totalBlockedWaits() },
         "waitNanos" to { ChunkBuildState.totalWaitNanos() },
-        "waitNanosDeferred" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_DEFERRED] },
-        "waitNanosLegacy" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_LEGACY] },
-        "waitNanosZero" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_ZERO] },
+        "waitNanosLatch" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_LATCH] },
+        "waitNanosHead" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_HEAD] },
         "waitNanosImmediate" to { ChunkBuildState.waitNanos[ChunkBuildState.KIND_IMMEDIATE] },
         "premeshFullScans" to { ChunkBuildState.premeshFullScans },
         "premeshEnqueued" to { ChunkBuildState.premeshEnqueued },
         "premeshSubmitted" to { ChunkBuildState.premeshSubmitted },
         "premeshAlreadyDone" to { ChunkBuildState.premeshAlreadyDone },
         "premeshBudgetStops" to { ChunkBuildState.premeshBudgetStops },
+        "premeshDepthStops" to { ChunkBuildState.premeshDepthStops },
+        "premeshSkippedImportant" to { ChunkBuildState.premeshSkippedImportant },
+        "premeshSkippedKept" to { ChunkBuildState.premeshSkippedKept },
+        "premeshDirtyRebuilds" to { ChunkBuildState.premeshDirtyRebuilds },
+        "premeshGraphDirtySkipped" to { ChunkBuildState.premeshGraphDirtySkipped },
+        "idleRouted" to { ChunkBuildState.idleRouted },
+        "idlePromoted" to { ChunkBuildState.idlePromoted },
         "premeshResults" to { ChunkBuildState.premeshResults },
         "premeshLatencyNanos" to { ChunkBuildState.premeshLatencyNanos },
         "reveals" to { ChunkBuildState.reveals },
@@ -146,15 +169,11 @@ object ChunkBuildEngine : Module(
     private val winPrev = LongArray(counters.size)
     private var winTick = 0L
     private var lastPoolsOn = true
-    private var lastLoggedHz = -1f
 
     init {
         on<TickEvent.End> {
             sync()
-            if (++winTick % 20L == 0L) {
-                refreshRate()
-                window()
-            }
+            if (enabled && ++winTick % 20L == 0L) window()
         }
         AeternaProfiler.chunkBuildJson = java.util.function.Supplier { json() }
         AeternaProfiler.chunkBuildStart = Runnable { snapshotStart() }
@@ -163,9 +182,11 @@ object ChunkBuildEngine : Module(
 
     private fun sync() {
         val on = enabled
-        ChunkBuildState.deadlineEnabled = on && deadlineWaits
+        ChunkBuildState.engineOn = on
+        ChunkBuildState.latchEnabled = on && latch
         ChunkBuildState.premeshEnabled = on && premesh
-        ChunkBuildState.premeshActive = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss
+        ChunkBuildState.premeshIdleLane = idleLane
+        ChunkBuildState.premeshActive = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss && CullState.mask != null
         ChunkBuildState.staleFallbackEnabled = on && staleFallback
         ChunkBuildState.graphSkipEnabled = on && graphSkip
         ChunkBuildState.graphSkipShadow = on && graphShadow
@@ -175,21 +196,13 @@ object ChunkBuildEngine : Module(
             // switched off: give every kept buffer back now (client tick = render thread)
             SodiumRendererPool.closeAll()
             Aeterna.LOG.info("[CHUNKBUILD][POOLS_OFF] closed pooled buffers")
+        } else if (mc.level == null && SodiumRendererPool.holding()) {
+            // title screen / disconnected: no renderer will claim them until the next world
+            SodiumRendererPool.closeAll()
+            Aeterna.LOG.info("[CHUNKBUILD][POOLS_FREED] no level: closed pooled buffers")
         }
         lastPoolsOn = poolsOn
         overlayOn = on && overlay.enabled
-    }
-
-    // Measured refresh period of the display the window is on (SDL current/fullscreen mode). Once a second: the query
-    // allocates a VideoMode. 0 Hz (unknown) = the one-frame fallback, counted as fallbackNoRefresh.
-    private fun refreshRate() {
-        val hz = runCatching { mc.window.activeVideoMode?.refreshRate ?: 0f }.getOrDefault(0f)
-        ChunkBuildState.refreshHz = hz
-        ChunkBuildState.refreshPeriodNs = ChunkBuildState.periodFor(hz)
-        if (hz != lastLoggedHz) {
-            lastLoggedHz = hz
-            Aeterna.LOG.info("[CHUNKBUILD][REFRESH] hz={} periodNs={}", hz, ChunkBuildState.refreshPeriodNs)
-        }
     }
 
     private fun read(i: Int): Long = runCatching { counters[i].second() }.getOrDefault(0L)
@@ -210,23 +223,24 @@ object ChunkBuildEngine : Module(
         hudBucket = bucket
         val f = Locale.ROOT
         val lines = ArrayList<String>(12)
-        val hz = ChunkBuildState.refreshHz
-        lines += String.format(f, "Waits %s %s | carried sets %d/s (%d jobs) on time %d/s waited %d/s late %d/s no-refresh %d/s | pending %d (peak %d) | cancelled skipped %d",
-            if (ChunkBuildState.deadlineEnabled) "deadline" else "ONE FRAME",
-            if (hz > 0f) String.format(f, "%.1fHz (%.2fms)", hz, ChunkBuildState.refreshPeriodNs / 1e6) else "no refresh rate",
-            r("carriedSets"), r("carriedJobs"), r("onTime"), r("deadlineWaits"), r("lateWaits"), r("fallbackNoRefresh"),
-            ChunkBuildState.pendingSets, ChunkBuildState.pendingPeak, ChunkBuildState.cancelledJobsSkipped)
-        lines += String.format(f, "Wait time/s: deferred %.2fms (%d) legacy %.2fms (%d) zero %.2fms (%d) immediate %.2fms (%d) | blocked %d/s | max %.2f/%.2f/%.2f/%.2fms",
-            ms(r("waitNanosDeferred")), r("waitsDeferred"), ms(r("waitNanosLegacy")), r("waitsLegacy"),
-            ms(r("waitNanosZero")), r("waitsZero"), ms(r("waitNanosImmediate")), r("waitsImmediate"), r("blockedWaits"),
-            ms(ChunkBuildState.waitMaxNanos[0]), ms(ChunkBuildState.waitMaxNanos[1]), ms(ChunkBuildState.waitMaxNanos[2]), ms(ChunkBuildState.waitMaxNanos[3]))
+        lines += String.format(f, "Waits %s | armed %d/s (at extract %d, render %d, missed %d) blocked %d/s | stall would %.2fms/s waited %.2fms/s hidden %.2fms/s (max %.2fms) | relists %d/s walks %d/s | recheck %d/s recovered %d",
+            if (ChunkBuildState.latchEnabled) "latch" else "SODIUM",
+            r("latchArmed"), r("latchExtract"), r("latchRender"), r("latchMissed"), r("latchBlocked"),
+            ms(r("latchWouldWaitNanos")), ms(r("latchWaitNanos")), ms(r("latchHiddenNanos")), ms(ChunkBuildState.latchHiddenMax),
+            r("latchRelists"), r("latchWalks"), r("recheckFrames"), ChunkBuildState.recheckRecovered)
+        lines += String.format(f, "Wait time/s: latch %.2fms (%d) head %.2fms (%d) immediate %.2fms (%d) | blocked %d/s | max %.2f/%.2f/%.2f/%.2fms | permits: claim lost %d, trips %d/%d/%d",
+            ms(r("waitNanosLatch")), r("waitsLatch"), ms(r("waitNanosHead")), r("waitsHead"),
+            ms(r("waitNanosImmediate")), r("waitsImmediate"), r("blockedWaits"),
+            ms(ChunkBuildState.waitMaxNanos[0]), ms(ChunkBuildState.waitMaxNanos[1]), ms(ChunkBuildState.waitMaxNanos[2]), ms(ChunkBuildState.waitMaxNanos[3]),
+            ChunkBuildState.signalsClaimLost, ChunkBuildState.tripOverRelease, ChunkBuildState.tripStalls, ChunkBuildState.tripUnsignalledExit)
         val res = ChunkBuildState.premeshResults
-        lines += String.format(f, "Pre-mesh %s | queued %d (at scan %d) | submitted %d/s, total %d, already built %d | built %d/s total %d | latency avg %.1fms max %.1fms | scans %d budget stops %d/s",
+        lines += String.format(f, "Pre-mesh %s%s | queued %d (at scan %d) lane %d | submitted %d/s, total %d, already built %d | built %d/s total %d | latency avg %.1fms max %.1fms | scans %d budget stops %d/s | graph dirty skipped %d",
             if (!ChunkBuildState.premeshEnabled) "OFF" else if (ChunkBuildState.premeshActive) "ACTIVE" else "idle",
-            ChunkBuildState.premeshQueued, ChunkBuildState.premeshPendingAtScan, r("premeshSubmitted"), ChunkBuildState.premeshSubmitted,
+            if (ChunkBuildState.premeshIdleLane) " (idle lane)" else "", 
+            ChunkBuildState.premeshQueued, ChunkBuildState.premeshPendingAtScan, ChunkBuildState.idleQueuedNow, r("premeshSubmitted"), ChunkBuildState.premeshSubmitted,
             ChunkBuildState.premeshAlreadyDone, r("premeshResults"), res,
             if (res > 0) ms(ChunkBuildState.premeshLatencyNanos) / res else 0.0, ms(ChunkBuildState.premeshLatencyMaxNanos),
-            ChunkBuildState.premeshFullScans, r("premeshBudgetStops"))
+            ChunkBuildState.premeshFullScans, r("premeshBudgetStops"), ChunkBuildState.premeshGraphDirtySkipped)
         lines += String.format(f, "Door reveals %d (clean %d) | frames with unbuilt sections %d (target 0, %d sections, last %d) | frames with stale mesh %d | stale-graph fallback %s %d/s (%d)",
             ChunkBuildState.reveals, ChunkBuildState.revealsClean, ChunkBuildState.revealFramesUnmeshed, ChunkBuildState.revealUnmeshedSections,
             ChunkBuildState.revealLastUnmeshed, ChunkBuildState.revealFramesStaleMesh,
@@ -275,10 +289,9 @@ object ChunkBuildEngine : Module(
             sb.append('"').append(counters[i].first).append("\":").append(v - winPrev[i])
             winPrev[i] = v
         }
-        sb.append(",\"pendingSets\":").append(ChunkBuildState.pendingSets)
+        sb.append(",\"idleQueued\":").append(ChunkBuildState.idleQueuedNow)
         sb.append(",\"premeshQueued\":").append(ChunkBuildState.premeshQueued)
         sb.append(",\"premeshActive\":").append(ChunkBuildState.premeshActive)
-        sb.append(",\"refreshHz\":").append(ChunkBuildState.refreshHz)
         sb.append('}')
         return sb.toString()
     }
@@ -287,7 +300,8 @@ object ChunkBuildEngine : Module(
         val sb = StringBuilder(4096).append("{")
         sb.append("\"enabled\": ").append(enabled)
         sb.append(", \"config\": {")
-        sb.append("\"deadlineWaits\": ").append(ChunkBuildState.deadlineEnabled)
+        sb.append("\"lateLatch\": ").append(ChunkBuildState.latchEnabled)
+        sb.append(", \"idleLane\": ").append(ChunkBuildState.premeshIdleLane)
         sb.append(", \"premesh\": ").append(ChunkBuildState.premeshEnabled)
         sb.append(", \"staleGraphFallback\": ").append(ChunkBuildState.staleFallbackEnabled)
         sb.append(", \"graphSkip\": ").append(ChunkBuildState.graphSkipEnabled)
@@ -299,16 +313,15 @@ object ChunkBuildEngine : Module(
         sb.append(", \"hudBlitTilePx\": ").append(Tunables.hudBlitTilePx)
         sb.append(", \"povMaxSteps\": ").append(CullTunables.povMaxSteps)
         sb.append(", \"shadowLogBudget\": ").append(CullTunables.shadowLogBudget)
+        sb.append(", \"tunables\": ").append(Tunables.chunkBuildJson())
         sb.append("}")
-        sb.append(", \"refresh\": {\"hz\": ").append(ChunkBuildState.refreshHz).append(", \"periodNs\": ").append(ChunkBuildState.refreshPeriodNs)
-        sb.append(", \"lastFrameIntervalNs\": ").append(ChunkBuildState.lastFrameIntervalNs).append("}")
         sb.append(", \"waitMaxNanos\": {")
         for (k in ChunkBuildState.KIND_NAMES.indices) {
             if (k > 0) sb.append(", ")
             sb.append('"').append(ChunkBuildState.KIND_NAMES[k]).append("\": ").append(ChunkBuildState.waitMaxNanos[k])
         }
         sb.append("}")
-        sb.append(", \"gauges\": {\"pendingSets\": ").append(ChunkBuildState.pendingSets).append(", \"pendingPeak\": ").append(ChunkBuildState.pendingPeak)
+        sb.append(", \"gauges\": {\"idleQueued\": ").append(ChunkBuildState.idleQueuedNow)
         sb.append(", \"premeshActive\": ").append(ChunkBuildState.premeshActive).append(", \"premeshQueued\": ").append(ChunkBuildState.premeshQueued)
         sb.append(", \"premeshPendingAtScan\": ").append(ChunkBuildState.premeshPendingAtScan)
         sb.append(", \"premeshLatencyMaxNanos\": ").append(ChunkBuildState.premeshLatencyMaxNanos)

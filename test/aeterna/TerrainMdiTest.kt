@@ -491,7 +491,7 @@ class TerrainMdiTest {
     fun tunableDefaultsArePinned() {
         assertEquals(256, Tunables.DEF_TERRAIN_MDI_RING_INITIAL_KB)
         assertEquals(2.0, Tunables.DEF_TERRAIN_MDI_RING_GROW_FACTOR)
-        assertEquals(30, Tunables.DEF_TERRAIN_SHADOW_EVERY_FRAMES)
+        assertEquals(0, Tunables.DEF_TERRAIN_SHADOW_EVERY_FRAMES)
         assertEquals(20, Tunables.DEF_TERRAIN_LOG_LINES_PER_SECOND)
         assertEquals(16, Tunables.DEF_TERRAIN_GPU_TIMER_PAIRS)
         assertEquals(TerrainDrawStats.REASONS, TerrainDrawStats.REASON_NAMES.size)

@@ -2,6 +2,7 @@
   "required": false,
   "minVersion": "0.8",
   "package": "com.engineerclient.mixin.core",
+  "plugin": "io.github.aeterna.OptionalMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "HudElementMixin",

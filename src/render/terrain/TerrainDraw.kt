@@ -86,6 +86,7 @@ object TerrainDraw : Module(
         TerrainDrawStats.gpuTimingActive = enabled && gpuTiming && (overlay.enabled || AeternaProfiler.active)
         Tunables.terrainGpuTimerPairs = gpuPairs
         TerrainDrawStats.mdiEnabled = on
+        TerrainDrawStats.hooksOn = enabled
         TerrainDrawStats.shadowEveryFrames = shadowEvery
         TerrainDrawStats.logLinesPerSecond = logRate
         Tunables.terrainMdiRingInitialKb = ringKb

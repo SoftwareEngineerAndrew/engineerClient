@@ -2,22 +2,35 @@ package com.engineerclient.mixin.sodium;
 
 import com.engineerclient.culling.CullMask;
 import com.engineerclient.culling.CullState;
+import com.engineerclient.performance.BuilderLaneAccess;
+import com.engineerclient.performance.ChunkBuildLatch;
 import com.engineerclient.performance.ChunkBuildState;
+import com.engineerclient.performance.ChunkJobCollectorAccess;
+import com.engineerclient.performance.ChunkJobSignal;
+import com.engineerclient.performance.IdleLaneAccess;
+import com.engineerclient.performance.LatchAccess;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
-import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
-import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
+import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.LimitedResourceBudget;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UploadResourceBudget;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJob;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobCollector;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobResult;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.CoordinateSectionVisitor;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.SortedRenderLists;
@@ -27,6 +40,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.storage.SectionStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import org.jspecify.annotations.Nullable;
@@ -40,24 +54,25 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Chunk Build engine hooks on Sodium 0.9.4's RenderSectionManager (render thread). Per frame: one HEAD @Inject on updateChunks
-// (CallbackInfo, once a frame), zero-alloc @WrapWithCondition on the two awaitCompletion calls, scheduleAsyncWork and the
-// consume-side endSafeReadPhase, one @ModifyVariable on finalizeRenderLists' updateChunksImmediately argument.
-//  1. Display-refresh deadline for ONE_FRAME important rebuilds (ChunkBuildState): last frame's blocking set is taken out of
-//     lastBlockingCollector and waited on only when the next frame would start past (submit time + measured refresh period).
-//  2. Dungeon pre-mesh: dungeon-grid sections with a pending build are submitted after Sodium's own deferred tasks, inside
-//     its job/upload budgets; reveal tracking counts frames after a door opens with unmeshed newly kept sections.
-//     Stale-graph fallback: after a reveal, lists come from the frustum walk until a graph pass that saw the new mask is in.
+// Chunk Build engine hooks on Sodium 0.9.4's RenderSectionManager (render thread). Per frame: zero-alloc @WrapWithCondition on the
+// two awaitCompletion calls, scheduleAsyncWork and consumeCullTaskResults' endSafeReadPhase; @ModifyVariable /
+// @ModifyExpressionValue on finalizeRenderLists; @ModifyReturnValue on updateWithResult (per result). Engine off = every hook
+// returns Sodium's own behaviour after one flag read.
+//  1. Late-latch (C1-1): an unfinished blocking set is not waited for in updateChunks; ChunkBuildLatchMixin (before block-entity
+//     extraction) or SodiumRendererAccessMixin (before terrain) runs ec$latch: the same wait, the results uploaded, the render
+//     lists refreshed as finalizeRenderLists would have.
+//  2. Dungeon pre-mesh into the idle lane (C1-2), without dirtying the graph for culled columns (C1-4); reveal tracking;
+//     stale-graph fallback after a reveal.
 //  3. Graph-skip experiment (default off) + shadow comparison of graph vs frustum-walk lists.
 @Pseudo
 @Mixin(value = RenderSectionManager.class, remap = false)
-public abstract class ChunkBuildManagerMixin {
-   @Shadow(remap = false) private ChunkJobCollector lastBlockingCollector;
+public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Shadow(remap = false) @Final private ChunkBuilder builder;
    @Shadow(remap = false) @Final private SectionStorage renderSections;
    @Shadow(remap = false) @Final private RemovableMultiForest renderableSectionTree;
    @Shadow(remap = false) @Final public RenderRegionManager regions;
    @Shadow(remap = false) @Final private ClientLevel level;
+   @Shadow(remap = false) @Final private ConcurrentLinkedDeque<ChunkJobResult<?>> buildResults;
    @Shadow(remap = false) private boolean needsGraphUpdate;
    @Shadow(remap = false) private boolean needsRenderListUpdate;
    @Shadow(remap = false) private boolean cameraChanged;
@@ -72,18 +87,46 @@ public abstract class ChunkBuildManagerMixin {
       return 0.0F;
    }
 
-   // --- 1. carried ONE_FRAME sets (FIFO, deadlines ascending)
-   @Unique private ChunkJobCollector[] ec$pending = new ChunkJobCollector[8];
-   @Unique private long[] ec$pendingDeadline = new long[8];
-   @Unique private int ec$pendingCount;
-   @Unique private long ec$lastUpdateNs;
+   @Shadow(remap = false)
+   private void readRenderListFromTree(Viewport viewport, FogParameters fogParameters) {
+   }
 
-   // --- 2. pre-mesh queue (section keys), dedup set, in-flight submit times
+   @Shadow(remap = false)
+   private void renderOutOfGraph(Viewport viewport, FogParameters fogParameters) {
+   }
+
+   @Shadow(remap = false)
+   public abstract void processChunkBuilds(Viewport viewport, UniformBufferManager uniforms);
+
+   @Shadow(remap = false)
+   public abstract void tickVisibleRenders();
+
+   @Shadow(remap = false)
+   public abstract void scheduleRebuild(int x, int y, int z, boolean playerChanged);
+
+   // --- 1. late-latch
+   @Unique private @Nullable ChunkJobCollector ec$latchCollector;
+   @Unique private boolean ec$latchArmed;
+   @Unique private long ec$latchHeadNs;
+   @Unique private boolean ec$latchHeadPending;
+   @Unique private @Nullable Viewport ec$viewport;
+   @Unique private @Nullable FogParameters ec$fog;
+   @Unique private boolean ec$finalSync;
+   @Unique private boolean ec$finalImmOriginal;
+   @Unique private boolean ec$inLatch;
+   @Unique private final LongOpenHashSet ec$flipped = new LongOpenHashSet();
+   @Unique private long ec$missedLogged;
+   @Unique private long ec$renderSiteLogged;
+
+   // --- 2. pre-mesh queue (section keys), dedup set, in-flight submit times, sections changed while their job was in flight
    @Unique private final LongArrayFIFOQueue ec$premeshQueue = new LongArrayFIFOQueue();
    @Unique private final LongOpenHashSet ec$premeshQueued = new LongOpenHashSet();
    @Unique private final Long2LongOpenHashMap ec$premeshInFlight = new Long2LongOpenHashMap();
+   @Unique private final LongOpenHashSet ec$premeshDirty = new LongOpenHashSet();
+   @Unique private final ArrayList<ChunkJob> ec$scratchJobs = new ArrayList<>();
    @Unique private boolean ec$premeshWasActive;
    @Unique private long ec$consumedEpoch;
+   @Unique private long ec$kickedEpoch;
    @Unique private long ec$trackedGrowth;
    @Unique private long ec$trackTiles;
    @Unique private int ec$trackFrames;
@@ -97,77 +140,20 @@ public abstract class ChunkBuildManagerMixin {
    @Unique private final LongOpenHashSet ec$shadowA = new LongOpenHashSet();
    @Unique private final LongOpenHashSet ec$shadowB = new LongOpenHashSet();
 
-   // ===================================================================== 1. deadline
+   // ===================================================================== 1. late-latch
 
-   @Inject(method = "updateChunks", at = @At("HEAD"), remap = false)
-   private void ec$deadlineHead(Viewport viewport, boolean updateImmediately, CallbackInfo ci) {
-      long now = System.nanoTime();
-      ChunkBuildState.frameStart(now);
-      long submittedAt = this.ec$lastUpdateNs;
-      this.ec$lastUpdateNs = now;
-      if (updateImmediately || !ChunkBuildState.deadlineEnabled) {
-         // immediate updates must have everything; switching the deadline off returns to Sodium's one-frame wait
-         this.ec$drain(now, true);
+   // An armed latch still pending at the next updateChunks never ran (extract threw / hook missing): waited now, a frame late.
+   @Unique
+   private void ec$catchUp() {
+      if (!this.ec$latchArmed) {
          return;
       }
-      ChunkJobCollector carried = this.lastBlockingCollector;
-      // an empty set is left to Sodium (its wait is a no-op; taking it would make Sodium allocate a new collector)
-      if (carried != null && ChunkBuildState.jobs(carried) > 0) {
-         this.lastBlockingCollector = null;
-         if (ChunkBuildState.refreshPeriodNs <= 0L) {
-            ChunkBuildState.fallbackNoRefresh++;
-         }
-         this.ec$push(carried, ChunkBuildState.deadlineFor(submittedAt));
-         ChunkBuildState.carriedSets++;
-         ChunkBuildState.carriedJobs += ChunkBuildState.jobs(carried);
+      if (Long.bitCount(++this.ec$missedLogged) == 1) {
+         io.github.aeterna.Aeterna.LOG.error("[CHUNKBUILD][LATCH_MISSED] count={} (blocking set waited a frame late)", this.ec$missedLogged);
       }
-      this.ec$drain(now, false);
+      this.ec$latch(null, ChunkBuildState.SITE_HEAD);
    }
 
-   @Unique
-   private void ec$push(ChunkJobCollector c, long deadline) {
-      if (this.ec$pendingCount == this.ec$pending.length) {
-         this.ec$pending = java.util.Arrays.copyOf(this.ec$pending, this.ec$pending.length * 2);
-         this.ec$pendingDeadline = java.util.Arrays.copyOf(this.ec$pendingDeadline, this.ec$pendingDeadline.length * 2);
-      }
-      this.ec$pending[this.ec$pendingCount] = c;
-      this.ec$pendingDeadline[this.ec$pendingCount] = deadline;
-      this.ec$pendingCount++;
-      if (this.ec$pendingCount > ChunkBuildState.pendingPeak) {
-         ChunkBuildState.pendingPeak = this.ec$pendingCount;
-      }
-   }
-
-   // Drops finished sets (on time), waits on the ones that are due (or all), keeps the rest in order.
-   @Unique
-   private void ec$drain(long now, boolean all) {
-      int w = 0;
-      for (int i = 0; i < this.ec$pendingCount; i++) {
-         ChunkJobCollector c = this.ec$pending[i];
-         long deadline = this.ec$pendingDeadline[i];
-         if (ChunkBuildState.complete(c)) {
-            ChunkBuildState.onTime++;
-         } else if (all || ChunkBuildState.due(now, deadline)) {
-            ChunkBuildState.await(c, this.builder, ChunkBuildState.KIND_DEFERRED);
-            ChunkBuildState.deadlineWaits++;
-            if (System.nanoTime() > deadline) {
-               ChunkBuildState.lateWaits++;
-            }
-         } else {
-            this.ec$pending[w] = c;
-            this.ec$pendingDeadline[w] = deadline;
-            w++;
-            continue;
-         }
-      }
-      for (int i = w; i < this.ec$pendingCount; i++) {
-         this.ec$pending[i] = null;
-      }
-      this.ec$pendingCount = w;
-      ChunkBuildState.pendingSets = w;
-   }
-
-   // updateChunksImmediately path: everything submitted this frame
    @WrapWithCondition(
       method = "updateChunks",
       at = @At(
@@ -178,11 +164,16 @@ public abstract class ChunkBuildManagerMixin {
       remap = false
    )
    private boolean ec$awaitImmediate(ChunkJobCollector collector, ChunkBuilder builder) {
+      this.ec$catchUp();
+      if (!ChunkBuildState.engineOn) {
+         return true;
+      }
       ChunkBuildState.await(collector, builder, ChunkBuildState.KIND_IMMEDIATE);
       return false;
    }
 
-   // normal path: this frame's ZERO_FRAMES set (+ last frame's ONE_FRAME set when the deadline is off / the set was empty)
+   // Normal path: thisFrameBlockingCollector = last frame's ONE_FRAME set + this frame's ZERO_FRAMES tasks, right after
+   // submitSectionTasks (pre-mesh submits here, after Sodium's deferred tasks). Armed for the latch only when it is unfinished.
    @WrapWithCondition(
       method = "updateChunks",
       at = @At(
@@ -192,30 +183,140 @@ public abstract class ChunkBuildManagerMixin {
       ),
       remap = false
    )
-   private boolean ec$awaitFrame(ChunkJobCollector collector, ChunkBuilder builder) {
-      ChunkBuildState.await(collector, builder, ChunkBuildState.deadlineEnabled ? ChunkBuildState.KIND_ZERO : ChunkBuildState.KIND_LEGACY);
+   private boolean ec$awaitFrame(
+      ChunkJobCollector collector, ChunkBuilder builder, @Local(ordinal = 2) ChunkJobCollector deferred, @Local LimitedResourceBudget budget
+   ) {
+      this.ec$catchUp();
+      if (!ChunkBuildState.engineOn) {
+         return true;
+      }
+      if (ChunkBuildState.renderThread == null) {
+         ChunkBuildState.renderThread = Thread.currentThread();
+      }
+      boolean shadow = ChunkBuildState.shadowPass();
+      if (!shadow) {
+         this.ec$premesh(deferred, budget);
+      }
+      if (!ChunkBuildState.latchEnabled || shadow || ChunkBuildState.complete(collector)) {
+         ChunkBuildState.await(collector, builder, ChunkBuildState.KIND_HEAD);
+         return false;
+      }
+      this.ec$latchCollector = collector;
+      this.ec$latchArmed = true;
+      this.ec$latchHeadNs = System.nanoTime();
+      this.ec$latchHeadPending = true;
+      ChunkBuildState.latchArmed++;
+      ChunkBuildState.anyArmed = true;
+      ChunkBuildLatch.clearCulled();
       return false;
+   }
+
+   // getShouldRenderSync is stateful (camera step hysteresis): the latch reuses this frame's answer
+   @ModifyExpressionValue(
+      method = "finalizeRenderLists",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/occlusion/AsyncCameraTimingControl;getShouldRenderSync(Lnet/minecraft/client/Camera;)Z"
+      ),
+      remap = false
+   )
+   private boolean ec$captureSync(boolean sync) {
+      this.ec$finalSync = sync;
+      return sync;
+   }
+
+   @Override
+   public boolean ec$latchArmed() {
+      return this.ec$latchArmed;
+   }
+
+   @Override
+   public void ec$latch(@Nullable UniformBufferManager uniforms, int site) {
+      if (!this.ec$latchArmed) {
+         return;
+      }
+      this.ec$latchArmed = false;
+      ChunkBuildState.anyArmed = false;
+      ChunkJobCollector c = this.ec$latchCollector;
+      this.ec$latchCollector = null;
+      this.ec$flipped.clear();
+      if (c == null) {
+         return;
+      }
+      boolean pending = !ChunkBuildState.complete(c);
+      long waited = ChunkBuildState.await(c, this.builder, site == ChunkBuildState.SITE_HEAD ? ChunkBuildState.KIND_MISSED : ChunkBuildState.KIND_LATCH);
+      ChunkBuildState.noteLatch(site, this.ec$latchHeadNs, this.ec$latchHeadPending, ((ChunkJobCollectorAccess)(Object)c).ec$lastWorkerSignalNs(), pending, waited);
+      if (site == ChunkBuildState.SITE_HEAD) {
+         // Sodium's processChunkBuilds right after this wait uploads the set
+         return;
+      }
+      if (site == ChunkBuildState.SITE_RENDER && Long.bitCount(++this.ec$renderSiteLogged) == 1) {
+         io.github.aeterna.Aeterna.LOG.warn("[CHUNKBUILD][LATCH_LATE] site=render count={} (extract-time latch did not run: this frame's block entities missed its results)",
+            this.ec$renderSiteLogged);
+      }
+      Viewport viewport = this.ec$viewport;
+      FogParameters fog = this.ec$fog;
+      if (uniforms == null || viewport == null || fog == null || this.buildResults.isEmpty()) {
+         return;
+      }
+      this.ec$inLatch = true;
+      try {
+         this.processChunkBuilds(viewport, uniforms);
+      } finally {
+         this.ec$inLatch = false;
+      }
+      ChunkBuildState.latchFlippedSections += this.ec$flipped.size();
+      boolean imm = this.ec$effectiveImmediate(this.ec$finalImmOriginal, this.needsRenderListUpdate || this.cameraChanged, false);
+      int decision = ChunkBuildState.listDecision(imm, this.ec$finalSync, this.needsGraphUpdate, this.needsRenderListUpdate);
+      if (decision == ChunkBuildState.LIST_TREE) {
+         this.readRenderListFromTree(viewport, fog);
+         ChunkBuildState.latchRelists++;
+      } else if (decision == ChunkBuildState.LIST_WALK) {
+         this.renderOutOfGraph(viewport, fog);
+         ChunkBuildState.latchWalks++;
+      }
+      this.needsRenderListUpdate = false;
+      // animated sprites of the (possibly new) visible sections, as setupTerrain's tickVisibleRenders
+      this.tickVisibleRenders();
+   }
+
+   @Override
+   public boolean ec$latchFlipped(long sectionKey) {
+      return this.ec$flipped.contains(sectionKey);
+   }
+
+   @Override
+   public int ec$latchFlippedCount() {
+      return this.ec$flipped.size();
    }
 
    @Inject(method = "destroy", at = @At("HEAD"), remap = false)
    private void ec$destroy(CallbackInfo ci) {
-      // builder is shutting down: carried sets are dropped, never waited on (their jobs may never run)
-      for (int i = 0; i < this.ec$pendingCount; i++) {
-         this.ec$pending[i] = null;
-      }
-      this.ec$pendingCount = 0;
-      ChunkBuildState.pendingSets = 0;
+      // builder is shutting down: an armed set is dropped, never waited on (shutdown cancels its queued jobs)
+      this.ec$latchArmed = false;
+      this.ec$latchCollector = null;
+      ChunkBuildState.anyArmed = false;
+      ChunkBuildLatch.clearCulled();
+      this.ec$flipped.clear();
       this.ec$premeshQueue.clear();
       this.ec$premeshQueued.clear();
       this.ec$premeshInFlight.clear();
+      this.ec$premeshDirty.clear();
       ChunkBuildState.premeshQueued = 0;
+      ChunkBuildState.idleQueuedNow = 0;
    }
 
    // ===================================================================== 2. pre-mesh
 
-   @Inject(method = "submitDeferredSectionTasks", at = @At("TAIL"), remap = false)
-   private void ec$premesh(ChunkJobCollector collector, UploadResourceBudget uploadBudget, CallbackInfo ci) {
+   @Unique
+   private @Nullable IdleLaneAccess ec$lane() {
+      return (Object)this.builder instanceof BuilderLaneAccess b ? b.ec$lane() : null;
+   }
+
+   @Unique
+   private void ec$premesh(ChunkJobCollector collector, UploadResourceBudget uploadBudget) {
       boolean active = ChunkBuildState.premeshActive;
+      IdleLaneAccess lane = this.ec$lane();
       if (active != this.ec$premeshWasActive) {
          this.ec$premeshWasActive = active;
          this.ec$premeshQueue.clear();
@@ -224,12 +325,27 @@ public abstract class ChunkBuildManagerMixin {
             this.ec$enqueueGrid();
          }
       }
+      boolean idle = lane != null && ChunkBuildState.premeshIdleLane;
+      if (lane != null && lane.ec$idleQueued() > 0) {
+         // pre-mesh or the lane off: everything waiting becomes ordinary deferred work; otherwise jobs whose column Sodium draws now
+         this.ec$promote(lane, !idle || !active);
+         ChunkBuildState.idleQueuedNow = lane.ec$idleQueued();
+      }
       if (!active) {
          ChunkBuildState.premeshQueued = 0;
          return;
       }
+      int depth = Math.max(1, this.builder.getTotalThreadCount() * Math.max(1, io.github.aeterna.Tunables.premeshIdleDepthPerThread));
       while (!this.ec$premeshQueue.isEmpty()) {
-         if (!collector.hasBudgetRemaining() || !uploadBudget.isAvailable()) {
+         if (idle ? lane.ec$idleQueued() >= depth : !collector.hasBudgetRemaining()) {
+            if (idle) {
+               ChunkBuildState.premeshDepthStops++;
+            } else {
+               ChunkBuildState.premeshBudgetStops++;
+            }
+            break;
+         }
+         if (!uploadBudget.isAvailable()) {
             ChunkBuildState.premeshBudgetStops++;
             break;
          }
@@ -240,11 +356,47 @@ public abstract class ChunkBuildManagerMixin {
             ChunkBuildState.premeshAlreadyDone++;
             continue;
          }
-         this.submitSectionTask(collector, section, uploadBudget);
+         if (ChunkUpdateTypes.isImportant(section.getPendingUpdate())) {
+            // Sodium's important lists own it
+            ChunkBuildState.premeshSkippedImportant++;
+            continue;
+         }
+         if (!CullState.cullsColumnQuiet(section.getChunkX(), section.getChunkZ())) {
+            // a column Sodium draws: Sodium schedules it the frame its graph reaches it
+            ChunkBuildState.premeshSkippedKept++;
+            continue;
+         }
+         ChunkBuildState.routeIdle = idle;
+         try {
+            this.submitSectionTask(collector, section, uploadBudget);
+         } finally {
+            ChunkBuildState.routeIdle = false;
+         }
          ChunkBuildState.premeshSubmitted++;
          this.ec$premeshInFlight.put(key, System.nanoTime());
       }
       ChunkBuildState.premeshQueued = this.ec$premeshQueue.size();
+      ChunkBuildState.idleQueuedNow = lane != null ? lane.ec$idleQueued() : 0;
+   }
+
+   // Waiting idle jobs whose column Sodium draws now (door opened, mask removed) move to the back of Sodium's queue, where Sodium
+   // would have put the section (its pending update went with the job). all = every waiting job.
+   @Unique
+   private void ec$promote(IdleLaneAccess lane, boolean all) {
+      ArrayList<ChunkJob> jobs = this.ec$scratchJobs;
+      jobs.clear();
+      Iterator<ChunkJob> it = lane.ec$idleIterator();
+      while (it.hasNext()) {
+         jobs.add(it.next());
+      }
+      for (int i = 0, n = jobs.size(); i < n; i++) {
+         ChunkJob job = jobs.get(i);
+         RenderSection s = (RenderSection)((ChunkJobSignal)job).ec$section();
+         if ((all || !CullState.cullsColumnQuiet(s.getChunkX(), s.getChunkZ())) && lane.ec$promote(job)) {
+            ChunkBuildState.idlePromoted++;
+         }
+      }
+      jobs.clear();
    }
 
    // Full pass over the grid once per activation (dungeon entered / renderer rebuilt); afterwards sections join the queue
@@ -287,26 +439,57 @@ public abstract class ChunkBuildManagerMixin {
 
    @Inject(method = "scheduleRebuild", at = @At("TAIL"), remap = false)
    private void ec$premeshRebuild(int x, int y, int z, boolean playerChanged, CallbackInfo ci) {
+      if (this.ec$premeshInFlight.isEmpty() && !this.ec$premeshWasActive) {
+         return;
+      }
+      long key = SectionPos.asLong(x, y, z);
+      if (this.ec$premeshInFlight.containsKey(key)) {
+         RenderSection s = this.renderSections.getConsistent(key);
+         if (s != null && !s.isBuilt()) {
+            // Sodium ignores block changes on sections that are not built yet: the in-flight pre-mesh snapshot would stay
+            // stale. Rebuilt once its result is in (ec$onResult).
+            this.ec$premeshDirty.add(key);
+         }
+      }
       if (this.ec$premeshWasActive && ChunkBuildState.inGrid(x, z)) {
-         this.ec$enqueue(SectionPos.asLong(x, y, z));
+         this.ec$enqueue(key);
       }
    }
 
-   @Inject(method = "updateWithResult", at = @At("HEAD"), remap = false)
-   private void ec$premeshResult(Viewport viewport, RenderSection section, ChunkBuildOutput output, java.util.List<RenderSection> patches, CallbackInfo ci) {
+   // Per build result: latch flips (entity recheck), pre-mesh latency, dirty-in-flight rebuild, and C1-4: a pre-mesh result in a
+   // column the mask culls does not dirty Sodium's graph (the BFS never enters that column; any mask change forces a graph pass
+   // in ChunkCullingFrameMixin).
+   @ModifyReturnValue(method = "updateWithResult", at = @At("RETURN"), remap = false)
+   private int ec$onResult(int changes, @Local(argsOnly = true) RenderSection section, @Local(ordinal = 1) int prevFlags) {
+      if (this.ec$inLatch) {
+         int newFlags = section.getRegion().getSectionFlags(section.getSectionIndex());
+         if (ChunkBuildState.entityStateFlipped(prevFlags, newFlags, changes)) {
+            this.ec$flipped.add(SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ()));
+         }
+      }
       if (this.ec$premeshInFlight.isEmpty()) {
-         return;
+         return changes;
       }
       long key = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
       long at = this.ec$premeshInFlight.remove(key);
-      if (at != 0L) {
-         long dt = System.nanoTime() - at;
-         ChunkBuildState.premeshResults++;
-         ChunkBuildState.premeshLatencyNanos += dt;
-         if (dt > ChunkBuildState.premeshLatencyMaxNanos) {
-            ChunkBuildState.premeshLatencyMaxNanos = dt;
-         }
+      if (at == 0L) {
+         return changes;
       }
+      long dt = System.nanoTime() - at;
+      ChunkBuildState.premeshResults++;
+      ChunkBuildState.premeshLatencyNanos += dt;
+      if (dt > ChunkBuildState.premeshLatencyMaxNanos) {
+         ChunkBuildState.premeshLatencyMaxNanos = dt;
+      }
+      if (this.ec$premeshDirty.remove(key)) {
+         this.scheduleRebuild(section.getChunkX(), section.getChunkY(), section.getChunkZ(), false);
+         ChunkBuildState.premeshDirtyRebuilds++;
+      }
+      if ((changes & 1) != 0 && CullState.cullsColumnQuiet(section.getChunkX(), section.getChunkZ())) {
+         changes &= ~1;
+         ChunkBuildState.premeshGraphDirtySkipped++;
+      }
+      return changes;
    }
 
    // consumeCullTaskResults ends its read phase right after installing a pass's trees: that pass started with passStartEpoch
@@ -317,10 +500,12 @@ public abstract class ChunkBuildManagerMixin {
          value = "INVOKE",
          target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/storage/SectionStorage;endSafeReadPhase()V"
       ),
-      remap = false
+      remap = false,
+      require = 1
    )
    private boolean ec$passConsumed(SectionStorage storage) {
       this.ec$consumedEpoch = ChunkBuildState.passStartEpoch;
+      ChunkBuildState.passConsumeHooked = true;
       return true;
    }
 
@@ -353,6 +538,9 @@ public abstract class ChunkBuildManagerMixin {
    private boolean ec$listSource(
       boolean updateChunksImmediately, @Local(argsOnly = true) Viewport viewport, @Local(argsOnly = true) FogParameters fog
    ) {
+      if (!ChunkBuildState.engineOn) {
+         return updateChunksImmediately;
+      }
       this.ec$countLists();
       this.ec$trackReveal();
       if (ChunkBuildState.graphSkipShadow && this.ec$shadowLists != null) {
@@ -366,19 +554,39 @@ public abstract class ChunkBuildManagerMixin {
          this.ec$shadowLists = null; // set after the lists exist (next frame's HEAD reads this.renderLists)
          this.ec$shadowPendingFrame = true;
       }
+      // the latch re-evaluates this frame's list decision with the same inputs
+      this.ec$viewport = viewport;
+      this.ec$fog = fog;
+      this.ec$finalImmOriginal = updateChunksImmediately;
+      return this.ec$effectiveImmediate(updateChunksImmediately, listUpdate, true);
+   }
+
+   // finalizeRenderLists' updateChunksImmediately as Chunk Build sees it: true = Sodium's frustum walk (renderOutOfGraph).
+   @Unique
+   private boolean ec$effectiveImmediate(boolean updateChunksImmediately, boolean listUpdate, boolean count) {
       if (updateChunksImmediately) {
          return true;
       }
       if (ChunkBuildState.graphSkipActive()) {
          if (listUpdate) {
-            ChunkBuildState.frustumWalks++;
+            if (count) {
+               ChunkBuildState.frustumWalks++;
+            }
             return true;
          }
          return false;
       }
-      if (ChunkBuildState.staleFallbackEnabled && CullState.growthEpoch > this.ec$consumedEpoch) {
-         ChunkBuildState.staleFallbackFrames++;
-         ChunkBuildState.frustumWalks++;
+      long growth = CullState.growthEpoch;
+      if (ChunkBuildState.staleFallbackArmed() && growth > this.ec$consumedEpoch) {
+         if (growth != this.ec$kickedEpoch) {
+            // one graph pass per reveal, whether or not anything else asks for one (culling switched off asks for none)
+            this.ec$kickedEpoch = growth;
+            this.needsGraphUpdate = true;
+         }
+         if (count) {
+            ChunkBuildState.staleFallbackFrames++;
+            ChunkBuildState.frustumWalks++;
+         }
          return true;
       }
       return false;

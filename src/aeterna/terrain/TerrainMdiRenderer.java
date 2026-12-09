@@ -1030,8 +1030,10 @@ public final class TerrainMdiRenderer {
       if (mismatch != null) {
          TerrainDrawStats.shadowMismatches++;
          TerrainDrawStats.lastShadowMismatch = TerrainDrawStats.PASS_NAMES[passIndex] + "/" + TerrainDrawStats.MODE_NAMES[mode] + ": " + mismatch;
-         Aeterna.LOG.error("[TerrainDraw][Shadow] kind=mismatch pass={} mode={} regions={} groups={} detail={} total={}", TerrainDrawStats.PASS_NAMES[passIndex],
-            TerrainDrawStats.MODE_NAMES[mode], regionCount, groupCount, mismatch, TerrainDrawStats.shadowMismatches);
+         if (TerrainDrawStats.logAllowed()) {
+            Aeterna.LOG.error("[TerrainDraw][Shadow] kind=mismatch pass={} mode={} regions={} groups={} detail={} total={}", TerrainDrawStats.PASS_NAMES[passIndex],
+               TerrainDrawStats.MODE_NAMES[mode], regionCount, groupCount, mismatch, TerrainDrawStats.shadowMismatches);
+         }
       } else if (TerrainDrawStats.logAllowed() && TerrainDrawStats.shadowChecks <= 6L) {
          Aeterna.LOG.info("[TerrainDraw][Shadow] kind=ok pass={} mode={} regions={} groups={} commands={} us={}", TerrainDrawStats.PASS_NAMES[passIndex],
             TerrainDrawStats.MODE_NAMES[mode], regionCount, groupCount, cmd, ns / 1000L);

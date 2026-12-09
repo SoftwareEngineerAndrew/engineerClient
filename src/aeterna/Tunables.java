@@ -221,7 +221,8 @@ public final class Tunables {
    // growth factor when a frame needs more; frames between shadow verifications; structured log lines per second.
    public static final int DEF_TERRAIN_MDI_RING_INITIAL_KB = 256;
    public static final double DEF_TERRAIN_MDI_RING_GROW_FACTOR = 2.0;
-   public static final int DEF_TERRAIN_SHADOW_EVERY_FRAMES = 30;
+   // shadow verification is a debug check: off by default (was 30)
+   public static final int DEF_TERRAIN_SHADOW_EVERY_FRAMES = 0;
    public static final int DEF_TERRAIN_LOG_LINES_PER_SECOND = 20;
    public static int terrainMdiRingInitialKb = DEF_TERRAIN_MDI_RING_INITIAL_KB;
    public static double terrainMdiRingGrowFactor = DEF_TERRAIN_MDI_RING_GROW_FACTOR;
@@ -279,6 +280,20 @@ public final class Tunables {
    public static int entityPartMeshCap = DEF_ENTITY_PART_MESH_CAP;
    public static int poseShadowEveryFrames = DEF_POSE_SHADOW_EVERY_FRAMES;
    public static int liveAllocSampleEvery = DEF_LIVE_ALLOC_SAMPLE_EVERY;
+
+   // --- Chunk Build Engine (late-latch, exact permits, idle pre-mesh lane). Guessed; in prof "chunkBuild.config.tunables".
+   // A chunk-build wait still blocked after this long logs [CHUNKBUILD][PERMIT_STALL] and keeps waiting (log slice only, never
+   // changes when anything shows).
+   public static final long DEF_CHUNK_BUILD_STALL_LOG_MS = 1000L;
+   public static long chunkBuildStallLogMs = DEF_CHUNK_BUILD_STALL_LOG_MS;
+   // Pre-mesh jobs waiting in the idle lane at most (this x Sodium's builder threads): bounds how stale a queued job's block
+   // snapshot gets and how much section-copy memory waits.
+   public static final int DEF_PREMESH_IDLE_DEPTH_PER_THREAD = 1;
+   public static int premeshIdleDepthPerThread = DEF_PREMESH_IDLE_DEPTH_PER_THREAD;
+
+   public static String chunkBuildJson() {
+      return String.format(Locale.ROOT, "{\"chunkBuildStallLogMs\": %d, \"premeshIdleDepthPerThread\": %d}", chunkBuildStallLogMs, premeshIdleDepthPerThread);
+   }
 
    public static String describeEntityEngine() {
       return String.format(Locale.ROOT, "partMeshCap %d poseShadow 1/%df allocSample 1/%d",
