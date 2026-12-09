@@ -15,6 +15,8 @@ import com.adm.utils.render.text
 import com.engineerclient.culling.CullState
 import com.engineerclient.culling.ParticleCulling
 import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.pov.PiecePool
+import com.engineerclient.pov.PoseShare
 import io.github.aeterna.culling.NameTagVisibility
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
@@ -34,6 +36,9 @@ object HookEngine : Module(
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "Nametag wall checks.")
     private val nametagRaysWhenRead by BooleanSetting("Nametag Rays Only When Read", true, desc = "Each named mob's behind-a-wall ray is only traced when Render Engine's Instant Hide will use it. Off = traced for every named mob every frame even with Render Engine off (old).").withDependency { nametagsDropdown }
+
+    private val povDropdown by DropdownSetting("Pose POV", desc = "POV Previews graphics memory and teammate sharing.")
+    private val freeRoomPieces by BooleanSetting("Free Room Pieces Each Run", true, desc = "When a run ends, the dungeon room geometry POV Previews uploaded for it is freed and emptied graphics buffers are closed (boss arena kept). Off = kept until Pose POV is turned off (old).").withDependency { povDropdown }
 
     private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
     private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
@@ -72,6 +77,20 @@ object HookEngine : Module(
         "eventsSkipped" to { PostGuard.skipped() },
         "nametagLosComputed" to { NameTagVisibility.stateLosComputed },
         "nametagLosSkipped" to { NameTagVisibility.stateLosSkipped },
+        "povPieceHits" to { PiecePool.hits },
+        "povPieceCrossRunHits" to { PiecePool.crossRunHits },
+        "povPieceRefetchedAfterFree" to { PiecePool.crossRunRefetches },
+        "povPieceRequests" to { PiecePool.asked },
+        "povRunsEnded" to { PiecePool.runsEnded },
+        "povPiecesFreed" to { PiecePool.piecesFreed },
+        "povPiecesKept" to { PiecePool.piecesKept },
+        "povBytesFreed" to { PiecePool.bytesFreed },
+        "povPoolsClosed" to { PiecePool.poolsClosed },
+        "povStaleDecodesDropped" to { PiecePool.staleDecodesDropped },
+        "poseShareNameCacheHits" to { PoseShare.lowerHits },
+        "poseShareNameCacheMisses" to { PoseShare.lowerMisses },
+        "poseSharePartyRebuilds" to { PoseShare.partyRebuilds },
+        "poseSharePartyReuses" to { PoseShare.partyReuses },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -93,6 +112,7 @@ object HookEngine : Module(
         ParticleCulling.lazyRenderCheck = on && lazyParticleCull
         PostGuard.enabled = on && skipUnheard
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
+        PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
         overlayOn = on && overlay.enabled
     }
 
@@ -121,6 +141,11 @@ object HookEngine : Module(
         lines += String.format(f, "Nametag rays %s | render-state LOS computed %d/s, skipped %d/s (Render Engine %s)",
             if (NameTagVisibility.losOnlyWhenRead) "when read" else "ALWAYS", r("nametagLosComputed"), r("nametagLosSkipped"),
             if (io.github.aeterna.Aeterna.enabled) "on" else "off")
+        lines += String.format(f, "POV pieces %s | %d in %d pools, %d/%d MB used/held | hits %d/s (%d/s older run) refetched-after-free %d | run ends: freed %d kept %d, %d pools closed",
+            if (PiecePool.freeRoomPiecesOnRun) "free/run" else "KEEP", PiecePool.residentCount, PiecePool.poolCount, PiecePool.usedBytes shr 20, PiecePool.heldBytes shr 20,
+            r("povPieceHits"), r("povPieceCrossRunHits"), PiecePool.crossRunRefetches, PiecePool.piecesFreed, PiecePool.piecesKept, PiecePool.poolsClosed)
+        lines += String.format(f, "PoseShare names cached %d/s missed %d/s | party rebuilt %d/s reused %d/s",
+            r("poseShareNameCacheHits"), r("poseShareNameCacheMisses"), r("poseSharePartyRebuilds"), r("poseSharePartyReuses"))
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -138,6 +163,11 @@ object HookEngine : Module(
         sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
         sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
         sb.append(", \"nametagRaysOnlyWhenRead\": ").append(NameTagVisibility.losOnlyWhenRead)
+        sb.append(", \"freeRoomPiecesEachRun\": ").append(PiecePool.freeRoomPiecesOnRun)
+        sb.append("}")
+        sb.append(", \"povPools\": {\"pools\": ").append(PiecePool.poolCount).append(", \"heldBytes\": ").append(PiecePool.heldBytes)
+        sb.append(", \"usedBytes\": ").append(PiecePool.usedBytes).append(", \"capBytes\": ").append(PiecePool.CAP_BYTES)
+        sb.append(", \"resident\": ").append(PiecePool.residentCount).append(", \"runId\": ").append(PiecePool.runId)
         sb.append("}")
         sb.append(", \"eventsSkippedByClassSinceLaunch\": {")
         PostGuard.skippedByClass().entries.sortedByDescending { it.value }.forEachIndexed { i, e ->

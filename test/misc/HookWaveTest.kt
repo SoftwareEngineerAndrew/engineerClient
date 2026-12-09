@@ -148,4 +148,30 @@ class HookWaveTest {
         }
     }
 
+    // -- item 10: PoseShare party memo == old per-tick partyNow(), and unchanged party returns the same instances
+    @Test fun partyMemoMatchesOldPartyNow() {
+        fun old(team: List<String>, me: String, eids: Map<String, Int>): List<Pair<String, String>> =
+            team.mapNotNull { n -> if (n == me) null else eids[n]?.let { n to "$n:$it" } }.take(6)
+        val rnd = java.util.Random(7)
+        val pool = (0 until 10).map { "p$it" }
+        val memo = com.engineerclient.pov.PartyMemo()
+        repeat(5000) {
+            val team = pool.shuffled(rnd).take(rnd.nextInt(9))
+            val me = pool[rnd.nextInt(pool.size)]
+            val eids = pool.filter { rnd.nextInt(4) != 0 }.associateWith { rnd.nextInt(3) }
+            val want = old(team, me, eids)
+            val got = memo.update(team, { it }, me, eids)
+            assertEquals(want.map { it.second }, got)
+            assertEquals(want.map { it.first }, memo.names)
+            val again = memo.update(team, { it }, me, eids)
+            assertTrue(again === got, "unchanged party must return the same list")
+        }
+        assertTrue(memo.reuses >= 5000)
+    }
+
+    @Test fun runEndFreesRoomPieces() {
+        val m = method(node("com/engineerclient/pov/BlockMesh"), "newRun", "()V")
+        assertEquals(1, calls(m, "com/engineerclient/pov/PiecePool", "newRun", "()V"), "BlockMesh.newRun must end the PiecePool run")
+    }
+
 }
