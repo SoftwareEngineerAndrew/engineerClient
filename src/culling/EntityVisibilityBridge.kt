@@ -1,7 +1,7 @@
 package com.engineerclient.culling
 
 import com.adm.features.impl.boss.LividSolver
-import com.adm.features.impl.boss.M4
+import com.adm.features.impl.m4.M4
 import com.adm.features.impl.dungeon.Highlight
 import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.skyblock.dungeon.DungeonUtils

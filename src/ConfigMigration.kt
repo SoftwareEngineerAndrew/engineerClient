@@ -878,6 +878,48 @@ object ConfigMigration {
             }
         }
 
+        // M4 -> its own panel, one module per feature; HUD ids "M4/<hud>" move with them.
+        if (Files.exists(coreFile)) {
+            val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
+            val old = module(core, "M4")
+            if (old != null && module(core, "Bear Timer") == null) {
+                val on = old.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+                val s = settings(old)
+                val split = linkedMapOf(
+                    "Bear Timer" to listOf("Bear Timer", "Show Alive"),
+                    "M4 Waypoints" to listOf("Waypoint Style", "Bear Spot", "Bear Spot Only On Mage", "Bow Spot", "Bow Spot Only On Tank", "Leaf", "Decoy Spot", "Cave Spot", "Spawn Spots"),
+                    "M4 Highlight" to listOf("Highlight Style", "Highlight Thorn", "Thorn Color", "Highlight Spirit Bear", "Spirit Bear Color", "Highlight Animals", "Hold Color", "Hold Color Value", "One Tap Color", "One Tap Color Value", "Hide Highlighted Mobs"),
+                    "Stun Timer" to listOf("Stun Timer", "Stun Helper", "Only On Healer"),
+                    "Rabbits" to listOf("Rabbit Countdown", "Hutches"),
+                    "M4 Titles" to listOf("Hide Default Titles", "Kill Title", "Last Kills Title", "Last Kills At", "Stop Title", "Miss Title", "Title Time"),
+                    "Mob Counter" to listOf("Mob Counter", "Overkill Counter"),
+                    "Block Overkill" to listOf("Block Melee", "Block Wither Impact"),
+                )
+                val hudOwner = mapOf("Bear Timer" to "Bear Timer", "Stun Timer" to "Stun Timer", "Rabbit Countdown" to "Rabbits", "Mob Counter" to "Mob Counter", "Overkill Counter" to "Mob Counter")
+                for ((name, keys) in split) {
+                    val moved = JsonObject()
+                    for (k in keys) s.get(k)?.let { moved.add(k, it) }
+                    core.add(JsonObject().apply { addProperty("name", name); addProperty("enabled", on); add("settings", moved) })
+                }
+                fun flag(key: String) = s.get(key)?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+                for ((name, key) in listOf("Hide Crowd" to "Hide Crowd", "Hide Spirit Tags" to "Hide Animal Name Tags"))
+                    core.add(JsonObject().apply { addProperty("name", name); addProperty("enabled", on && flag(key)); add("settings", JsonObject()) })
+                core.remove(old)
+                fun relink(e: com.google.gson.JsonElement) {
+                    if (e.isJsonArray) e.asJsonArray.forEach(::relink)
+                    if (!e.isJsonObject) return
+                    val o = e.asJsonObject
+                    o.get("link")?.takeIf { it.isJsonPrimitive }?.asString?.let { l ->
+                        val hud = l.removePrefix("M4/")
+                        if (l.startsWith("M4/")) hudOwner[hud]?.let { o.addProperty("link", "$it/$hud") }
+                    }
+                    for ((_, v) in o.entrySet()) relink(v)
+                }
+                relink(core)
+                write(coreFile, core)
+            }
+        }
+
 
 
         // Puzzle Solvers -> Puzzles; Creeper Beams Ding + Puzzle Overlay become its settings.

@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ConfigMigrationTest {
     private fun migrate(brSettings: String): com.google.gson.JsonObject {
@@ -512,11 +513,33 @@ class ConfigMigrationTest {
         val file = core.resolve("adm-config.json")
         Files.writeString(file, """[{"name":"Spirit Bear","enabled":true,"settings":{"Spirit Bear":{"enabled":true,"x":5},"Highlight Thorn":true,"Highlight Spirit Bow":true}}]""")
         ConfigMigration.run(core)
-        val m = JsonParser.parseString(Files.readString(file)).asJsonArray.first().asJsonObject
-        assertEquals("M4", m["name"].asString)
-        val s = m.getAsJsonObject("settings")
-        assertEquals(5, s.getAsJsonObject("Bear Timer")["x"].asInt)
-        assertEquals(true, s["Highlight Thorn"].asBoolean)
-        assertFalse(s.has("Spirit Bear")); assertFalse(s.has("Highlight Spirit Bow"))
+        val all = JsonParser.parseString(Files.readString(file)).asJsonArray.map { it.asJsonObject }
+        fun m(name: String) = all.first { it["name"].asString == name }
+        assertTrue(all.none { it["name"].asString == "M4" || it["name"].asString == "Spirit Bear" })
+        assertEquals(5, m("Bear Timer").getAsJsonObject("settings").getAsJsonObject("Bear Timer")["x"].asInt)
+        val h = m("M4 Highlight").getAsJsonObject("settings")
+        assertEquals(true, h["Highlight Thorn"].asBoolean)
+        assertFalse(h.has("Highlight Spirit Bow"))
+    }
+
+    @Test fun m4SplitsIntoFeatures() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        Files.writeString(core.resolve("addons").resolve("engineerclient.json"), "[]")
+        val file = core.resolve("adm-config.json")
+        Files.writeString(file, """[{"name":"M4","enabled":true,"settings":{"Mob Counter":{"x":3},"Overkill Counter":{"link":"M4/Mob Counter"},"Block Melee":false,"Hide Crowd":true,"Hide Animal Name Tags":false}},
+            {"name":"Other","enabled":true,"settings":{"Hud":{"link":"M4/Stun Timer"}}}]""")
+        ConfigMigration.run(core)
+        val all = JsonParser.parseString(Files.readString(file)).asJsonArray.map { it.asJsonObject }
+        fun m(name: String) = all.first { it["name"].asString == name }
+        assertTrue(all.none { it["name"].asString == "M4" })
+        val mobs = m("Mob Counter").getAsJsonObject("settings")
+        assertEquals(3, mobs.getAsJsonObject("Mob Counter")["x"].asInt)
+        assertEquals("Mob Counter/Mob Counter", mobs.getAsJsonObject("Overkill Counter")["link"].asString)
+        assertEquals("Stun Timer/Stun Timer", m("Other").getAsJsonObject("settings").getAsJsonObject("Hud")["link"].asString)
+        assertEquals(false, m("Block Overkill").getAsJsonObject("settings")["Block Melee"].asBoolean)
+        assertTrue(m("Rabbits")["enabled"].asBoolean)
+        assertTrue(m("Hide Crowd")["enabled"].asBoolean)
+        assertFalse(m("Hide Spirit Tags")["enabled"].asBoolean)
     }
 }
