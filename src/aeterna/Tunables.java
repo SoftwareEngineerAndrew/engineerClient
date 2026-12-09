@@ -84,6 +84,16 @@ public final class Tunables {
    public static final int DEF_PROF_NAME_CAP = 128;
    public static int profNameCap = DEF_PROF_NAME_CAP;
 
+   // --- Terrain Draw (multi-draw-indirect terrain, project K). Guessed, not measured:
+   // first size of the per-frame ring (region pages + indirect commands; a dungeon frame needs ~3 passes x (16 KiB page + ~4 KB));
+   // growth factor when a frame needs more; frames between shadow verifications; structured log lines per second.
+   public static final int DEF_TERRAIN_MDI_RING_INITIAL_KB = 256;
+   public static final double DEF_TERRAIN_MDI_RING_GROW_FACTOR = 2.0;
+   public static final int DEF_TERRAIN_SHADOW_EVERY_FRAMES = 30;
+   public static final int DEF_TERRAIN_LOG_LINES_PER_SECOND = 20;
+   public static int terrainMdiRingInitialKb = DEF_TERRAIN_MDI_RING_INITIAL_KB;
+   public static double terrainMdiRingGrowFactor = DEF_TERRAIN_MDI_RING_GROW_FACTOR;
+
    public static String describeVisibility() {
       return String.format(Locale.ROOT,
          "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt skullLight %dt | state spread %d exp %d+%d",
