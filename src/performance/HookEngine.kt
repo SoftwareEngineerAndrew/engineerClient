@@ -49,6 +49,7 @@ object HookEngine : Module(
 
     private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
     private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
+    private val reuseHotEvents by BooleanSetting("Reuse Hot Events", true, desc = "The per-particle and per-boss-bar events are one reused object instead of a new one for every particle / bar drawn. Off = new each time (old).").withDependency { eventsDropdown }
 
     // -- overlay (2 Hz)
     private var hudBucket = Long.MIN_VALUE
@@ -104,6 +105,11 @@ object HookEngine : Module(
         "soundGainSkipped" to { HookStats.monoGainSkipped },
         "hudClampChecks" to { HookStats.hudClampChecks },
         "hudClampMoved" to { HookStats.hudClampMoved },
+        "particleGateCalls" to { HookStats.particleGateCalls },
+        "bossBarGateCalls" to { HookStats.bossBarGateCalls },
+        "eventsReused" to { com.adm.events.core.EventReuse.reused },
+        "eventsFreshBusy" to { com.adm.events.core.EventReuse.freshBusy },
+        "eventsFreshOff" to { com.adm.events.core.EventReuse.freshOff },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -124,6 +130,7 @@ object HookEngine : Module(
         val on = enabled
         ParticleCulling.lazyRenderCheck = on && lazyParticleCull
         PostGuard.enabled = on && skipUnheard
+        com.adm.events.core.EventReuse.enabled = on && reuseHotEvents
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
         Camera.ease.idleSkip = on && zoomIdleSkip
@@ -154,6 +161,9 @@ object HookEngine : Module(
         val top = PostGuard.skippedByClass().entries.sortedByDescending { it.value }.take(4).joinToString(" ") { "${it.key} ${it.value}" }
         lines += String.format(f, "Events %s | unheard skipped %d/s | since launch: %s",
             if (PostGuard.enabled) "skip" else "ALL BUILT", r("eventsSkipped"), top.ifEmpty { "none" })
+        lines += String.format(f, "Hot events %s | reused %d/s fresh %d/s (nested/off-thread) %d/s (off) | particle gate %d/s bar gate %d/s",
+            if (com.adm.events.core.EventReuse.enabled) "reuse" else "NEW", r("eventsReused"), r("eventsFreshBusy"), r("eventsFreshOff"),
+            r("particleGateCalls"), r("bossBarGateCalls"))
         lines += String.format(f, "Nametag rays %s | render-state LOS computed %d/s, skipped %d/s (Render Engine %s)",
             if (NameTagVisibility.losOnlyWhenRead) "when read" else "ALWAYS", r("nametagLosComputed"), r("nametagLosSkipped"),
             if (io.github.aeterna.Aeterna.enabled) "on" else "off")
@@ -184,6 +194,7 @@ object HookEngine : Module(
         sb.append(", \"config\": {")
         sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
         sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
+        sb.append(", \"reuseHotEvents\": ").append(com.adm.events.core.EventReuse.enabled)
         sb.append(", \"nametagRaysOnlyWhenRead\": ").append(NameTagVisibility.losOnlyWhenRead)
         sb.append(", \"freeRoomPiecesEachRun\": ").append(PiecePool.freeRoomPiecesOnRun)
         sb.append(", \"zoomIdleSkip\": ").append(Camera.ease.idleSkip)

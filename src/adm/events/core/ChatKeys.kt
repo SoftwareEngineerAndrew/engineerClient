@@ -40,6 +40,12 @@ class ChatKeys private constructor(
         @JvmField @Volatile var shadowMismatches = 0L
         @JvmField @Volatile var lastMismatch = ""
         @JvmField @Volatile var matchNs = 0L
+        // A/B (Tick Engine > Reuse Chat Scratch): keyed dispatch reuses its per-line candidate bits + filter (off = one
+        // LongArray + Filter per chat line, old). Reused / fresh because nested or off-thread / fresh because switched off.
+        @JvmField @Volatile var reuseScratch = true
+        @JvmField @Volatile var scratchReused = 0L
+        @JvmField @Volatile var scratchBusy = 0L
+        @JvmField @Volatile var scratchOff = 0L
     }
 
     private fun checked(): ChatKeys {

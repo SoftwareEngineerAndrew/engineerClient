@@ -10,6 +10,11 @@ abstract class CancellableEvent : Event {
         isCancelled = true
     }
 
+    // reused instances (EventReuse) start every post uncancelled
+    internal fun resetCancelled() {
+        isCancelled = false
+    }
+
     override fun postAndCatch(): Boolean {
         runCatching {
             EventBus.post(this)

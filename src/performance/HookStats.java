@@ -18,4 +18,9 @@ public final class HookStats {
    // render thread: HUD on-screen clamp (OnScreen) HUDs drawn moved / positions computed; switch in OnScreen
    public static long hudClampMoved;
    public static long hudClampChecks;
+
+   // ClientLevelMixin particle spawn gate calls (any thread that spawns particles; mostly client) and
+   // BossBarHealthOverlayMixin bar gate calls (render thread). Event reuse counters: com.adm.events.core.EventReuse.
+   public static long particleGateCalls;
+   public static long bossBarGateCalls;
 }
