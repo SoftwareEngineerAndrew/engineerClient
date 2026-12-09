@@ -62,12 +62,8 @@ public final class Aeterna {
    public static boolean immediateServerBlockUpdates = true;
    public static int serverBlockUpdateRadius = 24;
    public static boolean cacheWindowTitle = true;
-   public static boolean dedupMouseRelease = true;
    public static boolean highPriorityNetworkThread = true;
    public static boolean fastPacketCompression = true;
-   public static final int MENU_CURSOR_NORMAL = 0;
-   public static final int MENU_CURSOR_INSTANT_OPEN = 1;
-   public static int menuCursorMode = MENU_CURSOR_NORMAL;
    public static int entityInterpolationSteps = 3;
 
    public static void initFromEngineerClient() {
@@ -195,6 +191,8 @@ public final class Aeterna {
       RetainedHudCache.invalidateAll();
       SpatialVisibilityCache.reset();
       io.github.aeterna.residency.BlockEntityFilter.onUnload();
+      // the cached tooltip holds the last screen -> menu -> LocalPlayer -> ClientLevel
+      io.github.aeterna.gui.TooltipCache.clear();
    }
 
    // called on disconnect, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
@@ -213,6 +211,7 @@ public final class Aeterna {
       ItemAppearanceCache.clear();
       ItemModelMemo.clear();
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
+      io.github.aeterna.gui.TooltipCache.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();
       io.github.aeterna.residency.BlockEntityFilter.onUnload();
@@ -223,7 +222,6 @@ public final class Aeterna {
       if (on) {
          RenderStateCache.invalidateAll();
       } else {
-         io.github.aeterna.latency.VirtualGuiCursor.forceReleaseIfDeferred();
          clearAllCaches();
          GpuRetainedPool.closeAll();
       }
@@ -354,12 +352,8 @@ public final class Aeterna {
             immediateServerBlockUpdates = Boolean.parseBoolean(properties.getProperty("immediate_server_block_updates", "true"));
             serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);
             cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
-            dedupMouseRelease = Boolean.parseBoolean(properties.getProperty("dedup_mouse_release", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
             fastPacketCompression = Boolean.parseBoolean(properties.getProperty("fast_packet_compression", "true"));
-            if (Boolean.parseBoolean(properties.getProperty("virtual_gui_cursor", "false"))) {
-               menuCursorMode = MENU_CURSOR_INSTANT_OPEN;
-            }
             entityInterpolationSteps = parseClampedInt(properties.getProperty("entity_interpolation_steps", "3"), 1, 3, 3);
       } catch (IOException e) {
          LOG.warn("Couldn't read {}", CONFIG, e);

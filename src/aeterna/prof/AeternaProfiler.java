@@ -912,6 +912,13 @@ public final class AeternaProfiler {
             try { field = tdw.get(); } catch (Throwable t) { field = "{\"error\":\"" + escapeJson(t.toString()) + "\"}"; }
             WINDOW_LINES.add(line.substring(0, line.length() - 1) + ",\"terrainDraw\":" + field + "}");
          }
+         // per-second GUI cache counters ("gui")
+         {
+            String line = WINDOW_LINES.removeLast();
+            String field;
+            try { field = io.github.aeterna.gui.GuiWaveStats.windowJson(); } catch (Throwable t) { field = "{\"error\":\"" + escapeJson(t.toString()) + "\"}"; }
+            WINDOW_LINES.add(line.substring(0, line.length() - 1) + ",\"gui\":" + field + "}");
+         }
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
 
@@ -976,6 +983,7 @@ public final class AeternaProfiler {
       startLiveState = io.github.aeterna.LiveStateStats.snapshot();
       RetainedHudCache.resetSchedulerStats();
       io.github.aeterna.gui.HudWaveStats.resetSession();
+      io.github.aeterna.gui.GuiWaveStats.resetSession();
       startLayoutHits = TextLayoutCache.hits;
       startLayoutMisses = TextLayoutCache.misses;
       startNameTagHits = NameTagReplay.replayed;
@@ -1154,6 +1162,7 @@ public final class AeternaProfiler {
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
       sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");
       sb.append("  \"hudWave\": ").append(io.github.aeterna.gui.HudWaveStats.toJson()).append(",\n");
+      sb.append("  \"guiWave\": ").append(io.github.aeterna.gui.GuiWaveStats.toJson()).append(",\n");
 
       // Frame window phases outside the core counters (runTick packets/tasks, renderFrame bookkeeping, end of frame)
       sb.append("  \"framePhases\": {");

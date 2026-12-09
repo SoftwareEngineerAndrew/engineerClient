@@ -112,6 +112,10 @@ object BetterPartyFinder : Module(
     private val fetchPermits = Semaphore(5)
 
     init {
+        // tooltip lines change when a fetch lands or a shown stat expires
+        io.github.aeterna.gui.TooltipCache.registerContributor("Better Party Finder", java.util.function.IntSupplier {
+            fetches.get() * 2 + (if (System.currentTimeMillis() >= shownUntil) 1 else 0)
+        })
         on<MessageEvent.Chat> {
             if (message == "Party Finder > Your dungeon group is full! Click here to warp to the dungeon!") {
                 if (fullTitle && !selfJoinedLast) alert("§aParty Full")

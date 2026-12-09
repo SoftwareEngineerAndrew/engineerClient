@@ -1,7 +1,9 @@
 package com.adm.mixin.mixins;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.adm.AdmMod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import org.objectweb.asm.Opcodes;
@@ -30,12 +32,14 @@ public class MouseHandlerMixin {
         this.beforeY = this.ypos;
     }
 
-    @Inject(method = "releaseMouse", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getWindow()Lcom/mojang/blaze3d/platform/Window;"))
-    private void correctCursorPosition(CallbackInfo ci) {
+    @WrapOperation(method = "releaseMouse", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/InputConstants;releaseMouse(Lcom/mojang/blaze3d/platform/Window;DD)V"))
+    private void correctCursorPosition(Window window, double x, double y, Operation<Void> original) {
         if (AdmMod.getMc().gui.screen() instanceof ContainerScreen && com.engineerclient.misc.RandomStuff.shouldHookMouse()) {
-            InputConstants.releaseMouse(AdmMod.getMc().getWindow(), this.beforeX, this.beforeY);
             this.xpos = this.beforeX;
             this.ypos = this.beforeY;
+            original.call(window, this.beforeX, this.beforeY);
+            return;
         }
+        original.call(window, x, y);
     }
 }

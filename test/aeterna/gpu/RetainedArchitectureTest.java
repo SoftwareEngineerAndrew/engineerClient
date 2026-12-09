@@ -25,7 +25,6 @@ import io.github.aeterna.gpu.GpuRetainedPool.PendingRetireEntry;
 import io.github.aeterna.gui.GuiItemCache.InstanceEntry;
 import io.github.aeterna.gui.GuiTextCache;
 import io.github.aeterna.gui.RetainedHudCache;
-import io.github.aeterna.latency.VirtualGuiCursor;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -706,26 +705,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void mouseModeStateDeduplicatesRedundantRelativeModeChanges() {
-      io.github.aeterna.latency.MouseModeState.reset();
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-      io.github.aeterna.latency.MouseModeState.recordSdlMode(42L, false);
-      assertTrue(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, true));
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(99L, false));
-      io.github.aeterna.latency.MouseModeState.reset();
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-   }
-
-   @Test
-   void virtualGuiCursorClampsWithinScreenBounds() {
-      assertEquals(0.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(-12.5, 1919.0));
-      assertEquals(1919.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(2400.0, 1919.0));
-      assertEquals(540.5, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(540.5, 1079.0));
-      assertEquals(0.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(10.0, 0.0));
-   }
-
-   @Test
    void raycastBudgetDefersRoutineChecksOnTickFramesOnly() {
       assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(true, 16, 1L, true, false));
       assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(false, 0, 1L, true, false));
@@ -985,18 +964,6 @@ class RetainedArchitectureTest {
          assertNotNull(priority, "HudRetainedCacheMixin must explicitly set priority > 1000");
          assertTrue(priority > 1000, "HudRetainedCacheMixin priority must be > 1000 to wrap outside Fabric API HudMixin");
       }
-   }
-
-   @Test
-   void virtualGuiCursorDeferredReleaseWaitsOneFrameAndCancelsOnGrab() {
-      VirtualGuiCursor.cancelDeferredRelease();
-      VirtualGuiCursor.exitToGrab();
-      assertFalse(VirtualGuiCursor.isDeferredOsRelease());
-
-      assertFalse(VirtualGuiCursor.stepDeferredRelease(true, true, false));
-
-      VirtualGuiCursor.cancelDeferredRelease();
-      assertFalse(VirtualGuiCursor.isDeferredOsRelease());
    }
 
    @Test

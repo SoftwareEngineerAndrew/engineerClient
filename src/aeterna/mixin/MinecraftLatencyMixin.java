@@ -6,8 +6,6 @@ import com.mojang.blaze3d.platform.SDLEventHandler;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.aeterna.FrameWatch;
 import io.github.aeterna.culling.SpatialVisibilityCache;
-import io.github.aeterna.latency.MouseModeState;
-import io.github.aeterna.latency.VirtualGuiCursor;
 import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -74,12 +72,7 @@ abstract class MinecraftLatencyMixin {
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
          AeternaProfiler.event("focus", active ? "gained" : "lost", false);
-         MouseModeState.reset();
-         if (!active) {
-            VirtualGuiCursor.forceReleaseIfDeferred();
-         }
       }
-      VirtualGuiCursor.tickDeferredRelease();
    }
 
    @Inject(method = "renderFrame", at = @At("RETURN"))

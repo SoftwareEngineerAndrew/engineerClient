@@ -301,7 +301,7 @@ final class HudWaveCTest {
       assertTrue(adm.contains("SlotPlan.beginSlot"));
       assertTrue(adm.contains("SlotPlan.beginFrame"));
       String tail = Files.readString(Path.of("src/mixin/SearchBarSlotMixin.java"));
-      assertTrue(tail.contains("SlotPlan.endSlot"));
+      assertTrue(tail.contains("SlotPlan.afterBody"), "TAIL runs planned tail ops + search shading via afterBody (G-B3)");
       assertFalse(tail.contains("ItemProtection.markSlot"));
       String prot = Files.readString(Path.of("src/skyblock/ItemProtection.kt"));
       assertFalse(prot.contains("now - shownAt > 1000"), "wall-clock protected-cache clear replaced by versioning");
@@ -323,16 +323,15 @@ final class HudWaveCTest {
 
    @Test
    void atlasBatchGrowsAndReleasesItems() {
+      // G-V1: the batch no longer holds items (drawToSlot runs for real; the batch only counts deferred submits per lighting group)
       GuiAtlasBatch b = new GuiAtlasBatch();
       for (int i = 0; i < 200; i++) {
-         b.add(i, i + 1, (i & 1) == 0, null);
+         b.add((i & 1) == 0 ? GuiAtlasBatch.GROUP_FLAT : GuiAtlasBatch.GROUP_3D);
       }
       assertEquals(200, b.count);
-      assertEquals(199, b.x[199]);
-      assertTrue(b.clear[198]);
+      assertEquals(100, b.groupCount[GuiAtlasBatch.GROUP_3D]);
       b.reset();
       assertEquals(0, b.count);
-      assertSame(null, b.items[0]);
    }
 
    @Test

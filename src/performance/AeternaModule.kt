@@ -42,9 +42,9 @@ object AeternaModule : Module(
         override fun toString() = label
     }
 
-    private enum class MenuCursorMode(private val label: String, val mode: Int) {
-        NORMAL("Vanilla", Aeterna.MENU_CURSOR_NORMAL),
-        INSTANT("Instant", Aeterna.MENU_CURSOR_INSTANT_OPEN);
+    private enum class MenuCursorMode(private val label: String) {
+        NORMAL("Vanilla"),
+        INSTANT("Instant");
         override fun toString() = label
     }
 
@@ -65,9 +65,12 @@ object AeternaModule : Module(
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
     private val partialNametagOcclusion by BooleanSetting("Peeked Edges", false, desc = "Shows a nametag as soon as its side edges peek past a corner even if its center is blocked. Off gives slightly better FPS.").withDependency { nametagsDropdown }
 
-    private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing and menu cursor speed.")
+    private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, menu cursor and network thread.")
     private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Controls how smoothly moving mobs and bosses glide between server updates. Smooth is vanilla (150ms), Balanced is 100ms, Snappy shows real positions fastest (50ms).").withDependency { latencyDropdown }
-    private val menuCursor by SelectorSetting("Menu Cursor", MenuCursorMode.NORMAL, desc = "Vanilla uses Minecraft's default cursor release. Instant draws chests and menus immediately on frame 0 and hands off to your real Windows cursor on frame 1.").withDependency { latencyDropdown }
+    @Suppress("unused")
+    private val menuCursor by SelectorSetting("Menu Cursor", MenuCursorMode.NORMAL, desc = "Instant now works exactly like Vanilla: a faster release would hide the cursor or move clicks. GUI Engine HUD shows the release cost.").withDependency { latencyDropdown }
+    private val fastCompression by BooleanSetting("Fast Packet Compression", true, desc = "Compresses large sent packets at the fastest level: different wire bytes, identical packet for the server. Applies on next connect.").withDependency { latencyDropdown }
+    private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
 
     // HUD wave C: every behaviour change has an A/B switch here (on = new architecture, off = previous behaviour)
     private val hudEngineDropdown by DropdownSetting("HUD Engine", desc = "A/B switches for the event-driven HUD/inventory work. Off = previous behaviour.")
@@ -92,6 +95,63 @@ object AeternaModule : Module(
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
     private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
     private val waveAdaptiveThirdParty by BooleanSetting("Adaptive Mod HUD Cadence", true, desc = "Other mods' HUDs are re-read once a tick like before, but when a quick extra check sees one moving between ticks (live timers, smooth bars) it is re-read every frame until it settles. Needs Skip Unchanged Redraws. Off = always once a tick (20 times a second).").withDependency { hudEngineDropdown }
+
+    private val guiEngineDropdown by DropdownSetting("GUI Engine", desc = "A/B switches for menu, tooltip and item caches. Off = previous behaviour.")
+    private val guiItemCacheSetting by BooleanSetting("GUI Item Cache", true, desc = "Menu, hotbar and HUD items reuse their resolved model. Off = vanilla every frame.").withDependency { guiEngineDropdown }
+    private val guiItemModelInputs by BooleanSetting("Item Model Inputs", true, desc = "Cached items key on everything their model reads (count, cooldown, clock...). Off = components only.").withDependency { guiEngineDropdown && guiItemCacheSetting }
+    private val guiItemShadow by BooleanSetting("GUI Item Cache Shadow", false, desc = "Also resolves every cached item the vanilla way and counts differences (should stay 0). Debug.").withDependency { guiEngineDropdown && guiItemCacheSetting }
+    private val guiTooltipContributors by BooleanSetting("Tooltip Contributor Versions", true, desc = "Cached tooltips rebuild when Party Finder stats or item prices arrive. Off = previous behaviour.").withDependency { guiEngineDropdown }
+    private val guiSlotPerProvider by BooleanSetting("Per-Provider Slot Plans", true, desc = "A changed slot highlight re-plans only itself. Off = every highlight re-plans.").withDependency { guiEngineDropdown }
+    private val guiSlotShadow by BooleanSetting("Slot Plan Shadow", false, desc = "Also re-plans every slot each frame and counts differences (should stay 0). Debug.").withDependency { guiEngineDropdown }
+    private val guiHiddenTail by BooleanSetting("Hidden Slot Decorations", true, desc = "Slots a highlight redraws keep Item Protection outlines, labels and Search Bar shading. Off = previous behaviour.").withDependency { guiEngineDropdown }
+    private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
+
+    private var guiHudBucket = Long.MIN_VALUE
+    private var guiHudLines = arrayOf("", "", "", "")
+    private var guiHudWidth = 0
+
+    private val guiWaveHud by HUD(
+        "GUI Engine HUD",
+        "Debug: item atlas batching, §k picks, tooltip and item cache counters, slot plans and menu cursor release cost, per second.",
+        true,
+        10,
+        195,
+        1f,
+    ) { example ->
+        val lines = if (example) arrayOf(
+            "GUI/s atlas defer 40 passes 2 bounds-fb 0 noext-fb 0 direct 0 | §k vanilla 120 ascii 0 | tip contrib inval 1",
+            "Item/s dyn 12 dyn-miss 0 bypass 3 unknown 0 | shadow 0/0 (tot mism 0) | models gen 1: 1500 (stack 1400 path 90 unc 10)",
+            "Slot/s prov replan 9 skip 800 hidden-tail 0 | shadow 0/0 (tot mism 0) | screen releases 2",
+            "Cursor release: 3 opens, last 0.050 ms, avg 0.060 ms, max 0.090 ms",
+        ) else guiWaveLines()
+        var y = 0
+        for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
+        (if (example) lines.maxOf { mc.font.width(it) } else guiHudWidth) to y
+    }.withStateHash {
+        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+    }
+
+    private fun guiWaveLines(): Array<String> {
+        val bucket = EngineerHudCache.tickToken() / 20L
+        if (bucket == guiHudBucket) return guiHudLines
+        guiHudBucket = bucket
+        io.github.aeterna.gui.GuiWaveStats.rollWindow()
+        guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
+            io.github.aeterna.latency.CursorReleaseTimer.line())
+        guiHudWidth = guiHudLines.maxOf { mc.font.width(it) }
+        return guiHudLines
+    }
+
+    private fun syncGuiWave() {
+        Aeterna.guiItemCache = guiItemCacheSetting
+        io.github.aeterna.gui.GuiWaveStats.itemModelInputs = guiItemModelInputs
+        io.github.aeterna.gui.GuiWaveStats.itemCacheShadow = guiItemCacheSetting && guiItemShadow
+        io.github.aeterna.gui.GuiWaveStats.tooltipContributors = guiTooltipContributors
+        io.github.aeterna.gui.GuiWaveStats.slotPlanPerProvider = guiSlotPerProvider
+        io.github.aeterna.gui.GuiWaveStats.slotPlanShadow = guiSlotShadow
+        io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
+        io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
+    }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
@@ -399,13 +459,11 @@ object AeternaModule : Module(
         Aeterna.gpuRetained = true
         Aeterna.hologramFastPath = true
         Aeterna.retainSkullBlocks = true
-        Aeterna.guiItemCache = true
         Aeterna.guiTextCache = true
         Aeterna.immediateServerBlockUpdates = true
         Aeterna.cacheWindowTitle = true
-        Aeterna.dedupMouseRelease = true
-        Aeterna.highPriorityNetworkThread = true
-        Aeterna.fastPacketCompression = true
+        Aeterna.highPriorityNetworkThread = netThreadPriority
+        Aeterna.fastPacketCompression = fastCompression
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
         io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled
@@ -464,7 +522,6 @@ object AeternaModule : Module(
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
         Aeterna.partialNametagOcclusion = partialNametagOcclusion
         Aeterna.entityInterpolationSteps = mobDelay.steps
-        Aeterna.menuCursorMode = menuCursor.mode
 
         HudWaveStats.eventOverlays = waveEventOverlays
         HudWaveStats.hotbarVersioning = waveHotbarVersioning
@@ -487,6 +544,7 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
         HudWaveStats.adaptiveThirdParty = waveAdaptiveThirdParty
+        syncGuiWave()
     }
 
     private fun syncFromEngine() {
