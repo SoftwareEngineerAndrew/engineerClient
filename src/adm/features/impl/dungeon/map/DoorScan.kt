@@ -152,8 +152,7 @@ object DoorScan {
             val row = t / 6
             val key = IVec2(2 * col - 12 + step.x, 2 * row - 12 + step.z)
             if (DungeonScan.doors.containsKey(key) || key in DungeonScan.mapNoDoors) continue
-            DungeonScan.doors[key] = DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE)
-            added = true
+            if (DoorEdits.add(DungeonScan.doors, key, DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE))) added = true
         }
         if (added) DungeonScan.updateViewableDoors()
     }

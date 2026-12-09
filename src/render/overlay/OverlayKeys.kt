@@ -48,11 +48,15 @@ object OverlayKeys {
         L_CHAT_WAYPOINTS, L_MAP_INFO, L_RELICS, L_EE_SPOTS, L_DEV_ARROWS, L_DEV_SIMON_SAYS, L_GYRO_WAND, L_POSITIONAL, L_TIC_TAC_TOE,
     )
 
-    // DoorHighlight: locked/openable wither + blood doors (scanned + predicted)
-    fun doors(witherKeys: Int, bloodKey: Boolean, bloodOpened: Boolean, predicted: Boolean, style: Int, lockedRgba: Int, openableRgba: Int, locksEpoch: Int): Long {
+    // DoorHighlight: locked/openable wither + blood doors (scanned + predicted). doorsVersion = DoorEdits.version (scanned door set /
+    // types), predictedVersion = MapPrediction.certainDoorsVersion (prediction snapshot); both bumped where the state changes.
+    fun doors(
+        witherKeys: Int, bloodKey: Boolean, bloodOpened: Boolean, predicted: Boolean, style: Int, lockedRgba: Int, openableRgba: Int, locksEpoch: Int,
+        doorsVersion: Int, predictedVersion: Int,
+    ): Long {
         var k = seed(1)
         k = mix(k, witherKeys); k = mix(k, bloodKey); k = mix(k, bloodOpened); k = mix(k, predicted); k = mix(k, style)
-        k = mix(k, lockedRgba); k = mix(k, openableRgba); k = mix(k, locksEpoch)
+        k = mix(k, lockedRgba); k = mix(k, openableRgba); k = mix(k, locksEpoch); k = mix(k, doorsVersion); k = mix(k, predictedVersion)
         return k
     }
 

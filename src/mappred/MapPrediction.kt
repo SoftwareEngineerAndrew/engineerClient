@@ -303,9 +303,21 @@ object MapPrediction {
         return true
     }
 
-    // wither/blood doors >= SURE between unseen tiles; previous pass's while stale
+    // Content version of certainDoors() (DoorHighlight's retained layer key): bumped when the returned list changes. The list is
+    // an immutable snapshot rebuilt from one `published` read (the worker's single volatile write = safe publication of the whole
+    // pass), so a different instance = different content; seen in the same frame the client first reads the new pass.
+    private val certainDoorsObserved = com.engineerclient.render.overlay.ObservedVersion()
+    val certainDoorsVersion: Int get() = certainDoorsObserved.value
+
+    // wither/blood doors >= SURE between unseen tiles; previous pass's while stale. Client/render thread.
     @JvmStatic
     fun certainDoors(): List<com.adm.features.impl.dungeon.map.tile.DungeonDoor> {
+        val doors = certainDoorsSnapshot()
+        certainDoorsObserved.observe(doors)
+        return doors
+    }
+
+    private fun certainDoorsSnapshot(): List<com.adm.features.impl.dungeon.map.tile.DungeonDoor> {
         if (!started() || !on || !DungeonMap.enabled || !supported()) return emptyList()
         val pub = published ?: return emptyList()
         val p = pub.p

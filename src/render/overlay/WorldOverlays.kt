@@ -459,7 +459,7 @@ object WorldOverlays : Module(
         if (bucket == hudBucket) return hudLines
         hudBucket = bucket
         val f = Locale.ROOT
-        val lines = ArrayList<String>(10)
+        val lines = ArrayList<String>(16)
         lines += String.format(f, "Overlays GPU %s%s | live %d q %.1f/f | %d KB | up %d/s %d KB/s | draws %.1f/f inst %.1f/f (%.1f calls) | xf %.1f/f | %d fps",
             if (masterOn) "on" else "OFF", if (OverlayGpuBatchManager.autoOff) " AUTO-OFF" else "", OverlayGpuBatchManager.liveLayerCount(), perFrame(rate[7]),
             OverlayGpuBatchManager.retainedBytes / 1024, rate[1], rate[2] / 1024, perFrame(rate[3]), perFrame(rate[4]), perFrame(rate[5]), perFrame(rate[6]), rate[0])
@@ -498,8 +498,14 @@ object WorldOverlays : Module(
         lines += "Variants " + OverlayGpuBatchManager.describeVariants() + (if (OverlayGpuBatchManager.improvedTransparency()) " | OIT" else " | classic") +
             " | labels see-through " + (if (io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughPhase) "pass" else "OLD") + " " + io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughSlices
         val nd = com.adm.utils.render.NoDepthSubmits
-        lines += String.format(f, "See-through submits %s | pool %d | obtained %d created %d drawn %d | lateSkips %d",
-            if (nd.pooled) "pooled" else "OLD (alloc)", nd.poolSize, nd.obtained, nd.created, nd.drawn, nd.unconsumedSkips)
+        lines += String.format(f, "See-through submits %s | pool %d (peak/frame %d, grows %d) | obtained %d created %d drawn %d | undrawn recycled %d | trip staleBuild %d poolOverPeak %d",
+            if (nd.pooled) "pooled" else "OLD (alloc)", nd.poolSize, nd.peakFrameUse, nd.growths, nd.obtained, nd.created, nd.drawn, nd.unconsumedSkips,
+            nd.tripStaleBuild, nd.tripPoolExceedsPeak)
+        // audit 5 / V1: door layer content versions (bumped at the write) and what moved them
+        val de = com.adm.features.impl.dungeon.map.DoorEdits
+        lines += String.format(f, "Door sources v%d (add %d rm %d type %d clear %d) | predicted v%d | room v%d | door key changes %d",
+            de.version, de.adds, de.removes, de.typeChanges, de.clears, com.engineerclient.mappred.MapPrediction.certainDoorsVersion,
+            com.adm.features.impl.dungeon.map.tile.DungeonRoom.version, com.adm.features.impl.dungeon.DoorHighlight.sourceChanges)
         lines += String.format(f, "Cfg shadow %df cold %d autoOff %df log %d/s volatile %df (suppressed %d) inst %s tracers %s | grows %d",
             shadowEvery, coldLimit, OverlayGpuBatchManager.autoOffAfterUndrawnFrames, logLimit, volatileLimit,
             logSuppressed.sum() + poseLogSuppressed + OverlayGpuBatchManager.tripLogsSuppressed, if (instancingOn) "on" else "off", if (tracersOn) "on" else "off",
@@ -533,6 +539,11 @@ object WorldOverlays : Module(
         io.github.aeterna.gpu.HologramGpuBatchManager.seeThroughSlices,
         com.adm.utils.render.NoDepthSubmits.obtained, com.adm.utils.render.NoDepthSubmits.created, com.adm.utils.render.NoDepthSubmits.drawn,
         com.adm.utils.render.NoDepthSubmits.unconsumedSkips,
+        // audit 5 (appended; older names keep their indices)
+        com.adm.utils.render.NoDepthSubmits.growths, com.adm.utils.render.NoDepthSubmits.tripStaleBuild, com.adm.utils.render.NoDepthSubmits.tripPoolExceedsPeak,
+        com.adm.features.impl.dungeon.map.DoorEdits.adds, com.adm.features.impl.dungeon.map.DoorEdits.removes,
+        com.adm.features.impl.dungeon.map.DoorEdits.typeChanges, com.adm.features.impl.dungeon.map.DoorEdits.clears,
+        com.adm.features.impl.dungeon.DoorHighlight.sourceChanges,
     )
 
     private val MANAGER_NAMES = arrayOf(
@@ -541,6 +552,8 @@ object WorldOverlays : Module(
         "tripOffThread", "tripDuplicateQueue", "tripMissingPipelineAtDraw", "tripTransformFailures", "tripPose", "irisFrames",
         "tripStaleFrame", "tripLogsSuppressed", "bufferGrows", "tessellatorGrows", "logSuppressed", "poseLogSuppressed",
         "hologramSeeThroughSlices", "noDepthObtained", "noDepthCreated", "noDepthDrawn", "noDepthLateSkips",
+        "noDepthGrowths", "noDepthTripStaleBuild", "noDepthTripPoolOverPeak",
+        "doorAdds", "doorRemoves", "doorTypeChanges", "doorClears", "doorSourceChanges",
     )
 
     private fun ownerCounters(): LongArray {

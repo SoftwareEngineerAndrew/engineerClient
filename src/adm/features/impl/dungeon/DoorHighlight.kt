@@ -12,6 +12,7 @@ import com.adm.events.MessageEvent
 import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.features.Module
+import com.adm.features.impl.dungeon.map.DoorEdits
 import com.adm.features.impl.dungeon.map.DoorGraph
 import com.adm.features.impl.dungeon.map.DoorScan
 import com.adm.features.impl.dungeon.map.DungeonScan
@@ -98,8 +99,15 @@ object DoorHighlight : Module(
     private val keyTracerLayer = OverlayTracer(OverlayOwner.KEY_BOX, "keyTracer")
     private val keyBox = OverlayDynamic(OverlayOwner.KEY_BOX, "keyStand")
     private val keyBoxBatch = BoxBatch()
-    private var lastDoorCount = -1
-    private var lastPredictedCount = -1
+    // content versions of the door layer's sources, compared every frame at draw time (same frame as the write): scanned doors
+    // (DoorEdits: add/remove/in-place type change), Map Prediction's certain doors (a new snapshot per pass, published by its
+    // worker thread), and room state (DungeonRoom.version: fairy entrance / viewable rooms change what lock() returns). Any change
+    // clears the lock cache (locksDirty -> locksEpoch) and is mixed into the door key. Was: door/prediction COUNTS compared on
+    // TickEvent.End (up to a tick late; same-count swaps and in-place type changes stayed stale until shadow verify).
+    private var seenDoorsVersion = Int.MIN_VALUE
+    private var seenPredictedVersion = Int.MIN_VALUE
+    private var seenRoomVersion = Int.MIN_VALUE
+    @JvmField var sourceChanges = 0L
 
     private var links: Map<DungeonRoom, Set<DungeonRoom>> = emptyMap()
     private val exits = ArrayList<DungeonDoor>()
@@ -129,28 +137,36 @@ object DoorHighlight : Module(
 
         on<TickEvent.End>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
-            val dCount = DungeonScan.doors.size
-            val pCount = if (predictedDoors) MapPrediction.certainDoors().size else 0
-            if (dCount != lastDoorCount || pCount != lastPredictedCount) {
-                lastDoorCount = dCount
-                lastPredictedCount = pCount
-                locksDirty = true
-            }
             if (normalDoors) findExits()
         }
 
         on<RenderExtractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE)
-            // door/prediction count changes and block/chat lock changes all set locksDirty (-> locksEpoch)
-            val doorsKey = OverlayKeys.doors(witherKeys, bloodKey, bloodOpened, predictedDoors, style.ordinal, doorHighlightColor.rgba, openableColor.rgba, locksEpoch)
+            // certainDoors() is an identity-cached snapshot (a few field reads): read every frame so a new prediction pass is seen now
+            val predicted = if (predictedDoors) MapPrediction.certainDoors() else emptyList()
+            val doorsVersion = DoorEdits.version
+            val predictedVersion = if (predictedDoors) MapPrediction.certainDoorsVersion else 0
+            val roomVersion = DungeonRoom.version
+            if (doorsVersion != seenDoorsVersion || predictedVersion != seenPredictedVersion || roomVersion != seenRoomVersion) {
+                seenDoorsVersion = doorsVersion
+                seenPredictedVersion = predictedVersion
+                seenRoomVersion = roomVersion
+                sourceChanges++
+                locksDirty = true
+            }
+            // block/chat lock changes and source content changes all set locksDirty (-> locksEpoch); the source versions are mixed in too
+            val doorsKey = OverlayKeys.doors(
+                witherKeys, bloodKey, bloodOpened, predictedDoors, style.ordinal, doorHighlightColor.rgba, openableColor.rgba, locksEpoch,
+                doorsVersion, predictedVersion,
+            )
             doorsLayer.draw(this, doorsKey) { batch ->
                 scannedDoors.clear()
                 for (door in DungeonScan.doors.values) {
                     scannedDoors.add(spot(door))
                     lock(door)?.let { addBatchStyledBox(batch, boxOf(door), lockedColor(it), style) }
                 }
-                if (predictedDoors) for (door in MapPrediction.certainDoors()) {
+                if (predictedDoors) for (door in predicted) {
                     if (!scannedDoors.contains(spot(door))) lock(door)?.let { addBatchStyledBox(batch, boxOf(door), lockedColor(it), style) }
                 }
             }
@@ -187,8 +203,9 @@ object DoorHighlight : Module(
             locksDirty = true
             doorsLayer.invalidate()
             exitsLayer.invalidate()
-            lastDoorCount = -1
-            lastPredictedCount = -1
+            seenDoorsVersion = Int.MIN_VALUE
+            seenPredictedVersion = Int.MIN_VALUE
+            seenRoomVersion = Int.MIN_VALUE
             labels.clear()
             links = emptyMap()
             exits.clear()

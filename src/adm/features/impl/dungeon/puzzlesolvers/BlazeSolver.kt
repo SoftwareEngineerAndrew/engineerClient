@@ -139,7 +139,10 @@ object BlazeSolver {
     private val HIGHER_SPOT = BlockPos(9, 95, 18)
     private val LOWER_SPOT = BlockPos(21, 56, 15)
     private var spotRoom: DungeonRoom? = null
+    // every assignment bumps spotVersion (the spot layer's key; was the box's identity hash)
     private var spotBox: AABB? = null
+        set(v) { if (v !== field) { field = v; spotVersion.bump() } }
+    private val spotVersion = com.engineerclient.render.overlay.ContentVersion()
     private val spotLayer = OverlayLayer(OverlayOwner.PUZZLES, "blazeSpot")
     private val blazeLayer = OverlayLayer(OverlayOwner.PUZZLES, "blazes")
     private val tracerLayer = OverlayTracer(OverlayOwner.PUZZLES, "blazeTracer")
@@ -155,7 +158,7 @@ object BlazeSolver {
             spotRoom = room
         }
         val box = spotBox!!
-        spotLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_BLAZE_SPOT, System.identityHashCode(box).toLong(), color.rgba.toLong())) { batch ->
+        spotLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_BLAZE_SPOT, spotVersion.value.toLong(), color.rgba.toLong())) { batch ->
             batch.styled(box, color, BoxStyle.FILLED_OUTLINE, false)
         }
     }

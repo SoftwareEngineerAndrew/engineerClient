@@ -9,11 +9,9 @@ import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.impl.dungeon.map.tile.DoorRotation
 import com.adm.features.impl.dungeon.map.tile.DoorType
-import com.adm.features.impl.dungeon.map.tile.DungeonDoor
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
 import com.adm.features.impl.dungeon.map.tile.RoomType
-import com.adm.utils.Colors
 import com.adm.utils.IVec2
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket
@@ -273,7 +271,7 @@ object MapScan {
     private fun forbid(col: Int, row: Int, rotation: DoorRotation) {
         val key = doorKey(col, row, rotation)
         DungeonScan.mapNoDoors.add(key)
-        DungeonScan.doors.remove(key)
+        DoorEdits.remove(DungeonScan.doors, key)
     }
 
     private fun doorKey(col: Int, row: Int, rotation: DoorRotation): IVec2 {
@@ -284,9 +282,8 @@ object MapScan {
     private fun markDoor(col: Int, row: Int, rotation: DoorRotation, type: DoorType) {
         val key = doorKey(col, row, rotation)
         DungeonScan.mapNoDoors.remove(key)
-        val door = DungeonScan.doors[key]
-        if (door != null) door.type = type
-        else DungeonScan.doors.putIfAbsent(key, DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE))?.let { it.type = type }
+        // added / type changed in place: DoorEdits bumps the door content version at the write (DoorHighlight's key)
+        DoorEdits.mark(DungeonScan.doors, key, col, row, rotation, type)
     }
 
     private fun pixel(pixels: ByteArray, x: Int, z: Int): Byte =
