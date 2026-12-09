@@ -107,6 +107,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.visual.Performance,
             com.engineerclient.render.Visibility,
             com.engineerclient.render.ScrollableTooltip,
+            com.engineerclient.render.PackDisabler,
             com.engineerclient.render.BlockOverlay,
             com.engineerclient.dungeon.Dungeonbreaker,
             com.engineerclient.dungeon.DungeonQueue,

@@ -60,6 +60,7 @@
     "GuiRenderStateBlurMixin",
     "GuiItemNameMixin",
     "ItemFoilMixin",
+    "ItemModelMixin",
     "LivingEntityAccessor",
     "LocalPlayerDropMixin",
     "MinecraftAccessor",
