@@ -31,8 +31,19 @@ final class WaveCRegressionTest {
       );
    }
 
+   // legacy mode only (HUD wave: peak-demand retention is the default; pinned in test/aeterna/gui/HudWaveCTest)
    @Test
    void stagedBufferWarmPoolRetainsPastSixtyFramesAndRespectsWallClockTtlAndCaps() {
+      boolean saved = io.github.aeterna.gui.HudWaveStats.warmPoolPeak;
+      io.github.aeterna.gui.HudWaveStats.warmPoolPeak = false;
+      try {
+         legacyWarmPool();
+      } finally {
+         io.github.aeterna.gui.HudWaveStats.warmPoolPeak = saved;
+      }
+   }
+
+   private static void legacyWarmPool() {
       StagedBufferWarmPool pool = new StagedBufferWarmPool();
       long t0 = 1_000_000_000L;
 

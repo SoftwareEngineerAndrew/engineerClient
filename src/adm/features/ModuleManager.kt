@@ -43,7 +43,7 @@ object ModuleManager {
         com.adm.clickgui.settings.impl.HudElement.resolve = { id -> hudSettingsCache.firstOrNull { it.hud.id == id }?.hud }
     }
 
-    private val HUD_LAYER: Identifier = fromNamespaceAndPath(AdmMod.MOD_ID, "adm_hud")
+    @JvmField val HUD_LAYER: Identifier = fromNamespaceAndPath(AdmMod.MOD_ID, "adm_hud")
 
     init {
         registerModules(config = ModuleConfig(file = File(AdmMod.configFile, "adm-config.json")),
@@ -68,6 +68,8 @@ object ModuleManager {
         }
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, HUD_LAYER, ModuleManager::render)
+        // our element is drawn by the retained cache, not "third-party": excluded when deriving which HUD roots have mods attached
+        io.github.aeterna.gui.HudRegistryScan.setOwnLayer(HUD_LAYER)
     }
 
     fun registerModules(config: ModuleConfig, vararg modules: Module) {

@@ -159,6 +159,8 @@ object EnchantColors : Module(
 
     // Clock-driven colours; rebuilt <=1/20ms.
     private fun chroma(line: Line, row: Int): Component {
+        // time-animated line: the container tooltip cache must rebuild this tooltip every frame
+        io.github.aeterna.gui.TooltipCache.markAnimated()
         val now = System.currentTimeMillis()
         if (line.builtAt == looks && line.chromaRow == row && now / 20 == line.chromaTime) return line.built!!
         val parts = line.layout?.takeIf { line.layoutAt == looks } ?: layout(line).also { line.layout = it; line.layoutAt = looks }

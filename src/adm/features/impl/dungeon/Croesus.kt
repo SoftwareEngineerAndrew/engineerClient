@@ -208,28 +208,39 @@ object Croesus : Module(
             if (croesusHud.enabled && (v == View.REWARD_CHEST || v == View.RUN)) guiGraphics.drawAtHud(croesusHud) { drawChests(chests) }
         }
 
-        on<GuiEvent.RenderSlot> {
-            when (viewOf(screen)) {
-                View.MENU -> {
-                    val stack = slot.item
-                    val head = runHeads.getOrPut(stack) { readRunHead(stack) }
-                    if (head === NOT_A_RUN) return@on
-                    if (hideClaimed && head.claimed && (!includeKey || head.keyUsed)) return@on cancel()
-                    if (highlightState) guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, head.stateColor)
-                    if (head.kismetUsed) guiGraphics.roundedOutline(slot.x, slot.y, slot.x + 16, slot.y + 16, Colors.MINECRAFT_AQUA.rgba, 1f)
-                }
-                View.RUN -> {
-                    if (!highlightProfitable) return@on
-                    val color = when (slot.index) {
-                        bestSlot -> Colors.MINECRAFT_DARK_GREEN.rgba
-                        secondSlot -> Colors.MINECRAFT_YELLOW.rgba
-                        else -> return@on
-                    }
-                    guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color)
-                }
-                else -> {}
+        // slot highlights planned per slot (SlotPlan) when the stack, the view or the best/second chest changes; replayed as fills
+        com.engineerclient.gui.SlotPlan.register(object : com.engineerclient.gui.SlotPlan.Provider {
+            override val name = "Croesus"
+            override fun epoch(screen: AbstractContainerScreen<*>): Long {
+                if (!enabled) return 0L
+                var e = (viewOf(screen).ordinal + 1).toLong()
+                e = e * 31 + (if (hideClaimed) 1 else 0) + (if (includeKey) 2 else 0) + (if (highlightState) 4 else 0) + (if (highlightProfitable) 8 else 0)
+                return (e * 31 + bestSlot) * 31 + secondSlot
             }
-        }
+
+            override fun decorate(screen: AbstractContainerScreen<*>, slot: net.minecraft.world.inventory.Slot, stack: net.minecraft.world.item.ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+                if (!enabled) return
+                when (viewOf(screen)) {
+                    View.MENU -> {
+                        val head = runHeads.getOrPut(stack) { readRunHead(stack) }
+                        if (head === NOT_A_RUN) return
+                        if (hideClaimed && head.claimed && (!includeKey || head.keyUsed)) { out.hide = true; return }
+                        if (highlightState) out.fill(0, 0, 16, 16, head.stateColor)
+                        if (head.kismetUsed) out.outline(Colors.MINECRAFT_AQUA.rgba)
+                    }
+                    View.RUN -> {
+                        if (!highlightProfitable) return
+                        val color = when (slot.index) {
+                            bestSlot -> Colors.MINECRAFT_DARK_GREEN.rgba
+                            secondSlot -> Colors.MINECRAFT_YELLOW.rgba
+                            else -> return
+                        }
+                        out.fill(0, 0, 16, 16, color)
+                    }
+                    else -> {}
+                }
+            }
+        })
 
         on<SetSlotEvent> {
             when (viewOf(mc.gui.screen())) {

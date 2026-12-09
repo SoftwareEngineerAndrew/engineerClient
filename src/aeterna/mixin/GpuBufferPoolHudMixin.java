@@ -15,8 +15,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Drain recycled buffers into StagedBufferWarmPool with a 10s wall-clock TTL (bounded by 16 buffers / 16 MiB)
-// so Polydium's 60-frame eviction (~15-30ms at 2000-3800 FPS) cannot destroy warm buffers and churn VMA allocations.
+// Drain recycled buffers into StagedBufferWarmPool (peak-demand retention: the pool keeps the session's recorded
+// high-water mark per size class; legacy A/B mode: 10s wall-clock TTL bounded by 16 buffers / 16 MiB) so Polydium's
+// 60-frame eviction (~15-30ms at 2000-3800 FPS) cannot destroy warm buffers and churn VMA allocations.
 // HUD layer captures use their own GuiRenderer (RetainedHudCache), so every endFrame here is a real one: used buffers
 // are fenced and recycled normally (vanilla), never held across mid-frame flushes of a shared renderer.
 @Mixin(targets = "net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool", priority = 1100)

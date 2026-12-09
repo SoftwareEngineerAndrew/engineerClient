@@ -91,6 +91,19 @@ object PetDisplay : Module(
         if (autopetHud.enabled) autopetSound.play()
     }
 
+    // candy count text planned per slot when its stack changes (SlotPlan), not looked up per slot per frame
+    private val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Pet Display candy"
+        override fun epoch(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>): Long =
+            (if (enabled) 1L else 0L) or (if (candyOverlay) 2L else 0L) or (if (LocationUtils.isInSkyblock) 4L else 0L)
+        override fun decorate(
+            screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>,
+            slot: net.minecraft.world.inventory.Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco,
+        ) {
+            if (!stack.isEmpty) countText(stack, null)?.let { out.countText = it }
+        }
+    }.also { com.engineerclient.gui.SlotPlan.register(it) }
+
     @JvmStatic
     fun countText(stack: ItemStack, vanilla: String?): String? {
         if (vanilla != null || !enabled || !candyOverlay || !LocationUtils.isInSkyblock) return vanilla

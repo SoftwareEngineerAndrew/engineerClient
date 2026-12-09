@@ -255,7 +255,8 @@ object LeapMenu : Module(
             if (p.isDead) clear()
         }
 
-        onReceive<ClientboundPlayerPositionPacket> { if (clickedAt != 0L) moved = true }
+        // vignette overlay ends on the teleport packet: mark overlay activity dirty instead of polling it every frame
+        onReceive<ClientboundPlayerPositionPacket> { if (clickedAt != 0L) { moved = true; io.github.aeterna.gui.HudVersions.markOverlayDirty() } }
 
         on<MessageEvent.Chat> {
             val leaped = leapedRegex.find(message)?.groupValues?.get(1) ?: return@on
@@ -296,6 +297,7 @@ object LeapMenu : Module(
         clickedAt = 0L
         moved = false
         usedAt = 0L
+        io.github.aeterna.gui.HudVersions.markOverlayDirty()
         if (mc.gui.screen() is LeapScreen) mc.gui.setScreen(null)
         tryClick()
     }
@@ -318,6 +320,7 @@ object LeapMenu : Module(
     }
 
     private fun clear() {
+        if (pending != null) io.github.aeterna.gui.HudVersions.markOverlayDirty()
         pending = null
         clickedAt = 0L
         moved = false
