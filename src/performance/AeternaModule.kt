@@ -17,6 +17,7 @@ import io.github.aeterna.Aeterna
 import io.github.aeterna.LiveStateStats
 import io.github.aeterna.gpu.StagedBufferWarmPool
 import io.github.aeterna.gui.HudWaveStats
+import io.github.aeterna.prof.DriverStats as D
 import java.util.Locale
 
 object AeternaModule : Module(
@@ -172,6 +173,79 @@ object AeternaModule : Module(
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
 
+    // Driver submit/sync/swapchain overlay (1 Hz window over DriverStats' monotonic totals). Answers "is a slower
+    // vkQueueSubmit/vkWaitSemaphores ours (more submits / command buffers) or the driver/compositor (same work, slower call,
+    // present mode / image count change, suboptimal presents after alt-tab)".
+    private val drvFrom = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
+    private val drvNow = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
+    private var drvBucket = Long.MIN_VALUE
+    private var drvLines = arrayOf("", "", "")
+    private var drvWidth = 0
+
+    private val driverHud by HUD(
+        "Driver Sync HUD",
+        "Debug: Vulkan submits per frame, command buffers per submit, driver submit time and histogram, real semaphore waits, present/acquire time, swapchain mode, images and recreations.",
+        true,
+        10,
+        180,
+        1f,
+    ) { example ->
+        val lines = if (example) arrayOf(
+            "Vk/f sub 1.00 (enc 1.00) cb 2.0 | drv 40us (40/call) incl 210 excl 50 | wait 0.95x 150us fast 5% fence 0",
+            "Swap FIFO x3 1920x1080 | recreate 1 (initial, 12s ago) | pres 60us acq 20us blit 15us | subopt 0 ood 0 | thr Render thread",
+            "drv hist <8:0 <16:0 <32:12 <64:48 <128:0 ... | wait hist <64:3 <128:20 <256:37",
+        ) else driverLines()
+        var y = 0
+        for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
+        (if (example) lines.maxOf { mc.font.width(it) } else drvWidth) to y
+    }.withStateHash {
+        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+    }
+
+    private fun drvHist(base: Int): String {
+        val sb = StringBuilder(96)
+        for (i in 0 until io.github.aeterna.prof.DriverStats.HIST_BUCKETS) {
+            val v = drvNow[base + i] - drvFrom[base + i]
+            if (v == 0L) continue
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(io.github.aeterna.prof.DriverStats.HIST_LABELS[i]).append(':').append(v)
+        }
+        return if (sb.isEmpty()) "-" else sb.toString()
+    }
+
+    private fun driverLines(): Array<String> {
+        val bucket = EngineerHudCache.tickToken() / 20L
+        if (bucket == drvBucket) return drvLines
+        drvBucket = bucket
+
+        D.snapshot(drvNow)
+        val n = drvNow
+        val f = drvFrom
+        val ago = if (D.lastRecreateNs == 0L) -1L else (System.nanoTime() - D.lastRecreateNs) / 1_000_000_000L
+        drvLines = arrayOf(
+            String.format(
+                Locale.ROOT,
+                "Vk/f sub %.2f (enc %.2f) cb %.1f | drv %.0fus (%.0f/call) incl %.0f excl %.0f | wait %.2fx %.0fus fast %.0f%% fence %d",
+                D.perFrame(n, f, D.QUEUE_SUBMITS), D.perFrame(n, f, D.ENCODER_SUBMITS), D.ratio(n, f, D.CMD_BUFFERS, D.QUEUE_SUBMITS),
+                D.usPerFrame(n, f, D.DRIVER_SUBMIT_NS), D.usPerCall(n, f, D.DRIVER_SUBMIT_NS, D.QUEUE_SUBMITS),
+                D.usPerFrame(n, f, D.ENC_SUBMIT_INCL_NS), D.usPerFrame(n, f, D.ENC_SUBMIT_EXCL_NS),
+                D.perFrame(n, f, D.SEM_WAIT_CALLS), D.usPerFrame(n, f, D.SEM_WAIT_NS),
+                D.pct(D.d(n, f, D.AWAIT_FAST), D.d(n, f, D.AWAIT_CALLS)), D.d(n, f, D.FENCE_AWAITS),
+            ),
+            String.format(
+                Locale.ROOT,
+                "Swap %s x%d %dx%d | recreate %d (%s, %ss ago) | pres %.0fus acq %.0fus blit %.0fus | subopt %d ood %d | thr %s / %s",
+                D.presentMode, D.imageCount, D.width, D.height, n[D.SWAPCHAIN_RECREATES], D.lastReason, if (ago < 0) "-" else ago.toString(),
+                D.usPerFrame(n, f, D.PRESENT_NS), D.usPerFrame(n, f, D.ACQUIRE_NS), D.usPerFrame(n, f, D.BLIT_NS),
+                D.d(n, f, D.PRESENT_SUBOPTIMAL), D.d(n, f, D.PRESENT_OUT_OF_DATE), D.submitThread, D.presentThread,
+            ),
+            "drv hist " + drvHist(D.H_SUBMIT) + " | wait hist " + drvHist(D.H_SEMWAIT),
+        )
+        System.arraycopy(drvNow, 0, drvFrom, 0, drvNow.size)
+        drvWidth = drvLines.maxOf { mc.font.width(it) }
+        return drvLines
+    }
+
     private fun entityStatesLine(): String {
         val bucket = EngineerHudCache.tickToken() / 10L
         if (bucket == entityHudBucket) return entityHudLine
@@ -233,6 +307,7 @@ object AeternaModule : Module(
         Aeterna.highPriorityNetworkThread = true
         Aeterna.fastPacketCompression = true
 
+        io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
         Aeterna.reuseEntityStates = reuseEntityStates
         Aeterna.entityAppearanceCache = entityAppearanceCache
         Aeterna.entityStateRecheckTicks = entityStateRecheck

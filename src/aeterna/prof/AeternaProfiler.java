@@ -116,6 +116,12 @@ public final class AeternaProfiler {
    private static long windowWaitNs;
    private static long windowSubmitNs;
    private static final List<String> WINDOW_LINES = new ArrayList<>(320);
+   // DriverStats snapshots: session start, window start, frame start (per-frame submit/sem-wait counts for worst frames)
+   private static final long[] DRV_SESSION = new long[DriverStats.COUNT];
+   private static final long[] DRV_WINDOW = new long[DriverStats.COUNT];
+   private static final long[] DRV_NOW = new long[DriverStats.COUNT];
+   private static long drvFrameSubmits0;
+   private static long drvFrameSemWaits0;
 
    // Cached context strings (updated once per tick, zero per-frame String alloc)
    private static String cachedContextKey = "none|Unknown";
@@ -245,6 +251,10 @@ public final class AeternaProfiler {
       windowGpuFrames = 0L;
 
       snapshotStartCaches();
+      DriverStats.snapshot(DRV_SESSION);
+      DriverStats.snapshot(DRV_WINDOW);
+      drvFrameSubmits0 = DriverStats.T[DriverStats.QUEUE_SUBMITS];
+      drvFrameSemWaits0 = DriverStats.T[DriverStats.SEM_WAIT_CALLS];
       PHASES.reset();
       Arrays.fill(WINDOW_PHASE_NS, 0L);
       phaseHooksSeen = 0;
@@ -443,6 +453,12 @@ public final class AeternaProfiler {
          int frameGc = (int)Math.max(0L, gcNow - prevGcCount);
          prevGcCount = gcNow;
 
+         long drvSubmits = DriverStats.T[DriverStats.QUEUE_SUBMITS];
+         long drvSemWaits = DriverStats.T[DriverStats.SEM_WAIT_CALLS];
+         COUNTERS.vkQueueSubmits = (int)(drvSubmits - drvFrameSubmits0);
+         COUNTERS.vkSemWaits = (int)(drvSemWaits - drvFrameSemWaits0);
+         drvFrameSubmits0 = drvSubmits;
+         drvFrameSemWaits0 = drvSemWaits;
          RING.recordFrame(frameIndex, durationNs, COUNTERS, PHASES, frameAlloc, frameGc, cachedContextKey, cachedFullContext);
          for (int i = 0; i < ProfPhases.COUNT; i++) {
             WINDOW_PHASE_NS[i] += PHASES.frameNs[i];
@@ -799,10 +815,10 @@ public final class AeternaProfiler {
          ph.append('}');
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"}",
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"}",
             tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
-            Minecraft.getInstance().isWindowActive(), ph, escapeJson(cachedFullContext)
+            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext)
          ));
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
@@ -817,6 +833,30 @@ public final class AeternaProfiler {
       windowGpuFrames = 0L;
       windowWaitNs = 0L;
       windowSubmitNs = 0L;
+      DriverStats.snapshot(DRV_WINDOW);
+   }
+
+   // Per-second driver line: submits/frame, cmd buffers/submit, driver-only submit us, real semaphore waits, present/acquire,
+   // swapchain mode/images and recreates in the window. submitUs above is exclusive of the frames-in-flight wait since this build;
+   // drv.submitInclUs is the old (inclusive) number for comparison with earlier profiles.
+   private static String driverWindowJson() {
+      DriverStats.snapshot(DRV_NOW);
+      long[] n = DRV_NOW;
+      long[] f = DRV_WINDOW;
+      return String.format(Locale.ROOT,
+         "{\"presents\":%d,\"submitsPerFrame\":%.2f,\"cmdBufsPerSubmit\":%.2f,\"drvSubmitUs\":%.1f,\"drvSubmitUsPerCall\":%.1f,\"submitInclUs\":%.1f,\"submitExclUs\":%.1f,"
+            + "\"semWaitsPerFrame\":%.2f,\"semWaitUs\":%.1f,\"awaitFastPct\":%.0f,\"fenceAwaits\":%d,\"presentUs\":%.1f,\"acquireUs\":%.1f,\"subopt\":%d,\"ood\":%d,"
+            + "\"recreates\":%d,\"mode\":\"%s\",\"images\":%d,\"submitHist\":%s}",
+         DriverStats.d(n, f, DriverStats.PRESENTS), DriverStats.perFrame(n, f, DriverStats.QUEUE_SUBMITS),
+         DriverStats.ratio(n, f, DriverStats.CMD_BUFFERS, DriverStats.QUEUE_SUBMITS),
+         DriverStats.usPerFrame(n, f, DriverStats.DRIVER_SUBMIT_NS), DriverStats.usPerCall(n, f, DriverStats.DRIVER_SUBMIT_NS, DriverStats.QUEUE_SUBMITS),
+         DriverStats.usPerFrame(n, f, DriverStats.ENC_SUBMIT_INCL_NS), DriverStats.usPerFrame(n, f, DriverStats.ENC_SUBMIT_EXCL_NS),
+         DriverStats.perFrame(n, f, DriverStats.SEM_WAIT_CALLS), DriverStats.usPerFrame(n, f, DriverStats.SEM_WAIT_NS),
+         DriverStats.pct(DriverStats.d(n, f, DriverStats.AWAIT_FAST), DriverStats.d(n, f, DriverStats.AWAIT_CALLS)),
+         DriverStats.d(n, f, DriverStats.FENCE_AWAITS), DriverStats.usPerFrame(n, f, DriverStats.PRESENT_NS), DriverStats.usPerFrame(n, f, DriverStats.ACQUIRE_NS),
+         DriverStats.d(n, f, DriverStats.PRESENT_SUBOPTIMAL), DriverStats.d(n, f, DriverStats.PRESENT_OUT_OF_DATE), DriverStats.d(n, f, DriverStats.SWAPCHAIN_RECREATES),
+         DriverStats.presentMode, DriverStats.imageCount, DriverStats.histJson(n, f, DriverStats.H_SUBMIT, DriverStats.HIST_BUCKETS)
+      );
    }
 
    private static void finishSession(@Nullable FabricClientCommandSource source) {
@@ -1013,6 +1053,8 @@ public final class AeternaProfiler {
          SpatialVisibilityCache.entitiesSkipped - startEntitiesSkipped, SpatialVisibilityCache.cellsCulled - startCellsCulled, SpatialVisibilityCache.hologramsSkipped - startHologramsSkipped
       ));
 
+      DriverStats.snapshot(DRV_NOW);
+      sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
       sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");
       sb.append("  \"hudWave\": ").append(io.github.aeterna.gui.HudWaveStats.toJson()).append(",\n");
@@ -1178,10 +1220,10 @@ public final class AeternaProfiler {
          }
          ev.append(']');
          sb.append(String.format(Locale.ROOT,
-            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"pollMs\": %.3f, \"extractMs\": %.3f, \"extractGuiMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"waitMs\": %.3f, \"acquireMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"phasesMs\": %s, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"vma\": \"%s\", \"slowPacket\": \"%s\", \"draws\": %d, \"allocKB\": %d, \"phaseAllocKB\": %s, \"hudRebuilt\": \"%s\", \"events\": %s, \"ctx\": \"%s\"}%s\n",
+            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"pollMs\": %.3f, \"extractMs\": %.3f, \"extractGuiMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"waitMs\": %.3f, \"acquireMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"vkSubmits\": %d, \"semWaits\": %d, \"phasesMs\": %s, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"vma\": \"%s\", \"slowPacket\": \"%s\", \"draws\": %d, \"allocKB\": %d, \"phaseAllocKB\": %s, \"hudRebuilt\": \"%s\", \"events\": %s, \"ctx\": \"%s\"}%s\n",
             w.frameIndex(), w.durationNs() / 1e6, w.tickNs() / 1e6, w.pollEventsNs() / 1e6, w.extractWorldNs() / 1e6, w.extractGuiNs() / 1e6,
             w.worldSubmitNs() / 1e6, w.hudCaptureNs() / 1e6, w.presentWaitNs() / 1e6, w.acquireNs() / 1e6, w.presentBlitNs() / 1e6,
-            w.vkSubmitNs() / 1e6, w.vkPresentNs() / 1e6, ph, unaccountedNs / 1e6, w.gcCount(),
+            w.vkSubmitNs() / 1e6, w.vkPresentNs() / 1e6, w.vkQueueSubmits(), w.vkSemWaits(), ph, unaccountedNs / 1e6, w.gcCount(),
             w.vmaCreates(), escapeJson(w.vmaDetail()), escapeJson(w.slowPacket()), w.draws(), w.allocBytes() >> 10, pa, FrameWatch.formatHudMask(w.hudMask()), ev,
             escapeJson(w.context()), i + 1 < RING.worstFrames.size() ? "," : ""
          ));

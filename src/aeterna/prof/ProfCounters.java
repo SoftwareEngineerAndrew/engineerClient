@@ -33,6 +33,9 @@ public final class ProfCounters {
    public long vkQueueSubmitNs;
    public long vkQueuePresentNs;
    public long presentBlitNs;
+   // vkQueueSubmit2 calls and real vkWaitSemaphores calls this frame (from DriverStats deltas)
+   public int vkQueueSubmits;
+   public int vkSemWaits;
    // First 8 buffer creates of the frame (label + bytes) so worst frames name what was allocated.
    public static final int MAX_FRAME_VMA = 8;
    public final String[] vmaLabels = new String[MAX_FRAME_VMA];
@@ -84,6 +87,8 @@ public final class ProfCounters {
       vkQueueSubmitNs = 0L;
       vkQueuePresentNs = 0L;
       presentBlitNs = 0L;
+      vkQueueSubmits = 0;
+      vkSemWaits = 0;
       vmaLabelCount = 0;
       slowPacketNs = 0L;
       slowPacketClass = null;

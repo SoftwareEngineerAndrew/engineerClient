@@ -2,6 +2,7 @@ package io.github.aeterna.mixin;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import io.github.aeterna.prof.AeternaProfiler;
+import io.github.aeterna.prof.DriverStats;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -9,6 +10,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+// submit() = endCommandBuffer + Submission.close (vkQueueSubmit2) + awaitSubmitCompletion(current-2) + pool reset.
+// The await is nested inside submit, so submit time is recorded exclusive of it (it used to be counted twice:
+// once as "wait", once inside "submit"); the inclusive figure stays in DriverStats for comparison with old profiles.
 @Mixin(VulkanCommandEncoder.class)
 abstract class ProfVulkanEncoderMixin {
    @Unique
@@ -17,28 +21,64 @@ abstract class ProfVulkanEncoderMixin {
    @Unique
    private long aeterna$profSubmitStartNs;
 
+   @Unique
+   private long aeterna$semWaitStartNs;
+
+   @Unique
+   private boolean aeterna$semWaitCalled;
+
    @Inject(method = "awaitSubmitCompletion", at = @At("HEAD"))
    private void aeterna$profWaitStart(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
-      this.aeterna$profWaitStartNs = AeternaProfiler.active ? System.nanoTime() : 0L;
+      this.aeterna$profWaitStartNs = DriverStats.on() ? System.nanoTime() : 0L;
+      this.aeterna$semWaitCalled = false;
    }
 
    @Inject(method = "awaitSubmitCompletion", at = @At("RETURN"))
    private void aeterna$profWaitEnd(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
       if (this.aeterna$profWaitStartNs != 0L) {
-         AeternaProfiler.recordPresentWaitNs(System.nanoTime() - this.aeterna$profWaitStartNs);
+         long ns = System.nanoTime() - this.aeterna$profWaitStartNs;
+         DriverStats.onAwait(ns, this.aeterna$semWaitCalled);
+         AeternaProfiler.recordPresentWaitNs(ns);
          this.aeterna$profWaitStartNs = 0L;
+      }
+   }
+
+   // The real driver wait: only reached when the GPU has not finished submit N-2 yet.
+   @Inject(
+      method = "awaitSubmitCompletion",
+      at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK12;vkWaitSemaphores(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkSemaphoreWaitInfo;J)I")
+   )
+   private void aeterna$semWaitStart(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
+      this.aeterna$semWaitStartNs = this.aeterna$profWaitStartNs != 0L ? System.nanoTime() : 0L;
+      this.aeterna$semWaitCalled = true;
+   }
+
+   @Inject(
+      method = "awaitSubmitCompletion",
+      at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK12;vkWaitSemaphores(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkSemaphoreWaitInfo;J)I", shift = At.Shift.AFTER)
+   )
+   private void aeterna$semWaitEnd(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
+      if (this.aeterna$semWaitStartNs != 0L) {
+         DriverStats.onSemaphoreWait(System.nanoTime() - this.aeterna$semWaitStartNs);
+         this.aeterna$semWaitStartNs = 0L;
       }
    }
 
    @Inject(method = "submit", at = @At("HEAD"))
    private void aeterna$profSubmitStart(CallbackInfo ci) {
-      this.aeterna$profSubmitStartNs = AeternaProfiler.active ? System.nanoTime() : 0L;
+      if (DriverStats.on()) {
+         this.aeterna$profSubmitStartNs = System.nanoTime();
+         DriverStats.onEncoderSubmitBegin();
+      } else {
+         this.aeterna$profSubmitStartNs = 0L;
+      }
    }
 
    @Inject(method = "submit", at = @At("RETURN"))
    private void aeterna$profSubmitEnd(CallbackInfo ci) {
       if (this.aeterna$profSubmitStartNs != 0L) {
-         AeternaProfiler.recordQueueSubmitNs(System.nanoTime() - this.aeterna$profSubmitStartNs);
+         long excl = DriverStats.onEncoderSubmitEnd(System.nanoTime() - this.aeterna$profSubmitStartNs);
+         AeternaProfiler.recordQueueSubmitNs(excl);
          this.aeterna$profSubmitStartNs = 0L;
       }
    }

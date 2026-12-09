@@ -90,6 +90,7 @@
     "ProfSodiumReloadMixin",
     "ProfVulkanDeviceMixin",
     "ProfVulkanEncoderMixin",
+    "ProfVulkanSubmissionMixin",
     "ProfVulkanSurfaceMixin",
     "RenderSetupAccessor",
     "RenderTypeFeatureRendererGroupMixin",

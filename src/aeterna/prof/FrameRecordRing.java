@@ -255,7 +255,9 @@ public final class FrameRecordRing {
             c.hudRebuiltMask,
             allocBytes,
             gcCount,
-            fullContext
+            fullContext,
+            c.vkQueueSubmits,
+            c.vkSemWaits
          ));
       }
    }
@@ -387,7 +389,9 @@ public final class FrameRecordRing {
       int hudMask,
       long allocBytes,
       int gcCount,
-      String context
+      String context,
+      int vkQueueSubmits,
+      int vkSemWaits
    ) {
    }
 }
