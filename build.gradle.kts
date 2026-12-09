@@ -86,6 +86,8 @@ dependencies {
     }
     compileOnly("com.terraformersmc:modmenu:21.0.0-beta.1")
     compileOnly("maven.modrinth:iris:1.11.5+26.3-fabric")
+    // Real Sodium types for its mixins (zero-alloc @WrapWithCondition hooks need exact descriptors, not @Coerce).
+    compileOnly("maven.modrinth:sodium:mc26.3-0.9.4-fabric")
 
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

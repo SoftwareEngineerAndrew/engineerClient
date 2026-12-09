@@ -98,8 +98,29 @@ object EntityCulling : Module(
     @JvmStatic
     // Called from LevelExtractor before frustum/render work.
     fun cullsEntity(entity: Entity): Boolean {
-        if (!dungeonCullActive || CullState.visibleTiles == 0L) return false
+        val tiles = CullState.visibleTiles
+        if (!dungeonCullActive || tiles == 0L) return false
         if (entity === framePlayer || entity === frameCameraEntity) return false
+        val holder = entity as? io.github.aeterna.CacheHolder
+        if (holder == null) return cullsEntityUncached(entity)
+        // Tile span + keep-flags are tick/position-stable (EntityVisState); per frame only bit tests and glowing remain.
+        val vis = io.github.aeterna.culling.EntityVisState.of(
+            entity, holder, entity.level().gameTime, holder.`aeterna$customNameVisible`()
+        )
+        if (CullState.keepsSpan(tiles, vis.spanX, vis.spanZ)) return false
+        if (keepGlowingCached && !EntityVisibilityBridge.disableGlowingCached && entity.isCurrentlyGlowing) return false
+        if (!vis.keepFlagsValid) {
+            vis.keepTeammate = entity is Player && EntityVisibilityBridge.isDungeonTeammate(entity)
+            vis.keepStarred = EntityVisibilityBridge.isStarredOrHighlighted(entity)
+            vis.keepFlagsValid = true
+        }
+        if (keepTeammatesCached && vis.keepTeammate) return false
+        if (keepStarredCached && vis.keepStarred) return false
+        CullState.frameEntitiesCulled++
+        return true
+    }
+
+    private fun cullsEntityUncached(entity: Entity): Boolean {
         if (CullState.keepsBlock(entity.blockX, entity.blockZ)) return false
         if (keepGlowingCached && !EntityVisibilityBridge.disableGlowingCached && entity.isCurrentlyGlowing) return false
         if (keepTeammatesCached && entity is Player && EntityVisibilityBridge.isDungeonTeammate(entity)) return false

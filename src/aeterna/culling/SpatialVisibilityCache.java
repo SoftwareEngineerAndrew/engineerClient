@@ -353,6 +353,35 @@ public final class SpatialVisibilityCache {
       }
    }
 
+   // Survivors of the per-frame fast visibility pass (reused, render thread only).
+   private static final java.util.ArrayList<Entity> FRAME_SURVIVORS = new java.util.ArrayList<>(512);
+   public static long filterFrames;
+   public static long filterInput;
+   public static long filterSurvivors;
+
+   // One pass per frame over LevelExtractor's entity list (ModifyExpressionValue on entitiesForRendering): entities our
+   // decisions skip are removed up front, so vanilla / OBE / Sodium visibility runs only on the survivors and nothing is
+   // hooked per entity (the old per-entity WrapOperation boxed 3 doubles + float + long into an Object[] per fallback).
+   public static Iterable<Entity> filterEntities(Iterable<Entity> all, Frustum frustum, double cx, double cy, double cz) {
+      java.util.ArrayList<Entity> out = FRAME_SURVIVORS;
+      out.clear();
+      int in = 0;
+      for (Entity entity : all) {
+         in++;
+         if (com.engineerclient.culling.EntityCulling.cullsEntity(entity)) {
+            continue;
+         }
+         if (tryFastVisibility(entity, frustum, cx, cy, cz) == DECISION_SKIP_VANILLA) {
+            continue;
+         }
+         out.add(entity);
+      }
+      filterFrames++;
+      filterInput += in;
+      filterSurvivors += out.size();
+      return out;
+   }
+
    // Runs right before LevelExtractor.isEntityVisible. SKIP_VANILLA: cell-culled or owned by GPU/Hologram residency this frame; FALLBACK: run vanilla.
    public static int tryFastVisibility(Entity entity, Frustum frustum, double cx, double cy, double cz) {
       if (!Aeterna.enabled || StateVerifier.active || !(entity instanceof CacheHolder holder)) {
@@ -505,34 +534,14 @@ public final class SpatialVisibilityCache {
          || (framePlayer != null && entity.hasIndirectPassenger(framePlayer))) {
          return DECISION_FALLBACK;
       }
-      if (entity instanceof Display
-         || entity.isVehicle()
-         || entity.getBbWidth() > 2.0F
-         || entity.getBbHeight() > 3.0F) {
+      // tick/position-stable inputs (swept padded box, structural flags, can-skip) computed once per tick per entity
+      EntityVisState vis = EntityVisState.of(entity, holder, frameTick, customNameVisible);
+      if (vis.structuralFallback) {
          return DECISION_FALLBACK;
       }
-      boolean isPlayerOrNamed = entity instanceof Player || customNameVisible;
       if (!testedFreshFrustum && (resident == null || resident.affectedByCulling)) {
-         AABB bb = entity.getBoundingBox();
-         double dx = entity.xo - entity.getX();
-         double dy = entity.yo - entity.getY();
-         double dz = entity.zo - entity.getZ();
-         double yTopPad = isPlayerOrNamed ? 0.75 : 0.55;
-         double minX = (dx < 0.0 ? bb.minX + dx : bb.minX) - 0.55;
-         double minY = (dy < 0.0 ? bb.minY + dy : bb.minY) - 0.55;
-         double minZ = (dz < 0.0 ? bb.minZ + dz : bb.minZ) - 0.55;
-         double maxX = (dx > 0.0 ? bb.maxX + dx : bb.maxX) + 0.55;
-         double maxY = (dy > 0.0 ? bb.maxY + dy : bb.maxY) + yTopPad;
-         double maxZ = (dz > 0.0 ? bb.maxZ + dz : bb.maxZ) + 0.55;
-         if (!((FrustumAccessor)frustum).aeterna$testAab(minX, minY, minZ, maxX, maxY, maxZ)) {
-            boolean canFrustumSkip = !bb.hasNaN()
-               && !(entity instanceof net.minecraft.world.entity.monster.Guardian)
-               && !(entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal)
-               && !(entity instanceof net.minecraft.world.entity.projectile.FishingHook)
-               && !(entity instanceof net.minecraft.world.entity.LightningBolt)
-               && !(entity instanceof net.minecraft.world.entity.monster.Shulker)
-               && !(entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.isLeashed());
-            if (canFrustumSkip) {
+         if (!((FrustumAccessor)frustum).aeterna$testAab(vis.minX, vis.minY, vis.minZ, vis.maxX, vis.maxY, vis.maxZ)) {
+            if (vis.canFrustumSkip) {
                entitiesSkipped++;
                return DECISION_SKIP_VANILLA;
             }

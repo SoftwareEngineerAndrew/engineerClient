@@ -140,6 +140,10 @@ public final class RenderStateCache {
       return state;
    }
 
+   public static boolean isLive(Entry entry) {
+      return entry.live;
+   }
+
    public static boolean appearanceCaching() {
       return refreshing != null && Aeterna.entityAppearanceCache;
    }

@@ -70,6 +70,7 @@ public final class AeternaProfiler {
    // Per packet type (render thread): long[3] = { count, totalNs, maxNs }
    private static final IdentityHashMap<Class<?>, long[]> PACKET_TIMINGS = new IdentityHashMap<>(128);
    private static final long[] START_COALESCER = new long[3];
+   private static final long[] START_VIS = new long[5];
 
    // Exact Render-thread allocation tracking via com.sun.management.ThreadMXBean (zero alloc)
    private static final com.sun.management.@Nullable ThreadMXBean SUN_THREAD_MX = resolveSunThreadMx();
@@ -241,6 +242,11 @@ public final class AeternaProfiler {
       phaseHooksSeen = 0;
       ProfEvents.reset();
       PACKET_TIMINGS.clear();
+      START_VIS[0] = SpatialVisibilityCache.filterFrames;
+      START_VIS[1] = SpatialVisibilityCache.filterInput;
+      START_VIS[2] = SpatialVisibilityCache.filterSurvivors;
+      START_VIS[3] = io.github.aeterna.culling.EntityVisState.refreshes;
+      START_VIS[4] = io.github.aeterna.culling.EntityVisState.reuses;
       START_COALESCER[0] = io.github.aeterna.LevelSwapCoalescer.deferred;
       START_COALESCER[1] = io.github.aeterna.LevelSwapCoalescer.applied;
       START_COALESCER[2] = io.github.aeterna.LevelSwapCoalescer.skippedIntermediate;
@@ -1010,6 +1016,11 @@ public final class AeternaProfiler {
 
       sb.append("  \"jfr\": ").append(jfrStatus).append(",\n");
 
+      long vf = Math.max(1L, SpatialVisibilityCache.filterFrames - START_VIS[0]);
+      long vr = io.github.aeterna.culling.EntityVisState.refreshes - START_VIS[3];
+      long vu = io.github.aeterna.culling.EntityVisState.reuses - START_VIS[4];
+      sb.append(String.format(Locale.ROOT, "  \"visibility\": {\"entitiesPerFrame\": %.1f, \"survivorsPerFrame\": %.1f, \"visStateRefreshes\": %d, \"visStateReuses\": %d, \"visStateReusePct\": %.1f},\n",
+         (SpatialVisibilityCache.filterInput - START_VIS[1]) / (double)vf, (SpatialVisibilityCache.filterSurvivors - START_VIS[2]) / (double)vf, vr, vu, vr + vu == 0 ? 0.0 : 100.0 * vu / (vr + vu)));
       sb.append(String.format(Locale.ROOT, "  \"levelSwapCoalescer\": {\"enabled\": %s, \"deferred\": %d, \"applied\": %d, \"skippedIntermediate\": %d},\n",
          Aeterna.coalesceLevelSwaps, io.github.aeterna.LevelSwapCoalescer.deferred - START_COALESCER[0],
          io.github.aeterna.LevelSwapCoalescer.applied - START_COALESCER[1], io.github.aeterna.LevelSwapCoalescer.skippedIntermediate - START_COALESCER[2]));

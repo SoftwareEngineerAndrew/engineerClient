@@ -116,6 +116,19 @@ abstract class EntityMixin implements CacheHolder {
       }
    }
 
+   @Unique
+   private io.github.aeterna.culling.@Nullable EntityVisState aeterna$visState;
+
+   @Override
+   public io.github.aeterna.culling.@Nullable EntityVisState aeterna$visState() {
+      return this.aeterna$visState;
+   }
+
+   @Override
+   public void aeterna$setVisState(io.github.aeterna.culling.EntityVisState state) {
+      this.aeterna$visState = state;
+   }
+
    @Override
    public @Nullable EntityResident aeterna$resident() {
       return this.aeterna$resident;

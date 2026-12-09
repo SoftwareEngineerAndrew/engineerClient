@@ -16,6 +16,10 @@ public interface CacheHolder {
 
    byte aeterna$sharedFlags();
 
+   io.github.aeterna.culling.@org.jspecify.annotations.Nullable EntityVisState aeterna$visState();
+
+   void aeterna$setVisState(io.github.aeterna.culling.EntityVisState state);
+
    void aeterna$setSharedFlags(byte flags);
 
    boolean aeterna$customNameVisible();

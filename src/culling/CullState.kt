@@ -27,10 +27,10 @@ object CullState {
     @JvmField var frameParticlesRenderCulled = 0
     @JvmField var lastParticlesRenderCulled = 0
 
+    // Sodium render-list check, per section (render thread). Hook flags are set once per frame by markSodiumFrame(),
+    // not here: two volatile stores per visited section were fenced writes on the hottest culling path.
     @JvmStatic
     fun culls(cx: Int, cz: Int): Boolean {
-        listHook = true
-        sodiumHook = true
         val m = mask ?: return false
         offered++
         if (m.keeps(cx, cz)) return false
@@ -60,6 +60,22 @@ object CullState {
         if (m == 0L) return true
         val sx = TileRule.span(bx)
         val sz = TileRule.span(bz)
+        if (sx < 0 || sz < 0) return true
+        val x0 = sx / 6; val x1 = sx % 6
+        val z0 = sz / 6; val z1 = sz % 6
+        for (tz in z0..z1) {
+            val row = tz * 6
+            for (tx in x0..x1) {
+                if ((m and (1L shl (row + tx))) != 0L) return true
+            }
+        }
+        return false
+    }
+
+    // keepsBlock with a precomputed TileRule.span pair (EntityVisState): bit tests only.
+    @JvmStatic
+    fun keepsSpan(m: Long, sx: Int, sz: Int): Boolean {
+        if (m == 0L) return true
         if (sx < 0 || sz < 0) return true
         val x0 = sx / 6; val x1 = sx % 6
         val z0 = sz / 6; val z1 = sz % 6
@@ -106,6 +122,13 @@ object CullState {
             x = minOf(x + 31, x1)
         }
         return true
+    }
+
+    // Called once per Sodium frame (RenderSectionManager.prepareFrame).
+    @JvmStatic
+    fun markSodiumFrame() {
+        if (!sodiumHook) sodiumHook = true
+        listHook = true
     }
 
     @JvmStatic

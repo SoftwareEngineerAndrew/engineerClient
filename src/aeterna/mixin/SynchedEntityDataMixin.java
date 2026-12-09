@@ -46,26 +46,49 @@ abstract class SynchedEntityDataMixin {
       }
    }
 
+   // A changed synced value invalidates the entity's cached render state. Every cached entry lives on an EntityResident
+   // (aeterna$setEntry creates one), so resident == null means nothing is cached. Name data only marks the name dirty
+   // (geometry kept). Live entries are re-extracted every frame anyway: invalidating them would just discard the
+   // reusable state object and force a fresh allocation next frame.
+   @Unique
+   private void aeterna$onDataChanged(CacheHolder holder, EntityDataAccessor<?> accessor) {
+      EntityResident resident = holder.aeterna$resident();
+      if (resident == null) {
+         return;
+      }
+      if (accessor == EntityAccessor.aeterna$dataCustomName() || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
+         resident.onNameDataChanged();
+         return;
+      }
+      if (accessor == EntityAccessor.aeterna$dataAirSupply()
+         || accessor == EntityAccessor.aeterna$dataSilent()
+         || accessor == EntityAccessor.aeterna$dataNoGravity()) {
+         return;
+      }
+      RenderStateCache.Entry entry = holder.aeterna$entry();
+      if (entry != null && RenderStateCache.isLive(entry)) {
+         return;
+      }
+      io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
+      holder.aeterna$setEntry(null);
+   }
+
+   @Unique
+   private boolean aeterna$tracked(CacheHolder holder) {
+      return holder.aeterna$resident() != null;
+   }
+
    @Inject(method = "assignValue", at = @At("HEAD"))
    private void aeterna$assign(DataItem<?> item, DataValue<?> value, CallbackInfo ci) {
       if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
          EntityDataAccessor<?> accessor = item.getAccessor();
          Object next = value.value();
          aeterna$mirrorFlag(holder, accessor, next);
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null
+         if (aeterna$tracked(holder)
             && this.entity instanceof Entity e
             && e.level().isClientSide()
             && !RenderStateCache.sameValue(item.getValue(), next)) {
-            if (accessor == EntityAccessor.aeterna$dataCustomName()
-               || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
-               resident.onNameDataChanged();
-            } else if (accessor != EntityAccessor.aeterna$dataAirSupply()
-               && accessor != EntityAccessor.aeterna$dataSilent()
-               && accessor != EntityAccessor.aeterna$dataNoGravity()) {
-               io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
-               holder.aeterna$setEntry(null);
-            }
+            aeterna$onDataChanged(holder, accessor);
          }
       }
    }
@@ -74,20 +97,11 @@ abstract class SynchedEntityDataMixin {
    private <T> void aeterna$set(EntityDataAccessor<T> accessor, T value, boolean forceDirty, CallbackInfo ci) {
       if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
          aeterna$mirrorFlag(holder, accessor, value);
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null
+         if (aeterna$tracked(holder)
             && this.entity instanceof Entity e
             && e.level().isClientSide()
             && (forceDirty || !RenderStateCache.sameValue(this.get(accessor), value))) {
-            if (accessor == EntityAccessor.aeterna$dataCustomName()
-               || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
-               resident.onNameDataChanged();
-            } else if (accessor != EntityAccessor.aeterna$dataAirSupply()
-               && accessor != EntityAccessor.aeterna$dataSilent()
-               && accessor != EntityAccessor.aeterna$dataNoGravity()) {
-               io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
-               holder.aeterna$setEntry(null);
-            }
+            aeterna$onDataChanged(holder, accessor);
          }
       }
    }
