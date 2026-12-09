@@ -146,14 +146,64 @@ object ChunkCapture {
 
     // ,"pal","rle","bio","bioRle" of a private section.
     fun section(sb: StringBuilder, sec: LevelChunkSection, factory: PalettedContainerFactory) {
-        RichJson.member(sb, "pal") { container(sb, "rle", sec.states.pack(factory.blockStatesStrategy()), 4096) { BlockStateParser.serialize(it) }; true }
-        RichJson.member(sb, "bio") { container(sb, "bioRle", sec.biomes.pack(factory.biomeStrategy()), 64, ::biomeId); true }
+        RichJson.member(sb, "pal") { states(sb, sec, factory); true }
+        RichJson.member(sb, "bio") { biomes(sb, sec.biomes, factory); true }
+    }
+
+    private fun states(sb: StringBuilder, sec: LevelChunkSection, factory: PalettedContainerFactory) {
+        if (directDecode) direct(sb, "rle", sec.states, 16) { BlockStateParser.serialize(it) }
+        else container(sb, "rle", sec.states.pack(factory.blockStatesStrategy()), 4096) { BlockStateParser.serialize(it) }
+    }
+
+    private fun biomes(sb: StringBuilder, c: PalettedContainerRO<Holder<Biome>>, factory: PalettedContainerFactory) {
+        if (directDecode) direct(sb, "bioRle", c, 4, ::biomeId)
+        else container(sb, "bioRle", c.pack(factory.biomeStrategy()), 64, ::biomeId)
+    }
+
+    // A/B (Dungeon Recorder > Direct Chunk Decode; off = old pack() path). Direct: palette (first-occurrence order) and indices
+    // read through the container's own get(x, y, z), never through pack()'s PackedData: Lithium's chunk.serialization overwrites
+    // PalettedContainer.pack and returns PackedData(entries, storage) with bitsPerEntry left UNKNOWN (-1), which the old path
+    // read as "no storage" and wrote every multi-entry section as [4096, 0] (biomes [64, 0]). Counters in the manifest.
+    @Volatile var directDecode = true
+    @JvmField @Volatile var directContainers = 0L
+    @JvmField @Volatile var packContainers = 0L
+    // old path: multi-entry palette whose PackedData had no usable bit count (= the bug; logged once per 1000)
+    @JvmField @Volatile var packUnknownBits = 0L
+
+    fun statsJson(): String =
+        "{\"direct\":$directDecode,\"directContainers\":$directContainers,\"packContainers\":$packContainers,\"packUnknownBits\":$packUnknownBits}"
+
+    // Same output shape as container(): palette [names] (after open "key":) + if >1 entry ,"<rleKey>":[count, paletteIdx, ...];
+    // index order y, z, x (x fastest), axis = 16 (blocks) or 4 (biomes).
+    fun <T : Any> direct(sb: StringBuilder, rleKey: String, c: PalettedContainerRO<T>, axis: Int, name: (T) -> String) {
+        directContainers++
+        val size = axis * axis * axis
+        val pal = ArrayList<T>(4)
+        val ids = java.util.IdentityHashMap<T, Int>()
+        val idx = IntArray(size)
+        var last: T? = null
+        var lastId = -1
+        for (i in 0 until size) {
+            val v = c.get(i % axis, i / (axis * axis), (i / axis) % axis)
+            if (v !== last) {
+                last = v
+                lastId = ids.getOrPut(v) { pal.add(v); pal.size - 1 }
+            }
+            idx[i] = lastId
+        }
+        sb.append('[')
+        pal.forEachIndexed { i, e -> if (i > 0) sb.append(','); PacketJson.str(sb, name(e)) }
+        sb.append(']')
+        if (pal.size <= 1) return
+        sb.append(",\"").append(rleKey).append("\":")
+        writeRle(sb, idx)
     }
 
     fun biomeId(h: Holder<Biome>): String = h.unwrapKey().map { it.identifier().toString() }.orElse("@unregistered")
 
     // Writes palette [names] (after open "key":) + if >1 entry ,"<rleKey>":[count, paletteIdx, ...] over size entries; index order y,z,x (x fastest); 16/axis blocks, 4 biomes.
     fun <T : Any> container(sb: StringBuilder, rleKey: String, packed: PalettedContainerRO.PackedData<T>, size: Int, name: (T) -> String) {
+        packContainers++
         val pal = packed.paletteEntries()
         sb.append('[')
         pal.forEachIndexed { i, e -> if (i > 0) sb.append(','); PacketJson.str(sb, name(e)) }
@@ -167,7 +217,13 @@ object ChunkCapture {
     fun <T : Any> indices(packed: PalettedContainerRO.PackedData<T>, size: Int): IntArray {
         val bits = packed.bitsPerEntry()
         val longs = packed.storage().map { it.toArray() }.orElse(null)
-        if (longs == null || bits <= 0) return IntArray(size)
+        if (longs == null || bits <= 0) {
+            if (packed.paletteEntries().size > 1 && packUnknownBits++ % 1000L == 0L) DevgineerClient.logger.error(
+                "[Recorder][ChunkDecode][Tripwire] kind=unknownBits bits={} storage={} palette={} n={} -> indices written as all 0 (old pack path; Direct Chunk Decode fixes it)",
+                bits, longs != null, packed.paletteEntries().size, packUnknownBits,
+            )
+            return IntArray(size)
+        }
         val storage = SimpleBitStorage(bits, size, longs)
         return IntArray(size) { storage.get(it) }
     }
@@ -235,7 +291,7 @@ object ChunkCapture {
                             val sec = LevelChunkSection(factory)
                             sec.readBiomes(buf)
                             sb.append("{\"i\":").append(i).append(",\"y\":").append(minSy + i)
-                            RichJson.member(sb, "bio") { container(sb, "bioRle", sec.biomes.pack(factory.biomeStrategy()), 64, ::biomeId); true }
+                            RichJson.member(sb, "bio") { biomes(sb, sec.biomes, factory); true }
                             sb.append('}')
                             i++
                         }

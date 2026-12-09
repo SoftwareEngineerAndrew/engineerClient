@@ -571,6 +571,8 @@ class RecorderSession(
         if (!final && part > 0) m.add("openPart", JsonParser.parseString("{\"name\":${RecorderFiles.q(RecorderFiles.partName(part, "jsonl.gz"))},\"lines\":$partLines,\"bytes\":$jsonOff}"))
         m.add("counts", JsonObject().also { o -> counts.toSortedMap().forEach { (k, v) -> o.addProperty(k, v) } })
         m.add("errors", JsonObject().also { o -> errors.toSortedMap().forEach { (k, v) -> o.addProperty(k, v) } })
+        // chunk section decode path + counters (since game start): packUnknownBits > 0 = sections written with all-0 indices
+        runCatching { m.add("chunkDecode", JsonParser.parseString(ChunkCapture.statsJson())) }
         gapHistory.toJson(m)
         m.add("marks", JsonArray().also { a -> marks.forEach { a.add(JsonParser.parseString(it)) } })
         m.addProperty("lines", lines)
