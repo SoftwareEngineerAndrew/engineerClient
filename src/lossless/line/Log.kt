@@ -48,7 +48,7 @@ object Log {
     var bytes = 0
         private set
     private const val MAGIC = 0x41444d4c
-    const val VERSION = 15
+    const val VERSION = 16
     private const val CHUNK_SIZE = 32 * 1024
     private val HEADER get() = 4 + 2 + 4 + 4 * Catalogue.sizes.size + 8
     private val rec = LogOut()
@@ -286,6 +286,7 @@ object Log {
         }
         if (tick < last) last = tick
         if (tick != last) {
+            flushPendingUuids(last)
             out(LogTick(tick - last - 1))
             last = tick
         }
@@ -332,6 +333,21 @@ object Log {
         enqueue(Job.Chunk(slice))
     }
 
+    private fun flushPendingUuids(atTick: Int) {
+        if (!EntUuids.hasPending()) return
+        val needReadBack = readBackToCore || check != null || tap != null
+        EntUuids.drain { u ->
+            out(u)
+            if (needReadBack) {
+                back.of(rec.b, rec.size)
+                val got = Lines.read(back, back.varint())
+                check?.invoke(u, got)
+                tap?.invoke(atTick - base, got)
+                if (readBackToCore) Core.read(atTick - base, got)
+            }
+        }
+    }
+
     private fun out(e: Line) {
         rec.clear()
         rec.varint(e.formId)
@@ -357,6 +373,7 @@ object Log {
         MenuLog.flush()
         ParticleLog.flush()
         TabLog.flush()
+        flushPendingUuids(last)
         val wasRecording = recording
         recording = false
         server = null
@@ -421,6 +438,7 @@ object Log {
         Stands.reset()
         Displays.reset()
         MiscEntities.reset()
+        EntUuids.reset()
         You.resetEntityData()
         MenuLog.reset()
         SoundLog.reset()

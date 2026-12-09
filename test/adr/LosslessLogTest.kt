@@ -3,6 +3,8 @@ package com.engineerclient.adr
 import adm.line.AsyncEncoder
 import adm.line.BlockBreak
 import adm.line.Encoder
+import adm.line.EntUuid
+import adm.line.EntUuids
 import adm.line.Line
 import adm.line.Location
 import adm.line.Log
@@ -16,6 +18,7 @@ import adm.line.SessDt
 import adm.line.SessPing1
 import adm.line.SessRtt
 import adm.line.SessionLocation
+import adm.line.UuidCodec
 import adm.line.Values
 import adm.line.YouAt
 import com.google.gson.JsonParser
@@ -324,5 +327,104 @@ class LosslessLogTest {
         assertTrue(Files.exists(recentManifest))
         assertTrue(Files.exists(livePart))
         assertTrue(Files.exists(unrelated))
+    }
+
+    @Test
+    fun uuidCodecAndEntUuidRoundTrip(@TempDir tempDir: Path) {
+        // Synthetic Hypixel 1.8 java.util.Random UUID stream: LCG seeds + k>0 jumps + genuine v4 UUIDs + unsorted eids.
+        val mask48 = (1L shl 48) - 1L
+        val uniq = 1181783497276652981L
+        val n = 200
+        val eids = IntArray(n)
+        val raw = ByteArray(n * 16)
+        var u = 8682522807148012L and mask48
+        var t = 0x94bd1fb90000L and mask48
+        var eid = 100_000
+        val rng = java.util.Random(42L)
+        for (i in 0 until n) {
+            if (i % 25 == 7) {
+                // Non-LCG UUID v4 fallback
+                val v4 = java.util.UUID.randomUUID()
+                eids[i] = ++eid
+                var msb = v4.mostSignificantBits
+                var lsb = v4.leastSignificantBits
+                for (b in 0..7) raw[i * 16 + b] = (msb ushr (56 - b * 8)).toByte()
+                for (b in 0..7) raw[i * 16 + 8 + b] = (lsb ushr (56 - b * 8)).toByte()
+                continue
+            }
+            val stepEid = if (i % 19 == 0) 3 else 1
+            val extraK = if (i == 60) 17 else if (i == 120) 250 else 0
+            eid += stepEid
+            for (s in 0 until stepEid + extraK) u = (u * uniq) and mask48
+            t = (t + 25_000L + (rng.nextInt(40_000).toLong()) + if (extraK > 0) 50_000_000L else 0L) and mask48
+            val seed48 = (u xor t) and mask48
+            eids[i] = eid
+            UuidCodec.uuidOfSeed(seed48, raw, i * 16)
+            val msb = java.nio.ByteBuffer.wrap(raw, i * 16, 8).long
+            val lsb = java.nio.ByteBuffer.wrap(raw, i * 16 + 8, 8).long
+            assertEquals(seed48, UuidCodec.seedOfUuid(msb, lsb), "seedOfUuid mismatch at $i")
+        }
+        // Shuffle row order to verify eid-sorted codec preserves original row order exactly.
+        val perm = (0 until n).shuffled(java.util.Random(7L))
+        val shufEids = IntArray(n) { eids[perm[it]] }
+        val shufRaw = ByteArray(n * 16)
+        for (i in 0 until n) System.arraycopy(raw, perm[i] * 16, shufRaw, i * 16, 16)
+
+        val encoded = UuidCodec.encode(shufEids, shufRaw, shufRaw.size)
+        assertTrue(encoded.size < shufRaw.size / 2, "Expected >2x compression on LCG UUIDs, got ${encoded.size} vs ${shufRaw.size}")
+        val decoded = UuidCodec.decode(shufEids, encoded, 0, encoded.size)
+        assertTrue(shufRaw.contentEquals(decoded), "UuidCodec round-trip mismatch")
+
+        // Also test full ADML v16 LogPack round-trip with EntUuid lines.
+        val prevDir = Log.dir
+        val prevPack = Log.packAndCompress
+        val prevKeepRaw = Log.keepRaw
+        val prevLive = Encoder.live
+        val prevEnabled = Encoder.enabled
+        val prevRooms = Rooms.on
+        try {
+            Log.dir = tempDir
+            Log.packAndCompress = true
+            Log.keepRaw = true
+            Encoder.live = false
+            Encoder.enabled = true
+            Rooms.on = true
+            Log.write(0, SessionLocation("mini16V", "SKYBLOCK", null, "dungeon", "Dungeon"))
+            for (i in 0 until n) {
+                val bb = java.nio.ByteBuffer.wrap(shufRaw, i * 16, 16)
+                EntUuids.record(shufEids[i], java.util.UUID(bb.long, bb.long))
+            }
+            // Duplicate record of first entity must be deduplicated cleanly.
+            val bb0 = java.nio.ByteBuffer.wrap(shufRaw, 0, 16)
+            EntUuids.record(shufEids[0], java.util.UUID(bb0.long, bb0.long))
+            Log.write(1, YouAt(1.0, 70.0, 2.0, 1))
+            Log.end()
+            assertTrue(Log.awaitIdle(10_000L))
+
+            val xzPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".admp.xz") }.toList() }.single()
+            val manifestPath = Files.list(tempDir).use { s -> s.filter { it.fileName.toString().endsWith(".manifest.json") }.toList() }.single()
+            val manifest = JsonParser.parseString(Files.readString(manifestPath)).asJsonObject
+            assertEquals(16, manifest["format_version"].asInt)
+
+            val packed = XZInputStream(ByteArrayInputStream(Files.readAllBytes(xzPath))).use { it.readBytes() }
+            val unpacked = LogPack.unpack(packed)
+            val gotUuids = ArrayList<EntUuid>()
+            Log.read(unpacked) { _, l -> if (l is EntUuid) gotUuids += l }
+            assertEquals(n, gotUuids.size)
+            for (i in 0 until n) {
+                val bb = java.nio.ByteBuffer.wrap(shufRaw, i * 16, 16)
+                assertEquals(shufEids[i], gotUuids[i].id)
+                assertEquals(java.util.UUID(bb.long, bb.long), gotUuids[i].uuid)
+            }
+        } finally {
+            Log.end()
+            Log.awaitIdle(5_000L)
+            Log.dir = prevDir
+            Log.packAndCompress = prevPack
+            Log.keepRaw = prevKeepRaw
+            Encoder.live = prevLive
+            Encoder.enabled = prevEnabled
+            Rooms.on = prevRooms
+        }
     }
 }

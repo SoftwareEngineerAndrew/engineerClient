@@ -60,6 +60,7 @@ object LogPack {
     private const val CODEC_ORD_DELTA2_TR = 5
     private const val CODEC_INT_DELTA1 = 6
     private const val CODEC_INT_DELTA2 = 7
+    private const val CODEC_UUID_LCG = 8
 
     class FormSchema(
         val id: Int,
@@ -75,6 +76,7 @@ object LogPack {
     val itemDefId: Int
     private val partStyleId: Int
     private val partBurstId: Int
+    private val entUuidId: Int
     private val staticItemFlags: ByteArray
 
     init {
@@ -86,6 +88,7 @@ object LogPack {
         var iDefId = -1
         var pStyleId = -1
         var pBurstId = -1
+        var eUuidId = -1
         for (line in Catalogue.text("lines.txt")) {
             val w = line.trim().split(Regex("\\s+"))
             val id = list.size
@@ -95,6 +98,7 @@ object LogPack {
             if (name == "item.def") iDefId = id
             if (name == "part.style") pStyleId = id
             if (name == "part.burst") pBurstId = id
+            if (name == "ent.uuid") eUuidId = id
             val fam = name.substringBefore('.')
             val fields = ByteArray(w.size - 1)
             var fixed = 0
@@ -146,6 +150,7 @@ object LogPack {
         itemDefId = iDefId
         partStyleId = pStyleId
         partBurstId = pBurstId
+        entUuidId = eUuidId
         staticItemFlags = ByteArray(Items.templates.size) { idx ->
             val k = Items.templates[idx]
             ((if (Items.hasDye(k)) 1 else 0) or (if (Items.hasProfile(k)) 2 else 0)).toByte()
@@ -1350,7 +1355,17 @@ object LogPack {
                 for (sub in 0 until subCnt) {
                     val ci = offs[fi] + sub
                     val effCode = if (subCnt == 1) fcode else subColTypeTag(fcode, sub)
-                    val (codec, encoded) = encodeCol(fCols[ci], effCode, n, fi == 0 && sub == 0 && groupedFlags[k], hist)
+                    val (codec, encoded) = if (fid == entUuidId && fi == 1 && sub == 0 && n >= 8) {
+                        val idCur = Cursor(fCols[0].b, 0, fCols[0].size)
+                        val eids = IntArray(n) {
+                            val raw = idCur.varint()
+                            (raw ushr 1) xor -(raw and 1)
+                        }
+                        val enc = UuidCodec.encode(eids, fCols[ci].b, fCols[ci].size)
+                        if (enc.size < fCols[ci].size) CODEC_UUID_LCG to enc else CODEC_RAW to fCols[ci].toByteArray()
+                    } else {
+                        encodeCol(fCols[ci], effCode, n, fi == 0 && sub == 0 && groupedFlags[k], hist)
+                    }
                     var ttag = subColTypeTag(fcode, sub)
                     if (ttag == T_U8 && codec == CODEC_U8_DELTA) ttag = 200
                     entries += ColEntry(k, ci, ttag, codec, encoded)
@@ -1453,7 +1468,18 @@ object LogPack {
             val m = metas[idx]
             val start = c.pos
             c.skip(m.len)
-            cursors[m.formLocal][m.colIdx] = decodeCol(packed, start, m.len, m.effCode, counts[m.formLocal], m.codec)
+            cursors[m.formLocal][m.colIdx] = if (m.codec == CODEC_UUID_LCG) {
+                val idCur0 = cursors[m.formLocal][0]!!
+                val idCur = Cursor(idCur0.b, idCur0.pos, idCur0.end)
+                val eids = IntArray(counts[m.formLocal]) {
+                    val raw = idCur.varint()
+                    (raw ushr 1) xor -(raw and 1)
+                }
+                val raw = UuidCodec.decode(eids, packed, start, m.len)
+                Cursor(raw, 0, raw.size)
+            } else {
+                decodeCol(packed, start, m.len, m.effCode, counts[m.formLocal], m.codec)
+            }
         }
 
         val tracker = ItemTracker()

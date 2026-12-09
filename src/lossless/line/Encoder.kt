@@ -206,6 +206,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
         Stands.reset()
         Displays.reset()
         MiscEntities.reset()
+        EntUuids.reset()
         MenuLog.reset()
         SoundLog.reset()
         MiscLog.reset()

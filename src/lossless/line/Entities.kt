@@ -6,6 +6,7 @@ import adm.line.Values.key
 import adm.line.Values.xyz
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.*
+import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.PositionPath
 import java.util.UUID
 
@@ -37,7 +38,10 @@ data class LookAt(val x: Double, val y: Double, val z: Double, val entity: Int, 
 interface Entities : Family {
     override fun handleAddEntity(p: ClientboundAddEntityPacket) {
         val hit = Mates.spawn(p) || Mobs.spawn(p) || Projectiles.spawn(p) || Stands.spawn(p) || Displays.spawn(p) || MiscEntities.spawn(p)
-        if (hit) Encoder.claim()
+        if (hit) {
+            Encoder.claim()
+            if (p.getType() !== EntityTypes.PLAYER) EntUuids.record(p.getId(), p.getUUID())
+        }
         if ((hit && Encoder.tap != null && !Stands.has(p.getId()) && !Displays.has(p.getId())) || Encoder.all || Bus.wants(Spawn::class.java)) {
             Encoder.emit(p.getMovement().let { m ->
                 Spawn(p.getId(), p.getUUID(), BuiltInRegistries.ENTITY_TYPE.getKey(p.getType()).toString(), p.getX(), p.getY(), p.getZ(),
