@@ -21,9 +21,26 @@ object SplitsManager {
     private var currentSplits: SplitsGroup = SplitsGroup(emptyList(), null)
     private var tickCounter: Long = 0L
 
+    private const val START_LINE = "Starting in 1 second."
+
+    // Chat keys derived from the split patterns themselves (RegexKeys), so the keyed dispatcher only calls this for lines a
+    // split could match; verify = the handler's real condition (Tick Engine > Chat Shadow Verify counts any line it acts on
+    // that the keys skipped). null = a pattern had no required literal -> stay unkeyed (logged).
+    internal val chatKeys: com.adm.events.core.ChatKeys? by lazy {
+        val derived = com.adm.events.core.RegexKeys.ofAll(allSplitRegexes(), fullMatch = true)
+        val logger = com.engineerclient.EngineerClient.logger
+        if (derived == null) {
+            logger.warn("[TickWave][ChatKeys] SplitsManager: a split regex has no required literal, staying unkeyed")
+            null
+        } else {
+            logger.info("[TickWave][ChatKeys] SplitsManager exact={} prefix={} contains={} suffix={}", derived.exact.size + 1, derived.prefix, derived.contains, derived.suffix)
+            (com.adm.events.core.ChatKeys.exact(START_LINE) + derived).verifiedBy { line -> line == START_LINE || currentSplits.splits.any { it.regex.matches(line) } }
+        }
+    }
+
     init {
-        on<MessageEvent.Chat> {
-            if (message == "Starting in 1 second.") startRun() else onSplitMessage(message)
+        on<MessageEvent.Chat>(chat = chatKeys) {
+            if (message == START_LINE) startRun() else onSplitMessage(message)
         }
 
         on<TickEvent.Server> {
@@ -242,3 +259,9 @@ private val DUNGEON_CLEARED_REGEX = Regex("^\\s*☠ Defeated (.+) in 0?([\\dhms 
 
 private val BLOOD_OPEN_REGEX = Regex("^\\[BOSS] The Watcher: (Congratulations, you made it through the Entrance\\.|Ah, you've finally arrived\\.|Ah, we meet again\\.\\.\\.|So you made it this far\\.\\.\\. interesting\\.|You've managed to scratch and claw your way here, eh\\?|I'm starting to get tired of seeing you around here\\.\\.\\.|Oh\\.\\. hello\\?|Things feel a little more roomy now, eh\\?)$|^The BLOOD DOOR has been opened!$")
 val MORT_REGEX = Regex("\\[NPC] Mort: Here, I found this map when I first entered the dungeon\\.|\\[NPC] Mort: Right-click the Orb for spells, and Left-click \\(or Drop\\) to use your Ultimate!")
+
+// Every regex any split group can hold (dungeon floors + Mort/Blood/Portal/Total, Kuudra tiers); top-level so tests can read
+// it without starting SplitsManager's listeners.
+internal fun allSplitRegexes(): List<Regex> =
+    (dungeonSplits.flatten() + kuudraT5SplitsGroup + kuudraSplitsGroup).map { it.regex } +
+        listOf(MORT_REGEX, BLOOD_OPEN_REGEX, PORTAL_ENTRY_REGEX, DUNGEON_CLEARED_REGEX)
