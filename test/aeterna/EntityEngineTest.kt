@@ -849,7 +849,7 @@ class EntityEngineTest {
                 val n = StateKey.slots(s.javaClass)
                 val a = LongArray(n)
                 val b = LongArray(n)
-                val vol = StateKey.volatileHashes
+                val live = StateKey.liveHashes
                 try {
                     StateKey.generated = true
                     StateKey.compareAndStore(s, a, false, 3L, StateKey.EX_AGE, 1L, 2L, 3L)
@@ -858,7 +858,7 @@ class EntityEngineTest {
                 } finally {
                     StateKey.generated = true
                 }
-                assertEquals(vol, StateKey.volatileHashes, "no volatile slot in the sample")
+                assertEquals(live, StateKey.liveHashes, "no live slot in the sample")
                 assertTrue(a.contentEquals(b), "${s.javaClass.simpleName}: generated ${a.toList()} != reflective ${b.toList()}")
             }
         }
@@ -891,9 +891,6 @@ class EntityEngineTest {
         assertEquals(0, StateKey.compareAndStore(s, key, false, 0L), "same age: the full walk stores the rest")
         assertEquals(-1, StateKey.compareAndStore(s, key, true, 0L))
         assertTrue(StateKey.submitSame)
-        // VoxelShapes (shadow pieces) are immutable apart from their face memo: identity, not walked
-        assertFalse(StateKey.computeWalked(net.minecraft.world.phys.shapes.VoxelShape::class.java))
-        assertFalse(StateKey.computeWalked(Class.forName("net.minecraft.world.phys.shapes.CubeVoxelShape")))
     }
 
     companion object {

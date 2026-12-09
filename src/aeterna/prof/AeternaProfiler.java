@@ -1290,7 +1290,8 @@ public final class AeternaProfiler {
       String rgJson;
       try {
          String gate = io.github.aeterna.LiveStateStats.replayJson();
-         rgJson = gate.substring(0, gate.length() - 1) + ", \"volatileHashes\": " + io.github.aeterna.StateKey.volatileHashes
+         rgJson = gate.substring(0, gate.length() - 1) + ", \"liveHashes\": " + io.github.aeterna.StateKey.liveHashes
+            + ", \"walk\": " + io.github.aeterna.StateKey.walkJson()
             + ", \"topFirstChanged\": \"" + escapeJson(io.github.aeterna.StateKey.topMissesAll(12)) + "\", \"profilePending\": "
             + io.github.aeterna.ItemAppearanceCache.profilePending + "}";
       } catch (Throwable t) { rgJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }

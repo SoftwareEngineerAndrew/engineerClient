@@ -64,14 +64,14 @@ final class ReaderGen {
       for (int i = 0; i < fields.length; i++) {
          read.visitVarInsn(Opcodes.ALOAD, 2);
          push(read, i);
-         value(read, name, castable, fields[i], kinds[i], i, false);
+         value(read, name, castable, fields[i], kinds[i], i);
          read.visitInsn(Opcodes.LASTORE);
       }
       read.visitInsn(Opcodes.RETURN);
       read.visitMaxs(0, 0);
       read.visitEnd();
 
-      MethodVisitor hash = cw.visitMethod(Opcodes.ACC_PUBLIC, "hash", "(Ljava/lang/Object;I)J", null, null);
+      MethodVisitor hash = cw.visitMethod(Opcodes.ACC_PUBLIC, "hash", "(Ljava/lang/Object;)J", null, null);
       hash.visitCode();
       cast(hash, castable, owner);
       hash.visitLdcInsn(31L);
@@ -81,7 +81,7 @@ final class ReaderGen {
       hash.visitInsn(Opcodes.I2L);
       hash.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "mix", "(JJ)J", false);
       for (int i = 0; i < fields.length; i++) {
-         value(hash, name, castable, fields[i], kinds[i], i, true);
+         value(hash, name, castable, fields[i], kinds[i], i);
          hash.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "mix", "(JJ)J", false);
       }
       hash.visitInsn(Opcodes.LRETURN);
@@ -101,8 +101,8 @@ final class ReaderGen {
       mv.visitVarInsn(Opcodes.ASTORE, 3);
    }
 
-   // pushes the slot value (long) of field i; references hash at depth 0 (read) or depth + 1 (hash)
-   private static void value(MethodVisitor mv, String self, boolean castable, Field field, byte kind, int i, boolean nested) {
+   // pushes the slot value (long) of field i; references through StateKey.ref with their ownership kind
+   private static void value(MethodVisitor mv, String self, boolean castable, Field field, byte kind, int i) {
       if (castable && Modifier.isPublic(field.getModifiers()) && linkable(field.getDeclaringClass())) {
          mv.visitVarInsn(Opcodes.ALOAD, 3);
          mv.visitFieldInsn(Opcodes.GETFIELD, Type.getInternalName(field.getDeclaringClass()), field.getName(), Type.getDescriptor(field.getType()));
@@ -111,11 +111,11 @@ final class ReaderGen {
             }
             case StateKey.K_FLOAT -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "floatBits", "(F)J", false);
             case StateKey.K_DOUBLE -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "doubleBits", "(D)J", false);
-            case StateKey.K_REF -> {
-               depth(mv, nested);
-               mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "hash", "(Ljava/lang/Object;I)J", false);
+            case StateKey.K_BOOL, StateKey.K_BYTE, StateKey.K_CHAR, StateKey.K_SHORT, StateKey.K_INT -> mv.visitInsn(Opcodes.I2L);
+            default -> {
+               push(mv, kind);
+               mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "ref", "(Ljava/lang/Object;I)J", false);
             }
-            default -> mv.visitInsn(Opcodes.I2L);
          }
          return;
       }
@@ -125,18 +125,7 @@ final class ReaderGen {
       mv.visitInsn(Opcodes.AALOAD);
       push(mv, kind);
       mv.visitVarInsn(Opcodes.ALOAD, 1);
-      depth(mv, nested);
-      mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "readSlow", "(Ljava/lang/reflect/Field;ILjava/lang/Object;I)J", false);
-   }
-
-   private static void depth(MethodVisitor mv, boolean nested) {
-      if (nested) {
-         mv.visitVarInsn(Opcodes.ILOAD, 2);
-         mv.visitInsn(Opcodes.ICONST_1);
-         mv.visitInsn(Opcodes.IADD);
-      } else {
-         mv.visitInsn(Opcodes.ICONST_0);
-      }
+      mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "readSlow", "(Ljava/lang/reflect/Field;ILjava/lang/Object;)J", false);
    }
 
    private static void push(MethodVisitor mv, int v) {

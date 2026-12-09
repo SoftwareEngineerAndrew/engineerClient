@@ -460,7 +460,8 @@ object AeternaModule : Module(
         entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
             " | " + io.github.aeterna.PolydiumProbe.describe()
         System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
-        entityHudReplayLine = LiveStateStats.replayLine() + " | top changed " + io.github.aeterna.StateKey.topMissesAll(4)
+        entityHudReplayLine = LiveStateStats.replayLine() + " | top changed " + io.github.aeterna.StateKey.topMissesAll(4) +
+            " | walk " + io.github.aeterna.StateKey.walkLine(3)
         entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine), mc.font.width(entityHudReplayLine))
         return entityHudLine
     }
