@@ -17,6 +17,8 @@ object ParticleCulling : Module(
     private val cullRender by BooleanSetting("Hide Room Particles", true, desc = "Skips drawing particles inside dungeon rooms you can't see.")
     private val keepNearPlayer by BooleanSetting("Keep Nearby", true, desc = "Always keeps particles within 4 blocks of you visible.")
 
+    // Hook Engine > Lazy Particle Cull: render check only for particles the frustum kept (QuadParticleGroupMixin).
+    @JvmField var lazyRenderCheck = true
     @JvmField var spawnCullActive = false
     @JvmField var renderCullActive = false
     @JvmField var nearCheckActive = false
@@ -67,24 +69,30 @@ object ParticleCulling : Module(
     @JvmStatic
     fun cullsSpawn(x: Double, y: Double, z: Double): Boolean {
         if (!spawnCullActive || CullState.visibleTiles == 0L) return false
+        CullState.frameParticlesSpawnChecked++
+        CullState.totalParticlesSpawnChecked++
         if (CullState.keepsBlock(Math.floor(x).toInt(), Math.floor(z).toInt())) return false
         if (nearCheckActive) {
             val dx = playerX - x; val dy = playerY - y; val dz = playerZ - z
             if (dx * dx + dy * dy + dz * dz <= 16.0) return false
         }
         CullState.frameParticlesSpawnCulled++
+        CullState.totalParticlesSpawnCulled++
         return true
     }
 
     @JvmStatic
     fun cullsRender(x: Double, y: Double, z: Double): Boolean {
         if (!renderCullActive || CullState.visibleTiles == 0L) return false
+        CullState.frameParticlesRenderChecked++
+        CullState.totalParticlesRenderChecked++
         if (CullState.keepsBlock(Math.floor(x).toInt(), Math.floor(z).toInt())) return false
         if (nearCheckActive) {
             val dx = playerX - x; val dy = playerY - y; val dz = playerZ - z
             if (dx * dx + dy * dy + dz * dz <= 16.0) return false
         }
         CullState.frameParticlesRenderCulled++
+        CullState.totalParticlesRenderCulled++
         return true
     }
 }

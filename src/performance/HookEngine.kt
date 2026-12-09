@@ -1,0 +1,126 @@
+package com.engineerclient.performance
+
+import com.adm.clickgui.settings.AlwaysActive
+import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
+import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.clickgui.settings.impl.DropdownSetting
+import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.on
+import com.adm.features.Category
+import com.adm.features.Module
+import com.adm.utils.Colors
+import com.adm.utils.render.text
+import com.engineerclient.culling.CullState
+import com.engineerclient.culling.ParticleCulling
+import com.engineerclient.hud.EngineerHudCache
+import io.github.aeterna.prof.AeternaProfiler
+import java.util.Locale
+
+// Hook wave: per-frame / per-entity / per-particle hook costs (A/B switch per change) + "Hook Engine HUD" debug overlay
+// and the /aeterna prof "hookWave" section. Module off = every switched path on its old behaviour.
+@AlwaysActive
+object HookEngine : Module(
+    name = "Hook Engine",
+    category = Category.custom("Performance", 10, 230),
+    description = "Keeps per-frame hooks (particles, entities, events, nametags, zoom, sound, HUD placement) to the work that changes something. Off = old behaviour (for A/B testing).",
+    key = null,
+    toggled = true,
+) {
+    private val particlesDropdown by DropdownSetting("Particles", desc = "Particle Culling's per-particle draw hook.")
+    private val lazyParticleCull by BooleanSetting("Lazy Particle Cull", true, desc = "The hidden-room check runs only for particles the camera would draw. Off = every particle is checked (old order).").withDependency { particlesDropdown }
+
+    // -- overlay (2 Hz)
+    private var hudBucket = Long.MIN_VALUE
+    private var hudLines: List<String> = emptyList()
+    private var hudWidth = 0
+    @Volatile private var overlayOn = false
+
+    private val overlay by HUD(
+        "Hook Engine HUD",
+        "Debug: per-frame hook work (particle cull checks, entity hide checks, skipped events, nametag rays, POV pools, zoom/sound/HUD clamp).",
+        true,
+        10,
+        230,
+        1f,
+    ) { example ->
+        val lines = if (example) listOf("Particles lazy | spawn 120/s of 900/s | render 40/s of 300/s") else hudLines()
+        var y = 0
+        var w = 0
+        for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
+        (if (example) w else hudWidth) to y
+    }.withStateHash {
+        if (!overlayOn) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
+    }
+
+    // -- counters: name -> session-total reader. Overlay shows per-second rates, prof the session deltas.
+    private val counters: List<Pair<String, () -> Long>> = listOf(
+        "particleSpawnChecked" to { CullState.totalParticlesSpawnChecked },
+        "particleSpawnCulled" to { CullState.totalParticlesSpawnCulled },
+        "particleRenderChecked" to { CullState.totalParticlesRenderChecked },
+        "particleRenderCulled" to { CullState.totalParticlesRenderCulled },
+    )
+    private var start = LongArray(counters.size)
+    private val prev = LongArray(counters.size)
+    private val rate = LongArray(counters.size)
+    private var winTick = 0L
+
+    init {
+        on<TickEvent.End> {
+            sync()
+            if (++winTick % 20L == 0L) window()
+        }
+        SubscribeWhile.watch { sync() }
+        AeternaProfiler.hookWaveJson = java.util.function.Supplier { json() }
+        AeternaProfiler.hookWaveStart = Runnable { snapshotStart() }
+    }
+
+    private fun sync() {
+        val on = enabled
+        ParticleCulling.lazyRenderCheck = on && lazyParticleCull
+        overlayOn = on && overlay.enabled
+    }
+
+    private fun read(i: Int): Long = runCatching { counters[i].second() }.getOrDefault(0L)
+
+    // 1 s window (20 client ticks)
+    private fun window() {
+        for (i in counters.indices) { val v = read(i); rate[i] = v - prev[i]; prev[i] = v }
+    }
+
+    private fun r(name: String): Long = rate[counters.indexOfFirst { it.first == name }]
+
+    private fun hudLines(): List<String> {
+        val bucket = EngineerHudCache.tickToken() / 10L
+        if (bucket == hudBucket) return hudLines
+        hudBucket = bucket
+        val f = Locale.ROOT
+        val lines = ArrayList<String>(8)
+        lines += String.format(f, "Particles %s | spawn culled %d/s of %d/s | render culled %d/s of %d/s checked",
+            if (ParticleCulling.lazyRenderCheck) "lazy" else "ALL", r("particleSpawnCulled"), r("particleSpawnChecked"),
+            r("particleRenderCulled"), r("particleRenderChecked"))
+        hudLines = lines
+        hudWidth = lines.maxOf { mc.font.width(it) }
+        return lines
+    }
+
+    private fun snapshotStart() {
+        sync()
+        start = LongArray(counters.size) { read(it) }
+    }
+
+    private fun json(): String {
+        val sb = StringBuilder(2048).append("{")
+        sb.append("\"enabled\": ").append(enabled)
+        sb.append(", \"config\": {")
+        sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
+        sb.append("}")
+        sb.append(", \"deltas\": {")
+        for (i in counters.indices) {
+            if (i > 0) sb.append(", ")
+            sb.append('"').append(counters[i].first).append("\": ").append(read(i) - start.getOrElse(i) { 0L })
+        }
+        sb.append("}}")
+        return sb.toString()
+    }
+}
