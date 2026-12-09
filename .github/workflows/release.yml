@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   release:
+    needs: test
+    # ADM's tree skips the test job; a skipped test still lets the release run there, a failed one never does
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
