@@ -49,6 +49,7 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
             || "io.github.aeterna.mixin.SodiumBlockEntityFilterMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumTerrainMdiMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumBatchCommandsAccessor".equals(mixinClassName)
+            || "io.github.aeterna.mixin.SodiumIndirectBatchMixin".equals(mixinClassName)
 
             || "io.github.aeterna.mixin.SodiumIndirectRingPoolMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumArenaPoolMixin".equals(mixinClassName)

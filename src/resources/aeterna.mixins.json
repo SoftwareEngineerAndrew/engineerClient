@@ -131,6 +131,7 @@
     "SodiumArenaTeardownMixin",
     "SodiumBlockEntityFilterMixin",
     "SodiumExtraFrameCounterMixin",
+    "SodiumIndirectBatchMixin",
     "SodiumIndirectRingPoolMixin",
     "SodiumMappedBufferDeleteMixin",
     "SodiumMappedStagingMixin",

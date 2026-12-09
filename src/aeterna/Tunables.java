@@ -175,6 +175,11 @@ public final class Tunables {
    public static final int DEF_TERRAIN_LOG_LINES_PER_SECOND = 20;
    public static int terrainMdiRingInitialKb = DEF_TERRAIN_MDI_RING_INITIAL_KB;
    public static double terrainMdiRingGrowFactor = DEF_TERRAIN_MDI_RING_GROW_FACTOR;
+   // --- Terrain Draw audit P3 (GPU timestamps around each terrain layer draw). Guessed, not measured: timestamp pairs per frame
+   // (3 layers, + one per extra OIT translucent stage; overflow counted as gpuOverflow). The 4-frame slot ring is not a guess: it
+   // mirrors GpuTimestampRing (> MAX_SUBMITS_IN_FLIGHT = 2, so a slot's queries are finished before it is reset).
+   public static final int DEF_TERRAIN_GPU_TIMER_PAIRS = 16;
+   public static int terrainGpuTimerPairs = DEF_TERRAIN_GPU_TIMER_PAIRS;
 
    // --- NameTagVisibility (Instant Hide nametag / body line-of-sight rays). Old literals, none measured.
    // Closer than this (blocks, camera to tag) the tag is always visible (was MIN_CULL_DIST_SQ = 9 = 3^2).

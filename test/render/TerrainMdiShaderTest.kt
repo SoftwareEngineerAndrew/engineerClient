@@ -64,6 +64,7 @@ class TerrainMdiShaderTest {
     // = TerrainMdiPipelines.PatchedSource over the classpath
     private fun source(id: Identifier, type: ShaderType): String {
         if (type == ShaderType.VERTEX && id == TerrainMdiPipelines.MDI_VERTEX_SHADER) return TerrainMdiPipelines.patchVertexSource(sodiumVsh) ?: fail("patch failed")
+        if (type == ShaderType.VERTEX && id == TerrainMdiPipelines.MDI_DIRECT_VERTEX_SHADER) return TerrainMdiPipelines.patchVertexSourceDirect(sodiumVsh) ?: fail("direct patch failed")
         val ext = if (type == ShaderType.VERTEX) "vsh" else "fsh"
         return res("assets/${id.namespace}/shaders/${id.path}.$ext") ?: fail("$id $type missing")
     }
@@ -220,6 +221,93 @@ class TerrainMdiShaderTest {
             assertEquals(src.primitiveTopology, twin.primitiveTopology, where)
             assertEquals(src.wantsDepthTexture(), twin.wantsDepthTexture(), where)
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- audit P1
+
+    @Test
+    fun directPatchSwapsOnlySodiumsRegionBlock() {
+        val patched = TerrainMdiPipelines.patchVertexSourceDirect(sodiumVsh) ?: fail("direct patch failed")
+        assertTrue("uniform isamplerBuffer ${TerrainMdiPipelines.TABLE_UNIFORM};" in patched)
+        assertTrue("ivec3 u_CameraInt;" in patched && "int u_NowRel;" in patched)
+        assertTrue("#define u_RegionID uint(gl_InstanceIndex)" in patched)
+        val sodium = sodiumVsh.replace("\r\n", "\n")
+        val at = sodium.indexOf(TerrainMdiPipelines.SODIUM_REGION_BLOCK)
+        assertEquals(sodium.substring(0, at), patched.substring(0, at))
+        assertTrue(patched.endsWith(sodium.substring(at + TerrainMdiPipelines.SODIUM_REGION_BLOCK.length)))
+        assertNull(TerrainMdiPipelines.patchVertexSourceDirect(sodiumVsh.replace("u_CurrentTime;", "u_Time;")))
+    }
+
+    // The direct twin of every Sodium variant compiles with Sodium's interface; descriptors = Sodium's + the region table; push
+    // constants = 16 bytes (camera int + now) instead of Sodium's 20-byte region block
+    @Test
+    fun everySodiumVariantAndItsDirectTwinCompileWithMatchingInterfaces() {
+        for (src in sodiumPipelines()) {
+            val sodium = validate(src)
+            val twin = TerrainMdiPipelines.deriveDirect(src)
+            val mdi = validate(twin)
+            val where = src.location.toString() + " " + src.shaderDefines
+            assertEquals(sodium.vs.reflect().inputs().map { it.name() to it.location() }.toSet(), mdi.vs.reflect().inputs().map { it.name() to it.location() }.toSet(), "$where inputs")
+            fun outs(m: SPIRVModule) = m.reflect().outputs().map { listOf(it.location(), it.type().baseType(), it.type().vectorSize(), if (it.hasDecoration(14)) 1 else 0) }.toSet()
+            assertEquals(outs(sodium.vs), outs(mdi.vs), "$where outputs")
+            val sd = sodium.vs.reflect().descriptors().map { it.name() }.toSet()
+            val md = mdi.vs.reflect().descriptors().map { it.name() }.toSet()
+            assertEquals(sd + TerrainMdiPipelines.TABLE_UNIFORM, md, "$where descriptors")
+            assertEquals(listOf(TerrainMdiEncoding.PUSH_BYTES), mdi.vs.reflect().pushConstants().map { it.size() }, "$where direct push constants")
+            assertEquals(TerrainMdiEncoding.PUSH_BYTES, twin.pushConstantSize())
+            assertEquals(src.shaders[ShaderType.FRAGMENT], twin.shaders[ShaderType.FRAGMENT])
+            // every state of Sodium's kept
+            assertEquals(TerrainMdiPipelines.MDI_DIRECT_VERTEX_SHADER, twin.shaders[ShaderType.VERTEX], where)
+            assertEquals(src.shaderDefines, twin.shaderDefines, where)
+            assertEquals(src.bindGroupLayouts.toSet() + TerrainMdiPipelines.TABLE_GROUP, twin.bindGroupLayouts.toSet(), where)
+            assertEquals(src.colorTargetStates, twin.colorTargetStates, where)
+            assertEquals(src.depthStencilState, twin.depthStencilState, where)
+            assertEquals(src.isCull, twin.isCull, where)
+            assertEquals(src.vertexFormatBindings, twin.vertexFormatBindings, where)
+            assertEquals(src.primitiveTopology, twin.primitiveTopology, where)
+            sodium.vs.close(); sodium.fs.close(); mdi.vs.close(); mdi.fs.close()
+        }
+        val table = TerrainMdiPipelines.TABLE_GROUP.uniforms().single()
+        assertEquals(com.mojang.renderpearl.api.pipeline.UniformType.TEXEL_BUFFER, table.type())
+        assertEquals(GpuFormat.RGBA32_SINT, table.gpuFormat())
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- audit B5
+
+    // Sodium rebuilds its pipeline objects on every compilation-parameter change (spherical fog toggle): twins are found by content,
+    // so toggling fog back and forth reuses the same twins instead of growing one compiled pipeline per toggle
+    @Test
+    fun twinsAreKeyedByContentNotIdentity() {
+        val first = sodiumPipelines()
+        val again = sodiumPipelines()
+        for (i in first.indices) {
+            assertTrue(first[i] !== again[i])
+            for (v in 0 until TerrainMdiPipelines.VARIANTS)
+                assertEquals(TerrainMdiPipelines.ContentKey.of(first[i], v), TerrainMdiPipelines.ContentKey.of(again[i], v), "${first[i].location} variant $v")
+            assertTrue(TerrainMdiPipelines.ContentKey.of(first[i], TerrainMdiPipelines.V_COPY) != TerrainMdiPipelines.ContentKey.of(first[i], TerrainMdiPipelines.V_DIRECT))
+        }
+        // all variants distinct (fog on/off, passes, OIT stages)
+        assertEquals(first.size, first.map { TerrainMdiPipelines.ContentKey.of(it, 0) }.toSet().size)
+        val entries = ArrayList<TerrainMdiPipelines.Entry>()
+        for (p in first) for (v in 0 until TerrainMdiPipelines.VARIANTS) assertNotNull(TerrainMdiPipelines.lookup(entries, p, v))
+        val created = entries.size
+        assertEquals(first.size * TerrainMdiPipelines.VARIANTS, created)
+        val rebinds0 = io.github.aeterna.terrain.TerrainDrawStats.pipelineIdentityRebinds
+        repeat(3) { round ->
+            val fresh = if (round % 2 == 0) again else sodiumPipelines()
+            for (p in fresh) for (v in 0 until TerrainMdiPipelines.VARIANTS) {
+                val e = TerrainMdiPipelines.lookup(entries, p, v)!!
+                assertTrue(e === TerrainMdiPipelines.lookup(entries, p, v), "identity fast path after the rebind")
+            }
+        }
+        assertEquals(created, entries.size, "no new twins for rebuilt identical pipelines")
+        assertTrue(io.github.aeterna.terrain.TerrainDrawStats.pipelineIdentityRebinds > rebinds0)
+        // a foreign pipeline (not Sodium's terrain shader) gets no entry
+        val foreign = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("minecraft", "x"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("minecraft", "core/position")).withFragmentShader(Identifier.fromNamespaceAndPath("minecraft", "core/position"))
+            .withVertexBinding(0, ChunkMeshFormats.COMPACT.vertexFormat).withColorTargetState(ColorTargetState.DEFAULT).withPrimitiveTopology(PrimitiveTopology.QUADS).build()
+        assertNull(TerrainMdiPipelines.lookup(entries, foreign, 0))
+        assertEquals(created, entries.size)
     }
 
     private fun sodiumClass(name: String) = ClassNode().also {

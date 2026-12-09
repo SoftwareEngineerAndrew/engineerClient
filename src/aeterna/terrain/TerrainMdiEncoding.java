@@ -132,6 +132,7 @@ public final class TerrainMdiEncoding {
    public static final int SPLIT_INDEX = 1;
    public static final int SPLIT_PAGE = 2;
    public static final int SPLIT_DRAW_LIMIT = 3;
+   public static final int SPLIT_RING_GAP = 4; // direct encoding: next region's commands are not right after the previous ones in Sodium's ring
 
    /** Upper bound of {@link #plan}'s group count (size the group arrays with it). */
    public static int maxGroups(int regionCount, int commandCount, int maxDrawsPerCall) {
@@ -182,6 +183,138 @@ public final class TerrainMdiEncoding {
             gCount[g] += take;
             cmd += take;
             left -= take;
+         }
+      }
+      return groups;
+   }
+
+   // ------------------------------------------------------------------------------------------------------------------------------
+   // Mid-pass recovery (audit B2). Region r's commands are [sum of earlier counts, + cmdCounts[r]); a group starting at command c
+   // belongs to the region holding c. Sodium's loop issues one MultiDrawBatch.draw per drawn region in the same order, so "resume at
+   // region r" = suppress Sodium's first r draws. mid = the group started inside r (a draw-limit split): r's earlier commands were
+   // already drawn and are drawn again (counted as a partial-region redraw).
+
+   /** (region << 1) | mid for the region holding command {@code firstCmd}; regionCount << 1 when past the end. */
+   public static int resumePoint(int firstCmd, int[] cmdCounts, int regionCount) {
+      int start = 0;
+      for (int r = 0; r < regionCount; r++) {
+         int end = start + cmdCounts[r];
+         if (firstCmd < end) {
+            return r << 1 | (firstCmd > start ? 1 : 0);
+         }
+         start = end;
+      }
+      return regionCount << 1;
+   }
+
+   // ------------------------------------------------------------------------------------------------------------------------------
+   // Direct encoding (audit P1). Sodium's VK_INDIRECT prepare() already copies every batch's VkDrawIndexedIndirectCommand records
+   // into its own mapped "Indirect ring buffer" (VKIndirectDrawBatch.prepare -> offset). The direct MDI draws those ring slices as
+   // they are. What Sodium pushed per region becomes:
+   //  - firstInstance = the region's Sodium id (RenderRegion.getId, a pooled compact int that never changes while the region lives),
+   //    stamped once into the batch's own command array (Sodium's put() never writes firstInstance; its constructor sets 0), so
+   //    Sodium's copy carries it;
+   //  - region table: a texel buffer of ivec4 per id = (originX, originY, originZ, creationTime - base), written once when the id is
+   //    first drawn by that region;
+   //  - per pass push constants: ivec4 (camera.intX, camera.intY, camera.intZ, now - base).
+   // The shader then computes u_RegionOffset = vec3(origin - cameraInt) (the same int subtraction then int -> float as
+   // DefaultChunkRenderer.getCameraTranslation), u_CurrentTime = now - creation (= Math.toIntExact(now - creationTime) for one
+   // `now` per pass) and u_RegionID = gl_InstanceIndex.
+
+   public static final int TABLE_ENTRY_BYTES = 16;
+   public static final int PUSH_BYTES = 16;
+   /** Vulkan spec minimum of maxTexelBufferElements (65536, guaranteed on every device): the largest region id the table can hold. */
+   public static final int TABLE_MAX_ENTRIES = 65536;
+
+   public static void writeTableEntry(long addr, int originX, int originY, int originZ, int creationRel) {
+      MemoryUtil.memPutInt(addr, originX);
+      MemoryUtil.memPutInt(addr + 4L, originY);
+      MemoryUtil.memPutInt(addr + 8L, originZ);
+      MemoryUtil.memPutInt(addr + 12L, creationRel);
+   }
+
+   public static void writePush(long addr, int camX, int camY, int camZ, int nowRel) {
+      MemoryUtil.memPutInt(addr, camX);
+      MemoryUtil.memPutInt(addr + 4L, camY);
+      MemoryUtil.memPutInt(addr + 8L, camZ);
+      MemoryUtil.memPutInt(addr + 12L, nowRel);
+   }
+
+   /** The shader's u_RegionOffset component bits from a table entry + push constants (int subtraction, then int -> float). */
+   public static int directOffsetBits(int origin, int cameraInt) {
+      return Float.floatToRawIntBits((float)(origin - cameraInt));
+   }
+
+   /** The shader's u_CurrentTime from push constants + table entry. */
+   public static int directTime(int nowRel, int creationRel) {
+      return nowRel - creationRel;
+   }
+
+   /** Sodium's push-constant float bits: DefaultChunkRenderer.getCameraTranslation(origin, cameraInt). */
+   public static int sodiumOffsetBits(int origin, int cameraInt) {
+      float f = origin - cameraInt;
+      return Float.floatToRawIntBits(f);
+   }
+
+   /** Millis relative to the table base, or {@link Long#MIN_VALUE} when it does not fit an int (the table must rebase). */
+   public static long relMillis(long millis, long base) {
+      long d = millis - base;
+      return d == (int)d ? d : Long.MIN_VALUE;
+   }
+
+   /** Writes firstInstance = {@code slot} into commands [from, to) of a VkDrawIndexedIndirectCommand array. */
+   public static void stampFirstInstance(long pCommands, int from, int to, int slot) {
+      for (int i = from; i < to; i++) {
+         MemoryUtil.memPutInt(pCommands + (long)i * CMD_BYTES + VkDrawIndexedIndirectCommand.FIRSTINSTANCE, slot);
+      }
+   }
+
+   /**
+    * The direct encoding's draws: a group is a run of consecutive regions (Sodium's draw order) with the same geometry buffer, the same
+    * index buffer (identity; null = shared) and commands that follow each other in Sodium's ring (offset[i] == previous end), at most
+    * {@code maxDrawsPerCall} commands. gOffset = byte offset of the group's first command in Sodium's ring, gFirstCmd = its command
+    * index in pass order (for {@link #resumePoint}). Returns the group count; {@code splits[cause]} counts every group after the first.
+    */
+   public static int planDirect(int regionCount, Object[] geoms, @org.jspecify.annotations.Nullable Object[] indexes, int[] cmdCounts,
+                                long[] ringOffsets, int maxDrawsPerCall, long[] gOffset, int[] gCount, int[] gFirstCmd, Object[] gGeom,
+                                @org.jspecify.annotations.Nullable Object[] gIndex, long[] splits) {
+      int groups = 0;
+      int cmd = 0;
+      int limit = Math.max(1, maxDrawsPerCall);
+      for (int i = 0; i < regionCount; i++) {
+         int left = cmdCounts[i];
+         long at = ringOffsets[i];
+         while (left > 0) {
+            int cause = -1;
+            if (groups > 0) {
+               int g = groups - 1;
+               if (gGeom[g] != geoms[i]) {
+                  cause = SPLIT_GEOMETRY;
+               } else if (gIndex[g] != indexes[i]) {
+                  cause = SPLIT_INDEX;
+               } else if (gOffset[g] + (long)gCount[g] * CMD_BYTES != at) {
+                  cause = SPLIT_RING_GAP;
+               } else if (gCount[g] >= limit) {
+                  cause = SPLIT_DRAW_LIMIT;
+               }
+            }
+            if (groups == 0 || cause >= 0) {
+               if (cause >= 0) {
+                  splits[cause]++;
+               }
+               gOffset[groups] = at;
+               gCount[groups] = 0;
+               gFirstCmd[groups] = cmd;
+               gGeom[groups] = geoms[i];
+               gIndex[groups] = indexes[i];
+               groups++;
+            }
+            int g = groups - 1;
+            int take = Math.min(left, limit - gCount[g]);
+            gCount[g] += take;
+            cmd += take;
+            left -= take;
+            at += (long)take * CMD_BYTES;
          }
       }
       return groups;
