@@ -175,6 +175,10 @@ public final class AeternaProfiler {
    public static volatile java.util.function.@Nullable Supplier<String> nameTagsItemsJson;
    public static volatile @Nullable Runnable nameTagsItemsStart;
    public static volatile java.util.function.@Nullable Supplier<String> nameTagsItemsWindow;
+   // Entity engine (project J: instanced entity models + pose-only live refresh) section + start hook + per-window object; set by EntityEngine.
+   public static volatile java.util.function.@Nullable Supplier<String> entityInstancingJson;
+   public static volatile @Nullable Runnable entityInstancingStart;
+   public static volatile java.util.function.@Nullable Supplier<String> entityInstancingWindow;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -319,6 +323,10 @@ public final class AeternaProfiler {
       Runnable ntiStart = nameTagsItemsStart;
       if (ntiStart != null) {
          try { ntiStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] nameTagsItems start hook failed: {}", t.toString()); }
+      }
+      Runnable eiStart = entityInstancingStart;
+      if (eiStart != null) {
+         try { eiStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] entityInstancing start hook failed: {}", t.toString()); }
       }
       active = true;
       ProfJfr.start();
@@ -846,14 +854,17 @@ public final class AeternaProfiler {
    // --- Window & Session Finalization ---
 
    private static String extraWindowJson() {
-      java.util.function.Supplier<String> w = nameTagsItemsWindow;
+      return windowFragment("nameTagsItems", nameTagsItemsWindow) + windowFragment("entityInstancing", entityInstancingWindow);
+   }
+
+   private static String windowFragment(String name, java.util.function.@Nullable Supplier<String> w) {
       if (w == null) {
          return "";
       }
       try {
-         return ",\"nameTagsItems\":" + w.get();
+         return ",\"" + name + "\":" + w.get();
       } catch (Throwable t) {
-         return ",\"nameTagsItems\":{\"error\":\"" + escapeJson(t.toString()) + "\"}";
+         return ",\"" + name + "\":{\"error\":\"" + escapeJson(t.toString()) + "\"}";
       }
    }
 
@@ -1255,6 +1266,13 @@ public final class AeternaProfiler {
          String ntiJson;
          try { ntiJson = nti.get(); } catch (Throwable t) { ntiJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"nameTagsItems\": ").append(ntiJson).append(",\n");
+      }
+
+      java.util.function.Supplier<String> ei = entityInstancingJson;
+      if (ei != null) {
+         String eiJson;
+         try { eiJson = ei.get(); } catch (Throwable t) { eiJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"entityInstancing\": ").append(eiJson).append(",\n");
       }
 
       java.util.function.Supplier<String> hw = hookWaveJson;

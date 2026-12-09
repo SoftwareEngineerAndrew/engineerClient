@@ -31,8 +31,13 @@ import org.jspecify.annotations.Nullable;
 public final class RetainedPipelines {
    public static final Identifier TEXT_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_text");
    public static final Identifier ITEM_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_item");
+   // Project J (RetainedModelEngine): per-ModelPart instancing of entity models and of their glowing outline pass.
+   public static final Identifier ENTITY_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_entity");
+   public static final Identifier OUTLINE_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_outline");
    private static final Identifier VANILLA_TEXT_VSH = Identifier.withDefaultNamespace("core/text");
    private static final Identifier VANILLA_ITEM_VSH = Identifier.withDefaultNamespace("core/item");
+   private static final Identifier VANILLA_ENTITY_VSH = Identifier.withDefaultNamespace("core/entity");
+   private static final Identifier VANILLA_OUTLINE_VSH = Identifier.withDefaultNamespace("core/rendertype_outline");
 
    // 112 bytes: pose rows (camera-relative, row i = (m0i, m1i, m2i, m3i)), normal matrix rows (.w of row 0 = 1 when the pose's
    // normals are untrusted -> normalize, = PoseStack.Pose.transformNormal), light u/v + overlay u/v, color multiplier, pad.
@@ -68,6 +73,9 @@ public final class RetainedPipelines {
       for (RenderPipeline p : itemSources()) {
          register(p);
       }
+      for (RenderPipeline p : modelSources()) {
+         register(p);
+      }
       io.github.aeterna.Aeterna.LOG.info("[Retained][Pipelines] twins={} skipped={} {}", TWINS.size(), SKIPPED.size(), SKIPPED);
    }
 
@@ -100,6 +108,45 @@ public final class RetainedPipelines {
       return out;
    }
 
+   /**
+    * Every vanilla pipeline an entity model can be drawn with (vertex shader core/entity: cutout, translucent, armor, trims, eyes,
+    * emissive, glint variants and every OIT stage of their sets; core/rendertype_outline: the glowing outline pass). Enumerated from
+    * RenderPipelines' public static fields instead of a hand list, so a vanilla pipeline added later is twinned without a code change.
+    * Pipelines built elsewhere (mods) have no twin: their model submits stay on vanilla's path (RetainedModelEngine reason noTwin).
+    */
+   public static List<RenderPipeline> modelSources() {
+      List<RenderPipeline> out = new ArrayList<>();
+      for (java.lang.reflect.Field f : RenderPipelines.class.getFields()) {
+         if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+            continue;
+         }
+         Object v;
+         try {
+            v = f.get(null);
+         } catch (IllegalAccessException e) {
+            continue;
+         }
+         if (v instanceof RenderPipeline p) {
+            addModelSource(out, p);
+         } else if (v instanceof OitPipelineSet set) {
+            for (OitStage stage : OitStage.values()) {
+               addModelSource(out, set.getPipeline(stage));
+            }
+         }
+      }
+      return out;
+   }
+
+   private static void addModelSource(List<RenderPipeline> out, @Nullable RenderPipeline p) {
+      if (p == null || out.contains(p)) {
+         return;
+      }
+      Identifier vsh = p.getShaders().get(ShaderType.VERTEX);
+      if (VANILLA_ENTITY_VSH.equals(vsh) || VANILLA_OUTLINE_VSH.equals(vsh)) {
+         out.add(p);
+      }
+   }
+
    private static void addStages(List<RenderPipeline> out, OitPipelineSet set) {
       for (OitStage stage : OitStage.values()) {
          out.add(set.getPipeline(stage));
@@ -118,7 +165,7 @@ public final class RetainedPipelines {
       TWINS.put(source, RenderPipelines.registerOptional(twin));
    }
 
-   /** The retained vertex shader that replaces {@code source}'s, or null when its vertex shader is neither vanilla text nor item. */
+   /** The retained vertex shader that replaces {@code source}'s, or null when its vertex shader is not text / item / entity / outline. */
    public static @Nullable Identifier twinVertexShader(RenderPipeline source) {
       Identifier vsh = source.getShaders().get(ShaderType.VERTEX);
       if (VANILLA_TEXT_VSH.equals(vsh)) {
@@ -126,6 +173,12 @@ public final class RetainedPipelines {
       }
       if (VANILLA_ITEM_VSH.equals(vsh)) {
          return ITEM_VSH;
+      }
+      if (VANILLA_ENTITY_VSH.equals(vsh)) {
+         return ENTITY_VSH;
+      }
+      if (VANILLA_OUTLINE_VSH.equals(vsh)) {
+         return OUTLINE_VSH;
       }
       return null;
    }

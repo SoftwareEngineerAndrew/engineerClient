@@ -15,7 +15,10 @@ abstract class ModelFeatureRendererMixin {
       if (ItemGpuBatchManager.tryBeginModel(this, submit)) {
          return;
       }
+      io.github.aeterna.gpu.RetainedModelEngine.beforeReplay(this, submit.renderType());
       if (VertexReplay.beginModel(this, submit)) {
+         // replayed vertices landed in the submit's draw slot: an order-sensitive slot must not get instanced records after them
+         io.github.aeterna.gpu.RetainedModelEngine.noteVanillaWrite(submit.renderType());
          return;
       }
 

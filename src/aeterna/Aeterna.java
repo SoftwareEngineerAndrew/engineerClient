@@ -207,6 +207,7 @@ public final class Aeterna {
       HologramGpuBatchManager.clearAll();
       io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
       ItemGpuBatchManager.clearAll();
+      io.github.aeterna.gpu.RetainedModelEngine.clearAll();
       GuiItemCache.clear();
       GuiTextCache.clear();
       ItemAppearanceCache.clear();

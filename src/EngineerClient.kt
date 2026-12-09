@@ -96,6 +96,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.render.overlay.WorldOverlays,
             com.engineerclient.render.terrain.TerrainDraw,
             com.engineerclient.performance.ItemNameTagEngine,
+            com.engineerclient.performance.EntityEngine,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
@@ -170,6 +171,7 @@ object EngineerClient : ClientModInitializer {
         // before the first resource reload: overlay pipelines must be registered to be precompiled
         safely("world overlays") { com.engineerclient.render.overlay.WorldOverlays.install() }
         safely("item name tag engine") { com.engineerclient.performance.ItemNameTagEngine.install() }
+        safely("entity engine") { com.engineerclient.performance.EntityEngine.install() }
         safely("freeze report") { com.engineerclient.misc.FreezeReport.install() }
         safely("health mana") { com.engineerclient.misc.HealthMana.install() }
         safely("lcm melee warning") { com.engineerclient.misc.LcmMeleeWarning.install() }

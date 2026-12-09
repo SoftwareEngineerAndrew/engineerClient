@@ -102,6 +102,13 @@ public final class StateVerifier {
       }
    }
 
+   /** Every differing field path between two states (".field.sub"), the same reflective walk check() uses. Shadow / debug only. */
+   public static List<String> diffPaths(EntityRenderState cached, EntityRenderState fresh) {
+      List<String> diffs = new ArrayList<>();
+      diff("", cached, fresh, diffs, 0, new IdentityHashMap<>());
+      return diffs;
+   }
+
    static void check(Entity entity, EntityRenderState cached, EntityRenderState fresh) {
       checked++;
       checkedTypes.merge(entity.getType().toShortString(), 1, Integer::sum);

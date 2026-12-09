@@ -56,6 +56,11 @@ abstract class SynchedEntityDataMixin {
       if (resident == null) {
          return;
       }
+      RenderStateCache.Entry cached = holder.aeterna$entry();
+      if (cached != null) {
+         // Project J: live entries key their gated name tag / light / canCache memo on this version
+         RenderStateCache.onDataChanged(cached);
+      }
       if (accessor == EntityAccessor.aeterna$dataCustomName() || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
          resident.onNameDataChanged();
          return;

@@ -142,6 +142,11 @@ public final class VertexReplay {
       }
    }
 
+   // A capture is armed: vanilla's vertices for the current submit must land in the buffer (RetainedModelEngine stays off it).
+   public static boolean isCapturing() {
+      return captureEntry != null;
+   }
+
    public static boolean beginModel(Object renderer, Submit<?> submit) {
       captureEntry = null;
       captureSkull = null;

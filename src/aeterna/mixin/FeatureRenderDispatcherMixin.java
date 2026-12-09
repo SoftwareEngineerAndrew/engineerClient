@@ -26,9 +26,12 @@ abstract class FeatureRenderDispatcherMixin {
       }
       boolean prevLevel = GpuRegionBatchManager.setPreparingLevelFrame(isLevel);
       boolean prevHand = ItemGpuBatchManager.setPreparingHandFrame(isHand);
+      // Project J: model submits of the level frame record instanced parts on vanilla's draw slots of this staged buffer
+      boolean prevModels = io.github.aeterna.gpu.RetainedModelEngine.beginPrepare(context.stagedVertexBuffer(), isLevel);
       try {
          PreparedFrame frame = original.call(context, storage);
          if (isLevel) {
+            io.github.aeterna.gpu.RetainedModelEngine.endPrepare();
             HologramGpuBatchManager.prepareFrame();
             ItemGpuBatchManager.prepareFrame();
             io.github.aeterna.gpu.OverlayGpuBatchManager.prepareFrame();
@@ -39,6 +42,7 @@ abstract class FeatureRenderDispatcherMixin {
       } finally {
          GpuRegionBatchManager.setPreparingLevelFrame(prevLevel);
          ItemGpuBatchManager.setPreparingHandFrame(prevHand);
+         io.github.aeterna.gpu.RetainedModelEngine.restorePreparing(prevModels);
       }
    }
 }

@@ -214,6 +214,31 @@ public final class Tunables {
    public static int itemMeshCap = DEF_ITEM_MESH_CAP;
    public static int itemQuadListCap = DEF_ITEM_QUAD_LIST_CAP;
 
+   // --- Project J (Entity Engine). Guessed, surfaced on the Entity Engine HUD + Entity Engine > Tuning + prof "entityInstancing".
+   // Retained ModelPart meshes kept (one per part x vertex format; a player model ~= 2 x 12 parts): LRU above this.
+   public static final int DEF_ENTITY_PART_MESH_CAP = 4096;
+   // After a failed instance upload, frames the engine stays off (submits go to vanilla, reason uploadDisabled).
+   public static final int DEF_ENTITY_UPLOAD_FAIL_BACKOFF_FRAMES = 60;
+   // Pose-only refresh shadow: every N frames each gated live entity re-checks the skipped appearance steps the full way.
+   public static final int DEF_POSE_SHADOW_EVERY_FRAMES = 30;
+   // LiveStateStats allocation probe (JNI ThreadMXBean) taken on 1 of N live refreshes, scaled up (was every refresh: N = 1).
+   public static final int DEF_LIVE_ALLOC_SAMPLE_EVERY = 64;
+   public static int entityPartMeshCap = DEF_ENTITY_PART_MESH_CAP;
+   public static int entityUploadFailBackoffFrames = DEF_ENTITY_UPLOAD_FAIL_BACKOFF_FRAMES;
+   public static int poseShadowEveryFrames = DEF_POSE_SHADOW_EVERY_FRAMES;
+   public static int liveAllocSampleEvery = DEF_LIVE_ALLOC_SAMPLE_EVERY;
+
+   public static String describeEntityEngine() {
+      return String.format(Locale.ROOT, "partMeshCap %d uploadBackoff %df poseShadow 1/%df allocSample 1/%d",
+         entityPartMeshCap, entityUploadFailBackoffFrames, poseShadowEveryFrames, liveAllocSampleEvery);
+   }
+
+   public static String entityEngineJson() {
+      return String.format(Locale.ROOT,
+         "{\"entityPartMeshCap\": %d, \"entityUploadFailBackoffFrames\": %d, \"poseShadowEveryFrames\": %d, \"liveAllocSampleEvery\": %d}",
+         entityPartMeshCap, entityUploadFailBackoffFrames, poseShadowEveryFrames, liveAllocSampleEvery);
+   }
+
    public static String describeNameTagsItems() {
       return String.format(Locale.ROOT,
          "los near %.1f half %.2f lift %.2f steps %d body %.2f/%.2f/%.2f | settle %dms holo %dt | item floor %d mesh %d quads %d",

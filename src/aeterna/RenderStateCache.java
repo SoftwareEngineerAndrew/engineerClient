@@ -69,6 +69,24 @@ public final class RenderStateCache {
    // Non-null only while a live entry is being re-extracted in place (render thread); gates the appearance wraps.
    private static @Nullable Entry refreshing;
    private static boolean refreshingRecheck;
+   private static float refreshingPartialTick;
+   private static boolean refreshingEquipPromoted;
+   // Project J pose-only refresh. A/B: off = the pre-J wrap keys (name: identity/flags/distance crossings, light: probe block,
+   // canCache's tick-only checks every frame). On = keys also cover synced data, team/score packets, light engine changes and
+   // vanilla's own shouldShowName, nameTagAttachment follows yRot(partialTick) every frame, canCache's tick-only part is memoized
+   // per tick. Shadow: every Tunables.poseShadowEveryFrames frames an entity's gated state is diffed against a fresh vanilla extract.
+   public static volatile boolean poseOnlyRefresh = true;
+   public static volatile boolean poseShadow = false;
+   // light engine mutations (LightEpochMixin): any block/sky light change can change an entity's packed light this frame
+   private static volatile int lightEpoch;
+   // steps a pose shadow mismatch promoted back to full per-frame evaluation, per entity type (bit STEP_*)
+   public static final int STEP_NAME = 1;
+   public static final int STEP_LIGHT = 2;
+   public static final int STEP_EQUIPMENT = 4;
+   public static final int STEP_CAN_CACHE = 8;
+   private static final java.util.IdentityHashMap<net.minecraft.world.entity.EntityType<?>, int[]> PROMOTED = new java.util.IdentityHashMap<>();
+   // true while the pose shadow's reference extract runs: every wrap passes through (= vanilla)
+   private static boolean shadowFull;
 
    private RenderStateCache() {
    }
@@ -111,9 +129,13 @@ public final class RenderStateCache {
          readNameRanges(entity, entry);
       }
       long startNs = System.nanoTime();
-      long startBytes = LiveStateStats.allocBytes();
+      // allocation probe = a JNI ThreadMXBean call: sampled 1 of N refreshes (scaled up in LiveStateStats), not 2 per refresh
+      boolean allocSample = LiveStateStats.allocSampleDue();
+      long startBytes = allocSample ? LiveStateStats.allocBytes() : 0L;
       refreshing = entry;
       refreshingRecheck = recheck;
+      refreshingPartialTick = partialTick;
+      refreshingEquipPromoted = !PROMOTED.isEmpty() && promoted(entity, STEP_EQUIPMENT);
       try {
          ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
          ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
@@ -121,9 +143,12 @@ public final class RenderStateCache {
       } finally {
          refreshing = null;
       }
-      LiveStateStats.noteRefresh(System.nanoTime() - startNs, LiveStateStats.allocBytes() - startBytes);
+      LiveStateStats.noteRefresh(System.nanoTime() - startNs, allocSample ? LiveStateStats.allocBytes() - startBytes : -1L);
+      if (poseShadow && poseOnlyRefresh && Aeterna.entityAppearanceCache && shadowDue(entity)) {
+         poseShadowCheck(entity, entry, state, dispatcher, partialTick);
+      }
 
-      if (!canCache(entity, state, mc, now, true)) {
+      if (!liveCacheable(entity, entry, state, mc, now)) {
          LiveStateStats.fallback(LiveStateStats.FB_CAN_CACHE);
          holder.aeterna$setEntry(null);
          return null;
@@ -149,14 +174,162 @@ public final class RenderStateCache {
    }
 
    public static boolean appearanceCaching() {
-      return refreshing != null && Aeterna.entityAppearanceCache;
+      // item model wraps (ItemAppearanceCache / ItemModelMemo): off for a type the pose shadow promoted (equipment/items differed)
+      return refreshing != null && Aeterna.entityAppearanceCache && !shadowFull && !refreshingEquipPromoted;
    }
 
-   // extractNameTags wrap: false = keep the cached name tag/attachment, only the camera distance is refreshed.
-   public static boolean nameTagsDue(Entity entity, EntityRenderState state) {
+   static boolean shadowDue(Entity entity) {
+      int every = Math.max(1, Tunables.poseShadowEveryFrames);
+      return Math.floorMod(LiveStateStats.frames + entity.getId(), (long)every) == 0L;
+   }
+
+   static boolean promoted(Entity entity, int step) {
+      int[] mask = PROMOTED.get(entity.getType());
+      return mask != null && (mask[0] & step) != 0;
+   }
+
+   public static void bumpLightEpoch() {
+      lightEpoch++;
+   }
+
+   public static int lightEpoch() {
+      return lightEpoch;
+   }
+
+   // SynchedEntityDataMixin: a synced value of an entity with a cached entry changed (any frame: packets run between ticks).
+   public static void onDataChanged(Entry entry) {
+      entry.dataVersion++;
+   }
+
+   /** Promotions so far, "type:steps" (HUD / prof). */
+   public static String promotedSummary() {
+      if (PROMOTED.isEmpty()) {
+         return "-";
+      }
+      StringBuilder sb = new StringBuilder();
+      for (java.util.Map.Entry<net.minecraft.world.entity.EntityType<?>, int[]> e : PROMOTED.entrySet()) {
+         if (sb.length() > 0) {
+            sb.append(' ');
+         }
+         sb.append(e.getKey().toShortString()).append(':').append(stepNames(e.getValue()[0]));
+      }
+      return sb.toString();
+   }
+
+   public static String stepNames(int mask) {
+      StringBuilder sb = new StringBuilder();
+      if ((mask & STEP_NAME) != 0) sb.append("name,");
+      if ((mask & STEP_LIGHT) != 0) sb.append("light,");
+      if ((mask & STEP_EQUIPMENT) != 0) sb.append("equipment,");
+      if ((mask & STEP_CAN_CACHE) != 0) sb.append("canCache,");
+      return sb.length() == 0 ? "-" : sb.substring(0, sb.length() - 1);
+   }
+
+   /**
+    * Which gated step owns a differing state field path (StateVerifier.diffPaths form, e.g. ".nameTag", ".headEquipment.count").
+    * Name: everything extractNameTags writes; light: lightCoords; any other field is written by vanilla every frame, so a diff
+    * there can only come from the item / equipment wraps.
+    */
+   public static int stepOfField(String path) {
+      String top = path.startsWith(".") ? path.substring(1) : path;
+      int dot = top.indexOf('.');
+      if (dot >= 0) {
+         top = top.substring(0, dot);
+      }
+      int bracket = top.indexOf('[');
+      if (bracket >= 0) {
+         top = top.substring(0, bracket);
+      }
+      if (top.indexOf('$') >= 0) {
+         // another mod's mixin bookkeeping on the state (owner$field): not a vanilla output, counted and logged only
+         return 0;
+      }
+      return switch (top) {
+         case "nameTag", "nameTagAttachment", "scoreText", "distanceToCameraSq" -> STEP_NAME;
+         case "lightCoords" -> STEP_LIGHT;
+         default -> STEP_EQUIPMENT;
+      };
+   }
+
+   // Every N frames per entity: the gated state vs a fresh vanilla extract (every wrap passing through). A differing field promotes
+   // its step to full per-frame evaluation for the entity type (logged) and the fresh values are taken for this frame.
+   private static void poseShadowCheck(Entity entity, Entry entry, EntityRenderState state, EntityRenderDispatcher dispatcher, float partialTick) {
+      LiveStateStats.poseShadowChecks++;
+      EntityRenderState fresh;
+      shadowFull = true;
+      try {
+         fresh = StateVerifier.fresh(dispatcher, entity, partialTick);
+      } finally {
+         shadowFull = false;
+      }
+      java.util.List<String> diffs = StateVerifier.diffPaths(state, fresh);
+      if (diffs.isEmpty()) {
+         return;
+      }
+      LiveStateStats.poseShadowMismatches++;
+      int[] mask = PROMOTED.computeIfAbsent(entity.getType(), t -> new int[1]);
+      int before = mask[0];
+      for (int i = 0; i < diffs.size(); i++) {
+         mask[0] |= stepOfField(diffs.get(i));
+         LiveStateStats.notePoseShadowField(entity.getType().toShortString() + "." + diffs.get(i).substring(1));
+      }
+      if (mask[0] != before) {
+         Aeterna.LOG.warn("[EntityState][PoseShadow] type={} fields={} promoted={} (now full per-frame for this type)",
+            entity.getType().toShortString(), diffs, stepNames(mask[0] & ~before));
+      }
+      // this frame shows vanilla's values: re-extract in place with every wrap passing through
+      shadowFull = true;
+      try {
+         ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
+         ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
+      } finally {
+         shadowFull = false;
+      }
+      entry.nameShow = -1;
+      entry.lightKey = Long.MIN_VALUE;
+   }
+
+   // canCache(live) split: the per-frame inputs (fresh state fields, pick/camera handled by refreshLive's fallbacks, removal) every
+   // frame; the rest reads tick-updated entity data only (positions/rotations and their old values, animation endpoints, vehicle,
+   // type), memoized per (tick, synced-data version). Either answer keeps the visible result vanilla's: a live entry is fully
+   // re-extracted every frame and a non-cacheable one falls back to vanilla.
+   private static boolean liveCacheable(Entity entity, Entry entry, EntityRenderState state, Minecraft mc, long now) {
+      if (!poseOnlyRefresh || promoted(entity, STEP_CAN_CACHE)) {
+         return canCache(entity, state, mc, now, true);
+      }
+      if (state.leashStates != null || state.passengerOffset != null || state.displayFireAnimation || entity.isRemoved()) {
+         return false;
+      }
+      if (entry.canCacheTick == now && entry.canCacheData == entry.dataVersion) {
+         LiveStateStats.canCacheMemoHits++;
+         boolean ok = entry.canCacheOk;
+         if (poseShadow && shadowDue(entity)) {
+            boolean full = canCache(entity, state, mc, now, true);
+            if (full != ok) {
+               LiveStateStats.canCacheMemoMismatches++;
+               PROMOTED.computeIfAbsent(entity.getType(), t -> new int[1])[0] |= STEP_CAN_CACHE;
+               Aeterna.LOG.warn("[EntityState][PoseShadow] type={} canCache memo={} full={} -> promoted canCache", entity.getType().toShortString(), ok, full);
+               return full;
+            }
+         }
+         return ok;
+      }
+      boolean ok = canCache(entity, state, mc, now, true);
+      entry.canCacheTick = now;
+      entry.canCacheData = entry.dataVersion;
+      entry.canCacheOk = ok;
+      LiveStateStats.canCacheMemoMisses++;
+      return ok;
+   }
+
+   // extractNameTags wrap: false = keep the cached name tag / score text; distance and attachment are refreshed for this frame.
+   public static boolean nameTagsDue(Entity entity, EntityRenderer<?, ?> renderer, EntityRenderState state) {
       Entry e = refreshing;
-      if (e == null || !Aeterna.entityAppearanceCache) {
+      if (e == null || !Aeterna.entityAppearanceCache || shadowFull) {
          return true;
+      }
+      if (poseOnlyRefresh) {
+         return poseNameTagsDue(entity, renderer, state, e);
       }
       EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
       if (dispatcher.camera == null) {
@@ -179,14 +352,85 @@ public final class RenderStateCache {
       return false;
    }
 
+   // Pose-only name tags: vanilla's own show decision (shouldShowName + both distance ranges, attributes read live) every frame; the
+   // Components (display name, below-name score) are rebuilt when any of their inputs changed: custom name / team identity, synced
+   // data, team / score / objective packets (HudVersions.tab), or the show decision itself. The attachment depends on
+   // yRot(partialTick) and is recomputed every frame exactly as vanilla does.
+   private static boolean poseNameTagsDue(Entity entity, EntityRenderer<?, ?> renderer, EntityRenderState state, Entry e) {
+      EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+      if (dispatcher.camera == null || promoted(entity, STEP_NAME)) {
+         return true;
+      }
+      double distSq = dispatcher.distanceToSqr(entity);
+      double nameRange = 64.0;
+      double scoreRange = 10.0;
+      if (entity instanceof LivingEntity living) {
+         nameRange = living.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
+         scoreRange = living.getAttributeValue(Attributes.BELOW_NAME_DISTANCE);
+      }
+      boolean show = distSq < Mth.square(nameRange) && ((EntityRendererInvoker)renderer).aeterna$shouldShowName(entity, distSq);
+      boolean scoreShow = distSq < Mth.square(scoreRange);
+      Component custom = entity.getCustomName();
+      Object team = entity.getTeam();
+      int flags = nameFlags(entity);
+      int tab = io.github.aeterna.gui.HudVersions.tab;
+      int showBits = (show ? 1 : 0) | (scoreShow ? 2 : 0);
+      if (poseNameRefreshDue(refreshingRecheck, custom != e.nameCustom || team != e.nameTeam, flags, e.nameFlags, e.dataVersion, e.nameData, tab, e.nameTab, showBits, e.nameShow)) {
+         e.nameCustom = custom;
+         e.nameTeam = team;
+         e.nameFlags = flags;
+         e.nameData = e.dataVersion;
+         e.nameTab = tab;
+         e.nameShow = showBits;
+         e.nameBuiltAtSq = distSq;
+         LiveStateStats.nameMisses++;
+         return true;
+      }
+      state.distanceToCameraSq = distSq;
+      if (show) {
+         state.nameTagAttachment = entity.getAttachments().getNullable(net.minecraft.world.entity.EntityAttachment.NAME_TAG, 0, entity.getYRot(refreshingPartialTick));
+      }
+      LiveStateStats.nameHits++;
+      return false;
+   }
+
+   // Pure decision, pinned by EntityEngineTest. showBits = name shown (1) | score in range (2), -1 = never built.
+   public static boolean poseNameRefreshDue(
+      boolean recheck, boolean identityChanged, int flags, int prevFlags, int dataVersion, int builtDataVersion, int tab, int builtTab, int showBits, int builtShowBits
+   ) {
+      return recheck || identityChanged || flags != prevFlags || dataVersion != builtDataVersion || tab != builtTab || showBits != builtShowBits;
+   }
+
+   // Pure decision, pinned by EntityEngineTest: light probe block, synced data (fire), tick (renderers' tick-driven block light
+   // overrides) and light engine mutations.
+   public static boolean poseLightRefreshDue(
+      boolean recheck, long probeKey, long prevProbeKey, int dataVersion, int builtData, int tick, int builtTick, int epoch, int builtEpoch
+   ) {
+      return recheck || probeKey != prevProbeKey || dataVersion != builtData || tick != builtTick || epoch != builtEpoch;
+   }
+
    // getPackedLightCoords wrap: false = keep state.lightCoords. Key = vanilla light probe block (eye position; only
    // ArmorStand overrides the probe and it never takes the live path); in-place light changes caught by the recheck.
    public static boolean lightDue(Entity entity, EntityRenderState state) {
       Entry e = refreshing;
-      if (e == null || !Aeterna.entityAppearanceCache || !(entity instanceof LivingEntity) || entity instanceof ArmorStand) {
+      if (e == null || !Aeterna.entityAppearanceCache || shadowFull || !(entity instanceof LivingEntity) || entity instanceof ArmorStand) {
          return true;
       }
       long key = BlockPos.asLong(Mth.floor(state.x), Mth.floor(state.y + entity.getEyeHeight()), Mth.floor(state.z));
+      if (poseOnlyRefresh) {
+         int epoch = lightEpoch;
+         if (promoted(entity, STEP_LIGHT)
+            || poseLightRefreshDue(refreshingRecheck, key, e.lightKey, e.dataVersion, e.lightData, entity.tickCount, e.lightTick, epoch, e.lightEpoch)) {
+            e.lightKey = key;
+            e.lightData = e.dataVersion;
+            e.lightTick = entity.tickCount;
+            e.lightEpoch = epoch;
+            LiveStateStats.lightMisses++;
+            return true;
+         }
+         LiveStateStats.lightHits++;
+         return false;
+      }
       if (lightRefreshDue(refreshingRecheck, key, e.lightKey)) {
          e.lightKey = key;
          LiveStateStats.lightMisses++;
@@ -201,7 +445,7 @@ public final class RenderStateCache {
    // ItemStack.matches deep-compares components (ItemLore.equals re-styles every lore line: ~7 MB/s of garbage).
    public static @Nullable ItemStack reusableEquipment(LivingEntity entity, EquipmentSlot slot, ItemStack previous) {
       Entry e = refreshing;
-      if (e == null || !Aeterna.entityAppearanceCache || previous.isEmpty()) {
+      if (e == null || !Aeterna.entityAppearanceCache || shadowFull || previous.isEmpty() || promoted(entity, STEP_EQUIPMENT)) {
          return null;
       }
       int i = armorIndex(slot);
@@ -781,6 +1025,17 @@ public final class RenderStateCache {
       long lightKey = Long.MIN_VALUE;
       // ItemStack instances the armor copies were made from (identity fast path for reusableEquipment)
       final ItemStack[] equipSources = new ItemStack[4];
+      // Project J pose-only keys: synced-data version (SynchedEntityDataMixin) and what the cached name / light were built from
+      int dataVersion;
+      int nameData = -1;
+      int nameTab = Integer.MIN_VALUE;
+      int nameShow = -1;
+      int lightData = -1;
+      int lightTick = Integer.MIN_VALUE;
+      int lightEpoch = Integer.MIN_VALUE;
+      long canCacheTick = Long.MIN_VALUE;
+      int canCacheData = -1;
+      boolean canCacheOk;
 
       Entry(Entity entity, EntityRenderState state, EntityRenderer<?, ?> renderer, boolean staticPose, int epoch, boolean shadows, Level level, long now) {
          this.state = state;

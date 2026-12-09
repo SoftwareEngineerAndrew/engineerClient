@@ -22,7 +22,7 @@ abstract class EntityAppearanceCacheMixin {
       )
    )
    private void aeterna$changeCachedNameTags(EntityRenderer<?, ?> self, Entity entity, EntityRenderState state, float partialTick, Operation<Void> original) {
-      if (RenderStateCache.nameTagsDue(entity, state)) {
+      if (RenderStateCache.nameTagsDue(entity, self, state)) {
          original.call(self, entity, state, partialTick);
       }
    }
