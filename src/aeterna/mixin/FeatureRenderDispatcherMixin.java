@@ -31,6 +31,7 @@ abstract class FeatureRenderDispatcherMixin {
          if (isLevel) {
             HologramGpuBatchManager.prepareFrame();
             ItemGpuBatchManager.prepareFrame();
+            io.github.aeterna.gpu.OverlayGpuBatchManager.prepareFrame();
          } else if (isHand) {
             ItemGpuBatchManager.prepareFrame();
          }

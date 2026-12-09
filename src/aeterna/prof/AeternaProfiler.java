@@ -144,6 +144,9 @@ public final class AeternaProfiler {
    // Tick wave section (event bus gates, entity index, ADR dirty diff, chat dispatch) + session-start reset hook; set by TickEngine.
    public static volatile java.util.function.@Nullable Supplier<String> tickWaveJson;
    public static volatile @Nullable Runnable tickWaveStart;
+   // Retained world overlays section + session-start snapshot hook; set by WorldOverlays.
+   public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysJson;
+   public static volatile @Nullable Runnable worldOverlaysStart;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -263,6 +266,10 @@ public final class AeternaProfiler {
       Runnable twStart = tickWaveStart;
       if (twStart != null) {
          try { twStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] tickWave start hook failed: {}", t.toString()); }
+      }
+      Runnable woStart = worldOverlaysStart;
+      if (woStart != null) {
+         try { woStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] worldOverlays start hook failed: {}", t.toString()); }
       }
       active = true;
       ProfJfr.start();
@@ -1101,6 +1108,12 @@ public final class AeternaProfiler {
          String twJson;
          try { twJson = tw.get(); } catch (Throwable t) { twJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"tickWave\": ").append(twJson).append(",\n");
+      }
+      java.util.function.Supplier<String> wo = worldOverlaysJson;
+      if (wo != null) {
+         String woJson;
+         try { woJson = wo.get(); } catch (Throwable t) { woJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"worldOverlays\": ").append(woJson).append(",\n");
       }
 
       // Top 15 EngineerClient modules by total (tick + render + other event) time

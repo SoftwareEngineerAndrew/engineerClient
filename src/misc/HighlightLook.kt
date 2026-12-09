@@ -17,7 +17,6 @@ import com.adm.features.impl.dungeon.Highlight
 import com.adm.utils.Color
 import com.adm.utils.NameMemo
 import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -100,6 +99,8 @@ object HighlightLook {
 
     private val mc: Minecraft get() = Minecraft.getInstance()
     private val batch = BoxBatch()
+    // boxes follow mobs (interpolated every frame): instanced unit cube, one record per box per frame (World Overlays)
+    private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.MOB_HIGHLIGHT, "mobs")
 
     private fun kindOf(name: String): Kind? = when {
         "King Midas" in name -> Kind.MINI
@@ -306,7 +307,7 @@ object HighlightLook {
                 box(e, v.second)
                 put(filled, outlined, fill, line, width)
             }
-            drawBoxes(batch)
+            dynamic.draw(this, batch)
         }
 
         on<LevelEvent.Load> { reset() }

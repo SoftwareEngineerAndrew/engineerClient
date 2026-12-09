@@ -209,13 +209,22 @@ fun RenderExtractEvent.drawStyledBox(
     }
 }
 
-// One submit per render type per frame, not per box.
+/**
+ * World overlay primitives (boxes, outlines, segments, camera tracers) as plain arrays: one submit per render type per frame
+ * on the old path (drawBoxes), or the source of a retained GPU layer (com.engineerclient.render.overlay.OverlayLayer: tessellated
+ * once per content change) / per-frame instances (OverlayDynamic). Bounds are doubles: the retained path re-bases them on an
+ * integer origin (no float world coordinates); the old path converts to float exactly where it always did.
+ * Item i: bounds[6i..6i+5] = min xyz, max xyz (segment: a xyz, b xyz; tracer: target xyz in the first 3).
+ */
 class BoxBatch {
     internal var size = 0
         private set
-    internal var bounds = FloatArray(16 * 6)
+    internal var bounds = DoubleArray(16 * 6)
         private set
     internal var colors = IntArray(16)
+        private set
+    // segments: end colour (gradient); everything else = colors[i]
+    internal var colors2 = IntArray(16)
         private set
     internal var widths = FloatArray(16)
         private set
@@ -226,7 +235,28 @@ class BoxBatch {
     internal var gen = 0
         private set
 
+    val count: Int get() = size
+
     fun clear() { size = 0; gen++ }
+
+    private fun ensure(needed: Int) {
+        if (needed <= colors.size) return
+        var cap = colors.size
+        while (cap < needed) cap *= 2
+        bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); colors2 = colors2.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
+    }
+
+    internal fun put(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, rgba: Int, rgba2: Int, width: Float, kind: Int) {
+        ensure(size + 1)
+        val o = size * 6
+        bounds[o] = x0; bounds[o + 1] = y0; bounds[o + 2] = z0
+        bounds[o + 3] = x1; bounds[o + 4] = y1; bounds[o + 5] = z1
+        colors[size] = rgba
+        colors2[size] = rgba2
+        widths[size] = width
+        kinds[size] = kind.toByte()
+        size++
+    }
 
     // Without an AABB (no allocation): bounds as doubles.
     fun filled(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, depth: Boolean = false) =
@@ -234,59 +264,110 @@ class BoxBatch {
     fun outline(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
         addRaw(minX, minY, minZ, maxX, maxY, maxZ, rgba, rgba.isFullyOpaque(), depth, thickness, true)
 
-    internal fun addRaw(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, opaque: Boolean, depth: Boolean, thickness: Float, outline: Boolean) {
-        if (size == colors.size) {
-            val cap = size * 2
-            bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
-        }
-        val o = size * 6
-        bounds[o] = minX.toFloat(); bounds[o + 1] = minY.toFloat(); bounds[o + 2] = minZ.toFloat()
-        bounds[o + 3] = maxX.toFloat(); bounds[o + 4] = maxY.toFloat(); bounds[o + 5] = maxZ.toFloat()
-        colors[size] = rgba
-        widths[size] = thickness
-        kinds[size] = ((if (outline) KIND_OUTLINE else 0) or (if (depth) KIND_DEPTH else 0) or (if (opaque) KIND_OPAQUE else 0)).toByte()
-        size++
-    }
+    internal fun addRaw(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, opaque: Boolean, depth: Boolean, thickness: Float, outline: Boolean) =
+        put(minX, minY, minZ, maxX, maxY, maxZ, rgba, rgba, thickness, kindOf(outline, depth, opaque))
 
     fun filled(aabb: AABB, color: Color, depth: Boolean = false) = add(aabb, color.rgba, color.alphaFloat >= 0.999f, depth, 0f, false)
     fun filled(aabb: AABB, rgba: Int, depth: Boolean = false) = add(aabb, rgba, rgba.isFullyOpaque(), depth, 0f, false)
     fun outline(aabb: AABB, color: Color, thickness: Float = 3f, depth: Boolean = false) = add(aabb, color.rgba, color.alphaFloat >= 0.999f, depth, thickness, true)
     fun outline(aabb: AABB, rgba: Int, thickness: Float = 3f, depth: Boolean = false) = add(aabb, rgba, rgba.isFullyOpaque(), depth, thickness, true)
 
-    internal fun add(aabb: AABB, rgba: Int, opaque: Boolean, depth: Boolean, thickness: Float, outline: Boolean) {
-        if (size == colors.size) {
-            val cap = size * 2
-            bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
+    // = RenderExtractEvent.drawStyledBox
+    // = styled(AABB(..)) without the AABBs (inflate(0.00005) done by hand: positive, so no min/max swap)
+    fun styled(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, color: Color, style: BoxStyle, depth: Boolean) {
+        val opaque = color.alphaFloat >= 0.999f
+        if (style == BoxStyle.FILLED) put(minX, minY, minZ, maxX, maxY, maxZ, color.rgba, color.rgba, 0f, kindOf(false, depth, opaque))
+        if (style == BoxStyle.FILLED_OUTLINE) {
+            val half = color.multiplyAlphaRgba(0.5f)
+            val d = 0.00005
+            put(minX - d, minY - d, minZ - d, maxX + d, maxY + d, maxZ + d, half, half, 0f, kindOf(false, depth, half.isFullyOpaque()))
         }
-        val o = size * 6
-        bounds[o] = aabb.minX.toFloat(); bounds[o + 1] = aabb.minY.toFloat(); bounds[o + 2] = aabb.minZ.toFloat()
-        bounds[o + 3] = aabb.maxX.toFloat(); bounds[o + 4] = aabb.maxY.toFloat(); bounds[o + 5] = aabb.maxZ.toFloat()
-        colors[size] = rgba
-        widths[size] = thickness
-        kinds[size] = ((if (outline) KIND_OUTLINE else 0) or (if (depth) KIND_DEPTH else 0) or (if (opaque) KIND_OPAQUE else 0)).toByte()
-        size++
+        if (style != BoxStyle.FILLED) put(minX, minY, minZ, maxX, maxY, maxZ, color.rgba, color.rgba, 3f, kindOf(true, depth, opaque))
     }
 
-    internal fun addAll(other: BoxBatch) {
+    fun styled(aabb: AABB, color: Color, style: BoxStyle, depth: Boolean) {
+        when (style) {
+            BoxStyle.FILLED -> filled(aabb, color, depth)
+            BoxStyle.OUTLINE -> outline(aabb, color, depth = depth)
+            BoxStyle.FILLED_OUTLINE -> {
+                filled(aabb.inflate(0.00005), color.multiplyAlphaRgba(0.5f), depth)
+                outline(aabb, color, depth = depth)
+            }
+        }
+    }
+
+    internal fun add(aabb: AABB, rgba: Int, opaque: Boolean, depth: Boolean, thickness: Float, outline: Boolean) =
+        put(aabb.minX, aabb.minY, aabb.minZ, aabb.maxX, aabb.maxY, aabb.maxZ, rgba, rgba, thickness, kindOf(outline, depth, opaque))
+
+    // = RenderExtractEvent.drawLine / drawSegments: one segment a -> b, colour rgba1 at a, rgba2 at b
+    fun segment(ax: Double, ay: Double, az: Double, bx: Double, by: Double, bz: Double, rgba1: Int, rgba2: Int, thickness: Float = 3f, depth: Boolean = false) =
+        put(ax, ay, az, bx, by, bz, rgba1, rgba2, thickness, KIND_SEGMENT or kindOf(true, depth, rgba1.isFullyOpaque() && rgba2.isFullyOpaque()))
+
+    fun segment(a: Vec3, b: Vec3, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
+        segment(a.x, a.y, a.z, b.x, b.y, b.z, rgba, rgba, thickness, depth)
+
+    // = RenderExtractEvent.drawTracer: from 1 block ahead of the camera to the target (camera end resolved at draw time)
+    fun tracer(x: Double, y: Double, z: Double, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
+        put(x, y, z, x, y, z, rgba, rgba, thickness, KIND_TRACER or kindOf(true, depth, rgba.isFullyOpaque()))
+
+    internal fun addAll(other: BoxBatch, tint: Int = -1) {
         val addN = other.size
         if (addN == 0) return
         val needed = size + addN
-        if (needed > colors.size) {
-            var cap = colors.size
-            while (cap < needed) cap *= 2
-            bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
-        }
+        ensure(needed)
         System.arraycopy(other.bounds, 0, bounds, size * 6, addN * 6)
         System.arraycopy(other.colors, 0, colors, size, addN)
+        System.arraycopy(other.colors2, 0, colors2, size, addN)
         System.arraycopy(other.widths, 0, widths, size, addN)
         System.arraycopy(other.kinds, 0, kinds, size, addN)
+        if (tint != -1) for (i in size until needed) applyTint(i, tint)
         size = needed
+    }
+
+    internal fun addItem(other: BoxBatch, i: Int) {
+        val o = i * 6
+        val b = other.bounds
+        put(b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], other.colors[i], other.colors2[i], other.widths[i], other.kinds[i].toInt())
+    }
+
+    // old path of a tinted retained layer: colours multiplied like the shader's ColorModulator; render type re-picked from the result
+    private fun applyTint(i: Int, tint: Int) {
+        colors[i] = tintArgb(colors[i], tint)
+        colors2[i] = tintArgb(colors2[i], tint)
+        val k = kinds[i].toInt()
+        val opaque = colors[i].isFullyOpaque() && (k and KIND_SEGMENT == 0 || colors2[i].isFullyOpaque())
+        kinds[i] = ((k and KIND_OPAQUE.inv()) or (if (opaque) KIND_OPAQUE else 0)).toByte()
+    }
+
+    // order-sensitive 64-bit hash of everything drawn (retained layers' shadow verify; zero alloc)
+    fun contentHash(): Long {
+        var h = -0x61c8864680b583ebL xor size.toLong()
+        for (i in 0 until size * 6) h = mix(h, bounds[i].toRawBits())
+        for (i in 0 until size) {
+            h = mix(h, (colors[i].toLong() shl 32) or (colors2[i].toLong() and 0xFFFFFFFFL))
+            h = mix(h, (widths[i].toRawBits().toLong() shl 8) or (kinds[i].toLong() and 0xFF))
+        }
+        return h
+    }
+
+    // bit v set = some item uses render variant v (kind and VARIANT_MASK)
+    fun variantMask(): Int {
+        var m = 0
+        for (i in 0 until size) m = m or (1 shl (kinds[i].toInt() and VARIANT_MASK))
+        return m
     }
 
     internal companion object {
         const val KIND_OUTLINE = 1
         const val KIND_DEPTH = 2
         const val KIND_OPAQUE = 4
+        const val KIND_SEGMENT = 8
+        const val KIND_TRACER = 16
+        // low 3 bits = render variant (line?, depth?, opaque?) = OverlayGpuBatchManager.V_LINE/V_DEPTH/V_OPAQUE
+        const val VARIANT_MASK = 7
+
+        fun kindOf(line: Boolean, depth: Boolean, opaque: Boolean): Int =
+            (if (line) KIND_OUTLINE else 0) or (if (depth) KIND_DEPTH else 0) or (if (opaque) KIND_OPAQUE else 0)
 
         fun renderType(kind: Int): RenderType {
             val depth = kind and KIND_DEPTH != 0
@@ -294,24 +375,43 @@ class BoxBatch {
             return if (kind and KIND_OUTLINE != 0) resolveLineRenderType(depth, opaque) else resolveQuadRenderType(depth, opaque)
         }
 
-        fun render(pose: PoseStack.Pose, buffer: VertexConsumer, kind: Int, bounds: FloatArray, rgba: Int, width: Float, i: Int) {
+        fun mix(h: Long, v: Long): Long {
+            val x = (h xor v) * -0x40a7b892e31b1a47L
+            return x xor (x ushr 31)
+        }
+
+        // ARGB * ARGB per channel, rounded like a unorm8 multiply
+        fun tintArgb(c: Int, tint: Int): Int {
+            if (tint == -1) return c
+            fun ch(s: Int) = ((((c ushr s) and 0xFF) * ((tint ushr s) and 0xFF) + 127) / 255) shl s
+            return ch(24) or ch(16) or ch(8) or ch(0)
+        }
+
+        // tx/ty/tz: tracer start (world), only read for KIND_TRACER
+        fun render(pose: PoseStack.Pose, buffer: VertexConsumer, kind: Int, bounds: DoubleArray, rgba: Int, rgba2: Int, width: Float, i: Int, tx: Double, ty: Double, tz: Double) {
             val o = i * 6
-            if (kind and KIND_OUTLINE != 0) PrimitiveRenderer.renderLineBox(
-                pose, buffer, bounds[o], bounds[o + 1], bounds[o + 2], bounds[o + 3], bounds[o + 4], bounds[o + 5], rgba, width
-            )
-            else PrimitiveRenderer.addChainedFilledBoxVertices(
-                pose, buffer, bounds[o], bounds[o + 1], bounds[o + 2], bounds[o + 3], bounds[o + 4], bounds[o + 5], rgba
-            )
+            when {
+                kind and KIND_TRACER != 0 -> PrimitiveRenderer.renderSegment(pose, buffer, tx, ty, tz, bounds[o], bounds[o + 1], bounds[o + 2], rgba, rgba, width)
+                kind and KIND_SEGMENT != 0 -> PrimitiveRenderer.renderSegment(
+                    pose, buffer, bounds[o], bounds[o + 1], bounds[o + 2], bounds[o + 3], bounds[o + 4], bounds[o + 5], rgba, rgba2, width
+                )
+                kind and KIND_OUTLINE != 0 -> PrimitiveRenderer.renderLineBox(
+                    pose, buffer, bounds[o].toFloat(), bounds[o + 1].toFloat(), bounds[o + 2].toFloat(), bounds[o + 3].toFloat(), bounds[o + 4].toFloat(), bounds[o + 5].toFloat(), rgba, width
+                )
+                else -> PrimitiveRenderer.addChainedFilledBoxVertices(
+                    pose, buffer, bounds[o].toFloat(), bounds[o + 1].toFloat(), bounds[o + 2].toFloat(), bounds[o + 3].toFloat(), bounds[o + 4].toFloat(), bounds[o + 5].toFloat(), rgba
+                )
+            }
         }
     }
 }
 
-// Same vertex order as per-box drawing; batch reusable right after.
-fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
+// Old (per-frame CPU) path. Same vertex order as per-item drawing; batch reusable right after. tint: see BoxBatch.applyTint.
+fun RenderExtractEvent.drawBoxes(batch: BoxBatch, tint: Int = -1) {
     val n = batch.size
     if (n == 0) return
     if (batch !== frameBoxes) {
-        frameBoxes.addAll(batch)
+        frameBoxes.addAll(batch, tint)
         return
     }
     val pooled = FrameBoxPool.enabled
@@ -321,32 +421,45 @@ fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     // pooled: this batch isn't written again until the frame after next (flushFrameBoxes alternates); gen guards a late run
     val bounds = if (pooled) batch.bounds else batch.bounds.copyOf(n * 6)
     val colors = if (pooled) batch.colors else batch.colors.copyOf(n)
+    val colors2 = if (pooled) batch.colors2 else batch.colors2.copyOf(n)
     val widths = if (pooled) batch.widths else batch.widths.copyOf(n)
     val kinds = if (pooled) batch.kinds else batch.kinds.copyOf(n)
     val gen = batch.gen
     val owner = if (pooled) batch else null
 
-    var depthKinds = 0
+    var depthVariants = 0
     var anyNoDepth = false
+    var anyTracer = false
     for (i in 0 until n) {
         val k = kinds[i].toInt()
-        if (k and BoxBatch.KIND_DEPTH != 0) depthKinds = depthKinds or (1 shl k) else anyNoDepth = true
+        if (k and BoxBatch.KIND_TRACER != 0) anyTracer = true
+        if (k and BoxBatch.KIND_DEPTH != 0) depthVariants = depthVariants or (1 shl (k and BoxBatch.VARIANT_MASK)) else anyNoDepth = true
+    }
+    // = drawTracer's start: camera + look direction, this frame's camera
+    var tx = 0.0; var ty = 0.0; var tz = 0.0
+    if (anyTracer) {
+        val cam = mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState
+        val dir = Vec3.directionFromRotation(cam.xRot, cam.yRot)
+        tx = cam.pos.x + dir.x; ty = cam.pos.y + dir.y; tz = cam.pos.z + dir.z
     }
 
     val poseStack = cameraRelativePose()
     val collector = context.submitNodeCollector()
-    for (kind in 0 until 8) {
-        if (depthKinds and (1 shl kind) == 0) continue
-        collector.submitCustomGeometry(poseStack, BoxBatch.renderType(kind)) { pose, buffer ->
+    for (variant in 0 until 8) {
+        if (depthVariants and (1 shl variant) == 0) continue
+        collector.submitCustomGeometry(poseStack, BoxBatch.renderType(variant)) { pose, buffer ->
             if (owner != null && owner.gen != gen) FrameBoxPool.lateExec++
-            else for (i in 0 until n) if (kinds[i].toInt() == kind) BoxBatch.render(pose, buffer, kind, bounds, colors[i], widths[i], i)
+            else for (i in 0 until n) {
+                val k = kinds[i].toInt()
+                if (k and BoxBatch.KIND_DEPTH != 0 && k and BoxBatch.VARIANT_MASK == variant) BoxBatch.render(pose, buffer, k, bounds, colors[i], colors2[i], widths[i], i, tx, ty, tz)
+            }
         }
     }
     if (anyNoDepth) collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmit(poseStack.last().copy()) { pose, buffers ->
         if (owner != null && owner.gen != gen) FrameBoxPool.lateExec++
         else for (i in 0 until n) {
             val k = kinds[i].toInt()
-            if (k and BoxBatch.KIND_DEPTH == 0) BoxBatch.render(pose, buffers.apply(BoxBatch.renderType(k)), k, bounds, colors[i], widths[i], i)
+            if (k and BoxBatch.KIND_DEPTH == 0) BoxBatch.render(pose, buffers.apply(BoxBatch.renderType(k)), k, bounds, colors[i], colors2[i], widths[i], i, tx, ty, tz)
         }
     })
     poseStack.popPose()

@@ -45,6 +45,8 @@ object EventDispatcher {
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
             com.adm.events.core.GateState.refreshAll()
+            // retained world overlays: frame camera / level / phases before any handler queues a layer
+            try { com.engineerclient.render.overlay.WorldOverlays.beginFrame(context) } catch (t: Throwable) { com.adm.utils.logError(t, "WorldOverlays beginFrame") }
             RenderExtractEvent(context).apply { postAndCatch(); flushFrameBoxes() }
         }
 

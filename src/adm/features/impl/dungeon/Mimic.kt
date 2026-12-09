@@ -13,7 +13,9 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomRotation
 import com.adm.features.impl.dungeon.map.tile.RoomShape
 import com.adm.utils.Color
-import com.adm.utils.render.drawFilledBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
@@ -42,6 +44,9 @@ object Mimic : Module(
     private const val BAT_LINE = "A Bat has been slain. +1 Bonus Score"
 
     private val chests = HashMap<BlockPos, AABB>()
+    // bumped wherever chests can change (findChests, BE arrival, world load): the retained chest boxes' content version
+    private var chestsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.MIMIC, "chests")
     // boxed on BE arrival, before room chest spots can confirm secret
     private val unconfirmed = HashSet<BlockPos>()
     private class RoomSpots(val tiles: Int, val rotation: RoomRotation?, val clay: BlockPos?, val spots: List<BlockPos>)
@@ -60,6 +65,7 @@ object Mimic : Module(
     init {
         on<LevelEvent.Load> {
             chests.clear()
+            chestsVer++
             unconfirmed.clear()
             unsettle()
         }
@@ -96,7 +102,9 @@ object Mimic : Module(
 
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) {
             if (chests.isEmpty() || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
-            for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MIMIC, chestsVer, chestColor.rgba.toLong())) { batch ->
+                for (box in chests.values) batch.filled(box, chestColor, depth = true)
+            }
         }
 
         onReceive<ClientboundSoundPacket> {
@@ -157,6 +165,7 @@ object Mimic : Module(
         if (!enabled || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled || pos in chests) return
         val p = pos.immutable()
         chests[p] = boxOf(p)
+        chestsVer++
         unconfirmed += p
         worldDirty = true
     }
@@ -197,6 +206,7 @@ object Mimic : Module(
 
     private fun findChests() {
         val level = mc.level ?: return
+        chestsVer++
         if (chests.isNotEmpty()) {
             val it = chests.keys.iterator()
             while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) it.remove()

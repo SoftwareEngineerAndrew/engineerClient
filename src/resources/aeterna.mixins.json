@@ -77,6 +77,8 @@
     "MoveEntityPacketAccessor",
     "MutableComponentMixin",
     "PacketBatchMixin",
+    "OverlayPipelineCacheMixin",
+    "OverlayPreparedFrameMixin",
     "PatchedDataComponentMapMixin",
     "PreparedFrameGpuMixin",
     "PreparedTextBoundsMixin",

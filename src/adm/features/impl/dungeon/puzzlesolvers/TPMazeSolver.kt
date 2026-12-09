@@ -4,9 +4,11 @@ import com.adm.AdmMod.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.events.RoomEnterEvent
 import com.adm.utils.Color
-import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
@@ -39,7 +41,8 @@ object TPMazeSolver {
 
     private val shapeState = arrayOfNulls<BlockState>(PADS)
     private val shapeBox = arrayOfNulls<AABB>(PADS)
-    private val boxes = BoxBatch()
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "tpMaze")
+    private val tracerLayer = OverlayTracer(OverlayOwner.PUZZLES, "tpMazeTracer")
 
     fun onRoomEnter(event: RoomEnterEvent) {
         val room = event.room ?: return
@@ -137,23 +140,28 @@ object TPMazeSolver {
         if (DungeonUtils.currentRoomName != ROOM) return
         val level = mc.level ?: return
         val possibleColor = if (possibleCount == 1) mazeColorOne else mazeColorMultiple
-        boxes.clear()
+        // key = every input of the boxes: pad shapes (block state identity, refreshed here as before), possible/visited flags, colours
+        var key = OverlayKeys.versioned(OverlayKeys.L_TP_MAZE_SOLVER, possibleCount.toLong(), OverlayKeys.pack(possibleColor.rgba, mazeColorVisited.rgba), System.identityHashCode(pads).toLong())
         for (i in 0 until PADS) {
-            val pad = pads[i]
-            val box = padBox(level, i, pad)
-            when {
-                possible[i] && possibleCount > 0 -> boxes.filled(box, possibleColor, false)
-                visited[i] -> boxes.filled(box, mazeColorVisited, true)
-                else -> boxes.filled(box, idle, true)
+            padBox(level, i, pads[i])
+            key = BoxBatchKeys.mix(key, (System.identityHashCode(shapeState[i]).toLong() shl 2) or (if (possible[i]) 1L else 0L) or (if (visited[i]) 2L else 0L))
+        }
+        layer.draw(event, key) { batch ->
+            for (i in 0 until PADS) {
+                val box = shapeBox[i]!!
+                when {
+                    possible[i] && possibleCount > 0 -> batch.filled(box, possibleColor, false)
+                    visited[i] -> batch.filled(box, mazeColorVisited, true)
+                    else -> batch.filled(box, idle, true)
+                }
             }
         }
-        event.drawBoxes(boxes)
 
         if (showTracer) {
             val t = target
             if (t < 0) return
             val pad = pads[t]
-            event.drawTracer(Vec3(pad.x + 0.5, pad.y + 0.8, pad.z + 0.5), tracerColor, false)
+            tracerLayer.draw(event, pad.x + 0.5, pad.y + 0.8, pad.z + 0.5, tracerColor.rgba, false)
         }
     }
 

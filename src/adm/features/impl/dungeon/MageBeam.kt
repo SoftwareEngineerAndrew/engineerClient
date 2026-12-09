@@ -11,7 +11,9 @@ import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.Color
-import com.adm.utils.render.drawSegmentsGradient
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.common.ClientboundPingPacket
@@ -63,6 +65,9 @@ object MageBeam : Module(
     private val lineTick = IntArray(LINES)
 
     private var lines = 0
+    // bumped by setLine/removeLine/forget: the retained beams layer's content version (beams only change on server ticks)
+    private var linesVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.MAGE_BEAM, "beams")
 
     private var tick = 0
 
@@ -91,11 +96,15 @@ object MageBeam : Module(
 
         on<RenderExtractEvent> {
             if (onlyCancelParticles || lines == 0) return@on
-            val from = startColor
-            val to = endColor
+            val from = startColor.rgba
+            val to = endColor.rgba
             val width = lineWidth.toFloat()
-            // all lines in one submit from line[] (copied per frame): was a list + DoubleArray + lambda per line per frame
-            drawSegmentsGradient(line, lines * 6, from.rgba, to.rgba, true, width)
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MAGE_BEAM, linesVer, OverlayKeys.pack(from, to), width.toRawBits().toLong())) { batch ->
+                for (i in 0 until lines) {
+                    val o = i * 6
+                    batch.segment(line[o], line[o + 1], line[o + 2], line[o + 3], line[o + 4], line[o + 5], from, to, width, true)
+                }
+            }
         }
 
         // no pings: drain 1/tick so cancelled particles still become lines
@@ -127,6 +136,7 @@ object MageBeam : Module(
         }
         markTail = markHead
         lines = 0
+        linesVer++
     }
 
     private fun drain() {
@@ -152,6 +162,7 @@ object MageBeam : Module(
     }
 
     private fun removeLine(i: Int) {
+        linesVer++
         val last = --lines
         if (i != last) {
             System.arraycopy(line, last * 6, line, i * 6, 6)
@@ -244,6 +255,7 @@ object MageBeam : Module(
         line[o] = x0; line[o + 1] = y0; line[o + 2] = z0
         line[o + 3] = x1; line[o + 4] = y1; line[o + 5] = z1
         lineTick[i] = tick
+        linesVer++
     }
 
     private fun offLine(o: Int, x: Double, y: Double, z: Double): Double {

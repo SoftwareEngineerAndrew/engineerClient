@@ -67,6 +67,11 @@ class GpuTexturesTest {
       }
 
       @Override
+      public java.util.function.Consumer<Matrix4f> aeterna$layeringModifier() {
+         return null;
+      }
+
+      @Override
       public RenderPipeline aeterna$resolvePipeline(OitStage oitStage) {
          return null;
       }

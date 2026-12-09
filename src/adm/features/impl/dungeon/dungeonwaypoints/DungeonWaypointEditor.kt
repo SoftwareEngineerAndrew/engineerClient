@@ -17,9 +17,11 @@ import com.adm.utils.getBlockBounds
 import com.adm.utils.modMessage
 import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawBoxes
-import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -32,9 +34,11 @@ internal object WaypointView {
     private var builtRevision = -1
     private var shown: List<DungeonWaypoint> = emptyList()
 
-    private val boxes = BoxBatch()
+    // retained room waypoint boxes: rebuilt when the shown list (identity) or global depth changes
+    private val boxesLayer = OverlayLayer(OverlayOwner.ROOM_WAYPOINTS, "room")
     private var boxesFor: List<DungeonWaypoint>? = null
     private var boxesNoDepth = false
+    private var boxesVer = 0L
 
     private var labelsFor: List<DungeonWaypoint>? = null
     private var labelScale = 0f
@@ -64,8 +68,8 @@ internal object WaypointView {
         val list = visible(room)
         if (list.isNotEmpty() && !(DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN)) {
             val noDepth = DungeonWaypoints.disableDepth
-            if (boxesFor !== list || boxesNoDepth != noDepth) fillBoxes(list, noDepth)
-            event.drawBoxes(boxes)
+            if (boxesFor !== list || boxesNoDepth != noDepth) { boxesFor = list; boxesNoDepth = noDepth; boxesVer++ }
+            boxesLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ROOM_WAYPOINTS, boxesVer)) { batch -> fillBoxes(batch, list, noDepth) }
 
             val scale = DungeonWaypoints.titleScale
             val numbered = DungeonWaypoints.numberEtherwarps
@@ -75,10 +79,7 @@ internal object WaypointView {
         if (DungeonWaypoints.allowEdits) WaypointEditor.drawCursor(event)
     }
 
-    private fun fillBoxes(list: List<DungeonWaypoint>, noDepth: Boolean) {
-        boxesFor = list
-        boxesNoDepth = noDepth
-        boxes.clear()
+    private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, noDepth: Boolean) {
         for (w in list) {
             if (w.isClicked || w.color.isTransparent) continue
             val box = w.aabb.move(w.blockPos)
@@ -125,8 +126,16 @@ internal object WaypointEditor {
             cursorColor = base.withAlpha(0.3f)
         }
         val style = if (DungeonWaypoints.filled) BoxStyle.FILLED else BoxStyle.OUTLINE
-        event.drawStyledBox(boxAt(pos).move(pos), cursorColor!!, style, DungeonWaypoints.depthCheck)
+        val box = boxAt(pos).move(pos)
+        val color = cursorColor!!
+        val depth = DungeonWaypoints.depthCheck
+        var key = OverlayKeys.versioned(OverlayKeys.L_WAYPOINT_CURSOR, 0L, color.rgba.toLong(), style.ordinal.toLong(), OverlayKeys.bits(depth))
+        key = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(key, box.minX), box.minY), box.minZ)
+        key = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(key, box.maxX), box.maxY), box.maxZ)
+        cursorLayer.draw(event, key) { it.styled(box, color, style, depth) }
     }
+
+    private val cursorLayer = OverlayLayer(OverlayOwner.ROOM_WAYPOINTS, "cursor")
 
     fun onInput(event: InputEvent) {
         val key = event.key

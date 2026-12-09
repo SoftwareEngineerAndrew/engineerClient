@@ -11,8 +11,10 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.isEtherwarpItem
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawSegments
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.WorldOverlays
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
@@ -40,6 +42,8 @@ object BlockOverlay : Module(
 
     init {
         on<RenderExtractEvent> {
+            // cold start (7.5 ms max-frame finding): first draws timed as a whole, shape lookup included, logged with context
+            val t0 = WorldOverlays.coldHandlerBegin(OverlayOwner.BLOCK_OVERLAY)
             if (mc.gui.hud.isHidden) return@on
             val player = mc.player ?: return@on
             val level = mc.level ?: return@on
@@ -48,10 +52,27 @@ object BlockOverlay : Module(
             if (hideWithEtherwarp && player.isShiftKeyDown && player.mainHandItem.isEtherwarpItem() != null) return@on
             val pos = hit.blockPos
             val state = level.getBlockState(pos)
-            if (state !== cachedState || pos != cachedPos) cache(state, state.getShape(level, pos, CollisionContext.of(player)), pos)
-            if (edgeCount == 0) return@on
-            if (mode != Mode.OUTLINE) for (box in boxes) drawFilledBox(box, fillColor, !phase)
-            if (mode != Mode.FILL) drawSegments(edges, edgeCount, outlineColor.rgba, !phase, lineWidth.toFloat())
+            val recached = state !== cachedState || pos != cachedPos
+            if (recached) cache(state, state.getShape(level, pos, CollisionContext.of(player)), pos)
+            if (edgeCount == 0) {
+                if (t0 != 0L) WorldOverlays.coldHandler(OverlayOwner.BLOCK_OVERLAY, "handler", t0, "empty shape recached=$recached")
+                return@on
+            }
+            val depth = !phase
+            val key = OverlayKeys.blockOverlay(shapeVer, cachedPos.asLong(), mode.ordinal, fillColor.rgba, outlineColor.rgba, lineWidth, phase)
+            layer.draw(this, key) { batch ->
+                if (mode != Mode.OUTLINE) for (box in boxes) batch.filled(box, fillColor, depth)
+                if (mode != Mode.FILL) {
+                    val rgba = outlineColor.rgba
+                    val w = lineWidth.toFloat()
+                    var i = 0
+                    while (i + 5 < edgeCount) {
+                        batch.segment(edges[i], edges[i + 1], edges[i + 2], edges[i + 3], edges[i + 4], edges[i + 5], rgba, rgba, w, depth)
+                        i += 6
+                    }
+                }
+            }
+            if (t0 != 0L) WorldOverlays.coldHandler(OverlayOwner.BLOCK_OVERLAY, "handler", t0, "boxes=${boxes.size} edges=${edgeCount / 6} recached=$recached")
         }
     }
 
@@ -61,8 +82,12 @@ object BlockOverlay : Module(
     private var boxes: List<AABB> = emptyList()
     private var edges = DoubleArray(0)
     private var edgeCount = 0
+    // bumped by cache(): the retained box/edges layer's content version (shape + position)
+    private var shapeVer = 0
+    private val layer = OverlayLayer(OverlayOwner.BLOCK_OVERLAY, "target")
 
     private fun cache(state: BlockState, shape: VoxelShape, pos: BlockPos) {
+        shapeVer++
         cachedState = state
         cachedPos.set(pos)
         if (shape.isEmpty) { boxes = emptyList(); edgeCount = 0; return }
