@@ -46,7 +46,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     internal var liveServerIp: String? = null
     internal var livePlayerUuid: java.util.UUID? = null
     internal var livePlayerName: String? = null
-    internal var liveClientEnv: RunManifest.ClientEnv? = null
+    internal var liveEnabledSettings: Map<String, Map<String, Any>>? = null
     // every packet as a raw event: the run harness, and the log once it keeps raw
     var all = false
     // cosmetics and mining progress go on the log too: the recording's extras setting
@@ -111,7 +111,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
             playerId = player?.id ?: -1,
             playerUuid = player?.gameProfile?.id() ?: player?.uuid,
             playerName = player?.gameProfile?.name(),
-            clientEnv = RunManifest.collectClientEnvNow(),
+            enabledSettings = runCatching { RunManifest.settingsSupplier?.invoke() }.getOrNull(),
         )
     }
 

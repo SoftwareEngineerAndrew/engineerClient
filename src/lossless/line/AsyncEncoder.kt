@@ -65,7 +65,7 @@ object AsyncEncoder {
         val playerId: Int,
         val playerUuid: UUID?,
         val playerName: String?,
-        val clientEnv: RunManifest.ClientEnv?,
+        val enabledSettings: Map<String, Map<String, Any>>?,
     )
 
     private fun ensureWorker() {
@@ -336,7 +336,7 @@ object AsyncEncoder {
                 if (env.playerId >= 0) You.entityId = env.playerId
                 Encoder.livePlayerUuid = env.playerUuid
                 Encoder.livePlayerName = env.playerName
-                if (env.clientEnv != null) Encoder.liveClientEnv = env.clientEnv
+                if (env.enabledSettings != null) Encoder.liveEnabledSettings = env.enabledSettings
             }
             K_END_RUN -> {
                 Log.end()

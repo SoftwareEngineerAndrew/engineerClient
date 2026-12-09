@@ -1,5 +1,10 @@
 package com.engineerclient.adr
 
+import com.adm.clickgui.settings.RenderableSetting
+import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.clickgui.settings.impl.NumberSetting
+import com.adm.clickgui.settings.impl.SelectorSetting
+import com.adm.features.ModuleManager
 import com.engineerclient.EngineerClient
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -15,6 +20,7 @@ object LosslessBridge {
         adm.line.Log.packAndCompress = true
         adm.line.Log.readBackToCore = false
         adm.line.Encoder.async = true
+        adm.line.RunManifest.settingsSupplier = ::collectEnabledSettings
         adm.line.Log.onSaved = { path, rawBytes, packedBytes ->
             EngineerClient.logger.info(
                 "[ec] lossless: saved ${path.fileName} (${packedBytes / 1024} KB packed, ${rawBytes / 1024} KB raw)"
@@ -43,6 +49,30 @@ object LosslessBridge {
         }
 
         syncEnabled()
+    }
+
+    // Collects only enabled EngineerClient modules and their non-hidden safe settings (enabled booleans, numbers, selectors).
+    // No strings, tokens, keybinds, HUD layouts, MC video settings, or external mod lists are included.
+    private fun collectEnabledSettings(): Map<String, Map<String, Any>> {
+        val out = LinkedHashMap<String, Map<String, Any>>()
+        for (m in ModuleManager.modules.values.sortedBy { it.name }) {
+            if (!m.enabled) continue
+            val map = LinkedHashMap<String, Any>()
+            for ((name, s) in m.settings) {
+                if ((s as? RenderableSetting<*>)?.hidden == true) continue
+                when (s) {
+                    is BooleanSetting -> if (s.value) map[name] = true
+                    is NumberSetting<*> -> {
+                        val d = s.value.toDouble()
+                        if (d.isFinite()) map[name] = s.value
+                    }
+                    is SelectorSetting<*> -> map[name] = s.value.name
+                    else -> {}
+                }
+            }
+            out[m.name] = map
+        }
+        return out
     }
 
     fun syncEnabled() {

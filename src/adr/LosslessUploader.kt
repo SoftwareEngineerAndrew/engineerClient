@@ -125,15 +125,19 @@ object LosslessUploader {
                 ?: ""
 
             val auth = selfName.takeIf { it.isNotBlank() }?.let(ADRAuth::headerFor)
+            if (auth == null) {
+                if (!quiet) EngineerClient.logger.warn("[ec] lossless upload skipped (${xzPath.fileName}): Mojang auth token (X-ADR-Auth) unavailable")
+                return false
+            }
             val manifestB64 = Base64.getEncoder().encodeToString(manifestStr.toByteArray(StandardCharsets.UTF_8))
 
             val req = HttpRequest.newBuilder(URI.create(RUNS_URL))
                 .header("Content-Type", "application/octet-stream")
                 .header("X-Lossless-Manifest", manifestB64)
                 .header("X-Run-Owner", ADR.token())
+                .header("X-ADR-Auth", auth)
                 .apply {
                     if (selfName.isNotBlank()) header("X-Lossless-Self", selfName)
-                    if (auth != null) header("X-ADR-Auth", auth)
                 }
                 .timeout(Duration.ofMinutes(2))
                 .POST(HttpRequest.BodyPublishers.ofFile(xzPath))

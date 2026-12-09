@@ -1,7 +1,6 @@
 package adm.line
 
 import com.google.gson.GsonBuilder
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.SharedConstants
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
@@ -39,18 +38,9 @@ object RunManifest {
         val p90: Int?,
     )
 
-    data class ClientEnv(
-        val mouse_sensitivity: Double,
-        val raw_mouse_input: Boolean?,
-        val fov: Int,
-        val gui_scale: Int,
-        val fps_cap: Int,
-    )
-
-    data class ModInfo(
-        val id: String,
-        val version: String,
-    )
+    // Registered by LosslessBridge to snapshot enabled EngineerClient modules & settings on the game thread.
+    @Volatile
+    var settingsSupplier: (() -> Map<String, Map<String, Any>>?)? = null
 
     data class Payload(
         val format_version: Int,
@@ -68,8 +58,7 @@ object RunManifest {
         val client_ticks: Int,
         val server_ticks: Int,
         val rtt_ms: RttStats,
-        val client_env: ClientEnv?,
-        val installed_mods: List<ModInfo>?,
+        val enabled_settings: Map<String, Map<String, Any>>?,
         val raw_bytes: Long,
         val packed_bytes: Long?,
         val sha256: String,
@@ -221,14 +210,6 @@ object RunManifest {
         }
     }
 
-    private val cachedInstalledMods: List<ModInfo>? by lazy {
-        runCatching {
-            FabricLoader.getInstance().allMods
-                .map { ModInfo(it.metadata.id, it.metadata.version.friendlyString) }
-                .sortedBy { it.id }
-        }.getOrNull()
-    }
-
     fun snapshotAndReset(): Payload? {
         if (!active) return null
         val endMs = System.currentTimeMillis()
@@ -265,10 +246,9 @@ object RunManifest {
                 p90 = percentile(sorted, 90),
             )
         }
-        val clientEnv = if (Encoder.live) {
-            if (Encoder.async) Encoder.liveClientEnv else collectClientEnvNow()
+        val enabledSettings = if (Encoder.live) {
+            if (Encoder.async) Encoder.liveEnabledSettings else runCatching { settingsSupplier?.invoke() }.getOrNull()
         } else null
-        val installedMods = if (Encoder.live) cachedInstalledMods else null
         val payload = Payload(
             format_version = Log.VERSION,
             mc_version = SharedConstants.getCurrentVersion().name(),
@@ -290,8 +270,7 @@ object RunManifest {
             client_ticks = clientTicks,
             server_ticks = serverTicks,
             rtt_ms = rtt,
-            client_env = clientEnv,
-            installed_mods = installedMods,
+            enabled_settings = enabledSettings,
             raw_bytes = 0L,
             packed_bytes = null,
             sha256 = "",
@@ -344,22 +323,6 @@ object RunManifest {
             )
         } catch (_: Throwable) {}
     }
-
-    internal fun collectClientEnvNow(): ClientEnv? = runCatching {
-        val opts = Encoder.mc.options
-        val rawMouse = runCatching {
-            opts.javaClass.getMethod("rawMouseInput").invoke(opts)?.let { opt ->
-                opt.javaClass.getMethod("get").invoke(opt) as? Boolean
-            }
-        }.getOrNull()
-        ClientEnv(
-            mouse_sensitivity = opts.sensitivity().get(),
-            raw_mouse_input = rawMouse,
-            fov = opts.fov().get(),
-            gui_scale = opts.guiScale().get(),
-            fps_cap = opts.framerateLimit().get(),
-        )
-    }.getOrNull()
 
     private fun percentile(sorted: IntArray, p: Int): Int {
         val idx = ((p * (sorted.size - 1) + 50) / 100).coerceIn(0, sorted.size - 1)
