@@ -117,6 +117,7 @@ public final class RenderStateCache {
       try {
          ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
          ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
+         FreshStateMark.mark(entity, state);
       } finally {
          refreshing = null;
       }

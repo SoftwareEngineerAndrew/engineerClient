@@ -93,6 +93,9 @@ public final class EntityResident implements ResidentEntry {
    public @Nullable EntityRenderer<?, ?> cachedRenderer;
    public int rendererEpoch = -1;
    public boolean hologramDenied;
+   // tick of the last denial (HologramFastPath.mayRecheckDenied) and the light-probe block the cached light was read at
+   public long hologramDeniedTick;
+   public long lightProbeKey = Long.MIN_VALUE;
 
    public EntityResident(Entity entity) {
       this.entity = entity;

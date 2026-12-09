@@ -22,9 +22,7 @@ public final class NameTagVisibility {
    public static final int NAMETAG_PARTIAL = 1;
    public static final int NAMETAG_VISIBLE = 2;
 
-   private static final double MIN_CULL_DIST_SQ = 9.0;
-   private static final double NAMETAG_HALF_WIDTH = 0.6;
-   private static final int MAX_STEPS = 128;
+   // Ray constants live in io.github.aeterna.Tunables (nametag*, body*): guessed values, tunable from Render Engine > Tuning.
    private static final Optional<Boolean> FOUND_STAR = Optional.of(Boolean.TRUE);
 
    // Per-render-state LOS (EntityRendererNameDisplayMixin.markFreshState, LevelExtractorMixin dummy states) is only read by
@@ -35,6 +33,11 @@ public final class NameTagVisibility {
    public static long stateLosSkipped;
 
    private NameTagVisibility() {
+   }
+
+   static double minCullDistSq() {
+      double d = io.github.aeterna.Tunables.nametagMinCullDist;
+      return d * d;
    }
 
    // whether the render-state nametag flags (SubmitHolder nametagVisible/partial) will be read this frame
@@ -111,7 +114,7 @@ public final class NameTagVisibility {
       int result;
       if (hasLineOfSight(level, tx, ty, tz, height)) {
          result = NAMETAG_VISIBLE;
-      } else if (partialMode && hasNametagEdgeLineOfSight(level, tx, ty + height + 0.3, tz)) {
+      } else if (partialMode && hasNametagEdgeLineOfSight(level, tx, ty + height + io.github.aeterna.Tunables.nametagLift, tz)) {
          result = NAMETAG_PARTIAL;
       } else {
          result = NAMETAG_HIDDEN;
@@ -128,12 +131,12 @@ public final class NameTagVisibility {
       double cy = SpatialVisibilityCache.camY();
       double cz = SpatialVisibilityCache.camZ();
       double dx = tx - cx;
-      double dy = ty + height + 0.3 - cy;
+      double dy = ty + height + io.github.aeterna.Tunables.nametagLift - cy;
       double dz = tz - cz;
-      if (dx * dx + dy * dy + dz * dz < MIN_CULL_DIST_SQ) {
+      if (dx * dx + dy * dy + dz * dz < minCullDistSq()) {
          return true;
       }
-      return isRayClear(level, cx, cy, cz, tx, ty + height + 0.3, tz);
+      return isRayClear(level, cx, cy, cz, tx, ty + height + io.github.aeterna.Tunables.nametagLift, tz);
    }
 
    private static boolean hasNametagEdgeLineOfSight(ClientLevel level, double tx, double tagY, double tz) {
@@ -147,8 +150,8 @@ public final class NameTagVisibility {
          return true;
       }
       double invLen = 1.0 / Math.sqrt(horizSq);
-      double px = -dz * invLen * NAMETAG_HALF_WIDTH;
-      double pz = dx * invLen * NAMETAG_HALF_WIDTH;
+      double px = -dz * invLen * io.github.aeterna.Tunables.nametagHalfWidth;
+      double pz = dx * invLen * io.github.aeterna.Tunables.nametagHalfWidth;
       return isRayClear(level, cx, cy, cz, tx + px, tagY, tz + pz)
          || isRayClear(level, cx, cy, cz, tx - px, tagY, tz - pz);
    }
@@ -162,22 +165,22 @@ public final class NameTagVisibility {
       double dy = ty + height * 0.5 - cy;
       double dz = tz - cz;
       double horizSq = dx * dx + dz * dz;
-      if (horizSq + dy * dy < MIN_CULL_DIST_SQ) {
+      if (horizSq + dy * dy < minCullDistSq()) {
          return true;
       }
 
       if (isRayClear(level, cx, cy, cz, tx, ty + height * 0.5, tz)) {
          return true;
       }
-      if (isRayClear(level, cx, cy, cz, tx, ty + height * 0.9, tz)) {
+      if (isRayClear(level, cx, cy, cz, tx, ty + height * io.github.aeterna.Tunables.bodyHeadFrac, tz)) {
          return true;
       }
       if (horizSq > 1.0E-6) {
          double invLen = 1.0 / Math.sqrt(horizSq);
-         double halfW = width * 0.45;
+         double halfW = width * io.github.aeterna.Tunables.bodyHalfWidthFrac;
          double px = -dz * invLen * halfW;
          double pz = dx * invLen * halfW;
-         double chestY = ty + height * 0.65;
+         double chestY = ty + height * io.github.aeterna.Tunables.bodyChestFrac;
          if (isRayClear(level, cx, cy, cz, tx + px, chestY, tz + pz)) {
             return true;
          }
@@ -224,7 +227,7 @@ public final class NameTagVisibility {
       boolean cachedSectionAir = true;
       PalettedContainer<BlockState> cachedStates = null;
 
-      for (int i = 0; i < MAX_STEPS; i++) {
+      for (int i = 0, steps = io.github.aeterna.Tunables.nametagMaxSteps; i < steps; i++) {
          if (tMaxX < tMaxY) {
             if (tMaxX < tMaxZ) {
                bx += stepX;

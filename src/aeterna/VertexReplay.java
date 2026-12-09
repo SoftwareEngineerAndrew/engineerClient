@@ -71,9 +71,6 @@ public final class VertexReplay {
 
    public static void newFrame() {
       frame++;
-      if (!NameTagReplay.IFAST_LOADED) {
-         NameTagReplay.noteDirectWrite();
-      }
       if (DEBUG_HINT && frame % 600 == 0) {
          Aeterna.LOG
             .info("Vertex hints: {} hits, {} disagree with the normal lookup; {} replayed, {} built", hintHits, hintWrong, replayed, built);

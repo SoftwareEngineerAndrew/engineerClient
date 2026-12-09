@@ -210,6 +210,7 @@ public final class Aeterna {
       GuiItemCache.clear();
       GuiTextCache.clear();
       ItemAppearanceCache.clear();
+      ItemModelMemo.clear();
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();

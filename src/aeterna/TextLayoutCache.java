@@ -141,17 +141,19 @@ public final class TextLayoutCache {
    }
 
    static TextLayoutCache.@Nullable Layout layoutFor(Text text, Font font, boolean allowPrepare) {
-      TextLayoutCache.Slot slot = textSlot(text.string());
+      return layoutFor(
+         text.string(), text.x(), text.y(), text.color(), text.backgroundColor(), text.dropShadow(), text.outlineColor(), font, allowPrepare
+      );
+   }
+
+   // = layoutFor(new Text(string, x, y, ...)) without the record (direct hologram name tags).
+   static TextLayoutCache.@Nullable Layout layoutFor(
+      FormattedCharSequence string, float x, float y, int color, int bg, boolean shadow, int outline, Font font, boolean allowPrepare
+   ) {
+      TextLayoutCache.Slot slot = textSlot(string);
       if (slot == null) {
          return null;
       }
-
-      float x = text.x();
-      float y = text.y();
-      int color = text.color();
-      int bg = text.backgroundColor();
-      boolean shadow = text.dropShadow();
-      int outline = text.outlineColor();
 
       TextLayoutCache.Layout matched = slot.match(x, y, color, bg, shadow, outline);
       if (matched != null) {
@@ -159,11 +161,11 @@ public final class TextLayoutCache {
             if (matched.text != null) {
                hits++;
                if (StateVerifier.active) {
-                  StateVerifier.checkText(matched.text, font.prepareText(text.string(), x, y, color, shadow, false, bg));
+                  StateVerifier.checkText(matched.text, font.prepareText(string, x, y, color, shadow, false, bg));
                }
             } else {
                misses++;
-               matched.text = font.prepareText(text.string(), x, y, color, shadow, false, bg);
+               matched.text = font.prepareText(string, x, y, color, shadow, false, bg);
             }
          }
 
@@ -178,7 +180,7 @@ public final class TextLayoutCache {
          if (DEBUG) {
             debug(slot.first == null ? "first layout" : "other position " + slot.count(), null);
          }
-         prepared = font.prepareText(text.string(), x, y, color, shadow, false, bg);
+         prepared = font.prepareText(string, x, y, color, shadow, false, bg);
       }
 
       TextLayoutCache.Layout layout = new TextLayoutCache.Layout(x, y, color, bg, shadow, outline, prepared);

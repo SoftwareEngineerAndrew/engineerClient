@@ -67,7 +67,10 @@ public final class HologramGpuBatchManager {
       }
    }
 
+   // The retained name tag engine draws in the same passes (and the same backgrounds-first / grouped order), so it rides on
+   // this manager's lifecycle and pass hooks instead of adding its own to every PreparedFrame mixin.
    public static void clearAll() {
+      RetainedTextEngine.clearAll();
       for (int i = 0, n = ALL_MESHES.size(); i < n; i++) {
          ALL_MESHES.get(i).retired = true;
       }
@@ -89,6 +92,7 @@ public final class HologramGpuBatchManager {
    }
 
    public static void beginFrame() {
+      RetainedTextEngine.beginFrame();
       FRAME_DRAWS.clear();
       PASS_QUEUE.clear();
       activePoolIndex = 0;
@@ -252,6 +256,7 @@ public final class HologramGpuBatchManager {
    }
 
    public static void prepareFrame() {
+      RetainedTextEngine.prepareFrame();
       if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || FRAME_DRAWS.isEmpty()) {
          return;
       }
@@ -276,10 +281,14 @@ public final class HologramGpuBatchManager {
    }
 
    public static boolean hasPhase(GpuPassPhase phase) {
-      return (framePhaseMask & phase.bit()) != 0;
+      return (framePhaseMask & phase.bit()) != 0 || RetainedTextEngine.hasPhase(phase);
    }
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
+      RetainedTextEngine.executePhase(phase, oitStage, pass, passState);
+      if ((framePhaseMask & phase.bit()) == 0) {
+         return;
+      }
       if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase) || FRAME_DRAWS.isEmpty()) {
          return;
       }
