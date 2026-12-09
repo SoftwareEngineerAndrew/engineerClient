@@ -2,6 +2,7 @@ package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import io.github.aeterna.LevelSwapCoalescer;
 import io.github.aeterna.MotionProbe;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.SubmitHolder;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LevelExtractor.class)
@@ -24,6 +26,9 @@ abstract class LevelExtractorMixin {
    // cancels the pointless old-level reload.
    @WrapMethod(method = "setLevel")
    private void aeterna$guardLevelSwap(@Nullable ClientLevel level, Operation<Void> original) {
+      if (LevelSwapCoalescer.defer((LevelExtractor)(Object)this, level)) {
+         return;
+      }
       SodiumUniformPool.enterLevelSwap();
       try {
          original.call(level);
@@ -31,6 +36,12 @@ abstract class LevelExtractorMixin {
          SodiumUniformPool.exitLevelSwap();
       }
    }
+   // A frame rendered mid-packet-batch (handleLogin's loading screen) must extract the level the game now has.
+   @Inject(method = "extract", at = @At("HEAD"))
+   private void aeterna$applyDeferredLevel(net.minecraft.client.DeltaTracker delta, net.minecraft.client.Camera camera, float partialTick, CallbackInfo ci) {
+      LevelSwapCoalescer.flush("extract");
+   }
+
    @Inject(method = "extractEntity", at = @At("HEAD"), cancellable = true)
    private void aeterna$reuse(Entity entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
       EntityRenderState cached = RenderStateCache.reuse(entity, partialTick);

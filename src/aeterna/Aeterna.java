@@ -50,7 +50,14 @@ public final class Aeterna {
    public static boolean guiItemCache = true;
    public static boolean guiTextCache = true;
    public static boolean retainedHud = true;
-   public static boolean refreshRateCap = true;
+   // Live entity states: moving mobs/players keep one state object re-extracted in place each frame (A/B: vanilla fresh state).
+   public static boolean reuseEntityStates = true;
+   // Change-cache held/worn item models, armor copies, light and name tags on live states (A/B toggle).
+   public static boolean entityAppearanceCache = true;
+   // Safety-net recheck for appearance inputs with no change signal (in-place light changes, team formatting). Guessed; tune from prof data.
+   public static int entityStateRecheckTicks = 5;
+   // Collapse a packet batch's chain of level swaps (Hypixel login -> dimension_switch -> level) into one renderer init.
+   public static boolean coalesceLevelSwaps = true;
    public static boolean frameWatch = false;
    public static boolean immediateServerBlockUpdates = true;
    public static int serverBlockUpdateRadius = 24;
@@ -100,6 +107,7 @@ public final class Aeterna {
                      RenderStateCache.stored = 0L;
                      RenderStateCache.rebuilt = 0L;
                      RenderStateCache.hits = 0L;
+                     LiveStateStats.reset();
                      TextLayoutCache.misses = 0L;
                      TextLayoutCache.hits = 0L;
                      VertexReplay.built = 0L;
@@ -198,6 +206,7 @@ public final class Aeterna {
       ItemGpuBatchManager.clearAll();
       GuiItemCache.clear();
       GuiTextCache.clear();
+      ItemAppearanceCache.clear();
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();
@@ -328,7 +337,10 @@ public final class Aeterna {
             guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
             guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
             retainedHud = Boolean.parseBoolean(properties.getProperty("retained_hud", "true"));
-            refreshRateCap = Boolean.parseBoolean(properties.getProperty("refresh_rate_cap", "true"));
+            reuseEntityStates = Boolean.parseBoolean(properties.getProperty("reuse_entity_states", "true"));
+            entityAppearanceCache = Boolean.parseBoolean(properties.getProperty("entity_appearance_cache", "true"));
+            entityStateRecheckTicks = parseClampedInt(properties.getProperty("entity_state_recheck_ticks", "5"), 1, 200, 5);
+            coalesceLevelSwaps = Boolean.parseBoolean(properties.getProperty("coalesce_level_swaps", "true"));
             frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
             immediateServerBlockUpdates = Boolean.parseBoolean(properties.getProperty("immediate_server_block_updates", "true"));
             serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);

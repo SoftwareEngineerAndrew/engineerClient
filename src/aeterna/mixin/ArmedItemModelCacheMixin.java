@@ -1,0 +1,33 @@
+package io.github.aeterna.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.aeterna.ItemAppearanceCache;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
+import net.minecraft.client.renderer.item.ItemModelResolver;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+// Both held items' resolution on live entity states; see ItemAppearanceCache.
+@Mixin(ArmedEntityRenderState.class)
+abstract class ArmedItemModelCacheMixin {
+   @WrapOperation(
+      method = "extractArmedEntityRenderState",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/item/ItemModelResolver;updateForLiving(Lnet/minecraft/client/renderer/item/ItemStackRenderState;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;Lnet/minecraft/world/entity/LivingEntity;)V"
+      )
+   )
+   private static void aeterna$changeCachedHandItems(
+      ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity, Operation<Void> original
+   ) {
+      if (!ItemAppearanceCache.tryReuse(out, item, context)) {
+         original.call(resolver, out, item, context, entity);
+         ItemAppearanceCache.record(out, item, context);
+      }
+   }
+}

@@ -15,7 +15,7 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.engineerclient.misc.ScoreboardLines;
 import io.github.aeterna.ModCompat;
 import io.github.aeterna.NameTagReplay;
-import io.github.aeterna.RefreshRatePacer;
+import io.github.aeterna.ItemAppearanceCache;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.culling.NameTagVisibility;
@@ -29,6 +29,8 @@ import io.github.aeterna.latency.VirtualGuiCursor;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +40,7 @@ import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -280,21 +283,35 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void refreshRatePacerStaggersInitialTimestampsAndCapsInterval() {
-      long intervalNs = 1_000_000_000L / 144;
-      long t0 = 10_000_000_000L;
+   void itemAppearanceReuseRequiresUnclearedMatchingResolution() {
+      Object ctx = ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+      Object none = ItemDisplayContext.NONE;
+      // recorded + not cleared since (state still carries the context) -> reuse
+      assertTrue(ItemAppearanceCache.canReuse(false, false, ctx, true, ctx, ctx));
+      // vanilla clear() between frames resets displayContext to NONE -> must re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, true, none, true, ctx, ctx));
+      // no record (owner/time-dependent model, e.g. bow pull) -> always re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, false, ctx, false, null, ctx));
+      // same stack asked for another context -> re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, false, ItemDisplayContext.HEAD, true, ItemDisplayContext.HEAD, ctx));
+      // empty item: reuse only if the state is already cleared
+      assertTrue(ItemAppearanceCache.canReuse(true, true, none, false, null, ctx));
+      assertFalse(ItemAppearanceCache.canReuse(true, false, ctx, true, ctx, ctx));
+   }
 
-      assertTrue(RefreshRatePacer.shouldUpdate(0L, t0, intervalNs));
-      long s1 = RefreshRatePacer.nextStaggeredTimestamp(1, 0L, t0, intervalNs);
-      long s2 = RefreshRatePacer.nextStaggeredTimestamp(2, 0L, t0, intervalNs);
-      assertTrue(s1 != s2);
+   @Test
+   void liveNameTagAndLightRefreshOnlyWhenInputsChange() {
+      // nothing changed, distance stays inside both ranges -> keep cached tag
+      assertFalse(RenderStateCache.nameRefreshDue(false, false, 4, 4, 100.0, 120.0, 4096.0, 100.0 * 100.0));
+      assertTrue(RenderStateCache.nameRefreshDue(true, false, 4, 4, 100.0, 120.0, 4096.0, 10000.0));
+      assertTrue(RenderStateCache.nameRefreshDue(false, true, 4, 4, 100.0, 120.0, 4096.0, 10000.0));
+      assertTrue(RenderStateCache.nameRefreshDue(false, false, 5, 4, 100.0, 120.0, 4096.0, 10000.0));
+      // crossing the 64-block name range -> rebuild
+      assertTrue(RenderStateCache.nameRefreshDue(false, false, 4, 4, 4000.0, 4200.0, 4096.0, 10000.0));
 
-      // 2ms later < 144Hz interval (~6.94ms) -> skip
-      long t1 = t0 + 2_000_000L;
-      assertFalse(RefreshRatePacer.shouldUpdate(t0, t1, intervalNs));
-
-      long t2 = t0 + intervalNs;
-      assertTrue(RefreshRatePacer.shouldUpdate(t0, t2, intervalNs));
+      assertFalse(RenderStateCache.lightRefreshDue(false, 42L, 42L));
+      assertTrue(RenderStateCache.lightRefreshDue(false, 43L, 42L));
+      assertTrue(RenderStateCache.lightRefreshDue(true, 42L, 42L));
    }
 
    @Test
@@ -338,23 +355,44 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void refreshRatePacerPreservesScheduleWithoutThrashing() {
-      long intervalNs = 16_666_666L; // 60Hz
-      long frameStepNs = 1_000_000L; // 1000fps
-      for (int id = 0; id < 256; id++) {
-         long now = 1_000_000_000L;
-         long ts = RefreshRatePacer.nextStaggeredTimestamp(id, 0L, now, intervalNs);
-         int updates = 0;
-         for (int f = 1; f <= 33; f++) {
-            now += frameStepNs;
-            if (RefreshRatePacer.shouldUpdate(ts, now, intervalNs)) {
-               updates++;
-               ts = RefreshRatePacer.nextStaggeredTimestamp(id, ts, now, intervalNs);
-            }
-         }
-         // 33ms at 60Hz: <=2-3 updates per entity, never 33
-         assertTrue(updates >= 1 && updates <= 3, "Entity " + id + " updated " + updates + " times");
-      }
+   void hudSchedulerNeverStarvesALayerBehindOneDirtyEveryFrame() {
+      // layer 4 (engineer fast: coords/direction while moving) dirty every frame; layer 5 (chat/scoreboard) dirty once
+      boolean[] dirty = new boolean[6];
+      long[] since = new long[6];
+      long now = 1_000L;
+      dirty[4] = true;
+      assertEquals(4, RetainedHudCache.pickLayerToRebuild(dirty, since, now));
+      since[4] = 0L; // rebuilt
+      now += 500L;
+      dirty[5] = true; // chat line arrives
+      assertEquals(4, RetainedHudCache.pickLayerToRebuild(dirty, since, now)); // both new this frame: z-order tie-break
+      since[4] = 0L;
+      now += 500L;
+      // layer 4 dirty again, but chat has now waited longer -> chat wins
+      assertEquals(5, RetainedHudCache.pickLayerToRebuild(dirty, since, now));
+      // clean layers clear their stamp
+      dirty[5] = false;
+      RetainedHudCache.pickLayerToRebuild(dirty, since, now + 1L);
+      assertEquals(0L, since[5]);
+   }
+
+   @Test
+   void hudCapturesNeverFlushTheLiveGuiState() throws Exception {
+      // A capture that flushes the live GUI state bakes whatever was queued live into the layer and drops it from the frame
+      // (dark tint / POV feeds flickering in step with layer rebuilds while moving).
+      String cache = Files.readString(Path.of("src/aeterna/gui/RetainedHudCache.java"));
+      assertFalse(cache.contains("aeterna$getGuiRenderer().render()"), "layer captures must render through the capture GuiRenderer");
+      assertTrue(cache.contains("captureRenderer(Minecraft.getInstance()).render()"));
+      String dark = Files.readString(Path.of("src/mixin/DarkModeMixin.java"));
+      assertEquals(2, dark.split("capturingLayer\\(\\) == RetainedHudCache.LAYER_NONE", -1).length - 1, "dark tint must be live-pass only");
+   }
+
+   @Test
+   void noEntityPoseIsTimePaced() throws Exception {
+      // Pose sampled at a different instant than position reads as jitter at uncapped FPS; nothing may pace it again.
+      String src = Files.readString(Path.of("src/aeterna/RenderStateCache.java"));
+      assertFalse(src.contains("RefreshRatePacer"), "RenderStateCache must not time-pace entity poses");
+      assertFalse(Files.exists(Path.of("src/aeterna/RefreshRatePacer.java")));
    }
 
    @Test
@@ -838,13 +876,12 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void continuouslyAnimatedMobsUseMonitorHzPacingExceptGuardian() {
-      assertTrue(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(false, false, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, true, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, false, true));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, false, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, true, false));
+   void continuouslyAnimatedMobsAreLiveExceptGuardian() {
+      assertTrue(RenderStateCache.isContinuouslyAnimatedLive(true, true, false, false));
+      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(false, true, false, false));
+      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, true, false, true));
+      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, false, false, false));
+      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, true, true, false));
    }
 
    @Test

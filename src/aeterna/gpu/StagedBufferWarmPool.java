@@ -17,6 +17,15 @@ public final class StagedBufferWarmPool {
    public static final long MAX_BYTES = 16L * 1024L * 1024L;
    public static final long IDLE_TTL_NS = 10_000_000_000L;
 
+   // Global eviction counters for /aeterna prof (render thread): each eviction is a buffer a later frame may re-create.
+   public static long ttlEvictions;
+   public static long ttlEvictedBytes;
+   public static long capacityEvictions;
+   public static long capacityEvictedBytes;
+   public static long oversizeRejects;
+   public static long warmHits;
+   public static long warmMisses;
+
    private final GpuBuffer[] buffers = new GpuBuffer[MAX_BUFFERS];
    private final long[] lastUsedNs = new long[MAX_BUFFERS];
    private int count;
@@ -47,8 +56,10 @@ public final class StagedBufferWarmPool {
          }
       }
       if (bestIdx < 0) {
+         warmMisses++;
          return null;
       }
+      warmHits++;
       return this.removeAt(bestIdx);
    }
 
@@ -68,12 +79,15 @@ public final class StagedBufferWarmPool {
    public void offer(GpuBuffer buffer, long nowNs) {
       long size = buffer.size();
       if (size <= 0L || size > MAX_BYTES) {
+         oversizeRejects++;
          buffer.close();
          return;
       }
       // Keep most recently used slots at higher indices so index 0 is oldest.
       while (this.count > 0 && (this.count >= MAX_BUFFERS || this.totalBytes + size > MAX_BYTES)) {
          GpuBuffer evicted = this.removeAt(0);
+         capacityEvictions++;
+         capacityEvictedBytes += evicted.size();
          evicted.close();
       }
       this.buffers[this.count] = buffer;
@@ -94,6 +108,8 @@ public final class StagedBufferWarmPool {
          }
          if (nowNs - stamp >= IDLE_TTL_NS) {
             this.buffers[i] = null;
+            ttlEvictions++;
+            ttlEvictedBytes += buf.size();
             buf.close();
             continue;
          }

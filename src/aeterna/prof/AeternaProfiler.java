@@ -62,6 +62,14 @@ public final class AeternaProfiler {
    private static final GpuTimestampRing GPU_RING = new GpuTimestampRing();
    private static final FrameRecordRing RING = new FrameRecordRing();
    private static final long[] SCRATCH_GPU_BUCKETS = new long[ProfPassBucket.COUNT];
+   private static final ProfPhases PHASES = new ProfPhases();
+   private static final long[] WINDOW_PHASE_NS = new long[ProfPhases.COUNT];
+   private static int phaseHooksSeen;
+   private static String jfrStatus = "{\"available\": false, \"reason\": \"not started\"}";
+   private static final long[] START_WARM_POOL = new long[7];
+   // Per packet type (render thread): long[3] = { count, totalNs, maxNs }
+   private static final IdentityHashMap<Class<?>, long[]> PACKET_TIMINGS = new IdentityHashMap<>(128);
+   private static final long[] START_COALESCER = new long[3];
 
    // Exact Render-thread allocation tracking via com.sun.management.ThreadMXBean (zero alloc)
    private static final com.sun.management.@Nullable ThreadMXBean SUN_THREAD_MX = resolveSunThreadMx();
@@ -120,6 +128,7 @@ public final class AeternaProfiler {
    private static long startItemUploads, startItemHits;
    private static long startHoloUploads, startHoloDraws;
    private static long startStateHits, startStateRebuilt;
+   private static long[] startLiveState = io.github.aeterna.LiveStateStats.snapshot();
    private static long startLayoutHits, startLayoutMisses;
    private static long startNameTagHits, startNameTagMisses;
    private static long startSubmitHits, startSubmitMisses;
@@ -227,8 +236,20 @@ public final class AeternaProfiler {
       windowGpuFrames = 0L;
 
       snapshotStartCaches();
+      PHASES.reset();
+      Arrays.fill(WINDOW_PHASE_NS, 0L);
+      phaseHooksSeen = 0;
+      ProfEvents.reset();
+      PACKET_TIMINGS.clear();
+      START_COALESCER[0] = io.github.aeterna.LevelSwapCoalescer.deferred;
+      START_COALESCER[1] = io.github.aeterna.LevelSwapCoalescer.applied;
+      START_COALESCER[2] = io.github.aeterna.LevelSwapCoalescer.skippedIntermediate;
+      snapshotWarmPool(START_WARM_POOL);
       updateTickContext(Minecraft.getInstance());
       active = true;
+      ProfJfr.start();
+      jfrStatus = "{\"available\": true, \"state\": \"recording\"}";
+      event("sessionStart", renderDistanceDetail() + " " + windowDetail() + " " + engineConfigDetail(), false);
 
       String durStr = clampedSec > 0 ? clampedSec + "s" : "manual";
       source.sendFeedback(Component.literal(
@@ -290,6 +311,103 @@ public final class AeternaProfiler {
       GPU_RING.close();
    }
 
+   // --- Phase timers / events (render thread only; the netty half of packet handlers is ignored) ---
+
+   static boolean onRenderThread() {
+      return Thread.currentThread().threadId() == renderThreadId;
+   }
+
+   private static long currentAlloc() {
+      return SUN_THREAD_MX == null ? 0L : SUN_THREAD_MX.getCurrentThreadAllocatedBytes();
+   }
+
+   public static void phaseBegin(int phase) {
+      if (active && onRenderThread()) {
+         PHASES.begin(phase, currentAlloc());
+      }
+   }
+
+   public static void phaseEnd(int phase) {
+      if (active && onRenderThread()) {
+         PHASES.end(phase, currentAlloc());
+         phaseHooksSeen |= 1 << phase;
+      }
+   }
+
+   public static void event(String type, String detail, boolean withStack) {
+      if (active && onRenderThread()) {
+         ProfEvents.record(type, detail, withStack);
+      }
+   }
+
+   public static void recordPacket(Class<?> type, long ns) {
+      if (!active || !onRenderThread()) {
+         return;
+      }
+      long[] slot = PACKET_TIMINGS.get(type);
+      if (slot == null) {
+         if (PACKET_TIMINGS.size() >= 256) {
+            return;
+         }
+         slot = new long[3];
+         PACKET_TIMINGS.put(type, slot);
+      }
+      slot[0]++;
+      slot[1] += ns;
+      if (ns > slot[2]) {
+         slot[2] = ns;
+      }
+      COUNTERS.packetsHandled++;
+      if (ns > COUNTERS.slowPacketNs) {
+         COUNTERS.slowPacketNs = ns;
+         COUNTERS.slowPacketClass = type;
+      }
+   }
+
+   public static long currentFrameIndex() {
+      return frameIndex;
+   }
+
+   public static double sessionMs() {
+      return (System.nanoTime() - sessionStartNs) / 1_000_000.0;
+   }
+
+   public static String renderDistanceDetail() {
+      try {
+         Minecraft mc = Minecraft.getInstance();
+         return "renderDistance=" + mc.options.renderDistance().get() + " effective=" + mc.options.getEffectiveRenderDistance()
+            + " level=" + (mc.level == null ? "null" : mc.level.dimension() + "@" + Integer.toHexString(System.identityHashCode(mc.level)));
+      } catch (Throwable t) {
+         return "renderDistance=?";
+      }
+   }
+
+   public static String windowDetail() {
+      try {
+         Minecraft mc = Minecraft.getInstance();
+         return "window=" + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight() + " vsync=" + mc.options.enableVsync().get()
+            + " fpsLimit=" + mc.options.framerateLimit().get() + " focused=" + mc.isWindowActive();
+      } catch (Throwable t) {
+         return "window=?";
+      }
+   }
+
+   private static String engineConfigDetail() {
+      return "aeterna=" + Aeterna.enabled + " retainedHud=" + Aeterna.retainedHud + " reuseEntityStates=" + Aeterna.reuseEntityStates
+         + " appearanceCache=" + Aeterna.entityAppearanceCache + " recheckTicks=" + Aeterna.entityStateRecheckTicks
+         + " gpuRetained=" + Aeterna.gpuRetained + " spatialCulling=" + Aeterna.spatialCulling;
+   }
+
+   private static void snapshotWarmPool(long[] out) {
+      out[0] = io.github.aeterna.gpu.StagedBufferWarmPool.ttlEvictions;
+      out[1] = io.github.aeterna.gpu.StagedBufferWarmPool.ttlEvictedBytes;
+      out[2] = io.github.aeterna.gpu.StagedBufferWarmPool.capacityEvictions;
+      out[3] = io.github.aeterna.gpu.StagedBufferWarmPool.capacityEvictedBytes;
+      out[4] = io.github.aeterna.gpu.StagedBufferWarmPool.oversizeRejects;
+      out[5] = io.github.aeterna.gpu.StagedBufferWarmPool.warmHits;
+      out[6] = io.github.aeterna.gpu.StagedBufferWarmPool.warmMisses;
+   }
+
    // --- Render-thread lifecycle hooks ---
 
    public static void onFrameStart() {
@@ -307,7 +425,11 @@ public final class AeternaProfiler {
          int frameGc = (int)Math.max(0L, gcNow - prevGcCount);
          prevGcCount = gcNow;
 
-         RING.recordFrame(frameIndex, durationNs, COUNTERS, frameAlloc, frameGc, cachedContextKey, cachedFullContext);
+         RING.recordFrame(frameIndex, durationNs, COUNTERS, PHASES, frameAlloc, frameGc, cachedContextKey, cachedFullContext);
+         for (int i = 0; i < ProfPhases.COUNT; i++) {
+            WINDOW_PHASE_NS[i] += PHASES.frameNs[i];
+         }
+         PHASES.endFrame();
          windowFrames++;
          windowVmaCreates += COUNTERS.vmaBufferCreates;
          windowDraws += COUNTERS.totalDraws();
@@ -362,6 +484,12 @@ public final class AeternaProfiler {
             phase = LocationUtils.INSTANCE.getCurrentArea().name();
          }
          int areaHash = phase.hashCode();
+         if (lastScreenName != null && !screen.equals(lastScreenName)) {
+            event("screen", lastScreenName + " -> " + screen, false);
+         }
+         if (lastAreaHash != 0 && areaHash != lastAreaHash) {
+            event("area", phase, false);
+         }
          if (players != lastPlayers || !screen.equals(lastScreenName) || areaHash != lastAreaHash) {
             lastScreenName = screen;
             lastPlayers = players;
@@ -385,9 +513,14 @@ public final class AeternaProfiler {
 
    public static void recordExtractTotalNs(long totalNs) {
       if (active) {
-         // Subtract nested hudCaptureNs so extractWorldNs is strictly exclusive
-         long excl = Math.max(0L, totalNs - COUNTERS.hudCaptureNs);
-         COUNTERS.extractWorldNs += excl;
+         // extract = world + GUI; GUI (Gui.extractRenderState phase) contains the HUD layer captures. All three exclusive.
+         long gui = PHASES.frameNs[ProfPhases.EXTRACT_GUI];
+         if (gui > 0L) {
+            COUNTERS.extractWorldNs += Math.max(0L, totalNs - gui);
+            COUNTERS.extractGuiNs += Math.max(0L, gui - COUNTERS.hudCaptureNs);
+         } else {
+            COUNTERS.extractWorldNs += Math.max(0L, totalNs - COUNTERS.hudCaptureNs);
+         }
       }
    }
 
@@ -466,6 +599,11 @@ public final class AeternaProfiler {
          COUNTERS.vmaBufferCreates++;
          COUNTERS.vmaBufferCreateNs += ns;
          COUNTERS.vmaBufferBytes += bytes;
+         if (COUNTERS.vmaLabelCount < ProfCounters.MAX_FRAME_VMA) {
+            COUNTERS.vmaLabels[COUNTERS.vmaLabelCount] = label == null ? "?" : label;
+            COUNTERS.vmaLabelBytes[COUNTERS.vmaLabelCount] = bytes;
+            COUNTERS.vmaLabelCount++;
+         }
          if (label != null) {
             String key = normalizeVmaLabel(label);
             long[] slot = VMA_LABELS.get(key);
@@ -614,12 +752,23 @@ public final class AeternaProfiler {
       long tSec = (now - sessionStartNs) / 1_000_000_000L;
 
       if (WINDOW_LINES.size() < 360) {
+         StringBuilder ph = new StringBuilder(256).append('{');
+         for (int i = 0; i < ProfPhases.COUNT; i++) {
+            if (WINDOW_PHASE_NS[i] >= 50_000L) {
+               if (ph.length() > 1) {
+                  ph.append(',');
+               }
+               ph.append('"').append(ProfPhases.NAMES[i]).append("\":").append(String.format(Locale.ROOT, "%.2f", WINDOW_PHASE_NS[i] / 1e6));
+            }
+         }
+         ph.append('}');
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"ctx\":\"%s\"}",
-            tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws, escapeJson(cachedFullContext)
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"phaseMs\":%s,\"ctx\":\"%s\"}",
+            tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws, ph, escapeJson(cachedFullContext)
          ));
       }
+      Arrays.fill(WINDOW_PHASE_NS, 0L);
 
       windowStartNs = now;
       windowFrames = 0L;
@@ -653,6 +802,8 @@ public final class AeternaProfiler {
       startHoloDraws = HologramGpuBatchManager.hologramDraws;
       startStateHits = RenderStateCache.hits;
       startStateRebuilt = RenderStateCache.rebuilt;
+      startLiveState = io.github.aeterna.LiveStateStats.snapshot();
+      RetainedHudCache.resetSchedulerStats();
       startLayoutHits = TextLayoutCache.hits;
       startLayoutMisses = TextLayoutCache.misses;
       startNameTagHits = NameTagReplay.replayed;
@@ -676,6 +827,19 @@ public final class AeternaProfiler {
       String ts = LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss"));
       String summaryName = "aeterna-prof-" + ts + ".summary.json";
       String windowsName = "aeterna-prof-" + ts + ".windows.jsonl";
+      if (isStop) {
+         Path dir = FabricLoader.getInstance().getGameDir();
+         String jfrName = "aeterna-prof-" + ts + ".jfr";
+         String jfrSummaryName = "aeterna-prof-" + ts + ".jfr-summary.json";
+         jfrStatus = ProfJfr.stopAsync(dir.resolve(jfrName), dir.resolve(jfrSummaryName), durationSec, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.execute(() -> {
+               if (mc.player != null) {
+                  mc.player.sendSystemMessage(Component.literal("[Aeterna] Prof JFR attribution ready: " + jfrSummaryName));
+               }
+            });
+         });
+      }
 
       String summaryJson = buildSummaryJson(durationSec);
       List<String> winCopy = new ArrayList<>(WINDOW_LINES);
@@ -735,7 +899,7 @@ public final class AeternaProfiler {
       }
 
       StringBuilder sb = new StringBuilder(8192);
-      sb.append("{\n  \"schemaVersion\": 1,\n");
+      sb.append("{\n  \"schemaVersion\": 2,\n");
       sb.append(String.format(Locale.ROOT,
          "  \"meta\": {\"gpu\": \"%s\", \"driver\": \"%s\", \"durationSec\": %.3f, \"totalFrames\": %d, \"gpuMeasuredFrames\": %d, \"droppedGpuFrames\": %d, \"mods\": {\"sodium\": %s, \"polydium\": %s, \"immediatelyfast\": %s, \"obe\": %s, \"moreculling\": %s}},\n",
          escapeJson(gpuName), escapeJson(driver), durationSec, RING.totalFrames(), RING.gpuMeasuredFrames, GPU_RING.droppedFrames(),
@@ -809,6 +973,70 @@ public final class AeternaProfiler {
          SpatialVisibilityCache.entitiesSkipped - startEntitiesSkipped, SpatialVisibilityCache.cellsCulled - startCellsCulled, SpatialVisibilityCache.hologramsSkipped - startHologramsSkipped
       ));
 
+      sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
+      sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");
+
+      // Frame window phases outside the core counters (runTick packets/tasks, renderFrame bookkeeping, end of frame)
+      sb.append("  \"framePhases\": {");
+      for (int i = 0; i < ProfPhases.COUNT; i++) {
+         if (i > 0) sb.append(", ");
+         sb.append(String.format(Locale.ROOT,
+            "\"%s\": {\"avgMs\": %.4f, \"maxMs\": %.3f, \"totalMs\": %.1f, \"allocKBPerFrame\": %.2f, \"allocMB\": %.1f}",
+            ProfPhases.NAMES[i], nsToAvgMs(PHASES.sumNs[i], n), PHASES.maxNs[i] / 1e6, PHASES.sumNs[i] / 1e6,
+            PHASES.sumAlloc[i] / 1024.0 / n, PHASES.sumAlloc[i] / 1048576.0
+         ));
+      }
+      sb.append("},\n");
+      sb.append("  \"phaseHooksSeen\": [");
+      boolean firstHook = true;
+      for (int i = 0; i < ProfPhases.COUNT; i++) {
+         if ((phaseHooksSeen & (1 << i)) != 0) {
+            if (!firstHook) sb.append(", ");
+            sb.append('"').append(ProfPhases.NAMES[i]).append('"');
+            firstHook = false;
+         }
+      }
+      sb.append("],\n");
+
+      long[] warmNow = new long[START_WARM_POOL.length];
+      snapshotWarmPool(warmNow);
+      sb.append(String.format(Locale.ROOT,
+         "  \"stagedBufferWarmPool\": {\"ttlEvictions\": %d, \"ttlEvictedKB\": %d, \"capacityEvictions\": %d, \"capacityEvictedKB\": %d, \"oversizeRejects\": %d, \"warmHits\": %d, \"warmMisses\": %d, \"config\": {\"maxBuffers\": %d, \"maxBytes\": %d, \"idleTtlMs\": %d}},\n",
+         warmNow[0] - START_WARM_POOL[0], (warmNow[1] - START_WARM_POOL[1]) >> 10, warmNow[2] - START_WARM_POOL[2], (warmNow[3] - START_WARM_POOL[3]) >> 10,
+         warmNow[4] - START_WARM_POOL[4], warmNow[5] - START_WARM_POOL[5], warmNow[6] - START_WARM_POOL[6],
+         io.github.aeterna.gpu.StagedBufferWarmPool.MAX_BUFFERS, io.github.aeterna.gpu.StagedBufferWarmPool.MAX_BYTES,
+         io.github.aeterna.gpu.StagedBufferWarmPool.IDLE_TTL_NS / 1_000_000L
+      ));
+
+      sb.append("  \"jfr\": ").append(jfrStatus).append(",\n");
+
+      sb.append(String.format(Locale.ROOT, "  \"levelSwapCoalescer\": {\"enabled\": %s, \"deferred\": %d, \"applied\": %d, \"skippedIntermediate\": %d},\n",
+         Aeterna.coalesceLevelSwaps, io.github.aeterna.LevelSwapCoalescer.deferred - START_COALESCER[0],
+         io.github.aeterna.LevelSwapCoalescer.applied - START_COALESCER[1], io.github.aeterna.LevelSwapCoalescer.skippedIntermediate - START_COALESCER[2]));
+
+      List<Map.Entry<Class<?>, long[]>> packets = new ArrayList<>(PACKET_TIMINGS.entrySet());
+      packets.sort(Comparator.comparingLong((Map.Entry<Class<?>, long[]> e) -> e.getValue()[1]).reversed());
+      sb.append("  \"topPackets\": [");
+      for (int i = 0, pn = Math.min(30, packets.size()); i < pn; i++) {
+         var e = packets.get(i);
+         long[] v = e.getValue();
+         if (i > 0) sb.append(", ");
+         sb.append(String.format(Locale.ROOT, "\n    {\"type\": \"%s\", \"count\": %d, \"totalMs\": %.2f, \"avgUs\": %.2f, \"maxMs\": %.3f}",
+            escapeJson(e.getKey().getSimpleName()), v[0], v[1] / 1e6, v[0] == 0 ? 0.0 : v[1] / 1e3 / v[0], v[2] / 1e6));
+      }
+      sb.append("\n  ],\n");
+
+      List<ProfEvents.Event> events = ProfEvents.all();
+      sb.append("  \"eventsDropped\": ").append(ProfEvents.dropped()).append(",\n");
+      sb.append("  \"events\": [");
+      for (int i = 0; i < events.size(); i++) {
+         ProfEvents.Event e = events.get(i);
+         if (i > 0) sb.append(",");
+         sb.append(String.format(Locale.ROOT, "\n    {\"frame\": %d, \"tMs\": %.1f, \"type\": \"%s\", \"detail\": \"%s\", \"stack\": \"%s\"}",
+            e.frame(), e.tMs(), escapeJson(e.type()), escapeJson(e.detail()), escapeJson(e.stack())));
+      }
+      sb.append("\n  ],\n");
+
       // Top 15 VMA buffer create labels
       List<Map.Entry<String, long[]>> vmaLabels = new ArrayList<>(VMA_LABELS.entrySet());
       vmaLabels.sort(Comparator.comparingLong((Map.Entry<String, long[]> e) -> e.getValue()[1]).reversed());
@@ -868,16 +1096,41 @@ public final class AeternaProfiler {
       sb.append("  \"worstFrames\": [\n");
       for (int i = 0; i < RING.worstFrames.size(); i++) {
          FrameRecordRing.WorstFrame w = RING.worstFrames.get(i);
+         long phaseExtra = 0L;
+         StringBuilder ph = new StringBuilder(128).append('{');
+         StringBuilder pa = new StringBuilder(128).append('{');
+         for (int p = 0; p < ProfPhases.COUNT; p++) {
+            if (!ProfPhases.NESTED_IN_CORE[p]) {
+               phaseExtra += w.phaseNs()[p];
+            }
+            if (w.phaseNs()[p] >= 20_000L) {
+               if (ph.length() > 1) ph.append(", ");
+               ph.append('"').append(ProfPhases.NAMES[p]).append("\": ").append(String.format(Locale.ROOT, "%.3f", w.phaseNs()[p] / 1e6));
+            }
+            if (w.phaseAlloc()[p] >= 64L * 1024L) {
+               if (pa.length() > 1) pa.append(", ");
+               pa.append('"').append(ProfPhases.NAMES[p]).append("\": ").append(w.phaseAlloc()[p] >> 10);
+            }
+         }
+         ph.append('}');
+         pa.append('}');
          long accountedNs = w.tickNs() + w.extractWorldNs() + w.extractGuiNs() + w.worldSubmitNs()
-            + w.hudCaptureNs() + w.guiRenderNs() + w.presentWaitNs() + w.presentBlitNs() + w.vkSubmitNs() + w.vkPresentNs();
+            + w.hudCaptureNs() + w.guiRenderNs() + w.presentWaitNs() + w.presentBlitNs() + w.vkSubmitNs() + w.vkPresentNs()
+            + w.pollEventsNs() + w.acquireNs() + phaseExtra;
          long unaccountedNs = Math.max(0L, w.durationNs() - accountedNs);
+         StringBuilder ev = new StringBuilder(64).append('[');
+         for (ProfEvents.Event e : ProfEvents.near(w.frameIndex(), 2L, 1L)) {
+            if (ev.length() > 1) ev.append(", ");
+            ev.append('"').append(escapeJson(e.type() + " " + e.detail())).append('"');
+         }
+         ev.append(']');
          sb.append(String.format(Locale.ROOT,
-            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"extractMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"guiMs\": %.3f, \"waitMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"draws\": %d, \"allocKB\": %d, \"hudRebuilt\": \"%s\", \"ctx\": \"%s\"}%s\n",
-            w.frameIndex(), w.durationNs() / 1e6, w.tickNs() / 1e6, w.extractWorldNs() / 1e6, w.worldSubmitNs() / 1e6,
-            w.hudCaptureNs() / 1e6, w.guiRenderNs() / 1e6, w.presentWaitNs() / 1e6, w.presentBlitNs() / 1e6,
-            w.vkSubmitNs() / 1e6, w.vkPresentNs() / 1e6, unaccountedNs / 1e6, w.gcCount(),
-            w.vmaCreates(), w.draws(), w.allocBytes() >> 10, FrameWatch.formatHudMask(w.hudMask()), escapeJson(w.context()),
-            i + 1 < RING.worstFrames.size() ? "," : ""
+            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"pollMs\": %.3f, \"extractMs\": %.3f, \"extractGuiMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"waitMs\": %.3f, \"acquireMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"phasesMs\": %s, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"vma\": \"%s\", \"slowPacket\": \"%s\", \"draws\": %d, \"allocKB\": %d, \"phaseAllocKB\": %s, \"hudRebuilt\": \"%s\", \"events\": %s, \"ctx\": \"%s\"}%s\n",
+            w.frameIndex(), w.durationNs() / 1e6, w.tickNs() / 1e6, w.pollEventsNs() / 1e6, w.extractWorldNs() / 1e6, w.extractGuiNs() / 1e6,
+            w.worldSubmitNs() / 1e6, w.hudCaptureNs() / 1e6, w.presentWaitNs() / 1e6, w.acquireNs() / 1e6, w.presentBlitNs() / 1e6,
+            w.vkSubmitNs() / 1e6, w.vkPresentNs() / 1e6, ph, unaccountedNs / 1e6, w.gcCount(),
+            w.vmaCreates(), escapeJson(w.vmaDetail()), escapeJson(w.slowPacket()), w.draws(), w.allocBytes() >> 10, pa, FrameWatch.formatHudMask(w.hudMask()), ev,
+            escapeJson(w.context()), i + 1 < RING.worstFrames.size() ? "," : ""
          ));
       }
       sb.append("  ]\n}\n");

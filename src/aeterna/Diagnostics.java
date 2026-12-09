@@ -211,6 +211,8 @@ public final class Diagnostics {
          "StateCache: %d reused, %d rebuilt (%.1f%%), %d stored%n",
          hits, RenderStateCache.rebuilt, totalStates == 0L ? 0.0 : 100.0 * hits / totalStates, RenderStateCache.stored
       ));
+      sb.append("LiveStates: ").append(LiveStateStats.toJson(new long[LiveStateStats.snapshot().length])).append('\n');
+      sb.append("HudScheduler: ").append(io.github.aeterna.gui.RetainedHudCache.schedulerJson()).append('\n');
       sb.append(String.format(
          "Replays: layouts=%d/%d | vertex=%d/%d | nametag=%d/%d | submit=%d/%d | guiItems=%d/%d | guiText=%d/%d%n",
          TextLayoutCache.hits,

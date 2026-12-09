@@ -76,9 +76,6 @@ abstract class EntityMixin implements CacheHolder {
    private int aeterna$nametagLosState;
 
    @Unique
-   private long aeterna$animUpdateNs;
-
-   @Unique
    private long aeterna$ecHideTick = -1L;
 
    @Unique
@@ -246,16 +243,6 @@ abstract class EntityMixin implements CacheHolder {
    public void aeterna$setNametagLos(long tick, int state) {
       this.aeterna$nametagLosTick = tick;
       this.aeterna$nametagLosState = state;
-   }
-
-   @Override
-   public long aeterna$animUpdateNs() {
-      return this.aeterna$animUpdateNs;
-   }
-
-   @Override
-   public void aeterna$setAnimUpdateNs(long ns) {
-      this.aeterna$animUpdateNs = ns;
    }
 
    @Override

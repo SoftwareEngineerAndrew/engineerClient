@@ -27,4 +27,7 @@ Live every frame (cheap or per-frame): crosshair, camera overlays, tab list, sub
 3. **Full-screen overlays** (vignettes, leap highlights) go through `EngineerHudCache.overlay(name, hash) { draw }`. Drawing only draws: anything tracked is tracked on the tick, since a cached overlay isn't drawn every frame.
 4. **Never break the Mixin priority invariant:** `HudRetainedCacheMixin` MUST stay at `priority > 1000` (currently `1100`) so it wraps strictly outside Fabric API's `HudMixin` (`1000`). Lowering it inside `1000` causes Fabric's `RootLayer` callbacks to run during every capture pass and duplicate/freeze HUDs. This invariant is pinned by a unit test in `test/aeterna/gpu/RetainedArchitectureTest.java`.
 
-Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt`.
+5. **Captures are isolated from the live frame:** layer captures and the composite are extracted into `RetainedHudCache`'s own `GuiRenderState` and drawn by its own `GuiRenderer`; never flush the game's GUI state mid-frame. Anything full-screen or frame-wide (tints, blur markers, POV feeds) must stay live: gate it on `RetainedHudCache.capturingLayer() == LAYER_NONE`. A frame that rebuilds a layer must look identical to one that doesn't.
+6. **Rebuild scheduling is oldest-dirty-first** (`pickLayerToRebuild`), 1 layer per frame; never reintroduce fixed priority (chat/scoreboard starve behind layers that are dirty every frame).
+
+Rules 1 to 3 are pinned by `test/hud/HudHashTest.kt`; rules 4 to 6 by `test/aeterna/gpu/RetainedArchitectureTest.java`.

@@ -31,7 +31,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.components.LerpingBossEvent;
+import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.gui.render.pip.GuiBannerResultRenderer;
+import net.minecraft.client.gui.render.pip.GuiBookModelRenderer;
+import net.minecraft.client.gui.render.pip.GuiEntityRenderer;
+import net.minecraft.client.gui.render.pip.GuiProfilerChartRenderer;
+import net.minecraft.client.gui.render.pip.GuiSkinRenderer;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -39,6 +45,7 @@ import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -62,7 +69,8 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   // ring slots: (7 layer flushes incl. composite + 1 main) per frame x 2 frames in flight
+   // GUI ring slots: per frame up to 1 layer capture + 1 composite (capture GuiRenderer) + 1 main GuiRenderer render,
+   // each rotating the shared DynamicTransforms ring, x frames in flight
    public static final int RING_BUFFER_SLOTS = 16;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
@@ -79,6 +87,24 @@ public final class RetainedHudCache {
    // Single pre-composited HUD target (all layers merged in z-order); rebuilt only when any layer changes.
    // Cuts steady-state HUD compositing down to 1 blit when >= 3 layers are active.
    private static final HudLayerTarget COMPOSITE_LAYER = new HudLayerTarget("aeterna:hud_composite");
+   // z-order of the 6 rebuildable layers (scheduler tie-break order)
+   private static final HudLayerTarget[] SCHEDULE_ORDER = {
+      LAYERS[LAYER_HOTBAR_BARS], LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], ENGINEER_STATIC_LAYER, ENGINEER_SLOW_LAYER, LAYERS[LAYER_ENGINEER_HUDS], LAYERS[LAYER_STATIC_PACKETS]
+   };
+   private static final boolean[] SCHEDULE_DIRTY = new boolean[SCHEDULE_ORDER.length];
+   // when each layer first went dirty without being rebuilt (0 = clean)
+   private static final long[] SCHEDULE_SINCE = new long[SCHEDULE_ORDER.length];
+   private static final int[] SCHEDULE_MASKS = {
+      FrameWatch.HUD_MASK_HOTBAR, FrameWatch.HUD_MASK_MODS, FrameWatch.HUD_MASK_ENG_STATIC, FrameWatch.HUD_MASK_ENG_SLOW, FrameWatch.HUD_MASK_ENG_DYN, FrameWatch.HUD_MASK_STATIC
+   };
+
+   // Captures and the composite are extracted into this state and drawn by their own GuiRenderer. The game's GUI state
+   // is never flushed mid-frame, so nothing queued live (tints, POV feeds, blur markers) can be baked into a layer or
+   // dropped from the live frame on rebuild frames: a frame with a capture looks exactly like one without.
+   private static final GuiRenderState CAPTURE_STATE = new GuiRenderState();
+   private static @Nullable GuiRenderer captureRenderer;
+   // Diagnostics: frames whose capture found live elements already queued (would have leaked under the old shared state).
+   public static long liveElementsAtCapture;
 
    private static int capturingLayer = LAYER_NONE;
    private static boolean flushing;
@@ -129,6 +155,11 @@ public final class RetainedHudCache {
       int by0;
       int bx1;
       int by1;
+      // Scheduler wait stats for the profiler.
+      long waitNsTotal;
+      long waitNsMax;
+      long waitedRebuilds;
+      long starvedFrames;
 
       HudLayerTarget(String name) {
          this.name = name;
@@ -183,6 +214,37 @@ public final class RetainedHudCache {
       return sum;
    }
 
+   // Per-layer dirty->rebuilt latency and frames spent waiting behind another layer; profiler resets at session start.
+   public static String schedulerJson() {
+      StringBuilder sb = new StringBuilder(512).append('{');
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         HudLayerTarget t = SCHEDULE_ORDER[i];
+         if (i > 0) {
+            sb.append(", ");
+         }
+         sb.append(String.format(
+            java.util.Locale.ROOT,
+            "\"%s\": {\"rebuilds\": %d, \"avgWaitMs\": %.3f, \"maxWaitMs\": %.3f, \"starvedFrames\": %d}",
+            t.name.substring(t.name.indexOf(':') + 1),
+            t.waitedRebuilds,
+            t.waitedRebuilds == 0L ? 0.0 : t.waitNsTotal / 1_000_000.0 / t.waitedRebuilds,
+            t.waitNsMax / 1_000_000.0,
+            t.starvedFrames
+         ));
+      }
+      return sb.append(", \"liveElementsAtCapture\": ").append(liveElementsAtCapture).append('}').toString();
+   }
+
+   public static void resetSchedulerStats() {
+      for (HudLayerTarget t : SCHEDULE_ORDER) {
+         t.waitNsTotal = 0L;
+         t.waitNsMax = 0L;
+         t.waitedRebuilds = 0L;
+         t.starvedFrames = 0L;
+      }
+      liveElementsAtCapture = 0L;
+   }
+
    public static void invalidateLayer(int layerId) {
       if (layerId >= 0 && layerId < LAYER_COUNT) {
          LAYERS[layerId].invalidate();
@@ -211,6 +273,11 @@ public final class RetainedHudCache {
       ENGINEER_STATIC_LAYER.destroyTarget();
       ENGINEER_SLOW_LAYER.destroyTarget();
       COMPOSITE_LAYER.destroyTarget();
+      CAPTURE_STATE.reset();
+      if (captureRenderer != null) {
+         captureRenderer.close();
+         captureRenderer = null;
+      }
       com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
       cachedWidth = -1;
       cachedHeight = -1;
@@ -230,11 +297,30 @@ public final class RetainedHudCache {
       return !activeThisFrame;
    }
 
+   // Oldest dirty layer wins (ties: lowest index = z-order). Updates since[]: stamps newly dirty layers with nowNs,
+   // clears clean ones. Pinned by RetainedArchitectureTest (no layer can starve behind one that is dirty every frame).
+   public static int pickLayerToRebuild(boolean[] dirty, long[] since, long nowNs) {
+      int pick = -1;
+      for (int i = 0; i < dirty.length; i++) {
+         if (!dirty[i]) {
+            since[i] = 0L;
+            continue;
+         }
+         if (since[i] == 0L) {
+            since[i] = nowNs;
+         }
+         if (pick < 0 || since[i] < since[pick]) {
+            pick = i;
+         }
+      }
+      return pick;
+   }
+
    public static boolean shouldRebuildThirdPartyModHuds(boolean hasContent, int hudTick, int lastTick, boolean sleeping) {
       return !hasContent || sleeping || hudTick != lastTick;
    }
 
-   // called @HEAD Hud.extractRenderState when guiRenderState empty
+   // called @HEAD Hud.extractRenderState (live pass); layer captures run on CAPTURE_STATE, never the live GUI state
    public static void beginMainHudFrame(Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       if (shouldBypass(mc, hud)) {
@@ -250,6 +336,8 @@ public final class RetainedHudCache {
          }
          activeThisFrame = false;
          compositeActiveThisFrame = false;
+         // no rebuild can run while bypassed (loading screens, F1): waiting time starts when the cache resumes
+         java.util.Arrays.fill(SCHEDULE_SINCE, 0L);
          return;
       }
 
@@ -324,85 +412,60 @@ public final class RetainedHudCache {
       boolean engineerSlowDirty = !ENGINEER_SLOW_LAYER.hasContent || engineerSlowFp != ENGINEER_SLOW_LAYER.lastFingerprint;
       boolean engineerDirty = !LAYERS[LAYER_ENGINEER_HUDS].hasContent || engineerFp != LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint;
 
-      // Stagger full-HUD rebuilds (e.g. first frame after a warp) to 1 layer per frame
-      // (~2.5ms total across 6 frames at 2,000 FPS) so no single frame stalls on multi-layer rebuilds.
-      int rebuildBudget = 1;
-      boolean anyRebuilt = false;
+      // Rebuild at most 1 layer per frame (staggers full-HUD rebuilds after warps). The dirty layer that has waited
+      // longest goes first, so a layer that is dirty every frame (coords/direction HUDs while moving) can never
+      // starve chat/scoreboard; ties keep the z-order (hotbar first).
+      HudLayerTarget[] order = SCHEDULE_ORDER;
+      boolean[] dirty = SCHEDULE_DIRTY;
+      dirty[0] = hotbarDirty;
+      dirty[1] = thirdPartyDirty;
+      dirty[2] = engineerStaticDirty;
+      dirty[3] = engineerSlowDirty;
+      dirty[4] = engineerDirty;
+      dirty[5] = staticDirty;
+      long[] since = SCHEDULE_SINCE;
+      int pick = pickLayerToRebuild(dirty, since, nowNs);
+      for (int i = 0; i < order.length; i++) {
+         if (dirty[i] && i != pick) {
+            order[i].starvedFrames++;
+         }
+      }
 
-      if (hotbarDirty && rebuildBudget > 0) {
-         if (captureLayer(LAYER_HOTBAR_BARS, hud, mainGraphics, delta, mc, width, height)) {
-            LAYERS[LAYER_HOTBAR_BARS].lastFingerprint = hotbarFp;
-            LAYERS[LAYER_HOTBAR_BARS].lastTick = hudTick;
-            LAYERS[LAYER_HOTBAR_BARS].lastRebuildNs = nowNs;
-            anyRebuilt = true;
-            rebuildBudget--;
-            if (LAYERS[LAYER_HOTBAR_BARS].hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_HOTBAR);
+      boolean anyRebuilt = false;
+      if (pick >= 0) {
+         HudLayerTarget layer = order[pick];
+         long dirtySince = since[pick];
+         boolean ok = switch (pick) {
+            case 0 -> captureLayer(LAYER_HOTBAR_BARS, hud, delta, mc, width, height);
+            case 1 -> captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, delta, mc, width, height);
+            case 2 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_STATIC, delta, mc, width, height);
+            case 3 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_SLOW, delta, mc, width, height);
+            case 4 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_FAST, delta, mc, width, height);
+            default -> captureLayer(LAYER_STATIC_PACKETS, hud, delta, mc, width, height);
+         };
+         if (ok) {
+            layer.lastFingerprint = switch (pick) {
+               case 0 -> hotbarFp;
+               case 1 -> layer.lastFingerprint;
+               case 2 -> engineerStaticFp;
+               case 3 -> engineerSlowFp;
+               case 4 -> engineerFp;
+               default -> staticFp;
+            };
+            layer.lastTick = hudTick;
+            layer.lastRebuildNs = nowNs;
+            long waited = nowNs - dirtySince;
+            layer.waitNsTotal += waited;
+            layer.waitedRebuilds++;
+            if (waited > layer.waitNsMax) {
+               layer.waitNsMax = waited;
             }
-         }
-      }
-      if (thirdPartyDirty && rebuildBudget > 0) {
-         if (captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, mainGraphics, delta, mc, width, height)) {
-            LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastTick = hudTick;
-            LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastRebuildNs = nowNs;
+            since[pick] = 0L;
             anyRebuilt = true;
-            rebuildBudget--;
-            if (LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_MODS);
-            }
-         }
-      }
-      if (engineerStaticDirty && rebuildBudget > 0) {
-         if (captureEngineerLayer(ENGINEER_STATIC_LAYER, com.engineerclient.hud.EngineerHudCache.TIER_STATIC, mainGraphics, delta, mc, width, height)) {
-            ENGINEER_STATIC_LAYER.lastFingerprint = engineerStaticFp;
-            ENGINEER_STATIC_LAYER.lastTick = hudTick;
-            ENGINEER_STATIC_LAYER.lastRebuildNs = nowNs;
-            anyRebuilt = true;
-            rebuildBudget--;
-            if (ENGINEER_STATIC_LAYER.hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_STATIC);
-            }
-         }
-      }
-      if (engineerSlowDirty && rebuildBudget > 0) {
-         if (captureEngineerLayer(ENGINEER_SLOW_LAYER, com.engineerclient.hud.EngineerHudCache.TIER_SLOW, mainGraphics, delta, mc, width, height)) {
-            ENGINEER_SLOW_LAYER.lastFingerprint = engineerSlowFp;
-            ENGINEER_SLOW_LAYER.lastTick = hudTick;
-            ENGINEER_SLOW_LAYER.lastRebuildNs = nowNs;
-            anyRebuilt = true;
-            rebuildBudget--;
-            if (ENGINEER_SLOW_LAYER.hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_SLOW);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_SLOW);
-            }
-         }
-      }
-      if (engineerDirty && rebuildBudget > 0) {
-         if (captureEngineerLayer(LAYERS[LAYER_ENGINEER_HUDS], com.engineerclient.hud.EngineerHudCache.TIER_FAST, mainGraphics, delta, mc, width, height)) {
-            LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint = engineerFp;
-            LAYERS[LAYER_ENGINEER_HUDS].lastTick = hudTick;
-            LAYERS[LAYER_ENGINEER_HUDS].lastRebuildNs = nowNs;
-            anyRebuilt = true;
-            rebuildBudget--;
-            if (LAYERS[LAYER_ENGINEER_HUDS].hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_ENG_DYN);
-            }
-         }
-      }
-      if (staticDirty && rebuildBudget > 0) {
-         if (captureLayer(LAYER_STATIC_PACKETS, hud, mainGraphics, delta, mc, width, height)) {
-            LAYERS[LAYER_STATIC_PACKETS].lastFingerprint = staticFp;
-            LAYERS[LAYER_STATIC_PACKETS].lastTick = hudTick;
-            LAYERS[LAYER_STATIC_PACKETS].lastRebuildNs = nowNs;
-            anyRebuilt = true;
-            rebuildBudget--;
-            if (LAYERS[LAYER_STATIC_PACKETS].hasDrawnContent) {
-               FrameWatch.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
-               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(FrameWatch.HUD_MASK_STATIC);
+            if (layer.hasDrawnContent) {
+               int mask = SCHEDULE_MASKS[pick];
+               FrameWatch.recordHudRebuild(mask);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(mask);
             }
          }
       }
@@ -410,7 +473,7 @@ public final class RetainedHudCache {
       if (activeThisFrame) {
          boolean preferDirectTight = shouldPreferDirectTightBlits(width, height, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
          if (!preferDirectTight && (anyRebuilt || !COMPOSITE_LAYER.hasContent)) {
-            rebuildComposite(mainGraphics, mc, width, height);
+            rebuildComposite(mc, width, height);
          }
          compositeActiveThisFrame = !preferDirectTight
             && COMPOSITE_LAYER.hasContent
@@ -442,25 +505,27 @@ public final class RetainedHudCache {
       return activeLayers >= 1;
    }
 
-   private static void rebuildComposite(GuiGraphicsExtractor mainGraphics, Minecraft mc, int width, int height) {
+   private static void rebuildComposite(Minecraft mc, int width, int height) {
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
+      GuiGraphicsExtractor graphics = beginCapture(mc);
       try {
          boolean any = false;
-         any |= queueCompositeBlit(LAYERS[LAYER_HOTBAR_BARS], mainGraphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], mainGraphics, any);
-         any |= queueCompositeBlit(ENGINEER_STATIC_LAYER, mainGraphics, any);
-         any |= queueCompositeBlit(ENGINEER_SLOW_LAYER, mainGraphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_ENGINEER_HUDS], mainGraphics, any);
-         any |= queueCompositeBlit(LAYERS[LAYER_STATIC_PACKETS], mainGraphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_HOTBAR_BARS], graphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], graphics, any);
+         any |= queueCompositeBlit(ENGINEER_STATIC_LAYER, graphics, any);
+         any |= queueCompositeBlit(ENGINEER_SLOW_LAYER, graphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_ENGINEER_HUDS], graphics, any);
+         any |= queueCompositeBlit(LAYERS[LAYER_STATIC_PACKETS], graphics, any);
          if (!any) {
+            CAPTURE_STATE.reset();
             COMPOSITE_LAYER.hasContent = true;
             COMPOSITE_LAYER.hasDrawnContent = false;
             return;
          }
-         flushCapturedLayer(COMPOSITE_LAYER, mainGraphics, gr, width, height);
+         flushCapturedLayer(COMPOSITE_LAYER, graphics, gr, width, height);
       } catch (Throwable t) {
-         mainGraphics.guiRenderState.reset();
+         CAPTURE_STATE.reset();
          COMPOSITE_LAYER.hasContent = false;
          COMPOSITE_LAYER.hasDrawnContent = false;
       } finally {
@@ -545,6 +610,9 @@ public final class RetainedHudCache {
          hudFrameStartNs = 0L;
       }
       activeThisFrame = false;
+      if (captureRenderer != null) {
+         captureRenderer.endFrame();
+      }
    }
 
    public static void blitEngineerStaticLayer(GuiGraphicsExtractor graphics) {
@@ -584,18 +652,52 @@ public final class RetainedHudCache {
       layer.reuseCount++;
    }
 
-   private static boolean captureLayer(
-      int layerId, Hud hud, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
-   ) {
+   // Fresh extractor over the capture-only state. Live elements already queued in the game's GUI state stay there.
+   private static GuiGraphicsExtractor beginCapture(Minecraft mc) {
+      if (((GuiRenderStateFlag)mc.gameRenderer.gameRenderState().guiRenderState).aeterna$hasSubmittedElements()) {
+         liveElementsAtCapture++;
+      }
+      CAPTURE_STATE.reset();
+      int mouseX = (int)mc.mouseHandler.getScaledXPos(mc.getWindow());
+      int mouseY = (int)mc.mouseHandler.getScaledYPos(mc.getWindow());
+      return new GuiGraphicsExtractor(mc, CAPTURE_STATE, mouseX, mouseY);
+   }
+
+   private static GuiRenderer captureRenderer(Minecraft mc) {
+      GuiRenderer renderer = captureRenderer;
+      if (renderer == null) {
+         // same picture-in-picture set as vanilla GameRenderer's GuiRenderer (heads, banners, entities in HUD mods)
+         renderer = new GuiRenderer(
+            CAPTURE_STATE,
+            mc.gameRenderer.featureRenderDispatcher(),
+            List.of(
+               new GuiEntityRenderer(mc.getEntityRenderDispatcher()),
+               new GuiSkinRenderer(),
+               new GuiBookModelRenderer(),
+               new GuiBannerResultRenderer(mc.getAtlasManager()),
+               new GuiProfilerChartRenderer()
+            )
+         );
+         captureRenderer = renderer;
+      }
+      return renderer;
+   }
+
+   public static boolean isCaptureState(Object state) {
+      return state == CAPTURE_STATE;
+   }
+
+   private static boolean captureLayer(int layerId, Hud hud, DeltaTracker delta, Minecraft mc, int width, int height) {
       HudLayerTarget layer = LAYERS[layerId];
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
+      GuiGraphicsExtractor graphics = beginCapture(mc);
       capturingLayer = layerId;
       try {
-         hud.extractRenderState(mainGraphics, delta);
-         return flushCapturedLayer(layer, mainGraphics, gr, width, height);
+         hud.extractRenderState(graphics, delta);
+         return flushCapturedLayer(layer, graphics, gr, width, height);
       } catch (Throwable t) {
-         mainGraphics.guiRenderState.reset();
+         CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache layer {} capture failed; falling back to live HUD", layerId, t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
@@ -608,18 +710,17 @@ public final class RetainedHudCache {
       }
    }
 
-   private static boolean captureEngineerLayer(
-      HudLayerTarget layer, int tier, GuiGraphicsExtractor mainGraphics, DeltaTracker delta, Minecraft mc, int width, int height
-   ) {
+   private static boolean captureEngineerLayer(HudLayerTarget layer, int tier, DeltaTracker delta, Minecraft mc, int width, int height) {
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
+      GuiGraphicsExtractor graphics = beginCapture(mc);
       capturingLayer = LAYER_ENGINEER_HUDS;
       try {
          long t0 = System.nanoTime();
          com.engineerclient.hud.EngineerHudCache.beginEngineerCapture(tier == com.engineerclient.hud.EngineerHudCache.TIER_STATIC);
-         com.adm.features.ModuleManager.INSTANCE.renderForCache(mainGraphics, delta, tier);
+         com.adm.features.ModuleManager.INSTANCE.renderForCache(graphics, delta, tier);
          long tExtract = System.nanoTime();
-         boolean ok = flushCapturedLayer(layer, mainGraphics, gr, width, height);
+         boolean ok = flushCapturedLayer(layer, graphics, gr, width, height);
          long tFlush = System.nanoTime();
          long totalNs = tFlush - t0;
          if (totalNs > 4_000_000L) {
@@ -635,7 +736,7 @@ public final class RetainedHudCache {
          }
          return ok;
       } catch (Throwable t) {
-         mainGraphics.guiRenderState.reset();
+         CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
          layer.hasContent = false;
          layer.hasDrawnContent = false;
@@ -649,9 +750,9 @@ public final class RetainedHudCache {
    }
 
    private static boolean flushCapturedLayer(
-      HudLayerTarget layer, GuiGraphicsExtractor mainGraphics, GameRendererHudAccessor gr, int width, int height
+      HudLayerTarget layer, GuiGraphicsExtractor graphics, GameRendererHudAccessor gr, int width, int height
    ) {
-      GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)mainGraphics.guiRenderState;
+      GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)graphics.guiRenderState;
       if (!stateFlag.aeterna$hasSubmittedElements()) {
          layer.hasContent = true;
          layer.hasDrawnContent = false;
@@ -659,8 +760,8 @@ public final class RetainedHudCache {
          return true;
       }
       if (stateFlag.aeterna$hasTightBounds()) {
-         int guiW = mainGraphics.guiWidth();
-         int guiH = mainGraphics.guiHeight();
+         int guiW = graphics.guiWidth();
+         int guiH = graphics.guiHeight();
          layer.bx0 = Math.max(0, stateFlag.aeterna$minX() - 1);
          layer.by0 = Math.max(0, stateFlag.aeterna$minY() - 1);
          layer.bx1 = Math.min(guiW, stateFlag.aeterna$maxX() + 1);
@@ -684,7 +785,7 @@ public final class RetainedHudCache {
 
       gr.aeterna$setMainRenderTarget(target);
       flushing = true;
-      gr.aeterna$getGuiRenderer().render();
+      captureRenderer(Minecraft.getInstance()).render();
       layer.hasContent = true;
       layer.hasDrawnContent = true;
       layer.rebuildCount++;

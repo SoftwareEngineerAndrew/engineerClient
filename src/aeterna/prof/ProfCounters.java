@@ -33,6 +33,15 @@ public final class ProfCounters {
    public long vkQueueSubmitNs;
    public long vkQueuePresentNs;
    public long presentBlitNs;
+   // First 8 buffer creates of the frame (label + bytes) so worst frames name what was allocated.
+   public static final int MAX_FRAME_VMA = 8;
+   public final String[] vmaLabels = new String[MAX_FRAME_VMA];
+   public final long[] vmaLabelBytes = new long[MAX_FRAME_VMA];
+   public int vmaLabelCount;
+   // Slowest main-thread packet handler of the frame (class ref only; named when a worst frame is recorded).
+   public long slowPacketNs;
+   public @org.jspecify.annotations.Nullable Class<?> slowPacketClass;
+   public int packetsHandled;
 
    // Exclusive CPU phase timings for the current frame (sum <= frameDurationNs)
    public long tickNs;
@@ -75,6 +84,10 @@ public final class ProfCounters {
       vkQueueSubmitNs = 0L;
       vkQueuePresentNs = 0L;
       presentBlitNs = 0L;
+      vmaLabelCount = 0;
+      slowPacketNs = 0L;
+      slowPacketClass = null;
+      packetsHandled = 0;
 
       tickNs = 0L;
       pollEventsNs = 0L;

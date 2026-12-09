@@ -221,7 +221,9 @@ public final class StateVerifier {
                      && !Supplier.class.isAssignableFrom(field.getType())
                      && !RandomSource.class.isAssignableFrom(field.getType())
                      && !field.getType().getName().startsWith("net.fabricmc.")
-                     && !field.getName().startsWith("cached")) {
+                     && !field.getName().startsWith("cached")
+                     // mixin bookkeeping (pose versions, cache records) differs between a reused and a fresh state by design
+                     && !field.getName().contains("aeterna$")) {
                      try {
                         field.setAccessible(true);
                         fields.add(field);

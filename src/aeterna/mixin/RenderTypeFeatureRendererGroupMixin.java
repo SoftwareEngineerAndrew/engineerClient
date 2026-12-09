@@ -39,11 +39,20 @@ abstract class RenderTypeFeatureRendererGroupMixin {
    @Shadow
    protected abstract Draw getOrAddDraw(RenderType renderType);
 
+   // RenderType -> Draw memo. Groups are created per frame, so per-instance arrays were re-allocated every frame
+   // (12.6 MB/s in prof). One render-thread table tagged with its owning group: a slot is valid only for that group.
    @Unique
-   private RenderType @Nullable [] aeterna$cachedTypes;
+   private static final RenderType[] AETERNA$TYPES = new RenderType[GROUP_CACHE_SIZE];
 
    @Unique
-   private Draw @Nullable [] aeterna$cachedDraws;
+   private static final Draw[] AETERNA$DRAWS = new Draw[GROUP_CACHE_SIZE];
+
+   @Unique
+   private static final Object[] AETERNA$OWNERS = new Object[GROUP_CACHE_SIZE];
+
+   // Single-thread table: the first thread to build groups owns it; any other thread (off-thread vertex prep) skips it.
+   @Unique
+   private static @Nullable Thread aeterna$tableThread;
 
    @Inject(method = "getVertexBuilder", at = @At("HEAD"), cancellable = true)
    private void aeterna$fastGroupBuilder(RenderType renderType, CallbackInfoReturnable<VertexConsumer> cir) {
@@ -55,11 +64,15 @@ abstract class RenderTypeFeatureRendererGroupMixin {
          return;
       }
 
+      Thread current = Thread.currentThread();
+      if (aeterna$tableThread == null) {
+         aeterna$tableThread = current;
+      } else if (aeterna$tableThread != current) {
+         return;
+      }
       int slot = ((FastHashHolder)(Object)renderType).aeterna$idHash() & GROUP_CACHE_MASK;
-      RenderType[] types = this.aeterna$cachedTypes;
-      Draw[] draws = this.aeterna$cachedDraws;
-      if (types != null && draws != null && types[slot] == renderType) {
-         Draw draw = draws[slot];
+      if (AETERNA$OWNERS[slot] == this && AETERNA$TYPES[slot] == renderType) {
+         Draw draw = AETERNA$DRAWS[slot];
          this.lastRenderType = renderType;
          this.lastDraw = draw;
          cir.setReturnValue(this.stagedBuffer.getVertexBuilder(draw));
@@ -70,14 +83,9 @@ abstract class RenderTypeFeatureRendererGroupMixin {
       this.lastRenderType = renderType;
       this.lastDraw = draw;
       if (draw != null) {
-         if (types == null) {
-            types = new RenderType[GROUP_CACHE_SIZE];
-            draws = new Draw[GROUP_CACHE_SIZE];
-            this.aeterna$cachedTypes = types;
-            this.aeterna$cachedDraws = draws;
-         }
-         types[slot] = renderType;
-         draws[slot] = draw;
+         AETERNA$OWNERS[slot] = this;
+         AETERNA$TYPES[slot] = renderType;
+         AETERNA$DRAWS[slot] = draw;
       }
       cir.setReturnValue(this.stagedBuffer.getVertexBuilder(draw));
    }

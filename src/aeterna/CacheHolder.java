@@ -50,10 +50,6 @@ public interface CacheHolder {
 
    void aeterna$setNametagLos(long tick, int state);
 
-   long aeterna$animUpdateNs();
-
-   void aeterna$setAnimUpdateNs(long ns);
-
    boolean aeterna$upsideDownKnown();
 
    boolean aeterna$upsideDown();

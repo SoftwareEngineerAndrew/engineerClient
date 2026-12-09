@@ -1,6 +1,7 @@
 package com.engineerclient.mixin;
 
 import com.engineerclient.render.Visibility;
+import io.github.aeterna.gui.RetainedHudCache;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class GuiRenderStateBlurMixin {
     @Inject(method = "reset", at = @At("TAIL"))
     private void ec$blurBehindGui(CallbackInfo ci) {
-        if (Visibility.INSTANCE.blursAfterReset()) ((GuiRenderState) (Object) this).blurBeforeThisStratum();
+        // HUD cache capture state renders into offscreen layers: blurring there would blur a layer and spend the frame's one blur
+        if (Visibility.INSTANCE.blursAfterReset() && !RetainedHudCache.isCaptureState(this)) ((GuiRenderState) (Object) this).blurBeforeThisStratum();
     }
 }
