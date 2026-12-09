@@ -172,7 +172,7 @@
     "LosslessPacketProcessorMixin",
     "LosslessMouseHandlerMixin",
     "CullFrameClockMixin",
-    "ParticlePosAccessor"
+    "ParticleRoomMixin"
   ],
   "injectors": {
     "defaultRequire": 1

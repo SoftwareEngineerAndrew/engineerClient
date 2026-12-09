@@ -197,12 +197,12 @@ abstract class ClientLevelMixin {
          }
          boolean cullRooms = com.engineerclient.culling.ParticleCulling.spawnCullActive
             && com.engineerclient.culling.CullState.visibleTiles != 0L
-            && com.engineerclient.culling.CullState.mask != null;
+            && com.engineerclient.culling.CullState.viewMask != null;
          for (int dx = -2; dx <= 2; dx++) {
             int cx = pcx + dx;
             for (int dz = -2; dz <= 2; dz++) {
                int cz = pcz + dz;
-               if (cullRooms && !com.engineerclient.culling.CullState.mask.keeps(cx, cz)) {
+               if (cullRooms && !com.engineerclient.culling.CullState.viewMask.keeps(cx, cz)) {
                   continue;
                }
                int slot = ((cx & 7) << 3) | (cz & 7);

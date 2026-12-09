@@ -141,7 +141,7 @@ public final class ChunkBuildState {
    public static int lastShadowFrustumOnly;
 
    public static boolean graphSkipActive() {
-      return graphSkipEnabled && !graphSkipShadow && com.engineerclient.culling.CullState.mask != null;
+      return graphSkipEnabled && !graphSkipShadow && com.engineerclient.culling.CullState.graphMask != null;
    }
 
    // Chunk columns of each dungeon tile (CullMask.chunks: a tile plus the gap column on each side), for reveal tracking.
@@ -178,6 +178,13 @@ public final class ChunkBuildState {
 
    public static boolean onRenderThread() {
       return Thread.currentThread() == renderThread;
+   }
+
+   // Chunk Build HUD shown (client tick) or the profiler recording: the per-frame list count and reveal scans have a reader
+   public static volatile boolean overlayOn;
+
+   public static boolean telemetry() {
+      return overlayOn || io.github.aeterna.prof.AeternaProfiler.active;
    }
 
    public static boolean staleFallbackArmed() {

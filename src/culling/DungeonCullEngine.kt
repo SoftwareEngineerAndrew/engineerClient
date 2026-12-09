@@ -3,6 +3,7 @@ package com.engineerclient.culling
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeonpack.pack.DungeonFrame
+import com.engineerclient.performance.ChunkBuildState
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -10,7 +11,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.levelgen.Heightmap
 import kotlin.math.abs
 
-// shared visibility for Chunk/Entity/Particle Culling: 36-bit visible tile mask <=1/frame from live blocks (Links), portal-frustum
+// shared visibility for Chunk/Entity/Particle Culling: 36-bit graph + view tile masks <=1/frame from live blocks (Links), portal-frustum
 // BFS (PortalRule / PortalBfs) through the frame's rendered view (CullView), narrowed by the room PVS (DungeonPvs). Doorway
 // links are read once and re-read only when an event says their blocks changed: a block update in a slot's read cells
 // (ClientLevel.sendBlockUpdated) or its chunk loading/unloading (Fabric ClientChunkEvents).
@@ -24,7 +25,7 @@ object DungeonCullEngine {
     // A/B: event-driven doorway links (false = old wall-clock poll); shadow: also poll on the old timers and count mismatches.
     @JvmField var eventLinks = true
     @JvmField var shadowLinks = false
-    // A/B: solve through the rendered view, re-solving on any camera change (off: option FOV + Extra FOV, margins, angle key,
+    // A/B: solve the view mask through the rendered view, re-solving on any camera change (off: option FOV + Extra FOV, margins, angle key,
     // hop limit); narrow by the room PVS.
     @JvmField var exactView = true
     @JvmField var usePvs = true
@@ -44,6 +45,7 @@ object DungeonCullEngine {
     @JvmField var legacySolves = 0L
     @JvmField var viewFallbacks = 0L
     @JvmField var keyHits = 0L
+    @JvmField var graphSolves = 0L
 
     // Sodium, vanilla, Aeterna extract hooks may each ask same frame
     private var lastLevel: ClientLevel? = null
@@ -56,6 +58,11 @@ object DungeonCullEngine {
     private var lastAspect = Float.NaN
     private val lastView = ViewMatrix()
     private var lastExactOn = true
+    private var lastSpanX = Int.MIN_VALUE
+    private var lastSpanZ = Int.MIN_VALUE
+    private var lastAboveRoof = false
+    private var lastCell = Int.MIN_VALUE
+    private var lastGraphTiles = 0L
     private var lastPvsOn = true
     private var lastPvsReady = false
     private var lastGraphVersion = -1L
@@ -112,7 +119,8 @@ object DungeonCullEngine {
 
     @JvmStatic
     fun updateFromCamera(level: ClientLevel?, camera: Camera?) {
-        if (!wanted()) return
+        // Iris shadow pass: its camera is not the player's view, and the player's masks stay as they are
+        if (ChunkBuildState.shadowPass() || !wanted()) return
         val mc = Minecraft.getInstance()
         val tick = level?.gameTime ?: -1L
         val guiOpen = mc.gui.screen() != null
@@ -128,9 +136,11 @@ object DungeonCullEngine {
         val aspect = mc.window.let { w -> if (w.height > 0) w.width.toFloat() / w.height.toFloat() else 16f / 9f }
         CullView.capture(mc)
         update(level, pos.x, pos.y, pos.z, camera.yRot(), camera.xRot(), fov, aspect)
+        ParticleCulling.prepareRender()
     }
 
-    // true if chunk CullMask changed. fovDeg / aspect: option FOV and window shape, Exact View off only.
+    // Publishes CullState's graph and view masks (epochs say what changed). fovDeg / aspect: option FOV and window shape,
+    // Exact View off only.
     @JvmStatic
     fun update(
         level: ClientLevel?,
@@ -141,18 +151,18 @@ object DungeonCullEngine {
         pitch: Float,
         fovDeg: Float,
         aspect: Float,
-    ): Boolean {
+    ) {
         // a dead Sodium frame hook (CullHealth) = no chunk mask; tile culling keeps its own per-frame solve
         val chunkOn = ChunkCulling.enabled && !CullHealth.chunkHookDead
         val anyOn = ChunkCulling.enabled || EntityCulling.isDungeonActive() || ParticleCulling.isDungeonActive()
         if (!anyOn || level == null || level === brokenIn || !DungeonUtils.inDungeons || DungeonUtils.inBoss) {
-            val changed = CullState.mask != null
+            if (CullState.viewMask != null) CullState.vanillaDirty = true
             CullState.clear()
             lastLevel = level
             lastGraphVersion = -1L
             lastActive = false
             CullHealth.validated()
-            return changed
+            return
         }
         lastActive = true
 
@@ -167,28 +177,36 @@ object DungeonCullEngine {
         val exact = exactView && view.valid
         if (exactView && !view.valid) viewFallbacks++
         val pvsOn = usePvs
-        val pvsReady = pvsOn && DungeonPvs.ready() != null
+        val pvsTable = if (pvsOn) DungeonPvs.ready() else null
+        val pvsReady = pvsTable != null
+        val px = if (exact) view.camX else cx
+        val py = if (exact) view.camY else cy
+        val pz = if (exact) view.camZ else cz
+        val spanX = TileRule.span(Math.floor(px).toInt())
+        val spanZ = TileRule.span(Math.floor(pz).toInt())
+        val aboveRoof = py > CullTunables.roofY
+        val cell = pvsTable?.cellIndex(px, pz) ?: -2
 
-        val sameView = if (exact) lastExactOn && view.sameAs(lastView)
-        else !lastExactOn && bx == lastBx && by == lastBy && bz == lastBz
-            && abs(yaw - lastYaw) < CullTunables.resolveAngleDeg && abs(pitch - lastPitch) < CullTunables.resolveAngleDeg
-            && abs(fovDeg - lastFov) < CullTunables.resolveFovDeg && aspect == lastAspect
-        if (level === lastLevel
-            && sameView
+        val sameSettings = level === lastLevel
             && graphVersion == lastGraphVersion
             && CullTunables.version == lastTunablesVersion
             && chunkOn == lastChunkEnabled
-            && portalFrustum == lastPortalFrustum
             && closedDoors == lastClosedDoors
             && brokenWalls == lastBrokenWalls
             && events == lastEventLinks
             && pvsOn == lastPvsOn
             && pvsReady == lastPvsReady
-        ) {
+            && exact == lastExactOn
+        val sameGraph = sameSettings && spanX == lastSpanX && spanZ == lastSpanZ && aboveRoof == lastAboveRoof && cell == lastCell
+        val sameView = if (exact) view.sameAs(lastView)
+        else bx == lastBx && by == lastBy && bz == lastBz
+            && abs(yaw - lastYaw) < CullTunables.resolveAngleDeg && abs(pitch - lastPitch) < CullTunables.resolveAngleDeg
+            && abs(fovDeg - lastFov) < CullTunables.resolveFovDeg && aspect == lastAspect
+        if (sameGraph && sameView && portalFrustum == lastPortalFrustum) {
             keyHits++
             CullHealth.validated()
-            CullTripwire.maybeSample(level, CullState.mask, CullState.visibleTiles, lastStartMask)
-            return false
+            CullTripwire.maybeSample(level, CullState.viewMask, CullState.visibleTiles, lastStartMask)
+            return
         }
 
         lastLevel = level
@@ -204,10 +222,11 @@ object DungeonCullEngine {
         lastBrokenWalls = brokenWalls
         lastPvsOn = pvsOn
         lastPvsReady = pvsReady
+        lastSpanX = spanX; lastSpanZ = spanZ; lastAboveRoof = aboveRoof; lastCell = cell
         if (events != lastEventLinks) cache?.table?.invalidateAll()
         lastEventLinks = events
 
-        return try {
+        try {
             val linkCache = cache?.takeIf { it.level === level } ?: LevelLinks(level).also { cache = it }
             val table = linkCache.table
             table.now = System.nanoTime() / 1_000_000L
@@ -216,14 +235,33 @@ object DungeonCullEngine {
             val t0 = System.nanoTime()
             // the poll path re-reads expired slots only when asked: never reuse its topology (old per-solve behaviour)
             val topoKey = if (events) table.version else Long.MIN_VALUE
-            val bfs = if (exact) {
+            val steps = if (exact) Int.MAX_VALUE else CullTunables.maxSteps
+            if (!sameGraph || !events) {
+                graphSolves++
+                val reach = solver.connectedAt(px, py, pz, closedDoors, brokenWalls, table.broken, topoKey, steps, table)
+                val start = if (reach != 0L) solver.lastStartMask else 0L
+                var pvs = -1L
+                if (pvsReady && reach != 0L) {
+                    val key = if (events) table.version * 1_000_003L + graphVersion else Long.MIN_VALUE
+                    pvs = DungeonPvs.mask(px, pz, table, key, table.broken, closedDoors, brokenWalls)
+                }
+                lastPvsMask = pvs
+                lastStartMask = start
+                lastGraphTiles = if (pvs != -1L) (reach and pvs) or start else reach
+            }
+            val graphTiles = lastGraphTiles
+            val start = lastStartMask
+            val pvs = lastPvsMask
+            val bfs = if (graphTiles == 0L) 0L
+            else if (!portalFrustum) graphTiles
+            else if (exact) {
                 exactSolves++
-                solver.relevantAtView(view, portalFrustum, closedDoors, brokenWalls, table.broken, topoKey, table)
+                solver.relevantAtView(view, true, closedDoors, brokenWalls, table.broken, topoKey, table)
             } else {
                 legacySolves++
                 solver.relevantAt(
                     cx, cy, cz, yaw, pitch, fovDeg, aspect,
-                    useFrustum = portalFrustum,
+                    useFrustum = true,
                     cullClosedDoors = closedDoors,
                     trackBrokenWalls = brokenWalls,
                     broken = table.broken,
@@ -231,24 +269,18 @@ object DungeonCullEngine {
                     links = table,
                 )
             }
-            val start = if (bfs != 0L) solver.lastStartMask else 0L
             var tiles = bfs
-            var pvs = -1L
-            if (pvsReady && bfs != 0L) {
-                val key = if (events) table.version * 1_000_003L + graphVersion else Long.MIN_VALUE
-                pvs = DungeonPvs.mask(if (exact) view.camX else cx, if (exact) view.camZ else cz, table, key, table.broken, closedDoors, brokenWalls)
-                if (pvs != -1L) {
-                    tiles = (bfs and pvs) or start
-                    val removed = java.lang.Long.bitCount(bfs) - java.lang.Long.bitCount(tiles)
-                    if (removed > 0) {
-                        DungeonPvs.tilesRemoved += removed
-                        DungeonPvs.solvesNarrowed++
-                    }
+            if (pvs != -1L && bfs != 0L) {
+                tiles = (bfs and pvs) or start
+                val removed = java.lang.Long.bitCount(bfs) - java.lang.Long.bitCount(tiles)
+                if (removed > 0) {
+                    DungeonPvs.tilesRemoved += removed
+                    DungeonPvs.solvesNarrowed++
                 }
             }
+            // view ⊆ graph: Sodium's graph never reaches what the graph mask prunes
+            tiles = tiles and graphTiles
             lastBfsMask = bfs
-            lastPvsMask = pvs
-            lastStartMask = start
             val dt = System.nanoTime() - t0
             solves++
             solveNanos += dt
@@ -256,30 +288,24 @@ object DungeonCullEngine {
 
             CullState.visibleTiles = tiles
             CullHealth.validated()
-            val changed = if (!chunkOn || tiles == 0L) {
-                val had = CullState.mask != null
-                CullState.setMask(null)
-                if (had) CullState.vanillaDirty = true
-                had
+            if (!chunkOn || graphTiles == 0L || tiles == 0L) {
+                if (CullState.viewMask != null) CullState.vanillaDirty = true
+                CullState.setMasks(null, null)
             } else {
-                val cur = CullState.mask
-                if (cur != null && cur.tiles == tiles) {
-                    false
-                } else {
-                    CullState.setMask(CullMask(tiles))
-                    CullState.vanillaDirty = true
-                    true
-                }
+                val g = CullState.graphMask
+                val graph = if (g != null && g.tiles == graphTiles) g else CullMask(graphTiles)
+                val v = CullState.viewMask
+                val viewMask = if (v != null && v.tiles == tiles) v else if (tiles == graphTiles) graph else CullMask(tiles)
+                if (viewMask !== v) CullState.vanillaDirty = true
+                CullState.setMasks(graph, viewMask)
             }
-            CullTripwire.maybeSample(level, CullState.mask, tiles, start)
-            changed
+            CullTripwire.maybeSample(level, CullState.viewMask, tiles, start)
         } catch (t: Throwable) {
             brokenIn = level
             EngineerClient.logger.warn("[ec] dungeon culling: off for this world", t)
-            val changed = CullState.mask != null
+            if (CullState.viewMask != null) CullState.vanillaDirty = true
             CullState.clear()
             CullHealth.validated()
-            changed
         }
     }
 

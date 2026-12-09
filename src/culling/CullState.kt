@@ -1,27 +1,39 @@
 package com.engineerclient.culling
 
+import com.engineerclient.performance.ChunkBuildState
+
 // Read by Chunk Culling (Sodium + vanilla fallback), Entity Culling (incl. Aeterna GPU cells), Particle Culling (spawn+render).
 object CullState {
-    // null: draw everything. Assign through setMask (epochs + growth tracking for the Chunk Build engine).
-    @Volatile @JvmField var mask: CullMask? = null
+    // Two chunk masks (null: draw everything), both from the same solve, view ⊆ graph:
+    // graph = tiles open links connect to the camera's room (no view direction), narrowed by the room PVS. Prunes Sodium's
+    //   occlusion graph and drives pre-mesh + the stale-graph fallback: changes only on PVS cell / room / door / wall changes.
+    // view = graph narrowed by the rendered view (sightlines through doorways): filters the render lists (Sodium collector,
+    //   vanilla list filter), so a turn costs one list re-read, never a graph pass.
+    @Volatile @JvmField var graphMask: CullMask? = null
+    @Volatile @JvmField var viewMask: CullMask? = null
 
-    // Bumped on every mask change (read by Sodium's async cull pass at its start: which mask a graph pass used).
+    // Bumped on every graph mask change (read by Sodium's async cull pass at its start: which mask a graph pass used).
     @Volatile @JvmField var maskEpoch = 0L
-    // Render thread: epoch of the last change that made something visible that the previous mask hid (door opened, room
-    // entered, culling switched off), and which tiles it added (GROWN_ALL = mask removed: every column).
+    @JvmField var viewEpoch = 0L
+    // Render thread: epoch of the last graph change that made something visible that the previous mask hid (door opened,
+    // room entered, culling switched off), and which tiles it added (GROWN_ALL = mask removed: every column).
     @JvmField var growthEpoch = 0L
     @JvmField var grownTiles = 0L
     @JvmField var growths = 0L
     const val GROWN_ALL = -1L
 
     @JvmStatic
-    fun setMask(next: CullMask?) {
-        val prev = mask
-        if (prev === next) return
-        mask = next
+    fun setMasks(graph: CullMask?, view: CullMask?) {
+        if (viewMask !== view) {
+            viewMask = view
+            viewEpoch++
+        }
+        val prev = graphMask
+        if (prev === graph) return
+        graphMask = graph
         maskEpoch++
         if (prev == null) return
-        val added = if (next == null) GROWN_ALL else next.tiles and prev.tiles.inv()
+        val added = if (graph == null) GROWN_ALL else graph.tiles and prev.tiles.inv()
         if (added != 0L) {
             grownTiles = added
             growthEpoch = maskEpoch
@@ -66,23 +78,25 @@ object CullState {
     // not here: two volatile stores per visited section were fenced writes on the hottest culling path.
     @JvmStatic
     fun culls(cx: Int, cz: Int): Boolean {
-        val m = mask ?: return false
+        val m = viewMask ?: return false
+        // Iris shadow pass: hidden rooms still cast shadows into visible ones
+        if (ChunkBuildState.shadowPass()) return false
         offered++
         if (m.keeps(cx, cz)) return false
         dropped++
         return true
     }
 
-    // Thread-safe, counter-free check for Sodium OcclusionCuller graph traversal (may run off render thread).
+    // Graph mask, thread-safe, counter-free (pre-mesh; may run off the render thread).
     @JvmStatic
     fun cullsColumnQuiet(cx: Int, cz: Int): Boolean {
-        val m = mask ?: return false
+        val m = graphMask ?: return false
         return !m.keeps(cx, cz)
     }
 
     @JvmStatic
     fun cullsVanilla(cx: Int, cz: Int): Boolean {
-        val m = mask ?: return false
+        val m = viewMask ?: return false
         offered++
         if (m.keeps(cx, cz)) return false
         dropped++
@@ -123,6 +137,22 @@ object CullState {
         return false
     }
 
+    // span values (TileRule.span / boxSpan: first * 6 + last)
+    const val SPANS = 36
+
+    // out[sx * SPANS + sz] = keepsSpan(m, sx, sz) is false, for every span pair with first <= last on both axes
+    @JvmStatic
+    fun hiddenSpans(m: Long, out: BooleanArray) {
+        val n = com.engineerclient.dungeonpack.pack.DungeonFrame.TILES
+        for (x0 in 0 until n) for (x1 in x0 until n) {
+            val sx = x0 * n + x1
+            for (z0 in 0 until n) for (z1 in z0 until n) {
+                val sz = z0 * n + z1
+                out[sx * SPANS + sz] = !keepsSpan(m, sx, sz)
+            }
+        }
+    }
+
     // Called once per Sodium frame (RenderSectionManager.prepareFrame).
     @JvmStatic
     fun markSodiumFrame() {
@@ -152,7 +182,7 @@ object CullState {
     }
 
     fun clear() {
-        setMask(null)
+        setMasks(null, null)
         visibleTiles = 0L
         vanillaDirty = false
     }

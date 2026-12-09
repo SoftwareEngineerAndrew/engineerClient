@@ -126,6 +126,7 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Unique private final ArrayList<ChunkJob> ec$scratchJobs = new ArrayList<>();
    @Unique private boolean ec$premeshWasActive;
    @Unique private long ec$consumedEpoch;
+   @Unique private long ec$promotedEpoch = -1L;
    @Unique private long ec$kickedEpoch;
    @Unique private long ec$trackedGrowth;
    @Unique private long ec$trackTiles;
@@ -326,11 +327,15 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
          }
       }
       boolean idle = lane != null && ChunkBuildState.premeshIdleLane;
-      if (lane != null && lane.ec$idleQueued() > 0) {
-         // pre-mesh or the lane off: everything waiting becomes ordinary deferred work; otherwise jobs whose column Sodium draws now
-         this.ec$promote(lane, !idle || !active);
+      boolean all = !idle || !active;
+      long epoch = CullState.maskEpoch;
+      // pre-mesh or the lane off: everything waiting becomes ordinary deferred work; otherwise jobs whose column Sodium draws
+      // now, which only changes with the graph mask (jobs are queued for columns it culls)
+      if (lane != null && lane.ec$idleQueued() > 0 && (all || epoch != this.ec$promotedEpoch)) {
+         this.ec$promote(lane, all);
          ChunkBuildState.idleQueuedNow = lane.ec$idleQueued();
       }
+      this.ec$promotedEpoch = epoch;
       if (!active) {
          ChunkBuildState.premeshQueued = 0;
          return;
@@ -541,16 +546,24 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
       if (!ChunkBuildState.engineOn) {
          return updateChunksImmediately;
       }
-      this.ec$countLists();
-      this.ec$trackReveal();
+      boolean telemetry = ChunkBuildState.telemetry();
+      if (telemetry || this.ec$shadowPendingFrame) {
+         this.ec$countLists(telemetry);
+      }
+      if (telemetry) {
+         this.ec$trackReveal();
+      } else {
+         this.ec$trackedGrowth = CullState.growthEpoch;
+         this.ec$trackTiles = 0L;
+      }
       if (ChunkBuildState.graphSkipShadow && this.ec$shadowLists != null) {
          this.ec$shadowCompare();
       }
       boolean listUpdate = this.needsRenderListUpdate || this.cameraChanged;
-      if (ChunkBuildState.graphSkipShadow && CullState.mask != null && listUpdate) {
+      if (ChunkBuildState.graphSkipShadow && CullState.viewMask != null && listUpdate) {
          this.ec$shadowViewport = viewport;
          this.ec$shadowFog = fog;
-         this.ec$shadowMask = CullState.mask;
+         this.ec$shadowMask = CullState.viewMask;
          this.ec$shadowLists = null; // set after the lists exist (next frame's HEAD reads this.renderLists)
          this.ec$shadowPendingFrame = true;
       }
@@ -595,21 +608,23 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Unique private boolean ec$shadowPendingFrame;
 
    @Unique
-   private void ec$countLists() {
+   private void ec$countLists(boolean count) {
       SortedRenderLists lists = this.renderLists;
       if (lists == this.ec$countedLists) {
          return;
       }
       this.ec$countedLists = lists;
-      int n = 0;
-      var lit = lists.iterator(false);
-      while (lit.hasNext()) {
-         n += lit.next().getSectionsWithGeometryCount();
-      }
-      if (ChunkBuildState.graphSkipActive()) {
-         ChunkBuildState.lastListSectionsFrustum = n;
-      } else {
-         ChunkBuildState.lastListSectionsGraph = n;
+      if (count) {
+         int n = 0;
+         var lit = lists.iterator(false);
+         while (lit.hasNext()) {
+            n += lit.next().getSectionsWithGeometryCount();
+         }
+         if (ChunkBuildState.graphSkipActive()) {
+            ChunkBuildState.lastListSectionsFrustum = n;
+         } else {
+            ChunkBuildState.lastListSectionsGraph = n;
+         }
       }
       if (this.ec$shadowPendingFrame) {
          this.ec$shadowPendingFrame = false;

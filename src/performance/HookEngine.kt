@@ -135,6 +135,7 @@ object HookEngine : Module(
         on<TickEvent.End> {
             // settings sync on SubscribeWhile.changed(); a HUD toggle sends none
             overlayOn = enabled && overlay.enabled
+            ParticleCulling.hookHudOn = overlayOn
             if (!overlayOn) winTick = -1L
             else if (++winTick % 20L == 0L) counters.window()
         }

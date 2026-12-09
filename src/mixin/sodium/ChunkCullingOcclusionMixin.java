@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Prunes hidden dungeon rooms during Sodium's OcclusionCuller BFS (runs on Sodium's async cull thread): culled sections
+// Prunes rooms outside the graph mask (CullState: view-independent) during Sodium's OcclusionCuller BFS (runs on Sodium's async cull thread): culled sections
 // are never visited, added to the visible tree, or scheduled for meshing. ChunkCullingFrameMixin forces a graph update
-// when the CullMask changes so newly opened rooms appear the same frame.
+// when the graph mask changes; until that pass lands the stale-graph fallback (ChunkBuildManagerMixin) walks the frustum.
 // Zero-alloc: @WrapWithCondition at the two visitNode call sites (a cancellable HEAD @Inject allocated one CallbackInfo
 // per neighbour probe: ~27 MB/s). The mask is snapshotted once per pass so a pass never mixes two masks.
 @Pseudo
@@ -31,7 +31,7 @@ public abstract class ChunkCullingOcclusionMixin {
         // stale-graph fallback pass (safe), never a newer epoch than the mask the pass prunes with
         com.engineerclient.performance.ChunkBuildState.passStartEpoch = CullState.maskEpoch;
         com.engineerclient.performance.ChunkBuildState.passStartHooked = true;
-        CullMask m = CullState.mask;
+        CullMask m = CullState.graphMask;
         // CullHealth: a mask older than the previous rendered frame is never pruned with (fail open, counted)
         this.ec$passMask = m != null && !com.engineerclient.culling.CullHealth.freshForGraph() ? null : m;
     }

@@ -32,6 +32,10 @@ object TileRule {
         return if (a < 0 || b < 0) -1 else a / N * N + b % N
     }
 
+    // span of the blocks between two coordinates on one axis (a moving thing's last and current position)
+    @JvmStatic
+    fun pathSpan(a: Double, b: Double): Int = boxSpan(Math.floor(minOf(a, b)).toInt(), Math.floor(maxOf(a, b)).toInt())
+
     // Max joined room size before "not a Hypixel dungeon, cull nothing": CullTunables.maxRoom.
 
     // Tiles joined to (tx,tz) through `joined` slots. Inline + fixed-point flood over the set's bits: no stack array and no

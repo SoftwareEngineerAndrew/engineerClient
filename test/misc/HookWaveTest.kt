@@ -66,7 +66,7 @@ class HookWaveTest {
         val used = injectors("com/engineerclient/mixin/QuadParticleGroupMixin")
         assertTrue(MODIFY_EXPRESSION in used, "expected @ModifyExpressionValue, got $used")
         assertTrue(WRAP_OPERATION !in used && INJECT !in used, "per-particle hook must not box: $used")
-        assertTrue("\"ParticlePosAccessor\"" in mixinsJson("engineerclient.mixins.json"))
+        assertTrue("\"ParticleRoomMixin\"" in mixinsJson("engineerclient.mixins.json"))
     }
 
     // -- item 6: entity hide hooks folded into one @ModifyReturnValue

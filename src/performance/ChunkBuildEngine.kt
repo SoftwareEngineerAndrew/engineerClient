@@ -187,7 +187,7 @@ object ChunkBuildEngine : Module(
         ChunkBuildState.latchEnabled = on && latch
         ChunkBuildState.premeshEnabled = on && premesh
         ChunkBuildState.premeshIdleLane = idleLane
-        ChunkBuildState.premeshActive = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss && CullState.mask != null
+        ChunkBuildState.premeshActive = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss && CullState.graphMask != null
         ChunkBuildState.staleFallbackEnabled = on && staleFallback
         ChunkBuildState.graphSkipEnabled = on && graphSkip
         ChunkBuildState.graphSkipShadow = on && graphShadow
@@ -204,6 +204,7 @@ object ChunkBuildEngine : Module(
         }
         lastPoolsOn = poolsOn
         overlayOn = on && overlay.enabled
+        ChunkBuildState.overlayOn = overlayOn
     }
 
     private fun read(i: Int): Long = runCatching { counters[i].second() }.getOrDefault(0L)

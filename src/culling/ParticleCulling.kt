@@ -34,7 +34,7 @@ object ParticleCulling : Module(
     @JvmField var playerZ = 0.0
     // squared keep-near radius (CullTunables.particleKeepNear, synced per tick)
     @JvmField var keepNearSq = CullTunables.DEF_PARTICLE_KEEP_NEAR * CullTunables.DEF_PARTICLE_KEEP_NEAR
-    // render checks refused because the mask was not validated this frame (CullHealth); session total
+    // frames whose render cull was refused because the mask was not validated (CullHealth); session total
     @JvmField var staleRenderRefusals = 0L
     private var lastSettingsTick = Long.MIN_VALUE
     private var keepNearCached = true
@@ -106,19 +106,57 @@ object ParticleCulling : Module(
         return true
     }
 
+    // Render cull of this frame: the fresh view tiles (0 = nothing culled; reset at each extract so a frame no solve
+    // validated culls nothing), per-span-pair hidden table, and whether the counters have a reader.
+    @JvmField var renderTiles = 0L
+    @JvmField var counting = false
+    // Culling HUD / Hook Engine HUD shown (client tick)
+    @JvmField var cullHudOn = false
+    @JvmField var hookHudOn = false
+    private val hidden = BooleanArray(CullState.SPANS * CullState.SPANS)
+    private var hiddenTiles = 0L
+
     @JvmStatic
-    fun cullsRender(x: Double, y: Double, z: Double): Boolean {
-        if (!renderCullActive || CullState.visibleTiles == 0L) return false
-        if (!CullHealth.fresh()) { staleRenderRefusals++; return false }
-        CullState.frameParticlesRenderChecked++
-        CullState.totalParticlesRenderChecked++
-        if (CullState.keepsBlock(Math.floor(x).toInt(), Math.floor(z).toInt())) return false
+    fun newFrame() {
+        renderTiles = 0L
+    }
+
+    // After each solve of the frame (render thread), before particles extract.
+    @JvmStatic
+    fun prepareRender() {
+        var t = 0L
+        val v = CullState.visibleTiles
+        if (renderCullActive && v != 0L) {
+            if (CullHealth.fresh()) t = v else staleRenderRefusals++
+        }
+        if (t != 0L && t != hiddenTiles) {
+            hiddenTiles = t
+            CullState.hiddenSpans(t, hidden)
+        }
+        renderTiles = t
+        counting = cullHudOn || hookHudOn || io.github.aeterna.prof.AeternaProfiler.active
+    }
+
+    // renderTiles != 0 only. Hidden = every tile the particle's last-tick..this-tick box touches is hidden: the quad draws
+    // between the two positions, so it is never dropped while any part of its path is in a shown tile.
+    @JvmStatic
+    fun cullsRender(p: ParticleRoom): Boolean {
+        val sx = p.`ec$spanX`()
+        val sz = p.`ec$spanZ`()
+        val count = counting
+        if (count) {
+            CullState.frameParticlesRenderChecked++
+            CullState.totalParticlesRenderChecked++
+        }
+        if (sx < 0 || sz < 0 || !hidden[sx * CullState.SPANS + sz]) return false
         if (nearCheckActive) {
-            val dx = playerX - x; val dy = playerY - y; val dz = playerZ - z
+            val dx = playerX - p.`ec$x`(); val dy = playerY - p.`ec$y`(); val dz = playerZ - p.`ec$z`()
             if (dx * dx + dy * dy + dz * dz <= keepNearSq) return false
         }
-        CullState.frameParticlesRenderCulled++
-        CullState.totalParticlesRenderCulled++
+        if (count) {
+            CullState.frameParticlesRenderCulled++
+            CullState.totalParticlesRenderCulled++
+        }
         return true
     }
 }

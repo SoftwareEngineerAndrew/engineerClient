@@ -47,7 +47,7 @@ public class VanillaChunkCullingMixin {
         com.engineerclient.culling.CullHealth.onVanillaHook();
         Minecraft mc = Minecraft.getInstance();
         DungeonCullEngine.updateFromCamera(mc.level, mc.gameRenderer.mainCamera());
-        if (CullState.mask == null) return;
+        if (CullState.viewMask == null) return;
         ec$filterList(visibleSections);
         ec$filterList(nearbySections);
     }

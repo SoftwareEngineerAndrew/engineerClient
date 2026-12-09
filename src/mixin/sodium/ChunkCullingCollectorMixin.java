@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
-// Render-list add from the section tree (or FallbackVisibleChunkCollector without a tree): a ChunkCulling-culled column is
-// not listed -> not drawn. Catches sections that bypass the occlusion prune (Sodium's nearby-section pass).
+// Render-list add from the section tree (or FallbackVisibleChunkCollector without a tree): a column outside the view mask
+// is not listed -> not drawn (Iris shadow pass: everything listed). Catches sections that bypass the occlusion prune (Sodium's nearby-section pass).
 // Zero-alloc @WrapWithCondition on the add itself (a cancellable HEAD @Inject allocated a CallbackInfo per section).
 // Target pinned against Sodium 0.9.4 by CullHookPinTest; CullState.culls refuses a mask not validated this frame.
 @Pseudo

@@ -112,6 +112,25 @@ object PortalRule {
             return traverse(topoCamera, topoStart, Int.MAX_VALUE)
         }
 
+        // Tiles open links connect to the camera's room within maxSteps doorway hops, whatever the view: every opening passes.
+        // Superset of relevantAt / relevantAtView at the same position, links and maxSteps (their clips only narrow).
+        fun connectedAt(
+            cx: Double,
+            cy: Double,
+            cz: Double,
+            cullClosedDoors: Boolean,
+            trackBrokenWalls: Boolean,
+            broken: BooleanArray?,
+            topologyKey: Long = Long.MIN_VALUE,
+            maxSteps: Int,
+            links: LinkSource,
+        ): Long {
+            if (!topology(cx, cy, cz, topologyKey, links)) return 0L
+            setInputs(cx, cy, cz, false, cullClosedDoors, trackBrokenWalls, broken, links)
+            view = null
+            return traverse(topoCamera, topoStart, maxSteps)
+        }
+
         // drops the last solve's link source (it holds the world)
         fun release() {
             links = LinkSource { Link.UNKNOWN }

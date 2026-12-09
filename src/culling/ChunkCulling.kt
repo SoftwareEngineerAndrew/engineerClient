@@ -89,8 +89,8 @@ object ChunkCulling : Module(
     private var cachedStatsWidth = 0
     private var tunableTick = 0
     private var cachedTunLine = ""
-    // view / PVS / tripwire + hooks lines, rebuilt with the 2 Hz snapshot
-    private val cachedExtra = arrayOf("", "", "")
+    // view / PVS / tripwire + hooks / mask churn lines, rebuilt with the 2 Hz snapshot
+    private val cachedExtra = arrayOf("", "", "", "")
 
     private val hud by HUD(
         "Culling HUD",
@@ -133,7 +133,10 @@ object ChunkCulling : Module(
         // Not module-bound: Entity/Particle Culling use the engine and its tunables with this module off.
         Always.listen {
             on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
-            on<com.adm.events.TickEvent.End> { if (++tunableTick % 20 == 0) syncTunables() }
+            on<com.adm.events.TickEvent.End> {
+                ParticleCulling.cullHudOn = enabled && hud.enabled
+                if (++tunableTick % 20 == 0) syncTunables()
+            }
             on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
         }
     }
@@ -143,7 +146,7 @@ object ChunkCulling : Module(
     override fun onDisable() {
         super.onDisable()
         resetHudSnapshot()
-        CullState.setMask(null)
+        CullState.setMasks(null, null)
         CullState.vanillaDirty = true
     }
 
@@ -153,23 +156,24 @@ object ChunkCulling : Module(
         cachedStatsWidth = 0
     }
 
-    // Called by Sodium RenderSectionManager.prepareFrame (render thread); also vanilla SectionOcclusionGraph path.
+    // Called by Sodium RenderSectionManager.prepareFrame (render thread), never in an Iris shadow pass; CullState epochs
+    // say which mask changed.
     @JvmStatic
-    fun frame(x: Double, y: Double, z: Double): Boolean {
+    fun frame(x: Double, y: Double, z: Double) {
         CullHealth.onFrameHook()
-        if (!DungeonCullEngine.wanted()) return false
+        if (!DungeonCullEngine.wanted()) return
         val mc = Minecraft.getInstance()
         val cam = mc.gameRenderer.mainCamera()
         // option FOV / window aspect: Exact View off only; the exact path reads CullView
         val fov = mc.options.fov().get().toFloat()
         val aspect = mc.window.let { w -> if (w.height > 0) w.width.toFloat() / w.height.toFloat() else 16f / 9f }
         CullView.capture(mc)
-        return DungeonCullEngine.update(mc.level, x, y, z, cam.yRot(), cam.xRot(), fov, aspect)
+        DungeonCullEngine.update(mc.level, x, y, z, cam.yRot(), cam.xRot(), fov, aspect)
     }
 
     // Snapshots once per 10-tick window (2 Hz) so neighbor HUD rebuilds cannot leak per-frame cull numbers or re-scan chunks.
     private fun snapshotStatsLine(): String? {
-        val m = CullState.mask
+        val m = CullState.viewMask
         val tiles = CullState.visibleTiles
         if (m == null && tiles == 0L) {
             resetHudSnapshot()
@@ -180,11 +184,34 @@ object ChunkCulling : Module(
             return cachedStatsLine
         }
         val line = buildStatsLine(m, tiles)
+        rates()
         lastStatsKey = key
         cachedStatsLine = line
         buildExtra()
         cachedStatsWidth = maxOf(mc.font.width(line), extraWidth())
         return line
+    }
+
+    // per-second rates since the last snapshot: graph mask changes (graph passes), view mask changes (list re-reads),
+    // stale-graph fallback frames (frustum walks)
+    private var rateTick = Long.MIN_VALUE
+    private var prevGraph = 0L
+    private var prevView = 0L
+    private var prevStale = 0L
+    private var graphRate = 0.0
+    private var viewRate = 0.0
+    private var staleRate = 0.0
+
+    private fun rates() {
+        val now = EngineerHudCache.tickToken()
+        val g = CullState.maskEpoch
+        val v = CullState.viewEpoch
+        val st = com.engineerclient.performance.ChunkBuildState.staleFallbackFrames
+        if (rateTick != Long.MIN_VALUE && now > rateTick) {
+            val k = 20.0 / (now - rateTick)
+            graphRate = (g - prevGraph) * k; viewRate = (v - prevView) * k; staleRate = (st - prevStale) * k
+        }
+        rateTick = now; prevGraph = g; prevView = v; prevStale = st
     }
 
     private fun buildExtra() {
@@ -198,6 +225,10 @@ object ChunkCulling : Module(
             if (tw.enabled) "on" else "off", tw.samples, tw.rays, tw.falseCulls, tw.tileFalseCulls, tw.overKeepTiles, tw.keptTiles,
             h.frameHooks, h.vanillaHooks, h.staleRefusals, h.occlusionStale.get(), ParticleCulling.staleRenderRefusals, h.hookDeadEvents,
             if (h.chunkHookDead) " CHUNK HOOK DEAD" else "", CullTunables.particleKeepNear, if (ParticleCulling.spawnCullActive) " +legacy spawn skip" else "")
+        val g = CullState.graphMask
+        cachedExtra[3] = String.format(java.util.Locale.ROOT,
+            "Masks graph %s %.1f/s (%d solves) view %.1f/s | stale-graph fallback frames %.1f/s",
+            if (g == null) "-" else java.lang.Long.bitCount(g.tiles).toString() + " tiles", graphRate, DungeonCullEngine.graphSolves, viewRate, staleRate)
     }
 
     private fun extraWidth(): Int {

@@ -36,6 +36,7 @@ object CullHealth {
     @JvmStatic
     fun beginExtract() {
         frame++
+        ParticleCulling.newFrame()
         frameHookThisFrame = false
     }
 
@@ -86,12 +87,12 @@ object CullHealth {
                 chunkHookDead = true
                 report("chunk-cull frame hook (Sodium RenderSectionManager.prepareFrame) did not run")
             }
-            if (CullState.mask != null) {
-                CullState.setMask(null)
+            if (CullState.graphMask != null || CullState.viewMask != null) {
+                CullState.setMasks(null, null)
                 CullState.vanillaDirty = true
             }
         }
-        val active = CullState.mask != null || CullState.visibleTiles != 0L
+        val active = CullState.viewMask != null || CullState.visibleTiles != 0L
         if (!active || validFrame == frame) {
             missed = 0
             return
@@ -108,7 +109,7 @@ object CullHealth {
         if (logged < LOG_BUDGET) {
             logged++
             EngineerClient.logger.warn("[CULL][HOOK_DEAD] frame={} reason=\"{}\" mask={} tiles=0x{} validFrame={} frameHooks={} sodium={} -> fail open",
-                frame, why, CullState.mask != null, java.lang.Long.toHexString(CullState.visibleTiles), validFrame, frameHooks, sodiumLoaded)
+                frame, why, CullState.viewMask != null, java.lang.Long.toHexString(CullState.visibleTiles), validFrame, frameHooks, sodiumLoaded)
         }
     }
 
