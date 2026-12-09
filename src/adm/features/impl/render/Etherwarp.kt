@@ -69,8 +69,10 @@ object Etherwarp : Module(
         SoundSwap.listen({ enabled && sounds }) {
             onReceive<ClientboundSoundPacket> {
                 if (sound.value() != SoundEvents.ENDER_DRAGON_HURT || volume != 1f || pitch != 0.53968257f) return@onReceive
-                playSoundSettings(soundSettings())
                 it.cancel()
+                // Zpew's 0 ping sound already played this warp: drop the server's copy instead of replaying it.
+                if (com.engineerclient.misc.EtherSound.swallow(this)) return@onReceive
+                playSoundSettings(soundSettings())
             }
         }
 
