@@ -148,6 +148,11 @@ public final class ChunkBuildState {
       lastUpdateNs = now;
    }
 
+   // Refresh period (ns) of a display refresh rate; 0 when the rate is unknown (SDL reports 0) or not a number.
+   public static long periodFor(float hz) {
+      return hz > 0.0F && Float.isFinite(hz) ? Math.round(1.0E9 / hz) : 0L;
+   }
+
    // Deadline of a set submitted at submitNs; the old one-frame behaviour (due on the next frame) when no refresh is known.
    public static long deadlineFor(long submitNs) {
       long p = refreshPeriodNs;
