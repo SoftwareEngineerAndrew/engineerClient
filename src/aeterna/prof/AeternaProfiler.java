@@ -112,6 +112,9 @@ public final class AeternaProfiler {
    private static long windowDraws;
    private static long windowGpuNs;
    private static long windowGpuFrames;
+   // per-window driver time: a presentation-path change (e.g. after alt-tab) shows as a step here
+   private static long windowWaitNs;
+   private static long windowSubmitNs;
    private static final List<String> WINDOW_LINES = new ArrayList<>(320);
 
    // Cached context strings (updated once per tick, zero per-frame String alloc)
@@ -447,6 +450,8 @@ public final class AeternaProfiler {
          PHASES.endFrame();
          windowFrames++;
          windowVmaCreates += COUNTERS.vmaBufferCreates;
+         windowWaitNs += COUNTERS.vkWaitSemaphoresNs;
+         windowSubmitNs += COUNTERS.vkQueueSubmitNs;
          windowDraws += COUNTERS.totalDraws();
 
          if (now - windowStartNs >= 1_000_000_000L) {
@@ -794,8 +799,10 @@ public final class AeternaProfiler {
          ph.append('}');
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"phaseMs\":%s,\"ctx\":\"%s\"}",
-            tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws, ph, escapeJson(cachedFullContext)
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"}",
+            tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
+            windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
+            Minecraft.getInstance().isWindowActive(), ph, escapeJson(cachedFullContext)
          ));
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
@@ -808,6 +815,8 @@ public final class AeternaProfiler {
       windowDraws = 0L;
       windowGpuNs = 0L;
       windowGpuFrames = 0L;
+      windowWaitNs = 0L;
+      windowSubmitNs = 0L;
    }
 
    private static void finishSession(@Nullable FabricClientCommandSource source) {

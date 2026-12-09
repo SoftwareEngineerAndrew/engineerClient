@@ -71,6 +71,7 @@ abstract class MinecraftLatencyMixin {
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
+         AeternaProfiler.event("focus", active ? "gained" : "lost", false);
          MouseModeState.reset();
          if (!active) {
             VirtualGuiCursor.forceReleaseIfDeferred();
