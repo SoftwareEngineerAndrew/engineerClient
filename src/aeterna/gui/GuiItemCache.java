@@ -127,7 +127,11 @@ public final class GuiItemCache {
       return resolved;
    }
 
+   // Pack Disabler picks the look from custom_data id
    private static boolean shouldIncludeCustomData(Minecraft mc) {
+      if (com.engineerclient.render.PackDisabler.getActive()) {
+         return true;
+      }
       if (CUSTOM_DATA_SCAN_STARTED.compareAndSet(false, true)) {
          ResourceManager rm = mc.getResourceManager();
          CompletableFuture.runAsync(() -> {
@@ -186,7 +190,7 @@ public final class GuiItemCache {
    }
 
    public static int visualFingerprint(ItemStack stack) {
-      return visualHash(stack, customDataAffectsModels);
+      return visualHash(stack, customDataAffectsModels || com.engineerclient.render.PackDisabler.getActive());
    }
 
    private static int visualHash(ItemStack stack, boolean includeCustomData) {
@@ -302,7 +306,7 @@ public final class GuiItemCache {
    }
 
    private static boolean isProfileReady(ItemStack stack, Minecraft mc) {
-      ResolvableProfile profile = stack.get(DataComponents.PROFILE);
+      ResolvableProfile profile = com.engineerclient.render.PackDisabler.profile(stack, stack.get(DataComponents.PROFILE));
       return profile == null || mc.playerSkinRenderCache().lookup(profile).isDone();
    }
 
