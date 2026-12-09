@@ -59,7 +59,7 @@ object AeternaModule : Module(
     private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
     private val beLightShadow by BooleanSetting("Skull Light Shadow", false, desc = "Kept skulls follow light changes the frame they happen (light events). This also re-reads every kept skull's light each tick and counts changes the events missed (should stay 0; fixed when found). Debug.").withDependency { renderingDropdown }
     private val verifierFreshStates by BooleanSetting("Verifier Fresh States", true, desc = "/aeterna verify compares each reused entity state with a newly built one (with Polydium installed the old way got our own state back and compared it with itself). Off = old way (for A/B testing).").withDependency { renderingDropdown }
-    private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
+    private val solidCrosshair by BooleanSetting("Solid Crosshair", false, desc = "Plain white crosshair without the colour-inverting blend (not vanilla). The attack indicator stays.").withDependency { renderingDropdown }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "How mob and player nametags behave behind walls.")
     private var nametagWallMode by SelectorSetting("Wall Nametags", WallMode.DEFAULT, desc = "Vanilla: as vanilla, through walls. Hide (visible change): walls cover tags, starred and glowing ones excepted. Show: keeps tags of hidden mobs.").withDependency { nametagsDropdown }
@@ -85,16 +85,17 @@ object AeternaModule : Module(
     private val waveWarmPoolPeak by BooleanSetting("Warm Pool Peak Retention", true, desc = "GUI vertex buffers are kept up to the session's recorded peak demand instead of a 10 s timeout and fixed caps.").withDependency { hudEngineDropdown }
     private val waveZeroAllocFrame by BooleanSetting("Zero-Alloc HUD Frame", true, desc = "Reuses the HUD layer draw entries and skips empty draw groups every frame.").withDependency { hudEngineDropdown }
     private val waveCameraPlan by BooleanSetting("Camera Overlay Plan", true, desc = "Pumpkin/spyglass/frost/portal overlays are checked once a tick; when none is active only the vignette is drawn.").withDependency { hudEngineDropdown }
-    private val waveBakeCrosshair by BooleanSetting("Bake Crosshair", true, desc = "The (non-inverted) crosshair is stored with the hotbar instead of drawn separately every frame.").withDependency { hudEngineDropdown }
     private val waveVignetteCache by BooleanSetting("Vignette Tick Cache", true, desc = "The vignette's colour and size are worked out once a tick and the same blit is replayed on the other frames (it still draws every frame: it darkens the world under it). Off = vanilla every frame.").withDependency { hudEngineDropdown }
-    private val waveEffectsTickBlink by BooleanSetting("Vanilla Effect Blink", true, desc = "Ending potion effect icons blink every tick like vanilla (off: 4 times a second).").withDependency { hudEngineDropdown }
     private val waveContentHash by BooleanSetting("Skip Unchanged Redraws", true, desc = "A HUD part that was re-read but looks exactly the same is not redrawn on the graphics card, and the merged HUD image is not rebuilt.").withDependency { hudEngineDropdown }
     private val waveSplitChurn by BooleanSetting("Split Busy HUD Parts", true, desc = "HUD parts that change several times a second are drawn on their own instead of rebuilding the merged HUD image every time.").withDependency { hudEngineDropdown }
-    private val waveAttachedProbe by BooleanSetting("Track Other Mods' HUD Parts", true, desc = "HUD elements other mods attach next to the hotbar, chat, scoreboard, bossbar or action bar are checked every tick and redrawn when they change (off: they can freeze until the vanilla part changes).").withDependency { hudEngineDropdown }
     private val waveTileBlit by BooleanSetting("Tiled HUD Blit", true, desc = "Saved HUD pictures are drawn back only over the squares that hold something, instead of one box around everything (scattered HUD parts spanned most of the screen). Off = previous single box.").withDependency { hudEngineDropdown }
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
     private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
-    private val waveAdaptiveThirdParty by BooleanSetting("Adaptive Mod HUD Cadence", true, desc = "Other mods' HUDs are re-read once a tick like before, but when a quick extra check sees one moving between ticks (live timers, smooth bars) it is re-read every frame until it settles. Needs Skip Unchanged Redraws. Off = always once a tick (20 times a second).").withDependency { hudEngineDropdown }
+    private val wavePerFrameKeys by BooleanSetting("Per-Frame HUD Keys", true, desc = "Every HUD part is checked for changes every frame, so it never shows anything later than vanilla. Off = once a tick.").withDependency { hudEngineDropdown }
+    private val waveContentKeyed by BooleanSetting("Per-Frame Mod HUDs", true, desc = "Other mods' HUDs are read every frame and redrawn only when they change. Off = once a tick.").withDependency { hudEngineDropdown }
+    private val waveVolatileRecapture by BooleanSetting("Animated HUD Parts", true, desc = "HUD parts with glint, obfuscated text or 3D previews redraw every frame like vanilla. Off = they freeze until something else changes.").withDependency { hudEngineDropdown }
+    private val waveExactBlitUv by BooleanSetting("Pixel-Exact HUD Blit", true, desc = "Saved HUD pictures land on screen pixel for pixel at every window size. Off = previous mapping (shifts when the size isn't a multiple of the GUI scale).").withDependency { hudEngineDropdown }
+    private val waveOncePerTickPackets by BooleanSetting("Packet-Fresh HUD Hashes", true, desc = "EngineerClient HUDs that compute their state once a tick also recompute right after a packet. Off = once a tick only.").withDependency { hudEngineDropdown }
 
     private val guiEngineDropdown by DropdownSetting("GUI Engine", desc = "A/B switches for menu, tooltip and item caches. Off = previous behaviour.")
     private val guiItemCacheSetting by BooleanSetting("GUI Item Cache", true, desc = "Menu, hotbar and HUD items reuse their resolved model. Off = vanilla every frame.").withDependency { guiEngineDropdown }
@@ -170,8 +171,10 @@ object AeternaModule : Module(
     private val tTextPressureTtl by NumberSetting("Text Cache Idle Full", Tunables.DEF_TEXT_PRESSURE_TTL_MS.toInt(), 50..60000, 50, desc = "Same, once the cache holds more than the cap. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tTextCap by NumberSetting("Text Cache Cap", Tunables.DEF_TEXT_MAX_SLOTS, 256..65536, 256, desc = "Text layouts kept before the shorter idle time applies. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
     private val tHudSlow by NumberSetting("Slow HUD Rebuild Log", Tunables.DEF_HUD_SLOW_REBUILD_MS, 0.5..50.0, 0.5, desc = "EngineerClient HUD redraws slower than this are logged with the slowest widget. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
-    private val tTpProbe by NumberSetting("Mod HUD Probe Interval", Tunables.DEF_HUD_THIRD_PARTY_PROBE_TICKS, 1..200, 1, desc = "Adaptive Mod HUD Cadence: how often (at most) an extra mid-tick check looks for other mods' HUDs moving between ticks. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tTpQuiet by NumberSetting("Mod HUD Settle Time", Tunables.DEF_HUD_THIRD_PARTY_QUIET_TICKS, 1..400, 1, desc = "Adaptive Mod HUD Cadence: other mods' HUDs go back to once a tick after this long without moving between ticks. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudRejoin by NumberSetting("Busy HUD Part Rejoin", Tunables.DEF_HUD_COMPOSITE_CHURN_REJOIN, 0..60, 1, desc = "A busy HUD part rejoins the merged picture once it changes this many times a second or fewer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
+    private val tHudCountFps by NumberSetting("Split Redraw Rate", (1_000_000_000L / Tunables.DEF_HUD_COUNT_FRAME_NS).toInt(), 10..1000, 10, desc = "How often a counting split redraws. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " fps").withDependency { tuningDropdown }
+    private val tHudVolWindow by NumberSetting("HUD Moving Window", Tunables.DEF_HUD_VOLATILE_WINDOW_TICKS, 2..400, 1, desc = "EngineerClient HUDs changing at least this often count as moving and leave the still layer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudSlowCad by NumberSetting("HUD Slow Cadence", Tunables.DEF_HUD_SLOW_CADENCE_TICKS, 1..100, 1, desc = "Moving EngineerClient HUDs changing less often than this go to the slow layer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tZoomTau by NumberSetting("Zoom Ease Time", Tunables.DEF_ZOOM_EASE_TIME_CONST_S * 1000.0, 1.0..1000.0, 1.0, desc = "Zoom eases toward its target with this time constant. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tZoomSnap by NumberSetting("Zoom Snap Gap", Tunables.DEF_ZOOM_SNAP_GAP_S * 1000.0, 10.0..5000.0, 10.0, desc = "A frame gap longer than this (a hitch) makes the zoom jump to its target instead of easing. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tZoomEps by NumberSetting("Zoom Settle Precision", Tunables.DEF_ZOOM_CONVERGE_EPS * 1000.0, 0.01..100.0, 0.01, desc = "Zoom counts as settled (stops easing) within this many thousandths of its target. Guessed: shown on the Hook Engine HUD, tune from it.", unit = "/1000").withDependency { tuningDropdown }
@@ -223,7 +226,13 @@ object AeternaModule : Module(
         text(waveHudLine7, 0, mc.font.lineHeight * 6, Colors.WHITE, shadow = true)
         waveHudWidth to mc.font.lineHeight * 7
     }.withStateHash {
-        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        if (!Aeterna.enabled) 0L else {
+            waveHudLines()
+            var h = waveHudLine1.hashCode().toLong()
+            h = h * 31L + waveHudLine2.hashCode(); h = h * 31L + waveHudLine3.hashCode(); h = h * 31L + waveHudLine4.hashCode()
+            h = h * 31L + waveHudLine5.hashCode(); h = h * 31L + waveHudLine6.hashCode(); h = h * 31L + waveHudLine7.hashCode()
+            h shl 1 or 1L
+        }
     }
 
     private fun waveHudLines() {
@@ -236,12 +245,12 @@ object AeternaModule : Module(
         waveHudLine1 = String.format(
             Locale.ROOT,
             "HUD/s rb hot %d (%s) tp %d skip %d | eng %d/%d/%d sp %d comp %d | tab %d (%d f, blink<=%dt) | ovl %d/%d | crossh %s",
-            r[HudWaveStats.REBUILD_HOTBAR], HudWaveStats.topHotbarTerms(3), r[HudWaveStats.REBUILD_THIRD_PARTY], r[HudWaveStats.THIRD_PARTY_SKIPS],
+            r[HudWaveStats.REBUILD_HOTBAR], HudWaveStats.topTerms(3), r[HudWaveStats.REBUILD_THIRD_PARTY], r[HudWaveStats.THIRD_PARTY_SKIPS],
             r[HudWaveStats.REBUILD_ENG_STATIC], r[HudWaveStats.REBUILD_ENG_SLOW], r[HudWaveStats.REBUILD_ENG_FAST], r[HudWaveStats.REBUILD_STATIC],
             r[HudWaveStats.REBUILD_COMPOSITE], r[HudWaveStats.TAB_REBUILDS], r[HudWaveStats.TAB_FRAMES],
             io.github.aeterna.gui.RetainedHudCache.TAB_HEARTS_ANIM_TICKS,
             r[HudWaveStats.OVERLAY_DIRTY_MARKS], r[HudWaveStats.OVERLAY_RECOMPUTES],
-            if (r[HudWaveStats.CROSSHAIR_BAKED_FRAMES] > 0) "baked" else "live",
+            if (Aeterna.solidCrosshair) "solid" else "vanilla",
         )
         waveHudLine2 = String.format(
             Locale.ROOT,
@@ -313,7 +322,10 @@ object AeternaModule : Module(
         (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 4
     }.withStateHash {
         // tunables + block entity lines are shown whenever the engine is on
-        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
+        if (!Aeterna.enabled) 0L else {
+            val line = entityStatesLine()
+            ((line.hashCode().toLong() * 31L + entityHudTunLine.hashCode()) * 31L + entityHudBeLine.hashCode()) shl 1 or 1L
+        }
     }
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
@@ -379,7 +391,7 @@ object AeternaModule : Module(
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
         (if (example) lines.maxOf { mc.font.width(it) } else drvWidth) to y
     }.withStateHash {
-        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        if (!Aeterna.enabled) 0L else driverLines().contentHashCode().toLong() shl 1 or 1L
     }
 
     private fun drvHist(base: Int): String {
@@ -514,8 +526,10 @@ object AeternaModule : Module(
         Tunables.textMaxSlots = tTextCap
         Tunables.profNameCap = tProfNames
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
-        Tunables.hudThirdPartyProbeTicks = tTpProbe
-        Tunables.hudThirdPartyQuietTicks = tTpQuiet
+        Tunables.hudCompositeChurnRejoin = tHudRejoin
+        Tunables.hudCountFrameNs = 1_000_000_000L / tHudCountFps
+        Tunables.hudVolatileWindowTicks = tHudVolWindow
+        Tunables.hudSlowCadenceTicks = tHudSlowCad
         Tunables.zoomEaseTimeConstS = tZoomTau / 1000.0
         Tunables.zoomSnapGapS = tZoomSnap / 1000.0
         Tunables.zoomConvergeEps = tZoomEps / 1000.0
@@ -534,7 +548,7 @@ object AeternaModule : Module(
         Aeterna.entityStateRecheckTicks = entityStateRecheck
         Aeterna.coalesceLevelSwaps = coalesceLevelSwaps
         Aeterna.retainedHud = retainedHud
-        Aeterna.dynamicCrosshair = dynamicCrosshair
+        Aeterna.solidCrosshair = solidCrosshair
         Aeterna.nametagWallMode = nametagWallMode.mode
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
         io.github.aeterna.RenderStateCache.replayUnchanged = replayUnchanged
@@ -554,16 +568,17 @@ object AeternaModule : Module(
         HudWaveStats.warmPoolPeak = waveWarmPoolPeak
         HudWaveStats.zeroAllocFrame = waveZeroAllocFrame
         HudWaveStats.cameraOverlayPlan = waveCameraPlan
-        HudWaveStats.bakeCrosshair = waveBakeCrosshair
-        HudWaveStats.effectsTickBlink = waveEffectsTickBlink
         HudWaveStats.vignetteTickCache = waveVignetteCache
         HudWaveStats.contentHash = waveContentHash
         HudWaveStats.splitChurnLayers = waveSplitChurn
-        HudWaveStats.attachedProbe = waveAttachedProbe
         HudWaveStats.noDepthTargets = waveNoDepth
         io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
-        HudWaveStats.adaptiveThirdParty = waveAdaptiveThirdParty
+        HudWaveStats.perFrameKeys = wavePerFrameKeys
+        HudWaveStats.contentKeyed = waveContentKeyed
+        HudWaveStats.volatileRecapture = waveVolatileRecapture
+        HudWaveStats.exactBlitUv = waveExactBlitUv
+        HudWaveStats.oncePerTickPackets = waveOncePerTickPackets
         syncGuiWave()
     }
 

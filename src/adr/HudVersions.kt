@@ -1,9 +1,8 @@
 package com.engineerclient.adr
 
-// Bumped by TickWaveHudVersionMixin on the client thread after each scoreboard / player info handler.
+// ADR HudCapture gate switches + stats. The version counters themselves are io.github.aeterna.gui.HudVersions (scoreboard, tab:
+// single source of truth, bumped by HudPacketVersionMixin at RETURN of every handler that changes the sidebar / tab list).
 object HudVersions {
-    @JvmField @Volatile var sidebar = 0
-    @JvmField @Volatile var tab = 0
 
     // A/B: off = HudCapture re-reads tab + sidebar every tick (old path).
     @JvmField @Volatile var gate = true

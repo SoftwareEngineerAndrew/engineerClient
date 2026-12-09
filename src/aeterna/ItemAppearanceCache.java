@@ -152,6 +152,10 @@ public final class ItemAppearanceCache {
       return profile == null || Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
    }
 
+   public static boolean isStackOnly(ItemStack item) {
+      return isStackOnly(item, profileDone(item));
+   }
+
    static boolean isStackOnly(ItemStack item, boolean profileDone) {
       Identifier modelId = item.get(DataComponents.ITEM_MODEL);
       if (modelId == null) {

@@ -117,7 +117,7 @@ public final class Tunables {
    public static final int DEF_HUD_DIRECT_BLIT_MAX_LAYERS = 2;
    public static int hudDirectBlitMaxLayers = DEF_HUD_DIRECT_BLIT_MAX_LAYERS;
    // Content changes per second at which a retained layer leaves the composite and is blitted directly. 3 = first integer
-   // above the Engineer slow tier's 2.5 Hz ceiling (20 ticks / EngineerHudCache.SLOW_CADENCE_TICKS); not measured.
+   // above the Engineer slow tier's 2.5 Hz ceiling (20 ticks / hudSlowCadenceTicks); not measured.
    public static final int DEF_HUD_COMPOSITE_CHURN_LIMIT = 3;
    public static int hudCompositeChurnLimit = DEF_HUD_COMPOSITE_CHURN_LIMIT;
    // Tile edge (screen pixels) of the retained-layer blit occupancy mask (GuiTileMask); converted to GUI units per GUI scale.
@@ -137,15 +137,20 @@ public final class Tunables {
    // of a 60 Hz frame; not measured.
    public static final double DEF_HUD_SLOW_REBUILD_MS = 4.0;
    public static long hudSlowRebuildNs = (long)(DEF_HUD_SLOW_REBUILD_MS * 1_000_000.0);
-   // Third-party (other mods') HUD layer cadence (Render Engine > HUD Engine > Adaptive Mod HUD Cadence): after a tick capture
-   // whose content changed, one extra capture later in the same tick probes for changes between ticks, at most once per this
-   // many ticks; a changed probe switches the layer to per-frame captures. 20 = one second (the churn window); guessed.
-   public static final int DEF_HUD_THIRD_PARTY_PROBE_TICKS = 20;
-   public static int hudThirdPartyProbeTicks = DEF_HUD_THIRD_PARTY_PROBE_TICKS;
-   // Per-frame captures fall back to once a tick after this many ticks in a row with at most one content change each
-   // (nothing moved between ticks). 20 = one second; guessed.
-   public static final int DEF_HUD_THIRD_PARTY_QUIET_TICKS = 20;
-   public static int hudThirdPartyQuietTicks = DEF_HUD_THIRD_PARTY_QUIET_TICKS;
+   // A layer outside the composite (churn >= hudCompositeChurnLimit) rejoins it once its churn falls to this many changes a
+   // second or fewer (hysteresis: a layer near the limit no longer flips every window). 1 = guessed; not measured.
+   public static final int DEF_HUD_COMPOSITE_CHURN_REJOIN = 1;
+   public static int hudCompositeChurnRejoin = DEF_HUD_COMPOSITE_CHURN_REJOIN;
+   // EngineerHudCache.countWhile token period while a split counts (owner rule: splits redraw at 60 fps while counting).
+   public static final long DEF_HUD_COUNT_FRAME_NS = 1_000_000_000L / 60;
+   public static long hudCountFrameNs = DEF_HUD_COUNT_FRAME_NS;
+   // Engineer widget tiers: changes this many ticks apart or closer count as a moving widget (out of the static target); a
+   // moving widget changing faster than every hudSlowCadenceTicks ticks goes to the fast target. 40 / 8 = the shipped values,
+   // guessed (8 = 2.5 Hz: 2 Hz clocks/stats stay slow); not measured.
+   public static final int DEF_HUD_VOLATILE_WINDOW_TICKS = 40;
+   public static int hudVolatileWindowTicks = DEF_HUD_VOLATILE_WINDOW_TICKS;
+   public static final int DEF_HUD_SLOW_CADENCE_TICKS = 8;
+   public static int hudSlowCadenceTicks = DEF_HUD_SLOW_CADENCE_TICKS;
 
    // --- Camera zoom ease (ZoomEase): exponential time constant, frame gap above which the zoom snaps to its target instead
    // of easing (a hitch/pause), and the factor difference treated as converged. Feel values the zoom shipped with; not measured.
@@ -331,8 +336,9 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s slow>%.1fms modHud probe/%dt quiet %dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d",
-         hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, hudBlitTilePx,
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d",
+         hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountFrameNs / 1e6, hudVolatileWindowTicks,
+         hudSlowCadenceTicks, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
    }
 
@@ -350,7 +356,7 @@ public final class Tunables {
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, "
             + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
-            + "\"hudSlowRebuildMs\": %.3f, \"hudThirdPartyProbeTicks\": %d, \"hudThirdPartyQuietTicks\": %d, "
+            + "\"hudSlowRebuildMs\": %.3f, \"hudCompositeChurnRejoin\": %d, \"hudCountFrameMs\": %.3f, \"hudVolatileWindowTicks\": %d, \"hudSlowCadenceTicks\": %d, "
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
             + "\"povPoolVertices\": %d, \"povMaxPools\": %d, \"povIdleMs\": %d, \"povCrowdedIdleMs\": %d, \"povIdleSweepMs\": %d, "
             + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d}",
@@ -358,7 +364,7 @@ public final class Tunables {
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
-         hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
+         hudSlowRebuildNs / 1e6, hudCompositeChurnRejoin, hudCountFrameNs / 1e6, hudVolatileWindowTicks, hudSlowCadenceTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);
    }
 

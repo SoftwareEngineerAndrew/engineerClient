@@ -354,25 +354,36 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void hudSchedulerNeverStarvesALayerBehindOneDirtyEveryFrame() {
-      // layer 4 (engineer fast: coords/direction while moving) dirty every frame; layer 5 (chat/scoreboard) dirty once
-      boolean[] dirty = new boolean[6];
-      long[] since = new long[6];
-      long now = 1_000L;
-      dirty[4] = true;
-      assertEquals(4, RetainedHudCache.pickLayerToRebuild(dirty, since, now));
-      since[4] = 0L; // rebuilt
-      now += 500L;
-      dirty[5] = true; // chat line arrives
-      assertEquals(4, RetainedHudCache.pickLayerToRebuild(dirty, since, now)); // both new this frame: z-order tie-break
-      since[4] = 0L;
-      now += 500L;
-      // layer 4 dirty again, but chat has now waited longer -> chat wins
-      assertEquals(5, RetainedHudCache.pickLayerToRebuild(dirty, since, now));
-      // clean layers clear their stamp
-      dirty[5] = false;
-      RetainedHudCache.pickLayerToRebuild(dirty, since, now + 1L);
-      assertEquals(0L, since[5]);
+   void everyDirtyLayerIsCapturedInTheSameFrame() throws Exception {
+      // AGENTS.md rule 6: no one-layer-per-frame scheduler (a dirty layer would show stale pixels for extra frames)
+      String cache = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/gui/RetainedHudCache.java"));
+      assertFalse(cache.contains("pickLayerToRebuild"));
+      String agents = java.nio.file.Files.readString(java.nio.file.Path.of("AGENTS.md"));
+      assertTrue(agents.contains("Every dirty layer is recaptured in the same frame"));
+      assertFalse(agents.contains("1 layer per frame"));
+   }
+
+   @Test
+   void churnExclusionHasHysteresis() {
+      assertFalse(RetainedHudCache.churnExcluded(false, 9, 10, 1));
+      assertTrue(RetainedHudCache.churnExcluded(false, 10, 10, 1));
+      assertTrue(RetainedHudCache.churnExcluded(true, 5, 10, 1), "stays out between rejoin and limit");
+      assertFalse(RetainedHudCache.churnExcluded(true, 1, 10, 1));
+      assertFalse(RetainedHudCache.churnExcluded(true, 50, 0, 1), "limit 0 = never excluded");
+   }
+
+   @Test
+   void compositeIsStaleUntilBuilt() {
+      // never built (or dropped after an overlay frame / failed capture): stale for any mask
+      assertTrue(RetainedHudCache.compositeStale(0b111));
+   }
+
+   @Test
+   void blitUvMapsTexelsOneToOne() {
+      // 1366 px at scale 2: guiW = 683 exactly; at 1367 px guiW = 684 and x / guiW would resample
+      assertEquals(1366.0F / 1367.0F, RetainedHudCache.blitU(683, 1367, 684, 2), 1e-6F);
+      assertEquals(683.0F / 684.0F, RetainedHudCache.blitU(683, 1367, 684, 0), 1e-6F, "off = old x / guiWidth");
+      assertEquals(1.0F, RetainedHudCache.blitU(683, 1366, 683, 2), 1e-6F);
    }
 
    @Test
@@ -819,10 +830,6 @@ class RetainedArchitectureTest {
       boolean prevTime = ScoreboardLines.hideTimeElapsed;
       boolean prevCleared = ScoreboardLines.hideCleared;
       try {
-         int v0 = ScoreboardLines.version;
-         ScoreboardLines.markDirty();
-         assertEquals(v0 + 1, ScoreboardLines.version);
-
          ScoreboardLines.hideLines = false;
          ScoreboardLines.hideCatacombsLocation = false;
          ScoreboardLines.hideTimeElapsed = false;
@@ -853,21 +860,13 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void retainedHudThirdPartyLayerCapsStrictlyAt20Hz() {
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(false, 10, 10, false));
-      assertFalse(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 10, 10, false));
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 11, 10, false));
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 10, 10, true));
-   }
-
-   @Test
    void retainedHudHeartAnimationTracksRegenDamageAndHiding() {
-      assertFalse(RetainedHudCache.shouldAnimateHearts(false, false, 20.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, true, 20.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 4.0F, 0.0F, 4, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 16.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 18.0F, 0.0F, 18, 105L, 100));
-      assertFalse(RetainedHudCache.shouldAnimateHearts(true, true, 2.0F, 0.0F, 20, 105L, 100));
+      assertFalse(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 20.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, true, 20.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 4.0F, 0.0F, 4, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 16.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 18.0F, 0.0F, 18, 105L, 100));
+      assertFalse(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(true, true, 2.0F, 0.0F, 20, 105L, 100));
    }
 
    @Test

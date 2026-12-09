@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 //   and the player isn't sleeping;
 // - hide routing (POV Previews covering the screen) draws a root's attached elements without the vanilla element, which
 //   replaces the per-frame replaceElement wrappers PosePov used to install;
-// - camera-overlay fast path / crosshair baking only apply while their roots have nothing attached.
-// Rescanned only when a root's layer count changes (registrations happen at init; checked once per HUD tick).
+// - the camera-overlay fast path only applies while its root has nothing attached.
+// Rescanned when a root's layer list changes: size, any entry's identity or removed flag (checked once per HUD tick).
 public final class HudRegistryScan {
    public static final int MISC_OVERLAYS = 0;
    public static final int CROSSHAIR = 1;
@@ -51,9 +51,12 @@ public final class HudRegistryScan {
    };
 
    // Roots whose vanilla element (and therefore whatever Fabric attached around it) is drawn inside a retained layer capture.
-   // Attachments there are probed at the third-party cadence and become a key term of that layer (RetainedHudCache).
-   public static final int[] HOTBAR_LAYER_ROOTS = HOTBAR_GROUP;
-   public static final int[] STATIC_LAYER_ROOTS = {MOB_EFFECTS, BOSS_BAR, DEMO_TIMER, SCOREBOARD, OVERLAY_MESSAGE, TITLE_AND_SUBTITLE, CHAT};
+   // Attachments there are probed every frame and become a key term of that layer (RetainedHudCache).
+   public static final int[] HOTBAR_LAYER_ROOTS = {
+      SPECTATOR_MENU, HOTBAR, ARMOR_BAR, HEALTH_BAR, FOOD_BAR, AIR_BAR, MOUNT_HEALTH, INFO_BAR, EXPERIENCE_LEVEL, INFO_BAR_FOREGROUND,
+      HELD_ITEM_TOOLTIP, SPECTATOR_TOOLTIP, MOB_EFFECTS, BOSS_BAR
+   };
+   public static final int[] STATIC_LAYER_ROOTS = {DEMO_TIMER, SCOREBOARD, OVERLAY_MESSAGE, TITLE_AND_SUBTITLE, CHAT};
 
    private static final Identifier[] IDS = {
       VanillaHudElements.MISC_OVERLAYS, VanillaHudElements.CROSSHAIR, VanillaHudElements.SPECTATOR_MENU, VanillaHudElements.HOTBAR,
@@ -71,7 +74,7 @@ public final class HudRegistryScan {
 
    @SuppressWarnings("unchecked")
    private static final List<HudLayer>[] LAYERS = new List[ROOT_COUNT];
-   private static final int[] LAST_SIZE = new int[ROOT_COUNT];
+   private static final long[] LAST_SIG = new long[ROOT_COUNT];
    // non-vanilla, non-removed elements per root, excluding our own Engineer HUD element (rendered by the retained cache)
    private static final int[] ATTACHED = new int[ROOT_COUNT];
    private static boolean resolved;
@@ -84,10 +87,10 @@ public final class HudRegistryScan {
 
    public static void setOwnLayer(@Nullable Identifier id) {
       ownLayer = id;
-      java.util.Arrays.fill(LAST_SIZE, -1);
+      java.util.Arrays.fill(LAST_SIG, Long.MIN_VALUE);
    }
 
-   // Cheap: 24 List.size() reads; full rescan only when a root's layer list changed size.
+   // Cheap: one identity pass over each root's few entries; full recount only when a root's list changed.
    public static void refresh() {
       if (unavailable) {
          return;
@@ -97,7 +100,7 @@ public final class HudRegistryScan {
             for (int i = 0; i < ROOT_COUNT; i++) {
                HudElementRegistryImpl.RootLayer root = HudElementRegistryImpl.getRoot(IDS[i]);
                LAYERS[i] = root != null ? root.layers() : null;
-               LAST_SIZE[i] = -1;
+               LAST_SIG[i] = Long.MIN_VALUE;
             }
             resolved = true;
          } catch (Throwable t) {
@@ -109,13 +112,31 @@ public final class HudRegistryScan {
       }
       for (int i = 0; i < ROOT_COUNT; i++) {
          List<HudLayer> layers = LAYERS[i];
-         int size = layers == null ? 0 : layers.size();
-         if (size != LAST_SIZE[i]) {
-            LAST_SIZE[i] = size;
+         long sig = signature(layers);
+         if (sig != LAST_SIG[i]) {
+            LAST_SIG[i] = sig;
             ATTACHED[i] = countAttached(IDS[i], layers);
             rescans++;
          }
       }
+   }
+
+   // replaceElement / removeElement swap entries in place (same size): every entry's identity and removed flag
+   private static long signature(@Nullable List<HudLayer> layers) {
+      if (layers == null) {
+         return 0L;
+      }
+      long h = layers.size();
+      for (int i = 0, size = layers.size(); i < size; i++) {
+         HudLayer layer = layers.get(i);
+         h = (h ^ System.identityHashCode(layer) ^ (layer.isRemoved() ? 0x40000000L : 0L)) * 0x100000001B3L;
+      }
+      return h;
+   }
+
+   // A root's own entry counts as attached once another mod replaced it (element(vanilla) no longer returns vanilla).
+   private static boolean replaced(HudLayer layer) {
+      return layer.element(NO_VANILLA) != NO_VANILLA;
    }
 
    private static int countAttached(Identifier rootId, @Nullable List<HudLayer> layers) {
@@ -129,7 +150,7 @@ public final class HudRegistryScan {
             continue;
          }
          Identifier id = layer.id();
-         if (id.equals(rootId) || id.equals(ownLayer)) {
+         if (id.equals(rootId) ? !replaced(layer) : id.equals(ownLayer)) {
             continue;
          }
          n++;
@@ -172,7 +193,7 @@ public final class HudRegistryScan {
                continue;
             }
             Identifier id = layer.id();
-            if (id.equals(rootId) || id.equals(ownLayer)) {
+            if (id.equals(rootId) ? !replaced(layer) : id.equals(ownLayer)) {
                continue;
             }
             layer.element(NO_VANILLA).extractRenderState(graphics, delta);

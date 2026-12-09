@@ -18,22 +18,27 @@ public final class HudWaveStats {
    public static boolean warmPoolPeak = true;
    public static boolean zeroAllocFrame = true;
    public static boolean cameraOverlayPlan = true;
-   public static boolean bakeCrosshair = true;
-   public static boolean effectsTickBlink = true;
    public static boolean vignetteTickCache = true;
    // capture content hash: unchanged / empty->empty captures skip the GPU flush and the composite
    public static boolean contentHash = true;
    // layers whose content changes >= Tunables.hudCompositeChurnLimit times a second are blitted directly, outside the composite
    public static boolean splitChurnLayers = true;
-   // third-party elements attached to roots drawn inside the hotbar/static captures are probed per tick (key term)
-   public static boolean attachedProbe = true;
+   // every layer key (vanilla units, attached-element probes, Engineer widgets) evaluated every frame; off = once per HUD tick
+   public static boolean perFrameKeys = true;
+   // third-party (SLEEP) layer extracted every frame, flushed only when its content hash changes; off = once per HUD tick
+   public static boolean contentKeyed = true;
+   // a layer whose last capture was volatile (glint, obfuscated text, picture-in-picture) is recaptured every frame; off =
+   // the volatile capture is kept until the layer's key changes (frozen animation)
+   public static boolean volatileRecapture = true;
+   // blit UVs from x * guiScale / window size (texel-exact); off = x / guiWidth (resamples when the window size is not a
+   // multiple of the GUI scale)
+   public static boolean exactBlitUv = true;
+   // EngineerHudCache.oncePerTick hashes also re-run in a frame where a packet was handled; off = once per HUD tick only
+   public static boolean oncePerTickPackets = true;
    // retained HUD targets without a depth buffer unless a captured element's pipeline wants one
    public static boolean noDepthTargets = true;
    // destroy retained HUD targets + capture renderer while HUD Caching / the engine is off (persistent bypass)
    public static boolean freeTargetsWhenOff = true;
-   // third-party layer captured per frame while a mid-tick probe sees its content move between ticks (ThirdPartyCadence);
-   // off = once per HUD tick (old 20 Hz cadence)
-   public static boolean adaptiveThirdParty = true;
 
    // ---- counters ----
    public static final int OVERLAY_DIRTY_MARKS = 0;
@@ -67,8 +72,8 @@ public final class HudWaveStats {
    public static final int POV_HIDDEN_FRAMES = 28;
    public static final int CAMERA_FAST_FRAMES = 29;
    public static final int CAMERA_FULL_FRAMES = 30;
-   public static final int CROSSHAIR_BAKED_FRAMES = 31;
-   public static final int CROSSHAIR_LIVE_FRAMES = 32;
+   public static final int ATTACH_PROBES = 31;
+   public static final int ATTACH_PROBE_ELEMENTS = 32;
    public static final int HOTBAR_IDENTICAL_RESENDS = 33;
    public static final int HOTBAR_VERSION_SEEN = 34;
    public static final int TAB_VERSION_SEEN = 35;
@@ -84,88 +89,78 @@ public final class HudWaveStats {
    public static final int CONTENT_VOLATILE = 45;
    public static final int COMPOSITE_SKIPS = 46;
    public static final int COMPOSITE_SPLIT_FRAMES = 47;
-   public static final int ATTACH_PROBES = 48;
-   public static final int ATTACH_PROBE_ELEMENTS = 49;
+   public static final int CONTENT_KEYED_CAPTURES = 48;
+   public static final int LIVE_KEY_CAPTURES = 49;
    public static final int DEPTH_TARGET_FLUSHES = 50;
    public static final int TARGETS_FREED = 51;
    public static final int TARGET_ALLOCS = 52;
    // Engineer layer captures slower than Tunables.hudSlowRebuildNs ([HUD][SLOW_REBUILD])
    public static final int SLOW_REBUILDS = 53;
-   public static final int COUNT = 54;
+   public static final int VOLATILE_RECAPTURES = 54;
+   public static final int DISCARDED_CAPTURES = 55;
+   public static final int STALE_RECAPTURES = 56;
+   public static final int COUNT = 57;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
       "slotEntryRecomputes", "slotPlannedDraws", "slotCompatPosts", "tooltipHits", "tooltipMisses", "tooltipAnimated", "atlasBatchedItems",
       "atlasBatchPasses", "atlasDirectDraws", "atlasPresized", "strataSkipped", "blitStateRebuilds", "blitStateReuses", "povHideTransitions",
-      "povHiddenFrames", "cameraFastFrames", "cameraFullFrames", "crosshairBakedFrames", "crosshairLiveFrames", "hotbarIdenticalResends",
+      "povHiddenFrames", "cameraFastFrames", "cameraFullFrames", "attachProbes", "attachProbeElements", "hotbarIdenticalResends",
       "hotbarVersionSeen", "tabVersionSeen", "hotbarUnversionedChanges", "tabHeartBlinkTicks", "vignetteReplays", "vignetteRecomputes",
-      "vignetteSuppressed",
-      "contentCompared", "contentUnchanged",
-      "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips", "compositeSplitFrames", "attachProbes", "attachProbeElements",
-      "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds"
+      "vignetteSuppressed", "contentCompared", "contentUnchanged", "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips",
+      "compositeSplitFrames", "contentKeyedCaptures", "liveKeyCaptures", "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds",
+      "volatileRecaptures", "discardedCaptures", "staleRecaptures"
    };
    public static final long[] C = new long[COUNT];
 
-   // Hotbar layer fingerprint terms: on every hotbar capture, each term that differs from the last capture is counted,
-   // so the remaining rebuild causes are attributed (prof "hotbarTerms").
-   public static final int HT_MODE = 0;
-   public static final int HT_HEARTS = 1;
-   public static final int HT_HEART_ANIM = 2;
-   public static final int HT_ARMOR = 3;
-   public static final int HT_FOOD = 4;
-   public static final int HT_FOOD_JITTER = 5;
-   public static final int HT_AIR = 6;
-   public static final int HT_XP = 7;
-   public static final int HT_VEHICLE = 8;
-   public static final int HT_SELECTED = 9;
-   public static final int HT_HIGHLIGHT = 10;
-   public static final int HT_ITEMS = 11;
-   public static final int HT_ITEMS_IN_PLACE = 12;
-   public static final int HT_COOLDOWN = 13;
-   public static final int HT_ATTACK = 14;
-   public static final int HT_CROSSHAIR = 15;
-   public static final int HT_POV_HIDE = 16;
-   public static final int HT_ATTACHED = 17;
-   public static final int HT_COUNT = 18;
-   public static final String[] HT_NAMES = {
-      "mode", "hearts", "heartAnim", "armor", "food", "foodJitter", "air", "xp", "vehicle", "selected", "highlight", "items", "itemsInPlace",
-      "cooldown", "attack", "crosshair", "povHide", "attached"
-   };
-   public static final long[] HOTBAR_TERM_CHANGES = new long[HT_COUNT];
-   // layer captured with no previous content (first build / invalidation), attributed separately
-   public static long hotbarFirstBuilds;
+   // Unit key terms (HudKeys.KT_*): on every unit capture, each of the unit's terms that differs from its value at the
+   // unit's previous capture is counted, so recapture causes are attributed (prof "unitTerms", overlay top terms).
+   public static final long[] TERM_CHANGES = new long[HudKeys.KT_COUNT];
+   public static final long[] UNIT_FIRST_BUILDS = new long[HudUnits.UNIT_COUNT];
 
-   public static final int ST_SCOREBOARD = 0;
-   public static final int ST_SETTINGS = 1;
-   public static final int ST_ACTIONBAR = 2;
-   public static final int ST_TITLE = 3;
-   public static final int ST_EFFECTS = 4;
-   public static final int ST_EFFECTS_BLINK = 5;
-   public static final int ST_CHAT = 6;
-   public static final int ST_CHAT_FADE = 7;
-   public static final int ST_CHAT_SCREEN = 8;
-   public static final int ST_BOSS = 9;
-   public static final int ST_POV_HIDE = 10;
-   public static final int ST_ATTACHED = 11;
-   public static final int ST_COUNT = 12;
-   public static final String[] ST_NAMES = {
-      "scoreboard", "settings", "actionbar", "title", "effects", "effectsBlink", "chat", "chatFade", "chatScreen", "boss", "povHide", "attached"
-   };
-   public static final long[] STATIC_TERM_CHANGES = new long[ST_COUNT];
-   public static long staticFirstBuilds;
+   // ---- per-frame cost of the per-frame key evaluation (H-V1), content-keyed extraction (H-V7) and captures ----
+   public static final int FC_KEYS = 0;
+   public static final int FC_CONTENT_KEYED = 1;
+   public static final int FC_CAPTURES = 2;
+   public static final int FC_ENGINEER_KEYS = 3;
+   public static final int FC_COUNT = 4;
+   public static final String[] FC_NAMES = {"keys", "contentKeyed", "captures", "engineerKeys"};
+   private static final long[] FC_SUM = new long[FC_COUNT];
+   private static final long[] FC_MAX = new long[FC_COUNT];
+   private static final long[] FC_SESSION_SUM = new long[FC_COUNT];
+   private static final long[] FC_SESSION_MAX = new long[FC_COUNT];
+   private static long fcFrames;
+   private static long fcSessionFrames;
+   // last 1 s window: avg / max microseconds per frame
+   public static final double[] FC_WIN_AVG_US = new double[FC_COUNT];
+   public static final double[] FC_WIN_MAX_US = new double[FC_COUNT];
+
+   public static void frameCost(int part, long ns) {
+      FC_SUM[part] += ns;
+      if (ns > FC_MAX[part]) {
+         FC_MAX[part] = ns;
+      }
+      FC_SESSION_SUM[part] += ns;
+      if (ns > FC_SESSION_MAX[part]) {
+         FC_SESSION_MAX[part] = ns;
+      }
+   }
+
+   public static void frameCostFrame() {
+      fcFrames++;
+      fcSessionFrames++;
+   }
 
    // ---- session (prof) baselines ----
    private static final long[] START = new long[COUNT];
-   private static final long[] START_HT = new long[HT_COUNT];
-   private static final long[] START_ST = new long[ST_COUNT];
-   private static long startHotbarFirst;
-   private static long startStaticFirst;
+   private static final long[] START_TERMS = new long[HudKeys.KT_COUNT];
+   private static final long[] START_FIRST = new long[HudUnits.UNIT_COUNT];
 
    // ---- 1 s window for the debug overlay ----
    private static final long[] WIN_PREV = new long[COUNT];
    public static final long[] WIN_RATE = new long[COUNT];
-   private static final long[] WIN_PREV_HT = new long[HT_COUNT];
-   public static final long[] WIN_RATE_HT = new long[HT_COUNT];
+   private static final long[] WIN_PREV_TERMS = new long[HudKeys.KT_COUNT];
+   public static final long[] WIN_RATE_TERMS = new long[HudKeys.KT_COUNT];
    private static long winAtNs;
 
    private HudWaveStats() {
@@ -179,16 +174,20 @@ public final class HudWaveStats {
       C[counter] += n;
    }
 
-   // Compares the term hashes of a fresh capture against the terms baked into the previous capture.
-   public static void attributeTerms(long[] now, long[] atLastCapture, long[] changes, boolean firstBuild) {
-      if (!firstBuild) {
-         for (int i = 0; i < now.length; i++) {
-            if (now[i] != atLastCapture[i]) {
-               changes[i]++;
-            }
+   // Compares the unit's term hashes at this capture against the ones at its previous capture.
+   public static void attributeUnitTerms(int unit, long[] now, long[] atLastCapture, boolean firstBuild) {
+      for (int i = 0; i < now.length; i++) {
+         if (HudKeys.TERM_UNIT[i] != unit) {
+            continue;
          }
+         if (!firstBuild && now[i] != atLastCapture[i]) {
+            TERM_CHANGES[i]++;
+         }
+         atLastCapture[i] = now[i];
       }
-      System.arraycopy(now, 0, atLastCapture, 0, now.length);
+      if (firstBuild) {
+         UNIT_FIRST_BUILDS[unit]++;
+      }
    }
 
    // Rolls the per-second window at most once a second; returns true when it rolled.
@@ -202,10 +201,18 @@ public final class HudWaveStats {
          WIN_RATE[i] = Math.round((C[i] - WIN_PREV[i]) / sec);
          WIN_PREV[i] = C[i];
       }
-      for (int i = 0; i < HT_COUNT; i++) {
-         WIN_RATE_HT[i] = Math.round((HOTBAR_TERM_CHANGES[i] - WIN_PREV_HT[i]) / sec);
-         WIN_PREV_HT[i] = HOTBAR_TERM_CHANGES[i];
+      for (int i = 0; i < HudKeys.KT_COUNT; i++) {
+         WIN_RATE_TERMS[i] = Math.round((TERM_CHANGES[i] - WIN_PREV_TERMS[i]) / sec);
+         WIN_PREV_TERMS[i] = TERM_CHANGES[i];
       }
+      long frames = Math.max(1L, fcFrames);
+      for (int i = 0; i < FC_COUNT; i++) {
+         FC_WIN_AVG_US[i] = FC_SUM[i] / 1000.0 / frames;
+         FC_WIN_MAX_US[i] = FC_MAX[i] / 1000.0;
+         FC_SUM[i] = 0L;
+         FC_MAX[i] = 0L;
+      }
+      fcFrames = 0L;
       return true;
    }
 
@@ -214,14 +221,14 @@ public final class HudWaveStats {
       return total == 0L ? -1 : (int)(hits * 100L / total);
    }
 
-   // Top hotbar rebuild causes in the last window, e.g. "hearts2 items1"
-   public static String topHotbarTerms(int max) {
+   // Top unit recapture causes in the last window, e.g. "hearts2 items1"
+   public static String topTerms(int max) {
       StringBuilder sb = new StringBuilder();
-      boolean[] used = new boolean[HT_COUNT];
+      boolean[] used = new boolean[HudKeys.KT_COUNT];
       for (int n = 0; n < max; n++) {
          int best = -1;
-         for (int i = 0; i < HT_COUNT; i++) {
-            if (!used[i] && WIN_RATE_HT[i] > 0 && (best < 0 || WIN_RATE_HT[i] > WIN_RATE_HT[best])) {
+         for (int i = 0; i < HudKeys.KT_COUNT; i++) {
+            if (!used[i] && WIN_RATE_TERMS[i] > 0 && (best < 0 || WIN_RATE_TERMS[i] > WIN_RATE_TERMS[best])) {
                best = i;
             }
          }
@@ -232,17 +239,18 @@ public final class HudWaveStats {
          if (sb.length() > 0) {
             sb.append(' ');
          }
-         sb.append(HT_NAMES[best]).append(WIN_RATE_HT[best]);
+         sb.append(HudKeys.KT_NAMES[best]).append(WIN_RATE_TERMS[best]);
       }
       return sb.length() == 0 ? "-" : sb.toString();
    }
 
    public static void resetSession() {
       System.arraycopy(C, 0, START, 0, COUNT);
-      System.arraycopy(HOTBAR_TERM_CHANGES, 0, START_HT, 0, HT_COUNT);
-      System.arraycopy(STATIC_TERM_CHANGES, 0, START_ST, 0, ST_COUNT);
-      startHotbarFirst = hotbarFirstBuilds;
-      startStaticFirst = staticFirstBuilds;
+      System.arraycopy(TERM_CHANGES, 0, START_TERMS, 0, HudKeys.KT_COUNT);
+      System.arraycopy(UNIT_FIRST_BUILDS, 0, START_FIRST, 0, HudUnits.UNIT_COUNT);
+      java.util.Arrays.fill(FC_SESSION_SUM, 0L);
+      java.util.Arrays.fill(FC_SESSION_MAX, 0L);
+      fcSessionFrames = 0L;
       io.github.aeterna.gpu.StagedBufferWarmPool.resetSessionPeaks();
    }
 
@@ -260,14 +268,15 @@ public final class HudWaveStats {
       appendBool(sb, "warmPoolPeak", warmPoolPeak, false);
       appendBool(sb, "zeroAllocFrame", zeroAllocFrame, false);
       appendBool(sb, "cameraOverlayPlan", cameraOverlayPlan, false);
-      appendBool(sb, "bakeCrosshair", bakeCrosshair, false);
-      appendBool(sb, "effectsTickBlink", effectsTickBlink, false);
       appendBool(sb, "contentHash", contentHash, false);
       appendBool(sb, "splitChurnLayers", splitChurnLayers, false);
-      appendBool(sb, "attachedProbe", attachedProbe, false);
       appendBool(sb, "noDepthTargets", noDepthTargets, false);
       appendBool(sb, "freeTargetsWhenOff", freeTargetsWhenOff, false);
-      appendBool(sb, "adaptiveThirdParty", adaptiveThirdParty, false);
+      appendBool(sb, "perFrameKeys", perFrameKeys, false);
+      appendBool(sb, "contentKeyed", contentKeyed, false);
+      appendBool(sb, "volatileRecapture", volatileRecapture, false);
+      appendBool(sb, "exactBlitUv", exactBlitUv, false);
+      appendBool(sb, "oncePerTickPackets", oncePerTickPackets, false);
       sb.append(", \"atlasMinSlots\": ").append(GuiAtlasBatch.MIN_ATLAS_SLOTS);
       sb.append("}, \"counters\": {");
       for (int i = 0; i < COUNT; i++) {
@@ -277,30 +286,36 @@ public final class HudWaveStats {
          sb.append('"').append(NAMES[i]).append("\": ").append(C[i] - START[i]);
       }
       sb.append("}, \"tooltipHitPct\": ").append(pct(C[TOOLTIP_HITS] - START[TOOLTIP_HITS], C[TOOLTIP_MISSES] - START[TOOLTIP_MISSES]));
-      sb.append(", \"hotbarFirstBuilds\": ").append(hotbarFirstBuilds - startHotbarFirst);
-      sb.append(", \"hotbarTerms\": {");
-      for (int i = 0; i < HT_COUNT; i++) {
+      sb.append(", \"unitTerms\": {");
+      for (int i = 0; i < HudKeys.KT_COUNT; i++) {
          if (i > 0) {
             sb.append(", ");
          }
-         sb.append('"').append(HT_NAMES[i]).append("\": ").append(HOTBAR_TERM_CHANGES[i] - START_HT[i]);
+         sb.append('"').append(HudUnits.NAMES[HudKeys.TERM_UNIT[i]]).append('.').append(HudKeys.KT_NAMES[i]).append("\": ")
+            .append(TERM_CHANGES[i] - START_TERMS[i]);
       }
-      sb.append("}, \"staticFirstBuilds\": ").append(staticFirstBuilds - startStaticFirst);
-      sb.append(", \"staticTerms\": {");
-      for (int i = 0; i < ST_COUNT; i++) {
-         if (i > 0) {
+      sb.append("}, \"unitFirstBuilds\": {");
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if (u > 0) {
             sb.append(", ");
          }
-         sb.append('"').append(ST_NAMES[i]).append("\": ").append(STATIC_TERM_CHANGES[i] - START_ST[i]);
+         sb.append('"').append(HudUnits.NAMES[u]).append("\": ").append(UNIT_FIRST_BUILDS[u] - START_FIRST[u]);
       }
+      sb.append("}, \"frameCost\": {\"frames\": ").append(fcSessionFrames);
+      for (int i = 0; i < FC_COUNT; i++) {
+         sb.append(", \"").append(FC_NAMES[i]).append("\": {\"avgUs\": ")
+            .append(String.format(Locale.ROOT, "%.2f", FC_SESSION_SUM[i] / 1000.0 / Math.max(1L, fcSessionFrames)))
+            .append(", \"maxUs\": ").append(String.format(Locale.ROOT, "%.1f", FC_SESSION_MAX[i] / 1000.0)).append('}');
+      }
+      sb.append(", \"dynamicModelResolves\": ").append(HudKeys.dynamicModelResolves);
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
-      sb.append(", \"thirdPartyCadence\": ").append(RetainedHudCache.cadenceJson());
       sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());
       sb.append(", \"retainedTargets\": ").append(RetainedHudCache.targetsJson());
       sb.append(", \"warmPool\": ").append(io.github.aeterna.gpu.StagedBufferWarmPool.peakJson());
       sb.append(", \"versions\": {\"hotbar\": ").append(HudVersions.hotbar)
-         .append(", \"cooldowns\": ").append(HudVersions.cooldowns)
+         .append(", \"scoreboard\": ").append(HudVersions.scoreboard)
          .append(", \"tab\": ").append(HudVersions.tab)
+         .append(", \"packets\": ").append(HudVersions.packets)
          .append(", \"overlayDirty\": ").append(HudVersions.overlay)
          .append('}');
       return sb.append('}').toString();

@@ -115,9 +115,9 @@ object LcmStyle {
                 }
             }
         } catch (t: Throwable) {
-            // CME: ADM fills rooms from map packets live; frame half drawn -> ADM takes over from next frame only.
+            // CME: ADM fills rooms from map packets live; half-drawn capture is thrown away (HUD live this frame).
             if (t is ConcurrentModificationException) {
-                io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
+                io.github.aeterna.gui.RetainedHudCache.discardCapture()
             } else {
                 failed = true
                 EngineerClient.logger.error("[ec] LCM Style failed, ADM draws the map", t)

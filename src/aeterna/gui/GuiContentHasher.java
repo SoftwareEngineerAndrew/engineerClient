@@ -40,6 +40,10 @@ public final class GuiContentHasher implements FormattedCharSink {
    public static final long[] VOL_ELEMENTS = new long[VOL_COUNT];
    // texture writes seen by TextureContentVersionMixin (render thread)
    public static long textureWrites;
+   // retained HUD not persistently bypassed: texture writes are versioned and the live GUI state is tracked. Off (engine /
+   // HUD Caching off, Gnetum) the per-element and per-pass hooks return at once; RetainedHudCache drops every stored content
+   // hash when it turns back on.
+   public static boolean tracking = true;
    public static long elementsHashed;
 
    private static final long SEED = 0x6A09E667F3BCC909L;

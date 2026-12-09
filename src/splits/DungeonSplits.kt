@@ -169,7 +169,7 @@ object DungeonSplits : Module(
     private fun resetRun() {
         saveTimes()
         bestsChecked.clear(); realRun = true
-        synchronized(lagSamples) { lagShown = false; lagSamples.clear() }
+        synchronized(lagSamples) { lagShown = false; lagSamples.clear(); lagMs = -1L }
         tracker.reset(); subs.reset(); blood.reset(); moments.reset()
         core.reset(); coreGoldor = null
         storm.reset(); crushView.reset()
@@ -696,7 +696,13 @@ object DungeonSplits : Module(
 
     // Lag on tick-timed splits; null before run start / until >= 1 tick (50ms), then sticky. Sampled per server tick (live value
     // flickered up to 50ms), min over last second (late network tick != lag).
-    fun lag(): Long? = synchronized(lagSamples) { lagSamples.minOrNull()?.takeIf { lagShown } }
+    // shown lag in ms, -1 = none; published by the writer so per-frame readers take no lock and box nothing
+    @Volatile
+    private var lagMs = -1L
+
+    fun lagMs(): Long = lagMs
+
+    fun lag(): Long? = lagMs.takeIf { it >= 0L }
 
     private fun sampleLag(at: Stamp) {
         val splits = tracker.splits().takeIf { it.isNotEmpty() } ?: return
@@ -704,7 +710,9 @@ object DungeonSplits : Module(
         synchronized(lagSamples) {
             lagSamples.addLast(ms)
             while (lagSamples.size > 20) lagSamples.removeFirst()
-            if ((lagSamples.minOrNull() ?: 0) >= 50) lagShown = true
+            val min = lagSamples.minOrNull() ?: 0
+            if (min >= 50) lagShown = true
+            lagMs = if (lagShown) min else -1L
         }
     }
 

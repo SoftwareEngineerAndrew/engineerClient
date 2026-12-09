@@ -71,8 +71,6 @@
     "SimMoveGuardMixin",
     "SimActorMixin",
     "ScoreboardSidebarMixin",
-    "ScoreboardDirtyMixin",
-    "TickWaveHudVersionMixin",
     "HudSidebarInvoker",
     "HudItemNameAccessor",
     "HudTitleAccessor",

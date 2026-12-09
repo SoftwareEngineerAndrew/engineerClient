@@ -189,7 +189,7 @@ object MapPrediction {
     private fun inputsSig(): Long {
         var h = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version.toLong()
         h = h * 31 + DungeonScan.doors.size
-        h = h * 31 + com.engineerclient.adr.HudVersions.tab
+        h = h * 31 + io.github.aeterna.gui.HudVersions.tab
         h = h * 31 + (DungeonUtils.floor?.ordinal ?: -1)
         h = h * 31 + (if (DungeonUtils.inClear) 1 else 0)
         h = h * 31 + mode.value.ordinal

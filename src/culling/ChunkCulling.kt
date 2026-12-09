@@ -116,8 +116,9 @@ object ChunkCulling : Module(
         for (i in cachedExtra.indices) text(cachedExtra[i], 0, lh * (2 + i), Colors.WHITE, shadow = true)
         w to lh * (2 + cachedExtra.size)
     }.withStateHash {
-        if (CullState.mask == null && CullState.visibleTiles == 0L) 0L
-        else ((EngineerHudCache.tickToken() / 10L) shl 1) + (if (CullState.mask != null) 2L else 1L)
+        // shown text (snapshot at 2 Hz)
+        val line = snapshotStatsLine()
+        if (line == null) 0L else (line.hashCode().toLong() * 31L + cachedTunLine.hashCode()) shl 1 or 1L
     }
 
     init {

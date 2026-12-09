@@ -49,7 +49,7 @@ public final class Aeterna {
    // Entity Culling > Behind-Wall Mob Rays (opt-in); spatialCulling alone skips only what vanilla + Sodium would.
    public static boolean wallRayCulling = false;
    public static boolean alwaysShowStarredThroughWalls = true;
-   public static boolean dynamicCrosshair = false;
+   public static boolean solidCrosshair = false;
    public static boolean guiItemCache = true;
    public static boolean guiTextCache = true;
    public static boolean retainedHud = true;
@@ -342,7 +342,7 @@ public final class Aeterna {
             retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
             nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "0"));
             alwaysShowStarredThroughWalls = Boolean.parseBoolean(properties.getProperty("always_show_starred_through_walls", "true"));
-            dynamicCrosshair = Boolean.parseBoolean(properties.getProperty("dynamic_crosshair", "false"));
+            solidCrosshair = Boolean.parseBoolean(properties.getProperty("solid_crosshair", "false"));
             guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
             guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
             retainedHud = Boolean.parseBoolean(properties.getProperty("retained_hud", "true"));

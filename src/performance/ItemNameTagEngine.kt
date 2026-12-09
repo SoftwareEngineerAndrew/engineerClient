@@ -180,7 +180,8 @@ object ItemNameTagEngine : Module(
         if (!example) hudWidth = w
         w to y
     }.withStateHash {
-        if (!hudOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        // shown text (rebuilt at its own 1 Hz cadence)
+        if (!hudOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
     }
 
     private fun reasons(names: Array<String>, values: LongArray, skip: Int = -1): String {

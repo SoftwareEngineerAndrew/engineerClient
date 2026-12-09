@@ -184,12 +184,15 @@ object SplitsLook {
     }
 
     private var failed = false
+    // resolved once: the map lookup ran on every HUD draw
+    private var displaySetting: HUDSetting? = null
 
     // size as ADM's draw returns; null -> ADM draws (other HUDs, or after one logged error)
     @JvmStatic
     fun render(hud: HudElement, g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         if (failed) return null
-        val display = (Splits.settings["Splits Display HUD"] as? HUDSetting)?.value
+        val setting = displaySetting ?: (Splits.settings["Splits Display HUD"] as? HUDSetting)?.also { displaySetting = it }
+        val display = setting?.value
         if (hud !== display) return null
         return try {
             drawDisplay(g, example)
@@ -368,7 +371,7 @@ object SplitsLook {
 
     private fun state(): Long {
         val h = EngineerHudCache.mix(SplitsManager.timesHash(), DungeonUtils.floor?.ordinal ?: -1)
-        return EngineerHudCache.mixLong(h, DungeonSplits.lag() ?: -1L)
+        return EngineerHudCache.mixLong(h, DungeonSplits.lagMs())
     }
 
     // all separate splits request it in same redraw

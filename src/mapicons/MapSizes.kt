@@ -74,9 +74,9 @@ object MapSizes {
                 }
             }
         } catch (t: Throwable) {
-            // CME: map packet changed rooms mid-draw; next frame redraws whole, ADM must not draw this one again
+            // CME: map packet changed rooms mid-draw; the capture is thrown away (HUD live this frame), ADM must not draw this one again
             if (t is ConcurrentModificationException) {
-                io.github.aeterna.gui.RetainedHudCache.invalidateLayer(io.github.aeterna.gui.RetainedHudCache.LAYER_ENGINEER_HUDS)
+                io.github.aeterna.gui.RetainedHudCache.discardCapture()
                 return width to height
             }
             if (!failed) {

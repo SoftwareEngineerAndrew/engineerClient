@@ -44,13 +44,13 @@ class HudCapture(private val emit: (String) -> Unit) {
     // any line the gate would have missed.
     fun tick(t: Int) {
         val gate = HudVersions.gate
-        val tv = HudVersions.tab
+        val tv = io.github.aeterna.gui.HudVersions.tab
         if (!gate || tv != tabSeen) { tabSeen = tv; HudVersions.tabReads++; tab(t) }
         else {
             HudVersions.tabSkips++
             if (HudVersions.shadow && tab(t)) shadowMiss("tab", t)
         }
-        val sv = HudVersions.sidebar
+        val sv = io.github.aeterna.gui.HudVersions.scoreboard
         if (!gate || sv != sidebarSeen) { sidebarSeen = sv; HudVersions.sidebarReads++; sidebar(t) }
         else {
             HudVersions.sidebarSkips++

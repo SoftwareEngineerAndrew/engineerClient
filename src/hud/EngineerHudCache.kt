@@ -31,10 +31,9 @@ object EngineerHudCache {
     private var liveMapMode = LIVE_NONE
     private var currentHudTick = 0
     private var currentFrame = 0L
-    private const val FRAME_NS = 1_000_000_000L / 60
-    private const val VOLATILE_WINDOW_TICKS = 40
-    // Slow-updating widgets (>= 8 ticks between changes, <= 2.5 Hz such as 2 Hz stats/clock) get their own isolated layer.
-    private const val SLOW_CADENCE_TICKS = 8
+    private var frameSerial = 0L
+    // HudVersions.packets at this frame (0 = Packet-Fresh HUD Hashes off)
+    private var currentPackets = 0
 
     private var hudLastHash = LongArray(128)
     private var hudLastChangeTick = IntArray(128)
@@ -47,7 +46,6 @@ object EngineerHudCache {
     private var cachedSlowFp = 0L
     private var cachedDynamicFp = 0L
     private var lastFpTick = Int.MIN_VALUE
-    private var lastFpFrame = Long.MIN_VALUE
     private var lastFpScreen: Any? = null
     private var lastLayoutEpoch = 0
     private var lastHudCount = -1
@@ -82,20 +80,22 @@ object EngineerHudCache {
 
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
 
-    // 60/s while counting (hundredths shown); else idle(), changes only w/ shown value
+    // Tunables.hudCountFrameNs (60/s) while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
     fun frameToken(): Long = currentFrame
 
     fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
-    // hash computed once/tick for slow hashes
+    // hash computed once per tick, and again in a frame where a packet was handled (mod state changes in packet handlers)
     fun oncePerTick(hash: () -> Long): () -> Long {
         var tick = Int.MIN_VALUE
+        var packets = Int.MIN_VALUE
         var last = 0L
         return {
-            if (tick != currentHudTick) {
+            if (tick != currentHudTick || packets != currentPackets) {
                 tick = currentHudTick
+                packets = currentPackets
                 // map may change under it: redraw then + next tick
                 last = try { hash() } catch (_: RuntimeException) { tickToken() }
             }
@@ -237,49 +237,39 @@ object EngineerHudCache {
     @JvmStatic
     fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
         currentHudTick = hudTick
-        val frame = nowNs / FRAME_NS
-        currentFrame = frame
+        currentFrame = nowNs / io.github.aeterna.Tunables.hudCountFrameNs
+        frameSerial++
+        currentPackets = if (io.github.aeterna.gui.HudWaveStats.oncePerTickPackets) io.github.aeterna.gui.HudVersions.packets else 0
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache
         val layout = HudElement.layoutEpoch
         // POV Previews (Mod HUDs) hides the Dungeon Map while its views cover the screen: part of every tier's key so no
         // layer keeps a stale shown/hidden map after covering starts/ends
         val povHide = io.github.aeterna.gui.RetainedHudCache.povHidesVanilla()
-        if (hudTick == lastFpTick && frame == lastFpFrame && screen === lastFpScreen && list.size == lastHudCount && layout == lastLayoutEpoch && povHide == lastPovHide) {
-            return cachedDynamicFp
-        }
-        val tickChanged = hudTick != lastFpTick || screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide
-        lastPovHide = povHide
+        val tickChanged = hudTick != lastFpTick
+        val structural = screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide
+        if (!io.github.aeterna.gui.HudWaveStats.perFrameKeys && !tickChanged && !structural) return cachedDynamicFp
         if (tickChanged && io.github.aeterna.gui.HudWaveStats.eventOverlays) ensureOverlays()
+        lastPovHide = povHide
         lastLayoutEpoch = layout
         lastFpTick = hudTick
-        lastFpFrame = frame
         lastFpScreen = screen
         lastHudCount = list.size
 
         var base = 0x517CC1B727220A95L
-        val editing = screen is HudEditor
         base = mix(base, if (screen === HudManager) 1 else 0)
         base = mix(base, if (LocationUtils.isInSkyblock) 1 else 0)
-        val inDungeons = DungeonUtils.inDungeons
-        val inSim = P3Sim.inSim
-        base = mix(base, if (inDungeons) 1 else 0)
+        base = mix(base, if (DungeonUtils.inDungeons) 1 else 0)
         base = mix(base, if (DungeonUtils.inBoss) 1 else 0)
         base = mix(base, if (DungeonUtils.inClear) 1 else 0)
-        base = mix(base, if (inSim) 1 else 0)
+        base = mix(base, if (P3Sim.inSim) 1 else 0)
         base = mix(base, if (povHide) 1 else 0)
+        // ClickGUI open: settings change without touching any stateHash, so every tier redraws each frame for the preview
+        if (screen is AdmClickGui) base = mixLong(base, frameSerial)
 
-        var sHash = if (tickChanged) base else cachedStaticFp
-        var slowHash = if (tickChanged) base else cachedSlowFp
+        var sHash = base
+        var slowHash = base
         var dHash = base
-        // ClickGUI open -> 20Hz fast preview, 2Hz slow preview, 4Hz static preview
-        if (screen is AdmClickGui) {
-            dHash = mix(dHash, hudTick)
-            if (tickChanged) {
-                slowHash = mix(slowHash, hudTick / 10)
-                sHash = mix(sHash, hudTick / 5)
-            }
-        }
 
         if (list.size > hudLastHash.size) {
             val newSize = maxOf(list.size, hudLastHash.size * 2)
@@ -292,117 +282,62 @@ object EngineerHudCache {
             hudTier = hudTier.copyOf(newSize)
         }
 
+        // Every widget is hashed every frame (its own oncePerTick wrappers keep costly state at tick / packet cadence); its
+        // tier is reclassified once per tick. A widget mixes its hash into its own tier and a fixed marker into the others,
+        // so a tier change moves both layers in the same frame (both are recaptured together).
         for (i in list.indices) {
-            val prevTier = hudTier[i]
-            // Static & 2 Hz slow HUDs only re-hash on tick/screen changes unless editing in HudEditor
-            if (!tickChanged && !editing && prevTier != TIER_FAST) {
-                dHash = mix(dHash, i xor 0x1111)
-                continue
-            }
             val setting = list[i]
-            val enabled = setting.isEnabled
-            if (!enabled) {
-                val tier = if (tickChanged) updateTier(i, hudTick, 0L, false) else prevTier
-                when (tier) {
-                    TIER_FAST -> {
-                        dHash = mix(dHash, 0)
-                        if (tickChanged) {
-                            sHash = mix(sHash, i xor 0x2222)
-                            slowHash = mix(slowHash, i xor 0x3333)
-                        }
-                    }
-                    TIER_SLOW -> {
-                        if (tickChanged) {
-                            slowHash = mix(slowHash, 0)
-                            sHash = mix(sHash, i xor 0x2222)
-                        }
-                        dHash = mix(dHash, i xor 0x1111)
-                    }
-                    else -> {
-                        if (tickChanged) {
-                            sHash = mix(sHash, 0)
-                            slowHash = mix(slowHash, i xor 0x3333)
-                        }
-                        dHash = mix(dHash, i xor 0x1111)
-                    }
+            var allowDynamic = false
+            val itemHash: Long = if (!setting.isEnabled) {
+                0L
+            } else {
+                val hud = setting.hud
+                val gate = HudPhases.gate(hud)
+                if (gate == HudPhaseRules.HIDDEN) {
+                    gate.toLong()
+                } else {
+                    val state = setting.stateHash?.invoke() ?: hudTick.toLong()
+                    var h = 1L
+                    if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
+                    h = mix(h, hud.x)
+                    h = mix(h, hud.y)
+                    h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
+                    h = mix(h, hud.centerOffset)
+                    allowDynamic = setting.name != "Dungeon Map"
+                    mixLong(h, state)
                 }
-                continue
             }
-
-            val hud = setting.hud
-            val gate = if (editing) HudPhaseRules.ALWAYS_PATH else HudPhases.gate(hud)
-            if (gate == HudPhaseRules.HIDDEN) {
-                val tier = if (tickChanged) updateTier(i, hudTick, gate.toLong(), false) else prevTier
-                when (tier) {
-                    TIER_FAST -> {
-                        dHash = mix(dHash, gate)
-                        if (tickChanged) {
-                            sHash = mix(sHash, i xor 0x2222)
-                            slowHash = mix(slowHash, i xor 0x3333)
-                        }
-                    }
-                    TIER_SLOW -> {
-                        if (tickChanged) {
-                            slowHash = mix(slowHash, gate)
-                            sHash = mix(sHash, i xor 0x2222)
-                        }
-                        dHash = mix(dHash, i xor 0x1111)
-                    }
-                    else -> {
-                        if (tickChanged) {
-                            sHash = mix(sHash, gate)
-                            slowHash = mix(slowHash, i xor 0x3333)
-                        }
-                        dHash = mix(dHash, i xor 0x1111)
-                    }
+            val tier = if (tickChanged) {
+                if (io.github.aeterna.prof.AeternaProfiler.active && itemHash != hudLastHash[i]) {
+                    io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
                 }
-                continue
+                updateTier(i, hudTick, itemHash, allowDynamic)
+            } else {
+                hudTier[i]
             }
-            val state = setting.stateHash?.invoke() ?: hudTick.toLong()
-            var itemHash = 1L
-            if (gate == HudPhaseRules.SHOWN) itemHash = mix(itemHash, gate)
-            itemHash = mix(itemHash, hud.x)
-            itemHash = mix(itemHash, hud.y)
-            itemHash = mix(itemHash, java.lang.Float.floatToRawIntBits(hud.scale))
-            itemHash = mix(itemHash, hud.centerOffset)
-            itemHash = mixLong(itemHash, state)
-
-            val allowDynamic = setting.name != "Dungeon Map"
-            if (io.github.aeterna.prof.AeternaProfiler.active && tickChanged && itemHash != hudLastHash[i]) {
-                io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
-            }
-            val tier = if (tickChanged) updateTier(i, hudTick, itemHash, allowDynamic) else prevTier
             when (tier) {
                 TIER_FAST -> {
                     dHash = mixLong(dHash, itemHash)
-                    if (tickChanged) {
-                        sHash = mix(sHash, i xor 0x2222)
-                        slowHash = mix(slowHash, i xor 0x3333)
-                    }
+                    sHash = mix(sHash, i xor 0x2222)
+                    slowHash = mix(slowHash, i xor 0x3333)
                 }
                 TIER_SLOW -> {
-                    if (tickChanged) {
-                        slowHash = mixLong(slowHash, itemHash)
-                        sHash = mix(sHash, i xor 0x2222)
-                    }
+                    slowHash = mixLong(slowHash, itemHash)
+                    sHash = mix(sHash, i xor 0x2222)
                     dHash = mix(dHash, i xor 0x1111)
                 }
                 else -> {
-                    if (tickChanged) {
-                        sHash = mixLong(sHash, itemHash)
-                        slowHash = mix(slowHash, i xor 0x3333)
-                    }
+                    sHash = mixLong(sHash, itemHash)
+                    slowHash = mix(slowHash, i xor 0x3333)
                     dHash = mix(dHash, i xor 0x1111)
                 }
             }
         }
         val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
-            !DungeonUtils.inBoss && mc.level != null && mc.player != null && !editing
+            !DungeonUtils.inBoss && mc.level != null && mc.player != null
         if (liveMapMode != LIVE_NONE && !liveActive) liveMapMode = LIVE_NONE
-        if (tickChanged) {
-            cachedStaticFp = sHash
-            cachedSlowFp = slowHash
-        }
+        cachedStaticFp = sHash
+        cachedSlowFp = slowHash
         cachedDynamicFp = dHash
         return dHash
     }
@@ -436,9 +371,9 @@ object EngineerHudCache {
             val delta = hudTick - prevTick
             // Ignore 0-tick deltas caused by screen open/close so 2 Hz widgets never falsely promote to TIER_FAST.
             if (prevTick != 0 && delta > 0) {
-                if (delta <= VOLATILE_WINDOW_TICKS) {
+                if (delta <= io.github.aeterna.Tunables.hudVolatileWindowTicks) {
                     if (hudVolatile[i] < 4) hudVolatile[i]++
-                    if (delta < SLOW_CADENCE_TICKS) {
+                    if (delta < io.github.aeterna.Tunables.hudSlowCadenceTicks) {
                         fastDelta = true
                         hudSlowStreak[i] = 0
                     } else if (hudSlowStreak[i] < 4) {
@@ -452,7 +387,7 @@ object EngineerHudCache {
             }
             hudLastChangeTick[i] = hudTick
             hudLastDecayTick[i] = hudTick
-        } else if (hudVolatile[i] > 0 && hudTick - hudLastDecayTick[i] >= VOLATILE_WINDOW_TICKS) {
+        } else if (hudVolatile[i] > 0 && hudTick - hudLastDecayTick[i] >= io.github.aeterna.Tunables.hudVolatileWindowTicks) {
             hudVolatile[i]--
             hudLastDecayTick[i] = hudTick
         }

@@ -50,4 +50,7 @@ public interface HudStateAccessor {
 
    @Accessor("lastHealthTime")
    long aeterna$lastHealthTime();
+
+   @Accessor("animateOverlayMessageColor")
+   boolean aeterna$animateOverlayMessageColor();
 }

@@ -144,7 +144,7 @@ public abstract class ScoreboardSidebarMixin {
             }
             Font font = this.getFont();
             Scoreboard scoreboard = objective.getScoreboard();
-            int version = ScoreboardLines.version;
+            int version = io.github.aeterna.gui.HudVersions.scoreboard;
             int settings = ScoreboardLines.settingsMask();
             int epoch = RenderStateCache.currentEpoch();
             Component rawTitle = objective.getDisplayName();

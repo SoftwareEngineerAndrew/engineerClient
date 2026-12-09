@@ -74,6 +74,26 @@ final class HudWaveCTest {
       assertEquals(1, calls(tab, "net/minecraft/client/gui/components/PlayerTabOverlay", "extractRenderState",
          "(" + gg + "ILnet/minecraft/world/scores/Scoreboard;Lnet/minecraft/world/scores/Objective;)V"));
 
+      // HudCrosshairMixin: ordinal 0 = the crosshair sprite with RenderPipelines.CROSSHAIR; the attack indicator follows
+      MethodNode cross = method(hud, "extractCrosshair", "(" + gg + "Lnet/minecraft/client/DeltaTracker;)V");
+      String blitSprite = "(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V";
+      assertTrue(calls(cross, "net/minecraft/client/gui/GuiGraphicsExtractor", "blitSprite", blitSprite) >= 3, "crosshair + indicator sprites");
+      boolean crosshairFirst = false;
+      for (AbstractInsnNode insn : cross.instructions) {
+         if (insn instanceof org.objectweb.asm.tree.FieldInsnNode f && f.owner.equals("net/minecraft/client/renderer/RenderPipelines")) {
+            crosshairFirst = f.name.equals("CROSSHAIR");
+            break;
+         }
+      }
+      assertTrue(crosshairFirst, "first pipeline read in extractCrosshair is RenderPipelines.CROSSHAIR");
+
+      // HudPacketEpochMixin, FontGenerationMixin
+      String pp = "net/minecraft/network/PacketProcessor";
+      assertEquals(1, calls(method(node(pp), "processQueuedPackets", null), "java/util/Queue", "poll", "()Ljava/lang/Object;"));
+      ClassNode fm = node("net/minecraft/client/gui/font/FontManager");
+      method(fm, "apply", null);
+      method(fm, "updateOptions", "(Lnet/minecraft/client/Options;)V");
+
       ClassNode inv = node("net/minecraft/world/entity/player/Inventory");
       method(inv, "setItem", "(ILnet/minecraft/world/item/ItemStack;)V");
       method(inv, "setSelectedSlot", "(I)V");
@@ -143,19 +163,23 @@ final class HudWaveCTest {
    }
 
    @Test
-   void hotbarTermAttributionCountsOnlyChangedTermsAndNeverTheFirstBuild() {
-      long[] atCapture = new long[3];
-      long[] changes = new long[3];
-      HudWaveStats.attributeTerms(new long[] {1, 2, 3}, atCapture, changes, true);
-      assertEquals(0, changes[0] + changes[1] + changes[2], "first build attributes nothing");
-      HudWaveStats.attributeTerms(new long[] {1, 5, 3}, atCapture, changes, false);
-      assertEquals(0, changes[0]);
-      assertEquals(1, changes[1]);
-      assertEquals(0, changes[2]);
-      HudWaveStats.attributeTerms(new long[] {9, 5, 4}, atCapture, changes, false);
-      assertEquals(1, changes[0]);
-      assertEquals(1, changes[1]);
-      assertEquals(1, changes[2]);
+   void unitTermAttributionCountsOnlyChangedTermsAndNeverTheFirstBuild() {
+      int unit = HudKeys.TERM_UNIT[0];
+      long[] now = new long[HudKeys.KT_COUNT];
+      long[] at = new long[HudKeys.KT_COUNT];
+      long before = HudWaveStats.TERM_CHANGES[0];
+      long first = HudWaveStats.UNIT_FIRST_BUILDS[unit];
+      now[0] = 7;
+      HudWaveStats.attributeUnitTerms(unit, now, at, true);
+      assertEquals(before, HudWaveStats.TERM_CHANGES[0], "first build attributes nothing");
+      assertEquals(first + 1, HudWaveStats.UNIT_FIRST_BUILDS[unit]);
+      HudWaveStats.attributeUnitTerms(unit, now, at, false);
+      assertEquals(before, HudWaveStats.TERM_CHANGES[0], "unchanged term");
+      now[0] = 8;
+      HudWaveStats.attributeUnitTerms(unit, now, at, false);
+      assertEquals(before + 1, HudWaveStats.TERM_CHANGES[0]);
+      assertEquals(HudKeys.KT_COUNT, HudKeys.KT_NAMES.length);
+      assertEquals(HudKeys.KT_COUNT, HudKeys.TERM_UNIT.length);
    }
 
    private static GpuBuffer fakeBuffer(long size, AtomicBoolean closed) {
@@ -281,9 +305,8 @@ final class HudWaveCTest {
 
    @Test
    void povHideIsPartOfEveryRetainedLayerKey() throws Exception {
-      String cache = Files.readString(Path.of("src/aeterna/gui/RetainedHudCache.java"));
-      assertTrue(cache.contains("t[HudWaveStats.HT_POV_HIDE] = povHide"), "hotbar key");
-      assertTrue(cache.contains("t[HudWaveStats.ST_POV_HIDE] = povHide"), "static packets key");
+      String keys = Files.readString(Path.of("src/aeterna/gui/HudKeys.java"));
+      assertTrue(keys.contains("return mix(h, povHide ? 1 : 0);"), "every vanilla unit key (hotbar + static layers)");
       String eng = Files.readString(Path.of("src/hud/EngineerHudCache.kt"));
       assertTrue(eng.contains("base = mix(base, if (povHide) 1 else 0)"), "engineer layers key");
    }
@@ -337,11 +360,11 @@ final class HudWaveCTest {
    @Test
    void hudWaveJsonHasEverySection() {
       String json = HudWaveStats.toJson();
-      for (String key : new String[] {"\"config\"", "\"counters\"", "\"hotbarTerms\"", "\"staticTerms\"", "\"hudRegistry\"", "\"warmPool\"", "\"versions\"", "\"tooltipHitPct\""}) {
+      for (String key : new String[] {"\"config\"", "\"counters\"", "\"unitTerms\"", "\"unitFirstBuilds\"", "\"frameCost\"", "\"hudRegistry\"", "\"warmPool\"", "\"versions\"", "\"tooltipHitPct\""}) {
          assertTrue(json.contains(key), key);
       }
       assertEquals(HudWaveStats.COUNT, HudWaveStats.NAMES.length);
-      assertEquals(HudWaveStats.HT_COUNT, HudWaveStats.HT_NAMES.length);
-      assertEquals(HudWaveStats.ST_COUNT, HudWaveStats.ST_NAMES.length);
+      assertEquals(HudUnits.UNIT_COUNT, HudUnits.NAMES.length);
+      assertEquals(HudUnits.UNIT_COUNT, HudUnits.LAYER.length);
    }
 }

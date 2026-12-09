@@ -227,6 +227,9 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
 
    @ModifyReturnValue(method = "findAppropriateNode", at = @At("RETURN"))
    private boolean aeterna$recordAccepted(boolean accepted, @Local(argsOnly = true) ScreenArea area) {
+      if (this.aeterna$hasher == null && !GuiContentHasher.tracking) {
+         return accepted;
+      }
       this.aeterna$finds++;
       if (!accepted) {
          return false;
@@ -241,26 +244,33 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
 
    @ModifyVariable(method = "addItem", at = @At("HEAD"), argsOnly = true)
    private GuiItemRenderState aeterna$countAddItem(GuiItemRenderState item) {
-      this.aeterna$adds++;
+      this.aeterna$countAdd();
       return item;
    }
 
    @ModifyVariable(method = "addText", at = @At("HEAD"), argsOnly = true)
    private GuiTextRenderState aeterna$countAddText(GuiTextRenderState text) {
-      this.aeterna$adds++;
+      this.aeterna$countAdd();
       return text;
    }
 
    @ModifyVariable(method = "addGuiElement", at = @At("HEAD"), argsOnly = true)
    private GuiElementRenderState aeterna$countAddElement(GuiElementRenderState element) {
-      this.aeterna$adds++;
+      this.aeterna$countAdd();
       return element;
    }
 
    @ModifyVariable(method = "addPicturesInPictureState", at = @At("HEAD"), argsOnly = true)
    private PictureInPictureRenderState aeterna$countAddPip(PictureInPictureRenderState pip) {
-      this.aeterna$adds++;
+      this.aeterna$countAdd();
       return pip;
+   }
+
+   @Unique
+   private void aeterna$countAdd() {
+      if (this.aeterna$hasher != null || GuiContentHasher.tracking) {
+         this.aeterna$adds++;
+      }
    }
 
    // direct adds bypass findAppropriateNode (vanilla: glyphs/blits during GuiRenderer.prepare, after captures are hashed)
@@ -278,6 +288,9 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
 
    @Unique
    private void aeterna$markDirect(@Nullable GuiElementRenderState element) {
+      if (this.aeterna$hasher == null && !GuiContentHasher.tracking) {
+         return;
+      }
       this.aeterna$hasSubmitted = true;
       if (element == null) {
          return;

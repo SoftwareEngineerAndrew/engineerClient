@@ -103,8 +103,9 @@ object ScoreboardLines {
             return all
         }
         val settings = (if (hideCatacombsLocation) 1 else 0) or (if (hideTimeElapsed) 2 else 0) or (if (hideCleared) 4 else 0)
-        if (!dirty && objective === shownObjective && settings == shownSettings && all.size == shownSize) return shown
-        dirty = false
+        val version = io.github.aeterna.gui.HudVersions.scoreboard
+        if (version == shownVersion && objective === shownObjective && settings == shownSettings && all.size == shownSize) return shown
+        shownVersion = version
         shownObjective = objective
         shownSettings = settings
         shownSize = all.size
@@ -124,11 +125,8 @@ object ScoreboardLines {
     private var shownObjective: Objective? = null
     private var shownSettings = -1
     private var shownSize = -1
-    private var dirty = false
-
-    @JvmField
-    @Volatile
-    var version: Int = 0
+    // scoreboard version (io.github.aeterna.gui.HudVersions.scoreboard, the single source of truth) the shown set was built at
+    private var shownVersion = Int.MIN_VALUE
 
     @JvmStatic
     fun settingsMask(): Int =
@@ -136,13 +134,6 @@ object ScoreboardLines {
             (if (hideCatacombsLocation) 2 else 0) or
             (if (hideTimeElapsed) 4 else 0) or
             (if (hideCleared) 8 else 0)
-
-    // scoreboard pkt applied (client thread) -> next draw rebuilds
-    @JvmStatic
-    fun markDirty() {
-        dirty = true
-        version++
-    }
 
     internal fun plain(component: Component): String = component.string.replace(FORMATTING, "").trim()
 

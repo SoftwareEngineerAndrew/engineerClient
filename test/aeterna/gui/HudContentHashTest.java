@@ -176,7 +176,8 @@ final class HudContentHashTest {
          }
       }
       String cache = src("src/aeterna/gui/RetainedHudCache.java");
-      assertTrue(cache.contains("wantsDepth ? GpuFormat.D32_FLOAT : null"));
+      assertTrue(cache.contains("depth ? GpuFormat.D32_FLOAT : null"));
+      assertTrue(cache.contains("boolean depth = wantsDepth || layer.targetHasDepth && target != null;"), "depth kept once allocated (no thrash)");
       assertTrue(cache.contains(".clearColorTexture(target.getColorTexture(), CLEAR_ZERO)"));
    }
 
@@ -217,10 +218,14 @@ final class HudContentHashTest {
 
    @Test
    void unchangedCaptureNeverRebuildsTheComposite() throws Exception {
-      // the composite is rebuilt only for a CHANGED member (changedMask) or a membership change, never for UNCHANGED
+      // the composite is rebuilt only when a member's content version moved since it was built (an UNCHANGED capture keeps
+      // the version) or its membership changed; versions survive overlay frames and failed captures
       String cache = src("src/aeterna/gui/RetainedHudCache.java");
-      assertTrue(cache.contains("if (result == CAPTURE_CHANGED) {\n               changedMask |= 1 << pick;"));
-      assertTrue(cache.contains("(changedMask & (mask | compositeBuiltMask)) != 0"));
+      assertTrue(cache.contains("if (mask != 0 && compositeStale(mask)) {"));
+      assertTrue(cache.contains("SCHEDULE_ORDER[i].version != COMPOSITE_VERSIONS[i]"));
+      int unchanged = cache.indexOf("HudWaveStats.contentHash, layer.hasContent, layer.hasDrawnContent,");
+      int bump = cache.indexOf("layer.version++;\n      if (!submitted) {");
+      assertTrue(unchanged > 0 && bump > unchanged, "an unchanged capture returns before the version bump");
       assertFalse(cache.contains("anyRebuilt"), "old 'any successful capture rebuilds the composite' flag is gone");
    }
 
@@ -404,37 +409,33 @@ final class HudContentHashTest {
       net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementAfter(
          net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.BOSS_BAR, id, (g, dt) -> calls.incrementAndGet());
       HudRegistryScan.refresh();
-      assertTrue(HudRegistryScan.attachedSum(HudRegistryScan.STATIC_LAYER_ROOTS) >= 1);
-      int ran = HudRegistryScan.extractAttachedProbe(HudRegistryScan.STATIC_LAYER_ROOTS, null, null);
+      assertTrue(HudRegistryScan.attachedSum(HudRegistryScan.HOTBAR_LAYER_ROOTS) >= 1, "boss bar is drawn by the hotbar capture");
+      int ran = HudRegistryScan.extractAttachedProbe(HudRegistryScan.HOTBAR_LAYER_ROOTS, null, null);
       assertTrue(ran >= 1);
       assertTrue(calls.get() >= 1, "probe runs the attached element (the vanilla boss bar itself is never run by the probe)");
 
-      boolean saved = HudWaveStats.attachedProbe;
-      try {
-         HudWaveStats.attachedProbe = false;
-         assertEquals(0L, RetainedHudCache.probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS, null, null, 5), "A/B off = previous behaviour");
-         HudWaveStats.attachedProbe = true;
-         assertEquals(0L, RetainedHudCache.probeAttachedTerm(new int[] {HudRegistryScan.DEMO_TIMER}, null, null, 5), "nothing attached: no probe");
-      } finally {
-         HudWaveStats.attachedProbe = saved;
-      }
+      assertEquals(0L, RetainedHudCache.probeAttachedTerm(new int[] {HudRegistryScan.DEMO_TIMER}, null, null, 5), "nothing attached: no probe");
 
       String cache = src("src/aeterna/gui/RetainedHudCache.java");
-      assertTrue(cache.contains("t[HudWaveStats.HT_ATTACHED] = probeAttachedTerm(HudRegistryScan.HOTBAR_LAYER_ROOTS"));
-      assertTrue(cache.contains("t[HudWaveStats.ST_ATTACHED] = probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS"));
+      assertTrue(cache.contains("hotbarAttachedTerm = probeAttachedTerm(HudRegistryScan.HOTBAR_LAYER_ROOTS"));
+      assertTrue(cache.contains("staticAttachedTerm = probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS"));
       // every root whose vanilla element is drawn by the static capture is in STATIC_LAYER_ROOTS
       String mixin = src("src/aeterna/mixin/HudRetainedCacheMixin.java");
       String[] wraps = mixin.split("@WrapOperation");
       for (int i = 1; i < wraps.length; i++) {
          String w = wraps[i];
-         if (!w.contains("capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS") || w.contains("extractTitle(")) {
+         if (!w.contains("capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS") && !w.contains("capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS") || w.contains("extractTitle(")) {
             continue;
          }
          int at = w.indexOf("HudRegistryScan.extractAttachedOnly(HudRegistryScan.");
          assertTrue(at >= 0, w.substring(0, 160));
          String rootName = w.substring(at + "HudRegistryScan.extractAttachedOnly(HudRegistryScan.".length()).split(",")[0];
-         int root = HudRegistryScan.class.getField(rootName).getInt(null);
-         assertTrue(java.util.Arrays.stream(HudRegistryScan.STATIC_LAYER_ROOTS).anyMatch(r -> r == root), rootName + " missing from STATIC_LAYER_ROOTS");
+         Object v = HudRegistryScan.class.getField(rootName).get(null);
+         int[] wanted = v instanceof int[] group ? group : new int[] {(Integer)v};
+         int[] roots = w.contains("LAYER_HOTBAR_BARS") ? HudRegistryScan.HOTBAR_LAYER_ROOTS : HudRegistryScan.STATIC_LAYER_ROOTS;
+         for (int root : wanted) {
+            assertTrue(java.util.Arrays.stream(roots).anyMatch(r -> r == root), rootName + " missing from its layer's probe roots");
+         }
       }
       assertTrue(java.util.Arrays.stream(HudRegistryScan.STATIC_LAYER_ROOTS).anyMatch(r -> r == HudRegistryScan.TITLE_AND_SUBTITLE));
    }
@@ -448,7 +449,7 @@ final class HudContentHashTest {
       assertTrue(at > 0);
       String body = mixin.substring(at, mixin.indexOf("@WrapOperation", at));
       assertTrue(body.contains("Visibility.hidesActionBar()") && body.contains("HudRegistryScan.extractAttachedOnly(HudRegistryScan.OVERLAY_MESSAGE"));
-      String cache = src("src/aeterna/gui/RetainedHudCache.java");
+      String cache = src("src/aeterna/gui/HudKeys.java");
       assertTrue(cache.contains("boolean hideActionBar = Visibility.hidesActionBar();"), "static layer key term");
    }
 }

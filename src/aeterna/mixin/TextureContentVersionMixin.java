@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 abstract class TextureContentVersionMixin {
    @Unique
    private static void aeterna$bump(GpuTexture texture) {
-      if (texture instanceof GpuTextureContentVersion v) {
+      if (GuiContentHasher.tracking && texture instanceof GpuTextureContentVersion v) {
          v.aeterna$bumpContentVersion();
          GuiContentHasher.textureWrites++;
       }
@@ -30,7 +30,7 @@ abstract class TextureContentVersionMixin {
       argsOnly = true
    )
    private RenderPassDescriptor aeterna$versionPassTargets(RenderPassDescriptor descriptor) {
-      if (descriptor != null) {
+      if (descriptor != null && GuiContentHasher.tracking) {
          List<RenderPassDescriptor.Attachment<java.util.Optional<org.joml.Vector4fc>>> colors = descriptor.colorAttachments();
          if (colors != null) {
             for (int i = 0, n = colors.size(); i < n; i++) {

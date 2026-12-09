@@ -18,9 +18,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// splits Hud.extractRenderState into event-driven offscreen layers; camera overlays, subtitles, live map markers, hands stay
-// live; tab list is its own retained layer drawn live above the composite; the static crosshair is baked into the hotbar
-// capture. priority 1100 wraps outside Fabric HudMixin (1000) -> RootLayer callbacks gated by our routing.
+// splits Hud.extractRenderState into retained offscreen layers; camera overlays, crosshair, subtitles, live map markers stay
+// live; tab list is its own retained layer drawn live above the composite. Effects and the boss bar are captured with the
+// hotbar layer (consecutive in vanilla's order, before the sleep overlay). priority 1100 wraps outside Fabric HudMixin (1000) -> RootLayer callbacks gated by our routing.
 // Hide routing: while POV Previews covers the screen (Mod HUDs), each vanilla element except titles/subtitles is replaced
 // by "only the mod elements Fabric attached to its root" (RetainedHudCache.povHidesVanilla, part of the layer keys).
 @Mixin(value = Hud.class, priority = 1100)
@@ -70,19 +70,12 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractCrosshair(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$liveCrosshair(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      int capturing = RetainedHudCache.capturingLayer();
-      if (capturing == RetainedHudCache.LAYER_NONE) {
+      if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
          if (RetainedHudCache.povHidesVanilla()) {
             HudRegistryScan.extractAttachedOnly(HudRegistryScan.CROSSHAIR, graphics, delta);
-         } else if (RetainedHudCache.crosshairBakedThisFrame()) {
-            HudWaveStats.inc(HudWaveStats.CROSSHAIR_BAKED_FRAMES);
          } else {
-            HudWaveStats.inc(HudWaveStats.CROSSHAIR_LIVE_FRAMES);
             original.call(self, graphics, delta);
          }
-      } else if (capturing == RetainedHudCache.LAYER_HOTBAR_BARS && RetainedHudCache.bakeCrosshairIntoCapture() && !RetainedHudCache.povHidesVanilla()) {
-         // bottom of the hotbar capture = same place in vanilla's order (camera overlays, crosshair, nextStratum, hotbar)
-         original.call(self, graphics, delta);
       }
    }
 
@@ -165,8 +158,8 @@ abstract class HudRetainedCacheMixin {
       method = "extractRenderState",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
-   private void aeterna$staticEffects(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
+   private void aeterna$hotbarEffects(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS) {
          if (RetainedHudCache.povHidesVanilla()) {
             HudRegistryScan.extractAttachedOnly(HudRegistryScan.MOB_EFFECTS, graphics, delta);
          } else {
@@ -179,8 +172,8 @@ abstract class HudRetainedCacheMixin {
       method = "extractRenderState",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractBossOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
-   private void aeterna$staticBossBar(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
+   private void aeterna$hotbarBossBar(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS) {
          if (RetainedHudCache.povHidesVanilla()) {
             HudRegistryScan.extractAttachedOnly(HudRegistryScan.BOSS_BAR, graphics, delta);
          } else {
@@ -210,7 +203,7 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$staticOverlayMessage(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
          // Visibility "Hide Action Bar" hides the vanilla element only (other mods' action-bar elements still draw); it is
-         // part of the static layer key (Visibility.hidesActionBar in computeStaticPacketsFingerprint). Readers of the action
+         // part of the static layer key (Visibility.hidesActionBar in HudKeys). Readers of the action
          // bar text (secrets, mana) are unaffected: only the draw is skipped.
          if (RetainedHudCache.povHidesVanilla() || com.engineerclient.render.Visibility.hidesActionBar()) {
             HudRegistryScan.extractAttachedOnly(HudRegistryScan.OVERLAY_MESSAGE, graphics, delta);

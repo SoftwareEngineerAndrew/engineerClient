@@ -57,10 +57,11 @@ import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
-// 4 offscreen TextureTarget layers, each redrawn only on own state change: HOTBAR_BARS (hotbar, item name, hp/armor/food/air/xp;
-// instant), THIRD_PARTY_MOD_HUDS (once per HUD tick, per frame while its content moves between ticks: ThirdPartyCadence), ENGINEER_HUDS (EngineerHudCache events; Dungeon Map markers
-// live separately), STATIC_PACKETS (scoreboard, bossbar, effects, actionbar, titles, chat; on packet). Crosshair, camera
-// overlays, tab list, subtitles, hands: live every frame.
+// Offscreen TextureTarget layers, each recaptured in the frame its per-frame key changes (every dirty layer in the same
+// frame, in z order): HOTBAR_BARS (hotbar, bars, item name, effects, boss bar), THIRD_PARTY_MOD_HUDS (SLEEP slot: extracted
+// every frame while anything is attached, flushed on content change), ENGINEER_HUDS (three tiers, EngineerHudCache keys;
+// Dungeon Map markers live), STATIC_PACKETS (demo, scoreboard, action bar, titles, chat). Crosshair, camera overlays,
+// subtitles: live. Tab list: own target, drawn live above the composite.
 public final class RetainedHudCache {
    public static final int LAYER_NONE = -1;
    public static final int LAYER_HOTBAR_BARS = 0;
@@ -69,8 +70,8 @@ public final class RetainedHudCache {
    public static final int LAYER_STATIC_PACKETS = 3;
    public static final int LAYER_COUNT = 4;
 
-   // GUI ring slots: per frame up to 1 layer capture + 1 composite (capture GuiRenderer) + 1 main GuiRenderer render,
-   // each rotating the shared DynamicTransforms ring, x frames in flight
+   // GUI ring slots (rotated once per frame by GuiRenderer.endFrame; renders within a frame share a slot and grow it) x
+   // frames in flight
    public static final int RING_BUFFER_SLOTS = 16;
 
    private static final Vector4f CLEAR_ZERO = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
@@ -90,13 +91,12 @@ public final class RetainedHudCache {
    // Single pre-composited HUD target (all layers merged in z-order); rebuilt only when any layer changes.
    // Cuts steady-state HUD compositing down to 1 blit when >= 3 layers are active.
    private static final HudLayerTarget COMPOSITE_LAYER = new HudLayerTarget("aeterna:hud_composite");
-   // z-order of the 6 rebuildable layers (scheduler tie-break order)
+   // the 6 retained layers in z order (capture order, composite runs)
    private static final HudLayerTarget[] SCHEDULE_ORDER = {
       LAYERS[LAYER_HOTBAR_BARS], LAYERS[LAYER_THIRD_PARTY_MOD_HUDS], ENGINEER_STATIC_LAYER, ENGINEER_SLOW_LAYER, LAYERS[LAYER_ENGINEER_HUDS], LAYERS[LAYER_STATIC_PACKETS]
    };
    private static final boolean[] SCHEDULE_DIRTY = new boolean[SCHEDULE_ORDER.length];
-   // when each layer first went dirty without being rebuilt (0 = clean)
-   private static final long[] SCHEDULE_SINCE = new long[SCHEDULE_ORDER.length];
+   private static final long[] SCHEDULE_FP = new long[SCHEDULE_ORDER.length];
    private static final int[] SCHEDULE_MASKS = {
       FrameWatch.HUD_MASK_HOTBAR, FrameWatch.HUD_MASK_MODS, FrameWatch.HUD_MASK_ENG_STATIC, FrameWatch.HUD_MASK_ENG_SLOW, FrameWatch.HUD_MASK_ENG_DYN, FrameWatch.HUD_MASK_STATIC
    };
@@ -120,34 +120,26 @@ public final class RetainedHudCache {
    private static int cachedEpoch = -1;
    private static @Nullable ClientLevel cachedLevel;
    private static long hudFrameStartNs;
-   private static int lastHotbarFpTick = Integer.MIN_VALUE;
-   private static long lastHotbarFp;
-   private static int lastStaticFpTick = Integer.MIN_VALUE;
-   private static long lastStaticFp;
-
-   public static int clampOverlayMessageTime(int t) {
-      return t <= 20 ? t : 21;
-   }
-
-   public static int clampToolHighlightTimer(int t) {
-      return t <= 10 ? t : 11;
-   }
-
-   public static int clampTitleTime(int time, int fadeIn, int stay, int fadeOut) {
-      if (time <= 0) {
-         return 0;
-      }
-      if (time > fadeOut && time <= stay + fadeOut) {
-         return fadeOut + 1;
-      }
-      return time;
-   }
+   // tick of the last vanilla key evaluation (Per-Frame Keys off: once per tick)
+   private static int lastKeyTick = Integer.MIN_VALUE;
+   private static boolean lastKeyPovHide;
+   private static final long[] UNIT_KEYS = new long[HudUnits.UNIT_COUNT];
+   private static long hotbarFp;
+   private static long staticFp;
+   private static long hotbarAttachedTerm;
+   private static long staticAttachedTerm;
 
    private static final class HudLayerTarget {
       final String name;
       @Nullable TextureTarget target;
       boolean hasContent;
       boolean hasDrawnContent;
+      // content kept but known out of date (world swap, GUI scale, resource reload): recaptured and flushed unconditionally
+      boolean stale;
+      // bumped whenever the target's pixels change; the composite records its members' versions
+      int version;
+      // last capture was volatile (pixels move without any key change)
+      boolean lastVolatile;
       long lastFingerprint;
       int lastTick = Integer.MIN_VALUE;
       long lastRebuildNs;
@@ -158,11 +150,6 @@ public final class RetainedHudCache {
       int by0;
       int bx1;
       int by1;
-      // Scheduler wait stats for the profiler.
-      long waitNsTotal;
-      long waitNsMax;
-      long waitedRebuilds;
-      long starvedFrames;
       // Content hash of the extracted capture that produced the target's pixels (GuiContentHasher); valid only when the
       // capture had no volatile element. A capture hashing equal skips the flush and the composite.
       long contentHash;
@@ -185,6 +172,7 @@ public final class RetainedHudCache {
       @Nullable GpuTextureView blitView;
       int blitGuiW = -1;
       int blitGuiH = -1;
+      int blitScale = -1;
       int blitX0;
       int blitY0;
       int blitX1;
@@ -216,7 +204,8 @@ public final class RetainedHudCache {
       }
 
       void invalidate() {
-         this.hasContent = false;
+         this.stale = true;
+         this.contentHashValid = false;
       }
 
       void destroyTarget() {
@@ -228,6 +217,8 @@ public final class RetainedHudCache {
          this.hasDrawnContent = false;
          this.contentHashValid = false;
          this.targetHasDepth = false;
+         this.lastVolatile = false;
+         this.version++;
          this.blitState = null;
          this.blitView = null;
          this.blitRectCount = 0;
@@ -336,7 +327,7 @@ public final class RetainedHudCache {
       return sum;
    }
 
-   // Per-layer dirty->rebuilt latency and frames spent waiting behind another layer; profiler resets at session start.
+   // Per-layer capture outcomes; profiler resets at session start.
    public static String schedulerJson() {
       StringBuilder sb = new StringBuilder(512).append('{');
       for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
@@ -346,14 +337,10 @@ public final class RetainedHudCache {
          }
          sb.append(String.format(
             java.util.Locale.ROOT,
-            "\"%s\": {\"rebuilds\": %d, \"avgWaitMs\": %.3f, \"maxWaitMs\": %.3f, \"starvedFrames\": %d, \"compared\": %d, \"unchanged\": %d,"
-               + " \"emptySkips\": %d, \"changed\": %d, \"volatileFlushes\": %d, \"depthFlushes\": %d, \"churnPerSec\": %d, \"excluded\": %b,"
-               + " \"bytes\": %d, \"depth\": %b, \"allocs\": %d}",
+            "\"%s\": {\"rebuilds\": %d, \"compared\": %d, \"unchanged\": %d, \"emptySkips\": %d, \"changed\": %d, \"volatileFlushes\": %d,"
+               + " \"depthFlushes\": %d, \"churnPerSec\": %d, \"excluded\": %b, \"bytes\": %d, \"depth\": %b, \"allocs\": %d}",
             t.name.substring(t.name.indexOf(':') + 1),
-            t.waitedRebuilds,
-            t.waitedRebuilds == 0L ? 0.0 : t.waitNsTotal / 1_000_000.0 / t.waitedRebuilds,
-            t.waitNsMax / 1_000_000.0,
-            t.starvedFrames,
+            t.rebuildCount,
             t.compared,
             t.unchanged,
             t.emptySkips,
@@ -376,10 +363,6 @@ public final class RetainedHudCache {
 
    public static void resetSchedulerStats() {
       for (HudLayerTarget t : SCHEDULE_ORDER) {
-         t.waitNsTotal = 0L;
-         t.waitNsMax = 0L;
-         t.waitedRebuilds = 0L;
-         t.starvedFrames = 0L;
          t.compared = 0L;
          t.unchanged = 0L;
          t.emptySkips = 0L;
@@ -467,36 +450,45 @@ public final class RetainedHudCache {
             sb.append('*');
          }
       }
-      sb.append(" (limit ").append(io.github.aeterna.Tunables.hudCompositeChurnLimit).append("/s, direct<=")
+      sb.append(" (limit ").append(io.github.aeterna.Tunables.hudCompositeChurnLimit).append("/s rejoin<=")
+         .append(io.github.aeterna.Tunables.hudCompositeChurnRejoin).append("/s, direct<=")
          .append(io.github.aeterna.Tunables.hudDirectBlitMaxLayers).append(" layers, * = outside composite) | comp mask ");
       for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
          sb.append((compositeMask & (1 << i)) != 0 ? SHORT[i].charAt(0) : '-');
       }
-      appendCadence(sb);
+      sb.append(" | us/frame keys ");
+      appendCost(sb, HudWaveStats.FC_KEYS);
+      sb.append(" probes+tp ");
+      appendCost(sb, HudWaveStats.FC_CONTENT_KEYED);
+      sb.append(" eng ");
+      appendCost(sb, HudWaveStats.FC_ENGINEER_KEYS);
+      sb.append(" cap ");
+      appendCost(sb, HudWaveStats.FC_CAPTURES);
       return sb.toString();
    }
 
-   public static void invalidateLayer(int layerId) {
-      if (layerId >= 0 && layerId < LAYER_COUNT) {
-         LAYERS[layerId].invalidate();
-         if (layerId == LAYER_ENGINEER_HUDS) {
-            ENGINEER_STATIC_LAYER.invalidate();
-            ENGINEER_SLOW_LAYER.invalidate();
-         }
-         COMPOSITE_LAYER.invalidate();
+   private static void appendCost(StringBuilder sb, int part) {
+      sb.append(String.format(java.util.Locale.ROOT, "%.1f/%.0f", HudWaveStats.FC_WIN_AVG_US[part], HudWaveStats.FC_WIN_MAX_US[part]));
+   }
+
+   // The capture being extracted read inconsistent state (a map packet changed rooms mid-draw): it is thrown away, this frame
+   // draws the HUD live, and the layer is recaptured next frame.
+   public static void discardCapture() {
+      if (capturingLayer >= 0) {
+         captureDiscarded = true;
       }
    }
 
+   private static boolean captureDiscarded;
+
+   // World swap, resource reload: every layer keeps its pixels until recaptured (all of them in the next active frame) and
+   // drops its content hash, so the recapture always flushes.
    public static void invalidateAll() {
-      for (int i = 0; i < LAYER_COUNT; i++) {
-         LAYERS[i].invalidate();
+      for (HudLayerTarget t : ALL_TARGETS) {
+         t.invalidate();
       }
-      TP_CADENCE.reset();
-      ENGINEER_STATIC_LAYER.invalidate();
-      ENGINEER_SLOW_LAYER.invalidate();
-      COMPOSITE_LAYER.invalidate();
-      TAB_LAYER.invalidate();
-      com.engineerclient.hud.EngineerHudCache.clearLiveMapPlayers();
+      HudKeys.clearWorldRefs();
+      tabFpObjective = null;
    }
 
    public static void destroy() {
@@ -524,8 +516,9 @@ public final class RetainedHudCache {
       cachedEpoch = -1;
       cachedLevel = null;
       activeThisFrame = false;
-      lastHotbarFpTick = Integer.MIN_VALUE;
-      lastStaticFpTick = Integer.MIN_VALUE;
+      lastKeyTick = Integer.MIN_VALUE;
+      tabFpObjective = null;
+      HudKeys.clearWorldRefs();
    }
 
    public static boolean shouldSkipDuringCapture(int activeCaptureLayer, int elementLayer) {
@@ -534,29 +527,6 @@ public final class RetainedHudCache {
 
    public static boolean shouldRenderEngineerInFabricSlot() {
       return !activeThisFrame;
-   }
-
-   // Oldest dirty layer wins (ties: lowest index = z-order). Updates since[]: stamps newly dirty layers with nowNs,
-   // clears clean ones. Pinned by RetainedArchitectureTest (no layer can starve behind one that is dirty every frame).
-   public static int pickLayerToRebuild(boolean[] dirty, long[] since, long nowNs) {
-      int pick = -1;
-      for (int i = 0; i < dirty.length; i++) {
-         if (!dirty[i]) {
-            since[i] = 0L;
-            continue;
-         }
-         if (since[i] == 0L) {
-            since[i] = nowNs;
-         }
-         if (pick < 0 || since[i] < since[pick]) {
-            pick = i;
-         }
-      }
-      return pick;
-   }
-
-   public static boolean shouldRebuildThirdPartyModHuds(boolean hasContent, int hudTick, int lastTick, boolean sleeping) {
-      return !hasContent || sleeping || hudTick != lastTick;
    }
 
    // Live frame counter (tab list "first visible frame" detection).
@@ -570,29 +540,30 @@ public final class RetainedHudCache {
       updatePovHide();
       int reason = bypassReason(mc, hud);
       currentBypass = reason;
+      boolean tracking = !isPersistentBypass(reason);
+      if (tracking && !GuiContentHasher.tracking) {
+         // texture writes were not versioned while off: no stored content hash can be trusted
+         for (HudLayerTarget t : ALL_TARGETS) {
+            t.contentHashValid = false;
+         }
+      }
+      GuiContentHasher.tracking = tracking;
       if (reason != BYPASS_NONE) {
-         // Keep offscreen TextureTargets alive across brief bypasses (warps, loading screens, F1, HUD editor) so returning
-         // to gameplay doesn't re-allocate them in one frame. Persistent bypasses (engine off, HUD Caching off, Gnetum)
-         // free every target and the capture renderer: nothing will draw from them until the setting changes back.
+         // Short bypasses (warps, loading screens, F1, HUD editor) keep every layer's pixels and key: the first active frame
+         // recaptures exactly the layers whose key moved, all in that frame. Persistent bypasses (engine off, HUD Caching
+         // off, Gnetum) free every target and the capture renderer.
          boolean persistent = HudWaveStats.freeTargetsWhenOff ? isPersistentBypass(reason) : !Aeterna.enabled;
-         if (persistent) {
-            if (anyTargetAllocated() || cachedWidth != -1) {
-               long bytes = retainedBytes();
-               destroy();
-               lastFreedReason = BYPASS_NAMES[reason];
-               lastFreedBytes = bytes;
-               HudWaveStats.inc(HudWaveStats.TARGETS_FREED);
-               Aeterna.LOG.info("[HUD][TARGETS_FREED] reason={} bytes={} captureRendererClosed=true", BYPASS_NAMES[reason], bytes);
-            }
-         } else {
-            invalidateAll();
+         if (persistent && (anyTargetAllocated() || cachedWidth != -1)) {
+            long bytes = retainedBytes();
+            destroy();
+            lastFreedReason = BYPASS_NAMES[reason];
+            lastFreedBytes = bytes;
+            HudWaveStats.inc(HudWaveStats.TARGETS_FREED);
+            Aeterna.LOG.info("[HUD][TARGETS_FREED] reason={} bytes={} captureRendererClosed=true", BYPASS_NAMES[reason], bytes);
          }
          activeThisFrame = false;
          compositeActiveThisFrame = false;
-         crosshairBakedThisFrame = false;
          cameraFastPathThisFrame = false;
-         // no rebuild can run while bypassed (loading screens, F1): waiting time starts when the cache resumes
-         java.util.Arrays.fill(SCHEDULE_SINCE, 0L);
          return;
       }
 
@@ -602,28 +573,17 @@ public final class RetainedHudCache {
       int guiScale = window.getGuiScale();
       if (width <= 0 || height <= 0) {
          activeThisFrame = false;
-         crosshairBakedThisFrame = false;
          cameraFastPathThisFrame = false;
          return;
       }
 
       int epoch = RenderStateCache.currentEpoch();
       ClientLevel level = mc.level;
-      if (width != cachedWidth || height != cachedHeight) {
-         for (int i = 0; i < LAYER_COUNT; i++) {
-            LAYERS[i].destroyTarget();
-         }
-         ENGINEER_STATIC_LAYER.destroyTarget();
-         ENGINEER_SLOW_LAYER.destroyTarget();
-         COMPOSITE_LAYER.destroyTarget();
-         TAB_LAYER.destroyTarget();
+      if (width != cachedWidth || height != cachedHeight || guiScale != cachedGuiScale || epoch != cachedEpoch || level != cachedLevel) {
+         // every layer is recaptured this frame (targets are resized by their flush); until then nothing is blank
+         invalidateAll();
          cachedWidth = width;
          cachedHeight = height;
-         cachedGuiScale = guiScale;
-         cachedEpoch = epoch;
-         cachedLevel = level;
-      } else if (guiScale != cachedGuiScale || epoch != cachedEpoch || level != cachedLevel) {
-         invalidateAll();
          cachedGuiScale = guiScale;
          cachedEpoch = epoch;
          cachedLevel = level;
@@ -643,94 +603,80 @@ public final class RetainedHudCache {
       }
       cameraFastPathThisFrame = cameraFastPathPlanned;
 
-      long hotbarFp;
-      boolean hotbarPovChanged = povHide != hotbarFpPovHide;
-      if (!LAYERS[LAYER_HOTBAR_BARS].hasContent || hudTick != lastHotbarFpTick || hotbarPovChanged) {
-         hotbarFp = computeHotbarBarsFingerprint(mc, player, hudAcc, hudTick, delta);
-         lastHotbarFp = hotbarFp;
-         lastHotbarFpTick = hudTick;
-         hotbarFpPovHide = povHide;
-      } else {
-         hotbarFp = lastHotbarFp;
+      boolean keysDue = HudWaveStats.perFrameKeys || hudTick != lastKeyTick || povHide != lastKeyPovHide;
+      if (keysDue) {
+         lastKeyTick = hudTick;
+         lastKeyPovHide = povHide;
+         HudKeys.computeVanillaKeys(mc, player, hud, hudAcc, delta, povHide, UNIT_KEYS);
       }
-      boolean hotbarDirty = !LAYERS[LAYER_HOTBAR_BARS].hasContent || hotbarFp != LAYERS[LAYER_HOTBAR_BARS].lastFingerprint;
-
-      long staticFp;
-      if (!LAYERS[LAYER_STATIC_PACKETS].hasContent || hudTick != lastStaticFpTick || povHide != staticFpPovHide) {
-         staticFp = computeStaticPacketsFingerprint(mc, player, hud, hudAcc, hudTick, delta);
-         lastStaticFp = staticFp;
-         lastStaticFpTick = hudTick;
-         staticFpPovHide = povHide;
-      } else {
-         staticFp = lastStaticFp;
+      long tKeys = System.nanoTime();
+      if (keysDue) {
+         hotbarAttachedTerm = probeAttachedTerm(HudRegistryScan.HOTBAR_LAYER_ROOTS, mc, delta, hudTick);
+         staticAttachedTerm = probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS, mc, delta, hudTick);
       }
-      boolean staticDirty = !LAYERS[LAYER_STATIC_PACKETS].hasContent || staticFp != LAYERS[LAYER_STATIC_PACKETS].lastFingerprint;
+      hotbarFp = layerKey(LAYER_HOTBAR_BARS, hotbarAttachedTerm);
+      staticFp = layerKey(LAYER_STATIC_PACKETS, staticAttachedTerm);
+      long tProbes = System.nanoTime();
 
       boolean sleeping = player.getSleepTimer() > 0;
+      HudLayerTarget tp = LAYERS[LAYER_THIRD_PARTY_MOD_HUDS];
       boolean thirdPartyDirty;
       if (thirdPartyIdle(sleeping)) {
          // Nothing can draw in the third-party slot: no non-vanilla element attached under SLEEP (derived from Fabric's
-         // registry) and no vanilla sleep fade. Keep the layer as "captured, empty" instead of re-capturing every tick.
+         // registry) and no vanilla sleep fade. The layer is "captured, empty".
          thirdPartyDirty = false;
-         HudLayerTarget tp = LAYERS[LAYER_THIRD_PARTY_MOD_HUDS];
-         if (!tp.hasContent || tp.hasDrawnContent) {
+         if (!tp.hasContent || tp.hasDrawnContent || tp.stale) {
             tp.hasContent = true;
             tp.hasDrawnContent = false;
             tp.hasTightBounds = false;
+            tp.stale = false;
+            tp.lastVolatile = false;
+            tp.version++;
             tp.lastTick = hudTick;
-            COMPOSITE_LAYER.invalidate();
          }
          HudWaveStats.inc(HudWaveStats.THIRD_PARTY_SKIPS);
-         int cadenceBefore = TP_CADENCE.mode();
-         TP_CADENCE.idle(hudTick);
-         noteCadence(cadenceBefore, hudTick);
       } else {
-         // without the content hash a capture always reads as changed: adaptive cadence has nothing to measure
-         int before = TP_CADENCE.mode();
-         thirdPartyDirty = TP_CADENCE.wantsCapture(
-            adaptiveThirdPartyOn(),
-            LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasContent,
-            hudTick,
-            LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastTick,
-            sleeping,
-            io.github.aeterna.Tunables.hudThirdPartyQuietTicks
-         );
-         noteCadence(before, hudTick);
+         // content-keyed: extracted every frame, the content hash decides whether anything is flushed
+         thirdPartyDirty = HudWaveStats.contentKeyed || sleeping || hudTick != tp.lastTick;
       }
 
       long engineerFp = com.engineerclient.hud.EngineerHudCache.computeFingerprint(hudTick, nowNs);
-      long engineerStaticFp = com.engineerclient.hud.EngineerHudCache.lastStaticFp();
-      long engineerSlowFp = com.engineerclient.hud.EngineerHudCache.lastSlowFp();
-      boolean engineerStaticDirty = !ENGINEER_STATIC_LAYER.hasContent || engineerStaticFp != ENGINEER_STATIC_LAYER.lastFingerprint;
-      boolean engineerSlowDirty = !ENGINEER_SLOW_LAYER.hasContent || engineerSlowFp != ENGINEER_SLOW_LAYER.lastFingerprint;
-      boolean engineerDirty = !LAYERS[LAYER_ENGINEER_HUDS].hasContent || engineerFp != LAYERS[LAYER_ENGINEER_HUDS].lastFingerprint;
+      long tEngineer = System.nanoTime();
 
-      // Rebuild at most 1 layer per frame (staggers full-HUD rebuilds after warps). The dirty layer that has waited
-      // longest goes first, so a layer that is dirty every frame (coords/direction HUDs while moving) can never
-      // starve chat/scoreboard; ties keep the z-order (hotbar first).
       HudLayerTarget[] order = SCHEDULE_ORDER;
+      long[] fp = SCHEDULE_FP;
+      fp[0] = hotbarFp;
+      fp[1] = tp.lastFingerprint;
+      fp[2] = com.engineerclient.hud.EngineerHudCache.lastStaticFp();
+      fp[3] = com.engineerclient.hud.EngineerHudCache.lastSlowFp();
+      fp[4] = engineerFp;
+      fp[5] = staticFp;
       boolean[] dirty = SCHEDULE_DIRTY;
-      dirty[0] = hotbarDirty;
-      dirty[1] = thirdPartyDirty;
-      dirty[2] = engineerStaticDirty;
-      dirty[3] = engineerSlowDirty;
-      dirty[4] = engineerDirty;
-      dirty[5] = staticDirty;
-      long[] since = SCHEDULE_SINCE;
-      int pick = pickLayerToRebuild(dirty, since, nowNs);
       for (int i = 0; i < order.length; i++) {
-         if (dirty[i] && i != pick) {
-            order[i].starvedFrames++;
+         HudLayerTarget layer = order[i];
+         boolean keyed = i == 1 ? thirdPartyDirty : fp[i] != layer.lastFingerprint;
+         boolean volatileDue = HudWaveStats.volatileRecapture && layer.lastVolatile;
+         dirty[i] = !layer.hasContent || layer.stale || keyed || volatileDue;
+         if (dirty[i] && !keyed && !layer.stale && layer.hasContent) {
+            HudWaveStats.inc(HudWaveStats.VOLATILE_RECAPTURES);
          }
       }
 
-      // bit per schedule index whose retained pixels changed this frame (a flush ran; content differed or first build)
-      int changedMask = 0;
-      if (pick >= 0) {
-         HudLayerTarget layer = order[pick];
-         long dirtySince = since[pick];
+      // Every dirty layer is captured in this frame, in z order: no layer ever shows a value later than vanilla would.
+      boolean captured = false;
+      for (int i = 0; i < order.length; i++) {
+         if (!dirty[i]) {
+            continue;
+         }
+         HudLayerTarget layer = order[i];
          boolean firstBuild = !layer.hasContent;
-         int result = switch (pick) {
+         if (layer.stale) {
+            HudWaveStats.inc(HudWaveStats.STALE_RECAPTURES);
+         }
+         if (i == 0 && hotbarLive || i == 5 && staticLive) {
+            HudWaveStats.inc(HudWaveStats.LIVE_KEY_CAPTURES);
+         }
+         int result = switch (i) {
             case 0 -> captureLayer(LAYER_HOTBAR_BARS, hud, delta, mc, width, height);
             case 1 -> captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, delta, mc, width, height);
             case 2 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_STATIC, delta, mc, width, height);
@@ -738,51 +684,38 @@ public final class RetainedHudCache {
             case 4 -> captureEngineerLayer(layer, com.engineerclient.hud.EngineerHudCache.TIER_FAST, delta, mc, width, height);
             default -> captureLayer(LAYER_STATIC_PACKETS, hud, delta, mc, width, height);
          };
-         if (result != CAPTURE_FAILED) {
-            layer.lastFingerprint = switch (pick) {
-               case 0 -> hotbarFp;
-               case 1 -> layer.lastFingerprint;
-               case 2 -> engineerStaticFp;
-               case 3 -> engineerSlowFp;
-               case 4 -> engineerFp;
-               default -> staticFp;
-            };
-            layer.lastTick = hudTick;
-            layer.lastRebuildNs = nowNs;
-            long waited = nowNs - dirtySince;
-            layer.waitNsTotal += waited;
-            layer.waitedRebuilds++;
-            if (waited > layer.waitNsMax) {
-               layer.waitNsMax = waited;
-            }
-            since[pick] = 0L;
-            HudWaveStats.inc(REBUILD_COUNTERS[pick]);
-            if (pick == 1 && !sleeping && adaptiveThirdPartyOn()) {
-               int before = TP_CADENCE.mode();
-               TP_CADENCE.onCapture(hudTick, result == CAPTURE_CHANGED, lastCaptureVolatile, io.github.aeterna.Tunables.hudThirdPartyProbeTicks);
-               noteCadence(before, hudTick);
-            }
-            if (pick == 0) {
-               // an unchanged capture has the same pixels as the new one, crosshair included
-               hotbarCapturedCrosshairTerm = currentCrosshairTerm;
-               if (firstBuild) {
-                  HudWaveStats.hotbarFirstBuilds++;
+         if (result == CAPTURE_FAILED) {
+            // this frame draws the whole HUD live (activeThisFrame is off); the layer is recaptured next frame
+            break;
+         }
+         captured = true;
+         layer.stale = false;
+         if (i == 0) {
+            // Hud.extractPlayerHealth moved displayHealth / lastHealthTime / healthBlinkTime while it was captured
+            UNIT_KEYS[HudUnits.U_STATUS] = HudKeys.statusKeyAfterCapture();
+            hotbarFp = layerKey(LAYER_HOTBAR_BARS, hotbarAttachedTerm);
+            fp[0] = hotbarFp;
+         }
+         if (i != 1) {
+            layer.lastFingerprint = fp[i];
+         }
+         layer.lastTick = hudTick;
+         layer.lastRebuildNs = nowNs;
+         HudWaveStats.inc(REBUILD_COUNTERS[i]);
+         if (i == 0 || i == 5) {
+            int layerId = i == 0 ? LAYER_HOTBAR_BARS : LAYER_STATIC_PACKETS;
+            for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+               if (HudUnits.LAYER[u] == layerId) {
+                  HudWaveStats.attributeUnitTerms(u, HudKeys.T, HudKeys.T_AT_CAPTURE, firstBuild);
                }
-               HudWaveStats.attributeTerms(HOTBAR_TERMS, HOTBAR_TERMS_AT_CAPTURE, HudWaveStats.HOTBAR_TERM_CHANGES, firstBuild);
-            } else if (pick == 5) {
-               if (firstBuild) {
-                  HudWaveStats.staticFirstBuilds++;
-               }
-               HudWaveStats.attributeTerms(STATIC_TERMS, STATIC_TERMS_AT_CAPTURE, HudWaveStats.STATIC_TERM_CHANGES, firstBuild);
             }
-            if (result == CAPTURE_CHANGED) {
-               changedMask |= 1 << pick;
-               layer.windowChanges++;
-               if (layer.hasDrawnContent) {
-                  int mask = SCHEDULE_MASKS[pick];
-                  FrameWatch.recordHudRebuild(mask);
-                  io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(mask);
-               }
+         }
+         if (result == CAPTURE_CHANGED) {
+            layer.windowChanges++;
+            if (layer.hasDrawnContent) {
+               int mask = SCHEDULE_MASKS[i];
+               FrameWatch.recordHudRebuild(mask);
+               io.github.aeterna.prof.AeternaProfiler.recordHudRebuild(mask);
             }
          }
       }
@@ -803,12 +736,15 @@ public final class RetainedHudCache {
          // an active full-screen overlay sits between the third-party and Engineer layers: no composite that frame
          int mask = overlayActive ? 0 : planCompositeRun(drawn, HudWaveStats.splitChurnLayers ? excluded : 0, order.length);
          boolean rebuilt = false;
-         if (mask != 0 && (mask != compositeBuiltMask || (changedMask & (mask | compositeBuiltMask)) != 0 || !COMPOSITE_LAYER.hasContent)) {
+         if (mask != 0 && compositeStale(mask)) {
             compositeBuiltMask = rebuildComposite(mc, width, height, mask) ? mask : 0;
+            if (compositeBuiltMask != 0) {
+               recordCompositeVersions(mask);
+            }
             rebuilt = true;
             HudWaveStats.inc(HudWaveStats.REBUILD_COMPOSITE);
-         } else if (pick >= 0) {
-            // a capture ran without touching the composite (unchanged content, or the layer is blitted directly)
+         } else if (captured) {
+            // captures ran without touching the composite (unchanged content, or the layers are blitted directly)
             HudWaveStats.inc(HudWaveStats.COMPOSITE_SKIPS);
          }
          compositeMask = mask;
@@ -823,32 +759,84 @@ public final class RetainedHudCache {
             Aeterna.LOG.info("[HUD][COMPOSITE_PLAN] mask={} drawn={} excluded={} first={}", Integer.toBinaryString(mask), Integer.toBinaryString(drawn),
                Integer.toBinaryString(excluded), compositeFirst);
          }
-         // live crosshair skipped only while the blitted hotbar layer was captured with the same crosshair state
-         crosshairBakedThisFrame = currentCrosshairTerm != 0
-            && hotbarCapturedCrosshairTerm == currentCrosshairTerm
-            && LAYERS[LAYER_HOTBAR_BARS].hasContent;
       } else {
          compositeActiveThisFrame = false;
          compositeMask = 0;
          compositeFirst = -1;
-         crosshairBakedThisFrame = false;
          cameraFastPathThisFrame = false;
       }
+      long tEnd = System.nanoTime();
+      HudWaveStats.frameCost(HudWaveStats.FC_KEYS, tKeys - nowNs);
+      HudWaveStats.frameCost(HudWaveStats.FC_CONTENT_KEYED, tProbes - tKeys);
+      HudWaveStats.frameCost(HudWaveStats.FC_ENGINEER_KEYS, tEngineer - tProbes);
+      HudWaveStats.frameCost(HudWaveStats.FC_CAPTURES, tEnd - tEngineer);
+      HudWaveStats.frameCostFrame();
+   }
+
+   private static boolean hotbarLive;
+   private static boolean staticLive;
+
+   // A layer's key: its units' keys (HudKeys, vanilla draw order) plus its attached-element probe. A LIVE unit makes the key
+   // differ every frame (recapture each frame; the content hash still skips unchanged flushes).
+   private static long layerKey(int layerId, long attachedTerm) {
+      long h = 0xCBF29CE484222325L ^ layerId;
+      boolean live = false;
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if (HudUnits.LAYER[u] != layerId) {
+            continue;
+         }
+         long k = UNIT_KEYS[u];
+         if (k == HudKeys.LIVE) {
+            live = true;
+         }
+         h = mixLong(h, k);
+      }
+      h = mixLong(h, attachedTerm);
+      if (layerId == LAYER_HOTBAR_BARS) {
+         hotbarLive = live;
+      } else {
+         staticLive = live;
+      }
+      return live ? mixLong(h, frameCounter) : h;
    }
 
    // ---- composite planning ----
    // The composite merges one run of consecutive (z-order) schedule layers into a single target blitted in the slot of
    // the run's first drawn layer. Layers whose content changes often (churnPerSec >= Tunables.hudCompositeChurnLimit) split the runs:
-   // they are blitted directly with tight bounds, so their per-tick changes never re-composite the stable layers. Only
-   // the run with the most drawn layers is composited, and only when that is worth a target (compositePaysOff); with the
-   // default threshold (> 2 layers of 6) at most one run can qualify, and only the best run is ever composited, so one
-   // composite target is enough at any threshold.
+   // they are blitted directly with tight bounds, so their changes never re-composite the stable layers. Only the run with
+   // the most drawn layers is composited, and only when that is worth a target (compositePaysOff); with the default
+   // threshold (> 2 layers of 6) at most one run can qualify, and only the best run is ever composited, so one composite
+   // target is enough at any threshold.
    private static int compositeMask;
    private static int compositeFirst = -1;
    private static int compositeBuiltMask;
+   // members' content versions the composite was built from: the composite is stale as soon as one differs, whatever
+   // happened in between (overlay frames without a composite, failed captures)
+   private static final int[] COMPOSITE_VERSIONS = new int[6];
    private static int compositeLogBudget = 64;
    private static int lastLoggedCompositeMask = -1;
+   private static int churnLogBudget = 64;
    private static long churnWindowStartNs;
+
+   public static boolean compositeStale(int mask) {
+      if (mask != compositeBuiltMask || !COMPOSITE_LAYER.hasContent) {
+         return true;
+      }
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         if ((mask & (1 << i)) != 0 && SCHEDULE_ORDER[i].version != COMPOSITE_VERSIONS[i]) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   private static void recordCompositeVersions(int mask) {
+      for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
+         if ((mask & (1 << i)) != 0) {
+            COMPOSITE_VERSIONS[i] = SCHEDULE_ORDER[i].version;
+         }
+      }
+   }
 
    // The original composite rule: more than Tunables.hudDirectBlitMaxLayers (2) drawn layers -> 1 composite blit instead of
    // per-layer blits (guessed, tunable under Render Engine > Tuning).
@@ -877,6 +865,14 @@ public final class RetainedHudCache {
       return compositePaysOff(bestCount) ? bestMask : 0;
    }
 
+   // Pure: leaves the composite at >= limit changes/s, rejoins at <= rejoin changes/s (hysteresis).
+   public static boolean churnExcluded(boolean wasExcluded, int churnPerSec, int limit, int rejoin) {
+      if (limit <= 0) {
+         return false;
+      }
+      return wasExcluded ? churnPerSec > rejoin : churnPerSec >= limit;
+   }
+
    // 1 s window of content changes per schedule layer -> churnPerSec and the excluded flag
    private static void rollChurnWindow(long nowNs) {
       if (churnWindowStartNs == 0L) {
@@ -889,13 +885,18 @@ public final class RetainedHudCache {
       }
       churnWindowStartNs = nowNs;
       int limit = io.github.aeterna.Tunables.hudCompositeChurnLimit;
+      int rejoin = io.github.aeterna.Tunables.hudCompositeChurnRejoin;
       for (HudLayerTarget t : SCHEDULE_ORDER) {
          t.churnPerSec = (int)Math.round(t.windowChanges * 1e9 / elapsed);
          t.windowChanges = 0;
-         boolean ex = HudWaveStats.splitChurnLayers && limit > 0 && t.churnPerSec >= limit;
+         boolean ex = HudWaveStats.splitChurnLayers && churnExcluded(t.excluded, t.churnPerSec, limit, rejoin);
          if (ex != t.excluded) {
             t.excluded = ex;
-            Aeterna.LOG.info("[HUD][CHURN_SPLIT] layer={} changesPerSec={} limit={} outsideComposite={}", t.name, t.churnPerSec, limit, ex);
+            if (churnLogBudget > 0) {
+               churnLogBudget--;
+               Aeterna.LOG.info("[HUD][CHURN_SPLIT] layer={} changesPerSec={} limit={} rejoin={} outsideComposite={}", t.name, t.churnPerSec, limit,
+                  rejoin, ex);
+            }
          }
       }
    }
@@ -906,81 +907,7 @@ public final class RetainedHudCache {
    };
 
    private static int lastPlanTick = Integer.MIN_VALUE;
-   private static boolean hotbarFpPovHide;
-   private static boolean staticFpPovHide;
-
-   // Third-party layer cadence (ThirdPartyCadence): once per HUD tick, per frame while a probe saw its content move between ticks.
-   static final ThirdPartyCadence TP_CADENCE = new ThirdPartyCadence();
-   // the last flushCapturedLayer's content was volatile (hash can't tell change from no change)
    private static boolean lastCaptureVolatile;
-   private static long cadenceLogs;
-
-   static boolean adaptiveThirdPartyOn() {
-      return HudWaveStats.adaptiveThirdParty && HudWaveStats.contentHash;
-   }
-
-   // logs every cadence transition (bounded by the probe interval / quiet window: about one a second at most)
-   private static void noteCadence(int before, int hudTick) {
-      ThirdPartyCadence c = TP_CADENCE;
-      if (c.mode() == before) {
-         return;
-      }
-      cadenceLogs++;
-      if (c.mode() == ThirdPartyCadence.MODE_FRAME) {
-         Aeterna.LOG.info(
-            "[HUD][TP_CADENCE] mode=frame reason=probeChanged tick={} probes={} probeChanged={} enters={} attachedSleep={}",
-            hudTick, c.probeCaptures, c.probeChanged, c.enters, HudRegistryScan.attached(HudRegistryScan.SLEEP)
-         );
-      } else {
-         Aeterna.LOG.info(
-            "[HUD][TP_CADENCE] mode=tick reason={} tick={} frameTicks={} frameCaptures={} intraTickChanges={} exits={}",
-            c.lastExitReason >= 0 ? ThirdPartyCadence.EXIT_NAMES[c.lastExitReason] : "-", hudTick, c.frameModeTicks, c.frameCaptures,
-            c.intraTickChanges, c.exitsTotal()
-         );
-      }
-   }
-
-   private static final long[] CADENCE_PREV = new long[6];
-   private static final long[] CADENCE_RATE = new long[6];
-   private static long cadenceWinNs;
-
-   // 1 Hz HUD Engine HUD part (called from churnLine)
-   private static void appendCadence(StringBuilder sb) {
-      ThirdPartyCadence c = TP_CADENCE;
-      long now = System.nanoTime();
-      long[] v = {c.tickCaptures, c.probeCaptures, c.probeChanged, c.frameCaptures, c.intraTickChanges, c.enters + c.exitsTotal()};
-      double sec = cadenceWinNs == 0L ? 1.0 : Math.max(1e-3, (now - cadenceWinNs) / 1e9);
-      cadenceWinNs = now;
-      for (int i = 0; i < v.length; i++) {
-         CADENCE_RATE[i] = Math.round((v[i] - CADENCE_PREV[i]) / sec);
-         CADENCE_PREV[i] = v[i];
-      }
-      sb.append(" | modHud ").append(!adaptiveThirdPartyOn() ? "TICK(off)" : c.mode() == ThirdPartyCadence.MODE_FRAME ? "FRAME" : "tick")
-         .append(" cap/s tick ").append(CADENCE_RATE[0]).append(" probe ").append(CADENCE_RATE[1]).append('(').append(CADENCE_RATE[2]).append(" chg)")
-         .append(" frame ").append(CADENCE_RATE[3]).append(" intra ").append(CADENCE_RATE[4]).append(" switch ").append(CADENCE_RATE[5])
-         .append(" | tot in ").append(c.enters).append(" out q/v/off/idle ")
-         .append(c.exits[ThirdPartyCadence.EXIT_QUIET]).append('/').append(c.exits[ThirdPartyCadence.EXIT_VOLATILE]).append('/')
-         .append(c.exits[ThirdPartyCadence.EXIT_OFF]).append('/').append(c.exits[ThirdPartyCadence.EXIT_IDLE])
-         .append(" | slow rebuilds ").append(HudWaveStats.C[HudWaveStats.SLOW_REBUILDS]);
-   }
-
-   // prof hudWave "thirdPartyCadence" (session totals; the counters are monotonic since launch)
-   public static String cadenceJson() {
-      ThirdPartyCadence c = TP_CADENCE;
-      StringBuilder sb = new StringBuilder(256).append("{\"adaptive\": ").append(adaptiveThirdPartyOn())
-         .append(", \"mode\": \"").append(c.mode() == ThirdPartyCadence.MODE_FRAME ? "frame" : "tick").append('"')
-         .append(", \"tickCaptures\": ").append(c.tickCaptures).append(", \"probeCaptures\": ").append(c.probeCaptures)
-         .append(", \"probeChanged\": ").append(c.probeChanged).append(", \"frameCaptures\": ").append(c.frameCaptures)
-         .append(", \"intraTickChanges\": ").append(c.intraTickChanges).append(", \"enters\": ").append(c.enters)
-         .append(", \"frameModeTicks\": ").append(c.frameModeTicks).append(", \"exits\": {");
-      for (int i = 0; i < ThirdPartyCadence.EXIT_NAMES.length; i++) {
-         if (i > 0) {
-            sb.append(", ");
-         }
-         sb.append('"').append(ThirdPartyCadence.EXIT_NAMES[i]).append("\": ").append(c.exits[i]);
-      }
-      return sb.append("}, \"transitionLogs\": ").append(cadenceLogs).append('}').toString();
-   }
 
    // Third-party layer has nothing to capture: derived from Fabric's registry (no non-vanilla element under SLEEP besides
    // our own Engineer HUD element) and the vanilla sleep fade being off.
@@ -1080,6 +1007,7 @@ public final class RetainedHudCache {
          && layer.blitView == colorView
          && layer.blitGuiW == guiW
          && layer.blitGuiH == guiH
+         && layer.blitScale == blitScaleKey()
          && layer.blitTight == tight
          && (!tight || layer.blitX0 == layer.bx0 && layer.blitY0 == layer.by0 && layer.blitX1 == layer.bx1 && layer.blitY1 == layer.by1)) {
          if (!layer.blitEmpty && layer.blitState != null) {
@@ -1099,6 +1027,7 @@ public final class RetainedHudCache {
       layer.blitView = colorView;
       layer.blitGuiW = guiW;
       layer.blitGuiH = guiH;
+      layer.blitScale = blitScaleKey();
       layer.blitTiled = false;
       layer.blitTight = tight;
       layer.blitX0 = layer.bx0;
@@ -1116,11 +1045,11 @@ public final class RetainedHudCache {
             layer.blitEmpty = true;
             return;
          }
-         u0 = (float)x0 / (float)guiW;
-         u1 = (float)x1 / (float)guiW;
-         v0 = 1.0F - (float)y0 / (float)guiH;
-         v1 = 1.0F - (float)y1 / (float)guiH;
       }
+      u0 = blitU(x0, target.width, guiW);
+      u1 = blitU(x1, target.width, guiW);
+      v0 = 1.0F - blitU(y0, target.height, guiH);
+      v1 = 1.0F - blitU(y1, target.height, guiH);
       GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
       HudWaveStats.inc(HudWaveStats.BLIT_STATE_REBUILDS);
       BlitRenderState state;
@@ -1142,6 +1071,24 @@ public final class RetainedHudCache {
          )
       );
       layer.blitState = state;
+   }
+
+   // GUI coordinate -> texture coordinate of a capture target. A GUI unit is exactly guiScale pixels in the capture and on
+   // screen, so x * guiScale / textureSize maps texel to pixel 1:1; x / guiWidth (guiWidth = ceil(width / scale)) resamples
+   // whenever the window size is not a multiple of the scale.
+   private static float blitU(int x, int textureSize, int guiSize) {
+      return blitU(x, textureSize, guiSize, HudWaveStats.exactBlitUv ? cachedGuiScale : 0);
+   }
+
+   public static float blitU(int x, int textureSize, int guiSize, int scale) {
+      if (scale > 0 && textureSize > 0) {
+         return (float)(x * scale) / (float)textureSize;
+      }
+      return (float)x / (float)guiSize;
+   }
+
+   private static int blitScaleKey() {
+      return HudWaveStats.exactBlitUv ? cachedGuiScale : 0;
    }
 
    // Composite capture's tile mask: OR of its member layers' masks (the member blit rects themselves would be re-padded by
@@ -1198,11 +1145,13 @@ public final class RetainedHudCache {
          && layer.blitView == colorView
          && layer.blitGuiW == guiW
          && layer.blitGuiH == guiH
+         && layer.blitScale == blitScaleKey()
          && layer.blitTileVersion == layer.tileVersion)) {
          layer.blitTiled = true;
          layer.blitView = colorView;
          layer.blitGuiW = guiW;
          layer.blitGuiH = guiH;
+         layer.blitScale = blitScaleKey();
          layer.blitTileVersion = layer.tileVersion;
          layer.blitState = null;
          int cap = 4 * GuiTileMask.maxRects(layer.tileCols, layer.tileRows);
@@ -1217,6 +1166,8 @@ public final class RetainedHudCache {
             layer.blitRects = new BlitRenderState[Math.max(n, 4)];
          }
          TextureSetup tex = TextureSetup.singleTexture(colorView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+         int texW = colorView.texture().getWidth(0);
+         int texH = colorView.texture().getHeight(0);
          int ts = layer.tileSize;
          int count = 0;
          long area = 0L;
@@ -1239,10 +1190,10 @@ public final class RetainedHudCache {
                y0,
                x1,
                y1,
-               (float)x0 / (float)guiW,
-               (float)x1 / (float)guiW,
-               1.0F - (float)y0 / (float)guiH,
-               1.0F - (float)y1 / (float)guiH,
+               blitU(x0, texW, guiW),
+               blitU(x1, texW, guiW),
+               1.0F - blitU(y0, texH, guiH),
+               1.0F - blitU(y1, texH, guiH),
                -1,
                null
             );
@@ -1378,6 +1329,7 @@ public final class RetainedHudCache {
          GuiTileMask.tileFor(io.github.aeterna.Tunables.hudBlitTilePx, mc.getWindow().getGuiScale())
       );
       CAPTURE_STATE.reset();
+      captureDiscarded = false;
       // every capture is content-hashed while it is extracted (switched off again before its flush renders)
       ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(true);
       int mouseX = (int)mc.mouseHandler.getScaledXPos(mc.getWindow());
@@ -1422,8 +1374,7 @@ public final class RetainedHudCache {
          ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache layer {} capture failed; falling back to live HUD", layerId, t);
-         layer.hasContent = false;
-         layer.hasDrawnContent = false;
+         dropContent(layer);
          activeThisFrame = false;
          return CAPTURE_FAILED;
       } finally {
@@ -1466,8 +1417,7 @@ public final class RetainedHudCache {
          ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          Aeterna.LOG.warn("RetainedHudCache Engineer layer capture failed; falling back to live HUD", t);
-         layer.hasContent = false;
-         layer.hasDrawnContent = false;
+         dropContent(layer);
          activeThisFrame = false;
          return CAPTURE_FAILED;
       } finally {
@@ -1475,6 +1425,15 @@ public final class RetainedHudCache {
          flushing = false;
          gr.aeterna$setMainRenderTarget(savedMain);
       }
+   }
+
+   // pixels unknown (a flush may have cleared the target): recaptured next frame
+   private static void dropContent(HudLayerTarget layer) {
+      layer.hasContent = false;
+      layer.hasDrawnContent = false;
+      layer.contentHashValid = false;
+      layer.lastVolatile = false;
+      layer.version++;
    }
 
    private static boolean unhookedAddLogged;
@@ -1503,6 +1462,15 @@ public final class RetainedHudCache {
       HudLayerTarget layer, GuiGraphicsExtractor graphics, GameRendererHudAccessor gr, int width, int height
    ) {
       GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)graphics.guiRenderState;
+      if (captureDiscarded) {
+         captureDiscarded = false;
+         stateFlag.aeterna$setContentHashing(false);
+         CAPTURE_STATE.reset();
+         layer.stale = true;
+         activeThisFrame = false;
+         HudWaveStats.inc(HudWaveStats.DISCARDED_CAPTURES);
+         return CAPTURE_FAILED;
+      }
       GuiContentHasher hasher = stateFlag.aeterna$contentHasher();
       // the hash covers extraction only: glyphs/blits GuiRenderer adds while preparing are derived from it
       stateFlag.aeterna$setContentHashing(false);
@@ -1522,6 +1490,7 @@ public final class RetainedHudCache {
       }
       boolean volatileContent = hasher == null || hasher.isVolatile() || unhooked > 0;
       lastCaptureVolatile = submitted && volatileContent;
+      layer.lastVolatile = lastCaptureVolatile;
       boolean blur = stateFlag.aeterna$blurRequested();
       boolean wantsDepth = !HudWaveStats.noDepthTargets || blur || hasher != null && hasher.depthPipelines() > 0;
       if (submitted) {
@@ -1529,8 +1498,9 @@ public final class RetainedHudCache {
          HudWaveStats.inc(HudWaveStats.CONTENT_COMPARED);
       }
       if (captureUnchanged(
-         HudWaveStats.contentHash, layer.hasContent, layer.hasDrawnContent, layer.target != null, submitted, volatileContent,
-         layer.contentHashValid, layer.contentHash, hash, wantsDepth == layer.targetHasDepth
+         HudWaveStats.contentHash, layer.hasContent, layer.hasDrawnContent,
+         layer.target != null && layer.target.width == width && layer.target.height == height, submitted, volatileContent,
+         layer.contentHashValid, layer.contentHash, hash, !wantsDepth || layer.targetHasDepth
       )) {
          CAPTURE_STATE.reset();
          if (submitted) {
@@ -1544,6 +1514,7 @@ public final class RetainedHudCache {
       }
       layer.changed++;
       HudWaveStats.inc(HudWaveStats.CONTENT_CHANGED);
+      layer.version++;
       if (!submitted) {
          layer.hasContent = true;
          layer.hasDrawnContent = false;
@@ -1569,27 +1540,27 @@ public final class RetainedHudCache {
       }
       commitTiles(layer, stateFlag);
       TextureTarget target = layer.target;
-      if (target == null || target.width != width || target.height != height || layer.targetHasDepth != wantsDepth) {
+      // a depth buffer, once a capture needed one, stays until the target is destroyed (no reallocation per depth flip)
+      boolean depth = wantsDepth || layer.targetHasDepth && target != null;
+      if (target == null || target.width != width || target.height != height || depth != layer.targetHasDepth) {
          if (target != null) {
             target.destroyBuffers();
          }
-         if (wantsDepth && HudWaveStats.noDepthTargets && !layer.targetHasDepth) {
+         if (depth && HudWaveStats.noDepthTargets && !layer.targetHasDepth) {
             com.mojang.renderpearl.api.pipeline.RenderPipeline p = hasher != null ? hasher.firstDepthPipeline() : null;
             Aeterna.LOG.warn(
                "[HUD][DEPTH_TARGET] layer={} pipeline={} depthElements={} blur={} -> this layer's target gets a D32 depth buffer",
                layer.name, p != null ? p.getLocation() : "-", hasher != null ? hasher.depthPipelines() : -1, blur
             );
-         } else if (!wantsDepth && layer.targetHasDepth) {
-            Aeterna.LOG.info("[HUD][DEPTH_TARGET] layer={} depth no longer needed -> colour-only target", layer.name);
          }
-         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, wantsDepth ? GpuFormat.D32_FLOAT : null);
+         target = new TextureTarget(layer.name, width, height, GpuFormat.RGBA8_UNORM, depth ? GpuFormat.D32_FLOAT : null);
          layer.target = target;
-         layer.targetHasDepth = wantsDepth;
+         layer.targetHasDepth = depth;
          layer.allocs++;
          HudWaveStats.inc(HudWaveStats.TARGET_ALLOCS);
       }
 
-      if (wantsDepth) {
+      if (depth) {
          layer.depthFlushes++;
          HudWaveStats.inc(HudWaveStats.DEPTH_TARGET_FLUSHES);
          RenderSystem.getDevice()
@@ -1635,237 +1606,18 @@ public final class RetainedHudCache {
       return HudEditor.isOpen() ? BYPASS_HUD_EDITOR : BYPASS_NONE;
    }
 
-   public static boolean shouldAnimateHearts(
-      boolean heartsHidden,
-      boolean hasRegen,
-      float health,
-      float absorption,
-      int displayHealth,
-      long healthBlinkTime,
-      int hudTick
-   ) {
-      if (heartsHidden) {
-         return false;
-      }
-      if (hasRegen || health + absorption <= 4.0F) {
-         return true;
-      }
-      if (displayHealth != Mth.ceil(health)) {
-         return true;
-      }
-      return healthBlinkTime > hudTick;
-   }
-
-   // ---- Hotbar layer fingerprint (per-term; terms attributed on capture) ----
-   private static final long[] HOTBAR_TERMS = new long[HudWaveStats.HT_COUNT];
-   private static final long[] HOTBAR_TERMS_AT_CAPTURE = new long[HudWaveStats.HT_COUNT];
-   private static final long[] STATIC_TERMS = new long[HudWaveStats.ST_COUNT];
-   private static final long[] STATIC_TERMS_AT_CAPTURE = new long[HudWaveStats.ST_COUNT];
-   // hotbar slots 0-8 + offhand: per-slot state so a stack is only visually re-hashed when its identity or component
-   // version changes (Hypixel resends identical stacks constantly; identical resends must not rebuild the layer)
-   static final int HOTBAR_SLOTS = 10;
-   private static final ItemStack[] SLOT_STACK = new ItemStack[HOTBAR_SLOTS];
-   private static final int[] SLOT_VISUAL = new int[HOTBAR_SLOTS];
-   private static final int[] SLOT_COMP_VERSION = new int[HOTBAR_SLOTS];
-   private static final int[] SLOT_BAR = new int[HOTBAR_SLOTS];
-   private static int seenHotbarVersion = Integer.MIN_VALUE;
-   private static int currentCrosshairTerm;
-
-   public static long[] hotbarTermsForTest() {
-      return HOTBAR_TERMS;
-   }
-
-   private static long computeHotbarBarsFingerprint(Minecraft mc, LocalPlayer player, HudStateAccessor hudAcc, int hudTick, DeltaTracker delta) {
-      long[] t = HOTBAR_TERMS;
-      java.util.Arrays.fill(t, 0L);
-      int hideMask = PlayerDisplay.vanillaHideMask();
-      t[HudWaveStats.HT_MODE] = mix(mix(1L, hideMask), mc.gameMode != null ? mc.gameMode.getPlayerMode().ordinal() : 0);
-
-      if ((hideMask & 2) == 0) {
-         float health = player.getHealth();
-         float absorption = player.getAbsorptionAmount();
-         int displayHealth = hudAcc.aeterna$displayHealth();
-         long healthBlinkTime = hudAcc.aeterna$healthBlinkTime();
-         boolean hasRegen = player.hasEffect(MobEffects.REGENERATION);
-         int heartFx = (player.hasEffect(MobEffects.POISON) ? 1 : 0)
-            | (player.hasEffect(MobEffects.WITHER) ? 2 : 0)
-            | (player.isFreezing() ? 4 : 0)
-            | (hasRegen ? 8 : 0);
-         long h = 1L;
-         h = mix(h, Mth.ceil(health));
-         h = mix(h, Mth.ceil(absorption));
-         h = mix(h, Mth.ceil(player.getMaxHealth()));
-         h = mix(h, player.hurtTime);
-         h = mix(h, displayHealth);
-         h = mix(h, heartFx);
-         t[HudWaveStats.HT_HEARTS] = h;
-         if (shouldAnimateHearts(false, hasRegen, health, absorption, displayHealth, healthBlinkTime, hudTick)) {
-            t[HudWaveStats.HT_HEART_ANIM] = hudTick;
-         }
-      }
-
-      if ((hideMask & 1) == 0) {
-         t[HudWaveStats.HT_ARMOR] = mix(1L, player.getArmorValue());
-      }
-
-      if ((hideMask & 4) == 0) {
-         int foodLevel = player.getFoodData().getFoodLevel();
-         float sat = player.getFoodData().getSaturationLevel();
-         long h = mix(1L, foodLevel);
-         // Vanilla hunger bar only depends on sat <= 0 (jitter) — raw float saturation decay is invisible.
-         h = mix(h, sat <= 0.0F ? 1 : 0);
-         h = mix(h, player.hasEffect(MobEffects.HUNGER) ? 1 : 0);
-         t[HudWaveStats.HT_FOOD] = h;
-         if (sat <= 0.0F && hudTick % (foodLevel * 3 + 1) == 0) {
-            t[HudWaveStats.HT_FOOD_JITTER] = hudTick;
-         }
-      }
-
-      t[HudWaveStats.HT_AIR] = mix(mix(1L, player.getAirSupply()), player.getMaxAirSupply());
-
-      if ((hideMask & 8) == 0) {
-         // Vanilla XP bar is 182px wide; ignore sub-pixel float jitter.
-         t[HudWaveStats.HT_XP] = mix(mix(1L, player.experienceLevel), (int)(player.experienceProgress * 183.0F));
-      }
-
-      if (player.getVehicle() instanceof LivingEntity vehicle) {
-         long h = mix(1L, vehicle.getId());
-         h = mix(h, Float.floatToRawIntBits(vehicle.getHealth()));
-         t[HudWaveStats.HT_VEHICLE] = mix(h, Float.floatToRawIntBits(vehicle.getMaxHealth()));
-      }
-
-      if ((hideMask & 16) == 0) {
-         Inventory inv = player.getInventory();
-         t[HudWaveStats.HT_SELECTED] = inv.getSelectedSlot() + 1;
-         int highlightTimer = clampToolHighlightTimer(hudAcc.aeterna$toolHighlightTimer());
-         long hl = mix(1L, highlightTimer);
-         if (highlightTimer > 0) {
-            ItemStack stack = hudAcc.aeterna$lastToolHighlight();
-            hl = mix(hl, stack != null && !stack.isEmpty() ? stack.getHoverName().hashCode() : 0);
-         }
-         t[HudWaveStats.HT_HIGHLIGHT] = hl;
-
-         if (HudWaveStats.hotbarVersioning) {
-            versionedItemTerms(player, inv, t);
-         } else {
-            ItemCooldowns cooldowns = player.getCooldowns();
-            long h = 1L;
-            for (int i = 0; i < 9; i++) {
-               h = mixItem(h, inv.getItem(i), cooldowns);
-            }
-            t[HudWaveStats.HT_ITEMS] = mixItem(h, player.getOffhandItem(), cooldowns);
-         }
-
-         if (mc.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR) {
-            t[HudWaveStats.HT_ATTACK] = Math.round(player.getAttackStrengthScale(0.0F) * 16.0F) + 1;
-         }
-      }
-      currentCrosshairTerm = crosshairTerm(mc);
-      t[HudWaveStats.HT_CROSSHAIR] = currentCrosshairTerm;
-      t[HudWaveStats.HT_POV_HIDE] = povHide ? 1 : 0;
-      t[HudWaveStats.HT_ATTACHED] = probeAttachedTerm(HudRegistryScan.HOTBAR_LAYER_ROOTS, mc, delta, hudTick);
-
-      long h = 0xCBF29CE484222325L;
-      for (int i = 0; i < t.length; i++) {
-         h = mixLong(h, t[i]);
-      }
-      return h;
-   }
-
-   // Items/cooldown terms without re-hashing stacks every tick: identity + component-version compare per slot (field reads),
-   // visual hash only when a slot's stack object or its components changed. HudVersions.hotbar (Inventory.setItem /
-   // setSelectedSlot) is the event signal; an identity change without a version bump is counted as a tripwire
-   // (hotbarUnversionedChanges) so a missed write path shows up in prof instead of silently going stale.
-   private static void versionedItemTerms(LocalPlayer player, Inventory inv, long[] t) {
-      int version = HudVersions.hotbar;
-      boolean versionMoved = version != seenHotbarVersion;
-      if (versionMoved) {
-         seenHotbarVersion = version;
-         HudWaveStats.inc(HudWaveStats.HOTBAR_VERSION_SEEN);
-      }
-      ItemCooldowns cooldowns = player.getCooldowns();
-      boolean cooling = !((io.github.aeterna.mixin.ItemCooldownsAccessor)cooldowns).aeterna$cooldowns().isEmpty();
-      long items = 1L;
-      long inPlace = 1L;
-      long cd = 0L;
-      for (int i = 0; i < HOTBAR_SLOTS; i++) {
-         ItemStack s = i < 9 ? inv.getItem(i) : player.getOffhandItem();
-         int compVersion = componentVersion(s);
-         if (s != SLOT_STACK[i]) {
-            if (SLOT_STACK[i] != null && !versionMoved) {
-               HudWaveStats.inc(HudWaveStats.HOTBAR_UNVERSIONED);
-            }
-            int visual = s.isEmpty() ? 0 : GuiItemCache.visualFingerprint(s);
-            if (SLOT_STACK[i] != null && visual == SLOT_VISUAL[i]) {
-               HudWaveStats.inc(HudWaveStats.HOTBAR_IDENTICAL_RESENDS);
-            }
-            SLOT_STACK[i] = s;
-            SLOT_VISUAL[i] = visual;
-            SLOT_COMP_VERSION[i] = compVersion;
-            SLOT_BAR[i] = barOf(s);
-         } else if (compVersion != SLOT_COMP_VERSION[i] || compVersion < 0 && !s.isEmpty()) {
-            // components patched in place (durability, lore...) or untracked component map: re-hash this slot only
-            SLOT_COMP_VERSION[i] = compVersion;
-            SLOT_VISUAL[i] = s.isEmpty() ? 0 : GuiItemCache.visualFingerprint(s);
-            SLOT_BAR[i] = barOf(s);
-         }
-         items = mix(items, SLOT_VISUAL[i]);
-         inPlace = mix(mix(mix(inPlace, s.getCount()), SLOT_BAR[i]), s.getPopTime());
-         if (cooling && !s.isEmpty()) {
-            float pct = cooldowns.getCooldownPercent(s, 0.0F);
-            if (pct > 0.0F) {
-               cd = mix(cd, i * 31 + Math.round(pct * 16.0F));
-            }
-         }
-      }
-      t[HudWaveStats.HT_ITEMS] = items;
-      t[HudWaveStats.HT_ITEMS_IN_PLACE] = inPlace;
-      t[HudWaveStats.HT_COOLDOWN] = cd;
-   }
-
-   private static int componentVersion(ItemStack stack) {
-      return stack.getComponents() instanceof io.github.aeterna.ComponentVersionHolder holder ? holder.aeterna$componentVersion() : -1;
-   }
-
-   private static int barOf(ItemStack stack) {
-      return stack.isBarVisible() ? (stack.getBarWidth() | (stack.getBarColor() << 4)) : -1;
-   }
-
-   static void resetHotbarSlotsForTest() {
-      java.util.Arrays.fill(SLOT_STACK, null);
-      seenHotbarVersion = Integer.MIN_VALUE;
-   }
-
-   private static long mixItem(long h, ItemStack stack, ItemCooldowns cooldowns) {
-      if (stack.isEmpty()) {
-         return mix(h, 0);
-      }
-      // Hash visual item identity/components instead of Java object address so identical Hypixel packet replacements don't rebuild hotbar.
-      h = mix(h, GuiItemCache.visualFingerprint(stack));
-      h = mix(h, stack.getCount());
-      h = mix(h, stack.isBarVisible() ? (stack.getBarWidth() | (stack.getBarColor() << 4)) : -1);
-      h = mix(h, stack.getPopTime());
-      float cd = cooldowns.getCooldownPercent(stack, 0.0F);
-      if (cd > 0.0F) {
-         h = mix(h, Math.round(cd * 16.0F));
-      }
-      return h;
-   }
-
    // ---- Third-party elements attached to roots drawn inside the hotbar / static captures ----
    // Fabric's HudMixin draws them around their vanilla element, so they end up inside that layer's capture, whose key knows
-   // nothing about them. Once per HUD tick (the third-party cadence) they alone are extracted into the capture state and
-   // content-hashed (no GPU work); that hash is the layer's "attached" term, so the layer recaptures (in vanilla draw order)
-   // exactly when their output changes. Volatile output (identity-hashed / PiP / obfuscated) changes the term every tick.
+   // nothing about them. Every frame they alone are extracted into the capture state and content-hashed (no GPU work); that
+   // hash is the layer's "attached" term, so the layer recaptures (in vanilla draw order) exactly when their output changes.
+   // Volatile output (identity-hashed / PiP / obfuscated) changes the term every frame.
    private static boolean probeFailureLogged;
 
    static long probeAttachedTerm(int[] roots, Minecraft mc, DeltaTracker delta, int hudTick) {
-      if (!HudWaveStats.attachedProbe) {
-         return 0L;
-      }
+      long always = HudWaveStats.perFrameKeys ? frameCounter : hudTick;
       if (HudRegistryScan.unavailable()) {
-         // registry internals unknown: assume attachments change every tick (third-party cadence)
-         return hudTick;
+         // registry internals unknown: assume attachments change every frame
+         return always;
       }
       if (HudRegistryScan.attachedSum(roots) == 0) {
          return 0L;
@@ -1879,171 +1631,24 @@ public final class RetainedHudCache {
          HudWaveStats.add(HudWaveStats.ATTACH_PROBE_ELEMENTS, ran);
          GuiContentHasher hasher = ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$contentHasher();
          if (hasher == null) {
-            return hudTick;
+            return always;
          }
          long h = hasher.hash();
          if (hasher.isVolatile()) {
-            h = GuiContentHasher.mix(h, hudTick);
+            h = GuiContentHasher.mix(h, (int)always);
          }
          return h == 0L ? 1L : h;
       } catch (Throwable t) {
          if (!probeFailureLogged) {
             probeFailureLogged = true;
-            Aeterna.LOG.warn("[HUD][ATTACH_PROBE_FAILED] roots={} falling back to per-tick recapture", roots.length, t);
+            Aeterna.LOG.warn("[HUD][ATTACH_PROBE_FAILED] roots={} falling back to per-frame recapture", roots.length, t);
          }
-         return hudTick;
+         return always;
       } finally {
          capturingLayer = saved;
          ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
       }
-   }
-
-   // ---- Static packets layer fingerprint (per-term) ----
-   private static long computeStaticPacketsFingerprint(
-      Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor hudAcc, int hudTick, DeltaTracker delta
-   ) {
-      long[] t = STATIC_TERMS;
-      java.util.Arrays.fill(t, 0L);
-      t[HudWaveStats.ST_SCOREBOARD] = mix(mix(1L, ScoreboardLines.version), ScoreboardLines.hideAll ? 1 : 0);
-      long s = mix(1L, ScoreboardLines.settingsMask());
-      s = mix(s, ScoreboardNametags.moving ? 1 : 0);
-      s = mix(s, Visibility.sidebarBack(0, false));
-      s = mix(s, Visibility.sidebarBack(0, true));
-      s = mix(s, Visibility.sidebarShadow(false) ? 1 : 0);
-      s = mix(s, ScoreboardNametags.sidebarFill(0));
-
-      boolean hideActionBar = Visibility.hidesActionBar();
-      boolean hidePotionHud = Visibility.hidesPotionHud();
-      s = mix(s, hideActionBar ? 1 : 0);
-      s = mix(s, hidePotionHud ? 1 : 0);
-      t[HudWaveStats.ST_SETTINGS] = s;
-      if (!hideActionBar) {
-         int overlayTime = clampOverlayMessageTime(hudAcc.aeterna$overlayMessageTime());
-         long a = mix(1L, overlayTime);
-         if (overlayTime > 0) {
-            net.minecraft.network.chat.Component overlay = hudAcc.aeterna$overlayMessageString();
-            a = mix(a, overlay != null ? overlay.hashCode() : 0);
-         }
-         t[HudWaveStats.ST_ACTIONBAR] = a;
-      }
-      int titleTime = clampTitleTime(
-         hudAcc.aeterna$titleTime(),
-         hudAcc.aeterna$titleFadeInTime(),
-         hudAcc.aeterna$titleStayTime(),
-         hudAcc.aeterna$titleFadeOutTime()
-      );
-      long title = mix(1L, titleTime);
-      if (titleTime > 0) {
-         net.minecraft.network.chat.Component tc = hudAcc.aeterna$title();
-         net.minecraft.network.chat.Component sc = hudAcc.aeterna$subtitle();
-         title = mix(title, tc != null ? tc.hashCode() : 0);
-         title = mix(title, sc != null ? sc.hashCode() : 0);
-      }
-      t[HudWaveStats.ST_TITLE] = title;
-
-      if (!hidePotionHud) {
-         var effects = player.getActiveEffects();
-         int effectsCount = effects.size();
-         long e = mix(1L, effectsCount);
-         long blink = 0L;
-         if (effectsCount > 0) {
-            for (MobEffectInstance eff : effects) {
-               if (!eff.showIcon()) {
-                  continue;
-               }
-               e = mix(e, System.identityHashCode(eff.getEffect().value()));
-               e = mix(e, eff.getAmplifier());
-               e = mix(e, eff.isAmbient() ? 1 : 0);
-               if (eff.endsWithin(200)) {
-                  // vanilla Hud.extractEffects: blink alpha is a function of the remaining duration in ticks -> per-tick
-                  // cadence (was hudTick / 5 = 4 Hz, visibly choppier than vanilla)
-                  blink = mix(blink, HudWaveStats.effectsTickBlink ? eff.getDuration() : hudTick / 5);
-               }
-            }
-         }
-         t[HudWaveStats.ST_EFFECTS] = e;
-         t[HudWaveStats.ST_EFFECTS_BLINK] = blink;
-      }
-
-      ChatComponentAccessor chatAcc = (ChatComponentAccessor)hud.getChat();
-      List<GuiMessage.Line> chatLines = chatAcc.aeterna$trimmedMessages();
-      int chatCount = chatLines.size();
-      long c = mix(mix(1L, chatCount), chatAcc.aeterna$chatScrollbarPos());
-      if (chatCount > 0) {
-         c = mix(c, System.identityHashCode(chatLines.get(0)));
-         int check = Math.min(chatCount, 20);
-         for (int i = 0; i < check; i++) {
-            int age = hudTick - chatLines.get(i).addedTime();
-            if (age >= 179 && age <= 205) {
-               t[HudWaveStats.ST_CHAT_FADE] = hudTick;
-               break;
-            }
-         }
-      }
-      t[HudWaveStats.ST_CHAT] = c;
-      if (mc.gui.screen() instanceof ChatScreen) {
-         t[HudWaveStats.ST_CHAT_SCREEN] = 1L;
-      }
-
-      BossHealthOverlayAccessor bossAcc = (BossHealthOverlayAccessor)hud.getBossOverlay();
-      Map<UUID, LerpingBossEvent> bossEvents = bossAcc.aeterna$events();
-      long b = mix(1L, bossEvents.size());
-      if (!bossEvents.isEmpty()) {
-         for (LerpingBossEvent event : bossEvents.values()) {
-            b = mix(b, event.getId().hashCode());
-            // drawn width, not the lerping float: progress animates every frame after a health change
-            b = mix(b, net.minecraft.util.Mth.lerpDiscrete(event.getProgress(), 0, 182));
-            net.minecraft.network.chat.Component bossName = event.getName();
-            b = mix(b, bossName != null ? bossName.hashCode() : 0);
-         }
-      }
-      t[HudWaveStats.ST_BOSS] = b;
-      t[HudWaveStats.ST_POV_HIDE] = povHide ? 1 : 0;
-      t[HudWaveStats.ST_ATTACHED] = probeAttachedTerm(HudRegistryScan.STATIC_LAYER_ROOTS, mc, delta, hudTick);
-
-      long h = 0x9E3779B97F4A7C15L;
-      for (int i = 0; i < t.length; i++) {
-         h = mixLong(h, t[i]);
-      }
-      return h;
-   }
-
-   // ---- Crosshair baked into the hotbar capture ----
-   private static boolean crosshairBakedThisFrame;
-   private static int hotbarCapturedCrosshairTerm;
-
-   public static boolean crosshairBakedThisFrame() {
-      return crosshairBakedThisFrame;
-   }
-
-   // The static (Aeterna non-inverting) crosshair has no per-frame inputs and sits directly under the hotbar in vanilla's
-   // draw order (camera overlays, crosshair, nextStratum, hotbar), so drawing it at the bottom of the hotbar capture keeps
-   // the order. Not baked: inverted crosshair, spectators (per-frame hit result), anything attached to the CROSSHAIR root.
-   static boolean crosshairBakeable() {
-      if (!HudWaveStats.bakeCrosshair || !Aeterna.enabled || Aeterna.dynamicCrosshair) {
-         return false;
-      }
-      if (HudRegistryScan.unavailable() || HudRegistryScan.attached(HudRegistryScan.CROSSHAIR) != 0) {
-         return false;
-      }
-      Minecraft mc = Minecraft.getInstance();
-      return mc.gameMode != null && mc.gameMode.getPlayerMode() != net.minecraft.world.level.GameType.SPECTATOR;
-   }
-
-   // hotbar term: 0 = not baked, 1 = baked + visible, 2 = baked + hidden (third person / 3D debug crosshair)
-   private static int crosshairTerm(Minecraft mc) {
-      if (!crosshairBakeable()) {
-         return 0;
-      }
-      boolean visible = mc.options.getCameraType().isFirstPerson()
-         && !mc.debugEntries.isCurrentlyEnabled(net.minecraft.client.gui.components.debug.DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR);
-      return visible ? 1 : 2;
-   }
-
-   // during a hotbar capture: draw the crosshair into it when baking
-   public static boolean bakeCrosshairIntoCapture() {
-      return currentCrosshairTerm != 0;
    }
 
    // ---- Camera overlays: per-tick plan ----

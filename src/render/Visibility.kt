@@ -189,7 +189,7 @@ object Visibility : Module(
         ScoreboardNametags.hud(this, example)
     }.withStateHash {
         var h = 0x517CC1B727220A95L
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.version)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, io.github.aeterna.gui.HudVersions.scoreboard)
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.settingsMask())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (com.engineerclient.misc.ScoreboardLines.hideAll) 1 else 0)
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (ScoreboardNametags.moving) 1 else 0)

@@ -37,7 +37,7 @@ class TickWaveCoverageTest {
     }
 
     // Hooks the event-driven paths stand on: SetData (assignValues), BlockUpdateEvent / trapped chest BE (LevelChunk),
-    // ADR sidebar/tab versions (TickWaveHudVersionMixin targets).
+    // sidebar/tab versions (HudPacketVersionMixin targets).
     @Test fun hookTargetsExist() {
         assertTrue(declares("net.minecraft.network.syncher.SynchedEntityData", "assignValues"))
         assertTrue(declares("net.minecraft.world.level.chunk.LevelChunk", "setBlockState"))

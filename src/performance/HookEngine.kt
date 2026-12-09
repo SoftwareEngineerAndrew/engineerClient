@@ -81,7 +81,8 @@ object HookEngine : Module(
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        if (!overlayOn) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
+        // shown text (rebuilt at its own 2 Hz cadence): unchanged numbers -> no redraw
+        if (!overlayOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
     }
 
     // -- counters: name -> session-total reader. Overlay shows per-second rates, prof the session deltas.
