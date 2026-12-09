@@ -74,6 +74,7 @@
     "LightSectionSwapMixin",
     "AbstractInterpolationHandlerMixin",
     "MobHeadLerpMixin",
+    "LivingEntityRendererAccess",
     "LivingEntityRendererMixin",
     "LivingEntityTickMixin",
     "LivingItemModelCacheMixin",

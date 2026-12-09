@@ -45,6 +45,9 @@ public final class LiveStateStats {
    // changed, and ageInTicks was the only differing field: what a proof that the renderer ignores ageInTicks would unlock
    public static long replayAgeChanged;
    public static long replayUnkeyable;
+   // submit replayable while the full state differed (age / walk / wiggle only, SubmitProfile); profiles refused (full key)
+   public static long replaySubmitSame;
+   public static long profileRefused;
    public static long replayOff;
    public static long replayGateNs;
    public static long replayShadowFrames;
@@ -148,18 +151,21 @@ public final class LiveStateStats {
 
    /** Replay gate line for the Entity States HUD / prof (cumulative). */
    public static String replayLine() {
-      long n = replaySame + replayChanged + replayAgeChanged;
-      return String.format(Locale.ROOT, "Replay gate %s: same %d changed %d age %d unkeyable %d off %d | %.2fus/check | shadow %d mism %d | 2nd %d holo %d",
-         RenderStateCache.replayUnchanged ? "on" : "OFF", replaySame, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
-         n == 0L ? 0.0 : replayGateNs / 1000.0 / n, replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
+      long n = replaySame + replaySubmitSame + replayChanged + replayAgeChanged;
+      return String.format(Locale.ROOT,
+         "Replay gate %s/%s: same %d submit %d changed %d age %d unkeyable %d off %d refused %d | replayed %d | %.2fus/check | shadow %d mism %d | 2nd %d holo %d",
+         RenderStateCache.replayUnchanged ? "on" : "OFF", RenderStateCache.submitStaticKey ? "on" : "OFF", replaySame, replaySubmitSame, replayChanged,
+         replayAgeChanged, replayUnkeyable, replayOff, profileRefused, SubmitReplay.replayed, n == 0L ? 0.0 : replayGateNs / 1000.0 / n,
+         replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
    }
 
    public static String replayJson() {
-      long n = replaySame + replayChanged + replayAgeChanged;
+      long n = replaySame + replaySubmitSame + replayChanged + replayAgeChanged;
       return String.format(Locale.ROOT,
-         "{\"on\": %s, \"shadow\": %s, \"same\": %d, \"changed\": %d, \"ageChanged\": %d, \"unkeyable\": %d, \"off\": %d, \"checkAvgUs\": %.3f, "
+         "{\"on\": %s, \"submitKey\": %s, \"shadow\": %s, \"same\": %d, \"submitSame\": %d, \"refused\": %d, \"replayed\": %d, \"changed\": %d, \"ageChanged\": %d, \"unkeyable\": %d, \"off\": %d, \"checkAvgUs\": %.3f, "
             + "\"shadowFrames\": %d, \"shadowMismatches\": %d, \"secondExtracts\": %d, \"hologramHandoffs\": %d}",
-         RenderStateCache.replayUnchanged, RenderStateCache.replayShadow, replaySame, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
+         RenderStateCache.replayUnchanged, RenderStateCache.submitStaticKey, RenderStateCache.replayShadow, replaySame, replaySubmitSame, profileRefused,
+         SubmitReplay.replayed, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
          n == 0L ? 0.0 : replayGateNs / 1000.0 / n, replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
    }
 

@@ -22,11 +22,12 @@ public final class FreshStateMark {
          return;
       }
       holder.aeterna$setStaticPose(false);
+      holder.aeterna$setSubmitStatic(false);
       holder.aeterna$bumpPoseVersion();
       markRefreshed(entity, state);
    }
 
-   // A cached live state re-extracted in place: the replay gate (RenderStateCache.replayGate) decides staticPose / pose version
+   // A cached live state re-extracted in place: the replay gate (RenderStateCache.replayGate) decides staticPose / submitStatic / pose version
    // right after, from whether the extracted state equals last frame's.
    public static void markRefreshed(Entity entity, EntityRenderState state) {
       if (!(state instanceof SubmitHolder holder)) {

@@ -211,7 +211,8 @@ public final class VertexReplay {
    }
 
    private static boolean fixedShape(Object state) {
-      // staticPose = the replay gate found this frame's extracted state equal to last frame's (RenderStateCache.replayGate).
+      // staticPose = the replay gate found this frame's extracted state equal to last frame's in every field (RenderStateCache.replayGate);
+      // submitStatic alone (age / walk moved) re-poses the bones at prepare, so the vertices are not fixed.
       return state == Unit.INSTANCE
          || state instanceof Float
          || state instanceof State

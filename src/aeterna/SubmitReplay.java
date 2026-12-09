@@ -214,7 +214,7 @@ public final class SubmitReplay {
       SubmitNodeCollector collector,
       CameraRenderState camera
    ) {
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) {
+      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
          return false;
       }
 
@@ -432,7 +432,7 @@ public final class SubmitReplay {
       OUTER.push(activeRecord, current);
       activeRecord = null;
       current = null;
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) {
+      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
          return collector;
       }
 

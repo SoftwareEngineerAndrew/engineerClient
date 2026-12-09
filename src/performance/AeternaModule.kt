@@ -52,6 +52,7 @@ object AeternaModule : Module(
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val replayUnchanged by BooleanSetting("Replay Unchanged Entities", true, desc = "An entity whose render data equals last frame's redraws last frame's model. Off = vanilla submits every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
+    private val replayIdle by BooleanSetting("Replay Through Idle Animation", true, desc = "Replays entities whose only change is an idle animation timer; the model still animates live. Off = replay only fully unchanged entities.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val replayShadow by BooleanSetting("Replay Shadow", false, desc = "Debug: compares replayed entities with a vanilla submit every few frames; mismatches on the Entity States HUD.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val coalesceLevelSwaps by BooleanSetting("Fast World Swaps", true, desc = "When Hypixel moves you between servers it swaps worlds 3 times in one moment; this builds the chunk renderer once for the final world instead of 4 times. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
@@ -555,6 +556,7 @@ object AeternaModule : Module(
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
         io.github.aeterna.RenderStateCache.replayUnchanged = replayUnchanged
         io.github.aeterna.RenderStateCache.replayShadow = replayUnchanged && replayShadow
+        io.github.aeterna.RenderStateCache.submitStaticKey = replayIdle
         io.github.aeterna.MobInterpolation.mode = mobDelay.mode
         io.github.aeterna.MobInterpolation.sync()
         mobHudOn = wantEnabled && mobSmoothHud.enabled

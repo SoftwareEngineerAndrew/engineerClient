@@ -563,6 +563,339 @@ class EntityEngineTest {
         }
     }
 
+    // ---------------------------------------------------------------- submit-static key (SubmitProfile)
+
+    private val stateOwner = "net/minecraft/client/renderer/entity/state/"
+    private val partCalls = setOf("translateToHand", "translateToHead", "getHead", "getArm", "root", "translateAndRotate", "copyFrom", "getRandomCube")
+    // guarded calls a profile's conditions skip (guards pinned in submitGuardsArePinned)
+    private val guardedCuts = setOf("ItemInHandLayer.submitArmWithItem", "PlayerItemInHandLayer.submitArmWithItem", "StuckInBodyLayer.submit",
+        "ParrotOnShoulderLayer.submitOnShoulder")
+
+    /** "State.field" -> methods reading it, plus "parts" -> methods reading model parts, transitively from [entry] (setupAnim excluded). */
+    private fun submitReads(root: String, entry: Pair<String, String>): Map<String, Set<String>> {
+        val chain = superChain(root).map { it.name }.toSet()
+        val out = LinkedHashMap<String, MutableSet<String>>()
+        val done = HashSet<String>()
+        fun walk(c: ClassNode, m: MethodNode, depth: Int) {
+            val where = "${c.name.substringAfterLast('/')}.${m.name}"
+            if (depth > 16 || where in guardedCuts || !done.add("${c.name}.${m.name}${m.desc}")) return
+            for (insn in m.instructions.toArray()) {
+                if (insn is FieldInsnNode && insn.opcode == Opcodes.GETFIELD) {
+                    if (insn.owner.startsWith(stateOwner)) out.getOrPut("${insn.owner.substringAfterLast('/')}.${insn.name}") { sortedSetOf() } += where
+                    if (insn.owner == "net/minecraft/client/model/geom/ModelPart" || insn.desc == "Lnet/minecraft/client/model/geom/ModelPart;") out.getOrPut("parts") { sortedSetOf() } += where
+                }
+                if (insn !is MethodInsnNode || insn.name == "setupAnim") continue
+                val inScope = insn.owner.startsWith("net/minecraft/client/renderer/entity/") || insn.owner.startsWith("net/minecraft/client/model/")
+                if (!inScope) continue
+                if (insn.name in partCalls) out.getOrPut("parts") { sortedSetOf() } += where
+                val from = if (insn.opcode != Opcodes.INVOKESTATIC && insn.opcode != Opcodes.INVOKESPECIAL && insn.owner in chain) root else insn.owner
+                resolve(from, insn.name, insn.desc)?.let { (rc, rm) -> walk(rc, rm, depth + 1) }
+            }
+        }
+        val (c, m) = resolve(root, entry.first, entry.second) ?: throw AssertionError("$root.${entry.first}${entry.second} missing")
+        walk(c, m, 0)
+        return out
+    }
+
+    private val rendererSubmit = "submit" to "(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"
+    private val layerSubmit = "submit" to "(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/EntityRenderState;FF)V"
+
+    /** Layer classes the renderer's constructor chain instantiates. */
+    private fun constructedLayers(renderer: String): Set<String> {
+        val out = sortedSetOf<String>()
+        for (c in superChain(renderer)) for (m in c.methods) if (m.name == "<init>") for (insn in m.instructions.toArray()) {
+            if (insn is org.objectweb.asm.tree.TypeInsnNode && insn.opcode == Opcodes.NEW && insn.desc.startsWith("net/minecraft/client/renderer/entity/layers/")) out += insn.desc.substringAfterLast('/')
+        }
+        return out
+    }
+
+    @Test fun submitReadSetsArePinned() {
+        val headParts = setOf("CustomHeadLayer.submit", "HeadedModel.translateToHead", "Model.root", "ModelPart.translateAndRotate")
+        assertEquals(10, SubmitProfile.KINDS.size)
+        for ((renderer, kind) in SubmitProfile.KINDS) {
+            val internal = renderer.name.replace('.', '/')
+            val layers = constructedLayers(internal)
+            assertEquals(SubmitProfile.LAYERS[renderer]!!.map { it.simpleName }.toSortedSet(), layers, "${renderer.simpleName}: vanilla layer set")
+            val reads = HashMap<String, MutableSet<String>>()
+            for ((k, v) in submitReads(internal, rendererSubmit)) reads.getOrPut(k) { HashSet() } += v
+            for (l in layers) for ((k, v) in submitReads("net/minecraft/client/renderer/entity/layers/$l", layerSubmit)) reads.getOrPut(k) { HashSet() } += v
+            val excluded = reads.filterKeys { it.substringAfter('.') in setOf("ageInTicks", "walkAnimationPos", "walkAnimationSpeed", "wiggle") }
+            println("[ReplayGate][SubmitReads] ${renderer.simpleName} layers=$layers excluded=$excluded parts=${reads["parts"]}")
+            if (kind == SubmitProfile.ARMOR_STAND) {
+                assertEquals(mapOf("ArmorStandRenderState.wiggle" to setOf("ArmorStandRenderer.setupRotations")), excluded.mapValues { it.value.toSet() })
+            } else {
+                assertEquals(setOf("LivingEntityRenderer.setupRotations"), excluded.values.flatten().toSet(), renderer.simpleName)
+                assertTrue(excluded.keys.all { it.endsWith(".ageInTicks") }, "${renderer.simpleName}: $excluded")
+            }
+            if (kind == SubmitProfile.PLAIN || "CustomHeadLayer" !in layers) assertEquals(null, reads["parts"], "${renderer.simpleName}: no layer reads a posed part")
+            else assertEquals<Set<String>?>(headParts, reads["parts"], "${renderer.simpleName}: with hands empty only the head layer reads parts")
+        }
+    }
+
+    private fun real(m: MethodNode): List<AbstractInsnNode> = m.instructions.toArray().filter { it.opcode >= 0 }
+
+    private fun guard(m: MethodNode, at: AbstractInsnNode, opcode: Int): org.objectweb.asm.tree.JumpInsnNode {
+        var i: AbstractInsnNode? = at.previous
+        while (i != null && i !is org.objectweb.asm.tree.JumpInsnNode) i = i.previous
+        val j = i as org.objectweb.asm.tree.JumpInsnNode? ?: throw AssertionError("${m.name}: unguarded")
+        assertEquals(opcode, j.opcode, "${m.name}: guard opcode")
+        assertTrue(m.instructions.indexOf(j.label) > m.instructions.indexOf(at), "${m.name}: guard jumps past the read")
+        return j
+    }
+
+    private fun nonBridge(c: ClassNode, name: String) = c.methods.single { it.name == name && (it.access and Opcodes.ACC_BRIDGE) == 0 }
+
+    @Test fun submitGuardsArePinned() {
+        // LivingEntityRenderer.setupRotations: ageInTicks only as floor(age) while isShaking, and while isAutoSpinAttack (SubmitProfile terms)
+        val ler = node("net/minecraft/client/renderer/entity/LivingEntityRenderer")
+        val rot = method(ler, "setupRotations", "(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V")
+        val ages = rot.instructions.toArray().filter { it is FieldInsnNode && it.name == "ageInTicks" }
+        assertEquals(2, ages.size)
+        val shake = guard(rot, ages[0], Opcodes.IFEQ)
+        assertEquals("isShaking", (shake.previous as MethodInsnNode).name)
+        assertEquals("floor", (ages[0].next as MethodInsnNode).name)
+        val spin = guard(rot, ages[1], Opcodes.IFEQ)
+        assertEquals("isAutoSpinAttack", (spin.previous as FieldInsnNode).name)
+        method(ler, "isShaking", "(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;)Z")
+        field(ler, "layers", "Ljava/util/List;")
+
+        // ArmorStandRenderer.setupRotations: wiggle read only behind wiggle < 5
+        val asr = nonBridge(node("net/minecraft/client/renderer/entity/ArmorStandRenderer"), "setupRotations")
+        val wiggles = asr.instructions.toArray().filter { it is FieldInsnNode && it.name == "wiggle" }
+        assertEquals(2, wiggles.size)
+        assertEquals(5.0f, (wiggles[0].next as org.objectweb.asm.tree.LdcInsnNode).cst)
+        assertEquals(Opcodes.FCMPG, wiggles[0].next.next.opcode)
+        guard(asr, wiggles[1], Opcodes.IFGE)
+        assertTrue(asr.instructions.toArray().none { it is FieldInsnNode && it.name == "ageInTicks" })
+
+        // hand layers: an empty item state returns before any part is read
+        for (l in listOf("ItemInHandLayer", "PlayerItemInHandLayer")) {
+            val m = nonBridge(node("net/minecraft/client/renderer/entity/layers/$l"), "submitArmWithItem")
+            val r = real(m)
+            assertEquals(listOf(Opcodes.ALOAD, Opcodes.INVOKEVIRTUAL, Opcodes.IFEQ, Opcodes.RETURN), r.take(4).map { it.opcode }, l)
+            assertEquals("isEmpty", (r[1] as MethodInsnNode).name)
+        }
+        // arrows / stingers: nothing below a zero count
+        val stuck = real(nonBridge(node("net/minecraft/client/renderer/entity/layers/StuckInBodyLayer"), "submit"))
+        assertEquals("numStuck", (stuck[2] as MethodInsnNode).name)
+        assertEquals(listOf(Opcodes.ISTORE, Opcodes.ILOAD, Opcodes.IFGT, Opcodes.RETURN), stuck.subList(3, 7).map { it.opcode })
+        assertEquals("arrowCount", (real(nonBridge(node("net/minecraft/client/renderer/entity/layers/ArrowLayer"), "numStuck"))[1] as FieldInsnNode).name)
+        assertEquals("stingerCount", (real(nonBridge(node("net/minecraft/client/renderer/entity/layers/BeeStingerLayer"), "numStuck"))[1] as FieldInsnNode).name)
+        // parrots: each shoulder submit is behind its variant's null check
+        val parrot = nonBridge(node("net/minecraft/client/renderer/entity/layers/ParrotOnShoulderLayer"), "submit")
+        val shoulders = parrot.instructions.toArray().filter { it is MethodInsnNode && it.name == "submitOnShoulder" }
+        assertEquals(2, shoulders.size)
+        for (call in shoulders) guard(parrot, call, Opcodes.IFNULL)
+    }
+
+    @Test fun armorStandBobIsADeadStore() {
+        // ArmorStandArmorModel.setupAnim: super (bobs the arms from ageInTicks), then every limb rotation overwritten unconditionally
+        val m = method(node("net/minecraft/client/model/object/armorstand/ArmorStandArmorModel"), "setupAnim",
+            "(Lnet/minecraft/client/renderer/entity/state/ArmorStandRenderState;)V")
+        val r = real(m)
+        assertEquals("setupAnim", (r[2] as MethodInsnNode).name)
+        assertEquals(Opcodes.INVOKESPECIAL, r[2].opcode)
+        assertTrue(r.none { it is org.objectweb.asm.tree.JumpInsnNode }, "no branch after super")
+        for (part in listOf("head", "body", "leftArm", "rightArm", "leftLeg", "rightLeg")) {
+            val puts = ArrayList<String>()
+            for ((i, insn) in r.withIndex()) if (insn is FieldInsnNode && insn.opcode == Opcodes.GETFIELD && insn.name == part) {
+                puts += (r.subList(i, r.size).first { it.opcode == Opcodes.PUTFIELD } as FieldInsnNode).name
+            }
+            assertEquals(listOf("xRot", "yRot", "zRot"), puts, part)
+        }
+        val bob = method(node("net/minecraft/client/model/AnimationUtils"), "bobModelPart", "(Lnet/minecraft/client/model/geom/ModelPart;FF)V")
+        assertEquals(setOf("xRot", "zRot"), bob.instructions.toArray().filter { it.opcode == Opcodes.PUTFIELD }.map { (it as FieldInsnNode).name }.toSet())
+    }
+
+    private fun boot() {
+        net.minecraft.SharedConstants.tryDetectVersion()
+        net.minecraft.server.Bootstrap.bootStrap()
+    }
+
+    private fun pose(p: ModelPart) = listOf(p.x, p.y, p.z, p.xRot, p.yRot, p.zRot, p.xScale, p.yScale, p.zScale)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun posed(model: net.minecraft.client.model.EntityModel<*>, state: Any, parts: (net.minecraft.client.model.EntityModel<*>) -> List<ModelPart>): List<List<Float>> {
+        (model as net.minecraft.client.model.EntityModel<net.minecraft.client.renderer.entity.state.EntityRenderState>).setupAnim(state as net.minecraft.client.renderer.entity.state.EntityRenderState)
+        return parts(model).map { pose(it) }
+    }
+
+    @Test fun headAndRootIgnoreAgeAndWalk() {
+        boot()
+        // the parts CustomHeadLayer reads at submit (root, head) never depend on ageInTicks, nor on the walk while not swimming;
+        // armor stands: no part depends on ageInTicks (the bob is overwritten)
+        val humanoid = LayerDefinition.create(net.minecraft.client.model.HumanoidModel.createMesh(CubeDeformation.NONE, 0f), 64, 64)
+        val headed = { m: net.minecraft.client.model.EntityModel<*> -> listOf(m.root(), (m as net.minecraft.client.model.HeadedModel).head) }
+        val cases = listOf<Triple<String, () -> net.minecraft.client.model.EntityModel<*>, () -> net.minecraft.client.renderer.entity.state.HumanoidRenderState>>(
+            Triple("zombie", { net.minecraft.client.model.monster.zombie.ZombieModel<net.minecraft.client.renderer.entity.state.ZombieRenderState>(humanoid.bakeRoot()) }, { net.minecraft.client.renderer.entity.state.ZombieRenderState() }),
+            Triple("baby zombie", { net.minecraft.client.model.monster.zombie.BabyZombieModel(net.minecraft.client.model.monster.zombie.BabyZombieModel.createBodyLayer(CubeDeformation.NONE).bakeRoot()) }, { net.minecraft.client.renderer.entity.state.ZombieRenderState() }),
+            Triple("giant", { net.minecraft.client.model.monster.zombie.GiantZombieModel(humanoid.bakeRoot()) }, { net.minecraft.client.renderer.entity.state.ZombieRenderState() }),
+            Triple("skeleton", { net.minecraft.client.model.monster.skeleton.SkeletonModel<net.minecraft.client.renderer.entity.state.SkeletonRenderState>(net.minecraft.client.model.monster.skeleton.SkeletonModel.createBodyLayer().bakeRoot()) }, { net.minecraft.client.renderer.entity.state.SkeletonRenderState() }),
+            Triple("player", { net.minecraft.client.model.player.PlayerModel(LayerDefinition.create(net.minecraft.client.model.player.PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64).bakeRoot(), false) }, { net.minecraft.client.renderer.entity.state.AvatarRenderState() }),
+        )
+        val rnd = Random(7)
+        for ((label, model, state) in cases) {
+            val m = model()
+            repeat(40) { seed ->
+                val s = state()
+                s.xRot = rnd.nextFloat() * 120f - 60f
+                s.yRot = rnd.nextFloat() * 120f - 60f
+                s.isCrouching = rnd.nextBoolean()
+                s.speedValue = 1f
+                if (s is net.minecraft.client.renderer.entity.state.ZombieRenderState) s.isAggressive = rnd.nextBoolean()
+                val swimming = seed % 3 == 0
+                s.swimAmount = if (swimming) rnd.nextFloat() else 0f
+                s.ageInTicks = rnd.nextFloat() * 1000f
+                s.walkAnimationPos = rnd.nextFloat() * 100f
+                s.walkAnimationSpeed = rnd.nextFloat()
+                val base = posed(m, s, headed)
+                s.ageInTicks += 0.37f + rnd.nextFloat() * 50f
+                assertEquals(base, posed(m, s, headed), "$label: head / root moved with ageInTicks (seed $seed)")
+                if (!swimming) {
+                    s.walkAnimationPos += 0.5f + rnd.nextFloat() * 10f
+                    s.walkAnimationSpeed = rnd.nextFloat()
+                    assertEquals(base, posed(m, s, headed), "$label: head / root moved with the walk (seed $seed)")
+                }
+            }
+        }
+        val stand = net.minecraft.client.model.`object`.armorstand.ArmorStandModel(net.minecraft.client.model.`object`.armorstand.ArmorStandModel.createBodyLayer().bakeRoot())
+        repeat(40) { seed ->
+            val s = net.minecraft.client.renderer.entity.state.ArmorStandRenderState()
+            s.ageInTicks = rnd.nextFloat() * 1000f
+            s.headPose = net.minecraft.core.Rotations(rnd.nextFloat() * 90f, rnd.nextFloat() * 90f, 0f)
+            s.rightArmPose = net.minecraft.core.Rotations(rnd.nextFloat() * 90f, 0f, rnd.nextFloat() * 90f)
+            val base = posed(stand, s) { it.allParts() }
+            s.ageInTicks += 1.3f + rnd.nextFloat() * 50f
+            assertEquals(base, posed(stand, s) { it.allParts() }, "armor stand: a part moved with ageInTicks (seed $seed)")
+        }
+    }
+
+    @Test fun submitProfileExclusions() {
+        boot()
+        val plain = SubmitProfile.of(null)
+        assertNull(plain)
+        val zombie = net.minecraft.client.renderer.entity.state.ZombieRenderState()
+        val humanoid = profileOf(SubmitProfile.HUMANOID)
+        assertEquals(StateKey.EX_AGE or StateKey.EX_WALK, humanoid.exclusions(zombie))
+        zombie.swimAmount = 0.5f
+        assertEquals(StateKey.EX_AGE, humanoid.exclusions(zombie), "swimming: the head follows the walk")
+        zombie.swimAmount = 0f
+        zombie.rightHandItemState.newLayer()
+        assertEquals(0, humanoid.exclusions(zombie), "armed: the hand item follows the bobbing arm")
+        val avatar = net.minecraft.client.renderer.entity.state.AvatarRenderState()
+        val player = profileOf(SubmitProfile.AVATAR)
+        assertEquals(StateKey.EX_AGE or StateKey.EX_WALK, player.exclusions(avatar))
+        avatar.arrowCount = 1
+        assertEquals(0, player.exclusions(avatar))
+        avatar.arrowCount = 0
+        avatar.stingerCount = 2
+        assertEquals(0, player.exclusions(avatar))
+        val stand = net.minecraft.client.renderer.entity.state.ArmorStandRenderState()
+        assertEquals(StateKey.EX_AGE or StateKey.EX_WIGGLE, profileOf(SubmitProfile.ARMOR_STAND).exclusions(stand))
+        stand.wiggle = 4.5f
+        assertEquals(java.lang.Float.floatToRawIntBits(4.5f).toLong(), SubmitProfile.wiggleTerm(stand))
+        stand.wiggle = 5f
+        assertEquals(SubmitProfile.NO_WIGGLE, SubmitProfile.wiggleTerm(stand))
+        stand.wiggle = 900f
+        assertEquals(SubmitProfile.NO_WIGGLE, SubmitProfile.wiggleTerm(stand))
+        assertEquals(0L, SubmitProfile.spinTerm(stand))
+        stand.isAutoSpinAttack = true
+        stand.ageInTicks = 3.5f
+        assertTrue(SubmitProfile.spinTerm(stand) != 0L)
+    }
+
+    private fun profileOf(kind: Int): SubmitProfile {
+        val c = SubmitProfile::class.java.getDeclaredConstructor(Int::class.javaPrimitiveType)
+        c.isAccessible = true
+        return c.newInstance(kind)
+    }
+
+    @Test fun foreignMixinScan() {
+        assertEquals("submit", SubmitProfile.targetName("submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;)V"))
+        assertEquals("setupRotations", SubmitProfile.targetName("Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;setupRotations(L;FF)V"))
+        assertEquals("*", SubmitProfile.targetName("*"))
+        fun mixin(method: String?, annotation: String, target: String?): ClassNode = ClassNode().also { c ->
+            val m = MethodNode(Opcodes.ACC_PRIVATE, method ?: "handler", "()V", null, null)
+            val a = org.objectweb.asm.tree.AnnotationNode(annotation)
+            if (target != null) a.values = listOf("method", listOf(target))
+            m.invisibleAnnotations = listOf(a)
+            c.methods = mutableListOf(m)
+        }
+        val inject = "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        assertTrue(SubmitProfile.touches(mixin(null, inject, "submit(L;)V"), SubmitProfile.RENDERER_PATH))
+        assertFalse(SubmitProfile.touches(mixin(null, inject, "extractRenderState(L;L;F)V"), SubmitProfile.RENDERER_PATH), "extract side is keyed")
+        assertTrue(SubmitProfile.touches(mixin(null, inject, "extractRenderState"), null), "layers: any method")
+        assertTrue(SubmitProfile.touches(mixin("setupAnim", "Lorg/spongepowered/asm/mixin/Overwrite;", null), SubmitProfile.MODEL_PATH))
+        assertFalse(SubmitProfile.touches(mixin("aeterna\$x", "Lorg/spongepowered/asm/mixin/Unique;", null), SubmitProfile.RENDERER_PATH))
+        val override = ClassNode().also { it.methods = mutableListOf(MethodNode(Opcodes.ACC_PUBLIC, "scale", "()V", null, null)) }
+        assertTrue(SubmitProfile.touches(override, SubmitProfile.RENDERER_PATH), "un-annotated override")
+    }
+
+    @Test fun generatedReadersMatchReflection() {
+        boot()
+        val rnd = Random(3)
+        val states = listOf(net.minecraft.client.renderer.entity.state.ZombieRenderState(), net.minecraft.client.renderer.entity.state.SkeletonRenderState(),
+            net.minecraft.client.renderer.entity.state.ArmorStandRenderState(), net.minecraft.client.renderer.entity.state.AvatarRenderState())
+        for (s in states) {
+            assertTrue(StateKey.hasGeneratedReader(s.javaClass), s.javaClass.simpleName)
+            repeat(20) {
+                s.ageInTicks = rnd.nextFloat() * 100f
+                s.lightCoords = rnd.nextInt()
+                s.x = rnd.nextDouble()
+                s.isInvisible = rnd.nextBoolean()
+                s.walkAnimationPos = if (rnd.nextBoolean()) -0.0f else rnd.nextFloat()
+                s.isBaby = rnd.nextBoolean()
+                if (rnd.nextBoolean()) s.headItem.newLayer()
+                val n = StateKey.slots(s.javaClass)
+                val a = LongArray(n)
+                val b = LongArray(n)
+                val vol = StateKey.volatileHashes
+                try {
+                    StateKey.generated = true
+                    StateKey.compareAndStore(s, a, false, 3L, StateKey.EX_AGE, 1L, 2L, 3L)
+                    StateKey.generated = false
+                    StateKey.compareAndStore(s, b, false, 3L, StateKey.EX_AGE, 1L, 2L, 3L)
+                } finally {
+                    StateKey.generated = true
+                }
+                assertEquals(vol, StateKey.volatileHashes, "no volatile slot in the sample")
+                assertTrue(a.contentEquals(b), "${s.javaClass.simpleName}: generated ${a.toList()} != reflective ${b.toList()}")
+            }
+        }
+    }
+
+    @Test fun submitKeyIgnoresOnlyExcludedFields() {
+        val s = net.minecraft.client.renderer.entity.state.ZombieRenderState()
+        val key = LongArray(StateKey.slots(s.javaClass))
+        val names = StateKey.fieldNames(s.javaClass).toList()
+        val ex = StateKey.EX_AGE or StateKey.EX_WALK
+        assertEquals(0, StateKey.compareAndStore(s, key, false, 0L, ex, 0L, 0L, 0L))
+        assertFalse(StateKey.submitSame, "invalid snapshot")
+        s.ageInTicks += 0.25f
+        s.walkAnimationPos += 0.1f
+        assertEquals(names.indexOf("ageInTicks"), StateKey.compareAndStore(s, key, true, 0L, ex, 0L, 0L, 0L))
+        assertTrue(StateKey.submitSame, "only excluded fields moved")
+        s.ageInTicks += 0.25f
+        assertEquals(names.indexOf("ageInTicks"), StateKey.compareAndStore(s, key, true, 0L, ex, 9L, 0L, 0L))
+        assertFalse(StateKey.submitSame, "a submit term moved (shaking / spin / wiggle)")
+        s.ageInTicks += 0.25f
+        s.lightCoords = 77
+        StateKey.compareAndStore(s, key, true, 0L, ex, 9L, 0L, 0L)
+        assertFalse(StateKey.submitSame, "a read field moved")
+        assertEquals(-1, StateKey.compareAndStore(s, key, true, 0L, ex, 9L, 0L, 0L))
+        assertTrue(StateKey.submitSame)
+        // full key: a moving age is one read, even on an invalid snapshot (no full walk every other frame)
+        s.ageInTicks += 0.25f
+        assertEquals(StateKey.AGE_CHANGED, StateKey.compareAndStore(s, key, false, 0L))
+        assertFalse(StateKey.submitSame)
+        assertEquals(0, StateKey.compareAndStore(s, key, false, 0L), "same age: the full walk stores the rest")
+        assertEquals(-1, StateKey.compareAndStore(s, key, true, 0L))
+        assertTrue(StateKey.submitSame)
+        // VoxelShapes (shadow pieces) are immutable apart from their face memo: identity, not walked
+        assertFalse(StateKey.computeWalked(net.minecraft.world.phys.shapes.VoxelShape::class.java))
+        assertFalse(StateKey.computeWalked(Class.forName("net.minecraft.world.phys.shapes.CubeVoxelShape")))
+    }
+
     companion object {
         // partialTick / camera dependent fields of every living entity (EntityRenderer + LivingEntityRenderer chain)
         private val LIVING = setOf(

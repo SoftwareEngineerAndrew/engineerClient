@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 // Replay gate key: one slot per field of the state class (floats by bits, -0 folded), references hashed by content (render-side
 // mutable objects walked, immutable values by identity, see computeWalked). Only distanceToCameraSq (read by extract code alone,
 // pinned by EntityStateWaveTest) and aeterna$ fields are left out, so ageInTicks, light and name tags are all in the key.
+// Slot layout: fields, TERMS submit terms (SubmitProfile), then the extra bits. Fields are read by a generated class per state class.
 public final class StateKey {
    static final byte K_BOOL = 0;
    static final byte K_BYTE = 1;
@@ -29,6 +30,15 @@ public final class StateKey {
    public static final int AGE_CHANGED = -3;
    // slots that differed in the last full compare (-1 after AGE_CHANGED)
    public static int lastDiffs;
+   // last compare: every slot the submit reads (all but the excluded fields, plus the submit terms) matched a valid snapshot
+   public static boolean submitSame;
+   public static final int TERMS = 3;
+   // compareAndStore exclusions: fields the submit provably doesn't read for this renderer + state (SubmitProfile)
+   public static final int EX_AGE = 1;
+   public static final int EX_WALK = 2;
+   public static final int EX_WIGGLE = 4;
+   // A/B for the generated readers (tests compare both); reflective = Field.get per slot
+   static boolean generated = true;
    // reference values hashed to the never-equal token (graph deeper than MAX_DEPTH, unreadable, non-list collection)
    public static long volatileHashes;
 
@@ -39,19 +49,72 @@ public final class StateKey {
       // per field: frames on which this field was the first one that differed (overlay / prof attribution)
       final long[] firstMiss;
       final int ageIndex;
+      // per field: the EX_* bit that drops it from the submit compare (0 = always compared)
+      final int[] exBits;
+      final long[] scratch;
+      final Reader reflective;
+      final @Nullable Reader generatedReader;
 
-      Plan(Field[] fields, byte[] kinds, String[] names) {
+      Plan(Class<?> type, Field[] fields, byte[] kinds, String[] names) {
          this.fields = fields;
          this.kinds = kinds;
          this.names = names;
          this.firstMiss = new long[fields.length];
+         this.exBits = new int[fields.length];
+         this.scratch = new long[fields.length];
          int age = -1;
          for (int i = 0; i < names.length; i++) {
-            if (names[i].equals("ageInTicks")) {
+            Class<?> owner = fields[i].getDeclaringClass();
+            if (owner == net.minecraft.client.renderer.entity.state.EntityRenderState.class && names[i].equals("ageInTicks")) {
                age = i;
+               this.exBits[i] = EX_AGE;
+            } else if (owner == net.minecraft.client.renderer.entity.state.LivingEntityRenderState.class
+               && (names[i].equals("walkAnimationPos") || names[i].equals("walkAnimationSpeed"))) {
+               this.exBits[i] = EX_WALK;
+            } else if (owner == net.minecraft.client.renderer.entity.state.ArmorStandRenderState.class && names[i].equals("wiggle")) {
+               this.exBits[i] = EX_WIGGLE;
             }
          }
          this.ageIndex = age;
+         this.reflective = new Reflective(this);
+         this.generatedReader = ReaderGen.generate(type, fields, kinds);
+      }
+
+      Reader reader() {
+         return generated && this.generatedReader != null ? this.generatedReader : this.reflective;
+      }
+   }
+
+   // top-level slots / nested content hash of one class; generated (ReaderGen) or reflective, bit-identical results
+   interface Reader {
+      void read(Object o, long[] out) throws IllegalAccessException;
+
+      long hash(Object o, int depth) throws IllegalAccessException;
+   }
+
+   private static final class Reflective implements Reader {
+      private final Plan plan;
+
+      Reflective(Plan plan) {
+         this.plan = plan;
+      }
+
+      @Override
+      public void read(Object o, long[] out) throws IllegalAccessException {
+         Field[] f = this.plan.fields;
+         for (int i = 0; i < f.length; i++) {
+            out[i] = readSlow(f[i], this.plan.kinds[i], o, 0);
+         }
+      }
+
+      @Override
+      public long hash(Object o, int depth) throws IllegalAccessException {
+         long h = mix(31L, System.identityHashCode(o.getClass()));
+         Field[] f = this.plan.fields;
+         for (int i = 0; i < f.length; i++) {
+            h = mix(h, readSlow(f[i], this.plan.kinds[i], o, depth + 1));
+         }
+         return h;
       }
    }
 
@@ -112,7 +175,7 @@ public final class StateKey {
          kinds[i] = kindOf(f[i].getType());
          names[i] = f[i].getName();
       }
-      return new Plan(f, kinds, names);
+      return new Plan(type, f, kinds, names);
    }
 
    static byte kindOf(Class<?> t) {
@@ -130,7 +193,12 @@ public final class StateKey {
    /** Slots a state of this class needs (allocate once per entry). -1 = the class can't be keyed (never replayed). */
    public static int slots(Class<?> stateClass) {
       Plan p = PLANS.get(stateClass);
-      return p == null ? -1 : p.fields.length + 1;
+      return p == null ? -1 : p.fields.length + TERMS + 1;
+   }
+
+   static boolean hasGeneratedReader(Class<?> stateClass) {
+      Plan p = PLANS.get(stateClass);
+      return p != null && p.generatedReader != null;
    }
 
    /** Field names of a state class in slot order (tests / overlay). */
@@ -147,28 +215,35 @@ public final class StateKey {
       return v == 0.0 ? 0L : Double.doubleToLongBits(v);
    }
 
-   private static long mix(long h, long v) {
+   static long mix(long h, long v) {
       h ^= v + 0x9E3779B97F4A7C15L + (h << 6) + (h >>> 2);
       return h * 0xBF58476D1CE4E5B9L;
+   }
+
+   public static int compareAndStore(Object state, long[] snapshot, boolean valid, long extra) {
+      return compareAndStore(state, snapshot, valid, extra, 0, 0L, 0L, 0L);
    }
 
    /**
     * Compares the state with the snapshot and stores this frame's values into it. extra = bits of non-vanilla inputs the submit
     * also reads (our name tag visibility), kept in the last slot. Returns -1 when every slot matched and the snapshot was valid,
-    * the index of the first differing field (fields.length = extra) otherwise, AGE_CHANGED when only ageInTicks was compared,
-    * -2 if the class can't be keyed.
+    * the index of the first differing slot otherwise, AGE_CHANGED when only ageInTicks was compared, -2 if the class can't be
+    * keyed. ex = EX_* fields the submit doesn't read; t0..t2 = what it reads of them instead (SubmitProfile.terms). submitSame is
+    * set from the slots the submit reads. With ex = 0 the submit reads ageInTicks, so a moving age ends the compare early.
     */
-   public static int compareAndStore(Object state, long[] snapshot, boolean valid, long extra) {
+   public static int compareAndStore(Object state, long[] snapshot, boolean valid, long extra, int ex, long t0, long t1, long t2) {
+      submitSame = false;
       Plan p = PLANS.get(state.getClass());
-      if (p == null || snapshot.length != p.fields.length + 1) {
+      int n = p == null ? 0 : p.fields.length;
+      if (p == null || snapshot.length != n + TERMS + 1) {
          return -2;
       }
-      Field[] f = p.fields;
-      byte[] kinds = p.kinds;
+      long[] v = p.scratch;
       try {
-         if (valid && p.ageIndex >= 0) {
-            // ageInTicks moves every frame while the game ticks: the state differs, and the rest of the walk is skipped
-            long age = read(f[p.ageIndex], kinds[p.ageIndex], state);
+         if (ex == 0 && p.ageIndex >= 0) {
+            // ageInTicks moves every frame while the game ticks: the state differs, and the rest of the walk is skipped. Checked even
+            // when the snapshot is invalid, so an entity whose age keeps moving costs one read per frame, not a full walk every other.
+            long age = readSlow(p.fields[p.ageIndex], K_FLOAT, state, 0);
             if (snapshot[p.ageIndex] != age) {
                snapshot[p.ageIndex] = age;
                lastDiffs = -1;
@@ -176,36 +251,55 @@ public final class StateKey {
             }
          }
          volatileToken++;
-         int first = valid ? -1 : 0;
-         int diffs = 0;
-         for (int i = 0; i < f.length; i++) {
-            long v = read(f[i], kinds[i], state);
-            if (snapshot[i] != v) {
-               snapshot[i] = v;
-               diffs++;
-               if (first == -1) {
-                  first = i;
-               }
-            }
-         }
-         if (snapshot[f.length] != extra) {
-            snapshot[f.length] = extra;
-            diffs++;
-            if (first == -1) {
-               first = f.length;
-            }
-         }
-         lastDiffs = diffs;
-         if (first >= 0 && first < f.length && valid) {
-            p.firstMiss[first]++;
-         }
-         return first;
+         p.reader().read(state, v);
       } catch (IllegalAccessException e) {
          return -2;
       }
+      int[] exBits = p.exBits;
+      int first = -1;
+      int submitFirst = -1;
+      int diffs = 0;
+      for (int i = 0; i < n; i++) {
+         if (snapshot[i] != v[i]) {
+            snapshot[i] = v[i];
+            diffs++;
+            if (first == -1) {
+               first = i;
+            }
+            if (submitFirst == -1 && (exBits[i] & ex) == 0) {
+               submitFirst = i;
+            }
+         }
+      }
+      if (snapshot[n] != t0 || snapshot[n + 1] != t1 || snapshot[n + 2] != t2) {
+         snapshot[n] = t0;
+         snapshot[n + 1] = t1;
+         snapshot[n + 2] = t2;
+         if (submitFirst == -1) {
+            submitFirst = n;
+         }
+      }
+      int last = n + TERMS;
+      if (snapshot[last] != extra) {
+         snapshot[last] = extra;
+         diffs++;
+         if (first == -1) {
+            first = last;
+         }
+         if (submitFirst == -1) {
+            submitFirst = last;
+         }
+      }
+      lastDiffs = diffs;
+      submitSame = valid && submitFirst == -1;
+      int miss = ex == 0 ? first : submitFirst;
+      if (valid && miss >= 0 && miss < n) {
+         p.firstMiss[miss]++;
+      }
+      return valid ? first : 0;
    }
 
-   private static long read(Field field, byte kind, Object o) throws IllegalAccessException {
+   static long readSlow(Field field, int kind, Object o, int refDepth) throws IllegalAccessException {
       return switch (kind) {
          case K_BOOL -> field.getBoolean(o) ? 1L : 0L;
          case K_BYTE -> field.getByte(o);
@@ -215,7 +309,7 @@ public final class StateKey {
          case K_LONG -> field.getLong(o);
          case K_FLOAT -> floatBits(field.getFloat(o));
          case K_DOUBLE -> doubleBits(field.getDouble(o));
-         default -> hash(field.get(o), 0);
+         default -> hash(field.get(o), refDepth);
       };
    }
 
@@ -290,22 +384,14 @@ public final class StateKey {
             volatileHashes++;
             return volatileToken;
          }
-         long h = mix(31L, System.identityHashCode(type));
          try {
-            for (int i = 0; i < p.fields.length; i++) {
-               h = mix(h, read(p.fields[i], p.kinds[i], o, depth));
-            }
+            return p.reader().hash(o, depth);
          } catch (IllegalAccessException e) {
             volatileHashes++;
             return volatileToken;
          }
-         return h;
       }
       return mix(41L, System.identityHashCode(o));
-   }
-
-   private static long read(Field field, byte kind, Object o, int depth) throws IllegalAccessException {
-      return kind == K_REF ? hash(field.get(o), depth + 1) : read(field, kind, o);
    }
 
    private static final ClassValue<Boolean> WALKED = new ClassValue<>() {
@@ -323,8 +409,8 @@ public final class StateKey {
     * Walked (content-hashed): records, render-side value objects (net.minecraft.client.renderer.*: item / layer render states),
     * joml matrices / vectors, Vec3, and any other class with a non-final instance field (a value vanilla may mutate in place,
     * e.g. AnimationState.copyFrom on extract). Identity: shared immutable values and singletons whose identity is exactly what the
-    * submit reads (Components, models, baked resources, block states, entity types, Identifiers, lambdas), and classes whose every
-    * instance field is final. Identity is safe for a value that is never mutated after it is handed to a state (a change = a new
+    * submit reads (Components, models, baked resources, block states, entity types, Identifiers, lambdas, VoxelShapes: immutable
+    * apart from their face memo), and classes whose every instance field is final. Identity is safe for a value that is never mutated after it is handed to a state (a change = a new
     * object = a miss); walking is what makes in-place mutation safe.
     */
    static boolean computeWalked(Class<?> type) {
@@ -346,6 +432,7 @@ public final class StateKey {
          || name.startsWith("net.minecraft.client.resources.")
          || name.startsWith("net.minecraft.resources.")
          || name.startsWith("net.minecraft.world.level.")
+         || net.minecraft.world.phys.shapes.VoxelShape.class.isAssignableFrom(type)
          || name.startsWith("net.minecraft.world.item.")
          || name.startsWith("net.minecraft.core.Holder")
          || name.startsWith("com.mojang.authlib.")

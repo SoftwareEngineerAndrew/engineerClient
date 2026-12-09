@@ -24,6 +24,9 @@ abstract class EntityRenderStateHashMixin implements FastHashHolder, SubmitHolde
    private boolean aeterna$staticPose;
 
    @Unique
+   private boolean aeterna$submitStatic;
+
+   @Unique
    private boolean aeterna$liveRefresh;
 
    @Unique
@@ -82,6 +85,16 @@ abstract class EntityRenderStateHashMixin implements FastHashHolder, SubmitHolde
    @Override
    public void aeterna$setStaticPose(boolean staticPose) {
       this.aeterna$staticPose = staticPose;
+   }
+
+   @Override
+   public boolean aeterna$submitStatic() {
+      return this.aeterna$submitStatic;
+   }
+
+   @Override
+   public void aeterna$setSubmitStatic(boolean submitStatic) {
+      this.aeterna$submitStatic = submitStatic;
    }
 
    @Override

@@ -58,6 +58,9 @@ public final class RenderStateCache {
    // compared with the record (SubmitReplay.endRecord counts a mismatch).
    public static volatile boolean replayUnchanged = true;
    public static volatile boolean replayShadow = false;
+   // Submit-static key (Replay Through Idle Animation): for renderers SubmitProfile proves never read ageInTicks / walk / wiggle at
+   // submit, a state differing only there replays last frame's submits; the model is still posed live at prepare. Off = full key.
+   public static volatile boolean submitStaticKey = true;
    // light engine mutations (LightEpochMixin): any block/sky light change can change an entity's packed light this frame
    private static volatile int lightEpoch;
    // steps a pose shadow mismatch promoted back to full per-frame evaluation, per entity type (bit STEP_*). Sticky for the session
@@ -163,10 +166,12 @@ public final class RenderStateCache {
       return state;
    }
 
-   // staticPose = this frame's state equals last frame's; anything else bumps the pose version, dropping older records.
+   // staticPose = this frame's state equals last frame's (fixed vertices); submitStatic = every field the submit reads does (replay
+   // the submits). Anything else bumps the pose version, dropping older records.
    static void replayGate(Entry entry, EntityRenderState state, SubmitHolder holder) {
       if (!replayUnchanged || !Aeterna.submitReplay || entry.key == null) {
          holder.aeterna$setStaticPose(false);
+         holder.aeterna$setSubmitStatic(false);
          holder.aeterna$bumpPoseVersion();
          entry.keyValid = false;
          LiveStateStats.replayOff++;
@@ -174,16 +179,18 @@ public final class RenderStateCache {
       }
       boolean timed = LiveStateStats.timed;
       long t0 = timed ? System.nanoTime() : 0L;
-      long extra = (holder.aeterna$nametagVisible() ? 1L : 0L) | (holder.aeterna$nametagPartial() ? 2L : 0L);
-      int first = StateKey.compareAndStore(state, entry.key, entry.keyValid, extra);
+      int first = gateCompare(entry, state, holder, entry.keyValid);
       if (timed) {
          LiveStateStats.noteReplayGate(System.nanoTime() - t0);
       }
+      boolean submitSame = StateKey.submitSame;
+      holder.aeterna$setStaticPose(first == -1);
+      holder.aeterna$setSubmitStatic(submitSame);
       if (first == -1) {
-         holder.aeterna$setStaticPose(true);
          LiveStateStats.replaySame++;
+      } else if (submitSame) {
+         LiveStateStats.replaySubmitSame++;
       } else {
-         holder.aeterna$setStaticPose(false);
          holder.aeterna$bumpPoseVersion();
          if (first == -2) {
             LiveStateStats.replayUnkeyable++;
@@ -194,6 +201,21 @@ public final class RenderStateCache {
          }
       }
       entry.keyValid = first != -2 && first != StateKey.AGE_CHANGED;
+   }
+
+   private static int gateCompare(Entry entry, EntityRenderState state, SubmitHolder holder, boolean valid) {
+      long extra = (holder.aeterna$nametagVisible() ? 1L : 0L) | (holder.aeterna$nametagPartial() ? 2L : 0L);
+      SubmitProfile profile = entry.profile;
+      if (!submitStaticKey || profile == null || !(state instanceof LivingEntityRenderState living)) {
+         return StateKey.compareAndStore(state, entry.key, valid, extra);
+      }
+      int ex = profile.exclusions(living);
+      if (ex == 0) {
+         return StateKey.compareAndStore(state, entry.key, valid, extra);
+      }
+      return StateKey.compareAndStore(state, entry.key, valid, extra, ex,
+         SubmitProfile.shakeTerm((net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?, ?>)entry.renderer, living),
+         SubmitProfile.spinTerm(living), SubmitProfile.wiggleTerm(living));
    }
 
    /** SubmitReplay.tryReplay: this replayable state is submitted the vanilla way this frame and compared with its record. */
@@ -647,14 +669,15 @@ public final class RenderStateCache {
       rebuilt++;
       if (state instanceof SubmitHolder stateHolder) {
          stateHolder.aeterna$setStaticPose(false);
+         stateHolder.aeterna$setSubmitStatic(false);
          stateHolder.aeterna$setLiveRefresh(true);
          stateHolder.aeterna$bumpPoseVersion();
       }
       RenderStateCache.Entry entry = new RenderStateCache.Entry(entity, state, renderer, epoch, frameShadows, level);
       if (state instanceof SubmitHolder stateHolder && entry.key != null) {
          // first frame: the key is filled (never replayable: nothing recorded from an equal state yet)
-         long extra = (stateHolder.aeterna$nametagVisible() ? 1L : 0L) | (stateHolder.aeterna$nametagPartial() ? 2L : 0L);
-         entry.keyValid = StateKey.compareAndStore(state, entry.key, false, extra) != -2;
+         int first = gateCompare(entry, state, stateHolder, false);
+         entry.keyValid = first != -2 && first != StateKey.AGE_CHANGED;
       }
       entry.lastRefreshFrame = LiveStateStats.frames;
       holder.aeterna$setEntry(entry);
@@ -767,6 +790,8 @@ public final class RenderStateCache {
       // replay gate: last frame's state, slot per field (StateKey); null = this state class can't be keyed (never replayed)
       final long @Nullable [] key;
       boolean keyValid;
+      // null = full key (SubmitProfile.of)
+      final @Nullable SubmitProfile profile;
       long lastRefreshFrame = -1L;
 
       Entry(Entity entity, EntityRenderState state, EntityRenderer<?, ?> renderer, int epoch, boolean shadows, Level level) {
@@ -778,6 +803,7 @@ public final class RenderStateCache {
          this.vehicle = entity.getVehicle();
          int slots = StateKey.slots(state.getClass());
          this.key = slots < 0 ? null : new long[slots];
+         this.profile = this.key == null ? null : SubmitProfile.of(renderer);
          this.nextSlowCheck = entity.tickCount + Aeterna.entityStateRecheckTicks;
          this.nameBuiltAtSq = state.distanceToCameraSq;
          this.nameCustom = entity.getCustomName();
