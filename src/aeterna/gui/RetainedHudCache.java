@@ -191,6 +191,21 @@ public final class RetainedHudCache {
       int blitY1;
       boolean blitTight;
       boolean blitEmpty;
+      // Tile occupancy of the captured content (GuiTileMask), copied at capture commit; valid only with hasTightBounds.
+      long @Nullable [] tiles;
+      boolean hasTiles;
+      int tileSize;
+      int tileCols;
+      int tileRows;
+      int tileWords;
+      long tileVersion;
+      // cached run-rect blit elements (tile path): one per merged rect, same texture = one batched draw
+      @Nullable BlitRenderState[] blitRects;
+      int blitRectCount;
+      long blitTileVersion = -1L;
+      boolean blitTiled;
+      long blitTileArea;
+      long blitBboxArea;
 
       HudLayerTarget(String name) {
          this.name = name;
@@ -215,6 +230,8 @@ public final class RetainedHudCache {
          this.targetHasDepth = false;
          this.blitState = null;
          this.blitView = null;
+         this.blitRectCount = 0;
+         this.hasTiles = false;
       }
 
       // device memory held by this target: RGBA8 colour + optional D32 depth
@@ -981,9 +998,22 @@ public final class RetainedHudCache {
       GuiGraphicsExtractor graphics = beginCapture(mc);
       try {
          boolean any = false;
+         compositeTilesValid = GuiTileMask.enabled;
+         if (compositeTilesValid) {
+            int len = GuiTileMask.length();
+            if (compositeTiles.length < len) {
+               compositeTiles = new long[len];
+            } else {
+               GuiTileMask.clear(compositeTiles, len);
+            }
+         }
          for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
             if ((mask & (1 << i)) != 0) {
-               any |= queueCompositeBlit(SCHEDULE_ORDER[i], graphics, any);
+               boolean queued = queueCompositeBlit(SCHEDULE_ORDER[i], graphics, any);
+               if (queued && compositeTilesValid) {
+                  compositeTilesValid = orTiles(SCHEDULE_ORDER[i], compositeTiles);
+               }
+               any |= queued;
             }
          }
          if (!any) {
@@ -1035,7 +1065,18 @@ public final class RetainedHudCache {
       int guiW = graphics.guiWidth();
       int guiH = graphics.guiHeight();
       boolean tight = layer.hasTightBounds && guiW > 0 && guiH > 0;
+      if (tight && layer.hasTiles && GuiTileMask.enabled) {
+         enqueueTiledBlit(layer, graphics, colorView, guiW, guiH);
+         return;
+      }
+      if (tight) {
+         long a = (long)(layer.bx1 - layer.bx0) * (layer.by1 - layer.by0);
+         GuiTileMask.bboxPixelsDrawn += a;
+         GuiTileMask.tilePixelsDrawn += a;
+         GuiTileMask.layerBlitsBbox++;
+      }
       if (HudWaveStats.zeroAllocFrame
+         && !layer.blitTiled
          && layer.blitView == colorView
          && layer.blitGuiW == guiW
          && layer.blitGuiH == guiH
@@ -1058,6 +1099,7 @@ public final class RetainedHudCache {
       layer.blitView = colorView;
       layer.blitGuiW = guiW;
       layer.blitGuiH = guiH;
+      layer.blitTiled = false;
       layer.blitTight = tight;
       layer.blitX0 = layer.bx0;
       layer.blitY0 = layer.by0;
@@ -1100,6 +1142,128 @@ public final class RetainedHudCache {
          )
       );
       layer.blitState = state;
+   }
+
+   // Composite capture's tile mask: OR of its member layers' masks (the member blit rects themselves would be re-padded by
+   // one GUI unit each and grow the composite by a tile ring per level). Invalid as soon as one member has no tiles.
+   private static long[] compositeTiles = new long[0];
+   private static boolean compositeTilesValid;
+
+   private static boolean orTiles(HudLayerTarget src, long[] into) {
+      if (!src.hasTightBounds || !src.hasTiles || src.tiles == null || src.tileSize != GuiTileMask.tile || src.tileCols != GuiTileMask.cols
+         || src.tileRows != GuiTileMask.rows || src.tileWords != GuiTileMask.words) {
+         return false;
+      }
+      int len = GuiTileMask.length();
+      for (int i = 0; i < len; i++) {
+         into[i] |= src.tiles[i];
+      }
+      return true;
+   }
+
+   // Capture commit: copy the capture's tile occupancy into the layer (composite: the OR of its members).
+   private static void commitTiles(HudLayerTarget layer, GuiRenderStateFlag stateFlag) {
+      long[] src;
+      if (layer == COMPOSITE_LAYER) {
+         src = compositeTilesValid ? compositeTiles : null;
+         compositeTilesValid = false;
+      } else {
+         src = stateFlag.aeterna$tileMask();
+      }
+      if (!GuiTileMask.enabled || !layer.hasTightBounds || src == null) {
+         layer.hasTiles = false;
+         return;
+      }
+      int len = stateFlag.aeterna$tileRows() * stateFlag.aeterna$tileWords();
+      if (layer.tiles == null || layer.tiles.length < len) {
+         layer.tiles = new long[len];
+      }
+      System.arraycopy(src, 0, layer.tiles, 0, len);
+      layer.tileSize = stateFlag.aeterna$tileSize();
+      layer.tileCols = stateFlag.aeterna$tileCols();
+      layer.tileRows = stateFlag.aeterna$tileRows();
+      layer.tileWords = stateFlag.aeterna$tileWords();
+      layer.hasTiles = true;
+      layer.tileVersion++;
+      GuiTileMask.maskRebuilds++;
+   }
+
+   private static int[] tileRunsOut = new int[0];
+   private static int[] tileRunsOpen = new int[0];
+
+   // One blit element per merged tile-run rect, all sharing one TextureSetup (GuiRenderer batches them into one draw).
+   // Rebuilt only when the layer's tiles, target view or GUI size change; reused (zero-alloc) otherwise.
+   private static void enqueueTiledBlit(HudLayerTarget layer, GuiGraphicsExtractor graphics, GpuTextureView colorView, int guiW, int guiH) {
+      if (!(layer.blitTiled
+         && layer.blitView == colorView
+         && layer.blitGuiW == guiW
+         && layer.blitGuiH == guiH
+         && layer.blitTileVersion == layer.tileVersion)) {
+         layer.blitTiled = true;
+         layer.blitView = colorView;
+         layer.blitGuiW = guiW;
+         layer.blitGuiH = guiH;
+         layer.blitTileVersion = layer.tileVersion;
+         layer.blitState = null;
+         int cap = 4 * GuiTileMask.maxRects(layer.tileCols, layer.tileRows);
+         if (tileRunsOut.length < cap) {
+            tileRunsOut = new int[cap];
+         }
+         if (tileRunsOpen.length < layer.tileCols + 2) {
+            tileRunsOpen = new int[layer.tileCols + 2];
+         }
+         int n = GuiTileMask.runs(layer.tiles, layer.tileCols, layer.tileRows, layer.tileWords, tileRunsOut, tileRunsOpen);
+         if (layer.blitRects == null || layer.blitRects.length < n) {
+            layer.blitRects = new BlitRenderState[Math.max(n, 4)];
+         }
+         TextureSetup tex = TextureSetup.singleTexture(colorView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+         int ts = layer.tileSize;
+         int count = 0;
+         long area = 0L;
+         for (int k = 0; k < n; k++) {
+            int o = k * 4;
+            // clip to the layer's padded bbox: tiles never widen what the old blit drew
+            int x0 = Math.max(layer.bx0, tileRunsOut[o] * ts);
+            int y0 = Math.max(layer.by0, tileRunsOut[o + 1] * ts);
+            int x1 = Math.min(layer.bx1, (tileRunsOut[o + 2] + 1) * ts);
+            int y1 = Math.min(layer.by1, (tileRunsOut[o + 3] + 1) * ts);
+            if (x0 >= x1 || y0 >= y1) {
+               continue;
+            }
+            area += (long)(x1 - x0) * (y1 - y0);
+            layer.blitRects[count++] = new BlitRenderState(
+               RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+               tex,
+               IDENTITY_POSE,
+               x0,
+               y0,
+               x1,
+               y1,
+               (float)x0 / (float)guiW,
+               (float)x1 / (float)guiW,
+               1.0F - (float)y0 / (float)guiH,
+               1.0F - (float)y1 / (float)guiH,
+               -1,
+               null
+            );
+         }
+         for (int k = count; k < layer.blitRects.length; k++) {
+            layer.blitRects[k] = null;
+         }
+         layer.blitRectCount = count;
+         layer.blitTileArea = area;
+         layer.blitBboxArea = (long)(layer.bx1 - layer.bx0) * (layer.by1 - layer.by0);
+         HudWaveStats.inc(HudWaveStats.BLIT_STATE_REBUILDS);
+      } else {
+         HudWaveStats.inc(HudWaveStats.BLIT_STATE_REUSES);
+      }
+      for (int k = 0; k < layer.blitRectCount; k++) {
+         graphics.guiRenderState.addGuiElement(layer.blitRects[k]);
+      }
+      GuiTileMask.tilePixelsDrawn += layer.blitTileArea;
+      GuiTileMask.bboxPixelsDrawn += layer.blitBboxArea;
+      GuiTileMask.rectsDrawn += layer.blitRectCount;
+      GuiTileMask.layerBlitsTiled++;
    }
 
    public static void endMainHudFrame() {
@@ -1207,6 +1371,12 @@ public final class RetainedHudCache {
       if (countLive && ((GuiRenderStateFlag)mc.gameRenderer.gameRenderState().guiRenderState).aeterna$hasSubmittedElements()) {
          liveElementsAtCapture++;
       }
+      // tile grid of this capture (GuiTileMask): GUI size + Tunables.hudBlitTilePx at the current GUI scale, fixed at reset
+      GuiTileMask.configure(
+         mc.getWindow().getGuiScaledWidth(),
+         mc.getWindow().getGuiScaledHeight(),
+         GuiTileMask.tileFor(io.github.aeterna.Tunables.hudBlitTilePx, mc.getWindow().getGuiScale())
+      );
       CAPTURE_STATE.reset();
       // every capture is content-hashed while it is extracted (switched off again before its flush renders)
       ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(true);
@@ -1378,6 +1548,7 @@ public final class RetainedHudCache {
          layer.hasContent = true;
          layer.hasDrawnContent = false;
          layer.hasTightBounds = false;
+         layer.hasTiles = false;
          layer.contentHashValid = false;
          return CAPTURE_CHANGED;
       }
@@ -1396,6 +1567,7 @@ public final class RetainedHudCache {
       } else {
          layer.hasTightBounds = false;
       }
+      commitTiles(layer, stateFlag);
       TextureTarget target = layer.target;
       if (target == null || target.width != width || target.height != height || layer.targetHasDepth != wantsDepth) {
          if (target != null) {

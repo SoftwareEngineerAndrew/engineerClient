@@ -166,6 +166,11 @@ public final class AeternaProfiler {
    public static volatile java.util.function.@Nullable Supplier<String> terrainDrawJson;
    public static volatile @Nullable Runnable terrainDrawStart;
    public static volatile java.util.function.@Nullable Supplier<String> terrainDrawWindow;
+   // Chunk build section (refresh-deadline waits, dungeon pre-mesh, reveal tracking, graph skip, doorway links, renderer
+   // buffer pools, HUD tile blits) + session-start hook + per-window fragment for windows.jsonl; set by ChunkBuildEngine.
+   public static volatile java.util.function.@Nullable Supplier<String> chunkBuildJson;
+   public static volatile @Nullable Runnable chunkBuildStart;
+   public static volatile java.util.function.@Nullable Supplier<String> chunkBuildWindowJson;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -294,6 +299,10 @@ public final class AeternaProfiler {
       Runnable hwStart = hookWaveStart;
       if (hwStart != null) {
          try { hwStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] hookWave start hook failed: {}", t.toString()); }
+      }
+      Runnable cbStart = chunkBuildStart;
+      if (cbStart != null) {
+         try { cbStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] chunkBuild start hook failed: {}", t.toString()); }
       }
       Runnable woStart = worldOverlaysStart;
       if (woStart != null) {
@@ -848,6 +857,11 @@ public final class AeternaProfiler {
             }
          }
          ph.append('}');
+         java.util.function.Supplier<String> cbw = chunkBuildWindowJson;
+         String cbWin = "null";
+         if (cbw != null) {
+            try { cbWin = cbw.get(); } catch (Throwable t) { cbWin = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         }
          String wo = "null";
          java.util.function.Supplier<String> woWin = worldOverlaysWindowJson;
          if (woWin != null) {
@@ -855,10 +869,10 @@ public final class AeternaProfiler {
          }
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"wo\":%s,\"ctx\":\"%s\"}",
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"wo\":%s,\"chunkBuild\":%s,\"ctx\":\"%s\"}",
             tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
-            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, wo, escapeJson(cachedFullContext)
+            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, wo, cbWin, escapeJson(cachedFullContext)
          ));
          java.util.function.Supplier<String> tdw = terrainDrawWindow;
          if (tdw != null) {
@@ -1207,6 +1221,13 @@ public final class AeternaProfiler {
          String tdJson;
          try { tdJson = td.get(); } catch (Throwable t) { tdJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"terrainDraw\": ").append(tdJson).append(",\n");
+      }
+
+      java.util.function.Supplier<String> cb = chunkBuildJson;
+      if (cb != null) {
+         String cbJson;
+         try { cbJson = cb.get(); } catch (Throwable t) { cbJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"chunkBuild\": ").append(cbJson).append(",\n");
       }
 
       java.util.function.Supplier<String> hw = hookWaveJson;

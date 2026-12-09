@@ -27,6 +27,9 @@ public abstract class ChunkCullingOcclusionMixin {
 
     @Inject(method = "findVisible", at = @At("HEAD"), remap = false, require = 0)
     private void ec$snapshotMask(CallbackInfo ci) {
+        // epoch first: a mask change between the two reads leaves the published epoch older than the mask = one extra
+        // stale-graph fallback pass (safe), never a newer epoch than the mask the pass prunes with
+        com.engineerclient.performance.ChunkBuildState.passStartEpoch = CullState.maskEpoch;
         this.ec$passMask = CullState.mask;
     }
 

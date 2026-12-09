@@ -6,7 +6,9 @@
   "client": [
     "ChunkCullingCollectorMixin",
     "ChunkCullingFrameMixin",
+    "ChunkBuildManagerMixin",
     "ChunkCullingOcclusionMixin",
+    "ChunkJobCollectorMixin",
     "RenderSectionCoordMixin"
   ],
   "injectors": {

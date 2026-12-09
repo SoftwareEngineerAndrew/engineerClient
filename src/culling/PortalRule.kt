@@ -7,8 +7,9 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
-// 3D portal-frustum BFS over dungeon's 6x6 tile grid; pure, alloc-free hot path. Start: all tiles of camera's room(s), kept unconditionally;
-// traverse OPEN_DOOR/UNKNOWN/broken-wall edges, clipping 2D NDC screen rect through each doorway's padded 3D box.
+// 3D portal-frustum solve over dungeon's 6x6 tile grid; pure, alloc-free hot path. Start: all tiles of camera's room(s), kept
+// unconditionally; traverse OPEN_DOOR/UNKNOWN/broken-wall edges, clipping 2D NDC screen rect through each doorway's padded 3D
+// box (the BFS is PortalBfs, shared with POV Previews).
 // Tuning numbers (steps, margins, FOV clamp, roof, depth): CullTunables. Door geometry: DungeonFrame (opening y DOOR_Y_MIN..
 // DOOR_TOP_EXCLUSIVE in world coordinates = blocks 69..72, along DOOR_ALONG_MIN..DOOR_ALONG_MAX).
 object PortalRule {
@@ -17,22 +18,37 @@ object PortalRule {
     const val DOOR_Y_TOP = DungeonFrame.DOOR_TOP_EXCLUSIVE.toDouble()
     private const val DOOR_ALONG_MIN = DungeonFrame.DOOR_ALONG_MIN.toDouble()
     private const val DOOR_ALONG_END = (DungeonFrame.DOOR_ALONG_MAX + 1).toDouble()
-    private const val QUEUE_CAP = 64
-    private const val QUEUE_MASK = QUEUE_CAP - 1
 
-    private val DX = intArrayOf(1, -1, 0, 0)
-    private val DZ = intArrayOf(0, 0, 1, -1)
+    // Dungeon culling's opening model over live links (Links + broken walls). Render thread only (reused scratch).
+    class Solver : PortalBfs() {
+        // per-solve inputs read by edge()/clip() (set by relevantAt before traverse)
+        private var links: LinkSource = LinkSource { Link.UNKNOWN }
+        private var broken: BooleanArray? = null
+        private var useFrustum = true
+        private var cullClosedDoors = true
+        private var trackBrokenWalls = true
+        private var pcx = 0.0; private var pcy = 0.0; private var pcz = 0.0
+        private var fx = 0.0; private var fy = 0.0; private var fz = 0.0
+        private var rxv = 0.0; private var rzv = 0.0
+        private var ux = 0.0; private var uy = 0.0; private var uz = 0.0
+        private var tanX = 0.0; private var tanY = 0.0
+        private var margin = 0.0; private var joinTop = 0.0
+        private var lastIsJoin = false
+        private var lastIsBroken = false
+        private var lastLink = Link.GAP
 
-    // reused scratch, render thread only
-    class Solver {
-        private val rx0 = FloatArray(DungeonFrame.TILE_COUNT)
-        private val ry0 = FloatArray(DungeonFrame.TILE_COUNT)
-        private val rx1 = FloatArray(DungeonFrame.TILE_COUNT)
-        private val ry1 = FloatArray(DungeonFrame.TILE_COUNT)
-        private val steps = IntArray(DungeonFrame.TILE_COUNT)
-        private val queue = IntArray(QUEUE_CAP)
-        private val projOut = FloatArray(4)
+        // Topology of the camera's position (tiles the camera stands in and their joined rooms), recomputed only when the
+        // camera's tile span or the links change (topologyKey), not per solve.
+        private var topoSpanX = Int.MIN_VALUE
+        private var topoSpanZ = Int.MIN_VALUE
+        private var topoKey = Long.MIN_VALUE
+        private var topoCamera = 0L
+        private var topoStart = 0L
+        private var topoTooBig = false
+        @JvmField var topologySolves = 0L
+        @JvmField var topologyReuses = 0L
 
+        // topologyKey: caller's version of `links` (bumped whenever a link read changes); Long.MIN_VALUE = never reuse.
         fun relevantAt(
             cx: Double,
             cy: Double,
@@ -45,147 +61,103 @@ object PortalRule {
             cullClosedDoors: Boolean,
             trackBrokenWalls: Boolean,
             broken: BooleanArray?,
-            link: (Int) -> Link,
+            topologyKey: Long = Long.MIN_VALUE,
+            links: LinkSource,
         ): Long {
             if (cy > CullTunables.roofY) return 0L
-            val bx = Math.floor(cx).toInt()
-            val bz = Math.floor(cz).toInt()
-            val txRange = TileRule.tilesAt(bx)
-            val tzRange = TileRule.tilesAt(bz)
-            if (txRange.isEmpty() || tzRange.isEmpty()) return 0L
+            val sx = TileRule.span(Math.floor(cx).toInt())
+            val sz = TileRule.span(Math.floor(cz).toInt())
+            if (sx < 0 || sz < 0) return 0L
 
-            var cameraMask = 0L
-            var startMask = 0L
-            for (tz in tzRange) {
-                for (tx in txRange) {
-                    val joinRoom = TileRule.room(tx, tz) { link(it) == Link.JOIN }
-                    if (java.lang.Long.bitCount(joinRoom) > CullTunables.maxRoom) return 0L
-                    cameraMask = cameraMask or TileRule.bit(tx, tz)
-                    startMask = startMask or TileRule.room(tx, tz) { link(it).joins }
+            if (topologyKey == Long.MIN_VALUE || topologyKey != topoKey || sx != topoSpanX || sz != topoSpanZ) {
+                topologySolves++
+                var cameraMask = 0L
+                var startMask = 0L
+                var tooBig = false
+                val n = DungeonFrame.TILES
+                outer@ for (tz in sz / n..sz % n) {
+                    for (tx in sx / n..sx % n) {
+                        val joinRoom = TileRule.room(tx, tz) { links.link(it) == Link.JOIN }
+                        if (java.lang.Long.bitCount(joinRoom) > CullTunables.maxRoom) { tooBig = true; break@outer }
+                        cameraMask = cameraMask or TileRule.bit(tx, tz)
+                        startMask = startMask or TileRule.room(tx, tz) { links.link(it).joins }
+                    }
                 }
+                topoKey = topologyKey; topoSpanX = sx; topoSpanZ = sz
+                topoCamera = cameraMask; topoStart = startMask; topoTooBig = tooBig
+            } else {
+                topologyReuses++
             }
-            if (startMask == 0L) return 0L
+            if (topoTooBig || topoStart == 0L) return 0L
 
-            var head = 0
-            var tail = 0
-            var reachedMask = startMask
-            var inQueueMask = cameraMask
-            for (t in 0 until DungeonFrame.TILE_COUNT) {
-                val bit = 1L shl t
-                if ((cameraMask and bit) != 0L) {
-                    rx0[t] = -1f
-                    ry0[t] = -1f
-                    rx1[t] = 1f
-                    ry1[t] = 1f
-                    steps[t] = 0
-                    queue[tail++ and QUEUE_MASK] = t
-                } else if ((startMask and bit) != 0L) {
-                    rx0[t] = 1f
-                    ry0[t] = 1f
-                    rx1[t] = -1f
-                    ry1[t] = -1f
-                    steps[t] = Int.MAX_VALUE
-                }
-            }
+            this.links = links
+            this.broken = broken
+            this.useFrustum = useFrustum
+            this.cullClosedDoors = cullClosedDoors
+            this.trackBrokenWalls = trackBrokenWalls
+            pcx = cx; pcy = cy; pcz = cz
 
             // camera basis (MC yaw: 0=+Z, 90=-X; pitch +down)
             val yr = Math.toRadians(yawDeg.toDouble())
             val pr = Math.toRadians(pitchDeg.toDouble())
-            val fx = -sin(yr) * cos(pr)
-            val fy = -sin(pr)
-            val fz = cos(yr) * cos(pr)
-            val rx = -cos(yr)
-            val rz = -sin(yr)
-            val ux = -rz * fy
-            val uy = rz * fx - rx * fz
-            val uz = rx * fy
+            fx = -sin(yr) * cos(pr)
+            fy = -sin(pr)
+            fz = cos(yr) * cos(pr)
+            rxv = -cos(yr)
+            rzv = -sin(yr)
+            ux = -rzv * fy
+            uy = rzv * fx - rxv * fz
+            uz = rxv * fy
 
             val clampedFov = min(CullTunables.fovMax, max(CullTunables.fovMin, fovDeg.toDouble()) + CullTunables.angleMarginDeg)
-            val tanY = tan(Math.toRadians(clampedFov * 0.5))
-            val tanX = tanY * max(CullTunables.aspectFloor, aspect.toDouble())
-            val maxSteps = CullTunables.maxSteps
-            val margin = CullTunables.margin
-            val joinTop = CullTunables.joinTopY
+            tanY = tan(Math.toRadians(clampedFov * 0.5))
+            tanX = tanY * max(CullTunables.aspectFloor, aspect.toDouble())
+            margin = CullTunables.margin
+            joinTop = CullTunables.joinTopY
+            return traverse(topoCamera, topoStart, CullTunables.maxSteps)
+        }
 
-            while (head < tail) {
-                val t = queue[head++ and QUEUE_MASK]
-                inQueueMask = inQueueMask and (1L shl t).inv()
-                val tx = t % DungeonFrame.TILES
-                val tz = t / DungeonFrame.TILES
-                val c0 = rx0[t]; val c1 = ry0[t]; val c2 = rx1[t]; val c3 = ry1[t]
-                val curSteps = steps[t]
+        override fun edge(t: Int, n: Int, d: Int, slot: Int): Int {
+            val lk = links.link(slot)
+            lastLink = lk
+            val isJoin = lk == Link.JOIN
+            val b = broken
+            val isBroken = !isJoin && trackBrokenWalls && b != null && slot < b.size && b[slot]
+            lastIsJoin = isJoin
+            lastIsBroken = isBroken
+            if (isJoin) return EDGE_SAME_ROOM
+            if (lk == Link.GAP && !isBroken) return EDGE_BLOCKED
+            if (lk == Link.CLOSED_DOOR && cullClosedDoors && !isBroken) return EDGE_BLOCKED
+            return EDGE_OPENING
+        }
 
-                for (d in 0 until 4) {
-                    val nx = tx + DX[d]
-                    val nz = tz + DZ[d]
-                    if (nx !in 0 until DungeonFrame.TILES || nz !in 0 until DungeonFrame.TILES) continue
-                    val slot = Links.between(tx, tz, DX[d], DZ[d])
-                    if (slot < 0) continue
-
-                    val lk = link(slot)
-                    var nx0 = c0; var ny0 = c1; var nx1 = c2; var ny1 = c3
-                    val isJoin = lk == Link.JOIN
-                    val isBroken = !isJoin && trackBrokenWalls && broken != null && slot < broken.size && broken[slot]
-                    if (!isJoin) {
-                        if (curSteps >= maxSteps) continue
-                        if (lk == Link.GAP && !isBroken) continue
-                        if (lk == Link.CLOSED_DOOR && cullClosedDoors && !isBroken) continue
-                    }
-
-                    if (useFrustum && lk != Link.UNKNOWN) {
-                        val acrossX = d < 2
-                        val gap = (DungeonFrame.ORIGIN + DungeonFrame.PITCH * (if (acrossX) min(tx, nx) else min(tz, nz)) + DungeonFrame.TILE_SIZE).toDouble()
-                        val a0 = DungeonFrame.tileMin(if (acrossX) tz else tx).toDouble()
-                        val y0: Double; val y1: Double; val s0: Double; val s1: Double
-                        if (isJoin || isBroken) {
-                            y0 = 0.0; y1 = joinTop
-                            s0 = a0 - margin; s1 = a0 + DungeonFrame.TILE_SIZE + margin
-                        } else {
-                            y0 = DOOR_Y_MIN - margin; y1 = DOOR_Y_TOP + margin
-                            s0 = a0 + DOOR_ALONG_MIN - margin; s1 = a0 + DOOR_ALONG_END + margin
-                        }
-                        val ok = if (acrossX) {
-                            projectBox(cx, cy, cz, fx, fy, fz, rx, rz, ux, uy, uz, tanX, tanY,
-                                gap - 1.0 - margin, y0, s0, gap + 2.0 + margin, y1, s1,
-                                c0, c1, c2, c3, projOut)
-                        } else {
-                            projectBox(cx, cy, cz, fx, fy, fz, rx, rz, ux, uy, uz, tanX, tanY,
-                                s0, y0, gap - 1.0 - margin, s1, y1, gap + 2.0 + margin,
-                                c0, c1, c2, c3, projOut)
-                        }
-                        if (!ok) continue
-                        nx0 = projOut[0]; ny0 = projOut[1]; nx1 = projOut[2]; ny1 = projOut[3]
-                    }
-                    val nSteps = if (isJoin) curSteps else curSteps + 1
-
-                    val n = nz * DungeonFrame.TILES + nx
-                    val nBit = 1L shl n
-                    if ((reachedMask and nBit) != 0L) {
-                        if (rx0[n] > rx1[n]) {
-                            rx0[n] = nx0; ry0[n] = ny0; rx1[n] = nx1; ry1[n] = ny1
-                            steps[n] = nSteps
-                        } else if (rx0[n] <= nx0 && ry0[n] <= ny0 && rx1[n] >= nx1 && ry1[n] >= ny1 && steps[n] <= nSteps) {
-                            continue
-                        } else {
-                            rx0[n] = min(rx0[n], nx0)
-                            ry0[n] = min(ry0[n], ny0)
-                            rx1[n] = max(rx1[n], nx1)
-                            ry1[n] = max(ry1[n], ny1)
-                            steps[n] = min(steps[n], nSteps)
-                        }
-                    } else {
-                        reachedMask = reachedMask or nBit
-                        rx0[n] = nx0; ry0[n] = ny0; rx1[n] = nx1; ry1[n] = ny1
-                        steps[n] = nSteps
-                    }
-                    if ((inQueueMask and nBit) == 0L) {
-                        inQueueMask = inQueueMask or nBit
-                        queue[tail++ and QUEUE_MASK] = n
-                    }
-                }
+        override fun clip(t: Int, n: Int, d: Int, slot: Int, c0: Float, c1: Float, c2: Float, c3: Float, out: FloatArray): Boolean {
+            if (!useFrustum || lastLink == Link.UNKNOWN) {
+                out[0] = c0; out[1] = c1; out[2] = c2; out[3] = c3
+                return true
             }
-
-            return reachedMask
+            val tx = t % DungeonFrame.TILES; val tz = t / DungeonFrame.TILES
+            val nx = n % DungeonFrame.TILES; val nz = n / DungeonFrame.TILES
+            val acrossX = d < 2
+            val gap = (DungeonFrame.ORIGIN + DungeonFrame.PITCH * (if (acrossX) min(tx, nx) else min(tz, nz)) + DungeonFrame.TILE_SIZE).toDouble()
+            val a0 = DungeonFrame.tileMin(if (acrossX) tz else tx).toDouble()
+            val y0: Double; val y1: Double; val s0: Double; val s1: Double
+            if (lastIsJoin || lastIsBroken) {
+                y0 = 0.0; y1 = joinTop
+                s0 = a0 - margin; s1 = a0 + DungeonFrame.TILE_SIZE + margin
+            } else {
+                y0 = DOOR_Y_MIN - margin; y1 = DOOR_Y_TOP + margin
+                s0 = a0 + DOOR_ALONG_MIN - margin; s1 = a0 + DOOR_ALONG_END + margin
+            }
+            return if (acrossX) {
+                projectBox(pcx, pcy, pcz, fx, fy, fz, rxv, rzv, ux, uy, uz, tanX, tanY,
+                    gap - 1.0 - margin, y0, s0, gap + 2.0 + margin, y1, s1,
+                    c0, c1, c2, c3, out)
+            } else {
+                projectBox(pcx, pcy, pcz, fx, fy, fz, rxv, rzv, ux, uy, uz, tanX, tanY,
+                    s0, y0, gap - 1.0 - margin, s1, y1, gap + 2.0 + margin,
+                    c0, c1, c2, c3, out)
+            }
         }
 
         private fun projectBox(

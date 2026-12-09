@@ -9,12 +9,25 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import kotlin.math.abs
 
-// shared visibility for Chunk/Entity/Particle Culling: 36-bit visible tile mask <=1/frame from live blocks (Links), block-change invalidation, portal-frustum BFS (PortalRule)
+// shared visibility for Chunk/Entity/Particle Culling: 36-bit visible tile mask <=1/frame from live blocks (Links), portal-frustum
+// BFS (PortalRule / PortalBfs). Doorway links are read once and re-read only when an event says their blocks changed: a block
+// update in a slot's read cells (ClientLevel.sendBlockUpdated) or its chunk loading/unloading (Fabric ClientChunkEvents).
+// The old wall-clock re-read timers (CullTunables.link*Ms) remain as the A/B "off" path and as the shadow check's schedule.
 object DungeonCullEngine {
     private val solver = PortalRule.Solver()
-    private var cache: LinkCache? = null
+    private var cache: LevelLinks? = null
     private var brokenIn: ClientLevel? = null
     private var graphVersion = 1L
+
+    // A/B: event-driven doorway links (false = old wall-clock poll); shadow: also poll on the old timers and count mismatches.
+    @JvmField var eventLinks = true
+    @JvmField var shadowLinks = false
+
+    // -- solve counters (render thread; session totals, never reset): Chunk Build HUD + /aeterna prof chunkBuild.cull.
+    // Link read / invalidation / shadow counters: LinkStats.
+    @JvmField var solves = 0L
+    @JvmField var solveNanos = 0L
+    @JvmField var solveMaxNanos = 0L
 
     // Sodium, vanilla, Aeterna extract hooks may each ask same frame
     private var lastLevel: ClientLevel? = null
@@ -30,6 +43,7 @@ object DungeonCullEngine {
     private var lastPortalFrustum = true
     private var lastClosedDoors = true
     private var lastBrokenWalls = true
+    private var lastEventLinks = true
 
     @JvmStatic
     fun reset() {
@@ -39,43 +53,18 @@ object DungeonCullEngine {
         CullState.clear()
     }
 
-    // doorway open/close + wall broken across tile boundary (Stonk/Dungeonbreaker)
+    // doorway open/close + wall broken across tile boundary (Stonk/Dungeonbreaker) + any change in a slot's read cells (LinkTable)
     @JvmStatic
     fun onBlockChanged(x: Int, y: Int, z: Int, oldSolid: Boolean, newSolid: Boolean) {
-        if (!DungeonFrame.inDoorBand(x) || !DungeonFrame.inDoorBand(z)) return
-        val ox = Math.floorMod(x - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
-        val oz = Math.floorMod(z - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
-        val linkCache = cache ?: return
-        val inDoorY = y in DungeonFrame.DOOR_Y_MIN..DungeonFrame.DOOR_Y_MAX
+        val table = cache?.table ?: return
+        if (table.onBlockChanged(x, y, z, oldSolid, newSolid)) graphVersion++
+    }
 
-        if (DungeonFrame.isDoorAcross(ox)) {
-            val tx = Math.floorDiv(x - DungeonFrame.ORIGIN - 15, DungeonFrame.PITCH)
-            val tz = Math.floorDiv(z - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
-            val slot = Links.index('E', tx, tz)
-            if (slot >= 0) {
-                if (oz in DungeonFrame.DOOR_ALONG_MIN..DungeonFrame.DOOR_ALONG_MAX && inDoorY) {
-                    linkCache.invalidateSlot(slot)
-                    graphVersion++
-                } else if (oldSolid && !newSolid) {
-                    linkCache.markBroken(slot)
-                    graphVersion++
-                }
-            }
-        }
-        if (DungeonFrame.isDoorAcross(oz)) {
-            val tx = Math.floorDiv(x - DungeonFrame.ORIGIN, DungeonFrame.PITCH)
-            val tz = Math.floorDiv(z - DungeonFrame.ORIGIN - 15, DungeonFrame.PITCH)
-            val slot = Links.index('S', tx, tz)
-            if (slot >= 0) {
-                if (ox in DungeonFrame.DOOR_ALONG_MIN..DungeonFrame.DOOR_ALONG_MAX && inDoorY) {
-                    linkCache.invalidateSlot(slot)
-                    graphVersion++
-                } else if (oldSolid && !newSolid) {
-                    linkCache.markBroken(slot)
-                    graphVersion++
-                }
-            }
-        }
+    // Fabric ClientChunkEvents (client thread)
+    @JvmStatic
+    fun onChunkChanged(cx: Int, cz: Int, loaded: Boolean) {
+        val table = cache?.table ?: return
+        if (table.onChunkChanged(cx, cz, loaded)) graphVersion++
     }
 
     @JvmStatic
@@ -123,6 +112,7 @@ object DungeonCullEngine {
         val portalFrustum = ChunkCulling.portalFrustum
         val closedDoors = ChunkCulling.cullClosedDoors
         val brokenWalls = ChunkCulling.trackBrokenWalls
+        val events = eventLinks
 
         if (level === lastLevel
             && bx == lastBx && by == lastBy && bz == lastBz
@@ -134,6 +124,7 @@ object DungeonCullEngine {
             && portalFrustum == lastPortalFrustum
             && closedDoors == lastClosedDoors
             && brokenWalls == lastBrokenWalls
+            && events == lastEventLinks
         ) {
             return false
         }
@@ -147,22 +138,35 @@ object DungeonCullEngine {
         lastPortalFrustum = portalFrustum
         lastClosedDoors = closedDoors
         lastBrokenWalls = brokenWalls
+        if (events != lastEventLinks) cache?.table?.invalidateAll()
+        lastEventLinks = events
 
         return try {
-            val linkCache = cache?.takeIf { it.level === level } ?: LinkCache(level).also { cache = it }
-            val now = System.nanoTime() / 1_000_000L
+            val linkCache = cache?.takeIf { it.level === level } ?: LevelLinks(level).also { cache = it }
+            val table = linkCache.table
+            table.now = System.nanoTime() / 1_000_000L
+            table.eventMode = events
+            table.shadow = shadowLinks
+            val t0 = System.nanoTime()
             val tiles = solver.relevantAt(
                 cx, cy, cz, yaw, pitch, fovDeg, aspect,
                 useFrustum = portalFrustum,
                 cullClosedDoors = closedDoors,
                 trackBrokenWalls = brokenWalls,
-                broken = linkCache.broken,
-            ) { slot -> linkCache.get(slot, now) }
+                broken = table.broken,
+                // the poll path re-reads expired slots only when asked: never reuse its topology (old per-solve behaviour)
+                topologyKey = if (events) table.version else Long.MIN_VALUE,
+                links = table,
+            )
+            val dt = System.nanoTime() - t0
+            solves++
+            solveNanos += dt
+            if (dt > solveMaxNanos) solveMaxNanos = dt
 
             CullState.visibleTiles = tiles
             if (!chunkOn || tiles == 0L) {
                 val changed = CullState.mask != null
-                CullState.mask = null
+                CullState.setMask(null)
                 if (changed) CullState.vanillaDirty = true
                 changed
             } else {
@@ -170,7 +174,7 @@ object DungeonCullEngine {
                 if (cur != null && cur.tiles == tiles) {
                     false
                 } else {
-                    CullState.mask = CullMask(tiles)
+                    CullState.setMask(CullMask(tiles))
                     CullState.vanillaDirty = true
                     true
                 }
@@ -189,32 +193,14 @@ object DungeonCullEngine {
         return mask.count { cx, cz -> level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false) == null }
     }
 
-    // render thread
-    private class LinkCache(val level: ClientLevel) : Columns, DoorBlocks {
-        private val link = arrayOfNulls<Link>(Links.COUNT)
-        private val readAt = LongArray(Links.COUNT)
-        val broken = BooleanArray(Links.COUNT)
+    fun topologySolves(): Long = solver.topologySolves
+    fun topologyReuses(): Long = solver.topologyReuses
+    fun lastEdges(): Int = solver.lastEdges
+    fun linkVersion(): Long = cache?.table?.version ?: 0L
 
-        fun invalidateSlot(slot: Int) {
-            readAt[slot] = 0L
-        }
-
-        fun markBroken(slot: Int) {
-            broken[slot] = true
-        }
-
-        fun get(i: Int, now: Long): Link {
-            val known = link[i]
-            if (known != null) {
-                val good = when (known) {
-                    Link.UNKNOWN -> CullTunables.linkUnknownMs
-                    Link.GAP -> CullTunables.linkGapMs + CullTunables.linkStaggerMs * i
-                    else -> CullTunables.linkOpenMs + CullTunables.linkStaggerMs * i
-                }
-                if (now - readAt[i] < good) return known
-            }
-            return Links.read(i, this, this).also { link[i] = it; readAt[i] = now }
-        }
+    // ClientLevel reads for the world's LinkTable (render thread; block/chunk events arrive on the same client thread)
+    private class LevelLinks(val level: ClientLevel) : Columns, DoorBlocks {
+        val table = LinkTable(this, this)
 
         override fun empty(x: Int, z: Int): Boolean? {
             val chunk = level.chunkSource.getChunk(x shr 4, z shr 4, ChunkStatus.FULL, false) ?: return null
@@ -244,5 +230,6 @@ object DungeonCullEngine {
             }
             return true
         }
+
     }
 }

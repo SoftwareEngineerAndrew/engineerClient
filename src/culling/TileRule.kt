@@ -27,21 +27,35 @@ object TileRule {
 
     // Max joined room size before "not a Hypixel dungeon, cull nothing": CullTunables.maxRoom.
 
-    fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
+    // Tiles joined to (tx,tz) through `joined` slots. Inline + fixed-point flood over the set's bits: no stack array and no
+    // lambda object (the solver's topology pass calls it with a LinkSource read).
+    inline fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
         var set = bit(tx, tz)
-        val stack = IntArray(N * N); var top = 0
-        stack[top++] = tz * N + tx
-        while (top > 0) {
-            val t = stack[--top]; val x = t % N; val z = t / N
-            for (d in DIRS) {
-                val slot = Links.between(x, z, d[0], d[1])
-                if (slot < 0 || !joined(slot)) continue
-                val b = bit(x + d[0], z + d[1])
-                if (set and b == 0L) { set = set or b; stack[top++] = (z + d[1]) * N + x + d[0] }
+        var frontier = set
+        while (frontier != 0L) {
+            var grown = 0L
+            var f = frontier
+            while (f != 0L) {
+                val t = java.lang.Long.numberOfTrailingZeros(f)
+                f = f and (f - 1)
+                val x = t % DungeonFrame.TILES; val z = t / DungeonFrame.TILES
+                for (d in 0 until 4) {
+                    val dx = STEP_X[d]; val dz = STEP_Z[d]
+                    val slot = Links.between(x, z, dx, dz)
+                    if (slot < 0) continue
+                    val b = bit(x + dx, z + dz)
+                    if ((set or grown) and b != 0L) continue
+                    if (joined(slot)) grown = grown or b
+                }
             }
+            set = set or grown
+            frontier = grown
         }
         return set
     }
+
+    @PublishedApi internal val STEP_X = intArrayOf(1, -1, 0, 0)
+    @PublishedApi internal val STEP_Z = intArrayOf(0, 0, 1, -1)
 
     fun relevant(tx: Int, tz: Int, link: (Int) -> Link): Long {
         if (tx !in 0 until N || tz !in 0 until N) return 0L

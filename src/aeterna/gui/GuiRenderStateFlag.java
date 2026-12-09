@@ -28,6 +28,18 @@ public interface GuiRenderStateFlag {
 
    @Nullable GuiContentHasher aeterna$contentHasher();
 
+   // Tile occupancy of everything accepted since the last reset (GuiTileMask; only on states that opted into hashing):
+   // null when nothing was marked. Geometry (tile size in GUI units, cols, rows, longs per row) fixed at the last reset.
+   long @Nullable [] aeterna$tileMask();
+
+   int aeterna$tileSize();
+
+   int aeterna$tileCols();
+
+   int aeterna$tileRows();
+
+   int aeterna$tileWords();
+
    // blurBeforeThisStratum was called since the last reset (GuiRenderer then clears the target's depth texture)
    boolean aeterna$blurRequested();
 }

@@ -27,6 +27,14 @@ object CullTunables {
     const val DEF_LINK_OPEN_MS = 10_000L
     const val DEF_LINK_UNKNOWN_MS = 100L
     const val DEF_LINK_STAGGER_MS = 16L
+    // PovCull (POV Previews): doorway hops through the shared portal BFS (PortalBfs). Was PovCull.MAX_STEPS ("rooms this far
+    // apart in a line exceed any view distance"); kept separate from maxSteps so unifying the solver changed no answer.
+    const val DEF_POV_MAX_STEPS = 6
+    // Event-driven doorway links: "[CULL][LINK_SHADOW]" mismatch lines logged per world (all are counted).
+    const val DEF_SHADOW_LOG_BUDGET = 50
+
+    @JvmField var povMaxSteps = DEF_POV_MAX_STEPS
+    @JvmField var shadowLogBudget = DEF_SHADOW_LOG_BUDGET
 
     @JvmField var maxSteps = DEF_MAX_STEPS
     @JvmField var margin = DEF_MARGIN
@@ -50,8 +58,8 @@ object CullTunables {
 
     fun describe(): String = String.format(
         Locale.ROOT,
-        "Tun steps %d margin %.1f +%.0fdeg roof %.0f fov %.0f..%.0f asp>=%.1f depth %.2f joinTop %.0f | room<=%d | resolve %.2f/%.2fdeg | link %d/%d/%d+%dms",
-        maxSteps, margin, angleMarginDeg, roofY, fovMin, fovMax, aspectFloor, depthEpsilon, joinTopY, maxRoom, resolveAngleDeg, resolveFovDeg,
-        linkGapMs, linkOpenMs, linkUnknownMs, linkStaggerMs,
+        "Tun steps %d (pov %d) margin %.1f +%.0fdeg roof %.0f fov %.0f..%.0f asp>=%.1f depth %.2f joinTop %.0f | room<=%d | resolve %.2f/%.2fdeg | link %d/%d/%d+%dms | shadow log %d",
+        maxSteps, povMaxSteps, margin, angleMarginDeg, roofY, fovMin, fovMax, aspectFloor, depthEpsilon, joinTopY, maxRoom, resolveAngleDeg, resolveFovDeg,
+        linkGapMs, linkOpenMs, linkUnknownMs, linkStaggerMs, shadowLogBudget,
     )
 }
