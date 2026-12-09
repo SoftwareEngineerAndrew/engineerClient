@@ -56,6 +56,7 @@ object AeternaModule : Module(
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
     private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
     private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
+    private val verifierFreshStates by BooleanSetting("Verifier Fresh States", true, desc = "/aeterna verify compares each reused entity state with a newly built one (with Polydium installed the old way got our own state back and compared it with itself). Off = old way (for A/B testing).").withDependency { renderingDropdown }
     private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "How mob and player nametags behave behind walls.")
@@ -406,6 +407,7 @@ object AeternaModule : Module(
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
         io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled
+        io.github.aeterna.StateVerifier.freshConstruct = verifierFreshStates
         io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
         io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
         Tunables.visPad = tVisPad

@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.Font.PreparedText;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.network.chat.Component;
@@ -23,6 +25,14 @@ import org.jspecify.annotations.Nullable;
 
 public final class StateVerifier {
    public static boolean active = Boolean.getBoolean("aeterna.verify");
+   // A/B (Render Engine > Visuals > Verifier Fresh States): the fresh side is extracted into a newly constructed state
+   // (renderer.createRenderState() + extract + finalize = vanilla's createRenderState(Entity, float) minus its allocation call).
+   // Off = dispatcher.extractEntity (old): with Polydium's entity state reuse installed its redirect hands back the state it
+   // keeps on the entity, which is our cached state, so the check compared the state with itself and re-extracted our cache at
+   // the verifier's partial tick (PolydiumProbe.verifierSelfCompares counts it).
+   public static volatile boolean freshConstruct = true;
+   public static long freshBuilt;
+   public static long freshViaDispatcher;
    public static long checked;
    public static long wrong;
    public static long late;
@@ -45,7 +55,24 @@ public final class StateVerifier {
    private StateVerifier() {
    }
 
+   // The "fresh" side of a check: never the dispatcher's (possibly reused) state when freshConstruct is on.
+   @SuppressWarnings({"unchecked", "rawtypes"})
+   public static EntityRenderState fresh(EntityRenderDispatcher dispatcher, Entity entity, float partialTick) {
+      if (!freshConstruct) {
+         freshViaDispatcher++;
+         return dispatcher.extractEntity(entity, partialTick);
+      }
+      EntityRenderer renderer = dispatcher.getRenderer(entity);
+      EntityRenderState state = renderer.createRenderState();
+      ((io.github.aeterna.mixin.EntityRendererInvoker)renderer).aeterna$extractRenderState(entity, state, partialTick);
+      ((io.github.aeterna.mixin.EntityRendererInvoker)renderer).aeterna$finalizeRenderState(entity, state);
+      freshBuilt++;
+      return state;
+   }
+
    public static void reset() {
+      freshBuilt = 0L;
+      freshViaDispatcher = 0L;
       late = 0L;
       wrong = 0L;
       checked = 0L;
