@@ -39,9 +39,12 @@ import com.adm.utils.Color
 import com.adm.utils.Color.Companion.multiplyAlpha
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.IVec2
-import com.adm.utils.render.drawFilledBox
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.chunk.LevelChunk
@@ -97,6 +100,8 @@ object SecretWaypoints {
     private var lastChestAt = 0L
     private var ticks = 0
     private var lastRoom: DungeonRoom? = null
+    // retained boxes (World Overlays): key = the visible spot set (after green/collected/distance filters) + look settings
+    private val layer = OverlayLayer(OverlayOwner.SECRET_WAYPOINTS, "secrets")
 
     fun install() {
         for (s in listOf(dropdown, show, style, lineWidth, fillOpacity, smallBoxes, chestColor, itemColor, essenceColor, batColor, keyColor, leverColor, text, hideCollected, throughWalls, currentRoomOnly, hideGreen))
@@ -137,29 +142,46 @@ object SecretWaypoints {
             val fill = fillOpacity.value / 255f
             val cam = EngineerClient.mc.gameRenderer.mainCamera().position()
             val cull = !currentRoomOnly.value
+            val small = smallBoxes.value
+            var key = OverlayKeys.versioned(
+                OverlayKeys.L_SECRET_WAYPOINTS, st.ordinal.toLong(), OverlayKeys.pack(fillOpacity.value, width.toRawBits()), OverlayKeys.bits(depth, small),
+            )
+            for (kind in Kind.entries) key = BoxBatchKeys.mix(key, colorOf(kind).rgba)
+            for (i in shown.indices) {
+                val r = shown[i]
+                if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
+                for (s in r.spots) if (visible(s, cam.x, cam.z, cull)) key = BoxBatchKeys.mix(key, System.identityHashCode(s))
+                key = BoxBatchKeys.mix(key, System.identityHashCode(r))
+            }
+            layer.draw(this, key) { batch ->
+                for (i in shown.indices) {
+                    val r = shown[i]
+                    if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
+                    for (s in r.spots) {
+                        if (!visible(s, cam.x, cam.z, cull)) continue
+                        val c = colorOf(s.kind)
+                        val box = if (small) s.box else AABB(s.pos)
+                        when (st) {
+                            Style.CELL, Style.OUTLINE -> batch.outline(box, c, width, depth)
+                            Style.FILLED_OUTLINE -> {
+                                fillBox(batch, box, c, fill, depth)
+                                batch.outline(box, c, width, depth)
+                            }
+                            Style.FULL_BLOCK -> {
+                                fillBox(batch, box, c, 0.3f, depth)
+                                batch.outline(box, c, 2f, depth)
+                            }
+                        }
+                    }
+                }
+            }
+            if (!text.value) return@on
             for (i in shown.indices) {
                 val r = shown[i]
                 if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
                 for (s in r.spots) {
-                    if (hideCollected.value && s.pos in collected) continue
-                    if (cull) {
-                        val dx = s.pos.x + 0.5 - cam.x; val dz = s.pos.z + 0.5 - cam.z
-                        if (dx * dx + dz * dz > CULL * CULL) continue
-                    }
-                    val c = colorOf(s.kind)
-                    val box = if (smallBoxes.value) s.box else AABB(s.pos)
-                    when (st) {
-                        Style.CELL, Style.OUTLINE -> drawWireFrameBox(box, c, width, depth)
-                        Style.FILLED_OUTLINE -> {
-                            fillBox(box, c, fill, depth)
-                            drawWireFrameBox(box, c, width, depth)
-                        }
-                        Style.FULL_BLOCK -> {
-                            fillBox(box, c, 0.3f, depth)
-                            drawWireFrameBox(box, c, 2f, depth)
-                        }
-                    }
-                    if (!text.value) continue
+                    if (!visible(s, cam.x, cam.z, cull)) continue
+                    val box = if (small) s.box else AABB(s.pos)
                     if (st == Style.CELL) {
                         // >20 blocks: scale w/ distance, constant screen size
                         val at = Vec3(s.pos.x + 0.5, s.pos.y + 1.0, s.pos.z + 0.5)
@@ -175,10 +197,20 @@ object SecretWaypoints {
 
     private fun active() = DungeonUtils.inClear
 
+    // collected / distance filters shared by the boxes, their key and the labels
+    private fun visible(s: Spot, camX: Double, camZ: Double, cull: Boolean): Boolean {
+        if (hideCollected.value && s.pos in collected) return false
+        if (cull) {
+            val dx = s.pos.x + 0.5 - camX; val dz = s.pos.z + 0.5 - camZ
+            if (dx * dx + dz * dz > CULL * CULL) return false
+        }
+        return true
+    }
+
     // Color overload treats alpha 0.999 as opaque, rgba overload doesn't -> only those build a Color.
-    private fun RenderExtractEvent.fillBox(box: AABB, c: Color, factor: Float, depth: Boolean) {
-        if (c.alphaFloat * factor >= 0.999f) drawFilledBox(box, c.multiplyAlpha(factor), depth)
-        else drawFilledBox(box, c.multiplyAlphaRgba(factor), depth)
+    private fun fillBox(batch: BoxBatch, box: AABB, c: Color, factor: Float, depth: Boolean) {
+        if (c.alphaFloat * factor >= 0.999f) batch.filled(box, c.multiplyAlpha(factor), depth)
+        else batch.filled(box, c.multiplyAlphaRgba(factor), depth)
     }
 
     val packWanted get() = SecretClicked.enabled && show.value || com.adm.features.impl.dungeon.Mimic.chestHighlightOn

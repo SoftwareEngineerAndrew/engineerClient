@@ -29,6 +29,9 @@ object OverlayKeys {
     const val L_QUIZ = 16
     const val L_BLAZE = 17
     const val L_BLAZE_SPOT = 18
+    const val L_SECRET_WAYPOINTS = 19
+    const val L_BOSS_WAYPOINTS = 20
+    const val L_CHAT_WAYPOINTS = 21
 
     // DoorHighlight: locked/openable wither + blood doors (scanned + predicted)
     fun doors(witherKeys: Int, bloodKey: Boolean, bloodOpened: Boolean, predicted: Boolean, style: Int, lockedRgba: Int, openableRgba: Int, locksEpoch: Int): Long {

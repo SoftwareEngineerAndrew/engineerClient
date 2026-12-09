@@ -292,7 +292,8 @@ class OverlayEngineTest {
             OverlayKeys.L_SECRETS, OverlayKeys.L_MIMIC, OverlayKeys.L_ROOM_WAYPOINTS, OverlayKeys.L_WAYPOINT_CURSOR, OverlayKeys.L_TEAM_TP_MAZE,
             OverlayKeys.L_BR_SHAPES, OverlayKeys.L_BR_MARKERS, OverlayKeys.L_DRAGONS, OverlayKeys.L_MAGE_BEAM, OverlayKeys.L_BEAMS,
             OverlayKeys.L_TP_MAZE_SOLVER, OverlayKeys.L_ICE_PATH, OverlayKeys.L_ICE_FILL, OverlayKeys.L_WEIRDOS, OverlayKeys.L_BOULDER,
-            OverlayKeys.L_QUIZ, OverlayKeys.L_BLAZE, OverlayKeys.L_BLAZE_SPOT,
+            OverlayKeys.L_QUIZ, OverlayKeys.L_BLAZE, OverlayKeys.L_BLAZE_SPOT, OverlayKeys.L_SECRET_WAYPOINTS, OverlayKeys.L_BOSS_WAYPOINTS,
+            OverlayKeys.L_CHAT_WAYPOINTS,
         )
         assertEquals(ids.size, ids.toSet().size, "layer ids unique")
         for (id in ids) assertEveryInputMatters("versioned#$id", listOf(1L, 2L, 3L, 4L, 5L), listOf(2L, 3L, 4L, 5L, 6L)) { a ->

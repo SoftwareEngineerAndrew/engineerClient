@@ -12,8 +12,11 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.utils.Color
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.M7Phases
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
@@ -45,6 +48,8 @@ object BossWaypoints {
     }
 
     private val waypoints = CopyOnWriteArrayList<Waypoint>()
+    // retained boxes (World Overlays): key = the waypoints shown in this floor/phase (identity) + their colour/depth
+    private val layer = OverlayLayer(OverlayOwner.BOSS_WAYPOINTS, "boss")
     private val gson = GsonBuilder().create()
     private val dir get() = EngineerClient.mc.gameDirectory.toPath().resolve("config")
     private val file get() = dir.resolve("engineerclient").resolve("boss-waypoints.json")
@@ -61,9 +66,13 @@ object BossWaypoints {
         on<RenderExtractEvent> {
             if (!shown() || waypoints.isEmpty()) return@on
             val f = floorNow(); val p = phaseNow()
+            var key = OverlayKeys.versioned(OverlayKeys.L_BOSS_WAYPOINTS, waypoints.size.toLong())
+            for (w in waypoints) if (w.showsIn(f, p)) key = BoxBatchKeys.mix(BoxBatchKeys.mix(key, System.identityHashCode(w)), OverlayKeys.pack(w.color().rgba, if (w.throughWall) 1 else 0))
+            layer.draw(this, key) { batch ->
+                for (w in waypoints) if (w.showsIn(f, p)) batch.filled(w.box(), w.color(), depth = !w.throughWall)
+            }
             for (w in waypoints) {
                 if (!w.showsIn(f, p)) continue
-                drawFilledBox(w.box(), w.color(), depth = !w.throughWall)
                 w.label?.let { drawText(it, w.top(), DungeonWaypoints.titleScale, !w.throughWall) }
             }
         }

@@ -24,6 +24,9 @@ enum class OverlayOwner(val label: String, val instanced: Boolean = false) {
     BLOOD_CAMP("Blood Camp", instanced = true),
     KEY_BOX("Key Box", instanced = true),
     TEAMMATE_BOX("Teammate Box", instanced = true),
+    SECRET_WAYPOINTS("Secret Waypoints"),
+    BOSS_WAYPOINTS("Boss Waypoints"),
+    CHAT_WAYPOINTS("Chat Waypoints"),
 }
 
 /**
