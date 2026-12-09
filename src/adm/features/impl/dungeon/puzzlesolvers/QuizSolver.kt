@@ -201,7 +201,7 @@ object QuizSolver {
     }
 
     fun onRenderWorld(event: RenderExtractEvent, quizColor: Color, quizDepth: Boolean) {
-        if (triviaAnswers == null || DungeonUtils.currentRoomName != "Quiz") return
+        if (triviaAnswers == null) return
         placeIfNeeded()
         for (i in 0 until 3) {
             if (!correct[i]) continue
