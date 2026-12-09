@@ -227,13 +227,22 @@ class OverlayCleanupWaveTest {
             assertSame(a, a2)
             assertEquals(11f, a2.pose.pose().m30())
             assertEquals(created, NoDepthSubmits.created)
-            // not drawn yet (late/dropped frame): skipped, never overwritten
-            NoDepthSubmits.beginFrame()
+            // never built (frame collected, storage dropped without prepareFrame): recycled next frame, counted, NOT leaked.
+            // Was: skipped forever, so the pool grew by one slot per dropped submit.
             val skips = NoDepthSubmits.unconsumedSkips
+            NoDepthSubmits.beginFrame()
+            assertEquals(skips + 1, NoDepthSubmits.unconsumedSkips, "a2 was obtained last frame and never built")
             val c = NoDepthSubmits.obtain(ps.last()) { _, _ -> }
-            assertNotSame(a2, c)
-            assertSame(b, c)
-            assertEquals(skips + 1, NoDepthSubmits.unconsumedSkips)
+            assertSame(a2, c, "undrawn entry recycled")
+            val size = NoDepthSubmits.poolSize
+            repeat(1000) {
+                NoDepthSubmits.beginFrame()
+                NoDepthSubmits.obtain(ps.last()) { _, _ -> }
+                NoDepthSubmits.obtain(ps.last()) { _, _ -> } // never built: the old leak path
+            }
+            NoDepthSubmits.beginFrame()
+            assertEquals(size, NoDepthSubmits.poolSize, "1000 frames of undrawn submits: pool bounded by the peak per-frame use")
+            assertEquals(0L, NoDepthSubmits.tripPoolExceedsPeak)
             // A/B off: a fresh submit every call (old behaviour)
             NoDepthSubmits.pooled = false
             NoDepthSubmits.beginFrame()

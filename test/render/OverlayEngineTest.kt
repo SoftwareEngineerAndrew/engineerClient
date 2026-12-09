@@ -278,8 +278,8 @@ class OverlayEngineTest {
 
     @Test
     fun everyOwnerKeyDependsOnEachOfItsInputs() {
-        assertEveryInputMatters("doors", listOf(1, false, false, true, 2, 0x7F0000, 0x007F00, 5), listOf(2, true, true, false, 0, 0x7F0001, 0x007F01, 6)) { a ->
-            OverlayKeys.doors(a[0] as Int, a[1] as Boolean, a[2] as Boolean, a[3] as Boolean, a[4] as Int, a[5] as Int, a[6] as Int, a[7] as Int)
+        assertEveryInputMatters("doors", listOf(1, false, false, true, 2, 0x7F0000, 0x007F00, 5, 10, 20), listOf(2, true, true, false, 0, 0x7F0001, 0x007F01, 6, 11, 21)) { a ->
+            OverlayKeys.doors(a[0] as Int, a[1] as Boolean, a[2] as Boolean, a[3] as Boolean, a[4] as Int, a[5] as Int, a[6] as Int, a[7] as Int, a[8] as Int, a[9] as Int)
         }
         assertEveryInputMatters("exits", listOf(123L, 4, false, -1), listOf(124L, 5, true, 0)) { a -> OverlayKeys.exits(a[0] as Long, a[1] as Int, a[2] as Boolean, a[3] as Int) }
         assertEveryInputMatters("blockOverlay", listOf(1, 99L, 2, 3, 4, 2.5, false), listOf(2, 100L, 1, 5, 6, 2.6, true)) { a ->

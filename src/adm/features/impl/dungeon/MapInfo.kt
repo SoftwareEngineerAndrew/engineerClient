@@ -14,6 +14,7 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.alert
 import com.adm.utils.modMessage
+import com.engineerclient.render.overlay.ContentVersion
 import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
@@ -23,10 +24,13 @@ import net.minecraft.world.phys.AABB
 
 // Clear Info's Map Info: 300-score alert + blood portal highlight; HUD = com.engineerclient.lcm.LcmMapInfo.
 object MapInfo {
+    // every assignment bumps portalVersion (the retained layer's key; was the box's identity hash, which can collide)
     private var portalAABB: AABB? = null
+        set(v) { if (v !== field) { field = v; portalVersion.bump() } }
+    private val portalVersion = ContentVersion()
     private var shownTitle = false
     private var ticks = 0
-    // retained portal box (World Overlays): key = the portal box (identity: set once per run) + its score colour
+    // retained portal box (World Overlays): key = portal content version + its score colour
     private val layer = OverlayLayer(OverlayOwner.MAP_INFO, "portal")
 
     fun install() {
@@ -56,7 +60,7 @@ object MapInfo {
             val score = DungeonUtils.score
             val color = if (score >= 300) ClearInfo.portalSPlus else if (score >= 270) ClearInfo.portalS else ClearInfo.portalUnderS
             if (color.isTransparent) return@on
-            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MAP_INFO, System.identityHashCode(box).toLong(), color.rgba.toLong())) { it.filled(box, color, depth = true) }
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MAP_INFO, portalVersion.value.toLong(), color.rgba.toLong())) { it.filled(box, color, depth = true) }
         }
 
         on<LevelEvent.Load> {
