@@ -217,6 +217,10 @@ public final class RetainedHudCache {
          hide = false;
       }
       povHide = hide;
+      if (hide) {
+         // hide routing reads the registry scan; keep it resolved even while the retained cache is bypassed
+         HudRegistryScan.refresh();
+      }
       if (hide != lastPovHide) {
          lastPovHide = hide;
          HudWaveStats.inc(HudWaveStats.POV_HIDE_TRANSITIONS);

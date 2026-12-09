@@ -132,9 +132,16 @@ object EngineerHudCache {
         io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_RECOMPUTES)
     }
 
-    private fun ensureOverlays() {
+    private fun ensureOverlays() = ensureOverlays(mc.gui.hud.guiTicks)
+
+    // test seam: overlay activity as seen on gui tick `tick`
+    internal fun overlayActiveAt(tick: Int): Boolean {
+        ensureOverlays(tick)
+        return overlayActive
+    }
+
+    private fun ensureOverlays(tick: Int) {
         val v = io.github.aeterna.gui.HudVersions.overlay
-        val tick = mc.gui.hud.guiTicks
         if (v != overlaySeenVersion) {
             if (overlaySeenVersion != Int.MIN_VALUE) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_DIRTY_MARKS)
             overlaySeenVersion = v

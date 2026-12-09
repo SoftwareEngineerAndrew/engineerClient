@@ -19,7 +19,7 @@ public final class TooltipCache {
    private static volatile int epoch;
    private static boolean animatedBuild;
 
-   private static @Nullable ItemStack keyStack;
+   private static @Nullable Object keyStack;
    private static int keyComp;
    private static int keyFlags;
    private static @Nullable Object keyScreen;
@@ -48,8 +48,11 @@ public final class TooltipCache {
       return stack.getComponents() instanceof io.github.aeterna.ComponentVersionHolder h ? h.aeterna$componentVersion() : -1;
    }
 
-   private static int flags(Minecraft mc) {
+   private static int flags(@Nullable Minecraft mc) {
       int f = 0;
+      if (mc == null) {
+         return f;
+      }
       if (mc.options.advancedItemTooltips) {
          f |= 1;
       }
@@ -86,14 +89,34 @@ public final class TooltipCache {
       pendingComp = comp;
       pendingFlags = f;
       pendingEpoch = e;
-      List<Component> cached = lines;
-      if (cached != null && !keyAnimated && comp >= 0 && stack == keyStack && comp == keyComp && f == keyFlags && screen == keyScreen && e == keyEpoch) {
+      if (hit(stack, comp, f, screen, e)) {
          HudWaveStats.inc(HudWaveStats.TOOLTIP_HITS);
          lastLookupHit = true;
-         return cached;
+         return lines;
       }
       HudWaveStats.inc(HudWaveStats.TOOLTIP_MISSES);
       return null;
+   }
+
+   // The cache key. comp < 0 = component map without a version (untracked) -> never reused.
+   static boolean hit(@Nullable Object stack, int comp, int flags, @Nullable Object screen, int e) {
+      return lines != null && !keyAnimated && comp >= 0 && stack == keyStack && comp == keyComp && flags == keyFlags
+         && screen == keyScreen && e == keyEpoch;
+   }
+
+   static void storeKeyForTest(Object stack, int comp, int flags, Object screen, int e, boolean animated, List<Component> built) {
+      keyStack = stack;
+      keyComp = comp;
+      keyFlags = flags;
+      keyScreen = screen;
+      keyEpoch = e;
+      keyAnimated = animated;
+      lines = built;
+      components = null;
+   }
+
+   static int epochForTest() {
+      return epoch;
    }
 
    public static void beginBuild() {
