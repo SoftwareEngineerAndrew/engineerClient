@@ -1,5 +1,6 @@
 package com.adm.clickgui.settings.impl
 
+import com.engineerclient.hud.StateHash
 import androidx.compose.runtime.Composable
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -38,9 +39,12 @@ class HUDSetting(
     internal var drawer: (GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>)? = null
 
     // EngineerHudCache: redraw only on hash change; 0L when hidden/idle = no redraws.
-    internal var stateHash: (() -> Long)? = null
+    internal var stateHash: StateHash? = null
 
-    fun withStateHash(provider: () -> Long): HUDSetting {
+    // the Dungeon Map's tier is never reclassified (its live player markers are recorded in the static capture)
+    internal val alwaysStatic = name == "Dungeon Map"
+
+    fun withStateHash(provider: StateHash): HUDSetting {
         stateHash = provider
         return this
     }

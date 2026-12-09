@@ -83,24 +83,31 @@ object EngineerHudCache {
     // Tunables.hudCountFrameNs (60/s) while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
+    fun countWhile(on: Boolean, idle: StateHash): Long = if (on) frameToken() else idle.hash()
+
     fun frameToken(): Long = currentFrame
 
-    fun linesHash(lines: () -> List<String>): () -> Long = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
+    fun linesHash(lines: () -> List<String>): OncePerTick = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
     // hash computed once per tick, and again in a frame where a packet was handled (mod state changes in packet handlers)
-    fun oncePerTick(hash: () -> Long): () -> Long {
-        var tick = Int.MIN_VALUE
-        var packets = Int.MIN_VALUE
-        var last = 0L
-        return {
+    fun oncePerTick(hash: () -> Long): OncePerTick = OncePerTick(hash)
+
+    class OncePerTick(private val compute: () -> Long) : StateHash {
+        private var tick = Int.MIN_VALUE
+        private var packets = Int.MIN_VALUE
+        private var last = 0L
+
+        override fun hash(): Long {
             if (tick != currentHudTick || packets != currentPackets) {
                 tick = currentHudTick
                 packets = currentPackets
                 // map may change under it: redraw then + next tick
-                last = try { hash() } catch (_: RuntimeException) { tickToken() }
+                last = try { compute() } catch (_: RuntimeException) { tickToken() }
             }
-            last
+            return last
         }
+
+        operator fun invoke(): Long = hash()
     }
 
     private class Overlay(val name: String, val hash: () -> Long, val draw: (GuiGraphicsExtractor) -> Unit)
@@ -296,14 +303,15 @@ object EngineerHudCache {
                 if (gate == HudPhaseRules.HIDDEN) {
                     gate.toLong()
                 } else {
-                    val state = setting.stateHash?.invoke() ?: hudTick.toLong()
+                    val sh = setting.stateHash
+                    val state = if (sh != null) sh.hash() else hudTick.toLong()
                     var h = 1L
                     if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
                     h = mix(h, hud.x)
                     h = mix(h, hud.y)
                     h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
                     h = mix(h, hud.centerOffset)
-                    allowDynamic = setting.name != "Dungeon Map"
+                    allowDynamic = !setting.alwaysStatic
                     mixLong(h, state)
                 }
             }

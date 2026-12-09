@@ -96,6 +96,24 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
    @Unique
    private int aeterna$finds;
 
+   @Unique
+   private boolean aeterna$spanOpen;
+
+   @Unique
+   private final int[] aeterna$span = new int[7];
+
+   @Unique
+   private int aeterna$watchCount;
+
+   @Unique
+   private int @Nullable [] aeterna$watches;
+
+   @Unique
+   private boolean aeterna$watchConflict;
+
+   @Unique
+   private @Nullable GuiContentHasher aeterna$liveHasher;
+
    @Override
    public boolean aeterna$hasSubmittedElements() {
       return this.aeterna$hasSubmitted || this.aeterna$adds > this.aeterna$finds;
@@ -183,6 +201,86 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       return this.firstStratumAfterBlur != Integer.MAX_VALUE;
    }
 
+   @Override
+   public void aeterna$beginSpan() {
+      int[] s = this.aeterna$span;
+      s[0] = Integer.MAX_VALUE;
+      s[1] = Integer.MAX_VALUE;
+      s[2] = Integer.MIN_VALUE;
+      s[3] = Integer.MIN_VALUE;
+      s[4] = 0;
+      s[5] = 0;
+      s[6] = 1;
+      this.aeterna$spanOpen = true;
+   }
+
+   @Override
+   public void aeterna$endSpan(int[] out) {
+      this.aeterna$spanOpen = false;
+      System.arraycopy(this.aeterna$span, 0, out, 0, 7);
+   }
+
+   @Override
+   public void aeterna$watch(int l, int t, int r, int b) {
+      int[] w = this.aeterna$watches;
+      int n = this.aeterna$watchCount;
+      if (w == null || w.length < (n + 1) * 4) {
+         w = w == null ? new int[64] : java.util.Arrays.copyOf(w, w.length * 2);
+         this.aeterna$watches = w;
+      }
+      w[n * 4] = l;
+      w[n * 4 + 1] = t;
+      w[n * 4 + 2] = r;
+      w[n * 4 + 3] = b;
+      this.aeterna$watchCount = n + 1;
+   }
+
+   @Override
+   public boolean aeterna$watchConflict() {
+      return this.aeterna$watchConflict;
+   }
+
+   @Override
+   public void aeterna$setLiveHasher(@Nullable GuiContentHasher hasher) {
+      this.aeterna$liveHasher = hasher;
+   }
+
+   @Unique
+   private void aeterna$track(@Nullable ScreenRectangle rect, ScreenArea area) {
+      if (this.aeterna$spanOpen) {
+         int[] s = this.aeterna$span;
+         s[6] = 0;
+         if (rect == null) {
+            s[5] = 1;
+         } else {
+            s[0] = Math.min(s[0], rect.left());
+            s[1] = Math.min(s[1], rect.top());
+            s[2] = Math.max(s[2], rect.right());
+            s[3] = Math.max(s[3], rect.bottom());
+         }
+         if (area instanceof GuiItemRenderState item && item.itemStackRenderState() != null && item.itemStackRenderState().isAnimated()) {
+            s[4]++;
+         }
+      }
+      if (this.aeterna$watchCount > 0 && this.aeterna$hashing && !this.aeterna$watchConflict) {
+         if (rect == null) {
+            this.aeterna$watchConflict = true;
+            return;
+         }
+         int[] w = this.aeterna$watches;
+         int l = rect.left();
+         int t = rect.top();
+         int r = rect.right();
+         int b = rect.bottom();
+         for (int i = 0, n = this.aeterna$watchCount * 4; i < n; i += 4) {
+            if (l < w[i + 2] && w[i] < r && t < w[i + 3] && w[i + 1] < b) {
+               this.aeterna$watchConflict = true;
+               return;
+            }
+         }
+      }
+   }
+
    @Unique
    private void aeterna$recordBounds(@Nullable ScreenRectangle rect) {
       if (rect == null) {
@@ -235,9 +333,16 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
          return false;
       }
       this.aeterna$hasSubmitted = true;
-      this.aeterna$recordBounds(area.bounds());
+      ScreenRectangle bounds = area.bounds();
+      this.aeterna$recordBounds(bounds);
+      if (this.aeterna$spanOpen || this.aeterna$watchCount > 0) {
+         this.aeterna$track(bounds, area);
+      }
       if (this.aeterna$hashing) {
          this.aeterna$hasher.add(area, this.strata.size());
+      }
+      if (this.aeterna$liveHasher != null) {
+         this.aeterna$liveHasher.add(area, this.strata.size());
       }
       return true;
    }
@@ -295,9 +400,16 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       if (element == null) {
          return;
       }
-      this.aeterna$recordBounds(element.bounds());
+      ScreenRectangle bounds = element.bounds();
+      this.aeterna$recordBounds(bounds);
+      if (this.aeterna$spanOpen || this.aeterna$watchCount > 0) {
+         this.aeterna$track(bounds, element);
+      }
       if (this.aeterna$hashing) {
          this.aeterna$hasher.addDirect(element, this.strata.size());
+      }
+      if (this.aeterna$liveHasher != null) {
+         this.aeterna$liveHasher.addDirect(element, this.strata.size());
       }
    }
 
@@ -309,6 +421,9 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       this.aeterna$hasUnbounded = false;
       this.aeterna$adds = 0;
       this.aeterna$finds = 0;
+      this.aeterna$spanOpen = false;
+      this.aeterna$watchCount = 0;
+      this.aeterna$watchConflict = false;
       this.aeterna$minX = Integer.MAX_VALUE;
       this.aeterna$minY = Integer.MAX_VALUE;
       this.aeterna$maxX = Integer.MIN_VALUE;

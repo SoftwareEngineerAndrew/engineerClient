@@ -5,6 +5,8 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.renderpearl.api.textures.FilterMode
 import com.adm.AdmMod.mc
+import io.github.aeterna.gui.ContentHashedPip
+import io.github.aeterna.gui.GuiContentHasher
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.navigation.ScreenRectangle
 import net.minecraft.client.gui.render.TextureSetup
@@ -51,7 +53,7 @@ class ItemStateRenderer : PictureInPictureRenderer<ItemStateRenderer.State>() {
     override fun getRenderStateClass(): Class<State> = State::class.java
     override fun getTextureLabel(): String = "item_state"
 
-    data class State(val state: GuiItemRenderState) : PictureInPictureRenderState {
+    data class State(val state: GuiItemRenderState) : PictureInPictureRenderState, ContentHashedPip {
         override fun scale(): Float = maxOf(state.pose().m00(), state.pose().m11()) * 16f
         override fun x0(): Int = state.x()
         override fun y0(): Int = state.y()
@@ -72,6 +74,19 @@ class ItemStateRenderer : PictureInPictureRenderer<ItemStateRenderer.State>() {
 
         override fun hashCode(): Int {
             return Objects.hash(state.itemStackRenderState().modelIdentity, state.pose().m00(), state.pose().m11())
+        }
+
+        // the texture re-renders exactly when equals() changes: model identity + scale
+        override fun pipContentHash(): Long {
+            var h = 0x2F1B3A5C7D9E0F11L
+            val identity = state.itemStackRenderState().modelIdentity
+            if (identity is List<*>) {
+                for (i in 0 until identity.size) h = GuiContentHasher.mix(h, (identity[i]?.hashCode() ?: 0).toLong())
+            } else {
+                h = GuiContentHasher.mix(h, (identity?.hashCode() ?: 0).toLong())
+            }
+            h = GuiContentHasher.mix(h, java.lang.Float.floatToRawIntBits(state.pose().m00()).toLong())
+            return GuiContentHasher.mix(h, java.lang.Float.floatToRawIntBits(state.pose().m11()).toLong())
         }
     }
 

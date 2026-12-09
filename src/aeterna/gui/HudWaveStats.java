@@ -39,6 +39,11 @@ public final class HudWaveStats {
    public static boolean noDepthTargets = true;
    // destroy retained HUD targets + capture renderer while HUD Caching / the engine is off (persistent bypass)
    public static boolean freeTargetsWhenOff = true;
+   // hotbar slots holding an animated (glint) item are left out of the hotbar capture and drawn live above its blit
+   public static boolean liveHotbarSlots = true;
+   // a layer whose last capture was volatile is extracted straight into the frame (no capture, flush or blit) until it
+   // extracts non-volatile again
+   public static boolean volatilePassThrough = true;
 
    // ---- counters ----
    public static final int OVERLAY_DIRTY_MARKS = 0;
@@ -99,7 +104,13 @@ public final class HudWaveStats {
    public static final int VOLATILE_RECAPTURES = 54;
    public static final int DISCARDED_CAPTURES = 55;
    public static final int STALE_RECAPTURES = 56;
-   public static final int COUNT = 57;
+   public static final int LIVE_SLOT_DRAWS = 57;
+   public static final int LIVE_SLOT_CAPTURES = 58;
+   public static final int LIVE_SLOT_CONFLICTS = 59;
+   public static final int LIVE_SLOT_EXCEEDS = 60;
+   public static final int PASS_THROUGH_LAYERS = 61;
+   public static final int PASS_THROUGH_EXITS = 62;
+   public static final int COUNT = 63;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -109,7 +120,8 @@ public final class HudWaveStats {
       "hotbarVersionSeen", "tabVersionSeen", "hotbarUnversionedChanges", "tabHeartBlinkTicks", "vignetteReplays", "vignetteRecomputes",
       "vignetteSuppressed", "contentCompared", "contentUnchanged", "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips",
       "compositeSplitFrames", "contentKeyedCaptures", "liveKeyCaptures", "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds",
-      "volatileRecaptures", "discardedCaptures", "staleRecaptures"
+      "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
+      "passThroughLayers", "passThroughExits"
    };
    public static final long[] C = new long[COUNT];
 
@@ -123,8 +135,10 @@ public final class HudWaveStats {
    public static final int FC_CONTENT_KEYED = 1;
    public static final int FC_CAPTURES = 2;
    public static final int FC_ENGINEER_KEYS = 3;
-   public static final int FC_COUNT = 4;
-   public static final String[] FC_NAMES = {"keys", "contentKeyed", "captures", "engineerKeys"};
+   public static final int FC_LIVE_SLOTS = 4;
+   public static final int FC_PASS_THROUGH = 5;
+   public static final int FC_COUNT = 6;
+   public static final String[] FC_NAMES = {"keys", "contentKeyed", "captures", "engineerKeys", "liveSlots", "passThrough"};
    private static final long[] FC_SUM = new long[FC_COUNT];
    private static final long[] FC_MAX = new long[FC_COUNT];
    private static final long[] FC_SESSION_SUM = new long[FC_COUNT];
@@ -277,6 +291,8 @@ public final class HudWaveStats {
       appendBool(sb, "volatileRecapture", volatileRecapture, false);
       appendBool(sb, "exactBlitUv", exactBlitUv, false);
       appendBool(sb, "oncePerTickPackets", oncePerTickPackets, false);
+      appendBool(sb, "liveHotbarSlots", liveHotbarSlots, false);
+      appendBool(sb, "volatilePassThrough", volatilePassThrough, false);
       sb.append(", \"atlasMinSlots\": ").append(GuiAtlasBatch.MIN_ATLAS_SLOTS);
       sb.append("}, \"counters\": {");
       for (int i = 0; i < COUNT; i++) {
@@ -308,6 +324,7 @@ public final class HudWaveStats {
             .append(", \"maxUs\": ").append(String.format(Locale.ROOT, "%.1f", FC_SESSION_MAX[i] / 1000.0)).append('}');
       }
       sb.append(", \"dynamicModelResolves\": ").append(HudKeys.dynamicModelResolves);
+      sb.append(", \"componentHashMisses\": ").append(HudKeys.componentHashMisses);
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
       sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());
       sb.append(", \"retainedTargets\": ").append(RetainedHudCache.targetsJson());

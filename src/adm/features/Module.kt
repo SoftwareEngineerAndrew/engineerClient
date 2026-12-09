@@ -83,7 +83,7 @@ abstract class Module(
         x: Int = 10,
         y: Int = 10,
         scale: Float = 1f,
-        stateHash: (() -> Long)? = null,
+        stateHash: com.engineerclient.hud.StateHash? = null,
         block: GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>
     ): HUDSetting {
         val element = HudElement(x, y, scale, !toggleable)

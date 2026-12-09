@@ -2,6 +2,7 @@ package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.aeterna.gui.HotbarLiveSlots;
 import io.github.aeterna.gui.HudRegistryScan;
 import io.github.aeterna.gui.HudWaveStats;
 import io.github.aeterna.gui.RetainedHudCache;
@@ -10,6 +11,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
 import org.spongepowered.asm.mixin.Mixin;
@@ -84,14 +87,60 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractHotbarAndDecorations(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$layerHotbarAndBars(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.HOTBAR_GROUP, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.HOTBAR_GROUP, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+            }
          }
       } else if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
          RetainedHudCache.blitLayer(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+         HotbarLiveSlots.drawLive(self, graphics, delta);
+      }
+   }
+
+   // Hud.extractItemHotbar's three extractSlot calls (9 slots + offhand, seed = slot + 1): slots drawn live are left out of
+   // the hotbar capture; every slot drawn is measured (animated item?, bounds) to pick the next frame's live slots.
+   @WrapOperation(
+      method = "extractItemHotbar",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V"
+      )
+   )
+   private void aeterna$liveSlot(
+      Hud self, GuiGraphicsExtractor graphics, int x, int y, DeltaTracker delta, Player player, ItemStack stack, int seed, Operation<Void> original
+   ) {
+      int capturing = RetainedHudCache.capturingLayer();
+      if (capturing == RetainedHudCache.LAYER_HOTBAR_BARS) {
+         if (HotbarLiveSlots.skipInCapture(graphics, x, y, seed)) {
+            return;
+         }
+         HotbarLiveSlots.beginMeasure(graphics);
+         try {
+            original.call(self, graphics, x, y, delta, player, stack, seed);
+         } finally {
+            HotbarLiveSlots.endMeasure(graphics, seed, x, y);
+         }
+      } else if (capturing == RetainedHudCache.LAYER_NONE && RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS)) {
+         RetainedHudCache.passSlotBegin(graphics);
+         try {
+            original.call(self, graphics, x, y, delta, player, stack, seed);
+         } finally {
+            RetainedHudCache.passSlotEnd(graphics, x, y, seed, stack);
+         }
+      } else {
+         original.call(self, graphics, x, y, delta, player, stack, seed);
       }
    }
 
@@ -101,36 +150,61 @@ abstract class HudRetainedCacheMixin {
    )
    private void aeterna$layerModHuds(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.SLEEP, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
-         }
+         aeterna$sleepSlot(self, graphics, delta, original);
       } else if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
-         // a stratum is opened only when something is queued into it (each nextStratum allocates a GuiRenderState node)
-         boolean third = RetainedHudCache.willBlitLayer(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS);
-         RetainedHudCache.stratumIf(graphics, third);
-         if (third) {
-            RetainedHudCache.blitLayer(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS, graphics);
+         if (RetainedHudCache.passLive(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS)) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS, graphics);
+            try {
+               aeterna$sleepSlot(self, graphics, delta, original);
+            } finally {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS, graphics);
+            }
+         } else {
+            // a stratum is opened only when something is queued into it (each nextStratum allocates a GuiRenderState node)
+            boolean third = RetainedHudCache.willBlitLayer(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS);
+            RetainedHudCache.stratumIf(graphics, third);
+            if (third) {
+               RetainedHudCache.blitLayer(RetainedHudCache.LAYER_THIRD_PARTY_MOD_HUDS, graphics);
+            }
          }
          boolean overlays = !HudWaveStats.zeroAllocFrame || com.engineerclient.hud.EngineerHudCache.willDrawOverlays();
          RetainedHudCache.stratumIf(graphics, overlays);
          if (overlays) {
             com.engineerclient.hud.EngineerHudCache.drawOverlays(graphics);
          }
-         boolean engStatic = RetainedHudCache.willBlitEngineerStatic();
-         RetainedHudCache.stratumIf(graphics, engStatic);
-         if (engStatic) {
-            RetainedHudCache.blitEngineerStaticLayer(graphics);
+         if (RetainedHudCache.passEngineerLive(com.engineerclient.hud.EngineerHudCache.TIER_STATIC)) {
+            RetainedHudCache.passEngineer(com.engineerclient.hud.EngineerHudCache.TIER_STATIC, graphics, delta);
+         } else {
+            boolean engStatic = RetainedHudCache.willBlitEngineerStatic();
+            RetainedHudCache.stratumIf(graphics, engStatic);
+            if (engStatic) {
+               RetainedHudCache.blitEngineerStaticLayer(graphics);
+            }
          }
-         boolean engSlow = RetainedHudCache.willBlitEngineerSlow();
-         RetainedHudCache.stratumIf(graphics, engSlow);
-         if (engSlow) {
-            RetainedHudCache.blitEngineerSlowLayer(graphics);
+         if (RetainedHudCache.passEngineerLive(com.engineerclient.hud.EngineerHudCache.TIER_SLOW)) {
+            RetainedHudCache.passEngineer(com.engineerclient.hud.EngineerHudCache.TIER_SLOW, graphics, delta);
+         } else {
+            boolean engSlow = RetainedHudCache.willBlitEngineerSlow();
+            RetainedHudCache.stratumIf(graphics, engSlow);
+            if (engSlow) {
+               RetainedHudCache.blitEngineerSlowLayer(graphics);
+            }
          }
-         RetainedHudCache.stratumIf(graphics, RetainedHudCache.willBlitLayer(RetainedHudCache.LAYER_ENGINEER_HUDS));
+         if (RetainedHudCache.passEngineerLive(com.engineerclient.hud.EngineerHudCache.TIER_FAST)) {
+            RetainedHudCache.passEngineer(com.engineerclient.hud.EngineerHudCache.TIER_FAST, graphics, delta);
+         } else {
+            RetainedHudCache.stratumIf(graphics, RetainedHudCache.willBlitLayer(RetainedHudCache.LAYER_ENGINEER_HUDS));
+         }
          // always called: also draws the live Dungeon Map markers (they open their own stratum)
          RetainedHudCache.blitLayer(RetainedHudCache.LAYER_ENGINEER_HUDS, graphics);
+      }
+   }
+
+   private static void aeterna$sleepSlot(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (RetainedHudCache.povHidesVanilla()) {
+         HudRegistryScan.extractAttachedOnly(HudRegistryScan.SLEEP, graphics, delta);
+      } else {
+         original.call(self, graphics, delta);
       }
    }
 
@@ -139,11 +213,21 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractScoreboardSidebar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$layerStaticPackets(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.SCOREBOARD, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.SCOREBOARD, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+            }
          }
       } else if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
          boolean content = RetainedHudCache.willBlitLayer(RetainedHudCache.LAYER_STATIC_PACKETS);
@@ -159,11 +243,21 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$hotbarEffects(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.MOB_EFFECTS, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.MOB_EFFECTS, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+            }
          }
       }
    }
@@ -173,11 +267,21 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractBossOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$hotbarBossBar(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.BOSS_BAR, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.BOSS_BAR, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
+            }
          }
       }
    }
@@ -187,11 +291,21 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractDemoOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$staticDemo(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.DEMO_TIMER, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.DEMO_TIMER, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+            }
          }
       }
    }
@@ -201,14 +315,24 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractOverlayMessage(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$staticOverlayMessage(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         // Visibility "Hide Action Bar" hides the vanilla element only (other mods' action-bar elements still draw); it is
-         // part of the static layer key (Visibility.hidesActionBar in HudKeys). Readers of the action
-         // bar text (secrets, mana) are unaffected: only the draw is skipped.
-         if (RetainedHudCache.povHidesVanilla() || com.engineerclient.render.Visibility.hidesActionBar()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.OVERLAY_MESSAGE, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+         }
+         try {
+            // Visibility "Hide Action Bar" hides the vanilla element only (other mods' action-bar elements still draw); it is
+            // part of the static layer key (Visibility.hidesActionBar in HudKeys). Readers of the action
+            // bar text (secrets, mana) are unaffected: only the draw is skipped.
+            if (RetainedHudCache.povHidesVanilla() || com.engineerclient.render.Visibility.hidesActionBar()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.OVERLAY_MESSAGE, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+            }
          }
       }
    }
@@ -219,8 +343,18 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractTitle(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$staticTitle(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+         }
+         try {
+            original.call(self, graphics, delta);
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+            }
+         }
       }
    }
 
@@ -229,11 +363,21 @@ abstract class HudRetainedCacheMixin {
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractChat(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V")
    )
    private void aeterna$staticChat(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
-      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS) {
-         if (RetainedHudCache.povHidesVanilla()) {
-            HudRegistryScan.extractAttachedOnly(HudRegistryScan.CHAT, graphics, delta);
-         } else {
-            original.call(self, graphics, delta);
+      boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
+      if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (pass) {
+            RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+         }
+         try {
+            if (RetainedHudCache.povHidesVanilla()) {
+               HudRegistryScan.extractAttachedOnly(HudRegistryScan.CHAT, graphics, delta);
+            } else {
+               original.call(self, graphics, delta);
+            }
+         } finally {
+            if (pass) {
+               RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
+            }
          }
       }
    }

@@ -124,10 +124,15 @@ public final class GuiContentHasher implements FormattedCharSink {
          h = this.hashItem(mix(h, TYPE_ITEM ^ stratum), item);
       } else if (area instanceof GuiElementRenderState element) {
          h = this.hashElement(mix(h, TYPE_ELEMENT ^ stratum), element);
-      } else if (area instanceof PictureInPictureRenderState) {
-         // rendered at flush time into its own texture from (often mutable, identity-hashed) entity/model states
-         this.markVolatile(VOL_PICTURE_IN_PICTURE);
-         h = mix(mix(h, TYPE_PIP ^ stratum), System.identityHashCode(area));
+      } else if (area instanceof PictureInPictureRenderState pip) {
+         h = mix(h, TYPE_PIP ^ stratum);
+         if (pip instanceof ContentHashedPip keyed) {
+            h = hashPip(h, pip, keyed);
+         } else {
+            // rendered at flush time into its own texture from (often mutable, identity-hashed) entity/model states
+            this.markVolatile(VOL_PICTURE_IN_PICTURE);
+            h = mix(h, System.identityHashCode(area));
+         }
       } else {
          this.markVolatile(VOL_UNKNOWN_AREA);
          h = mix(mix(h, TYPE_OTHER ^ stratum), System.identityHashCode(area));
@@ -178,6 +183,18 @@ public final class GuiContentHasher implements FormattedCharSink {
       }
       this.markVolatile(VOL_UNVERSIONED_TEXTURE);
       return h;
+   }
+
+   private static long hashPip(long h, PictureInPictureRenderState pip, ContentHashedPip keyed) {
+      h = mix(h, System.identityHashCode(pip.getClass()));
+      h = mix(h, keyed.pipContentHash());
+      h = mix(h, pip.x0());
+      h = mix(h, pip.y0());
+      h = mix(h, pip.x1());
+      h = mix(h, pip.y1());
+      h = mix(h, Float.floatToRawIntBits(pip.scale()));
+      h = mix(h, poseHash(pip.pose()));
+      return mix(h, rectHash(pip.scissorArea()));
    }
 
    private long hashItem(long h, GuiItemRenderState item) {

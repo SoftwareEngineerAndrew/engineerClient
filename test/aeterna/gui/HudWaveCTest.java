@@ -290,6 +290,10 @@ final class HudWaveCTest {
       int routed = 0;
       for (int i = 1; i < wraps.length; i++) {
          String w = wraps[i];
+         if (w.contains("Hud;extractSlot(")) {
+            // inside extractItemHotbar: routed with the hotbar group
+            continue;
+         }
          boolean exempt = w.contains("extractTitle(") || w.contains("extractSubtitleOverlay(");
          if (exempt) {
             assertFalse(w.contains("povHidesVanilla"), "titles/subtitles stay visible over POV views");

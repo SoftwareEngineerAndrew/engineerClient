@@ -42,4 +42,18 @@ public interface GuiRenderStateFlag {
 
    // blurBeforeThisStratum was called since the last reset (GuiRenderer then clears the target's depth texture)
    boolean aeterna$blurRequested();
+
+   // Span: bounds and animated-item count of everything accepted between begin and end (hotbar live slots)
+   void aeterna$beginSpan();
+
+   // out: left, top, right, bottom, animated items, 1 = unbounded element, 1 = nothing accepted
+   void aeterna$endSpan(int[] out);
+
+   // From now until the next reset, a hashed element intersecting [l, t, r, b) (or unbounded) sets the watch conflict
+   void aeterna$watch(int l, int t, int r, int b);
+
+   boolean aeterna$watchConflict();
+
+   // also feeds every accepted element into this hasher (volatile layers extracted live); null = off
+   void aeterna$setLiveHasher(@Nullable GuiContentHasher hasher);
 }

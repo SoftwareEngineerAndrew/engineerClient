@@ -250,6 +250,7 @@ public final class HudKeys {
       boolean spectator = mode == GameType.SPECTATOR;
       Player camera = mc.getCameraEntity() instanceof Player p ? p : null;
 
+      HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
       boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hideMask, spectator);
       keys[HudUnits.U_HOTBAR] = hotbarLive ? LIVE : unitKey(HudUnits.U_HOTBAR, povHide);
 
@@ -282,7 +283,7 @@ public final class HudKeys {
             int alpha = toolHighlightAlpha(timer);
             long h = mix(1L, alpha);
             if (alpha > 0) {
-               h = mix(h, hl.getHoverName().hashCode());
+               h = mix(h, hoverNameHash(hl));
                h = mix(h, hl.getRarity().ordinal());
                h = mix(h, hl.has(DataComponents.CUSTOM_NAME) ? 1 : 0);
                h = mix(h, mc.gameMode != null && mc.gameMode.canHurtPlayer() ? 1 : 0);
@@ -323,7 +324,7 @@ public final class HudKeys {
             int alpha = overlayMessageAlpha(time, partial);
             a = mix(a, alpha);
             if (alpha > 0) {
-               a = mix(a, overlay.hashCode());
+               a = mix(a, componentHash(overlay));
                a = mix(a, overlayMessageColor(time, partial, acc.aeterna$animateOverlayMessageColor()));
             }
          }
@@ -338,8 +339,8 @@ public final class HudKeys {
          long t = mix(1L, alpha);
          if (alpha > 0) {
             Component sub = acc.aeterna$subtitle();
-            t = mix(t, title.hashCode());
-            t = mix(t, sub != null ? sub.hashCode() : 0);
+            t = mix(t, componentHash(title));
+            t = mix(t, componentHash(sub));
          }
          T[KT_TITLE] = t;
       }
@@ -410,6 +411,9 @@ public final class HudKeys {
       long pop = 0L;
       long cd = 0L;
       boolean anyDynamic = false;
+      // slots drawn live (HotbarLiveSlots) are not in the capture: only the set itself is keyed
+      int live = HotbarLiveSlots.plannedMask;
+      items = mix(items, live);
       for (int i = 0; i < HOTBAR_SLOTS; i++) {
          ItemStack s = i < 9 ? inv.getItem(i) : camera.getOffhandItem();
          int compVersion = componentVersion(s);
@@ -432,6 +436,9 @@ public final class HudKeys {
             SLOT_VISUAL[i] = s.isEmpty() ? 0 : GuiItemCache.visualFingerprint(s);
             SLOT_BAR[i] = barOf(s);
             SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(s);
+         }
+         if ((live & (1 << i)) != 0) {
+            continue;
          }
          items = mix(items, SLOT_VISUAL[i]);
          if (s.isEmpty()) {
@@ -468,7 +475,7 @@ public final class HudKeys {
    private static long modelTerm(Minecraft mc, Player camera, Inventory inv, boolean all) {
       long h = 0L;
       for (int i = 0; i < HOTBAR_SLOTS; i++) {
-         if (!all && !SLOT_DYNAMIC[i]) {
+         if (!all && !SLOT_DYNAMIC[i] || (HotbarLiveSlots.plannedMask & (1 << i)) != 0) {
             continue;
          }
          ItemStack s = i < 9 ? inv.getItem(i) : camera.getOffhandItem();
@@ -682,7 +689,7 @@ public final class HudKeys {
             b = mix(b, event.getColor().ordinal());
             b = mix(b, event.getOverlay().ordinal());
             Component name = event.getName();
-            b = mix(b, name != null ? name.hashCode() : 0);
+            b = mix(b, componentHash(name));
             yOffset += 19;
             if (yOffset >= guiH / 3) {
                break;
@@ -732,6 +739,51 @@ public final class HudKeys {
       T[KT_CHAT_FADE] = fade;
    }
 
+   // Component.hashCode walks the whole tree and allocates (Objects.hash per node, Style.hashCode's Object[10]) every frame a
+   // text is shown. Cached per instance, revalidated by the root's style and sibling count (what an in-place MutableComponent
+   // edit changes).
+   private static final int HC_SIZE = 16;
+   private static final Component[] HC_REF = new Component[HC_SIZE];
+   private static final net.minecraft.network.chat.Style[] HC_STYLE = new net.minecraft.network.chat.Style[HC_SIZE];
+   private static final int[] HC_SIBLINGS = new int[HC_SIZE];
+   private static final int[] HC_HASH = new int[HC_SIZE];
+   public static long componentHashMisses;
+
+   static int componentHash(@Nullable Component c) {
+      if (c == null) {
+         return 0;
+      }
+      int slot = System.identityHashCode(c) & (HC_SIZE - 1);
+      net.minecraft.network.chat.Style style = c.getStyle();
+      int siblings = c.getSiblings().size();
+      if (HC_REF[slot] == c && HC_STYLE[slot] == style && HC_SIBLINGS[slot] == siblings) {
+         return HC_HASH[slot];
+      }
+      componentHashMisses++;
+      int h = c.hashCode();
+      HC_REF[slot] = c;
+      HC_STYLE[slot] = style;
+      HC_SIBLINGS[slot] = siblings;
+      HC_HASH[slot] = h;
+      return h;
+   }
+
+   // the hover name is derived from the stack's components: cached per stack instance and component version
+   private static @Nullable ItemStack hoverStack;
+   private static int hoverVersion;
+   private static int hoverHash;
+
+   private static int hoverNameHash(ItemStack stack) {
+      int version = componentVersion(stack);
+      if (stack == hoverStack && version == hoverVersion && version >= 0) {
+         return hoverHash;
+      }
+      hoverStack = stack;
+      hoverVersion = version;
+      hoverHash = stack.getHoverName().hashCode();
+      return hoverHash;
+   }
+
    private static int componentVersion(ItemStack stack) {
       return stack.getComponents() instanceof io.github.aeterna.ComponentVersionHolder holder ? holder.aeterna$componentVersion() : -1;
    }
@@ -750,6 +802,9 @@ public final class HudKeys {
       ctxAcc = null;
       seenHotbarVersion = Integer.MIN_VALUE;
       MODEL_SCRATCH.clear();
+      java.util.Arrays.fill(HC_REF, null);
+      java.util.Arrays.fill(HC_STYLE, null);
+      hoverStack = null;
    }
 
    static void resetHotbarSlotsForTest() {

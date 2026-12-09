@@ -96,6 +96,8 @@ object AeternaModule : Module(
     private val waveVolatileRecapture by BooleanSetting("Animated HUD Parts", true, desc = "HUD parts with glint, obfuscated text or 3D previews redraw every frame like vanilla. Off = they freeze until something else changes.").withDependency { hudEngineDropdown }
     private val waveExactBlitUv by BooleanSetting("Pixel-Exact HUD Blit", true, desc = "Saved HUD pictures land on screen pixel for pixel at every window size. Off = previous mapping (shifts when the size isn't a multiple of the GUI scale).").withDependency { hudEngineDropdown }
     private val waveOncePerTickPackets by BooleanSetting("Packet-Fresh HUD Hashes", true, desc = "EngineerClient HUDs that compute their state once a tick also recompute right after a packet. Off = once a tick only.").withDependency { hudEngineDropdown }
+    private val waveLiveHotbarSlots by BooleanSetting("Live Glint Hotbar Slots", true, desc = "Hotbar slots with glinting items are drawn live on top of the saved hotbar instead of redrawing the whole hotbar every frame.").withDependency { hudEngineDropdown }
+    private val wavePassThrough by BooleanSetting("Live Animated HUD Parts", true, desc = "HUD parts that change every frame (obfuscated text, 3D previews) are drawn straight to the screen instead of being saved and redrawn every frame.").withDependency { hudEngineDropdown }
 
     private val guiEngineDropdown by DropdownSetting("GUI Engine", desc = "A/B switches for menu, tooltip and item caches. Off = previous behaviour.")
     private val guiItemCacheSetting by BooleanSetting("GUI Item Cache", true, desc = "Menu, hotbar and HUD items reuse their resolved model. Off = vanilla every frame.").withDependency { guiEngineDropdown }
@@ -579,6 +581,8 @@ object AeternaModule : Module(
         HudWaveStats.volatileRecapture = waveVolatileRecapture
         HudWaveStats.exactBlitUv = waveExactBlitUv
         HudWaveStats.oncePerTickPackets = waveOncePerTickPackets
+        HudWaveStats.liveHotbarSlots = waveLiveHotbarSlots
+        HudWaveStats.volatilePassThrough = wavePassThrough
         syncGuiWave()
     }
 
