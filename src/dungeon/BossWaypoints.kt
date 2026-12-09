@@ -70,9 +70,10 @@ object BossWaypoints {
             val f = floorNow(); val phase = DungeonUtils.getF7Phase(); val p = phase.takeIf { it != M7Phases.Unknown }?.name
             val key = OverlayKeys.versioned(OverlayKeys.L_BOSS_WAYPOINTS, version.value.toLong(), (f ?: Int.MIN_VALUE).toLong(), phase.ordinal.toLong())
             layer.draw(this, key) { batch ->
-                for (w in waypoints) if (w.showsIn(f, p)) batch.filled(w.box(), w.color(), depth = !w.throughWall)
+                for (i in waypoints.indices) { val w = waypoints[i]; if (w.showsIn(f, p)) batch.filled(w.box(), w.color(), depth = !w.throughWall) }
             }
-            for (w in waypoints) {
+            for (i in waypoints.indices) {
+                val w = waypoints[i]
                 if (!w.showsIn(f, p)) continue
                 w.label?.let { drawText(it, w.top(), DungeonWaypoints.titleScale, !w.throughWall) }
             }

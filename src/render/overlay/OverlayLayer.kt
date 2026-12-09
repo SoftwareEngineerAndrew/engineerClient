@@ -62,6 +62,9 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
     internal var uploadedHash = 0L
     internal var uploadedEpoch = -1
     internal var everUploaded = false
+    // content + epoch whose upload failed: drawn on the old path until either changes, not re-uploaded every frame
+    internal var failedHash = 0L
+    internal var failedEpoch = -1
     // consecutive draws whose content changed (key/shadow/content rebuild); >= WorldOverlays volatile streak = per-frame content -> old path
     @PublishedApi internal var changeStreak = 0
     // drawContent's per-frame fill target (lazy: key-driven layers never need it)
@@ -123,7 +126,8 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
         if (r == OverlayGpuBatchManager.R_NONE && WorldOverlays.isVolatile(changeStreak)) r = WorldOverlays.C_VOLATILE
         if (r == OverlayGpuBatchManager.R_NONE) {
             r = OverlayGpuBatchManager.variantRefusal(cache.mask)
-            if (r == OverlayGpuBatchManager.R_NONE && (uploadedHash != cache.hash || !everUploaded || !OverlayGpuBatchManager.isLive(gpu))) r = upload()
+            if (r == OverlayGpuBatchManager.R_NONE && (uploadedHash != cache.hash || !everUploaded || !OverlayGpuBatchManager.isLive(gpu)))
+                r = if (failedEpoch == OverlayGpuBatchManager.epoch() && failedHash == cache.hash) OverlayGpuBatchManager.R_UPLOAD_FAIL else upload()
             if (r == OverlayGpuBatchManager.R_NONE) r = OverlayGpuBatchManager.queue(gpu, tint)
         }
         if (r == OverlayGpuBatchManager.R_NONE) {
@@ -155,6 +159,9 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
             uploadedHash = cache.hash
             uploadedEpoch = OverlayGpuBatchManager.epoch()
             everUploaded = true
+        } else if (r == OverlayGpuBatchManager.R_UPLOAD_FAIL) {
+            failedHash = cache.hash
+            failedEpoch = OverlayGpuBatchManager.epoch()
         }
         WorldOverlays.noteUpload(this, rb, res, tessNs, ns, r)
         return r

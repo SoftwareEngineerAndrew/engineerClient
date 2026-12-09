@@ -194,14 +194,15 @@ object SecretWaypoints {
             for (i in shown.indices) {
                 val r = shown[i]
                 if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
-                for (s in r.spots) if (visible(s, cam.x, cam.z, cull)) key = BoxBatchKeys.mix(key, System.identityHashCode(s))
+                for (j in r.spots.indices) { val s = r.spots[j]; if (visible(s, cam.x, cam.z, cull)) key = BoxBatchKeys.mix(key, System.identityHashCode(s)) }
                 key = BoxBatchKeys.mix(key, System.identityHashCode(r))
             }
             layer.draw(this, key) { batch ->
                 for (i in shown.indices) {
                     val r = shown[i]
                     if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
-                    for (s in r.spots) {
+                    for (j in r.spots.indices) {
+                        val s = r.spots[j]
                         if (!visible(s, cam.x, cam.z, cull)) continue
                         val c = colorOf(s.kind)
                         val box = if (small) s.box else AABB(s.pos)
@@ -223,7 +224,8 @@ object SecretWaypoints {
             for (i in shown.indices) {
                 val r = shown[i]
                 if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
-                for (s in r.spots) {
+                for (j in r.spots.indices) {
+                    val s = r.spots[j]
                     if (!visible(s, cam.x, cam.z, cull)) continue
                     val box = if (small) s.box else AABB(s.pos)
                     if (st == Style.CELL) {

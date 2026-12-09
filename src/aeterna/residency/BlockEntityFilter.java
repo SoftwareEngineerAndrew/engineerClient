@@ -67,10 +67,16 @@ public final class BlockEntityFilter {
    public static final long[] BUMPS = new long[BUMP_REASONS.length];
 
    // stats (monotonic)
-   public static long uses, rebuilds, reuses, input, kept, culled, retainedSkipped, cachedAppended, shadowChecks, shadowMismatches, lightChecks, evictions;
+   public static long passThroughs, uses, rebuilds, reuses, input, kept, culled, retainedSkipped, cachedAppended, shadowChecks, shadowMismatches, lightChecks, evictions;
+
+   // the only bumps a section without skulls depends on (crumbling, unload); every other reason is about skulls
+   private static long baseVersion;
 
    public static void bump(int reason) {
       version++;
+      if (reason == BUMP_DESTROY || reason == BUMP_UNLOAD) {
+         baseVersion++;
+      }
       BUMPS[reason]++;
    }
 
@@ -103,10 +109,14 @@ public final class BlockEntityFilter {
    static java.util.function.Supplier<Inputs> inputSource = BlockEntityFilter::liveInputs;
    private static Inputs cur = LIVE;
 
-   static long key() {
-      Inputs in = cur = inputSource.get();
-      long k = version;
+   // Per section: one without skulls only reads tiles + crumbling, so skull bumps, epochs and cell uploads don't rebuild it
+   static long key(boolean skullSection) {
+      Inputs in = cur;
+      long k = skullSection ? version : baseVersion;
       k = k * 0x100000001B3L + in.tiles;
+      if (!skullSection) {
+         return k * 0x100000001B3L + (in.cullActive ? 1 : 0);
+      }
       k = k * 0x100000001B3L + ((in.cullActive ? 1 : 0) | (in.skulls ? 2 : 0) | (in.gpuRetained ? 4 : 0) | (in.retainSkulls ? 8 : 0));
       k = k * 0x100000001B3L + in.epoch;
       k = k * 0x100000001B3L + in.uploads;
@@ -122,6 +132,8 @@ public final class BlockEntityFilter {
       final ArrayList<SkullBlockRenderState> cached = new ArrayList<>(2);
       int culledCount;
       long lastUse;
+      // holds a skull (decided at the last rebuild; true until the first one so a fresh entry always rebuilds)
+      boolean skulls = true;
    }
 
    private static final IdentityHashMap<Object, Entry> ENTRIES = new IdentityHashMap<>(256);
@@ -134,8 +146,11 @@ public final class BlockEntityFilter {
       if (source == null || source.isEmpty()) {
          return source;
       }
+      if (passThrough()) {
+         return source;
+      }
       Entry e = entry(source, source.size());
-      long k = key();
+      long k = key(e.skulls);
       if (e.key != k || !caching) {
          rebuild(e, k, source, null, source.size(), destruction);
       } else {
@@ -151,8 +166,11 @@ public final class BlockEntityFilter {
       if (source == null || source.length == 0) {
          return source;
       }
+      if (passThrough()) {
+         return source;
+      }
       Entry e = entry(source, source.length);
-      long k = key();
+      long k = key(e.skulls);
       if (e.key != k || !caching) {
          rebuild(e, k, null, source, source.length, destruction);
          e.array = e.list.toArray(e.array.length == e.list.size() ? e.array : new BlockEntity[e.list.size()]);
@@ -162,6 +180,16 @@ public final class BlockEntityFilter {
       }
       finishUse(e, out, true);
       return e.array;
+   }
+
+   // nothing can be dropped (no room culling, Aeterna skull paths off): vanilla's own list, no lookup, no copy
+   private static boolean passThrough() {
+      Inputs in = cur = inputSource.get();
+      if (in.cullActive || in.skulls) {
+         return false;
+      }
+      passThroughs++;
+      return true;
    }
 
    private static Entry entry(Object source, int size) {
@@ -195,6 +223,14 @@ public final class BlockEntityFilter {
       e.key = key;
       decide(list, array, n, destruction, e.list, e.cached);
       e.culledCount = lastCulled;
+      boolean skulls = false;
+      for (int i = 0; i < n && !skulls; i++) {
+         skulls = (list != null ? list.get(i) : array[i]) instanceof SkullBlockEntity;
+      }
+      if (skulls != e.skulls) {
+         e.skulls = skulls;
+         e.key = key(skulls);
+      }
    }
 
    private static int lastCulled;

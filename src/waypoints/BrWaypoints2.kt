@@ -234,14 +234,15 @@ object BrWaypoints2 : Module(
             val shapes = shapes
             if (shapes.isNotEmpty()) {
                 var colours = 0L
-                for (sh in shapes) colours = BoxBatchKeys.mix(colours, OverlayKeys.pack(sh.fill.rgba, sh.line.rgba))
+                for (i in shapes.indices) { val sh = shapes[i]; colours = BoxBatchKeys.mix(colours, OverlayKeys.pack(sh.fill.rgba, sh.line.rgba)) }
                 shapesLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_BR_SHAPES, shapesVer, colours)) { batch ->
-                    for (sh in shapes) {
+                    for (i in shapes.indices) {
+                        val sh = shapes[i]
                         batch.filled(sh.box.bb, sh.fill, depth = false)
                         batch.outline(sh.box.bb, sh.line, depth = false)
                     }
                 }
-                for (sh in shapes) drawText(sh.label, sh.box.top, 1.5f, false)
+                for (i in shapes.indices) { val sh = shapes[i]; drawText(sh.label, sh.box.top, 1.5f, false) }
             }
             val markers = markers
             if (markers.isNotEmpty()) {

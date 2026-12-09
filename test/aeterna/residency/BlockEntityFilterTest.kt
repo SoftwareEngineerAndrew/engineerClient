@@ -28,6 +28,7 @@ class BlockEntityFilterTest {
         MutableList(n) { ChestBlockEntity(BlockPos(it, 64, 0), Blocks.CHEST.defaultBlockState()) }
 
     private fun setUp() {
+        fixed.skulls = true
         BlockEntityFilter.inputSource = java.util.function.Supplier { fixed }
         BlockEntityFilter.caching = true
         BlockEntityFilter.shadow = false
@@ -53,13 +54,21 @@ class BlockEntityFilterTest {
         assertSame(a, b)
         assertEquals(1, BlockEntityFilter.rebuilds - r0, "second use reused")
 
+        // a section without skulls only reads tiles + crumbling: skull-side bumps, epochs and cell uploads leave it alone
         BlockEntityFilter.bump(BlockEntityFilter.BUMP_BE_STATE)
-        BlockEntityFilter.filter(src, null, out, true)
-        assertEquals(2, BlockEntityFilter.rebuilds - r0, "bump rebuilds")
-
         fixed.epoch++
+        fixed.uploads++
+        BlockEntityFilter.filter(src, null, out, true)
+        assertEquals(1, BlockEntityFilter.rebuilds - r0, "skull inputs don't rebuild a skull-free section")
+
+        BlockEntityFilter.bump(BlockEntityFilter.BUMP_DESTROY)
+        BlockEntityFilter.filter(src, null, out, true)
+        assertEquals(2, BlockEntityFilter.rebuilds - r0, "destroy bump rebuilds")
+
+        fixed.tiles = 5L
         BlockEntityFilter.filter(src, null, out, true)
         assertEquals(3, BlockEntityFilter.rebuilds - r0, "input change rebuilds")
+        fixed.tiles = 0L
 
         src.removeAt(0) // OBE's in-place removal
         val c = BlockEntityFilter.filter(src, null, out, true)
@@ -82,6 +91,20 @@ class BlockEntityFilterTest {
         val m0 = BlockEntityFilter.shadowMismatches
         repeat(3) { BlockEntityFilter.filter(src, null, out, true) }
         assertEquals(m0, BlockEntityFilter.shadowMismatches)
+    }
+
+    @Test
+    fun nothingToDropHandsBackTheSourceWithoutWork() {
+        setUp()
+        fixed.skulls = false
+        fixed.cullActive = false
+        val src = chests(3)
+        val out = ArrayList<BlockEntityRenderState>()
+        val u0 = BlockEntityFilter.uses
+        assertSame(src, BlockEntityFilter.filter(src, null, out, true))
+        val arr = src.toTypedArray()
+        assertSame(arr, BlockEntityFilter.filter(arr, null, out))
+        assertEquals(u0, BlockEntityFilter.uses, "no entry lookup, no copy")
     }
 
     @Test

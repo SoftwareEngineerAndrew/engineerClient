@@ -72,6 +72,18 @@ public final class Tunables {
    public static int overlayAutoOffFrames = DEF_OVERLAY_AUTO_OFF_FRAMES;
    public static int overlayLogPerSecond = DEF_OVERLAY_LOG_PER_SECOND;
    public static int overlayVolatileStreak = DEF_OVERLAY_VOLATILE_STREAK;
+   // Devgineer jar: overlay debug checks (shadow verify, cold-start timing, per-rebuild/upload logs) default on there only.
+   public static final boolean DEVGINEER = present("com.devgineerclient.DevgineerClient");
+   public static boolean overlayDebug = DEVGINEER;
+
+   private static boolean present(String name) {
+      try {
+         Class.forName(name, false, Tunables.class.getClassLoader());
+         return true;
+      } catch (Throwable t) {
+         return false;
+      }
+   }
 
    public static String describeOverlays() {
       return String.format(Locale.ROOT, "shadow %df cold %d autoOff %df log %d/s volatile %df",

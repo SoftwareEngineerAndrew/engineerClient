@@ -206,10 +206,9 @@ object Mimic : Module(
 
     private fun findChests() {
         val level = mc.level ?: return
-        chestsVer++
         if (chests.isNotEmpty()) {
             val it = chests.keys.iterator()
-            while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) it.remove()
+            while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) { it.remove(); chestsVer++ }
             unconfirmed.retainAll(chests.keys)
         }
         if (!settled) scanSpots(level)
@@ -222,7 +221,7 @@ object Mimic : Module(
             val spots = spotsOf(room)
             if (spots.isEmpty()) continue
             it.remove()
-            if (pos !in spots) chests.remove(pos)
+            if (pos !in spots && chests.remove(pos) != null) chestsVer++
         }
     }
 
@@ -237,7 +236,7 @@ object Mimic : Module(
                 if (pos in checked) continue
                 if (!level.isLoaded(pos)) { done = false; continue }
                 checked += pos
-                if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) chests[pos] = boxOf(pos)
+                if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) { chests[pos] = boxOf(pos); chestsVer++ }
             }
             if (spots.isEmpty() && !identified(room)) done = false
         }

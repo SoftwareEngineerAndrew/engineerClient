@@ -2,9 +2,11 @@ package io.github.aeterna.gpu;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.RenderSystem.AutoStorageIndexBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
@@ -95,6 +97,48 @@ public final class OverlayGpuBatchManager {
    private static final @Nullable GpuBufferSlice[] INST_FRAME_TRANSFORMS = new GpuBufferSlice[MAX_MODIFIERS];
    private static @Nullable Object instAlloc;
    private static @Nullable ByteBuffer instUpload;
+
+   // see-through instances in submission order (old path: one strictly ordered NoDepthSubmit, a draw per render type switch)
+   private static int[] instRunVariant = new int[16];
+   private static int[] instRunFirst = new int[16];
+   private static int[] instRunCount = new int[16];
+   private static int instRunLen;
+
+   // Persistent frame rings (off = a slab allocation + vanilla writeTransforms per frame). Instances: one write, bound whole, a
+   // variant's range picked by firstInstance. Transforms: std140 records (= DynamicGpuData.Transform.write) in our own UBO ring.
+   public static volatile boolean persistentRings = true;
+   private static final int[] INST_FIRST = new int[VARIANTS];
+   private static @Nullable GpuBufferSlice instRingSlice;
+   private static @Nullable OverlayStreamRing instRing;
+   private static @Nullable OverlayStreamRing xfRing;
+   private static ByteBuffer xfStage = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder());
+   private static int xfBlock;
+   private static int firstInstance = -1; // device nonZeroFirstInstance: -1 unknown, 0 no, 1 yes
+   // render-thread bytes allocated inside prepareFrame, per path (only while profiling)
+   public static long prepareAllocBytesRing;
+   public static long prepareAllocFramesRing;
+   public static long prepareAllocBytesOld;
+   public static long prepareAllocFramesOld;
+   public static long ringsClosed;
+
+   // Classic transparency: quad variants whose source type sorts on upload stay retained; each frame their quads are sorted like
+   // vanilla (MeshData.sortQuads: centroid of vertices 0 and 2, camera distance squared, far first, stable) into an index ring.
+   // TRANSLUCENT: one global order across the frame's layers (old path: one sorted draw per frame), drawn as runs of one layer.
+   // SEE_THROUGH: per run (old path: one sorted draw per render type switch). Off = R_CLASSIC_SORT (old path).
+   public static volatile boolean sortedTranslucent = true;
+   private static @Nullable OverlayStreamRing indexRing;
+   private static ByteBuffer indexStage = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder());
+   private static long[] sortKeys = new long[0];
+   private static int[] sortLayer = new int[0];
+   private static int[] sortQuad = new int[0];
+   private static Layer[] sortDrawLayer = new Layer[0];
+   private static int[] sortDrawVariant = new int[0];
+   private static int[] sortDrawFirst = new int[0];
+   private static int[] sortDrawCount = new int[0];
+   private static int sortDraws;
+   private static int sortedThisFrame;
+   public static long sortedQuads;
+   public static long sortedDraws;
 
    // unit cubes (instancing): CPU bytes from the tessellator, uploaded lazily (re-uploaded after a pool close)
    private static @Nullable ByteBuffer lineCubeBytes;
@@ -373,11 +417,18 @@ public final class OverlayGpuBatchManager {
       FRAME_LAYERS.clear();
       queuedPhaseMask = 0;
       executedPhaseMask = 0;
+      resetInstances();
+      resolveVariants();
+   }
+
+   private static void resetInstances() {
       for (int v = 0; v < VARIANTS; v++) {
          INST_COUNT[v] = 0;
          INST_SLICE[v] = null;
       }
-      resolveVariants();
+      instRunLen = 0;
+      sortDraws = 0;
+      sortedThisFrame = 0;
    }
 
    private static void resolveVariants() {
@@ -393,9 +444,18 @@ public final class OverlayGpuBatchManager {
          var.phase = null;
          var.staticRefusal = R_NONE;
          var.instRefusal = R_NONE;
+         var.sorted = false;
          if (!improvedTransparency && var.source.sortOnUpload()) {
-            var.staticRefusal = R_CLASSIC_SORT;
             var.instRefusal = R_CLASSIC_SORT;
+            if (!sortedTranslucent || var.topology != PrimitiveTopology.QUADS || var.positionOffset < 0) {
+               var.staticRefusal = R_CLASSIC_SORT;
+               continue;
+            }
+            var.sorted = true;
+            var.phase = var.seeThrough ? GpuPassPhase.SEE_THROUGH : GpuPassPhase.TRANSLUCENT;
+            if (var.cRetained == null) {
+               var.staticRefusal = R_PIPELINE;
+            }
             continue;
          }
          GpuPassPhase phase = var.seeThrough ? GpuPassPhase.SEE_THROUGH : GpuPassPhase.classify(var.source, improvedTransparency);
@@ -464,10 +524,8 @@ public final class OverlayGpuBatchManager {
          lineCubeSlice = null;
          quadCubeSlice = null;
       }
-      for (int v = 0; v < VARIANTS; v++) {
-         INST_COUNT[v] = 0;
-         INST_SLICE[v] = null;
-      }
+      resetInstances();
+      closeRings();
       retainedBytes = 0;
       queuedPhaseMask = 0;
       executedPhaseMask = 0;
@@ -574,11 +632,20 @@ public final class OverlayGpuBatchManager {
             continue;
          }
          layer.runVariant[runs] = v;
+         layer.runStart[runs] = runStart[i];
          layer.runCount[runs] = runCount[i];
          layer.runSlices[runs] = backend.slice(alloc, offsets[v] + runStart[i] * var.stride, runCount[i] * var.stride);
          runs++;
       }
       layer.runLen = runs;
+      for (int v = 0; v < VARIANTS; v++) {
+         Variant var = VARIANT[v];
+         layer.quads[v] = 0;
+         if ((mask & (1 << v)) != 0 && var.source.sortOnUpload() && var.topology == PrimitiveTopology.QUADS && var.positionOffset >= 0) {
+            layer.quads[v] = vertexCounts[v] / 4;
+            layer.centroids[v] = quadCentroids(data, offsets[v] + var.positionOffset, var.stride, layer.quads[v], layer.centroids[v]);
+         }
+      }
       layer.variantMask = mask;
       layer.slotMask = slots;
       layer.uploads++;
@@ -744,9 +811,7 @@ public final class OverlayGpuBatchManager {
       if (b == null || b.capacity() < need) {
          ByteBuffer grown = ByteBuffer.allocateDirect(Math.max(need, 64 * INSTANCE_STRIDE) * 2).order(ByteOrder.nativeOrder());
          if (b != null) {
-            for (int i = 0; i < n * INSTANCE_STRIDE; i++) {
-               grown.put(i, b.get(i));
-            }
+            grown.put(0, b, 0, n * INSTANCE_STRIDE);
          }
          INST_STAGE[v] = grown;
          b = grown;
@@ -766,6 +831,28 @@ public final class OverlayGpuBatchManager {
       b.putFloat(o + 28, width);
       INST_COUNT[v] = n + 1;
       queuedPhaseMask |= VARIANT[v].phase.bit();
+      if ((v & V_DEPTH) == 0) {
+         addInstanceRun(v, n);
+      }
+   }
+
+   static void addInstanceRun(int v, int index) {
+      int last = instRunLen - 1;
+      if (last >= 0 && instRunVariant[last] == v && instRunFirst[last] + instRunCount[last] == index) {
+         instRunCount[last]++;
+         return;
+      }
+      if (instRunLen == instRunVariant.length) {
+         int cap = instRunLen * 2;
+         instRunVariant = java.util.Arrays.copyOf(instRunVariant, cap);
+         instRunFirst = java.util.Arrays.copyOf(instRunFirst, cap);
+         instRunCount = java.util.Arrays.copyOf(instRunCount, cap);
+         bufferGrows++;
+      }
+      instRunVariant[instRunLen] = v;
+      instRunFirst[instRunLen] = index;
+      instRunCount[instRunLen] = 1;
+      instRunLen++;
    }
 
    public static int instanceCount(int v) {
@@ -775,6 +862,32 @@ public final class OverlayGpuBatchManager {
    // -- prepare (FeatureRenderDispatcher.prepareFrameWithContext, level frame, outside any render pass)
 
    public static void prepareFrame() {
+      boolean ringPath = persistentRings;
+      if (!io.github.aeterna.prof.AeternaProfiler.active) {
+         prepareFrame0(ringPath);
+         return;
+      }
+      long a0 = AllocMeter.now();
+      prepareFrame0(ringPath);
+      long a1 = AllocMeter.now();
+      if (a0 >= 0L && a1 >= a0 && framesWithDrawsAtPrepare != framesWithDraws) {
+         if (ringPath) {
+            prepareAllocBytesRing += a1 - a0;
+            prepareAllocFramesRing++;
+         } else {
+            prepareAllocBytesOld += a1 - a0;
+            prepareAllocFramesOld++;
+         }
+      }
+   }
+
+   private static long framesWithDrawsAtPrepare;
+
+   private static void prepareFrame0(boolean ringPath) {
+      framesWithDrawsAtPrepare = framesWithDraws;
+      if (!ringPath && (instRing != null || xfRing != null)) {
+         closeRings();
+      }
       long now = GpuTextures.frame();
       if (!frameOpen || beginRenderFrame != now) {
          // no beginFrame in this GameRenderer frame (extract skipped): nothing queued earlier may draw with stale transforms
@@ -789,10 +902,7 @@ public final class OverlayGpuBatchManager {
             preparedThisFrame = false;
             queuedPhaseMask = 0;
             FRAME_LAYERS.clear();
-            for (int v = 0; v < VARIANTS; v++) {
-               INST_COUNT[v] = 0;
-               INST_SLICE[v] = null;
-            }
+            resetInstances();
          }
          return;
       }
@@ -814,20 +924,19 @@ public final class OverlayGpuBatchManager {
       framesWithDraws++;
       if (instTotal > 0 && !prepareInstances(instTotal)) {
          // instances could not be uploaded: those phases stay empty this frame (caller already chose the GPU path; counted, loud)
-         for (int v = 0; v < VARIANTS; v++) {
-            INST_COUNT[v] = 0;
-         }
+         resetInstances();
       }
       if (!writeFrameTransforms()) {
          FRAME_LAYERS.clear();
-         for (int v = 0; v < VARIANTS; v++) {
-            INST_COUNT[v] = 0;
-         }
+         resetInstances();
          queuedPhaseMask = 0;
          lastQueuedMask = 0;
          return;
       }
       sizeIndexBuffers();
+      if (!improvedTransparency) {
+         sortQuads();
+      }
    }
 
    private static boolean prepareInstances(int instTotal) {
@@ -847,15 +956,39 @@ public final class OverlayGpuBatchManager {
          for (int v = 0; v < VARIANTS; v++) {
             int n = INST_COUNT[v];
             INST_OFFSET[v] = offset;
+            INST_FIRST[v] = offset / INSTANCE_STRIDE;
             if (n == 0) {
                continue;
             }
-            ByteBuffer src = INST_STAGE[v];
-            for (int i = 0, bytes = n * INSTANCE_STRIDE; i < bytes; i++) {
-               up.put(offset + i, src.get(i));
-            }
+            up.put(offset, INST_STAGE[v], 0, n * INSTANCE_STRIDE);
             offset += n * INSTANCE_STRIDE;
          }
+         if (persistentRings) {
+            if (instAlloc != null) {
+               backend.release(instAlloc); // switched from the old path: its last slab
+               instAlloc = null;
+            }
+            OverlayStreamRing ring = instRing;
+            if (ring == null) {
+               ring = new OverlayStreamRing("EcOverlayInstRing", GpuBuffer.USAGE_VERTEX, 64 * INSTANCE_STRIDE);
+               instRing = ring;
+            }
+            long grows = ring.grows;
+            ring.write(up, total);
+            if (ring.grows != grows) {
+               LOG.info("[Overlay][Ring] ring=instances grow capacity={} bytes={} instances={}", ring.capacity(), total, instTotal);
+            }
+            instRingSlice = ring.wholeSlice();
+            boolean whole = firstInstanceSupported();
+            for (int v = 0; v < VARIANTS; v++) {
+               int n = INST_COUNT[v];
+               INST_SLICE[v] = n == 0 ? null : whole ? instRingSlice : ring.slice(INST_OFFSET[v], (long)n * INSTANCE_STRIDE);
+            }
+            instances += instTotal;
+            instanceBytes += total;
+            return instRingSlice != null;
+         }
+         instRingSlice = null;
          if (instAlloc != null) {
             backend.release(instAlloc);
             instAlloc = null;
@@ -889,12 +1022,8 @@ public final class OverlayGpuBatchManager {
       int quadOffset = align(lineBytes, 64);
       int total = quadOffset + quadBytes;
       ByteBuffer up = ByteBuffer.allocateDirect(total).order(ByteOrder.nativeOrder());
-      for (int i = 0; i < lineBytes; i++) {
-         up.put(i, lines.get(i));
-      }
-      for (int i = 0; i < quadBytes; i++) {
-         up.put(quadOffset + i, quads.get(i));
-      }
+      up.put(0, lines, 0, lineBytes);
+      up.put(quadOffset, quads, 0, quadBytes);
       Object alloc = backend.allocate("EcOverlayCube", total);
       backend.write(alloc, up, total);
       cubeAlloc = alloc;
@@ -942,6 +1071,9 @@ public final class OverlayGpuBatchManager {
             tslots[t].set(base, MODIFIERS.get(s), originX - camX, originY - camY, originZ - camZ, -1, lookX, lookY, lookZ);
          }
       }
+      if (persistentRings) {
+         return writeFrameTransformsRing(count);
+      }
       if (exactTransforms.length != count) {
          exactTransforms = new DynamicGpuData.Transform[count];
       }
@@ -971,6 +1103,291 @@ public final class OverlayGpuBatchManager {
          INST_FRAME_TRANSFORMS[s] = t >= 0 ? slices[t] : null;
       }
       return true;
+   }
+
+   private static boolean writeFrameTransformsRing(int count) {
+      try {
+         int block = xfBlock;
+         if (block == 0) {
+            int align = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().minUniformOffsetAlignment());
+            block = align(DynamicGpuData.TRANSFORM_UBO_SIZE, align);
+            xfBlock = block;
+            LOG.info("[Overlay][Ring] ring=transforms block={} uboSize={} align={}", block, DynamicGpuData.TRANSFORM_UBO_SIZE, align);
+         }
+         int bytes = count * block;
+         if (xfStage.capacity() < bytes) {
+            xfStage = ByteBuffer.allocateDirect(OverlayStreamRing.capacityFor(bytes, 16 * block)).order(ByteOrder.nativeOrder());
+            bufferGrows++;
+         }
+         for (int i = 0; i < count; i++) {
+            writeTransformStd140(xfStage, i * block, tslots[i].record);
+         }
+         OverlayStreamRing ring = xfRing;
+         if (ring == null) {
+            ring = new OverlayStreamRing("EcOverlayXfRing", GpuBuffer.USAGE_UNIFORM, 16 * block);
+            xfRing = ring;
+         }
+         long grows = ring.grows;
+         ring.write(xfStage, bytes);
+         if (ring.grows != grows) {
+            LOG.info("[Overlay][Ring] ring=transforms grow capacity={} records={}", ring.capacity(), count);
+         }
+         transformsWritten += count;
+         for (int i = 0, n = FRAME_LAYERS.size(); i < n; i++) {
+            Layer layer = FRAME_LAYERS.get(i);
+            for (int s = 0; s < MODIFIERS.size(); s++) {
+               int t = layer.transformIndex[s];
+               layer.frameTransforms[s] = t >= 0 ? ring.block(t, block) : null;
+            }
+         }
+         for (int s = 0; s < MODIFIERS.size(); s++) {
+            int t = INST_TRANSFORM[s];
+            INST_FRAME_TRANSFORMS[s] = t >= 0 ? ring.block(t, block) : null;
+         }
+         return true;
+      } catch (Throwable t) {
+         tripTransformFailures++;
+         LOG.error("[Overlay][Tripwire] kind=transformWriteFail path=ring count={} error={}", count, t.toString());
+         return false;
+      }
+   }
+
+   /** = DynamicGpuData.Transform.write (Std140Builder: mat4 modelView, mat4 textureMatrix, vec4 color, vec3 offset), absolute. */
+   static void writeTransformStd140(ByteBuffer b, int off, DynamicGpuData.Transform t) {
+      t.modelView().get(off, b);
+      t.textureMatrix().get(off + 64, b);
+      org.joml.Vector4fc c = t.colorModulator();
+      b.putFloat(off + 128, c.x()).putFloat(off + 132, c.y()).putFloat(off + 136, c.z()).putFloat(off + 140, c.w());
+      org.joml.Vector3fc o = t.modelOffset();
+      b.putFloat(off + 144, o.x()).putFloat(off + 148, o.y()).putFloat(off + 152, o.z());
+   }
+
+   private static boolean firstInstanceSupported() {
+      if (firstInstance < 0) {
+         boolean ok;
+         try {
+            ok = RenderSystem.getDevice().getDeviceInfo().features().nonZeroFirstInstance();
+         } catch (Throwable t) {
+            ok = false;
+         }
+         firstInstance = ok ? 1 : 0;
+         LOG.info("[Overlay][Ring] nonZeroFirstInstance={} (instance ranges bound {})", ok, ok ? "by firstInstance" : "as slices");
+      }
+      return firstInstance == 1;
+   }
+
+   private static void closeRings() {
+      if (instRing == null && xfRing == null && indexRing == null) {
+         return;
+      }
+      if (instRing != null) {
+         instRing.close();
+         instRing = null;
+      }
+      if (xfRing != null) {
+         xfRing.close();
+         xfRing = null;
+      }
+      if (indexRing != null) {
+         indexRing.close();
+         indexRing = null;
+      }
+      instRingSlice = null;
+      ringsClosed++;
+   }
+
+   public static String describeRings() {
+      OverlayStreamRing i = instRing;
+      OverlayStreamRing x = xfRing;
+      OverlayStreamRing ix = indexRing;
+      long frames = persistentRings ? prepareAllocFramesRing : prepareAllocFramesOld;
+      long bytes = persistentRings ? prepareAllocBytesRing : prepareAllocBytesOld;
+      return (persistentRings ? "on" : "OFF")
+         + " inst " + (i == null ? "-" : (i.capacity() / 1024) + "KB g" + i.grows)
+         + " xf " + (x == null ? "-" : (x.capacity() / 1024) + "KB g" + x.grows)
+         + " idx " + (ix == null ? "-" : (ix.capacity() / 1024) + "KB g" + ix.grows)
+         + " closed " + ringsClosed + (frames == 0L ? "" : " alloc " + bytes / frames + "B/f");
+   }
+
+   // -- classic-transparency quad sorting (see sortedTranslucent)
+
+   /** Quad centroids as MeshData.decodeQuadCentroids: (v0 + v2) / 2 per quad, relative to the layer origin. */
+   static float[] quadCentroids(ByteBuffer data, int firstPosition, int stride, int quads, float[] into) {
+      float[] out = into != null && into.length >= quads * 3 ? into : new float[quads * 3];
+      for (int q = 0; q < quads; q++) {
+         int a = firstPosition + q * stride * 4;
+         int c = a + stride * 2;
+         out[q * 3] = (data.getFloat(a) + data.getFloat(c)) / 2.0F;
+         out[q * 3 + 1] = (data.getFloat(a + 4) + data.getFloat(c + 4)) / 2.0F;
+         out[q * 3 + 2] = (data.getFloat(a + 8) + data.getFloat(c + 8)) / 2.0F;
+      }
+      return out;
+   }
+
+   /**
+    * Sort key of quad i at camera-relative centroid c: ascending keys = VertexSorting.DISTANCE_TO_ORIGIN order (distance squared
+    * descending, Floats.compare, ties in index order like its stable merge sort).
+    */
+   static long sortKey(float cx, float cy, float cz, int i) {
+      float d = cx * cx + cy * cy + cz * cz;
+      int bits = Float.isNaN(d) ? 0x7FC00000 : Float.floatToRawIntBits(d + 0.0F);
+      return ((long)(0x7FFFFFFF - bits) << 32) | (i & 0xFFFFFFFFL);
+   }
+
+   private static void ensureSort(int n) {
+      if (sortKeys.length < n) {
+         int cap = Math.max(n, sortKeys.length * 2);
+         sortKeys = new long[cap];
+         sortLayer = new int[cap];
+         sortQuad = new int[cap];
+         bufferGrows++;
+      }
+   }
+
+   private static int ensureIndices(int at, int quads) {
+      int need = (at + quads * 6) * 4;
+      if (indexStage.capacity() < need) {
+         ByteBuffer grown = ByteBuffer.allocateDirect(OverlayStreamRing.capacityFor(need, 4096)).order(ByteOrder.nativeOrder());
+         grown.put(0, indexStage, 0, at * 4);
+         indexStage = grown;
+         bufferGrows++;
+      }
+      return at;
+   }
+
+   private static void putQuad(int at, int q) {
+      int b = at * 4;
+      int v = q * 4;
+      indexStage.putInt(b, v).putInt(b + 4, v + 1).putInt(b + 8, v + 2).putInt(b + 12, v + 2).putInt(b + 16, v + 3).putInt(b + 20, v);
+   }
+
+   private static void addSortDraw(Layer layer, int v, int first, int count) {
+      if (sortDraws == sortDrawLayer.length) {
+         int cap = Math.max(8, sortDraws * 2);
+         sortDrawLayer = java.util.Arrays.copyOf(sortDrawLayer, cap);
+         sortDrawVariant = java.util.Arrays.copyOf(sortDrawVariant, cap);
+         sortDrawFirst = java.util.Arrays.copyOf(sortDrawFirst, cap);
+         sortDrawCount = java.util.Arrays.copyOf(sortDrawCount, cap);
+         bufferGrows++;
+      }
+      sortDrawLayer[sortDraws] = layer;
+      sortDrawVariant[sortDraws] = v;
+      sortDrawFirst[sortDraws] = first;
+      sortDrawCount[sortDraws] = count;
+      sortDraws++;
+   }
+
+   private static void sortQuads() {
+      sortDraws = 0;
+      int at = 0;
+      for (int v = 0; v < VARIANTS; v++) {
+         Variant var = VARIANT[v];
+         if (var == null || !var.sorted || var.phase != GpuPassPhase.TRANSLUCENT) {
+            continue;
+         }
+         int n = 0;
+         for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+            Layer layer = FRAME_LAYERS.get(i);
+            if ((layer.variantMask & (1 << v)) != 0) {
+               n += layer.quads[v];
+            }
+         }
+         if (n == 0) {
+            continue;
+         }
+         ensureSort(n);
+         int g = 0;
+         for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+            Layer layer = FRAME_LAYERS.get(i);
+            if ((layer.variantMask & (1 << v)) == 0) {
+               continue;
+            }
+            float[] c = layer.centroids[v];
+            float ox = (float)(layer.originX - camX);
+            float oy = (float)(layer.originY - camY);
+            float oz = (float)(layer.originZ - camZ);
+            for (int q = 0, quads = layer.quads[v]; q < quads; q++) {
+               sortKeys[g] = sortKey(c[q * 3] + ox, c[q * 3 + 1] + oy, c[q * 3 + 2] + oz, g);
+               sortLayer[g] = i;
+               sortQuad[g] = q;
+               g++;
+            }
+         }
+         java.util.Arrays.sort(sortKeys, 0, n);
+         ensureIndices(at, n);
+         int runLayer = -1;
+         int runFirst = at;
+         for (int k = 0; k < n; k++) {
+            int idx = (int)sortKeys[k];
+            int li = sortLayer[idx];
+            if (li != runLayer) {
+               if (runLayer >= 0) {
+                  addSortDraw(FRAME_LAYERS.get(runLayer), v, runFirst, at - runFirst);
+               }
+               runLayer = li;
+               runFirst = at;
+            }
+            putQuad(at, sortQuad[idx]);
+            at += 6;
+         }
+         addSortDraw(FRAME_LAYERS.get(runLayer), v, runFirst, at - runFirst);
+         sortedThisFrame += n;
+      }
+      for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+         Layer layer = FRAME_LAYERS.get(i);
+         for (int k = 0; k < layer.runLen; k++) {
+            int v = layer.runVariant[k];
+            Variant var = VARIANT[v];
+            if (!var.sorted || var.phase != GpuPassPhase.SEE_THROUGH) {
+               continue;
+            }
+            int q0 = (layer.runStart[k] / 4);
+            int n = layer.runCount[k] / 4;
+            ensureSort(n);
+            float[] c = layer.centroids[v];
+            float ox = (float)(layer.originX - camX);
+            float oy = (float)(layer.originY - camY);
+            float oz = (float)(layer.originZ - camZ);
+            for (int q = 0; q < n; q++) {
+               int p = (q0 + q) * 3;
+               sortKeys[q] = sortKey(c[p] + ox, c[p + 1] + oy, c[p + 2] + oz, q);
+            }
+            java.util.Arrays.sort(sortKeys, 0, n);
+            ensureIndices(at, n);
+            layer.runSortFirst[k] = at;
+            for (int j = 0; j < n; j++) {
+               putQuad(at, (int)sortKeys[j]);
+               at += 6;
+            }
+            sortedThisFrame += n;
+         }
+         layer.sortFrame = frameId;
+      }
+      if (at == 0) {
+         return;
+      }
+      try {
+         OverlayStreamRing ring = indexRing;
+         if (ring == null) {
+            ring = new OverlayStreamRing("EcOverlayIndexRing", GpuBuffer.USAGE_INDEX, 4096);
+            indexRing = ring;
+         }
+         ring.write(indexStage, at * 4);
+         sortedQuads += sortedThisFrame;
+         sortedDraws += sortDraws;
+      } catch (Throwable t) {
+         tripUploadFailures++;
+         sortDraws = 0;
+         for (int i = 0, layers = FRAME_LAYERS.size(); i < layers; i++) {
+            FRAME_LAYERS.get(i).sortFrame = -1;
+         }
+         if (logAllowed(LOG_UPLOAD)) LOG.error("[Overlay][Tripwire] kind=uploadFail op=sortedIndices quads={} error={}", sortedThisFrame, t.toString());
+      }
+   }
+
+   private static @Nullable GpuBuffer sortedIndexBuffer() {
+      OverlayStreamRing ring = indexRing;
+      return ring == null ? null : ring.buffer();
    }
 
    private static void ensureSlots(int count) {
@@ -1062,13 +1479,23 @@ public final class OverlayGpuBatchManager {
                   tripMissingPipelineAtDraw++;
                   continue;
                }
-               int indexCount = var.topology.indexCount(layer.runCount[k]);
                passState.bindPipeline(pass, var.cRetained);
                passState.bindDynamicTransforms(pass, transforms);
-               AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(var.topology);
-               passState.bindIndexBuffer(pass, seq.getBuffer(indexCount), seq.type());
-               passState.bindVertexBuffer(pass, vertices);
-               pass.drawIndexed(indexCount, 1, 0, 0, 0);
+               if (var.sorted) {
+                  GpuBuffer indices = sortedIndexBuffer();
+                  if (layer.sortFrame != frameId || indices == null) {
+                     continue;
+                  }
+                  passState.bindIndexBuffer(pass, indices, IndexType.INT);
+                  passState.bindVertexBuffer(pass, vertices);
+                  pass.drawIndexed(layer.runCount[k] / 4 * 6, 1, layer.runSortFirst[k], 0, 0);
+               } else {
+                  int indexCount = var.topology.indexCount(layer.runCount[k]);
+                  AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(var.topology);
+                  passState.bindIndexBuffer(pass, seq.getBuffer(indexCount), seq.type());
+                  passState.bindVertexBuffer(pass, vertices);
+                  pass.drawIndexed(indexCount, 1, 0, 0, 0);
+               }
                drawCalls++;
                layer.draws++;
             }
@@ -1077,7 +1504,7 @@ public final class OverlayGpuBatchManager {
          for (int k = 0; k < layer.orderLen; k++) {
             int v = layer.order[k];
             Variant var = VARIANT[v];
-            if (var.phase != phase) {
+            if (var.phase != phase || var.sorted) {
                continue;
             }
             CompiledRenderPipeline cp = stage >= 0 ? var.cRetainedOit[stage] : var.cRetained;
@@ -1098,33 +1525,68 @@ public final class OverlayGpuBatchManager {
             layer.draws++;
          }
       }
-      for (int v = 0; v < VARIANTS; v++) {
-         int n = INST_COUNT[v];
-         GpuBufferSlice inst = INST_SLICE[v];
-         Variant var = VARIANT[v];
-         if (n == 0 || inst == null || var == null || var.phase != phase) {
-            continue;
+      if (phase == GpuPassPhase.TRANSLUCENT && sortDraws > 0) {
+         GpuBuffer indices = sortedIndexBuffer();
+         for (int d = 0; d < sortDraws && indices != null; d++) {
+            Layer layer = sortDrawLayer[d];
+            Variant var = VARIANT[sortDrawVariant[d]];
+            GpuBufferSlice transforms = layer.frameTransforms[var.modifierSlot];
+            GpuBufferSlice vertices = layer.slices[var.index];
+            if (var.cRetained == null || transforms == null || vertices == null || layer.alloc == null || backend.isClosed(layer.alloc)) {
+               tripMissingPipelineAtDraw++;
+               continue;
+            }
+            passState.bindPipeline(pass, var.cRetained);
+            passState.bindDynamicTransforms(pass, transforms);
+            passState.bindIndexBuffer(pass, indices, IndexType.INT);
+            passState.bindVertexBuffer(pass, vertices);
+            pass.drawIndexed(sortDrawCount[d], 1, sortDrawFirst[d], 0, 0);
+            drawCalls++;
+            layer.draws++;
          }
-         boolean line = (v & V_LINE) != 0;
-         GpuBufferSlice cube = line ? lineCubeSlice : quadCubeSlice;
-         CompiledRenderPipeline cp = stage >= 0 ? var.cInstancedOit[stage] : var.cInstanced;
-         GpuBufferSlice transforms = INST_FRAME_TRANSFORMS[var.modifierSlot];
-         if (cp == null || cube == null || transforms == null) {
-            tripMissingPipelineAtDraw++;
-            continue;
-         }
-         PrimitiveTopology topology = line ? PrimitiveTopology.LINES : PrimitiveTopology.QUADS;
-         int indexCount = topology.indexCount(line ? lineCubeVertices : quadCubeVertices);
-         passState.bindPipeline(pass, cp);
-         passState.bindDynamicTransforms(pass, transforms);
-         AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(topology);
-         passState.bindIndexBuffer(pass, seq.getBuffer(indexCount), seq.type());
-         passState.bindVertexBuffer(pass, cube);
-         pass.setVertexBuffer(1, inst);
-         pass.drawIndexed(indexCount, n, 0, 0, 0);
-         instanceDraws++;
-         drawCalls++;
       }
+      if (phase == GpuPassPhase.SEE_THROUGH) {
+         for (int r = 0; r < instRunLen; r++) {
+            drawInstances(phase, stage, pass, passState, instRunVariant[r], instRunFirst[r], instRunCount[r]);
+         }
+         return;
+      }
+      for (int v = 0; v < VARIANTS; v++) {
+         drawInstances(phase, stage, pass, passState, v, 0, INST_COUNT[v]);
+      }
+   }
+
+   private static void drawInstances(GpuPassPhase phase, int stage, RenderPass pass, GpuPassState passState, int v, int first, int count) {
+      GpuBufferSlice inst = INST_SLICE[v];
+      Variant var = VARIANT[v];
+      if (count == 0 || inst == null || var == null || var.phase != phase || first + count > INST_COUNT[v]) {
+         return;
+      }
+      boolean line = (v & V_LINE) != 0;
+      GpuBufferSlice cube = line ? lineCubeSlice : quadCubeSlice;
+      CompiledRenderPipeline cp = stage >= 0 ? var.cInstancedOit[stage] : var.cInstanced;
+      GpuBufferSlice transforms = INST_FRAME_TRANSFORMS[var.modifierSlot];
+      if (cp == null || cube == null || transforms == null) {
+         tripMissingPipelineAtDraw++;
+         return;
+      }
+      PrimitiveTopology topology = line ? PrimitiveTopology.LINES : PrimitiveTopology.QUADS;
+      int indexCount = topology.indexCount(line ? lineCubeVertices : quadCubeVertices);
+      passState.bindPipeline(pass, cp);
+      passState.bindDynamicTransforms(pass, transforms);
+      AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(topology);
+      passState.bindIndexBuffer(pass, seq.getBuffer(indexCount), seq.type());
+      passState.bindVertexBuffer(pass, cube);
+      int firstInst = 0;
+      if (inst == instRingSlice) {
+         firstInst = INST_FIRST[v] + first; // whole ring bound: the range by firstInstance
+      } else if (first != 0 || count != INST_COUNT[v]) {
+         inst = inst.slice((long)first * INSTANCE_STRIDE, (long)count * INSTANCE_STRIDE);
+      }
+      pass.setVertexBuffer(1, inst);
+      pass.drawIndexed(indexCount, count, 0, 0, firstInst);
+      instanceDraws++;
+      drawCalls++;
    }
 
    // -- introspection (HUD / prof)
@@ -1201,9 +1663,7 @@ public final class OverlayGpuBatchManager {
    private static ByteBuffer copyDirect(ByteBuffer src) {
       int n = src.limit();
       ByteBuffer dst = ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder());
-      for (int i = 0; i < n; i++) {
-         dst.put(i, src.get(i));
-      }
+      dst.put(0, src, 0, n);
       return dst;
    }
 
@@ -1254,6 +1714,8 @@ public final class OverlayGpuBatchManager {
       @Nullable GpuPassPhase phase;
       int staticRefusal;
       int instRefusal;
+      boolean sorted;
+      final int positionOffset;
 
       Variant(
          int index,
@@ -1278,6 +1740,8 @@ public final class OverlayGpuBatchManager {
          this.topology = retained.getPrimitiveTopology();
          VertexFormat format = retained.getVertexFormatBinding(0);
          this.stride = format == null ? 0 : format.getVertexSize();
+         var position = format == null ? null : format.getElement("Position");
+         this.positionOffset = position == null ? -1 : position.offset();
       }
 
       void resolve() {
@@ -1330,9 +1794,15 @@ public final class OverlayGpuBatchManager {
       final int[] transformIndex = new int[MAX_MODIFIERS];
       final @Nullable GpuBufferSlice[] frameTransforms = new GpuBufferSlice[MAX_MODIFIERS];
       int[] runVariant = new int[0];
+      int[] runStart = new int[0];
       int[] runCount = new int[0];
+      int[] runSortFirst = new int[0];
       @Nullable GpuBufferSlice[] runSlices = new GpuBufferSlice[0];
       int runLen;
+      // sortOnUpload quad variants: quad count + centroids (origin-relative), for classic-transparency sorting
+      final int[] quads = new int[VARIANTS];
+      final float[][] centroids = new float[VARIANTS][];
+      int sortFrame = -1;
       public long uploads;
       public long draws;
       public int lastRefusal;
@@ -1350,7 +1820,9 @@ public final class OverlayGpuBatchManager {
          if (this.runVariant.length < n) {
             int cap = Math.max(n, this.runVariant.length * 2);
             this.runVariant = java.util.Arrays.copyOf(this.runVariant, cap);
+            this.runStart = java.util.Arrays.copyOf(this.runStart, cap);
             this.runCount = java.util.Arrays.copyOf(this.runCount, cap);
+            this.runSortFirst = java.util.Arrays.copyOf(this.runSortFirst, cap);
             this.runSlices = java.util.Arrays.copyOf(this.runSlices, cap);
          }
       }

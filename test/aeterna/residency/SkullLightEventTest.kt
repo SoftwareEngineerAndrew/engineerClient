@@ -65,7 +65,7 @@ class SkullLightEventTest {
         val now = mapOf(a to 0x00500050, b to 0x00A000A0, c to 0)
         val inv0 = BlockEntityFilter.lightInvalidations
         val bump0 = BlockEntityFilter.BUMPS[BlockEntityFilter.BUMP_LIGHT]
-        val k0 = BlockEntityFilter.key()
+        val k0 = BlockEntityFilter.key(true)
         // both of the swap's sets report the same section (dedupe) + a section without residents
         BlockEntityFilter.noteLightSection(section(a))
         BlockEntityFilter.noteLightSection(section(a))
@@ -77,7 +77,7 @@ class SkullLightEventTest {
         assertNotNull(c.cachedExtractState, "unreported section untouched")
         assertEquals(1, BlockEntityFilter.lightInvalidations - inv0)
         assertEquals(1, BlockEntityFilter.BUMPS[BlockEntityFilter.BUMP_LIGHT] - bump0)
-        assertTrue(BlockEntityFilter.key() != k0, "filter key moved: the section's list is rebuilt in the same frame")
+        assertTrue(BlockEntityFilter.key(true) != k0, "filter key moved: the section's list is rebuilt in the same frame")
 
         // pending is consumed: a later swap without reports re-reads nothing
         val checks = BlockEntityFilter.lightChecks

@@ -116,12 +116,14 @@ object HookEngine : Module(
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
     private val rate = LongArray(counters.size)
-    private var winTick = 0L
+    // -1 = HUD off: the first tick it is on primes prev, so its first window is a real second
+    private var winTick = -1L
 
     init {
         on<TickEvent.End> {
             sync()
-            if (++winTick % 20L == 0L) window()
+            if (!overlayOn) winTick = -1L
+            else if (++winTick % 20L == 0L) window()
         }
         SubscribeWhile.watch { sync() }
         AeternaProfiler.hookWaveJson = java.util.function.Supplier { json() }
@@ -135,7 +137,7 @@ object HookEngine : Module(
         com.adm.events.core.EventReuse.enabled = on && reuseHotEvents
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
-        PiecePool.adoptInFlightDecodes = adoptInFlightDecodes
+        PiecePool.adoptInFlightDecodes = on && adoptInFlightDecodes
         Camera.ease.idleSkip = on && zoomIdleSkip
         HookStats.monoGainOnlyWhenBoosted = on && gainOnlyWhenBoosted
         OnScreen.clampAtDraw = on && hudClampAtDraw
