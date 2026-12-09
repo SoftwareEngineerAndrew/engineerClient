@@ -29,6 +29,9 @@ public final class TextLayoutCache {
    private static long frameNowNs = System.nanoTime();
    public static long hits;
    public static long misses;
+   public static long missFirstLayout;
+   public static long missOtherPosition;
+   public static long expiredResets;
    private static final boolean DEBUG = Boolean.getBoolean("aeterna.debugText");
    private static final Map<String, Integer> reasons = new TreeMap<>();
    private static final Map<String, Integer> samples = new TreeMap<>();
@@ -170,7 +173,11 @@ public final class TextLayoutCache {
       PreparedText prepared = null;
       if (allowPrepare && outline == 0) {
          misses++;
-         debug(slot.first == null ? "first layout" : "other position " + slot.count(), null);
+         // always-on zero-alloc miss reasons; the String-keyed breakdown only with -Daeterna.debugText
+         if (slot.first == null) missFirstLayout++; else missOtherPosition++;
+         if (DEBUG) {
+            debug(slot.first == null ? "first layout" : "other position " + slot.count(), null);
+         }
          prepared = font.prepareText(text.string(), x, y, color, shadow, false, bg);
       }
 
@@ -185,6 +192,7 @@ public final class TextLayoutCache {
          slot = new TextLayoutCache.Slot(SCRAMBLE_CHECK.check(seq));
          textSlots.put(seq, slot);
       } else if (isSlotExpired(slot.generation, generation, slot.lastSeenNs, frameNowNs, Tunables.textIdleTtlNs)) {
+         expiredResets++;
          if (DEBUG) {
             debug("expired idle", null);
          }

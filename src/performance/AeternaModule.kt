@@ -81,6 +81,7 @@ object AeternaModule : Module(
     private val waveZeroAllocFrame by BooleanSetting("Zero-Alloc HUD Frame", true, desc = "Reuses the HUD layer draw entries and skips empty draw groups every frame.").withDependency { hudEngineDropdown }
     private val waveCameraPlan by BooleanSetting("Camera Overlay Plan", true, desc = "Pumpkin/spyglass/frost/portal overlays are checked once a tick; when none is active only the vignette is drawn.").withDependency { hudEngineDropdown }
     private val waveBakeCrosshair by BooleanSetting("Bake Crosshair", true, desc = "The (non-inverted) crosshair is stored with the hotbar instead of drawn separately every frame.").withDependency { hudEngineDropdown }
+    private val waveVignetteCache by BooleanSetting("Vignette Tick Cache", true, desc = "The vignette's colour and size are worked out once a tick and the same blit is replayed on the other frames (it still draws every frame: it darkens the world under it). Off = vanilla every frame.").withDependency { hudEngineDropdown }
     private val waveEffectsTickBlink by BooleanSetting("Vanilla Effect Blink", true, desc = "Ending potion effect icons blink every tick like vanilla (off: 4 times a second).").withDependency { hudEngineDropdown }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
@@ -171,16 +172,19 @@ object AeternaModule : Module(
         )
         waveHudLine3 = String.format(
             Locale.ROOT,
-            "Pool %s %s/%d pk %s/%d miss %d | strata-%d blit %d/%d | cam fast %d full %d | pov hide %d | unversioned %d resend %d",
+            "Pool %s %s/%d pk %s/%d miss %d | strata-%d blit %d/%d | cam fast %d full %d vig %d/%d off %d | pov hide %d | unversioned %d resend %d",
             if (StagedBufferWarmPool.peakMode()) "peak" else "ttl10s",
             HudWaveStats.fmtBytes(StagedBufferWarmPool.retainedBytes), StagedBufferWarmPool.retainedBuffers,
             HudWaveStats.fmtBytes(StagedBufferWarmPool.peakRetainedBytes), StagedBufferWarmPool.peakRetainedBuffers,
             StagedBufferWarmPool.warmMisses,
             r[HudWaveStats.STRATA_SKIPPED], r[HudWaveStats.BLIT_STATE_REUSES], r[HudWaveStats.BLIT_STATE_REBUILDS],
             r[HudWaveStats.CAMERA_FAST_FRAMES], r[HudWaveStats.CAMERA_FULL_FRAMES],
+            r[HudWaveStats.VIGNETTE_REPLAYS], r[HudWaveStats.VIGNETTE_RECOMPUTES], r[HudWaveStats.VIGNETTE_SUPPRESSED],
             r[HudWaveStats.POV_HIDDEN_FRAMES], c[HudWaveStats.HOTBAR_UNVERSIONED], c[HudWaveStats.HOTBAR_IDENTICAL_RESENDS],
         )
-        waveHudLine4 = "Tun " + Tunables.describeHud() + " | text slots " + io.github.aeterna.TextLayoutCache.slotCount()
+        waveHudLine4 = "Tun " + Tunables.describeHud() + " | text slots " + io.github.aeterna.TextLayoutCache.slotCount() +
+            " miss first " + io.github.aeterna.TextLayoutCache.missFirstLayout + " pos " + io.github.aeterna.TextLayoutCache.missOtherPosition +
+            " expired " + io.github.aeterna.TextLayoutCache.expiredResets
         waveHudWidth = maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4))
     }
 
@@ -405,6 +409,7 @@ object AeternaModule : Module(
         HudWaveStats.cameraOverlayPlan = waveCameraPlan
         HudWaveStats.bakeCrosshair = waveBakeCrosshair
         HudWaveStats.effectsTickBlink = waveEffectsTickBlink
+        HudWaveStats.vignetteTickCache = waveVignetteCache
     }
 
     private fun syncFromEngine() {

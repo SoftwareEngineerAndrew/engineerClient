@@ -55,6 +55,7 @@
     "HudRetainedCacheMixin",
     "HudStateAccessor",
     "HudVersionCooldownMixin",
+    "HudVignetteRecordMixin",
     "HudVersionInventoryMixin",
     "HudWaveAccessor",
     "HumanoidEquipmentCacheMixin",

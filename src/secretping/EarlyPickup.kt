@@ -38,8 +38,12 @@ object EarlyPickup {
         return player.getDimensions(player.pose).makeBoundingBox(at).inflate(GROW_XZ, GROW_Y, GROW_XZ).intersects(item.boundingBox)
     }
 
+    // isEmpty first: `id in taken` boxes the id (Integer above 127) and this runs for entities every frame
     @JvmStatic
-    fun hides(entity: Entity): Boolean = entity.id in taken
+    fun hides(entity: Entity): Boolean = taken.isNotEmpty() && entity.id in taken
+
+    @JvmStatic
+    fun hasTaken(): Boolean = taken.isNotEmpty()
 
     @JvmStatic
     // Hypixel's take of one already shown: item just goes.

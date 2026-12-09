@@ -122,6 +122,35 @@ final class CleanupWaveTest {
    }
 
    @Test
+   void smallDebtFixesStayFixed() throws Exception {
+      // vignette: one blit in extractVignette (recorded + replayed per tick key), key inputs exist
+      ClassNode hud = node("net/minecraft/client/gui/Hud");
+      assertEquals(1, calls(method(hud, "extractVignette", "(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/entity/Entity;)V"),
+         "net/minecraft/client/gui/GuiGraphicsExtractor", "blit",
+         "(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIIII)V"));
+      method(hud, "getGuiTicks", "()I");
+      field(hud, "vignetteBrightness", "F");
+      String rhc = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/gui/RetainedHudCache.java"));
+      int fast = rhc.indexOf("public static void extractCameraFast(");
+      assertTrue(fast > 0 && rhc.indexOf("Visibility.drawsVignette()", fast) > fast,
+         "camera fast path must apply EC's No Vignette like HudOverlayMixin does on the full path");
+      // TextLayoutCache: the String-keyed miss reason is only built with -Daeterna.debugText
+      String tlc = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/TextLayoutCache.java"));
+      int reason = tlc.indexOf("\"other position \" +");
+      assertTrue(reason > 0 && tlc.lastIndexOf("if (DEBUG)", reason) > tlc.lastIndexOf("misses++", reason));
+      // Early Pickup / arrow / item / sheep hides: decided once in the prefilter, the shouldRender hook is fallback-only
+      String mixins = java.nio.file.Files.readString(java.nio.file.Path.of("src/resources/engineerclient.mixins.json"));
+      assertTrue(!mixins.contains("\"EarlyPickupMixin\""));
+      String bridge = java.nio.file.Files.readString(java.nio.file.Path.of("src/culling/EntityVisibilityBridge.kt"));
+      assertTrue(bridge.contains("EarlyPickup.hides(entity)"));
+      String hide = java.nio.file.Files.readString(java.nio.file.Path.of("src/mixin/OwnArrowsHideMixin.java"));
+      assertTrue(hide.contains("ecHideDecidedThisFrame") && hide.contains("ModifyReturnValue") && !hide.contains("cancellable = true"));
+      // Sodium collector hook (require = 0 there): the add it wraps must exist exactly once
+      ClassNode collector = node("net/caffeinemc/mods/sodium/client/render/chunk/lists/VisibleChunkCollector");
+      assertEquals(1, calls(method(collector, "visit", "(III)V"), "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderList", "add", "(I)V"));
+   }
+
+   @Test
    void tunableDefaultsEqualTheLiteralsTheyReplaced() {
       assertEquals(0.55, Tunables.DEF_VIS_PAD);
       assertEquals(0.75, Tunables.DEF_VIS_TOP_PAD_NAMED);

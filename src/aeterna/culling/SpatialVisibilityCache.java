@@ -362,6 +362,16 @@ public final class SpatialVisibilityCache {
    // One pass per frame over LevelExtractor's entity list (ModifyExpressionValue on entitiesForRendering): entities our
    // decisions skip are removed up front, so vanilla / OBE / Sodium visibility runs only on the survivors and nothing is
    // hooked per entity (the old per-entity WrapOperation boxed 3 doubles + float + long into an Object[] per fallback).
+   // EC hide decided by this frame's prefilter (tryFastVisibility) for this entity: shouldRender's EC hide hook skips its
+   // re-check (it only runs as the fallback when the prefilter did not decide: engine off, verifier, cache bypass).
+   public static long ecHideRechecksSkipped;
+   public static long ecHideFallbacks;
+
+   public static boolean ecHideDecidedThisFrame(Entity entity) {
+      return Aeterna.enabled && !StateVerifier.active && entity instanceof CacheHolder holder
+         && holder.aeterna$ecHideTick() == frameTick && holder.aeterna$ecHideConfigHash() == lastVisualConfigHash;
+   }
+
    public static Iterable<Entity> filterEntities(Iterable<Entity> all, Frustum frustum, double cx, double cy, double cz) {
       java.util.ArrayList<Entity> out = FRAME_SURVIVORS;
       out.clear();
@@ -387,7 +397,9 @@ public final class SpatialVisibilityCache {
       if (!Aeterna.enabled || StateVerifier.active || !(entity instanceof CacheHolder holder)) {
          return DECISION_FALLBACK;
       }
-      boolean bypassHideCache = entity instanceof Player && com.engineerclient.culling.EntityVisibilityBridge.isHidePlayersActive();
+      // per-tick hide cache bypassed where the answer can change mid-tick: hidden players, items Early Pickup just took
+      boolean bypassHideCache = entity instanceof Player && com.engineerclient.culling.EntityVisibilityBridge.isHidePlayersActive()
+         || entity instanceof net.minecraft.world.entity.item.ItemEntity && com.engineerclient.secretping.EarlyPickup.hasTaken();
       boolean ecHidden;
       if (!bypassHideCache
          && holder.aeterna$ecHideTick() == frameTick

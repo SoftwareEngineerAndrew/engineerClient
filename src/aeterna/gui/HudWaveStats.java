@@ -20,6 +20,7 @@ public final class HudWaveStats {
    public static boolean cameraOverlayPlan = true;
    public static boolean bakeCrosshair = true;
    public static boolean effectsTickBlink = true;
+   public static boolean vignetteTickCache = true;
 
    // ---- counters ----
    public static final int OVERLAY_DIRTY_MARKS = 0;
@@ -60,14 +61,18 @@ public final class HudWaveStats {
    public static final int TAB_VERSION_SEEN = 35;
    public static final int HOTBAR_UNVERSIONED = 36;
    public static final int TAB_HEART_BLINK_TICKS = 37;
-   public static final int COUNT = 38;
+   public static final int VIGNETTE_REPLAYS = 38;
+   public static final int VIGNETTE_RECOMPUTES = 39;
+   public static final int VIGNETTE_SUPPRESSED = 40;
+   public static final int COUNT = 41;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
       "slotEntryRecomputes", "slotPlannedDraws", "slotCompatPosts", "tooltipHits", "tooltipMisses", "tooltipAnimated", "atlasBatchedItems",
       "atlasBatchPasses", "atlasDirectDraws", "atlasPresized", "strataSkipped", "blitStateRebuilds", "blitStateReuses", "povHideTransitions",
       "povHiddenFrames", "cameraFastFrames", "cameraFullFrames", "crosshairBakedFrames", "crosshairLiveFrames", "hotbarIdenticalResends",
-      "hotbarVersionSeen", "tabVersionSeen", "hotbarUnversionedChanges", "tabHeartBlinkTicks"
+      "hotbarVersionSeen", "tabVersionSeen", "hotbarUnversionedChanges", "tabHeartBlinkTicks", "vignetteReplays", "vignetteRecomputes",
+      "vignetteSuppressed"
    };
    public static final long[] C = new long[COUNT];
 

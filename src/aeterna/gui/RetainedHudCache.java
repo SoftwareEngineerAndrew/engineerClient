@@ -1397,12 +1397,73 @@ public final class RetainedHudCache {
       cameraFastPathPlanned = fast;
    }
 
-   // Fast path = exactly what vanilla does when only the vignette can be active: vignette, then the scope-scale bookkeeping.
+   // Vignette: a multiply-blended full-screen blit (dst *= 1 - src), so it cannot live in a retained layer; what is cached is
+   // vanilla's per-frame work to produce it. Every input of Hud.extractVignette changes on the tick (vignetteBrightness in
+   // Hud.tick, camera entity position, world border) or with the GUI size, so the blit vanilla issued is recorded once per key
+   // (HudRetainedCacheMixin wraps the blit inside extractVignette while capturing) and replayed on the other frames.
+   private static boolean vignetteCapturing;
+   private static boolean vignetteHasBlit;
+   private static long vignetteKey = Long.MIN_VALUE;
+   private static com.mojang.renderpearl.api.pipeline.RenderPipeline vignettePipeline;
+   private static net.minecraft.resources.Identifier vignetteTexture;
+   private static final int[] VIGNETTE_ARGS = new int[9]; // x, y, uBits, vBits, w, h, texW, texH, color
+
+   public static boolean capturingVignette() {
+      return vignetteCapturing;
+   }
+
+   public static void recordVignetteBlit(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline, net.minecraft.resources.Identifier texture,
+                                         int x, int y, float u, float v, int w, int h, int texW, int texH, int color) {
+      vignettePipeline = pipeline;
+      vignetteTexture = texture;
+      int[] a = VIGNETTE_ARGS;
+      a[0] = x; a[1] = y; a[2] = Float.floatToRawIntBits(u); a[3] = Float.floatToRawIntBits(v); a[4] = w; a[5] = h; a[6] = texW; a[7] = texH; a[8] = color;
+      vignetteHasBlit = true;
+   }
+
+   private static long vignetteKey(Hud hud, GuiGraphicsExtractor graphics, Minecraft mc, net.minecraft.world.entity.@Nullable Entity camera) {
+      long k = hud.getGuiTicks();
+      k = k * 31 + graphics.guiWidth();
+      k = k * 31 + graphics.guiHeight();
+      k = k * 31 + System.identityHashCode(camera);
+      k = k * 31 + Float.floatToRawIntBits(hud.vignetteBrightness);
+      k = k * 31 + (mc.level != null ? Double.hashCode(mc.level.getWorldBorder().getSize()) : 0);
+      return k;
+   }
+
+   private static void extractVignetteCached(Hud hud, io.github.aeterna.mixin.HudWaveAccessor acc, GuiGraphicsExtractor graphics, Minecraft mc) {
+      net.minecraft.world.entity.Entity camera = mc.getCameraEntity();
+      long key = vignetteKey(hud, graphics, mc, camera);
+      if (HudWaveStats.vignetteTickCache && key == vignetteKey) {
+         if (vignetteHasBlit) {
+            int[] a = VIGNETTE_ARGS;
+            graphics.blit(vignettePipeline, vignetteTexture, a[0], a[1], Float.intBitsToFloat(a[2]), Float.intBitsToFloat(a[3]), a[4], a[5], a[6], a[7], a[8]);
+         }
+         HudWaveStats.inc(HudWaveStats.VIGNETTE_REPLAYS);
+         return;
+      }
+      vignetteHasBlit = false;
+      vignetteCapturing = true;
+      try {
+         acc.aeterna$extractVignette(graphics, camera);
+      } finally {
+         vignetteCapturing = false;
+      }
+      vignetteKey = key;
+      HudWaveStats.inc(HudWaveStats.VIGNETTE_RECOMPUTES);
+   }
+
+   // Fast path = exactly what the full path does when only the vignette can be active: vignette (unless EC's No Vignette, the
+   // same predicate HudOverlayMixin applies inside vanilla's extractCameraOverlays), then the scope-scale bookkeeping.
    public static void extractCameraFast(Hud hud, GuiGraphicsExtractor graphics, DeltaTracker delta) {
       Minecraft mc = Minecraft.getInstance();
       io.github.aeterna.mixin.HudWaveAccessor acc = (io.github.aeterna.mixin.HudWaveAccessor)hud;
       if (mc.options.vignette().get()) {
-         acc.aeterna$extractVignette(graphics, mc.getCameraEntity());
+         if (com.engineerclient.render.Visibility.drawsVignette()) {
+            extractVignetteCached(hud, acc, graphics, mc);
+         } else {
+            HudWaveStats.inc(HudWaveStats.VIGNETTE_SUPPRESSED);
+         }
       }
       float scope = Mth.lerp(0.5F * delta.getGameTimeDeltaTicks(), acc.aeterna$scopeScale(), 1.125F);
       if (mc.options.getCameraType().isFirstPerson()) {
