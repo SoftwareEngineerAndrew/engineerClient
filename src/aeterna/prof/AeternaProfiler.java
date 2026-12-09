@@ -161,6 +161,11 @@ public final class AeternaProfiler {
    public static volatile @Nullable Runnable worldOverlaysStart;
    // Per-second world overlay numbers for the windows.jsonl lines ("wo"): deltas since the previous window; set by WorldOverlays.
    public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysWindowJson;
+   // Terrain draw path (multi-draw-indirect vs Sodium per-region, project K) section, session-start hook and per-window field
+   // ("terrainDraw" in windows.jsonl); set by TerrainDraw.
+   public static volatile java.util.function.@Nullable Supplier<String> terrainDrawJson;
+   public static volatile @Nullable Runnable terrainDrawStart;
+   public static volatile java.util.function.@Nullable Supplier<String> terrainDrawWindow;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -293,6 +298,10 @@ public final class AeternaProfiler {
       Runnable woStart = worldOverlaysStart;
       if (woStart != null) {
          try { woStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] worldOverlays start hook failed: {}", t.toString()); }
+      }
+      Runnable tdStart = terrainDrawStart;
+      if (tdStart != null) {
+         try { tdStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] terrainDraw start hook failed: {}", t.toString()); }
       }
       active = true;
       ProfJfr.start();
@@ -851,6 +860,13 @@ public final class AeternaProfiler {
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
             Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, wo, escapeJson(cachedFullContext)
          ));
+         java.util.function.Supplier<String> tdw = terrainDrawWindow;
+         if (tdw != null) {
+            String line = WINDOW_LINES.removeLast();
+            String field;
+            try { field = tdw.get(); } catch (Throwable t) { field = "{\"error\":\"" + escapeJson(t.toString()) + "\"}"; }
+            WINDOW_LINES.add(line.substring(0, line.length() - 1) + ",\"terrainDraw\":" + field + "}");
+         }
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
 
@@ -1185,6 +1201,12 @@ public final class AeternaProfiler {
          String woJson;
          try { woJson = wo.get(); } catch (Throwable t) { woJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"worldOverlays\": ").append(woJson).append(",\n");
+      }
+      java.util.function.Supplier<String> td = terrainDrawJson;
+      if (td != null) {
+         String tdJson;
+         try { tdJson = td.get(); } catch (Throwable t) { tdJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"terrainDraw\": ").append(tdJson).append(",\n");
       }
 
       java.util.function.Supplier<String> hw = hookWaveJson;

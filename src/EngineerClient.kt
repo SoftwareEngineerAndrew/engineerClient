@@ -93,6 +93,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.performance.TickEngine,
             com.engineerclient.performance.HookEngine,
             com.engineerclient.render.overlay.WorldOverlays,
+            com.engineerclient.render.terrain.TerrainDraw,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
