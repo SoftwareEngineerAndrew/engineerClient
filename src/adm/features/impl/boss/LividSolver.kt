@@ -95,7 +95,7 @@ object LividSolver : Module(
             if (message == START_LINE && DungeonUtils.inDungeons && DungeonUtils.floor?.floorNumber == 5) invulnTicks = INVULN_TICKS
         }
 
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.BOSS) {
             if (pos != WOOL_POS || !inF5Boss()) return@on
             val block = updated.block
             val index = wools.indexOfFirst { it === block }

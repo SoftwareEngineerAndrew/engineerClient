@@ -82,8 +82,39 @@ abstract class SynchedEntityDataMixin {
       return holder.aeterna$resident() != null;
    }
 
+   // inside handleSetEntityData / Minecraft.tick: a failure drops the entity's cached state instead of throwing
    @Inject(method = "assignValue", at = @At("HEAD"))
    private void aeterna$assign(DataItem<?> item, DataValue<?> value, CallbackInfo ci) {
+      try {
+         this.aeterna$assignChecked(item, value);
+      } catch (Throwable t) {
+         this.aeterna$failed(t);
+      }
+   }
+
+   @Inject(method = "set(Lnet/minecraft/network/syncher/EntityDataAccessor;Ljava/lang/Object;Z)V", at = @At("HEAD"))
+   private <T> void aeterna$set(EntityDataAccessor<T> accessor, T value, boolean forceDirty, CallbackInfo ci) {
+      try {
+         this.aeterna$setChecked(accessor, value, forceDirty);
+      } catch (Throwable t) {
+         this.aeterna$failed(t);
+      }
+   }
+
+   @Unique
+   private void aeterna$failed(Throwable t) {
+      io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.SYNCHED_DATA, t);
+      try {
+         if (this.entity instanceof CacheHolder holder) {
+            holder.aeterna$setEntry(null);
+         }
+      } catch (Throwable t2) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.FALLBACK_INVALIDATE, t2);
+      }
+   }
+
+   @Unique
+   private void aeterna$assignChecked(DataItem<?> item, DataValue<?> value) {
       if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
          EntityDataAccessor<?> accessor = item.getAccessor();
          Object next = value.value();
@@ -97,8 +128,8 @@ abstract class SynchedEntityDataMixin {
       }
    }
 
-   @Inject(method = "set(Lnet/minecraft/network/syncher/EntityDataAccessor;Ljava/lang/Object;Z)V", at = @At("HEAD"))
-   private <T> void aeterna$set(EntityDataAccessor<T> accessor, T value, boolean forceDirty, CallbackInfo ci) {
+   @Unique
+   private <T> void aeterna$setChecked(EntityDataAccessor<T> accessor, T value, boolean forceDirty) {
       if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
          aeterna$mirrorFlag(holder, accessor, value);
          if (aeterna$tracked(holder)

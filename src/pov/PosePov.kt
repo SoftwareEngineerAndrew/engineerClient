@@ -239,7 +239,7 @@ object PosePov : Module(
         // swings timed from packet: game's own swing state sticks for some remote players (like their head yaw)
         onReceive<ClientboundSwingAnimationPacket> { if (hand() == InteractionHand.MAIN_HAND) swings[entityId()] = System.nanoTime() }
         // blood rush ends at blood door, read straight off network (ShowIn)
-        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { if (!overlay) ShowIn.onChat(content.string) }
+        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { if (!overlay) ShowIn.onChat(com.adm.events.ChatLines.of(content).raw) }
         on<LevelEvent.Load> { for (g in ghosts.values) g.real = null; KnownWorld.reset(); ShowIn.reset(); BlockMesh.newRun(); portals = null; for (c in culls) c.reset() }
     }
 

@@ -502,7 +502,7 @@ object TickTimers : Module(
 
         on<MessageEvent.Chat> { chat(message) }
 
-        on<TickEvent.Server> {
+        on<TickEvent.ServerClient> {
             when (phase) {
                 1 -> maxorTicks++
                 2 -> if (!stormDead) stormTicks++

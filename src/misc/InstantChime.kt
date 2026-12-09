@@ -39,9 +39,9 @@ object InstantChime {
         on<TickEvent.End> {
             if (!DungeonUtils.inClear) return@on
             val level = EngineerClient.mc.level ?: return@on
-            for (entity in level.entitiesForRendering()) {
-                if (entity !is ItemEntity || entity.isRemoved || entity.id in chimed) continue
-                if (!ItemHighlight.wanted(entity) || !EarlyPickup.due(entity)) continue
+            com.engineerclient.performance.EntityIndex.forEachItem(level) { entity ->
+                if (entity.isRemoved || entity.id in chimed) return@forEachItem
+                if (!ItemHighlight.wanted(entity) || !EarlyPickup.due(entity)) return@forEachItem
                 chimed.add(entity.id)
                 playSoundSettings(soundSettings())
             }

@@ -21,4 +21,14 @@ class PieceArrivalTest {
         assertEquals(PiecePool.ARRIVAL_DROP, PiecePool.arrival(stale = true, adopt = false, wantedByNewRun = true))
         assertTrue(PiecePool.adoptInFlightDecodes, "adoption on by default")
     }
+
+    // L5: a run end keeps arena pieces, carries room pieces once, frees what a whole run didn't adopt
+    @Test
+    fun runEndCarriesRoomPiecesOneRun() {
+        assertEquals(PiecePool.RUN_END_KEEP, PiecePool.runEnd(positional = false, free = true, carryOn = true, carriedAlready = false))
+        assertEquals(PiecePool.RUN_END_KEEP, PiecePool.runEnd(positional = true, free = false, carryOn = true, carriedAlready = false))
+        assertEquals(PiecePool.RUN_END_CARRY, PiecePool.runEnd(positional = true, free = true, carryOn = true, carriedAlready = false))
+        assertEquals(PiecePool.RUN_END_FREE, PiecePool.runEnd(positional = true, free = true, carryOn = true, carriedAlready = true))
+        assertEquals(PiecePool.RUN_END_FREE, PiecePool.runEnd(positional = true, free = true, carryOn = false, carriedAlready = false))
+    }
 }

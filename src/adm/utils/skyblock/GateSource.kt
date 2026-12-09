@@ -44,10 +44,5 @@ object GateSource {
         }
     }
 
-    // Gate changes delivered on the client thread (GateState calls listeners on whichever thread changed an input).
-    fun onChangeMain(l: (old: Long, new: Long) -> Unit) {
-        GateState.onChange { old, new -> if (mc.isSameThread) l(old, new) else mc.execute { l(old, new) } }
-    }
-
     @JvmStatic fun island(i: Island): Long = GateState.island(i.ordinal)
 }

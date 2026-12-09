@@ -20,6 +20,7 @@ public final class LevelSwapCoalescer {
    public static long deferred;
    public static long applied;
    public static long skippedIntermediate;
+   public static long dirtyDropped;
 
    private LevelSwapCoalescer() {
    }
@@ -53,6 +54,16 @@ public final class LevelSwapCoalescer {
       deferred++;
       AeternaProfiler.event("levelSwap.deferred", String.valueOf(level.dimension()), false);
       return true;
+   }
+
+   // Dirty marks for the extractor while a swap is pending: its renderer may be torn down (setLevel(null) is never deferred,
+   // Sodium then has no section manager) and the pending setLevel's allChanged supersedes them anyway.
+   public static boolean keepDirty() {
+      if (pendingLevel == null) {
+         return true;
+      }
+      dirtyDropped++;
+      return false;
    }
 
    public static void flush(String reason) {

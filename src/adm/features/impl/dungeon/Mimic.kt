@@ -99,6 +99,7 @@ object Mimic : Module(
         }
         on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
         on<com.adm.events.ChunkEvent.Unload>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true }
 
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) {
             if (chests.isEmpty() || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
@@ -193,7 +194,7 @@ object Mimic : Module(
 
     private var seenRooms = -1
     private var seenPack: Any? = null
-    private var worldDirty = true
+    @Volatile private var worldDirty = true
 
     private fun inputsChanged(): Boolean {
         val v = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version

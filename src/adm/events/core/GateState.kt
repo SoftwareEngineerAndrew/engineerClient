@@ -7,14 +7,21 @@ import java.util.concurrent.CopyOnWriteArrayList
 //
 // Contract per gated listener: handler's own guard => gate predicate. I.e. while the gate is off the handler would have
 // returned without doing anything; gating only removes the call. Handlers keep their own guards (belt and braces).
+// Invalidation producers (dirty flags, dropped-input bookkeeping) have no guard and are never gated (they'd lose inputs).
 //
 // Bit sources (GateSource installs them; tests install their own):
 // - setter-driven bits (area, skyblock, boss, floor): every write of their inputs calls refresh(), so mask == predicate at
 //   all times on the writing thread. A per-tick drift check (TickEngine) recomputes and counts any mismatch.
 // - positional bits (F7 phase from player Y): recomputed at the start of each TickEvent.End and RenderExtractEvent
-//   dispatch, the only events allowed to use them, so those handlers see exactly what getF7Phase() returned then.
+//   dispatch (the only events allowed to use them), and by refresh() on the client thread, so an inBoss/floor flip
+//   mid-dispatch updates them at once. getF7Phase() is Unknown unless F7, so F7 off = no positional bit and no read.
+// - Positional Live Checks: positional listeners stay in the run arrays and dispatch tests their bit live, so a phase
+//   change only republishes the mask (no epoch bump, no rebuild).
 // Mid-dispatch changes (a handler flips a gate input) are exact too: invokers notice the epoch bump and finish the
 // dispatch with live per-listener checks (EventBus.Dispatch).
+//
+// onChange = the effective mask changed in bits the invokers bake in (EventBus rebuild); onTruthChange = the computed
+// bits changed, with Event Gates on or off (consumers reacting to the area itself, e.g. HighlightLook rescans).
 object GateState {
     private val LOG = org.slf4j.LoggerFactory.getLogger("engineerclient")
     const val SKYBLOCK = 1L shl 0
@@ -56,29 +63,51 @@ object GateState {
     // What invokers filter by: computed, or ALL while gating is off (A/B).
     @Volatile @JvmStatic var mask: Long = ALL
         private set
-    // Bumped on every effective mask change; invokers compare it mid-dispatch.
+    // Bumped on every effective mask change the invokers bake in; invokers compare it mid-dispatch.
     @Volatile @JvmStatic var epoch: Int = 0
         private set
 
     @Volatile var enabled: Boolean = true
         private set
 
-    // Change listeners (EventBus rebuild first, then others e.g. HighlightLook rescans). Called on the changing thread.
+    // off = positional bits baked into run arrays (a phase change rebuilds the gated invokers)
+    @Volatile @JvmStatic var positionalLive: Boolean = true
+        private set
+    // refreshAll recomputes only the positional bits, none while F7 is off (off = setter bits too, every tick and frame)
+    @JvmField @Volatile var positionalOnlyRefresh: Boolean = true
+
+    // Structural change listeners (EventBus rebuild). Called on the changing thread.
     private val listeners = CopyOnWriteArrayList<(Long, Long) -> Unit>()
+    // Truth change listeners (computed old -> new). Called on the changing thread, outside the effective-mask logic.
+    private val truthListeners = CopyOnWriteArrayList<(Long, Long) -> Unit>()
 
     // -- stats (TickEngine overlay / prof JSON)
     @JvmField @Volatile var changes = 0L
+    @JvmField @Volatile var truthChanges = 0L
+    // mask changes confined to positional bits (no rebuild)
+    @JvmField @Volatile var positionalOnlyChanges = 0L
+    // refresh() calls on the client thread that moved the positional bits
+    @JvmField @Volatile var positionalRefreshesInRefresh = 0L
+    @JvmField var positionalSkips = 0L
     @JvmField @Volatile var driftChecks = 0L
     @JvmField @Volatile var drifts = 0L
+    @JvmField @Volatile var positionalDrifts = 0L
     @JvmField @Volatile var lastDrift = ""
 
     fun install(setter: () -> Long, positional: () -> Long) {
         setterSource = setter
         positionalSource = positional
-        refreshAll()
+        val s = safe(setter) and POSITIONAL.inv()
+        positionalNow = positionalFor(s)
+        publish(s or positionalNow)
     }
 
     fun onChange(l: (old: Long, new: Long) -> Unit) { listeners += l }
+
+    fun onTruthChange(l: (old: Long, new: Long) -> Unit) { truthListeners += l }
+
+    // Producers gated to an area lose inputs while it is closed: they re-dirty when it opens. Any thread.
+    fun onOpened(bits: Long, l: () -> Unit) = onTruthChange { old, new -> if (old and bits != bits && new and bits == bits) l() }
 
     fun setEnabled(on: Boolean) {
         if (on == enabled) return
@@ -86,26 +115,56 @@ object GateState {
         publish(computed, force = true)
     }
 
-    // Setter-driven inputs changed (area, skyblock, boss, floor). Keeps positional bits as last computed.
+    fun setPositionalLive(on: Boolean) {
+        if (on == positionalLive) return
+        positionalLive = on
+        // run arrays are baked differently: rebuild every gated invoker
+        publish(computed, force = true)
+    }
+
+    // Setter-driven inputs changed (area, skyblock, boss, floor). On the client thread the positional bits too.
     @JvmStatic fun refresh() {
-        publish((safe(setterSource) and POSITIONAL.inv()) or (positionalNow and POSITIONAL))
+        val s = safe(setterSource) and POSITIONAL.inv()
+        if (BusStats.isMain()) {
+            val p = positionalFor(s)
+            if (p != positionalNow) { positionalNow = p; positionalRefreshesInRefresh++ }
+        }
+        publish(s or (if (positionalOnlyRefresh && s and F7 == 0L) 0L else positionalNow and POSITIONAL))
     }
 
-    // Start of TickEvent.End / RenderExtractEvent dispatch (client thread): everything, positional included.
+    // Start of TickEvent.End / RenderExtractEvent dispatch (client thread).
     @JvmStatic fun refreshAll() {
-        positionalNow = safe(positionalSource) and POSITIONAL
-        publish((safe(setterSource) and POSITIONAL.inv()) or positionalNow)
+        if (!positionalOnlyRefresh) {
+            positionalNow = safe(positionalSource) and POSITIONAL
+            publish((safe(setterSource) and POSITIONAL.inv()) or positionalNow)
+            return
+        }
+        val p = positionalFor(computed)
+        if (p == positionalNow) return
+        positionalNow = p
+        publishLocked(false)
     }
 
-    // Drift tripwire: recompute without the hooks and compare (setter bits only; positional are recomputed each dispatch anyway).
+    private fun positionalFor(setterBits: Long): Long {
+        if (positionalOnlyRefresh && setterBits and F7 == 0L) { positionalSkips++; return 0L }
+        return safe(positionalSource) and POSITIONAL
+    }
+
+    // Drift tripwire: recompute without the hooks and compare (setter bits; plus the F7-off => no positional invariant).
     fun checkDrift(): Boolean {
         driftChecks++
         val truth = safe(setterSource) and POSITIONAL.inv()
         val have = computed and POSITIONAL.inv()
+        if (positionalOnlyRefresh && truth and F7 == 0L) {
+            val pos = safe(positionalSource) and POSITIONAL
+            if (pos != 0L) {
+                if (++positionalDrifts <= 20) LOG.warn("[TickWave][GatePositionalDrift] F7 off but positional source={}", describe(pos))
+            }
+        }
         if (truth == have) return false
         drifts++
         lastDrift = describe(have xor truth)
-        LOG.warn("[TickWave][GateDrift] have={} truth={} diff={}", describe(have), describe(truth), lastDrift)
+        if (drifts <= 20) LOG.warn("[TickWave][GateDrift] have={} truth={} diff={}", describe(have), describe(truth), lastDrift)
         refresh()
         return true
     }
@@ -122,18 +181,29 @@ object GateState {
     // publish always reflects every input written before it.
     @Synchronized
     private fun publishLocked(force: Boolean) {
-        val newComputed = (safe(setterSource) and POSITIONAL.inv()) or (positionalNow and POSITIONAL)
+        val setter = safe(setterSource) and POSITIONAL.inv()
+        val pos = if (positionalOnlyRefresh && setter and F7 == 0L) 0L else positionalNow and POSITIONAL
+        val newComputed = setter or pos
+        val oldComputed = computed
         val old = mask
         computed = newComputed
         val eff = if (enabled) newComputed else ALL
-        if (eff == old && !force) return
-        mask = eff
-        epoch++
-        changes++
-        for (l in listeners) try { l(old, eff) } catch (t: Throwable) { LOG.error("[TickWave][Gate] change listener failed", t) }
+        if (eff != old || force) {
+            mask = eff
+            val structural = force || !positionalLive || ((old xor eff) and POSITIONAL.inv()) != 0L
+            if (structural) {
+                epoch++
+                changes++
+                for (l in listeners) try { l(old, eff) } catch (t: Throwable) { LOG.error("[TickWave][Gate] change listener failed", t) }
+            } else positionalOnlyChanges++
+        }
+        if (newComputed != oldComputed) {
+            truthChanges++
+            for (l in truthListeners) try { l(oldComputed, newComputed) } catch (t: Throwable) { LOG.error("[TickWave][Gate] truth listener failed", t) }
+        }
     }
 
-    // last positional bits computed on the client thread (tick/frame start)
+    // last positional bits computed on the client thread (tick/frame start, client-thread refresh)
     @Volatile private var positionalNow: Long = POSITIONAL
 
     fun describe(bits: Long): String {

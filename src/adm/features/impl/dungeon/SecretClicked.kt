@@ -73,7 +73,7 @@ object SecretClicked : Module(
 
         on<SecretPickupEvent.Item> {
             if (toggleItems) secretBox(entity.blockPosition())
-            secretChime()
+            if (!com.engineerclient.misc.InstantChime.alreadyChimed(entity)) secretChime()
         }
 
         on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) {

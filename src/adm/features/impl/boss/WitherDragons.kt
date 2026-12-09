@@ -116,7 +116,7 @@ object WitherDragons : Module(
     private val tracerLayer = OverlayTracer(OverlayOwner.WITHER_DRAGONS, "tracer")
 
     init {
-        // Gates (GateState): every handler below but TickEvent.Server returns unless getF7Phase() == P5, so they sit off the
+        // Gates (GateState): every handler below but TickEvent.ServerClient returns unless getF7Phase() == P5, so they sit off the
         // bus outside the F7 boss (F7), and tick/render outside P5 itself (positional, exact at dispatch start).
         onReceive<ClientboundLevelParticlesPacket>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() == M7Phases.P5) handleSpawnPacket(this)
@@ -156,14 +156,14 @@ object WitherDragons : Module(
                 WitherDragonsEnum.entries.find { it.statuePos == pos }?.setDead(false)
         }
 
-        on<TickEvent.Server> {
+        on<TickEvent.ServerClient> {
             WitherDragonsEnum.entries.forEach {
                 if (it.timeToSpawn > 0) it.timeToSpawn--
                 else if (it.state == WitherDragonState.SPAWNING) it.setAlive(null)
             }
             currentTick++
             if (lastBreath) LastBreathRelease.tick(lastBreathDing)
-            if (arrowStack || aimTarget) mc.execute(stackTick)
+            if (arrowStack || aimTarget) stackTick.run()
         }
 
         on<RenderExtractEvent>(gate = GateState.F7_P5) {

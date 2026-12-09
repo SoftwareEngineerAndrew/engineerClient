@@ -61,13 +61,21 @@ object F7Boss {
         stormFix = 0
         stormAt = null; goldorAt = null; coreOpen = false; ended = false
         steps.clear()
+        syncPillars()
     }
+
+    // pillar steps only matter while stormStart != null: block updates are off the bus otherwise
+    private fun syncPillars() {
+        if (stormAt != null && goldorAt == null) EventBus.subscribe(Pillars) else EventBus.unsubscribe(Pillars)
+    }
+
+    private object Pillars
 
     private fun line(s: String, task: P3Progress.Task?) {
         when (s) {
             MAXOR_START -> reset()
-            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear() }
-            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks }
+            STORM_START -> { stormAt = ticks; stormFix = 0; goldorAt = null; coreOpen = false; steps.clear(); syncPillars() }
+            GOLDOR_START -> { coreOpen = false; if (goldorAt == null) goldorAt = ticks; syncPillars() }
             CORE_OPEN -> coreOpen = true
             else -> if (s.endsWith(RUN_END)) ended = true
         }
@@ -132,7 +140,7 @@ object F7Boss {
         on<LevelEvent.Load> { reset(); P3Progress.reset() }
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { take(this) }
         // stepping down moves layers via moving pistons; going up doesn't
-        on<BlockUpdateEvent> {
+        Pillars.on<BlockUpdateEvent> {
             if (stormStart == null || updated.block != Blocks.MOVING_PISTON || pos.y !in StormCrush.FLOOR..StormCrush.TOP) return@on
             val pillar = StormCrush.PILLARS.firstOrNull { pos.x == it.columnX && pos.z == it.columnZ } ?: return@on
             val t = ticks

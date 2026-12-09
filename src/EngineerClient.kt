@@ -30,6 +30,8 @@ object EngineerClient : ClientModInitializer {
 
     val logger: Logger = LoggerFactory.getLogger("engineerclient")
     val mc: Minecraft get() = Minecraft.getInstance()
+    // the Devgineer jar: debug checks (shadows, drift checks) default on there only
+    val devgineer: Boolean by lazy { runCatching { Class.forName("com.devgineerclient.DevgineerClient", false, EngineerClient::class.java.classLoader) }.isSuccess }
 
     private var tickCounter = 0
     @Volatile private var packsWarmed = false

@@ -4,10 +4,8 @@
   "package": "com.engineerclient.mixin.core",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "BlockUpdateServerThreadMixin",
     "HudElementMixin",
     "PersonalBestSimMixin",
-    "SecretItemChimeMixin",
     "PaulScoreMixin",
     "TpMazeRenderMixin",
     "NumberSettingNoneMixin",

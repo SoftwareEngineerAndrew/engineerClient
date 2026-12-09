@@ -67,8 +67,8 @@ object EarlyPickup {
                 gone || now - at > late
             }
             if (!DungeonUtils.inClear) return@on
-            for (e in level.entitiesForRendering()) {
-                if (e !is ItemEntity || e.isRemoved || e.id in taken || e.id in missed || !ItemHighlight.wanted(e) || !due(e)) continue
+            com.engineerclient.performance.EntityIndex.forEachItem(level) { e ->
+                if (e.isRemoved || e.id in taken || e.id in missed || !ItemHighlight.wanted(e) || !due(e)) return@forEachItem
                 taken[e.id] = now
                 val r = level.random
                 level.playLocalSound(e.x, e.y, e.z, SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2f, (r.nextFloat() - r.nextFloat()) * 1.4f + 2f, false)

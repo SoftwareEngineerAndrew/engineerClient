@@ -113,7 +113,7 @@ class HookWaveTest {
                 if (!builds) continue
                 posters++
                 val guarded = insns.any {
-                    it is MethodInsnNode && ((it.owner == "com/adm/events/core/PostGuard" && it.name == "wants") ||
+                    it is MethodInsnNode && ((it.owner == "com/adm/events/core/PostGuard" && (it.name == "wants" || it.name == "wantsPacket")) ||
                         (it.owner == "com/adm/events/core/EventBus" && it.name == "hasListeners"))
                 }
                 if (!guarded) unguarded += "${c.name}.${m.name}"
@@ -224,25 +224,21 @@ class HookWaveTest {
         var clock = 0L
         val frame = 6_944_444L // 144 fps
         val old = OldZoom()
-        val ease = com.adm.features.impl.render.ZoomEase { clock }
+        var prevFrame = 0L
+        val ease = com.adm.features.impl.render.ZoomEase({ clock }, { clock }, { prevFrame })
         val targets = listOf(1.0, 4.0, 4.0 * 1.25, 1.0, 2.5)
         val outOld = ArrayList<Float>()
         val outNew = ArrayList<Float>()
         var lastTarget = 1.0
         // warm up converged at 1x
-        repeat(10) { clock += frame; outOld += old.fov(70f, 1.0, true, clock); outNew += ease.fov(70f, 1.0, true) }
+        repeat(10) { prevFrame = clock; clock += frame; outOld += old.fov(70f, 1.0, true, clock); outNew += ease.fov(70f, 1.0, true) }
         assertEquals(outOld, outNew)
         assertTrue(ease.easeCalls == 0L, "converged frames must not ease")
         for (t in targets) {
             outOld.clear(); outNew.clear()
-            repeat(200) { clock += frame; outOld += old.fov(70f, t, true, clock); outNew += ease.fov(70f, t, true) }
-            if (t == lastTarget) assertEquals(outOld, outNew)
-            else {
-                // same ease, starting one frame later (first frame after a converged stretch has no previous frame time)
-                assertEquals(70f / lastTarget.toFloat(), outNew[0], 1e-4f)
-                assertEquals(outOld.subList(0, 150), outNew.subList(1, 151))
-            }
-            assertEquals(outOld.last(), outNew.last())
+            repeat(200) { prevFrame = clock; clock += frame; outOld += old.fov(70f, t, true, clock); outNew += ease.fov(70f, t, true) }
+            // frame for frame, including the first frame after a converged stretch (M2: no added frame)
+            assertEquals(outOld, outNew)
             lastTarget = t
         }
         assertTrue(ease.idleCalls > 0)
@@ -251,7 +247,7 @@ class HookWaveTest {
     @Test fun zoomEaseOffIsTheOldPath() {
         var clock = 0L
         val old = OldZoom()
-        val ease = com.adm.features.impl.render.ZoomEase { clock }.also { it.idleSkip = false }
+        val ease = com.adm.features.impl.render.ZoomEase({ clock }, { 0L }, { 0L }).also { it.idleSkip = false }
         val rnd = java.util.Random(3)
         repeat(2000) {
             clock += 1_000_000L + rnd.nextInt(30_000_000)

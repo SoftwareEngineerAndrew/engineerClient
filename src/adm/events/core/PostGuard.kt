@@ -27,6 +27,18 @@ object PostGuard {
 
     inline fun <reified T : Event> wants(): Boolean = wants(T::class.java)
 
+    // Hook Engine > Skip Unwanted Packet Events (off = an event per packet whenever any packet listener exists)
+    @JvmField @Volatile var packetClassCheck = true
+
+    // network hooks: a PacketEvent only if a listener wants this packet's class
+    @JvmStatic
+    fun wantsPacket(eventClass: Class<out com.adm.events.PacketEvent>, packet: Any): Boolean {
+        if (!EventBus.hasListeners(eventClass)) return false
+        if (!packetClassCheck || EventBus.wantsPacket(eventClass, packet.javaClass)) return true
+        BusStats.packetEventsSkipped.increment()
+        return false
+    }
+
     @JvmStatic fun skipped(): Long = total.sum()
 
     // simple class name -> skipped posts (overlay/prof, 2 Hz)

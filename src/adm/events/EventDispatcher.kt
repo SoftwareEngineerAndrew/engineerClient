@@ -91,11 +91,15 @@ object EventDispatcher {
 
         onReceive<ClientboundTakeItemEntityPacket> {
             if (!DungeonUtils.inClear) return@onReceive
-            val player = mc.player ?: return@onReceive
-            if (playerId != player.id) return@onReceive
-            val itemEntity = mc.level?.getEntity(itemId) as? ItemEntity ?: return@onReceive
-            if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6)
-                mc.execute { if (PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(itemEntity).postAndCatch() }
+            val pid = playerId; val iid = itemId
+            // entity and world reads belong to the client thread
+            mc.execute {
+                val player = mc.player ?: return@execute
+                if (pid != player.id) return@execute
+                val itemEntity = mc.level?.getEntity(iid) as? ItemEntity ?: return@execute
+                if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6 &&
+                    PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(itemEntity).postAndCatch()
+            }
         }
 
         on<EntityEvent.Remove> {

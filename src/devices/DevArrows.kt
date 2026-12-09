@@ -65,7 +65,7 @@ object DevArrows {
         get() = mc.player?.let { roomBoundingBox.contains(it.position()) } == true
 
     fun install() {
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.F7) {
             val i = targetAt(pos)
             if (i < 0 || !inP3) return@on
             val blue = Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE)

@@ -106,6 +106,17 @@ object EntityIndex {
         if (dt > maxBuildNs) maxBuildNs = dt
     }
 
+    @PublishedApi internal val items by lazy { category("items", net.minecraft.world.entity.item.ItemEntity::class.java) { true } }
+
+    // item entities in level order: from this tick's index, or the level's own list while the index is off
+    inline fun forEachItem(level: ClientLevel, f: (net.minecraft.world.entity.item.ItemEntity) -> Unit) {
+        if (enabled) {
+            ensure(level)
+            val l = items.list
+            for (i in l.indices) f(l[i].entity as net.minecraft.world.entity.item.ItemEntity)
+        } else for (e in level.entitiesForRendering()) if (e is net.minecraft.world.entity.item.ItemEntity) f(e)
+    }
+
     fun categoryCounts(): String = categories.joinToString(" ") { "${it.name} ${it.list.size}" }
 
     fun reset() {

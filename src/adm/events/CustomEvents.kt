@@ -140,7 +140,10 @@ interface SecretPickupEvent : Event {
 
 interface TickEvent : Event {
     class End(val level: ClientLevel) : TickEvent
+    // network thread, as each server tick is detected
     object Server : TickEvent
+    // client thread, once per server tick, just before that tick's packets are handled; values as of the network thread
+    class ServerClient(@JvmField val serverTick: Int, @JvmField val arrivedMs: Long) : TickEvent
 }
 
 interface LevelEvent : Event {

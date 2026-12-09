@@ -13,6 +13,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class LivingEntityTickMixin {
    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
    private void aeterna$skipStationaryClientArmorStandTick(CallbackInfo ci) {
+      // inside Minecraft.tick: a throw falls back to the vanilla tick
+      try {
+         this.aeterna$skipCheck(ci);
+      } catch (Throwable t) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.ARMOR_STAND_TICK_SKIP, t);
+      }
+   }
+
+   @org.spongepowered.asm.mixin.Unique
+   private void aeterna$skipCheck(CallbackInfo ci) {
       if (!Aeterna.enabled || !((Object)this instanceof ArmorStand stand) || !stand.level().isClientSide()) {
          return;
       }

@@ -63,7 +63,6 @@ object BossRecorder : Module(
     }
 
     private val PRIVATE_CHAT = Regex("""^(?:(?:From|To) (?:\[[^\]]+] )?\w{1,16}: |(?:Guild|Officer|Co-op|Friend) > )""")
-    private val CONTROL_CODES = Regex("§.")
 
     init {
         on<LevelEvent.Load> { DevgineerClient.safely("boss recorder start") { end(); current = BossRecording(dir) } }
@@ -84,7 +83,7 @@ object BossRecorder : Module(
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val s = current ?: return@onReceive
-            val text = content.string.replace(CONTROL_CODES, "")
+            val text = it.chatText
             if (hidePrivateChats && PRIVATE_CHAT.containsMatchIn(text)) return@onReceive
             val n = s.serverTicks
             DevgineerClient.mc.execute { DevgineerClient.safely("boss recorder chat") { if (current === s) s.onChat(text, n) } }

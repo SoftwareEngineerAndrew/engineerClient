@@ -76,7 +76,11 @@ object Camera : Module(
         }
     }
 
-    @JvmField val ease = ZoomEase { System.nanoTime() }
+    @JvmField val ease = ZoomEase(
+        { System.nanoTime() },
+        { io.github.aeterna.FrameClock.frameStartNs() },
+        { io.github.aeterna.FrameClock.prevFrameStartNs() },
+    )
     private var scrollMul = 1.0
 
     // true = wheel step consumed by zoom; hotbar doesn't scroll

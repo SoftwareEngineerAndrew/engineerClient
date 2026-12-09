@@ -65,7 +65,8 @@ object TerminalUtils {
         onReceive<ClientboundContainerSetSlotPacket>(EventPriority.HIGH) {
             val sim = mc.gui.screen() as? TermSimGUI ?: return@onReceive
             if (slot !in 0 until sim.size) return@onReceive
-            mc.player?.inventoryMenu?.setItem(slot, stateId, item)
+            val s = slot; val id = stateId; val stack = item
+            mc.execute { mc.player?.inventoryMenu?.setItem(s, id, stack) }
             it.cancel()
         }
     }

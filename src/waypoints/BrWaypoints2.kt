@@ -322,10 +322,19 @@ object BrWaypoints2 : Module(
         retarget()
     }
 
+    private var markersKey = Long.MIN_VALUE
+
     private fun retarget() {
         val next = nextBox
         // miniboss patrols off its spawn: trace the mob while loaded
         target = next?.let { b -> if (b.mini) mobs.firstOrNull { !it.dead && cachedClaim(it) === b }?.entity?.boundingBox?.center ?: b.bb.center else b.bb.center }
+        // markers read the mob list and which rooms are cleared: rebuilt only when those change
+        var key = if (spawnMarkers) 1L else 0L
+        for (i in mobs.indices) key = key * 31L + System.identityHashCode(mobs[i])
+        val rooms = DungeonScan.rooms
+        for (i in rooms.indices) if (cleared(rooms[i])) key = key * 31L + rooms[i].name.hashCode()
+        if (key == markersKey) return
+        markersKey = key
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
             val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
             mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }
@@ -635,9 +644,11 @@ object BrWaypoints2 : Module(
     // own steps: tile -> adjacent tile of another room = through their (only) shared doorway. >1 tile jump (leap, pearl) = no door.
     private fun trackMyDoor() {
         val p = mc.player ?: return
-        val t = Math.floorDiv(p.blockX + 201, 32) to Math.floorDiv(p.blockZ + 201, 32)
+        val tx = Math.floorDiv(p.blockX + 201, 32); val tz = Math.floorDiv(p.blockZ + 201, 32)
         val was = myTile
-        if (was == t) return
+        if (was != null && was.first == tx && was.second == tz) return
+        if (tx !in 0..5 || tz !in 0..5 || DungeonScan.tiles[tx + tz * 6].room == null) return
+        val t = tx to tz
         val room = tileRoom(t)?.name ?: return
         myTile = t
         val from = was?.let { tileRoom(it)?.name } ?: return

@@ -184,18 +184,18 @@ public final class Aeterna {
 
    // called on world swap (handleLogin/handleRespawn): clears world-resident state while keeping VRAM pools,
    // rigid/item mesh caches, HUD TextureTargets, and text/GUI glyph caches warm across warps.
+   // inside handleLogin/handleRespawn: each step isolated, so a throw neither disconnects nor skips the other clears
    public static void onWorldSwap() {
-      RenderStateCache.invalidateAll();
-      GpuRegionBatchManager.clearAll();
-      RigidGpuBatchManager.onWorldSwap();
-      HologramGpuBatchManager.clearAll();
-      io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
-      ItemGpuBatchManager.onWorldSwap();
-      RetainedHudCache.invalidateAll();
-      SpatialVisibilityCache.reset();
-      io.github.aeterna.residency.BlockEntityFilter.onUnload();
-      // the cached tooltip holds the last screen -> menu -> LocalPlayer -> ClientLevel
-      io.github.aeterna.gui.TooltipCache.clear();
+      HookGuard.run(HookGuard.WORLD_SWAP_RENDER_STATES, RenderStateCache::invalidateAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_REGION_BATCHES, GpuRegionBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_RIGID_BATCHES, RigidGpuBatchManager::onWorldSwap);
+      HookGuard.run(HookGuard.WORLD_SWAP_HOLOGRAM_BATCHES, HologramGpuBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_OVERLAY_BATCHES, io.github.aeterna.gpu.OverlayGpuBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_ITEM_BATCHES, ItemGpuBatchManager::onWorldSwap);
+      HookGuard.run(HookGuard.WORLD_SWAP_HUD, RetainedHudCache::invalidateAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_VISIBILITY, SpatialVisibilityCache::reset);
+      HookGuard.run(HookGuard.WORLD_SWAP_BLOCK_ENTITIES, io.github.aeterna.residency.BlockEntityFilter::onUnload);
+      HookGuard.run(HookGuard.WORLD_SWAP_HUD, io.github.aeterna.gui.TooltipCache::clear);
    }
 
    // called on disconnect, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels

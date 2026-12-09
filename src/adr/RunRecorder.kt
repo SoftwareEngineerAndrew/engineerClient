@@ -715,7 +715,8 @@ class RunRecorder(
     // - an arrow landing (ballistic -> ordinary) is checked in full that visit.
     // Position, head yaw, name-tag binding and arc simulation stay per tick for every entity (interpolated client side).
     // Shadow (AdrStats.shadow): clean entities are checked anyway; any change found is written (output stays exact) and
-    // counted as a missed event.
+    // counted as a missed event; sampled (AdrStats.shadowSampleEvery), so at most shadowSampleEvery - 1 ticks late.
+    private var shadowEvery = 1
     private val dirty = IntOpenHashSet()
     private val carry = IntOpenHashSet()
 
@@ -764,6 +765,7 @@ class RunRecorder(
         val oddTick = tick % 2 == 1
         val dirtyDiff = AdrStats.dirtyDiff
         val shadow = dirtyDiff && AdrStats.shadow
+        shadowEvery = AdrStats.shadowSampleEvery.coerceAtLeast(1)
         var visited = 0; var checked = 0; var skipped = 0
         if (com.engineerclient.performance.EntityIndex.enabled) {
             com.engineerclient.performance.EntityIndex.ensure(level)
@@ -898,7 +900,10 @@ class RunRecorder(
                 checks(e, id, t)
                 result = 1
             } else {
-                if (shadow && checks(e, id, t)) shadowMiss(e, id)
+                if (shadow && AdrStats.sampled(id, tick, shadowEvery)) {
+                    AdrStats.shadowSampled++
+                    if (checks(e, id, t)) shadowMiss(e, id)
+                }
                 result = 2
             }
             return position(e, id, t, level, me, oddTick, headYaw, result)

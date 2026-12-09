@@ -35,6 +35,10 @@ object BusStats {
     @Volatile var gatedByClass: Map<String, Int> = emptyMap()
     // dispatches that finished on the live-check slow path (gate epoch changed mid-dispatch or stale invoker)
     @JvmField @Volatile var slowPaths = 0L
+    // positional listeners skipped by their live phase check (client thread)
+    @JvmField var positionalLiveSkips = 0L
+    // packet events not built: no listener for that packet class
+    @JvmField val packetEventsSkipped = LongAdder()
 
     @JvmStatic fun isMain(): Boolean = Thread.currentThread() === mainThread
 

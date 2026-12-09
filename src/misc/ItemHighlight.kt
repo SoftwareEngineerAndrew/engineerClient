@@ -64,8 +64,8 @@ object ItemHighlight {
             val level = mc.level ?: return@on
             boxed.removeIf { it.isRemoved }
             if (!DungeonUtils.inClear) return@on
-            for (e in level.entitiesForRendering()) {
-                if (e !is ItemEntity || e in boxed || !wanted(e)) continue
+            com.engineerclient.performance.EntityIndex.forEachItem(level) { e ->
+                if (e in boxed || !wanted(e)) return@forEachItem
                 boxed.add(e)
                 // no drop animation: box at spawn pos, no fly-out/bounce
                 e.deltaMovement = Vec3.ZERO

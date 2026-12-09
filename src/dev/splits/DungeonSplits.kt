@@ -46,7 +46,6 @@ object DungeonSplits : Module(
     key = null,
 ) {
 
-    private val CONTROL_CODES = Regex("§.")
     private val tracker = SplitTracker()
     private val subs = SubSplitTracker()
     private val detail = SplitDetail()
@@ -179,7 +178,7 @@ object DungeonSplits : Module(
         // Raw off network: chat cleaners drop the terminal/gate lines splits use.
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
-            val text = content.string.replace(CONTROL_CODES, "")
+            val text = it.chatText
             val at = now()
             DevgineerClient.mc.execute {
                 DevgineerClient.safely("splits chat") {

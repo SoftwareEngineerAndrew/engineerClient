@@ -116,7 +116,7 @@ object SecretWaypoints {
     private var seenRoom: DungeonRoom? = null
     private var seenPack: RoomPack? = null
     private var seenCurrentOnly = false
-    private var worldDirty = true
+    @Volatile private var worldDirty = true
 
     private fun inputsChanged(room: DungeonRoom?, pack: RoomPack): Boolean {
         val v = DungeonRoom.version
@@ -162,6 +162,7 @@ object SecretWaypoints {
         // Triggers for refresh(): rooms (DungeonRoom.version: data, rotation, clay, tiles, new rooms), current room, rooms pack
         // identity, "Current Room Only", and chunks arriving (a room's core is read from its chunk).
         on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true }
 
         on<SecretPickupEvent.Interact> {
             val spot = spots.firstOrNull { it.pos == blockPos } ?: return@on

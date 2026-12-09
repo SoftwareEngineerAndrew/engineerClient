@@ -152,6 +152,7 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
         io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
     }
+    private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
@@ -490,6 +491,7 @@ object AeternaModule : Module(
         Aeterna.cacheWindowTitle = true
         Aeterna.highPriorityNetworkThread = netThreadPriority
         Aeterna.fastPacketCompression = fastCompression
+        Tunables.nettyThreadPriority = tNettyPriority
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
         io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled

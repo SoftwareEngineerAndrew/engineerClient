@@ -1,8 +1,10 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.datafixers.util.Pair;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.CacheHolder;
+import io.github.aeterna.HookGuard;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.residency.EntityResident;
 import java.util.List;
@@ -18,6 +20,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -27,8 +30,19 @@ abstract class ClientPacketListenerMixin {
    @Shadow
    private ClientLevel level;
 
+   // inside packet handlers: a throw would disconnect; a failed invalidation drops every cached state instead
    @Inject(method = "handleSetEquipment", at = @At("HEAD"))
    private void aeterna$equipment(ClientboundSetEquipmentPacket packet, CallbackInfo ci) {
+      try {
+         this.aeterna$equipmentInvalidate(packet);
+      } catch (Throwable t) {
+         HookGuard.failed(HookGuard.EQUIPMENT_INVALIDATE, t);
+         HookGuard.run(HookGuard.FALLBACK_INVALIDATE, RenderStateCache::invalidateAll);
+      }
+   }
+
+   @Unique
+   private void aeterna$equipmentInvalidate(ClientboundSetEquipmentPacket packet) {
       if (this.level != null
          && Minecraft.getInstance().isSameThread()
          && this.level.getEntity(packet.getEntity()) instanceof LivingEntity living
@@ -68,7 +82,17 @@ abstract class ClientPacketListenerMixin {
    @Inject(method = "handleEntityEvent", at = @At("RETURN"))
    private void aeterna$event(ClientboundEntityEventPacket packet, CallbackInfo ci) {
       if (this.level != null && Minecraft.getInstance().isSameThread()) {
-         RenderStateCache.invalidate(packet.getEntity(this.level));
+         try {
+            RenderStateCache.invalidate(packet.getEntity(this.level));
+         } catch (Throwable t) {
+            HookGuard.failed(HookGuard.ENTITY_EVENT_INVALIDATE, t);
+            HookGuard.run(HookGuard.FALLBACK_INVALIDATE, RenderStateCache::invalidateAll);
+         }
       }
+   }
+
+   @WrapWithCondition(method = "handleChunksBiomes", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;setSectionDirty(III)V"))
+   private boolean aeterna$swapBiomeDirty(net.minecraft.client.renderer.extract.LevelExtractor extractor, int x, int y, int z) {
+      return io.github.aeterna.LevelSwapCoalescer.keepDirty();
    }
 }

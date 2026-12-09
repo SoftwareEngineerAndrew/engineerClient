@@ -82,4 +82,68 @@ class RegexKeysTest {
         assertNull(RegexKeys.of(Regex(".*"), true))
         assertNull(RegexKeys.of(Regex("a|.*"), true))
     }
+
+    // L3: constructs the parser does not model exactly -> unkeyable, never an unsound key
+    @Test
+    fun unmodelledConstructsAreUnkeyable() {
+        assertNull(RegexKeys.of(Regex("abc", RegexOption.IGNORE_CASE), true))
+        assertNull(RegexKeys.of(Regex("abc", RegexOption.COMMENTS), false))
+        assertNull(RegexKeys.of(Regex("abc", RegexOption.LITERAL), true))
+        assertNull(RegexKeys.of(Regex("(?i)abc"), true))
+        assertNull(RegexKeys.of(Regex("x(?i:abc)"), false))
+        assertNull(RegexKeys.of(Regex("(?-i)abc"), true))
+        assertNull(RegexKeys.of(Regex("abc(?x) d"), true))
+        assertNull(RegexKeys.of(Regex("\\u0041bc"), true))
+        assertNull(RegexKeys.of(Regex("\\x41bc"), true))
+        assertNull(RegexKeys.of(Regex("\\0101bc"), true))
+        assertNull(RegexKeys.of(Regex("\\cAbc"), true))
+        assertNull(RegexKeys.of(Regex("a\\c|b"), true))
+        assertNull(RegexKeys.of(Regex("\\Qa|b\\E"), true))
+        assertNull(RegexKeys.of(Regex("\\p{L}bc"), true))
+        assertNull(RegexKeys.of(Regex("(a)\\1bc"), true))
+        assertNull(RegexKeys.of(Regex("[a[|]]bc|d"), true))
+        assertNull(RegexKeys.of(Regex("[a-z&&[^b]]cd"), true))
+        // still keyable: lookarounds, non-capturing and named groups are not flags
+        assertNotNull(RegexKeys.of(Regex("(?:x)abc(?=d)(?<n>e)"), true))
+    }
+
+    @Test
+    fun anchorsAndEscapesAreExact() {
+        // find(): $ also matches before a final line terminator -> no suffix key (was suffix "abc": "xabc\n" missed)
+        val k = RegexKeys.of(Regex("abc$"), false)!!
+        assertTrue(k.suffix.isEmpty()); assertEquals(listOf("abc"), k.contains)
+        assertTrue(Regex("abc$").containsMatchIn("xabc\n") && k.matches("xabc\n"))
+        // fullMatch: $ is strict
+        assertEquals(listOf("abc"), RegexKeys.of(Regex("abc$"), true)!!.exact)
+        // escaped backslash then anchor
+        assertEquals(listOf("ab\\"), RegexKeys.of(Regex("^ab\\\\$"), true)!!.exact)
+        // escaped dollar is literal
+        assertEquals(listOf("5$"), RegexKeys.of(Regex("^5\\$"), true)!!.exact)
+        // mid-alternative ^ / $ are zero-width, never literals
+        assertTrue(RegexKeys.of(Regex("ab^cd"), false)!!.contains.none { '^' in it })
+        assertTrue(RegexKeys.of(Regex("ab\$cd"), false)!!.contains.none { '$' in it })
+        // control escapes are their characters
+        assertEquals(listOf("a\tb"), RegexKeys.of(Regex("a\\tb"), true)!!.exact)
+        // leading ] in a class is literal and does not end it (no false split on the '|')
+        assertEquals(listOf("xy"), RegexKeys.of(Regex("[]|]xy"), false)!!.contains)
+    }
+
+    // Soundness sweep: every sample the regex accepts matches the derived keys
+    @Test
+    fun derivedKeysAreSoundOnSamples() {
+        val cases = listOf(
+            "abc$" to listOf("abc", "xabc", "xabc\n"),
+            "^\\[A] (.+)$" to listOf("[A] x", "[A] yy"),
+            "[]|]xy|zz" to listOf("]xy", "|xy", "zz"),
+            "a\\tb|c\\.d" to listOf("a\tb", "c.d"),
+        )
+        for ((pat, lines) in cases) for (full in listOf(true, false)) {
+            val r = Regex(pat)
+            val keys = RegexKeys.of(r, full) ?: continue
+            for (l in lines) {
+                val accepted = if (full) r.matches(l) else r.containsMatchIn(l)
+                if (accepted) assertTrue(keys.matches(l), "pattern=$pat full=$full line=$l")
+            }
+        }
+    }
 }

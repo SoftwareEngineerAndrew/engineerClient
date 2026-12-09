@@ -40,7 +40,8 @@ object DevSimonSays {
     fun install() {
         on<LevelEvent.Load> { reset() }
         on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(F7Boss.GOLDOR_START)) { if (message == F7Boss.GOLDOR_START) { startClickCounter = 0; firstPhase = true; stopped = true } }
-        on<BlockUpdateEvent> {
+        // the device only exists in the F7 boss (or a local practice world)
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.F7) {
             if (!Devices.simonSaysOn || !Devices.blockWrongStart) return@on
             if (pos == startButton) {
                 // only a press starting new attempt arms it; start press on running device = fail

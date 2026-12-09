@@ -215,23 +215,30 @@ class TickWaveBusTest {
     }
 
     @Test fun gateStateRefreshKeepsPositionalAndCountsDrift() {
-        var area = GateState.DUNGEON
+        val f7 = GateState.DUNGEON or GateState.F7
+        var area = f7
         var phase = GateState.F7_P5
         GateState.install({ area }, { phase })
-        assertEquals(GateState.DUNGEON or GateState.F7_P5, GateState.mask)
+        assertEquals(f7 or GateState.F7_P5, GateState.mask)
         phase = 0L
         GateState.refresh()
-        assertEquals(GateState.F7_P5, GateState.mask and GateState.POSITIONAL, "refresh() leaves positional bits to tick/frame starts")
+        assertEquals(GateState.F7_P5, GateState.mask and GateState.POSITIONAL, "refresh() off the client thread leaves positional bits to tick/frame starts")
         GateState.refreshAll()
         assertEquals(0L, GateState.mask and GateState.POSITIONAL)
         val epoch = GateState.epoch
         GateState.refresh()
         assertEquals(epoch, GateState.epoch, "no change, no epoch bump")
         val drifts = GateState.drifts
-        area = GateState.DUNGEON or GateState.CLEAR
+        area = f7 or GateState.CLEAR
         assertTrue(GateState.checkDrift(), "input changed without its setter refreshing")
         assertEquals(drifts + 1, GateState.drifts)
-        assertEquals(GateState.DUNGEON or GateState.CLEAR, GateState.mask)
+        assertEquals(f7 or GateState.CLEAR, GateState.mask)
         assertFalse(GateState.checkDrift())
+        // F7 off: no positional bit, the source isn't read
+        phase = GateState.F7_P3
+        area = GateState.DUNGEON
+        GateState.refresh()
+        GateState.refreshAll()
+        assertEquals(0L, GateState.mask and GateState.POSITIONAL)
     }
 }

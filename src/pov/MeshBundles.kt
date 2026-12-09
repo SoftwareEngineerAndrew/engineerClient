@@ -167,7 +167,7 @@ object PiecePool {
 
     // positional: a room piece (key holds the room's world corner) -> freed at run end; arena/own pieces are not
     class Resident internal constructor(val buffer: GpuBuffer, val first: Int, val counts: IntArray, internal val pool: Pool, internal val vertices: Int,
-                                        internal val positional: Boolean = false, internal val run: Int = 0) {
+                                        internal val positional: Boolean = false, internal var run: Int = 0) {
         internal var usedAt = 0L
     }
     internal class Pool(val buffer: GpuBuffer, val vertices: Int) {
@@ -263,6 +263,62 @@ object PiecePool {
     // room piece keys freed at the last run end: a re-request of one = what freeing cost (re-decode + upload)
     private val freedLastRun = HashSet<Long>()
 
+    // Run end carries room pieces instead of freeing them: a key fixes its geometry, so the next run adopts one it asks for
+    // (no decode, no upload). Unadopted ones go first when space is needed, by the idle sweep, or at the next run end.
+    // A/B: Hook Engine > Carry Room Pieces To Next Run (off = freed at run end).
+    @JvmField @Volatile var carryRoomPieces = true
+    private val carry = LinkedHashSet<Long>()
+    var carryBytes = 0L; private set
+    var carried = 0L; private set
+    var carryAdopted = 0L; private set
+    var carryFreed = 0L; private set
+
+    const val RUN_END_KEEP = 0
+    const val RUN_END_FREE = 1
+    const val RUN_END_CARRY = 2
+
+    // what a run end does with one resident piece (pinned by PieceArrivalTest): arena/own -> kept; room piece -> kept (free
+    // off), freed (carry off, or carried through a whole run without being adopted), else carried into the next run
+    fun runEnd(positional: Boolean, free: Boolean, carryOn: Boolean, carriedAlready: Boolean): Int = when {
+        !positional || !free -> RUN_END_KEEP
+        !carryOn || carriedAlready -> RUN_END_FREE
+        else -> RUN_END_CARRY
+    }
+
+    private fun dropCarry(k: Long, r: Resident) {
+        if (carry.remove(k)) { carryBytes -= r.vertices.toLong() * CompactMesh.VERTEX; carryFreed++ }
+    }
+
+    // frees carried pieces (oldest carried first) until need vertices fit in some pool; false when none left
+    private fun freeCarryFor(need: Int): Boolean {
+        val it = carry.iterator()
+        var any = false
+        while (it.hasNext()) {
+            val k = it.next()
+            it.remove()
+            val r = resident.remove(k) ?: continue
+            r.pool.release(r.first, r.vertices)
+            carryBytes -= r.vertices.toLong() * CompactMesh.VERTEX; carryFreed++; freedLastRun += k
+            version++; any = true
+            if (r.pool.free.values.any { len -> len >= need }) return true
+        }
+        return any
+    }
+
+    private fun closeEmptyPools(): Int {
+        var closed = 0
+        val pi = pools.iterator()
+        while (pi.hasNext()) {
+            val p = pi.next()
+            if (p.used != 0) continue
+            p.buffer.close()
+            pi.remove()
+            closed++
+        }
+        poolsClosed += closed
+        return closed
+    }
+
     fun key(bundle: MeshBundles.Bundle, piece: Int, rot: Rot, ox: Int, oz: Int, pockets: Boolean): Long =
         (bundle.id.toLong() shl 44) or (piece.toLong() shl 28) or (rot.ordinal.toLong() shl 26) or ((if (pockets) 1L else 0L) shl 25) or
             (((ox + 512).toLong() and 1023L) shl 10) or ((oz + 512).toLong() and 1023L)
@@ -271,7 +327,14 @@ object PiecePool {
     fun get(bundle: MeshBundles.Bundle, piece: Int, rot: Rot, w: Int, d: Int, room: KnownWorld.Room?, priority: Double): Resident? {
         val pockets = room?.cutPockets ?: false
         val k = key(bundle, piece, rot, room?.x0 ?: 0, room?.z0 ?: 0, pockets)
-        resident[k]?.let { it.usedAt = now; hits++; if (it.run != runId) crossRunHits++; return it }
+        resident[k]?.let {
+            it.usedAt = now; hits++
+            if (it.run != runId) {
+                crossRunHits++
+                if (carry.remove(k)) { carryBytes -= it.vertices.toLong() * CompactMesh.VERTEX; carryAdopted++; it.run = runId }
+            }
+            return it
+        }
         if (k in (if (room != null) emptyRoom else empty) || bundle.lens[piece] == 0) return null
         asked++
         if (freedLastRun.isNotEmpty() && freedLastRun.remove(k)) crossRunRefetches++
@@ -303,7 +366,13 @@ object PiecePool {
             if (p == null || p.quads == 0) { (if (d.positional) emptyRoom else empty) += d.key; continue }
             upload(d.key, p, d.room, d.positional)
         }
-        if (now - idleCheckAt > Tunables.povIdleSweepMs) { idleCheckAt = now; evict(Tunables.povIdleMs, Int.MAX_VALUE) }
+        if (now - idleCheckAt > Tunables.povIdleSweepMs) {
+            idleCheckAt = now
+            val carriedBefore = carry.size
+            evict(Tunables.povIdleMs, Int.MAX_VALUE)
+            // carried pieces idled out: close the pools they left empty, as the run end would have
+            if (carry.size != carriedBefore) closeEmptyPools()
+        }
         syncWorkers()
         if (wanted.isEmpty()) return
         val room = Tunables.povDecodesInFlight - inFlight.size
@@ -347,6 +416,10 @@ object PiecePool {
             return false
         }
         if (!tryAlloc()) {
+            // carried pieces of the last run go before a new pool or any LRU eviction
+            while (carry.isNotEmpty() && freeCarryFor(vertices)) if (tryAlloc()) break
+        }
+        if (pool == null) {
             if (pools.size < Tunables.povMaxPools) newPool(vertices)
             else evict(Tunables.povCrowdedIdleMs, vertices)
             if (!tryAlloc()) return null
@@ -369,7 +442,7 @@ object PiecePool {
     private fun evict(idleMs: Long, need: Int) {
         val old = resident.entries.filter { now - it.value.usedAt > idleMs }.sortedBy { it.value.usedAt }
         for ((k, r) in old) {
-            resident.remove(k); r.pool.release(r.first, r.vertices)
+            resident.remove(k); r.pool.release(r.first, r.vertices); dropCarry(k, r)
             evictions++; version++
             if (need != Int.MAX_VALUE && r.pool.free.values.any { it >= need }) return
         }
@@ -396,7 +469,7 @@ object PiecePool {
     fun clear() {
         for (p in pools) p.buffer.close()
         pools.clear(); resident.clear(); empty.clear(); emptyRoom.clear(); wanted.clear(); inFlight.clear(); done.clear(); lastOfRoom.clear()
-        freedLastRun.clear(); staleInFlight.clear(); adoptWanted.clear()
+        freedLastRun.clear(); staleInFlight.clear(); adoptWanted.clear(); carry.clear(); carryBytes = 0L
         epoch++; version++
     }
 
@@ -410,35 +483,37 @@ object PiecePool {
         staleInFlight.addAll(inFlight)
         if (!freeRoomPiecesOnRun) {
             piecesKept += resident.size
+            carry.clear(); carryBytes = 0L
             EngineerClient.logger.info("[PiecePool][RunEnd] free=off kept={} pools={} heldMB={}", resident.size, pools.size, heldBytes shr 20)
             return
         }
-        var freed = 0; var kept = 0; var bytes = 0L
+        val carryOn = carryRoomPieces
+        var freed = 0; var kept = 0; var carriedNow = 0; var bytes = 0L
         val it = resident.entries.iterator()
         while (it.hasNext()) {
             val (k, r) = it.next()
-            if (!r.positional) { kept++; continue }
-            r.pool.release(r.first, r.vertices)
-            it.remove()
-            freedLastRun += k
-            freed++; bytes += r.vertices.toLong() * CompactMesh.VERTEX
+            val wasCarried = k in carry
+            when (runEnd(r.positional, true, carryOn, wasCarried)) {
+                RUN_END_KEEP -> kept++
+                RUN_END_CARRY -> { carry += k; carryBytes += r.vertices.toLong() * CompactMesh.VERTEX; carriedNow++ }
+                RUN_END_FREE -> {
+                    r.pool.release(r.first, r.vertices)
+                    it.remove()
+                    if (wasCarried) { carry.remove(k); carryBytes -= r.vertices.toLong() * CompactMesh.VERTEX; carryFreed++ }
+                    freedLastRun += k
+                    freed++; bytes += r.vertices.toLong() * CompactMesh.VERTEX
+                }
+            }
         }
+        carried += carriedNow
         emptyRoom.clear()
         lastOfRoom.values.removeIf { it.positional }
         val heldBefore = heldBytes
-        var closed = 0
-        val pi = pools.iterator()
-        while (pi.hasNext()) {
-            val p = pi.next()
-            if (p.used != 0) continue
-            p.buffer.close()
-            pi.remove()
-            closed++
-        }
-        piecesFreed += freed; piecesKept += kept; bytesFreed += bytes; poolsClosed += closed
+        val closed = closeEmptyPools()
+        piecesFreed += freed; piecesKept += kept; bytesFreed += bytes
         if (freed > 0 || closed > 0) version++
-        EngineerClient.logger.info("[PiecePool][RunEnd] run={} freed={} freedMB={} kept={} poolsClosed={} pools={} heldMB={}->{} usedMB={}",
-            runId, freed, bytes shr 20, kept, closed, pools.size, heldBefore shr 20, heldBytes shr 20, usedBytes shr 20)
+        EngineerClient.logger.info("[PiecePool][RunEnd] run={} freed={} freedMB={} carried={} carriedMB={} kept={} poolsClosed={} pools={} heldMB={}->{} usedMB={}",
+            runId, freed, bytes shr 20, carriedNow, carryBytes shr 20, kept, closed, pools.size, heldBefore shr 20, heldBytes shr 20, usedBytes shr 20)
     }
 
     // device memory held by pools (allocated size, not the used part)
@@ -446,7 +521,8 @@ object PiecePool {
     val residentCount: Int get() = resident.size
 
     fun debugLine(): String = "pieces: ${resident.size} in ${pools.size} pools, ${usedBytes shr 20}/${heldBytes shr 20} MB used/held, " +
-        "hits $hits (${crossRunHits} from older runs), refetched after free $crossRunRefetches, run ends: freed $piecesFreed kept $piecesKept, ${poolsClosed} pools closed" +
+        "hits $hits (${crossRunHits} from older runs), refetched after free $crossRunRefetches, run ends: freed $piecesFreed kept $piecesKept, ${poolsClosed} pools closed, " +
+        "carried $carried (adopted $carryAdopted, freed $carryFreed, now ${carry.size} = ${carryBytes shr 20} MB)" +
         if (freeRoomPiecesOnRun) "" else " (free OFF)"
 
     fun allUsed(buffer: GpuBuffer, first: Int, n: Int): Boolean? {

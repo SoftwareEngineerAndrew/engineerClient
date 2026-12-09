@@ -231,13 +231,15 @@ object DungeonSplits : Module(
     fun install() {
         com.adm.events.core.SubscribeWhile.add(this) { Tw.gate && wantsBus() || !Tw.gate && this in EventBus.activeSubscribers }
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
-            val want = wantsBus()
-            val on = this in EventBus.activeSubscribers
-            if (!Tw.gate) {
-                if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
-            } else if (Tw.shadow && want != on) {
-                Tw.mismatches++
-                if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+            if (!Tw.gate || Tw.shadow) {
+                val want = wantsBus()
+                val on = this in EventBus.activeSubscribers
+                if (!Tw.gate) {
+                    if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
+                } else if (want != on) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+                }
             }
             // ADM splits graded regardless of this module/HUD.
             if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() }
@@ -252,18 +254,15 @@ object DungeonSplits : Module(
         on<LevelEvent.Load> { resetRun() }
 
         // ADM server tick: lags behind real time.
-        on<TickEvent.Server> {
-            val now = serverTicks
-            val at = now()
-            EngineerClient.mc.execute {
-                EngineerClient.safely("sub splits tick") { subs.onServerTick(); sampleLag(at) }
-                EngineerClient.safely("storm detail") {
-                    storm.onServerTick(now)
-                    // Show Crush Info: each 20t crush check, lightning -> death.
-                    val t = storm.phase(now)
-                    if (enabled && showCrushInfo.enabled && storm.checking && t != null && StormCrush.isCheck(t))
-                        crushView.check(now)?.let { (v, armed) -> storm.onCheck(now, v, armed) }
-                }
+        on<TickEvent.ServerClient> {
+            val now = serverTick
+            EngineerClient.safely("sub splits tick") { subs.onServerTick(); sampleLag(Stamp(arrivedMs, now)) }
+            EngineerClient.safely("storm detail") {
+                storm.onServerTick(now)
+                // Show Crush Info: each 20t crush check, lightning -> death.
+                val t = storm.phase(now)
+                if (enabled && showCrushInfo.enabled && storm.checking && t != null && StormCrush.isCheck(t))
+                    crushView.check(now)?.let { (v, armed) -> storm.onCheck(now, v, armed) }
             }
         }
 

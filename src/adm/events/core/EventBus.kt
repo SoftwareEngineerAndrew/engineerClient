@@ -57,6 +57,14 @@ object EventBus {
     @JvmStatic
     fun hasListeners(eventClass: Class<out Event>): Boolean = invokers.containsKey(eventClass)
 
+    // Would a packet event for this packet class reach a listener? The PacketInvoker's own per-class resolution, so
+    // skipping the event when false is identical to posting it.
+    @JvmStatic
+    fun wantsPacket(eventClass: Class<out PacketEvent>, packetClass: Class<*>): Boolean {
+        val inv = invokers[eventClass] ?: return false
+        return inv !is PacketInvoker || inv.wants(packetClass)
+    }
+
     fun <T : Event> registerListener(
         subscriberClass: Class<*>,
         eventClass: Class<T>,
@@ -108,14 +116,15 @@ object EventBus {
         listenerArrays[eventClass] = (existing + listener).sortedWith(compareByDescending<EventListener> { it.priority }.thenBy { it.seq }).toTypedArray()
         if (listener.gate != 0L) gatedClasses += eventClass
         val next = HashMap(invokers)
-        rebuildInvoker(next, eventClass, listenerArrays[eventClass]!!)
+        rebuildInvoker(next, eventClass, listenerArrays[eventClass]!!, activeClasses())
         publish(next)
     }
 
     private fun rebuildAffectedCaches(changedClass: Class<*>) {
         val next = HashMap(invokers)
+        val active = activeClasses()
         for ((eventClass, listeners) in listenerArrays) {
-            if (listeners.any { it.subscriberClass == changedClass }) rebuildInvoker(next, eventClass, listeners)
+            if (listeners.any { it.subscriberClass == changedClass }) rebuildInvoker(next, eventClass, listeners, active)
         }
         publish(next)
     }
@@ -124,7 +133,8 @@ object EventBus {
     private fun rebuildGated() {
         if (gatedClasses.isEmpty()) return
         val next = HashMap(invokers)
-        for (eventClass in gatedClasses) rebuildInvoker(next, eventClass, listenerArrays[eventClass] ?: continue)
+        val active = activeClasses()
+        for (eventClass in gatedClasses) rebuildInvoker(next, eventClass, listenerArrays[eventClass] ?: continue, active)
         publish(next)
     }
 
@@ -132,7 +142,8 @@ object EventBus {
     @Synchronized
     fun rebuildAll() {
         val next = HashMap<Class<out Event>, Invoker>()
-        for ((eventClass, listeners) in listenerArrays) rebuildInvoker(next, eventClass, listeners)
+        val active = activeClasses()
+        for ((eventClass, listeners) in listenerArrays) rebuildInvoker(next, eventClass, listeners, active)
         publish(next)
     }
 
@@ -147,11 +158,14 @@ object EventBus {
         BusStats.gatedByClass = gatedCounts.filterValues { it > 0 }.mapKeys { it.key.simpleName.ifEmpty { it.key.name } }
     }
 
-    private fun rebuildInvoker(into: HashMap<Class<out Event>, Invoker>, eventClass: Class<out Event>, allListeners: Array<EventListener>) {
-        val activeClasses = subscriberClasses.values.toHashSet()
+    // once per rebuild pass, shared by every invoker it rebuilds
+    private fun activeClasses(): Set<Class<*>> = subscriberClasses.values.toHashSet()
+
+    private fun rebuildInvoker(into: HashMap<Class<out Event>, Invoker>, eventClass: Class<out Event>, allListeners: Array<EventListener>, activeClasses: Set<Class<*>>) {
         val active = allListeners.filter { it.subscriberClass in activeClasses }.toTypedArray()
         val epoch = GateState.epoch
-        val mask = GateState.mask
+        // positional bits are checked live in dispatch: positional listeners stay in the run array
+        val mask = if (GateState.positionalLive) GateState.mask or GateState.POSITIONAL else GateState.mask
         val runIdx = ArrayList<Int>()
         for (i in active.indices) if (active[i].passes(mask)) runIdx += i
         val run = Array(runIdx.size) { active[runIdx[it]] }
@@ -199,6 +213,8 @@ object EventBus {
         @Volatile private var errorsSince = 0
 
         fun passes(mask: Long): Boolean = gate == 0L || (gate and mask) != 0L
+
+        @JvmField val positional: Boolean = gate and GateState.POSITIONAL != 0L
 
         fun call(event: Event) {
             val h = handler
@@ -257,6 +273,8 @@ object EventBus {
             val sub = byClass[packetClass] ?: resolve(packetClass)
             if (sub !== none) sub.invoke(event)
         }
+
+        fun wants(packetClass: Class<*>): Boolean = (byClass[packetClass] ?: resolve(packetClass)) !== none
 
         private fun resolve(packetClass: Class<*>): Invoker {
             fun ok(l: EventListener) = l.packetClass == null || l.packetClass.isAssignableFrom(packetClass)
@@ -360,6 +378,7 @@ private inline fun dispatch(s: EventBus.Shape, event: Event, filter: EventBus.Fi
     var t = if (timing) System.nanoTime() else 0L
     for (i in run.indices) {
         val l = run[i]
+        if (l.positional && !l.passes(GateState.mask)) { BusStats.positionalLiveSkips++; continue }
         if (filter != null && filter.skips(s.runIdx[i])) continue
         if (cancellable != null && l.checkCancelled && cancellable.isCancelled) continue
         try {

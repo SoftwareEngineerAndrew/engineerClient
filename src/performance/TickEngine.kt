@@ -30,6 +30,7 @@ import com.engineerclient.secretping.SecretPing
 import com.engineerclient.splits.SplitsLook
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
+import java.util.function.LongSupplier
 
 // Tick wave switches (A/B per change, shadow verifiers, tuning constants) + its debug overlay and /aeterna prof
 // "tickWave" section. Module off = every subsystem on its old path (gates off, full diffs, polls).
@@ -43,17 +44,21 @@ object TickEngine : Module(
 ) {
     private val gatesDropdown by DropdownSetting("Event Bus", desc = "Area/phase gates and chat keyword dispatch.")
     private val gates by BooleanSetting("Event Gates", true, desc = "Handlers that only act in one area or phase (dungeon clear, boss, F7 phases, islands) are left off the event bus elsewhere. Off = every handler is called always.").withDependency { gatesDropdown }
-    private val driftCheck by BooleanSetting("Gate Drift Check", true, desc = "Every tick recomputes the gates from the area state and logs any difference (should stay 0).").withDependency { gatesDropdown }
+    private val driftCheck by BooleanSetting("Gate Drift Check", com.engineerclient.EngineerClient.devgineer, desc = "Every tick recomputes the gates from the area state and logs any difference (should stay 0).").withDependency { gatesDropdown }
     private val busTiming by BooleanSetting("Bus Timing", false, desc = "Times every event dispatch even while the overlay is hidden (overlay and /aeterna prof always time).").withDependency { gatesDropdown }
     private val chatDispatch by BooleanSetting("Chat Keyword Dispatch", true, desc = "Chat handlers that declare the lines they want are only called for those lines (one keyword scan per line). Off = every chat handler sees every line.").withDependency { gatesDropdown }
     private val chatReuseScratch by BooleanSetting("Reuse Chat Scratch", true, desc = "The keyword scan reuses one small work array per chat handler group instead of building a new one for every chat line. Off = new per line (old).").withDependency { gatesDropdown }
     private val chatShadow by BooleanSetting("Chat Shadow Verify", false, desc = "Calls every chat handler anyway and counts lines a handler's own check would act on that its keywords skipped.").withDependency { gatesDropdown }
     private val chatRing by NumberSetting("Chat Line Ring", 16, 1..256, 1, desc = "Chat lines kept flattened between the network and game thread (one flatten per line). Guessed, not measured: overlay shows the hit rate.").withDependency { gatesDropdown }
+    private val chatContentCheck by BooleanSetting("Chat Line Content Check", true, desc = "A kept chat line is reused only if no mod edited the message since. Off = by identity (old).").withDependency { gatesDropdown }
+    private val positionalLive by BooleanSetting("Positional Live Checks", true, desc = "F7 phase handlers check the phase as they are called, so phase changes don't rebuild the bus. Off = rebuild (old).").withDependency { gatesDropdown }
+    private val positionalOnlyRefresh by BooleanSetting("Positional-Only Refresh", true, desc = "The per-tick and per-frame gate refresh only recomputes F7 phase bits, none outside F7. Off = everything (old).").withDependency { gatesDropdown }
 
     private val entityDropdown by DropdownSetting("Entities", desc = "Shared entity pass and the run recorder's entity diff.")
     private val entityIndex by BooleanSetting("Entity Index", true, desc = "One pass over the world's entities per tick, shared by ADR, BR waypoints, Mimic Finder. Off = each scans on its own.").withDependency { entityDropdown }
     private val adrDirty by BooleanSetting("ADR Changed-Only Diff", true, desc = "ADR re-reads a mob's name, gear and pose only after the server changed them. Off = every mob every tick.").withDependency { entityDropdown }
-    private val adrShadow by BooleanSetting("ADR Shadow Verify", true, desc = "Also checks the unchanged mobs and counts/logs any change no event announced (recording stays exact either way). Costs what the old diff did.").withDependency { entityDropdown }
+    private val adrShadow by BooleanSetting("ADR Shadow Verify", com.engineerclient.EngineerClient.devgineer, desc = "Also checks a rotating share of unchanged mobs each tick and logs any change no event announced; a change found is still recorded, at most ADR Shadow Sample Every ticks late.").withDependency { entityDropdown }
+    private val adrShadowEvery by NumberSetting("ADR Shadow Sample Every", io.github.aeterna.Tunables.DEF_ADR_SHADOW_SAMPLE_EVERY, 1..256, 1, desc = "Each unchanged mob is shadow-checked once per this many ticks (1 = every mob every tick). Guessed: overlay shows checks/s.", unit = " ticks").withDependency { entityDropdown }
     private val adrShadowLog by NumberSetting("ADR Shadow Log Lines", 20, 0..1000, 1, desc = "How many shadow mismatches are written to the log.").withDependency { entityDropdown }
     private val adrHud by BooleanSetting("ADR HUD On Change", true, desc = "ADR reads the scoreboard and tab list only after a packet changed them. Off = every tick.").withDependency { entityDropdown }
     private val adrHudShadow by BooleanSetting("ADR HUD Shadow", false, desc = "Also reads them every tick and counts changes no packet announced.").withDependency { entityDropdown }
@@ -106,12 +111,18 @@ object TickEngine : Module(
     // window for rates
     private var winTick = 0L
     private val prev = LongArray(17)
+    private val now = LongArray(17)
     private val rate = DoubleArray(17)
+
+    // settings sync on SubscribeWhile.changed(); the HUD toggle and profiler state send none, so they're read each tick
+    private var liveOverlay = false
+    private var liveProf = false
+    private var liveTiming = false
 
     init {
         EventDispatcher.beforeTick = { _ -> EntityIndex.newTick() }
         on<TickEvent.End> {
-            sync()
+            live()
             if (enabled && driftCheck) GateState.checkDrift()
             if (++winTick % 20L == 0L) window()
         }
@@ -120,9 +131,23 @@ object TickEngine : Module(
         AeternaProfiler.tickWaveStart = Runnable { snapshotStart() }
     }
 
+    private fun live() {
+        val ov = enabled && overlay.enabled
+        val prof = AeternaProfiler.active
+        if (ov == liveOverlay && prof == liveProf && busTiming == liveTiming) return
+        liveOverlay = ov; liveProf = prof; liveTiming = busTiming
+        overlayOn = ov
+        BusStats.enabled = ov || liveTiming || prof
+    }
+
     private fun sync() {
         val on = enabled
         GateState.setEnabled(on && gates)
+        GateState.setPositionalLive(on && positionalLive)
+        GateState.positionalOnlyRefresh = on && positionalOnlyRefresh
+        ChatLines.contentCheck = on && chatContentCheck
+        io.github.aeterna.Tunables.adrShadowSampleEvery = adrShadowEvery
+        AdrStats.shadowSampleEvery = if (on) adrShadowEvery else 1
         ChatKeys.dispatch = on && chatDispatch
         ChatKeys.shadow = on && chatShadow
         ChatKeys.reuseScratch = on && chatReuseScratch
@@ -154,22 +179,22 @@ object TickEngine : Module(
         SplitsLook.Bests.shadow = on && splitsShadow
         FrameBoxPool.enabled = on && frameBoxPool
         VisualOrderCache.cap = textCap
-        overlayOn = on && overlay.enabled
-        BusStats.enabled = overlayOn || busTiming || AeternaProfiler.active
+        liveOverlay = on && overlay.enabled; liveProf = AeternaProfiler.active; liveTiming = busTiming
+        overlayOn = liveOverlay
+        BusStats.enabled = liveOverlay || liveTiming || liveProf
     }
 
     // 1 s window rates (20 client ticks)
     private fun window() {
-        val now = longArrayOf(
-            BusStats.ns[BusStats.TICK], BusStats.dispatches[BusStats.TICK],
-            BusStats.ns[BusStats.RENDER], BusStats.dispatches[BusStats.RENDER],
-            BusStats.ns[BusStats.CHAT], BusStats.dispatches[BusStats.CHAT],
-            BusStats.offNs[BusStats.PACKET].sum() + BusStats.ns[BusStats.PACKET], EntityIndex.buildNsTotal,
-            EntityIndex.builds, AdrStats.checksRun, AdrStats.checksSkipped, AdrStats.dirtyMarks,
-            ChatKeys.lines, ChatKeys.candidates, ChatKeys.skipped, AdrStats.onTickNs,
-            ChatKeys.keyedListenerChecks,
-        )
+        now[0] = BusStats.ns[BusStats.TICK]; now[1] = BusStats.dispatches[BusStats.TICK]
+        now[2] = BusStats.ns[BusStats.RENDER]; now[3] = BusStats.dispatches[BusStats.RENDER]
+        now[4] = BusStats.ns[BusStats.CHAT]; now[5] = BusStats.dispatches[BusStats.CHAT]
+        now[6] = BusStats.offNs[BusStats.PACKET].sum() + BusStats.ns[BusStats.PACKET]; now[7] = EntityIndex.buildNsTotal
+        now[8] = EntityIndex.builds; now[9] = AdrStats.checksRun; now[10] = AdrStats.checksSkipped; now[11] = AdrStats.dirtyMarks
+        now[12] = ChatKeys.lines; now[13] = ChatKeys.candidates; now[14] = ChatKeys.skipped; now[15] = AdrStats.onTickNs
+        now[16] = ChatKeys.keyedListenerChecks
         for (i in now.indices) { rate[i] = (now[i] - prev[i]).toDouble(); prev[i] = now[i] }
+        counters.window()
     }
 
     private fun per(a: Int, b: Int): Double = if (rate[b] <= 0.0) 0.0 else rate[a] / rate[b]
@@ -183,16 +208,22 @@ object TickEngine : Module(
         lines += String.format(f, "Gates %s %s (%s) | off %d/%d listeners | drift %d/%d | slow %d | rebuilds %d",
             if (GateState.enabled) "on" else "OFF", GateState.describe(GateState.computed and ((1L shl GateState.ISLAND_BASE) - 1)), com.adm.utils.skyblock.LocationUtils.currentArea.name,
             BusStats.gatedOff, BusStats.activeListeners, GateState.drifts, GateState.driftChecks, BusStats.slowPaths, BusStats.rebuilds)
+        lines += String.format(f, "Gate truth %d changes | positional %s/%s: phase-only %d (no rebuild) live skips %d/s | refresh-skips %d in-refresh %d pos-drift %d | HL area %d",
+            GateState.truthChanges, if (GateState.positionalLive) "live" else "BAKED", if (GateState.positionalOnlyRefresh) "pos-only" else "FULL",
+            GateState.positionalOnlyChanges, counters.rate(counters.index("busPositionalLiveSkips")), GateState.positionalSkips,
+            GateState.positionalRefreshesInRefresh, GateState.positionalDrifts, HighlightLook.Shadow.areaDrains)
         lines += String.format(f, "Bus %s tick %.0fus/t render %.0fus/f chat %.0fus/line packet %.0fus/s",
             if (BusStats.enabled) "timed" else "untimed", per(0, 1) / 1e3, per(2, 3) / 1e3, per(4, 5) / 1e3, rate[6] / 1e3)
         lines += String.format(f, "EntIdx %s %.1fus/t (max %.0fus) | %d ents | %s",
             if (EntityIndex.enabled) "on" else "OFF", per(7, 8) / 1e3, EntityIndex.maxBuildNs / 1e3, EntityIndex.all.size, EntityIndex.categoryCounts())
-        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d | far %d",
+        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s 1/%dt %d/s miss %d | hud reads %d/%d | far %d",
             if (AdrStats.dirtyDiff) "dirty" else "FULL", rate[15] / 20.0 / 1e3, rate[9], rate[10], rate[11],
-            if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
-        lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% | shadow %s %d | scratch %s reused %d busy %d off %d",
+            if (AdrStats.shadow) "on" else "off", AdrStats.shadowSampleEvery, counters.rate(counters.index("adrShadowSampled")), AdrStats.shadowMismatches,
+            HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
+        lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% %s stale %d | shadow %s %d | scratch %s reused %d busy %d off %d",
             if (ChatKeys.dispatch) "keys" else "ALL", rate[12], per(13, 12), per(16, 12), ChatLines.ringSize,
-            pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches,
+            pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatLines.contentCheck) "checked" else "ID-ONLY", ChatLines.staleRejects,
+            if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches,
             if (ChatKeys.reuseScratch) "reuse" else "NEW", ChatKeys.scratchReused, ChatKeys.scratchBusy, ChatKeys.scratchOff)
         lines += String.format(f, "Polls->events SP %d/%d spawn %d | Mimic %d/%d | MapPred %d/%d | Splits %d/%d | HL %d/%d | SW %s %d/%d skip %d | SplitBus %s %d tog %d",
             SecretPing.Tw.finds, SecretPing.Tw.mismatches + SecretPing.Tw.spawnShadowMismatches, SecretPing.Tw.spawnsDropped,
@@ -206,6 +237,7 @@ object TickEngine : Module(
             if (FrameBoxPool.frames == 0L) 0 else FrameBoxPool.boxes / FrameBoxPool.frames, FrameBoxPool.lateExec, FrameBoxPool.copiedFrames,
             VisualOrderCache.size, VisualOrderCache.cap, VisualOrderCache.clears,
             Catalogue.cachedBytes shr 20, Catalogue.cacheCapMb, Catalogue.hits, Catalogue.loads)
+        lines += String.format(f, "Counter read errors %d | Tun %s", counters.readErrors, io.github.aeterna.Tunables.describeTickHookWave2())
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -214,46 +246,51 @@ object TickEngine : Module(
     private fun pct(a: Long, b: Long): Int = if (b <= 0L) 0 else (a * 100 / b).toInt()
 
     // -- /aeterna prof "tickWave": deltas since session start + current config
-    private val counters: List<Pair<String, () -> Long>> = listOf(
-        "busTickNs" to { BusStats.ns[BusStats.TICK] }, "busTickDispatches" to { BusStats.dispatches[BusStats.TICK] },
-        "busRenderNs" to { BusStats.ns[BusStats.RENDER] }, "busRenderDispatches" to { BusStats.dispatches[BusStats.RENDER] },
-        "busChatNs" to { BusStats.ns[BusStats.CHAT] }, "busChatDispatches" to { BusStats.dispatches[BusStats.CHAT] },
-        "busPacketNsMain" to { BusStats.ns[BusStats.PACKET] }, "busPacketNsOff" to { BusStats.offNs[BusStats.PACKET].sum() },
-        "busPacketDispatchesOff" to { BusStats.offDispatches[BusStats.PACKET].sum() },
-        "busOtherNs" to { BusStats.ns[BusStats.OTHER] }, "busOtherDispatches" to { BusStats.dispatches[BusStats.OTHER] },
-        "busSlowPaths" to { BusStats.slowPaths }, "busRebuilds" to { BusStats.rebuilds },
-        "gateChanges" to { GateState.changes }, "gateDrifts" to { GateState.drifts }, "gateDriftChecks" to { GateState.driftChecks },
-        "entityIndexBuilds" to { EntityIndex.builds }, "entityIndexNs" to { EntityIndex.buildNsTotal }, "entityIndexReclassify" to { EntityIndex.nameReclassify },
-        "adrTicks" to { AdrStats.ticks }, "adrOnTickNs" to { AdrStats.onTickNs }, "adrEntitiesVisited" to { AdrStats.entitiesVisited },
-        "adrChecksRun" to { AdrStats.checksRun }, "adrChecksSkipped" to { AdrStats.checksSkipped }, "adrDirtyMarks" to { AdrStats.dirtyMarks },
-        "adrShadowMismatches" to { AdrStats.shadowMismatches }, "adrDeferredLines" to { AdrStats.deferredLines },
-        "adrHudSidebarReads" to { HudVersions.sidebarReads }, "adrHudSidebarSkips" to { HudVersions.sidebarSkips },
-        "adrHudTabReads" to { HudVersions.tabReads }, "adrHudTabSkips" to { HudVersions.tabSkips }, "adrHudShadowMismatches" to { HudVersions.shadowMismatches },
-        "chatLines" to { ChatKeys.lines }, "chatKeyedChecks" to { ChatKeys.keyedListenerChecks }, "chatCandidates" to { ChatKeys.candidates },
-        "chatSkipped" to { ChatKeys.skipped }, "chatMatchNs" to { ChatKeys.matchNs }, "chatShadowMismatches" to { ChatKeys.shadowMismatches },
-        "chatLineHits" to { ChatLines.hits }, "chatLineMisses" to { ChatLines.misses },
-        "chatScratchReused" to { ChatKeys.scratchReused }, "chatScratchBusy" to { ChatKeys.scratchBusy }, "chatScratchOff" to { ChatKeys.scratchOff },
-        "secretPingFinds" to { SecretPing.Tw.finds }, "secretPingMismatches" to { SecretPing.Tw.mismatches },
-        "secretPingSpawnPollsSkipped" to { SecretPing.Tw.spawnPollsSkipped }, "secretPingSpawnShadowMismatches" to { SecretPing.Tw.spawnShadowMismatches },
-        "mimicScans" to { Mimic.Tw.scans }, "mimicSkipped" to { Mimic.Tw.skipped }, "mimicMismatches" to { Mimic.Tw.mismatches },
-        "mapPredUpdates" to { MapPrediction.Tw.updates }, "mapPredSkipped" to { MapPrediction.Tw.skipped }, "mapPredMismatches" to { MapPrediction.Tw.mismatches },
-        "splitsBestsRuns" to { SplitsLook.Bests.runs }, "splitsBestsSkipped" to { SplitsLook.Bests.skipped }, "splitsBestsMismatches" to { SplitsLook.Bests.mismatches },
-        "secretWaypointsRefreshes" to { com.engineerclient.dungeon.SecretWaypoints.Tw.refreshes },
-        "secretWaypointsSkipped" to { com.engineerclient.dungeon.SecretWaypoints.Tw.skipped },
-        "secretWaypointsMismatches" to { com.engineerclient.dungeon.SecretWaypoints.Tw.mismatches },
-        "splitsBusMismatches" to { com.engineerclient.splits.DungeonSplits.Tw.mismatches },
-        "splitsBusTickToggles" to { com.engineerclient.splits.DungeonSplits.Tw.tickToggles },
-        "highlightGateRescans" to { HighlightLook.Shadow.gateRescans }, "highlightShadowMismatches" to { HighlightLook.Shadow.mismatches },
-        "frameBoxFrames" to { FrameBoxPool.frames }, "frameBoxBoxes" to { FrameBoxPool.boxes }, "frameBoxLateExec" to { FrameBoxPool.lateExec },
-        "textLayoutClears" to { VisualOrderCache.clears }, "textLayoutMisses" to { VisualOrderCache.misses },
-        "catalogueLoads" to { Catalogue.loads.toLong() }, "catalogueHits" to { Catalogue.hits.toLong() },
-        "adrPacks" to { com.engineerclient.adr.ADR.packs.toLong() },
+    private val counters = EngineCounters(
+        "busTickNs" to LongSupplier { BusStats.ns[BusStats.TICK] }, "busTickDispatches" to LongSupplier { BusStats.dispatches[BusStats.TICK] },
+        "busRenderNs" to LongSupplier { BusStats.ns[BusStats.RENDER] }, "busRenderDispatches" to LongSupplier { BusStats.dispatches[BusStats.RENDER] },
+        "busChatNs" to LongSupplier { BusStats.ns[BusStats.CHAT] }, "busChatDispatches" to LongSupplier { BusStats.dispatches[BusStats.CHAT] },
+        "busPacketNsMain" to LongSupplier { BusStats.ns[BusStats.PACKET] }, "busPacketNsOff" to LongSupplier { BusStats.offNs[BusStats.PACKET].sum() },
+        "busPacketDispatchesOff" to LongSupplier { BusStats.offDispatches[BusStats.PACKET].sum() },
+        "busOtherNs" to LongSupplier { BusStats.ns[BusStats.OTHER] }, "busOtherDispatches" to LongSupplier { BusStats.dispatches[BusStats.OTHER] },
+        "busSlowPaths" to LongSupplier { BusStats.slowPaths }, "busRebuilds" to LongSupplier { BusStats.rebuilds },
+        "gateChanges" to LongSupplier { GateState.changes }, "gateDrifts" to LongSupplier { GateState.drifts }, "gateDriftChecks" to LongSupplier { GateState.driftChecks },
+        "entityIndexBuilds" to LongSupplier { EntityIndex.builds }, "entityIndexNs" to LongSupplier { EntityIndex.buildNsTotal }, "entityIndexReclassify" to LongSupplier { EntityIndex.nameReclassify },
+        "adrTicks" to LongSupplier { AdrStats.ticks }, "adrOnTickNs" to LongSupplier { AdrStats.onTickNs }, "adrEntitiesVisited" to LongSupplier { AdrStats.entitiesVisited },
+        "adrChecksRun" to LongSupplier { AdrStats.checksRun }, "adrChecksSkipped" to LongSupplier { AdrStats.checksSkipped }, "adrDirtyMarks" to LongSupplier { AdrStats.dirtyMarks },
+        "adrShadowMismatches" to LongSupplier { AdrStats.shadowMismatches }, "adrDeferredLines" to LongSupplier { AdrStats.deferredLines },
+        "adrHudSidebarReads" to LongSupplier { HudVersions.sidebarReads }, "adrHudSidebarSkips" to LongSupplier { HudVersions.sidebarSkips },
+        "adrHudTabReads" to LongSupplier { HudVersions.tabReads }, "adrHudTabSkips" to LongSupplier { HudVersions.tabSkips }, "adrHudShadowMismatches" to LongSupplier { HudVersions.shadowMismatches },
+        "chatLines" to LongSupplier { ChatKeys.lines }, "chatKeyedChecks" to LongSupplier { ChatKeys.keyedListenerChecks }, "chatCandidates" to LongSupplier { ChatKeys.candidates },
+        "chatSkipped" to LongSupplier { ChatKeys.skipped }, "chatMatchNs" to LongSupplier { ChatKeys.matchNs }, "chatShadowMismatches" to LongSupplier { ChatKeys.shadowMismatches },
+        "chatLineHits" to LongSupplier { ChatLines.hits }, "chatLineMisses" to LongSupplier { ChatLines.misses },
+        "chatScratchReused" to LongSupplier { ChatKeys.scratchReused }, "chatScratchBusy" to LongSupplier { ChatKeys.scratchBusy }, "chatScratchOff" to LongSupplier { ChatKeys.scratchOff },
+        "secretPingFinds" to LongSupplier { SecretPing.Tw.finds }, "secretPingMismatches" to LongSupplier { SecretPing.Tw.mismatches },
+        "secretPingSpawnPollsSkipped" to LongSupplier { SecretPing.Tw.spawnPollsSkipped }, "secretPingSpawnShadowMismatches" to LongSupplier { SecretPing.Tw.spawnShadowMismatches },
+        "mimicScans" to LongSupplier { Mimic.Tw.scans }, "mimicSkipped" to LongSupplier { Mimic.Tw.skipped }, "mimicMismatches" to LongSupplier { Mimic.Tw.mismatches },
+        "mapPredUpdates" to LongSupplier { MapPrediction.Tw.updates }, "mapPredSkipped" to LongSupplier { MapPrediction.Tw.skipped }, "mapPredMismatches" to LongSupplier { MapPrediction.Tw.mismatches },
+        "splitsBestsRuns" to LongSupplier { SplitsLook.Bests.runs }, "splitsBestsSkipped" to LongSupplier { SplitsLook.Bests.skipped }, "splitsBestsMismatches" to LongSupplier { SplitsLook.Bests.mismatches },
+        "secretWaypointsRefreshes" to LongSupplier { com.engineerclient.dungeon.SecretWaypoints.Tw.refreshes },
+        "secretWaypointsSkipped" to LongSupplier { com.engineerclient.dungeon.SecretWaypoints.Tw.skipped },
+        "secretWaypointsMismatches" to LongSupplier { com.engineerclient.dungeon.SecretWaypoints.Tw.mismatches },
+        "splitsBusMismatches" to LongSupplier { com.engineerclient.splits.DungeonSplits.Tw.mismatches },
+        "splitsBusTickToggles" to LongSupplier { com.engineerclient.splits.DungeonSplits.Tw.tickToggles },
+        "highlightGateRescans" to LongSupplier { HighlightLook.Shadow.gateRescans }, "highlightShadowMismatches" to LongSupplier { HighlightLook.Shadow.mismatches },
+        "frameBoxFrames" to LongSupplier { FrameBoxPool.frames }, "frameBoxBoxes" to LongSupplier { FrameBoxPool.boxes }, "frameBoxLateExec" to LongSupplier { FrameBoxPool.lateExec },
+        "textLayoutClears" to LongSupplier { VisualOrderCache.clears }, "textLayoutMisses" to LongSupplier { VisualOrderCache.misses },
+        "catalogueLoads" to LongSupplier { Catalogue.loads.toLong() }, "catalogueHits" to LongSupplier { Catalogue.hits.toLong() },
+        "adrPacks" to LongSupplier { com.engineerclient.adr.ADR.packs.toLong() },
+        "busPositionalLiveSkips" to LongSupplier { BusStats.positionalLiveSkips },
+        "gateTruthChanges" to LongSupplier { GateState.truthChanges }, "gatePositionalOnlyChanges" to LongSupplier { GateState.positionalOnlyChanges },
+        "gatePositionalSkips" to LongSupplier { GateState.positionalSkips }, "gatePositionalInRefresh" to LongSupplier { GateState.positionalRefreshesInRefresh },
+        "gatePositionalDrifts" to LongSupplier { GateState.positionalDrifts },
+        "adrShadowSampled" to LongSupplier { AdrStats.shadowSampled },
+        "chatLineStaleRejects" to LongSupplier { ChatLines.staleRejects },
+        "highlightAreaDrains" to LongSupplier { HighlightLook.Shadow.areaDrains },
     )
-    private var start = LongArray(counters.size)
-
     private fun snapshotStart() {
         sync()
-        start = LongArray(counters.size) { i -> runCatching { counters[i].second() }.getOrDefault(0L) }
+        counters.snapshotStart()
     }
 
     private fun json(): String {
@@ -270,14 +307,17 @@ object TickEngine : Module(
         sb.append(", \"chatDispatch\": ").append(ChatKeys.dispatch).append(", \"chatShadow\": ").append(ChatKeys.shadow).append(", \"chatRing\": ").append(ChatLines.ringSize).append(", \"chatReuseScratch\": ").append(ChatKeys.reuseScratch)
         sb.append(", \"secretPingEvents\": ").append(SecretPing.Tw.events).append(", \"mimicEvents\": ").append(Mimic.Tw.events).append(", \"mapPredEvents\": ").append(MapPrediction.Tw.events)
         sb.append(", \"splitsOnChange\": ").append(SplitsLook.Bests.onChange).append(", \"frameBoxPool\": ").append(FrameBoxPool.enabled)
-        sb.append(", \"catalogueCapMb\": ").append(Catalogue.cacheCapMb).append(", \"textLayoutCap\": ").append(VisualOrderCache.cap).append("}")
+        sb.append(", \"catalogueCapMb\": ").append(Catalogue.cacheCapMb).append(", \"textLayoutCap\": ").append(VisualOrderCache.cap)
+        sb.append(", \"positionalLive\": ").append(GateState.positionalLive).append(", \"positionalOnlyRefresh\": ").append(GateState.positionalOnlyRefresh)
+        sb.append(", \"chatLineContentCheck\": ").append(ChatLines.contentCheck).append(", \"adrShadowSampleEvery\": ").append(AdrStats.shadowSampleEvery)
+        sb.append("}")
+        sb.append(", \"tunablesWave2\": ").append(io.github.aeterna.Tunables.tickHookWave2Json())
         sb.append(", \"entityIndexMaxBuildUs\": ").append(EntityIndex.maxBuildNs / 1000)
         sb.append(", \"adrOnTickMaxUs\": ").append(AdrStats.onTickMaxNs / 1000)
         sb.append(", \"deltas\": {")
-        for (i in counters.indices) {
+        for (i in 0 until counters.size) {
             if (i > 0) sb.append(", ")
-            val v = runCatching { counters[i].second() }.getOrDefault(0L) - start.getOrElse(i) { 0L }
-            sb.append('"').append(counters[i].first).append("\": ").append(v)
+            sb.append('"').append(counters.names[i]).append("\": ").append(counters.delta(i))
         }
         sb.append("}}")
         return sb.toString()

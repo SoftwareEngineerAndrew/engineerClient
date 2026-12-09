@@ -22,6 +22,7 @@ public class AbstractContainerMenuMixin {
 
     @Inject(method = "setItem", at = @At("TAIL"))
     private void postSetSlot(int slot, int stateId, ItemStack itemStack, CallbackInfo ci) {
-        if (EventBus.hasListeners(SetSlotEvent.class)) new SetSlotEvent(slot, itemStack, slots, (AbstractContainerMenu) (Object) this).postAndCatch();
+        // client menus only change on the client thread; the integrated server's run on its own
+        if (EventBus.hasListeners(SetSlotEvent.class) && net.minecraft.client.Minecraft.getInstance().isSameThread()) new SetSlotEvent(slot, itemStack, slots, (AbstractContainerMenu) (Object) this).postAndCatch();
     }
 }

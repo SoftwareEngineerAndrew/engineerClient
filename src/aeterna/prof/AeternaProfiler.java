@@ -69,8 +69,8 @@ public final class AeternaProfiler {
    private static final long[] START_WARM_POOL = new long[7];
    // Per packet type (render thread): long[3] = { count, totalNs, maxNs }
    private static final IdentityHashMap<Class<?>, long[]> PACKET_TIMINGS = new IdentityHashMap<>(128);
-   private static final long[] START_COALESCER = new long[3];
-   private static final long[] START_VIS = new long[3];
+   private static final long[] START_COALESCER = new long[4];
+   private static final long[] START_VIS = new long[5];
 
    // Exact Render-thread allocation tracking via com.sun.management.ThreadMXBean (zero alloc)
    private static final com.sun.management.@Nullable ThreadMXBean SUN_THREAD_MX = resolveSunThreadMx();
@@ -297,6 +297,7 @@ public final class AeternaProfiler {
       START_COALESCER[0] = io.github.aeterna.LevelSwapCoalescer.deferred;
       START_COALESCER[1] = io.github.aeterna.LevelSwapCoalescer.applied;
       START_COALESCER[2] = io.github.aeterna.LevelSwapCoalescer.skippedIntermediate;
+      START_COALESCER[3] = io.github.aeterna.LevelSwapCoalescer.dirtyDropped;
       snapshotWarmPool(START_WARM_POOL);
       updateTickContext(Minecraft.getInstance());
       Runnable twStart = tickWaveStart;
@@ -1201,9 +1202,10 @@ public final class AeternaProfiler {
       sb.append(String.format(Locale.ROOT, "  \"visibility\": {\"entitiesPerFrame\": %.1f, \"survivorsPerFrame\": %.1f, \"ecHideRechecksSkipped\": %d, \"ecHideFallbacks\": %d, \"counters\": %s},\n",
          (SpatialVisibilityCache.filterInput - START_VIS[1]) / (double)vf, (SpatialVisibilityCache.filterSurvivors - START_VIS[2]) / (double)vf,
          SpatialVisibilityCache.ecHideRechecksSkipped, SpatialVisibilityCache.ecHideFallbacks, io.github.aeterna.culling.VisWave.profJson()));
-      sb.append(String.format(Locale.ROOT, "  \"levelSwapCoalescer\": {\"enabled\": %s, \"deferred\": %d, \"applied\": %d, \"skippedIntermediate\": %d},\n",
+      sb.append(String.format(Locale.ROOT, "  \"levelSwapCoalescer\": {\"enabled\": %s, \"deferred\": %d, \"applied\": %d, \"skippedIntermediate\": %d, \"dirtyDropped\": %d},\n",
          Aeterna.coalesceLevelSwaps, io.github.aeterna.LevelSwapCoalescer.deferred - START_COALESCER[0],
-         io.github.aeterna.LevelSwapCoalescer.applied - START_COALESCER[1], io.github.aeterna.LevelSwapCoalescer.skippedIntermediate - START_COALESCER[2]));
+         io.github.aeterna.LevelSwapCoalescer.applied - START_COALESCER[1], io.github.aeterna.LevelSwapCoalescer.skippedIntermediate - START_COALESCER[2],
+         io.github.aeterna.LevelSwapCoalescer.dirtyDropped - START_COALESCER[3]));
 
       List<Map.Entry<Class<?>, long[]>> packets = new ArrayList<>(PACKET_TIMINGS.entrySet());
       packets.sort(Comparator.comparingLong((Map.Entry<Class<?>, long[]> e) -> e.getValue()[1]).reversed());

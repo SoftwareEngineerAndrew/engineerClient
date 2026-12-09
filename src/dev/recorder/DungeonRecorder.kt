@@ -88,6 +88,7 @@ object DungeonRecorder : Module(
     private val EFFECTS = setOf("minecraft:level_particles", "minecraft:sound", "minecraft:sound_entity")
 
     init {
+        com.adm.utils.PingDemand.add { enabled }
         // One recording per world, opened at login packet (RecorderLifecycle); missed login -> opened here.
         on<LevelEvent.Load> { DevgineerClient.safely("recorder world") { RecorderLifecycle.onJoin() } }
         // Fabric event (not Odin LevelEvent.Unload) names the connection -> late disconnect can't end next world's recording.

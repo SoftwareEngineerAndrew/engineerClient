@@ -307,11 +307,15 @@ object SplitsLook {
 
     fun recordBestsIfChanged() {
         if (!Bests.onChange) { Bests.runs++; recordBests(); return }
-        val (place, master) = place()
+        // place() and options() inputs, read without building them
         var k = SplitsManager.timesHash()
-        k = k * 31 + place.ordinal
-        k = k * 31 + (if (master) 1 else 0)
-        k = k * 31 + options().hashCode()
+        k = k * 31 + LocationUtils.currentArea.ordinal
+        k = k * 31 + (DungeonUtils.floor?.ordinal ?: -1)
+        k = k * 31 + (if (bool("Show 0 splits", false)) 1 else 0)
+        k = k * 31 + (if (Splits.showTickTime) 1 else 0)
+        k = k * 31 + (if (enterAfterEntry.value) 1 else 0)
+        k = k * 31 + (if (showPace.value) 1 else 0)
+        k = k * 31 + (if (showLag.value) 1 else 0)
         k = k * 31 + (if (SplitsManager.showing) 1 else 0)
         if (k != bestsKey) { bestsKey = k; Bests.runs++; recordBests(); return }
         Bests.skipped++

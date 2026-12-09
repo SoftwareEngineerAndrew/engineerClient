@@ -18,6 +18,7 @@
     "BossHealthOverlayAccessor",
     "BufferBuilderAccessor",
     "ChatComponentAccessor",
+    "ClientChunkCacheLevelSwapMixin",
     "ClientLevelMixin",
     "ClientPacketListenerMixin",
     "ClientPacketListenerProbeMixin",

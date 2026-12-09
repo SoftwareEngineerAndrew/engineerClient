@@ -149,6 +149,10 @@ object SecretPing : Module(
                 }
             }
             lastRoom = room
+            if (spawnsStale) {
+                spawnsStale = false
+                for (i in spawns.indices.reversed()) if (!empty(level, spawns[i].pos)) dropSpawn(spawns[i])
+            }
             if (earlySpawns && hasStarted()) watchSpawns(level, room)
         }
 
@@ -173,6 +177,9 @@ object SecretPing : Module(
                 if (s.pos.x shr 4 == cx && s.pos.z shr 4 == cz && !empty(level, s.pos)) dropSpawn(s)
             }
         }
+
+        // block/chunk events above are off outside clear: what changed meanwhile is re-read on return
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true; spawnsStale = true }
 
         on<RenderExtractEvent> {
             if (!anyComing) return@on
@@ -249,7 +256,8 @@ object SecretPing : Module(
     private val spawnAt = it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Spawn>()
     private var seenRooms = -1
     private var seenPack: Any? = null
-    private var worldDirty = true
+    @Volatile private var worldDirty = true
+    @Volatile private var spawnsStale = false
     private val blueClay by lazy { Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.BLUE) }
 
     // located() inputs: rooms (data/rotation/clay/tiles -> DungeonRoom.version), rooms pack, loaded blocks (chunk/clay events)

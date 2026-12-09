@@ -232,10 +232,11 @@ object BlockMesh {
 
     private var prebuiltAt = 0L
     // every placed room's pieces requested (after view wants, nearest first), resident ones kept from idling -> whole dungeon on GPU before menu opens.
-    // once/s, only while pools <70% (above: only what views ask)
+    // once/s, only while pools are under Tunables.povPrebuildPoolFraction of the cap (above: only what views ask); pieces
+    // carried from the last run don't count, they give way to any new piece
     private fun prebuildRooms() {
         val now = System.currentTimeMillis()
-        if (now - prebuiltAt < 1000 || PiecePool.usedBytes > PiecePool.CAP_BYTES * 7 / 10) return
+        if (now - prebuiltAt < 1000 || PiecePool.usedBytes - PiecePool.carryBytes > (PiecePool.CAP_BYTES * io.github.aeterna.Tunables.povPrebuildPoolFraction).toLong()) return
         prebuiltAt = now
         val me = mc().player ?: return
         for (r in KnownWorld.rooms) {

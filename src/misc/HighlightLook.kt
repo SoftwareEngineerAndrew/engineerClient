@@ -265,6 +265,7 @@ object HighlightLook {
         // before the dungeon/boss was known; that rescan now only runs as a shadow check (Shadow) and counts what it adds.
         // Listeners are gated to dungeons (active() implies inDungeons): outside one they're off the bus.
         on<TickEvent.End>(gate = GateState.DUNGEON) {
+            drainArea()
             if (!active()) return@on
             if (spawnSpots.value && ticks % 20 == 0 && DungeonUtils.inClear) MobSpawnSpots.refresh()
             if (++ticks % 5 == 0 && Shadow.on) shadowRescan()
@@ -285,6 +286,7 @@ object HighlightLook {
         }
 
         on<RenderExtractEvent>(gate = GateState.DUNGEON) {
+            drainArea()
             if (!active()) return@on
             if (notWhileBlind.value && mc.player?.hasEffect(MobEffects.BLINDNESS) == true) return@on
             val filled = style.value != Style.OUTLINE
@@ -313,15 +315,28 @@ object HighlightLook {
         on<LevelEvent.Load> { reset() }
 
         // On the bus while it can draw at all (module + setting); area handled by the gates above.
-        SubscribeWhile.add(this, ::rescan, ::reset) { Highlight.enabled && mobHighlight.value }
-        // consider() reads inDungeons/inClear/inBoss: rescan when they flip, reset on leaving (as the old self-toggle did)
-        com.adm.utils.skyblock.GateSource.onChangeMain { old, new ->
-            if (this !in EventBus.activeSubscribers || (old xor new) and AREA_BITS == 0L) return@onChangeMain
-            if (new and GateState.DUNGEON == 0L) reset() else rescan()
+        SubscribeWhile.add(this, { seenArea = GateState.computed and AREA_BITS; rescan() }, ::reset) { Highlight.enabled && mobHighlight.value }
+        // consider() reads inDungeons/inClear/inBoss: rescan when they flip, reset on leaving. Keyed on the computed bits,
+        // so it also runs with Event Gates off. A flip on netty runs at the next task, tick or frame, whichever is first.
+        GateState.onTruthChange { old, new ->
+            if ((old xor new) and AREA_BITS == 0L) return@onTruthChange
+            if (mc.isSameThread) drainArea() else mc.execute(drainTask)
         }
     }
 
     private const val AREA_BITS = GateState.DUNGEON or GateState.CLEAR or GateState.BOSS
+    // area bits the found set was last scanned for (client thread)
+    private var seenArea = 0L
+    private val drainTask = Runnable { drainArea() }
+
+    private fun drainArea() {
+        val a = GateState.computed and AREA_BITS
+        if (a == seenArea) return
+        seenArea = a
+        if (this !in EventBus.activeSubscribers) return
+        Shadow.areaDrains++
+        if (a and GateState.DUNGEON == 0L) reset() else rescan()
+    }
 
     object Shadow {
         // the old 5-tick full rescan, counting entities it adds that events missed
@@ -329,6 +344,7 @@ object HighlightLook {
         @JvmField var rescans = 0L
         @JvmField var mismatches = 0L
         @JvmField var gateRescans = 0L
+        @JvmField var areaDrains = 0L
     }
 
     private fun rescan() {

@@ -162,6 +162,36 @@ public final class Tunables {
    public static double zoomScrollStep = DEF_ZOOM_SCROLL_STEP;
    public static double zoomScrollMax = DEF_ZOOM_SCROLL_MAX;
 
+   // --- Hook/Tick Engine, guessed. HookGuard: first N errors per site logged with a stack trace, then one line per interval.
+   public static final int DEF_HOOK_ERROR_STACK_TRACES = 3;
+   public static final long DEF_HOOK_ERROR_LOG_INTERVAL_MS = 10_000L;
+   public static volatile int hookErrorStackTraces = DEF_HOOK_ERROR_STACK_TRACES;
+   public static volatile long hookErrorLogIntervalMs = DEF_HOOK_ERROR_LOG_INTERVAL_MS;
+   // ADR shadow verify: each clean entity re-checked once every N ticks (1 = every tick).
+   public static final int DEF_ADR_SHADOW_SAMPLE_EVERY = 16;
+   public static volatile int adrShadowSampleEvery = DEF_ADR_SHADOW_SAMPLE_EVERY;
+   // POV Previews: rooms prebuilt only while the piece pools are under this fraction of their cap (was 7 / 10).
+   public static final double DEF_POV_PREBUILD_POOL_FRACTION = 0.7;
+   public static volatile double povPrebuildPoolFraction = DEF_POV_PREBUILD_POOL_FRACTION;
+   // High Priority Network Thread: netty thread priority (was 8).
+   public static final int DEF_NETTY_THREAD_PRIORITY = 8;
+   public static volatile int nettyThreadPriority = DEF_NETTY_THREAD_PRIORITY;
+   // chat components mutated in place: first N logged.
+   public static final int DEF_CHAT_MUTATION_LOG_LINES = 20;
+   public static volatile int chatMutationLogLines = DEF_CHAT_MUTATION_LOG_LINES;
+
+   public static String describeTickHookWave2() {
+      return String.format(Locale.ROOT, "hookErr stack %d then 1/%ds | adrShadow 1/%dt | povPrebuild <%.0f%% | netty prio %d | chatMut log %d",
+         hookErrorStackTraces, hookErrorLogIntervalMs / 1000L, adrShadowSampleEvery, povPrebuildPoolFraction * 100.0, nettyThreadPriority, chatMutationLogLines);
+   }
+
+   public static String tickHookWave2Json() {
+      return String.format(Locale.ROOT,
+         "{\"hookErrorStackTraces\": %d, \"hookErrorLogIntervalMs\": %d, \"adrShadowSampleEvery\": %d, \"povPrebuildPoolFraction\": %.3f, "
+            + "\"nettyThreadPriority\": %d, \"chatMutationLogLines\": %d}",
+         hookErrorStackTraces, hookErrorLogIntervalMs, adrShadowSampleEvery, povPrebuildPoolFraction, nettyThreadPriority, chatMutationLogLines);
+   }
+
    // --- POV Previews piece pools (PiecePool): pool size (vertices; 2^21 x 16 B CompactMesh vertices = 32 MB),
    // pool count cap (memory cap = pools x size), idle time before a piece's space is freed (relaxed / when every pool is full),
    // how often idle pieces are swept, decodes in flight, decode worker threads, room-adjacency map cap. Not measured.

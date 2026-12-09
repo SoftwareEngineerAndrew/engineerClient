@@ -32,4 +32,15 @@ class ChatLinesTest {
         a.legacy { calls++; "y" }
         assertEquals(1, calls)
     }
+
+    // L4: a component another mod mutated in place after it was flattened is read again
+    @Test fun mutatedComponentIsReflattened() {
+        val c = Component.literal("§bhi")
+        val a = ChatLines.of(c)
+        c.append(" there")
+        val b = ChatLines.of(c)
+        assertEquals("hi there", b.plain)
+        assertSame(b, ChatLines.of(c))
+        kotlin.test.assertNotSame(a, b)
+    }
 }

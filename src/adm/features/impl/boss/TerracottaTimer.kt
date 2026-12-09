@@ -27,7 +27,7 @@ object TerracottaTimer : Module(
     private var giants = false
 
     init {
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.BOSS) {
             if (giants || updated.block !is FlowerPotBlock || !DungeonUtils.inBoss) return@on
             val floor = DungeonUtils.floor ?: return@on
             if (floor.floorNumber != 6) return@on
@@ -37,7 +37,7 @@ object TerracottaTimer : Module(
             pots = current + Pot(key, Vec3.atCenterOf(pos), if (floor.isMM) 240 else 300)
         }
 
-        on<TickEvent.Server> {
+        on<TickEvent.ServerClient> {
             val current = pots
             if (current.isEmpty()) return@on
             var expired = 0
