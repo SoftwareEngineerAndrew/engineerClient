@@ -20,10 +20,11 @@ import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.Colors
 import com.adm.utils.ServerUtils
 import com.adm.utils.playSoundAtPlayer
-import com.adm.utils.render.drawLine
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
 import com.adm.utils.skyblock.dungeon.PuzzleStatus
@@ -36,7 +37,6 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.LiquidBlock
 import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -116,7 +116,8 @@ object WaterBoardSolver {
         onReceive<ClientboundSectionBlocksUpdatePacket> { val f = frame ?: return@onReceive; runUpdates { p, s -> packet(f, p, s) } }
         on<UseItemOnPostEvent> { EngineerClient.safely("water board click") { clicked(hitResult.blockPos) } }
         on<TickEvent.End> { EngineerClient.safely("water board tick") { tick() } }
-        on<RenderExtractEvent> { EngineerClient.safely("water board render") { render(this) } }
+        // gate: render() returns at once unless active() (includes inDungeons)
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("water board render") { render(this) } }
         // Puzzle Timers' water time also comes from this tick -> gated on Puzzle Solvers itself.
         // table read on first enable, ahead of any board; never with Puzzle Solvers off
         SubscribeWhile.add(this, { coordinator.execute { PlanTable.load() }; if (offIn.get() !== mc.level) newWorld() }, { reset(); offIn = java.lang.ref.WeakReference(mc.level) }) { PuzzleSolvers.enabled }
@@ -444,21 +445,24 @@ object WaterBoardSolver {
         return c
     }
 
+    // retained (World Overlays): sim water boxes + lever-to-lever line content-keyed (the sim moves per tick at most), tracer keyed by its lever
+    private val boardLayer = OverlayLayer(OverlayOwner.WATER_BOARD, "board")
+    private val tracerLayer = OverlayTracer(OverlayOwner.WATER_BOARD, "tracer")
+
     private fun render(event: RenderExtractEvent) {
         if (!active() || DungeonUtils.currentRoomName != ROOM) return
         val f = frame ?: return
         val tr = tracker ?: return
         val now = clickTick(tr)
-        if (showSim.value) drawSim(event, f, tr)
-        if (todo.isEmpty()) return
         fun center(lever: Int): Vec3 { val p = f.toWorld(Geometry.LEVER_POS[lever]); return Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5) }
-        // as ADM: tracer to next lever, then line to the one after if different lever
-        if (tracer.value) {
-            val first = todo[0].lever
-            event.drawTracer(center(first), firstColor.value, false)
-            if (todo.size > 1 && todo[1].lever != first)
-                event.drawLine(listOf(center(first), center(todo[1].lever)), secondColor.value, false)
+        boardLayer.drawContent(event) { batch ->
+            if (showSim.value) drawSim(batch, f, tr)
+            // as ADM: line from the next lever to the one after if different lever
+            if (tracer.value && todo.size > 1 && todo[1].lever != todo[0].lever) batch.segment(center(todo[0].lever), center(todo[1].lever), secondColor.value.rgba, depth = false)
         }
+        if (todo.isEmpty()) return
+        // as ADM: tracer to next lever
+        if (tracer.value) tracerLayer.draw(event, center(todo[0].lever), firstColor.value, false)
         // per lever upcoming flips, soonest lowest: server ticks as s (0.05 steps), "CLICK ME!" when due. Pre-press: offsets after it (static).
         val from = if (held) todo[0].tick else now
         val stacked = IntArray(7)
@@ -475,7 +479,7 @@ object WaterBoardSolver {
         }
     }
 
-    private fun drawSim(event: RenderExtractEvent, f: RoomFrame, tr: Tracker) {
+    private fun drawSim(batch: BoxBatch, f: RoomFrame, tr: Tracker) {
         val s = tr.head
         val g = tr.geo
         for (c in s.cells.indices) {
@@ -483,7 +487,7 @@ object WaterBoardSolver {
             if (v < 0) continue
             val p = f.toWorld(intArrayOf(g.x(c), g.y(c), 26))
             val h = if (v and 15 >= 8 || v and 15 == 0) 0.9 else 0.9 * (8 - (v and 15)) / 8.0
-            event.drawWireFrameBox(AABB(p.x + 0.2, p.y + 0.0, p.z + 0.2, p.x + 0.8, p.y + h, p.z + 0.8), Colors.MINECRAFT_AQUA, 1f, false)
+            batch.outline(p.x + 0.2, p.y + 0.0, p.z + 0.2, p.x + 0.8, p.y + h, p.z + 0.8, Colors.MINECRAFT_AQUA.rgba, 1f, false)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.PostGuard
 import com.engineerclient.adr.ADR
 import com.engineerclient.terminals.sim.TermSimGUI
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
@@ -157,7 +158,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         if (!sim && ClickLimit.blocks()) return false
         val sent = containerButton(button)
         predict(slot, button)
-        TerminalEvent.Click(this, slot, sent, solution).postAndCatch()
+        if (PostGuard.wants<TerminalEvent.Click>()) TerminalEvent.Click(this, slot, sent, solution).postAndCatch()
         send(slot, sent)
         return true
     }

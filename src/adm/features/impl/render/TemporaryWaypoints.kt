@@ -11,7 +11,10 @@ import com.adm.utils.Colors
 import com.adm.utils.modMessage
 import com.adm.utils.render.drawBeaconBeam
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -27,9 +30,11 @@ object TemporaryWaypoints {
         Regex("^(?:Co-op > )?(?:\\[\\d+] )?(?:\\S+ )?(?:\\[[^]]*?] )?(\\w{1,16})(?: [ቾ⚒])?: x: (-?\\d+), y: (-?\\d+), z: (-?\\d+).*")
 
     private val temporaryWaypoints = mutableListOf<Waypoint>()
+    // retained boxes (World Overlays): key = the live waypoints (identity) + colours; beams and labels stay per frame
+    private val layer = OverlayLayer(OverlayOwner.CHAT_WAYPOINTS, "chat")
 
     init {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains("x: ")) {
             if (!DungeonWaypoints.partyWaypoints || !message.contains("x: ")) return@on
             val match = partyRegex.matchEntire(message)
                 ?: (if (DungeonWaypoints.allChatWaypoints && !message.startsWith("Party > ")) allChatRegex.matchEntire(message) else null)
@@ -57,10 +62,13 @@ object TemporaryWaypoints {
                 if (player == null) continue
                 val dist = player.blockPosition().distManhattan(w.blockPos)
                 if (dist != w.labelDist) { w.labelDist = dist; w.label = "${w.name} §f(§3${dist}m§f)" }
-                drawWireFrameBox(w.box, w.color, depth = false)
                 drawBeaconBeam(w.blockPos, w.color)
                 drawText(w.label, w.labelPos, max(1f, dist * 0.05f), false)
             }
+            if (player == null || temporaryWaypoints.isEmpty()) return@on
+            var key = OverlayKeys.versioned(OverlayKeys.L_CHAT_WAYPOINTS, temporaryWaypoints.size.toLong())
+            for (w in temporaryWaypoints) key = BoxBatchKeys.mix(BoxBatchKeys.mix(key, System.identityHashCode(w)), w.color.rgba)
+            layer.draw(this, key) { batch -> for (w in temporaryWaypoints) batch.outline(w.box, w.color, depth = false) }
         }
 
         on<LevelEvent.Load> {

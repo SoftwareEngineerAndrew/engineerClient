@@ -1,6 +1,7 @@
 package com.adm.utils.skyblock.dungeon
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.AdmMod.scope
 import com.adm.events.*
 import com.adm.events.core.on
@@ -46,8 +47,19 @@ object DungeonListener {
         get() = dungeonStats.completedRooms + (if (dungeonStats.bloodDone) 0 else 1) + (if (bossRoomCounted) 0 else 1)
     var dungeonStats = DungeonStats()
     var puzzles = ArrayList<Puzzle>()
+    // Setters feed GateState (event bus gates BOSS/CLEAR/F7).
     var floor: Floor? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            com.adm.events.core.GateState.refresh()
+        }
     var inBoss = false
+        set(value) {
+            if (field == value) return
+            field = value
+            com.adm.events.core.GateState.refresh()
+        }
     var paul = false
 
     private fun getBoss(): Boolean = with(mc.player) {
@@ -126,7 +138,7 @@ object DungeonListener {
                     scope.launch(Dispatchers.IO) { paul = hasBonusPaulScore() }
                     val detectedFloor = Floor.valueOf(it)
                     floor = detectedFloor
-                    FloorEnterEvent(detectedFloor).postAndCatch()
+                    if (PostGuard.wants<FloorEnterEvent>()) FloorEnterEvent(detectedFloor).postAndCatch()
                 }
                 if (!DungeonUtils.inDungeons) return@execute
 
@@ -151,7 +163,7 @@ object DungeonListener {
             }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON) {
             if (!DungeonUtils.inDungeons) return@on
             if (message.startsWith("[BOSS] The Watcher: You have proven yourself") && expectingBloodRegex.matches(message) && watcherTick < 0) watcherTick = ServerUtils.serverTicks
             if (message.startsWith("You have teleported to ")) leapedRegex.find(message)?.let {

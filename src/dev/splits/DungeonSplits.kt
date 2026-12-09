@@ -48,7 +48,6 @@ object DungeonSplits : Module(
     key = null,
 ) {
 
-    private val CONTROL_CODES = Regex("§.")
     private val tracker = SplitTracker()
     private val subs = SubSplitTracker()
     private val detail = SplitDetail()
@@ -252,7 +251,7 @@ object DungeonSplits : Module(
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             // area read off-thread: out of dungeons nothing below would run
             if (overlay || !DungeonUtils.inDungeons) return@onReceive
-            val text = content.string.replace(CONTROL_CODES, "")
+            val text = it.chatText
             val at = now()
             DevgineerClient.mc.execute {
                 DevgineerClient.safely("splits chat") {

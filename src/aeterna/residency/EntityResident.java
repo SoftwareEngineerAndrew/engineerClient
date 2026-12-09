@@ -93,6 +93,9 @@ public final class EntityResident implements ResidentEntry {
    public @Nullable EntityRenderer<?, ?> cachedRenderer;
    public int rendererEpoch = -1;
    public boolean hologramDenied;
+   // tick of the last denial (HologramFastPath.mayRecheckDenied) and the light-probe block the cached light was read at
+   public long hologramDeniedTick;
+   public long lightProbeKey = Long.MIN_VALUE;
 
    public EntityResident(Entity entity) {
       this.entity = entity;
@@ -141,11 +144,9 @@ public final class EntityResident implements ResidentEntry {
    }
 
    public void onNameDataChanged() {
-      // starredKnown not reset: Hypixel mob star (✯) fixed for lifetime; name updates = HP/status only
+      // A live entry keys its name tag on the synced-data version (RenderStateCache.onDataChanged ran first): it stays.
       this.dirtyName = true;
-      if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) {
-         this.legacyEntry = null;
-      } else if (this.cell != null) {
+      if (this.cell != null) {
          this.cell.boundsDirty = true;
       }
    }

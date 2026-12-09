@@ -46,7 +46,7 @@ object I4Complete {
     private fun done() {
         if (shown || !RandomStuff.enabled || !onPlate()) return
         shown = true
-        mc.execute { alert(TITLE, true) }
+        alert(TITLE, true)
     }
 
     private fun ssDone() {
@@ -63,12 +63,15 @@ object I4Complete {
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) return@onReceive
             val msg = it.chatText
-            if (msg == "[BOSS] Goldor: Who dares trespass into my domain?") { reset(); return@onReceive }
+            if (msg == "[BOSS] Goldor: Who dares trespass into my domain?") { mc.execute { reset() }; return@onReceive }
             if (!msg.contains(" completed a device! (")) return@onReceive
             val m = DEVICE_LINE.matchEntire(msg) ?: return@onReceive
-            if (m.groupValues[1] != mc.player?.gameProfile?.name) return@onReceive
-            done()
-            mc.execute { ssDone() }
+            // state and player reads on the client thread, like the tick handler
+            mc.execute {
+                if (m.groupValues[1] != mc.player?.gameProfile?.name) return@execute
+                done()
+                ssDone()
+            }
         }
 
         on<TickEvent.End> {

@@ -5,8 +5,9 @@ import com.adm.events.*
 import com.adm.events.core.on
 import com.adm.utils.alert
 import com.adm.utils.modMessage
-import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.core.BlockPos
@@ -22,6 +23,7 @@ object DevArrows {
         markedPositions.fill(false)
         targetPosition = -1
         optimalAimPositions = 0
+        drawnVer++
     }
 
     // New attempt (P3 Sim restore): reset + not done.
@@ -48,7 +50,9 @@ object DevArrows {
     private val pairCube = Array(PAIRS) { AABB.unitCubeFromLowerCorner(pairMid[it].add(-0.5, -0.5, -0.1)) }
 
     private val aims = IntArray(3)
-    private val boxes = BoxBatch()
+    // retained boxes (World Overlays): bumped wherever marked/target/aims change (reset, target block updates, planAims)
+    private var drawnVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.DEV_ARROWS, "targets")
 
     // set by i4 Aim (Devgineer jar only)
     var aimsReplaced: () -> Boolean = { false }
@@ -61,37 +65,44 @@ object DevArrows {
         get() = mc.player?.let { roomBoundingBox.contains(it.position()) } == true
 
     fun install() {
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.F7) {
             val i = targetAt(pos)
             if (i < 0 || !inP3) return@on
             val blue = Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE)
             if (old.block == Blocks.EMERALD_BLOCK && updated.block == blue) {
                 markedPositions[i] = true
                 if (targetPosition == i) targetPosition = -1
+                drawnVer++
                 if (showAims) planAims(i)
             } else if (old.block == blue && updated.block == Blocks.EMERALD_BLOCK) {
                 markedPositions[i] = false
                 targetPosition = i
+                drawnVer++
                 if (showAims) planAims(i)
             }
         }
 
         on<RenderExtractEvent> {
             if (!inP3) return@on
-            boxes.clear()
             val depth = Devices.depthCheck
-            for (i in 0 until TARGETS) if (markedPositions[i]) boxes.filled(targetBox[i], Devices.markedColor, depth)
-            if (targetPosition >= 0) boxes.filled(targetBox[targetPosition], Devices.targetColor, depth)
-            if (showAims) for (k in 0 until optimalAimPositions) {
-                val color = when (k) { 0 -> Devices.firstAimColor; 1 -> Devices.secondAimColor; else -> Devices.thirdAimColor }
-                boxes.filled(pairCube[aims[k]], color, true)
+            val aimsShown = showAims
+            val key = OverlayKeys.versioned(
+                OverlayKeys.L_DEV_ARROWS, drawnVer, OverlayKeys.pack(Devices.markedColor.rgba, Devices.targetColor.rgba),
+                OverlayKeys.pack(Devices.firstAimColor.rgba, Devices.secondAimColor.rgba), OverlayKeys.pack(Devices.thirdAimColor.rgba, OverlayKeys.bits(depth, aimsShown).toInt()),
+            )
+            layer.draw(this, key) { boxes ->
+                for (i in 0 until TARGETS) if (markedPositions[i]) boxes.filled(targetBox[i], Devices.markedColor, depth)
+                if (targetPosition >= 0) boxes.filled(targetBox[targetPosition], Devices.targetColor, depth)
+                if (aimsShown) for (k in 0 until optimalAimPositions) {
+                    val color = when (k) { 0 -> Devices.firstAimColor; 1 -> Devices.secondAimColor; else -> Devices.thirdAimColor }
+                    boxes.filled(pairCube[aims[k]], color, true)
+                }
             }
-            drawBoxes(boxes)
         }
 
         on<LevelEvent.Load> { restart() }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains(" completed a device! (")) {
             if (isDeviceComplete || !message.contains(" completed a device! (") || !inP3 || !isPlayerInRoom) return@on
             if (deviceCompleteRegex.find(message)?.groupValues?.get(1) == mc.player?.name?.string) onComplete("Chat")
         }
@@ -129,6 +140,7 @@ object DevArrows {
 
     // Pair through target hitting most, then 2× pair adding most new hits (ties: more hits, then nearer last aim).
     private fun planAims(target: Int) {
+        drawnVer++
         optimalAimPositions = 0
         var first = -1
         for (p in 0 until PAIRS) {

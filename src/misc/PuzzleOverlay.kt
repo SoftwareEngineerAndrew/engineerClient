@@ -132,7 +132,7 @@ object PuzzleOverlay {
         PuzzleSolvers.moveToEnd(listOf("Puzzle Timers", "Draft", "Draft Mode"))
         for (s in listOf(dropdown, hud, beforeStartSetting, duringClearSetting, styleSetting, playerNamesSetting)) PuzzleSolvers.registerSetting(s)
         on<LevelEvent.Load> { started = false; section = null }
-        on<MessageEvent.Chat> { if (message.contains(MORT_START)) started = true }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains(MORT_START)) { if (message.contains(MORT_START)) started = true }
         on<TickEvent.End> {
             section = if (PuzzleSolvers.enabled && hud.value.enabled && mayShow()) TabPuzzles.readIfChanged().takeIf { it != section } ?: section else null
         }

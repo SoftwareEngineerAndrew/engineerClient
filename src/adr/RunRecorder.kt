@@ -53,6 +53,11 @@ class RunRecorder(
     private val captureGeometry: Boolean,
     private val onSaved: (Path) -> Unit = {},
 ) {
+    // Mobs farther than this (blocks) written every other tick. Captured once per recording (the meta line records it, so a
+    // setting change mid-run cannot desync the viewer). Guessed: Tick Engine > Entities > ADR Far Distance.
+    private val farHalf = AdrStats.farHalf
+    private val farHalfSq = (farHalf * farHalf).toDouble()
+
 
     private var tick = 0
 
@@ -60,7 +65,7 @@ class RunRecorder(
     private var confirmed = false
     var abandoned = false
         private set
-    private val backlog = ArrayList<String>()
+    private val backlog = ArrayList<Any>()
 
     private val io = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-adr-writer").apply { isDaemon = true } }
     private var writer: BufferedWriter? = null
@@ -275,22 +280,30 @@ class RunRecorder(
     private var slotCounts = IntArray(0)
     private var lastCarried: String? = null
 
-    fun onContainerTick(items: List<ItemStack>, carried: ItemStack) {
-        val sb = StringBuilder()
-        if (slotStacks.size != items.size) { slotStacks = arrayOfNulls(items.size); slotCounts = IntArray(items.size) }
-        items.forEachIndexed { i, stack ->
+    // Per tick while a recorded window is open: reads slots in place (no list copy), builds strings only for changed slots.
+    fun onContainerTick(slots: List<net.minecraft.world.inventory.Slot>, carried: ItemStack) {
+        var sb: StringBuilder? = null
+        val n = slots.size
+        if (slotStacks.size != n) { slotStacks = arrayOfNulls(n); slotCounts = IntArray(n) }
+        for (i in 0 until n) {
+            val stack = slots[i].item
             // Click prediction mutates count in place: same stack only counts as same at same count.
-            if (stack === slotStacks[i] && stack.count == slotCounts[i]) return@forEachIndexed
+            if (stack === slotStacks[i] && stack.count == slotCounts[i]) continue
             slotStacks[i] = stack; slotCounts[i] = stack.count
             val entry = slotEntry(i, stack)
-            if (lastSlots.put(i, entry) == entry) return@forEachIndexed
-            if (sb.isNotEmpty()) sb.append(',')
+            if (lastSlots.put(i, entry) == entry) continue
+            if (sb == null) sb = StringBuilder() else sb.append(',')
             sb.append(entry)
         }
-        if (sb.isNotEmpty()) emit("""{"k":"slots","t":$tick,"s":[$sb]}""")
+        if (sb != null) emit("""{"k":"slots","t":$tick,"s":[$sb]}""")
+        // same stack at same count = same line (vanillaId/count only change with a new stack or count)
+        if (lastCarried != null && carried === lastCarriedStack && carried.count == lastCarriedCount) return
+        lastCarriedStack = carried; lastCarriedCount = carried.count
         val c = """"id":${str(vanillaId(carried))},"count":${if (carried.isEmpty) 0 else carried.count}"""
         if (c != lastCarried) { lastCarried = c; emit("""{"k":"carried","t":$tick,$c}""") }
     }
+    private var lastCarriedStack: ItemStack? = null
+    private var lastCarriedCount = -1
 
     private fun slotEntry(i: Int, stack: ItemStack): String {
         val tex = stack.get(DataComponents.PROFILE)?.let { texturesOf(it.partialProfile().properties()) }
@@ -383,8 +396,8 @@ class RunRecorder(
         val version = modVersion("engineerclient")
         // Runtime MC version, not literal: file ships on multiple MC versions.
         val mc = modVersion("minecraft")
-        writeNow("""{"k":"meta","format":2,"mod":${str(version)},"mc":${str(mc)},"self":${str(self)},"startMs":${System.currentTimeMillis() - tick * 50L},"confirmedAtTick":$tick,"geometry":$captureGeometry,"farHalf":$FAR_HALF,"stx":1}""")
-        backlog.forEach(::writeNow)
+        writeNow("""{"k":"meta","format":2,"mod":${str(version)},"mc":${str(mc)},"self":${str(self)},"startMs":${System.currentTimeMillis() - tick * 50L},"confirmedAtTick":$tick,"geometry":$captureGeometry,"farHalf":$farHalf,"stx":1}""")
+        for (item in backlog) if (item is String) writeNow(item) else writeDeferred(item as Deferred)
         backlog.clear()
         flushPending()
     }
@@ -418,6 +431,23 @@ class RunRecorder(
         if (confirmed) writeNow(line) else backlog.add(line)
     }
 
+    // Line built on the writer thread from an immutable snapshot (keeps its place among the tick's other lines).
+    private fun emit(line: Deferred) {
+        if (abandoned) return
+        if (confirmed) writeDeferred(line) else backlog.add(line)
+    }
+
+    private fun writeDeferred(line: Deferred) {
+        if (!confirmed || abandoned) return
+        linesWritten++
+        AdrStats.deferredLines++
+        if (pending.isNotEmpty()) { queue.add(pending.toString()); pending.setLength(0) }
+        queue.add(line)
+    }
+
+    // Strings and Deferred lines in emission order since the last flush.
+    private var queue = ArrayList<Any>()
+
     private fun emitLater(line: () -> String) {
         if (!confirmed || abandoned) return
         linesWritten++
@@ -437,14 +467,32 @@ class RunRecorder(
 
     private fun flushPending() {
         if (!confirmed || abandoned) return
-        if (pending.isEmpty()) return
-        val chunk = pending.toString()
-        pending.setLength(0)
+        if (queue.isEmpty()) {
+            if (pending.isEmpty()) return
+            val chunk = pending.toString()
+            pending.setLength(0)
+            io.execute {
+                val w = writer ?: return@execute
+                try { w.write(chunk) } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
+            }
+            return
+        }
+        if (pending.isNotEmpty()) { queue.add(pending.toString()); pending.setLength(0) }
+        val items = queue
+        queue = ArrayList(items.size)
         io.execute {
             val w = writer ?: return@execute
-            try { w.write(chunk) } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
+            try {
+                for (item in items) {
+                    if (item is String) w.write(item)
+                    else { val sb = writerSb; sb.setLength(0); (item as Deferred).format(sb); sb.append('\n'); w.append(sb) }
+                }
+            } catch (t: Throwable) { EngineerClient.logger.error("[ec] adr write failed", t) }
         }
     }
+
+    // writer thread only
+    private val writerSb = StringBuilder(1 shl 12)
 
     private var partyHash = 0
     private var partySize = 0
@@ -645,113 +693,97 @@ class RunRecorder(
     // Plain+§-coloured name cached while game keeps same Component (it replaces on change); computing per tick dominated this method.
     private class Named(val of: net.minecraft.network.chat.Component?, val name: String, val colored: String)
     private val names = Int2ObjectOpenHashMap<Named>()
+    // nameChanged: last namesOf() made a new entry (Component replaced)
+    private var nameChanged = false
     private fun namesOf(e: Entity): Named {
         val c = e.customName
-        names.get(e.id)?.let { if (it.of === c) return it }
+        names.get(e.id)?.let { if (it.of === c) { nameChanged = false; return it } }
+        nameChanged = true
         return Named(c, c?.string ?: "", c?.let { ADR.legacyText(it) } ?: "").also { names.put(e.id, it) }
     }
 
     private val seenIds = IntOpenHashSet()
     private val goneIds = IntArrayList()
-    private val moved = StringBuilder()
+
+    // Event-driven diff (AdrStats.dirtyDiff): name, equipment, stand flags/pose and item frame contents of a tracked
+    // entity are re-read only for entities marked here. Coverage (client side, non-player entities):
+    // - custom name, invisibility/marker/small/arms/base plate flags, stand poses, item frame item/rotation are all
+    //   SynchedEntityData -> written only by SynchedEntityData.assignValues (packets) -> EntityEvent.SetData;
+    // - equipment is written only by LivingEntity.setItemSlot (no overrides in 26.3; EntityEquipment.set callers are
+    //   LivingEntity.setItemSlot, ArmorStand server-side breaking, player inventory) -> EntityEvent.SetItemSlot;
+    // - first full check of a new entity happens on its 2nd visit (old path did the same): spawn path queues it in carry;
+    // - an arrow landing (ballistic -> ordinary) is checked in full that visit.
+    // Position, head yaw, name-tag binding and arc simulation stay per tick for every entity (interpolated client side).
+    // Shadow (AdrStats.shadow): clean entities are checked anyway; any change found is written (output stays exact) and
+    // counted as a missed event; sampled (AdrStats.shadowSampleEvery), so at most shadowSampleEvery - 1 ticks late.
+    private var shadowEvery = 1
+    private val dirty = IntOpenHashSet()
+    private val carry = IntOpenHashSet()
+
+    fun markDirty(id: Int) { dirty.add(id) }
+
+    // Moves of one tick, formatted on the writer thread.
+    private var mIds = IntArray(64)
+    private var mX = DoubleArray(64)
+    private var mY = DoubleArray(64)
+    private var mZ = DoubleArray(64)
+    private var mYaw = IntArray(64)
+    private var mHead = IntArray(64)
+    private var mCount = 0
+
+    private fun addMove(id: Int, x: Double, y: Double, z: Double, yaw: Int, head: Int) {
+        if (mCount == mIds.size) {
+            val n = mCount * 2
+            mIds = mIds.copyOf(n); mX = mX.copyOf(n); mY = mY.copyOf(n); mZ = mZ.copyOf(n); mYaw = mYaw.copyOf(n); mHead = mHead.copyOf(n)
+        }
+        mIds[mCount] = id; mX[mCount] = x; mY[mCount] = y; mZ[mCount] = z; mYaw[mCount] = yaw; mHead[mCount] = head
+        mCount++
+    }
+
+    internal class Moves(val t: Int, val ids: IntArray, val xs: DoubleArray, val ys: DoubleArray, val zs: DoubleArray, val yaw: IntArray, val head: IntArray) : Deferred {
+        // = {"k":"e","t":T,"d":[[id,x,y,z,yaw(,head)],...]} as the client thread used to build it
+        override fun format(sb: StringBuilder) {
+            sb.append("{\"k\":\"e\",\"t\":").append(t).append(",\"d\":[")
+            for (i in ids.indices) {
+                if (i > 0) sb.append(',')
+                sb.append('[').append(ids[i]).append(',')
+                appendM(sb, xs[i]); sb.append(',')
+                appendM(sb, ys[i]); sb.append(',')
+                appendM(sb, zs[i]); sb.append(',').append(yaw[i])
+                if (head[i] != NO_HEAD) sb.append(',').append(head[i])
+                sb.append(']')
+            }
+            sb.append("]}")
+        }
+    }
 
     private fun recordEntities(level: ClientLevel) {
         seenIds.clear()
-        moved.setLength(0)
-        var movedCount = 0
+        mCount = 0
         val me = EngineerClient.mc.player
-        // Mobs > FAR_HALF blocks away written every other tick (viewer interpolates): 10/s enough, and they're most moves.
+        // Mobs > farHalf blocks away written every other tick (viewer interpolates): 10/s enough, and they're most moves.
         val oddTick = tick % 2 == 1
-        for (e in level.entitiesForRendering()) {
+        val dirtyDiff = AdrStats.dirtyDiff
+        val shadow = dirtyDiff && AdrStats.shadow
+        shadowEvery = AdrStats.shadowSampleEvery.coerceAtLeast(1)
+        var visited = 0; var checked = 0; var skipped = 0
+        if (com.engineerclient.performance.EntityIndex.enabled) {
+            com.engineerclient.performance.EntityIndex.ensure(level)
+            val list = com.engineerclient.performance.EntityIndex.nonPlayers
+            for (i in list.indices) {
+                when (entity(list[i].entity, level, me, oddTick, dirtyDiff, shadow)) { 1 -> { visited++; checked++ }; 2 -> { visited++; skipped++ }; 3 -> visited++ }
+            }
+        } else for (e in level.entitiesForRendering()) {
             if (e is Player) continue
-            // NaN pos (not placed yet) -> unreadable line.
-            if (!e.x.isFinite() || !e.y.isFinite() || !e.z.isFinite()) continue
-            val id = e.id
-            seenIds.add(id)
-            val named0 = namesOf(e)
-            val name = named0.name
-            val colored = named0.colored
-            val t = tracked.get(id)
-            val headYaw = if (e is LivingEntity) e.yHeadRot else e.yRot
-            if (t == null) {
-                // Arrows/skulls/fireballs: flight = spawn pos + velocity "v" (blocks/t), viewer simulates; new "arc" only when off by > ARC_SLACK (hit, server correction). Stuck arrow -> ordinary entity (one move), "gone" ends it.
-                val flight = when {
-                    name.isNotEmpty() -> NO_FLIGHT
-                    e is AbstractArrow -> if ((e as ArrowInGroundInvoker).`ec$isInGround`()) NO_FLIGHT else ARROW
-                    e is AbstractHurtingProjectile -> POWERED
-                    else -> NO_FLIGHT
-                }
-                val tr = Tracked(q(e.x), q(e.y), q(e.z), deg(e.yRot), colored, deg(headYaw), flight)
-                tracked.put(id, tr)
-                if (e is AbstractHurtingProjectile && flight == POWERED) {
-                    tr.accel = Math.round(e.accelerationPower * 10000) / 10000.0
-                    // game inertia: 0.95; blue wither skull 0.73
-                    tr.inertia = if (e is WitherSkull && e.isDangerous) 0.73 else 0.95
-                }
-                if (flight != NO_FLIGHT) {
-                    tr.launch(e.x, e.y, e.z, e.deltaMovement)
-                    emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}${tr.flight()}}""")
-                    continue
-                }
-                val block = (e as? FallingBlockEntity)?.let { ",\"block\":" + str(BlockStateParser.serialize(it.blockState)) } ?: ""
-                val item = (e as? ItemEntity)?.item?.let { ",\"item\":" + str(it.hoverName.string.replace(FORMAT_CODES, "")) + ",\"itemId\":" + str(vanillaId(it)) } ?: ""
-                val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
-                val named = if (name.isEmpty()) "" else ",\"name\":${str(name)}$c"
-                emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}$named,"x":${n(e.x)},"y":${n(e.y)},"z":${n(e.z)},"yaw":${w(e.yRot)}${if (e is LivingEntity) ",\"headYaw\":" + w(headYaw) else ""}${if (e is LivingEntity && e.isBaby) ",\"baby\":1" else ""}$block$item}""")
-                if (e is ArmorStand) {
-                    recordStand(e)
-                    tagOf(level, e)?.let { tg -> tags.put(id, tg); emit("""{"k":"tag","t":$tick,"id":$id,"of":${tg.mob},"dx":${tg.dx},"dy":${tg.dy},"dz":${tg.dz}}""") }
-                }
-                if (e is ItemFrame) recordFrame(e)
-                continue
-            }
-            if (t.ballistic) {
-                // In ground (game flag from server): ordinary entity from now.
-                if (!(e is AbstractArrow && (e as ArrowInGroundInvoker).`ec$isInGround`())) {
-                    t.fly()
-                    if (e.x == t.lx && e.y == t.ly && e.z == t.lz) continue
-                    val dx = e.x - t.px; val dy = e.y - t.py; val dz = e.z - t.pz
-                    if (dx * dx + dy * dy + dz * dz > ARC_SLACK * ARC_SLACK) {
-                        t.launch(e.x, e.y, e.z, e.deltaMovement)
-                        emit("""{"k":"arc","t":$tick,"id":$id${t.flight()}}""")
-                    }
-                    continue
-                }
-                t.flight = NO_FLIGHT
-            }
-            if (e is LivingEntity && (e !is ArmorStand || (!e.isMarker && (!e.isInvisible || e.showArms() || !e.getItemBySlot(EquipmentSlot.HEAD).isEmpty || !e.mainHandItem.isEmpty || entityStacks.containsKey(id))))) {
-                recordEntityEquipment(e, id)
-            }
-            if (e is ArmorStand) recordStand(e)
-            if (e is ItemFrame) recordFrame(e)
-            if (colored != t.name) {
-                t.name = colored
-                val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
-                emit("""{"k":"name","t":$tick,"id":$id,"name":${str(name)}$c}""")
-            }
-            // Mobs quantised to 0.01 block + whole degrees (finer invisible); write only on change.
-            val qx = q(e.x); val qy = q(e.y); val qz = q(e.z); val qYaw = deg(e.yRot); val qHead = deg(headYaw)
-            // Tag still in place over its mob: nothing (viewer follows mob).
-            val tag = tags.get(id)
-            if (tag != null) {
-                val mob = level.getEntity(tag.mob)
-                if (mob != null && kotlin.math.abs(mob.x + tag.dx - e.x) < 0.006 && kotlin.math.abs(mob.y + tag.dy - e.y) < 0.006 && kotlin.math.abs(mob.z + tag.dz - e.z) < 0.006) { t.x = qx; t.y = qy; t.z = qz; continue }
-                tags.remove(id)
-                emit("""{"k":"tag","t":$tick,"id":$id,"of":null}""")
-            }
-            if (oddTick && me != null && e.distanceToSqr(me) > FAR_HALF * FAR_HALF) continue
-            if (qx != t.x || qy != t.y || qz != t.z || qYaw != t.yaw || qHead != t.headYaw) {
-                t.x = qx; t.y = qy; t.z = qz; t.yaw = qYaw; t.headYaw = qHead
-                if (movedCount++ > 0) moved.append(',')
-                moved.append('[').append(id).append(',')
-                appendM(moved, e.x); moved.append(',')
-                appendM(moved, e.y); moved.append(',')
-                appendM(moved, e.z); moved.append(',').append(qYaw.toInt())
-                if (e is LivingEntity) moved.append(',').append(qHead.toInt())
-                moved.append(']')
-            }
+            when (entity(e, level, me, oddTick, dirtyDiff, shadow)) { 1 -> { visited++; checked++ }; 2 -> { visited++; skipped++ }; 3 -> visited++ }
         }
-        if (movedCount > 0) emit("""{"k":"e","t":$tick,"d":[$moved]}""")
+        AdrStats.entitiesVisited += visited; AdrStats.checksRun += checked; AdrStats.checksSkipped += skipped
+        AdrStats.lastTickChecked = checked; AdrStats.lastTickVisited = visited; AdrStats.ticks++
+        // marks consumed: every tracked entity was visited or is gone below; new ones get their first check next tick
+        dirty.clear()
+        dirty.addAll(carry)
+        carry.clear()
+        if (mCount > 0) emit(Moves(tick, mIds.copyOf(mCount), mX.copyOf(mCount), mY.copyOf(mCount), mZ.copyOf(mCount), mYaw.copyOf(mCount), mHead.copyOf(mCount)))
         // everything seen is tracked -> same count = same entities
         if (tracked.size == seenIds.size) return
         goneIds.clear()
@@ -771,24 +803,146 @@ class RunRecorder(
             lastStandRaw.remove(id)
             lastFrame.remove(id)
             lastFrameRaw.remove(id)
+            dirty.remove(id)
             emit("""{"k":"gone","t":$tick,"id":$id}""")
         }
+    }
+
+    // Name / equipment / stand / frame of a tracked entity; -> whether anything it reads changed.
+    private fun checks(e: Entity, id: Int, t: Tracked): Boolean {
+        var changed = false
+        if (e is LivingEntity && (e !is ArmorStand || (!e.isMarker && (!e.isInvisible || e.showArms() || !e.getItemBySlot(EquipmentSlot.HEAD).isEmpty || !e.mainHandItem.isEmpty || entityStacks.containsKey(id))))) {
+            if (recordEntityEquipment(e, id)) changed = true
+        }
+        if (e is ArmorStand && recordStand(e)) changed = true
+        if (e is ItemFrame && recordFrame(e)) changed = true
+        val named = namesOf(e)
+        if (nameChanged) changed = true
+        val colored = named.colored
+        if (colored != t.name) {
+            t.name = colored
+            val c = if (colored.isNotEmpty() && colored != named.name) ",\"c\":${str(colored)}" else ""
+            emit("""{"k":"name","t":$tick,"id":$id,"name":${str(named.name)}$c}""")
+            changed = true
+        }
+        return changed
+    }
+
+    private fun shadowMiss(e: Entity, id: Int) {
+        AdrStats.shadowMismatches++
+        if (AdrStats.shadowMismatches <= AdrStats.shadowLogLimit) EngineerClient.logger.warn("[TickWave][AdrShadow] tick={} id={} type={} changed with no SetData/SetItemSlot event", tick, id, typeOf(e))
+    }
+
+    // -> 0 skipped (player / NaN pos), 1 checked, 2 clean (checks skipped), 3 new/ballistic
+    private fun entity(e: Entity, level: ClientLevel, me: Player?, oddTick: Boolean, dirtyDiff: Boolean, shadow: Boolean): Int {
+            // NaN pos (not placed yet) -> unreadable line.
+            if (!e.x.isFinite() || !e.y.isFinite() || !e.z.isFinite()) return 0
+            val id = e.id
+            seenIds.add(id)
+            val t = tracked.get(id)
+            val headYaw = if (e is LivingEntity) e.yHeadRot else e.yRot
+            if (t == null) {
+                val named0 = namesOf(e)
+                val name = named0.name
+                val colored = named0.colored
+                // first name/gear/pose check next visit, as the full diff did (also if the diff mode is switched meanwhile)
+                carry.add(id)
+                // Arrows/skulls/fireballs: flight = spawn pos + velocity "v" (blocks/t), viewer simulates; new "arc" only when off by > ARC_SLACK (hit, server correction). Stuck arrow -> ordinary entity (one move), "gone" ends it.
+                val flight = when {
+                    name.isNotEmpty() -> NO_FLIGHT
+                    e is AbstractArrow -> if ((e as ArrowInGroundInvoker).`ec$isInGround`()) NO_FLIGHT else ARROW
+                    e is AbstractHurtingProjectile -> POWERED
+                    else -> NO_FLIGHT
+                }
+                val tr = Tracked(q(e.x), q(e.y), q(e.z), deg(e.yRot), colored, deg(headYaw), flight)
+                tracked.put(id, tr)
+                if (e is AbstractHurtingProjectile && flight == POWERED) {
+                    tr.accel = Math.round(e.accelerationPower * 10000) / 10000.0
+                    // game inertia: 0.95; blue wither skull 0.73
+                    tr.inertia = if (e is WitherSkull && e.isDangerous) 0.73 else 0.95
+                }
+                if (flight != NO_FLIGHT) {
+                    tr.launch(e.x, e.y, e.z, e.deltaMovement)
+                    emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}${tr.flight()}}""")
+                    return 3
+                }
+                val block = (e as? FallingBlockEntity)?.let { ",\"block\":" + str(BlockStateParser.serialize(it.blockState)) } ?: ""
+                val item = (e as? ItemEntity)?.item?.let { ",\"item\":" + str(it.hoverName.string.replace(FORMAT_CODES, "")) + ",\"itemId\":" + str(vanillaId(it)) } ?: ""
+                val c = if (colored.isNotEmpty() && colored != name) ",\"c\":${str(colored)}" else ""
+                val named = if (name.isEmpty()) "" else ",\"name\":${str(name)}$c"
+                emit("""{"k":"spawn","t":$tick,"id":$id,"type":${str(typeOf(e))}$named,"x":${n(e.x)},"y":${n(e.y)},"z":${n(e.z)},"yaw":${w(e.yRot)}${if (e is LivingEntity) ",\"headYaw\":" + w(headYaw) else ""}${if (e is LivingEntity && e.isBaby) ",\"baby\":1" else ""}$block$item}""")
+                if (e is ArmorStand) {
+                    recordStand(e)
+                    tagOf(level, e)?.let { tg -> tags.put(id, tg); emit("""{"k":"tag","t":$tick,"id":$id,"of":${tg.mob},"dx":${tg.dx},"dy":${tg.dy},"dz":${tg.dz}}""") }
+                }
+                if (e is ItemFrame) recordFrame(e)
+                return 3
+            }
+            if (t.ballistic) {
+                // In ground (game flag from server): ordinary entity from now.
+                if (!(e is AbstractArrow && (e as ArrowInGroundInvoker).`ec$isInGround`())) {
+                    t.fly()
+                    if (e.x == t.lx && e.y == t.ly && e.z == t.lz) return 3
+                    val dx = e.x - t.px; val dy = e.y - t.py; val dz = e.z - t.pz
+                    if (dx * dx + dy * dy + dz * dz > ARC_SLACK * ARC_SLACK) {
+                        t.launch(e.x, e.y, e.z, e.deltaMovement)
+                        emit("""{"k":"arc","t":$tick,"id":$id${t.flight()}}""")
+                    }
+                    return 3
+                }
+                t.flight = NO_FLIGHT
+                // checks never ran while it flew
+                checks(e, id, t)
+                return position(e, id, t, level, me, oddTick, headYaw, 1)
+            }
+            val result: Int
+            if (!dirtyDiff || dirty.contains(id)) {
+                checks(e, id, t)
+                result = 1
+            } else {
+                if (shadow && AdrStats.sampled(id, tick, shadowEvery)) {
+                    AdrStats.shadowSampled++
+                    if (checks(e, id, t)) shadowMiss(e, id)
+                }
+                result = 2
+            }
+            return position(e, id, t, level, me, oddTick, headYaw, result)
+    }
+
+    private fun position(e: Entity, id: Int, t: Tracked, level: ClientLevel, me: Player?, oddTick: Boolean, headYaw: Float, result: Int): Int {
+            // Mobs quantised to 0.01 block + whole degrees (finer invisible); write only on change.
+            val qx = q(e.x); val qy = q(e.y); val qz = q(e.z); val qYaw = deg(e.yRot); val qHead = deg(headYaw)
+            // Tag still in place over its mob: nothing (viewer follows mob).
+            val tag = tags.get(id)
+            if (tag != null) {
+                val mob = level.getEntity(tag.mob)
+                if (mob != null && kotlin.math.abs(mob.x + tag.dx - e.x) < 0.006 && kotlin.math.abs(mob.y + tag.dy - e.y) < 0.006 && kotlin.math.abs(mob.z + tag.dz - e.z) < 0.006) { t.x = qx; t.y = qy; t.z = qz; return result }
+                tags.remove(id)
+                emit("""{"k":"tag","t":$tick,"id":$id,"of":null}""")
+            }
+            if (oddTick && me != null && e.distanceToSqr(me) > farHalfSq) return result
+            if (qx != t.x || qy != t.y || qz != t.z || qYaw != t.yaw || qHead != t.headYaw) {
+                t.x = qx; t.y = qy; t.z = qz; t.yaw = qYaw; t.headYaw = qHead
+                addMove(id, e.x, e.y, e.z, qYaw.toInt(), if (e is LivingEntity) qHead.toInt() else NO_HEAD)
+            }
+            return result
     }
 
     // Item frames: item + rotation (0-7) on spawn/change (Arrow Align device arrows).
     private class FrameRaw(var stack: ItemStack, var rot: Int)
     private val lastFrame = Int2ObjectOpenHashMap<String>()
     private val lastFrameRaw = Int2ObjectOpenHashMap<FrameRaw>()
-    private fun recordFrame(f: ItemFrame) {
+    private fun recordFrame(f: ItemFrame): Boolean {
         val id = f.id
         val item = f.item
         val rot = f.rotation
         val raw = lastFrameRaw.get(id)
-        if (raw != null && raw.stack === item && raw.rot == rot) return
+        if (raw != null && raw.stack === item && raw.rot == rot) return false
         if (raw != null) { raw.stack = item; raw.rot = rot } else lastFrameRaw.put(id, FrameRaw(item, rot))
         val entry = """"item":${str(vanillaId(item))},"rot":$rot"""
-        if (lastFrame.put(id, entry) == entry) return
+        if (lastFrame.put(id, entry) == entry) return true
         emit("""{"k":"frame","t":$tick,"id":$id,$entry}""")
+        return true
     }
 
     // Skins (profile "textures", base64) once per name.
@@ -814,12 +968,12 @@ class RunRecorder(
     // Game allocates new pose objects on change -> identity compare suffices (most stands static).
     private val lastStandRaw = Int2ObjectOpenHashMap<StandRaw>()
 
-    private fun recordStand(e: ArmorStand) {
+    private fun recordStand(e: ArmorStand): Boolean {
         val f = (if (e.isSmall) 1 else 0) or (if (e.isInvisible) 2 else 0) or (if (e.showArms()) 4 else 0) or
             (if (!e.showBasePlate()) 8 else 0) or (if (e.isMarker) 16 else 0)
         val raw = lastStandRaw.get(e.id)
         if (raw != null && raw.f == f && raw.head === e.headPose && raw.body === e.bodyPose && raw.leftArm === e.leftArmPose &&
-            raw.rightArm === e.rightArmPose && raw.leftLeg === e.leftLegPose && raw.rightLeg === e.rightLegPose) return
+            raw.rightArm === e.rightArmPose && raw.leftLeg === e.leftLegPose && raw.rightLeg === e.rightLegPose) return false
         if (raw != null) {
             raw.f = f; raw.head = e.headPose; raw.body = e.bodyPose; raw.leftArm = e.leftArmPose
             raw.rightArm = e.rightArmPose; raw.leftLeg = e.leftLegPose; raw.rightLeg = e.rightLegPose
@@ -833,8 +987,9 @@ class RunRecorder(
             "${a(e.leftLegPose.x())},${a(e.leftLegPose.y())},${a(e.leftLegPose.z())}," +
             "${a(e.rightLegPose.x())},${a(e.rightLegPose.y())},${a(e.rightLegPose.z())}"
         val body = """"f":$f,"pose":[$pose]"""
-        if (lastStand.put(e.id, body) == body) return
+        if (lastStand.put(e.id, body) == body) return true
         emit("""{"k":"stand","t":$tick,"id":${e.id},$body}""")
+        return true
     }
 
     // Placed player-head skins, once per pos + on change; else viewer draws default head.
@@ -889,14 +1044,14 @@ class RunRecorder(
         emit("""{"k":"eq","t":$tick,"name":${str(name)},"eq":$body}""")
     }
 
-    private fun recordEntityEquipment(e: LivingEntity, id: Int) {
+    private fun recordEntityEquipment(e: LivingEntity, id: Int): Boolean {
         val main = e.mainHandItem
         val head = e.getItemBySlot(EquipmentSlot.HEAD)
         val chest = e.getItemBySlot(EquipmentSlot.CHEST)
         val legs = e.getItemBySlot(EquipmentSlot.LEGS)
         val feet = e.getItemBySlot(EquipmentSlot.FEET)
         val was = entityStacks.get(id)
-        if (was != null && was[0] === main && was[1] === head && was[2] === chest && was[3] === legs && was[4] === feet) return
+        if (was != null && was[0] === main && was[1] === head && was[2] === chest && was[3] === legs && was[4] === feet) return false
         if (was != null) {
             was[0] = main; was[1] = head; was[2] = chest; was[3] = legs; was[4] = feet
         } else {
@@ -904,8 +1059,9 @@ class RunRecorder(
         }
         val (same, body) = buildEquipmentBody(main, head, chest, legs, feet)
         val previous = entityEquipment.put(id, same)
-        if (previous == same || (previous == null && body == NO_EQUIPMENT)) return
+        if (previous == same || (previous == null && body == NO_EQUIPMENT)) return true
         emit("""{"k":"eq","t":$tick,"id":$id,"eq":$body}""")
+        return true
     }
 
     private fun buildEquipmentBody(main: ItemStack, head: ItemStack, chest: ItemStack, legs: ItemStack, feet: ItemStack): Pair<String, String> {
@@ -955,23 +1111,6 @@ class RunRecorder(
     private fun n(v: Double) = fixed(v, 3)
     private fun q(v: Double) = Math.round(v * 100) / 100.0
     private fun m(v: Double): String { val r = Math.round(v * 100); return if (r % 100 == 0L) (r / 100).toString() else (r / 100.0).toString() }
-    private fun appendM(sb: StringBuilder, v: Double) {
-        val r = Math.round(v * 100)
-        if (r % 100L == 0L) {
-            sb.append(r / 100L)
-        } else {
-            if (r < 0L) sb.append('-')
-            val abs = kotlin.math.abs(r)
-            sb.append(abs / 100L).append('.')
-            val frac = (abs % 100L).toInt()
-            if (frac % 10 == 0) {
-                sb.append(frac / 10)
-            } else {
-                if (frac < 10) sb.append('0')
-                sb.append(frac)
-            }
-        }
-    }
     private fun deg(v: Float) = Math.round(Mth.wrapDegrees(v)).toFloat()
     // Yaw to 0.1°, wrapped -180..180 (game lets yaw exceed 360).
     private fun w(v: Float) = a(Mth.wrapDegrees(v))
@@ -1006,7 +1145,32 @@ class RunRecorder(
         return sb.append('"').toString()
     }
 
+    // Line formatted later on the writer thread; must only read its own immutable snapshot.
+    fun interface Deferred { fun format(sb: StringBuilder) }
+
     private companion object {
+        // Moves: entity has no head yaw (not living)
+        const val NO_HEAD = Int.MIN_VALUE
+
+        // = m() into sb: 1/100 block, "12.5" not "12.500"
+        fun appendM(sb: StringBuilder, v: Double) {
+            val r = Math.round(v * 100)
+            if (r % 100L == 0L) {
+                sb.append(r / 100L)
+            } else {
+                if (r < 0L) sb.append('-')
+                val abs = kotlin.math.abs(r)
+                sb.append(abs / 100L).append('.')
+                val frac = (abs % 100L).toInt()
+                if (frac % 10 == 0) {
+                    sb.append(frac / 10)
+                } else {
+                    if (frac < 10) sb.append('0')
+                    sb.append(frac)
+                }
+            }
+        }
+
         const val ABANDON_AFTER_TICKS = 20 * 60
         const val MORT = "[NPC] Mort: Here, I found this map when I first entered the dungeon."
         private val POW10 = longArrayOf(1, 10, 100, 1000, 10000)
@@ -1022,8 +1186,6 @@ class RunRecorder(
         // SS start button + 16 grid buttons.
         private val SS_BUTTONS = listOf(BlockPos(110, 121, 91)) + (120..123).flatMap { y -> (92..95).map { z -> BlockPos(110, y, z) } }
 
-        // Mobs farther than this (blocks) written every other tick.
-        const val FAR_HALF = 32
         const val NO_EQUIPMENT = """["","","","",""]"""
         // Dye suffix, ignored when comparing equipment.
         private val DYE = Regex("#[0-9a-f]{6}")

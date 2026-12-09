@@ -37,13 +37,35 @@ class HudCapture(private val emit: (String) -> Unit) {
     private val barProgress = HashMap<Int, Int>()
     private var actionBar = ""
 
+    private var tabSeen = Int.MIN_VALUE
+    private var sidebarSeen = Int.MIN_VALUE
+
+    // Re-read only when a scoreboard / player info handler ran since (HudVersions); shadow re-reads anyway and counts
+    // any line the gate would have missed.
     fun tick(t: Int) {
-        tab(t)
-        sidebar(t)
+        val gate = HudVersions.gate
+        val tv = io.github.aeterna.gui.HudVersions.tab
+        if (!gate || tv != tabSeen) { tabSeen = tv; HudVersions.tabReads++; tab(t) }
+        else {
+            HudVersions.tabSkips++
+            if (HudVersions.shadow && tab(t)) shadowMiss("tab", t)
+        }
+        val sv = io.github.aeterna.gui.HudVersions.scoreboard
+        if (!gate || sv != sidebarSeen) { sidebarSeen = sv; HudVersions.sidebarReads++; sidebar(t) }
+        else {
+            HudVersions.sidebarSkips++
+            if (HudVersions.shadow && sidebar(t)) shadowMiss("sidebar", t)
+        }
     }
 
-    private fun tab(t: Int) {
-        val infos = EngineerClient.mc.connection?.listedOnlinePlayers ?: return
+    private fun shadowMiss(what: String, t: Int) {
+        HudVersions.shadowMismatches++
+        if (HudVersions.shadowMismatches <= 20) EngineerClient.logger.warn("[TickWave][AdrHudShadow] {} changed with no handler bump at t={}", what, t)
+    }
+
+    // -> whether it wrote a line
+    private fun tab(t: Int): Boolean {
+        val infos = EngineerClient.mc.connection?.listedOnlinePlayers ?: return false
         if (infos.size == lastTabInfos.size) {
             var unchanged = true
             var idx = 0
@@ -61,7 +83,7 @@ class HudCapture(private val emit: (String) -> Unit) {
                 }
                 idx++
             }
-            if (unchanged) return
+            if (unchanged) return false
         }
         lastTabInfos.clear()
         lastTabRawComps.clear()
@@ -99,12 +121,13 @@ class HudCapture(private val emit: (String) -> Unit) {
         }
         val resized = limit != was
         while (tabRows.size > limit) { tabRows.removeAt(tabRows.size - 1); tabComps.removeAt(tabComps.size - 1) }
-        if (sb.isEmpty() && !resized) return
+        if (sb.isEmpty() && !resized) return false
         emit("""{"k":"tab","t":$t${if (resized) ",\"n\":$limit" else ""},"d":[$sb]}""")
+        return true
     }
 
-    private fun sidebar(t: Int) {
-        val board = EngineerClient.mc.level?.scoreboard ?: return
+    private fun sidebar(t: Int): Boolean {
+        val board = EngineerClient.mc.level?.scoreboard ?: return false
         val obj = board.getDisplayObjective(DisplaySlot.SIDEBAR)
         val titleComp = obj?.displayName
         val title = if (titleComp === sideTitleComp) sideTitle else (titleComp?.let { ADR.legacyText(it) } ?: "").also { sideTitleComp = titleComp }
@@ -152,8 +175,9 @@ class HudCapture(private val emit: (String) -> Unit) {
         }
         val retitled = title != sideTitle
         sideTitle = title
-        if (sb.isEmpty() && !resized && !retitled) return
+        if (sb.isEmpty() && !resized && !retitled) return false
         emit("""{"k":"sb","t":$t${if (retitled) ",\"title\":${GeometryCapture.jsonString(title)}" else ""}${if (resized) ",\"n\":$limit" else ""},"d":[$sb]}""")
+        return true
     }
 
     fun bossBar(t: Int, id: java.util.UUID, name: Component?, progress: Float?, removed: Boolean) {

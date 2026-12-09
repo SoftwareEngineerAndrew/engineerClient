@@ -62,6 +62,11 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
    }
 
    @Override
+   public java.util.function.@Nullable Consumer<Matrix4f> aeterna$layeringModifier() {
+      return ((RenderSetupAccessor)(Object)this.state).aeterna$layeringTransform().getModifier();
+   }
+
+   @Override
    public @Nullable RenderPipeline aeterna$resolvePipeline(@Nullable OitStage oitStage) {
       if (oitStage != null) {
          OitPipelineSet oitSet = ((RenderSetupAccessor)(Object)this.state).aeterna$oitPipelineSet();

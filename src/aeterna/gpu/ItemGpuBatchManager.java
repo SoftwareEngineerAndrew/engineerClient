@@ -49,10 +49,16 @@ import org.jspecify.annotations.Nullable;
 // moving items (held, worn skulls, bobbing drops) bypass static residency: verts from vanilla ItemFeatureRenderer captured once,
 // inverted to item-local space, uploaded; later frames draw buffer w/ per-frame pose
 public final class ItemGpuBatchManager {
-   public static final int MIN_DYNAMIC_GPU_VERTICES = 96;
+   // Legacy item path floor; live value Tunables.itemLegacyMinVertices (the retained engine has none).
+   public static final int MIN_DYNAMIC_GPU_VERTICES = io.github.aeterna.Tunables.DEF_ITEM_LEGACY_MIN_VERTICES;
    private static final VarHandle FLOAT_NATIVE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
-   private static final int MAX_MESHES = 512;
-   private static final int MAX_QUAD_LISTS = 1024;
+   // A/B: quad-list info cache evicts its least recently used quarter when full (off = old clear-everything at the cap).
+   public static volatile boolean quadListLru = true;
+   public static long quadListHits;
+   public static long quadListMisses;
+   public static long quadListEvictions;
+   public static long quadListClears;
+   private static long quadListTick;
    private static final int[] EMPTY_INTS = new int[0];
    private static final Key LOOKUP_KEY = new Key();
    private static final IdentityHashMap<List<BakedQuad>, QuadListInfo> QUAD_LIST_CACHE = new IdentityHashMap<>(256);
@@ -60,7 +66,7 @@ public final class ItemGpuBatchManager {
    private static final LinkedHashMap<Key, ItemMesh> MESH_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<Key, ItemMesh> eldest) {
-         if (this.size() > MAX_MESHES) {
+         if (this.size() > Math.max(1, io.github.aeterna.Tunables.itemMeshCap)) {
             eldest.getValue().retire();
             return true;
          }
@@ -117,6 +123,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static void onWorldSwap() {
+      RetainedItemEngine.onWorldSwap();
       SOLID_DRAWS.clear();
       OIT_DRAWS.clear();
       TRANSLUCENT_DRAWS.clear();
@@ -130,6 +137,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static void clearAll() {
+      RetainedItemEngine.clearAll();
       for (ItemMesh mesh : MESH_CACHE.values()) {
          mesh.retire();
       }
@@ -163,6 +171,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static void beginHandPass(@Nullable Object storage) {
+      RetainedItemEngine.beginFrame(true);
       activeHandStorage = storage;
       preparingHandFrame = false;
       if (!SOLID_DRAWS.isEmpty()) {
@@ -184,6 +193,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static void endHandPass() {
+      RetainedItemEngine.endHandFrame();
       activeHandStorage = null;
       preparingHandFrame = false;
       if (!SOLID_DRAWS.isEmpty()) {
@@ -203,30 +213,62 @@ public final class ItemGpuBatchManager {
 
    public static @Nullable RenderType resolveUniformItemRenderType(List<BakedQuad> quads, boolean glint) {
       QuadListInfo info = QUAD_LIST_CACHE.get(quads);
+      long tick = ++quadListTick;
       if (info == null) {
+         quadListMisses++;
          info = inspectQuadList(quads);
-         if (QUAD_LIST_CACHE.size() >= MAX_QUAD_LISTS) {
-            QUAD_LIST_CACHE.clear();
+         int cap = Math.max(4, io.github.aeterna.Tunables.itemQuadListCap);
+         if (QUAD_LIST_CACHE.size() >= cap) {
+            if (quadListLru) {
+               evictOldestQuarter(cap);
+            } else {
+               quadListEvictions += QUAD_LIST_CACHE.size();
+               quadListClears++;
+               QUAD_LIST_CACHE.clear();
+            }
          }
          QUAD_LIST_CACHE.put(quads, info);
+      } else {
+         quadListHits++;
       }
-      return glint ? info.glintType() : info.normalType();
+      info.lastUse = tick;
+      return glint ? info.glintType : info.normalType;
+   }
+
+   // drops every entry older than the cap/4-th most recent use: O(n) once per cap/4 misses, never a full flush
+   private static void evictOldestQuarter(int cap) {
+      long newest = quadListTick;
+      long cutoff = newest - (cap - cap / 4);
+      int before = QUAD_LIST_CACHE.size();
+      QUAD_LIST_CACHE.values().removeIf(i -> i.lastUse <= cutoff);
+      if (QUAD_LIST_CACHE.size() >= cap) {
+         // all recent (cap distinct lists inside the window): fall back to dropping the oldest by sort
+         long[] uses = new long[QUAD_LIST_CACHE.size()];
+         int k = 0;
+         for (QuadListInfo i : QUAD_LIST_CACHE.values()) {
+            uses[k++] = i.lastUse;
+         }
+         Arrays.sort(uses);
+         long c2 = uses[uses.length / 4];
+         QUAD_LIST_CACHE.values().removeIf(i -> i.lastUse <= c2);
+      }
+      quadListEvictions += before - QUAD_LIST_CACHE.size();
    }
 
    private static QuadListInfo inspectQuadList(List<BakedQuad> quads) {
       if (quads.isEmpty()) {
-         return QuadListInfo.REJECTED;
+         return new QuadListInfo(null, null);
       }
       MaterialInfo first = quads.getFirst().materialInfo();
       if (first.sprite().isAnimated()) {
-         return QuadListInfo.REJECTED;
+         return new QuadListInfo(null, null);
       }
       RenderType normal = first.itemRenderType();
       RenderType glint = first.itemGlintRenderType();
       for (int i = 1, n = quads.size(); i < n; i++) {
          MaterialInfo mat = quads.get(i).materialInfo();
          if (mat.sprite().isAnimated()) {
-            return QuadListInfo.REJECTED;
+            return new QuadListInfo(null, null);
          }
          if (normal != null && mat.itemRenderType() != normal) {
             normal = null;
@@ -236,12 +278,13 @@ public final class ItemGpuBatchManager {
          }
       }
       if (normal == null && glint == null) {
-         return QuadListInfo.REJECTED;
+         return new QuadListInfo(null, null);
       }
       return new QuadListInfo(normal, glint);
    }
 
    public static void beginFrame() {
+      RetainedItemEngine.beginFrame(false);
       SOLID_DRAWS.clear();
       OIT_DRAWS.clear();
       TRANSLUCENT_DRAWS.clear();
@@ -259,7 +302,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static boolean shouldRetainDynamicMesh(@Nullable GpuPassPhase phase, int vertexCount, boolean isHandPass) {
-      return phase == GpuPassPhase.SOLID && (isHandPass || vertexCount >= MIN_DYNAMIC_GPU_VERTICES);
+      return phase == GpuPassPhase.SOLID && (isHandPass || vertexCount >= io.github.aeterna.Tunables.itemLegacyMinVertices);
    }
 
    public static boolean isCapturing() {
@@ -274,23 +317,39 @@ public final class ItemGpuBatchManager {
 
    public static boolean tryBeginItem(Object renderer, ItemFeatureRenderer.Submit submit) {
       clearCapture();
-      if (!Aeterna.enabled
-         || !Aeterna.gpuRetained
-         || (!GpuRegionBatchManager.isLevelPassActive() && !preparingHandFrame)
-         || StateVerifier.active) {
+      if (!Aeterna.enabled || !Aeterna.gpuRetained) {
          return false;
+      }
+      if (!GpuRegionBatchManager.isLevelPassActive() && !preparingHandFrame || StateVerifier.active) {
+         if (RetainedItemEngine.isActive()) {
+            RetainedItemEngine.REASONS[StateVerifier.active ? RetainedItemEngine.R_VERIFY_ACTIVE : RetainedItemEngine.R_NOT_PASS]++;
+         }
+         return false;
+      }
+      if (!RetainedItemEngine.enabled) {
+         RetainedItemEngine.REASONS[RetainedItemEngine.R_OFF]++;
       }
       VertexReplay.Hint hint = ((HintHolder)(Object)submit).aeterna$hint();
       // non-animated hint -> VertexReplay (SubmitReplay bakes into static RegionCell); animated (mob held weapons) -> GPU
       if (hint != null && !VertexReplay.isAnimatedHint(hint)) {
+         if (RetainedItemEngine.isActive()) {
+            RetainedItemEngine.REASONS[RetainedItemEngine.R_STATIC_HINT]++;
+         }
          return false;
+      }
+      // prepareMainSubmit only ever sees outlineColor == 0 (ItemFeatureRenderer.prepareSubmit routes outlines elsewhere)
+      if (RetainedItemEngine.isActive()) {
+         RenderType retainedType = submit.foilType() == FoilType.SPECIAL
+            ? null
+            : resolveUniformItemRenderType(submit.quads(), submit.foilType() == FoilType.STANDARD);
+         return RetainedItemEngine.tryItem(submit, retainedType, preparingHandFrame);
       }
       if (submit.outlineColor() != 0 || submit.foilType() == FoilType.SPECIAL) {
          return false;
       }
 
       List<BakedQuad> quads = submit.quads();
-      if (!preparingHandFrame && quads.size() * 4 < MIN_DYNAMIC_GPU_VERTICES) {
+      if (!preparingHandFrame && quads.size() * 4 < io.github.aeterna.Tunables.itemLegacyMinVertices) {
          return false;
       }
       boolean glint = submit.foilType() == FoilType.STANDARD;
@@ -376,6 +435,11 @@ public final class ItemGpuBatchManager {
          return;
       }
 
+      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
+      GpuPassPhase phase = GpuPassPhase.classify(renderType, useOit);
+      if (!shouldRetainDynamicMesh(phase, count, preparingHandFrame)) {
+         return;
+      }
       VertexFormat format = acc.aeterna$format();
       int posOffset = VertexReplay.positionOffset(format);
       if (posOffset < 0) {
@@ -400,11 +464,6 @@ public final class ItemGpuBatchManager {
       VertexReplay.copyLast(acc, count, captured, 0);
 
       byte[] local = toItemLocal(captured, stride, posOffset, normalOffset, count, SCRATCH_INV_POSE, SCRATCH_INV_NORM);
-      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-      GpuPassPhase phase = GpuPassPhase.classify(renderType, useOit);
-      if (!shouldRetainDynamicMesh(phase, count, preparingHandFrame)) {
-         return;
-      }
 
       GpuVertexSlabPool.Allocation alloc = GpuVertexSlabPool.allocate("AeternaItem", totalBytes);
       GpuRetainedPool.uploadSegments(alloc.buffer, alloc.byteOffset, List.of(local));
@@ -450,6 +509,7 @@ public final class ItemGpuBatchManager {
    }
 
    public static void prepareFrame() {
+      RetainedItemEngine.prepareFrame();
       if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || framePhaseMask == 0) {
          return;
       }
@@ -474,12 +534,14 @@ public final class ItemGpuBatchManager {
       }
    }
 
+   // The retained item engine draws in the same passes (level and hand frames), so it rides on this manager's hooks.
    public static boolean hasPhase(GpuPassPhase phase) {
-      return (framePhaseMask & phase.bit()) != 0;
+      return (framePhaseMask & phase.bit()) != 0 || RetainedItemEngine.hasPhase(phase);
    }
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase)) {
+      RetainedItemEngine.executePhase(phase, oitStage, pass, passState);
+      if (!Aeterna.enabled || !Aeterna.gpuRetained || (framePhaseMask & phase.bit()) == 0) {
          return;
       }
       List<DrawItem> list = phase == GpuPassPhase.TRANSLUCENT
@@ -793,8 +855,23 @@ public final class ItemGpuBatchManager {
       }
    }
 
-   private record QuadListInfo(@Nullable RenderType normalType, @Nullable RenderType glintType) {
-      static final QuadListInfo REJECTED = new QuadListInfo(null, null);
+   private static final class QuadListInfo {
+      final @Nullable RenderType normalType;
+      final @Nullable RenderType glintType;
+      long lastUse;
+
+      QuadListInfo(@Nullable RenderType normalType, @Nullable RenderType glintType) {
+         this.normalType = normalType;
+         this.glintType = glintType;
+      }
+   }
+
+   public static int quadListCount() {
+      return QUAD_LIST_CACHE.size();
+   }
+
+   public static int legacyMeshCount() {
+      return MESH_CACHE.size();
    }
 
    private static final class DrawItem {

@@ -133,13 +133,28 @@ object PoseShare {
     class Pose(val pos: Vec3, val yaw: Float, val pitch: Float, val item: ItemStack, val swingAt: Long, val sneaking: Boolean, val via: String?, val direct: Boolean, val delayMs: Int, val bufferNs: Long, val timed: Boolean)
 
     fun pose(name: String, now: Long): Pose? {
-        val d = tracks[name.lowercase()]?.drawn(now) ?: return null
+        val d = tracks[lc(name)]?.drawn(now) ?: return null
         val item = BuiltInRegistries.ITEM.byId(d.item).takeIf { d.item != 0 && it !== Items.AIR }?.let { ItemStack(it) } ?: ItemStack.EMPTY
         val delay = d.delayMs + (if (!d.direct && rttMs > 0) (rttMs / 2).toInt() else 0)
         return Pose(d.pos, d.yaw, d.pitch, item, d.swingAt, d.sneaking, d.via, d.direct, delay, d.bufferNs, d.timed)
     }
 
-    fun gui(name: String, now: Long): Gui? = tracks[name.lowercase()]?.gui?.takeIf { now - it.at < GUI_STALE_NS }
+    fun gui(name: String, now: Long): Gui? = tracks[lc(name)]?.gui?.takeIf { now - it.at < GUI_STALE_NS }
+
+    // name (as the profile/tab spells it) -> lowercase, so per-tick/per-frame name checks don't allocate. Client thread
+    // only; cleared with the session (close). Holds the party + players seen in the dungeon world.
+    private val lowerNames = HashMap<String, String>()
+    @JvmField var lowerHits = 0L
+    @JvmField var lowerMisses = 0L
+
+    private fun lc(name: String): String {
+        val c = lowerNames[name]
+        if (c != null) { lowerHits++; return c }
+        lowerMisses++
+        val l = name.lowercase()
+        lowerNames[name] = l
+        return l
+    }
 
     fun tick() {
         val lobby = LocationUtils.lobbyId?.takeIf { DungeonUtils.inDungeons && LOBBY.matches(it) }
@@ -151,14 +166,14 @@ object PoseShare {
             var same = dungeonTeam.size == teammates.size
             if (same) {
                 for (t in dungeonTeam) {
-                    if (t.name.lowercase() !in teammates) {
+                    if (lc(t.name) !in teammates) {
                         same = false
                         break
                     }
                 }
             }
             if (!same) {
-                teammates = dungeonTeam.mapTo(HashSet(dungeonTeam.size * 2)) { it.name.lowercase() }
+                teammates = dungeonTeam.mapTo(HashSet(dungeonTeam.size * 2)) { lc(it.name) }
             }
         }
         ids = idsNow()
@@ -175,10 +190,10 @@ object PoseShare {
         if (debug && nowMs - dbgLogAt > 10_000) debugLines()
 
         // party sent on change; relay accepts 1/2s
-        val party = partyNow()
-        if (party.map { it.second } != sentEntries && nowMs - partyAt > 2100) {
-            sendText(JsonObject().apply { addProperty("t", "p"); add("p", JsonArray().apply { party.forEach { add(it.second) } }) }.toString())
-            sentParty = party.map { it.first }; sentEntries = party.map { it.second }; partyAt = nowMs
+        val entries = partyNow()
+        if (entries !== sentEntries && entries != sentEntries && nowMs - partyAt > 2100) {
+            sendText(JsonObject().apply { addProperty("t", "p"); add("p", JsonArray().apply { entries.forEach { add(it) } }) }.toString())
+            sentParty = partyNames; sentEntries = entries; partyAt = nowMs
         }
 
         // watch on at once, off after delay: menu flicking doesn't spam
@@ -493,7 +508,7 @@ object PoseShare {
         }
         var changed = eids.keys.retainAll(names)
         for (p in level.players()) {
-            val n = p.gameProfile.name().lowercase()
+            val n = lc(p.gameProfile.name())
             if (n in names) {
                 val prev = eids.put(n, p.id)
                 if (prev == null || prev != p.id) changed = true
@@ -503,23 +518,23 @@ object PoseShare {
         return eids.entries.associate { (n, id) -> "$n:$id" to n }
     }
 
-    // teammates excl. you (name, "name:entityId"), order sent; kind 2 frames index into it
-    private fun partyNow(): List<Pair<String, String>> {
-        val me = mc.user.name.lowercase()
-        return DungeonUtils.dungeonTeammates.mapNotNull { t ->
-            val n = t.name.lowercase()
-            if (n == me) null else eids[n]?.let { n to "$n:$it" }
-        }.take(6)
-    }
+    // teammates excl. you: names + "name:entityId" entries, order sent (kind 2 frames index into it). Client thread.
+    private val party = PartyMemo()
+    private val teamName: (com.adm.utils.skyblock.dungeon.DungeonPlayer) -> String = { lc(it.name) }
+    private val partyNames: List<String> get() = party.names
+    val partyRebuilds: Long get() = party.rebuilds
+    val partyReuses: Long get() = party.reuses
+
+    private fun partyNow(): List<String> = party.update(DungeonUtils.dungeonTeammates, teamName, lc(mc.user.name), eids)
 
     // answer challenge: "name:entityId" + party, same form
     private fun signIn(ws: WebSocket, @Suppress("UNUSED_PARAMETER") challenge: String) {
         val me = mc.player ?: return
-        val party = partyNow()
-        sentParty = party.map { it.first }; sentEntries = party.map { it.second }; partyAt = System.currentTimeMillis()
+        val entries = partyNow()
+        sentParty = partyNames; sentEntries = entries; partyAt = System.currentTimeMillis()
         if (socket === ws) sendText(JsonObject().apply {
             addProperty("t", "a"); addProperty("u", "${me.name.string.lowercase()}:${me.id}")
-            add("p", JsonArray().apply { party.forEach { add(it.second) } })
+            add("p", JsonArray().apply { entries.forEach { add(it) } })
         }.toString())
     }
 
@@ -534,6 +549,8 @@ object PoseShare {
     fun close() {
         val ws = socket
         eids.clear()
+        lowerNames.clear()
+        party.reset()
         socket = null; ready = false; wanted = false; room = null
         roster.clear(); subjects.clear(); tracks.clear()
         guiFrame = null; sentWatch = false

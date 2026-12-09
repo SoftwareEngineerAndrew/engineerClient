@@ -12,64 +12,74 @@ object CustomRenderPipelines {
     private val DEPTH_WRITE = DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true)
     private val TRANSLUCENT = ColorTargetState(BlendFunction.TRANSLUCENT)
 
+    // Pipeline state builders (no location): shared by the per-frame pipelines below and their retained-overlay twins
+    // (com.engineerclient.render.overlay.OverlayPipelines: same state + the overlay vertex shader), so the two cannot drift.
+    internal fun linesTranslucentDepthBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+        .withDepthStencilState(DEPTH_WRITE)
+        .withColorTargetState(TRANSLUCENT)
+
+    internal fun linesEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+        .withDepthStencilState(NO_DEPTH)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+
+    internal fun linesTranslucentEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+        .withDepthStencilState(NO_DEPTH)
+        .withColorTargetState(TRANSLUCENT)
+
+    // = vanilla RenderPipelines.LINES (RenderTypes.LINES: depth-tested opaque lines). Vanilla's builder can't be shared: pinned by OverlayEngineTest.
+    internal fun linesVanillaBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+
+    // Depth-tested boxes whose colour is fully opaque (the only ones BoxBatch / resolveQuadRenderType route here): no blending. The
+    // vanilla DEBUG_FILLED_SNIPPET it starts from is translucent; overriding the colour target makes it a solid-phase type
+    // (GpuPassPhase.SOLID), like vanilla's opaque LINES. Same pixels as before (alpha 255 over translucent blending = replace).
+    internal fun quadsOpaqueBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        .withDepthStencilState(DEPTH_WRITE)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+        .withCull(false)
+
+    internal fun quadsEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        .withDepthStencilState(NO_DEPTH)
+        .withCull(false)
+
+    internal fun quadsTranslucentBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        .withDepthStencilState(DEPTH_WRITE)
+        .withColorTargetState(TRANSLUCENT)
+        .withCull(false)
+        .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+        .withPrimitiveTopology(PrimitiveTopology.QUADS)
+
+    internal fun quadsTranslucentEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        .withDepthStencilState(NO_DEPTH)
+        .withColorTargetState(TRANSLUCENT)
+        .withCull(false)
+
     val LINES_TRANSLUCENT_DEPTH: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
-            .withDepthStencilState(DEPTH_WRITE)
-            .withColorTargetState(TRANSLUCENT)
-            .withLocation("engineerclient/lines_translucent_depth")
-            .build()
+        linesTranslucentDepthBuilder().withLocation("engineerclient/lines_translucent_depth").build()
     )
 
     val LINES_ESP: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
-            .withDepthStencilState(NO_DEPTH)
-            .withColorTargetState(ColorTargetState.DEFAULT)
-            .withLocation("engineerclient/lines_esp")
-            .build()
+        linesEspBuilder().withLocation("engineerclient/lines_esp").build()
     )
 
     val LINES_TRANSLUCENT_ESP: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
-            .withDepthStencilState(NO_DEPTH)
-            .withColorTargetState(TRANSLUCENT)
-            .withLocation("engineerclient/lines_translucent_esp")
-            .build()
+        linesTranslucentEspBuilder().withLocation("engineerclient/lines_translucent_esp").build()
     )
 
     val QUADS_OPAQUE: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-            .withDepthStencilState(DEPTH_WRITE)
-            .withCull(false)
-            .withLocation("engineerclient/quads_opaque")
-            .build()
+        quadsOpaqueBuilder().withLocation("engineerclient/quads_opaque").build()
     )
 
     val QUADS_ESP: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-            .withDepthStencilState(NO_DEPTH)
-            .withCull(false)
-            .withLocation("engineerclient/quads_esp")
-            .build()
+        quadsEspBuilder().withLocation("engineerclient/quads_esp").build()
     )
 
     val QUADS_TRANSLUCENT: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-            .withDepthStencilState(DEPTH_WRITE)
-            .withColorTargetState(TRANSLUCENT)
-            .withCull(false)
-            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
-            .withPrimitiveTopology(PrimitiveTopology.QUADS)
-            .withLocation("engineerclient/quads_translucent")
-            .build()
+        quadsTranslucentBuilder().withLocation("engineerclient/quads_translucent").build()
     )
 
     val QUADS_TRANSLUCENT_ESP: RenderPipeline = RenderPipelines.register(
-        RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-            .withDepthStencilState(NO_DEPTH)
-            .withColorTargetState(TRANSLUCENT)
-            .withCull(false)
-            .withLocation("engineerclient/quads_translucent_esp")
-            .build()
+        quadsTranslucentEspBuilder().withLocation("engineerclient/quads_translucent_esp").build()
     )
 
     val OIT_LINES_ESP: OitPipelineSet = RenderPipelines.register(

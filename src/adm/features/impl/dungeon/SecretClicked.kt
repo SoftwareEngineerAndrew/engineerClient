@@ -16,7 +16,9 @@ import com.adm.utils.getBlockBounds
 import com.adm.utils.handlers.schedule
 import com.adm.utils.playSoundSettings
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -46,6 +48,9 @@ object SecretClicked : Module(
     // Not data class: removal by identity, not equality with a later run's box.
     private class Secret(val aabb: AABB, var locked: Boolean = false)
     private val clickedSecretsList = CopyOnWriteArrayList<Secret>()
+    // bumped on every add / expiry / lock: the retained boxes layer's content version
+    private var secretsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.SECRET_BOXES, "clicked")
     private var lastInteract: BlockPos? = null
     private var chimedThisClick = false
 
@@ -68,26 +73,30 @@ object SecretClicked : Module(
 
         on<SecretPickupEvent.Item> {
             if (toggleItems) secretBox(entity.blockPosition())
-            secretChime()
+            if (!com.engineerclient.misc.InstantChime.alreadyChimed(entity)) secretChime()
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) {
             if (message != "That chest is locked!") return@on
             val pos = lastInteract
-            (pos?.let { p -> clickedSecretsList.lastOrNull { it.aabb.intersects(p) } } ?: clickedSecretsList.lastOrNull())?.locked = true
+            (pos?.let { p -> clickedSecretsList.lastOrNull { it.aabb.intersects(p) } } ?: clickedSecretsList.lastOrNull())?.let { if (!it.locked) { it.locked = true; secretsVer++ } }
             if (lockedSound && DungeonUtils.inDungeons) playSoundSettings(lockedSoundSettings())
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!boxes || !DungeonUtils.inDungeons || (DungeonUtils.inBoss && !boxInBoss) || clickedSecretsList.isEmpty()) return@on
 
-            clickedSecretsList.forEach { secret ->
-                drawStyledBox(secret.aabb, if (secret.locked) lockedColor else color, style, depthCheck)
+            val key = OverlayKeys.versioned(
+                OverlayKeys.L_SECRETS, secretsVer, OverlayKeys.pack(color.rgba, lockedColor.rgba), style.ordinal.toLong(), OverlayKeys.bits(depthCheck),
+            )
+            layer.draw(this, key) { batch ->
+                clickedSecretsList.forEach { secret -> batch.styled(secret.aabb, if (secret.locked) lockedColor else color, style, depthCheck) }
             }
         }
 
         on<LevelEvent.Load> {
             clickedSecretsList.clear()
+            secretsVer++
         }
     }
 
@@ -100,6 +109,7 @@ object SecretClicked : Module(
         if (!boxes || (DungeonUtils.inBoss && !boxInBoss) || clickedSecretsList.any { it.aabb.intersects(pos) }) return
         val secret = Secret(pos.getBlockBounds()?.move(pos) ?: AABB(pos))
         clickedSecretsList.add(secret)
-        schedule(timeToStay * 20) { clickedSecretsList.remove(secret) }
+        secretsVer++
+        schedule(timeToStay * 20) { if (clickedSecretsList.remove(secret)) secretsVer++ }
     }
 }

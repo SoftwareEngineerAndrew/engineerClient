@@ -2,10 +2,12 @@ package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.github.aeterna.Aeterna;
-import io.github.aeterna.SubmitHolder;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import io.github.aeterna.FreshStateMark;
 import io.github.aeterna.SubmitReplay;
 import io.github.aeterna.culling.NameTagVisibility;
+import org.objectweb.asm.Opcodes;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -13,36 +15,24 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityRenderer.class)
 abstract class EntityRendererNameDisplayMixin {
-   @Inject(
-      method = "submitNameDisplay(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;I)V",
-      at = @At("HEAD"),
-      cancellable = true
+   private static final String SUBMIT_NAME_DISPLAY =
+      "submitNameDisplay(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;I)V";
+
+   // Hide name tag mode: both isDiscrete reads (seeThrough = !isDiscrete, name and score lines) get the depth-tested value.
+   @ModifyExpressionValue(
+      method = SUBMIT_NAME_DISPLAY,
+      at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/entity/state/EntityRenderState;isDiscrete:Z", opcode = Opcodes.GETFIELD)
    )
-   private void aeterna$cullNametagBehindWall(
-      EntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, int light, CallbackInfo ci
-   ) {
-      if (Aeterna.enabled
-         && Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_INSTANT
-         && state.nameTag != null
-         && state.outlineColor == 0
-         && state instanceof SubmitHolder holder) {
-         if (!holder.aeterna$nametagVisible()) {
-            ci.cancel();
-            return;
-         }
-         // Partially occluded -> depth-clipped only (seeThrough=false); fully visible -> entity's baseline isDiscrete.
-         state.isDiscrete = holder.aeterna$nametagPartial() || holder.aeterna$baseIsDiscrete();
-      }
+   private boolean aeterna$hideModeDiscrete(boolean discrete, @Local(argsOnly = true) EntityRenderState state) {
+      return NameTagVisibility.submitDiscrete(state, discrete);
    }
 
    @ModifyVariable(
-      method = "submitNameDisplay(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;I)V",
+      method = SUBMIT_NAME_DISPLAY,
       at = @At("HEAD"),
       ordinal = 0,
       argsOnly = true
@@ -51,19 +41,14 @@ abstract class EntityRendererNameDisplayMixin {
       return SubmitReplay.redirectNameDisplay(collector, poseStack);
    }
 
-   @Inject(method = "finalizeRenderState", at = @At("RETURN"))
-   private void aeterna$markFreshState(Entity entity, EntityRenderState state, CallbackInfo ci) {
-      if (state instanceof SubmitHolder holder) {
-         holder.aeterna$setStaticPose(false);
-         holder.aeterna$setResident(null);
-         holder.aeterna$bumpPoseVersion();
-         holder.aeterna$setBaseIsDiscrete(state.isDiscrete);
-         net.minecraft.network.chat.Component starCheckName = entity.getCustomName() != null ? entity.getCustomName() : state.nameTag;
-         int vis = state.nameTag == null || state.outlineColor != 0
-            ? NameTagVisibility.NAMETAG_VISIBLE
-            : NameTagVisibility.nametagState(entity, starCheckName, Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starCheckName));
-         holder.aeterna$setNametagVisible(vis != NameTagVisibility.NAMETAG_HIDDEN);
-         holder.aeterna$setNametagPartial(vis == NameTagVisibility.NAMETAG_PARTIAL);
-      }
+   // = the end of finalizeRenderState (its only caller in 26.3, and nothing overrides it): no CallbackInfo per entity per frame.
+   // RenderStateCache.refreshLive calls finalizeRenderState directly and marks there.
+   @ModifyReturnValue(
+      method = "createRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
+      at = @At("RETURN")
+   )
+   private EntityRenderState aeterna$markFreshState(EntityRenderState state, @Local(argsOnly = true) Entity entity) {
+      FreshStateMark.mark(entity, state);
+      return state;
    }
 }

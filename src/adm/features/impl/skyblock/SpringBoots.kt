@@ -12,7 +12,9 @@ import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.isItem
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.adm.utils.render.BoxBatch
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.LocationUtils
 import com.engineerclient.hud.EngineerHudCache
@@ -20,7 +22,6 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.EquipmentSlot
-import net.minecraft.world.phys.AABB
 import kotlin.math.roundToInt
 
 object SpringBoots : Module(
@@ -45,6 +46,9 @@ object SpringBoots : Module(
 
     private val boxColor by ColorSetting("Box Color", Colors.MINECRAFT_RED, true, desc = "Color of the landing box.")
     private val boxStyle by SelectorSetting("Box Style", BoxStyle.OUTLINE, desc = "Style of the landing box.")
+    // landing box follows the player: instanced per frame (World Overlays)
+    private val boxes = BoxBatch()
+    private val dynamic = OverlayDynamic(OverlayOwner.SPRING_BOOTS, "landing")
     private val throughWalls by BooleanSetting("Through Walls", true, desc = "Draws the box through blocks.")
     private val showPercent by BooleanSetting("Show Percent", false, desc = "Shows the charge as a percent of the highest jump.")
 
@@ -122,18 +126,20 @@ object SpringBoots : Module(
             if (!serverSneak && (lowSteps != 0 || highSteps != 0)) reset()
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.SKYBLOCK) { // gate: returns unless isInSkyblock (no side effects before)
             if (lowSteps == 0 && highSteps == 0 && height == 0f) return@on
             if (!LocationUtils.isInSkyblock || EquipmentSlot.FEET.isItem("SPRING_BOOTS")) return@on
             reset()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.SKYBLOCK) { // gate: returns unless isInSkyblock (no side effects before)
             val blocks = height
             if (blocks == 0f || !LocationUtils.isInSkyblock) return@on
             val player = mc.player ?: return@on
             val y = player.y + blocks
-            drawStyledBox(AABB(player.x - 0.5, y, player.z - 0.5, player.x + 0.5, y + 1.0, player.z + 0.5), boxColor, boxStyle, !throughWalls)
+            boxes.clear()
+            boxes.styled(player.x - 0.5, y, player.z - 0.5, player.x + 0.5, y + 1.0, player.z + 0.5, boxColor, boxStyle, !throughWalls)
+            dynamic.draw(this, boxes)
         }
     }
 }

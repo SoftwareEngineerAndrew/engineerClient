@@ -71,9 +71,6 @@ public final class VertexReplay {
 
    public static void newFrame() {
       frame++;
-      if (!NameTagReplay.IFAST_LOADED) {
-         NameTagReplay.noteDirectWrite();
-      }
       if (DEBUG_HINT && frame % 600 == 0) {
          Aeterna.LOG
             .info("Vertex hints: {} hits, {} disagree with the normal lookup; {} replayed, {} built", hintHits, hintWrong, replayed, built);
@@ -145,6 +142,11 @@ public final class VertexReplay {
       }
    }
 
+   // A capture is armed: vanilla's vertices for the current submit must land in the buffer (RetainedModelEngine stays off it).
+   public static boolean isCapturing() {
+      return captureEntry != null;
+   }
+
    public static boolean beginModel(Object renderer, Submit<?> submit) {
       captureEntry = null;
       captureSkull = null;
@@ -209,7 +211,7 @@ public final class VertexReplay {
    }
 
    private static boolean fixedShape(Object state) {
-      // RenderStateCache sets staticPose on static ArmorStands; skip ones without the SubmitHolder flag (moving).
+      // staticPose = the replay gate found this frame's extracted state equal to last frame's (RenderStateCache.replayGate).
       return state == Unit.INSTANCE
          || state instanceof Float
          || state instanceof State

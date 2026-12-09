@@ -1,6 +1,7 @@
 package io.github.aeterna.mixin;
 
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.NetTuning;
 import java.util.zip.Deflater;
 import net.minecraft.network.CompressionEncoder;
 import org.spongepowered.asm.mixin.Final;
@@ -20,6 +21,9 @@ abstract class CompressionEncoderMixin {
    private void aeterna$useFastCompression(int threshold, CallbackInfo ci) {
       if (Aeterna.enabled && Aeterna.fastPacketCompression) {
          this.deflater.setLevel(Deflater.BEST_SPEED);
+         NetTuning.encodersFast.incrementAndGet();
+      } else {
+         NetTuning.encodersDefault.incrementAndGet();
       }
    }
 }

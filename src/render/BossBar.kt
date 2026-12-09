@@ -56,7 +56,7 @@ object BossBar : Module(
     }
 
     init {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.prefix("[BOSS] The Watcher: ")) {
             when {
                 message == "[BOSS] The Watcher: You have proven yourself. You may pass." -> camp = false
                 message.startsWith("[BOSS] The Watcher: ") && !camp && killed == 0 && mobs.isEmpty() -> camp = true

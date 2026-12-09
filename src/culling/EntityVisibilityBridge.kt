@@ -20,6 +20,7 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
+import kotlin.math.abs
 
 // Zero-alloc bridge: our visibility rules -> Aeterna hologram/entity fast paths (hidden damage nums, 0HP tags, dying stands, mob dialogue never leak; starred mobs/teammates kept)
 object EntityVisibilityBridge {
@@ -131,6 +132,8 @@ object EntityVisibilityBridge {
     }
 
     private fun computeShouldHideByEngineerClient(entity: Entity): Boolean {
+        // Early Pickup: an item already taken client-side (was a cancellable shouldRender HEAD inject per entity per frame)
+        if (entity is ItemEntity && com.engineerclient.secretping.EarlyPickup.hides(entity)) return true
         val mask = activeHideMask
         if (mask == 0) return false
 
@@ -174,11 +177,25 @@ object EntityVisibilityBridge {
         return false
     }
 
+    // Hypixel draws a mob's name on its own armor stand: a starred mob is found through that tag.
     @JvmStatic
     fun isStarredOrHighlighted(entity: Entity): Boolean {
         if (!disableGlowingCached && entity.isCurrentlyGlowing) return true
-        if ((activeHideMask and FLAG_HIGHLIGHT_TAG) != 0 && HighlightLook.hidesTag(entity)) return false
-        return NameTagVisibility.isStarredEntity(entity, entity.customName)
+        if (entity is ArmorStand) {
+            if ((activeHideMask and FLAG_HIGHLIGHT_TAG) != 0 && HighlightLook.hidesTag(entity)) return false
+            return NameTagVisibility.isStarredEntity(entity, entity.customName)
+        }
+        if (NameTagVisibility.isStarredEntity(entity, entity.customName)) return true
+        return entity is LivingEntity && (starredTagOf(entity, 1) || starredTagOf(entity, 3))
+    }
+
+    // Tag entity id = mob id + 1 (+ 3 for Withermancers), standing over the mob (HighlightLook pairs them the same way).
+    private fun starredTagOf(mob: Entity, offset: Int): Boolean {
+        val tag = mob.level().getEntity(mob.id + offset) as? ArmorStand ?: return false
+        if (abs(tag.x - mob.x) >= 1.5 || abs(tag.z - mob.z) >= 1.5) return false
+        val dy = tag.y - mob.y
+        if (dy < -1.0 || dy > 4.5) return false
+        return NameTagVisibility.isStarredEntity(tag, tag.customName)
     }
 
     @JvmStatic

@@ -1,11 +1,12 @@
 package com.adm.events
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.containsOneOf
-import com.adm.utils.noControlCodes
 import com.adm.utils.render.flushFrameBoxes
+import com.adm.utils.render.frameBoxesPending
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils.isSecret
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents
@@ -27,49 +28,78 @@ import net.minecraft.world.phys.Vec3
 
 object EventDispatcher {
 
+    // Before each TickEvent.End dispatch (positional gates, per-tick indexes); set by TickWave.
+    @JvmField var beforeTick: ((net.minecraft.client.multiplayer.ClientLevel) -> Unit)? = null
+
     init {
+        com.adm.events.core.BusStats.mainThread = Thread.currentThread()
+        com.adm.utils.skyblock.GateSource.install()
+
         ClientPlayConnectionEvents.JOIN.register { _, _, _ -> LevelEvent.Load.postAndCatch() }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> LevelEvent.Unload.postAndCatch() }
 
-        ClientTickEvents.END_LEVEL_TICK.register { world -> TickEvent.End(world).postAndCatch() }
+        ClientTickEvents.END_LEVEL_TICK.register { world ->
+            // positional gate bits (F7 phase) as getF7Phase() reads them now, before any tick handler runs
+            com.adm.events.core.GateState.refreshAll()
+            beforeTick?.let { try { it(world) } catch (t: Throwable) { com.adm.utils.logError(t, "TickWave beforeTick") } }
+            if (PostGuard.wants<TickEvent.End>()) TickEvent.End(world).postAndCatch()
+        }
 
-        LevelRenderEvents.COLLECT_SUBMITS.register { context -> RenderExtractEvent(context).apply { postAndCatch(); flushFrameBoxes() } }
+        LevelRenderEvents.COLLECT_SUBMITS.register { context ->
+            com.adm.events.core.GateState.refreshAll()
+            // retained world overlays: frame camera / level / phases before any handler queues a layer
+            try { com.engineerclient.render.overlay.WorldOverlays.beginFrame(context) } catch (t: Throwable) { com.adm.utils.logError(t, "WorldOverlays beginFrame") }
+            // frame boxes may be queued outside a listener: the event (their draw context) is still built to flush them
+            val heard = PostGuard.wants<RenderExtractEvent>()
+            if (heard || frameBoxesPending()) RenderExtractEvent(context).apply { if (heard) postAndCatch(); flushFrameBoxes() }
+        }
 
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
             ScreenMouseEvents.allowMouseClick(screen).register { screen, event ->
-                !ScreenEvent.MouseClick(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.MouseClick>() && ScreenEvent.MouseClick(screen, event).postAndCatch())
             }
             ScreenMouseEvents.allowMouseRelease(screen).register { screen, event ->
-                !ScreenEvent.MouseRelease(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.MouseRelease>() && ScreenEvent.MouseRelease(screen, event).postAndCatch())
             }
             ScreenKeyboardEvents.allowKeyPress(screen).register { screen, event ->
-                !ScreenEvent.KeyPress(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.KeyPress>() && ScreenEvent.KeyPress(screen, event).postAndCatch())
             }
             ScreenKeyboardEvents.allowKeyRelease(screen).register { screen, event ->
-                !ScreenEvent.KeyRelease(screen, event).postAndCatch()
+                !(PostGuard.wants<ScreenEvent.KeyRelease>() && ScreenEvent.KeyRelease(screen, event).postAndCatch())
             }
         }
 
-        ClientEntityEvents.ENTITY_LOAD.register { entity, _ -> EntityEvent.Add(entity).postAndCatch() }
-        ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ -> EntityEvent.Remove(entity).postAndCatch() }
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
+            if (com.adm.events.core.EventBus.hasListeners(ChunkEvent.Load::class.java)) ChunkEvent.Load(chunk).postAndCatch()
+        }
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk ->
+            if (com.adm.events.core.EventBus.hasListeners(ChunkEvent.Unload::class.java)) ChunkEvent.Unload(chunk).postAndCatch()
+        }
+
+        ClientEntityEvents.ENTITY_LOAD.register { entity, _ -> if (PostGuard.wants<EntityEvent.Add>()) EntityEvent.Add(entity).postAndCatch() }
+        ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ -> if (PostGuard.wants<EntityEvent.Remove>()) EntityEvent.Remove(entity).postAndCatch() }
 
         ClientReceiveMessageEvents.MODIFY_GAME.register { message, overlay ->
-            if (overlay) MessageEvent.ModifyOverlay(plain(message), message).apply { postAndCatch() }.component
-            else MessageEvent.ModifyChat(plain(message), message).apply { postAndCatch() }.component
+            if (overlay) { if (PostGuard.wants<MessageEvent.ModifyOverlay>()) MessageEvent.ModifyOverlay(plain(message), message).apply { postAndCatch() }.component else message }
+            else if (PostGuard.wants<MessageEvent.ModifyChat>()) MessageEvent.ModifyChat(plain(message), message).apply { postAndCatch() }.component else message
         }
 
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
-            if (overlay) !MessageEvent.Overlay(plain(message), message).postAndCatch()
-            else !MessageEvent.Chat(plain(message), message).postAndCatch()
+            if (overlay) !(PostGuard.wants<MessageEvent.Overlay>() && MessageEvent.Overlay(plain(message), message).postAndCatch())
+            else !(PostGuard.wants<MessageEvent.Chat>() && MessageEvent.Chat(plain(message), message).postAndCatch())
         }
 
         onReceive<ClientboundTakeItemEntityPacket> {
             if (!DungeonUtils.inClear) return@onReceive
-            val player = mc.player ?: return@onReceive
-            if (playerId != player.id) return@onReceive
-            val itemEntity = mc.level?.getEntity(itemId) as? ItemEntity ?: return@onReceive
-            if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6)
-                mc.execute { SecretPickupEvent.Item(itemEntity).postAndCatch() }
+            val pid = playerId; val iid = itemId
+            // entity and world reads belong to the client thread
+            mc.execute {
+                val player = mc.player ?: return@execute
+                if (pid != player.id) return@execute
+                val itemEntity = mc.level?.getEntity(iid) as? ItemEntity ?: return@execute
+                if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6 &&
+                    PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(itemEntity).postAndCatch()
+            }
         }
 
         on<EntityEvent.Remove> {
@@ -78,14 +108,14 @@ object EventDispatcher {
             if (
                 entity.distanceTo(mc.player ?: return@on) <= 6 &&
                 entity.item.hoverName.string.containsOneOf(dungeonItemDrops, true)
-            ) SecretPickupEvent.Item(entity).postAndCatch()
+            ) { if (PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(entity).postAndCatch() }
         }
 
         onReceive<ClientboundSoundPacket> {
             if (!DungeonUtils.inClear) return@onReceive
             if (volume == 0.1f) {
                 val s = sound.value()
-                if (s == SoundEvents.BAT_HURT || s == SoundEvents.BAT_DEATH) SecretPickupEvent.Bat(this).postAndCatch()
+                if ((s == SoundEvents.BAT_HURT || s == SoundEvents.BAT_DEATH) && PostGuard.wants<SecretPickupEvent.Bat>()) SecretPickupEvent.Bat(this).postAndCatch()
             }
         }
 
@@ -97,55 +127,16 @@ object EventDispatcher {
                 if (distance > 23) return@on
             }
 
-            if (isSecret(blockState, pos)) SecretPickupEvent.Interact(pos, blockState).postAndCatch()
+            if (isSecret(blockState, pos) && PostGuard.wants<SecretPickupEvent.Interact>()) SecretPickupEvent.Interact(pos, blockState).postAndCatch()
         }
     }
 
-    // allow+modify share one message -> flatten once
-    private var lastMessage: Component? = null
-    private var lastPlain = ""
+    // allow+modify and the packet listeners before them share one flatten per line (ChatLines)
+    private fun plain(message: Component): String = ChatLines.of(message).plain
 
-    private fun plain(message: Component): String {
-        if (message !== lastMessage) {
-            lastPlain = message.string.noControlCodes
-            lastMessage = message
-        }
-        return lastPlain
-    }
-
-    private class ChatText(val packet: ClientboundSystemChatPacket, val text: String)
-
-    @Volatile
-    private var lastChat: ChatText? = null
-
-    // = replace(Regex("§."), ""); cached per packet for all listeners
+    // = replace(Regex("§."), "") (line ends kept); one flatten per line for all listeners on every thread
     @JvmStatic
-    fun chatText(packet: ClientboundSystemChatPacket): String {
-        lastChat?.let { if (it.packet === packet) return it.text }
-        val text = stripCodes(packet.content().string)
-        lastChat = ChatText(packet, text)
-        return text
-    }
-
-    private fun stripCodes(s: String): String {
-        var i = s.indexOf('§')
-        if (i == -1) return s
-        val out = StringBuilder(s.length)
-        out.append(s, 0, i)
-        val len = s.length
-        while (i < len) {
-            val c = s[i]
-            if (c == '§' && i + 1 < len && !isLineEnd(s[i + 1])) {
-                i += if (s[i + 1].isHighSurrogate() && i + 2 < len && s[i + 2].isLowSurrogate()) 3 else 2
-            } else {
-                out.append(c)
-                i++
-            }
-        }
-        return out.toString()
-    }
-
-    private fun isLineEnd(c: Char) = c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029'
+    fun chatText(packet: ClientboundSystemChatPacket): String = ChatLines.of(packet.content()).stripped
 
     private val dungeonItemDrops = listOf(
         "Health Potion VIII Splash Potion", "Healing Potion 8 Splash Potion", "Healing Potion VIII Splash Potion", "Healing VIII Splash Potion", "Healing 8 Splash Potion",

@@ -15,6 +15,9 @@ public interface RenderTypePrepareAccess {
 
    boolean aeterna$usesDefaultDynamicTransform();
 
+   // RenderSetup.layeringTransform's model-view modifier (null = NO_LAYERING); retained overlays apply the source type's own.
+   java.util.function.@Nullable Consumer<Matrix4f> aeterna$layeringModifier();
+
    @Nullable RenderPipeline aeterna$resolvePipeline(@Nullable OitStage oitStage);
 
    GpuBufferSlice aeterna$writeDynamicTransforms(Matrix4f modelView);

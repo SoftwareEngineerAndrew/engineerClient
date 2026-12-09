@@ -4,7 +4,11 @@ import com.adm.AdmMod.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.Color
-import com.adm.utils.render.drawSegments
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.modMessage
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
@@ -31,6 +35,9 @@ object IcePathSolver {
     private var routeLen = 0
     private val nextStep = DoubleArray(6)
     private var hasNext = false
+    // bumped whenever route/nextStep change (buildRoute, clearRoute): the retained route layer's content version
+    private var routeVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "icePath")
 
     private fun room(): DungeonRoom? = DungeonUtils.currentRoom?.takeIf { it.data?.name == "Ice Path" }
 
@@ -188,6 +195,7 @@ object IcePathSolver {
         System.arraycopy(route, 6, route, 0, routeLen - 6)
         routeLen -= 6
         hasNext = true
+        routeVer++
     }
 
     private fun addSegment(room: DungeonRoom, a: BlockPos, b: BlockPos) {
@@ -199,6 +207,7 @@ object IcePathSolver {
     }
 
     private fun clearRoute() {
+        routeVer++
         routeFish = null
         routeFrom = null
         routeKey = -1L
@@ -208,8 +217,16 @@ object IcePathSolver {
 
     fun onRenderWorld(event: RenderExtractEvent, color: Color, nextColor: Color) {
         if (!hasNext) return
-        event.drawSegments(nextStep, 6, nextColor.rgba, depth = true)
-        event.drawSegments(route, routeLen, color.rgba, depth = true)
+        val next = nextColor.rgba
+        val rest = color.rgba
+        layer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ICE_PATH, routeVer, OverlayKeys.pack(next, rest))) { batch ->
+            batch.segment(nextStep[0], nextStep[1], nextStep[2], nextStep[3], nextStep[4], nextStep[5], next, next, 3f, true)
+            var i = 0
+            while (i + 5 < routeLen) {
+                batch.segment(route[i], route[i + 1], route[i + 2], route[i + 3], route[i + 4], route[i + 5], rest, rest, 3f, true)
+                i += 6
+            }
+        }
     }
 
     fun reset() {

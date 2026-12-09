@@ -6,8 +6,11 @@ import com.adm.utils.Color
 import com.adm.utils.center
 import com.adm.utils.playSoundAtPlayer
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.sounds.SoundEvents
@@ -19,6 +22,10 @@ import java.util.concurrent.CopyOnWriteArraySet
 object WeirdosSolver {
     private var correctPos: BlockPos? = null
     private var wrongPositions = CopyOnWriteArraySet<BlockPos>()
+    // bumped where correctPos / wrongPositions change: the retained chest boxes' content version
+    private var chestsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "weirdos")
+    private val tracerLayer = OverlayTracer(OverlayOwner.PUZZLES, "weirdosTracer")
 
     fun onNPCMessage(npc: String, msg: String, sound: Boolean) {
         if (solutions.none { it.matches(msg) } && wrong.none { it.matches(msg) }) return
@@ -29,21 +36,25 @@ object WeirdosSolver {
 
         if (solutions.any { it.matches(msg) }) {
             correctPos = pos
+            chestsVer++
             if (sound) playSoundAtPlayer(SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 2f, 1f)
-        } else wrongPositions.add(pos)
+        } else if (wrongPositions.add(pos)) chestsVer++
     }
 
     fun onRenderWorld(event: RenderExtractEvent, weirdosColor: Color, weirdosWrongColor: Color, weirdosStyle: BoxStyle) {
         if (DungeonUtils.currentRoomName != "Three Weirdos") return
-        correctPos?.let { event.drawStyledBox(AABB(it), weirdosColor, weirdosStyle) }
-        wrongPositions.forEach {
-            event.drawStyledBox(AABB(it), weirdosWrongColor, weirdosStyle)
+        if (correctPos == null && wrongPositions.isEmpty()) return
+        val key = OverlayKeys.versioned(OverlayKeys.L_WEIRDOS, chestsVer, OverlayKeys.pack(weirdosColor.rgba, weirdosWrongColor.rgba), weirdosStyle.ordinal.toLong())
+        layer.draw(event, key) { batch ->
+            // = drawStyledBox(AABB(pos), colour, style) (depth default true)
+            correctPos?.let { batch.styled(AABB(it), weirdosColor, weirdosStyle, true) }
+            wrongPositions.forEach { batch.styled(AABB(it), weirdosWrongColor, weirdosStyle, true) }
         }
     }
 
     fun tracer(event: RenderExtractEvent, color: Color) {
         if (DungeonUtils.currentRoomName != "Three Weirdos") return
-        correctPos?.let { event.drawTracer(it.center, color, false) }
+        correctPos?.let { tracerLayer.draw(event, it.x + 0.5, it.y + 0.5, it.z + 0.5, color.rgba, false) }
     }
 
     fun isWrongClick(pos: BlockPos): Boolean {
@@ -56,6 +67,7 @@ object WeirdosSolver {
     fun reset() {
         correctPos = null
         wrongPositions.clear()
+        chestsVer++
     }
 
     private val solutions = listOf(

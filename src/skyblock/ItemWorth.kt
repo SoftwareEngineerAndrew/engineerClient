@@ -46,6 +46,9 @@ object ItemWorth {
 
     val fetchedAt: Long get() = lastFetch
 
+    // changes whenever a refresh replaces the price tables (Item Protection's "protect above price" plan epoch)
+    fun priceEpoch(): Int = System.identityHashCode(lbin) * 31 + System.identityHashCode(bazaarSell)
+
     fun install() {
         for (s in listOf(dropdown, showLbin, showBazaar, showWorth, showNpc, onlyShift)) Croesus.registerSetting(s)
         ItemTooltipCallback.EVENT.register { stack, _, _, lines ->
@@ -54,7 +57,15 @@ object ItemWorth {
             ensureFresh()
             for (text in tooltipText(stack, lines)) lines.add(Component.literal(text))
         }
+        // a cached tooltip skips the listener: start the same refresh it would have and report the table version
+        io.github.aeterna.gui.TooltipCache.registerContributor("Item Worth", java.util.function.IntSupplier {
+            if (Croesus.enabled && LocationUtils.isInSkyblock && (!onlyShift.value || Minecraft.getInstance().hasShiftDown())) ensureFresh()
+            priceVersion
+        })
     }
+
+    // bumped after every refresh attempt (the tables may have been replaced)
+    @Volatile private var priceVersion = 0
 
     // Fetched only while something asks, at most every REFRESH_MS.
     private fun ensureFresh(always: Boolean = false) {
@@ -67,6 +78,8 @@ object ItemWorth {
             } finally {
                 lastFetch = System.currentTimeMillis()
                 fetching = false
+                priceVersion++
+                if (!io.github.aeterna.gui.GuiWaveStats.tooltipContributors) io.github.aeterna.gui.TooltipCache.bumpEpoch()
             }
         }
     }

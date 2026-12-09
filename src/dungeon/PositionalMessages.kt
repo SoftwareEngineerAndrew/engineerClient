@@ -17,9 +17,9 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.Colors
-import com.adm.utils.render.drawCylinder
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -82,6 +82,12 @@ object PositionalMessages : Module(
     )
     val colorNames get() = COLORS.keys
     private val colorCache = HashMap<String, Color>()
+    private val layer = OverlayLayer(OverlayOwner.POSITIONAL_MESSAGES, "spots")
+
+    private fun colorOf(m: PosMsg): Color {
+        if (colorCache.size > 256) colorCache.clear()
+        return colorCache.getOrPut(m.color) { Color(parseColor(m.color) ?: -1) }
+    }
     private val HEX = Regex("^#?([A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$")
 
     fun parseColor(text: String): Int? {
@@ -233,18 +239,22 @@ object PositionalMessages : Module(
 
         on<RenderExtractEvent> {
             if (!customOn || !showPositions || (onlyDungeons && !DungeonUtils.inDungeons)) return@on
+            // retained spots (World Overlays): content-keyed (the message list is edited in settings; a handful of shapes)
+            layer.drawContent(this) { batch ->
+                for (m in messages) {
+                    val color = colorOf(m)
+                    if (m.isBox) batch.outline(m.box(), color, 2f, depth = !throughWalls)
+                    else batch.cylinder(m.x, m.y, m.z, (m.distance ?: 0.0).toFloat(), 0.2f, color.rgba, thickness = 2f, depth = !throughWalls)
+                }
+            }
+            if (!showText) return@on
             for (m in messages) {
-                if (colorCache.size > 256) colorCache.clear()
-                val color = colorCache.getOrPut(m.color) { Color(parseColor(m.color) ?: -1) }
+                if (m.message.isBlank()) continue
                 val top = if (m.isBox) {
                     val b = m.box()
-                    drawWireFrameBox(b, color, 2f, depth = !throughWalls)
                     Vec3(b.center.x, b.maxY + 0.3, b.center.z)
-                } else {
-                    drawCylinder(Vec3(m.x, m.y, m.z), (m.distance ?: 0.0).toFloat(), 0.2f, color, thickness = 2f, depth = !throughWalls)
-                    Vec3(m.x, m.y + 0.5, m.z)
-                }
-                if (showText && m.message.isNotBlank()) drawText(m.message, top, 1f, !throughWalls)
+                } else Vec3(m.x, m.y + 0.5, m.z)
+                drawText(m.message, top, 1f, !throughWalls)
             }
         }
 

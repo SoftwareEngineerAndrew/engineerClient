@@ -96,12 +96,9 @@ public final class ModCompat {
       if (!FabricLoader.getInstance().isModLoaded("polydium")) {
          return false;
       }
-      try {
-         Class.forName("org.polyfrost.polydium.client.perf.PreparedTextCache", false, ModCompat.class.getClassLoader());
-         return true;
-      } catch (ClassNotFoundException ignored) {
-         return false;
-      }
+      // a resource lookup: loading the class here could run before Polydium's own mixins are set up
+      ClassLoader cl = ModCompat.class.getClassLoader();
+      return cl != null && cl.getResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class") != null;
    }
 
    private static boolean loggedCountersError;
@@ -112,6 +109,7 @@ public final class ModCompat {
    public static void beginVisibilityFrame() {
       if (!SodiumCompat.AVAILABLE) {
          frameSodiumRenderer = null;
+         frameSodiumEntityCulling = false;
          return;
       }
       try {
@@ -123,7 +121,59 @@ public final class ModCompat {
             Aeterna.LOG.warn("Sodium instance lookup failed; treating boxes as visible", t);
          }
       }
+      frameSodiumEntityCulling = readSodiumEntityCulling(frameSodiumRenderer);
    }
+
+   // ----- Visibility wave: Sodium's own entity-culling switch + section-built query (EntityCullPredicate, wall rays) -----
+   private static boolean frameSodiumEntityCulling;
+   private static boolean loggedSodiumFieldError;
+
+   /** SodiumWorldRenderer.useEntityCulling as read this frame (false without Sodium: it never section-culls then). */
+   public static boolean sodiumEntityCulling() {
+      return frameSodiumEntityCulling;
+   }
+
+   public static boolean sodiumAvailable() {
+      return SodiumCompat.AVAILABLE && frameSodiumRenderer != null;
+   }
+
+   /** isSectionBuiltInSodium gives a real answer this frame (Sodium present and its isSectionReady bound). */
+   public static boolean sodiumSectionsReadable() {
+      return frameSodiumRenderer != null && SodiumCompat.IS_SECTION_READY != null;
+   }
+
+   private static boolean readSodiumEntityCulling(@Nullable Object wr) {
+      if (wr == null || SodiumCompat.USE_ENTITY_CULLING == null) {
+         return false;
+      }
+      try {
+         return (boolean)SodiumCompat.USE_ENTITY_CULLING.invokeExact(wr);
+      } catch (Throwable t) {
+         if (!loggedSodiumFieldError) {
+            loggedSodiumFieldError = true;
+            Aeterna.LOG.warn("[VIS][SODIUM] useEntityCulling unreadable; treating Sodium entity culling as off (never hides more than vanilla)", t);
+         }
+         return false;
+      }
+   }
+
+   /** Sodium has a built (meshed) render section at these section coords. False without Sodium = "unknown, not meshed". */
+   public static boolean isSectionBuiltInSodium(int sx, int sy, int sz) {
+      Object wr = frameSodiumRenderer;
+      if (wr == null || SodiumCompat.IS_SECTION_READY == null) {
+         return false;
+      }
+      try {
+         return (boolean)SodiumCompat.IS_SECTION_READY.invokeExact(wr, sx, sy, sz);
+      } catch (Throwable t) {
+         if (!loggedSodiumFieldError) {
+            loggedSodiumFieldError = true;
+            Aeterna.LOG.warn("[VIS][SODIUM] isSectionReady failed; treating sections as unmeshed", t);
+         }
+         return false;
+      }
+   }
+   // ----- end visibility wave -----
 
    static void startFrame(Entity entity, EntityRenderState state, float partialTick) {
       if (!ENABLED) {
@@ -249,11 +299,15 @@ public final class ModCompat {
    private static final class SodiumCompat {
       static final @Nullable MethodHandle INSTANCE_NULLABLE;
       static final @Nullable MethodHandle IS_BOX_VISIBLE;
+      static final @Nullable MethodHandle USE_ENTITY_CULLING;
+      static final @Nullable MethodHandle IS_SECTION_READY;
       static final boolean AVAILABLE;
 
       static {
          MethodHandle inst = null;
          MethodHandle boxVis = null;
+         MethodHandle useCull = null;
+         MethodHandle sectionReady = null;
          boolean ok = false;
          if (FabricLoader.getInstance().isModLoaded("sodium")) {
             try {
@@ -268,12 +322,23 @@ public final class ModCompat {
                   )
                   .asType(MethodType.methodType(boolean.class, Object.class, double.class, double.class, double.class, double.class, double.class, double.class));
                ok = true;
+               try {
+                  useCull = MethodHandles.privateLookupIn(swr, MethodHandles.lookup())
+                     .findGetter(swr, "useEntityCulling", boolean.class)
+                     .asType(MethodType.methodType(boolean.class, Object.class));
+                  sectionReady = lookup.findVirtual(swr, "isSectionReady", MethodType.methodType(boolean.class, int.class, int.class, int.class))
+                     .asType(MethodType.methodType(boolean.class, Object.class, int.class, int.class, int.class));
+               } catch (Throwable t) {
+                  Aeterna.LOG.warn("[VIS][SODIUM] useEntityCulling / isSectionReady could not be bound (entity culling treated as off, sections as unmeshed)", t);
+               }
             } catch (Throwable t) {
                Aeterna.LOG.warn("Sodium detected but SodiumWorldRenderer.isBoxVisible could not be bound", t);
             }
          }
          INSTANCE_NULLABLE = inst;
          IS_BOX_VISIBLE = boxVis;
+         USE_ENTITY_CULLING = useCull;
+         IS_SECTION_READY = sectionReady;
          AVAILABLE = ok;
       }
    }

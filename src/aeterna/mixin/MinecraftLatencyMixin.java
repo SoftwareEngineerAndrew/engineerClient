@@ -1,13 +1,13 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.platform.SDLEventHandler;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.aeterna.FrameWatch;
+import io.github.aeterna.HookGuard;
 import io.github.aeterna.culling.SpatialVisibilityCache;
-import io.github.aeterna.latency.MouseModeState;
-import io.github.aeterna.latency.VirtualGuiCursor;
 import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,23 +28,47 @@ abstract class MinecraftLatencyMixin {
    @Unique
    private long aeterna$tickStartNs;
 
+   // inside Minecraft.tick: a throw would crash the game (HookGuard); separate steps so one can't skip the other
    @Inject(method = "tick", at = @At("HEAD"))
    private void aeterna$noteTickStarted(CallbackInfo ci) {
-      this.aeterna$tickStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
-      SpatialVisibilityCache.noteTickRan();
+      try {
+         this.aeterna$tickStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
+         io.github.aeterna.ClientTickClock.advance();
+         SpatialVisibilityCache.noteTickRan();
+      } catch (Throwable t) {
+         HookGuard.failed(HookGuard.TICK_START, t);
+      }
    }
 
    @Inject(method = "tick", at = @At("RETURN"))
    private void aeterna$noteTickEnded(CallbackInfo ci) {
-      if (this.aeterna$tickStartNs != 0L) {
-         long dt = System.nanoTime() - this.aeterna$tickStartNs;
-         FrameWatch.recordTickNs(dt);
-         AeternaProfiler.recordTickNs(dt);
-         this.aeterna$tickStartNs = 0L;
-         Minecraft self = (Minecraft)(Object)this;
-         FrameWatch.updateTickContext(self);
-         AeternaProfiler.updateTickContext(self);
+      try {
+         net.minecraft.client.multiplayer.ClientLevel beLevel = ((Minecraft)(Object)this).level;
+         io.github.aeterna.residency.BlockEntityFilter.tickLight(beLevel, beLevel != null ? beLevel.getGameTime() : 0L);
+      } catch (Throwable t) {
+         HookGuard.failed(HookGuard.TICK_BLOCK_ENTITY_LIGHT, t);
       }
+      if (this.aeterna$tickStartNs != 0L) {
+         try {
+            long dt = System.nanoTime() - this.aeterna$tickStartNs;
+            FrameWatch.recordTickNs(dt);
+            AeternaProfiler.recordTickNs(dt);
+            Minecraft self = (Minecraft)(Object)this;
+            FrameWatch.updateTickContext(self);
+            AeternaProfiler.updateTickContext(self);
+         } catch (Throwable t) {
+            HookGuard.failed(HookGuard.TICK_TIMING, t);
+         } finally {
+            this.aeterna$tickStartNs = 0L;
+         }
+      }
+   }
+
+   // renderFrame's first Util.getNanos is the frame start it keeps (pinned by TickPacketsTest)
+   @ModifyExpressionValue(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Util;getNanos()J", ordinal = 0))
+   private long aeterna$frameStart(long nanos) {
+      io.github.aeterna.FrameClock.frameStarted(nanos);
+      return nanos;
    }
 
    @WrapOperation(
@@ -71,12 +95,8 @@ abstract class MinecraftLatencyMixin {
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
-         MouseModeState.reset();
-         if (!active) {
-            VirtualGuiCursor.forceReleaseIfDeferred();
-         }
+         AeternaProfiler.event("focus", active ? "gained" : "lost", false);
       }
-      VirtualGuiCursor.tickDeferredRelease();
    }
 
    @Inject(method = "renderFrame", at = @At("RETURN"))

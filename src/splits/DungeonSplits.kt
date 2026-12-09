@@ -168,7 +168,7 @@ object DungeonSplits : Module(
     private fun resetRun() {
         saveTimes()
         bestsChecked.clear(); realRun = true
-        synchronized(lagSamples) { lagShown = false; lagSamples.clear() }
+        synchronized(lagSamples) { lagShown = false; lagSamples.clear(); lagMs = -1L }
         tracker.reset(); subs.reset(); blood.reset(); moments.reset()
         core.reset(); coreGoldor = null
         storm.reset(); crushView.reset()
@@ -256,15 +256,35 @@ object DungeonSplits : Module(
         if (!on) ents.off()
     }
 
+    // Tick wave: bus subscription follows its inputs via SubscribeWhile (module toggles and BooleanSetting changes call
+    // SubscribeWhile.changed()) instead of a per-tick check (A/B: Tick Engine > Polls > Splits Bus Gate; shadow counts ticks
+    // where the subscription disagreed with the wish).
+    object Tw {
+        @JvmField @Volatile var gate = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var mismatches = 0L
+        @JvmField var tickToggles = 0L
+    }
+
     // Recore's Paste Last In Core uses Goldor tracking here -> subscribed if either wants it (nothing drawn).
+    private fun wantsBus() = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
+
     fun install() {
+        com.adm.events.core.SubscribeWhile.add(this) { Tw.gate && wantsBus() || !Tw.gate && this in EventBus.activeSubscribers }
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
-            val want = enabled || com.engineerclient.practice.Recore.let { it.enabled && it.pasteLast }
-            val on = this in EventBus.activeSubscribers
-            if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
+            if (!Tw.gate || Tw.shadow) {
+                val want = wantsBus()
+                val on = this in EventBus.activeSubscribers
+                if (!Tw.gate) {
+                    if (want && !on) { EventBus.subscribe(this); Tw.tickToggles++ } else if (!want && on) { EventBus.unsubscribe(this); Tw.tickToggles++ }
+                } else if (want != on) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsGateShadow] want={} subscribed={} module={} recore={}", want, on, enabled, com.engineerclient.practice.Recore.enabled)
+                }
+            }
             syncWatches()
             // ADM splits graded regardless of this module/HUD.
-            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() } else SplitsLook.forgetBests()
+            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() } else SplitsLook.forgetBests()
         }
     }
 
@@ -276,20 +296,17 @@ object DungeonSplits : Module(
         on<LevelEvent.Load> { resetRun() }
 
         // ADM server tick: lags behind real time.
-        on<TickEvent.Server> {
+        on<TickEvent.ServerClient>(gate = com.adm.events.core.GateState.DUNGEON) {
             // all of it is run state, empty outside dungeons (reset on world load; P3 Sim sets the dungeon area)
             if (!DungeonUtils.inDungeons) return@on
-            val now = serverTicks
-            val at = now()
-            EngineerClient.mc.execute {
-                EngineerClient.safely("sub splits tick") { subs.onServerTick(); sampleLag(at) }
-                EngineerClient.safely("storm detail") {
-                    storm.onServerTick(now)
-                    // Show Crush Info: each 20t crush check, lightning -> death.
-                    val t = storm.phase(now)
-                    if (enabled && showCrushInfo.enabled && storm.checking && t != null && StormCrush.isCheck(t))
-                        crushView.check(now)?.let { (v, armed) -> storm.onCheck(now, v, armed) }
-                }
+            val now = serverTick
+            EngineerClient.safely("sub splits tick") { subs.onServerTick(); sampleLag(Stamp(arrivedMs, now)) }
+            EngineerClient.safely("storm detail") {
+                storm.onServerTick(now)
+                // Show Crush Info: each 20t crush check, lightning -> death.
+                val t = storm.phase(now)
+                if (enabled && showCrushInfo.enabled && storm.checking && t != null && StormCrush.isCheck(t))
+                    crushView.check(now)?.let { (v, armed) -> storm.onCheck(now, v, armed) }
             }
         }
 
@@ -683,7 +700,13 @@ object DungeonSplits : Module(
 
     // Lag on tick-timed splits; null before run start / until >= 1 tick (50ms), then sticky. Sampled per server tick (live value
     // flickered up to 50ms), min over last second (late network tick != lag).
-    fun lag(): Long? = synchronized(lagSamples) { lagSamples.minOrNull()?.takeIf { lagShown } }
+    // shown lag in ms, -1 = none; published by the writer so per-frame readers take no lock and box nothing
+    @Volatile
+    private var lagMs = -1L
+
+    fun lagMs(): Long = lagMs
+
+    fun lag(): Long? = lagMs.takeIf { it >= 0L }
 
     private fun sampleLag(at: Stamp) {
         val splits = tracker.splits().takeIf { it.isNotEmpty() } ?: return
@@ -691,7 +714,9 @@ object DungeonSplits : Module(
         synchronized(lagSamples) {
             lagSamples.addLast(ms)
             while (lagSamples.size > 20) lagSamples.removeFirst()
-            if ((lagSamples.minOrNull() ?: 0) >= 50) lagShown = true
+            val min = lagSamples.minOrNull() ?: 0
+            if (min >= 50) lagShown = true
+            lagMs = if (lagShown) min else -1L
         }
     }
 
@@ -701,12 +726,15 @@ object DungeonSplits : Module(
     fun bestOf(floor: String, id: String): Long? = validBest(id, SubSplitGrades.bestsView(bestsText(floor))[id], floor)
 
     // Never in P3 Sim: earlier rows (ADM's too via SimSplits) are Pace targets.
+    @JvmField var bestSaves = 0L
+
     fun recordBest(floor: String, id: String, value: Long, finished: Boolean) {
         if (!finished || !keepsTimes || !SubSplitGrades.canBeBest(id, value, floor)) return
         if (value >= (bestOf(floor, id) ?: Long.MAX_VALUE)) return
         val bests = bests(floor)
         bests[id] = value
         saveBests(floor, bests)
+        bestSaves++
     }
 
     // Best below step's floor (kept before floor raised) -> ignored.

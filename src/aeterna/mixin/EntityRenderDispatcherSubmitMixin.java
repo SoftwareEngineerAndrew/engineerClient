@@ -37,9 +37,7 @@ abstract class EntityRenderDispatcherSubmitMixin {
       try {
          original.call(renderer, state, poseStack, target, camera);
       } finally {
-         if (target != collector) {
-            SubmitReplay.endRecord(state, poseStack);
-         }
+         SubmitReplay.endRecord(state, poseStack);
       }
    }
 }

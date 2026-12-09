@@ -136,13 +136,14 @@ public final class FrameRecordRing {
       String contextKey,
       String fullContext
    ) {
-      recordFrame(frameIndex, frameDurationNs, c, allocBytes, 0, contextKey, fullContext);
+      recordFrame(frameIndex, frameDurationNs, c, null, allocBytes, 0, contextKey, fullContext);
    }
 
    public void recordFrame(
       long frameIndex,
       long frameDurationNs,
       ProfCounters c,
+      @org.jspecify.annotations.Nullable ProfPhases phases,
       long allocBytes,
       int gcCount,
       String contextKey,
@@ -243,14 +244,36 @@ public final class FrameRecordRing {
             c.presentBlitNs,
             c.vkQueueSubmitNs,
             c.vkQueuePresentNs,
+            c.pollEventsNs,
+            c.vkAcquireNextImageNs,
+            phases == null ? new long[ProfPhases.COUNT] : phases.frameNs.clone(),
+            phases == null ? new long[ProfPhases.COUNT] : phases.frameAlloc.clone(),
+            vmaDetail(c),
+            c.slowPacketClass == null ? "" : c.slowPacketClass.getSimpleName() + " " + String.format(java.util.Locale.ROOT, "%.3fms", c.slowPacketNs / 1e6) + " of " + c.packetsHandled,
             c.vmaBufferCreates,
             c.totalDraws(),
             c.hudRebuiltMask,
             allocBytes,
             gcCount,
-            fullContext
+            fullContext,
+            c.vkQueueSubmits,
+            c.vkSemWaits
          ));
       }
+   }
+
+   private static String vmaDetail(ProfCounters c) {
+      if (c.vmaLabelCount == 0) {
+         return "";
+      }
+      StringBuilder sb = new StringBuilder(64);
+      for (int i = 0; i < c.vmaLabelCount; i++) {
+         if (i > 0) {
+            sb.append(" | ");
+         }
+         sb.append(c.vmaLabels[i]).append(' ').append(c.vmaLabelBytes[i] >> 10).append("KB");
+      }
+      return sb.toString();
    }
 
    public void recordGpuHarvest(long totalGpuNs, long[] bucketGpuNs, String contextKey) {
@@ -355,12 +378,20 @@ public final class FrameRecordRing {
       long presentBlitNs,
       long vkSubmitNs,
       long vkPresentNs,
+      long pollEventsNs,
+      long acquireNs,
+      long[] phaseNs,
+      long[] phaseAlloc,
+      String vmaDetail,
+      String slowPacket,
       int vmaCreates,
       int draws,
       int hudMask,
       long allocBytes,
       int gcCount,
-      String context
+      String context,
+      int vkQueueSubmits,
+      int vkSemWaits
    ) {
    }
 }

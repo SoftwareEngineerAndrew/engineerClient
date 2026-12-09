@@ -1,162 +1,86 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.ModCompat;
 import io.github.aeterna.RenderStateCache;
-import io.github.aeterna.StateVerifier;
+import io.github.aeterna.residency.BlockEntityFilter;
 import io.github.aeterna.residency.SkullBlockResident;
 import io.github.aeterna.residency.SkullBlockResident.Mode;
 import io.github.aeterna.residency.SkullRenderStateHolder;
 import io.github.aeterna.residency.SkullResidentHolder;
-import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer.CrumblingOverlay;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.item.component.ResolvableProfile;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SkullBlockEntity;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+// Skull residency tagging on extraction (zero-alloc @ModifyReturnValue). What is skipped (room-culled, GPU-retained, cached
+// extract state) is decided per section by BlockEntityFilter when a residency/visibility input changes, not here per block
+// entity per frame; the old cancellable HEAD inject and its per-frame block state / owner profile / light checks are gone
+// (block state / data / removal / destruction / animation / light are events that bump BlockEntityFilter; light: the client light
+// swap reports the sections it publishes, LightSectionSwapMixin, and residents there are re-read before this frame's extraction).
 @Mixin(BlockEntityRenderDispatcher.class)
 abstract class BlockEntityRenderDispatcherMixin {
-   @Inject(method = "tryExtractRenderState", at = @At("HEAD"), cancellable = true)
-   private <E extends BlockEntity> void aeterna$skipRetainedSkull(
+   @ModifyReturnValue(method = "tryExtractRenderState", at = @At("RETURN"))
+   private <E extends BlockEntity> @Nullable BlockEntityRenderState aeterna$tagSkullState(
+      @Nullable BlockEntityRenderState returned,
       E blockEntity,
       float partialTick,
       @Nullable CrumblingOverlay crumblingOverlay,
-      boolean offScreen,
-      CallbackInfoReturnable<BlockEntityRenderState> cir
+      boolean offScreen
    ) {
-      if (crumblingOverlay == null && com.engineerclient.culling.EntityCulling.cullsBlockEntity(blockEntity)) {
-         cir.setReturnValue(null);
-         return;
-      }
       if (!Aeterna.enabled
-         || StateVerifier.active
+         || !(returned instanceof SkullBlockRenderState state)
          || !(blockEntity instanceof SkullBlockEntity skull)
          || !(blockEntity instanceof SkullResidentHolder holder)) {
-         return;
-      }
-
-      boolean retainThisSkull = Aeterna.gpuRetained && ModCompat.shouldRetainSkullBlock(skull);
-      SkullBlockResident resident = holder.aeterna$skullResident();
-      if (resident == null) {
-         return;
+         return returned;
       }
 
       if (crumblingOverlay != null || skull.getAnimation(0.0F) != 0.0F || skull.getAnimation(1.0F) != 0.0F) {
-         resident.invalidate();
-         return;
-      }
-
-      if (!retainThisSkull) {
-         // Unregister GPU-retained skull if OBE promotes it to baked TERRAIN or retention off, else double-draw.
-         if (resident.mode != Mode.DYNAMIC) {
+         SkullBlockResident resident = holder.aeterna$skullResident();
+         if (resident != null && (resident.mode != Mode.DYNAMIC || resident.cachedExtractState != null)) {
             resident.invalidate();
          }
-         if (ModCompat.isBakedByObe(skull)) {
-            return;
-         }
-         // Extract-cache fallback: GPU skull retention off or BBE owns rendering.
-         if (resident.cachedExtractState != null && resident.cachedExtractEpoch == RenderStateCache.currentEpoch()) {
-            if (skull.getBlockState() != resident.lastBlockState
-               || !Objects.equals(skull.getOwnerProfile(), resident.cachedOwnerProfile)) {
-               resident.invalidate();
-               return;
-            }
-            Level level = skull.getLevel();
-            if (level != null && !com.engineerclient.render.Visibility.INSTANCE.fullbright()) {
-               long now = level.getGameTime();
-               if (now >= resident.nextLightCheckTick) {
-                  int light = LightCoordsUtil.getLightCoords(level, skull.getBlockPos());
-                  if (light != resident.lastLightCoords) {
-                     resident.invalidate();
-                     return;
-                  }
-                  resident.nextLightCheckTick = now + 10L;
-               }
-            }
-            cir.setReturnValue(resident.cachedExtractState);
-         }
-         return;
-      }
-
-      if (resident.mode == Mode.RETAINED_GPU
-         && resident.cell != null
-         && resident.cell.hasUploadedGpu()
-         && resident.uploadedBuildId() == resident.cell.buildId) {
-         if (skull.getBlockState() != resident.lastBlockState
-            || !Objects.equals(skull.getOwnerProfile(), resident.cachedOwnerProfile)) {
-            resident.invalidate();
-            return;
-         }
-         Level level = skull.getLevel();
-         if (level != null && !com.engineerclient.render.Visibility.INSTANCE.fullbright()) {
-            long now = level.getGameTime();
-            if (now >= resident.nextLightCheckTick) {
-               int light = LightCoordsUtil.getLightCoords(level, skull.getBlockPos());
-               if (light != resident.lastLightCoords) {
-                  resident.invalidate();
-                  return;
-               }
-               resident.nextLightCheckTick = now + 10L;
-            }
-         }
-         cir.setReturnValue(null);
-      }
-   }
-
-   @Inject(method = "tryExtractRenderState", at = @At("RETURN"))
-   private <E extends BlockEntity> void aeterna$tagSkullState(
-      E blockEntity,
-      float partialTick,
-      @Nullable CrumblingOverlay crumblingOverlay,
-      boolean offScreen,
-      CallbackInfoReturnable<BlockEntityRenderState> cir
-   ) {
-      if (!Aeterna.enabled
-         || !(cir.getReturnValue() instanceof SkullBlockRenderState state)
-         || !(blockEntity instanceof SkullBlockEntity skull)
-         || !(blockEntity instanceof SkullResidentHolder holder)) {
-         return;
-      }
-
-      if (crumblingOverlay != null || skull.getAnimation(0.0F) != 0.0F || skull.getAnimation(1.0F) != 0.0F) {
-         return;
+         return returned;
       }
 
       // Wait for async custom skin resolve before cache/GPU capture, else SkyBlock heads freeze as Steve/Alex.
       ResolvableProfile profile = skull.getOwnerProfile();
       if (profile != null && !Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone()) {
-         return;
+         return returned;
       }
 
       boolean retainThisSkull = Aeterna.gpuRetained && ModCompat.shouldRetainSkullBlock(skull);
       if (!retainThisSkull) {
          if (ModCompat.isBakedByObe(skull)) {
-            return;
+            return returned;
          }
          SkullBlockResident resident = holder.aeterna$skullResident();
          if (resident == null) {
             resident = new SkullBlockResident(skull);
             holder.aeterna$setSkullResident(resident);
+         } else if (resident.mode != Mode.DYNAMIC) {
+            // retention turned off / OBE took it: drop the GPU copy, else double draw
+            resident.invalidate();
          }
+         boolean newlyCached = resident.cachedExtractState == null || resident.cachedExtractEpoch != RenderStateCache.currentEpoch();
          resident.cachedExtractState = state;
          resident.cachedOwnerProfile = profile;
          resident.cachedExtractEpoch = RenderStateCache.currentEpoch();
          resident.lastBlockState = skull.getBlockState();
          resident.lastLightCoords = state.lightCoords;
-         Level level = skull.getLevel();
-         resident.nextLightCheckTick = level != null ? level.getGameTime() + 10L : 10L;
-         return;
+         BlockEntityFilter.track(resident);
+         if (newlyCached) {
+            BlockEntityFilter.bump(BlockEntityFilter.BUMP_TAG);
+         }
+         return returned;
       }
 
       SkullBlockResident resident = holder.aeterna$skullResident();
@@ -170,8 +94,8 @@ abstract class BlockEntityRenderDispatcherMixin {
       resident.cachedOwnerProfile = profile;
       resident.lastBlockState = skull.getBlockState();
       resident.lastLightCoords = state.lightCoords;
-      Level level = skull.getLevel();
-      resident.nextLightCheckTick = level != null ? level.getGameTime() + 10L : 10L;
+      BlockEntityFilter.track(resident);
       ((SkullRenderStateHolder)state).aeterna$setSkullResident(resident);
+      return returned;
    }
 }

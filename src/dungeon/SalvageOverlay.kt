@@ -75,24 +75,48 @@ object SalvageOverlay : Module(
         return junkMenu
     }
 
+    // worn-armor identities are an input (worn pieces aren't highlighted): part of the plan epoch, no per-frame scan
+    private fun armorEpoch(): Long {
+        val me = mc.player ?: return 0L
+        var e = 1L
+        for (i in ARMOR.indices) e = e * 31 + System.identityHashCode(me.getItemBySlot(ARMOR[i]))
+        return e
+    }
+
     init {
         // Cache only lives while a screen is open: old stacks and the screen aren't held after.
         on<ScreenCloseEvent> { decisions.clear(); menuScreen = null }
 
-        on<GuiEvent.RenderSlot> {
-            if (!LocationUtils.isInSkyblock) return@on
-            val stack = slot.item.takeUnless { it.isEmpty } ?: return@on
-            val decision = decisionOf(stack)
-            if (decision.junk && junkOn && slot.container is Inventory && junkMenu(screen)) {
-                guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, junkColor.rgba)
-                return@on
+        // highlights planned per slot (SlotPlan) when the stack or settings/armor change; replayed as fills each frame
+        com.engineerclient.gui.SlotPlan.register(object : com.engineerclient.gui.SlotPlan.Provider {
+            override val name = "Salvage Overlay"
+            override fun epoch(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>): Long {
+                if (!enabled || !LocationUtils.isInSkyblock) return 0L
+                var e = (if (junkOn) 2L else 1L)
+                e = e * 31 + junkColor.rgba
+                e = e * 31 + maxColor.rgba
+                e = e * 31 + lowColor.rgba
+                e = e * 31 + (if (junkMenu(screen)) 1 else 0)
+                return e * 31 + armorEpoch()
             }
-            val boost = decision.boost
-            if (boost == Int.MIN_VALUE) return@on
-            val me = mc.player ?: return@on
-            if (ARMOR.any { me.getItemBySlot(it) === stack }) return@on
-            val color = if (boost >= 50) maxColor else lowColor
-            guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color.rgba)
-        }
+
+            override fun decorate(
+                screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>,
+                slot: net.minecraft.world.inventory.Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco,
+            ) {
+                if (!enabled || !LocationUtils.isInSkyblock || stack.isEmpty) return
+                val decision = decisionOf(stack)
+                if (decision.junk && junkOn && slot.container is Inventory && junkMenu(screen)) {
+                    out.fill(0, 0, 16, 16, junkColor.rgba)
+                    return
+                }
+                val boost = decision.boost
+                if (boost == Int.MIN_VALUE) return
+                val me = mc.player ?: return
+                if (ARMOR.any { me.getItemBySlot(it) === stack }) return
+                val color = if (boost >= 50) maxColor else lowColor
+                out.fill(0, 0, 16, 16, color.rgba)
+            }
+        })
     }
 }

@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.ClientAvatarEntity;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 
@@ -25,7 +26,7 @@ public final class MotionProbe {
    }
 
    public static void start() {
-      out = new StringBuilder("kind,t_ms,frame,id,x,y,z,cached\n");
+      out = new StringBuilder("kind,t_ms,frame,id,x,y,z,cached,bodyRot,headYaw,pitch,walkPos\n");
       start = System.nanoTime();
       frame = 0;
       active = true;
@@ -35,7 +36,7 @@ public final class MotionProbe {
       if (active) {
          frame++;
          long t = System.nanoTime() - start;
-         out.append("F,").append(t / 1000000.0).append(',').append(frame).append(",,,,,\n");
+         out.append("F,").append(t / 1000000.0).append(',').append(frame).append(",,,,,,,,,\n");
          if (t > LENGTH_NANOS) {
             finish();
          }
@@ -59,15 +60,21 @@ public final class MotionProbe {
                .append(',')
                .append(state.z)
                .append(',')
-               .append(cached ? 1 : 0)
-               .append('\n');
+               .append(cached ? 1 : 0);
+            // pose next to position: a live state's pose must come from the same frame as its position
+            if (state instanceof LivingEntityRenderState living) {
+               out.append(',').append(living.bodyRot).append(',').append(living.yRot).append(',').append(living.xRot).append(',').append(living.walkAnimationPos);
+            } else {
+               out.append(",,,,");
+            }
+            out.append('\n');
          }
       }
    }
 
    public static void packet(String kind, int id) {
       if (active) {
-         out.append(kind).append(',').append((System.nanoTime() - start) / 1000000.0).append(',').append(frame).append(',').append(id).append(",,,,\n");
+         out.append(kind).append(',').append((System.nanoTime() - start) / 1000000.0).append(',').append(frame).append(',').append(id).append(",,,,,,,,\n");
       }
    }
 

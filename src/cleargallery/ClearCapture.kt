@@ -36,7 +36,7 @@ object ClearCapture {
     private var heat = HeatRecorder()
 
     fun install() {
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!DungeonUtils.inDungeons) return@on
             if (DungeonUtils.inBoss) reachedBoss = true
             val mates = DungeonUtils.dungeonTeammates
@@ -53,7 +53,7 @@ object ClearCapture {
                 heat.tick(room?.name, room?.foundSecrets, p.x, p.z)
             }
         }
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON, chat = com.adm.events.core.ChatKeys.prefix(MORT, "[BOSS] ")) {
             if (!DungeonUtils.inDungeons) return@on
             if (message.startsWith(MORT)) { wholeRun = true; startMs = System.currentTimeMillis() }
             else if (message.startsWith("[BOSS] ") && !message.startsWith("[BOSS] The Watcher")) reachedBoss = true

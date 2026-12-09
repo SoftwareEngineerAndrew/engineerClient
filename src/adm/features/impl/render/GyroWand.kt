@@ -13,12 +13,13 @@ import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.ServerUtils
 import com.adm.utils.itemId
-import com.adm.utils.render.drawCylinder
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import net.minecraft.world.item.Items
-import net.minecraft.world.phys.Vec3
 
 object GyroWand : Module(
     name = "Gyro Wand",
@@ -37,6 +38,13 @@ object GyroWand : Module(
     private var usedAt = 0L
 
     private fun cooling(now: Long) = now - castAt < DungeonUtils.getAbilityCooldown(30_000L)
+
+    // retained range cylinder (World Overlays): key = target block + colour + depth; rebuilt only when the aimed block or cooldown state changes
+    private val layer = OverlayLayer(OverlayOwner.GYRO_WAND, "range")
+    // drawn shape (the old drawCylinder call): 10-block pull radius, 0.3 tall, 64 sides
+    private const val RADIUS = 10f
+    private const val HEIGHT = 0.3f
+    private const val SIDES = 64
 
     init {
         on<ParticleEvent> {
@@ -69,7 +77,10 @@ object GyroWand : Module(
             val above = block.above()
             if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty) return@on
             val tint = if (showCooldown && cooling(System.currentTimeMillis())) cooldownColor else color
-            drawCylinder(Vec3(block.x + 0.5, block.y + 1.0, block.z + 0.5), 10f, 0.3f, tint, 64, depth = depthCheck)
+            val depth = depthCheck
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_GYRO_WAND, block.asLong(), tint.rgba.toLong(), if (depth) 1L else 0L)) { batch ->
+                batch.cylinder(block.x + 0.5, block.y + 1.0, block.z + 0.5, RADIUS, HEIGHT, tint.rgba, SIDES, depth = depth)
+            }
         }
 
         on<LevelEvent.Load> {

@@ -1,6 +1,7 @@
 package com.engineerclient.terminals.sim
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.GuiEvent
 import com.adm.events.ScreenCloseEvent
 import com.adm.utils.handlers.schedule
@@ -61,12 +62,12 @@ open class TermSimGUI private constructor(val name: String, val size: Int, playe
 
     fun TerminalHandler.onComplete() {
         ScreenCloseEvent.postAndCatch()
-        TerminalEvent.Solve(this).postAndCatch()
+        if (PostGuard.wants<TerminalEvent.Solve>()) TerminalEvent.Solve(this).postAndCatch()
         StartGUI.open(ping)
     }
 
     override fun slotClicked(slot: Slot, i: Int, j: Int, clickType: ContainerInput) {
-        if (GuiEvent.SlotClick(this, i, j).postAndCatch()) return
+        if (PostGuard.wants<GuiEvent.SlotClick>() && GuiEvent.SlotClick(this, i, j).postAndCatch()) return
         @Suppress("SENSELESS_COMPARISON")
         if (slot != null) answerLater(slot, j)
     }

@@ -46,48 +46,97 @@ abstract class SynchedEntityDataMixin {
       }
    }
 
+   // A changed synced value: every cached entry lives on an EntityResident (aeterna$setEntry creates one), so resident == null
+   // means nothing is cached. Entries are re-extracted every frame, so a change only bumps the version their gated appearance
+   // steps key on (never discards the reusable state object); name data also marks a hologram resident's name dirty.
+   @Unique
+   private void aeterna$onDataChanged(CacheHolder holder, EntityDataAccessor<?> accessor) {
+      EntityResident resident = holder.aeterna$resident();
+      if (resident == null) {
+         return;
+      }
+      RenderStateCache.Entry cached = holder.aeterna$entry();
+      if (cached != null) {
+         // Project J: live entries key their gated name tag / light / canCache memo on this version
+         RenderStateCache.onDataChanged(cached);
+      }
+      if (accessor == EntityAccessor.aeterna$dataCustomName() || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
+         resident.onNameDataChanged();
+         return;
+      }
+      if (cached != null
+         || accessor == EntityAccessor.aeterna$dataAirSupply()
+         || accessor == EntityAccessor.aeterna$dataSilent()
+         || accessor == EntityAccessor.aeterna$dataNoGravity()
+         // health draws nothing (hurt flash and death come from entity events, not this value)
+         || accessor == LivingEntityDataAccessor.aeterna$dataHealth()) {
+         return;
+      }
+      // a resident without a live entry (hologram / retained): its cached geometry and name metadata are rebuilt
+      io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
+      holder.aeterna$setEntry(null);
+   }
+
+   @Unique
+   private boolean aeterna$tracked(CacheHolder holder) {
+      return holder.aeterna$resident() != null;
+   }
+
+   // inside handleSetEntityData / Minecraft.tick: a failure drops the entity's cached state instead of throwing
    @Inject(method = "assignValue", at = @At("HEAD"))
    private void aeterna$assign(DataItem<?> item, DataValue<?> value, CallbackInfo ci) {
-      if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
-         EntityDataAccessor<?> accessor = item.getAccessor();
-         Object next = value.value();
-         aeterna$mirrorFlag(holder, accessor, next);
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null
-            && this.entity instanceof Entity e
-            && e.level().isClientSide()
-            && !RenderStateCache.sameValue(item.getValue(), next)) {
-            if (accessor == EntityAccessor.aeterna$dataCustomName()
-               || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
-               resident.onNameDataChanged();
-            } else if (accessor != EntityAccessor.aeterna$dataAirSupply()
-               && accessor != EntityAccessor.aeterna$dataSilent()
-               && accessor != EntityAccessor.aeterna$dataNoGravity()) {
-               io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
-               holder.aeterna$setEntry(null);
-            }
-         }
+      try {
+         this.aeterna$assignChecked(item, value);
+      } catch (Throwable t) {
+         this.aeterna$failed(t);
       }
    }
 
    @Inject(method = "set(Lnet/minecraft/network/syncher/EntityDataAccessor;Ljava/lang/Object;Z)V", at = @At("HEAD"))
    private <T> void aeterna$set(EntityDataAccessor<T> accessor, T value, boolean forceDirty, CallbackInfo ci) {
+      try {
+         this.aeterna$setChecked(accessor, value, forceDirty);
+      } catch (Throwable t) {
+         this.aeterna$failed(t);
+      }
+   }
+
+   @Unique
+   private void aeterna$failed(Throwable t) {
+      io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.SYNCHED_DATA, t);
+      try {
+         if (this.entity instanceof CacheHolder holder) {
+            holder.aeterna$setEntry(null);
+         }
+      } catch (Throwable t2) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.FALLBACK_INVALIDATE, t2);
+      }
+   }
+
+   @Unique
+   private void aeterna$assignChecked(DataItem<?> item, DataValue<?> value) {
+      if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
+         EntityDataAccessor<?> accessor = item.getAccessor();
+         Object next = value.value();
+         aeterna$mirrorFlag(holder, accessor, next);
+         if (aeterna$tracked(holder)
+            && this.entity instanceof Entity e
+            && e.level().isClientSide()
+            && !RenderStateCache.sameValue(item.getValue(), next)) {
+            aeterna$onDataChanged(holder, accessor);
+         }
+      }
+   }
+
+   @Unique
+   private <T> void aeterna$setChecked(EntityDataAccessor<T> accessor, T value, boolean forceDirty) {
       if (this.entity instanceof CacheHolder holder && Minecraft.getInstance().isSameThread()) {
          aeterna$mirrorFlag(holder, accessor, value);
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null
+         if (aeterna$tracked(holder)
             && this.entity instanceof Entity e
             && e.level().isClientSide()
             && (forceDirty || !RenderStateCache.sameValue(this.get(accessor), value))) {
-            if (accessor == EntityAccessor.aeterna$dataCustomName()
-               || accessor == EntityAccessor.aeterna$dataCustomNameVisible()) {
-               resident.onNameDataChanged();
-            } else if (accessor != EntityAccessor.aeterna$dataAirSupply()
-               && accessor != EntityAccessor.aeterna$dataSilent()
-               && accessor != EntityAccessor.aeterna$dataNoGravity()) {
-               io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
-               holder.aeterna$setEntry(null);
-            }
+            aeterna$onDataChanged(holder, accessor);
          }
       }
    }

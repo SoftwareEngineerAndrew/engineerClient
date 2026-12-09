@@ -10,7 +10,6 @@ import com.adm.events.GuiEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
-import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.Color
@@ -181,24 +180,35 @@ object InvincibilityTimer : Module(
 
         on<LevelEvent.Load> { resetTimers(); MasksUsed.clearUsed() }
 
-        // Own subscriber: with Show on Item off no RenderSlot event is built per slot for this.
-        OnItem.listen({ enabled && showOnItem }) { on<GuiEvent.RenderSlot> {
-            if (spirit.cooldownLeft <= 0 && bonzo.cooldownLeft <= 0) return@on
-            val stack = slot.item
-            val id = stack.itemId
-            val mask = if (id in spirit.maskIds) spirit else if (id in bonzo.maskIds) bonzo else return@on
-            val left = 1 - mask.cooldownLeft.toDouble() / (mask.cooldownSeconds * 20)
-            if (left >= 1) return@on
-            guiGraphics.fakeItem(stack, slot.x, slot.y)
-            if (durability) {
-                guiGraphics.fill(slot.x + 2, slot.y + 13, slot.x + 14, slot.y + 15, Colors.BLACK.rgba)
-                guiGraphics.fill(slot.x + 2, slot.y + 13, slot.x + 14 - (left * 12).toInt(), slot.y + 14, cdColor.rgba)
-            } else guiGraphics.fill(slot.x, slot.y + (left * 16).toInt(), slot.x + 16, slot.y + 16, cdColor.rgba)
-            cancel()
-        } }
-    }
+        // mask cooldown drawn on the item: planned per slot (SlotPlan); the epoch moves with the cooldown ticks only while
+        // one is running, so slots are replanned at server-tick rate instead of decorated through the event bus per frame
+        com.engineerclient.gui.SlotPlan.register(object : com.engineerclient.gui.SlotPlan.Provider {
+            override val name = "Invincibility Timer"
+            override fun epoch(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>): Long {
+                if (!enabled || !showOnItem || (spirit.cooldownLeft <= 0 && bonzo.cooldownLeft <= 0)) return 0L
+                var e = (spirit.cooldownLeft.toLong() shl 32) or (bonzo.cooldownLeft.toLong() and 0xFFFFFFFFL)
+                e = e * 31 + (if (durability) 1 else 0)
+                return e * 31 + cdColor.rgba
+            }
 
-    private object OnItem
+            override fun decorate(
+                screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>,
+                slot: net.minecraft.world.inventory.Slot, stack: net.minecraft.world.item.ItemStack, out: com.engineerclient.gui.SlotPlan.Deco,
+            ) {
+                if (!enabled || !showOnItem || (spirit.cooldownLeft <= 0 && bonzo.cooldownLeft <= 0) || stack.isEmpty) return
+                val id = stack.itemId
+                val mask = if (id in spirit.maskIds) spirit else if (id in bonzo.maskIds) bonzo else return
+                val left = 1 - mask.cooldownLeft.toDouble() / (mask.cooldownSeconds * 20)
+                if (left >= 1) return
+                out.hide = true
+                out.itemNoDecorations()
+                if (durability) {
+                    out.fill(2, 13, 14, 15, Colors.BLACK.rgba)
+                    out.fill(2, 13, 14 - (left * 12).toInt(), 14, cdColor.rgba)
+                } else out.fill(0, (left * 16).toInt(), 16, 16, cdColor.rgba)
+            }
+        })
+    }
 
     fun resetTimers() {
         for (item in items) {

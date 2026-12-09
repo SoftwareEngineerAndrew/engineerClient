@@ -184,10 +184,10 @@ object SplitsLook {
     }
 
     private var failed = false
-
-    // size as ADM's draw returns; null -> ADM draws (other HUDs, or after one logged error)
+    // resolved once: the map lookup ran on every HUD draw
     private var displaySetting: HUDSetting? = null
 
+    // size as ADM's draw returns; null -> ADM draws (other HUDs, or after one logged error)
     @JvmStatic
     fun render(hud: HudElement, g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int>? {
         if (failed) return null
@@ -293,28 +293,54 @@ object SplitsLook {
             .takeIf { it.isNotEmpty() }
     }
 
-    private var bestsKey = 0L
+    // Called per tick; does the work only when its result can change. recordBest acts only on finished segments, whose
+    // ms/ticks are fixed by split times -> SplitsManager.timesHash() changes exactly when a split completes (or the run
+    // starts/resets). Plus the floor, Split Location and the saved bests.
+    object Bests {
+        // A/B: off = rebuild every tick (old path)
+        @JvmField @Volatile var onChange = true
+        // also rebuild every tick and count saves the change key missed
+        @JvmField @Volatile var shadow = false
+        @JvmField var runs = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+    private var bestsKey = Long.MIN_VALUE
 
-    // per tick: bests kept even when HUD undrawn. Only finished splits record, so rework only once a split time, the floor,
-    // Split Location or the saved bests change; no display lines built
-    fun recordBests() {
-        if (LocationUtils.currentArea != Island.Dungeon) { bestsKey = 0L; return }
+    fun recordBestsIfChanged() {
+        if (!Bests.onChange) { Bests.runs++; recordBests(); return }
         val floor = DungeonUtils.floor
-        if (floor == null || floor.floorNumber != 7) { bestsKey = 0L; return }
+        var k = SplitsManager.timesHash()
+        k = k * 31 + LocationUtils.currentArea.ordinal
+        k = k * 31 + (floor?.ordinal ?: -1)
+        k = k * 31 + Splits.splitLocation.ordinal
+        if (floor != null && floor.floorNumber == 7) k = k * 31 + DungeonSplits.bestsStamp(if (floor.name.startsWith("M")) "M7" else "F7")
+        if (k != bestsKey) { bestsKey = k; Bests.runs++; recordBests(); return }
+        Bests.skipped++
+        if (Bests.shadow) {
+            val saves = DungeonSplits.bestSaves
+            recordBests()
+            if (DungeonSplits.bestSaves != saves) {
+                Bests.mismatches++
+                if (Bests.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsShadow] a best was saved with no split time change")
+            }
+        }
+    }
+
+    // bests kept even when HUD undrawn; only finished splits record, no display lines built
+    fun recordBests() {
+        if (LocationUtils.currentArea != Island.Dungeon) return
+        val floor = DungeonUtils.floor
+        if (floor == null || floor.floorNumber != 7) return
         val master = floor.name.startsWith("M")
         val name = if (master) "M7" else "F7"
-        var key = EngineerHudCache.mixLong(SplitsManager.timesHash(), floor.ordinal.toLong())
-        key = EngineerHudCache.mix(key, Splits.splitLocation.ordinal)
-        key = EngineerHudCache.mix(key, DungeonSplits.bestsStamp(name))
-        if (key == bestsKey) return
-        bestsKey = key
         EngineerLook.finished(rows(), EngineerLook.Place.FLOOR7, master) { split, ms, ticks ->
             SubSplitGrades.MAIN_SPLITS[strip(split)]?.let { DungeonSplits.recordBest(name, it, SubSplitGrades.value(it, ms, ticks), true) }
         }
     }
 
-    // run left / bests not kept this tick: next recordBests reworks
-    fun forgetBests() { bestsKey = 0L }
+    // run left / bests not kept this tick: next check reworks
+    fun forgetBests() { bestsKey = Long.MIN_VALUE }
 
     private fun rows(): List<EngineerLook.Row> =
         SplitsManager.currentRows().map { EngineerLook.Row(it.name, it.time, it.tickTime, it.isCurrent) }
@@ -345,7 +371,7 @@ object SplitsLook {
 
     private fun state(): Long {
         val h = EngineerHudCache.mix(SplitsManager.timesHash(), DungeonUtils.floor?.ordinal ?: -1)
-        return EngineerHudCache.mixLong(h, DungeonSplits.lag() ?: -1L)
+        return EngineerHudCache.mixLong(h, DungeonSplits.lagMs())
     }
 
     // all separate splits request it in same redraw

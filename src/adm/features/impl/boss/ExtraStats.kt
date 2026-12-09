@@ -48,7 +48,7 @@ object ExtraStats {
         private set
 
     fun install() {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON) {
             if (!DungeonUtils.inDungeons) return@on
             if (message == SHOW_EXTRA_STATS) return@on sendCommand("showextrastats")
             if (!mayBeStatsLine(message)) return@on

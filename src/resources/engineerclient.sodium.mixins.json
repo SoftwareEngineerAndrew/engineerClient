@@ -2,12 +2,22 @@
   "required": false,
   "minVersion": "0.8",
   "package": "com.engineerclient.mixin.sodium",
+  "plugin": "io.github.aeterna.OptionalMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChunkCullingCollectorMixin",
     "ChunkCullingFrameMixin",
+    "ChunkBuildManagerMixin",
     "ChunkCullingOcclusionMixin",
-    "RenderSectionCoordMixin"
+    "ChunkJobCollectorMixin",
+    "ChunkBuilderLaneMixin",
+    "ChunkBuildLatchMixin",
+    "ChunkJobQueueIdleMixin",
+    "ChunkJobResultAccessor",
+    "ChunkJobSignalMixin",
+    "SodiumRendererAccessMixin",
+    "RenderSectionCoordMixin",
+    "SodiumEntityVisibleMixin"
   ],
   "injectors": {
     "defaultRequire": 0

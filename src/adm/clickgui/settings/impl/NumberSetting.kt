@@ -59,12 +59,18 @@ class NumberSetting<E>(
     override var value: E
         get() = stored
         set(value) {
+            val old = stored
             stored = typed((round(value.toDouble() / step) * step).coerceIn(low, high))
             display = format(stored)
+            // like BooleanSetting: engines sync their switches on change
+            if (ready && stored != old) com.adm.events.core.SubscribeWhile.changed()
         }
+
+    private var ready = false
 
     init {
         value = default
+        ready = true
     }
 
     var percent: Float

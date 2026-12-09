@@ -25,24 +25,44 @@ object TileRule {
         return if (first > last) -1 else first * N + last
     }
 
-    // Hypixel rooms <= 4 tiles; more joined = singleplayer world (ADM counts it as dungeon) -> cull nothing.
-    const val MAX_ROOM = 8
+    // span of a block range: first tile of the low block .. last tile of the high block, -1 if either end is off the grid
+    fun boxSpan(lo: Int, hi: Int): Int {
+        val a = span(lo)
+        val b = span(hi)
+        return if (a < 0 || b < 0) -1 else a / N * N + b % N
+    }
 
-    fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
+    // Max joined room size before "not a Hypixel dungeon, cull nothing": CullTunables.maxRoom.
+
+    // Tiles joined to (tx,tz) through `joined` slots. Inline + fixed-point flood over the set's bits: no stack array and no
+    // lambda object (the solver's topology pass calls it with a LinkSource read).
+    inline fun room(tx: Int, tz: Int, joined: (Int) -> Boolean): Long {
         var set = bit(tx, tz)
-        val stack = IntArray(N * N); var top = 0
-        stack[top++] = tz * N + tx
-        while (top > 0) {
-            val t = stack[--top]; val x = t % N; val z = t / N
-            for (d in DIRS) {
-                val slot = Links.between(x, z, d[0], d[1])
-                if (slot < 0 || !joined(slot)) continue
-                val b = bit(x + d[0], z + d[1])
-                if (set and b == 0L) { set = set or b; stack[top++] = (z + d[1]) * N + x + d[0] }
+        var frontier = set
+        while (frontier != 0L) {
+            var grown = 0L
+            var f = frontier
+            while (f != 0L) {
+                val t = java.lang.Long.numberOfTrailingZeros(f)
+                f = f and (f - 1)
+                val x = t % DungeonFrame.TILES; val z = t / DungeonFrame.TILES
+                for (d in 0 until 4) {
+                    val dx = STEP_X[d]; val dz = STEP_Z[d]
+                    val slot = Links.between(x, z, dx, dz)
+                    if (slot < 0) continue
+                    val b = bit(x + dx, z + dz)
+                    if ((set or grown) and b != 0L) continue
+                    if (joined(slot)) grown = grown or b
+                }
             }
+            set = set or grown
+            frontier = grown
         }
         return set
     }
+
+    @PublishedApi internal val STEP_X = intArrayOf(1, -1, 0, 0)
+    @PublishedApi internal val STEP_Z = intArrayOf(0, 0, 1, -1)
 
     fun relevant(tx: Int, tz: Int, link: (Int) -> Link): Long {
         if (tx !in 0 until N || tz !in 0 until N) return 0L
@@ -62,14 +82,14 @@ object TileRule {
     fun relevantAt(x: Int, z: Int, link: (Int) -> Link): Long {
         var set = 0L
         for (tz in tilesAt(z)) for (tx in tilesAt(x)) {
-            if (java.lang.Long.bitCount(room(tx, tz) { link(it) == Link.JOIN }) > MAX_ROOM) return 0L
+            if (java.lang.Long.bitCount(room(tx, tz) { link(it) == Link.JOIN }) > CullTunables.maxRoom) return 0L
             set = set or relevant(tx, tz, link)
         }
         return set
     }
 }
 
-// Tiles 32 blocks from -200 -> every other chunk spans 2 tiles; chunk culled only if wholly outside. Immutable.
+// Tiles 32 blocks from -200 -> every other chunk spans 2 tiles; chunk culled only if wholly outside the kept tiles. Immutable.
 class CullMask(val tiles: Long) {
     private val keep = BooleanArray(SPAN * SPAN)
     val kept: Int
@@ -83,9 +103,10 @@ class CullMask(val tiles: Long) {
         kept = keep.count { it }
     }
 
+    // Chunks off the tile grid hold no room: never culled.
     fun keeps(cx: Int, cz: Int): Boolean {
         val ix = cx - MIN; val iz = cz - MIN
-        return ix in 0 until SPAN && iz in 0 until SPAN && keep[iz * SPAN + ix]
+        return ix !in 0 until SPAN || iz !in 0 until SPAN || keep[iz * SPAN + ix]
     }
 
     fun count(test: (Int, Int) -> Boolean): Int {

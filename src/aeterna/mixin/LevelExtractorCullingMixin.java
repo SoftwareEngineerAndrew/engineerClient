@@ -1,7 +1,7 @@
 package io.github.aeterna.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -34,31 +34,18 @@ abstract class LevelExtractorCullingMixin {
       }
    }
 
-   @WrapOperation(
+   // Zero-alloc per-frame pre-filter: the loop only ever sees entities our fast path could not decide. Off = vanilla's list.
+   @ModifyExpressionValue(
       method = "extractVisibleEntities",
-      at = @At(
-         value = "INVOKE",
-         target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"
-      )
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;entitiesForRendering()Ljava/lang/Iterable;")
    )
-   private boolean aeterna$fastEntityVisible(
-      LevelExtractor self,
-      Entity entity,
-      Frustum frustum,
-      double camX,
-      double camY,
-      double camZ,
-      float distScaling,
-      long gameTime,
-      Operation<Boolean> original
+   private Iterable<Entity> aeterna$prefilterEntities(
+      Iterable<Entity> all, @Local(argsOnly = true) Camera camera, @Local(argsOnly = true) Frustum frustum
    ) {
-      if (com.engineerclient.culling.EntityCulling.cullsEntity(entity)) {
-         return false;
+      if (!SpatialVisibilityCache.prefilterActive()) {
+         return all;
       }
-      int decision = SpatialVisibilityCache.tryFastVisibility(entity, frustum, camX, camY, camZ);
-      if (decision != SpatialVisibilityCache.DECISION_FALLBACK) {
-         return decision == SpatialVisibilityCache.DECISION_SHOW_VANILLA;
-      }
-      return original.call(self, entity, frustum, camX, camY, camZ, distScaling, gameTime);
+      net.minecraft.world.phys.Vec3 cam = camera.position();
+      return SpatialVisibilityCache.filterEntities(all, frustum, cam.x(), cam.y(), cam.z());
    }
 }

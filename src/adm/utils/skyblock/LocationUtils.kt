@@ -19,12 +19,18 @@ import kotlin.jvm.optionals.getOrNull
 
 object LocationUtils {
 
+    // Setters feed GateState (event bus gates): every write of an area/skyblock input refreshes the gate mask.
     var isInSkyblock: Boolean = false
-        private set
+        private set(value) {
+            if (field == value) return
+            field = value
+            com.adm.events.core.GateState.refresh()
+        }
 
     var currentArea: Island = Island.Unknown
         private set(value) {
             field = value
+            com.adm.events.core.GateState.refresh()
             if (value !== Island.Unknown) LocationChangeEvent.postAndCatch()
         }
 

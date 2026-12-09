@@ -18,13 +18,16 @@ object CoreHuds {
 
         override fun invoke(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
             val h = hud ?: return block(g, example)
-            if (!example && !com.engineerclient.hud.HudPhases.shows(h)) return 0 to 0
-            if (!example && HealthMana.hidesCoreHud(h)) return 0 to 0
-            if (!example && com.engineerclient.pov.PosePov.hidesHud(name)) return 0 to 0
-            if (!example && name in PRACTICE_HIDDEN && com.engineerclient.p3sim.Practice.active && com.engineerclient.p3sim.P3Sim.inSim) return 0 to 0
+            if (!example && !com.engineerclient.hud.HudPhases.shows(h)) return ZERO
+            if (!example && HealthMana.hidesCoreHud(h)) return ZERO
+            if (!example && com.engineerclient.pov.PosePov.hidesHud(name)) return ZERO
+            if (!example && name in PRACTICE_HIDDEN && com.engineerclient.p3sim.Practice.active && com.engineerclient.p3sim.P3Sim.inSim) return ZERO
             return SplitsLook.render(h, g, example) ?: block(g, example)
         }
     }
+
+    // hidden HUD size, shared (no Pair per hidden HUD per frame)
+    private val ZERO = 0 to 0
 
     // Tick Timers' Section Time not hidden: sim feeds it.
     private val PRACTICE_HIDDEN = setOf("Term Info")

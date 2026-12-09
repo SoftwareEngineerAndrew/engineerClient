@@ -383,13 +383,15 @@ object Performance : Module(
 
     fun hudFingerprint(hudName: String): Long = when (hudName) {
         "Performance HUD" -> {
-            val bucket = EngineerHudCache.tickToken() / 10L
-            ensurePerfSampled(bucket)
             val mask = (if (showTPS) 1 else 0) or
                 (if (showFPS) 2 else 0) or
                 (if (show1Low) 4 else 0) or
                 (if (show01Low) 8 else 0) or
                 (if (showPing) 16 else 0)
+            // nothing shown: idle, no sampling
+            if (mask == 0) return 0L
+            val bucket = EngineerHudCache.tickToken() / 10L
+            ensurePerfSampled(bucket)
             val nRgba = nameColor.rgba
             val vRgba = valueColor.rgba
             val tRgba = if (showTPS && colorTps) tpsColor(sampledTpsTenths).rgba else vRgba

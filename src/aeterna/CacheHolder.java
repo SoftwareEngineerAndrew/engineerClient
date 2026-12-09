@@ -40,19 +40,7 @@ public interface CacheHolder {
 
    boolean aeterna$losFastSameTick(long tick, int geoEpoch);
 
-   boolean aeterna$losStillValid(long tick, int geoEpoch, double ex, double ey, double ez, double cx, double cy, double cz);
-
    void aeterna$setLos(long tick, int geoEpoch, boolean visible, double ex, double ey, double ez, double cx, double cy, double cz);
-
-   long aeterna$nametagLosTick();
-
-   int aeterna$nametagLosState();
-
-   void aeterna$setNametagLos(long tick, int state);
-
-   long aeterna$animUpdateNs();
-
-   void aeterna$setAnimUpdateNs(long ns);
 
    boolean aeterna$upsideDownKnown();
 

@@ -31,8 +31,19 @@ final class WaveCRegressionTest {
       );
    }
 
+   // legacy mode only (HUD wave: peak-demand retention is the default; pinned in test/aeterna/gui/HudWaveCTest)
    @Test
    void stagedBufferWarmPoolRetainsPastSixtyFramesAndRespectsWallClockTtlAndCaps() {
+      boolean saved = io.github.aeterna.gui.HudWaveStats.warmPoolPeak;
+      io.github.aeterna.gui.HudWaveStats.warmPoolPeak = false;
+      try {
+         legacyWarmPool();
+      } finally {
+         io.github.aeterna.gui.HudWaveStats.warmPoolPeak = saved;
+      }
+   }
+
+   private static void legacyWarmPool() {
       StagedBufferWarmPool pool = new StagedBufferWarmPool();
       long t0 = 1_000_000_000L;
 
@@ -108,13 +119,13 @@ final class WaveCRegressionTest {
    void textLayoutAndHologramSettleUseWallClockWindows() {
       long t0 = 10_000_000_000L;
       // Same generation within 5s TTL stays cached across arbitrary frame counts.
-      assertFalse(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + 4_999_999_999L, TextLayoutCache.SLOT_IDLE_TTL_NS));
-      assertTrue(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + TextLayoutCache.SLOT_IDLE_TTL_NS, TextLayoutCache.SLOT_IDLE_TTL_NS));
-      assertTrue(TextLayoutCache.isSlotExpired(1, 2, t0, t0 + 1_000L, TextLayoutCache.SLOT_IDLE_TTL_NS));
+      assertFalse(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + 4_999_999_999L, io.github.aeterna.Tunables.textIdleTtlNs));
+      assertTrue(TextLayoutCache.isSlotExpired(1, 1, t0, t0 + io.github.aeterna.Tunables.textIdleTtlNs, io.github.aeterna.Tunables.textIdleTtlNs));
+      assertTrue(TextLayoutCache.isSlotExpired(1, 2, t0, t0 + 1_000L, io.github.aeterna.Tunables.textIdleTtlNs));
 
       // NameTagReplay requires 250ms settle window before promoting to GPU slabs.
       assertFalse(NameTagReplay.isSettledForGpu(0L, t0 + 1_000_000_000L));
       assertFalse(NameTagReplay.isSettledForGpu(t0, t0 + 100_000_000L));
-      assertTrue(NameTagReplay.isSettledForGpu(t0, t0 + NameTagReplay.GPU_SETTLE_NS));
+      assertTrue(NameTagReplay.isSettledForGpu(t0, t0 + io.github.aeterna.Tunables.nametagGpuSettleNs));
    }
 }

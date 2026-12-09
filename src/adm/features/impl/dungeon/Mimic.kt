@@ -13,7 +13,9 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomRotation
 import com.adm.features.impl.dungeon.map.tile.RoomShape
 import com.adm.utils.Color
-import com.adm.utils.render.drawFilledBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
@@ -44,6 +46,9 @@ object Mimic : Module(
     private const val BAT_LINE = "A Bat has been slain. +1 Bonus Score"
 
     private val chests = HashMap<BlockPos, AABB>()
+    // bumped wherever chests can change (findChests, BE arrival, world load): the retained chest boxes' content version
+    private var chestsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.MIMIC, "chests")
     // boxed on BE arrival, before room chest spots can confirm secret
     private val unconfirmed = HashSet<BlockPos>()
     private class RoomSpots(val tiles: Int, val rotation: RoomRotation?, val clay: BlockPos?, val spots: List<BlockPos>)
@@ -67,13 +72,40 @@ object Mimic : Module(
             on<LevelEvent.Load> { clearChests() }
 
             on<TickEvent.End> {
-                if (!DungeonUtils.inClear || DungeonUtils.mimicKilled || ++ticks % 10 != 0) return@on
-                findChests()
+                if (!DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
+                if (!Tw.events) {
+                    if (++ticks % 10 != 0) return@on
+                    findChests()
+                } else if (inputsChanged()) {
+                    Tw.scans++
+                    findChests()
+                } else if (Tw.shadow && ++ticks % 10 == 0) {
+                    // old 10t poll: any change it makes was missed by the triggers
+                    val before = HashSet(chests.keys)
+                    val unconfirmedBefore = unconfirmed.size
+                    findChests()
+                    if (before != chests.keys || unconfirmedBefore != unconfirmed.size) {
+                        Tw.mismatches++
+                        if (Tw.mismatches <= 20) com.engineerclient.EngineerClient.logger.warn("[TickWave][MimicShadow] 10t poll changed chests {} -> {} with no trigger", before.size, chests.size)
+                    }
+                } else Tw.skipped++
             }
 
-            on<RenderExtractEvent> {
+            // Event triggers for findChests(): its inputs are the chests' / spots' block states (BlockUpdateEvent; whole
+            // chunks via ChunkEvent load/unload - an unloaded chest reads as air and drops, as before), rooms + their spots
+            // (DungeonRoom.version, rooms pack) and trapped chest block entities arriving (trappedChestLoaded).
+            // Missed while off: turning on unsettles, which re-dirties.
+            on<com.adm.events.BlockUpdateEvent>(gate = com.adm.events.core.GateState.CLEAR) {
+                if (pos in chests || old.`is`(Blocks.TRAPPED_CHEST) || updated.`is`(Blocks.TRAPPED_CHEST)) worldDirty = true
+            }
+            on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+            on<com.adm.events.ChunkEvent.Unload>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+
+            on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) {
                 if (chests.isEmpty() || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
-                for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
+                layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MIMIC, chestsVer, chestColor.rgba.toLong())) { batch ->
+                    for (box in chests.values) batch.filled(box, chestColor, depth = true)
+                }
             }
             // back on after a world load missed while off -> cleared as that load would have
             SubscribeWhile.add(this, { if (offIn.get() !== mc.level) clearChests() }, { unsettle(); offIn = WeakReference(mc.level) }) { chestHighlightOn }
@@ -82,12 +114,14 @@ object Mimic : Module(
 
     private fun clearChests() {
         chests.clear()
+        chestsVer++
         unconfirmed.clear()
         unsettle()
     }
 
     init {
         ChestWatch
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true }
 
         onReceive<ClientboundSoundPacket> {
             if (!isSecretBat(this) || sound.value() != SoundEvents.BAT_DEATH) return@onReceive
@@ -95,7 +129,7 @@ object Mimic : Module(
             mc.execute { batX = x; batY = y; batZ = z; batAt = System.currentTimeMillis() }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.CLEAR, chat = com.adm.events.core.ChatKeys.exact(BAT_LINE)) {
             if (!DungeonUtils.inClear) return@on
             if (message == BAT_LINE) {
                 if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) PartyChat.say("Bat Killed!")
@@ -147,7 +181,9 @@ object Mimic : Module(
         if (!enabled || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled || pos in chests) return
         val p = pos.immutable()
         chests[p] = boxOf(p)
+        chestsVer++
         unconfirmed += p
+        worldDirty = true
     }
 
     override fun onEnable() {
@@ -159,13 +195,36 @@ object Mimic : Module(
         settled = false
         roomSpots.clear()
         checked.clear()
+        seenRooms = -1; seenPack = null; worldDirty = true
+    }
+
+    // Tick wave: findChests on input changes, not every 10 t (A/B: events off = old poll).
+    object Tw {
+        @JvmField @Volatile var events = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var scans = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+
+    private var seenRooms = -1
+    private var seenPack: Any? = null
+    @Volatile private var worldDirty = true
+
+    private fun inputsChanged(): Boolean {
+        val v = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version
+        // no pack yet: .pack starts its load; arriving = identity change
+        val p = SecretWaypoints.packRef() ?: SecretWaypoints.pack
+        val changed = v != seenRooms || p !== seenPack || worldDirty
+        seenRooms = v; seenPack = p; worldDirty = false
+        return changed
     }
 
     private fun findChests() {
         val level = mc.level ?: return
         if (chests.isNotEmpty()) {
             val it = chests.keys.iterator()
-            while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) it.remove()
+            while (it.hasNext()) if (!level.getBlockState(it.next()).`is`(Blocks.TRAPPED_CHEST)) { it.remove(); chestsVer++ }
             unconfirmed.retainAll(chests.keys)
         }
         if (!settled) scanSpots(level)
@@ -178,7 +237,7 @@ object Mimic : Module(
             val spots = spotsOf(room)
             if (spots.isEmpty()) continue
             it.remove()
-            if (pos !in spots) chests.remove(pos)
+            if (pos !in spots && chests.remove(pos) != null) chestsVer++
         }
     }
 
@@ -193,7 +252,7 @@ object Mimic : Module(
                 if (pos in checked) continue
                 if (!level.isLoaded(pos)) { done = false; continue }
                 checked += pos
-                if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) chests[pos] = boxOf(pos)
+                if (pos !in chests && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)) { chests[pos] = boxOf(pos); chestsVer++ }
             }
             if (spots.isEmpty() && !identified(room)) done = false
         }

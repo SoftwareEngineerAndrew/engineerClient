@@ -20,6 +20,7 @@ public abstract class EntityMixin {
     private void onMoveOrInterpolateTo(PositionPath position, float yRot, float xRot, boolean hasRotation, CallbackInfo ci) {
         if (!EventBus.hasListeners(EntityEvent.Move.class)) return;
         Entity entity = (Entity)(Object)this;
+        if (!entity.level().isClientSide()) return;
         Vec3 newPos = position != null ? position.endPosition() : Vec3.ZERO;
         new EntityEvent.Move(entity, newPos, yRot, xRot, entity.onGround()).postAndCatch();
     }

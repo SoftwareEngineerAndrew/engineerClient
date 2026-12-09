@@ -1,17 +1,17 @@
 package com.engineerclient.mixin;
 
 import com.adm.features.impl.render.Camera;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// World FOV only (not hand) while Zoom Key held.
+// World FOV only (not hand) while Zoom Key held. Once per frame: zero-alloc return hook (was a cancellable RETURN @Inject,
+// a CallbackInfoReturnable per call); Camera.zoomFov returns at once while the zoom is converged (ZoomEase).
 @Mixin(net.minecraft.client.Camera.class)
 public class ZoomFovMixin {
 
-    @Inject(method = "calculateFov(F)F", at = @At("RETURN"), cancellable = true)
-    private void ec$zoom(float partialTick, CallbackInfoReturnable<Float> cir) {
-        cir.setReturnValue(Camera.zoomFov(cir.getReturnValueF()));
+    @ModifyReturnValue(method = "calculateFov(F)F", at = @At("RETURN"))
+    private float ec$zoom(float fov) {
+        return Camera.zoomFov(fov);
     }
 }

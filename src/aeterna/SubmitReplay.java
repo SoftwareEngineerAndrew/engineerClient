@@ -11,7 +11,6 @@ import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
 import io.github.aeterna.mixin.EntityRendererInvoker;
 import io.github.aeterna.residency.EntityResident;
 import io.github.aeterna.residency.EntityResident.Mode;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,8 +69,55 @@ public final class SubmitReplay {
    private static final SubmitReplay.Recorder REUSABLE_RECORDER = new SubmitReplay.Recorder();
    private static SubmitReplay.@Nullable Recorder current;
    private static SubmitReplay.@Nullable Record activeRecord;
-   private static final ArrayDeque<SubmitReplay.@Nullable Record> NESTED_RECORDS = new ArrayDeque<>(4);
-   private static final ArrayDeque<SubmitReplay.@Nullable Recorder> NESTED_RECORDERS = new ArrayDeque<>(4);
+   // one entry per open beginRecord (nested entity submits): the outer submit's state, restored by its endRecord
+   private static final OuterStack OUTER = new OuterStack();
+
+   static final class OuterStack {
+      private @Nullable Object[] records = new Object[4];
+      private @Nullable Object[] recorders = new Object[4];
+      int depth;
+
+      void push(@Nullable Object record, @Nullable Object recorder) {
+         if (this.depth == this.records.length) {
+            this.records = Arrays.copyOf(this.records, this.depth * 2);
+            this.recorders = Arrays.copyOf(this.recorders, this.depth * 2);
+         }
+         this.records[this.depth] = record;
+         this.recorders[this.depth] = recorder;
+         this.depth++;
+      }
+
+      // false = unbalanced endRecord (nothing to restore)
+      boolean pop() {
+         if (this.depth == 0) {
+            return false;
+         }
+         this.depth--;
+         return true;
+      }
+
+      @Nullable Object record() {
+         return this.records[this.depth];
+      }
+
+      @Nullable Object recorder() {
+         return this.recorders[this.depth];
+      }
+
+      void clearTop() {
+         this.records[this.depth] = null;
+         this.recorders[this.depth] = null;
+      }
+
+      boolean holdsRecorder(Object recorder) {
+         for (int i = 0; i < this.depth; i++) {
+            if (this.recorders[i] == recorder) {
+               return true;
+            }
+         }
+         return false;
+      }
+   }
 
    private SubmitReplay() {
    }
@@ -177,6 +223,11 @@ public final class SubmitReplay {
       if (record == null || record.lastFrame != frame - 1 || record.poseVersion != poseVersion || record.status != VertexReplay.Status.READY || StateVerifier.active) {
          return false;
       }
+      if (RenderStateCache.replayShadowDue(state)) {
+         // replay shadow: submitted the vanilla way into the recorder; endRecord compares it with this record
+         LiveStateStats.replayShadowFrames++;
+         return false;
+      }
 
       Matrix4f base = poseStack.last().pose();
       if (!sameLinear(record.baseLinear, base)) {
@@ -189,6 +240,8 @@ public final class SubmitReplay {
       float dz = base.m32() - record.baseZ;
       replay(renderer, state, record, poseStack, collector, camera, dx, dy, dz);
       replayed++;
+      // GPU residency of entity states is dormant: live states never carry a resident (FreshStateMark.markRefreshed clears it),
+      // because a GPU-resident entity would skip the per-frame extract the replay gate needs. Needs a per-frame validated GPU draw.
       if (Aeterna.gpuRetained) {
          EntityResident resident = holder.aeterna$resident();
          if (resident != null && resident.mode == Mode.SETTLING) {
@@ -260,8 +313,6 @@ public final class SubmitReplay {
          ? living.yHeadRot - living.yBodyRot
          : 0.0F;
       float captureXRot = rigidInstance ? resident.entity.getXRot() : 0.0F;
-      boolean allowYaw = rigidInstance && captureXRot == 0.0F && !(resident.entity instanceof net.minecraft.world.entity.Display);
-      float canonicalYaw = allowYaw ? captureYaw : 0.0F;
       long secKey = SectionPos.asLong(resident.entity.blockPosition());
       int originX = SectionPos.sectionToBlockCoord(SectionPos.x(secKey));
       int originY = SectionPos.sectionToBlockCoord(SectionPos.y(secKey));
@@ -329,8 +380,7 @@ public final class SubmitReplay {
                   snap.camZ(),
                   entityX,
                   entityY,
-                  entityZ,
-                  canonicalYaw
+                  entityZ
                )
                : GpuRegionBatchManager.toRegionLocal(
                   snap.data(),
@@ -370,20 +420,18 @@ public final class SubmitReplay {
             return;
          }
          resident.promoteToRigidInstanceGpu(
-            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, allowYaw ? 0.0F : captureYaw, captureHeadDelta, captureXRot, allowYaw
+            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, captureYaw, captureHeadDelta, captureXRot, false
          );
          return;
       }
       resident.promoteToRetainedGpu(secKey, slices, cullBox, resident.affectedByCulling);
    }
 
+   /** Every beginRecord must be paired with exactly one endRecord, whatever it returned. */
    public static SubmitNodeCollector beginRecord(EntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector) {
-      if (activeRecord != null) {
-         NESTED_RECORDS.push(activeRecord);
-         NESTED_RECORDERS.push(current);
-         activeRecord = null;
-         current = null;
-      }
+      OUTER.push(activeRecord, current);
+      activeRecord = null;
+      current = null;
       if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$staticPose()) {
          return collector;
       }
@@ -415,22 +463,20 @@ public final class SubmitReplay {
       }
 
       activeRecord = record;
-      SubmitReplay.Recorder recorder = NESTED_RECORDERS.isEmpty() ? REUSABLE_RECORDER : new SubmitReplay.Recorder();
+      SubmitReplay.Recorder recorder = OUTER.holdsRecorder(REUSABLE_RECORDER) ? new SubmitReplay.Recorder() : REUSABLE_RECORDER;
       recorder.reset(collector);
       current = recorder;
       return recorder;
    }
 
-   public static void endSubmit(EntityRenderState state, PoseStack poseStack) {
-      endRecord(state, poseStack);
-   }
 
    public static void endRecord(EntityRenderState state, PoseStack poseStack) {
       SubmitReplay.Record record = activeRecord;
       SubmitReplay.Recorder recorder = current;
-      if (!NESTED_RECORDS.isEmpty()) {
-         activeRecord = NESTED_RECORDS.pop();
-         current = NESTED_RECORDERS.pop();
+      if (OUTER.pop()) {
+         activeRecord = (SubmitReplay.Record)OUTER.record();
+         current = (SubmitReplay.Recorder)OUTER.recorder();
+         OUTER.clearTop();
       } else {
          activeRecord = null;
          current = null;
@@ -470,6 +516,14 @@ public final class SubmitReplay {
       List<SubmitReplay.Call> calls = recorder.calls;
       recorder.calls = null;
       boolean same = was != null && sameCalls(was, calls, dx, dy, dz);
+      if (record.status == VertexReplay.Status.READY && !same && was != null) {
+         // same pose version = the replay gate said "state unchanged", yet vanilla submitted something else: a key miss
+         LiveStateStats.replayShadowMismatches++;
+         if (LiveStateStats.replayShadowMismatches <= 20L || Long.bitCount(LiveStateStats.replayShadowMismatches) == 1) {
+            Aeterna.LOG.warn("[ReplayGate][ShadowMismatch] state={} diff={} total={}", state.getClass().getSimpleName(),
+               difference(was, calls, dx, dy, dz), LiveStateStats.replayShadowMismatches);
+         }
+      }
       if (record.status == VertexReplay.Status.READY) {
          StateVerifier.checkVertices(
             "replayed submits",

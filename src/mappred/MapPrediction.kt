@@ -115,12 +115,12 @@ object MapPrediction {
 
     private val question = Identifier.fromNamespaceAndPath("engineerclient", "map/question.png")
 
-    @Volatile private var shown: Prediction? = null
-    @Volatile private var shownView: MapView? = null
-    @Volatile private var shownNames: List<NamedRoom>? = null
-    @Volatile private var shownSteered: List<NamedRoom>? = null
-    // shownKey != lastKey -> displayed prediction is for previous map (stale)
-    @Volatile private var shownKey = ""
+    // Worker's result, published whole with one volatile write: readers take one snapshot, so prediction/view/key/names
+    // always belong to the same pass (were 5 separate volatiles: a reader between writes mixed two passes).
+    private class Published(val p: Prediction, val view: MapView, val key: String, val names: List<NamedRoom>?, val steered: List<NamedRoom>?)
+    @Volatile private var published: Published? = null
+    private val shown: Prediction? get() = published?.p
+    // published.key != lastKey -> displayed prediction is for previous map (stale). lastKey: client thread only.
     private var lastKey = ""
     @Volatile private var mapChanged = false
     private val generation = AtomicInteger()
@@ -140,23 +140,74 @@ object MapPrediction {
     fun install() {
         for (s in listOf(mode, engine, splitText, splitSecrets, chances, minChance, deadEndDropdown, deadEndChance, bloodFairyDropdown, bloodFairyChance, bigDropdown, bigChance, oneDropdown, oneChance, doorDropdown, doorChance, exactRooms, exactOpacity,
             colorsDropdown, customColors, predPuzzle, predTrap, predYellow, predRare, predBlood, predFairy, predRoom)) DungeonMap.registerSetting(s)
-        // map packets arrive off game thread: only flag, next tick updates once; 20t poll catches tab puzzles/secrets changing w/o map
+        // map changes flag; next tick updates once. Tab-only changes (puzzles, secrets) and room identification were caught
+        // by a 20t poll; now by an input signature (inputsSig) checked per tick, old poll kept as A/B + shadow.
         on<MapUpdateEvent> { mapChanged = true }
         on<CheckmarkUpdateEvent> { mapChanged = true }
         on<TickEvent.End> {
             if (mc.player == null) return@on
-            if (!mapChanged && (mc.level?.gameTime ?: 0L) % 20L != 0L) return@on
-            mapChanged = false
-            EngineerClient.safely("map prediction") { update() }
+            if (!Tw.events) {
+                if (!mapChanged && (mc.level?.gameTime ?: 0L) % 20L != 0L) return@on
+                mapChanged = false
+                EngineerClient.safely("map prediction") { update() }
+                return@on
+            }
+            val sig = inputsSig()
+            if (mapChanged || sig != lastSig) {
+                mapChanged = false
+                lastSig = sig
+                Tw.updates++
+                EngineerClient.safely("map prediction") { update() }
+            } else if (Tw.shadow && (mc.level?.gameTime ?: 0L) % 20L == 0L) {
+                EngineerClient.safely("map prediction shadow") {
+                    if (update()) {
+                        Tw.mismatches++
+                        if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][MapPredictionShadow] 20t poll found a new map key no input signature change caught")
+                    }
+                }
+            } else Tw.skipped++
         }
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> { if (message == "Starting in 1 second.") startAt = System.currentTimeMillis() + 1000L }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("Starting in 1 second.")) { if (message == "Starting in 1 second.") startAt = System.currentTimeMillis() + 1000L }
         SubscribeWhile.add(this, { mapChanged = true }, ::reset) { DungeonMap.enabled }
+    }
+
+    object Tw {
+        // A/B: off = old 20t poll
+        @JvmField @Volatile var events = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var updates = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+
+    private var lastSig = Long.MIN_VALUE
+
+    // Everything view()/key read besides the map itself (MapUpdateEvent): rooms (DungeonRoom.version: type, data, tiles,
+    // discovery), doors added (DoorScan), tab list (puzzles, secrets: HudVersions.tab bumps after each player info packet;
+    // DungeonListener's stats task for that packet runs before it), floor/area, settings, Mimic steering.
+    private fun inputsSig(): Long {
+        var h = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version.toLong()
+        h = h * 31 + DungeonScan.doors.size
+        h = h * 31 + io.github.aeterna.gui.HudVersions.tab
+        h = h * 31 + (DungeonUtils.floor?.ordinal ?: -1)
+        h = h * 31 + (if (DungeonUtils.inClear) 1 else 0)
+        h = h * 31 + mode.value.ordinal
+        h = h * 31 + engine.value.ordinal
+        h = h * 31 + (if (DungeonMap.enabled) 1 else 0)
+        val steer = com.engineerclient.mimic.MimicFinder.steerNames.value && com.engineerclient.mimic.MimicFinder.active
+        h = h * 31 + (if (steer) 1 else 0)
+        h = h * 31 + com.engineerclient.mimic.MimicFinder.ruledLocked
+        h = h * 31 + com.engineerclient.mimic.MimicFinder.ruledPlain
+        h = h * 31 + DungeonUtils.puzzleCount
+        h = h * 31 + DungeonUtils.secretCount
+        h = h * 31 + DungeonUtils.secretPercentage.toRawBits()
+        return h
     }
 
     private fun reset() {
         generation.incrementAndGet()
-        shown = null; shownView = null; shownNames = null; shownSteered = null; shownKey = ""; lastKey = ""
+        published = null; lastKey = ""; lastSig = Long.MIN_VALUE
         doorsFor = null; doorsCache = emptyList()
         pathDoors.clear()
         startAt = 0L
@@ -218,17 +269,23 @@ object MapPrediction {
     // tab puzzle lines in draw order; null = "???"
     private fun puzzleSlots(): List<String?> = com.engineerclient.misc.TabPuzzles.read().slots.map { it.name }
 
-    private fun update() {
+    // -> whether a new pass started (key changed). Client thread: DungeonScan is only written there (MapScan marshals map
+    // packets with mc.execute; WorldScan/DoorScan run on tick/frame), so view() can't see it change mid-read. Was a CME
+    // catch "retry next tick" from when map packets were read off-thread; the race is gone at its source.
+    private fun update(): Boolean {
         if (!on || !DungeonMap.enabled || !supported()) {
             if (lastKey.isNotEmpty()) { lastKey = ""; generation.incrementAndGet() }
-            return
+            return false
         }
-        // CME: ADM fills rooms live from map packets; retry next tick
-        val v = try { view() } catch (_: ConcurrentModificationException) { null } ?: return
+        if (com.adm.events.core.BusStats.mainThread != null && !com.adm.events.core.BusStats.isMain()) {
+            EngineerClient.logger.error("[TickWave][MapPrediction] update() off the client thread ({})", Thread.currentThread().name)
+            return false
+        }
+        val v = view() ?: return false
         val size = engine.value
         val steer = com.engineerclient.mimic.MimicFinder.steerNames.value && com.engineerclient.mimic.MimicFinder.active
         val key = v.key() + "|" + size.name + if (steer) "|m${com.engineerclient.mimic.MimicFinder.ruledLocked},${com.engineerclient.mimic.MimicFinder.ruledPlain}" else ""
-        if (key == lastKey) return
+        if (key == lastKey) return false
         lastKey = key
         val gen = generation.incrementAndGet()
         // one net pass off render/tick threads; newer generation drops it
@@ -240,17 +297,31 @@ object MapPrediction {
                 val namer = try { MapPredictor(v) } catch (_: Exception) { null }
                 val factors = if (steer) com.engineerclient.mimic.MimicFinder.nameFactors() else null
                 val steered = if (factors != null) try { MapPredictor(v) { factors[it.name] ?: 1.0 }.certainNames(p) } catch (_: Exception) { null } else null
-                shown = p; shownView = v; shownKey = key; shownNames = namer?.certainNames(p); shownSteered = steered
+                published = Published(p, v, key, namer?.certainNames(p), steered)
             }
         }
+        return true
     }
 
-    // wither/blood doors >= SURE between unseen tiles; previous pass's while stale
+    // Content version of certainDoors() (DoorHighlight's retained layer key): bumped when the returned list changes. The list is
+    // an immutable snapshot rebuilt from one `published` read (the worker's single volatile write = safe publication of the whole
+    // pass), so a different instance = different content; seen in the same frame the client first reads the new pass.
+    private val certainDoorsObserved = com.engineerclient.render.overlay.ObservedVersion()
+    val certainDoorsVersion: Int get() = certainDoorsObserved.value
+
+    // wither/blood doors >= SURE between unseen tiles; previous pass's while stale. Client/render thread.
     @JvmStatic
     fun certainDoors(): List<com.adm.features.impl.dungeon.map.tile.DungeonDoor> {
+        val doors = certainDoorsSnapshot()
+        certainDoorsObserved.observe(doors)
+        return doors
+    }
+
+    private fun certainDoorsSnapshot(): List<com.adm.features.impl.dungeon.map.tile.DungeonDoor> {
         if (!started() || !on || !DungeonMap.enabled || !supported()) return emptyList()
-        val p = shown ?: return emptyList()
-        if (shownKey != lastKey || p === doorsFor) return doorsCache
+        val pub = published ?: return emptyList()
+        val p = pub.p
+        if (pub.key != lastKey || p === doorsFor) return doorsCache
         doorsFor = p
         doorsCache = p.doors.filter { it.wither >= SURE || it.blood >= SURE }.map {
             com.adm.features.impl.dungeon.map.tile.DungeonDoor(
@@ -365,19 +436,27 @@ object MapPrediction {
     fun render(g: GuiGraphicsExtractor, lcm: Boolean = false): Boolean {
         if (!off && !started()) return false
         this.lcm = lcm
-        return try { draw(g) } catch (_: ConcurrentModificationException) { false }
+        // DungeonScan rooms/doors/tiles are written on the client thread only (MapScan marshals map packets there), same
+        // as this draw: no concurrent modification. Was a silent CME catch; now a loud tripwire if that ever breaks.
+        return try { draw(g) } catch (e: ConcurrentModificationException) {
+            if (++cmeTrips <= 5) EngineerClient.logger.error("[TickWave][MapPredictionCME] draw saw DungeonScan change mid-iteration (thread {})", Thread.currentThread().name, e)
+            false
+        }
     }
+
+    @JvmField var cmeTrips = 0
 
     private fun draw(g: GuiGraphicsExtractor): Boolean {
         if (off) return drawPlain(g)
         if (!replacesCore()) return drawWithoutPrediction(g)
-        val p = shown ?: return drawWithoutPrediction(g)
-        val v = shownView ?: return drawWithoutPrediction(g)
+        val pub = published ?: return drawWithoutPrediction(g)
+        val p = pub.p
+        val v = pub.view
         val known = knownTiles()
         val blood = bloodTiles(known)
         for (t in blood) bloodRoom(g, t)
         // drop blood/fairy guesses once map shows them (or blood door), or while prediction stale (current map may rule spots out)
-        val stale = shownKey != lastKey
+        val stale = pub.key != lastKey
         drop.fill(false)
         drop[Cls.BLOOD] = stale || blood.isNotEmpty() || DungeonScan.rooms.any { it.isViewable && it.type == RoomType.BLOOD }
         drop[Cls.FAIRY] = stale || DungeonScan.rooms.any { it.isViewable && it.type == RoomType.FAIRY }
@@ -391,7 +470,7 @@ object MapPrediction {
         val dropBits = (if (drop[Cls.BLOOD]) 1 else 0) or (if (drop[Cls.FAIRY]) 2 else 0)
         val exact = exactNow
         exact.fill(false)
-        if (exactRooms.value) for (r in exactGroups(p, shownNames ?: p.namedRooms, dropBits, shownSteered)) {
+        if (exactRooms.value) for (r in exactGroups(p, pub.names ?: p.namedRooms, dropBits, pub.steered)) {
             val tiles = r.tiles
             if (tiles.all { known[it] }) { if (!namedOnMap(tiles[0])) roomText(g, r); continue }
             if (tiles.any { known[it] || exact[it] || it in blood }) continue

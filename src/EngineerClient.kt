@@ -30,6 +30,8 @@ object EngineerClient : ClientModInitializer {
 
     val logger: Logger = LoggerFactory.getLogger("engineerclient")
     val mc: Minecraft get() = Minecraft.getInstance()
+    // the Devgineer jar: debug checks (shadows, drift checks) default on there only
+    val devgineer: Boolean by lazy { runCatching { Class.forName("com.devgineerclient.DevgineerClient", false, EngineerClient::class.java.classLoader) }.isSuccess }
 
     private var tickCounter = 0
     @Volatile private var packsWarmed = false
@@ -90,6 +92,13 @@ object EngineerClient : ClientModInitializer {
             RandomStuff, com.engineerclient.misc.CommandAliases, com.engineerclient.dungeon.Refill,
             com.engineerclient.misc.BlockInstaclear,
             com.engineerclient.performance.AeternaModule,
+            com.engineerclient.performance.TickEngine,
+            com.engineerclient.performance.HookEngine,
+            com.engineerclient.performance.ChunkBuildEngine,
+            com.engineerclient.render.overlay.WorldOverlays,
+            com.engineerclient.render.terrain.TerrainDraw,
+            com.engineerclient.performance.ItemNameTagEngine,
+            com.engineerclient.performance.EntityEngine,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
@@ -141,6 +150,12 @@ object EngineerClient : ClientModInitializer {
         safely("core link") { com.engineerclient.party.OdinLink.install() }
         safely("splits look") { SplitsLook.install() }
         safely("sub splits tracking") { com.engineerclient.splits.DungeonSplits.install() }
+        // SlotPlan providers that replaced per-slot draw hooks; registration order = old draw order (PF fill, rarity, junk, then over-item)
+        safely("slot plan providers") {
+            com.engineerclient.gui.SlotPlan.register(com.adm.features.impl.dungeon.BetterPartyFinder.slotPlanProvider)
+            com.engineerclient.gui.SlotPlan.register(com.engineerclient.render.Visibility.slotPlanProvider)
+            com.engineerclient.gui.SlotPlan.register(com.engineerclient.skyblock.PingMenus.slotPlanProvider)
+        }
         safely("f7 boss") { com.engineerclient.dungeon.F7Boss.init() }
         safely("term info") { com.engineerclient.practice.TermInfo.init() }
         safely("hud phases") { com.engineerclient.hud.HudPhases.install() }
@@ -156,6 +171,10 @@ object EngineerClient : ClientModInitializer {
         safely("team tp maze") { com.engineerclient.tpmaze.TeamTpMaze.install() }
         safely("water board") { com.engineerclient.waterboard.WaterBoardSolver.install() }
         safely("tic tac toe") { com.engineerclient.dungeon.TicTacToeSolver.install() }
+        // before the first resource reload: overlay pipelines must be registered to be precompiled
+        safely("world overlays") { com.engineerclient.render.overlay.WorldOverlays.install() }
+        safely("item name tag engine") { com.engineerclient.performance.ItemNameTagEngine.install() }
+        safely("entity engine") { com.engineerclient.performance.EntityEngine.install() }
         safely("freeze report") { com.engineerclient.misc.FreezeReport.install() }
         safely("health mana") { com.engineerclient.misc.HealthMana.install() }
         safely("lcm melee warning") { com.engineerclient.misc.LcmMeleeWarning.install() }

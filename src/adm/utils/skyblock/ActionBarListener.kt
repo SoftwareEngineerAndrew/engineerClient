@@ -1,6 +1,7 @@
 package com.adm.utils.skyblock
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.MessageEvent
 import com.adm.events.RoomEnterEvent
 import com.adm.events.SecretsUpdateEvent
@@ -107,7 +108,7 @@ object ActionBarListener {
         val updated = found.toIntOrNull() ?: return
         if (room.data?.maxSecrets != maxSecrets || (room.foundSecrets ?: -1) >= updated) return
         room.foundSecrets = updated
-        SecretsUpdateEvent(room, updated).postAndCatch()
+        if (PostGuard.wants<SecretsUpdateEvent>()) SecretsUpdateEvent(room, updated).postAndCatch()
     }
 
     // Only valid for last parsed bar.

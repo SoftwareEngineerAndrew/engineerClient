@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
-// retainedHud: expand only GUI ring buffers (3 -> 12 slots for 5 layers + main x 2 in-flight) instead of all world/staging rings
+// retainedHud: expand only GUI ring buffers (3 -> RetainedHudCache.RING_BUFFER_SLOTS) instead of all world/staging rings
 @Mixin(MappableRingBuffer.class)
 abstract class MappableRingBufferHudMixin {
    @Unique

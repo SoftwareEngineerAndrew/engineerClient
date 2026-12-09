@@ -1,5 +1,6 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.aeterna.Aeterna;
@@ -38,6 +39,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientLevel.class)
 abstract class ClientLevelMixin {
+   // Block breaking progress starts/changes/ends: a crumbling block entity must go through vanilla extraction (BlockEntityFilter).
+   @Inject(method = "destroyBlockProgress", at = @At("HEAD"))
+   private void aeterna$onDestroyProgress(int id, BlockPos pos, int progress, CallbackInfo ci) {
+      io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_DESTROY);
+   }
+
+   @Inject(method = "removeProgress", at = @At("HEAD"))
+   private void aeterna$onRemoveProgress(net.minecraft.server.level.BlockDestructionProgress progress, CallbackInfo ci) {
+      io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_DESTROY);
+   }
+
    @Unique
    private static final boolean AETERNA$POLYDIUM_LOADED = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("polydium");
 
@@ -208,31 +220,76 @@ abstract class ClientLevelMixin {
       this.aeterna$lastAnimateCulled = false;
    }
 
+   @WrapWithCondition(method = "sendBlockUpdated", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;blockChanged(Lnet/minecraft/core/BlockPos;I)V"))
+   private boolean aeterna$swapBlockChanged(net.minecraft.client.renderer.extract.LevelExtractor extractor, BlockPos pos, int flags) {
+      return io.github.aeterna.LevelSwapCoalescer.keepDirty();
+   }
+
+   @WrapWithCondition(method = "setBlocksDirty", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;setBlockDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V"))
+   private boolean aeterna$swapBlockDirty(net.minecraft.client.renderer.extract.LevelExtractor extractor, BlockPos pos, BlockState old, BlockState now) {
+      return io.github.aeterna.LevelSwapCoalescer.keepDirty();
+   }
+
+   @WrapWithCondition(method = "setSectionDirtyWithNeighbors", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;setSectionDirtyWithNeighbors(III)V"))
+   private boolean aeterna$swapSectionDirty(net.minecraft.client.renderer.extract.LevelExtractor extractor, int x, int y, int z) {
+      return io.github.aeterna.LevelSwapCoalescer.keepDirty();
+   }
+
+   @WrapWithCondition(method = "setSectionRangeDirty", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;setSectionRangeDirty(IIIIII)V"))
+   private boolean aeterna$swapRangeDirty(net.minecraft.client.renderer.extract.LevelExtractor extractor, int x0, int y0, int z0, int x1, int y1, int z1) {
+      return io.github.aeterna.LevelSwapCoalescer.keepDirty();
+   }
+
+   // these run inside packet handlers: a throw would disconnect, so failures are caught and fall back to a full visibility reset
    @Inject(method = "unload(Lnet/minecraft/world/level/chunk/LevelChunk;)V", at = @At("HEAD"))
    private void aeterna$onUnloadChunk(LevelChunk chunk, CallbackInfo ci) {
       this.aeterna$biomeDirty = true;
-      GpuRegionBatchManager.unloadChunk(chunk.getPos().x(), chunk.getPos().z());
+      try {
+         GpuRegionBatchManager.unloadChunk(chunk.getPos().x(), chunk.getPos().z());
+      } catch (Throwable t) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.LEVEL_CHUNK_UNLOAD, t);
+      }
    }
 
    @Inject(method = "sendBlockUpdated", at = @At("HEAD"))
    private void aeterna$onBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags, CallbackInfo ci) {
-      boolean oldSolid = oldState.isSolidRender();
-      boolean newSolid = newState.isSolidRender();
-      if ((oldState.canOcclude() && oldSolid) != (newState.canOcclude() && newSolid)) {
-         SpatialVisibilityCache.noteBlockGeometryChange();
+      try {
+         boolean oldSolid = oldState.isSolidRender();
+         boolean newSolid = newState.isSolidRender();
+         if ((oldState.canOcclude() && oldSolid) != (newState.canOcclude() && newSolid)) {
+            SpatialVisibilityCache.noteBlockGeometryChange();
+         }
+         com.engineerclient.culling.DungeonCullEngine.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldSolid, newSolid);
+      } catch (Throwable t) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.LEVEL_BLOCK_UPDATED, t);
+         io.github.aeterna.HookGuard.run(io.github.aeterna.HookGuard.FALLBACK_INVALIDATE, SpatialVisibilityCache::reset);
       }
-      com.engineerclient.culling.DungeonCullEngine.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldSolid, newSolid);
    }
 
    @Inject(method = "setSectionDirtyWithNeighbors", at = @At("HEAD"))
    private void aeterna$onSectionDirty(int sectionX, int sectionY, int sectionZ, CallbackInfo ci) {
-      if (!GpuRegionBatchManager.cells().isEmpty()) {
-         SpatialVisibilityCache.invalidateSection(sectionX, sectionY, sectionZ);
+      try {
+         if (!GpuRegionBatchManager.cells().isEmpty()) {
+            SpatialVisibilityCache.invalidateSection(sectionX, sectionY, sectionZ);
+         }
+      } catch (Throwable t) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.LEVEL_SECTION_DIRTY, t);
+         io.github.aeterna.HookGuard.run(io.github.aeterna.HookGuard.FALLBACK_INVALIDATE, SpatialVisibilityCache::reset);
       }
    }
 
    @Inject(method = "setSectionRangeDirty", at = @At("HEAD"))
    private void aeterna$onRangeDirty(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, CallbackInfo ci) {
+      try {
+         aeterna$invalidateRange(minX, minY, minZ, maxX, maxY, maxZ);
+      } catch (Throwable t) {
+         io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.LEVEL_SECTION_DIRTY, t);
+         io.github.aeterna.HookGuard.run(io.github.aeterna.HookGuard.FALLBACK_INVALIDATE, SpatialVisibilityCache::reset);
+      }
+   }
+
+   @Unique
+   private static void aeterna$invalidateRange(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
       SpatialVisibilityCache.noteBlockGeometryChange();
       if (GpuRegionBatchManager.cells().isEmpty()) {
          return;
@@ -262,9 +319,7 @@ abstract class ClientLevelMixin {
       int x = pos.getX();
       int y = pos.getY();
       int z = pos.getZ();
-      if (com.engineerclient.culling.ParticleCulling.spawnCullActive
-         && com.engineerclient.culling.CullState.visibleTiles != 0L
-         && !com.engineerclient.culling.CullState.keepsBlock(x, z)) {
+      if (com.engineerclient.culling.ParticleCulling.cullsAmbient(x, y, z)) {
          BlockState air = Blocks.AIR.defaultBlockState();
          this.aeterna$lastAnimateState = air;
          this.aeterna$lastAnimatePosLong = pos.asLong();

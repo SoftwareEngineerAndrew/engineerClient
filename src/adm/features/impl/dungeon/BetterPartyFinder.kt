@@ -125,6 +125,10 @@ object BetterPartyFinder : Module(
     private const val PREFETCH_GAP_MS = 500L
 
     init {
+        // tooltip lines change when a fetch lands or a shown stat expires
+        io.github.aeterna.gui.TooltipCache.registerContributor("Better Party Finder", java.util.function.IntSupplier {
+            fetches.get() * 2 + (if (System.currentTimeMillis() >= shownUntil) 1 else 0)
+        })
         on<MessageEvent.Chat> {
             if (message == "Party Finder > Your dungeon group is full! Click here to warp to the dungeon!") {
                 if (fullTitle && !selfJoinedLast) alert("§aParty Full")
@@ -303,47 +307,32 @@ object BetterPartyFinder : Module(
         !m.lockedOut && (ignoreCata || !m.lowCata) && (ignoreClassLevel || !m.lowClass) &&
             (ignoreOwnClass || finderClass.let { it == null || it !in m.taken })
 
-    fun drawSlotBack(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, slot: Slot) {
-        if (!enabled || !canJoinHighlight || slot.index !in listingSlots) return
-        val stack = slot.item.takeUnless { it.isEmpty || !it.`is`(Items.PLAYER_HEAD) } ?: return
-        if (!inDungeonFinder(screen)) return
-        val color = if (canJoin(marksOf(slot.index, stack))) 0xA055FF55.toInt() else 0xA0FF5555.toInt()
-        graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color)
-    }
-
-    fun drawSlot(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, slot: Slot) {
-        if (!enabled || !showLevelReq && !showMissingOverlay && !showMemberCount) return
-        if (slot.index !in listingSlots) return
-        val stack = slot.item.takeUnless { it.isEmpty || !it.`is`(Items.PLAYER_HEAD) } ?: return
-        if (!inDungeonFinder(screen)) return
-
-        val m = marksOf(slot.index, stack)
-        if (showLevelReq && m.levelReq != null)
-            drawScaled(graphics, m.levelReq, slot.x + 16f - mc.font.width(m.levelReq) * 0.6f, slot.y.toFloat(), 0.6f)
-
-        if (showMissingOverlay) {
-            m.missingTop?.let { drawScaled(graphics, it, slot.x.toFloat(), slot.y + 10f, 0.65f) }
-            m.missingBottom?.let { drawScaled(graphics, it, slot.x.toFloat(), slot.y + 4f, 0.65f) }
+    // Listing fill (behind the head) and texts (over it) planned per slot (SlotPlan) instead of per-slot extractSlot injects.
+    // epoch = settings + the finder's identity star (inDungeonFinder/finderClass are re-read when it changes).
+    val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Better Party Finder"
+        override fun epoch(screen: AbstractContainerScreen<*>): Long {
+            if (!enabled) return 0L
+            var e = 1L + (if (canJoinHighlight) 2 else 0) + (if (showLevelReq) 4 else 0) + (if (showMissingOverlay) 8 else 0) +
+                (if (showMemberCount) 16 else 0) + (if (ignoreCata) 32 else 0) + (if (ignoreClassLevel) 64 else 0) + (if (ignoreOwnClass) 128 else 0)
+            val slots = screen.menu.slots
+            e = e * 31 + System.identityHashCode(if (slots.size > 50) slots[50].item else null)
+            return e
         }
-        if (showMemberCount) drawScaled(graphics, m.count, slot.x + 16f - mc.font.width(m.count) * 0.65f, slot.y + 10f, 0.65f)
-    }
 
-    private fun drawScaled(graphics: GuiGraphicsExtractor, text: String, x: Float, y: Float, scale: Float) {
-        val pose = graphics.pose()
-        pose.pushMatrix()
-        pose.translate(x, y)
-        pose.scale(scale)
-        graphics.text(mc.font, text, 0, 0, -1, true)
-        pose.popMatrix()
-    }
-
-    private fun drawScaled(graphics: GuiGraphicsExtractor, text: FormattedCharSequence, x: Float, y: Float, scale: Float) {
-        val pose = graphics.pose()
-        pose.pushMatrix()
-        pose.translate(x, y)
-        pose.scale(scale)
-        graphics.text(mc.font, text, 0, 0, -1, true)
-        pose.popMatrix()
+        override fun decorate(screen: AbstractContainerScreen<*>, slot: Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+            if (!enabled || slot.index !in listingSlots || stack.isEmpty || !stack.`is`(Items.PLAYER_HEAD)) return
+            if (!canJoinHighlight && !showLevelReq && !showMissingOverlay && !showMemberCount) return
+            if (!inDungeonFinder(screen)) return
+            val m = marksOf(slot.index, stack)
+            if (canJoinHighlight) out.fill(0, 0, 16, 16, if (canJoin(m)) 0xA055FF55.toInt() else 0xA0FF5555.toInt())
+            if (showLevelReq && m.levelReq != null) out.textOver(m.levelReq, 16f - mc.font.width(m.levelReq) * 0.6f, 0f, 0.6f, -1)
+            if (showMissingOverlay) {
+                m.missingTop?.let { out.textOver(it, 0f, 10f, 0.65f, -1) }
+                m.missingBottom?.let { out.textOver(it, 0f, 4f, 0.65f, -1) }
+            }
+            if (showMemberCount) out.textOver(m.count, 16f - mc.font.width(m.count) * 0.65f, 10f, 0.65f, -1)
+        }
     }
 
     private class Member(val name: String, val prefix: String, val floor: Int, val master: Boolean) {

@@ -51,7 +51,6 @@ object I4Aims : Module(
     private val BOWS = setOf("TERMINATOR", "MOSQUITO_BOW", "ITEM_SPIRIT_BOW", "JUJU_SHORTBOW", "ARTISANAL_SHORTBOW", "LAST_BREATH")
     private val PLATE = Vec3(63.5, 127.0, 35.5)
     private val STACKS = Regex("(\\d+)⁑")
-    private val CODES = Regex("§.")
     private val DEVICE_LINE = Regex("^(.{1,16}) completed a device! \\(\\d/\\d\\)$")
     private const val GOLDOR_START = "[BOSS] Goldor: Who dares trespass into my domain?"
 
@@ -297,7 +296,7 @@ object I4Aims : Module(
 
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (!overlay) return@onReceive
-            val text = content.string.replace(CODES, "")
+            val text = it.chatText
             val n = STACKS.find(text)?.groupValues?.get(1)?.toIntOrNull()
             if (n != null) onClient { stacks = n.coerceIn(0, 10); stacksAt = ticks }
             else if (text.isBlank()) onClient { if (P3Sim.inSim) stacks = 0 }
@@ -305,7 +304,7 @@ object I4Aims : Module(
 
         onReceive<ClientboundSystemChatPacket>(ignoreCancelled = true) {
             if (overlay) return@onReceive
-            val msg = content.string.replace(CODES, "")
+            val msg = it.chatText
             if (msg == GOLDOR_START) onClient { reset(); warm() }
             DEVICE_LINE.matchEntire(msg)?.let { m ->
                 onClient {

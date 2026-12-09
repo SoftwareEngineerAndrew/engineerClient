@@ -25,10 +25,11 @@ import com.adm.features.impl.render.ClickGUIModule
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.network.webSocket
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
@@ -103,6 +104,10 @@ object TeamTpMaze {
     private val padLabel = arrayOfNulls<String>(30)
     private val padLabelIsName = BooleanArray(30)
     private var minePad = -1
+    // bumped whenever pad boxes / kinds / outlines change (placePads, buildView, reset): retained pads layer's content version
+    private var padsVer = 0L
+    private val padsLayer = OverlayLayer(OverlayOwner.TEAM_TP_MAZE, "pads")
+    private val tracerLayer = OverlayTracer(OverlayOwner.TEAM_TP_MAZE, "tracer")
 
     internal val socket = webSocket {
         onMessage { text -> mc.execute { EngineerClient.safely("team tp maze message") { this@TeamTpMaze.receive(text) } } }
@@ -116,8 +121,9 @@ object TeamTpMaze {
         replaceCoreSettings(listOf(dropdown, on, tracer, labels, nextColor, finalColor, usedColor, mateColor))
         on<LevelEvent.Load> { EngineerClient.safely("team tp maze reset") { reset() } }
         on<RoomEnterEvent> { EngineerClient.safely("team tp maze room") { room?.takeIf { it.data?.name == ROOM }?.let { enter(it) }; watchMates() } }
-        on<TickEvent.End> { EngineerClient.safely("team tp maze tick") { tick() } }
-        on<RenderExtractEvent> { EngineerClient.safely("team tp maze render") { render(this) } }
+        // gates: tick() and render() do nothing outside a dungeon (active() includes inDungeons; tick's off-branch needs it too)
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("team tp maze tick") { tick() } }
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { EngineerClient.safely("team tp maze render") { render(this) } }
         SubscribeWhile.add(this, {
             if (offIn.get() !== mc.level) reset()
             DungeonUtils.currentRoom?.takeIf { it.data?.name == ROOM }?.let { enter(it) }
@@ -127,7 +133,7 @@ object TeamTpMaze {
 
     private object MateMoves {
         init {
-            on<EntityEvent.Move> {
+            on<EntityEvent.Move>(gate = com.adm.events.core.GateState.DUNGEON) {
                 if (!inMaze()) return@on
                 val e = entity as? Player ?: return@on
                 if (e === mc.player || e.name.string !in mates) return@on
@@ -184,6 +190,7 @@ object TeamTpMaze {
         map = MazeMap(); frame = null; mazeRoom = null; plan = emptyMap(); where = emptyMap()
         dirty = false; cooldown = 0; heard.clear(); mates.clear(); last.clear(); stale = true
         padsFrame = null; padsRoom = null; minePad = -1; padKind.fill(NONE); padOutlined.fill(false); padLabel.fill(null)
+        padsVer++
         EventBus.unsubscribe(MateMoves)
         disconnect()
     }
@@ -265,6 +272,7 @@ object TeamTpMaze {
         val maybe = map.candidates()
         val outline = fin == null && maybe.size <= 4
         minePad = mine?.pad ?: -1
+        padsVer++
         padKind.fill(NONE)
         padOutlined.fill(false)
         padLabel.fill(null)
@@ -298,6 +306,7 @@ object TeamTpMaze {
         }
         padsRoom = room
         padsFrame = f
+        padsVer++
     }
 
     private fun send() {
@@ -350,19 +359,27 @@ object TeamTpMaze {
         val room = mazeRoom ?: return
         placePads(room)
         val showLabels = labels.value
-        for (p in 0 until 30) {
-            val box = padBoxes[p] ?: continue
-            when (padKind[p]) {
-                FINAL -> event.drawFilledBox(box, finalColor.value, false)
-                NEXT -> event.drawFilledBox(box, nextColor.value, false)
-                MATE -> event.drawFilledBox(box, mateColor.value, false)
-                USED -> event.drawFilledBox(box, usedColor.value, true)
+        val key = OverlayKeys.versioned(
+            OverlayKeys.L_TEAM_TP_MAZE, padsVer, OverlayKeys.pack(finalColor.value.rgba, nextColor.value.rgba), OverlayKeys.pack(mateColor.value.rgba, usedColor.value.rgba),
+        )
+        padsLayer.draw(event, key) { batch ->
+            for (p in 0 until 30) {
+                val box = padBoxes[p] ?: continue
+                when (padKind[p]) {
+                    FINAL -> batch.filled(box, finalColor.value, false)
+                    NEXT -> batch.filled(box, nextColor.value, false)
+                    MATE -> batch.filled(box, mateColor.value, false)
+                    USED -> batch.filled(box, usedColor.value, true)
+                }
+                if (padOutlined[p]) batch.outline(box, nextColor.value, 2f, false)
             }
-            if (padOutlined[p]) event.drawWireFrameBox(box, nextColor.value, 2f, false)
-            if (showLabels) padLabel[p]?.let { text ->
+        }
+        if (showLabels) for (p in 0 until 30) {
+            if (padBoxes[p] == null) continue
+            padLabel[p]?.let { text ->
                 if (padLabelIsName[p]) event.drawText(text, padTops[p]!!, 1f, false) else event.drawText(text, padTops[p]!!, 0.8f, true)
             }
         }
-        if (tracer.value && minePad >= 0) padAims[minePad]?.let { event.drawTracer(it, if (padKind[minePad] == FINAL) finalColor.value else nextColor.value, false) }
+        if (tracer.value && minePad >= 0) padAims[minePad]?.let { tracerLayer.draw(event, it, if (padKind[minePad] == FINAL) finalColor.value else nextColor.value, false) }
     }
 }

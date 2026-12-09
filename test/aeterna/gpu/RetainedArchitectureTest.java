@@ -15,7 +15,7 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.engineerclient.misc.ScoreboardLines;
 import io.github.aeterna.ModCompat;
 import io.github.aeterna.NameTagReplay;
-import io.github.aeterna.RefreshRatePacer;
+import io.github.aeterna.ItemAppearanceCache;
 import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.culling.NameTagVisibility;
@@ -25,10 +25,11 @@ import io.github.aeterna.gpu.GpuRetainedPool.PendingRetireEntry;
 import io.github.aeterna.gui.GuiItemCache.InstanceEntry;
 import io.github.aeterna.gui.GuiTextCache;
 import io.github.aeterna.gui.RetainedHudCache;
-import io.github.aeterna.latency.VirtualGuiCursor;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +39,7 @@ import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -280,21 +282,35 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void refreshRatePacerStaggersInitialTimestampsAndCapsInterval() {
-      long intervalNs = 1_000_000_000L / 144;
-      long t0 = 10_000_000_000L;
+   void itemAppearanceReuseRequiresUnclearedMatchingResolution() {
+      Object ctx = ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+      Object none = ItemDisplayContext.NONE;
+      // recorded + not cleared since (state still carries the context) -> reuse
+      assertTrue(ItemAppearanceCache.canReuse(false, false, ctx, true, ctx, ctx));
+      // vanilla clear() between frames resets displayContext to NONE -> must re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, true, none, true, ctx, ctx));
+      // no record (owner/time-dependent model, e.g. bow pull) -> always re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, false, ctx, false, null, ctx));
+      // same stack asked for another context -> re-resolve
+      assertFalse(ItemAppearanceCache.canReuse(false, false, ItemDisplayContext.HEAD, true, ItemDisplayContext.HEAD, ctx));
+      // empty item: reuse only if the state is already cleared
+      assertTrue(ItemAppearanceCache.canReuse(true, true, none, false, null, ctx));
+      assertFalse(ItemAppearanceCache.canReuse(true, false, ctx, true, ctx, ctx));
+   }
 
-      assertTrue(RefreshRatePacer.shouldUpdate(0L, t0, intervalNs));
-      long s1 = RefreshRatePacer.nextStaggeredTimestamp(1, 0L, t0, intervalNs);
-      long s2 = RefreshRatePacer.nextStaggeredTimestamp(2, 0L, t0, intervalNs);
-      assertTrue(s1 != s2);
+   @Test
+   void liveNameTagAndLightRefreshOnlyWhenInputsChange() {
+      // nothing changed, distance stays inside both ranges -> keep cached tag
+      assertFalse(RenderStateCache.nameRefreshDue(false, false, 4, 4, 100.0, 120.0, 4096.0, 100.0 * 100.0));
+      assertTrue(RenderStateCache.nameRefreshDue(true, false, 4, 4, 100.0, 120.0, 4096.0, 10000.0));
+      assertTrue(RenderStateCache.nameRefreshDue(false, true, 4, 4, 100.0, 120.0, 4096.0, 10000.0));
+      assertTrue(RenderStateCache.nameRefreshDue(false, false, 5, 4, 100.0, 120.0, 4096.0, 10000.0));
+      // crossing the 64-block name range -> rebuild
+      assertTrue(RenderStateCache.nameRefreshDue(false, false, 4, 4, 4000.0, 4200.0, 4096.0, 10000.0));
 
-      // 2ms later < 144Hz interval (~6.94ms) -> skip
-      long t1 = t0 + 2_000_000L;
-      assertFalse(RefreshRatePacer.shouldUpdate(t0, t1, intervalNs));
-
-      long t2 = t0 + intervalNs;
-      assertTrue(RefreshRatePacer.shouldUpdate(t0, t2, intervalNs));
+      assertFalse(RenderStateCache.lightRefreshDue(false, 42L, 42L));
+      assertTrue(RenderStateCache.lightRefreshDue(false, 43L, 42L));
+      assertTrue(RenderStateCache.lightRefreshDue(true, 42L, 42L));
    }
 
    @Test
@@ -338,23 +354,55 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void refreshRatePacerPreservesScheduleWithoutThrashing() {
-      long intervalNs = 16_666_666L; // 60Hz
-      long frameStepNs = 1_000_000L; // 1000fps
-      for (int id = 0; id < 256; id++) {
-         long now = 1_000_000_000L;
-         long ts = RefreshRatePacer.nextStaggeredTimestamp(id, 0L, now, intervalNs);
-         int updates = 0;
-         for (int f = 1; f <= 33; f++) {
-            now += frameStepNs;
-            if (RefreshRatePacer.shouldUpdate(ts, now, intervalNs)) {
-               updates++;
-               ts = RefreshRatePacer.nextStaggeredTimestamp(id, ts, now, intervalNs);
-            }
-         }
-         // 33ms at 60Hz: <=2-3 updates per entity, never 33
-         assertTrue(updates >= 1 && updates <= 3, "Entity " + id + " updated " + updates + " times");
-      }
+   void everyDirtyLayerIsCapturedInTheSameFrame() throws Exception {
+      // AGENTS.md rule 6: no one-layer-per-frame scheduler (a dirty layer would show stale pixels for extra frames)
+      String cache = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/gui/RetainedHudCache.java"));
+      assertFalse(cache.contains("pickLayerToRebuild"));
+      String agents = java.nio.file.Files.readString(java.nio.file.Path.of("AGENTS.md"));
+      assertTrue(agents.contains("Every dirty layer is recaptured in the same frame"));
+      assertFalse(agents.contains("1 layer per frame"));
+   }
+
+   @Test
+   void churnExclusionHasHysteresis() {
+      assertFalse(RetainedHudCache.churnExcluded(false, 9, 10, 1));
+      assertTrue(RetainedHudCache.churnExcluded(false, 10, 10, 1));
+      assertTrue(RetainedHudCache.churnExcluded(true, 5, 10, 1), "stays out between rejoin and limit");
+      assertFalse(RetainedHudCache.churnExcluded(true, 1, 10, 1));
+      assertFalse(RetainedHudCache.churnExcluded(true, 50, 0, 1), "limit 0 = never excluded");
+   }
+
+   @Test
+   void compositeIsStaleUntilBuilt() {
+      // never built (or dropped after an overlay frame / failed capture): stale for any mask
+      assertTrue(RetainedHudCache.compositeStale(0b111));
+   }
+
+   @Test
+   void blitUvMapsTexelsOneToOne() {
+      // 1366 px at scale 2: guiW = 683 exactly; at 1367 px guiW = 684 and x / guiW would resample
+      assertEquals(1366.0F / 1367.0F, RetainedHudCache.blitU(683, 1367, 684, 2), 1e-6F);
+      assertEquals(683.0F / 684.0F, RetainedHudCache.blitU(683, 1367, 684, 0), 1e-6F, "off = old x / guiWidth");
+      assertEquals(1.0F, RetainedHudCache.blitU(683, 1366, 683, 2), 1e-6F);
+   }
+
+   @Test
+   void hudCapturesNeverFlushTheLiveGuiState() throws Exception {
+      // A capture that flushes the live GUI state bakes whatever was queued live into the layer and drops it from the frame
+      // (dark tint / POV feeds flickering in step with layer rebuilds while moving).
+      String cache = Files.readString(Path.of("src/aeterna/gui/RetainedHudCache.java"));
+      assertFalse(cache.contains("aeterna$getGuiRenderer().render()"), "layer captures must render through the capture GuiRenderer");
+      assertTrue(cache.contains("captureRenderer(Minecraft.getInstance()).render()"));
+      String dark = Files.readString(Path.of("src/mixin/DarkModeMixin.java"));
+      assertEquals(2, dark.split("capturingLayer\\(\\) == RetainedHudCache.LAYER_NONE", -1).length - 1, "dark tint must be live-pass only");
+   }
+
+   @Test
+   void noEntityPoseIsTimePaced() throws Exception {
+      // Pose sampled at a different instant than position reads as jitter at uncapped FPS; nothing may pace it again.
+      String src = Files.readString(Path.of("src/aeterna/RenderStateCache.java"));
+      assertFalse(src.contains("RefreshRatePacer"), "RenderStateCache must not time-pace entity poses");
+      assertFalse(Files.exists(Path.of("src/aeterna/RefreshRatePacer.java")));
    }
 
    @Test
@@ -523,27 +571,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void bodyLosCacheExtendsWhenStationaryAndInvalidatesOnMoveTeleportOrBlockChange() {
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(-1L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 9L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-
-      // age 0..1: small motion valid, teleport (>=2.0) invalid
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 1.0, 0, 0, 5.5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 7.1, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 2.1, 0, 0, 5, 5, 5));
-
-      // age 2..7 stationary window: <0.25 valid, >=0.25 invalid
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.2, 0.1, -0.2, 5.2, 4.9, 5.1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.26, 0, 0, 5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5.26, 5, 5));
-
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 18L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-
-      // block geometry epoch change invalidates even at age 0
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 10L, 1, 2, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-   }
-
-   @Test
    void guiTextCacheDetectsObfuscatedCodesAndSniffsSinglePass() {
       assertTrue(GuiTextCache.containsObfuscatedCode("\u00a7ksecret"));
       assertTrue(GuiTextCache.containsObfuscatedCode("prefix \u00a7Ksecret"));
@@ -597,15 +624,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void bodyLosStaggerSpreadsMovingExpiryAcrossOddAndEvenTicks() {
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 0));
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 103L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 2.5, 64, 0.0, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 2, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-   }
-
-   @Test
    void guiItemCacheVisualPatchIgnoresNonVisualComponentsAndRespectsOrder() {
       net.minecraft.core.component.DataComponentType<String> visualA = new net.minecraft.core.component.DataComponentType<>() {
          @Override public com.mojang.serialization.Codec<String> codec() { return null; }
@@ -652,49 +670,6 @@ class RetainedArchitectureTest {
          new it.unimi.dsi.fastutil.objects.Reference2ObjectArrayMap<>();
       mapMissing.put(visualA, java.util.Optional.of("glint"));
       assertFalse(io.github.aeterna.gui.GuiItemCache.sameVisualPatch(map1, mapMissing, ignore));
-   }
-
-   @Test
-   void hiddenBodyLosTightensCornerRevealCadence() {
-      // occluded dynamic <24 blocks: expires age 1 or disp >=0.5
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.2, 64, 0.2, 10, 64, 10, 1, false));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.3, 64, 0.3, 10, 64, 10, 1, false));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, false));
-      // occluded dynamic >=24 blocks: staggered 2-3t, 1.5-block cadence
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 40, 64, 0, 0.6, 64, 0.0, 40, 64, 0, 0, false));
-      // visible dynamic: staggered 2-3t, 2.0-block cadence
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 0, true));
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, true));
-   }
-
-   @Test
-   void mouseModeStateDeduplicatesRedundantRelativeModeChanges() {
-      io.github.aeterna.latency.MouseModeState.reset();
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-      io.github.aeterna.latency.MouseModeState.recordSdlMode(42L, false);
-      assertTrue(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, true));
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(99L, false));
-      io.github.aeterna.latency.MouseModeState.reset();
-      assertFalse(io.github.aeterna.latency.MouseModeState.shouldSkipSdlCall(42L, false));
-   }
-
-   @Test
-   void virtualGuiCursorClampsWithinScreenBounds() {
-      assertEquals(0.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(-12.5, 1919.0));
-      assertEquals(1919.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(2400.0, 1919.0));
-      assertEquals(540.5, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(540.5, 1079.0));
-      assertEquals(0.0, io.github.aeterna.latency.VirtualGuiCursor.clampCoord(10.0, 0.0));
-   }
-
-   @Test
-   void raycastBudgetDefersRoutineChecksOnTickFramesOnly() {
-      assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(true, 16, 1L, true, false));
-      assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(false, 0, 1L, true, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(false, 8, 1L, true, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 1L, false, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 1L, true, true));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 4L, true, false));
    }
 
    @Test
@@ -838,16 +813,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void continuouslyAnimatedMobsUseMonitorHzPacingExceptGuardian() {
-      assertTrue(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(false, false, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, true, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, false, true));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, false, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedPaced(true, false, true, true, false));
-   }
-
-   @Test
    void ambientParticleNeighborhoodIsolatesSingleAmbientChunk() {
       boolean[] grid = new boolean[49];
       // ambient chunk (-2,-2) -> index (1,1) in 7x7 grid
@@ -865,10 +830,6 @@ class RetainedArchitectureTest {
       boolean prevTime = ScoreboardLines.hideTimeElapsed;
       boolean prevCleared = ScoreboardLines.hideCleared;
       try {
-         int v0 = ScoreboardLines.version;
-         ScoreboardLines.markDirty();
-         assertEquals(v0 + 1, ScoreboardLines.version);
-
          ScoreboardLines.hideLines = false;
          ScoreboardLines.hideCatacombsLocation = false;
          ScoreboardLines.hideTimeElapsed = false;
@@ -899,21 +860,13 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void retainedHudThirdPartyLayerCapsStrictlyAt20Hz() {
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(false, 10, 10, false));
-      assertFalse(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 10, 10, false));
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 11, 10, false));
-      assertTrue(RetainedHudCache.shouldRebuildThirdPartyModHuds(true, 10, 10, true));
-   }
-
-   @Test
    void retainedHudHeartAnimationTracksRegenDamageAndHiding() {
-      assertFalse(RetainedHudCache.shouldAnimateHearts(false, false, 20.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, true, 20.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 4.0F, 0.0F, 4, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 16.0F, 0.0F, 20, 0L, 100));
-      assertTrue(RetainedHudCache.shouldAnimateHearts(false, false, 18.0F, 0.0F, 18, 105L, 100));
-      assertFalse(RetainedHudCache.shouldAnimateHearts(true, true, 2.0F, 0.0F, 20, 105L, 100));
+      assertFalse(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 20.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, true, 20.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 4.0F, 0.0F, 4, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 16.0F, 0.0F, 20, 0L, 100));
+      assertTrue(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(false, false, 18.0F, 0.0F, 18, 105L, 100));
+      assertFalse(io.github.aeterna.gui.HudKeys.shouldAnimateHearts(true, true, 2.0F, 0.0F, 20, 105L, 100));
    }
 
    @Test
@@ -948,18 +901,6 @@ class RetainedArchitectureTest {
          assertNotNull(priority, "HudRetainedCacheMixin must explicitly set priority > 1000");
          assertTrue(priority > 1000, "HudRetainedCacheMixin priority must be > 1000 to wrap outside Fabric API HudMixin");
       }
-   }
-
-   @Test
-   void virtualGuiCursorDeferredReleaseWaitsOneFrameAndCancelsOnGrab() {
-      VirtualGuiCursor.cancelDeferredRelease();
-      VirtualGuiCursor.exitToGrab();
-      assertFalse(VirtualGuiCursor.isDeferredOsRelease());
-
-      assertFalse(VirtualGuiCursor.stepDeferredRelease(true, true, false));
-
-      VirtualGuiCursor.cancelDeferredRelease();
-      assertFalse(VirtualGuiCursor.isDeferredOsRelease());
    }
 
    @Test

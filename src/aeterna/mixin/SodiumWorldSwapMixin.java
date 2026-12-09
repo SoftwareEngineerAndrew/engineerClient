@@ -1,11 +1,10 @@
 package io.github.aeterna.mixin;
 
 import io.github.aeterna.Aeterna;
-import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.gpu.SodiumUniformPool;
+import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,56 +13,52 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Coalesces the redundant SodiumWorldRenderer.reload() immediately triggered by LevelRenderer.setLevel() -> invalidateCompiledGeometry()
-// on the exact same transition so world swaps don't tear down & rebuild terrain buffers twice in a row.
+// A level swap makes vanilla ask Sodium to reload() right after Sodium already built a renderer for the new level
+// (LevelExtractor.allChanged inside setLevel, then invalidateCompiledGeometry on the next extract). A renderer built for this
+// level at this render distance, that has not set up terrain once and saw no allChanged since it was built (options, resource
+// reload), is identical to what reload() would build, so that reload is skipped.
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer", remap = false)
 abstract class SodiumWorldSwapMixin {
-   @Unique
-   private static final long AETERNA$COALESCE_WINDOW_NS = 250_000_000L;
-
    @Shadow
    private ClientLevel level;
 
-   @Unique
-   private @Nullable ClientLevel aeterna$pendingCoalesceLevel;
+   @Shadow
+   private int renderDistance;
 
    @Unique
-   private long aeterna$pendingCoalesceNs;
+   private boolean aeterna$freshRenderer;
 
    @Unique
-   private int aeterna$pendingRenderDist = -1;
+   private int aeterna$allChangedAtInit;
 
-   @Unique
-   private int aeterna$pendingEpoch = -1;
+   @Inject(method = "initRenderer()V", at = @At("RETURN"), remap = false)
+   private void aeterna$markFresh(CallbackInfo ci) {
+      this.aeterna$freshRenderer = true;
+      this.aeterna$allChangedAtInit = SodiumUniformPool.allChangedCalls;
+   }
 
-   @Inject(method = "setLevel(Lnet/minecraft/client/multiplayer/ClientLevel;)V", at = @At("RETURN"), remap = false)
-   private void aeterna$noteLevelSet(ClientLevel newLevel, CallbackInfo ci) {
-      if (newLevel != null && this.level == newLevel) {
-         this.aeterna$pendingCoalesceLevel = newLevel;
-         this.aeterna$pendingCoalesceNs = System.nanoTime();
-         this.aeterna$pendingRenderDist = Minecraft.getInstance().options.getEffectiveRenderDistance();
-         this.aeterna$pendingEpoch = RenderStateCache.currentEpoch();
-      } else {
-         this.aeterna$pendingCoalesceLevel = null;
-      }
+   @Inject(method = "setupTerrain", at = @At("HEAD"), remap = false)
+   private void aeterna$markUsed(CallbackInfo ci) {
+      this.aeterna$freshRenderer = false;
    }
 
    @Inject(method = "reload()V", at = @At("HEAD"), cancellable = true, remap = false)
-   private void aeterna$coalesceImmediateReload(CallbackInfo ci) {
-      // Skip reload() triggered by LevelExtractor.setLevel() -> allChanged() before Sodium's @RETURN setLevel() runs.
-      if (Aeterna.enabled && SodiumUniformPool.isInLevelSwap()) {
+   private void aeterna$skipRedundantReload(CallbackInfo ci) {
+      if (!Aeterna.enabled) {
+         return;
+      }
+      // reload() fired by LevelExtractor.setLevel -> allChanged() before Sodium's own setLevel hook runs
+      if (SodiumUniformPool.isInLevelSwap()) {
+         AeternaProfiler.event("sodium.reloadSkipped", "inLevelSwap", false);
          ci.cancel();
          return;
       }
-      ClientLevel pending = this.aeterna$pendingCoalesceLevel;
-      this.aeterna$pendingCoalesceLevel = null;
-      if (Aeterna.enabled
-         && pending != null
-         && pending == this.level
-         && Minecraft.getInstance().options.getEffectiveRenderDistance() == this.aeterna$pendingRenderDist
-         && RenderStateCache.currentEpoch() == this.aeterna$pendingEpoch
-         && (System.nanoTime() - this.aeterna$pendingCoalesceNs) < AETERNA$COALESCE_WINDOW_NS) {
+      if (this.aeterna$freshRenderer
+         && this.aeterna$allChangedAtInit == SodiumUniformPool.allChangedCalls
+         && this.level != null
+         && Minecraft.getInstance().options.getEffectiveRenderDistance() == this.renderDistance) {
+         AeternaProfiler.event("sodium.reloadSkipped", "freshRenderer", false);
          ci.cancel();
       }
    }

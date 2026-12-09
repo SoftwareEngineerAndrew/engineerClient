@@ -32,7 +32,7 @@ object UpdateCheck {
     }
 
     private const val REPO = "https://github.com/SoftwareEngineerAndrew/engineerClient"
-    private val devgineer by lazy { runCatching { Class.forName("com.devgineerclient.DevgineerClient", false, UpdateCheck::class.java.classLoader) }.isSuccess }
+    private val devgineer get() = EngineerClient.devgineer
     private val mc by lazy { FabricLoader.getInstance().getModContainer("minecraft").map { it.metadata.version.friendlyString }.orElse("") }
     private val mine by lazy { FabricLoader.getInstance().getModContainer("engineerclient").map { it.metadata.version.friendlyString }.orElse("") }
     private val jarUrl get() = "$REPO/releases/download/release-$mc/EngineerClient-$mc${if (devgineer) "-Devgineer" else ""}.jar"

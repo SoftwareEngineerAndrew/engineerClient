@@ -21,11 +21,31 @@ abstract class BlockEntityMixin {
    @Inject(method = "setRemoved", at = @At("HEAD"))
    private void aeterna$onBlockRemoved(CallbackInfo ci) {
       this.aeterna$invalidateSkull(true);
+      if (this.level != null && this.level.isClientSide()) {
+         io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_BE_REMOVED);
+      }
    }
 
+   // data packet (owner profile, note sound, custom name) -> the cached skull state / GPU copy is stale
    @Inject(method = "loadWithComponents", at = @At("HEAD"))
    private void aeterna$onBlockLoaded(ValueInput input, CallbackInfo ci) {
       this.aeterna$invalidateSkull(false);
+      if (this.level != null && this.level.isClientSide()) {
+         io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_BE_DATA);
+      }
+   }
+
+   // block state change at the block entity (skull rotation / wall vs floor): replaces the per-frame lastBlockState check
+   @Inject(method = "setBlockState", at = @At("HEAD"))
+   private void aeterna$onBlockStateSet(net.minecraft.world.level.block.state.BlockState state, CallbackInfo ci) {
+      if (this.level != null && this.level.isClientSide() && this instanceof SkullResidentHolder holder) {
+         SkullBlockResident resident = holder.aeterna$skullResident();
+         if (resident != null && resident.lastBlockState != state) {
+            io.github.aeterna.Diagnostics.noteInvalidation("skullStateChanged");
+            resident.invalidate();
+            io.github.aeterna.residency.BlockEntityFilter.bump(io.github.aeterna.residency.BlockEntityFilter.BUMP_BE_STATE);
+         }
+      }
    }
 
    @Unique

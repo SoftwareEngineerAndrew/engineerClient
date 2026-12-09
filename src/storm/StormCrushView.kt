@@ -4,9 +4,9 @@ import com.engineerclient.EngineerClient.mc
 import com.adm.events.RenderExtractEvent
 import com.adm.utils.Color
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.boss.wither.WitherBoss
@@ -24,6 +24,9 @@ class StormCrushView {
 
     private class Snapshot(val box: AABB, val verdict: StormCrush.Verdict, val bottom: Int?, val armed: Boolean, val at: Long)
     private val snapshots = ArrayList<Snapshot>()
+    // retained crush boxes (World Overlays): content-keyed; static while shown, per-frame only during each snapshot's last-second fade
+    // (the volatile-streak rule draws those frames on the per-frame path)
+    private val layer = OverlayLayer(OverlayOwner.STORM_CRUSH, "crush")
 
     fun reset() { lastStep.clear(); snapshots.clear() }
 
@@ -46,18 +49,25 @@ class StormCrushView {
         val life = seconds * 1000L
         snapshots.removeIf { now - it.at > life }
         if (!inArena()) return
-        for (s in snapshots) {
-            val fade = ((life - (now - s.at)) / 1000f).coerceIn(0f, 1f)
-            val colour = if (s.verdict.inside) insideColor else outsideColor
-            drawFilledBox(s.box, colour.withAlpha(colour.alphaFloat * fade), depth = false)
-            drawWireFrameBox(s.box, colour.withAlpha(fade), depth = false)
-            val p = s.verdict.pillar
-            if (outline && s.bottom != null) {
-                val y = s.bottom.toDouble()
-                val square = AABB(p.minX.toDouble(), y, p.minZ.toDouble(), (p.minX + StormCrush.PILLAR).toDouble(), y + 0.02, (p.minZ + StormCrush.PILLAR).toDouble())
-                drawWireFrameBox(square, colour.withAlpha(0.6f * fade), depth = false)
+        layer.drawContent(this) { batch ->
+            for (s in snapshots) {
+                val fade = ((life - (now - s.at)) / 1000f).coerceIn(0f, 1f)
+                val colour = if (s.verdict.inside) insideColor else outsideColor
+                batch.filled(s.box, colour.withAlpha(colour.alphaFloat * fade), depth = false)
+                batch.outline(s.box, colour.withAlpha(fade), depth = false)
+                val p = s.verdict.pillar
+                if (outline && s.bottom != null) {
+                    val y = s.bottom.toDouble()
+                    batch.outline(
+                        p.minX.toDouble(), y, p.minZ.toDouble(), (p.minX + StormCrush.PILLAR).toDouble(), y + 0.02, (p.minZ + StormCrush.PILLAR).toDouble(),
+                        colour.withAlpha(0.6f * fade).rgba, depth = false,
+                    )
+                }
             }
-            if (margins) drawText(label(s), Vec3((s.box.minX + s.box.maxX) / 2, s.box.maxY + 0.5, (s.box.minZ + s.box.maxZ) / 2), 1f, false)
+        }
+        if (!margins) return
+        for (s in snapshots) {
+            drawText(label(s), Vec3((s.box.minX + s.box.maxX) / 2, s.box.maxY + 0.5, (s.box.minZ + s.box.maxZ) / 2), 1f, false)
         }
     }
 

@@ -1,5 +1,7 @@
 package com.engineerclient.visual
 
+import com.engineerclient.culling.CullState
+import com.engineerclient.culling.SodiumSections
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.adm.utils.skyblock.LocationUtils
@@ -114,7 +116,7 @@ object PerfMonitor {
         runCatching {
             mc.level?.let { level ->
                 w.entities = level.entityCount; w.chunks = level.chunkSource.loadedChunksCount
-                w.sections = runCatching { mc.levelRenderer.visibleSections().size }.getOrDefault(-1)
+                w.sections = runCatching { if (CullState.sodiumHook) SodiumSections.visible() else mc.levelRenderer.visibleSections().size }.getOrDefault(-1)
             }
             mc.connection?.connection?.let { w.packetsIn = it.averageReceivedPackets; w.packetsOut = it.averageSentPackets }
         }

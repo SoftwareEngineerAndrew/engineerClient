@@ -46,7 +46,7 @@ object DoorScan {
         }
         on<RoomEnterEvent> { reveal() }
         on<MapUpdateEvent> { reveal() }
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.CLEAR) { // gate: returns at once unless inDungeons && !inBoss
             if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@on
             mc.player?.let { if (it.blockY in 69..72) seeFairy(doorway(it.blockX, it.blockZ)) }
             if (++ticks % 10 != 0) return@on
@@ -152,8 +152,7 @@ object DoorScan {
             val row = t / 6
             val key = IVec2(2 * col - 12 + step.x, 2 * row - 12 + step.z)
             if (DungeonScan.doors.containsKey(key) || key in DungeonScan.mapNoDoors) continue
-            DungeonScan.doors[key] = DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE)
-            added = true
+            if (DoorEdits.add(DungeonScan.doors, key, DungeonDoor(IVec2(col, row), rotation, type, Colors.WHITE))) added = true
         }
         if (added) DungeonScan.updateViewableDoors()
     }

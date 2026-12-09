@@ -11,10 +11,10 @@ import com.engineerclient.terminals.P3Terminals
 import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.ClassDetect
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.ClipContext
@@ -32,6 +32,10 @@ import net.minecraft.world.phys.Vec3
 object TerminalHitboxes {
     private const val COUNT = 17
     private val numbers by lazy { P3Terminals.all.map { it.label.removePrefix("T") } }
+    // retained (World Overlays): boxes content-keyed (colours follow aim per frame, reach per tick, the click flash fades), tracer
+    // keyed by its target
+    private val boxLayer = OverlayLayer(OverlayOwner.TERMINAL_HITBOXES, "boxes")
+    private val tracerLayer = OverlayTracer(OverlayOwner.TERMINAL_HITBOXES, "tracer")
 
     private var live = 0
     private val boxes = arrayOfNulls<AABB>(COUNT)
@@ -92,23 +96,25 @@ object TerminalHitboxes {
 
     private fun RenderExtractEvent.draw() {
         if (live == 0) return
-        tracerTo?.let { drawTracer(it, TerminalSection.tracerColor, depth = false) }
+        tracerTo?.let { tracerLayer.draw(this, it.x, it.y, it.z, TerminalSection.tracerColor.rgba, depth = false) }
         if (!TerminalSection.hitboxesOn) return
         // Aimed = vanilla pick hits one of its stands.
         val hit = (mc.hitResult as? net.minecraft.world.phys.EntityHitResult)?.entity
         if (hit !== aimedEntity) { aimedEntity = hit; aimed = hit?.let { P3Terminals.of(it) } ?: -1 }
         val flash = flashLeft()
         val depth = !TerminalSection.hitboxWalls
-        for (i in 0 until COUNT) {
-            val box = boxes[i] ?: continue
-            val own = P3Terminals.all[i].section == live
-            val color = if (own) { if (aimed == i) TerminalSection.aimColor else if (near[i]) TerminalSection.readyColor else TerminalSection.farColor }
-                else { if (aimed == i) TerminalSection.idleAimColor else if (near[i]) TerminalSection.idleNearColor else TerminalSection.idleColor }
-            if (TerminalSection.hitboxFill) drawFilledBox(box, color.multiplyAlphaRgba(0.2f), depth)
-            if (flashed == i && flash > 0f) drawFilledBox(box, TerminalSection.clickFlashColor.multiplyAlphaRgba(flash), depth)
-            drawWireFrameBox(box, color, depth = depth)
-            if (TerminalSection.hitboxNumbers) drawText(numbers[i], labels[i]!!, TerminalSection.hitboxNumberSize, depth)
+        boxLayer.drawContent(this) { batch ->
+            for (i in 0 until COUNT) {
+                val box = boxes[i] ?: continue
+                val own = P3Terminals.all[i].section == live
+                val color = if (own) { if (aimed == i) TerminalSection.aimColor else if (near[i]) TerminalSection.readyColor else TerminalSection.farColor }
+                    else { if (aimed == i) TerminalSection.idleAimColor else if (near[i]) TerminalSection.idleNearColor else TerminalSection.idleColor }
+                if (TerminalSection.hitboxFill) batch.filled(box, color.multiplyAlphaRgba(0.2f), depth)
+                if (flashed == i && flash > 0f) batch.filled(box, TerminalSection.clickFlashColor.multiplyAlphaRgba(flash), depth)
+                batch.outline(box, color, depth = depth)
+            }
         }
+        if (TerminalSection.hitboxNumbers) for (i in 0 until COUNT) if (boxes[i] != null) drawText(numbers[i], labels[i]!!, TerminalSection.hitboxNumberSize, depth)
     }
 
     // 1 at the click down to 0 at Click Flash Duration

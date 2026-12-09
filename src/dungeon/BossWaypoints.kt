@@ -13,8 +13,10 @@ import com.adm.events.RenderExtractEvent
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.utils.Color
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.M7Phases
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
@@ -38,16 +40,20 @@ object BossWaypoints {
     // Saved fields; `off` not `on` so older saves (no field) load shown.
     class Waypoint(
         val x: Double, val y: Double, val z: Double, val dx: Double, val dy: Double, val dz: Double,
-        color: String, val throughWall: Boolean, var floor: Int? = null, var phase: String? = null, var label: String? = null,
-        var off: Boolean = false,
+        color: String, val throughWall: Boolean, floor: Int? = null, phase: String? = null, var label: String? = null,
+        off: Boolean = false,
     ) {
+        // drawn by the retained layer: every change bumps its version
+        var floor: Int? = floor; set(v) { field = v; version.bump() }
+        var phase: String? = phase; set(v) { field = v; version.bump() }
+        var off: Boolean = off; set(v) { field = v; version.bump() }
         var color: String = color; private set
         @Transient private var box: AABB? = null
         @Transient private var parsed: Color? = null
         @Transient private var top: Vec3? = null
         fun box() = box ?: AABB(x, y, z, x + dx, y + dy, z + dz).also { box = it }
         fun color() = parsed ?: Color(color).also { parsed = it }
-        fun recolor(hex: String) { color = hex; parsed = null }
+        fun recolor(hex: String) { color = hex; parsed = null; version.bump() }
         fun top() = top ?: Vec3(x + dx / 2, y + dy + 0.5, z + dz / 2).also { top = it }
         // unknown floor/phase (outside the boss) matches any
         fun showsIn(f: Int?, p: String?) = !off && (floor == null || f == null || floor == f) && (phase == null || p == null || phase == p)
@@ -56,7 +62,12 @@ object BossWaypoints {
     }
 
     private val waypoints = CopyOnWriteArrayList<Waypoint>()
+    // edited in place by BossWaypointScreen; changes reach the layer through changed()
     val list: MutableList<Waypoint> get() = waypoints
+    // content version of the waypoint list and every drawn waypoint field, bumped where they change (add / remove / clear /
+    // load / save / Waypoint setters). Retained layer key = version + floor + phase (what showsIn() filters on).
+    private val version = com.engineerclient.render.overlay.ContentVersion()
+    private val layer = OverlayLayer(OverlayOwner.BOSS_WAYPOINTS, "boss")
     private val gson = GsonBuilder().create()
     private val dir get() = EngineerClient.mc.gameDirectory.toPath().resolve("config")
     private val file get() = dir.resolve("engineerclient").resolve("boss-waypoints.json")
@@ -77,9 +88,13 @@ object BossWaypoints {
         on<RenderExtractEvent> {
             if (!shown() || waypoints.isEmpty()) return@on
             val f = floorNow(); val p = phaseNow()
-            for (w in waypoints) {
+            val key = OverlayKeys.versioned(OverlayKeys.L_BOSS_WAYPOINTS, version.value.toLong(), (f ?: Int.MIN_VALUE).toLong(), (p?.hashCode() ?: 0).toLong())
+            layer.draw(this, key) { batch ->
+                for (i in waypoints.indices) { val w = waypoints[i]; if (w.showsIn(f, p)) batch.filled(w.box(), w.color(), depth = !w.throughWall) }
+            }
+            for (i in waypoints.indices) {
+                val w = waypoints[i]
                 if (!w.showsIn(f, p)) continue
-                drawFilledBox(w.box(), w.color(), depth = !w.throughWall)
                 w.label?.let { drawText(it, w.top(), DungeonWaypoints.titleScale, !w.throughWall) }
             }
         }
@@ -88,7 +103,7 @@ object BossWaypoints {
             if (!editMode || !shown()) return@on
             val x = pos.x.toDouble(); val y = pos.y.toDouble(); val z = pos.z.toDouble()
             val existing = waypoints.firstOrNull { it.at(x, y, z) }
-            if (existing != null) waypoints.remove(existing) else add(x, y, z, 1.0, 1.0, 1.0)
+            if (existing != null) { waypoints.remove(existing); version.bump() } else add(x, y, z, 1.0, 1.0, 1.0)
             save()
         }
 
@@ -117,7 +132,7 @@ object BossWaypoints {
                         val (x, y, z) = coords(ctx); label(x, y, z, StringArgumentType.getString(ctx, "text")); 1
                     })))))
                 .then(literal("edit").executes { toggleEdit(); 1 })
-                .then(literal("clear").executes { waypoints.clear(); save(); EngineerClient.msg("§7Boss waypoints cleared."); 1 })))
+                .then(literal("clear").executes { waypoints.clear(); version.bump(); save(); EngineerClient.msg("§7Boss waypoints cleared."); 1 })))
         }
         EngineerClient.HELP += "§f /adm waypoint§7 [gui], list, toggle <n>, add|remove <x y z> [dx dy dz | radius], label <x y z> [text], edit, export, import, clear — boss waypoints (Waypoints)"
     }
@@ -169,6 +184,7 @@ object BossWaypoints {
             ?: return EngineerClient.msg("§cNo boss waypoints in the clipboard.")
         var added = 0
         for (w in read) if (waypoints.none { it.at(w.x, w.y, w.z) && it.floor == w.floor && it.phase == w.phase }) { waypoints += w; added++ }
+        if (added > 0) version.bump()
         save()
         EngineerClient.msg("§7Imported $added boss waypoint(s).")
     }
@@ -180,11 +196,12 @@ object BossWaypoints {
 
     fun num(v: Double): String = PosMsgScreen.num(v)
 
-    fun changed() = save()
+    fun changed() { version.bump(); save() }
 
     private fun add(x: Double, y: Double, z: Double, dx: Double, dy: Double, dz: Double) {
         if (waypoints.any { it.at(x, y, z) }) return
         waypoints += Waypoint(x, y, z, dx, dy, dz, DungeonWaypoints.color.hex(true), !DungeonWaypoints.depthCheck, floorNow(), phaseNow())
+        version.bump()
     }
 
     private fun label(x: Double, y: Double, z: Double, text: String?) {
@@ -196,7 +213,7 @@ object BossWaypoints {
 
     private fun remove(x: Double, y: Double, z: Double, radius: Double) {
         val before = waypoints.size
-        waypoints.removeIf { it.near(x, y, z, radius) }
+        if (waypoints.removeIf { it.near(x, y, z, radius) }) version.bump()
         save()
         EngineerClient.msg("§7Removed ${before - waypoints.size} waypoint(s).")
     }
@@ -213,7 +230,7 @@ object BossWaypoints {
     private fun load() {
         runCatching {
             if (Files.exists(file)) {
-                gson.fromJson(Files.readString(file), Saved::class.java)?.waypoints?.let { waypoints += it }
+                gson.fromJson(Files.readString(file), Saved::class.java)?.waypoints?.let { waypoints += it; version.bump() }
                 return
             }
             // First run: import ADM waypoints (colours stored as 0..1 floats).
@@ -225,6 +242,7 @@ object BossWaypoints {
                 fun c(k: String) = (o.get(k).asFloat * 255).toInt().coerceIn(0, 255)
                 val color = Color(c("r"), c("g"), c("b"), o.get("a").asFloat).hex(true)
                 waypoints += Waypoint(f("x"), f("y"), f("z"), f("dx"), f("dy"), f("dz"), color, o.get("throughWall")?.asBoolean ?: false)
+                version.bump()
             }
             save()
         }.onFailure {

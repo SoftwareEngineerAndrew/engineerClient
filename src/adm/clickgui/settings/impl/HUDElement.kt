@@ -137,7 +137,10 @@ open class HudElement(
     // -> uses last shown width (kept while hidden), the box itself until first shown; a changed offset bumps layoutEpoch
     // so the retained layer redraws next frame. leftAlign: icon+text lists stay left anywhere.
     var leftAlign = false
-    val centerOffset: Int get() = if (!leftAlign && inMiddle()) centered(anchorWidth, contentWidth) else 0
+    val centerOffset: Int get() = centerOffsetAt(x)
+
+    // drawn at `left` (OnScreen's on-screen clamp in play) instead of the saved x
+    fun centerOffsetAt(left: Int): Int = if (!leftAlign && inMiddleAt(left)) centered(anchorWidth, contentWidth) else 0
 
     fun onMeasured(measuredWidth: Int, measuredHeight: Int, example: Boolean = false) {
         val before = centerOffset
@@ -153,10 +156,12 @@ open class HudElement(
         if (centerOffset != before) layoutEpoch++
     }
 
-    fun inMiddle(): Boolean {
+    fun inMiddle(): Boolean = inMiddleAt(x)
+
+    fun inMiddleAt(left: Int): Boolean {
         val w = liveWidth()
         if (w == 0) return false
-        val middle = x + ((if (width > 0) width else anchorWidth) * scale).toInt() / 2
+        val middle = left + ((if (width > 0) width else anchorWidth) * scale).toInt() / 2
         return middle > w / 3 && middle < w * 2 / 3
     }
 

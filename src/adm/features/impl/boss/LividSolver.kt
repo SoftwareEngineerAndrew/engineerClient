@@ -11,10 +11,12 @@ import com.adm.utils.Colors
 import com.adm.utils.alert
 import com.adm.utils.modMessage
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawText
 import com.adm.utils.render.drawTracer
 import com.adm.utils.noControlCodes
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.textDim
 import com.adm.utils.renderBoundingBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -133,7 +135,7 @@ object LividSolver : Module(
     }
 
     init {
-        on<EntityEvent.SetData> {
+        on<EntityEvent.SetData>(gate = com.adm.events.core.GateState.BOSS) {
             val stand = entity as? ArmorStand ?: return@on
             if (!hpText || !inF5Boss()) return@on
             val name = stand.customName ?: return@on
@@ -141,11 +143,11 @@ object LividSolver : Module(
             if (i >= 0) hps[i] = hpOf(name)
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON, chat = com.adm.events.core.ChatKeys.exact(START_LINE)) {
             if (message == START_LINE && DungeonUtils.inDungeons && DungeonUtils.floor?.floorNumber == 5) invulnTicks = INVULN_TICKS
         }
 
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.BOSS) {
             if (pos != WOOL_POS || !inF5Boss()) return@on
             val block = updated.block
             val index = wools.indexOfFirst { it === block }
@@ -153,7 +155,7 @@ object LividSolver : Module(
         }
 
         // Wool update can land before boss start -> reread block each tick.
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.BOSS) { // gate: returns at once unless inF5Boss
             if (!inF5Boss()) return@on
             val block = level.getBlockState(WOOL_POS).block
             val index = wools.indexOfFirst { it === block }
@@ -176,12 +178,18 @@ object LividSolver : Module(
             if (inF5Boss() && player.plainTextName == bodyNames[livid]) bodies[livid] = player
         }
 
-        on<RenderExtractEvent> {
+        // the right Livid's box follows it every frame: instanced (World Overlays)
+        val boxes = BoxBatch()
+        val dynamic = OverlayDynamic(OverlayOwner.LIVID, "livid")
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: draws only inF5Boss (no side effects before)
             if (!known) return@on
             val body = bodies[livid] ?: return@on
             if (!inF5Boss() || mc.player?.getEffect(MobEffects.BLINDNESS) != null) return@on
             val box = body.renderBoundingBox
-            drawStyledBox(box, highlightColor, BoxStyle.FILLED_OUTLINE, true)
+            boxes.clear()
+            boxes.styled(box, highlightColor, BoxStyle.FILLED_OUTLINE, true)
+            dynamic.draw(this, boxes)
+            // genuinely per frame: its target end follows the Livid every frame (a retained tracer would re-upload each frame)
             if (tracer && !body.isDeadOrDying) drawTracer(box.center, tracerColor, false)
             if (hpText) hps[livid]?.let { drawText(it, Vec3(box.center.x, box.maxY + HP_ABOVE, box.center.z), 1.5f, false) }
         }

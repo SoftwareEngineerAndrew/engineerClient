@@ -34,12 +34,13 @@ import com.adm.utils.NameMemo
 import com.adm.utils.alert
 import com.adm.utils.itemId
 import com.adm.utils.itemUUID
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
@@ -176,7 +177,7 @@ object BrWaypoints2 : Module(
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
             boxes.clear(); boxesVer++; lastRebuildSig = Long.MIN_VALUE; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
-            shapes = emptyList(); markers = emptyList(); target = null
+            shapes = emptyList(); shapesVer++; markers = emptyList(); markersHash = 0L; target = null
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null; lastMapPathKey = Long.MIN_VALUE
             beforeFairy = null; witherSeen = false
         }
@@ -227,20 +228,31 @@ object BrWaypoints2 : Module(
             rebuild()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!DungeonUtils.inDungeons) return@on
-            // seen through walls
-            for (sh in shapes) {
-                drawFilledBox(sh.box.bb, sh.fill, depth = false)
-                drawWireFrameBox(sh.box.bb, sh.line, depth = false)
-                drawText(sh.label, sh.box.top, 1.5f, false)
+            // seen through walls. Shapes change with rebuild() (shapesVer); their colours are read live (settings can change in place)
+            val shapes = shapes
+            if (shapes.isNotEmpty()) {
+                var colours = 0L
+                for (i in shapes.indices) { val sh = shapes[i]; colours = BoxBatchKeys.mix(colours, OverlayKeys.pack(sh.fill.rgba, sh.line.rgba)) }
+                shapesLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_BR_SHAPES, shapesVer, colours)) { batch ->
+                    for (i in shapes.indices) {
+                        val sh = shapes[i]
+                        batch.filled(sh.box.bb, sh.fill, depth = false)
+                        batch.outline(sh.box.bb, sh.line, depth = false)
+                    }
+                }
+                for (i in shapes.indices) { val sh = shapes[i]; drawText(sh.label, sh.box.top, 1.5f, false) }
             }
+            val markers = markers
             if (markers.isNotEmpty()) {
                 val colour = hlColour?.value ?: Colors.WHITE
                 val style = hlStyle?.value as? BoxStyle ?: BoxStyle.OUTLINE
-                for (bb in markers) drawStyledBox(bb, colour, style, true)
+                markersLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_BR_MARKERS, markersHash, colour.rgba.toLong(), style.ordinal.toLong())) { batch ->
+                    for (bb in markers) batch.styled(bb, colour, style, true)
+                }
             }
-            target?.let { drawTracer(it, tracerColor, false) }
+            target?.let { tracerLayer.draw(this, it, tracerColor, false) }
         }
     }
 
@@ -249,6 +261,12 @@ object BrWaypoints2 : Module(
     private var shapes: List<Shape> = emptyList()
     private var markers: List<AABB> = emptyList()
     private var target: Vec3? = null
+    // retained world overlays: shapes versioned on reassignment, markers by content (retarget reassigns an equal list every tick)
+    private var shapesVer = 0L
+    private var markersHash = 0L
+    private val shapesLayer = OverlayLayer(OverlayOwner.BR_WAYPOINTS, "shapes")
+    private val markersLayer = OverlayLayer(OverlayOwner.BR_WAYPOINTS, "markers")
+    private val tracerLayer = OverlayTracer(OverlayOwner.BR_WAYPOINTS, "tracer")
     private var lastRebuildSig = Long.MIN_VALUE
     private var lastMovingMini = false
 
@@ -277,9 +295,16 @@ object BrWaypoints2 : Module(
         return h
     }
 
+    // box the tracer points at (from the last full rebuild); its shapes only change with rebuildSig
+    private var nextBox: Box? = null
+
     private fun rebuild() {
         val sig = rebuildSig()
-        if (sig == lastRebuildSig && !lastMovingMini) return
+        if (sig == lastRebuildSig) {
+            // same boxes; a patrolling miniboss target only moves the tracer (+ markers as before)
+            if (lastMovingMini) retarget()
+            return
+        }
         lastRebuildSig = sig
         val out = ArrayList<Shape>()
         val drawn = drawn()
@@ -289,15 +314,37 @@ object BrWaypoints2 : Module(
             else Shape(box, fill(colour, if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), colour, label)
         }
         shapes = out
+        shapesVer++
         val here = DungeonUtils.currentRoom?.name
         val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
         lastMovingMini = next != null && next.mini
+        nextBox = next
+        retarget()
+    }
+
+    private var markersKey = Long.MIN_VALUE
+
+    private fun retarget() {
+        val next = nextBox
         // miniboss patrols off its spawn: trace the mob while loaded
         target = next?.let { b -> if (b.mini) mobs.firstOrNull { !it.dead && cachedClaim(it) === b }?.entity?.boundingBox?.center ?: b.bb.center else b.bb.center }
+        // markers read the mob list and which rooms are cleared: rebuilt only when those change
+        var key = if (spawnMarkers) 1L else 0L
+        for (i in mobs.indices) key = key * 31L + System.identityHashCode(mobs[i])
+        val rooms = DungeonScan.rooms
+        for (i in rooms.indices) if (cleared(rooms[i])) key = key * 31L + rooms[i].name.hashCode()
+        if (key == markersKey) return
+        markersKey = key
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
             val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
             mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }
         }
+        var h = markers.size.toLong()
+        for (bb in markers) {
+            h = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(h, bb.minX), bb.minY), bb.minZ)
+            h = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(h, bb.maxX), bb.maxY), bb.maxZ)
+        }
+        markersHash = h
     }
 
     init {
@@ -314,29 +361,43 @@ object BrWaypoints2 : Module(
 
     private fun Color.withAlpha(a: Float) = Color(red, green, blue, a)
 
+    // Shared per-tick entity index: only starred tags (classified once per name change) instead of every entity.
+    private val starredCat by lazy {
+        com.engineerclient.performance.EntityIndex.category("brStarred", ArmorStand::class.java) { s -> MOB_NAMES.any { it in s } && STARRED.matches(s) }
+    }
+
     private fun findStarred() {
         val level = mc.level ?: return
-        for (tag in level.entitiesForRendering()) {
-            if (tag !is ArmorStand || !tag.isAlive) continue
+        if (com.engineerclient.performance.EntityIndex.enabled) {
+            val cat = starredCat
+            com.engineerclient.performance.EntityIndex.ensure(level)
+            val list = cat.list
+            for (i in list.indices) starredTag(level, list[i].entity as ArmorStand, true)
+            return
+        }
+        for (tag in level.entitiesForRendering()) if (tag is ArmorStand) starredTag(level, tag, false)
+    }
+
+    private fun starredTag(level: net.minecraft.client.multiplayer.ClientLevel, tag: ArmorStand, classified: Boolean) {
+            if (!tag.isAlive) return
             // tag already bound to visible mob
             val bound = byTag[tag.id]
-            if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) continue
-            if (!starredTag[tag, tag.name]) continue
-            val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: continue
+            if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) return
+            if (!classified && !starredTag[tag, tag.name]) return
+            val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: return
             val known = byId[mob.id]
             if (known != null) {
                 // back in view: Hypixel keeps entity id on re-entering range
                 if (known.entity == null && !known.dead) known.entity = mob
                 if (known.tag !== tag) { known.tag = tag; known.tagGoneAt = null }
                 byTag[tag.id] = known
-                continue
+                return
             }
             val name = tag.name.string
             val m = Mob(mob.boundingBox, mob.x, mob.y, mob.z, roomAt(mob.x, mob.z)?.name, mob, tag, BOSS_NAMES.any { it in name })
             mobs += m
             byId[mob.id] = m
             byTag[tag.id] = m
-        }
     }
 
     // From recorded runs: Hypixel sends no death (no anim, no 0 hp, tag never 0❤); mob+tag removed same tick. Out-of-view removal is farther; tag alone vanishes from ~16 blocks.
@@ -583,9 +644,11 @@ object BrWaypoints2 : Module(
     // own steps: tile -> adjacent tile of another room = through their (only) shared doorway. >1 tile jump (leap, pearl) = no door.
     private fun trackMyDoor() {
         val p = mc.player ?: return
-        val t = Math.floorDiv(p.blockX + 201, 32) to Math.floorDiv(p.blockZ + 201, 32)
+        val tx = Math.floorDiv(p.blockX + 201, 32); val tz = Math.floorDiv(p.blockZ + 201, 32)
         val was = myTile
-        if (was == t) return
+        if (was != null && was.first == tx && was.second == tz) return
+        if (tx !in 0..5 || tz !in 0..5 || DungeonScan.tiles[tx + tz * 6].room == null) return
+        val t = tx to tz
         val room = tileRoom(t)?.name ?: return
         myTile = t
         val from = was?.let { tileRoom(it)?.name } ?: return

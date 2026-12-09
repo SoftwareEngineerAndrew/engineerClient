@@ -51,6 +51,11 @@ public final class HologramGpuBatchManager {
 
    public static long meshUploads;
    public static long hologramDraws;
+   // A/B (World Overlays > "See-Through Labels Pass"): text without a depth test (DisplayMode.SEE_THROUGH: labels / name tags
+   // through walls) is drawn where vanilla draws it, the see-through pass. Off = old routing (TRANSLUCENT/OIT by OIT set), where a
+   // depth-less text type without an OIT set lands in TRANSLUCENT, which never runs with improved transparency.
+   public static volatile boolean seeThroughPhase = true;
+   public static long seeThroughSlices;
 
    private HologramGpuBatchManager() {
    }
@@ -62,7 +67,10 @@ public final class HologramGpuBatchManager {
       }
    }
 
+   // The retained name tag engine draws in the same passes (and the same backgrounds-first / grouped order), so it rides on
+   // this manager's lifecycle and pass hooks instead of adding its own to every PreparedFrame mixin.
    public static void clearAll() {
+      RetainedTextEngine.clearAll();
       for (int i = 0, n = ALL_MESHES.size(); i < n; i++) {
          ALL_MESHES.get(i).retired = true;
       }
@@ -84,6 +92,7 @@ public final class HologramGpuBatchManager {
    }
 
    public static void beginFrame() {
+      RetainedTextEngine.beginFrame();
       FRAME_DRAWS.clear();
       PASS_QUEUE.clear();
       activePoolIndex = 0;
@@ -151,9 +160,13 @@ public final class HologramGpuBatchManager {
          if (topology != PrimitiveTopology.QUADS) {
             return null;
          }
-         GpuPassPhase phase = useOit && ((RenderTypePrepareAccess)(Object)part.renderType()).aeterna$hasOit()
-            ? GpuPassPhase.OIT
-            : GpuPassPhase.TRANSLUCENT;
+         GpuPassPhase phase;
+         if (seeThroughPhase && part.renderType().pipeline().getDepthStencilState() == null) {
+            phase = GpuPassPhase.SEE_THROUGH;
+            seeThroughSlices++;
+         } else {
+            phase = useOit && ((RenderTypePrepareAccess)(Object)part.renderType()).aeterna$hasOit() ? GpuPassPhase.OIT : GpuPassPhase.TRANSLUCENT;
+         }
 
          int stride = part.format().getVertexSize();
          int byteLen = part.vertexCount() * stride;
@@ -243,6 +256,7 @@ public final class HologramGpuBatchManager {
    }
 
    public static void prepareFrame() {
+      RetainedTextEngine.prepareFrame();
       if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || FRAME_DRAWS.isEmpty()) {
          return;
       }
@@ -267,10 +281,14 @@ public final class HologramGpuBatchManager {
    }
 
    public static boolean hasPhase(GpuPassPhase phase) {
-      return (framePhaseMask & phase.bit()) != 0;
+      return (framePhaseMask & phase.bit()) != 0 || RetainedTextEngine.hasPhase(phase);
    }
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
+      RetainedTextEngine.executePhase(phase, oitStage, pass, passState);
+      if ((framePhaseMask & phase.bit()) == 0) {
+         return;
+      }
       if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase) || FRAME_DRAWS.isEmpty()) {
          return;
       }

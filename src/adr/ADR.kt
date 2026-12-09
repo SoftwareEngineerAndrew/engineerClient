@@ -120,6 +120,7 @@ object ADR : Module(
                 RoomKeys.reset()
                 // ADS world + dungeon copies != Hypixel runs.
                 session = if (onHypixel()) RunRecorder(runsDir, true, ::upload) else null
+                DirtyFeed.follow()
             }
         }
 
@@ -128,16 +129,20 @@ object ADR : Module(
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> EngineerClient.safely("adr party leave") { PartyTracker.onDisconnect() } }
 
         on<LevelEvent.Unload> {
-            EngineerClient.safely("adr end") { session?.finish(); session = null }
+            EngineerClient.safely("adr end") { session?.finish(); session = null; DirtyFeed.follow() }
         }
 
         on<TickEvent.End> {
             val s = session ?: return@on
+            val t0 = System.nanoTime()
             EngineerClient.safely("adr tick") { s.onTick(level) }
+            val dt = System.nanoTime() - t0
+            AdrStats.onTickNs += dt; AdrStats.lastOnTickNs = dt
+            if (dt > AdrStats.onTickMaxNs) AdrStats.onTickMaxNs = dt
             trackedScreen()?.let { screen ->
-                EngineerClient.safely("adr gui tick") { s.onContainerTick(screen.menu.slots.map { it.item }, screen.menu.carried) }
+                EngineerClient.safely("adr gui tick") { s.onContainerTick(screen.menu.slots, screen.menu.carried) }
             }
-            if (s.abandoned) session = null
+            if (s.abandoned) { session = null; DirtyFeed.follow() }
         }
 
         // Own camera every frame -> POV replay exact.
@@ -190,7 +195,7 @@ object ADR : Module(
         onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
             if (overlay) { val c = content; EngineerClient.mc.execute { EngineerClient.safely("adr action bar") { session?.let { it.hud.actionBar(it.currentTick, c) } } }; return@onReceive }
             val text = it.chatText
-            val colored = legacyText(content)
+            val colored = com.adm.events.ChatLines.of(content).legacy(::legacyText)
             // Reply to ADR's own /p list: consumed, hidden.
             var hide = false
             EngineerClient.safely("adr party") { hide = PartyTracker.onChat(text, colored) }
@@ -227,7 +232,7 @@ object ADR : Module(
                 val type = if (menu is InventoryMenu) "inventory" else runCatching { BuiltInRegistries.MENU.getKey(menu.type)?.toString() }.getOrNull() ?: "unknown"
                 recordedScreen = screen
                 s.onContainerOpen(screen.title.string, type, box.adrImageWidth(), box.adrImageHeight(), menu.slots.map { intArrayOf(it.x, it.y) })
-                s.onContainerTick(menu.slots.map { it.item }, menu.carried)
+                s.onContainerTick(menu.slots, menu.carried)
             }
             ScreenMouseEvents.afterMouseClick(screen).register { _, click, _ ->
                 EngineerClient.safely("adr gui click") {
@@ -310,19 +315,25 @@ object ADR : Module(
                 // Party uploaders take turns so first one's run is on site for next (waitForSibling).
                 val scan = UploadPacker.scan(file, privateRuns)
                 val sibling = waitForSibling(scan.summary)
+                // Packed once (xz preset 9 = seconds of CPU); retries resend the same file, streamed from disk.
+                val packed = pack(file, scan, sibling)
                 // Dropped conn (Cloudflare reset, offline) retried 2x (+10s, +1min); "already uploaded" after retry = done.
                 var id: String? = null
-                for ((i, wait) in listOf(0L, 10_000L, 60_000L).withIndex()) {
-                    if (wait > 0) Thread.sleep(wait)
-                    try {
-                        id = send(file, scan, sibling); break
-                    } catch (e: java.io.IOException) {
-                        if (i == 2) throw e
-                        EngineerClient.logger.warn("[ec] adr upload try ${i + 1} failed, trying again: $e")
-                    } catch (e: Refused) {
-                        if (!e.message.orEmpty().startsWith("409") || i == 0 && then == null) throw e
-                        id = ""; break
+                try {
+                    for ((i, wait) in listOf(0L, 10_000L, 60_000L).withIndex()) {
+                        if (wait > 0) Thread.sleep(wait)
+                        try {
+                            id = sendPacked(packed, scan.summary); break
+                        } catch (e: java.io.IOException) {
+                            if (i == 2) throw e
+                            EngineerClient.logger.warn("[ec] adr upload try ${i + 1} failed, trying again: $e")
+                        } catch (e: Refused) {
+                            if (!e.message.orEmpty().startsWith("409") || i == 0 && then == null) throw e
+                            id = ""; break
+                        }
                     }
+                } finally {
+                    Files.deleteIfExists(packed)
                 }
                 uploadFailSaid = false
                 if (!id.isNullOrEmpty()) com.engineerclient.cleargallery.ClearStore.setViewer(file.fileName.toString(), id)
@@ -402,17 +413,26 @@ object ADR : Module(
     private val RUN_ID = Regex("""[A-Za-z0-9_-]{1,64}""")
 
     private fun send(file: Path, scan: UploadPacker.Scan = UploadPacker.scan(file, privateRuns), siblingId: String? = askSibling(scan.summary)?.first): String {
-        val summary = scan.summary
-        // xz; mobs already in sibling upload dropped (UploadPacker); catalogue numbers replace known entries (Catalogue).
-        val cat = runCatching { Catalogue.load(catDir, ::catalogueBytes) }.onFailure { EngineerClient.logger.warn("[ec] adr: no catalogue", it) }.getOrNull()
-        val (packed, left) = UploadPacker.pack(file, scan, siblingId?.let(::siblingBytes), hideParty = hidePartyChat, cat = cat)
-        if (left > 0) EngineerClient.logger.info("[ec] adr: $left mobs left out, already uploaded by a party member")
+        val packed = pack(file, scan, siblingId)
         try {
-            return sendPacked(packed, summary)
+            return sendPacked(packed, scan.summary)
         } finally {
             Files.deleteIfExists(packed)
         }
     }
+
+    // xz; mobs already in sibling upload dropped (UploadPacker); catalogue numbers replace known entries (Catalogue). -> temp file
+    private fun pack(file: Path, scan: UploadPacker.Scan, siblingId: String?): Path {
+        val cat = runCatching { Catalogue.load(catDir, ::catalogueBytes) }.onFailure { EngineerClient.logger.warn("[ec] adr: no catalogue", it) }.getOrNull()
+        val t0 = System.nanoTime()
+        val (packed, left) = UploadPacker.pack(file, scan, siblingId?.let(::siblingBytes), hideParty = hidePartyChat, cat = cat)
+        packs++
+        EngineerClient.logger.info("[TickWave][AdrPack] {} packed in {} ms -> {} KB (packs this game {})", file.fileName, (System.nanoTime() - t0) / 1_000_000, Files.size(packed) shr 10, packs)
+        if (left > 0) EngineerClient.logger.info("[ec] adr: $left mobs left out, already uploaded by a party member")
+        return packed
+    }
+
+    @Volatile @JvmField var packs = 0
 
     private fun sendPacked(file: Path, summary: JsonObject): String {
         // Site checks + rate-limits/hour (more for solo). Signed in as recorder (ADRAuth) if possible -> verified.
@@ -534,7 +554,8 @@ object ADR : Module(
 
         if (catchingUp) return if (auto) Unit else EngineerClient.msg("§7ADR: already uploading missing runs.")
         catchingUp = true
-        Thread.ofVirtual().name("adr-catch-up").start {
+        // platform MIN_PRIORITY like uploads: packs (xz preset 9) for seconds per run, mustn't compete with the game threads
+        Thread.ofPlatform().name("engineerclient-adr-catch-up").daemon(true).priority(Thread.MIN_PRIORITY).start {
             try {
                 // after world's first seconds + folder tidy
                 if (auto) Thread.sleep(30_000L)
@@ -596,9 +617,24 @@ object ADR : Module(
     override fun onDisable() {
         session?.finish()
         session = null
+        DirtyFeed.follow()
         OnlineLink.close()
         LosslessBridge.syncEnabled()
+        Catalogue.clearCache()
         super.onDisable()
+    }
+
+    // Entity change events -> session's dirty set (RunRecorder.markDirty). On the bus only while a session exists, so
+    // SetData/SetItemSlot events aren't built for ADR off Hypixel. Both fire on the client thread.
+    private object DirtyFeed {
+        init {
+            on<com.adm.events.EntityEvent.SetData> { session?.let { AdrStats.dirtyMarks++; it.markDirty(entity.id) } }
+            on<com.adm.events.EntityEvent.SetItemSlot> { session?.let { AdrStats.dirtyMarks++; it.markDirty(entity.id) } }
+        }
+
+        fun follow() {
+            if (session != null && ADR.enabled) com.adm.events.core.EventBus.subscribe(this) else com.adm.events.core.EventBus.unsubscribe(this)
+        }
     }
 }
 

@@ -10,7 +10,10 @@ public enum GpuPassPhase {
    WATER_MASK,
    TRANSLUCENT,
    OIT,
-   OUTLINE;
+   OUTLINE,
+   // PreparedFrame.executeSeeThrough (SubmitNodeStorage.seeThrough = Fabric SubmitRenderPhases.SEE_THROUGH_NAME_TAGS): color-only pass,
+   // no depth attachment. Depth-ignoring overlays (old path: NoDepthSubmit there). Never returned by classify().
+   SEE_THROUGH;
 
    public int bit() {
       return 1 << this.ordinal();

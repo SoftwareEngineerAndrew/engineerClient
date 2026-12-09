@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.rendertype.RenderType
 
 interface IrisCompatability {
     fun registerPipeline(pipeline: RenderPipeline, shaderType: IrisShaderType) {}
+    // a shader pack replaces the world pipelines: retained overlays (World Overlays) stay on the old path while one is active
+    fun shaderPackInUse(): Boolean = false
     fun registerRenderType(pipeline: RenderType, shaderType: IrisShaderType) {
         registerPipeline(pipeline.pipeline(), shaderType)
     }
@@ -37,6 +39,8 @@ internal object IrisCompatImpl : IrisCompatability {
         }
         instance.assignPipeline(pipeline, type)
     }
+
+    override fun shaderPackInUse(): Boolean = instance.isShaderPackInUse
 }
 
 

@@ -64,6 +64,9 @@ object ConfigMigration {
 
 
 
+    // old Mob Smoothness enum names / labels that now mean Server Rate (pinned by ConfigMigrationTest)
+    val MOB_SMOOTHNESS_FASTER = setOf("BALANCED", "LOWEST", "Balanced", "Snappy")
+
     private val VALUE_RENAMES = mapOf("ODIN" to "DEFAULT", "NOAM" to "CLASSIC", "DEVONIAN" to "CHROMA")
     private val RENAMED_VALUE_KEYS = mapOf("Sorting" to "DEFAULT", "Room Prediction" to "BASIC", "Overlay Style" to "CLASSIC", "Scheme" to null)
 
@@ -410,8 +413,9 @@ object ConfigMigration {
             if (module(modules, "Render Engine") != null) return@let
             mod.addProperty("name", "Render Engine")
             val s = settings(mod)
+            // "Monitor-Hz Animations" (RefreshRatePacer) no longer exists: dropped, not renamed into an orphan key
+            s.remove("Monitor-Hz Animations")
             val renames = listOf(
-                "Monitor-Hz Animations" to "Monitor-Hz Mobs",
                 "Retained HUD Cache" to "HUD Caching",
                 "Vanilla Inverted Crosshair" to "Inverted Crosshair",
                 "Nametags Behind Walls" to "Wall Nametags",
@@ -431,6 +435,16 @@ object ConfigMigration {
         }
 
 
+
+        // Render Engine Mob Smoothness: Balanced (2 ticks for every mob) / Snappy (1 tick, stop-go between packets) -> Server Rate
+        // (each mob type's measured packet gap, never shorter). Runs whenever an old value is present.
+        module(modules, "Render Engine")?.let(::settings)?.let { s ->
+            val v = s["Mob Smoothness"]?.takeIf { it.isJsonPrimitive }?.asString ?: return@let
+            if (v in MOB_SMOOTHNESS_FASTER) {
+                s.addProperty("Mob Smoothness", "SERVER_RATE")
+                changed = true
+            }
+        }
 
         // Timers' Necron Drop -> Necron DPS; HUD keeps position, on/off.
 
@@ -1877,6 +1891,19 @@ object ConfigMigration {
                 "Party Arrow Hits" to "Dragon Damage Leaderboard"))
             renameIn("Storm Last Breath", listOf("Release Ding" to "Purple Release Ding", "Aim Marker" to "Purple Aim Marker", "Marker Color" to "Purple Marker Color"))
             if (moved) write(coreFile, core)
+        }
+
+        // "Wall Nametags" defaulted to Hide, saved as INSTANT (now HIDE). ADM saves every value, so a saved INSTANT can't be told
+        // from a choice: everyone on it moves to Vanilla once. INSTANT is never written again.
+        module(modules, "Render Engine")?.let { settings(it) }?.let { s ->
+            if (s["Wall Nametags"]?.takeIf { it.isJsonPrimitive }?.asString == "INSTANT") {
+                s.addProperty("Wall Nametags", "DEFAULT")
+                changed = true
+            }
+        }
+        // "Behind-Wall Mobs" (on by default) became the opt-in "Behind-Wall Mob Rays".
+        module(modules, "Entity Culling")?.let { settings(it) }?.let { s ->
+            if (s.remove("Behind-Wall Mobs") != null) changed = true
         }
 
         if (renameValues(modules)) changed = true

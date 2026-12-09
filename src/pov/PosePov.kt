@@ -120,7 +120,7 @@ object PosePov : Module(
     private const val ENTITY_FULL = 40.0
     private const val NAME_RANGE = 16.0
 
-    private val prerender by BooleanSetting("Prerender", true, desc = "Builds the whole dungeon and the boss arena in the background while you're in a dungeon, so the leap menu only has to draw. Room geometry is kept across runs either way.")
+    private val prerender by BooleanSetting("Prerender", true, desc = "Builds the whole dungeon and the boss arena in the background while you're in a dungeon, so the leap menu only has to draw. Decoded room designs (the downloaded or built meshes) are kept across runs either way; the graphics-card copies of a run's rooms are freed when it ends (Hook Engine > Free Room Pieces Each Run), the boss arena's are kept.")
     private val useShared by BooleanSetting("Use shared POVs", true, desc = "Draws teammates who share from their own view (exact and smooth). Off: only from what your game sees of them, and the map's guess out of range.")
     private val shareFps by NumberSetting("Sharing FPS ❗", 60, ShareFps.NONE..240, 5, desc = "How many times a second your look goes to teammates (whether or not this module is on). Higher is smoother for them. At the lowest, off: nothing of yours is shared.")
     private val onlyBloodRush by BooleanSetting("Only In Blood Rush", false, desc = "Shows the views on blood rush: from the dungeon starting until the blood door opens. Adds to the other Only In place; neither ticked is everywhere.")
@@ -169,13 +169,8 @@ object PosePov : Module(
     private val skyColor = Vector4f(((SKY shr 16) and 255) / 255f, ((SKY shr 8) and 255) / 255f, (SKY and 255) / 255f, 1f)
 
     init {
-        for (id in listOf(VanillaHudElements.MISC_OVERLAYS, VanillaHudElements.CROSSHAIR, VanillaHudElements.SPECTATOR_MENU, VanillaHudElements.HOTBAR,
-            VanillaHudElements.ARMOR_BAR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH,
-            VanillaHudElements.INFO_BAR, VanillaHudElements.EXPERIENCE_LEVEL, VanillaHudElements.HELD_ITEM_TOOLTIP, VanillaHudElements.SPECTATOR_TOOLTIP,
-            VanillaHudElements.MOB_EFFECTS, VanillaHudElements.BOSS_BAR, VanillaHudElements.SLEEP, VanillaHudElements.DEMO_TIMER, VanillaHudElements.SCOREBOARD,
-            VanillaHudElements.OVERLAY_MESSAGE, VanillaHudElements.CHAT, VanillaHudElements.PLAYER_LIST)) {
-            HudElementRegistry.replaceElement(id) { original -> HudElement { g, dt -> if (!hidesVanilla(id)) original.extractRenderState(g, dt) } }
-        }
+        // Vanilla HUD hiding (Mod HUDs over views) is routed by HudRetainedCacheMixin from hidesVanillaHud(): no per-element
+        // replaceElement wrappers (they ran, and allocated, every frame for 21 elements whether this module was on or not)
         // only if under-GUI hook didn't draw this frame (couldn't match): drawn over HUD instead, but still drawn
         on<ScreenEvent.Render>(EventPriority.HIGHEST + 100) {
             EngineerClient.safely("pose pov") {
@@ -187,26 +182,32 @@ object PosePov : Module(
             drewUnderGui = false
         }
         ClientTickEvents.END_CLIENT_TICK.register {
-            EngineerClient.safely("pose pov release") { if (!wants()) releaseFeeds() }
-            // swings kept only one swing long (packet comes for every entity in sight)
-            EngineerClient.safely("pose pov swings") { val now = System.nanoTime(); swings.values.removeIf { now - it > SWING_NS } }
-            EngineerClient.safely("pose pov look") { if (enabled && DungeonUtils.inDungeons) sampleLooks() }
-            // sharing runs for everyone in dungeon (module on or not), sends only while a linked teammate watches. module on: watch whole dungeon
-            // (menu open or not, regardless of Only In) so a view never starts stale
+            // sharing runs for everyone in dungeon (module on or not), sends only while a linked teammate watches; /posepov export
+            // runs module on or not. Everything else below only ticks while the module is enabled.
+            val on = enabled
+            if (on) {
+                EngineerClient.safely("pose pov release") { if (!wants()) releaseFeeds() }
+                // swings kept only one swing long (packet comes for every entity in sight)
+                EngineerClient.safely("pose pov swings") { val now = System.nanoTime(); swings.values.removeIf { now - it > SWING_NS } }
+                EngineerClient.safely("pose pov look") { if (DungeonUtils.inDungeons) sampleLooks() }
+            }
+            // module on: watch whole dungeon (menu open or not, regardless of Only In) so a view never starts stale
             EngineerClient.safely("pose share") {
-                watchingSoon = enabled && DungeonUtils.inDungeons && (wants() || mc.player?.mainHandItem?.itemId.equalsOneOf("SPIRIT_LEAP", "INFINITE_SPIRIT_LEAP"))
-                PoseShare.watching = enabled && DungeonUtils.inDungeons && useShared
-                PoseShare.debug = enabled && debugInfo
+                watchingSoon = on && DungeonUtils.inDungeons && (wants() || mc.player?.mainHandItem?.itemId.equalsOneOf("SPIRIT_LEAP", "INFINITE_SPIRIT_LEAP"))
+                PoseShare.watching = on && DungeonUtils.inDungeons && useShared
+                PoseShare.debug = on && debugInfo
                 PoseShare.sharing = shareFps.toInt() > ShareFps.NONE
                 PoseShare.frameNs = 1_000_000_000L / shareFps.toLong().coerceIn(20L, 240L)
                 PoseShare.tick()
             }
-            EngineerClient.safely("pose pov warm up") { if (watchingSoon && !wants()) warmUp() }
-            EngineerClient.safely("pose pov prerender") { if (enabled && prerender && DungeonUtils.inDungeons && !wants()) build(PRERENDER_BUDGET_NS, emptyList()) }
+            if (on) {
+                EngineerClient.safely("pose pov warm up") { if (watchingSoon && !wants()) warmUp() }
+                EngineerClient.safely("pose pov prerender") { if (prerender && DungeonUtils.inDungeons && !wants()) build(PRERENDER_BUDGET_NS, emptyList()) }
+            }
             EngineerClient.safely("pose pov export") { exportTick() }
             // from title screen once textures loaded: room pack, disk cache, all room geometry fetched in background -> on disk before first dungeon. retried each s until started
-            EngineerClient.safely("pose pov prefetch") {
-                if (enabled && mc.isGameLoadFinished && mc.gui.overlay() == null && ++prefetchTicks % 20 == 1 && !BlockMesh.prepared) { KnownWorld.load {}; BlockMesh.prepare() }
+            if (on) EngineerClient.safely("pose pov prefetch") {
+                if (mc.isGameLoadFinished && mc.gui.overlay() == null && ++prefetchTicks % 20 == 1 && !BlockMesh.prepared) { KnownWorld.load {}; BlockMesh.prepare() }
             }
         }
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
@@ -238,7 +239,7 @@ object PosePov : Module(
         // swings timed from packet: game's own swing state sticks for some remote players (like their head yaw)
         onReceive<ClientboundSwingAnimationPacket> { if (hand() == InteractionHand.MAIN_HAND) swings[entityId()] = System.nanoTime() }
         // blood rush ends at blood door, read straight off network (ShowIn)
-        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { if (!overlay) ShowIn.onChat(content.string) }
+        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) { if (!overlay) ShowIn.onChat(com.adm.events.ChatLines.of(content).raw) }
         on<LevelEvent.Load> { for (g in ghosts.values) g.real = null; KnownWorld.reset(); ShowIn.reset(); BlockMesh.newRun(); portals = null; for (c in culls) c.reset() }
     }
 
@@ -246,6 +247,9 @@ object PosePov : Module(
         super.onDisable()
         releaseFeeds()
         BlockMesh.clear()
+        // the module tick (which ages swings out) stops while disabled
+        swings.clear()
+        covering = false
     }
 
     // logged every 10 s while feeds show: prepare+draw cost on game thread + amount drawn (testers' logs: cost on their machine)
@@ -268,8 +272,8 @@ object PosePov : Module(
         if (perfAt == 0L) perfAt = now
         if (now - perfAt < 10_000) return
         val n = perfFrames.coerceAtLeast(1)
-        EngineerClient.logger.info("[pose pov] {} frames: prepare {} ms, draw {} ms a frame (worst {} ms), {} draws and {} entities a frame, {} views reused, {} piece buffers",
-            n, "%.2f".format(perfPrep / 1e6 / n), "%.2f".format(perfRender / 1e6 / n), "%.1f".format(perfWorst / 1e6), perfDraws / n, perfEntities / n, perfReused, PiecePool.poolCount)
+        EngineerClient.logger.info("[pose pov] {} frames: prepare {} ms, draw {} ms a frame (worst {} ms), {} draws and {} entities a frame, {} views reused, {} piece buffers ({} MB held)",
+            n, "%.2f".format(perfPrep / 1e6 / n), "%.2f".format(perfRender / 1e6 / n), "%.1f".format(perfWorst / 1e6), perfDraws / n, perfEntities / n, perfReused, PiecePool.poolCount, PiecePool.heldBytes shr 20)
         perfFrames = 0; perfPrep = 0; perfRender = 0; perfWorst = 0; perfDraws = 0; perfEntities = 0; perfReused = 0; perfAt = now
     }
 
@@ -283,9 +287,10 @@ object PosePov : Module(
     private var drewUnderGui = false
     private var covering = false
 
-    // vanilla HUD element hidden this frame (Mod HUDs + views under it). titles stay: mods' alerts use them
-    fun hidesVanilla(id: Identifier): Boolean = covering && modHuds && id !in KEEP_VANILLA
-    private val KEEP_VANILLA = setOf(VanillaHudElements.TITLE_AND_SUBTITLE, VanillaHudElements.SUBTITLES)
+    // vanilla HUD hidden this frame (Mod HUDs + views under it), read once per frame by RetainedHudCache. Titles and
+    // subtitles stay (mods' alerts use them); every other vanilla element is routed to "attached mod elements only".
+    @JvmStatic
+    fun hidesVanillaHud(): Boolean = covering && modHuds
 
     // ADM HUD hidden this frame (read by CoreHuds): map, under Mod HUDs
     fun hidesHud(name: String): Boolean = covering && modHuds && name in NOT_OVER_VIEWS
@@ -544,7 +549,7 @@ object PosePov : Module(
         }
         gfx.fill(4, 5, 9, 10, dot)
         gfx.text(status, 12, 4, Color(200, 200, 200), shadow = true)
-        if (debugInfo) panel(gfx, PoseShare.debugLines())
+        if (debugInfo) panel(gfx, PoseShare.debugLines() + (PiecePool.debugLine() to 0xFFB0B0B0.toInt()))
     }
 
     private class Seen(val en: Entity, val state: EntityRenderState?, val at: Vec3, val box: net.minecraft.world.phys.AABB, val room: KnownWorld.Room?, val cluster: Int, val bare: Boolean, val rgb: Int) { var d2 = 0.0 }

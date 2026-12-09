@@ -23,6 +23,6 @@ public class SynchedEntityDataMixin {
     @Inject(method = "assignValues", at = @At("TAIL"))
     private void onAssignValues(List<SynchedEntityData.DataValue<?>> items, CallbackInfo ci) {
         Entity self = (Entity) this.entity;
-        if (self != null && EventBus.hasListeners(EntityEvent.SetData.class)) new EntityEvent.SetData(self, items).postAndCatch();
+        if (self != null && EventBus.hasListeners(EntityEvent.SetData.class) && self.level().isClientSide()) new EntityEvent.SetData(self, items).postAndCatch();
     }
 }

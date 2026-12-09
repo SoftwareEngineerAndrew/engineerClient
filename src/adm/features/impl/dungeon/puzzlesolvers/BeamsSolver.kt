@@ -8,11 +8,12 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.*
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
-import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawBoxes
-import com.adm.utils.render.drawLine
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
@@ -40,7 +41,10 @@ object BeamsSolver {
     private var baseColors = emptyArray<Color>()
     private var drawColors = emptyArray<Color>()
     private var drawAlpha = Float.NaN
-    private val batch = BoxBatch()
+    // retained boxes + pair lines: change only when the lantern pairs are recalculated (pairsVer) or the look settings change
+    private var pairsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "beams")
+    private val tracerLayer = OverlayTracer(OverlayOwner.PUZZLES, "beamsTracer")
 
     fun onRoomEnter(event: RoomEnterEvent) = with(event.room) {
         if (this?.data?.name != "Creeper Beams") return@with reset()
@@ -65,6 +69,7 @@ object BeamsSolver {
         tracers = Array(pairs.size) { listOf(pairs[it].key.center, pairs[it].value.first.center) }
         baseColors = Array(pairs.size) { pairs[it].value.second }
         drawAlpha = Float.NaN
+        pairsVer++
     }
 
     private fun Block?.isBeamEnd() = this == Blocks.SEA_LANTERN || this == Blocks.PRISMARINE
@@ -77,16 +82,20 @@ object BeamsSolver {
             drawAlpha = beamsAlpha
         }
         val colors = drawColors
-        batch.clear()
-        for (i in boxes.indices) {
-            val color = colors[i / 2]
-            if (beamStyle != BoxStyle.OUTLINE) {
-                if (beamStyle == BoxStyle.FILLED) batch.filled(boxes[i], color, true) else batch.filled(fills[i], color.multiplyAlphaRgba(0.5f), true)
+        val fills = fills
+        val tracers = tracers
+        val key = OverlayKeys.versioned(OverlayKeys.L_BEAMS, pairsVer, beamStyle.ordinal.toLong(), beamsAlpha.toRawBits().toLong(), OverlayKeys.bits(beamsTracer))
+        layer.draw(event, key) { batch ->
+            for (i in boxes.indices) {
+                val color = colors[i / 2]
+                if (beamStyle != BoxStyle.OUTLINE) {
+                    if (beamStyle == BoxStyle.FILLED) batch.filled(boxes[i], color, true) else batch.filled(fills[i], color.multiplyAlphaRgba(0.5f), true)
+                }
+                if (beamStyle != BoxStyle.FILLED) batch.outline(boxes[i], color, depth = true)
             }
-            if (beamStyle != BoxStyle.FILLED) batch.outline(boxes[i], color, depth = true)
+            // = drawLine(tracers[i], colors[i], depth = false): one segment per pair
+            if (beamsTracer) for (i in tracers.indices) batch.segment(tracers[i][0], tracers[i][1], colors[i].rgba, 3f, false)
         }
-        event.drawBoxes(batch)
-        if (beamsTracer) for (i in tracers.indices) event.drawLine(tracers[i], color = colors[i], depth = false)
     }
 
     // selected lantern's partner, else nearest lantern of an unlinked pair
@@ -102,7 +111,7 @@ object BeamsSolver {
                 if (d < best) { best = d; to = pos }
             }
         }
-        event.drawTracer((to ?: return).center, color, false)
+        tracerLayer.draw(event, (to ?: return).center, color, false)
     }
 
     fun onBlockChange(event: BlockUpdateEvent) {
@@ -199,6 +208,7 @@ object BeamsSolver {
         fills = emptyArray()
         tracers = emptyArray()
         baseColors = emptyArray()
+        pairsVer++
         partners.clear()
         mine.clear()
         selected = null

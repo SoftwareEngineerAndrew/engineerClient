@@ -1,6 +1,7 @@
 package com.adm.utils.skyblock.dungeon
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.ScoreUpdateEvent
 import com.adm.features.impl.dungeon.map.WorldScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
@@ -143,7 +144,7 @@ object DungeonUtils {
 
         if (newScore == score) return
         score = newScore
-        ScoreUpdateEvent(newScore).postAndCatch()
+        if (PostGuard.wants<ScoreUpdateEvent>()) ScoreUpdateEvent(newScore).postAndCatch()
     }
 
     inline val neededSecretsAmount: Int

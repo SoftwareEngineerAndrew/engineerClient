@@ -231,10 +231,27 @@ private fun labelLines(room: DungeonRoom, mode: DungeonMap.RoomTextOption, maxSe
 private fun dim(c: Color): Int =
     (HSBtoRGB(c.hue, c.saturation, c.brightness * 0.5f) and 0xFFFFFF) or ((c.alphaFloat * 255).toInt() shl 24)
 
+// live map markers run every frame: the held-leap check (custom-data read + string compare) is redone once per gui tick
+// or when the held stack object changes, not per frame
+private var leapNamesTick = Int.MIN_VALUE
+private var leapNamesStack: Any? = null
+private var leapNamesShown = false
+
+private fun showLeapNames(): Boolean {
+    val stack = mc.player?.mainHandItem
+    val tick = mc.gui.hud.guiTicks
+    if (tick != leapNamesTick || stack !== leapNamesStack) {
+        leapNamesTick = tick
+        leapNamesStack = stack
+        val held = stack?.itemId
+        leapNamesShown = held == "INFINITE_SPIRIT_LEAP" || held == "SPIRIT_LEAP"
+    }
+    return leapNamesShown
+}
+
 fun GuiGraphicsExtractor.renderPlayers() {
     val self = mc.player
-    val held = self?.mainHandItem?.itemId
-    val showNames = held == "INFINITE_SPIRIT_LEAP" || held == "SPIRIT_LEAP"
+    val showNames = showLeapNames()
     val back = 4 + DungeonMap.playerHeadBackgroundScale
 
     for (mate in DungeonUtils.dungeonTeammatesNoSelf) {

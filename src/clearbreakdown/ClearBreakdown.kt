@@ -80,7 +80,7 @@ object ClearBreakdown {
         on<LevelEvent.Load> { EngineerClient.safely("clear breakdown reset") { val e = ending; reset(); ending = e } }
 
         // read from network like Splits: chat cleaners can't hide run lines
-        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true) {
+        onReceive<ClientboundSystemChatPacket>(priority = 1000, ignoreCancelled = true, gate = com.adm.events.core.GateState.DUNGEON) {
             if (overlay || !DungeonUtils.inDungeons) return@onReceive
             val text = it.chatText
             if (text != MORT && !text.endsWith(" and became a ghost.") && !text.contains("Catacombs - ") && !text.contains("Secrets Found: ")) return@onReceive

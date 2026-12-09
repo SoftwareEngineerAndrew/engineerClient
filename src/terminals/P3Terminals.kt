@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient
+import com.adm.events.core.PostGuard
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.p3sim.Fight
 import com.engineerclient.p3sim.GoldorPhase
@@ -99,7 +100,7 @@ object P3Terminals {
     // sim placement = Hypixel stand spots: "Inactive Terminal" stand spawns at Station.at, settles +0.02; "CLICK HERE" stand -0.355
     val all by lazy { Station.all().filter { it.kind == Station.Kind.TERMINAL } }
 
-    private val done = DoneList(17) { i, name -> DoneBy(i, name).postAndCatch() }
+    private val done = DoneList(17) { i, name -> if (PostGuard.wants<DoneBy>()) DoneBy(i, name).postAndCatch() }
     private var lastClicked = -1
     private var opened = -1
     private val window = TermWindow()
@@ -222,7 +223,7 @@ object P3Terminals {
     }
 
     private fun clicked(level: Level, e: Entity): InteractionResult {
-        if (level.isClientSide) of(e).let { if (it >= 0) { lastClicked = it; Clicked(it).postAndCatch() } }
+        if (level.isClientSide) of(e).let { if (it >= 0) { lastClicked = it; if (PostGuard.wants<Clicked>()) Clicked(it).postAndCatch() } }
         return InteractionResult.PASS
     }
 

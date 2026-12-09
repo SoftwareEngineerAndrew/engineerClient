@@ -192,7 +192,7 @@ object Visibility : Module(
         ScoreboardNametags.hud(this, example)
     }.withStateHash {
         var h = 0x517CC1B727220A95L
-        h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.version)
+        h = com.engineerclient.hud.EngineerHudCache.mix(h, io.github.aeterna.gui.HudVersions.scoreboard)
         h = com.engineerclient.hud.EngineerHudCache.mix(h, com.engineerclient.misc.ScoreboardLines.settingsMask())
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (com.engineerclient.misc.ScoreboardLines.hideAll) 1 else 0)
         h = com.engineerclient.hud.EngineerHudCache.mix(h, if (ScoreboardNametags.moving) 1 else 0)
@@ -299,16 +299,14 @@ object Visibility : Module(
         on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); clearOrbs() }
         on<EntityEvent.Remove> { if (orbIds.remove(entity.id)) { orbs.remove(entity); orbTags.remove(entity) } }
 
-        // Hidden at draw only; action bar readers (secrets, mana) still get it.
-        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.OVERLAY_MESSAGE) { original ->
-            net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement { g, dt -> if (!enabled || !hideActionBar) original.extractRenderState(g, dt) }
-        }
+        // Hide Action Bar: routed in HudRetainedCacheMixin (hidesActionBar(), static layer key), hidden at draw only;
+        // action bar readers (secrets, mana) still get it. No HudElementRegistry.replaceElement wrappers (AGENTS.md).
 
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen is TitleScreen && cleansMenus()) cleanTitleScreen(screen)
         }
 
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (hidePotionHud && particle.type == ParticleTypes.ENTITY_EFFECT) cancel()
         }
 
@@ -338,7 +336,7 @@ object Visibility : Module(
                 entity.remove(Entity.RemovalReason.DISCARDED)
         }
 
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (orbs.isEmpty() || !hideHealerOrbs || particle.type != ParticleTypes.DUST) return@on
             for (i in orbs.indices) {
                 val o = orbs[i]
@@ -348,10 +346,12 @@ object Visibility : Module(
         }
 
         // Implosion = only Hypixel explosion w/ both overrideLimiter + alwaysShow set.
-        on<ParticleEvent> {
+        ParticleHides.on<ParticleEvent> {
             if (!disableExplosion || (particle != ParticleTypes.EXPLOSION && particle != ParticleTypes.EXPLOSION_EMITTER)) return@on
             if (!hypeOnly || particle == ParticleTypes.EXPLOSION && overrideLimiter && alwaysShowParticles) cancel()
         }
+        // particle hides on the bus only while one is on: no ParticleEvent is built per particle otherwise
+        SubscribeWhile.add(ParticleHides) { enabled && (hidePotionHud || hideHealerOrbs || disableExplosion) }
 
         on<EntityEvent.SetItemSlot> {
             if (orbTags.isNotEmpty() && hideHealerOrbs && slot == EquipmentSlot.HEAD && entity is ArmorStand && stack.item == Items.PLAYER_HEAD &&
@@ -373,6 +373,9 @@ object Visibility : Module(
             if (compactHoppity && joinHoppity(message, component)) cancel()
         }
     }
+
+    // subscriber for the three ParticleEvent hides (own object: subscribed only while one of them is on)
+    private object ParticleHides
 
     @JvmStatic fun drawsVignette() = !on(VIGNETTE)
     @JvmStatic fun hidesPortalOverlay() = on(PORTAL)
@@ -577,14 +580,49 @@ object Visibility : Module(
         return storageScreen
     }
 
-    @JvmStatic fun drawJunk(g: GuiGraphicsExtractor, screen: Screen, slot: Slot, stack: ItemStack, x: Int, y: Int) {
-        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return
-        val id = stack.itemId.ifEmpty { return }
+    private fun isJunk(screen: Screen, slot: Slot, stack: ItemStack): Boolean {
+        if (!on(JUNK) || stack.isEmpty || slot.container !is net.minecraft.world.entity.player.Inventory && !storage(screen)) return false
+        val id = stack.itemId.ifEmpty { return false }
         val text = junkIgnore
         if (text !== ignoreText) { ignoreText = text; ignored = text.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet() }
-        if (id in ignored) return
-        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return
-        if (worth < junkBelow * 1000.0) g.fill(x, y, x + 16, y + 16, junkColor.rgba)
+        if (id in ignored) return false
+        val worth = com.engineerclient.skyblock.ItemWorth.estimate(stack) ?: return false
+        return worth < junkBelow * 1000.0
+    }
+
+    // Container slots: rarity background, junk fill, book label planned per slot (SlotPlan) instead of a per-slot draw hook
+    // wrapped around vanilla's item call. Hotbar rarity stays on drawRarity (hotbar = true).
+    val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Visibility (rarity/junk/books)"
+        override fun epoch(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>): Long {
+            val f = flags and (RARITY or JUNK or BOOKS)
+            if (f == 0) return 0L
+            var e = f.toLong()
+            e = e * 31 + rarityOpacity
+            e = e * 31 + rarityShape.ordinal
+            e = e * 31 + junkBelow
+            e = e * 31 + junkColor.rgba
+            e = e * 31 + System.identityHashCode(junkIgnore)
+            e = e * 31 + com.engineerclient.skyblock.ItemWorth.priceEpoch()
+            return e
+        }
+
+        override fun decorate(screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>, slot: Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+            if (stack.isEmpty) return
+            if (on(RARITY)) {
+                val rgb = rarityColor(stack)
+                if (rgb != 0) {
+                    val color = (rarityOpacity * 255 / 100) shl 24 or rgb
+                    if (rarityShape == RarityShape.CIRCLE) out.blit(RARITY_CIRCLE, color) else out.fill(0, 0, 16, 16, color)
+                }
+            }
+            if (isJunk(screen, slot, stack)) out.fill(0, 0, 16, 16, junkColor.rgba)
+            if (on(BOOKS) && stack.item === Items.ENCHANTED_BOOK) {
+                val label = bookLabel(stack) ?: return
+                out.textOver(label.name, 0f, 0f, 2f / 3f, -1)
+                out.textOver(label.level, (17 - mc.font.width(label.level)).toFloat(), 9f, 1f, -1)
+            }
+        }
     }
 
     private class BookLabel(val name: String, val level: String)
@@ -607,18 +645,6 @@ object Visibility : Module(
         }
         bookLabels[data] = label
         return label.takeIf { it !== NO_LABEL }
-    }
-
-    @JvmStatic fun drawBook(g: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
-        if (!on(BOOKS) || stack.item !== Items.ENCHANTED_BOOK) return
-        val label = bookLabel(stack) ?: return
-        val pose = g.pose()
-        pose.pushMatrix()
-        pose.translate(x.toFloat(), y.toFloat())
-        pose.scale(2f / 3f)
-        g.text(mc.font, label.name, 0, 0, -1, true)
-        pose.popMatrix()
-        g.text(mc.font, label.level, x + 17 - mc.font.width(label.level), y + 9, -1, true)
     }
 
     @JvmStatic fun highlightsSlot(slot: Slot): Boolean = !enabled || !noPaneHighlight || !isFillerPane(slot.item)
@@ -775,6 +801,9 @@ object Visibility : Module(
     @JvmStatic fun drawsTabPing(): Boolean = !enabled || !removePing
 
     @JvmStatic fun drawsTabFace(skin: Identifier): Boolean = !enabled || !removeHeads || skin.path != FILLER_FACE
+
+    // retained tab list layer key: every setting the two tab hooks above read
+    @JvmStatic fun tabSettingsHash(): Int = (if (enabled) 1 else 0) or (if (removePing) 2 else 0) or (if (removeHeads) 4 else 0)
 
     @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
 

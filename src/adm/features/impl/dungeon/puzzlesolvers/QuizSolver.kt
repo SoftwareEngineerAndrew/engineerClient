@@ -7,8 +7,11 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.Color
 import com.adm.utils.JsonResourceLoader
 import com.adm.utils.render.drawBeaconBeam
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.toFixed
 import com.engineerclient.hud.EngineerHudCache
@@ -200,20 +203,31 @@ object QuizSolver {
         triviaOptions[i] = pos; below[i] = under; belowBox[i] = AABB(under)
     }
 
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "quiz")
+    private val tracerLayers = Array(3) { OverlayTracer(OverlayOwner.PUZZLES, "quizTracer$it") }
+
     fun onRenderWorld(event: RenderExtractEvent, quizColor: Color, quizDepth: Boolean) {
         if (triviaAnswers == null) return
         placeIfNeeded()
+        var key = OverlayKeys.versioned(OverlayKeys.L_QUIZ, 0L, quizColor.rgba.toLong(), OverlayKeys.bits(quizDepth, correct[0], correct[1], correct[2]))
+        for (i in 0 until 3) key = BoxBatchKeys.mix(key, System.identityHashCode(belowBox[i]).toLong())
+        layer.draw(event, key) { batch ->
+            for (i in 0 until 3) {
+                if (!correct[i]) continue
+                val box = belowBox[i] ?: continue
+                batch.filled(box, quizColor, depth = quizDepth)
+            }
+        }
+        // beams stay vanilla (animated beacon renderer)
         for (i in 0 until 3) {
-            if (!correct[i]) continue
-            val box = belowBox[i] ?: continue
-            event.drawFilledBox(box, quizColor, depth = quizDepth)
+            if (!correct[i] || belowBox[i] == null) continue
             event.drawBeaconBeam(below[i]!!, quizColor)
         }
     }
 
     fun tracer(event: RenderExtractEvent, color: Color) {
         if (triviaAnswers == null || DungeonUtils.currentRoomName != "Quiz") return
-        for (i in 0 until 3) if (correct[i]) belowBox[i]?.let { event.drawTracer(it.center, color, false) }
+        for (i in 0 until 3) if (correct[i]) belowBox[i]?.let { tracerLayers[i].draw(event, it.center, color, false) }
     }
 
     fun isWrongClick(pos: BlockPos): Boolean {

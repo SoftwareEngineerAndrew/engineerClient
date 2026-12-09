@@ -8,8 +8,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import org.jspecify.annotations.Nullable;
 
-// Vanilla scramble picks from every same-width glyph incl. unifont (~57k) -> endless first-time bakes + atlas inserts
-// (DynamicAtlasTree.insertInner hot in M7 boss bar). Printable ASCII bakes once and stays cached.
+// Opt-in (visible change): vanilla's scramble picks from every same-width glyph incl. unifont (~57k) -> endless first-time
+// bakes + atlas inserts (M7 boss bar). Printable ASCII bakes once. Wider than MAX_WIDTH falls back to vanilla's pick.
 public final class ObfuscatedGlyphs {
    private static final int FIRST = 33;
    private static final int LAST = 126;

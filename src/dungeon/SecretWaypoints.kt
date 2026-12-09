@@ -39,9 +39,12 @@ import com.adm.utils.Color
 import com.adm.utils.Color.Companion.multiplyAlpha
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.IVec2
-import com.adm.utils.render.drawFilledBox
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.chunk.LevelChunk
@@ -98,7 +101,33 @@ object SecretWaypoints {
     private var lastChest: BlockPos? = null
     private var lastChestAt = 0L
     private var ticks = 0
+    private var cryptTicks = 0
     private var lastRoom: DungeonRoom? = null
+    // retained boxes (World Overlays): key = the visible spot set (after green/collected/distance filters) + look settings
+    private val layer = OverlayLayer(OverlayOwner.SECRET_WAYPOINTS, "secrets")
+
+    // Tick wave: refresh on input changes instead of every 10 t (A/B: Tick Engine > Polls > Secret Waypoints Events).
+    object Tw {
+        @JvmField @Volatile var events = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var refreshes = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+
+    private var seenVersion = -1
+    private var seenRoom: DungeonRoom? = null
+    private var seenPack: RoomPack? = null
+    private var seenCurrentOnly = false
+    @Volatile private var worldDirty = true
+
+    private fun inputsChanged(room: DungeonRoom?, pack: RoomPack): Boolean {
+        val v = DungeonRoom.version
+        val only = currentRoomOnly.value
+        val changed = worldDirty || v != seenVersion || pack !== seenPack || only != seenCurrentOnly || (only && room !== seenRoom)
+        seenVersion = v; seenPack = pack; seenCurrentOnly = only; seenRoom = room; worldDirty = false
+        return changed
+    }
 
     fun install() {
         for (s in listOf(dropdown, show, style, lineWidth, fillOpacity, smallBoxes, chestColor, itemColor, essenceColor, batColor, keyColor, leverColor, text, hideCollected, throughWalls, currentRoomOnly, hideGreen,
@@ -107,16 +136,40 @@ object SecretWaypoints {
 
         on<LevelEvent.Load> { reset() }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = com.adm.events.core.GateState.CLEAR) { // gate: active() = inClear, checked first
             if (!active()) return@on
-            // new room: immediate; else refresh every 10t as rooms get found/rotated
             val room = DungeonUtils.currentRoom
-            if (++ticks % 10 != 0 && room === lastRoom) return@on
-            lastRoom = room
+            if (!Tw.events) {
+                // old path: new room immediate, else every 10t as rooms get found/rotated
+                if (++ticks % 10 != 0 && room === lastRoom) return@on
+                lastRoom = room
+                val pack = roomsPack ?: return@on load()
+                Tw.refreshes++
+                EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+                if (crypts.value) markBlownCrypts()
+                return@on
+            }
             val pack = roomsPack ?: return@on load()
-            EngineerClient.safely("secret waypoints") { refresh(room, pack) }
-            if (crypts.value) markBlownCrypts()
+            if (inputsChanged(room, pack)) {
+                Tw.refreshes++
+                EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+            } else if (Tw.shadow && ++ticks % 10 == 0) {
+                // old 10t poll: a change it makes was missed by the triggers
+                var changed = false
+                EngineerClient.safely("secret waypoints shadow") { changed = refresh(room, pack) }
+                if (changed) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SecretWaypointsShadow] 10t refresh changed shown rooms with no trigger room={} rooms={}", room?.name, DungeonScan.rooms.size)
+                }
+            } else Tw.skipped++
+            // blown crypts: block states polled at the old refresh cadence (no trigger covers them)
+            if (crypts.value && ++cryptTicks % 10 == 0) markBlownCrypts()
         }
+
+        // Triggers for refresh(): rooms (DungeonRoom.version: data, rotation, clay, tiles, new rooms), current room, rooms pack
+        // identity, "Current Room Only", and chunks arriving (a room's core is read from its chunk).
+        on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true }
 
         on<SecretPickupEvent.Interact> {
             val spot = spots.firstOrNull { it.pos == blockPos } ?: return@on
@@ -128,12 +181,12 @@ object SecretWaypoints {
 
         on<SecretPickupEvent.Bat> { take(Kind.BAT, packet.x, packet.z, 10.0) }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) {
             // locked chest still holds its secret
             if (message == "That chest is locked!" && System.currentTimeMillis() - lastChestAt < 1000) lastChest?.let { collected -= it }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) { // gate: active() = inClear, checked first
             if (!active()) return@on
             val depth = !throughWalls.value
             val st = style.value
@@ -141,36 +194,59 @@ object SecretWaypoints {
             val fill = fillOpacity.value / 255f
             val cam = EngineerClient.mc.gameRenderer.mainCamera().position()
             val cull = !currentRoomOnly.value
+            val small = smallBoxes.value
+            val secretsOn = show.value
+            // crypts count for score whatever the room's checkmark or Show
             val cryptsLeft = crypts.value && DungeonUtils.cryptCount < CRYPTS_FOR_SCORE
+            var key = OverlayKeys.versioned(
+                OverlayKeys.L_SECRET_WAYPOINTS, st.ordinal.toLong(), OverlayKeys.pack(fillOpacity.value, width.toRawBits()), OverlayKeys.bits(depth, small, secretsOn, cryptsLeft),
+            )
+            for (kind in Kind.entries) key = BoxBatchKeys.mix(key, colorOf(kind).rgba)
             for (i in shown.indices) {
                 val r = shown[i]
                 val green = hideGreen.value && r.room.checkmark == MapCheckmark.GREEN
-                for (s in r.spots) {
-                    if (s.kind == Kind.CRYPT) {
-                        // crypts count for score whatever the room's checkmark
-                        if (cryptsLeft && s.pos !in collected) drawWireFrameBox(s.box, cryptColor.value, width, depth)
-                        continue
-                    }
-                    if (!show.value || green) continue
-                    if (hideCollected.value && s.pos in collected) continue
-                    if (cull) {
-                        val dx = s.pos.x + 0.5 - cam.x; val dz = s.pos.z + 0.5 - cam.z
-                        if (dx * dx + dz * dz > CULL * CULL) continue
-                    }
-                    val c = colorOf(s.kind)
-                    val box = if (smallBoxes.value) s.box else AABB(s.pos)
-                    when (st) {
-                        Style.CELL, Style.OUTLINE -> drawWireFrameBox(box, c, width, depth)
-                        Style.FILLED_OUTLINE -> {
-                            fillBox(box, c, fill, depth)
-                            drawWireFrameBox(box, c, width, depth)
+                for (j in r.spots.indices) {
+                    val s = r.spots[j]
+                    if (if (s.kind == Kind.CRYPT) cryptShown(s, cryptsLeft) else secretsOn && !green && visible(s, cam.x, cam.z, cull))
+                        key = BoxBatchKeys.mix(key, System.identityHashCode(s))
+                }
+                key = BoxBatchKeys.mix(key, System.identityHashCode(r))
+            }
+            layer.draw(this, key) { batch ->
+                for (i in shown.indices) {
+                    val r = shown[i]
+                    val green = hideGreen.value && r.room.checkmark == MapCheckmark.GREEN
+                    for (j in r.spots.indices) {
+                        val s = r.spots[j]
+                        if (s.kind == Kind.CRYPT) {
+                            if (cryptShown(s, cryptsLeft)) batch.outline(s.box, cryptColor.value, width, depth)
+                            continue
                         }
-                        Style.FULL_BLOCK -> {
-                            fillBox(box, c, 0.3f, depth)
-                            drawWireFrameBox(box, c, 2f, depth)
+                        if (!secretsOn || green || !visible(s, cam.x, cam.z, cull)) continue
+                        val c = colorOf(s.kind)
+                        val box = if (small) s.box else AABB(s.pos)
+                        when (st) {
+                            Style.CELL, Style.OUTLINE -> batch.outline(box, c, width, depth)
+                            Style.FILLED_OUTLINE -> {
+                                fillBox(batch, box, c, fill, depth)
+                                batch.outline(box, c, width, depth)
+                            }
+                            Style.FULL_BLOCK -> {
+                                fillBox(batch, box, c, 0.3f, depth)
+                                batch.outline(box, c, 2f, depth)
+                            }
                         }
                     }
-                    if (!text.value) continue
+                }
+            }
+            if (!text.value || !secretsOn) return@on
+            for (i in shown.indices) {
+                val r = shown[i]
+                if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
+                for (j in r.spots.indices) {
+                    val s = r.spots[j]
+                    if (s.kind == Kind.CRYPT || !visible(s, cam.x, cam.z, cull)) continue
+                    val box = if (small) s.box else AABB(s.pos)
                     if (st == Style.CELL) {
                         // >20 blocks: scale w/ distance, constant screen size
                         val at = Vec3(s.pos.x + 0.5, s.pos.y + 1.0, s.pos.z + 0.5)
@@ -182,7 +258,7 @@ object SecretWaypoints {
         SubscribeWhile.add(this, ::reset) { SecretClicked.enabled && (show.value || crypts.value) }
     }
 
-    private fun reset() { placed.clear(); sitesCache.clear(); byRoom.clear(); shown.clear(); spots = emptyList(); collected.clear(); cores.clear(); lastChest = null; lastRoom = null }
+    private fun reset() { placed.clear(); sitesCache.clear(); byRoom.clear(); shown.clear(); spots = emptyList(); collected.clear(); cores.clear(); lastChest = null; lastRoom = null; worldDirty = true; seenVersion = -1 }
 
     private const val CRYPTS_FOR_SCORE = 5
 
@@ -198,15 +274,28 @@ object SecretWaypoints {
 
     private fun active() = DungeonUtils.inClear
 
+    private fun cryptShown(s: Spot, cryptsLeft: Boolean) = cryptsLeft && s.pos !in collected
+
+    // collected / distance filters shared by the boxes, their key and the labels
+    private fun visible(s: Spot, camX: Double, camZ: Double, cull: Boolean): Boolean {
+        if (hideCollected.value && s.pos in collected) return false
+        if (cull) {
+            val dx = s.pos.x + 0.5 - camX; val dz = s.pos.z + 0.5 - camZ
+            if (dx * dx + dz * dz > CULL * CULL) return false
+        }
+        return true
+    }
+
     // Color overload treats alpha 0.999 as opaque, rgba overload doesn't -> only those build a Color.
-    private fun RenderExtractEvent.fillBox(box: AABB, c: Color, factor: Float, depth: Boolean) {
-        if (c.alphaFloat * factor >= 0.999f) drawFilledBox(box, c.multiplyAlpha(factor), depth)
-        else drawFilledBox(box, c.multiplyAlphaRgba(factor), depth)
+    private fun fillBox(batch: BoxBatch, box: AABB, c: Color, factor: Float, depth: Boolean) {
+        if (c.alphaFloat * factor >= 0.999f) batch.filled(box, c.multiplyAlpha(factor), depth)
+        else batch.filled(box, c.multiplyAlphaRgba(factor), depth)
     }
 
     val packWanted get() = SecretClicked.enabled && (show.value || crypts.value) || com.adm.features.impl.dungeon.Mimic.chestHighlightOn
 
-    private fun refresh(here: DungeonRoom?, pack: RoomPack) {
+    // true when the shown rooms / their spots changed
+    private fun refresh(here: DungeonRoom?, pack: RoomPack): Boolean {
         var changed = false
         var n = 0
         fun add(room: DungeonRoom) {
@@ -224,6 +313,7 @@ object SecretWaypoints {
         if (currentRoomOnly.value) here?.let(::add) else for (room in DungeonScan.rooms) add(room)
         while (shown.size > n) { shown.removeAt(shown.size - 1); changed = true }
         if (changed) spots = shown.flatMap { it.spots }
+        return changed
     }
 
     fun chestSpots(room: DungeonRoom): List<BlockPos> {
@@ -269,6 +359,9 @@ object SecretWaypoints {
     }
 
     val pack: RoomPack? get() = roomsPack ?: null.also { load() }
+
+    // Current rooms pack without triggering a load: event-driven readers recompute when it changes identity.
+    fun packRef(): RoomPack? = roomsPack
 
     private fun load() {
         if (loading || System.currentTimeMillis() < retryAt) return

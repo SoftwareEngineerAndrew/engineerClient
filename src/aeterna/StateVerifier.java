@@ -9,10 +9,11 @@ import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.Font.PreparedText;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.network.chat.Component;
@@ -23,14 +24,20 @@ import org.jspecify.annotations.Nullable;
 
 public final class StateVerifier {
    public static boolean active = Boolean.getBoolean("aeterna.verify");
+   // A/B (Render Engine > Visuals > Verifier Fresh States): the fresh side is extracted into a newly constructed state
+   // (renderer.createRenderState() + extract + finalize = vanilla's createRenderState(Entity, float) minus its allocation call).
+   // Off = dispatcher.extractEntity (old): with Polydium's entity state reuse installed its redirect hands back the state it
+   // keeps on the entity, which is our cached state, so the check compared the state with itself and re-extracted our cache at
+   // the verifier's partial tick (PolydiumProbe.verifierSelfCompares counts it).
+   public static volatile boolean freshConstruct = true;
+   public static long freshBuilt;
+   public static long freshViaDispatcher;
    public static long checked;
    public static long wrong;
-   public static long late;
+   // differing fields owned by other mods' mixins (owner$field): bookkeeping, not vanilla output; counted, never "wrong"
+   public static long modFieldDiffs;
    public static final Map<String, Integer> wrongFields = new TreeMap<>();
    public static final Map<String, Integer> checkedTypes = new TreeMap<>();
-   private static final Set<String> SLOW_FIELDS = Set.of(
-      "nameTag", "nameTagAttachment", "scoreText", "lightCoords", "outlineColor", "isInvisibleToPlayer", "isDiscrete", "skin", "isSpectator", "isInWater"
-   );
    private static final Map<Class<?>, List<Field>> FIELDS = new IdentityHashMap<>();
    private static final ClassValue<Boolean> OWN_EQUALS = new ClassValue<Boolean>() {
       protected Boolean computeValue(Class<?> type) {
@@ -45,8 +52,25 @@ public final class StateVerifier {
    private StateVerifier() {
    }
 
+   // The "fresh" side of a check: never the dispatcher's (possibly reused) state when freshConstruct is on.
+   @SuppressWarnings({"unchecked", "rawtypes"})
+   public static EntityRenderState fresh(EntityRenderDispatcher dispatcher, Entity entity, float partialTick) {
+      if (!freshConstruct) {
+         freshViaDispatcher++;
+         return dispatcher.extractEntity(entity, partialTick);
+      }
+      EntityRenderer renderer = dispatcher.getRenderer(entity);
+      EntityRenderState state = renderer.createRenderState();
+      ((io.github.aeterna.mixin.EntityRendererInvoker)renderer).aeterna$extractRenderState(entity, state, partialTick);
+      ((io.github.aeterna.mixin.EntityRendererInvoker)renderer).aeterna$finalizeRenderState(entity, state);
+      freshBuilt++;
+      return state;
+   }
+
    public static void reset() {
-      late = 0L;
+      freshBuilt = 0L;
+      freshViaDispatcher = 0L;
+      modFieldDiffs = 0L;
       wrong = 0L;
       checked = 0L;
       wrongFields.clear();
@@ -75,31 +99,35 @@ public final class StateVerifier {
       }
    }
 
+   /** Every differing field path between two states (".field.sub"), the same reflective walk check() uses. Shadow / debug only. */
+   public static List<String> diffPaths(EntityRenderState cached, EntityRenderState fresh) {
+      List<String> diffs = new ArrayList<>();
+      diff("", cached, fresh, diffs, 0, new IdentityHashMap<>());
+      return diffs;
+   }
+
    static void check(Entity entity, EntityRenderState cached, EntityRenderState fresh) {
       checked++;
       checkedTypes.merge(entity.getType().toShortString(), 1, Integer::sum);
       List<String> diffs = new ArrayList<>();
       diff("", cached, fresh, diffs, 0, new IdentityHashMap<>());
       boolean isWrong = false;
-      boolean isLate = false;
 
+      // Every state is re-extracted every frame: any differing vanilla field is wrong (there is no "late" class any more).
       for (String path : diffs) {
-         String field = path.substring(path.lastIndexOf(46) + 1);
-         if (!SLOW_FIELDS.contains(field) && !path.startsWith(".nameTag")) {
-            isWrong = true;
-            String key = entity.getType().toShortString() + ": " + path.substring(1);
-            if (wrongFields.merge(key, 1, Integer::sum) == 1) {
-               Aeterna.LOG.warn("Verify: reused state differs from a fresh one at {}", key);
-            }
-         } else {
-            isLate = true;
+         if (path.indexOf('$') >= 0) {
+            modFieldDiffs++;
+            continue;
+         }
+         isWrong = true;
+         String key = entity.getType().toShortString() + ": " + path.substring(1);
+         if (wrongFields.merge(key, 1, Integer::sum) == 1) {
+            Aeterna.LOG.warn("Verify: reused state differs from a fresh one at {}", key);
          }
       }
 
       if (isWrong) {
          wrong++;
-      } else if (isLate) {
-         late++;
       }
    }
 
@@ -221,7 +249,8 @@ public final class StateVerifier {
                      && !Supplier.class.isAssignableFrom(field.getType())
                      && !RandomSource.class.isAssignableFrom(field.getType())
                      && !field.getType().getName().startsWith("net.fabricmc.")
-                     && !field.getName().startsWith("cached")) {
+                     // mixin bookkeeping (pose versions, cache records) differs between a reused and a fresh state by design
+                     && !field.getName().contains("aeterna$")) {
                      try {
                         field.setAccessible(true);
                         fields.add(field);

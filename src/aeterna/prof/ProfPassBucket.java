@@ -42,6 +42,12 @@ public final class ProfPassBucket {
    private ProfPassBucket() {
    }
 
+   // Label -> bucket memo: the substring scan below was ~2% of mod CPU at 2,000+ FPS (profiler observer effect).
+   // GUI labels memoize as GUI_ANY and are split into screens/HUD at lookup time.
+   private static final int GUI_ANY = -1;
+   private static final int MEMO_LIMIT = 1024;
+   private static final java.util.HashMap<String, Integer> MEMO = new java.util.HashMap<>(256);
+
    public static int classify(@Nullable String label) {
       if (RetainedHudCache.isFlushing()) {
          return HUD_RETAINED_CAPTURE;
@@ -49,9 +55,23 @@ public final class ProfPassBucket {
       if (label == null || label.isEmpty()) {
          return OTHER_PASSES;
       }
+      Integer known = MEMO.get(label);
+      int bucket;
+      if (known != null) {
+         bucket = known;
+      } else {
+         bucket = classifyUncached(label);
+         if (MEMO.size() < MEMO_LIMIT) {
+            MEMO.put(label, bucket);
+         }
+      }
+      return bucket == GUI_ANY ? (AeternaProfiler.isScreenOpen() ? GUI_SCREENS : GUI_HUD_BLIT) : bucket;
+   }
+
+   private static int classifyUncached(String label) {
       // Fast substring checks ordered by frequency in MC 26.3 + Sodium + Polydium + Aeterna
       if (containsIgnoreCase(label, "gui") || containsIgnoreCase(label, "hud") || containsIgnoreCase(label, "screen")) {
-         return AeternaProfiler.isScreenOpen() ? GUI_SCREENS : GUI_HUD_BLIT;
+         return GUI_ANY;
       }
       if (containsIgnoreCase(label, "aeterna")) {
          return AETERNA_RETAINED_WORLD;

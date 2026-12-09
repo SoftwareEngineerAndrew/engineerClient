@@ -76,30 +76,25 @@ object Camera : Module(
         }
     }
 
-    private var shownFactor = 1.0
+    @JvmField val ease = ZoomEase(
+        { System.nanoTime() },
+        { io.github.aeterna.FrameClock.frameStartNs() },
+        { io.github.aeterna.FrameClock.prevFrameStartNs() },
+    )
     private var scrollMul = 1.0
 
     // true = wheel step consumed by zoom; hotbar doesn't scroll
     @JvmStatic fun onZoomScroll(amount: Double): Boolean {
         if (!zooming || !scrollZoom || amount == 0.0) return false
-        val step = if (amount > 0) 1.25 else 0.8
-        scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, 50.0 / zoomFactor)
+        // step / max: guessed (Tunables, Render Engine > Tuning, Hook Engine HUD)
+        val step = if (amount > 0) io.github.aeterna.Tunables.zoomScrollStep else 1.0 / io.github.aeterna.Tunables.zoomScrollStep
+        scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, io.github.aeterna.Tunables.zoomScrollMax / zoomFactor)
         return true
     }
-    private var lastFrame = 0L
+    // eases to target, Tunables.zoomEaseTimeConstS time const (60 ms default), once/frame (ZoomEase: converged frames return without clock/exp)
+    @JvmStatic fun zoomFov(fov: Float): Float = ease.fov(fov, if (zooming) zoomFactor * scrollMul else 1.0, smoothZoom)
 
-    // eases to target, 60 ms time const, once/frame
-    @JvmStatic fun zoomFov(fov: Float): Float {
-        val target = if (zooming) zoomFactor * scrollMul else 1.0
-        val now = System.nanoTime()
-        val dt = (now - lastFrame) / 1e9
-        lastFrame = now
-        shownFactor = if (!smoothZoom || dt > 0.5) target else target + (shownFactor - target) * kotlin.math.exp(-dt / 0.06)
-        if (kotlin.math.abs(shownFactor - target) < 1e-3) shownFactor = target
-        return (fov / shownFactor).toFloat()
-    }
-
-    @JvmStatic fun zoomTurnScale(): Double = if (slowZoomTurn && shownFactor > 1.0) 1.0 / shownFactor else 1.0
+    @JvmStatic fun zoomTurnScale(): Double { val s = ease.shown; return if (slowZoomTurn && s > 1.0) 1.0 / s else 1.0 }
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak

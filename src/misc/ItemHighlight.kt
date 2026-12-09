@@ -13,11 +13,11 @@ import com.adm.events.core.on
 import com.adm.features.impl.dungeon.SecretClicked
 import com.adm.utils.Color
 import com.adm.utils.NameMemo
-import com.adm.utils.render.BoxBatch
 import com.adm.utils.renderX
 import com.adm.utils.renderY
 import com.adm.utils.renderZ
-import com.adm.utils.render.drawBoxes
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.phys.AABB
@@ -42,7 +42,8 @@ object ItemHighlight {
     private val secretNamed = NameMemo { it.string in secretItems }
 
     private val boxed: MutableSet<ItemEntity> = Collections.newSetFromMap(IdentityHashMap())
-    private val boxes = BoxBatch()
+    // retained item boxes (World Overlays): content-keyed (colour by distance / pickup delay; items hold still once landed)
+    private val layer = OverlayLayer(OverlayOwner.ITEM_HIGHLIGHT, "items")
 
     private fun active() = SecretClicked.enabled && on.value
 
@@ -63,8 +64,8 @@ object ItemHighlight {
             val level = mc.level ?: return@on
             boxed.removeIf { it.isRemoved }
             if (!DungeonUtils.inClear) return@on
-            for (e in level.entitiesForRendering()) {
-                if (e !is ItemEntity || e in boxed || !wanted(e)) continue
+            com.engineerclient.performance.EntityIndex.forEachItem(level) { e ->
+                if (e in boxed || !wanted(e)) return@forEachItem
                 boxed.add(e)
                 // no drop animation: box at spawn pos, no fly-out/bounce
                 e.deltaMovement = Vec3.ZERO
@@ -76,8 +77,7 @@ object ItemHighlight {
         on<RenderExtractEvent> {
             if (!active() || boxed.isEmpty()) return@on
             val me = mc.player ?: return@on
-            boxes.clear()
-            for (item in boxed) {
+            layer.drawContent(this) { boxes -> for (item in boxed) {
                 val dist = item.position().distanceTo(me.position())
                 if (dist > 20.0) continue
                 val color = when {
@@ -95,8 +95,7 @@ object ItemHighlight {
                     AABB(x - half - 0.1, y - 0.1 + 0.05, z - half - 0.1, x + half + 0.1, y + size.height() + 0.1 + 0.05, z + half + 0.1),
                     color, depth = false,
                 )
-            }
-            drawBoxes(boxes)
+            } }
         }
         SubscribeWhile.add(this, { boxed.clear() }) { SecretClicked.enabled && on.value }
     }

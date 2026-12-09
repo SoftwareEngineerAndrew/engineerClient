@@ -14,6 +14,18 @@ class ListSetting<E, T : MutableCollection<E>>(
 ) : Setting<T>(name, description = ""), Saving {
 
     override var value: T = default
+        set(v) {
+            field = v
+            version++
+        }
+
+    // in-place mutators must call markChanged()
+    @Volatile var version = 0
+        private set
+
+    fun markChanged() {
+        version++
+    }
 
     override fun write(gson: Gson): JsonElement = gson.toJsonTree(value)
 
@@ -22,6 +34,7 @@ class ListSetting<E, T : MutableCollection<E>>(
             val temp = gson.fromJson<T>(it, type)
             value.clear()
             value.addAll(temp)
+            version++
         }
     }
 }

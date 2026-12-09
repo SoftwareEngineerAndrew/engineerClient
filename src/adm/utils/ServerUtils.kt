@@ -1,8 +1,15 @@
 package com.adm.utils
 
 import com.adm.events.TickEvent
+import com.adm.events.core.EventBus
+import com.adm.events.core.PostGuard
 import com.adm.events.core.onReceive
+import net.minecraft.client.Minecraft
 import net.minecraft.network.protocol.Packet
+import net.minecraft.network.protocol.PacketFlow
+import net.minecraft.network.protocol.PacketType
+import net.minecraft.network.protocol.game.ClientGamePacketListener
+import net.minecraft.resources.Identifier
 import net.minecraft.network.protocol.common.ClientboundPingPacket
 import net.minecraft.network.protocol.game.ClientboundLoginPacket
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket
@@ -89,6 +96,26 @@ object ServerUtils {
         tickTimes[count and TICK_MASK] = now
         tickCount = count + 1
         TickEvent.Server.postAndCatch()
+        if (EventBus.hasListeners(TickEvent.ServerClient::class.java)) queueClientTick(count + 1)
+    }
+
+    // Queued on the client's packet queue ahead of the packet that marked the tick (this runs before Connection hands it
+    // on), so TickEvent.ServerClient runs on the client thread exactly where that tick's packets are handled.
+    private class ServerTickMarker(val tick: Int, val arrivedMs: Long) : Packet<ClientGamePacketListener> {
+        override fun type(): PacketType<ServerTickMarker> = MARKER_TYPE
+        override fun handle(listener: ClientGamePacketListener) { if (PostGuard.wants(TickEvent.ServerClient::class.java)) TickEvent.ServerClient(tick, arrivedMs).postAndCatch() }
+    }
+    private val MARKER_TYPE = PacketType<ServerTickMarker>(PacketFlow.CLIENTBOUND, Identifier.fromNamespaceAndPath("engineerclient", "server_tick"))
+
+    // client-side only, never on the wire: packet loggers skip it
+    @JvmStatic
+    fun isTickMarker(p: Packet<*>): Boolean = p is ServerTickMarker
+
+    private fun queueClientTick(tick: Int) {
+        val mc = Minecraft.getInstance()
+        val listener = mc.connection ?: return
+        try { mc.packetProcessor().scheduleIfPossible<ClientGamePacketListener>(listener, ServerTickMarker(tick, System.currentTimeMillis())) }
+        catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
 
     private val pings = PingSamples()

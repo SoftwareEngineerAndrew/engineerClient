@@ -96,7 +96,7 @@ object MimicFinder {
     fun install() {
         for (s in listOf(dropdown, enabled, threshold, message, steerNames)) DungeonMap.registerSetting(s)
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.prefix("[NPC] Mort: ", "Party > ").verifiedBy { MORT_REGEX.matches(it) || (it.startsWith("Party > ") && it.contains(": Mimic is in ")) }) {
             if (MORT_REGEX.matches(message) && mortTick < 0) mortTick = mc().level?.gameTime ?: 0L
             if (message.startsWith("Party > ") && message.contains(": Mimic is in ")) sent = true
         }
@@ -221,18 +221,33 @@ object MimicFinder {
             if (raysUsed < MAX_RAYS_PER_TICK) lookCursor = 0
         }
         if (found != null) return
+        if (com.engineerclient.performance.EntityIndex.enabled) {
+            // shared per-tick entity index: only entities whose name says Mimic (classified once per name change)
+            val cat = mimicCat
+            com.engineerclient.performance.EntityIndex.ensure(level)
+            val list = cat.list
+            for (i in list.indices) if (mimicSeen(level, eye, list[i].entity)) break
+            return
+        }
         for (e in level.entitiesForRendering()) {
             val name = e.customName ?: continue
             if (!mimicName[e, name]) continue
+            if (mimicSeen(level, eye, e)) break
+        }
+    }
+
+    private val mimicCat by lazy { com.engineerclient.performance.EntityIndex.category("mimic", null) { it.contains("Mimic") && !it.contains(" 0❤") } }
+
+    // -> marked
+    private fun mimicSeen(level: ClientLevel, eye: Vec3, e: net.minecraft.world.entity.Entity): Boolean {
             val point = e.position().add(0.0, 0.5, 0.0)
-            if (eye.distanceToSqr(point) > RANGE * RANGE || !ray(level, eye, point, BlockPos.containing(point))) continue
+            if (eye.distanceToSqr(point) > RANGE * RANGE || !ray(level, eye, point, BlockPos.containing(point))) return false
             // it chases players: count only when standing by a site it could have come from
             val site = sites.values.asSequence().filterNotNull().flatten().filter { seen[it.pos] != PLAIN }
                 .minByOrNull { Vec3.atCenterOf(it.pos).distanceToSqr(e.position()) }
-                ?.takeIf { Vec3.atCenterOf(it.pos).distanceToSqr(e.position()) <= 16.0 } ?: continue
+                ?.takeIf { Vec3.atCenterOf(it.pos).distanceToSqr(e.position()) <= 16.0 } ?: return false
             mark(site.pos, MOB, true)
-            break
-        }
+            return true
     }
 
     // Clicked chest = seen.

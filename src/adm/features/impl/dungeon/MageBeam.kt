@@ -11,12 +11,13 @@ import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.Color
-import com.adm.utils.render.drawLine
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.common.ClientboundPingPacket
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
-import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
 object MageBeam : Module(
@@ -62,8 +63,11 @@ object MageBeam : Module(
 
     private val line = DoubleArray(LINES * 6)
     private val lineTick = IntArray(LINES)
-    private val linePoints = arrayOfNulls<List<Vec3>>(LINES)
+
     private var lines = 0
+    // bumped by setLine/removeLine/forget: the retained beams layer's content version (beams only change on server ticks)
+    private var linesVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.MAGE_BEAM, "beams")
 
     private var tick = 0
 
@@ -92,10 +96,15 @@ object MageBeam : Module(
 
         on<RenderExtractEvent> {
             if (onlyCancelParticles || lines == 0) return@on
-            val from = startColor
-            val to = endColor
+            val from = startColor.rgba
+            val to = endColor.rgba
             val width = lineWidth.toFloat()
-            for (i in 0 until lines) drawLine(linePoints[i]!!, from, to, true, width)
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MAGE_BEAM, linesVer, OverlayKeys.pack(from, to), width.toRawBits().toLong())) { batch ->
+                for (i in 0 until lines) {
+                    val o = i * 6
+                    batch.segment(line[o], line[o + 1], line[o + 2], line[o + 3], line[o + 4], line[o + 5], from, to, width, true)
+                }
+            }
         }
 
         // no pings: drain 1/tick so cancelled particles still become lines
@@ -126,8 +135,8 @@ object MageBeam : Module(
             queueTail++
         }
         markTail = markHead
-        for (i in 0 until lines) linePoints[i] = null
         lines = 0
+        linesVer++
     }
 
     private fun drain() {
@@ -144,6 +153,8 @@ object MageBeam : Module(
         }
     }
 
+    // "fade" = removal after Beam Time To Fade, no alpha ramp: the ADM original always dropped the line at the timeout (setting text:
+    // "time until the line disappears"). A ramp would need per-line alpha; the retained layer's tint is per layer (all beams at once).
     private fun fade() {
         val limit = timeToFade / 0.05
         var i = 0
@@ -153,13 +164,12 @@ object MageBeam : Module(
     }
 
     private fun removeLine(i: Int) {
+        linesVer++
         val last = --lines
         if (i != last) {
             System.arraycopy(line, last * 6, line, i * 6, 6)
             lineTick[i] = lineTick[last]
-            linePoints[i] = linePoints[last]
         }
-        linePoints[last] = null
     }
 
     private fun handleTick(start: Int, n: Int) {
@@ -247,7 +257,7 @@ object MageBeam : Module(
         line[o] = x0; line[o + 1] = y0; line[o + 2] = z0
         line[o + 3] = x1; line[o + 4] = y1; line[o + 5] = z1
         lineTick[i] = tick
-        linePoints[i] = listOf(Vec3(x0, y0, z0), Vec3(x1, y1, z1))
+        linesVer++
     }
 
     private fun offLine(o: Int, x: Double, y: Double, z: Double): Double {

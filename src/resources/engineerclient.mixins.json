@@ -15,9 +15,7 @@
     "EtherSoundMixin",
     "ArmorFoilMixin",
     "HideArmorMixin",
-    "HideBotsSimMixin",
     "EarlyClickMixin",
-    "EarlyPickupMixin",
     "EarlyPickupTakeMixin",
     "OwnArrowsHideMixin",
     "ArrowInGroundInvoker",
@@ -72,7 +70,6 @@
     "SimMoveGuardMixin",
     "SimActorMixin",
     "ScoreboardSidebarMixin",
-    "ScoreboardDirtyMixin",
     "HudSidebarInvoker",
     "HudItemNameAccessor",
     "HudTitleAccessor",
@@ -173,7 +170,9 @@
     "QuadParticleGroupMixin",
     "LosslessConnectionMixin",
     "LosslessPacketProcessorMixin",
-    "LosslessMouseHandlerMixin"
+    "LosslessMouseHandlerMixin",
+    "CullFrameClockMixin",
+    "ParticlePosAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

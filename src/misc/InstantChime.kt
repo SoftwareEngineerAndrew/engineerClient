@@ -4,7 +4,6 @@ import com.engineerclient.EngineerClient
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
-import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
@@ -34,36 +33,19 @@ object InstantChime {
     @JvmStatic
     fun alreadyChimed(item: ItemEntity): Boolean = item.id in chimed
 
-    // loaded item entities, kept from load/unload events instead of walking every entity each tick
-    private val items = ArrayList<ItemEntity>()
-
     fun install() {
         SecretClicked.registerSetting(instant)
-        on<LevelEvent.Load> {
-            chimed.clear()
-            val level = EngineerClient.mc.level
-            items.removeIf { it.isRemoved || it.level() !== level }
-        }
-        on<EntityEvent.Add> { (entity as? ItemEntity)?.let { items += it } }
-        on<EntityEvent.Remove> { (entity as? ItemEntity)?.let { items.remove(it) } }
+        on<LevelEvent.Load> { chimed.clear() }
         on<TickEvent.End> {
-            if (!DungeonUtils.inClear || items.isEmpty()) return@on
+            if (!DungeonUtils.inClear) return@on
             val level = EngineerClient.mc.level ?: return@on
-            for (i in items.indices.reversed()) {
-                val entity = items[i]
-                if (entity.isRemoved || entity.level() !== level) { items.removeAt(i); continue }
-                if (entity.id in chimed) continue
-                if (!ItemHighlight.wanted(entity) || !EarlyPickup.due(entity)) continue
+            com.engineerclient.performance.EntityIndex.forEachItem(level) { entity ->
+                if (entity.isRemoved || entity.id in chimed) return@forEachItem
+                if (!ItemHighlight.wanted(entity) || !EarlyPickup.due(entity)) return@forEachItem
                 chimed.add(entity.id)
                 playSoundSettings(soundSettings())
             }
         }
-        SubscribeWhile.add(this, { seed() }, { chimed.clear(); items.clear() }) { instant.value && chimeOn() }
-    }
-
-    private fun seed() {
-        items.clear()
-        val level = EngineerClient.mc.level ?: return
-        for (e in level.entitiesForRendering()) if (e is ItemEntity && !e.isRemoved) items += e
+        SubscribeWhile.add(this, { chimed.clear() }) { instant.value && chimeOn() }
     }
 }

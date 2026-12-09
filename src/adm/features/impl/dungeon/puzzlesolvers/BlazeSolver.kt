@@ -8,9 +8,11 @@ import com.adm.events.RoomEnterEvent
 import com.adm.utils.Color
 import com.adm.utils.NameMemo
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawLine
-import com.adm.utils.render.drawStyledBox
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonListener
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Puzzle
@@ -137,7 +139,13 @@ object BlazeSolver {
     private val HIGHER_SPOT = BlockPos(9, 95, 18)
     private val LOWER_SPOT = BlockPos(21, 56, 15)
     private var spotRoom: DungeonRoom? = null
+    // every assignment bumps spotVersion (the spot layer's key; was the box's identity hash)
     private var spotBox: AABB? = null
+        set(v) { if (v !== field) { field = v; spotVersion.bump() } }
+    private val spotVersion = com.engineerclient.render.overlay.ContentVersion()
+    private val spotLayer = OverlayLayer(OverlayOwner.PUZZLES, "blazeSpot")
+    private val blazeLayer = OverlayLayer(OverlayOwner.PUZZLES, "blazes")
+    private val tracerLayer = OverlayTracer(OverlayOwner.PUZZLES, "blazeTracer")
 
     fun renderSpot(event: RenderExtractEvent, color: Color) {
         val room = DungeonUtils.currentRoom ?: return
@@ -149,30 +157,47 @@ object BlazeSolver {
             spotBox = AABB(room.getRealCoords(if (name == "Higher Blaze") HIGHER_SPOT else LOWER_SPOT))
             spotRoom = room
         }
-        event.drawStyledBox(spotBox!!, color, BoxStyle.FILLED_OUTLINE, depth = false)
+        val box = spotBox!!
+        spotLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_BLAZE_SPOT, spotVersion.value.toLong(), color.rgba.toLong())) { batch ->
+            batch.styled(box, color, BoxStyle.FILLED_OUTLINE, false)
+        }
     }
 
     private fun box(stand: ArmorStand): AABB = stand.boundingBox.inflate(0.5, 1.0, 0.5).move(0.0, -1.0, 0.0)
 
     fun onRenderWorld(event: RenderExtractEvent, blazeLineNext: Boolean, blazeLineAmount: Int, blazeStyle: BoxStyle, blazeFirstColor: Color, blazeSecondColor: Color, blazeThirdColor: Color, blazeAllColor: Color, blazeLineWidth: Float) {
         if (blazes.isEmpty() || !inBlazeRoom) return
+        // key = every drawn input: each stand's box (stands can drift) + order, colours, style, line settings
+        var key = OverlayKeys.versioned(
+            OverlayKeys.L_BLAZE, blazes.size.toLong(), OverlayKeys.pack(blazeFirstColor.rgba, blazeSecondColor.rgba), OverlayKeys.pack(blazeThirdColor.rgba, blazeAllColor.rgba),
+            (blazeStyle.ordinal.toLong() shl 40) or (blazeLineAmount.toLong() shl 8) or OverlayKeys.bits(blazeLineNext),
+        )
+        key = BoxBatchKeys.mix(key, blazeLineWidth)
         for (i in blazes.indices) {
-            val color = when (i) {
-                0 -> blazeFirstColor
-                1 -> blazeSecondColor
-                2 -> blazeThirdColor
-                else -> blazeAllColor
+            val b = blazes[i].stand.boundingBox
+            key = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(key, b.minX), b.minY), b.minZ)
+            key = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(key, b.maxX), b.maxY), b.maxZ)
+        }
+        blazeLayer.draw(event, key) { batch ->
+            for (i in blazes.indices) {
+                val color = when (i) {
+                    0 -> blazeFirstColor
+                    1 -> blazeSecondColor
+                    2 -> blazeThirdColor
+                    else -> blazeAllColor
+                }
+                val aabb = box(blazes[i].stand)
+                batch.styled(aabb, color, blazeStyle, true)
+                // = drawLine(listOf(prev centre, this centre), color, depth = true, thickness = blazeLineWidth)
+                if (blazeLineNext && i in 1..blazeLineAmount)
+                    batch.segment(blazes[i - 1].stand.boundingBox.center, aabb.center, color.rgba, blazeLineWidth, true)
             }
-            val aabb = box(blazes[i].stand)
-            event.drawStyledBox(aabb, color, blazeStyle, depth = true)
-            if (blazeLineNext && i in 1..blazeLineAmount)
-                event.drawLine(listOf(blazes[i - 1].stand.boundingBox.center, aabb.center), color = color, thickness = blazeLineWidth, depth = true)
         }
     }
 
     fun tracer(event: RenderExtractEvent, color: Color) {
         if (blazes.isEmpty() || !inBlazeRoom) return
-        event.drawTracer(box(blazes[0].stand).center, color, false)
+        tracerLayer.draw(event, box(blazes[0].stand).center, color, false)
     }
 
     // each blaze must be hit after all earlier ones: in-flight arrows count; land first only if earlier tick

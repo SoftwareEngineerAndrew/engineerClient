@@ -3,6 +3,7 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.events.*
+import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -219,7 +220,8 @@ object PuzzleSolvers : Module(
             if (blazeSolver || puzzleTimers) BlazeSolver.onEntityDeath(this, blazeSolver && blazeSendComplete)
         }
 
-        on<BlockUpdateEvent> {
+        // gate CLEAR: handlers marked return at once unless inClear
+        on<BlockUpdateEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (beamsSolver) BeamsSolver.onBlockChange(this)
             IceFillSolver.onBlockChange(this)
@@ -228,20 +230,21 @@ object PuzzleSolvers : Module(
                 pos == DungeonUtils.currentRoom?.getRealCoords(BEAMS_CHEST)) onPuzzleComplete("Creeper Beams")
         }
 
-        on<ParticleEvent> {
+        // gate CLEAR: blaze rooms only exist in clear (inBlazeRoom implies it)
+        on<ParticleEvent>(gate = GateState.CLEAR) {
             if (blazeSolver && hideBlazes && particle == ParticleTypes.LARGE_SMOKE && BlazeSolver.inBlazeRoom) cancel()
         }
 
         onReceive<ClientboundSoundPacket> { BeamsSolver.onSound(this) }
 
-        on<BlockInteractEvent> {
+        on<BlockInteractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if ((weirdosBlockWrong && WeirdosSolver.isWrongClick(pos)) || (quizBlockWrong && QuizSolver.isWrongClick(pos))) { cancel(); blocked(); return@on }
             if (quizSolver || quizSplits || puzzleTimers) QuizSolver.onInput(pos)
             if (puzzleTimers && WeirdosSolver.isRight(pos)) onPuzzleComplete("Three Weirdos")
         }
 
-        on<UseItemOnPostEvent> {
+        on<UseItemOnPostEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear || hand == InteractionHand.OFF_HAND) return@on
             if (boulderSolver) BoulderSolver.playerInteract(this)
         }
@@ -251,7 +254,7 @@ object PuzzleSolvers : Module(
             if (tpMaze) TPMazeSolver.tpPacket(this)
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (draft && isInPuzzle) failRegex.find(message)?.let {
                 val failer = it.groupValues[1].ifEmpty { it.groupValues[2] }
@@ -266,12 +269,12 @@ object PuzzleSolvers : Module(
             if (quizSolver || quizSplits || puzzleTimers) QuizSolver.onMessage(message)
         }
 
-        on<MessageEvent.ModifyChat> {
+        on<MessageEvent.ModifyChat>(gate = GateState.CLEAR) {
             if (quizSolver && DungeonUtils.inClear) QuizSolver.recolor(message)?.let { component = it }
         }
 
         // chest opened (action 1, viewers > 0); netty thread -> stamped here, counted on the client thread
-        onReceive<ClientboundBlockEventPacket> {
+        onReceive<ClientboundBlockEventPacket>(gate = GateState.CLEAR) {
             if (!puzzleTimers || b0 != 1 || b1 <= 0 || block != Blocks.CHEST || !DungeonUtils.inClear) return@onReceive
             val at = System.currentTimeMillis()
             val chest = pos
@@ -292,7 +295,7 @@ object PuzzleSolvers : Module(
         }
 
         // fallback: the tab list's puzzle line turns ✔ a while after the solve
-        onReceive<ClientboundPlayerInfoUpdatePacket> {
+        onReceive<ClientboundPlayerInfoUpdatePacket>(gate = GateState.DUNGEON) {
             if (!puzzleTimers || !DungeonUtils.inDungeons) return@onReceive
             val actions = actions()
             if (!actions.contains(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME) && !actions.contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER)) return@onReceive
@@ -308,13 +311,13 @@ object PuzzleSolvers : Module(
             }
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (icePathRoute) IcePathSolver.onTick()
             BlazeSolver.onTick(blazeSolver || puzzleTimers)
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (iceFillSolver) IceFillSolver.onRenderWorld(this, iceFillColor)
             if (weirdosSolver) WeirdosSolver.onRenderWorld(this, weirdosColor, weirdosWrongColor, weirdosStyle)

@@ -134,10 +134,52 @@ object SecretPing : Module(
             anyComing = false
             if (!DungeonUtils.inClear) return@on
             val room = DungeonUtils.currentRoom
-            if (room !== lastRoom || tick % 10 == 0) EngineerClient.safely("secret ping") { findSecrets() }
+            if (!Tw.events) {
+                if (room !== lastRoom || tick % 10 == 0) EngineerClient.safely("secret ping") { findSecrets() }
+            } else if (room !== lastRoom || inputsChanged()) {
+                Tw.finds++
+                EngineerClient.safely("secret ping") { findSecrets() }
+            } else if (Tw.shadow && tick % 10 == 0) {
+                // old 10t poll: any room it locates now was missed by the change triggers
+                val before = known.size
+                EngineerClient.safely("secret ping shadow") { findSecrets() }
+                if (known.size != before) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SecretPingShadow] 10t poll located {} room(s) no trigger fired for", known.size - before)
+                }
+            }
             lastRoom = room
+            if (spawnsStale) {
+                spawnsStale = false
+                for (i in spawns.indices.reversed()) if (!empty(level, spawns[i].pos)) dropSpawn(spawns[i])
+            }
             if (earlySpawns && hasStarted()) watchSpawns(level, room)
         }
+
+        // Spawn spots leave the watch list when their block fills (secret placed) - from block/chunk events, not a
+        // getBlockState per spot per tick. A block in a loaded chunk only changes via LevelChunk.setBlockState
+        // (BlockUpdateEvent); a chunk arriving with it already there -> ChunkEvent.Load. Same events can complete what
+        // located() needs (clay block, room core columns).
+        on<com.adm.events.BlockUpdateEvent>(gate = com.adm.events.core.GateState.CLEAR) {
+            if (!Tw.events) return@on
+            if (updated.block === blueClay || old.block === blueClay) worldDirty = true
+            val s = spawnAt.get(pos.asLong()) ?: return@on
+            if (!emptyState(updated)) dropSpawn(s)
+        }
+        on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) {
+            if (!Tw.events) return@on
+            worldDirty = true
+            if (spawnAt.isEmpty()) return@on
+            val level = mc.level ?: return@on
+            val cx = chunk.pos.x; val cz = chunk.pos.z
+            for (i in spawns.indices.reversed()) {
+                val s = spawns[i]
+                if (s.pos.x shr 4 == cx && s.pos.z shr 4 == cz && !empty(level, s.pos)) dropSpawn(s)
+            }
+        }
+
+        // block/chunk events above are off outside clear: what changed meanwhile is re-read on return
+        com.adm.events.core.GateState.onOpened(com.adm.events.core.GateState.CLEAR) { worldDirty = true; spawnsStale = true }
 
         on<RenderExtractEvent> {
             if (!anyComing) return@on
@@ -180,7 +222,7 @@ object SecretPing : Module(
             if (block === Blocks.CHEST && b0 == 1 && b1 > 0) echo.heard(ClickEcho.Kind.CHEST, pos.x, pos.y, pos.z)
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(MORT, LOCKED)) {
             if (message == MORT) started = true
             else if (message == LOCKED) echo.refused(ClickEcho.Kind.CHEST)?.let { c -> mc.level?.let { takeBack(c, it) } }
         }
@@ -192,10 +234,55 @@ object SecretPing : Module(
     }
 
     private fun reset() {
-        known.clear(); spawns.clear(); targets.clear(); echo.clear(); booms.clear()
+        known.clear(); spawns.clear(); spawnAt.clear(); targets.clear(); echo.clear(); booms.clear()
         lastRoom = null
         started = false
         anyComing = false
+        seenRooms = -1; seenPack = null; worldDirty = true
+    }
+
+    // Tick wave: room locating + spawn watch on change events instead of polls (A/B: events off = old 10t / per-tick polls).
+    object Tw {
+        @JvmField @Volatile var events = true
+        // also run the old polls and count what they find that the events missed
+        @JvmField @Volatile var shadow = false
+        @JvmField var finds = 0L
+        @JvmField var mismatches = 0L
+        @JvmField var spawnPollsSkipped = 0L
+        @JvmField var spawnShadowMismatches = 0L
+        @JvmField var spawnsDropped = 0L
+    }
+
+    private val spawnAt = it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Spawn>()
+    private var seenRooms = -1
+    private var seenPack: Any? = null
+    @Volatile private var worldDirty = true
+    @Volatile private var spawnsStale = false
+    private val blueClay by lazy { Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.BLUE) }
+
+    // located() inputs: rooms (data/rotation/clay/tiles -> DungeonRoom.version), rooms pack, loaded blocks (chunk/clay events)
+    private fun inputsChanged(): Boolean {
+        val v = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version
+        // no pack yet: .pack starts its (async) load; arriving = identity change
+        val p = SecretWaypoints.packRef() ?: SecretWaypoints.pack
+        val changed = v != seenRooms || p !== seenPack || worldDirty
+        seenRooms = v; seenPack = p; worldDirty = false
+        return changed
+    }
+
+    private fun emptyState(state: net.minecraft.world.level.block.state.BlockState) = state.isAir || state.block === Blocks.IRON_BARS
+
+    private fun dropSpawn(s: Spawn) {
+        spawns.remove(s)
+        spawnAt.remove(s.pos.asLong())
+        Tw.spawnsDropped++
+    }
+
+    private fun addSpawn(s: Spawn, level: ClientLevel?) {
+        // placed already: never a watch (the old per-tick check dropped it the next tick)
+        if (Tw.events && level != null && !empty(level, s.pos)) return
+        spawns += s
+        spawnAt.put(s.pos.asLong(), s)
     }
 
     // nothing spawns pre-run; joined mid-run -> run time in tab list
@@ -220,7 +307,7 @@ object SecretPing : Module(
                 if (site.spawn != SecretSpawn.APPROACH && site.spawn != SecretSpawn.DISCOVERY) continue
                 val reach = if (site.spawn == SecretSpawn.APPROACH) site.radius?.toInt() ?: continue else null
                 val shape = if (kind == ClickEcho.Kind.CHEST) CHEST_SHAPE else Shapes.block()
-                spawns += Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue, reach, shape)
+                addSpawn(Spawn(room, pos, SpawnWatch(pos.x, pos.y, pos.z, reach), look(site, at.rot.ordinal, pos) ?: continue, reach, shape), mc.level)
             }
             for (lever in at.levers) targets[at.world(lever.pos)] = Target(ClickEcho.Kind.LEVER, false, null)
         }
@@ -290,9 +377,19 @@ object SecretPing : Module(
 
     private fun watchSpawns(level: ClientLevel, room: DungeonRoom?) {
         val p = mc.player ?: return
+        val events = Tw.events
         for (i in spawns.indices.reversed()) {
             val s = spawns[i]
-            if (!empty(level, s.pos)) { spawns.removeAt(i); continue }
+            if (!events) {
+                if (!empty(level, s.pos)) { spawns.removeAt(i); spawnAt.remove(s.pos.asLong()); continue }
+            } else {
+                Tw.spawnPollsSkipped++
+                if (Tw.shadow && !empty(level, s.pos)) {
+                    Tw.spawnShadowMismatches++
+                    if (Tw.spawnShadowMismatches <= 20) EngineerClient.logger.warn("[TickWave][SecretPingShadow] spawn at {} filled with no block/chunk event", s.pos)
+                    spawns.removeAt(i); spawnAt.remove(s.pos.asLong()); continue
+                }
+            }
             s.watch.step(p.x, p.y, p.z, s.room === room, tick)
             if (s.watch.coming) anyComing = true
         }

@@ -11,9 +11,9 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import com.engineerclient.performance.HookStats;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(Channel.class)
 public abstract class MonoSourceMixin implements Sounds.MonoSource {
@@ -39,10 +39,25 @@ public abstract class MonoSourceMixin implements Sounds.MonoSource {
         Sounds.centre(source, ec$pos, ec$relative);
     }
 
-    // OpenAL caps source at AL_MAX_GAIN (default 1) -> raise for volume boost >100%
-    @Inject(method = "setVolume", at = @At("HEAD"))
-    private void ec$maxGain(float volume, CallbackInfo ci) {
-        AL10.alSourcef(source, AL10.AL_MAX_GAIN, Math.max(1f, volume));
+    // OpenAL caps source at AL_MAX_GAIN (default 1) -> raise for volume boost >100%. Only touched when it must change: raised
+    // for volume > 1, put back to 1 once after a raise (was an alSourcef JNI call + CallbackInfo per setVolume, i.e. per
+    // playing sound per tick). Runs right before setVolume's own AL_GAIN call, as the old HEAD inject did. Sound thread.
+    @Unique private boolean ec$gainRaised;
+
+    @ModifyArg(method = "setVolume", at = @At(value = "INVOKE", target = "Lorg/lwjgl/openal/AL10;alSourcef(IIF)V"), index = 2)
+    private float ec$maxGain(float volume) {
+        if (volume > 1f) {
+            AL10.alSourcef(source, AL10.AL_MAX_GAIN, volume);
+            ec$gainRaised = true;
+            HookStats.monoGainSets++;
+        } else if (ec$gainRaised || !HookStats.monoGainOnlyWhenBoosted) {
+            AL10.alSourcef(source, AL10.AL_MAX_GAIN, 1f);
+            ec$gainRaised = false;
+            HookStats.monoGainSets++;
+        } else {
+            HookStats.monoGainSkipped++;
+        }
+        return volume;
     }
 
     @Override

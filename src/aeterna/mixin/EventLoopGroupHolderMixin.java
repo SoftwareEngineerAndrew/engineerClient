@@ -1,6 +1,8 @@
 package io.github.aeterna.mixin;
 
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.NetTuning;
+import io.github.aeterna.Tunables;
 import java.util.concurrent.ThreadFactory;
 import net.minecraft.server.network.EventLoopGroupHolder;
 import org.spongepowered.asm.mixin.Final;
@@ -18,16 +20,24 @@ abstract class EventLoopGroupHolderMixin {
 
    @Inject(method = "createThreadFactory", at = @At("RETURN"), cancellable = true)
    private void aeterna$prioritizeNetworkThreads(CallbackInfoReturnable<ThreadFactory> cir) {
-      if (!Aeterna.enabled || !Aeterna.highPriorityNetworkThread || "Local".equalsIgnoreCase(this.type)) {
+      if ("Local".equalsIgnoreCase(this.type)) {
          return;
       }
       ThreadFactory base = cir.getReturnValue();
       if (base == null) {
          return;
       }
+      // decided per thread: netty starts loop threads lazily
       cir.setReturnValue(runnable -> {
          Thread t = base.newThread(runnable);
-         t.setPriority(Math.min(Thread.MAX_PRIORITY, 8));
+         if (Aeterna.enabled && Aeterna.highPriorityNetworkThread) {
+            int prio = Math.max(Thread.MIN_PRIORITY, Math.min(Thread.MAX_PRIORITY, Tunables.nettyThreadPriority));
+            t.setPriority(prio);
+            NetTuning.lastThreadPriority = prio;
+            NetTuning.threadsPrioritized.incrementAndGet();
+         } else {
+            NetTuning.threadsDefault.incrementAndGet();
+         }
          return t;
       });
    }

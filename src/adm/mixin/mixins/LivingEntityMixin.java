@@ -16,6 +16,6 @@ public abstract class LivingEntityMixin {
     @Inject(method = "setItemSlot", at = @At("TAIL"))
     private void onSetItemSlot(EquipmentSlot slot, ItemStack itemStack, CallbackInfo ci) {
         LivingEntity self = (LivingEntity)(Object)this;
-        if (self != null && EventBus.hasListeners(EntityEvent.SetItemSlot.class)) new EntityEvent.SetItemSlot(self, slot, itemStack).postAndCatch();
+        if (EventBus.hasListeners(EntityEvent.SetItemSlot.class) && self.level().isClientSide()) new EntityEvent.SetItemSlot(self, slot, itemStack).postAndCatch();
     }
 }

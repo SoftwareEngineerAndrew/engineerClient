@@ -38,31 +38,17 @@ final class WaveBRegressionTest {
    }
 
    @Test
-   void rigidMeshCanonicalizesYawAndMatchesWithinFloatTolerance() {
+   void rigidMeshIsEntityLocalAndKeepsItsCaptureYaw() {
       VertexFormat format = DefaultVertexFormat.ENTITY;
       int stride = format.getVertexSize();
       int posOffset = VertexReplay.positionOffset(format);
       int normalOffset = VertexReplay.normalOffset(format);
-
-      // Canonical vertex at yaw = 0
       float baseX = 0.5F;
       float baseY = 1.25F;
       float baseZ = -0.35F;
-      float baseNx = 1.0F;
-      float baseNz = 0.0F;
 
-      byte[] bytesA = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, baseNx, 0.0F, baseNz, 0xF000F0, 0.25F, 0.5F);
-      byte[] localA = RigidGpuBatchManager.toEntityLocal(bytesA, format, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0F);
-
-      // Simulate same vertex captured on entity rotated by yaw = 137.5 deg and shifted in world
-      float yawDeg = 137.5F;
-      double rad = Math.toRadians(-yawDeg);
-      float cos = (float)Math.cos(rad);
-      float sin = (float)Math.sin(rad);
-      float rotX = baseX * cos + baseZ * sin;
-      float rotZ = -baseX * sin + baseZ * cos;
-      float rotNx = baseNx * cos + baseNz * sin;
-      float rotNz = -baseNx * sin + baseNz * cos;
+      byte[] bytesA = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xF000F0, 0.25F, 0.5F);
+      byte[] localA = RigidGpuBatchManager.toEntityLocal(bytesA, format, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
       double camX = 123.456;
       double camY = 70.25;
@@ -71,33 +57,25 @@ final class WaveBRegressionTest {
       double entY = 69.0;
       double entZ = -400.0;
       byte[] bytesB = makeEntityVertex(
-         stride,
-         posOffset,
-         normalOffset,
-         (float)(rotX + entX - camX),
-         (float)(baseY + entY - camY),
-         (float)(rotZ + entZ - camZ),
-         rotNx,
-         0.0F,
-         rotNz,
-         0xF000F0,
-         0.25F,
-         0.5F
+         stride, posOffset, normalOffset, (float)(baseX + entX - camX), (float)(baseY + entY - camY), (float)(baseZ + entZ - camZ), 1.0F, 0.0F, 0.0F,
+         0xF000F0, 0.25F, 0.5F
       );
-      byte[] localB = RigidGpuBatchManager.toEntityLocal(bytesB, format, 1, camX, camY, camZ, entX, entY, entZ, yawDeg);
-
-      assertEquals(
-         RigidGpuBatchManager.hashVertexAttributes(format, 1, localA),
-         RigidGpuBatchManager.hashVertexAttributes(format, 1, localB)
-      );
+      byte[] localB = RigidGpuBatchManager.toEntityLocal(bytesB, format, 1, camX, camY, camZ, entX, entY, entZ);
+      assertEquals(RigidGpuBatchManager.hashVertexAttributes(format, 1, localA), RigidGpuBatchManager.hashVertexAttributes(format, 1, localB));
       assertTrue(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, localB));
 
-      // Different light coord must NOT match
-      byte[] diffLight = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, baseNx, 0.0F, baseNz, 0xA000A0, 0.25F, 0.5F);
-      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, diffLight));
+      // the same stand captured at another yaw keeps its own normals: the shader lights stored normals, so sharing a yaw-0 mesh
+      // would light every stand as if it faced yaw 0
+      double rad = Math.toRadians(-137.5);
+      float cos = (float)Math.cos(rad);
+      float sin = (float)Math.sin(rad);
+      byte[] rotated = makeEntityVertex(stride, posOffset, normalOffset, baseX * cos + baseZ * sin, baseY, -baseX * sin + baseZ * cos, cos, 0.0F, -sin,
+         0xF000F0, 0.25F, 0.5F);
+      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, RigidGpuBatchManager.toEntityLocal(rotated, format, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)));
 
-      // Different geometry position must NOT match
-      byte[] diffPos = makeEntityVertex(stride, posOffset, normalOffset, baseX + 0.05F, baseY, baseZ, baseNx, 0.0F, baseNz, 0xF000F0, 0.25F, 0.5F);
+      byte[] diffLight = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xA000A0, 0.25F, 0.5F);
+      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, diffLight));
+      byte[] diffPos = makeEntityVertex(stride, posOffset, normalOffset, baseX + 0.05F, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xF000F0, 0.25F, 0.5F);
       assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, diffPos));
    }
 

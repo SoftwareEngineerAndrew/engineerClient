@@ -18,7 +18,9 @@ import com.adm.utils.Colors
 import com.adm.utils.alert
 import com.adm.utils.render.text
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -66,6 +68,8 @@ object EeHighlight : Module(
     // min gap between change frames (box-edge jitter would send one per tick)
     private const val CHANGE_GAP_MS = 100L
     private val SPOT_COLOR = Color(0, 200, 255, 0.9f)
+    // retained spot boxes (World Overlays): the spots are fixed data (PointsOfInterest.ALL); only the SS toggle changes the set
+    private val spotLayer = OverlayLayer(OverlayOwner.EE_HIGHLIGHT, "spots")
 
     private val presence = PoiPresence()
     private var section = 0
@@ -90,8 +94,12 @@ object EeHighlight : Module(
         EngineerHudCache.overlay("ee highlight draw", { EngineerHudCache.tickWhile(targets.isNotEmpty() && enabled && look.screenAllows()) }) { look.draw(it, targets) }
         on<RenderExtractEvent> {
             if (!showSpots || !(DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim)) return@on
-            for (p in PointsOfInterest.ALL) if (p !== PointsOfInterest.SS || ss) for (b in p.boxes) {
-                drawWireFrameBox(AABB(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ), SPOT_COLOR, depth = false)
+            val withSs = ss
+            spotLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_EE_SPOTS, if (withSs) 1L else 0L)) { batch ->
+                for (p in PointsOfInterest.ALL) if (p !== PointsOfInterest.SS || withSs) for (b in p.boxes)
+                    batch.outline(AABB(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ), SPOT_COLOR, depth = false)
+            }
+            for (p in PointsOfInterest.ALL) if (p !== PointsOfInterest.SS || withSs) for (b in p.boxes) {
                 drawText("${p.label} ($b)", Vec3((b.minX + b.maxX) / 2, b.maxY + 0.5, (b.minZ + b.maxZ) / 2), 1f, false)
             }
         }

@@ -17,7 +17,8 @@ import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.Colors
 import com.adm.utils.playSoundSettings
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import com.adm.events.TickEvent
@@ -572,6 +573,7 @@ object SimonSaysPractice {
     }
 
     private var turned = 0
+    private val solverLayer = OverlayLayer(OverlayOwner.SS_PRACTICE, "solver")
     private const val TURN_AROUND = 100.0
 
     // Lit from where it was summoned, so one summoned into a wall or the ground isn't drawn dark.
@@ -885,20 +887,24 @@ object SimonSaysPractice {
                 mc.gameRenderer.mainCamera().position().takeIf { mc.options.cameraType.isFirstPerson })
             EngineerClient.safely("ss practice draw") { draw(p, v, context) }
             if (!Devices.simonSaysOn) return@on
-            if (Inf.on) {
-                for ((i, cell) in Inf.queue.withIndex()) {
-                    val lamp = lampAt(cell)
-                    drawStyledBox(v.box(solverBox(p, lamp)), when (i) { 0 -> FIRST; 1 -> SECOND; else -> THIRD }, BoxStyle.FILLED_OUTLINE, true)
+            // retained solver boxes (World Overlays): content-keyed; with Follow You the device moves with the camera every frame, which
+            // the volatile-streak rule draws on the per-frame path instead of re-uploading
+            solverLayer.drawContent(this) { batch ->
+                if (Inf.on) {
+                    for ((i, cell) in Inf.queue.withIndex()) {
+                        val lamp = lampAt(cell)
+                        batch.styled(v.box(solverBox(p, lamp)), when (i) { 0 -> FIRST; 1 -> SECOND; else -> THIRD }, BoxStyle.FILLED_OUTLINE, true)
+                    }
+                } else {
+                    val shown = device.shown
+                    val next = device.next
+                    for (i in next until shown.size) {
+                        val colour = when (i) { next -> FIRST; next + 1 -> SECOND; else -> THIRD }
+                        // ADM's box: grid face where button sits, real device frame.
+                        val lamp = lampAt(shown[i])
+                        batch.styled(v.box(solverBox(p, lamp)), colour, BoxStyle.FILLED_OUTLINE, true)
+                    }
                 }
-                return@on
-            }
-            val shown = device.shown
-            val next = device.next
-            for (i in next until shown.size) {
-                val colour = when (i) { next -> FIRST; next + 1 -> SECOND; else -> THIRD }
-                // ADM's box: grid face where button sits, real device frame.
-                val lamp = lampAt(shown[i])
-                drawStyledBox(v.box(solverBox(p, lamp)), colour, BoxStyle.FILLED_OUTLINE, true)
             }
         }
         // priority -1 = after ADM's listener; also receives cancelled presses (this bus: ignoreCancelled=true would skip them) so Block Wrong Clicks presses still sound wrong.

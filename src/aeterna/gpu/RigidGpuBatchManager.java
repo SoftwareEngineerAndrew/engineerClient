@@ -25,7 +25,6 @@ import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
@@ -264,15 +263,6 @@ public final class RigidGpuBatchManager {
          float tz = (float)(Mth.lerp(partialTick, e.zOld, e.getZ()) - camZ);
          item.mvCopy.set(baseMv).translate(tx, ty, tz);
 
-         if (resident.rigidAllowYaw) {
-            float curYaw = e instanceof LivingEntity living
-               ? Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot)
-               : Mth.rotLerp(partialTick, e.yRotO, e.getYRot());
-            float dYaw = resident.rigidCaptureYaw - curYaw;
-            if (Math.abs(dYaw) > 1.0E-3F) {
-               item.mvCopy.rotateY((float)Math.toRadians(dYaw));
-            }
-         }
          item.batchSlot = item.slice.usesDefaultDynamic ? DynamicTransformBatcher.add(item.mvCopy) : -1;
       }
       GpuBufferSlice[] batchedSlices = DynamicTransformBatcher.upload();
@@ -307,7 +297,8 @@ public final class RigidGpuBatchManager {
       DRAW_QUEUE.clear();
    }
 
-   // Camera-relative capture bytes -> entity-local around (entityX, entityY, entityZ).
+   // Camera-relative capture bytes -> entity-local around (entityX, entityY, entityZ). No yaw canonicalization: the entity shader
+   // lights the mesh's normals as stored, so a mesh drawn at another yaw than captured would be lit as its capture yaw.
    public static byte[] toEntityLocal(
       byte[] src,
       VertexFormat format,
@@ -319,60 +310,20 @@ public final class RigidGpuBatchManager {
       double entityY,
       double entityZ
    ) {
-      return toEntityLocal(src, format, vertexCount, captureCamX, captureCamY, captureCamZ, entityX, entityY, entityZ, 0.0F);
-   }
-
-   // Camera-relative capture bytes -> canonical entity-local around (entityX, entityY, entityZ) un-rotated by canonicalYawDeg around +Y.
-   public static byte[] toEntityLocal(
-      byte[] src,
-      VertexFormat format,
-      int vertexCount,
-      double captureCamX,
-      double captureCamY,
-      double captureCamZ,
-      double entityX,
-      double entityY,
-      double entityZ,
-      float canonicalYawDeg
-   ) {
       int posOffset = VertexReplay.positionOffset(format);
-      int normalOffset = VertexReplay.normalOffset(format);
       byte[] out = src.clone();
       double sx = captureCamX - entityX;
       double sy = captureCamY - entityY;
       double sz = captureCamZ - entityZ;
-      boolean hasYaw = Math.abs(canonicalYawDeg) > 1.0E-4F;
-      if (sx == 0.0 && sy == 0.0 && sz == 0.0 && !hasYaw) {
+      if (sx == 0.0 && sy == 0.0 && sz == 0.0) {
          return out;
       }
-      double rad = hasYaw ? Math.toRadians(canonicalYawDeg) : 0.0;
-      float cos = hasYaw ? (float)Math.cos(rad) : 1.0F;
-      float sin = hasYaw ? (float)Math.sin(rad) : 0.0F;
       int stride = format.getVertexSize();
       for (int i = 0; i < vertexCount; i++) {
-         int base = i * stride;
-         int p = base + posOffset;
-         float x = (float)((double)(float)FLOAT_NATIVE.get(out, p) + sx);
-         float y = (float)((double)(float)FLOAT_NATIVE.get(out, p + 4) + sy);
-         float z = (float)((double)(float)FLOAT_NATIVE.get(out, p + 8) + sz);
-         if (hasYaw) {
-            float rx = x * cos + z * sin;
-            float rz = -x * sin + z * cos;
-            x = rx;
-            z = rz;
-            if (normalOffset >= 0) {
-               int n = base + normalOffset;
-               float nx = out[n] / 127.0F;
-               float nz = out[n + 2] / 127.0F;
-               float rnx = nx * cos + nz * sin;
-               float rnz = -nx * sin + nz * cos;
-               out[n] = (byte)Math.round(Math.max(-1.0F, Math.min(1.0F, rnx)) * 127.0F);
-               out[n + 2] = (byte)Math.round(Math.max(-1.0F, Math.min(1.0F, rnz)) * 127.0F);
-            }
-         }
-         FLOAT_NATIVE.set(out, p, x);
-         FLOAT_NATIVE.set(out, p + 4, y);
-         FLOAT_NATIVE.set(out, p + 8, z);
+         int p = i * stride + posOffset;
+         FLOAT_NATIVE.set(out, p, (float)((double)(float)FLOAT_NATIVE.get(out, p) + sx));
+         FLOAT_NATIVE.set(out, p + 4, (float)((double)(float)FLOAT_NATIVE.get(out, p + 4) + sy));
+         FLOAT_NATIVE.set(out, p + 8, (float)((double)(float)FLOAT_NATIVE.get(out, p + 8) + sz));
       }
       return out;
    }

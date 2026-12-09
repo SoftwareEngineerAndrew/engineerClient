@@ -23,13 +23,18 @@ public abstract class LevelChunkMixin {
     @WrapOperation(method = "setBlockState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState onBlockChange(LevelChunkSection section, int sectionX, int sectionY, int sectionZ, BlockState state, Operation<BlockState> original, @Local(argsOnly = true, name = "pos") BlockPos pos) {
         BlockState old = original.call(section, sectionX, sectionY, sectionZ, state);
-        if (old != state && EventBus.hasListeners(BlockUpdateEvent.class)) new BlockUpdateEvent(pos, old, state).postAndCatch();
+        if (old != state && EventBus.hasListeners(BlockUpdateEvent.class) && ((LevelChunk) (Object) this).getLevel().isClientSide()) new BlockUpdateEvent(pos, old, state).postAndCatch();
         return old;
     }
 
     @Inject(method = "setBlockEntity", at = @At("HEAD"))
     private void onSetBlockEntity(BlockEntity blockEntity, CallbackInfo ci) {
-        if (blockEntity instanceof TrappedChestBlockEntity && ((LevelChunk) (Object) this).getLevel().isClientSide())
-            Mimic.trappedChestLoaded(blockEntity.getBlockPos());
+        if (blockEntity instanceof TrappedChestBlockEntity && ((LevelChunk) (Object) this).getLevel().isClientSide()) {
+            try {
+                Mimic.trappedChestLoaded(blockEntity.getBlockPos());
+            } catch (Throwable t) {
+                io.github.aeterna.HookGuard.failed(io.github.aeterna.HookGuard.TRAPPED_CHEST_LOADED, t);
+            }
+        }
     }
 }

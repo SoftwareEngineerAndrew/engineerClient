@@ -10,13 +10,13 @@ import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.EventBus
+import com.adm.events.core.GateState
+import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.Highlight
 import com.adm.utils.Color
 import com.adm.utils.NameMemo
 import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
-import com.adm.utils.renderBoundingBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -35,7 +35,6 @@ import net.minecraft.world.entity.monster.Enderman
 import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Items
-import net.minecraft.world.phys.AABB
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style as TextStyle
 
@@ -100,6 +99,8 @@ object HighlightLook {
 
     private val mc: Minecraft get() = Minecraft.getInstance()
     private val batch = BoxBatch()
+    // boxes follow mobs (interpolated every frame): instanced unit cube, one record per box per frame (World Overlays)
+    private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.MOB_HIGHLIGHT, "mobs")
 
     private fun kindOf(name: String): Kind? = when {
         "King Midas" in name -> Kind.MINI
@@ -117,30 +118,34 @@ object HighlightLook {
         p.uuid.version() == 2 && p.getItemBySlot(EquipmentSlot.FEET).`is`(Items.LEATHER_BOOTS) &&
             p.mainHandItem.customName?.string == "Silent Death"
 
-    private fun box(e: Entity, kind: Kind): AABB {
-        var box = e.renderBoundingBox
-        if (e is Enderman && e.isInvisible && hideInvisible.value) box = box.inflate(0.0, -1.8, 0.0).move(0.0, -1.2, 0.0)
-        if (e is Zombie && e.isBaby) box = box.inflate(0.15, 0.2, 0.15)
-        if (e is WitherBoss) box = box.inflate(witherWidth.value, 0.0, witherWidth.value)
-        if (kind in STARRED) box = box.inflate(starWidth.value, 0.0, starWidth.value)
-        return box
+    // -> scratch box (x0..z1). Same math as renderBoundingBox + AABB.inflate/move, without allocating.
+    private fun box(e: Entity, kind: Kind) {
+        renderBox(e)
+        if (e is Enderman && e.isInvisible && hideInvisible.value) { inflate(0.0, -1.8, 0.0); y0 -= 1.2; y1 -= 1.2 }
+        if (e is Zombie && e.isBaby) inflate(0.15, 0.2, 0.15)
+        if (e is WitherBoss) inflate(witherWidth.value, 0.0, witherWidth.value)
+        if (kind in STARRED) inflate(starWidth.value, 0.0, starWidth.value)
     }
 
-    // Invisible Shadow Assassin: the client still draws its boots and held sword -> box just those.
-    private fun boots(e: Player): AABB? {
-        if (e.getItemBySlot(EquipmentSlot.FEET).isEmpty) return null
-        val b = e.renderBoundingBox
-        return AABB(b.minX, b.minY, b.minZ, b.maxX, b.minY + BOOTS_H, b.maxZ)
+    // Invisible Shadow Assassin: the client still draws its boots and held sword -> box just those. -> scratch box set
+    private fun boots(e: Player): Boolean {
+        if (e.getItemBySlot(EquipmentSlot.FEET).isEmpty) return false
+        renderBox(e)
+        y1 = y0 + BOOTS_H
+        return true
     }
 
     // Right hand: HAND_SIDE right of the body centre, HAND_FWD ahead, along the body's yaw.
-    private fun sword(e: Player): AABB? {
-        if (e.mainHandItem.isEmpty) return null
-        val b = e.renderBoundingBox
+    private fun sword(e: Player): Boolean {
+        if (e.mainHandItem.isEmpty) return false
+        renderBox(e)
         val yaw = Math.toRadians(e.yBodyRot.toDouble())
-        val x = (b.minX + b.maxX) / 2 - cos(yaw) * HAND_SIDE - sin(yaw) * HAND_FWD
-        val z = (b.minZ + b.maxZ) / 2 - sin(yaw) * HAND_SIDE + cos(yaw) * HAND_FWD
-        return AABB(x - SWORD_HALF, b.minY + SWORD_LOW, z - SWORD_HALF, x + SWORD_HALF, b.minY + SWORD_HIGH, z + SWORD_HALF)
+        val x = (x0 + x1) / 2 - cos(yaw) * HAND_SIDE - sin(yaw) * HAND_FWD
+        val z = (z0 + z1) / 2 - sin(yaw) * HAND_SIDE + cos(yaw) * HAND_FWD
+        val minY = y0
+        x0 = x - SWORD_HALF; y0 = minY + SWORD_LOW; z0 = z - SWORD_HALF
+        x1 = x + SWORD_HALF; y1 = minY + SWORD_HIGH; z1 = z + SWORD_HALF
+        return true
     }
 
     private const val BOOTS_H = 0.4
@@ -254,62 +259,137 @@ object HighlightLook {
         val all = listOf(mobHighlight, style, outlineWidth, hideInvisible, notWhileBlind, witherWidth, starWidth, tags, spawnSpots) + colours.flatMap { listOf(it.on, it.fill, it.outline) }
         for (s in all) Highlight.registerSetting(s)
 
-        // Per-entity on change; full rescan every few t for entities loaded before dungeon/boss known.
-        on<TickEvent.End> {
+        // Event-driven: an entity is (re)considered whenever an input of consider() can change -
+        // spawn (Add), name/health/flags (SetData), gear (SetItemSlot) - and every loaded entity is rescanned when one of
+        // its area inputs flips (subscribe, dungeon/clear/boss gate change). Was a full rescan every 5 t for entities loaded
+        // before the dungeon/boss was known; that rescan now only runs as a shadow check (Shadow) and counts what it adds.
+        // Listeners are gated to dungeons (active() implies inDungeons): outside one they're off the bus.
+        on<TickEvent.End>(gate = GateState.DUNGEON) {
+            drainArea()
             if (!active()) return@on
             if (spawnSpots.value && ticks % 20 == 0 && DungeonUtils.inClear) MobSpawnSpots.refresh()
-            if (++ticks % 5 == 0) {
-                rescanning = true
-                try { mc.level?.entitiesForRendering()?.forEach(::consider) } finally { rescanning = false }
-            }
+            if (++ticks % 5 == 0 && Shadow.on) shadowRescan()
             if (pending.isNotEmpty() || found.isNotEmpty()) match()
             missed.clear()
         }
-        on<EntityEvent.Add> {
+        on<EntityEvent.Add>(gate = GateState.DUNGEON) {
             if (!active()) return@on
             consider(entity)
             if (spawnSpots.value) seed(entity)
         }
-        on<EntityEvent.SetData> { if (active()) consider(entity) }
-        on<EntityEvent.SetItemSlot> { if (entity is Player && active()) consider(entity) }
-        on<EntityEvent.Remove> {
+        on<EntityEvent.SetData>(gate = GateState.DUNGEON) { if (active()) consider(entity) }
+        on<EntityEvent.SetItemSlot>(gate = GateState.DUNGEON) { if (entity is Player && active()) consider(entity) }
+        on<EntityEvent.Remove>(gate = GateState.DUNGEON) {
             val id = entity.id
             if (entity is ArmorStand) { claimedTags.remove(id); pending.remove(id) }
             else if (found.remove(id) != null) { unclaim(id, entity); seeded.remove(id) }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.DUNGEON) {
+            drainArea()
             if (!active()) return@on
             if (notWhileBlind.value && mc.player?.hasEffect(MobEffects.BLINDNESS) == true) return@on
             val filled = style.value != Style.OUTLINE
             val outlined = style.value != Style.FILLED
             val width = outlineWidth.value.toFloat()
+            val hideInv = hideInvisible.value
             batch.clear()
-            for ((e, kind) in found.values) {
+            for (v in found.values) {
+                val e = v.first
                 if (!e.isAlive) continue
-                val c = colours[kind.ordinal]
+                val c = colours[v.second.ordinal]
                 if (!c.on.value) continue
-                if (hideInvisible.value && e is Player && e.isInvisible) {
-                    boots(e)?.let { b -> if (filled) batch.filled(b, c.fill.value, depth = true); if (outlined) batch.outline(b, c.outline.value, width, depth = true) }
-                    sword(e)?.let { b -> if (filled) batch.filled(b, c.fill.value, depth = true); if (outlined) batch.outline(b, c.outline.value, width, depth = true) }
+                val fill = if (filled) c.fill.value.rgba else 0
+                val line = if (outlined) c.outline.value.rgba else 0
+                if (hideInv && e is Player && e.isInvisible) {
+                    if (boots(e)) put(filled, outlined, fill, line, width)
+                    if (sword(e)) put(filled, outlined, fill, line, width)
                     continue
                 }
-                val b = box(e, kind)
-                if (filled) batch.filled(b, c.fill.value, depth = true)
-                if (outlined) batch.outline(b, c.outline.value, width, depth = true)
+                box(e, v.second)
+                put(filled, outlined, fill, line, width)
             }
-            drawBoxes(batch)
+            dynamic.draw(this, batch)
         }
 
         on<LevelEvent.Load> { reset() }
 
-        // Registered only while it can draw: off -> no per-entity work.
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register {
-            val want = active()
-            val on = this in EventBus.activeSubscribers
-            if (want && !on) EventBus.subscribe(this)
-            else if (!want && on) { EventBus.unsubscribe(this); reset() }
+        // On the bus while it can draw at all (module + setting); area handled by the gates above.
+        SubscribeWhile.add(this, { seenArea = GateState.computed and AREA_BITS; rescan() }, ::reset) { Highlight.enabled && mobHighlight.value }
+        // consider() reads inDungeons/inClear/inBoss: rescan when they flip, reset on leaving. Keyed on the computed bits,
+        // so it also runs with Event Gates off. A flip on netty runs at the next task, tick or frame, whichever is first.
+        GateState.onTruthChange { old, new ->
+            if ((old xor new) and AREA_BITS == 0L) return@onTruthChange
+            if (mc.isSameThread) drainArea() else mc.execute(drainTask)
         }
+    }
+
+    private const val AREA_BITS = GateState.DUNGEON or GateState.CLEAR or GateState.BOSS
+    // area bits the found set was last scanned for (client thread)
+    private var seenArea = 0L
+    private val drainTask = Runnable { drainArea() }
+
+    private fun drainArea() {
+        val a = GateState.computed and AREA_BITS
+        if (a == seenArea) return
+        seenArea = a
+        if (this !in EventBus.activeSubscribers) return
+        Shadow.areaDrains++
+        if (a and GateState.DUNGEON == 0L) reset() else rescan()
+    }
+
+    object Shadow {
+        // the old 5-tick full rescan, counting entities it adds that events missed
+        @JvmField @Volatile var on = false
+        @JvmField var rescans = 0L
+        @JvmField var mismatches = 0L
+        @JvmField var gateRescans = 0L
+        @JvmField var areaDrains = 0L
+    }
+
+    private fun rescan() {
+        if (!active()) return
+        Shadow.gateRescans++
+        rescanning = true
+        try { mc.level?.entitiesForRendering()?.forEach(::consider) } finally { rescanning = false }
+    }
+
+    private fun shadowRescan() {
+        Shadow.rescans++
+        val before = found.size + pending.size + claimedTags.size
+        rescanning = true
+        try { mc.level?.entitiesForRendering()?.forEach(::consider) } finally { rescanning = false }
+        val after = found.size + pending.size + claimedTags.size
+        if (after != before) {
+            Shadow.mismatches++
+            if (Shadow.mismatches <= 20) com.engineerclient.EngineerClient.logger.warn("[TickWave][HighlightShadow] rescan changed state {} -> {} (event missed)", before, after)
+        }
+    }
+
+    // scratch box (render thread), no AABB allocation
+    private var x0 = 0.0; private var y0 = 0.0; private var z0 = 0.0
+    private var x1 = 0.0; private var y1 = 0.0; private var z1 = 0.0
+
+    private fun put(filled: Boolean, outlined: Boolean, fill: Int, line: Int, width: Float) {
+        if (filled) batch.filled(x0, y0, z0, x1, y1, z1, fill, depth = true)
+        if (outlined) batch.outline(x0, y0, z0, x1, y1, z1, line, width, depth = true)
+    }
+
+    // = renderBoundingBox: bounding box moved to the interpolated position
+    private fun renderBox(e: Entity) {
+        val b = e.boundingBox
+        val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(true).toDouble()
+        val dx = (e.xo + (e.x - e.xo) * pt) - e.x
+        val dy = (e.yo + (e.y - e.yo) * pt) - e.y
+        val dz = (e.zo + (e.z - e.zo) * pt) - e.z
+        x0 = b.minX + dx; y0 = b.minY + dy; z0 = b.minZ + dz
+        x1 = b.maxX + dx; y1 = b.maxY + dy; z1 = b.maxZ + dz
+    }
+
+    // = AABB.inflate incl. its constructor's min/max normalisation (a negative inflate can cross)
+    private fun inflate(x: Double, y: Double, z: Double) {
+        val a = x0 - x; val b = y0 - y; val c = z0 - z; val d = x1 + x; val e = y1 + y; val f = z1 + z
+        x0 = minOf(a, d); y0 = minOf(b, e); z0 = minOf(c, f); x1 = maxOf(a, d); y1 = maxOf(b, e); z1 = maxOf(c, f)
     }
 
     private fun boxedTag(entity: Entity): Boolean {

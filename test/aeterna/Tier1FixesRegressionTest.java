@@ -1,6 +1,7 @@
 package io.github.aeterna;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,33 +62,20 @@ final class Tier1FixesRegressionTest {
    }
 
    @Test
-   void retainedHudCacheClampsConstantAlphaTimers() {
-      // overlayMessageTime > 20 clamps to 21; 0..20 remain distinct
-      int clamped = RetainedHudCache.clampOverlayMessageTime(21);
-      for (int t = 22; t <= 60; t++) {
-         assertEquals(clamped, RetainedHudCache.clampOverlayMessageTime(t));
-      }
-      for (int t = 0; t <= 20; t++) {
-         assertEquals(t, RetainedHudCache.clampOverlayMessageTime(t));
-      }
-
-      // toolHighlightTimer > 10 clamps to 11; 0..10 remain distinct
-      int toolClamped = RetainedHudCache.clampToolHighlightTimer(11);
-      for (int t = 12; t <= 40; t++) {
-         assertEquals(toolClamped, RetainedHudCache.clampToolHighlightTimer(t));
-      }
-      for (int t = 0; t <= 10; t++) {
-         assertEquals(t, RetainedHudCache.clampToolHighlightTimer(t));
-      }
-
-      // titleTime in constant-alpha stay window (fadeOut, stay + fadeOut] clamps to fadeOut + 1
+   void hudKeysFollowVanillaFadesWithinATick() {
+      // action bar / title fades move between ticks (partial tick): a tick-clamped key would freeze them for up to 50 ms
+      assertNotEquals(io.github.aeterna.gui.HudKeys.overlayMessageAlpha(10, 0.0F), io.github.aeterna.gui.HudKeys.overlayMessageAlpha(10, 0.5F));
+      assertEquals(255, io.github.aeterna.gui.HudKeys.overlayMessageAlpha(60, 0.9F));
+      assertTrue(io.github.aeterna.gui.HudKeys.overlayMessageAlpha(0, 0.5F) <= 0);
       int fadeIn = 10, stay = 70, fadeOut = 20;
-      int stayClamped = RetainedHudCache.clampTitleTime(fadeOut + 1, fadeIn, stay, fadeOut);
-      for (int t = fadeOut + 1; t <= stay + fadeOut; t++) {
-         assertEquals(stayClamped, RetainedHudCache.clampTitleTime(t, fadeIn, stay, fadeOut));
-      }
-      assertEquals(0, RetainedHudCache.clampTitleTime(0, fadeIn, stay, fadeOut));
-      assertEquals(15, RetainedHudCache.clampTitleTime(15, fadeIn, stay, fadeOut));
-      assertEquals(stay + fadeOut + 1, RetainedHudCache.clampTitleTime(stay + fadeOut + 1, fadeIn, stay, fadeOut));
+      assertNotEquals(io.github.aeterna.gui.HudKeys.titleAlpha(10, fadeIn, stay, fadeOut, 0.0F), io.github.aeterna.gui.HudKeys.titleAlpha(10, fadeIn, stay, fadeOut, 0.5F));
+      assertEquals(255, io.github.aeterna.gui.HudKeys.titleAlpha(50, fadeIn, stay, fadeOut, 0.3F));
+      assertEquals(255, io.github.aeterna.gui.HudKeys.toolHighlightAlpha(20));
+      assertEquals(128, io.github.aeterna.gui.HudKeys.toolHighlightAlpha(5));
+      // cooldown sweep and attack indicator rows change within a tick
+      assertNotEquals(io.github.aeterna.gui.HudKeys.cooldownRows(0.50F), io.github.aeterna.gui.HudKeys.cooldownRows(0.40F));
+      assertEquals(0, io.github.aeterna.gui.HudKeys.cooldownRows(0.0F));
+      assertEquals(0, io.github.aeterna.gui.HudKeys.hotbarAttackProgress(1.0F));
+      assertEquals(10, io.github.aeterna.gui.HudKeys.hotbarAttackProgress(0.5F));
    }
 }

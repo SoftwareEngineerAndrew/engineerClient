@@ -20,7 +20,7 @@ object DeadPlayers {
     fun register() {
         onReceive<ClientboundSystemChatPacket> {
             if (overlay) return@onReceive
-            val line = content.string
+            val line = it.chatText
             if (!line.startsWith(" ☠ ") && !line.startsWith(" ❣ ") && !line.startsWith("Your ")) return@onReceive
             EngineerClient.mc.execute { onChat(line) }
         }

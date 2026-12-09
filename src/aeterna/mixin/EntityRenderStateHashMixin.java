@@ -24,7 +24,7 @@ abstract class EntityRenderStateHashMixin implements FastHashHolder, SubmitHolde
    private boolean aeterna$staticPose;
 
    @Unique
-   private boolean aeterna$movingPaced;
+   private boolean aeterna$liveRefresh;
 
    @Unique
    private @Nullable EntityResident aeterna$resident;
@@ -85,13 +85,13 @@ abstract class EntityRenderStateHashMixin implements FastHashHolder, SubmitHolde
    }
 
    @Override
-   public boolean aeterna$movingPaced() {
-      return this.aeterna$movingPaced;
+   public boolean aeterna$liveRefresh() {
+      return this.aeterna$liveRefresh;
    }
 
    @Override
-   public void aeterna$setMovingPaced(boolean movingPaced) {
-      this.aeterna$movingPaced = movingPaced;
+   public void aeterna$setLiveRefresh(boolean liveRefresh) {
+      this.aeterna$liveRefresh = liveRefresh;
    }
 
    @Override

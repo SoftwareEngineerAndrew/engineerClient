@@ -98,7 +98,8 @@ object DungeonWaypoints : Module(
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 
-        on<RenderExtractEvent>(EventPriority.HIGHEST) { WaypointView.render(this) }
+        // gate: WaypointView.render returns at once unless inClear
+        on<RenderExtractEvent>(EventPriority.HIGHEST, gate = com.adm.events.core.GateState.CLEAR) { WaypointView.render(this) }
         on<InputEvent> { WaypointEditor.onInput(this) }
     }
 

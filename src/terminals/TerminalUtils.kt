@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.PostGuard
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.*
 import com.adm.events.core.EventBus
@@ -54,24 +55,24 @@ object TerminalUtils {
         listen {
             on<ScreenEvent.Open>(EventPriority.HIGHEST) {
                 val handler = TerminalTypes.handlerFor(screen.title.string) ?: return@on
-                currentTerm?.let { TerminalEvent.Close(it).postAndCatch(); it.release() }
+                currentTerm?.let { if (PostGuard.wants<TerminalEvent.Close>()) TerminalEvent.Close(it).postAndCatch(); it.release() }
                 currentTerm = handler
                 syncOpen()
                 lastTermOpened = handler
-                TerminalEvent.Open(handler).postAndCatch()
+                if (PostGuard.wants<TerminalEvent.Open>()) TerminalEvent.Open(handler).postAndCatch()
             }
 
             on<ScreenCloseEvent> {
                 val term = currentTerm ?: return@on
                 currentTerm = null
                 syncOpen()
-                TerminalEvent.Close(term).postAndCatch()
+                if (PostGuard.wants<TerminalEvent.Close>()) TerminalEvent.Close(term).postAndCatch()
                 term.release()
             }
 
             on<P3Progress.Done> {
                 if (task.kind != P3Progress.Kind.Terminal || !task.activated || task.name != mc.player?.name?.string) return@on
-                lastTermOpened?.let { TerminalEvent.Solve(it).postAndCatch() }
+                lastTermOpened?.let { if (PostGuard.wants<TerminalEvent.Solve>()) TerminalEvent.Solve(it).postAndCatch() }
             }
 
             // simulator = local screen: clicks never reach server; server slot updates belong to inventory
@@ -83,7 +84,8 @@ object TerminalUtils {
             onReceive<ClientboundContainerSetSlotPacket>(EventPriority.HIGH) {
                 val sim = mc.gui.screen() as? TermSimGUI ?: return@onReceive
                 if (slot !in 0 until sim.size) return@onReceive
-                mc.player?.inventoryMenu?.setItem(slot, stateId, item)
+                val s = slot; val id = stateId; val stack = item
+                mc.execute { mc.player?.inventoryMenu?.setItem(s, id, stack) }
                 it.cancel()
             }
         }

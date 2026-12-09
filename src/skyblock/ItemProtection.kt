@@ -41,7 +41,8 @@ object ItemProtection : Module(
 ) {
     private val protectKey by KeybindSetting("Protect Key", InputConstants.UNKNOWN, "Protects or unprotects the held or hovered item.").onPress { toggleHeld() }
     private val dropHeldInRun by BooleanSetting("Allow Dropping Held Item In Dungeons", false, desc = "In a dungeon, the drop key works on the held item.")
-    private val protectedItems by ListSetting("Protected Items", mutableSetOf<String>())
+    private val protectedItemsSetting = ListSetting("Protected Items", mutableSetOf<String>())
+    private val protectedItems by protectedItemsSetting
     private val protectStarred by BooleanSetting("Protect Starred Items", false, desc = "Protects every starred dungeon item.")
     private val protectRecombed by BooleanSetting("Protect Recombed Items", false, desc = "Protects every recombobulated item.")
     private val protectArmor by BooleanSetting("Protect Current Armor", false, desc = "Protects the armor you are wearing.")
@@ -52,7 +53,8 @@ object ItemProtection : Module(
     private val slotLocking by BooleanSetting("Slot Locking", false, desc = "Locked inventory slots can't be clicked, moved or dropped.")
     private val lockKey by KeybindSetting("Lock Slot Key", InputConstants.UNKNOWN, "Locks or unlocks the hovered inventory slot.").withDependency { slotLocking }
     private val lockColor by ColorSetting("Locked Slot Color", Color(0x40, 0x40, 0x40, 0.5f), true, desc = "Shade over locked slots.").withDependency { slotLocking }
-    private val lockedSlots by ListSetting("Locked Slots", mutableSetOf<Int>())
+    private val lockedSlotsSetting = ListSetting("Locked Slots", mutableSetOf<Int>())
+    private val lockedSlots by lockedSlotsSetting
 
     private val ARMOR = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 
@@ -84,6 +86,7 @@ object ItemProtection : Module(
     private fun toggleLock(slot: Slot) {
         if (slot.container !is Inventory) return
         val index = slot.containerSlot
+        lockedSlotsSetting.markChanged()
         if (lockedSlots.remove(index)) EngineerClient.msg("§7Slot unlocked.")
         else {
             lockedSlots.add(index)
@@ -112,33 +115,64 @@ object ItemProtection : Module(
             protectedItems.add(key)
             EngineerClient.msg(Component.literal("§aProtected: ").append(stack.hoverName))
         }
-        shownProtected.clear()
+        protectedItemsSetting.markChanged()
+        io.github.aeterna.gui.TooltipCache.bumpEpoch()
         ModuleManager.saveConfigurations()
     }
 
-    private val shownProtected = IdentityHashMap<ItemStack, Boolean>()
-    private var shownAt = 0L
+    // Everything isProtected() reads besides the stack itself. Replaces the old 1000 ms / 1024-entry wall-clock clear:
+    // a cached answer is reused only while this epoch and the stack's component version are unchanged.
+    private fun protectionEpoch(): Long {
+        var e = if (enabled) 1L else 0L
+        e = e * 31 + protectedItemsSetting.version
+        e = e * 31 + (if (protectStarred) 1 else 0) + (if (protectRecombed) 2 else 0) + (if (protectArmor) 4 else 0)
+        e = e * 31 + protectAbove
+        if (protectArmor) {
+            val player = mc.player
+            if (player != null) for (i in ARMOR.indices) e = e * 31 + System.identityHashCode(player.getItemBySlot(ARMOR[i]))
+        }
+        // prices replace their maps on refresh: identity of the price tables
+        if (protectAbove > 0) e = e * 31 + ItemWorth.priceEpoch()
+        return e
+    }
+
+    private class Shown(val epoch: Long, val compVersion: Int, val result: Boolean)
+    // weak keys: entries die with their stacks (ItemStack has identity equals), no size/time-based clearing needed
+    private val shownProtected = java.util.WeakHashMap<ItemStack, Shown>()
+
+    private fun componentVersion(stack: ItemStack): Int =
+        (stack.components as? io.github.aeterna.ComponentVersionHolder)?.`aeterna$componentVersion`() ?: -1
 
     private fun protectedCached(stack: ItemStack): Boolean {
-        val now = System.currentTimeMillis()
-        // starred/recombed/worn armor can change w/o stack instance changing
-        if (now - shownAt > 1000 || shownProtected.size >= 1024) { shownProtected.clear(); shownAt = now }
-        return shownProtected[stack] ?: isProtected(stack).also { shownProtected[stack] = it }
+        val epoch = protectionEpoch()
+        val cv = componentVersion(stack)
+        shownProtected[stack]?.let { if (it.epoch == epoch && it.compVersion == cv && cv >= 0) return it.result }
+        return isProtected(stack).also { shownProtected[stack] = Shown(epoch, cv, it) }
     }
 
-    @JvmStatic
-    fun markSlot(graphics: GuiGraphicsExtractor, slot: Slot) {
-        if (!enabled) return
-        if (slotLocking && isLocked(slot)) graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, lockColor.rgba)
-        if (!showMarker || slot.item.isEmpty || !protectedCached(slot.item)) return
-        val x = slot.x
-        val y = slot.y
-        val c = markerColor.rgba
-        graphics.fill(x, y, x + 16, y + 1, c)
-        graphics.fill(x, y + 15, x + 16, y + 16, c)
-        graphics.fill(x, y + 1, x + 1, y + 15, c)
-        graphics.fill(x + 15, y + 1, x + 16, y + 15, c)
-    }
+    // protected outline + locked-slot shade planned per slot (SlotPlan) and drawn after vanilla's slot body
+    private val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Item Protection"
+        override fun epoch(screen: AbstractContainerScreen<*>): Long {
+            if (!enabled) return 0L
+            var e = protectionEpoch()
+            e = e * 31 + (if (showMarker) 1 else 0) + (if (slotLocking) 2 else 0)
+            e = e * 31 + markerColor.rgba
+            e = e * 31 + lockColor.rgba
+            return e * 31 + lockedSlotsSetting.version
+        }
+
+        override fun decorate(screen: AbstractContainerScreen<*>, slot: Slot, stack: ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+            if (!enabled) return
+            if (slotLocking && isLocked(slot)) out.fillOver(0, 0, 16, 16, lockColor.rgba)
+            if (!showMarker || stack.isEmpty || !protectedCached(stack)) return
+            val c = markerColor.rgba
+            out.fillOver(0, 0, 16, 1, c)
+            out.fillOver(0, 15, 16, 16, c)
+            out.fillOver(0, 1, 1, 15, c)
+            out.fillOver(15, 1, 16, 15, c)
+        }
+    }.also { com.engineerclient.gui.SlotPlan.register(it) }
 
     init {
         on<ScreenEvent.KeyPress> {

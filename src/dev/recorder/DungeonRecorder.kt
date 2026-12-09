@@ -57,6 +57,7 @@ object DungeonRecorder : Module(
     private val playedSounds by BooleanSetting("Played Sounds", true, desc = "Every sound the game played or tried to (the server's, the client's own and mods'): the file it resolved to, volume, and whether it started; and every stop.")
     private val spawnedParticles by BooleanSetting("Spawned Particles", true, desc = "Every particle requested from the world and every particle that actually spawned (client-made ones included), once per tick.")
     private val chunks by BooleanSetting("Chunk Data", true, desc = "Every block, block entity, biome, heightmap and light of each loaded chunk.")
+    private val directChunkDecode by BooleanSetting("Direct Chunk Decode", true, desc = "Chunk blocks and biomes are read block by block from the decoded section. Off = old way through the game's section packer, which wrote every mixed section as all air while Lithium is installed (for A/B testing).")
     private val state by BooleanSetting("Client State", true, desc = "Your own state every tick at full precision, your inventory, effects and cooldowns.")
     private val perFrameCamera by BooleanSetting("Per-Frame Camera", true, desc = "The camera in every rendered frame (partial tick, look, position, FOV), so what was on screen can be rebuilt exactly.")
     private val typedChat by BooleanSetting("Typed Chat", false, desc = "What you type in chat, commands, signs, anvils and books. Off: only that something was sent.")
@@ -87,6 +88,7 @@ object DungeonRecorder : Module(
     private val EFFECTS = setOf("minecraft:level_particles", "minecraft:sound", "minecraft:sound_entity")
 
     init {
+        com.adm.utils.PingDemand.add { enabled }
         // One recording per world, opened at login packet (RecorderLifecycle); missed login -> opened here.
         on<LevelEvent.Load> { DevgineerClient.safely("recorder world") { RecorderLifecycle.onJoin() } }
         // Fabric event (not Odin LevelEvent.Unload) names the connection -> late disconnect can't end next world's recording.
@@ -246,6 +248,7 @@ object DungeonRecorder : Module(
     internal fun pushConfig() {
         PacketJson.cookiePayloads = cookiePayloads
         ChunkCapture.enabled = chunks
+        ChunkCapture.directDecode = directChunkDecode
         PlayerState.enabled = state
         FrameCapture.perFrame = perFrameCamera
         EffectsCapture.sounds = playedSounds

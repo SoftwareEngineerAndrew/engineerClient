@@ -40,28 +40,34 @@ public final class Aeterna {
    public static boolean spatialCulling = true;
    public static boolean hologramFastPath = true;
    public static boolean retainSkullBlocks = true;
-   public static final int NAMETAG_WALL_ENTITYCULLING = 0;
+   // Wall name tag modes: VANILLA (default); ALWAYS keeps tags of occlusion-culled entities; INSTANT ("Hide") draws tags
+   // depth-tested so blocks in front cover them.
+   public static final int NAMETAG_WALL_VANILLA = 0;
    public static final int NAMETAG_WALL_ALWAYS = 1;
    public static final int NAMETAG_WALL_INSTANT = 2;
-   public static int nametagWallMode = NAMETAG_WALL_INSTANT;
+   public static int nametagWallMode = NAMETAG_WALL_VANILLA;
+   // Entity Culling > Behind-Wall Mob Rays (opt-in); spatialCulling alone skips only what vanilla + Sodium would.
+   public static boolean wallRayCulling = false;
    public static boolean alwaysShowStarredThroughWalls = true;
-   public static boolean partialNametagOcclusion = false;
-   public static boolean dynamicCrosshair = false;
+   public static boolean solidCrosshair = false;
    public static boolean guiItemCache = true;
    public static boolean guiTextCache = true;
    public static boolean retainedHud = true;
-   public static boolean refreshRateCap = true;
+   // Live entity states: moving mobs/players keep one state object re-extracted in place each frame (A/B: vanilla fresh state).
+   public static boolean reuseEntityStates = true;
+   // Change-cache held/worn item models, armor copies, light and name tags on live states (A/B toggle).
+   public static boolean entityAppearanceCache = true;
+   // Pre pose-only (A/B off) keys only: periodic name/light recheck those keys need (they miss team formatting and in-place light
+   // changes). The default pose-only keys have a change signal for every input and never use it. Guessed.
+   public static int entityStateRecheckTicks = 5;
+   // Collapse a packet batch's chain of level swaps (Hypixel login -> dimension_switch -> level) into one renderer init.
+   public static boolean coalesceLevelSwaps = true;
    public static boolean frameWatch = false;
    public static boolean immediateServerBlockUpdates = true;
    public static int serverBlockUpdateRadius = 24;
    public static boolean cacheWindowTitle = true;
-   public static boolean dedupMouseRelease = true;
    public static boolean highPriorityNetworkThread = true;
    public static boolean fastPacketCompression = true;
-   public static final int MENU_CURSOR_NORMAL = 0;
-   public static final int MENU_CURSOR_INSTANT_OPEN = 1;
-   public static int menuCursorMode = MENU_CURSOR_NORMAL;
-   public static int entityInterpolationSteps = 3;
 
    public static void initFromEngineerClient() {
       if (initialized) {
@@ -100,6 +106,7 @@ public final class Aeterna {
                      RenderStateCache.stored = 0L;
                      RenderStateCache.rebuilt = 0L;
                      RenderStateCache.hits = 0L;
+                     LiveStateStats.reset();
                      TextLayoutCache.misses = 0L;
                      TextLayoutCache.hits = 0L;
                      VertexReplay.built = 0L;
@@ -167,7 +174,7 @@ public final class Aeterna {
                   }))
                   .then(
                      ClientCommands.literal("nametagwalls")
-                        .then(ClientCommands.literal("entityculling").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ENTITYCULLING)))
+                        .then(ClientCommands.literal("vanilla").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_VANILLA)))
                         .then(ClientCommands.literal("always").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ALWAYS)))
                         .then(ClientCommands.literal("instant").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_INSTANT)))
                   )
@@ -177,14 +184,18 @@ public final class Aeterna {
 
    // called on world swap (handleLogin/handleRespawn): clears world-resident state while keeping VRAM pools,
    // rigid/item mesh caches, HUD TextureTargets, and text/GUI glyph caches warm across warps.
+   // inside handleLogin/handleRespawn: each step isolated, so a throw neither disconnects nor skips the other clears
    public static void onWorldSwap() {
-      RenderStateCache.invalidateAll();
-      GpuRegionBatchManager.clearAll();
-      RigidGpuBatchManager.onWorldSwap();
-      HologramGpuBatchManager.clearAll();
-      ItemGpuBatchManager.onWorldSwap();
-      RetainedHudCache.invalidateAll();
-      SpatialVisibilityCache.reset();
+      HookGuard.run(HookGuard.WORLD_SWAP_RENDER_STATES, RenderStateCache::invalidateAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_REGION_BATCHES, GpuRegionBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_RIGID_BATCHES, RigidGpuBatchManager::onWorldSwap);
+      HookGuard.run(HookGuard.WORLD_SWAP_HOLOGRAM_BATCHES, HologramGpuBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_OVERLAY_BATCHES, io.github.aeterna.gpu.OverlayGpuBatchManager::clearAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_ITEM_BATCHES, ItemGpuBatchManager::onWorldSwap);
+      HookGuard.run(HookGuard.WORLD_SWAP_HUD, RetainedHudCache::invalidateAll);
+      HookGuard.run(HookGuard.WORLD_SWAP_VISIBILITY, SpatialVisibilityCache::reset);
+      HookGuard.run(HookGuard.WORLD_SWAP_BLOCK_ENTITIES, io.github.aeterna.residency.BlockEntityFilter::onUnload);
+      HookGuard.run(HookGuard.WORLD_SWAP_HUD, io.github.aeterna.gui.TooltipCache::clear);
    }
 
    // called on disconnect, RP reload, toggle-off; must clear every world/entity/GUI/GPU cache -> no stale resident across levels
@@ -195,12 +206,18 @@ public final class Aeterna {
       GpuRegionBatchManager.clearAll();
       RigidGpuBatchManager.clearAll();
       HologramGpuBatchManager.clearAll();
+      io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
       ItemGpuBatchManager.clearAll();
+      io.github.aeterna.gpu.RetainedModelEngine.clearAll();
       GuiItemCache.clear();
       GuiTextCache.clear();
+      ItemAppearanceCache.clear();
+      ItemModelMemo.clear();
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
+      io.github.aeterna.gui.TooltipCache.clear();
       RetainedHudCache.destroy();
       SpatialVisibilityCache.reset();
+      io.github.aeterna.residency.BlockEntityFilter.onUnload();
    }
 
    public static void setEnabled(boolean on) {
@@ -208,7 +225,6 @@ public final class Aeterna {
       if (on) {
          RenderStateCache.invalidateAll();
       } else {
-         io.github.aeterna.latency.VirtualGuiCursor.forceReleaseIfDeferred();
          clearAllCaches();
          GpuRetainedPool.closeAll();
       }
@@ -227,8 +243,8 @@ public final class Aeterna {
       save();
       String label = switch (nametagWallMode) {
          case NAMETAG_WALL_ALWAYS -> "always show through walls";
-         case NAMETAG_WALL_INSTANT -> "instant hide behind walls (Sodium)";
-         default -> "EntityCulling default";
+         case NAMETAG_WALL_INSTANT -> "hidden by blocks in front (depth-tested)";
+         default -> "vanilla";
       };
       source.sendFeedback(Component.literal("[Aeterna] Nametag wall visibility: " + label));
       return 1;
@@ -290,11 +306,14 @@ public final class Aeterna {
          source.sendFeedback(
             Component.literal(
                String.format(
-                  "Verify %s: %d reused states checked, %d wrong, %d with a name, light or glow change still pending%s",
+                  "Verify %s: %d reused states checked, %d wrong (any differing field), %d other-mod field diffs; fresh states %s (%d new, %d via dispatcher)%s",
                   StateVerifier.active ? "on" : "off",
                   StateVerifier.checked,
                   StateVerifier.wrong,
-                  StateVerifier.late,
+                  StateVerifier.modFieldDiffs,
+                  StateVerifier.freshConstruct ? "constructed" : "OLD dispatcher path",
+                  StateVerifier.freshBuilt,
+                  StateVerifier.freshViaDispatcher,
                   StateVerifier.wrongFields.isEmpty() ? "" : "; wrong fields: " + StateVerifier.wrongFields
                )
             )
@@ -321,25 +340,22 @@ public final class Aeterna {
             spatialCulling = Boolean.parseBoolean(properties.getProperty("spatial_culling", "true"));
             hologramFastPath = Boolean.parseBoolean(properties.getProperty("hologram_fast_path", "true"));
             retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
-            nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "2"));
+            nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "0"));
             alwaysShowStarredThroughWalls = Boolean.parseBoolean(properties.getProperty("always_show_starred_through_walls", "true"));
-            partialNametagOcclusion = Boolean.parseBoolean(properties.getProperty("partial_nametag_occlusion", "false"));
-            dynamicCrosshair = Boolean.parseBoolean(properties.getProperty("dynamic_crosshair", "false"));
+            solidCrosshair = Boolean.parseBoolean(properties.getProperty("solid_crosshair", "false"));
             guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
             guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
             retainedHud = Boolean.parseBoolean(properties.getProperty("retained_hud", "true"));
-            refreshRateCap = Boolean.parseBoolean(properties.getProperty("refresh_rate_cap", "true"));
+            reuseEntityStates = Boolean.parseBoolean(properties.getProperty("reuse_entity_states", "true"));
+            entityAppearanceCache = Boolean.parseBoolean(properties.getProperty("entity_appearance_cache", "true"));
+            entityStateRecheckTicks = parseClampedInt(properties.getProperty("entity_state_recheck_ticks", "5"), 1, 200, 5);
+            coalesceLevelSwaps = Boolean.parseBoolean(properties.getProperty("coalesce_level_swaps", "true"));
             frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
             immediateServerBlockUpdates = Boolean.parseBoolean(properties.getProperty("immediate_server_block_updates", "true"));
             serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);
             cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
-            dedupMouseRelease = Boolean.parseBoolean(properties.getProperty("dedup_mouse_release", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
             fastPacketCompression = Boolean.parseBoolean(properties.getProperty("fast_packet_compression", "true"));
-            if (Boolean.parseBoolean(properties.getProperty("virtual_gui_cursor", "false"))) {
-               menuCursorMode = MENU_CURSOR_INSTANT_OPEN;
-            }
-            entityInterpolationSteps = parseClampedInt(properties.getProperty("entity_interpolation_steps", "3"), 1, 3, 3);
       } catch (IOException e) {
          LOG.warn("Couldn't read {}", CONFIG, e);
       }
@@ -359,7 +375,7 @@ public final class Aeterna {
          int v = Integer.parseInt(raw.trim());
          return Math.max(0, Math.min(2, v));
       } catch (NumberFormatException ignored) {
-         return NAMETAG_WALL_ENTITYCULLING;
+         return NAMETAG_WALL_VANILLA;
       }
    }
 
