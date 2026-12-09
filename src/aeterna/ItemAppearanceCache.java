@@ -47,6 +47,11 @@ public final class ItemAppearanceCache {
       @Nullable ItemStack aeterna$resolvedSource();
 
       void aeterna$setResolvedSource(@Nullable ItemStack source);
+
+      // ItemModelMemo's per-state record (decision path + stack it was resolved for); null until the first dynamic resolution.
+      @Nullable Object aeterna$memo();
+
+      void aeterna$setMemo(@Nullable Object memo);
    }
 
    public static void clear() {
@@ -128,7 +133,7 @@ public final class ItemAppearanceCache {
    }
 
    // Whitelist by exact class: anything unknown (select/conditional/range models, modded models) stays live.
-   private static boolean classify(ItemModel model, int depth) {
+   static boolean classify(ItemModel model, int depth) {
       if (depth > 16) {
          return false;
       }

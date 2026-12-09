@@ -2,10 +2,11 @@ package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.FreshStateMark;
 import io.github.aeterna.SubmitHolder;
 import io.github.aeterna.SubmitReplay;
-import io.github.aeterna.culling.NameTagVisibility;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -51,27 +52,14 @@ abstract class EntityRendererNameDisplayMixin {
       return SubmitReplay.redirectNameDisplay(collector, poseStack);
    }
 
-   @Inject(method = "finalizeRenderState", at = @At("RETURN"))
-   private void aeterna$markFreshState(Entity entity, EntityRenderState state, CallbackInfo ci) {
-      if (state instanceof SubmitHolder holder) {
-         holder.aeterna$setStaticPose(false);
-         holder.aeterna$setResident(null);
-         holder.aeterna$bumpPoseVersion();
-         holder.aeterna$setBaseIsDiscrete(state.isDiscrete);
-         int vis;
-         if (state.nameTag == null || state.outlineColor != 0) {
-            vis = NameTagVisibility.NAMETAG_VISIBLE;
-         } else if (!NameTagVisibility.renderStateLosRead()) {
-            // only reader (aeterna$cullNametagBehindWall) needs Render Engine + Instant Hide: no ray for a value never read
-            vis = NameTagVisibility.NAMETAG_VISIBLE;
-            NameTagVisibility.stateLosSkipped++;
-         } else {
-            net.minecraft.network.chat.Component starCheckName = entity.getCustomName() != null ? entity.getCustomName() : state.nameTag;
-            vis = NameTagVisibility.nametagState(entity, starCheckName, Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starCheckName));
-            NameTagVisibility.stateLosComputed++;
-         }
-         holder.aeterna$setNametagVisible(vis != NameTagVisibility.NAMETAG_HIDDEN);
-         holder.aeterna$setNametagPartial(vis == NameTagVisibility.NAMETAG_PARTIAL);
-      }
+   // = the end of finalizeRenderState (its only caller in 26.3, and nothing overrides it): no CallbackInfo per entity per frame.
+   // RenderStateCache.refreshLive calls finalizeRenderState directly and marks there.
+   @ModifyReturnValue(
+      method = "createRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
+      at = @At("RETURN")
+   )
+   private EntityRenderState aeterna$markFreshState(EntityRenderState state, @Local(argsOnly = true) Entity entity) {
+      FreshStateMark.mark(entity, state);
+      return state;
    }
 }

@@ -126,6 +126,6 @@ final class WaveCRegressionTest {
       // NameTagReplay requires 250ms settle window before promoting to GPU slabs.
       assertFalse(NameTagReplay.isSettledForGpu(0L, t0 + 1_000_000_000L));
       assertFalse(NameTagReplay.isSettledForGpu(t0, t0 + 100_000_000L));
-      assertTrue(NameTagReplay.isSettledForGpu(t0, t0 + NameTagReplay.GPU_SETTLE_NS));
+      assertTrue(NameTagReplay.isSettledForGpu(t0, t0 + io.github.aeterna.Tunables.nametagGpuSettleNs));
    }
 }

@@ -23,6 +23,19 @@ abstract class ItemStackRenderStateCacheMixin implements ItemAppearanceCache.Hol
    @Unique
    private @Nullable ItemStack aeterna$resolvedSource;
 
+   @Unique
+   private @Nullable Object aeterna$memo;
+
+   @Override
+   public @Nullable Object aeterna$memo() {
+      return this.aeterna$memo;
+   }
+
+   @Override
+   public void aeterna$setMemo(@Nullable Object memo) {
+      this.aeterna$memo = memo;
+   }
+
    @Override
    public @Nullable ItemStack aeterna$resolvedSource() {
       return this.aeterna$resolvedSource;

@@ -497,16 +497,28 @@ public final class SpatialVisibilityCache {
       }
 
       if (Aeterna.hologramFastPath
-         && !resident.hologramDenied
+         && (!resident.hologramDenied
+            || HologramFastPath.mayRecheckDenied(HologramFastPath.denyRecheck, frameTick, resident.hologramDeniedTick, io.github.aeterna.Tunables.hologramRecheckTicks))
          && entity instanceof ArmorStand
          && mode == Mode.DYNAMIC
          && (holder.aeterna$sharedFlags() & 32) != 0
          && holder.aeterna$customNameVisible()) {
-         if (HologramFastPath.isEligible(entity, true)) {
+         boolean wasDenied = resident.hologramDenied;
+         if (wasDenied) {
+            HologramFastPath.denyRechecks++;
+         }
+         int deny = HologramFastPath.denyReason(entity, true);
+         if (deny < 0) {
+            if (wasDenied) {
+               HologramFastPath.denyRecovered++;
+               resident.hologramDenied = false;
+            }
             promoteHologram(resident, (ArmorStand)entity, mc);
             return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, true);
          }
+         HologramFastPath.DENIES[deny]++;
          resident.hologramDenied = true;
+         resident.hologramDeniedTick = frameTick;
       }
 
       return checkDynamicEarlyCull(entity, holder, resident, frustum);

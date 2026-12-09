@@ -159,6 +159,10 @@ public final class AeternaProfiler {
    // Retained world overlays section + session-start snapshot hook; set by WorldOverlays.
    public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysJson;
    public static volatile @Nullable Runnable worldOverlaysStart;
+   // Item & name-tag engine section + session-start snapshot hook + per-window object; set by ItemNameTagEngine.
+   public static volatile java.util.function.@Nullable Supplier<String> nameTagsItemsJson;
+   public static volatile @Nullable Runnable nameTagsItemsStart;
+   public static volatile java.util.function.@Nullable Supplier<String> nameTagsItemsWindow;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -291,6 +295,10 @@ public final class AeternaProfiler {
       Runnable woStart = worldOverlaysStart;
       if (woStart != null) {
          try { woStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] worldOverlays start hook failed: {}", t.toString()); }
+      }
+      Runnable ntiStart = nameTagsItemsStart;
+      if (ntiStart != null) {
+         try { ntiStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] nameTagsItems start hook failed: {}", t.toString()); }
       }
       active = true;
       ProfJfr.start();
@@ -817,6 +825,18 @@ public final class AeternaProfiler {
 
    // --- Window & Session Finalization ---
 
+   private static String extraWindowJson() {
+      java.util.function.Supplier<String> w = nameTagsItemsWindow;
+      if (w == null) {
+         return "";
+      }
+      try {
+         return ",\"nameTagsItems\":" + w.get();
+      } catch (Throwable t) {
+         return ",\"nameTagsItems\":{\"error\":\"" + escapeJson(t.toString()) + "\"}";
+      }
+   }
+
    private static void flushWindowLine(long now, long allocNow) {
       long heap = usedHeapMb();
       if (heap > heapPeakMb) heapPeakMb = heap;
@@ -839,10 +859,10 @@ public final class AeternaProfiler {
          ph.append('}');
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"}",
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"%s}",
             tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
-            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext)
+            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext), extraWindowJson()
          ));
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
@@ -1178,6 +1198,12 @@ public final class AeternaProfiler {
          String woJson;
          try { woJson = wo.get(); } catch (Throwable t) { woJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"worldOverlays\": ").append(woJson).append(",\n");
+      }
+      java.util.function.Supplier<String> nti = nameTagsItemsJson;
+      if (nti != null) {
+         String ntiJson;
+         try { ntiJson = nti.get(); } catch (Throwable t) { ntiJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"nameTagsItems\": ").append(ntiJson).append(",\n");
       }
 
       java.util.function.Supplier<String> hw = hookWaveJson;

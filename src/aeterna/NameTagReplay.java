@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.HologramGpuBatchManager;
+import io.github.aeterna.gpu.RetainedTextEngine;
 import io.github.aeterna.mixin.BufferBuilderAccessor;
 import io.github.aeterna.mixin.RenderTypeFeatureRendererInvoker;
 import java.lang.invoke.MethodHandle;
@@ -42,13 +43,25 @@ public final class NameTagReplay {
    private static @Nullable RenderType pendingType;
    private static @Nullable BufferBuilder pendingBuilder;
    private static int pendingStart;
-   private static @Nullable Object lastReplayRenderer;
-   private static @Nullable GlyphVisitor lastReplayGlyph;
-   private static final int CONSUMER_CACHE_SIZE = 4;
-   private static final @Nullable RenderType[] LAST_TYPES = new RenderType[CONSUMER_CACHE_SIZE];
-   private static final @Nullable BufferBuilder[] LAST_BUFFERS = new BufferBuilder[CONSUMER_CACHE_SIZE];
-   private static int lastCacheCount;
-   private static int lastCacheNext;
+   // Legacy-path reasons (index into LEGACY_REASON_NAMES; render thread). The retained engine counts its own in RetainedTextEngine.
+   public static final int L_NEW_LAYOUT = 0;
+   public static final int L_LIGHT = 1;
+   public static final int L_MODE = 2;
+   public static final int L_ANIMATED = 3;
+   public static final int L_NO_INVERSE = 4;
+   public static final int L_REPLAY_FAIL = 5;
+   public static final int L_SETTLE_WAIT = 6;
+   public static final int L_GPU_DRAW = 7;
+   public static final int L_CPU_REPLAY = 8;
+   public static final int LEGACY_REASON_COUNT = 9;
+   public static final String[] LEGACY_REASON_NAMES = {
+      "newLayout", "light", "mode", "animated", "noInverse", "replayFail", "settleWait", "gpuDraw", "cpuReplay"
+   };
+   public static final long[] LEGACY_REASONS = new long[LEGACY_REASON_COUNT];
+   // The old 4-slot (RenderType -> BufferBuilder) consumer cache is gone: without ImmediatelyFast every vanilla glyph write
+   // reset it (noteDirectWrite), so it never hit (JFR), and its validity model ignored getVertexBuilder's new-Draw rule.
+   // getVertexBuilder is called per replayed part instead; counted here.
+   public static long replayBuilderLookups;
    private static boolean ifastDirty;
    private static @Nullable GlyphVisitor ifastDirtyGlyph;
 
@@ -59,18 +72,12 @@ public final class NameTagReplay {
       return capturing != null;
    }
 
-   public static void noteDirectWrite() {
-      lastReplayRenderer = null;
-      lastReplayGlyph = null;
-      lastCacheCount = 0;
-      lastCacheNext = 0;
-      Arrays.fill(LAST_TYPES, null);
-      Arrays.fill(LAST_BUFFERS, null);
-   }
-
    public static boolean tryVisit(Object renderer, Submit submit, Text text, Font font, GlyphVisitor glyphRenderer) {
       capturing = null;
       capturingEntry = null;
+      if (RetainedTextEngine.isActive() && tryRetained(submit, text, font)) {
+         return true;
+      }
       if (!Aeterna.enabled || (!Aeterna.nameTagLayouts && !Aeterna.nameTagReplay)) {
          clearIfastIfDirty(glyphRenderer);
          return false;
@@ -100,28 +107,37 @@ public final class NameTagReplay {
       DisplayMode mode = submit.displayMode();
       if (entry.matchesBase(light, mode)) {
          boolean linearSame = entry.matchesLinear(pose);
+         if (!linearSame && !entry.hasInverse) {
+            LEGACY_REASONS[L_NO_INVERSE]++;
+         }
          if ((entry.status == VertexReplay.Status.READY || entry.status == VertexReplay.Status.CHECKING) && !StateVerifier.active) {
             if (linearSame) {
                if (entry.status == VertexReplay.Status.READY) {
                   if (tryGpuReplay(entry, pose.m30(), pose.m31(), pose.m32(), null)) {
                      replayed++;
+                     LEGACY_REASONS[L_GPU_DRAW]++;
                      return true;
                   }
                   if (replay((RenderTypeFeatureRendererInvoker)renderer, glyphRenderer, entry, null, pose.m30(), pose.m31(), pose.m32())) {
                      replayed++;
+                     LEGACY_REASONS[L_CPU_REPLAY]++;
                      return true;
                   }
+                  LEGACY_REASONS[L_REPLAY_FAIL]++;
                }
             } else if (entry.hasInverse && computeDelta(SCRATCH_DELTA, entry.invLinear, pose)) {
                if (entry.status == VertexReplay.Status.READY
                   && tryGpuReplay(entry, pose.m30(), pose.m31(), pose.m32(), SCRATCH_DELTA)) {
                   replayed++;
+                  LEGACY_REASONS[L_GPU_DRAW]++;
                   return true;
                }
                if (replay((RenderTypeFeatureRendererInvoker)renderer, glyphRenderer, entry, SCRATCH_DELTA, pose.m30(), pose.m31(), pose.m32())) {
                   replayed++;
+                  LEGACY_REASONS[L_CPU_REPLAY]++;
                   return true;
                }
+               LEGACY_REASONS[L_REPLAY_FAIL]++;
             }
          }
          if (linearSame) {
@@ -131,6 +147,7 @@ public final class NameTagReplay {
             built++;
             clearIfastIfDirty(glyphRenderer);
             if (entry.status == VertexReplay.Status.ANIMATED) {
+               LEGACY_REASONS[L_ANIMATED]++;
                if (useLayouts && layout.text != null) {
                   layout.text.visit(glyphRenderer);
                   return true;
@@ -162,6 +179,7 @@ public final class NameTagReplay {
       }
 
       // Capture immediately on reset (frame 1) so camera rotation on frame 2 never locks nametags in SEEN forever.
+      LEGACY_REASONS[entry.mode == null ? L_NEW_LAYOUT : entry.mode != mode ? L_MODE : entry.light != light ? L_LIGHT : L_NEW_LAYOUT]++;
       entry.reset(pose, light, mode);
       built++;
       clearIfastIfDirty(glyphRenderer);
@@ -184,6 +202,69 @@ public final class NameTagReplay {
          return true;
       }
       return false;
+   }
+
+   // Retained engine: false = not taken (reason counted), the legacy path / vanilla handles this submit.
+   private static boolean tryRetained(Submit submit, Text text, Font font) {
+      if (!GpuRegionBatchManager.isLevelPassActive()) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_NOT_LEVEL]++;
+         return false;
+      }
+      if (StateVerifier.active) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_VERIFY_ACTIVE]++;
+         return false;
+      }
+      if (text.outlineColor() != 0) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_OUTLINE]++;
+         return false;
+      }
+      TextLayoutCache.Layout layout = TextLayoutCache.layoutFor(text, font, true);
+      if (layout == null) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_SCRAMBLED]++;
+         return false;
+      }
+      return queueRetained(layout, submit.displayMode(), submit.pose(), submit.lightCoords());
+   }
+
+   static boolean queueRetained(TextLayoutCache.Layout layout, DisplayMode mode, Matrix4fc pose, int light) {
+      RetainedTextEngine.Mesh mesh = retainedMesh(layout, mode);
+      if (mesh == null) {
+         return false;
+      }
+      queueRetained(layout, mesh, mode, pose, light);
+      return true;
+   }
+
+   static void queueRetained(TextLayoutCache.Layout layout, RetainedTextEngine.Mesh mesh, DisplayMode mode, Matrix4fc pose, int light) {
+      if (RetainedTextEngine.shadowVerify && layout.text != null) {
+         RetainedTextEngine.shadowVerify(mesh, layout.text, mode, pose, light);
+      }
+      RetainedTextEngine.queue(mesh, pose, light);
+   }
+
+   // The layout's mesh for this mode (built on first use); null = not retainable (reason counted), stays null until it expires.
+   static RetainedTextEngine.@Nullable Mesh retainedMesh(TextLayoutCache.Layout layout, DisplayMode mode) {
+      if (layout.text == null) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_NO_LAYOUT]++;
+         return null;
+      }
+      NameTagReplay.Entry entry = layout.replay;
+      int slot = RetainedTextEngine.meshSlot(mode);
+      RetainedTextEngine.Mesh mesh = entry.retained[slot];
+      if (mesh == null || mesh.isRetired()) {
+         if (entry.retainedFailed[slot]) {
+            return null;
+         }
+         if (mesh != null) {
+            mesh.retire();
+         }
+         mesh = RetainedTextEngine.build(layout.text, mode);
+         entry.retained[slot] = mesh;
+         if (mesh == null) {
+            entry.retainedFailed[slot] = true;
+         }
+      }
+      return mesh;
    }
 
    public static void finishVisit() {
@@ -349,14 +430,12 @@ public final class NameTagReplay {
       for (int i = 0, n = parts.size(); i < n; i++) {
          NameTagReplay.Part part = parts.get(i);
          RenderType renderType = part.renderType;
-         VertexConsumer consumer = null;
-         boolean consolidate = renderType.canConsolidateConsecutiveGeometry();
-         if (consolidate) {
-            consumer = getCachedConsumer(renderer, glyphRenderer, renderType);
-         }
-         if (consumer == null) {
-            consumer = renderer.aeterna$getVertexBuilder(renderType);
-            updateCachedConsumer(renderer, glyphRenderer, renderType, consumer, consolidate);
+         VertexConsumer consumer = renderer.aeterna$getVertexBuilder(renderType);
+         replayBuilderLookups++;
+         // ImmediatelyFast caches (type, consumer) on the GlyphRenderer: our getVertexBuilder may have started a new Draw
+         if (IFAST_LOADED && IfastGlyphCacheSync.AVAILABLE) {
+            ifastDirty = true;
+            ifastDirtyGlyph = glyphRenderer;
          }
          if (!(consumer instanceof BufferBuilder builder)
             || !((BufferBuilderAccessor)builder).aeterna$building()
@@ -398,53 +477,6 @@ public final class NameTagReplay {
       }
 
       return true;
-   }
-
-   private static @Nullable VertexConsumer getCachedConsumer(RenderTypeFeatureRendererInvoker renderer, GlyphVisitor glyphRenderer, RenderType renderType) {
-      if (lastReplayRenderer == renderer && lastReplayGlyph == glyphRenderer) {
-         for (int i = 0; i < lastCacheCount; i++) {
-            if (LAST_TYPES[i] == renderType) {
-               BufferBuilder builder = LAST_BUFFERS[i];
-               if (builder != null && ((BufferBuilderAccessor)builder).aeterna$building()) {
-                  return builder;
-               }
-               return null;
-            }
-         }
-      }
-      return null;
-   }
-
-   private static void updateCachedConsumer(
-      RenderTypeFeatureRendererInvoker renderer, GlyphVisitor glyphRenderer, RenderType renderType, VertexConsumer consumer, boolean consolidate
-   ) {
-      if (IFAST_LOADED && IfastGlyphCacheSync.AVAILABLE) {
-         ifastDirty = true;
-         ifastDirtyGlyph = glyphRenderer;
-      }
-
-      if (lastReplayRenderer != renderer || lastReplayGlyph != glyphRenderer) {
-         lastReplayRenderer = renderer;
-         lastReplayGlyph = glyphRenderer;
-         lastCacheCount = 0;
-         lastCacheNext = 0;
-         Arrays.fill(LAST_TYPES, null);
-         Arrays.fill(LAST_BUFFERS, null);
-      }
-
-      if (consolidate && consumer instanceof BufferBuilder builder) {
-         for (int i = 0; i < lastCacheCount; i++) {
-            if (LAST_TYPES[i] == renderType) {
-               LAST_BUFFERS[i] = builder;
-               return;
-            }
-         }
-         int slot = lastCacheCount < CONSUMER_CACHE_SIZE ? lastCacheCount++ : (lastCacheNext++ & (CONSUMER_CACHE_SIZE - 1));
-         LAST_TYPES[slot] = renderType;
-         LAST_BUFFERS[slot] = builder;
-      } else {
-         noteDirectWrite();
-      }
    }
 
    private static void clearIfastIfDirty(GlyphVisitor glyphRenderer) {
@@ -514,10 +546,21 @@ public final class NameTagReplay {
       private boolean gpuFailed;
       private long firstReadyNs;
 
+      // Retained engine: one mesh per DisplayMode (RetainedTextEngine.meshSlot), independent of light / pose.
+      final RetainedTextEngine.@Nullable Mesh[] retained = new RetainedTextEngine.Mesh[DisplayMode.values().length];
+      final boolean[] retainedFailed = new boolean[DisplayMode.values().length];
+
       void retireGpu() {
          if (this.gpuMesh != null) {
             HologramGpuBatchManager.retireMesh(this.gpuMesh);
             this.gpuMesh = null;
+         }
+         for (int i = 0; i < this.retained.length; i++) {
+            if (this.retained[i] != null) {
+               this.retained[i].retire();
+               this.retained[i] = null;
+            }
+            this.retainedFailed[i] = false;
          }
          this.gpuFailed = false;
          this.firstReadyNs = 0L;
@@ -574,10 +617,13 @@ public final class NameTagReplay {
       }
    }
 
-   static final long GPU_SETTLE_NS = 250_000_000L;
-
+   // Legacy GPU path only (the retained engine has no settle): Tunables.nametagGpuSettleNs (was 250 ms, guessed).
    static boolean isSettledForGpu(long firstReadyNs, long nowNs) {
-      return firstReadyNs != 0L && nowNs - firstReadyNs >= GPU_SETTLE_NS;
+      return isSettledForGpu(firstReadyNs, nowNs, Tunables.nametagGpuSettleNs);
+   }
+
+   static boolean isSettledForGpu(long firstReadyNs, long nowNs, long settleNs) {
+      return firstReadyNs != 0L && nowNs - firstReadyNs >= settleNs;
    }
 
    private static boolean tryGpuReplay(
@@ -589,6 +635,7 @@ public final class NameTagReplay {
       HologramGpuBatchManager.HologramMesh mesh = entry.gpuMesh;
       if (mesh == null || mesh.isRetired()) {
          if (!isSettledForGpu(entry.firstReadyNs, TextLayoutCache.frameNowNs())) {
+            LEGACY_REASONS[L_SETTLE_WAIT]++;
             return false;
          }
          List<NameTagReplay.Part> parts = entry.parts;
