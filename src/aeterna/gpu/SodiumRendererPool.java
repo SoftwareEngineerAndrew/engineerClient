@@ -59,6 +59,11 @@ public final class SodiumRendererPool {
       return enabled && Aeterna.enabled;
    }
 
+   // a teardown with no level (disconnect: Minecraft clears the level before the renderer) has no next renderer to hand to
+   private static boolean keep() {
+      return on() && net.minecraft.client.Minecraft.getInstance().level != null;
+   }
+
    // ---------------------------------------------------------------- indirect ring
 
    public static @Nullable MappableRingBuffer acquireRing(int size) {
@@ -85,7 +90,7 @@ public final class SodiumRendererPool {
 
    // true = kept (caller must not close it)
    public static boolean releaseRing(MappableRingBuffer ring) {
-      if (!on()) {
+      if (!keep()) {
          return false;
       }
       MappableRingBuffer prev = pooledRing;
@@ -135,7 +140,7 @@ public final class SodiumRendererPool {
 
    // true = kept (caller must not close it)
    public static boolean releaseArena(GpuBuffer buffer) {
-      if (!on() || teardownDepth == 0 || buffer.isClosed()) {
+      if (!keep() || teardownDepth == 0 || buffer.isClosed()) {
          return false;
       }
       int free = -1;

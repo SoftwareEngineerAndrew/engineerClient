@@ -16,6 +16,8 @@ abstract class StagedDrawSlotMixin implements ModelSlotHolder {
    @Final
    private @Nullable VertexSorting quadSorting;
 
+   @Shadow
+   private int vertexCount;
    @Unique
    private @Nullable Object aeterna$modelSlot;
 
@@ -32,5 +34,10 @@ abstract class StagedDrawSlotMixin implements ModelSlotHolder {
    @Override
    public @Nullable VertexSorting aeterna$quadSorting() {
       return this.quadSorting;
+   }
+
+   @Override
+   public int aeterna$vertexCount() {
+      return this.vertexCount;
    }
 }

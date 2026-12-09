@@ -85,6 +85,7 @@ public final class RetainedTextEngine {
    public static long executeNs;
 
    public static final RetainedInstanceStream INSTANCES = new RetainedInstanceStream("AeternaRetainedText");
+   private static final List<Mesh> LIVE = new ArrayList<>(256);
    private static final List<DrawItem> FRAME = new ArrayList<>(256);
    private static final List<DrawItem> POOL = new ArrayList<>(256);
    private static final List<SliceDraw> PASS = new ArrayList<>(512);
@@ -121,6 +122,7 @@ public final class RetainedTextEngine {
       final Slice[] slices;
       final int bytes;
       boolean retired;
+      int liveIndex = -1;
 
       Mesh(Slice[] slices, int bytes) {
          this.slices = slices;
@@ -145,6 +147,7 @@ public final class RetainedTextEngine {
             for (Slice s : this.slices) {
                s.alloc.release();
             }
+            unlink(this);
             meshesLive--;
             meshBytesLive -= this.bytes;
             meshRetires++;
@@ -164,13 +167,14 @@ public final class RetainedTextEngine {
       final int indexCount;
       final GpuVertexSlabPool.Allocation alloc;
       final GpuBufferSlice vertexSlice;
-      final byte[] local;
+      // CPU copy for shadow verify only (null otherwise)
+      final byte @Nullable [] local;
       final VertexFormat format;
       @Nullable OitStage cachedStage;
       boolean cachedValid;
       @Nullable CompiledRenderPipeline cachedPipeline;
 
-      Slice(RenderType renderType, int vertexCount, GpuVertexSlabPool.Allocation alloc, byte[] local) {
+      Slice(RenderType renderType, int vertexCount, GpuVertexSlabPool.Allocation alloc, byte[] local, boolean keepLocal) {
          this.renderType = renderType;
          this.access = (RenderTypePrepareAccess)(Object)renderType;
          this.seeThrough = renderType.pipeline().getDepthStencilState() == null;
@@ -178,7 +182,7 @@ public final class RetainedTextEngine {
          this.indexCount = PrimitiveTopology.QUADS.indexCount(vertexCount);
          this.alloc = alloc;
          this.vertexSlice = alloc.slice(0, local.length);
-         this.local = local;
+         this.local = keepLocal ? local : null;
          this.format = renderType.format();
       }
    }
@@ -245,7 +249,7 @@ public final class RetainedTextEngine {
                c.abort();
                return null;
             }
-            slices.add(new Slice(rt, count, alloc, local));
+            slices.add(new Slice(rt, count, alloc, local, shadowVerify));
             total += local.length;
          } finally {
             mesh.close();
@@ -257,6 +261,8 @@ public final class RetainedTextEngine {
          return null;
       }
       Mesh m = new Mesh(slices.toArray(Slice[]::new), total);
+      m.liveIndex = LIVE.size();
+      LIVE.add(m);
       meshesLive++;
       meshBytesLive += total;
       meshUploads++;
@@ -266,6 +272,19 @@ public final class RetainedTextEngine {
       buildNs += ns;
       buildNsMax = Math.max(buildNsMax, ns);
       return m;
+   }
+
+   private static void unlink(Mesh m) {
+      int i = m.liveIndex;
+      if (i < 0) {
+         return;
+      }
+      Mesh last = LIVE.remove(LIVE.size() - 1);
+      if (last != m) {
+         LIVE.set(i, last);
+         last.liveIndex = i;
+      }
+      m.liveIndex = -1;
    }
 
    private static void releaseAll(List<Slice> slices) {
@@ -365,6 +384,9 @@ public final class RetainedTextEngine {
    }
 
    public static void clearAll() {
+      while (!LIVE.isEmpty()) {
+         LIVE.get(LIVE.size() - 1).retire();
+      }
       FRAME.clear();
       PASS.clear();
       POOL.clear();
@@ -538,10 +560,13 @@ public final class RetainedTextEngine {
    }
 
    /** Pipelines change on resource reload: drop the compiled cache of every live slice. */
-   public static void onPipelinesReloaded(Mesh mesh) {
-      for (Slice s : mesh.slices) {
-         s.cachedValid = false;
-         s.cachedPipeline = null;
+   /** Resource reload installed new compiled pipelines: every slice re-resolves its twin. */
+   public static void onPipelinesReloaded() {
+      for (int i = 0, n = LIVE.size(); i < n; i++) {
+         for (Slice s : LIVE.get(i).slices) {
+            s.cachedValid = false;
+            s.cachedPipeline = null;
+         }
       }
    }
 
@@ -582,6 +607,11 @@ public final class RetainedTextEngine {
     * Counts and logs a mismatch; never draws.
     */
    public static boolean shadowVerify(Mesh mesh, PreparedText text, DisplayMode mode, Matrix4fc pose, int light) {
+      for (Slice s : mesh.slices) {
+         if (s.local == null) {
+            return true;
+         }
+      }
       shadowChecks++;
       Capture c = SHADOW_CAPTURE;
       c.begin(mode);

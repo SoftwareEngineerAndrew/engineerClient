@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.aeterna.ItemAppearanceCache;
 import io.github.aeterna.ItemModelMemo;
+import io.github.aeterna.RenderStateCache;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
@@ -26,6 +27,11 @@ abstract class LivingItemModelCacheMixin {
    private void aeterna$changeCachedHeadItem(
       ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity, Operation<Void> original
    ) {
+      if (!RenderStateCache.appearanceCaching()) {
+         ItemModelMemo.bypass(out);
+         original.call(resolver, out, item, context, entity);
+         return;
+      }
       if (!ItemAppearanceCache.tryReuse(out, item, context)) {
          // dynamic trees (bow pull, compass, using_item...): evaluate only the decision properties, reuse the leaf when unchanged
          if (!ItemModelMemo.update(resolver, out, item, context, entity)) {

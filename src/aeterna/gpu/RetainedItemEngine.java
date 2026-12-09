@@ -21,9 +21,9 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.item.ItemStackRenderState.FoilType;
 import net.minecraft.client.renderer.oit.OitStage;
@@ -101,17 +101,9 @@ public final class RetainedItemEngine {
    public static final RetainedInstanceStream HAND_INSTANCES = new RetainedInstanceStream("AeternaRetainedHandItems");
 
    private static final MeshKey LOOKUP = new MeshKey();
-   private static final LinkedHashMap<MeshKey, Mesh> MESHES = new LinkedHashMap<>(256, 0.75F, true) {
-      @Override
-      protected boolean removeEldestEntry(Map.Entry<MeshKey, Mesh> eldest) {
-         if (size() > Math.max(1, Tunables.itemMeshCap)) {
-            eldest.getValue().retire();
-            meshEvictions++;
-            return true;
-         }
-         return false;
-      }
-   };
+   private static final LinkedHashMap<MeshKey, Mesh> MESHES = new LinkedHashMap<>(256, 0.75F, true);
+   public static long capPressure;
+   private static int frame;
    private static final PoseStack.Pose IDENTITY = new PoseStack().last();
    private static final QuadInstance BUILD_INSTANCE = new QuadInstance();
    private static ByteBufferBuilder buildBuffer;
@@ -185,16 +177,20 @@ public final class RetainedItemEngine {
       final GpuBufferSlice vertexSlice;
       final int vertexCount;
       final int indexCount;
-      final byte[] local;
+      // CPU copy for shadow verify only (null otherwise)
+      final byte @Nullable [] local;
+      final int bytes;
       final VertexFormat format;
       boolean retired;
+      int usedFrame = Integer.MIN_VALUE;
 
       Mesh(GpuVertexSlabPool.Allocation alloc, int vertexCount, byte[] local, VertexFormat format) {
          this.alloc = alloc;
          this.vertexSlice = alloc.slice(0, local.length);
          this.vertexCount = vertexCount;
          this.indexCount = PrimitiveTopology.QUADS.indexCount(vertexCount);
-         this.local = local;
+         this.local = shadowVerify ? local : null;
+         this.bytes = local.length;
          this.format = format;
       }
 
@@ -206,7 +202,7 @@ public final class RetainedItemEngine {
          if (!this.retired) {
             this.retired = true;
             this.alloc.release();
-            meshBytesLive -= this.local.length;
+            meshBytesLive -= this.bytes;
          }
       }
    }
@@ -319,7 +315,9 @@ public final class RetainedItemEngine {
             return false;
          }
          MESHES.put(LOOKUP.copy(), mesh);
+         trim();
       }
+      mesh.usedFrame = frame;
       if (handPass && phase == GpuPassPhase.OIT) {
          phase = GpuPassPhase.TRANSLUCENT;
       }
@@ -348,9 +346,32 @@ public final class RetainedItemEngine {
       return true;
    }
 
+   // Least recently drawn first; a mesh queued this render frame is never retired (it would vanish for a frame): over the cap
+   // until older meshes exist.
+   static void trim() {
+      int cap = Math.max(1, Tunables.itemMeshCap);
+      if (MESHES.size() <= cap) {
+         return;
+      }
+      Iterator<Mesh> it = MESHES.values().iterator();
+      while (MESHES.size() > cap && it.hasNext()) {
+         Mesh m = it.next();
+         if (m.usedFrame == frame) {
+            capPressure++;
+            return;
+         }
+         it.remove();
+         m.retire();
+         meshEvictions++;
+      }
+   }
+
    // ---------------------------------------------------------------- frame (level frame, then hand frame, in one render frame)
 
    public static void beginFrame(boolean hand) {
+      if (!hand) {
+         frame++;
+      }
       SOLID.clear();
       OIT.clear();
       TRANSLUCENT.clear();
@@ -601,6 +622,9 @@ public final class RetainedItemEngine {
    private static int shadowLogs;
 
    static boolean shadowVerify(Mesh mesh, List<BakedQuad> quads, int[] tints, PoseStack.Pose pose, int light, int overlay) {
+      if (mesh.local == null) {
+         return true;
+      }
       shadowChecks++;
       if (shadowBuffer == null) {
          shadowBuffer = new ByteBufferBuilder(8192);

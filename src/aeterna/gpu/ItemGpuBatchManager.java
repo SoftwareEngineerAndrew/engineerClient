@@ -435,6 +435,11 @@ public final class ItemGpuBatchManager {
          return;
       }
 
+      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
+      GpuPassPhase phase = GpuPassPhase.classify(renderType, useOit);
+      if (!shouldRetainDynamicMesh(phase, count, preparingHandFrame)) {
+         return;
+      }
       VertexFormat format = acc.aeterna$format();
       int posOffset = VertexReplay.positionOffset(format);
       if (posOffset < 0) {
@@ -459,11 +464,6 @@ public final class ItemGpuBatchManager {
       VertexReplay.copyLast(acc, count, captured, 0);
 
       byte[] local = toItemLocal(captured, stride, posOffset, normalOffset, count, SCRATCH_INV_POSE, SCRATCH_INV_NORM);
-      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-      GpuPassPhase phase = GpuPassPhase.classify(renderType, useOit);
-      if (!shouldRetainDynamicMesh(phase, count, preparingHandFrame)) {
-         return;
-      }
 
       GpuVertexSlabPool.Allocation alloc = GpuVertexSlabPool.allocate("AeternaItem", totalBytes);
       GpuRetainedPool.uploadSegments(alloc.buffer, alloc.byteOffset, List.of(local));

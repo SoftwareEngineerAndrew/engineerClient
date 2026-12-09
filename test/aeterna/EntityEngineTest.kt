@@ -9,7 +9,10 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
 import com.mojang.renderpearl.api.pipeline.ShaderType
 import com.mojang.renderpearl.api.vertex.VertexFormat
 import io.github.aeterna.gpu.RetainedModelEngine
+import io.github.aeterna.gpu.EntityTwinShaders
 import io.github.aeterna.gpu.RetainedPipelines
+import io.github.aeterna.gpu.TranslucentReorderGate
+import io.github.aeterna.gpu.VertexRangeAllocator
 import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.model.geom.builders.CubeDeformation
 import net.minecraft.client.model.geom.builders.LayerDefinition
@@ -67,11 +70,9 @@ class EntityEngineTest {
 
     @Test fun tunableDefaultsArePinned() {
         assertEquals(4096, Tunables.DEF_ENTITY_PART_MESH_CAP)
-        assertEquals(60, Tunables.DEF_ENTITY_UPLOAD_FAIL_BACKOFF_FRAMES)
         assertEquals(30, Tunables.DEF_POSE_SHADOW_EVERY_FRAMES)
         assertEquals(64, Tunables.DEF_LIVE_ALLOC_SAMPLE_EVERY)
         assertEquals(Tunables.DEF_ENTITY_PART_MESH_CAP, Tunables.entityPartMeshCap)
-        assertEquals(Tunables.DEF_ENTITY_UPLOAD_FAIL_BACKOFF_FRAMES, Tunables.entityUploadFailBackoffFrames)
         assertEquals(Tunables.DEF_POSE_SHADOW_EVERY_FRAMES, Tunables.poseShadowEveryFrames)
         assertEquals(Tunables.DEF_LIVE_ALLOC_SAMPLE_EVERY, Tunables.liveAllocSampleEvery)
         assertTrue(Tunables.entityEngineJson().contains("\"entityPartMeshCap\": 4096"))
@@ -82,6 +83,10 @@ class EntityEngineTest {
         assertTrue(RetainedModelEngine.enabled)
         assertTrue(RetainedModelEngine.orderedBlended)
         assertFalse(RetainedModelEngine.shadowVerify)
+        assertTrue(RetainedModelEngine.exactOrder)
+        assertTrue(RetainedModelEngine.multiDrawIndirect)
+        assertTrue(RetainedModelEngine.bakeAtConstruction)
+        assertFalse(TranslucentReorderGate.reorderTranslucent)
         assertTrue(RenderStateCache.poseOnlyRefresh)
         assertFalse(RenderStateCache.poseShadow)
     }
@@ -121,6 +126,91 @@ class EntityEngineTest {
             "(Lnet/minecraft/client/renderer/feature/FeatureFrameContext;Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher\$PreparedFrame;")
     }
 
+    @Test fun instancingFixTargetsExist() {
+        val sm = node("net/minecraft/client/renderer/ShaderManager")
+        method(sm, "compilePipelines", "(Lcom/mojang/renderpearl/api/device/GpuDevice;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;Ljava/util/List;Ljava/util/concurrent/Executor;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;")
+        val apply = method(sm, "apply", "(Lcom/mojang/renderpearl/api/device/GpuDevice;Lnet/minecraft/client/renderer/ShaderManager\$PendingResults;)V")
+        assertEquals(1, calls(apply, "com/mojang/blaze3d/pipeline/PipelineCache", "<init>", "(Lcom/mojang/renderpearl/api/device/GpuDevice;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;)V"))
+        method(node("com/mojang/blaze3d/systems/RenderSystem"), "setCurrentPipelineCache", "(Lcom/mojang/blaze3d/pipeline/PipelineCache;)Lcom/mojang/blaze3d/pipeline/PipelineCache;")
+        val prepare = method(node("net/minecraft/client/renderer/feature/FeatureRenderDispatcher"), "prepareFrameWithContext",
+            "(Lnet/minecraft/client/renderer/feature/FeatureFrameContext;Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher\$PreparedFrame;")
+        assertEquals(1, calls(prepare, "net/minecraft/client/renderer/StagedVertexBuffer", "upload", "()V"))
+        val draw = node("net/minecraft/client/renderer/StagedVertexBuffer\$Draw")
+        field(draw, "vertexCount", "I")
+        method(draw, "<init>", "(Lcom/mojang/renderpearl/api/vertex/VertexFormat;Lcom/mojang/renderpearl/api/pipeline/PrimitiveTopology;Lcom/mojang/blaze3d/vertex/VertexSorting;)V")
+        method(node("net/minecraft/client/model/Model"), "<init>", "(Lnet/minecraft/client/model/geom/ModelPart;Ljava/util/function/Function;)V")
+        method(node("net/minecraft/client/renderer/feature/RenderTypeFeatureRenderer\$Group"), "<init>", "(Lnet/minecraft/client/renderer/StagedVertexBuffer;Z)V")
+    }
+
+    // ---------------------------------------------------------------- twin shaders generated from the live source
+
+    private fun vanillaVsh(id: String): String =
+        javaClass.classLoader.getResource("assets/minecraft/shaders/$id.vsh")!!.readText()
+
+    private fun twinSource(src: com.mojang.renderpearl.api.pipeline.RenderPipeline): String {
+        val vsh = src.shaders[ShaderType.VERTEX]!!
+        val r = EntityTwinShaders.transform(vanillaVsh(vsh.path))
+        assertTrue(r.ok(), "${src.location}: ${r.reason()}")
+        return r.source()!!
+    }
+
+    @Test fun vanillaTwinShadersTransform() {
+        for (id in listOf("core/entity", "core/rendertype_outline")) {
+            val r = EntityTwinShaders.transform(vanillaVsh(id))
+            assertTrue(r.ok(), "$id: ${r.reason()}")
+            val out = r.source()!!
+            assertTrue(out.contains("invariant gl_Position;"), "$id: EQUAL-depth decals need an invariant position")
+            assertTrue(out.contains("void aeterna_twin_main()") && out.contains("aeterna_twin_main();"))
+            assertEquals(1, Regex("""\bvoid\s+main\s*\(""").findAll(out).count())
+        }
+    }
+
+    @Test fun packShaderEditsSurviveTheTransform() {
+        val pack = vanillaVsh("core/entity").replace("texCoord0 = UV0;", "texCoord0 = UV0 * 0.5; // pack edit")
+        val r = EntityTwinShaders.transform(pack)
+        assertTrue(r.ok(), r.reason())
+        assertTrue(r.source()!!.contains("texCoord0 = UV0 * 0.5;"), "the pack's own code must be what the twin runs")
+    }
+
+    @Test fun untransformablePackShadersAreRefused() {
+        val v = vanillaVsh("core/entity")
+        fun reason(src: String?) = EntityTwinShaders.transform(src).also { assertFalse(it.ok()) }.reason()
+        assertEquals("missingSource", reason(null))
+        assertTrue(reason(v.replace("in vec3 Normal;", "in vec4 Normal;")).startsWith("inputType:Normal"))
+        assertTrue(reason(v.replace("layout(location = 5) in vec3 Normal;", "layout(location = 5) in vec3 Normal;\nlayout(location = 9) in vec4 Extra;")).startsWith("locationClash"))
+        assertEquals("mainNotUnique", reason(v + "\nvoid main() {}\n"))
+        assertTrue(reason(v.replace("layout(location = 0) in vec3 Position;", "#define Position Pos2\nlayout(location = 0) in vec3 Position;")).startsWith("inputRedefined"))
+        assertTrue(reason(v.replace("void main() {", "vec4 InstColor;\nvoid main() {")).startsWith("nameClash"))
+    }
+
+    // ---------------------------------------------------------------- arena allocator, translucent reorder gate
+
+    @Test fun rangeAllocatorReusesAndCoalescesFreedRanges() {
+        val a = VertexRangeAllocator()
+        assertEquals(-1, a.allocate(4))
+        a.grow(100)
+        val x = a.allocate(40)
+        val y = a.allocate(40)
+        assertEquals(0, x)
+        assertEquals(40, y)
+        assertEquals(-1, a.allocate(30))
+        a.free(x, 40)
+        assertEquals(0, a.allocate(30), "a freed range is reused (no bump-allocator dead space)")
+        a.free(0, 30)
+        a.free(y, 40)
+        assertEquals(1, a.freeRanges(), "neighbouring frees coalesce")
+        assertEquals(100, a.largestFree())
+        assertEquals(0, a.used())
+        kotlin.test.assertFailsWith<IllegalStateException> { a.allocate(10).also { a.free(it, 10); a.free(it, 10) } }
+    }
+
+    @Test fun translucentGroupsKeepVanillaOrderByDefault() {
+        assertFalse(TranslucentReorderGate.decide(false, true, false), "strictly ordered translucent group stays strictly ordered")
+        assertTrue(TranslucentReorderGate.decide(true, true, false))
+        assertTrue(TranslucentReorderGate.decide(false, true, true), "only the opt-in switch reorders")
+        assertFalse(TranslucentReorderGate.decide(false, false, true), "Aeterna off = vanilla")
+    }
+
     @Test fun poseRefreshTargetsExist() {
         val lle = node("net/minecraft/world/level/lighting/LevelLightEngine")
         method(lle, "checkBlock", "(Lnet/minecraft/core/BlockPos;)V")
@@ -158,7 +248,7 @@ class EntityEngineTest {
             assertEquals(src.colorTargetStates, twin.colorTargetStates)
             assertEquals(src.shaderDefines, twin.shaderDefines)
             assertEquals(src.isCull, twin.isCull)
-            ShaderHarness.validate(twin)
+            ShaderHarness.validate(twin, twinSource(src))
         }
         assertTrue(sources.any { it.vertexFormatBindings[0] == DefaultVertexFormat.POSITION_TEX_COLOR }, "outline pipelines twinned")
         assertTrue(sources.contains(net.minecraft.client.renderer.RenderPipelines.ENTITY_TRANSLUCENT) || sources.any { it.location.path.contains("entity_translucent") })
@@ -222,11 +312,12 @@ class EntityEngineTest {
 
             val out = java.io.ByteArrayOutputStream()
             RetainedModelEngine.walk(root, base, reflectTree) { _, cubes, pose ->
-                val local = RetainedModelEngine.bakeLocal(cubes, format, scratchB) ?: return@walk
+                val local = RetainedModelEngine.bakeLocal(cubes, format, scratchB) ?: return@walk true
                 assertTrue(RetainedModelEngine.allWhite(local, format), "$label: bind-pose mesh must be white")
                 val trusted = trustedField.getBoolean(pose)
                 val count = local.size / format.vertexSize
                 out.write(RetainedModelEngine.emulate(local, format, count, pose.pose(), pose.normal(), !trusted, light, overlay, color))
+                true
             }
             val actual = out.toByteArray()
             assertEquals(expect.size, actual.size, "$label seed $seed: vertex bytes")

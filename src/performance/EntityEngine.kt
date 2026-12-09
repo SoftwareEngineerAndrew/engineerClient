@@ -16,7 +16,9 @@ import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.LiveStateStats
 import io.github.aeterna.RenderStateCache
 import io.github.aeterna.Tunables
+import io.github.aeterna.gpu.EntityTwinShaders
 import io.github.aeterna.gpu.RetainedModelEngine
+import io.github.aeterna.gpu.TranslucentReorderGate
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
 
@@ -38,6 +40,10 @@ object EntityEngine : Module(
 ) {
     private val instancing by BooleanSetting("Instanced Entity Models", true, desc = "Model parts stored once per part on the graphics card and drawn with their pose, light and tint per frame; the same part of many entities is one draw. Anything that can't be drawn identically (mod models, sorted transparency, outlines of wrapped models...) stays on vanilla's path. Off = vanilla model building.")
     private val orderedBlended by BooleanSetting("Instanced Blended Parts", true, desc = "See-through parts drawn without improved transparency (eyes layers, translucent armor) are also instanced, in vanilla's exact draw order. Off = those stay on vanilla's path.").withDependency { instancing }
+    private val exactOrder by BooleanSetting("Exact Submission Order", true, desc = "Instanced parts drawn interleaved with vanilla's vertices in the exact submission order. Off = old order (coplanar faces may pick a different winner).").withDependency { instancing }
+    private val mdi by BooleanSetting("Multi-Draw Indirect", true, desc = "A slot's instanced parts sent as one indirect draw where the GPU supports it. Same output. Off = one draw per run.").withDependency { instancing }
+    private val bakeAtLoad by BooleanSetting("Bake Meshes At Load", true, desc = "Part meshes built when models load instead of the first time an entity is drawn. Off = old behaviour.").withDependency { instancing }
+    private val reorderTranslucent by BooleanSetting("Reorder Translucent Draws", false, desc = "Not vanilla: merges translucent draws of one render type out of order (fewer draws, blending may differ). Off = vanilla.")
     private val poseOnly by BooleanSetting("Pose-Only Refresh", true, desc = "Moving entities: name tag text, light and the moving-or-not check are re-read only when they can have changed (new tick, entity data, team/score packets, light changes); the name tag's position follows the entity every frame. Also fixes name tags lagging a frame behind turning entities. Off = old refresh.")
 
     private val shadowDropdown by DropdownSetting("Shadow Verify", desc = "Debug: the fast paths are also run the vanilla way and compared (costly, logs mismatches).")
@@ -45,8 +51,7 @@ object EntityEngine : Module(
     private val shadowPose by BooleanSetting("Shadow Pose-Only Refresh", false, desc = "Every few frames each moving entity is also extracted fully the vanilla way and compared field by field; a differing field makes that step full every frame for that entity type (logged).").withDependency { shadowDropdown }
 
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed constants (not derived from data): shown on the Entity Engine HUD.")
-    private val tMeshCap by NumberSetting("Part Mesh Cap", Tunables.DEF_ENTITY_PART_MESH_CAP, 256..65536, 256, desc = "Model part meshes kept on the graphics card (least recently drawn dropped first). Guessed.").withDependency { tuningDropdown }
-    private val tBackoff by NumberSetting("Upload Fail Backoff", Tunables.DEF_ENTITY_UPLOAD_FAIL_BACKOFF_FRAMES, 1..6000, 1, desc = "Frames instancing pauses after a failed per-frame upload. Guessed.", unit = " frames").withDependency { tuningDropdown }
+    private val tMeshCap by NumberSetting("Part Mesh Cap", Tunables.DEF_ENTITY_PART_MESH_CAP, 256..65536, 256, desc = "Part meshes built on first draw kept on the graphics card (least recently drawn dropped first). Guessed.").withDependency { tuningDropdown }
     private val tShadowEvery by NumberSetting("Pose Shadow Interval", Tunables.DEF_POSE_SHADOW_EVERY_FRAMES, 1..1200, 1, desc = "Pose-only shadow: each entity is compared once per this many frames. Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tAllocEvery by NumberSetting("Alloc Probe Interval", Tunables.DEF_LIVE_ALLOC_SAMPLE_EVERY, 1..4096, 1, desc = "Entity States stats: memory-allocation probe taken on 1 of this many refreshes (1 = every refresh, the old cost). Guessed.").withDependency { tuningDropdown }
 
@@ -70,13 +75,17 @@ object EntityEngine : Module(
         val on = enabled
         val inst = on && instancing
         if (inst != lastInstancing) {
-            EngineerClient.logger.info("[EntityEngine][Switch] instancing={} (part meshes freed, rebuilt on next draw)", inst)
+            EngineerClient.logger.info("[EntityEngine][Switch] instancing={}", inst)
             RetainedModelEngine.clearAll()
             lastInstancing = inst
         }
         RetainedModelEngine.enabled = inst
         RetainedModelEngine.orderedBlended = inst && orderedBlended
         RetainedModelEngine.shadowVerify = inst && shadowModels
+        RetainedModelEngine.exactOrder = exactOrder
+        RetainedModelEngine.multiDrawIndirect = mdi
+        RetainedModelEngine.bakeAtConstruction = bakeAtLoad
+        TranslucentReorderGate.reorderTranslucent = on && reorderTranslucent
         val pose = on && poseOnly
         if (pose != RenderStateCache.poseOnlyRefresh) {
             EngineerClient.logger.info("[EntityEngine][Switch] poseOnlyRefresh={}", pose)
@@ -85,7 +94,6 @@ object EntityEngine : Module(
         RenderStateCache.poseOnlyRefresh = pose
         RenderStateCache.poseShadow = pose && shadowPose
         Tunables.entityPartMeshCap = tMeshCap
-        Tunables.entityUploadFailBackoffFrames = tBackoff
         Tunables.poseShadowEveryFrames = tShadowEvery
         // module off = the old cost (probe every refresh)
         Tunables.liveAllocSampleEvery = if (on) tAllocEvery else 1
@@ -189,6 +197,10 @@ object EntityEngine : Module(
         lines += "Promoted to per-frame: " + RenderStateCache.promotedSummary()
         lines += String.format(f, "CPU prepare %.1f us/frame exec %.1f us/frame | mesh build max %.1f us", RetainedModelEngine.prepareNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames),
             RetainedModelEngine.executeNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames), RetainedModelEngine.buildNsMax / 1000.0)
+        lines += String.format(f, "Twin %s | fallback frames %d | cap pressure %s (%d) | arenas %s", EntityTwinShaders.describe(),
+            RetainedModelEngine.fallbackFrames, if (RetainedModelEngine.capPressureNow()) "NOW" else "no", RetainedModelEngine.capPressureEvents,
+            RetainedModelEngine.arenaSummary())
+        lines += "Device " + RetainedModelEngine.deviceCapabilities + " | position " + RetainedModelEngine.positionProbe
         lines += "Cfg " + Tunables.describeEntityEngine()
         hudLines = lines
         return lines
@@ -210,6 +222,12 @@ object EntityEngine : Module(
         sb.append(", \"shadowModels\": ").append(RetainedModelEngine.shadowVerify).append(", \"poseOnlyRefresh\": ").append(RenderStateCache.poseOnlyRefresh)
         sb.append(", \"shadowPose\": ").append(RenderStateCache.poseShadow).append('}')
         sb.append(", \"tunables\": ").append(Tunables.entityEngineJson())
+        sb.append(", \"twinShaders\": ").append(EntityTwinShaders.json())
+        sb.append(", \"arenas\": ").append(RetainedModelEngine.arenaJson())
+        sb.append(", \"reorder\": ").append(TranslucentReorderGate.json())
+        sb.append(String.format(Locale.ROOT, ", \"fallback\": {\"frames\": %d, \"records\": %d, \"equalDepthVanilla\": %d, \"capPressureEvents\": %d, \"lateMeshes\": %d, \"pinnedMeshes\": %d}",
+            RetainedModelEngine.fallbackFrames, RetainedModelEngine.fallbackRecords, RetainedModelEngine.equalDepthVanilla, RetainedModelEngine.capPressureEvents,
+            RetainedModelEngine.lateMeshes, RetainedModelEngine.pinnedMeshes))
         val now = counters()
         sb.append(", \"deltas\": {")
         for (i in 0 until W) { if (i > 0) sb.append(", "); sb.append('"').append(WIN_NAMES[i]).append("\": ").append(now[i] - start.getOrElse(i) { 0L }) }

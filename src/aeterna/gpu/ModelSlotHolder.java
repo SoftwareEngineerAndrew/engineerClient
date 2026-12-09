@@ -15,4 +15,7 @@ public interface ModelSlotHolder {
 
    /** Non-null = vanilla sorts this draw's quads on upload (classic transparency): instancing can't reproduce that order. */
    @Nullable VertexSorting aeterna$quadSorting();
+
+   /** Vertices already appended to this draw (finished builders; the open builder's are on top of these). */
+   int aeterna$vertexCount();
 }

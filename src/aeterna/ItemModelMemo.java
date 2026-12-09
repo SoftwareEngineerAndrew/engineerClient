@@ -97,6 +97,79 @@ public final class ItemModelMemo {
       // source's component version when it was last proven equal to `from` (-1 = unknown: identity fast path never taken)
       int sourceVersion = -1;
       @Nullable ItemDisplayContext context;
+
+      // the render state no longer holds what this record describes (vanilla or another path resolved into it)
+      void forget() {
+         this.depth = 0;
+         this.from = null;
+         this.source = null;
+         this.sourceVersion = -1;
+      }
+   }
+
+   /** Every path that leaves {@code out} resolved by something other than the memo must forget its record. */
+   public static void forget(ItemStackRenderState out) {
+      if (((ItemAppearanceCache.Holder)out).aeterna$memo() instanceof Record r) {
+         r.forget();
+      }
+   }
+
+   /** Caching off (Aeterna / appearance cache off): vanilla resolves, nothing is recorded or reused. */
+   public static void bypass(ItemStackRenderState out) {
+      ItemAppearanceCache.Holder h = (ItemAppearanceCache.Holder)out;
+      if (h.aeterna$resolvedFrom() != null) {
+         h.aeterna$setResolvedFrom(null, null);
+      }
+      if (h.aeterna$memo() instanceof Record r) {
+         r.forget();
+      }
+   }
+
+   /** The recorded resolution is the one for this walk: same chain, context and stack (out last resolved by the memo). */
+   static boolean matches(@Nullable Record rec, Object[] path, int depth, ItemDisplayContext context, @Nullable ItemDisplayContext outContext, ItemStack item, int itemVersion) {
+      return samePath(rec, path, depth) && sameContext(rec, context, outContext) && sameStack(rec, item, itemVersion);
+   }
+
+   static boolean samePath(@Nullable Record rec, Object[] path, int depth) {
+      if (rec == null || rec.depth != depth) {
+         return false;
+      }
+      for (int i = 0; i < depth; i++) {
+         if (rec.path[i] != path[i]) {
+            return false;
+         }
+      }
+      return true;
+   }
+
+   static boolean sameContext(@Nullable Record rec, ItemDisplayContext context, @Nullable ItemDisplayContext outContext) {
+      return rec != null && rec.context == context && outContext == context;
+   }
+
+   static boolean sameStack(@Nullable Record rec, ItemStack item, int itemVersion) {
+      if (rec == null || rec.from == null) {
+         return false;
+      }
+      if (identityHit(item == rec.source, item.getCount(), rec.from.getCount(), itemVersion, rec.sourceVersion)) {
+         return true;
+      }
+      boolean same = ItemStack.matches(rec.from, item);
+      if (item == rec.source && item.getCount() == rec.from.getCount()) {
+         if (same) inPlaceEditHits++; else inPlaceEditMisses++;
+      }
+      return same;
+   }
+
+   static void remember(Record rec, Object[] path, int depth, ItemStack item, boolean sameStack, int itemVersion, ItemDisplayContext context) {
+      System.arraycopy(path, 0, rec.path, 0, depth);
+      Arrays.fill(rec.path, depth, MAX_DEPTH, null);
+      rec.depth = depth;
+      if (!sameStack || rec.from == null) {
+         rec.from = item.copy();
+      }
+      rec.source = item;
+      rec.sourceVersion = itemVersion;
+      rec.context = context;
    }
 
    static int componentVersion(ItemStack stack) {
@@ -185,6 +258,14 @@ public final class ItemModelMemo {
     * tree, nothing was evaluated, the caller runs vanilla.
     */
    public static boolean update(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
+      if (resolve(resolver, out, item, context, entity)) {
+         return true;
+      }
+      forget(out);
+      return false;
+   }
+
+   private static boolean resolve(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
       if (!enabled || item.isEmpty() || !RenderStateCache.appearanceCaching()) {
          return false;
       }
@@ -246,20 +327,10 @@ public final class ItemModelMemo {
       ItemModel leaf = node;
       walkNs += System.nanoTime() - t0;
 
-      boolean samePath = rec != null && rec.depth == depth && samePrefix(rec.path, depth);
-      boolean sameContext = rec != null && rec.context == context && ((ItemAppearanceCache.Holder)out).aeterna$displayContext() == context;
+      boolean samePath = samePath(rec, PATH, depth);
+      boolean sameContext = sameContext(rec, context, ((ItemAppearanceCache.Holder)out).aeterna$displayContext());
       int itemVersion = componentVersion(item);
-      boolean sameStack;
-      if (rec == null || rec.from == null) {
-         sameStack = false;
-      } else if (identityHit(item == rec.source, item.getCount(), rec.from.getCount(), itemVersion, rec.sourceVersion)) {
-         sameStack = true;
-      } else {
-         sameStack = ItemStack.matches(rec.from, item);
-         if (item == rec.source && item.getCount() == rec.from.getCount()) {
-            if (sameStack) inPlaceEditHits++; else inPlaceEditMisses++;
-         }
-      }
+      boolean sameStack = sameStack(rec, item, itemVersion);
       if (samePath && sameContext && sameStack && ItemAppearanceCache.classify(leaf, 0)) {
          rec.source = item;
          rec.sourceVersion = itemVersion;
@@ -300,32 +371,12 @@ public final class ItemModelMemo {
             rec = new Record();
             holder.aeterna$setMemo(rec);
          }
-         System.arraycopy(PATH, 0, rec.path, 0, depth);
-         Arrays.fill(rec.path, depth, MAX_DEPTH, null);
-         rec.depth = depth;
-         if (!sameStack) {
-            rec.from = item.copy();
-         }
-         rec.source = item;
-         rec.sourceVersion = itemVersion;
-         rec.context = context;
+         remember(rec, PATH, depth, item, sameStack, itemVersion, context);
       } else if (rec != null) {
-         rec.depth = 0;
-         rec.from = null;
-         rec.source = null;
-         rec.sourceVersion = -1;
+         rec.forget();
       }
       Arrays.fill(PATH, 0, depth, null);
       resolveNs += System.nanoTime() - t1;
-      return true;
-   }
-
-   private static boolean samePrefix(Object[] recorded, int depth) {
-      for (int i = 0; i < depth; i++) {
-         if (recorded[i] != PATH[i]) {
-            return false;
-         }
-      }
       return true;
    }
 

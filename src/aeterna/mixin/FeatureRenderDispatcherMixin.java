@@ -11,9 +11,22 @@ import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(FeatureRenderDispatcher.class)
 abstract class FeatureRenderDispatcherMixin {
+   // Project J: the level frame's instanced records are finished while vanilla's staged upload is still ahead, so a failed upload
+   // can still put them into the staged buffer the vanilla way (RetainedModelEngine.finishRecords; no-op outside the level frame).
+   @Inject(
+      method = "prepareFrameWithContext",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/StagedVertexBuffer;upload()V")
+   )
+   private void aeterna$finishModelRecords(FeatureFrameContext context, SubmitNodeStorage storage, CallbackInfoReturnable<PreparedFrame> cir) {
+      io.github.aeterna.gpu.RetainedModelEngine.finishRecords();
+   }
+
    @WrapMethod(method = "prepareFrameWithContext")
    private PreparedFrame aeterna$prepareGpuFrame(
       FeatureFrameContext context, SubmitNodeStorage storage, Operation<PreparedFrame> original

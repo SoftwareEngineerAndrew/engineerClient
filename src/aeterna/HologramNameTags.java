@@ -46,7 +46,12 @@ public final class HologramNameTags {
       Minecraft mc = Minecraft.getInstance();
       Font font = mc.font;
       FormattedCharSequence seq = name.getVisualOrderText();
-      float x = -font.width(name) / 2.0F;
+      int width = TextLayoutCache.cachedWidth(name);
+      if (width < 0) {
+         width = font.width(name);
+         TextLayoutCache.storeWidth(name, width);
+      }
+      float x = -width / 2.0F;
       float backgroundAlpha = mc.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F);
       int backgroundColor = ARGB.color(backgroundAlpha, -16777216);
       int textColor = ARGB.color(textAlpha(backgroundAlpha), -1);

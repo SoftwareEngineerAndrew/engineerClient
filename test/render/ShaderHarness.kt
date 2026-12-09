@@ -37,16 +37,17 @@ object ShaderHarness {
     }
     private val includeRelease = ShadercIncludeResultRelease.create { _, _ -> }
 
-    private fun source(pipeline: RenderPipeline, type: ShaderType): Pair<String, String> {
+    private fun source(pipeline: RenderPipeline, type: ShaderType, vertexSource: String?): Pair<String, String> {
         val id = pipeline.shaders[type] ?: fail("${pipeline.location} has no $type shader")
+        if (type == ShaderType.VERTEX && vertexSource != null) return id.toString() to vertexSource
         val ext = if (type == ShaderType.VERTEX) "vsh" else "fsh"
         val res = "assets/${id.namespace}/shaders/${id.path}.$ext"
         val text = javaClass.classLoader.getResource(res)?.readText() ?: fail("${pipeline.location}: $res missing")
         return id.toString() to text
     }
 
-    private fun compile(pipeline: RenderPipeline, type: ShaderType): SPIRVModule {
-        val (name, text) = source(pipeline, type)
+    private fun compile(pipeline: RenderPipeline, type: ShaderType, vertexSource: String? = null): SPIRVModule {
+        val (name, text) = source(pipeline, type, vertexSource)
         val opts = Shaderc.shaderc_compile_options_initialize()
         Shaderc.shaderc_compile_options_set_target_env(opts, 0, 4202496)
         Shaderc.shaderc_compile_options_set_auto_bind_uniforms(opts, true)
@@ -76,8 +77,8 @@ object ShaderHarness {
     private fun floatLike(c: GpuFormat.ComponentType) = c.name.startsWith("UNORM") || c.name.startsWith("SNORM") || c.name.startsWith("FLOAT")
 
     // = PipelineBuilder: attribute, interface and uniform checks (device independent)
-    fun validate(pipeline: RenderPipeline) {
-        val vs = compile(pipeline, ShaderType.VERTEX)
+    fun validate(pipeline: RenderPipeline, vertexSource: String? = null) {
+        val vs = compile(pipeline, ShaderType.VERTEX, vertexSource)
         val fs = compile(pipeline, ShaderType.FRAGMENT)
         val where = pipeline.location.toString()
         val elements = pipeline.vertexFormatBindings.filterNotNull().flatMap { it.elements }

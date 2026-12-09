@@ -97,6 +97,9 @@ object ItemNameTagEngine : Module(
             if (items != lastItems || glint != lastGlint) RetainedItemEngine.clearAll()
             lastTags = tags; lastItems = items; lastGlint = glint
         }
+        // meshes keep their CPU copy only while shadow verify is on: rebuilt when it turns on
+        if (tags && shadowTags && !RetainedTextEngine.shadowVerify) RetainedTextEngine.clearAll()
+        if (items && shadowItems && !RetainedItemEngine.shadowVerify) RetainedItemEngine.clearAll()
         RetainedTextEngine.enabled = tags
         RetainedTextEngine.shadowVerify = tags && shadowTags
         RetainedItemEngine.enabled = items

@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 // Project J: a draw slot carrying RetainedModelEngine's instanced parts draws them right where vanilla draws the slot (same group,
-// phase, OIT stage, and position among the group's render types). The argument passes through unchanged.
+// phase, OIT stage, and position among the group's render types). Returns the slot's draw (vanilla draws its vertices after the
+// runs) or an empty draw when the engine drew the slot's vanilla ranges itself, interleaved with the runs in submission order.
 @Mixin(RenderTypeFeatureRenderer.class)
 abstract class ModelSlotExecuteMixin {
    @ModifyArg(
@@ -28,7 +29,6 @@ abstract class ModelSlotExecuteMixin {
       @Local(argsOnly = true) RenderPass renderPass,
       @Local PreparedRenderType renderType
    ) {
-      RetainedModelEngine.executeSlot(draw, stage, renderPass, renderType);
-      return draw;
+      return RetainedModelEngine.executeSlot(draw, stage, renderPass, renderType);
    }
 }

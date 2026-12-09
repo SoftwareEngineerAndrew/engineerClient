@@ -191,6 +191,13 @@ public final class GpuRetainedPool {
 
    // Shutdown / disable / device close: force-complete everything and destroy all pooled + staging buffers.
    public static void closeAll() {
+      // owners first: what they retire lands in PENDING_RETIRE / FencedRing and is closed below, not left queued
+      RetainedModelEngine.releaseGpu();
+      RetainedItemEngine.LEVEL_INSTANCES.close();
+      RetainedItemEngine.HAND_INSTANCES.close();
+      RetainedTextEngine.INSTANCES.close();
+      SodiumRendererPool.closeAll();
+      GpuVertexSlabPool.closeAll();
       for (int i = 0, n = PENDING_RETIRE.size(); i < n; i++) {
          PendingRetire pending = PENDING_RETIRE.get(i);
          try {
@@ -217,8 +224,8 @@ public final class GpuRetainedPool {
          MemoryUtil.memFree(stagingDirect);
          stagingDirect = null;
       }
-      GpuVertexSlabPool.closeAll();
       SodiumStagingPool.closeAll();
+      FencedRing.closeRetired();
    }
 
    static int alignUp(int bytes) {

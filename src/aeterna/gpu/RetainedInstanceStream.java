@@ -5,7 +5,6 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import net.minecraft.client.renderer.MappableRingBuffer;
 import org.joml.Matrix3fc;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
@@ -14,7 +13,8 @@ import org.jspecify.annotations.Nullable;
  * Per-frame instance records ({@link RetainedPipelines#INSTANCE_FORMAT}) for one retained engine. Records are staged on the heap
  * side while submits are visited, then written once per frame into a triple-buffered persistently sized ring (vanilla's
  * MappableRingBuffer: a fence per slot, so a slot is only rewritten after the GPU finished the frame that read it). The ring only
- * grows (power of two), never per frame, so steady state creates no GPU buffers at all.
+ * grows (power of two), never per frame, so steady state creates no GPU buffers at all; a replaced ring is closed only after a
+ * fence says no in-flight frame reads it any more ({@link FencedRing}).
  */
 public final class RetainedInstanceStream {
    private static final int MIN_RECORDS = 256;
@@ -22,8 +22,7 @@ public final class RetainedInstanceStream {
    private final String label;
    private ByteBuffer staging = ByteBuffer.allocateDirect(RetainedPipelines.INSTANCE_STRIDE * MIN_RECORDS).order(ByteOrder.nativeOrder());
    private int count;
-   private @Nullable MappableRingBuffer ring;
-   private @Nullable MappableRingBuffer retiring;
+   private final FencedRing ring;
    private @Nullable GpuBufferSlice frameSlice;
    private boolean uploaded;
 
@@ -38,6 +37,7 @@ public final class RetainedInstanceStream {
 
    public RetainedInstanceStream(String label) {
       this.label = label;
+      this.ring = new FencedRing(label, GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_MAP_WRITE, MIN_RECORDS * RetainedPipelines.INSTANCE_STRIDE);
    }
 
    public void beginFrame() {
@@ -48,6 +48,15 @@ public final class RetainedInstanceStream {
 
    public int count() {
       return this.count;
+   }
+
+   /** Drops the records staged after the first {@code n} (a rolled-back submit); only before {@link #upload}. */
+   public void truncate(int n) {
+      if (n < 0 || n > this.count || this.uploaded) {
+         throw new IllegalStateException("truncate " + n + " of " + this.count + (this.uploaded ? " after upload" : ""));
+      }
+      this.records -= this.count - n;
+      this.count = n;
    }
 
    /** Stages one record and returns its instance index (firstInstance of the draw). */
@@ -104,47 +113,26 @@ public final class RetainedInstanceStream {
       }
       this.peakRecords = Math.max(this.peakRecords, n);
       int bytes = n * RetainedPipelines.INSTANCE_STRIDE;
-      if (this.retiring != null) {
-         this.retiring.close();
-         this.retiring = null;
-      }
-      MappableRingBuffer r = this.ring;
-      if (r == null || r.size() < bytes) {
-         int cap = Integer.highestOneBit(Math.max(bytes, MIN_RECORDS * RetainedPipelines.INSTANCE_STRIDE) - 1) << 1;
-         this.retiring = r;
-         String l = this.label;
-         r = new MappableRingBuffer(() -> l, GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_MAP_WRITE, cap);
-         this.ring = r;
-         this.ringCapacity = cap;
-         this.ringGrows++;
-      } else {
-         r.rotate();
-      }
-      GpuBuffer buffer = r.currentBuffer();
-      try (GpuBufferSlice.MappedView view = buffer.slice(0L, bytes).map(false, true)) {
-         ByteBuffer dst = view.data();
-         ByteBuffer src = this.staging.duplicate().order(ByteOrder.nativeOrder());
-         src.position(0).limit(bytes);
-         dst.put(src);
+      long grows = this.ring.grows;
+      GpuBufferSlice slice;
+      try {
+         slice = this.ring.upload(this.staging, bytes);
       } catch (Throwable t) {
          io.github.aeterna.Aeterna.LOG.error("[Retained][Instances] stream={} upload failed: {}", this.label, t.toString());
          return null;
       }
+      if (this.ring.grows != grows) {
+         this.ringGrows++;
+         this.ringCapacity = this.ring.capacity;
+      }
       this.uploads++;
       this.uploadBytes += bytes;
-      this.frameSlice = buffer.slice(0L, bytes);
-      return this.frameSlice;
+      this.frameSlice = slice;
+      return slice;
    }
 
    public void close() {
-      if (this.ring != null) {
-         this.ring.close();
-         this.ring = null;
-      }
-      if (this.retiring != null) {
-         this.retiring.close();
-         this.retiring = null;
-      }
+      this.ring.close();
       this.frameSlice = null;
       this.count = 0;
       this.ringCapacity = 0;
