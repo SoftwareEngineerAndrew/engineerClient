@@ -8,7 +8,7 @@ import java.awt.Color.HSBtoRGB
 
 object GuiTheme {
 
-    const val ROW_WIDTH = 160
+    const val ROW_WIDTH = 158
     const val ROW_HEIGHT = 21
     const val SETTING_HEIGHT = 19
     const val MODULE_HEIGHT = 19
