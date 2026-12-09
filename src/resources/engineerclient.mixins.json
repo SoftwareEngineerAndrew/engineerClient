@@ -13,7 +13,6 @@
     "HudEditorOpenMixin",
     "StreamerFontMixin",
     "EtherSoundMixin",
-    "EtherSoundCoreMixin",
     "ArmorFoilMixin",
     "HideArmorMixin",
     "HideBotsSimMixin",
