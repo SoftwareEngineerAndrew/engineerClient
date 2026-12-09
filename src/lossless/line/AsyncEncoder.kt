@@ -95,12 +95,12 @@ object AsyncEncoder {
         else -> false
     }
 
-    // Only these 4 packet types emit sess.ts / sess.dt — skip System.nanoTime() on the other ~95% of packets.
+    // Only packet types that emit sess.ts / sess.dt capture System.nanoTime() on the game thread.
     private fun needsClientboundTs(p: Packet<*>): Boolean =
-        p is ClientboundPingPacket || p is ClientboundBundlePacket
+        p is ClientboundPingPacket || p is ClientboundBundlePacket || (p is ClientboundSystemChatPacket && p.overlay())
 
     private fun needsServerboundTs(p: Packet<*>): Boolean =
-        p is ServerboundClientTickEndPacket || p is ServerboundContainerClickPacket
+        p is ServerboundClientTickEndPacket || p is ServerboundContainerClickPacket || p is ServerboundUseItemPacket
 
     fun enqueueTold(p: Packet<*>) {
         val snap = snapshotClientbound(p)
@@ -123,7 +123,7 @@ object AsyncEncoder {
     }
 
     fun enqueueHypixel(e: Event) {
-        offer(K_HYPIXEL, e, 0L, 0, 0, wakeNow = true)
+        offer(K_HYPIXEL, e, System.nanoTime() / 1000L, 0, 0, wakeNow = true)
     }
 
     fun enqueuePong(rttMs: Int) {
@@ -327,7 +327,10 @@ object AsyncEncoder {
             }
             K_EYE -> You.eye(Float.fromBits(i1), Float.fromBits(i2), l)
             K_FACTOR -> You.factor = Double.fromBits(l)
-            K_HYPIXEL -> Session.hypixel(obj as Event)
+            K_HYPIXEL -> {
+                if (l >= 0L) currentTsUs = l
+                Session.hypixel(obj as Event)
+            }
             K_PONG -> Encoder.recordPongDirect(l.toInt())
             K_ENV -> {
                 val env = obj as EnvSnapshot
