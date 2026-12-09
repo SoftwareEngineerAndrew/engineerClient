@@ -4,7 +4,6 @@ import com.adm.AdmMod.mc
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.utils.containsOneOf
-import com.adm.utils.noControlCodes
 import com.adm.utils.render.flushFrameBoxes
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils.isSecret
@@ -27,13 +26,27 @@ import net.minecraft.world.phys.Vec3
 
 object EventDispatcher {
 
+    // Before each TickEvent.End dispatch (positional gates, per-tick indexes); set by TickWave.
+    @JvmField var beforeTick: ((net.minecraft.client.multiplayer.ClientLevel) -> Unit)? = null
+
     init {
+        com.adm.events.core.BusStats.mainThread = Thread.currentThread()
+        com.adm.utils.skyblock.GateSource.install()
+
         ClientPlayConnectionEvents.JOIN.register { _, _, _ -> LevelEvent.Load.postAndCatch() }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> LevelEvent.Unload.postAndCatch() }
 
-        ClientTickEvents.END_LEVEL_TICK.register { world -> TickEvent.End(world).postAndCatch() }
+        ClientTickEvents.END_LEVEL_TICK.register { world ->
+            // positional gate bits (F7 phase) as getF7Phase() reads them now, before any tick handler runs
+            com.adm.events.core.GateState.refreshAll()
+            beforeTick?.let { try { it(world) } catch (t: Throwable) { com.adm.utils.logError(t, "TickWave beforeTick") } }
+            TickEvent.End(world).postAndCatch()
+        }
 
-        LevelRenderEvents.COLLECT_SUBMITS.register { context -> RenderExtractEvent(context).apply { postAndCatch(); flushFrameBoxes() } }
+        LevelRenderEvents.COLLECT_SUBMITS.register { context ->
+            com.adm.events.core.GateState.refreshAll()
+            RenderExtractEvent(context).apply { postAndCatch(); flushFrameBoxes() }
+        }
 
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
             ScreenMouseEvents.allowMouseClick(screen).register { screen, event ->
@@ -48,6 +61,13 @@ object EventDispatcher {
             ScreenKeyboardEvents.allowKeyRelease(screen).register { screen, event ->
                 !ScreenEvent.KeyRelease(screen, event).postAndCatch()
             }
+        }
+
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
+            if (com.adm.events.core.EventBus.hasListeners(ChunkEvent.Load::class.java)) ChunkEvent.Load(chunk).postAndCatch()
+        }
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk ->
+            if (com.adm.events.core.EventBus.hasListeners(ChunkEvent.Unload::class.java)) ChunkEvent.Unload(chunk).postAndCatch()
         }
 
         ClientEntityEvents.ENTITY_LOAD.register { entity, _ -> EntityEvent.Add(entity).postAndCatch() }
@@ -101,51 +121,12 @@ object EventDispatcher {
         }
     }
 
-    // allow+modify share one message -> flatten once
-    private var lastMessage: Component? = null
-    private var lastPlain = ""
+    // allow+modify and the packet listeners before them share one flatten per line (ChatLines)
+    private fun plain(message: Component): String = ChatLines.of(message).plain
 
-    private fun plain(message: Component): String {
-        if (message !== lastMessage) {
-            lastPlain = message.string.noControlCodes
-            lastMessage = message
-        }
-        return lastPlain
-    }
-
-    private class ChatText(val packet: ClientboundSystemChatPacket, val text: String)
-
-    @Volatile
-    private var lastChat: ChatText? = null
-
-    // = replace(Regex("§."), ""); cached per packet for all listeners
+    // = replace(Regex("§."), "") (line ends kept); one flatten per line for all listeners on every thread
     @JvmStatic
-    fun chatText(packet: ClientboundSystemChatPacket): String {
-        lastChat?.let { if (it.packet === packet) return it.text }
-        val text = stripCodes(packet.content().string)
-        lastChat = ChatText(packet, text)
-        return text
-    }
-
-    private fun stripCodes(s: String): String {
-        var i = s.indexOf('§')
-        if (i == -1) return s
-        val out = StringBuilder(s.length)
-        out.append(s, 0, i)
-        val len = s.length
-        while (i < len) {
-            val c = s[i]
-            if (c == '§' && i + 1 < len && !isLineEnd(s[i + 1])) {
-                i += if (s[i + 1].isHighSurrogate() && i + 2 < len && s[i + 2].isLowSurrogate()) 3 else 2
-            } else {
-                out.append(c)
-                i++
-            }
-        }
-        return out.toString()
-    }
-
-    private fun isLineEnd(c: Char) = c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029'
+    fun chatText(packet: ClientboundSystemChatPacket): String = ChatLines.of(packet.content()).stripped
 
     private val dungeonItemDrops = listOf(
         "Health Potion VIII Splash Potion", "Healing Potion 8 Splash Potion", "Healing Potion VIII Splash Potion", "Healing VIII Splash Potion", "Healing 8 Splash Potion",

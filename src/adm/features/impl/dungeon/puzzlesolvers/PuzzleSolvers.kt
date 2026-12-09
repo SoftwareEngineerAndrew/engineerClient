@@ -3,6 +3,7 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.events.*
+import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -192,7 +193,8 @@ object PuzzleSolvers : Module(
             if (blazeSolver) BlazeSolver.onEntityDeath(this, blazeSendComplete)
         }
 
-        on<BlockUpdateEvent> {
+        // gate CLEAR: handlers marked return at once unless inClear
+        on<BlockUpdateEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (beamsSolver) BeamsSolver.onBlockChange(this)
             IceFillSolver.onBlockChange(this)
@@ -204,12 +206,12 @@ object PuzzleSolvers : Module(
 
         onReceive<ClientboundSoundPacket> { BeamsSolver.onSound(this) }
 
-        on<BlockInteractEvent> {
+        on<BlockInteractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if ((weirdosBlockWrong && WeirdosSolver.isWrongClick(pos)) || (quizBlockWrong && QuizSolver.isWrongClick(pos))) { cancel(); blocked() }
         }
 
-        on<UseItemOnPostEvent> {
+        on<UseItemOnPostEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear || hand == InteractionHand.OFF_HAND) return@on
             if (boulderSolver) BoulderSolver.playerInteract(this)
         }
@@ -219,7 +221,7 @@ object PuzzleSolvers : Module(
             if (tpMaze) TPMazeSolver.tpPacket(this)
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (draft && isInPuzzle) failRegex.find(message)?.let {
                 val failer = it.groupValues[1].ifEmpty { it.groupValues[2] }
@@ -233,11 +235,11 @@ object PuzzleSolvers : Module(
             if (quizSolver) QuizSolver.onMessage(message)
         }
 
-        on<MessageEvent.ModifyChat> {
+        on<MessageEvent.ModifyChat>(gate = GateState.CLEAR) {
             if (quizSolver && DungeonUtils.inClear) QuizSolver.recolor(message)?.let { component = it }
         }
 
-        onReceive<ClientboundBlockEventPacket> {
+        onReceive<ClientboundBlockEventPacket>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear || block != Blocks.CHERRY_LOG) return@onReceive
             val room = DungeonUtils.currentRoom?.takeIf { room -> room.data?.type == RoomType.PUZZLE } ?: return@onReceive
 
@@ -252,13 +254,13 @@ object PuzzleSolvers : Module(
             }.takeIf { !it } ?: onPuzzleComplete(room.data?.name ?: return@onReceive)
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (icePathRoute) IcePathSolver.onTick()
             BlazeSolver.onTick(blazeSolver)
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             if (iceFillSolver) IceFillSolver.onRenderWorld(this, iceFillColor)
             if (weirdosSolver) WeirdosSolver.onRenderWorld(this, weirdosColor, weirdosWrongColor, weirdosStyle)

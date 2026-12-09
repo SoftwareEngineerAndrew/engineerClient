@@ -44,8 +44,19 @@ object DungeonListener {
         get() = dungeonStats.completedRooms + (if (dungeonStats.bloodDone) 0 else 1) + (if (bossRoomCounted) 0 else 1)
     var dungeonStats = DungeonStats()
     var puzzles = ArrayList<Puzzle>()
+    // Setters feed GateState (event bus gates BOSS/CLEAR/F7).
     var floor: Floor? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            com.adm.events.core.GateState.refresh()
+        }
     var inBoss = false
+        set(value) {
+            if (field == value) return
+            field = value
+            com.adm.events.core.GateState.refresh()
+        }
     var paul = false
 
     private fun getBoss(): Boolean = with(mc.player) {

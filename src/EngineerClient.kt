@@ -90,6 +90,7 @@ object EngineerClient : ClientModInitializer {
             RandomStuff, com.engineerclient.misc.CommandAliases, com.engineerclient.dungeon.Refill,
             com.engineerclient.misc.BlockInstaclear,
             com.engineerclient.performance.AeternaModule,
+            com.engineerclient.performance.TickEngine,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,

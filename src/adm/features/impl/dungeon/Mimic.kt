@@ -66,11 +66,35 @@ object Mimic : Module(
 
         on<TickEvent.End> {
             if (!chestHighlight) { if (settled || roomSpots.isNotEmpty()) unsettle(); return@on }
-            if (!DungeonUtils.inClear || DungeonUtils.mimicKilled || ++ticks % 10 != 0) return@on
-            findChests()
+            if (!DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
+            if (!Tw.events) {
+                if (++ticks % 10 != 0) return@on
+                findChests()
+            } else if (inputsChanged()) {
+                Tw.scans++
+                findChests()
+            } else if (Tw.shadow && ++ticks % 10 == 0) {
+                // old 10t poll: any change it makes was missed by the triggers
+                val before = HashSet(chests.keys)
+                val unconfirmedBefore = unconfirmed.size
+                findChests()
+                if (before != chests.keys || unconfirmedBefore != unconfirmed.size) {
+                    Tw.mismatches++
+                    if (Tw.mismatches <= 20) com.engineerclient.EngineerClient.logger.warn("[TickWave][MimicShadow] 10t poll changed chests {} -> {} with no trigger", before.size, chests.size)
+                }
+            } else Tw.skipped++
         }
 
-        on<RenderExtractEvent> {
+        // Event triggers for findChests(): its inputs are the chests' / spots' block states (BlockUpdateEvent; whole
+        // chunks via ChunkEvent load/unload - an unloaded chest reads as air and drops, as before), rooms + their spots
+        // (DungeonRoom.version, rooms pack) and trapped chest block entities arriving (trappedChestLoaded).
+        on<com.adm.events.BlockUpdateEvent>(gate = com.adm.events.core.GateState.CLEAR) {
+            if (pos in chests || old.`is`(Blocks.TRAPPED_CHEST) || updated.`is`(Blocks.TRAPPED_CHEST)) worldDirty = true
+        }
+        on<com.adm.events.ChunkEvent.Load>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+        on<com.adm.events.ChunkEvent.Unload>(gate = com.adm.events.core.GateState.CLEAR) { worldDirty = true }
+
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.CLEAR) {
             if (chests.isEmpty() || !chestHighlight || !DungeonUtils.inClear || DungeonUtils.mimicKilled) return@on
             for (box in chests.values) drawFilledBox(box, chestColor, depth = true)
         }
@@ -81,7 +105,7 @@ object Mimic : Module(
             mc.execute { batX = x; batY = y; batZ = z; batAt = System.currentTimeMillis() }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.CLEAR, chat = com.adm.events.core.ChatKeys.exact(BAT_LINE)) {
             if (!DungeonUtils.inClear) return@on
             if (message == BAT_LINE) {
                 if (batMessageToggle && !DungeonListener.dungeonStats.batKilled) PartyChat.say("Bat Killed!")
@@ -134,6 +158,7 @@ object Mimic : Module(
         val p = pos.immutable()
         chests[p] = boxOf(p)
         unconfirmed += p
+        worldDirty = true
     }
 
     override fun onEnable() {
@@ -145,6 +170,29 @@ object Mimic : Module(
         settled = false
         roomSpots.clear()
         checked.clear()
+        seenRooms = -1; seenPack = null; worldDirty = true
+    }
+
+    // Tick wave: findChests on input changes, not every 10 t (A/B: events off = old poll).
+    object Tw {
+        @JvmField @Volatile var events = true
+        @JvmField @Volatile var shadow = false
+        @JvmField var scans = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+
+    private var seenRooms = -1
+    private var seenPack: Any? = null
+    private var worldDirty = true
+
+    private fun inputsChanged(): Boolean {
+        val v = com.adm.features.impl.dungeon.map.tile.DungeonRoom.version
+        // no pack yet: .pack starts its load; arriving = identity change
+        val p = SecretWaypoints.packRef() ?: SecretWaypoints.pack
+        val changed = v != seenRooms || p !== seenPack || worldDirty
+        seenRooms = v; seenPack = p; worldDirty = false
+        return changed
     }
 
     private fun findChests() {

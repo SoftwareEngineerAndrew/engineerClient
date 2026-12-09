@@ -291,7 +291,41 @@ object SplitsLook {
             .takeIf { it.isNotEmpty() }
     }
 
-    // per tick: bests kept even when HUD undrawn
+    // Called per tick; does the work only when its result can change. recordBest acts only on finished segments
+    // (over && ms != 0), whose ms/ticks are fixed by split times -> SplitsManager.timesHash() changes exactly when a split
+    // completes (or the run starts/resets). Plus place/master and the line options that decide grading.
+    object Bests {
+        // A/B: off = rebuild every tick (old path)
+        @JvmField @Volatile var onChange = true
+        // also rebuild every tick and count saves the change key missed
+        @JvmField @Volatile var shadow = false
+        @JvmField var runs = 0L
+        @JvmField var skipped = 0L
+        @JvmField var mismatches = 0L
+    }
+    private var bestsKey = Long.MIN_VALUE
+
+    fun recordBestsIfChanged() {
+        if (!Bests.onChange) { Bests.runs++; recordBests(); return }
+        val (place, master) = place()
+        var k = SplitsManager.timesHash()
+        k = k * 31 + place.ordinal
+        k = k * 31 + (if (master) 1 else 0)
+        k = k * 31 + options().hashCode()
+        k = k * 31 + (if (SplitsManager.showing) 1 else 0)
+        if (k != bestsKey) { bestsKey = k; Bests.runs++; recordBests(); return }
+        Bests.skipped++
+        if (Bests.shadow) {
+            val saves = DungeonSplits.bestSaves
+            recordBests()
+            if (DungeonSplits.bestSaves != saves) {
+                Bests.mismatches++
+                if (Bests.mismatches <= 20) EngineerClient.logger.warn("[TickWave][SplitsShadow] a best was saved with no split time change")
+            }
+        }
+    }
+
+    // bests kept even when HUD undrawn
     fun recordBests() {
         val (place, master) = place()
         if (place != EngineerLook.Place.FLOOR7) return

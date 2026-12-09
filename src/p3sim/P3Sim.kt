@@ -382,5 +382,7 @@ object P3Sim : Module(
         // SinglePlayer (full run's clear) counts as SkyBlock for ADM gates
         val skyblock = area == Island.Dungeon || area == Island.SinglePlayer
         if (skyblockField.getBoolean(null) != skyblock) skyblockField.setBoolean(null, skyblock)
+        // reflection skips LocationUtils' setters, which keep event bus gates in step
+        com.adm.events.core.GateState.refresh()
     }
 }

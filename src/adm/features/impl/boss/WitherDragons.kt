@@ -8,6 +8,7 @@ import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
 import com.adm.clickgui.settings.impl.StringSetting
 import com.adm.events.*
+import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
@@ -111,40 +112,42 @@ object WitherDragons : Module(
     private val boxes = BoxBatch()
 
     init {
-        onReceive<ClientboundLevelParticlesPacket> {
+        // Gates (GateState): every handler below but TickEvent.Server returns unless getF7Phase() == P5, so they sit off the
+        // bus outside the F7 boss (F7), and tick/render outside P5 itself (positional, exact at dispatch start).
+        onReceive<ClientboundLevelParticlesPacket>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() == M7Phases.P5) handleSpawnPacket(this)
         }
 
         // Hypixel hit ding sent only to shooter
-        onReceive<ClientboundSoundPacket> {
+        onReceive<ClientboundSoundPacket>(gate = GateState.F7) {
             if (arrowHits && sound.value() == SoundEvents.ARROW_HIT_PLAYER && DungeonUtils.getF7Phase() == M7Phases.P5) mc.execute(countHit)
         }
 
-        on<EntityEvent.SetItemSlot> {
+        on<EntityEvent.SetItemSlot>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() == M7Phases.P5) DragonCheck.dragonSprayed(this)
         }
 
-        on<EntityEvent.Add> {
+        on<EntityEvent.Add>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             if (entity.type == EntityTypes.ENDER_DRAGON) DragonCheck.dragonSpawn(this)
             else if (partyArrowHits) DragonArrowHits.add(entity)
         }
 
-        on<EntityEvent.Remove> {
+        on<EntityEvent.Remove>(gate = GateState.F7) {
             if (partyArrowHits && DungeonUtils.getF7Phase() == M7Phases.P5) DragonArrowHits.remove(entity)
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = GateState.F7_P5) {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             if (partyArrowHits) DragonArrowHits.tick()
         }
 
-        on<EntityEvent.SetData> {
+        on<EntityEvent.SetData>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             DragonCheck.dragonUpdate(this)
         }
 
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = GateState.F7) {
             if (DungeonUtils.getF7Phase() == M7Phases.P5 && updated.isAir)
                 WitherDragonsEnum.entries.find { it.statuePos == pos }?.setDead(false)
         }
@@ -159,7 +162,7 @@ object WitherDragons : Module(
             if (arrowStack || aimTarget) mc.execute(stackTick)
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.F7_P5) {
             if (DungeonUtils.getF7Phase() == M7Phases.P5) {
                 drawDragons()
                 if (lastBreath && lastBreathBunch) LastBreathRelease.render(this, lastBreathColor)
@@ -167,7 +170,7 @@ object WitherDragons : Module(
             }
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = GateState.F7) {
             if (runOver || DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val i = message.indexOf("☠ Defeated ")
             if (i < 0 || i > 8) return@on

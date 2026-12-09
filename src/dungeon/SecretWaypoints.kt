@@ -247,6 +247,9 @@ object SecretWaypoints {
 
     val pack: RoomPack? get() = roomsPack ?: null.also { load() }
 
+    // Current rooms pack without triggering a load: event-driven readers recompute when it changes identity.
+    fun packRef(): RoomPack? = roomsPack
+
     private fun load() {
         if (loading || System.currentTimeMillis() < retryAt) return
         loading = true
