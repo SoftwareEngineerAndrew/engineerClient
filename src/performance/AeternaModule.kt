@@ -86,6 +86,7 @@ object AeternaModule : Module(
     private val waveContentHash by BooleanSetting("Skip Unchanged Redraws", true, desc = "A HUD part that was re-read but looks exactly the same is not redrawn on the graphics card, and the merged HUD image is not rebuilt.").withDependency { hudEngineDropdown }
     private val waveSplitChurn by BooleanSetting("Split Busy HUD Parts", true, desc = "HUD parts that change several times a second are drawn on their own instead of rebuilding the merged HUD image every time.").withDependency { hudEngineDropdown }
     private val waveAttachedProbe by BooleanSetting("Track Other Mods' HUD Parts", true, desc = "HUD elements other mods attach next to the hotbar, chat, scoreboard, bossbar or action bar are checked every tick and redrawn when they change (off: they can freeze until the vanilla part changes).").withDependency { hudEngineDropdown }
+    private val waveTileBlit by BooleanSetting("Tiled HUD Blit", true, desc = "Saved HUD pictures are drawn back only over the squares that hold something, instead of one box around everything (scattered HUD parts spanned most of the screen). Off = previous single box.").withDependency { hudEngineDropdown }
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
     private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
 
@@ -111,6 +112,7 @@ object AeternaModule : Module(
     private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpirySpread by NumberSetting("State Expiry Spread", Tunables.DEF_STATE_EXPIRY_SPREAD, 1..2000, 1, desc = "Rebuilds are spread over this many ticks so they don't land together. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudBlitTile by NumberSetting("HUD Blit Tile Size", Tunables.DEF_HUD_BLIT_TILE_PX, 4..256, 4, desc = "Saved HUD pictures are drawn back only over the squares (this many pixels wide) that hold something. Smaller = less empty screen drawn but more pieces. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " px").withDependency { tuningDropdown }
     private val tHudChurn by NumberSetting("Busy HUD Part Limit", Tunables.DEF_HUD_COMPOSITE_CHURN_LIMIT, 1..60, 1, desc = "HUD parts that change this many times a second or more are drawn on their own instead of being merged into one picture. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
     private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
     private val tTextTtl by NumberSetting("Text Cache Idle", Tunables.DEF_TEXT_IDLE_TTL_MS.toInt(), 100..60000, 100, desc = "Unused text layouts are dropped after this long. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
@@ -210,7 +212,7 @@ object AeternaModule : Module(
             vol[io.github.aeterna.gui.GuiContentHasher.VOL_UNVERSIONED_TEXTURE],
         )
         waveHudLine6 = io.github.aeterna.gui.RetainedHudCache.vramLine()
-        waveHudLine7 = io.github.aeterna.gui.RetainedHudCache.churnLine()
+        waveHudLine7 = io.github.aeterna.gui.RetainedHudCache.churnLine() + " | " + io.github.aeterna.gui.GuiTileMask.describe()
         waveHudWidth = maxOf(
             maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4)),
             maxOf(mc.font.width(waveHudLine5), mc.font.width(waveHudLine6), mc.font.width(waveHudLine7)),
@@ -412,6 +414,7 @@ object AeternaModule : Module(
         Tunables.stateExpirySpread = tStateExpirySpread
         Tunables.hudDirectBlitMaxLayers = tHudLayers
         Tunables.hudCompositeChurnLimit = tHudChurn
+        Tunables.hudBlitTilePx = tHudBlitTile
         Tunables.textIdleTtlNs = tTextTtl * 1_000_000L
         Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
         Tunables.textMaxSlots = tTextCap
@@ -446,6 +449,7 @@ object AeternaModule : Module(
         HudWaveStats.splitChurnLayers = waveSplitChurn
         HudWaveStats.attachedProbe = waveAttachedProbe
         HudWaveStats.noDepthTargets = waveNoDepth
+        io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
     }
 

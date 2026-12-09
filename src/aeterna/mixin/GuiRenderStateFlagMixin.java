@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.aeterna.gui.GuiContentHasher;
 import io.github.aeterna.gui.GuiRenderStateFlag;
+import io.github.aeterna.gui.GuiTileMask;
 import java.util.List;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
@@ -66,6 +67,25 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
 
    @Unique
    private boolean aeterna$hashing;
+
+   // Tile occupancy (GuiTileMask) of states that opted into hashing (retained HUD captures), geometry fixed at reset.
+   @Unique
+   private long @Nullable [] aeterna$tiles;
+
+   @Unique
+   private int aeterna$tileSize = 8;
+
+   @Unique
+   private int aeterna$tileCols;
+
+   @Unique
+   private int aeterna$tileRows;
+
+   @Unique
+   private int aeterna$tileWords;
+
+   @Unique
+   private boolean aeterna$tilesMarked;
 
    // Tripwire: add* calls vs findAppropriateNode returns since the last reset. Another mod rerouting an add* past
    // findAppropriateNode would hide elements from the accepted-element hook; then the state counts as submitted,
@@ -134,6 +154,31 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
    }
 
    @Override
+   public long @Nullable [] aeterna$tileMask() {
+      return this.aeterna$tilesMarked ? this.aeterna$tiles : null;
+   }
+
+   @Override
+   public int aeterna$tileSize() {
+      return this.aeterna$tileSize;
+   }
+
+   @Override
+   public int aeterna$tileCols() {
+      return this.aeterna$tileCols;
+   }
+
+   @Override
+   public int aeterna$tileRows() {
+      return this.aeterna$tileRows;
+   }
+
+   @Override
+   public int aeterna$tileWords() {
+      return this.aeterna$tileWords;
+   }
+
+   @Override
    public boolean aeterna$blurRequested() {
       return this.firstStratumAfterBlur != Integer.MAX_VALUE;
    }
@@ -161,7 +206,23 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
          if (b > this.aeterna$maxY) {
             this.aeterna$maxY = b;
          }
+         if (this.aeterna$hasher != null && GuiTileMask.enabled) {
+            this.aeterna$markTiles(l, t, r, b);
+         }
       }
+   }
+
+   @Unique
+   private void aeterna$markTiles(int l, int t, int r, int b) {
+      long[] tiles = this.aeterna$tiles;
+      int len = this.aeterna$tileRows * this.aeterna$tileWords;
+      if (tiles == null || tiles.length < len) {
+         // first capture / bigger GUI: the only allocation (grid grows, never per element)
+         tiles = new long[Math.max(len, 1)];
+         this.aeterna$tiles = tiles;
+      }
+      GuiTileMask.mark(tiles, this.aeterna$tileSize, this.aeterna$tileCols, this.aeterna$tileRows, this.aeterna$tileWords, l, t, r, b);
+      this.aeterna$tilesMarked = true;
    }
 
    @ModifyReturnValue(method = "findAppropriateNode", at = @At("RETURN"))
@@ -239,6 +300,14 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       this.aeterna$minY = Integer.MAX_VALUE;
       this.aeterna$maxX = Integer.MIN_VALUE;
       this.aeterna$maxY = Integer.MIN_VALUE;
+      if (this.aeterna$tilesMarked && this.aeterna$tiles != null) {
+         GuiTileMask.clear(this.aeterna$tiles, this.aeterna$tileRows * this.aeterna$tileWords);
+      }
+      this.aeterna$tilesMarked = false;
+      this.aeterna$tileSize = GuiTileMask.tile;
+      this.aeterna$tileCols = GuiTileMask.cols;
+      this.aeterna$tileRows = GuiTileMask.rows;
+      this.aeterna$tileWords = GuiTileMask.words;
       if (this.aeterna$hashing) {
          this.aeterna$hasher.begin();
       }

@@ -46,7 +46,11 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
             || "io.github.aeterna.mixin.SodiumMappedBufferDeleteMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumUniformBufferMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumWorldSwapMixin".equals(mixinClassName)
-            || "io.github.aeterna.mixin.SodiumBlockEntityFilterMixin".equals(mixinClassName)) {
+            || "io.github.aeterna.mixin.SodiumBlockEntityFilterMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.SodiumIndirectRingPoolMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.SodiumArenaPoolMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.SodiumArenaTeardownMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.SodiumArenaBufferCloseMixin".equals(mixinClassName)) {
          return HAS_SODIUM;
       }
       if ("io.github.aeterna.mixin.RenderTypesTextSortMixin".equals(mixinClassName)
