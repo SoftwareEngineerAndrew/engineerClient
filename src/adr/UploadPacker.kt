@@ -99,6 +99,9 @@ object UploadPacker {
 
     fun partyChat(text: String): Boolean = text.lineSequence().any { it.trim().startsWith("Party > ") }
 
+    // lossless logs leave out party chat too, whatever Hide Party Chat says
+    fun losslessHides(text: String): Boolean = privateChat(text) || partyChat(text)
+
     // "chat" line private (or party if party=true); unparsable -> treated private
     private fun privateChatLine(line: String, party: Boolean): Boolean =
         runCatching { (JsonParser.parseString(line).asJsonObject["m"] as? JsonPrimitive)?.asString?.let { privateChat(it) || (party && partyChat(it)) } ?: false }.getOrDefault(true)

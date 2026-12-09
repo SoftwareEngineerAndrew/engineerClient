@@ -10,6 +10,7 @@ import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.ItemStack
 import org.slf4j.LoggerFactory
+import java.lang.invoke.VarHandle
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,8 @@ object AsyncEncoder {
     // 32,768 slots (power of 2): absorbs massive warp-in/tab/chunk bursts without blocking.
     private const val CAP = 1 shl 15
     private const val MASK = (CAP - 1).toLong()
+    // backstop for writes that don't wake the worker (fewer than 512 buffered, no tick end)
+    private const val PARK_NS = 50_000_000L
 
     private const val K_TOLD: Byte = 0
     private const val K_SENT: Byte = 1
@@ -53,11 +56,18 @@ object AsyncEncoder {
     private var parked = false
     @Volatile
     private var workerThread: Thread? = null
+    // worker gone: nothing drains the ring, so producing stops for the session
+    @Volatile
+    var dead = false
+        private set
+    private var deadSeen = false
     private val workerStarted = AtomicBoolean(false)
     private val warmedUp = AtomicBoolean(false)
 
     // Timestamp captured on the game thread for the current worker-side packet; used by Encoder.clockUs.
     internal var currentTsUs: Long = 0L
+    // wall clock read with currentTsUs, so sess.clock pairs two readings of one instant
+    internal var currentWallMs: Long = 0L
 
     class EnvSnapshot(
         val registries: RegistryAccess?,
@@ -103,15 +113,20 @@ object AsyncEncoder {
         p is ServerboundClientTickEndPacket || p is ServerboundContainerClickPacket || p is ServerboundUseItemPacket
 
     fun enqueueTold(p: Packet<*>) {
+        if (dead) return
         val snap = snapshotClientbound(p)
-        val ts = if (needsClientboundTs(p)) System.nanoTime() / 1000L else -1L
-        offer(K_TOLD, snap, ts, 0, 0, wakeNow = false)
+        if (needsClientboundTs(p)) offerTimed(K_TOLD, snap, wakeNow = false) else offer(K_TOLD, snap, -1L, 0, 0, wakeNow = false)
     }
 
     fun enqueueSent(p: Packet<*>) {
         val tickEnd = p is ServerboundClientTickEndPacket
-        val ts = if (needsServerboundTs(p)) System.nanoTime() / 1000L else -1L
-        offer(K_SENT, p, ts, 0, 0, wakeNow = tickEnd)
+        if (needsServerboundTs(p)) offerTimed(K_SENT, p, wakeNow = tickEnd) else offer(K_SENT, p, -1L, 0, 0, wakeNow = tickEnd)
+    }
+
+    private fun offerTimed(kind: Byte, obj: Any?, wakeNow: Boolean) {
+        val us = System.nanoTime() / 1000L
+        val ms = System.currentTimeMillis()
+        offer(kind, obj, us, (ms ushr 32).toInt(), ms.toInt(), wakeNow)
     }
 
     fun enqueueEye(ns: Long, yaw: Float, pitch: Float) {
@@ -123,7 +138,7 @@ object AsyncEncoder {
     }
 
     fun enqueueHypixel(e: Event) {
-        offer(K_HYPIXEL, e, System.nanoTime() / 1000L, 0, 0, wakeNow = true)
+        offerTimed(K_HYPIXEL, e, wakeNow = true)
     }
 
     fun enqueuePong(rttMs: Int) {
@@ -134,19 +149,22 @@ object AsyncEncoder {
         offer(K_ENV, env, 0L, 0, 0, wakeNow = true)
     }
 
-    fun enqueueEndRun() {
+    // pack = false: close the run as a raw .admlog and leave packing to the next launch (game closing)
+    fun enqueueEndRun(pack: Boolean = true) {
         if (!workerStarted.get()) return
-        offer(K_END_RUN, null, 0L, 0, 0, wakeNow = true)
+        offer(K_END_RUN, null, if (pack) 1L else 0L, 0, 0, wakeNow = true)
     }
 
     fun awaitIdle(timeoutMs: Long = 10_000L): Boolean {
         if (!workerStarted.get()) return true
+        if (dead) return false
         val latch = CountDownLatch(1)
-        offer(K_FENCE, latch, 0L, 0, 0, wakeNow = true)
+        if (!offer(K_FENCE, latch, 0L, 0, 0, wakeNow = true)) return false
         return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
-    private fun offer(kind: Byte, obj: Any?, l: Long, i1: Int, i2: Int, wakeNow: Boolean) {
+    private fun offer(kind: Byte, obj: Any?, l: Long, i1: Int, i2: Int, wakeNow: Boolean): Boolean {
+        if (dead) return stopProducing()
         ensureWorker()
         val h = head.getPlain()
         var buffered = h - tailCache
@@ -157,6 +175,7 @@ object AsyncEncoder {
                 unparkWorker()
                 var spins = 0
                 while (h - tailCache >= CAP - 1L) {
+                    if (dead || workerThread?.isAlive == false) return stopProducing()
                     if (++spins < 64) Thread.onSpinWait() else LockSupport.parkNanos(50_000L)
                     tailCache = tail.getAcquire()
                 }
@@ -170,8 +189,21 @@ object AsyncEncoder {
         ints2[idx] = i2
         head.setRelease(h + 1L)
         if (wakeNow || buffered >= 512L) {
+            // StoreLoad: the worker sets parked then rereads head, so one of the two sides sees the other
+            VarHandle.fullFence()
             if (parked) unparkWorker()
         }
+        return true
+    }
+
+    private fun stopProducing(): Boolean {
+        dead = true
+        if (!deadSeen) {
+            deadSeen = true
+            LOGGER.error("Lossless encoder thread stopped; lossless logging is off until the game restarts")
+            java.util.Arrays.fill(objs, null)
+        }
+        return false
     }
 
     private fun unparkWorker() {
@@ -273,6 +305,16 @@ object AsyncEncoder {
     }
 
     private fun workerLoop() {
+        try {
+            drain()
+        } catch (err: Throwable) {
+            LOGGER.error("Lossless encoder worker died", err)
+        } finally {
+            dead = true
+        }
+    }
+
+    private fun drain() {
         var t = tail.getPlain()
         while (true) {
             var h = head.getAcquire()
@@ -285,9 +327,10 @@ object AsyncEncoder {
                 }
                 if (t == h) {
                     parked = true
+                    VarHandle.fullFence()
                     h = head.getAcquire()
                     if (t == h) {
-                        LockSupport.park()
+                        LockSupport.parkNanos(PARK_NS)
                         parked = false
                         continue
                     }
@@ -318,17 +361,17 @@ object AsyncEncoder {
     private fun dispatch(kind: Byte, obj: Any?, l: Long, i1: Int, i2: Int) {
         when (kind) {
             K_TOLD -> {
-                if (l >= 0L) currentTsUs = l
+                if (l >= 0L) stamp(l, i1, i2)
                 Encoder.takeDirect(obj as Packet<*>, 0)
             }
             K_SENT -> {
-                if (l >= 0L) currentTsUs = l
+                if (l >= 0L) stamp(l, i1, i2)
                 Encoder.takeDirect(obj as Packet<*>, 1)
             }
             K_EYE -> You.eye(Float.fromBits(i1), Float.fromBits(i2), l)
             K_FACTOR -> You.factor = Double.fromBits(l)
             K_HYPIXEL -> {
-                if (l >= 0L) currentTsUs = l
+                stamp(l, i1, i2)
                 Session.hypixel(obj as Event)
             }
             K_PONG -> Encoder.recordPongDirect(l.toInt())
@@ -342,12 +385,17 @@ object AsyncEncoder {
                 if (env.enabledSettings != null) Encoder.liveEnabledSettings = env.enabledSettings
             }
             K_END_RUN -> {
-                Log.end()
+                Log.end(pack = l != 0L)
                 Rooms.on = false
             }
             K_FENCE -> (obj as CountDownLatch).countDown()
             K_WARMUP -> warmUpCatalogues()
         }
+    }
+
+    private fun stamp(us: Long, hi: Int, lo: Int) {
+        currentTsUs = us
+        currentWallMs = (hi.toLong() shl 32) or (lo.toLong() and 0xffffffffL)
     }
 
     private fun warmUpCatalogues() {

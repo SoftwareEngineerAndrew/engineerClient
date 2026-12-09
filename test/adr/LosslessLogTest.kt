@@ -322,17 +322,18 @@ class LosslessLogTest {
         val unrelated = touch("notes.txt", 90 * dayMs)
 
         val deleted = LosslessUploader.pruneOldLogs(tempDir, now)
-        assertEquals(5, deleted)
+        assertEquals(4, deleted)
 
         assertFalse(Files.exists(oldXz))
         assertFalse(Files.exists(oldManifest))
         assertFalse(Files.exists(oldRaw))
-        assertFalse(Files.exists(stalePart))
         assertFalse(Files.exists(staleTmp))
 
         assertTrue(Files.exists(recentXz))
         assertTrue(Files.exists(recentManifest))
         assertTrue(Files.exists(livePart))
+        // a .part is the next launch's to salvage (Log.salvage), never pruned
+        assertTrue(Files.exists(stalePart))
         assertTrue(Files.exists(unrelated))
     }
 

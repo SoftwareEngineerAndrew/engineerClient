@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.cookie.*
 import net.minecraft.network.protocol.game.*
 import net.minecraft.network.protocol.ping.*
 import net.minecraft.util.Util
+import org.slf4j.LoggerFactory
 
 sealed interface Event
 
@@ -36,6 +37,13 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     private val LIVE_CLOCK_US: () -> Long = { System.nanoTime() / 1000L }
     private val ASYNC_CLOCK_US: () -> Long = { AsyncEncoder.currentTsUs }
     var clockUs: (() -> Long)? = LIVE_CLOCK_US
+    internal fun wallMs(): Long = if (clockUs === ASYNC_CLOCK_US) AsyncEncoder.currentWallMs else System.currentTimeMillis()
+    // chat text that never goes on the log (private, guild, party): set by the host, which knows Hypixel's formats
+    @Volatile
+    var hideChat: ((String) -> Boolean)? = null
+    internal fun hides(text: String) = hideChat?.invoke(text) == true
+    private val LOGGER = LoggerFactory.getLogger("ec-lossless")
+    private val failedTypes = HashSet<Class<*>>()
     var live = true
         set(value) {
             field = value
@@ -82,7 +90,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
         write(SessDt(dt))
         if (++ticksSinceClock >= 1200) {
             ticksSinceClock = 0
-            write(SessClock(System.currentTimeMillis(), nowUs))
+            write(SessClock(wallMs(), nowUs))
         }
     }
 
@@ -227,6 +235,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     private fun take(p: Packet<*>, dir: Int) {
         val prev = state
         state = 0
+        val linesBefore = Log.lines
         try {
             (p as Packet<PacketListener>).handle(this)
             val s = state
@@ -238,6 +247,16 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
                 }
             }
         } catch (t: Exception) {
+            if (failedTypes.add(p.javaClass)) LOGGER.warn("Lossless encoder failed on {}", p.javaClass.simpleName, t)
+            stats?.merge("packets: failed", 1, Int::plus)
+            // nothing of it reached the log: keep it whole as a raw packet instead
+            if (Rooms.on && Log.keepRaw && Log.lines == linesBefore && state != 2) {
+                try {
+                    Values.encodePacket(dir, p)?.let { Log.write(tick, RawPacket(dir, it)) }
+                } catch (e: Exception) {
+                    LOGGER.warn("Lossless raw fallback failed on {}", p.javaClass.simpleName, e)
+                }
+            }
             emit(Failed(p.javaClass.simpleName, t.toString()))
         } finally {
             state = prev

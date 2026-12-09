@@ -302,6 +302,20 @@ object RunManifest {
         Log.atomicMove(tmpPath, manifestPath)
     }
 
+    internal fun markPacked(manifestPath: Path, packedBytes: Long, sha256: String, compression: String) {
+        val o = com.google.gson.JsonParser.parseString(Files.readString(manifestPath)).asJsonObject
+        o.addProperty("packed_bytes", packedBytes)
+        o.addProperty("sha256", sha256)
+        o.addProperty("compression", compression)
+        val tmpPath = manifestPath.resolveSibling(manifestPath.fileName.toString() + ".tmp")
+        Files.writeString(tmpPath, GSON.toJson(o) + "\n")
+        Log.atomicMove(tmpPath, manifestPath)
+    }
+
+    internal fun isPacked(manifestPath: Path): Boolean = runCatching {
+        com.google.gson.JsonParser.parseString(Files.readString(manifestPath)).asJsonObject["compression"]?.takeIf { !it.isJsonNull }?.asString != null
+    }.getOrDefault(false)
+
     fun finishAndWrite(admlogPath: Path, rawBytes: Long, sha256Hex: String) {
         val snap = snapshotAndReset() ?: return
         val fileName = admlogPath.fileName.toString()

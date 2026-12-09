@@ -30,7 +30,10 @@ data class Team(val name: String, val team: String?, val players: String?, val n
 data class Dialog(val json: String?) : Event
 
 interface Texts : Family {
+    // vanilla /msg and /teammsg chat types
+    private fun privateType(key: String) = "msg_command" in key
     override fun handleSystemChat(p: ClientboundSystemChatPacket) {
+        if (!p.overlay() && Encoder.hides(p.content().string)) return Encoder.drop()
         if (Rooms.on) {
             if (p.overlay()) Encoder.emitTs()
             else RunManifest.onChat(Encoder.tick, p.content())
@@ -38,8 +41,14 @@ interface Texts : Family {
         if (TextLog.systemChat(p)) Encoder.claim()
         raw { Chat(text(p.content()), p.overlay()) }
     }
-    override fun handlePlayerChat(p: ClientboundPlayerChatPacket) = raw { p.chatType().let { PlayerChat(p.sender(), p.index(), p.body().content(), text(p.unsignedContent()), key(it.chatType()), text(it.name()), text(it.targetName())) } }
-    override fun handleDisguisedChat(p: ClientboundDisguisedChatPacket) = raw { p.chatType().let { DisguisedChat(text(p.message()), key(it.chatType()), text(it.name()), text(it.targetName())) } }
+    override fun handlePlayerChat(p: ClientboundPlayerChatPacket) {
+        if (privateType(key(p.chatType().chatType())) || Encoder.hides(p.body().content()) || p.unsignedContent().map { Encoder.hides(it.string) }.orElse(false)) return Encoder.drop()
+        raw { p.chatType().let { PlayerChat(p.sender(), p.index(), p.body().content(), text(p.unsignedContent()), key(it.chatType()), text(it.name()), text(it.targetName())) } }
+    }
+    override fun handleDisguisedChat(p: ClientboundDisguisedChatPacket) {
+        if (privateType(key(p.chatType().chatType())) || Encoder.hides(p.message().string)) return Encoder.drop()
+        raw { p.chatType().let { DisguisedChat(text(p.message()), key(it.chatType()), text(it.name()), text(it.targetName())) } }
+    }
     override fun handleDeleteChat(p: ClientboundDeleteChatPacket) = raw { Unchat(p.messageSignature().id()) }
     override fun setActionBarText(p: ClientboundSetActionBarTextPacket) {
         if (TextLog.actionBarText(p)) Encoder.claim()

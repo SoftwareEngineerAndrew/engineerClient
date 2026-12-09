@@ -117,9 +117,10 @@ interface You : Family {
         }
         raw { Keys(i.forward(), i.backward(), i.left(), i.right(), i.jump(), i.shift(), i.sprint()) }
     }
-    override fun handleChatCommand(p: ServerboundChatCommandPacket) = raw { Command(p.command()) }
-    override fun handleSignedChatCommand(p: ServerboundChatCommandSignedPacket) = raw { Command(p.command()) }
-    override fun handleChat(p: ServerboundChatPacket) = raw { Say(p.message()) }
+    // what the player types or writes never goes on the log
+    override fun handleChatCommand(p: ServerboundChatCommandPacket) { Encoder.drop(); raw { Command(p.command()) } }
+    override fun handleSignedChatCommand(p: ServerboundChatCommandSignedPacket) { Encoder.drop(); raw { Command(p.command()) } }
+    override fun handleChat(p: ServerboundChatPacket) { Encoder.drop(); raw { Say(p.message()) } }
     override fun handleUseItem(p: ServerboundUseItemPacket) {
         if (Rooms.on && p.sequence() >= 0) {
             Encoder.emitTs()
@@ -200,13 +201,13 @@ interface You : Family {
     override fun handlePickItemFromBlock(p: ServerboundPickItemFromBlockPacket) = raw { p.pos().let { Pick(it.x, it.y, it.z, -1, p.includeData()) } }
     override fun handlePickItemFromEntity(p: ServerboundPickItemFromEntityPacket) = raw { Pick(0, 0, 0, p.id(), p.includeData()) }
     override fun handleAcceptPlayerLoad(p: ServerboundPlayerLoadedPacket) = raw { Loaded }
-    override fun handleSignUpdate(p: ServerboundSignUpdatePacket) = raw { p.pos().let { Sign(it.x, it.y, it.z, p.slot().name == "FRONT", p.lines()) } }
+    override fun handleSignUpdate(p: ServerboundSignUpdatePacket) { Encoder.drop(); raw { p.pos().let { Sign(it.x, it.y, it.z, p.slot().name == "FRONT", p.lines()) } } }
     override fun handleRenameItem(p: ServerboundRenameItemPacket) = raw { Rename(p.getName()) }
     override fun handleMoveVehicle(p: ServerboundMoveVehiclePacket) = raw { p.movingTo().let { Steer(it.position().x, it.position().y, it.position().z, it.yRot(), it.xRot(), p.onGround()) } }
     override fun handlePlayerAbilities(p: ServerboundPlayerAbilitiesPacket) = raw { Flying(p.isFlying()) }
     override fun handleSpectatorAction(p: ServerboundSpectatorActionPacket) = raw { Spectate(p.spectateEntityId().orElse(-1)) }
     override fun handleCustomClickAction(p: ServerboundCustomClickActionPacket) = raw { DialogClick(p.id().toString(), p.payload().map { x -> x.toString() }.orElse(null)) }
-    override fun handleEditBook(p: ServerboundEditBookPacket) = raw { BookEdit(p.slot(), p.pages(), p.title().orElse(null)) }
+    override fun handleEditBook(p: ServerboundEditBookPacket) { Encoder.drop(); raw { BookEdit(p.slot(), p.pages(), p.title().orElse(null)) } }
     override fun handleBundleItemSelectedPacket(p: ServerboundSelectBundleItemPacket) = raw { BundlePick(p.slotId(), p.selectedItemIndex()) }
 
     companion object {

@@ -1428,11 +1428,12 @@ object LogPack {
         c.skip(tailLen)
         val lineCount = c.varint()
         val activeCount = c.varint()
+        require(lineCount >= 0 && activeCount in 0..forms.size && activeCount <= c.end - c.pos) { "bad ADMP counts $lineCount/$activeCount" }
         val activeIds = IntArray(activeCount)
         val counts = IntArray(activeCount)
         val groupedFlags = BooleanArray(activeCount)
         for (k in 0 until activeCount) {
-            activeIds[k] = c.varint()
+            activeIds[k] = c.varint().also { require(it in forms.indices) { "bad ADMP form $it" } }
             counts[k] = c.varint()
             groupedFlags[k] = c.u8() != 0
         }

@@ -20,6 +20,7 @@ object LosslessBridge {
         adm.line.Log.packAndCompress = true
         adm.line.Log.readBackToCore = false
         adm.line.Encoder.async = true
+        adm.line.Encoder.hideChat = UploadPacker::losslessHides
         adm.line.RunManifest.settingsSupplier = ::collectEnabledSettings
         adm.line.Log.onSaved = { path, rawBytes, packedBytes ->
             EngineerClient.logger.info(
@@ -41,15 +42,17 @@ object LosslessBridge {
                 adm.line.AsyncEncoder.enqueueEndRun()
             }
         }
+        // the run is saved raw; the next launch packs and uploads it, so closing waits for a file write, not a pack
         ClientLifecycleEvents.CLIENT_STOPPING.register {
             adm.line.Encoder.inDungeon = false
-            adm.line.AsyncEncoder.enqueueEndRun()
-            adm.line.AsyncEncoder.awaitIdle(10_000L)
-            adm.line.Log.awaitIdle(10_000L)
+            adm.line.AsyncEncoder.enqueueEndRun(pack = false)
+            val until = System.currentTimeMillis() + 5_000L
+            adm.line.AsyncEncoder.awaitIdle(5_000L)
+            adm.line.Log.awaitIdle((until - System.currentTimeMillis()).coerceAtLeast(0L))
         }
 
         syncEnabled()
-        LosslessUploader.schedulePrune(losslessDir)
+        LosslessUploader.scheduleUpkeep(losslessDir)
     }
 
     // Collects only enabled EngineerClient modules and their non-hidden safe settings (enabled booleans, numbers, selectors).

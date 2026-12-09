@@ -47,6 +47,9 @@ object Log {
     // bytes of the last line written
     var bytes = 0
         private set
+    // lines written so far, recorded or not
+    var lines = 0L
+        private set
     private const val MAGIC = 0x41444d4c
     const val VERSION = 17
     private const val CHUNK_SIZE = 32 * 1024
@@ -65,7 +68,7 @@ object Log {
     private sealed interface Job {
         class Open(val dir: Path, val baseName: String, val header: ByteArray, val packAndCompress: Boolean) : Job
         class Chunk(val bytes: ByteArray) : Job
-        class Finish(val manifest: RunManifest.Payload?) : Job
+        class Finish(val manifest: RunManifest.Payload?, val pack: Boolean) : Job
         class Fence(val latch: CountDownLatch) : Job
     }
 
@@ -171,7 +174,7 @@ object Log {
                         val d = activeDir
                         val baseName = activeBase
                         val part = activePart
-                        val doPack = activePack
+                        val doPack = activePack && job.pack
                         activeOut = null
                         activeDir = null
                         activeBase = null
@@ -180,53 +183,15 @@ object Log {
                             stream.close()
                             val rawBytes = stream.count
                             val rawSha256 = stream.sha256Hex()
-                            val manifestFinal = d.resolve("$baseName.manifest.json")
+                            // raw log + manifest land first, so a pack cut short (game closed) is redone next launch
+                            val admlog = d.resolve("$baseName.admlog")
+                            atomicMove(part, admlog)
+                            job.manifest?.let { RunManifest.writeAtomic(d.resolve("$baseName.manifest.json"), it, rawBytes, rawSha256, null, rawSha256, null) }
                             if (doPack) {
-                                val xzTmp = d.resolve("$baseName.admp.xz.tmp")
-                                val xzFinal = d.resolve("$baseName.admp.xz")
-                                try {
-                                    val raw = Files.readAllBytes(part)
-                                    val packed = LogPack.pack(raw)
-                                    val xzCounter = CountingDigestStream(BufferedOutputStream(Files.newOutputStream(xzTmp)))
-                                    XZOutputStream(xzCounter, LZMA2Options(4)).use { xz ->
-                                        xz.write(packed)
-                                    }
-                                    val packedBytes = xzCounter.count
-                                    val packedSha256 = xzCounter.sha256Hex()
-                                    atomicMove(xzTmp, xzFinal)
-                                    if (job.manifest != null) {
-                                        RunManifest.writeAtomic(
-                                            manifestPath = manifestFinal,
-                                            snapshot = job.manifest,
-                                            rawBytes = rawBytes,
-                                            rawSha256 = rawSha256,
-                                            packedBytes = packedBytes,
-                                            sha256 = packedSha256,
-                                            compression = "admp+xz4",
-                                        )
-                                    }
-                                    Files.deleteIfExists(part)
-                                    try { onSaved?.invoke(xzFinal, rawBytes, packedBytes) } catch (cbErr: Throwable) { LOGGER.warn("Lossless onSaved callback error", cbErr) }
-                                } catch (t: Throwable) {
-                                    try { Files.deleteIfExists(xzTmp) } catch (_: Throwable) {}
-                                    try { Files.deleteIfExists(d.resolve("$baseName.manifest.json.tmp")) } catch (_: Throwable) {}
-                                    throw t
-                                }
+                                val xz = packRaw(d, baseName, admlog)
+                                try { onSaved?.invoke(xz, rawBytes, Files.size(xz)) } catch (cbErr: Throwable) { LOGGER.warn("Lossless onSaved callback error", cbErr) }
                             } else {
-                                val admlogFinal = d.resolve("$baseName.admlog")
-                                atomicMove(part, admlogFinal)
-                                if (job.manifest != null) {
-                                    RunManifest.writeAtomic(
-                                        manifestPath = manifestFinal,
-                                        snapshot = job.manifest,
-                                        rawBytes = rawBytes,
-                                        rawSha256 = rawSha256,
-                                        packedBytes = null,
-                                        sha256 = rawSha256,
-                                        compression = null,
-                                    )
-                                }
-                                try { onSaved?.invoke(admlogFinal, rawBytes, rawBytes) } catch (cbErr: Throwable) { LOGGER.warn("Lossless onSaved callback error", cbErr) }
+                                try { onSaved?.invoke(admlog, rawBytes, rawBytes) } catch (cbErr: Throwable) { LOGGER.warn("Lossless onSaved callback error", cbErr) }
                             }
                         }
                     }
@@ -241,6 +206,60 @@ object Log {
                 if (job is Job.Fence) job.latch.countDown()
             }
         }
+    }
+
+    // <base>.admlog (+ manifest) -> <base>.admp.xz, manifest updated, raw deleted. Returns the .admp.xz.
+    internal fun packRaw(d: Path, baseName: String, admlog: Path): Path {
+        val xzTmp = d.resolve("$baseName.admp.xz.tmp")
+        val xzFinal = d.resolve("$baseName.admp.xz")
+        val manifest = d.resolve("$baseName.manifest.json")
+        try {
+            val packed = LogPack.pack(Files.readAllBytes(admlog))
+            val xzCounter = CountingDigestStream(BufferedOutputStream(Files.newOutputStream(xzTmp)))
+            XZOutputStream(xzCounter, LZMA2Options(4)).use { it.write(packed) }
+            atomicMove(xzTmp, xzFinal)
+            if (Files.isRegularFile(manifest)) RunManifest.markPacked(manifest, xzCounter.count, xzCounter.sha256Hex(), "admp+xz4")
+            Files.deleteIfExists(admlog)
+            return xzFinal
+        } catch (t: Throwable) {
+            try { Files.deleteIfExists(xzTmp) } catch (_: Throwable) {}
+            try { Files.deleteIfExists(d.resolve("$baseName.manifest.json.tmp")) } catch (_: Throwable) {}
+            throw t
+        }
+    }
+
+    // Logs a closed game left behind: a .part (game crashed mid-run) becomes a plain .admlog, kept and readable up to
+    // its last whole line; an .admlog whose manifest says unpacked is packed. Only files from before this launch.
+    fun salvage(d: Path, before: Long): Int {
+        if (!Files.isDirectory(d)) return 0
+        var n = 0
+        val names = Files.list(d).use { s -> s.map { it.fileName.toString() }.toList() }
+        for (name in names) {
+            if (!name.endsWith(".admlog.part")) continue
+            val p = d.resolve(name)
+            val mtime = runCatching { Files.getLastModifiedTime(p).toMillis() }.getOrNull() ?: continue
+            if (mtime >= before) continue
+            val dst = d.resolve(name.removeSuffix(".part"))
+            if (Files.exists(dst)) continue
+            if (runCatching { atomicMove(p, dst) }.isSuccess) n++
+        }
+        if (!packAndCompress) return n
+        for (name in names) {
+            if (!name.endsWith(".manifest.json")) continue
+            val base = name.removeSuffix(".manifest.json")
+            val raw = d.resolve("$base.admlog")
+            if (!Files.isRegularFile(raw)) continue
+            val m = d.resolve(name)
+            if (runCatching { Files.getLastModifiedTime(m).toMillis() >= before }.getOrDefault(true)) continue
+            try {
+                if (RunManifest.isPacked(m) && Files.isRegularFile(d.resolve("$base.admp.xz"))) Files.deleteIfExists(raw)
+                else packRaw(d, base, raw)
+                n++
+            } catch (t: Throwable) {
+                LOGGER.warn("Lossless salvage of {} failed", base, t)
+            }
+        }
+        return n
     }
 
     fun isHypixelHost(host: String?): Boolean {
@@ -307,7 +326,7 @@ object Log {
             if (clk != null) {
                 val nowUs = clk()
                 Encoder.resetClock(nowUs)
-                write(tick, SessClock(System.currentTimeMillis(), nowUs))
+                write(tick, SessClock(Encoder.wallMs(), nowUs))
             }
         }
         if (leaving) end()
@@ -349,6 +368,7 @@ object Log {
     }
 
     private fun out(e: Line) {
+        lines++
         rec.clear()
         rec.varint(e.formId)
         e.writeTo(rec)
@@ -366,7 +386,7 @@ object Log {
         return rec.b.copyOf(rec.size)
     }
 
-    fun end() {
+    fun end(pack: Boolean = true) {
         Mobs.flush()
         Stands.flush()
         Projectiles.flush()
@@ -383,7 +403,7 @@ object Log {
             stage(rec.b, 0, rec.size)
             flushChunk()
             val manifest = RunManifest.snapshotAndReset()
-            enqueue(Job.Finish(manifest))
+            enqueue(Job.Finish(manifest, pack))
         } else {
             RunManifest.reset()
         }
@@ -899,11 +919,16 @@ class LogIn internal constructor() {
     }
     fun zzlong(): Long = varlong().let { (it ushr 1) xor -(it and 1) }
 
-    fun bytes() = IntArray(varint()) { u8() }
-    fun uints() = IntArray(varint()) { varint() }
-    fun blob(): ByteArray {
+    // a length from the file: every element takes at least one byte, so more than are left means a broken log
+    fun count(): Int {
         val n = varint()
-        if (pos + n > end) throw EOFException()
+        if (n < 0 || n > end - pos) throw EOFException()
+        return n
+    }
+    fun bytes() = IntArray(count()) { u8() }
+    fun uints() = IntArray(count()) { varint() }
+    fun blob(): ByteArray {
+        val n = count()
         return b.copyOfRange(pos, pos + n).also { pos += n }
     }
     private val lpBuf = Unpooled.buffer(16)
@@ -912,7 +937,7 @@ class LogIn internal constructor() {
     fun vec3(): DoubleArray {
         val n = u8()
         if (n == 0) return doubleArrayOf(f64(), f64(), f64())
-        if (pos + n > end) throw EOFException()
+        if (n > end - pos) throw EOFException()
         lpBuf.clear()
         lpBuf.writeBytes(b, pos, n)
         pos += n
@@ -923,11 +948,11 @@ class LogIn internal constructor() {
         val l = varint()
         if (l == 0) return null
         val n = l - 1
-        if (pos + n > end) throw EOFException()
+        if (n < 0 || n > end - pos) throw EOFException()
         return String(b, pos, n).also { pos += n }
     }
     fun frames(): IntArray {
-        val a = IntArray(varint() * 4)
+        val a = IntArray(count() * 4)
         for (k in a.indices step 4) {
             val h = varint()
             a[k] = h ushr 1
@@ -939,6 +964,7 @@ class LogIn internal constructor() {
     fun framesd(): IntArray {
         val hdr = varint()
         val nf = hdr ushr 1
+        if (nf > end - pos) throw EOFException()
         val hasAbs = (hdr and 1) != 0
         val a = IntArray(nf * 4)
         if (!hasAbs) {
@@ -965,8 +991,8 @@ class LogIn internal constructor() {
         9 -> Text(str()!!, str()!!)
         10 -> item()
         11 -> blob()
-        12 -> IntArray(varint()) { zz() }
-        13 -> FloatArray(varint()) { f32() }
+        12 -> IntArray(count()) { zz() }
+        13 -> FloatArray(count()) { f32() }
         else -> error("value tag $t")
     }
     fun item(): Item? {
@@ -982,7 +1008,7 @@ class LogIn internal constructor() {
         return Items.item(Items.Tpl(key, dye, profile), count)
     }
     fun datas(): Datas {
-        val n = varint()
+        val n = count()
         val idx = IntArray(n)
         val types = IntArray(n)
         val vals = arrayOfNulls<Any?>(n)
@@ -990,7 +1016,7 @@ class LogIn internal constructor() {
         return Datas(idx, types, vals)
     }
     fun attrs(): Attrs {
-        val n = varint()
+        val n = count()
         val names = Array(n) { "" }
         val bases = DoubleArray(n)
         val mods = Array(n) { emptyList<String>() }
@@ -998,12 +1024,12 @@ class LogIn internal constructor() {
             val id = varint()
             names[k] = if (id > 0) BuiltInRegistries.ATTRIBUTE.getKey(BuiltInRegistries.ATTRIBUTE.byId(id - 1)!!).toString() else str()!!
             bases[k] = f64()
-            mods[k] = List(varint()) { str()!! }
+            mods[k] = List(count()) { str()!! }
         }
         return Attrs(names, bases, mods)
     }
     fun gear(): GearList {
-        val n = varint()
+        val n = count()
         val slots = IntArray(n)
         val items = arrayOfNulls<Item?>(n)
         for (k in 0 until n) { slots[k] = u8(); items[k] = item() }
@@ -1203,7 +1229,7 @@ class LogIn internal constructor() {
     fun bcont(): MenuContDiff {
         val cc = u8() != 0
         val carried = if (cc) bitem() else BinItem.EMPTY
-        val n = varint()
+        val n = count()
         val slots = IntArray(n)
         val items = Array(n) { BinItem.EMPTY }
         for (i in 0 until n) { slots[i] = varint(); items[i] = bitem() }
@@ -1211,7 +1237,7 @@ class LogIn internal constructor() {
     }
     fun sburst(): MenuSlotBurst {
         val mode = bitem()
-        val n = varint()
+        val n = count()
         val relSlots = IntArray(n)
         val overrides = Array(n) { BinItem.EMPTY }
         for (i in 0 until n) { relSlots[i] = varint(); overrides[i] = bitem() }
@@ -1227,7 +1253,7 @@ class LogIn internal constructor() {
     }
     fun mclick(): MenuClickData {
         val carried = clickRef()
-        val n = varint()
+        val n = count()
         val slots = IntArray(n)
         val refs = Array(n) { ClickRef.EMPTY }
         for (i in 0 until n) { slots[i] = zz(); refs[i] = clickRef() }
