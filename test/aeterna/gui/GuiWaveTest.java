@@ -265,7 +265,9 @@ final class GuiWaveTest {
       String aeterna = read("src/aeterna/Aeterna.java");
       int swap = aeterna.indexOf("public static void onWorldSwap()");
       int clearAll = aeterna.indexOf("public static void clearAllCaches()");
-      assertTrue(aeterna.indexOf("TooltipCache.clear()", swap) > swap && aeterna.indexOf("TooltipCache.clear()", swap) < clearAll, "world swap clears it");
+      int inSwap = aeterna.indexOf("TooltipCache::clear", swap);
+      if (inSwap < 0 || inSwap > clearAll) inSwap = aeterna.indexOf("TooltipCache.clear()", swap);
+      assertTrue(inSwap > swap && inSwap < clearAll, "world swap clears it");
       assertTrue(aeterna.indexOf("TooltipCache.clear()", clearAll) > clearAll, "cache clear clears it");
    }
 
