@@ -46,7 +46,7 @@ object Log {
     var bytes = 0
         private set
     private const val MAGIC = 0x41444d4c
-    const val VERSION = 14
+    const val VERSION = 15
     private const val CHUNK_SIZE = 32 * 1024
     private val HEADER get() = 4 + 2 + 4 + 4 * Catalogue.sizes.size + 8
     private val rec = LogOut()
@@ -375,6 +375,7 @@ object Log {
         DataDefs.resetRun()
         AttrDefs.resetRun()
         GearDefs.resetRun()
+        Grids.resetBiomes()
         SoundLog.reset()
         MiscLog.reset()
         ParticleLog.reset()
@@ -395,6 +396,8 @@ object Log {
                     is AttrDef -> AttrDefs.define(l.values)
                     is GearDef -> GearDefs.define(l.slots)
                     is SoundDef -> SoundLog.define(l.id, l.direct, l.source, l.vol)
+                    is RoomBiomedef -> Grids.defineBiome(l.data)
+                    is RoomBiome -> Grids.setChunkBiome(l.cx, l.cz, l.id)
                     else -> {}
                 }
                 if (l is LogTick) t += l.ticks + 1 else to(t, l)
@@ -424,6 +427,7 @@ object Log {
         DataDefs.resetRun()
         AttrDefs.resetRun()
         GearDefs.resetRun()
+        Grids.resetBiomes()
         server = s
         base = tick
         last = tick

@@ -349,3 +349,5 @@ sess.rtt          ms:uint
 sess.dt           us:uint
 sess.ts           us:uint
 sess.clock        wallMs:ulong monoUs:ulong
+room.biomedef     data:blob
+room.biome        cx:int cz:int id:uint

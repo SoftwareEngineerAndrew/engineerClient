@@ -144,6 +144,7 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
         DataDefs.resetRun()
         AttrDefs.resetRun()
         GearDefs.resetRun()
+        Grids.resetBiomes()
     }
 
     @Suppress("UNCHECKED_CAST")

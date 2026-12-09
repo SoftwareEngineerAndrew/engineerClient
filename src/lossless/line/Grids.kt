@@ -62,7 +62,6 @@ object Grids {
     private var variants = HashMap<Int, Array<Grid>>() // designId -> variant grids (e.g. Blood)
     private var entranceExt = HashMap<Int, Grid>() // Entrance designId -> 32x15 extension grid (canZ == -1 and 31..44)
     private var bossChunks = HashMap<Long, Grid>() // chunkKey -> static F7 boss arena 16x16 chunk grid (stride 256)
-    private var biomeHashes = HashMap<Long, Long>() // chunkKey -> invariant 64-bit biome hash across all 16 sections
     private var puzPats = HashMap<Int, PuzPat>() // (kindId << 12) | (groupIdx << 6) | patIdx
     private var doorStamps = arrayOfNulls<IntArray>(0) // [stamp * 2 + side][810]: stateId or -1
     private var floorStateOf = IntArray(0)
@@ -77,6 +76,28 @@ object Grids {
     }
     private val verified = HashSet<Long>()
     private val known = HashMap<Long, Overlay>()
+
+    // Per-run lossless biome deduplication: first unique 16-section biome blob gets id 0 (default, 0 bytes per chunk);
+    // chunks with any other biome blob emit room.biomedef (once per unique blob) + room.biome(cx, cz, id) (once per change).
+    private class BiomeKey(val bytes: ByteArray, val len: Int = bytes.size) {
+        val hash: Int = run {
+            var h = 1
+            for (i in 0 until len) h = 31 * h + bytes[i].toInt()
+            h
+        }
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is BiomeKey || other.len != len) return false
+            for (i in 0 until len) if (bytes[i] != other.bytes[i]) return false
+            return true
+        }
+    }
+    private val biomeDefIds = HashMap<BiomeKey, Int>()
+    private val lastChunkBiome = HashMap<Long, Int>()
+    private val readBiomeDefs = ArrayList<ByteArray>()
+    private val readChunkBiome = HashMap<Long, Int>()
+    private var biomeBuf = ByteArray(512)
 
     // Reusable per-chunk scratch buffers (zero heap allocation on the hot path).
     private val colGrid = arrayOfNulls<Grid>(256)
@@ -96,6 +117,62 @@ object Grids {
     fun reset() {
         verified.clear()
         known.clear()
+        resetBiomes()
+    }
+
+    fun resetBiomes() {
+        biomeDefIds.clear()
+        lastChunkBiome.clear()
+        readBiomeDefs.clear()
+        readChunkBiome.clear()
+    }
+
+    fun defineBiome(data: ByteArray) {
+        readBiomeDefs.add(data)
+    }
+
+    fun setChunkBiome(cx: Int, cz: Int, id: Int) {
+        readChunkBiome[chunkKey(cx, cz)] = id
+    }
+
+    fun reconstructBiomes(cx: Int, cz: Int): ByteArray? =
+        readBiomeDefs.getOrNull(readChunkBiome[chunkKey(cx, cz)] ?: 0)
+
+    fun extractBiomes(sections: ByteArray): ByteArray {
+        val stateBits = Rooms.Wire.stateBits
+        val biomeBits = Rooms.Wire.biomeBits
+        var pos = 0
+        var len = 0
+        var out = ByteArray(128)
+        fun varint(): Int {
+            var v = 0; var k = 0
+            while (true) { val c = sections[pos++].toInt(); v = v or ((c and 127) shl k); if (c and 128 == 0) return v; k += 7 }
+        }
+        while (pos < sections.size) {
+            pos += 4
+            var n = sections[pos++].toInt() and 0xff
+            when {
+                n == 0 -> varint()
+                n <= 8 -> { if (n < 4) n = 4; repeat(varint()) { varint() }; pos += (4096 + 64 / n - 1) / (64 / n) * 8 }
+                else -> pos += (4096 + 64 / stateBits - 1) / (64 / stateBits) * 8
+            }
+            val bStart = pos
+            val m = sections[pos++].toInt() and 0xff
+            when {
+                m == 0 -> varint()
+                m <= 3 -> { repeat(varint()) { varint() }; val per = 64 / m; pos += ((64 + per - 1) / per) * 8 }
+                else -> { val per = 64 / biomeBits; pos += ((64 + per - 1) / per) * 8 }
+            }
+            val span = pos - bStart
+            if (len + span > out.size) {
+                var cap = out.size * 2
+                while (cap < len + span) cap *= 2
+                out = out.copyOf(cap)
+            }
+            System.arraycopy(sections, bStart, out, len, span)
+            len += span
+        }
+        return out.copyOf(len)
     }
 
     fun blockChanged(x: Int, y: Int, z: Int, stateId: Int) {
@@ -189,13 +266,10 @@ object Grids {
             entranceExt = eMap
 
             val nBiomes = s.readUnsignedShort()
-            val bMap = HashMap<Long, Long>(nBiomes * 2)
             repeat(nBiomes) {
-                val ck = s.readLong()
-                val h = s.readLong()
-                bMap[ck] = h
+                s.readLong()
+                s.readLong()
             }
-            biomeHashes = bMap
 
             val nPuz = s.readUnsignedShort()
             val pMap = HashMap<Int, PuzPat>(nPuz * 2)
@@ -561,12 +635,11 @@ object Grids {
     }
 
     // Verifies a non-clear chunk (F7 boss arena chunk from bossChunks, or all-air void chunk) with exact 65,536-block
-    // + biome verification and live edit overlay.
+    // verification, lossless biome recording, and live edit overlay.
     fun verifyStatic(cx: Int, cz: Int, sections: ByteArray, out: (Line) -> Unit): Boolean {
         if (!enabled) return true
         load()
         val cKey = chunkKey(cx, cz)
-        if (cKey !in biomeHashes) return false
         hasDoorOv = false
         if (puzMask != 0) { puzOv.clear(); puzMask = 0 }
         val boss = bossChunks[cKey]
@@ -615,8 +688,7 @@ object Grids {
         var pos = 0
         var s = 0
         var diffCount = 0
-        val expBiomeHash = biomeHashes[cKey]
-        var biomeHash = 1L
+        var biomeLen = 0
 
         fun varint(): Int {
             var v = 0
@@ -761,56 +833,48 @@ object Grids {
                     }
                 }
             }
-            var m = sections[pos++].toInt() and 0xff
-            var secBHash = 1L
+            val bStart = pos
+            val m = sections[pos++].toInt() and 0xff
             when {
-                m == 0 -> secBHash = varint().toLong() * 31 + 1
+                m == 0 -> varint()
                 m <= 3 -> {
                     val palLen = varint()
-                    for (k in 0 until palLen) secPal[k] = varint()
-                    val per = 64 / m; val mask = (1L shl m) - 1L
-                    val longs = (64 + per - 1) / per
-                    var bi = 0
-                    for (li in 0 until longs) {
-                        var bv = ((sections[pos].toLong() and 255) shl 56) or
-                            ((sections[pos + 1].toLong() and 255) shl 48) or
-                            ((sections[pos + 2].toLong() and 255) shl 40) or
-                            ((sections[pos + 3].toLong() and 255) shl 32) or
-                            ((sections[pos + 4].toLong() and 255) shl 24) or
-                            ((sections[pos + 5].toLong() and 255) shl 16) or
-                            ((sections[pos + 6].toLong() and 255) shl 8) or
-                            (sections[pos + 7].toLong() and 255)
-                        pos += 8
-                        val end = minOf(bi + per, 64)
-                        while (bi < end) { secBHash = secBHash * 31 + secPal[(bv and mask).toInt()]; bv = bv ushr m; bi++ }
-                    }
+                    repeat(palLen) { varint() }
+                    val per = 64 / m
+                    pos += ((64 + per - 1) / per) * 8
                 }
                 else -> {
-                    val per = 64 / biomeBits; val mask = (1L shl biomeBits) - 1L
-                    val longs = (64 + per - 1) / per
-                    var bi = 0
-                    for (li in 0 until longs) {
-                        var bv = ((sections[pos].toLong() and 255) shl 56) or
-                            ((sections[pos + 1].toLong() and 255) shl 48) or
-                            ((sections[pos + 2].toLong() and 255) shl 40) or
-                            ((sections[pos + 3].toLong() and 255) shl 32) or
-                            ((sections[pos + 4].toLong() and 255) shl 24) or
-                            ((sections[pos + 5].toLong() and 255) shl 16) or
-                            ((sections[pos + 6].toLong() and 255) shl 8) or
-                            (sections[pos + 7].toLong() and 255)
-                        pos += 8
-                        val end = minOf(bi + per, 64)
-                        while (bi < end) { secBHash = secBHash * 31 + (bv and mask); bv = bv ushr biomeBits; bi++ }
-                    }
+                    if (biomeBits <= 0) return false
+                    val per = 64 / biomeBits
+                    pos += ((64 + per - 1) / per) * 8
                 }
             }
-            biomeHash = biomeHash * 131 + secBHash
+            val bSpan = pos - bStart
+            if (biomeLen + bSpan > biomeBuf.size) {
+                var cap = biomeBuf.size * 2
+                while (cap < biomeLen + bSpan) cap *= 2
+                biomeBuf = biomeBuf.copyOf(cap)
+            }
+            System.arraycopy(sections, bStart, biomeBuf, biomeLen, bSpan)
+            biomeLen += bSpan
             s++
         }
 
-        if (expBiomeHash == null || biomeHash != expBiomeHash) {
-            Rooms.stats?.merge("chunks biome diff", 1, Int::plus)
-            return false
+        val probeKey = BiomeKey(biomeBuf, biomeLen)
+        var bId = biomeDefIds[probeKey]
+        if (bId == null) {
+            val copy = biomeBuf.copyOf(biomeLen)
+            bId = biomeDefIds.size
+            biomeDefIds[BiomeKey(copy)] = bId
+            out(RoomBiomedef(copy))
+        }
+        val prevBiome = lastChunkBiome[cKey]
+        if (prevBiome == null) {
+            lastChunkBiome[cKey] = bId
+            if (bId != 0) out(RoomBiome(cx, cz, bId))
+        } else if (prevBiome != bId) {
+            lastChunkBiome[cKey] = bId
+            out(RoomBiome(cx, cz, bId))
         }
 
         verified += cKey
