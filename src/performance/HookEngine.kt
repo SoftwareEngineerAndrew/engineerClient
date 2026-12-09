@@ -15,6 +15,7 @@ import com.adm.utils.render.text
 import com.engineerclient.culling.CullState
 import com.engineerclient.culling.ParticleCulling
 import com.engineerclient.hud.EngineerHudCache
+import io.github.aeterna.culling.NameTagVisibility
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
 
@@ -30,6 +31,9 @@ object HookEngine : Module(
 ) {
     private val particlesDropdown by DropdownSetting("Particles", desc = "Particle Culling's per-particle draw hook.")
     private val lazyParticleCull by BooleanSetting("Lazy Particle Cull", true, desc = "The hidden-room check runs only for particles the camera would draw. Off = every particle is checked (old order).").withDependency { particlesDropdown }
+
+    private val nametagsDropdown by DropdownSetting("Nametags", desc = "Nametag wall checks.")
+    private val nametagRaysWhenRead by BooleanSetting("Nametag Rays Only When Read", true, desc = "Each named mob's behind-a-wall ray is only traced when Render Engine's Instant Hide will use it. Off = traced for every named mob every frame even with Render Engine off (old).").withDependency { nametagsDropdown }
 
     private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
     private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
@@ -66,6 +70,8 @@ object HookEngine : Module(
         "simBotChecks" to { HookStats.simBotChecks },
         "simBotHidden" to { HookStats.simBotHidden },
         "eventsSkipped" to { PostGuard.skipped() },
+        "nametagLosComputed" to { NameTagVisibility.stateLosComputed },
+        "nametagLosSkipped" to { NameTagVisibility.stateLosSkipped },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -86,6 +92,7 @@ object HookEngine : Module(
         val on = enabled
         ParticleCulling.lazyRenderCheck = on && lazyParticleCull
         PostGuard.enabled = on && skipUnheard
+        NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         overlayOn = on && overlay.enabled
     }
 
@@ -111,6 +118,9 @@ object HookEngine : Module(
         val top = PostGuard.skippedByClass().entries.sortedByDescending { it.value }.take(4).joinToString(" ") { "${it.key} ${it.value}" }
         lines += String.format(f, "Events %s | unheard skipped %d/s | since launch: %s",
             if (PostGuard.enabled) "skip" else "ALL BUILT", r("eventsSkipped"), top.ifEmpty { "none" })
+        lines += String.format(f, "Nametag rays %s | render-state LOS computed %d/s, skipped %d/s (Render Engine %s)",
+            if (NameTagVisibility.losOnlyWhenRead) "when read" else "ALWAYS", r("nametagLosComputed"), r("nametagLosSkipped"),
+            if (io.github.aeterna.Aeterna.enabled) "on" else "off")
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -127,6 +137,7 @@ object HookEngine : Module(
         sb.append(", \"config\": {")
         sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
         sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
+        sb.append(", \"nametagRaysOnlyWhenRead\": ").append(NameTagVisibility.losOnlyWhenRead)
         sb.append("}")
         sb.append(", \"eventsSkippedByClassSinceLaunch\": {")
         PostGuard.skippedByClass().entries.sortedByDescending { it.value }.forEachIndexed { i, e ->

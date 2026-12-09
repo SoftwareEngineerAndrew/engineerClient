@@ -123,4 +123,29 @@ class HookWaveTest {
         assertEquals(emptyList(), unguarded, "event posters that build the event without asking the bus first")
     }
 
+    // -- item 9: render-state nametag LOS computed only when read
+    @Test fun nametagLosTargetsExistIn26_3() {
+        method(node("net/minecraft/client/renderer/entity/EntityRenderer"), "finalizeRenderState",
+            "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;)V")
+        method(node("net/minecraft/client/renderer/extract/LevelExtractor"), "extractEntity",
+            "(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;")
+    }
+
+    // the ray (nametagState / isEntityNametagVisible) sits behind the read check in both producers
+    @Test fun nametagLosIsGatedAtTheSource() {
+        val nv = "io/github/aeterna/culling/NameTagVisibility"
+        for ((mixin, name, ray) in listOf(
+            Triple("io/github/aeterna/mixin/EntityRendererNameDisplayMixin", "aeterna\$markFreshState", "nametagState"),
+            Triple("io/github/aeterna/mixin/LevelExtractorMixin", "aeterna\$remember", "isEntityNametagVisible"),
+        )) {
+            val m = node(mixin).methods.first { it.name == name }
+            val insns = m.instructions.toArray()
+            val gate = insns.indexOfFirst { it is MethodInsnNode && it.owner == nv && it.name == "renderStateLosRead" }
+            val rays = insns.withIndex().filter { (_, it) -> it is MethodInsnNode && it.owner == nv && it.name == ray }.map { it.index }
+            assertTrue(gate >= 0, "$mixin.$name lost its read gate")
+            assertEquals(1, rays.size, "$mixin.$name: one $ray call expected")
+            assertTrue(rays[0] > gate, "$mixin.$name: $ray runs before the read gate")
+        }
+    }
+
 }
