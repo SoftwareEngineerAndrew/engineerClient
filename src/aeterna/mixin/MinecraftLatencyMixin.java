@@ -36,6 +36,8 @@ abstract class MinecraftLatencyMixin {
 
    @Inject(method = "tick", at = @At("RETURN"))
    private void aeterna$noteTickEnded(CallbackInfo ci) {
+      net.minecraft.client.multiplayer.ClientLevel beLevel = ((Minecraft)(Object)this).level;
+      io.github.aeterna.residency.BlockEntityFilter.tickLight(beLevel, beLevel != null ? beLevel.getGameTime() : 0L);
       if (this.aeterna$tickStartNs != 0L) {
          long dt = System.nanoTime() - this.aeterna$tickStartNs;
          FrameWatch.recordTickNs(dt);

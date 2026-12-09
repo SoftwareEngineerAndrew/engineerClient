@@ -52,6 +52,8 @@ public final class SkullBlockResident implements ResidentEntry {
    public @Nullable SkullBlockRenderState cachedExtractState;
    public @Nullable ResolvableProfile cachedOwnerProfile;
    public int cachedExtractEpoch;
+   // in BlockEntityFilter's light-recheck list
+   public boolean tracked;
 
    public SkullBlockResident(SkullBlockEntity skull) {
       this.skull = skull;
@@ -66,6 +68,9 @@ public final class SkullBlockResident implements ResidentEntry {
    }
 
    public void invalidate() {
+      if (this.mode != Mode.DYNAMIC || this.cachedExtractState != null || this.cell != null) {
+         BlockEntityFilter.bump(BlockEntityFilter.BUMP_INVALIDATE);
+      }
       if (this.cell != null) {
          GpuRegionBatchManager.unregisterResident(this, this.cell);
          this.cell = null;
@@ -107,6 +112,7 @@ public final class SkullBlockResident implements ResidentEntry {
       this.slices = List.of(new RegionDrawSlice(phase, renderType, topology, format, vertexCount, localBytes));
       this.mode = Mode.RETAINED_GPU;
       GpuRegionBatchManager.registerResident(this);
+      BlockEntityFilter.bump(BlockEntityFilter.BUMP_PROMOTE);
       return true;
    }
 

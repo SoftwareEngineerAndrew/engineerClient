@@ -84,6 +84,44 @@ final class CleanupWaveTest {
    }
 
    @Test
+   void blockEntityFilterTargetsExistWithAssumedShape() throws Exception {
+      String be = "net/minecraft/world/level/block/entity/BlockEntity";
+      String dispatcher = "net/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher";
+      String tryDesc = "(L" + be + ";FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;";
+      ClassNode extractor = node("net/minecraft/client/renderer/extract/LevelExtractor");
+      MethodNode m = method(extractor, "extractVisibleBlockEntities", null);
+      assertEquals(1, calls(m, "net/minecraft/client/renderer/chunk/SectionMesh", "getRenderableBlockEntities", "()Ljava/util/List;"));
+      assertEquals(1, calls(m, "net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection", "getVisibility", "(JJ)F"));
+      assertEquals(2, calls(m, dispatcher, "tryExtractRenderState", tryDesc), "section loop + global loop");
+      boolean fade = false;
+      for (AbstractInsnNode insn : m.instructions) {
+         if (insn instanceof org.objectweb.asm.tree.LdcInsnNode ldc && Float.valueOf(0.3F).equals(ldc.cst)) fade = true;
+      }
+      assertTrue(fade, "vanilla's 0.3 section visibility threshold (VANILLA_MIN_SECTION_VISIBILITY)");
+      // the section list is the method's first List store (ModifyVariable STORE ordinal 0) and the only long local is the fade time
+      int longStores = 0;
+      for (AbstractInsnNode insn : m.instructions) {
+         if (insn.getOpcode() == org.objectweb.asm.Opcodes.LSTORE) longStores++;
+      }
+      assertEquals(1, longStores, "@Local long fadeMs must be unambiguous");
+      field(extractor, "level", "Lnet/minecraft/client/multiplayer/ClientLevel;");
+      method(node(dispatcher), "tryExtractRenderState", tryDesc);
+      ClassNode level = node("net/minecraft/client/multiplayer/ClientLevel");
+      method(level, "destroyBlockProgress", "(ILnet/minecraft/core/BlockPos;I)V");
+      method(level, "removeProgress", "(Lnet/minecraft/server/level/BlockDestructionProgress;)V");
+      method(node(be), "setBlockState", "(Lnet/minecraft/world/level/block/state/BlockState;)V");
+      method(node("net/minecraft/world/level/block/entity/SkullBlockEntity"), "animation",
+         "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/SkullBlockEntity;)V");
+
+      ClassNode sodium = node("net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer");
+      MethodNode sm = method(sodium, "extractBlockEntities", null);
+      String region = "net/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegion";
+      assertEquals(1, calls(sm, region, "getCulledBlockEntities", "(I)[L" + be + ";"));
+      assertEquals(1, calls(sm, region, "getGlobalBlockEntities", "(I)[L" + be + ";"));
+      assertTrue(sm.desc.contains("Lit/unimi/dsi/fastutil/longs/Long2ObjectMap;") && sm.desc.contains("Lnet/minecraft/client/renderer/state/level/LevelRenderState;"));
+   }
+
+   @Test
    void tunableDefaultsEqualTheLiteralsTheyReplaced() {
       assertEquals(0.55, Tunables.DEF_VIS_PAD);
       assertEquals(0.75, Tunables.DEF_VIS_TOP_PAD_NAMED);

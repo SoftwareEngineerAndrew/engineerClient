@@ -54,6 +54,8 @@ object AeternaModule : Module(
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Safety-net recheck for entity lighting and team name formatting, which have no change signal. Lower = fresher, higher = cheaper.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val coalesceLevelSwaps by BooleanSetting("Fast World Swaps", true, desc = "When Hypixel moves you between servers it swaps worlds 3 times in one moment; this builds the chunk renderer once for the final world instead of 4 times. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
+    private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
+    private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
     private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "How mob and player nametags behave behind walls.")
@@ -187,6 +189,9 @@ object AeternaModule : Module(
     private var entityHudLine = ""
     private var entityHudWidth = 0
     private var entityHudTunLine = "Tun " + Tunables.describeVisibility()
+    private var entityHudBeLine = ""
+    private val beFrom = LongArray(8)
+    private val beNow = LongArray(8)
 
     private val entityStatesHud by HUD(
         "Entity States HUD",
@@ -200,9 +205,11 @@ object AeternaModule : Module(
         if (line.isEmpty()) return@HUD 0 to 0
         text(line, 0, 0, Colors.WHITE, shadow = true)
         text(entityHudTunLine, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
-        (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 2
+        text(entityHudBeLine, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
+        (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 3
     }.withStateHash {
-        if (!Aeterna.enabled || !Aeterna.reuseEntityStates) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
+        // tunables + block entity lines are shown whenever the engine is on
+        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
     }
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
@@ -295,7 +302,10 @@ object AeternaModule : Module(
         )
         entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f",
             Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small())
-        entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine))
+        io.github.aeterna.residency.BlockEntityFilter.snapshot(beNow)
+        entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine()
+        System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
+        entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine))
         return entityHudLine
     }
 
@@ -344,6 +354,8 @@ object AeternaModule : Module(
         Aeterna.fastPacketCompression = true
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
+        io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
+        io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
         Tunables.visPad = tVisPad
         Tunables.visTopPadNamed = tVisTopPad
         Tunables.visFallbackWidth = tVisFbW

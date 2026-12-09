@@ -1063,6 +1063,7 @@ public final class AeternaProfiler {
       ));
 
       DriverStats.snapshot(DRV_NOW);
+      sb.append("  \"blockEntityFilter\": ").append(io.github.aeterna.residency.BlockEntityFilter.toJson()).append(",\n");
       sb.append("  \"tunables\": ").append(io.github.aeterna.Tunables.toJson()).append(",\n");
       sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");
       sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
