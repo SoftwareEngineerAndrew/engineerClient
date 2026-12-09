@@ -44,7 +44,7 @@ public class VanillaChunkCullingMixin {
         CallbackInfo ci
     ) {
         if (CullState.sodiumHook || !ChunkCulling.INSTANCE.getEnabled()) return;
-        CullState.newFrame();
+        com.engineerclient.culling.CullHealth.onVanillaHook();
         Minecraft mc = Minecraft.getInstance();
         DungeonCullEngine.updateFromCamera(mc.level, mc.gameRenderer.mainCamera());
         if (CullState.mask == null) return;
@@ -52,13 +52,18 @@ public class VanillaChunkCullingMixin {
         ec$filterList(nearbySections);
     }
 
+    // One in-place compaction pass (remove(i) per culled section shifted the tail every time).
     @Unique
     private static void ec$filterList(List<RenderSection> sections) {
-        for (int i = sections.size() - 1; i >= 0; i--) {
-            long node = sections.get(i).getSectionNode();
-            if (CullState.cullsVanilla(SectionPos.x(node), SectionPos.z(node))) {
-                sections.remove(i);
-            }
+        int n = sections.size();
+        int w = 0;
+        for (int i = 0; i < n; i++) {
+            RenderSection s = sections.get(i);
+            long node = s.getSectionNode();
+            if (CullState.cullsVanilla(SectionPos.x(node), SectionPos.z(node))) continue;
+            if (w != i) sections.set(w, s);
+            w++;
         }
+        if (w < n) sections.subList(w, n).clear();
     }
 }

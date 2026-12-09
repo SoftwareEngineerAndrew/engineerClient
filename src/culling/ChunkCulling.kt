@@ -5,6 +5,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.LevelEvent
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -27,18 +28,18 @@ object ChunkCulling : Module(
 
     // Guessed numbers of the dungeon portal solver (CullTunables); defaults = old built-in values, shown on the Culling HUD.
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed numbers of the room sightline solver (not measured). Defaults are the old built-in values; the Culling HUD shows them.")
-    private val tSteps by NumberSetting("Doorway Hops", CullTunables.DEF_MAX_STEPS, 0..36, 1, desc = "Doorways a sightline may pass through past your room. Guessed.").withDependency { tuningDropdown }
-    private val tMargin by NumberSetting("Doorway Margin", CullTunables.DEF_MARGIN, 0.0..8.0, 0.25, desc = "Padding around each doorway when testing if it is on screen. Guessed.", unit = " blocks").withDependency { tuningDropdown }
-    private val tAngle by NumberSetting("Extra FOV", CullTunables.DEF_ANGLE_MARGIN_DEG, 0.0..60.0, 1.0, desc = "Added to your FOV so quick turns don't pop rooms in. Guessed.", unit = " deg").withDependency { tuningDropdown }
+    private val tSteps by NumberSetting("Doorway Hops", CullTunables.DEF_MAX_STEPS, 0..36, 1, desc = "Doorways a sightline may pass through past your room. Guessed. Exact View off only.").withDependency { tuningDropdown }
+    private val tMargin by NumberSetting("Doorway Margin", CullTunables.DEF_MARGIN, 0.0..8.0, 0.25, desc = "Padding around each doorway when testing if it is on screen. Guessed. Exact View off only.", unit = " blocks").withDependency { tuningDropdown }
+    private val tAngle by NumberSetting("Extra FOV", CullTunables.DEF_ANGLE_MARGIN_DEG, 0.0..60.0, 1.0, desc = "Added to your FOV so quick turns don't pop rooms in. Guessed. Exact View off only.", unit = " deg").withDependency { tuningDropdown }
     private val tRoof by NumberSetting("Roof Height", CullTunables.DEF_ROOF_Y, 70.0..256.0, 1.0, desc = "Above this height nothing is culled (you can see over walls). Guessed.").withDependency { tuningDropdown }
-    private val tFovMin by NumberSetting("FOV Floor", CullTunables.DEF_FOV_MIN, 1.0..170.0, 1.0, desc = "Smallest FOV the solver assumes. Guessed.", unit = " deg").withDependency { tuningDropdown }
-    private val tFovMax by NumberSetting("FOV Ceiling", CullTunables.DEF_FOV_MAX, 10.0..179.0, 1.0, desc = "Largest FOV the solver assumes. Guessed.", unit = " deg").withDependency { tuningDropdown }
-    private val tAspect by NumberSetting("Aspect Floor", CullTunables.DEF_ASPECT_FLOOR, 0.1..4.0, 0.05, desc = "Narrowest window shape the solver assumes. Guessed.").withDependency { tuningDropdown }
-    private val tDepth by NumberSetting("Near Plane", CullTunables.DEF_DEPTH_EPSILON, 0.01..2.0, 0.01, desc = "Doorway corners closer than this count as behind you. Guessed.", unit = " blocks").withDependency { tuningDropdown }
+    private val tFovMin by NumberSetting("FOV Floor", CullTunables.DEF_FOV_MIN, 1.0..170.0, 1.0, desc = "Smallest FOV the solver assumes. Guessed. Exact View off only.", unit = " deg").withDependency { tuningDropdown }
+    private val tFovMax by NumberSetting("FOV Ceiling", CullTunables.DEF_FOV_MAX, 10.0..179.0, 1.0, desc = "Largest FOV the solver assumes. Guessed. Exact View off only.", unit = " deg").withDependency { tuningDropdown }
+    private val tAspect by NumberSetting("Aspect Floor", CullTunables.DEF_ASPECT_FLOOR, 0.1..4.0, 0.05, desc = "Narrowest window shape the solver assumes. Guessed. Exact View off only.").withDependency { tuningDropdown }
+    private val tDepth by NumberSetting("Near Plane", CullTunables.DEF_DEPTH_EPSILON, 0.01..2.0, 0.01, desc = "Doorway corners closer than this count as behind you. Guessed. Exact View off only.", unit = " blocks").withDependency { tuningDropdown }
     private val tJoinTop by NumberSetting("Open Wall Top", CullTunables.DEF_JOIN_TOP_Y, 70.0..320.0, 1.0, desc = "Height of the box used for open walls between joined tiles. Guessed.").withDependency { tuningDropdown }
     private val tMaxRoom by NumberSetting("Max Room Tiles", CullTunables.DEF_MAX_ROOM, 1..36, 1, desc = "A joined room bigger than this is not a Hypixel room: nothing is culled. Guessed.").withDependency { tuningDropdown }
-    private val tResolveAngle by NumberSetting("Re-solve Turn", CullTunables.DEF_RESOLVE_ANGLE_DEG.toDouble(), 0.0..5.0, 0.05, desc = "Camera turn that re-runs the sightline solver. Guessed.", unit = " deg").withDependency { tuningDropdown }
-    private val tResolveFov by NumberSetting("Re-solve FOV", CullTunables.DEF_RESOLVE_FOV_DEG.toDouble(), 0.0..10.0, 0.1, desc = "FOV change that re-runs the sightline solver. Guessed.", unit = " deg").withDependency { tuningDropdown }
+    private val tResolveAngle by NumberSetting("Re-solve Turn", CullTunables.DEF_RESOLVE_ANGLE_DEG.toDouble(), 0.0..5.0, 0.05, desc = "Camera turn that re-runs the sightline solver. Guessed. Exact View off only.", unit = " deg").withDependency { tuningDropdown }
+    private val tResolveFov by NumberSetting("Re-solve FOV", CullTunables.DEF_RESOLVE_FOV_DEG.toDouble(), 0.0..10.0, 0.1, desc = "FOV change that re-runs the sightline solver. Guessed. Exact View off only.", unit = " deg").withDependency { tuningDropdown }
     private val tLinkGap by NumberSetting("Wall Recheck", CullTunables.DEF_LINK_GAP_MS.toInt(), 50..60000, 50, desc = "How long a read wall is trusted before re-reading. Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tLinkOpen by NumberSetting("Door Recheck", CullTunables.DEF_LINK_OPEN_MS.toInt(), 100..120000, 100, desc = "How long a read doorway is trusted (block changes re-read it at once). Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tLinkUnknown by NumberSetting("Unloaded Recheck", CullTunables.DEF_LINK_UNKNOWN_MS.toInt(), 10..5000, 10, desc = "How often an unloaded wall is re-read. Guessed.", unit = " ms").withDependency { tuningDropdown }
@@ -50,19 +51,36 @@ object ChunkCulling : Module(
     private val eventDoorways by BooleanSetting("Event-Driven Doorways", true, desc = "Doorways are re-read only when a block in them changes or their chunk loads. Off = re-read on timers (old: Wall/Door/Unloaded Recheck).").withDependency { engineDropdown }
     private val shadowDoorways by BooleanSetting("Doorway Shadow Check", false, desc = "Debug: also re-reads doorways on the old timers and counts (and logs) every time that read disagrees with the event-driven one. Costs the old re-reads.").withDependency { engineDropdown }
 
+    private val viewDropdown by DropdownSetting("Sightlines", desc = "How visible rooms are worked out (A/B switches and self-checks).")
+    private val exactView by BooleanSetting("Exact View", true, desc = "Uses the picture actually on screen (real FOV incl. sprint/speed, window shape, view bob). Off = option FOV + Extra FOV.").withDependency { viewDropdown }
+    private val roomPvs by BooleanSetting("Room PVS", true, desc = "Also hides rooms no straight line from your spot reaches through the doorways.").withDependency { viewDropdown }
+    private val rayTripwire by BooleanSetting("Ray Tripwire", false, desc = "Debug: casts sample rays through the screen and logs [CULL][FALSE_CULL] when a culled chunk was visible.").withDependency { viewDropdown }
+    private val tRayFrames by NumberSetting("Ray Sample Frames", CullTunables.DEF_RAY_SAMPLE_FRAMES, 1..600, 1, desc = "Frames between two tripwire samples. Guessed.").withDependency { viewDropdown }
+    private val tRayCount by NumberSetting("Ray Count", CullTunables.DEF_RAY_COUNT, 1..4096, 1, desc = "Rays per tripwire sample. Guessed.").withDependency { viewDropdown }
+    private val tRayDist by NumberSetting("Ray Distance", CullTunables.DEF_RAY_MAX_DIST, 16.0..512.0, 8.0, desc = "How far each tripwire ray walks. Guessed.", unit = " blocks").withDependency { viewDropdown }
+    private val tRayLog by NumberSetting("Ray Log Lines", CullTunables.DEF_RAY_LOG_BUDGET, 0..10000, 10, desc = "[CULL][FALSE_CULL] lines logged per world (all are counted). Guessed.").withDependency { viewDropdown }
+    private val tHookDead by NumberSetting("Hook Dead Frames", CullTunables.DEF_HOOK_DEAD_FRAMES, 1..120, 1, desc = "Frames a culling hook may miss before culling turns itself off ([CULL][HOOK_DEAD]).").withDependency { viewDropdown }
+
     private fun syncTunables() {
         val t = CullTunables
-        val before = t.describe()
+        val before = t.describe() + t.describeView()
         t.maxSteps = tSteps; t.margin = tMargin; t.angleMarginDeg = tAngle; t.roofY = tRoof
-        t.fovMin = tFovMin; t.fovMax = tFovMax; t.aspectFloor = tAspect; t.depthEpsilon = tDepth; t.joinTopY = tJoinTop
+        // a floor above the ceiling would clamp the solver below the real FOV
+        t.fovMin = tFovMin; t.fovMax = maxOf(tFovMax, tFovMin); t.aspectFloor = tAspect; t.depthEpsilon = tDepth; t.joinTopY = tJoinTop
         t.maxRoom = tMaxRoom; t.resolveAngleDeg = tResolveAngle.toFloat(); t.resolveFovDeg = tResolveFov.toFloat()
         t.linkGapMs = tLinkGap.toLong(); t.linkOpenMs = tLinkOpen.toLong(); t.linkUnknownMs = tLinkUnknown.toLong(); t.linkStaggerMs = tLinkStagger.toLong()
         t.povMaxSteps = tPovSteps; t.shadowLogBudget = tShadowLog
+        t.raySampleFrames = tRayFrames; t.rayCount = tRayCount; t.rayMaxDist = tRayDist; t.rayLogBudget = tRayLog; t.hookDeadFrames = tHookDead
+        DungeonCullEngine.exactView = exactView
+        DungeonCullEngine.usePvs = roomPvs
+        CullTripwire.enabled = rayTripwire
         DungeonCullEngine.eventLinks = eventDoorways
         DungeonCullEngine.shadowLinks = eventDoorways && shadowDoorways
-        if (before != t.describe()) {
+        val after = t.describe() + t.describeView()
+        if (before != after) {
             t.version++
-            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed {}", t.describe())
+            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed {} {} exactView={} pvs={} rays={}",
+                t.describe(), t.describeView(), exactView, roomPvs, rayTripwire)
         }
     }
 
@@ -71,6 +89,8 @@ object ChunkCulling : Module(
     private var cachedStatsWidth = 0
     private var tunableTick = 0
     private var cachedTunLine = ""
+    // view / PVS / tripwire + hooks lines, rebuilt with the 2 Hz snapshot
+    private val cachedExtra = arrayOf("", "", "")
 
     private val hud by HUD(
         "Culling HUD",
@@ -84,15 +104,17 @@ object ChunkCulling : Module(
         val w: Int
         if (example) {
             line = "Culling: 142/641 sections, 24/169 chunks | 38 ents, 64 ptcs | ptc spawn 40/90 render 24/300 lazy"
-            cachedTunLine = CullTunables.describe()
-            w = maxOf(mc.font.width(line), mc.font.width(cachedTunLine))
+            buildExtra()
+            w = maxOf(mc.font.width(line), extraWidth())
         } else {
             line = snapshotStatsLine() ?: return@HUD 0 to 0
             w = cachedStatsWidth
         }
+        val lh = mc.font.lineHeight
         text(line, 0, 0, Colors.WHITE, shadow = true)
-        text(cachedTunLine, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
-        w to mc.font.lineHeight * 2
+        text(cachedTunLine, 0, lh, Colors.WHITE, shadow = true)
+        for (i in cachedExtra.indices) text(cachedExtra[i], 0, lh * (2 + i), Colors.WHITE, shadow = true)
+        w to lh * (2 + cachedExtra.size)
     }.withStateHash {
         if (CullState.mask == null && CullState.visibleTiles == 0L) 0L
         else ((EngineerHudCache.tickToken() / 10L) shl 1) + (if (CullState.mask != null) 2L else 1L)
@@ -107,10 +129,15 @@ object ChunkCulling : Module(
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk ->
             DungeonCullEngine.onChunkChanged(chunk.pos.x(), chunk.pos.z(), false)
         }
-        on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
-        on<com.adm.events.TickEvent.End> { if (++tunableTick % 20 == 0) syncTunables() }
-        on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
+        // Not module-bound: Entity/Particle Culling use the engine and its tunables with this module off.
+        Always.listen {
+            on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
+            on<com.adm.events.TickEvent.End> { if (++tunableTick % 20 == 0) syncTunables() }
+            on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
+        }
     }
+
+    private object Always
 
     override fun onDisable() {
         super.onDisable()
@@ -128,11 +155,14 @@ object ChunkCulling : Module(
     // Called by Sodium RenderSectionManager.prepareFrame (render thread); also vanilla SectionOcclusionGraph path.
     @JvmStatic
     fun frame(x: Double, y: Double, z: Double): Boolean {
-        CullState.newFrame()
+        CullHealth.onFrameHook()
+        if (!DungeonCullEngine.wanted()) return false
         val mc = Minecraft.getInstance()
         val cam = mc.gameRenderer.mainCamera()
+        // option FOV / window aspect: Exact View off only; the exact path reads CullView
         val fov = mc.options.fov().get().toFloat()
         val aspect = mc.window.let { w -> if (w.height > 0) w.width.toFloat() / w.height.toFloat() else 16f / 9f }
+        CullView.capture(mc)
         return DungeonCullEngine.update(mc.level, x, y, z, cam.yRot(), cam.xRot(), fov, aspect)
     }
 
@@ -151,9 +181,28 @@ object ChunkCulling : Module(
         val line = buildStatsLine(m, tiles)
         lastStatsKey = key
         cachedStatsLine = line
-        cachedTunLine = CullTunables.describe()
-        cachedStatsWidth = maxOf(mc.font.width(line), mc.font.width(cachedTunLine))
+        buildExtra()
+        cachedStatsWidth = maxOf(mc.font.width(line), extraWidth())
         return line
+    }
+
+    private fun buildExtra() {
+        cachedTunLine = CullTunables.describe()
+        cachedExtra[0] = DungeonCullEngine.describeView()
+        cachedExtra[1] = DungeonCullEngine.describePvs()
+        val tw = CullTripwire
+        val h = CullHealth
+        cachedExtra[2] = String.format(java.util.Locale.ROOT,
+            "Rays %s %d/%d samples, FALSE CULLS %d (tile %d), unseen kept %d/%d | hooks frame %d vanilla %d, stale refused %d/%d/%d, HOOK_DEAD %d%s | ptc keep %.1f%s",
+            if (tw.enabled) "on" else "off", tw.samples, tw.rays, tw.falseCulls, tw.tileFalseCulls, tw.overKeepTiles, tw.keptTiles,
+            h.frameHooks, h.vanillaHooks, h.staleRefusals, h.occlusionStale.get(), ParticleCulling.staleRenderRefusals, h.hookDeadEvents,
+            if (h.chunkHookDead) " CHUNK HOOK DEAD" else "", CullTunables.particleKeepNear, if (ParticleCulling.spawnCullActive) " +legacy spawn skip" else "")
+    }
+
+    private fun extraWidth(): Int {
+        var w = mc.font.width(cachedTunLine)
+        for (l in cachedExtra) w = maxOf(w, mc.font.width(l))
+        return w
     }
 
     private fun buildStatsLine(m: CullMask?, tiles: Long): String {

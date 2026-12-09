@@ -29,13 +29,15 @@ public class ClientLevelMixin {
     private boolean adm$allowParticle(ClientLevel level, ParticleOptions particle, boolean overrideLimiter, boolean alwaysShowParticles,
                                       double x, double y, double z, double xd, double yd, double zd) {
         HookStats.particleGateCalls++;
-        if (com.engineerclient.culling.ParticleCulling.cullsSpawn(x, y, z)) return false;
-        if (!EventBus.hasListeners(ParticleEvent.class)) return true;
-        ParticleEvent event = ParticleEvent.acquire(particle, overrideLimiter, alwaysShowParticles, x, y, z, xd, yd, zd);
-        try {
-            return !event.postAndCatch();
-        } finally {
-            ParticleEvent.release(event);
+        // listeners see every particle the server asked for, then the (legacy) spawn cull decides
+        if (EventBus.hasListeners(ParticleEvent.class)) {
+            ParticleEvent event = ParticleEvent.acquire(particle, overrideLimiter, alwaysShowParticles, x, y, z, xd, yd, zd);
+            try {
+                if (event.postAndCatch()) return false;
+            } finally {
+                ParticleEvent.release(event);
+            }
         }
+        return !com.engineerclient.culling.ParticleCulling.cullsSpawn(x, y, z);
     }
 }

@@ -96,12 +96,9 @@ public final class ModCompat {
       if (!FabricLoader.getInstance().isModLoaded("polydium")) {
          return false;
       }
-      try {
-         Class.forName("org.polyfrost.polydium.client.perf.PreparedTextCache", false, ModCompat.class.getClassLoader());
-         return true;
-      } catch (ClassNotFoundException ignored) {
-         return false;
-      }
+      // a resource lookup: loading the class here could run before Polydium's own mixins are set up
+      ClassLoader cl = ModCompat.class.getClassLoader();
+      return cl != null && cl.getResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class") != null;
    }
 
    private static boolean loggedCountersError;

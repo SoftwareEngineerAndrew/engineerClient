@@ -273,9 +273,7 @@ abstract class ClientLevelMixin {
       int x = pos.getX();
       int y = pos.getY();
       int z = pos.getZ();
-      if (com.engineerclient.culling.ParticleCulling.spawnCullActive
-         && com.engineerclient.culling.CullState.visibleTiles != 0L
-         && !com.engineerclient.culling.CullState.keepsBlock(x, z)) {
+      if (com.engineerclient.culling.ParticleCulling.cullsAmbient(x, y, z)) {
          BlockState air = Blocks.AIR.defaultBlockState();
          this.aeterna$lastAnimateState = air;
          this.aeterna$lastAnimatePosLong = pos.asLong();

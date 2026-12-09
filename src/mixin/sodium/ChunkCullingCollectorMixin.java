@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 // Render-list add from the section tree (or FallbackVisibleChunkCollector without a tree): a ChunkCulling-culled column is
 // not listed -> not drawn. Catches sections that bypass the occlusion prune (Sodium's nearby-section pass).
 // Zero-alloc @WrapWithCondition on the add itself (a cancellable HEAD @Inject allocated a CallbackInfo per section).
+// Target pinned against Sodium 0.9.4 by CullHookPinTest; CullState.culls refuses a mask not validated this frame.
 @Pseudo
 @Mixin(value = VisibleChunkCollector.class, remap = false)
 public class ChunkCullingCollectorMixin {
@@ -19,7 +20,7 @@ public class ChunkCullingCollectorMixin {
         method = "visit(III)V",
         at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderList;add(I)V"),
         remap = false,
-        require = 0
+        require = 1
     )
     private boolean ec$listUnlessHiddenRoom(
         ChunkRenderList list, int sectionIndex, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 2) int z

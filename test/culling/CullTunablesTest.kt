@@ -28,6 +28,8 @@ class CullTunablesTest {
         assertEquals(10_000L, CullTunables.DEF_LINK_OPEN_MS)
         assertEquals(100L, CullTunables.DEF_LINK_UNKNOWN_MS)
         assertEquals(16L, CullTunables.DEF_LINK_STAGGER_MS)
+        // Particle Culling's Keep Nearby was the literal 16.0 (4 blocks squared)
+        assertEquals(4.0, CullTunables.DEF_PARTICLE_KEEP_NEAR)
         assertEquals(CullTunables.DEF_MAX_STEPS, CullTunables.maxSteps)
         assertEquals(CullTunables.DEF_ROOF_Y, CullTunables.roofY)
     }

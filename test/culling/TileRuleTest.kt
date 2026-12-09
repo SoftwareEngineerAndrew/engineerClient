@@ -109,7 +109,8 @@ class TileRuleTest {
         assertEquals(9, m.kept)
         for (cx in -9..-7) for (cz in -7..-5) assertTrue(m.keeps(cx, cz), "$cx,$cz")
         assertFalse(m.keeps(-10, -6)); assertFalse(m.keeps(-6, -6)); assertFalse(m.keeps(-8, -8)); assertFalse(m.keeps(-8, -4))
-        assertFalse(m.keeps(0, 0)); assertFalse(m.keeps(-14, -6)); assertFalse(m.keeps(-8, 5))
+        // off the grid: no room there, never culled
+        assertTrue(m.keeps(0, 0)); assertTrue(m.keeps(-14, -6)); assertTrue(m.keeps(-8, 5))
         assertEquals(9, m.count { _, _ -> true })
         assertEquals(3, m.count { _, cz -> cz == -5 })
         assertEquals(0, m.count { cx, _ -> cx > -7 })
@@ -122,7 +123,8 @@ class TileRuleTest {
             val m = CullMask(set)
             for (cz in -16..2) for (cx in -16..2) {
                 fun touches(c: Int, t: Int) = c * 16 + 15 >= DungeonFrame.tileMin(t) - 1 && c * 16 <= DungeonFrame.tileMin(t) + 31
-                val want = (0 until 36).any { t -> set and (1L shl t) != 0L && touches(cx, t % 6) && touches(cz, t / 6) }
+                val offGrid = cx !in -13..-1 || cz !in -13..-1
+                val want = offGrid || (0 until 36).any { t -> set and (1L shl t) != 0L && touches(cx, t % 6) && touches(cz, t / 6) }
                 assertEquals(want, m.keeps(cx, cz), "chunk $cx,$cz of ${names(set)}")
             }
         }

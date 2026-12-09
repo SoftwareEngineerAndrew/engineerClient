@@ -36,12 +36,15 @@ object PortalRule {
         private var lastIsJoin = false
         private var lastIsBroken = false
         private var lastLink = Link.GAP
+        // non-null = exact path (relevantAtView): project through this matrix instead of the yaw/pitch/FOV basis
+        private var view: ViewMatrix? = null
 
         // Topology of the camera's position (tiles the camera stands in and their joined rooms), recomputed only when the
         // camera's tile span or the links change (topologyKey), not per solve.
         private var topoSpanX = Int.MIN_VALUE
         private var topoSpanZ = Int.MIN_VALUE
         private var topoKey = Long.MIN_VALUE
+        private var topoTunables = -1
         private var topoCamera = 0L
         private var topoStart = 0L
         private var topoTooBig = false
@@ -64,38 +67,9 @@ object PortalRule {
             topologyKey: Long = Long.MIN_VALUE,
             links: LinkSource,
         ): Long {
-            if (cy > CullTunables.roofY) return 0L
-            val sx = TileRule.span(Math.floor(cx).toInt())
-            val sz = TileRule.span(Math.floor(cz).toInt())
-            if (sx < 0 || sz < 0) return 0L
-
-            if (topologyKey == Long.MIN_VALUE || topologyKey != topoKey || sx != topoSpanX || sz != topoSpanZ) {
-                topologySolves++
-                var cameraMask = 0L
-                var startMask = 0L
-                var tooBig = false
-                val n = DungeonFrame.TILES
-                outer@ for (tz in sz / n..sz % n) {
-                    for (tx in sx / n..sx % n) {
-                        val joinRoom = TileRule.room(tx, tz) { links.link(it) == Link.JOIN }
-                        if (java.lang.Long.bitCount(joinRoom) > CullTunables.maxRoom) { tooBig = true; break@outer }
-                        cameraMask = cameraMask or TileRule.bit(tx, tz)
-                        startMask = startMask or TileRule.room(tx, tz) { links.link(it).joins }
-                    }
-                }
-                topoKey = topologyKey; topoSpanX = sx; topoSpanZ = sz
-                topoCamera = cameraMask; topoStart = startMask; topoTooBig = tooBig
-            } else {
-                topologyReuses++
-            }
-            if (topoTooBig || topoStart == 0L) return 0L
-
-            this.links = links
-            this.broken = broken
-            this.useFrustum = useFrustum
-            this.cullClosedDoors = cullClosedDoors
-            this.trackBrokenWalls = trackBrokenWalls
-            pcx = cx; pcy = cy; pcz = cz
+            if (!topology(cx, cy, cz, topologyKey, links)) return 0L
+            setInputs(cx, cy, cz, useFrustum, cullClosedDoors, trackBrokenWalls, broken, links)
+            view = null
 
             // camera basis (MC yaw: 0=+Z, 90=-X; pitch +down)
             val yr = Math.toRadians(yawDeg.toDouble())
@@ -115,6 +89,77 @@ object PortalRule {
             margin = CullTunables.margin
             joinTop = CullTunables.joinTopY
             return traverse(topoCamera, topoStart, CullTunables.maxSteps)
+        }
+
+        // Exact path: doorway boxes projected through the frame's rendered view (CullView), no FOV clamp / extra angle /
+        // aspect floor / near-plane guess (a corner with clip w <= 0 is behind) and no padding: the caller re-solves on any
+        // change of camera position or matrix. No doorway-hop limit (DungeonPvs bounds reach by geometry).
+        fun relevantAtView(
+            view: ViewMatrix,
+            useFrustum: Boolean,
+            cullClosedDoors: Boolean,
+            trackBrokenWalls: Boolean,
+            broken: BooleanArray?,
+            topologyKey: Long = Long.MIN_VALUE,
+            links: LinkSource,
+        ): Long {
+            val cx = view.camX; val cy = view.camY; val cz = view.camZ
+            if (!topology(cx, cy, cz, topologyKey, links)) return 0L
+            setInputs(cx, cy, cz, useFrustum, cullClosedDoors, trackBrokenWalls, broken, links)
+            this.view = view
+            margin = 0.0
+            joinTop = CullTunables.joinTopY
+            return traverse(topoCamera, topoStart, Int.MAX_VALUE)
+        }
+
+        // drops the last solve's link source (it holds the world)
+        fun release() {
+            links = LinkSource { Link.UNKNOWN }
+            broken = null
+            view = null
+            topoKey = Long.MIN_VALUE
+        }
+
+        // tiles kept unconditionally by the last solve (camera's room(s)); 0 when the last solve kept everything
+        val lastStartMask: Long get() = topoStart
+
+        private fun setInputs(cx: Double, cy: Double, cz: Double, useFrustum: Boolean, cullClosedDoors: Boolean, trackBrokenWalls: Boolean,
+                              broken: BooleanArray?, links: LinkSource) {
+            this.links = links
+            this.broken = broken
+            this.useFrustum = useFrustum
+            this.cullClosedDoors = cullClosedDoors
+            this.trackBrokenWalls = trackBrokenWalls
+            pcx = cx; pcy = cy; pcz = cz
+        }
+
+        // false = keep everything (above the roof, outside the grid, oversized joined room, no start tiles)
+        private fun topology(cx: Double, cy: Double, cz: Double, topologyKey: Long, links: LinkSource): Boolean {
+            if (cy > CullTunables.roofY) return false
+            val sx = TileRule.span(Math.floor(cx).toInt())
+            val sz = TileRule.span(Math.floor(cz).toInt())
+            if (sx < 0 || sz < 0) return false
+
+            if (topologyKey == Long.MIN_VALUE || topologyKey != topoKey || sx != topoSpanX || sz != topoSpanZ || CullTunables.version != topoTunables) {
+                topologySolves++
+                var cameraMask = 0L
+                var startMask = 0L
+                var tooBig = false
+                val n = DungeonFrame.TILES
+                outer@ for (tz in sz / n..sz % n) {
+                    for (tx in sx / n..sx % n) {
+                        val joinRoom = TileRule.room(tx, tz) { links.link(it) == Link.JOIN }
+                        if (java.lang.Long.bitCount(joinRoom) > CullTunables.maxRoom) { tooBig = true; break@outer }
+                        cameraMask = cameraMask or TileRule.bit(tx, tz)
+                        startMask = startMask or TileRule.room(tx, tz) { links.link(it).joins }
+                    }
+                }
+                topoKey = topologyKey; topoSpanX = sx; topoSpanZ = sz; topoTunables = CullTunables.version
+                topoCamera = cameraMask; topoStart = startMask; topoTooBig = tooBig
+            } else {
+                topologyReuses++
+            }
+            return !(topoTooBig || topoStart == 0L)
         }
 
         override fun edge(t: Int, n: Int, d: Int, slot: Int): Int {
@@ -149,6 +194,11 @@ object PortalRule {
                 y0 = DOOR_Y_MIN - margin; y1 = DOOR_Y_TOP + margin
                 s0 = a0 + DOOR_ALONG_MIN - margin; s1 = a0 + DOOR_ALONG_END + margin
             }
+            val v = view
+            if (v != null) {
+                return if (acrossX) projectBoxView(v, gap - 1.0 - margin, y0, s0, gap + 2.0 + margin, y1, s1, c0, c1, c2, c3, out)
+                else projectBoxView(v, s0, y0, gap - 1.0 - margin, s1, y1, gap + 2.0 + margin, c0, c1, c2, c3, out)
+            }
             return if (acrossX) {
                 projectBox(pcx, pcy, pcz, fx, fy, fz, rxv, rzv, ux, uy, uz, tanX, tanY,
                     gap - 1.0 - margin, y0, s0, gap + 2.0 + margin, y1, s1,
@@ -158,6 +208,45 @@ object PortalRule {
                     s0, y0, gap - 1.0 - margin, s1, y1, gap + 2.0 + margin,
                     c0, c1, c2, c3, out)
             }
+        }
+
+        // NDC bounding rect of the box's 8 corners through the view matrix, clipped to c0..c3. A corner with w <= 0 lies
+        // behind the eye: the box's screen extent is unbounded there, so the whole incoming rect passes (conservative).
+        private fun projectBoxView(
+            v: ViewMatrix,
+            x0: Double, y0: Double, z0: Double,
+            x1: Double, y1: Double, z1: Double,
+            c0: Float, c1: Float, c2: Float, c3: Float,
+            out: FloatArray,
+        ): Boolean {
+            var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
+            var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
+            for (k in 0 until 8) {
+                val dx = (if ((k and 1) == 0) x0 else x1) - v.camX
+                val dy = (if ((k and 2) == 0) y0 else y1) - v.camY
+                val dz = (if ((k and 4) == 0) z0 else z1) - v.camZ
+                val w = v.wx * dx + v.wy * dy + v.wz * dz + v.ww
+                if (w <= 0.0) {
+                    out[0] = c0; out[1] = c1; out[2] = c2; out[3] = c3
+                    return true
+                }
+                val sx = (v.xx * dx + v.xy * dy + v.xz * dz + v.xw) / w
+                val sy = (v.yx * dx + v.yy * dy + v.yz * dz + v.yw) / w
+                if (sx < minX) minX = sx
+                if (sx > maxX) maxX = sx
+                if (sy < minY) minY = sy
+                if (sy > maxY) maxY = sy
+            }
+            // float rect, rounded outwards so the narrowing never loses a sliver to float rounding
+            val nx0 = max(Math.nextDown(minX.toFloat()), c0)
+            val ny0 = max(Math.nextDown(minY.toFloat()), c1)
+            val nx1 = min(Math.nextUp(maxX.toFloat()), c2)
+            val ny1 = min(Math.nextUp(maxY.toFloat()), c3)
+            if (nx0 <= nx1 && ny0 <= ny1) {
+                out[0] = nx0; out[1] = ny0; out[2] = nx1; out[3] = ny1
+                return true
+            }
+            return false
         }
 
         private fun projectBox(

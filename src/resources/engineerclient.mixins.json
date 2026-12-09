@@ -170,6 +170,7 @@
     "LevelLoadingScreenMixin",
     "TerminalClickGuardMixin",
     "VanillaChunkCullingMixin",
+    "CullFrameClockMixin",
     "QuadParticleGroupMixin",
     "ParticlePosAccessor"
   ],

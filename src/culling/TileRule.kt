@@ -89,7 +89,7 @@ object TileRule {
     }
 }
 
-// Tiles 32 blocks from -200 -> every other chunk spans 2 tiles; chunk culled only if wholly outside. Immutable.
+// Tiles 32 blocks from -200 -> every other chunk spans 2 tiles; chunk culled only if wholly outside the kept tiles. Immutable.
 class CullMask(val tiles: Long) {
     private val keep = BooleanArray(SPAN * SPAN)
     val kept: Int
@@ -103,9 +103,10 @@ class CullMask(val tiles: Long) {
         kept = keep.count { it }
     }
 
+    // Chunks off the tile grid hold no room: never culled.
     fun keeps(cx: Int, cz: Int): Boolean {
         val ix = cx - MIN; val iz = cz - MIN
-        return ix in 0 until SPAN && iz in 0 until SPAN && keep[iz * SPAN + ix]
+        return ix !in 0 until SPAN || iz !in 0 until SPAN || keep[iz * SPAN + ix]
     }
 
     fun count(test: (Int, Int) -> Boolean): Int {

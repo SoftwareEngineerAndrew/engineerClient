@@ -25,12 +25,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ChunkCullingOcclusionMixin {
     @Unique private @Nullable CullMask ec$passMask;
 
-    @Inject(method = "findVisible", at = @At("HEAD"), remap = false, require = 0)
+    @Inject(method = "findVisible", at = @At("HEAD"), remap = false, require = 1)
     private void ec$snapshotMask(CallbackInfo ci) {
         // epoch first: a mask change between the two reads leaves the published epoch older than the mask = one extra
         // stale-graph fallback pass (safe), never a newer epoch than the mask the pass prunes with
         com.engineerclient.performance.ChunkBuildState.passStartEpoch = CullState.maskEpoch;
-        this.ec$passMask = CullState.mask;
+        CullMask m = CullState.mask;
+        // CullHealth: a mask older than the previous rendered frame is never pruned with (fail open, counted)
+        this.ec$passMask = m != null && !com.engineerclient.culling.CullHealth.freshForGraph() ? null : m;
     }
 
     @WrapWithCondition(
@@ -40,7 +42,7 @@ public abstract class ChunkCullingOcclusionMixin {
             target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/occlusion/OcclusionCuller;visitNode(Lnet/caffeinemc/mods/sodium/client/util/collections/WriteQueue;Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;IZZZ)V"
         ),
         remap = false,
-        require = 0
+        require = 2
     )
     private boolean ec$visitUnlessHiddenRoom(
         OcclusionCuller self, WriteQueue<RenderSection> queue, RenderSection section, int direction, boolean local, boolean regular, boolean wide
