@@ -174,4 +174,96 @@ class HookWaveTest {
         assertEquals(1, calls(m, "com/engineerclient/pov/PiecePool", "newRun", "()V"), "BlockMesh.newRun must end the PiecePool run")
     }
 
+    // -- item 11: small fixed costs
+    @Test fun smallHookTargetsExistIn26_3() {
+        val cam = node("net/minecraft/client/Camera")
+        method(cam, "calculateFov", "(F)F")
+        val channel = method(node("com/mojang/blaze3d/audio/Channel"), "setVolume", "(F)V")
+        assertEquals(1, calls(channel, "org/lwjgl/openal/AL10", "alSourcef", "(IIF)V"), "@ModifyArg relies on setVolume's single alSourcef")
+
+        // ZoomTurnMixin scales turnPlayer's reads instead of the fields: only equal if turnPlayer never writes them and its
+        // one caller zeroes both right after it
+        val mouse = node("net/minecraft/client/MouseHandler")
+        val turn = method(mouse, "turnPlayer", "(D)V")
+        val fieldOps = turn.instructions.filterIsInstance<FieldInsnNode>().filter { it.name == "accumulatedDX" || it.name == "accumulatedDY" }
+        assertEquals(3, fieldOps.count { it.opcode == Opcodes.GETFIELD && it.name == "accumulatedDX" })
+        assertEquals(3, fieldOps.count { it.opcode == Opcodes.GETFIELD && it.name == "accumulatedDY" })
+        assertTrue(fieldOps.none { it.opcode == Opcodes.PUTFIELD }, "turnPlayer writes the accumulators now")
+        val callers = mouse.methods.filter { m -> m.instructions.any { it is MethodInsnNode && it.owner == "net/minecraft/client/MouseHandler" && it.name == "turnPlayer" } }
+        assertEquals(1, callers.size)
+        val insns = callers[0].instructions.toArray()
+        val at = insns.indexOfFirst { it is MethodInsnNode && it.name == "turnPlayer" }
+        val after = insns.drop(at + 1).filterIsInstance<FieldInsnNode>().take(2)
+        assertEquals(listOf("accumulatedDX", "accumulatedDY"), after.map { it.name })
+        assertTrue(after.all { it.opcode == Opcodes.PUTFIELD })
+    }
+
+    @Test fun smallHooksAreZeroAllocAndHudOnScreenMixinIsGone() {
+        assertEquals(listOf(MODIFY_RETURN), injectors("com/engineerclient/mixin/ZoomFovMixin"))
+        assertEquals(listOf(MODIFY_EXPRESSION, MODIFY_EXPRESSION), injectors("com/engineerclient/mixin/ZoomTurnMixin"))
+        val mono = injectors("com/engineerclient/mixin/MonoSourceMixin")
+        assertTrue(INJECT !in mono && "Lorg/spongepowered/asm/mixin/injection/ModifyArg;" in mono, "$mono")
+        assertTrue("\"HudOnScreenMixin\"" !in mixinsJson("engineerclient.core.mixins.json"))
+        assertEquals(null, HookWaveTest::class.java.classLoader.getResource("com/engineerclient/mixin/core/HudOnScreenMixin.class"))
+    }
+
+    // old Camera.zoomFov, verbatim
+    private class OldZoom {
+        var shown = 1.0
+        var lastFrame = 0L
+        fun fov(fov: Float, target: Double, smooth: Boolean, now: Long): Float {
+            val dt = (now - lastFrame) / 1e9
+            lastFrame = now
+            shown = if (!smooth || dt > 0.5) target else target + (shown - target) * kotlin.math.exp(-dt / 0.06)
+            if (kotlin.math.abs(shown - target) < 1e-3) shown = target
+            return (fov / shown).toFloat()
+        }
+    }
+
+    @Test fun zoomEaseSkipsConvergedFramesAndOtherwiseEasesLikeBefore() {
+        var clock = 0L
+        val frame = 6_944_444L // 144 fps
+        val old = OldZoom()
+        val ease = com.adm.features.impl.render.ZoomEase { clock }
+        val targets = listOf(1.0, 4.0, 4.0 * 1.25, 1.0, 2.5)
+        val outOld = ArrayList<Float>()
+        val outNew = ArrayList<Float>()
+        var lastTarget = 1.0
+        // warm up converged at 1x
+        repeat(10) { clock += frame; outOld += old.fov(70f, 1.0, true, clock); outNew += ease.fov(70f, 1.0, true) }
+        assertEquals(outOld, outNew)
+        assertTrue(ease.easeCalls == 0L, "converged frames must not ease")
+        for (t in targets) {
+            outOld.clear(); outNew.clear()
+            repeat(200) { clock += frame; outOld += old.fov(70f, t, true, clock); outNew += ease.fov(70f, t, true) }
+            if (t == lastTarget) assertEquals(outOld, outNew)
+            else {
+                // same ease, starting one frame later (first frame after a converged stretch has no previous frame time)
+                assertEquals(70f / lastTarget.toFloat(), outNew[0], 1e-4f)
+                assertEquals(outOld.subList(0, 150), outNew.subList(1, 151))
+            }
+            assertEquals(outOld.last(), outNew.last())
+            lastTarget = t
+        }
+        assertTrue(ease.idleCalls > 0)
+    }
+
+    @Test fun zoomEaseOffIsTheOldPath() {
+        var clock = 0L
+        val old = OldZoom()
+        val ease = com.adm.features.impl.render.ZoomEase { clock }.also { it.idleSkip = false }
+        val rnd = java.util.Random(3)
+        repeat(2000) {
+            clock += 1_000_000L + rnd.nextInt(30_000_000)
+            val t = if (rnd.nextInt(50) == 0) 1.0 + rnd.nextInt(8) else if (it % 300 < 150) 1.0 else 4.0
+            val smooth = rnd.nextInt(20) != 0
+            assertEquals(old.fov(90f, t, smooth, clock), ease.fov(90f, t, smooth))
+        }
+    }
+
+    @Test fun onScreenClampIsCoerceIn() {
+        for (v in -50..300 step 7) for (max in -40..260 step 11)
+            assertEquals(v.coerceIn(0, max.coerceAtLeast(0)), com.engineerclient.misc.OnScreen.clamp(v, max), "v=$v max=$max")
+    }
+
 }

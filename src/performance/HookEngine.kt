@@ -15,6 +15,8 @@ import com.adm.utils.render.text
 import com.engineerclient.culling.CullState
 import com.engineerclient.culling.ParticleCulling
 import com.engineerclient.hud.EngineerHudCache
+import com.adm.features.impl.render.Camera
+import com.engineerclient.misc.OnScreen
 import com.engineerclient.pov.PiecePool
 import com.engineerclient.pov.PoseShare
 import io.github.aeterna.culling.NameTagVisibility
@@ -39,6 +41,11 @@ object HookEngine : Module(
 
     private val povDropdown by DropdownSetting("Pose POV", desc = "POV Previews graphics memory and teammate sharing.")
     private val freeRoomPieces by BooleanSetting("Free Room Pieces Each Run", true, desc = "When a run ends, the dungeon room geometry POV Previews uploaded for it is freed and emptied graphics buffers are closed (boss arena kept). Off = kept until Pose POV is turned off (old).").withDependency { povDropdown }
+
+    private val smallDropdown by DropdownSetting("Small Hooks", desc = "Zoom, sound gain and HUD placement hooks.")
+    private val zoomIdleSkip by BooleanSetting("Zoom Idle Skip", true, desc = "While the zoom isn't moving, the camera's field of view is passed through without reading the clock. Off = eased every frame (old).").withDependency { smallDropdown }
+    private val gainOnlyWhenBoosted by BooleanSetting("Sound Gain Only When Boosted", true, desc = "A sound's gain cap is only changed when it is boosted past 100% (or put back after). Off = set on every volume update (old).").withDependency { smallDropdown }
+    private val hudClampAtDraw by BooleanSetting("HUD Clamp Without Moving", true, desc = "HUDs that would be off screen are drawn clamped inside it without moving their saved positions. Off = moved in, drawn and moved back every draw (old).").withDependency { smallDropdown }
 
     private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
     private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
@@ -91,6 +98,12 @@ object HookEngine : Module(
         "poseShareNameCacheMisses" to { PoseShare.lowerMisses },
         "poseSharePartyRebuilds" to { PoseShare.partyRebuilds },
         "poseSharePartyReuses" to { PoseShare.partyReuses },
+        "zoomIdleFrames" to { Camera.ease.idleCalls },
+        "zoomEaseFrames" to { Camera.ease.easeCalls },
+        "soundGainSets" to { HookStats.monoGainSets },
+        "soundGainSkipped" to { HookStats.monoGainSkipped },
+        "hudClampChecks" to { HookStats.hudClampChecks },
+        "hudClampMoved" to { HookStats.hudClampMoved },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -113,6 +126,9 @@ object HookEngine : Module(
         PostGuard.enabled = on && skipUnheard
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
+        Camera.ease.idleSkip = on && zoomIdleSkip
+        HookStats.monoGainOnlyWhenBoosted = on && gainOnlyWhenBoosted
+        OnScreen.clampAtDraw = on && hudClampAtDraw
         overlayOn = on && overlay.enabled
     }
 
@@ -146,6 +162,10 @@ object HookEngine : Module(
             r("povPieceHits"), r("povPieceCrossRunHits"), PiecePool.crossRunRefetches, PiecePool.piecesFreed, PiecePool.piecesKept, PiecePool.poolsClosed)
         lines += String.format(f, "PoseShare names cached %d/s missed %d/s | party rebuilt %d/s reused %d/s",
             r("poseShareNameCacheHits"), r("poseShareNameCacheMisses"), r("poseSharePartyRebuilds"), r("poseSharePartyReuses"))
+        lines += String.format(f, "Zoom %s idle %d/s eased %d/s | sound gain %s set %d/s skipped %d/s | HUD clamp %s %d/s drawn, %d/s moved",
+            if (Camera.ease.idleSkip) "skip" else "ALWAYS", r("zoomIdleFrames"), r("zoomEaseFrames"),
+            if (HookStats.monoGainOnlyWhenBoosted) "boost-only" else "ALWAYS", r("soundGainSets"), r("soundGainSkipped"),
+            if (OnScreen.clampAtDraw) "at draw" else "MOVE", r("hudClampChecks"), r("hudClampMoved"))
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -164,6 +184,9 @@ object HookEngine : Module(
         sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
         sb.append(", \"nametagRaysOnlyWhenRead\": ").append(NameTagVisibility.losOnlyWhenRead)
         sb.append(", \"freeRoomPiecesEachRun\": ").append(PiecePool.freeRoomPiecesOnRun)
+        sb.append(", \"zoomIdleSkip\": ").append(Camera.ease.idleSkip)
+        sb.append(", \"soundGainOnlyWhenBoosted\": ").append(HookStats.monoGainOnlyWhenBoosted)
+        sb.append(", \"hudClampWithoutMoving\": ").append(OnScreen.clampAtDraw)
         sb.append("}")
         sb.append(", \"povPools\": {\"pools\": ").append(PiecePool.poolCount).append(", \"heldBytes\": ").append(PiecePool.heldBytes)
         sb.append(", \"usedBytes\": ").append(PiecePool.usedBytes).append(", \"capBytes\": ").append(PiecePool.CAP_BYTES)

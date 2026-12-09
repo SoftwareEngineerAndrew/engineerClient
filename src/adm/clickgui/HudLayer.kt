@@ -45,11 +45,26 @@ object HudLayer {
         }
     }
 
+    // play (example=false): nothing while the HUD editor is open (it draws its own examples); HUDs drawn clamped on screen
+    // (OnScreen) without moving their saved positions.
     fun render(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int) {
-        val filterTier = activeTierFilter
+        if (!example && com.engineerclient.hud.HudEditor.isOpen()) return
         val screenW = mc.window.guiScaledWidth
         val screenH = mc.window.guiScaledHeight
+        val legacyMove = !example && !com.engineerclient.misc.OnScreen.clampAtDraw
+        if (legacyMove) com.engineerclient.misc.OnScreen.legacyMoveIn()
+        try {
+            renderAll(graphics, example, mouseX, mouseY, screenW, screenH)
+        } finally {
+            if (legacyMove) com.engineerclient.misc.OnScreen.legacyRestore()
+        }
+    }
+
+    private fun renderAll(graphics: GuiGraphicsExtractor, example: Boolean, mouseX: Int, mouseY: Int, screenW: Int, screenH: Int) {
+        val filterTier = activeTierFilter
         if (screenW <= 0 || screenH <= 0) return
+        clampW = screenW; clampH = screenH
+        clamping = !example && com.engineerclient.misc.OnScreen.clampAtDraw
 
         val snapped = graphics.pushPixelSnap(0, 0, screenW, screenH)
         var needsCompose = false
@@ -93,6 +108,21 @@ object HudLayer {
         }
     }
 
+    // set per render pass: play draws clamp on screen (OnScreen), editor/example draws use saved positions
+    private var clamping = false
+    private var clampW = 0
+    private var clampH = 0
+
+    private fun drawX(hud: HudElement): Int {
+        if (!clamping) return hud.x
+        val x = com.engineerclient.misc.OnScreen.drawX(hud, clampW)
+        com.engineerclient.performance.HookStats.hudClampChecks++
+        if (x != hud.x) com.engineerclient.performance.HookStats.hudClampMoved++
+        return x
+    }
+
+    private fun drawY(hud: HudElement): Int = if (clamping) com.engineerclient.misc.OnScreen.drawY(hud, clampH) else hud.y
+
     fun hovered(mouseX: Int, mouseY: Int): HUDSetting? {
         val list = hudSettingsCache
         for (i in list.indices.reversed()) {
@@ -122,8 +152,8 @@ object HudLayer {
         val boxH = hud.height.coerceAtLeast(1)
         val frameW = if (example) hud.scaledWidth else 0
         val frameH = if (example) hud.scaledHeight else 0
-        val left = hud.x
-        val top = hud.y
+        val left = drawX(hud)
+        val top = drawY(hud)
         val factor = hud.scale
         val boxX = left + ((factor - 1f) * boxW / 2f).roundToInt()
         val boxY = top + ((factor - 1f) * boxH / 2f).roundToInt()
@@ -142,7 +172,7 @@ object HudLayer {
         }
         val innerSnap = graphics.pushPixelSnap(boxX, boxY, boxW, boxH)
         pose.pushMatrix()
-        pose.translate((boxX + hud.centerOffset).toFloat(), boxY.toFloat())
+        pose.translate((boxX + hud.centerOffsetAt(left)).toFloat(), boxY.toFloat())
         val (w, h) = graphics.draw(example)
         pose.popMatrix()
         hud.onMeasured(w, h, example)
@@ -183,7 +213,7 @@ object HudLayer {
                             graphics.roundedOutline(x - 1, y - 1, right + 1, bottom + 1, Colors.WHITE.rgba, if (pointer.hovered) 1.5f else 1f, 3f)
                         }
                 }
-            }.offset({ hud.x }, { hud.y })
+            }.offset({ drawX(hud) }, { drawY(hud) })
         }
     }
 }
