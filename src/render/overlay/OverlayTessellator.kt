@@ -43,6 +43,12 @@ object OverlayTessellator {
         var originZ = 0
         var hasTracer = false
         var items = 0
+        // see-through (no depth) items as runs in item order: the old path drew them through one strictly ordered NoDepthSubmit,
+        // a new draw at every render type switch, so their draw order is the item order (depth variants: grouped by type)
+        var runVariant = IntArray(16)
+        var runStart = IntArray(16)
+        var runCount = IntArray(16)
+        var runLen = 0
     }
 
     val result = Result()
@@ -64,6 +70,7 @@ object OverlayTessellator {
         val n = batch.count
         r.items = n
         r.orderLen = 0
+        r.runLen = 0
         r.hasTracer = false
         r.counts.fill(0)
         if (n == 0) {
@@ -111,6 +118,7 @@ object OverlayTessellator {
             val o = i * 6
             val rgba = batch.colors[i]
             val w = batch.widths[i]
+            if (v and OverlayGpuBatchManager.V_DEPTH == 0) addRun(r, v, (cursor[v] - r.offsets[v]) / strideOf(v), verticesOf(k))
             cursor[v] = when {
                 k and BoxBatch.KIND_TRACER != 0 -> tracer(buf, cursor[v], (b[o] - ox).toFloat(), (b[o + 1] - oy).toFloat(), (b[o + 2] - oz).toFloat(), rgba, w)
                 k and BoxBatch.KIND_SEGMENT != 0 -> segment(
@@ -132,6 +140,23 @@ object OverlayTessellator {
     }
 
     fun strideOf(v: Int): Int = if (v and OverlayGpuBatchManager.V_LINE != 0) LINE_STRIDE else QUAD_STRIDE
+
+    private fun addRun(r: Result, v: Int, start: Int, count: Int) {
+        val last = r.runLen - 1
+        if (last >= 0 && r.runVariant[last] == v && r.runStart[last] + r.runCount[last] == start) {
+            r.runCount[last] += count
+            return
+        }
+        if (r.runLen == r.runVariant.size) {
+            val cap = r.runLen * 2
+            r.runVariant = r.runVariant.copyOf(cap); r.runStart = r.runStart.copyOf(cap); r.runCount = r.runCount.copyOf(cap)
+            grows++
+        }
+        r.runVariant[r.runLen] = v
+        r.runStart[r.runLen] = start
+        r.runCount[r.runLen] = count
+        r.runLen++
+    }
 
     private fun align(v: Int, a: Int) = (v + a - 1) / a * a
 

@@ -502,6 +502,10 @@ public final class OverlayGpuBatchManager {
       int[] vertexCounts,
       byte[] order,
       int orderLen,
+      int[] runVariant,
+      int[] runStart,
+      int[] runCount,
+      int runLen,
       int ox,
       int oy,
       int oz,
@@ -561,6 +565,20 @@ public final class OverlayGpuBatchManager {
          }
       }
       layer.orderLen = len;
+      layer.ensureRuns(runLen);
+      int runs = 0;
+      for (int i = 0; i < runLen; i++) {
+         int v = runVariant[i];
+         Variant var = VARIANT[v];
+         if ((mask & (1 << v)) == 0 || var == null) {
+            continue;
+         }
+         layer.runVariant[runs] = v;
+         layer.runCount[runs] = runCount[i];
+         layer.runSlices[runs] = backend.slice(alloc, offsets[v] + runStart[i] * var.stride, runCount[i] * var.stride);
+         runs++;
+      }
+      layer.runLen = runs;
       layer.variantMask = mask;
       layer.slotMask = slots;
       layer.uploads++;
@@ -592,6 +610,10 @@ public final class OverlayGpuBatchManager {
       for (int v = 0; v < VARIANTS; v++) {
          layer.slices[v] = null;
       }
+      for (int i = 0; i < layer.runLen; i++) {
+         layer.runSlices[i] = null;
+      }
+      layer.runLen = 0;
    }
 
    // R_NONE when the layer will be drawn this frame; else why not (caller draws the old path)
@@ -1026,6 +1048,32 @@ public final class OverlayGpuBatchManager {
             }
             continue;
          }
+         if (phase == GpuPassPhase.SEE_THROUGH) {
+            // item order, a draw per run (= the old strictly ordered NoDepthSubmit)
+            for (int k = 0; k < layer.runLen; k++) {
+               int v = layer.runVariant[k];
+               Variant var = VARIANT[v];
+               GpuBufferSlice transforms = layer.frameTransforms[var.modifierSlot];
+               GpuBufferSlice vertices = layer.runSlices[k];
+               if (var.phase != phase) {
+                  continue;
+               }
+               if (var.cRetained == null || transforms == null || vertices == null) {
+                  tripMissingPipelineAtDraw++;
+                  continue;
+               }
+               int indexCount = var.topology.indexCount(layer.runCount[k]);
+               passState.bindPipeline(pass, var.cRetained);
+               passState.bindDynamicTransforms(pass, transforms);
+               AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(var.topology);
+               passState.bindIndexBuffer(pass, seq.getBuffer(indexCount), seq.type());
+               passState.bindVertexBuffer(pass, vertices);
+               pass.drawIndexed(indexCount, 1, 0, 0, 0);
+               drawCalls++;
+               layer.draws++;
+            }
+            continue;
+         }
          for (int k = 0; k < layer.orderLen; k++) {
             int v = layer.order[k];
             Variant var = VARIANT[v];
@@ -1281,6 +1329,10 @@ public final class OverlayGpuBatchManager {
       int tint = -1;
       final int[] transformIndex = new int[MAX_MODIFIERS];
       final @Nullable GpuBufferSlice[] frameTransforms = new GpuBufferSlice[MAX_MODIFIERS];
+      int[] runVariant = new int[0];
+      int[] runCount = new int[0];
+      @Nullable GpuBufferSlice[] runSlices = new GpuBufferSlice[0];
+      int runLen;
       public long uploads;
       public long draws;
       public int lastRefusal;
@@ -1292,6 +1344,19 @@ public final class OverlayGpuBatchManager {
 
       public int bytes() {
          return this.bytes;
+      }
+
+      void ensureRuns(int n) {
+         if (this.runVariant.length < n) {
+            int cap = Math.max(n, this.runVariant.length * 2);
+            this.runVariant = java.util.Arrays.copyOf(this.runVariant, cap);
+            this.runCount = java.util.Arrays.copyOf(this.runCount, cap);
+            this.runSlices = java.util.Arrays.copyOf(this.runSlices, cap);
+         }
+      }
+
+      public int runCount() {
+         return this.runLen;
       }
 
       public int variantMask() {

@@ -84,7 +84,7 @@ final class OverlayGpuBatchManagerTest {
       int[] counts = new int[OverlayGpuBatchManager.VARIANTS];
       counts[7] = 4;
       byte[] order = {7};
-      return OverlayGpuBatchManager.upload(layer, data, bytes, offsets, counts, order, 1, 0, 64, 0, false);
+      return OverlayGpuBatchManager.upload(layer, data, bytes, offsets, counts, order, 1, new int[0], new int[0], new int[0], 0, 0, 64, 0, false);
    }
 
    @Test

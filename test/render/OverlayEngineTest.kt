@@ -132,6 +132,26 @@ class OverlayEngineTest {
     }
 
     @Test
+    fun seeThroughItemsKeepTheirItemOrderAsRuns() {
+        // FILLED_OUTLINE through walls, two boxes: the old NoDepthSubmit drew fill, outline, fill, outline (new draw per type switch)
+        val b = BoxBatch()
+        val c = com.adm.utils.Color(255, 0, 0, 0.8f)
+        b.styled(0.0, 64.0, 0.0, 1.0, 65.0, 1.0, c, com.adm.utils.render.BoxStyle.FILLED_OUTLINE, false)
+        b.styled(3.0, 64.0, 0.0, 4.0, 65.0, 1.0, c, com.adm.utils.render.BoxStyle.FILLED_OUTLINE, false)
+        b.filled(5.0, 64.0, 0.0, 6.0, 65.0, 1.0, 0x80FFFFFF.toInt(), depth = true) // depth item: not a run
+        val res = OverlayTessellator.tessellate(b)
+        val runs = (0 until res.runLen).map { Triple(res.runVariant[it], res.runStart[it], res.runCount[it]) }
+        assertEquals(listOf(Triple(0, 0, 24), Triple(1, 0, 48), Triple(0, 24, 24), Triple(1, 48, 48)), runs)
+        // consecutive same-variant items merge into one run
+        val m = BoxBatch()
+        m.outline(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, -1, 3f, false)
+        m.outline(2.0, 0.0, 0.0, 3.0, 1.0, 1.0, -1, 3f, false)
+        val r2 = OverlayTessellator.tessellate(m)
+        assertEquals(1, r2.runLen)
+        assertEquals(96, r2.runCount[0])
+    }
+
+    @Test
     fun tracerVerticesCarryTargetAndCameraEndFlags() {
         val b = BoxBatch()
         b.tracer(-110.5, 71.0, -140.5, 0xFF00FF00.toInt(), 3f, depth = false)

@@ -99,6 +99,7 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
         val tessNs = System.nanoTime() - t0
         val r = OverlayGpuBatchManager.upload(
             gpu, OverlayTessellator.buffer, res.totalBytes, res.offsets, res.counts, res.order, res.orderLen,
+            res.runVariant, res.runStart, res.runCount, res.runLen,
             res.originX, res.originY, res.originZ, res.hasTracer,
         )
         val ns = System.nanoTime() - t0
