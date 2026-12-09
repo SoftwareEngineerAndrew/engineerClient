@@ -82,7 +82,7 @@ object TermSounds {
                     replacesClicks && sound.value() == SoundEvents.NOTE_BLOCK_PLING.value() && volume == 8f && pitch == 4.047619f) it.cancel()
             }
 
-            on<MessageEvent.Chat> {
+            on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON, chat = com.adm.events.core.ChatKeys.exact(F7Boss.GATE, F7Boss.CORE_OPEN)) {
                 if (!replacing || !DungeonUtils.inDungeons) return@on
                 if (message == F7Boss.GATE || message == F7Boss.CORE_OPEN) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value())
             }

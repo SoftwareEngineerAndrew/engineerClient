@@ -38,7 +38,7 @@ object LockedChests {
     }
 
     fun install() {
-        on<MessageEvent.Chat>(priority = 1000, ignoreCancelled = true) {
+        on<MessageEvent.Chat>(priority = 1000, ignoreCancelled = true, gate = com.adm.events.core.GateState.CLEAR, chat = com.adm.events.core.ChatKeys.exact(LINE)) {
             if (message != LINE || !DungeonUtils.inClear) return@on
             val t = DungeonUtils.currentRoom?.let(::last) ?: return@on
             if (t.x !in 0..5 || t.z !in 0..5 || !rooms.add(key(t.x, t.z))) return@on

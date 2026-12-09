@@ -51,7 +51,7 @@ object DevSsRoundCountdown {
         on<TickEvent.Server> { serverTick() }
         onReceive<ClientboundBlockUpdatePacket> { block(pos, blockState) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> block(pos, state) } }
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns at once unless getF7Phase() == P3
             if (DungeonUtils.getF7Phase() != M7Phases.P3) return@on
             if (!Devices.ssRoundCountdownOn) return@on
             val at = shownAt

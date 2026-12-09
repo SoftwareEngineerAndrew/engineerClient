@@ -9,6 +9,7 @@ import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.events.MessageEvent
+import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.features.impl.dungeon.map.DoorGraph
@@ -97,11 +98,12 @@ object DoorHighlight : Module(
     private var exitsKey = 0L
 
     init {
-        on<MessageEvent.Chat> {
+        // gates: each handler below (not LevelEvent.Load) returns at once unless inClear
+        on<MessageEvent.Chat>(gate = GateState.CLEAR) {
             if (DungeonUtils.inClear) onChat(message)
         }
 
-        on<EntityEvent.SetData> {
+        on<EntityEvent.SetData>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             val stand = entity as? ArmorStand ?: return@on
             if (stand === keyStand) return@on
@@ -111,11 +113,11 @@ object DoorHighlight : Module(
             if (announceKeySpawn) alert("§${if (name == WITHER_KEY) '8' else 'c'}$name§7 spawned!")
         }
 
-        on<BlockUpdateEvent> {
+        on<BlockUpdateEvent>(gate = GateState.CLEAR) {
             if (DungeonUtils.inClear && pos.y in 68..72) locksDirty = true
         }
 
-        on<TickEvent.End> {
+        on<TickEvent.End>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             val dCount = DungeonScan.doors.size
             val pCount = if (predictedDoors) MapPrediction.certainDoors().size else 0
@@ -127,7 +129,7 @@ object DoorHighlight : Module(
             if (normalDoors) findExits()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE)
             val batchKey = (witherKeys.toLong() shl 32) xor

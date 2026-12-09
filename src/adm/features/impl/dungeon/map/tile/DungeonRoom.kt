@@ -14,23 +14,39 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 
-class DungeonRoom(var type: RoomType, initialPosition: IVec2, var data: RoomData? = null) {
+class DungeonRoom(type: RoomType, initialPosition: IVec2, data: RoomData? = null) {
+    // Every write of a field below that event-driven readers key on (identity, placement, discovery) bumps version, so
+    // they recompute on change instead of polling (SecretPing, Mimic, MapPrediction). tiles: addSegment only.
+    companion object {
+        @JvmField @Volatile var version = 0
+        private val blueClay: Block by lazy { Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE) }
+    }
+
+    var type: RoomType = type
+        set(value) { if (field !== value) { field = value; version++ } }
+    var data: RoomData? = data
+        set(value) { if (field !== value) { field = value; version++ } }
     val tiles: ArrayList<IVec2> = ArrayList(4)
     var topLeft: IVec2 = initialPosition
     var rotation: RoomRotation? = null
         set(value) {
+            if (field != value) version++
             field = value
             placeCenter()
         }
 
     var shape: RoomShape = RoomShape.OneByOne
+        set(value) { if (field != value) { field = value; version++ } }
 
     var walkedInto: Boolean = false
+        set(value) { if (field != value) { field = value; version++ } }
     var clayPos: BlockPos? = null
+        set(value) { if (field != value) { field = value; version++ } }
     var highestBlock: Int? = null
     @Transient var waypoints: MutableSet<DungeonWaypoints.DungeonWaypoint> = mutableSetOf()
 
     var checkmark: MapCheckmark = MapCheckmark.UNDISCOVERED
+        set(value) { if (field != value) { field = value; version++ } }
 
     var isKnown1x1: Boolean = false
     var mapSeen: Boolean = false
@@ -40,6 +56,7 @@ class DungeonRoom(var type: RoomType, initialPosition: IVec2, var data: RoomData
 
     var foundSecrets: Int? = null
     var playerWalkedInto = false
+        set(value) { if (field != value) { field = value; version++ } }
 
     @Transient internal var label: RoomLabel? = null
 
@@ -51,6 +68,7 @@ class DungeonRoom(var type: RoomType, initialPosition: IVec2, var data: RoomData
         val pos = segment.position
         for (i in tiles.indices) if (tiles[i] == pos) return
         tiles.add(pos)
+        version++
         var minX = pos.x
         var minZ = pos.z
         for (t in tiles) {
@@ -218,7 +236,4 @@ class DungeonRoom(var type: RoomType, initialPosition: IVec2, var data: RoomData
         return true
     }
 
-    private companion object {
-        val blueClay: Block by lazy { Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE) }
-    }
 }

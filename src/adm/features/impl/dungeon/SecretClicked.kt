@@ -71,14 +71,14 @@ object SecretClicked : Module(
             secretChime()
         }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) {
             if (message != "That chest is locked!") return@on
             val pos = lastInteract
             (pos?.let { p -> clickedSecretsList.lastOrNull { it.aabb.intersects(p) } } ?: clickedSecretsList.lastOrNull())?.locked = true
             if (lockedSound && DungeonUtils.inDungeons) playSoundSettings(lockedSoundSettings())
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!boxes || !DungeonUtils.inDungeons || (DungeonUtils.inBoss && !boxInBoss) || clickedSecretsList.isEmpty()) return@on
 
             clickedSecretsList.forEach { secret ->

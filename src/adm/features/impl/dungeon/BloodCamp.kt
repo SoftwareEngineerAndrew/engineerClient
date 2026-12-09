@@ -7,6 +7,8 @@ import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.*
 import com.adm.events.core.EventBus
+import com.adm.events.core.ChatKeys
+import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.*
@@ -168,7 +170,7 @@ object BloodCamp : Module(
     // on bus only while Watcher known; else every entity move returns immediately
     private object Spawns {
         init {
-            on<EntityEvent.Move> {
+            on<EntityEvent.Move>(gate = GateState.CLEAR) {
                 val boss = watcher ?: return@on
                 val stand = entity as? ArmorStand ?: return@on
                 if (newPos == Vec3.ZERO || newPos == stand.position() || !DungeonUtils.inClear) return@on
@@ -212,7 +214,8 @@ object BloodCamp : Module(
     }
 
     init {
-        on<MessageEvent.Chat> {
+        // gate CLEAR on handlers that return at once unless inClear (render: clickMs is only read by the HUD, itself inClear-only)
+        on<MessageEvent.Chat>(gate = GateState.CLEAR, chat = ChatKeys.prefix(WATCHER)) {
             if (!message.startsWith(WATCHER) || !DungeonUtils.inClear) return@on
             if (message in openLines) {
                 moveTicks = MOVE_TICKS
@@ -221,7 +224,7 @@ object BloodCamp : Module(
             } else if (message == SECOND_WAVE_LINE) firstWave = false
         }
 
-        on<EntityEvent.SetItemSlot> {
+        on<EntityEvent.SetItemSlot>(gate = GateState.CLEAR) {
             if (watcher != null || slot != EquipmentSlot.HEAD || !bloodAssist || stack.isEmpty || !DungeonUtils.inClear) return@on
             if (stack.texture in watcherHeads) watcher = entity as? Zombie
             if (watcher != null) EventBus.subscribe(Spawns)
@@ -259,7 +262,7 @@ object BloodCamp : Module(
             if (isWatcherBar(bossBar.name) && DungeonUtils.currentRoom?.type != RoomType.BLOOD) cancel()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = GateState.CLEAR) {
             clickMs = Long.MIN_VALUE
             if (spawns.isEmpty() || !bloodAssist || !DungeonUtils.inClear) return@on
             val size = boxSize

@@ -32,6 +32,12 @@ class InputEvent(val key: InputConstants.Key) : CancellableEvent()
 
 class BlockUpdateEvent(val pos: BlockPos, val old: BlockState, val updated: BlockState) : Event
 
+// Client chunk (un)load (Fabric ClientChunkEvents, client thread): whole-chunk block state changes no BlockUpdateEvent sees.
+abstract class ChunkEvent(val chunk: net.minecraft.world.level.chunk.LevelChunk) : Event {
+    class Load(chunk: net.minecraft.world.level.chunk.LevelChunk) : ChunkEvent(chunk)
+    class Unload(chunk: net.minecraft.world.level.chunk.LevelChunk) : ChunkEvent(chunk)
+}
+
 class ParticleEvent(
     val particle: ParticleOptions, val overrideLimiter: Boolean, val alwaysShowParticles: Boolean,
     val x: Double, val y: Double, val z: Double, val xd: Double, val yd: Double, val zd: Double

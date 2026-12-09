@@ -11,12 +11,11 @@ import com.adm.events.core.on
 import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.Color
-import com.adm.utils.render.drawLine
+import com.adm.utils.render.drawSegmentsGradient
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.common.ClientboundPingPacket
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
-import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
 object MageBeam : Module(
@@ -62,7 +61,7 @@ object MageBeam : Module(
 
     private val line = DoubleArray(LINES * 6)
     private val lineTick = IntArray(LINES)
-    private val linePoints = arrayOfNulls<List<Vec3>>(LINES)
+
     private var lines = 0
 
     private var tick = 0
@@ -95,7 +94,8 @@ object MageBeam : Module(
             val from = startColor
             val to = endColor
             val width = lineWidth.toFloat()
-            for (i in 0 until lines) drawLine(linePoints[i]!!, from, to, true, width)
+            // all lines in one submit from line[] (copied per frame): was a list + DoubleArray + lambda per line per frame
+            drawSegmentsGradient(line, lines * 6, from.rgba, to.rgba, true, width)
         }
 
         // no pings: drain 1/tick so cancelled particles still become lines
@@ -126,7 +126,6 @@ object MageBeam : Module(
             queueTail++
         }
         markTail = markHead
-        for (i in 0 until lines) linePoints[i] = null
         lines = 0
     }
 
@@ -157,9 +156,7 @@ object MageBeam : Module(
         if (i != last) {
             System.arraycopy(line, last * 6, line, i * 6, 6)
             lineTick[i] = lineTick[last]
-            linePoints[i] = linePoints[last]
         }
-        linePoints[last] = null
     }
 
     private fun handleTick(start: Int, n: Int) {
@@ -247,7 +244,6 @@ object MageBeam : Module(
         line[o] = x0; line[o + 1] = y0; line[o + 2] = z0
         line[o + 3] = x1; line[o + 4] = y1; line[o + 5] = z1
         lineTick[i] = tick
-        linePoints[i] = listOf(Vec3(x0, y0, z0), Vec3(x1, y1, z1))
     }
 
     private fun offLine(o: Int, x: Double, y: Double, z: Double): Double {

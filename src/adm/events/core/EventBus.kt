@@ -1,25 +1,36 @@
 package com.adm.events.core
 
-import com.adm.AdmMod.mc
+import com.adm.events.MessageEvent
 import com.adm.events.PacketEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.utils.logError
+import io.github.aeterna.prof.AeternaProfiler
 import net.minecraft.network.protocol.Packet
 import net.minecraft.util.profiling.InactiveProfiler
 import net.minecraft.util.profiling.Profiler
 import java.util.concurrent.ConcurrentHashMap
 
+// Per event class an immutable invoker holds the subscribed listeners whose gate is open (GateState), priority order.
+// Rebuilt (copy-on-write, swapped whole: read on the network thread too) on subscribe/unsubscribe/register and on gate
+// changes. Handlers are stored as given (no wrapper lambda); packet listeners as (packet, event) -> Unit.
 object EventBus {
 
-    private val listenerArrays = HashMap<Class<out Event>, Array<ListenerEntry<out Event>>>()
+    private val listenerArrays = HashMap<Class<out Event>, Array<EventListener>>()
     @JvmField
     val activeSubscribers: MutableSet<Any> = ConcurrentHashMap.newKeySet()
     private val subscriberClasses = HashMap<Any, Class<*>>()
+    // event classes with >= 1 gated listener: rebuilt on gate change
+    private val gatedClasses = HashSet<Class<out Event>>()
+    private var seq = 0
 
     // Read on network thread while toggles rebuild: swap whole, never mutate in place.
     @Volatile
     private var invokers: Map<Class<out Event>, Invoker> = emptyMap()
+
+    init {
+        GateState.onChange { _, _ -> rebuildGated() }
+    }
 
     @Synchronized
     fun subscribe(subscriber: Any) {
@@ -37,7 +48,10 @@ object EventBus {
 
     @JvmStatic
     fun <T : Event> post(event: T) {
-        invokers[event.javaClass]?.invoke(event)
+        val inv = invokers[event.javaClass] ?: return
+        if (!BusStats.enabled) { inv.invoke(event); return }
+        val t0 = System.nanoTime()
+        try { inv.invoke(event) } finally { BusStats.record(inv.statBucket, System.nanoTime() - t0) }
     }
 
     @JvmStatic
@@ -49,85 +63,146 @@ object EventBus {
         priority: Int,
         ignoreCancelled: Boolean,
         handler: (T) -> Unit
-    ) = registerListener(subscriberClass, eventClass, priority, ignoreCancelled, null, handler)
+    ) = registerListener(subscriberClass, eventClass, priority, ignoreCancelled, 0L, null, handler)
 
+    @Suppress("UNCHECKED_CAST")
     @Synchronized
     fun <T : Event> registerListener(
         subscriberClass: Class<*>,
         eventClass: Class<T>,
         priority: Int,
         ignoreCancelled: Boolean,
-        packetClass: Class<*>?,
+        gate: Long,
+        chat: ChatKeys?,
         handler: (T) -> Unit
-    ) {
-        val name = subscriberClass.simpleName.ifEmpty { subscriberClass.name }
-        val entry = ListenerEntry(subscriberClass, EventListener(priority, ignoreCancelled, name, subscriberClass, packetClass, handler))
+    ) = add(eventClass, listener(subscriberClass, eventClass, priority, ignoreCancelled, null, gate, chat, handler as (Any?) -> Unit, null))
 
+    // Packet listeners: handler(packet, event), only for packetClass (and subclasses).
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized
+    fun <E : PacketEvent> registerListener(
+        subscriberClass: Class<*>,
+        eventClass: Class<E>,
+        priority: Int,
+        ignoreCancelled: Boolean,
+        packetClass: Class<*>,
+        gate: Long,
+        handler: (Any?, Any?) -> Unit
+    ) = add(eventClass, listener(subscriberClass, eventClass, priority, ignoreCancelled, packetClass, gate, null, null, handler))
+
+    private fun listener(
+        subscriberClass: Class<*>, eventClass: Class<out Event>, priority: Int, ignoreCancelled: Boolean, packetClass: Class<*>?,
+        gate: Long, chat: ChatKeys?, h1: ((Any?) -> Unit)?, h2: ((Any?, Any?) -> Unit)?
+    ): EventListener {
+        require(gate and GateState.POSITIONAL == 0L || eventClass == TickEvent.End::class.java || eventClass == RenderExtractEvent::class.java) {
+            "positional gate bits (F7 phases) are only refreshed for TickEvent.End and RenderExtractEvent, not ${eventClass.simpleName}"
+        }
+        require(chat == null || MessageEvent::class.java.isAssignableFrom(eventClass)) { "chat keys only on MessageEvent listeners, not ${eventClass.simpleName}" }
+        val name = subscriberClass.simpleName.ifEmpty { subscriberClass.name }
+        return EventListener(priority, ignoreCancelled, name, subscriberClass, packetClass, gate, chat, h1, h2, seq++)
+    }
+
+    private fun add(eventClass: Class<out Event>, listener: EventListener) {
         val existing = listenerArrays[eventClass] ?: emptyArray()
-        val newArray = (existing + entry).sortedByDescending { it.listener.priority }.toTypedArray()
-        listenerArrays[eventClass] = newArray
+        // stable: equal priority keeps registration order
+        listenerArrays[eventClass] = (existing + listener).sortedWith(compareByDescending<EventListener> { it.priority }.thenBy { it.seq }).toTypedArray()
+        if (listener.gate != 0L) gatedClasses += eventClass
         val next = HashMap(invokers)
-        rebuildInvoker(next, eventClass, newArray)
-        invokers = next
+        rebuildInvoker(next, eventClass, listenerArrays[eventClass]!!)
+        publish(next)
     }
 
     private fun rebuildAffectedCaches(changedClass: Class<*>) {
         val next = HashMap(invokers)
         for ((eventClass, listeners) in listenerArrays) {
-            if (listeners.any { it.subscriber == changedClass }) rebuildInvoker(next, eventClass, listeners)
+            if (listeners.any { it.subscriberClass == changedClass }) rebuildInvoker(next, eventClass, listeners)
         }
-        invokers = next
+        publish(next)
     }
 
-    private fun rebuildInvoker(
-        into: HashMap<Class<out Event>, Invoker>,
-        eventClass: Class<out Event>,
-        allListeners: Array<ListenerEntry<*>>
-    ) {
-        val activeClasses = subscriberClasses.values.toHashSet()
+    @Synchronized
+    private fun rebuildGated() {
+        if (gatedClasses.isEmpty()) return
+        val next = HashMap(invokers)
+        for (eventClass in gatedClasses) rebuildInvoker(next, eventClass, listenerArrays[eventClass] ?: continue)
+        publish(next)
+    }
 
-        @Suppress("UNCHECKED_CAST")
-        val activeListeners = allListeners
-            .filter { it.subscriber in activeClasses }
-            .map { it.listener as EventListener<Event> }
-            .toTypedArray()
+    // Full rebuild (A/B toggles that change invoker shape, e.g. chat dispatch).
+    @Synchronized
+    fun rebuildAll() {
+        val next = HashMap<Class<out Event>, Invoker>()
+        for ((eventClass, listeners) in listenerArrays) rebuildInvoker(next, eventClass, listeners)
+        publish(next)
+    }
+
+    private val gatedCounts = HashMap<Class<out Event>, Int>()
+    private val activeCounts = HashMap<Class<out Event>, Int>()
+
+    private fun publish(next: HashMap<Class<out Event>, Invoker>) {
+        invokers = next
+        BusStats.rebuilds++
+        BusStats.gatedOff = gatedCounts.values.sum()
+        BusStats.activeListeners = activeCounts.values.sum()
+        BusStats.gatedByClass = gatedCounts.filterValues { it > 0 }.mapKeys { it.key.simpleName.ifEmpty { it.key.name } }
+    }
+
+    private fun rebuildInvoker(into: HashMap<Class<out Event>, Invoker>, eventClass: Class<out Event>, allListeners: Array<EventListener>) {
+        val activeClasses = subscriberClasses.values.toHashSet()
+        val active = allListeners.filter { it.subscriberClass in activeClasses }.toTypedArray()
+        val epoch = GateState.epoch
+        val mask = GateState.mask
+        val runIdx = ArrayList<Int>()
+        for (i in active.indices) if (active[i].passes(mask)) runIdx += i
+        val run = Array(runIdx.size) { active[runIdx[it]] }
+        activeCounts[eventClass] = active.size
+        gatedCounts[eventClass] = active.size - run.size
 
         val profilerName = "ADM: ${eventClass.simpleName}"
         val bucket = when {
-            TickEvent::class.java.isAssignableFrom(eventClass) -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_TICK
-            RenderExtractEvent::class.java.isAssignableFrom(eventClass) -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_RENDER
-            else -> io.github.aeterna.prof.AeternaProfiler.MODULE_BUCKET_EVENT
+            TickEvent::class.java.isAssignableFrom(eventClass) -> AeternaProfiler.MODULE_BUCKET_TICK
+            RenderExtractEvent::class.java.isAssignableFrom(eventClass) -> AeternaProfiler.MODULE_BUCKET_RENDER
+            else -> AeternaProfiler.MODULE_BUCKET_EVENT
         }
+        val shape = Shape(eventClass, active, run, runIdx.toIntArray(), epoch, bucket, profilerName)
         when {
-            activeListeners.isEmpty() -> into.remove(eventClass)
-            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(profilerName, bucket, activeListeners)
-            else -> into[eventClass] = InvokerFactory.build(profilerName, bucket, activeListeners)
+            run.isEmpty() -> into.remove(eventClass)
+            PacketEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = PacketInvoker(shape)
+            MessageEvent::class.java.isAssignableFrom(eventClass) -> into[eventClass] = ChatInvoker(shape)
+            eventClass == TickEvent.End::class.java -> into[eventClass] = TickInvoker(shape)
+            eventClass == RenderExtractEvent::class.java -> into[eventClass] = RenderInvoker(shape)
+            else -> into[eventClass] = GenericInvoker(shape, BusStats.OTHER)
         }
     }
 
-    data class ListenerEntry<T : Event>(
-        val subscriber: Class<*>,
-        val listener: EventListener<T>
-    )
-
-    class EventListener<T : Event>(
-        val priority: Int,
+    class EventListener(
+        @JvmField val priority: Int,
         ignoreCancelled: Boolean,
-        val subscriberName: String,
+        @JvmField val subscriberName: String,
         @JvmField val subscriberClass: Class<*>,
         @JvmField val packetClass: Class<*>?,
-        val handler: (T) -> Unit
+        @JvmField val gate: Long,
+        @JvmField val chat: ChatKeys?,
+        @JvmField val handler: ((Any?) -> Unit)?,
+        @JvmField val packetHandler: ((Any?, Any?) -> Unit)?,
+        @JvmField val seq: Int,
     ) {
         @JvmField
         val checkCancelled = ignoreCancelled
+
+        // AeternaProfiler module slot for this listener's subscriber, fetched once per profiling session.
+        @JvmField var profSlot: LongArray? = null
+        @JvmField var profEpoch: Int = -1
 
         // Report throwing listener <=1/min, else chat+log spam.
         @Volatile private var lastErrorAt = 0L
         @Volatile private var errorsSince = 0
 
-        fun invoke(event: T) {
-            if (!checkCancelled || event !is CancellableEvent || !event.isCancelled)
-                handler(event)
+        fun passes(mask: Long): Boolean = gate == 0L || (gate and mask) != 0L
+
+        fun call(event: Event) {
+            val h = handler
+            if (h != null) h(event) else packetHandler!!((event as PacketEvent).packet, event)
         }
 
         fun failed(t: Throwable, event: Event) {
@@ -140,112 +215,220 @@ object EventBus {
         }
     }
 
-    interface Invoker {
-        fun invoke(event: Event)
+    // all = subscribed listeners (priority order); run = those whose gate was open at build (epoch); runIdx[i] = run[i]'s index in all.
+    internal class Shape(
+        @JvmField val eventClass: Class<out Event>,
+        @JvmField val all: Array<EventListener>,
+        @JvmField val run: Array<EventListener>,
+        @JvmField val runIdx: IntArray,
+        @JvmField val builtEpoch: Int,
+        @JvmField val bucket: Int,
+        @JvmField val profilerName: String,
+    )
+
+    abstract class Invoker internal constructor(@JvmField internal val shape: Shape, @JvmField val statBucket: Int) {
+        abstract fun invoke(event: Event)
     }
 
-    private object EmptyInvoker : Invoker {
-        override fun invoke(event: Event) {}
+    // Separate classes per hot event kind so the JIT profiles each dispatch loop on its own (the loop is inlined into each).
+    private class TickInvoker(shape: Shape) : Invoker(shape, BusStats.TICK) {
+        override fun invoke(event: Event) = dispatch(shape, event, null)
+    }
+
+    private class RenderInvoker(shape: Shape) : Invoker(shape, BusStats.RENDER) {
+        override fun invoke(event: Event) = dispatch(shape, event, null)
+    }
+
+    private class GenericInvoker(shape: Shape, bucket: Int) : Invoker(shape, bucket) {
+        override fun invoke(event: Event) = dispatch(shape, event, null)
+    }
+
+    private class PacketSubInvoker(shape: Shape) : Invoker(shape, BusStats.PACKET) {
+        override fun invoke(event: Event) = dispatch(shape, event, null)
     }
 
     // Per packet class: own listeners + any-packet listeners, original order kept.
-    private class PacketInvoker(
-        private val profilerName: String,
-        private val bucket: Int,
-        private val listeners: Array<EventListener<Event>>
-    ) : Invoker {
-        private val byClass = ConcurrentHashMap<Class<*>, Invoker>()
+    private class PacketInvoker(shape: Shape) : Invoker(shape, BusStats.PACKET) {
+        private val byClass = ConcurrentHashMap<Class<*>, Invoker?>()
+        private val none = PacketSubInvoker(Shape(shape.eventClass, emptyArray(), emptyArray(), IntArray(0), shape.builtEpoch, shape.bucket, shape.profilerName))
 
         override fun invoke(event: Event) {
             val packetClass = (event as PacketEvent).packet.javaClass
-            (byClass[packetClass] ?: resolve(packetClass)).invoke(event)
+            val sub = byClass[packetClass] ?: resolve(packetClass)
+            if (sub !== none) sub.invoke(event)
         }
 
         private fun resolve(packetClass: Class<*>): Invoker {
-            val matching = listeners.filter { it.packetClass == null || it.packetClass.isAssignableFrom(packetClass) }.toTypedArray()
-            val invoker = if (matching.isEmpty()) EmptyInvoker else InvokerFactory.build(profilerName, bucket, matching)
+            fun ok(l: EventListener) = l.packetClass == null || l.packetClass.isAssignableFrom(packetClass)
+            val s = shape
+            val all = s.all.filter(::ok).toTypedArray()
+            val runIdx = ArrayList<Int>()
+            for (i in all.indices) if (all[i] in s.run) runIdx += i
+            val invoker = if (all.isEmpty()) none
+            else PacketSubInvoker(Shape(s.eventClass, all, Array(runIdx.size) { all[runIdx[it]] }, runIdx.toIntArray(), s.builtEpoch, s.bucket, s.profilerName))
             byClass[packetClass] = invoker
             return invoker
         }
     }
 
-    private object InvokerFactory {
-        fun build(profilerName: String, bucket: Int, listeners: Array<EventListener<Event>>): Invoker {
-            return object : Invoker {
-                override fun invoke(event: Event) {
-                    val profiler = Profiler.get()
-                    val recordAeterna = io.github.aeterna.prof.AeternaProfiler.active && mc.isSameThread
-                    if (profiler === InactiveProfiler.INSTANCE) {
-                        val cancellable = event as? CancellableEvent
-                        if (cancellable == null) {
-                            for (i in listeners.indices) {
-                                val listener = listeners[i]
-                                val t0 = if (recordAeterna) System.nanoTime() else 0L
-                                try {
-                                    listener.handler(event)
-                                } catch (t: Throwable) {
-                                    listener.failed(t, event)
-                                } finally {
-                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, bucket)
-                                }
-                            }
-                        } else {
-                            for (i in listeners.indices) {
-                                val listener = listeners[i]
-                                if (listener.checkCancelled && cancellable.isCancelled) continue
-                                val t0 = if (recordAeterna) System.nanoTime() else 0L
-                                try {
-                                    listener.handler(event)
-                                } catch (t: Throwable) {
-                                    listener.failed(t, event)
-                                } finally {
-                                    if (t0 != 0L) io.github.aeterna.prof.AeternaProfiler.recordModuleNs(listener.subscriberClass, System.nanoTime() - t0, bucket)
-                                }
-                            }
+    // MessageEvent: keyed listeners only for lines matching their ChatKeys (ChatKeys.dispatch); others always.
+    private class ChatInvoker(shape: Shape) : Invoker(shape, BusStats.CHAT) {
+        // keyIdx[i] for all[i]: index into matcher keys, -1 = unkeyed
+        private val keyIdx: IntArray
+        private val matcher: ChatMatcher?
+
+        init {
+            val keys = ArrayList<ChatKeys>()
+            keyIdx = IntArray(shape.all.size) { i -> shape.all[i].chat?.let { keys += it; keys.size - 1 } ?: -1 }
+            matcher = if (keys.isEmpty()) null else ChatMatcher(keys)
+        }
+
+        override fun invoke(event: Event) {
+            val m = matcher
+            val line = (event as MessageEvent).message
+            ChatKeys.lines++
+            if (m == null || !ChatKeys.dispatch) { dispatch(shape, event, null); return }
+            val t0 = System.nanoTime()
+            val cand = LongArray(m.words)
+            m.match(line, cand)
+            ChatKeys.matchNs += System.nanoTime() - t0
+            var keyed = 0; var hit = 0
+            for (k in keyIdx) if (k >= 0) { keyed++; if (cand[k ushr 6] and (1L shl (k and 63)) != 0L) hit++ }
+            ChatKeys.keyedListenerChecks += keyed
+            ChatKeys.candidates += hit
+            ChatKeys.skipped += keyed - hit
+            if (ChatKeys.shadow) {
+                // old path: everyone runs; keys checked against each listener's verify()
+                for (i in shape.all.indices) {
+                    val k = keyIdx[i]
+                    if (k < 0 || cand[k ushr 6] and (1L shl (k and 63)) != 0L) continue
+                    val v = shape.all[i].chat?.verify ?: continue
+                    if (try { v(line) } catch (_: Throwable) { false }) {
+                        ChatKeys.shadowMismatches++
+                        if (ChatKeys.shadowMismatches <= 50) {
+                            ChatKeys.lastMismatch = "${shape.all[i].subscriberName}: $line"
+                            org.slf4j.LoggerFactory.getLogger("engineerclient").warn("[TickWave][ChatShadow] keys missed listener={} line={}", shape.all[i].subscriberName, line)
                         }
-                        return
-                    }
-                    profiler.push(profilerName)
-                    try {
-                        for (listener in listeners) {
-                            profiler.push(listener.subscriberName)
-                            try {
-                                listener.invoke(event)
-                            } catch (t: Throwable) {
-                                listener.failed(t, event)
-                            } finally {
-                                profiler.pop()
-                            }
-                        }
-                    } finally {
-                        profiler.pop()
                     }
                 }
+                dispatch(shape, event, null)
+                return
             }
+            dispatch(shape, event, Filter(keyIdx, cand))
+        }
+    }
+
+    internal class Filter(@JvmField val keyIdx: IntArray, @JvmField val cand: LongArray) {
+        // allIndex: index into shape.all
+        fun skips(allIndex: Int): Boolean {
+            val k = keyIdx[allIndex]
+            return k >= 0 && cand[k ushr 6] and (1L shl (k and 63)) == 0L
         }
     }
 }
 
+// Dispatch loop, inlined into each invoker class. Exact vs. live gate checks: runs `run` (gates open at build); if the gate
+// epoch moves (a handler changed a gate input, or this invoker is stale) the rest of `all` is walked checking gates live.
+@Suppress("NOTHING_TO_INLINE")
+private inline fun dispatch(s: EventBus.Shape, event: Event, filter: EventBus.Filter?) {
+    val profiler = if (BusStats.mainThread != null) Profiler.get() else InactiveProfiler.INSTANCE
+    if (profiler !== InactiveProfiler.INSTANCE) { profiled(s, event, filter, profiler); return }
+    val ep = GateState.epoch
+    if (ep != s.builtEpoch) { slowFrom(s, event, 0, filter); return }
+    val cancellable = event as? CancellableEvent
+    val run = s.run
+    val timing = AeternaProfiler.active && BusStats.isMain()
+    var t = if (timing) System.nanoTime() else 0L
+    for (i in run.indices) {
+        val l = run[i]
+        if (filter != null && filter.skips(s.runIdx[i])) continue
+        if (cancellable != null && l.checkCancelled && cancellable.isCancelled) continue
+        try {
+            l.call(event)
+        } catch (th: Throwable) {
+            l.failed(th, event)
+        }
+        if (timing) { val n = System.nanoTime(); recordProf(l, n - t, s.bucket); t = n }
+        if (GateState.epoch != ep) { slowFrom(s, event, s.runIdx[i] + 1, filter); return }
+    }
+}
+
+private fun recordProf(l: EventBus.EventListener, ns: Long, bucket: Int) {
+    val epoch = AeternaProfiler.sessionEpoch()
+    var slot = l.profSlot
+    if (l.profEpoch != epoch || slot == null) {
+        slot = AeternaProfiler.moduleSlot(l.subscriberClass)
+        l.profSlot = slot
+        l.profEpoch = epoch
+    }
+    AeternaProfiler.addModuleNs(slot, ns, bucket)
+}
+
+private fun slowFrom(s: EventBus.Shape, event: Event, from: Int, filter: EventBus.Filter?) {
+    BusStats.slowPaths++
+    val cancellable = event as? CancellableEvent
+    val all = s.all
+    val timing = AeternaProfiler.active && BusStats.isMain()
+    var t = if (timing) System.nanoTime() else 0L
+    for (i in from until all.size) {
+        val l = all[i]
+        if (!l.passes(GateState.mask)) continue
+        if (filter != null && filter.skips(i)) continue
+        if (cancellable != null && l.checkCancelled && cancellable.isCancelled) continue
+        try {
+            l.call(event)
+        } catch (th: Throwable) {
+            l.failed(th, event)
+        }
+        if (timing) { val n = System.nanoTime(); recordProf(l, n - t, s.bucket); t = n }
+    }
+}
+
+private fun profiled(s: EventBus.Shape, event: Event, filter: EventBus.Filter?, profiler: net.minecraft.util.profiling.ProfilerFiller) {
+    val cancellable = event as? CancellableEvent
+    profiler.push(s.profilerName)
+    try {
+        val all = s.all
+        for (i in all.indices) {
+            val l = all[i]
+            if (!l.passes(GateState.mask)) continue
+            if (filter != null && filter.skips(i)) continue
+            if (cancellable != null && l.checkCancelled && cancellable.isCancelled) continue
+            profiler.push(l.subscriberName)
+            try {
+                l.call(event)
+            } catch (t: Throwable) {
+                l.failed(t, event)
+            } finally {
+                profiler.pop()
+            }
+        }
+    } finally {
+        profiler.pop()
+    }
+}
+
+// gate: GateState bits; the listener is off the bus while all are off (contract: its guard implies the gate). chat: see ChatKeys.
 inline fun <reified T : Event> Any.on(
     priority: Int = 0,
     ignoreCancelled: Boolean = false,
+    gate: Long = 0L,
+    chat: ChatKeys? = null,
     noinline handler: T.() -> Unit
-) = EventBus.registerListener(this.javaClass, T::class.java, priority, ignoreCancelled) {
-    it.handler()
-}
+) = EventBus.registerListener(this.javaClass, T::class.java, priority, ignoreCancelled, gate, chat, handler)
 
+@Suppress("UNCHECKED_CAST")
 inline fun <reified P : Packet<*>> Any.onReceive(
     priority: Int = 0,
     ignoreCancelled: Boolean = false,
+    gate: Long = 0L,
     noinline handler: P.(PacketEvent.Receive) -> Unit
-) = EventBus.registerListener(this.javaClass, PacketEvent.Receive::class.java, priority, ignoreCancelled, P::class.java) {
-    (it.packet as P).handler(it)
-}
+) = EventBus.registerListener(this.javaClass, PacketEvent.Receive::class.java, priority, ignoreCancelled, P::class.java, gate, handler as (Any?, Any?) -> Unit)
 
+@Suppress("UNCHECKED_CAST")
 inline fun <reified P : Packet<*>> Any.onSend(
     priority: Int = 0,
     ignoreCancelled: Boolean = false,
+    gate: Long = 0L,
     noinline handler: P.(PacketEvent.Send) -> Unit
-) = EventBus.registerListener(this.javaClass, PacketEvent.Send::class.java, priority, ignoreCancelled, P::class.java) {
-    (it.packet as P).handler(it)
-}
+) = EventBus.registerListener(this.javaClass, PacketEvent.Send::class.java, priority, ignoreCancelled, P::class.java, gate, handler as (Any?, Any?) -> Unit)

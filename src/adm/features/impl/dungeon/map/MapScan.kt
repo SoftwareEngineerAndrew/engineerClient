@@ -224,6 +224,7 @@ object MapScan {
             }
             room = DungeonRoom(type, IVec2(minCol, minRow))
             DungeonScan.rooms.add(room)
+            DungeonRoom.version++
             for (i in 0 until size) {
                 val tile = grid[group[i]]
                 tile.room = room

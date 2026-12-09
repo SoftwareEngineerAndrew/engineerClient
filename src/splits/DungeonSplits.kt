@@ -222,7 +222,7 @@ object DungeonSplits : Module(
             val on = this in EventBus.activeSubscribers
             if (want && !on) EventBus.subscribe(this) else if (!want && on) EventBus.unsubscribe(this)
             // ADM splits graded regardless of this module/HUD.
-            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBests() }
+            if (keepsTimes && DungeonUtils.inDungeons) EngineerClient.safely("splits look bests") { SplitsLook.recordBestsIfChanged() }
         }
     }
 
@@ -694,12 +694,15 @@ object DungeonSplits : Module(
     fun bestOf(floor: String, id: String): Long? = validBest(id, SubSplitGrades.bestsView(bestsText(floor))[id], floor)
 
     // Never in P3 Sim: earlier rows (ADM's too via SimSplits) are Pace targets.
+    @JvmField var bestSaves = 0L
+
     fun recordBest(floor: String, id: String, value: Long, finished: Boolean) {
         if (!finished || !keepsTimes || !SubSplitGrades.canBeBest(id, value, floor)) return
         if (value >= (bestOf(floor, id) ?: Long.MAX_VALUE)) return
         val bests = bests(floor)
         bests[id] = value
         saveBests(floor, bests)
+        bestSaves++
     }
 
     // Best below step's floor (kept before floor raised) -> ignored.

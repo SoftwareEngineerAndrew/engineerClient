@@ -84,11 +84,11 @@ object Ragnarock : Module(
     }
 
     init {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("Ragnarock was cancelled due to being hit!", "Ragnarock was cancelled due to taking damage!")) {
             if (message == "Ragnarock was cancelled due to being hit!" || message == "Ragnarock was cancelled due to taking damage!") cancelled()
         }
 
-        on<MessageEvent.Overlay> {
+        on<MessageEvent.Overlay>(chat = com.adm.events.core.ChatKeys.contains("CANCELLED")) {
             if ("CANCELLED" in message) cancelled()
         }
 

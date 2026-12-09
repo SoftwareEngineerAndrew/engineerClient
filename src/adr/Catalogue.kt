@@ -6,7 +6,6 @@ import org.tukaani.xz.XZInputStream
 import org.slf4j.LoggerFactory
 import java.io.InputStream
 import java.io.InputStreamReader
-import java.lang.ref.SoftReference
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -39,11 +38,44 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
         private const val MAX_BYTES = 16 shl 20
         private const val MAX_TEXT = 256L shl 20
         private val log = LoggerFactory.getLogger("engineerclient")
-        private var cached: SoftReference<Catalogue>? = null
+        // Strong for the game session, explicit lifecycle (clearCache: ADR turned off). Was a SoftReference: cleared at
+        // every heap peak, so post-run uploads re-read + re-parsed all sections (~170 MB of reads, big byte[]/char[] churn).
+        // Bounded: a load estimated over cacheCapMb isn't kept (logged).
+        private var cached: Catalogue? = null
+        @JvmField @Volatile var cacheCapMb = 512
+        @JvmField @Volatile var cachedBytes = 0L
+        @JvmField @Volatile var loads = 0
+        @JvmField @Volatile var hits = 0
 
-        // SoftReference: post-run upload would otherwise reread all.
+        @Synchronized fun clearCache() {
+            if (cached != null) log.info("[TickWave][AdrCatalogue] cache released (~{} KB)", cachedBytes shr 10)
+            cached = null
+            cachedBytes = 0L
+        }
+
         @Synchronized fun load(dir: Path, fetch: (String) -> ByteArray?): Catalogue {
-            cached?.get()?.let { if (it.blocks != null && it.values != null && it.skulls != null && it.dict != null) return it }
+            cached?.let { if (it.blocks != null && it.values != null && it.skulls != null && it.dict != null) { hits++; return it } }
+            return loadUncached(dir, fetch).also { c ->
+                loads++
+                val bytes = estimateBytes(c)
+                val keep = bytes <= cacheCapMb.toLong() shl 20
+                cached = if (keep) c else null
+                cachedBytes = if (keep) bytes else 0L
+                log.info("[TickWave][AdrCatalogue] loaded #{}: ~{} KB (cap {} MB) {}", loads, bytes shr 10, cacheCapMb, if (keep) "cached" else "NOT cached: over cap")
+            }
+        }
+
+        // Rough retained size: strings 2 B/char + ~48 B per map entry/object.
+        fun estimateBytes(c: Catalogue): Long {
+            var b = 0L
+            c.dict?.let { b += it.text.size + it.packed.size }
+            c.values?.let { v -> for ((f, m) in v.fields) { b += f.length * 2L + 48; for (k in m.keys) b += k.length * 2L + 64 }; for (l in v.lists.values) b += l.size * 48L }
+            c.skulls?.let { s -> for (k in s.id.keys) b += k.length * 2L + 64 }
+            c.blocks?.let { bl -> for (p in bl.pieces) b += p.length * 4L + 96; for (n in bl.next) b += n.size * 4L + 16; b += bl.ends.size * 256L }
+            return b
+        }
+
+        private fun loadUncached(dir: Path, fetch: (String) -> ByteArray?): Catalogue {
             val blocks = section(dir, "blocks-$BLOCKS.json.xz", fetch) { readBlocks(it, BLOCKS) }
             val values = section(dir, "values-$VALUES.json.xz", fetch) { readValues(it, VALUES) }
             val skulls = section(dir, "skulls-$SKULLS.json.xz", fetch) { readSkulls(it, SKULLS) }
@@ -51,7 +83,7 @@ class Catalogue(val blocks: Blocks?, val values: Values? = null, val skulls: Sku
             val current = setOf("blocks-$BLOCKS.json.xz", "values-$VALUES.json.xz", "skulls-$SKULLS.json.xz", "dict-$DICT.bin")
             // Delete versions this build no longer emits.
             runCatching { Files.list(dir).use { l -> l.filter { it.fileName.toString().let { n -> (n.endsWith(".json.xz") || n.endsWith(".bin")) && n !in current } }.toList() }.forEach(Files::deleteIfExists) }
-            return Catalogue(blocks, values, skulls, dict).also { cached = SoftReference(it) }
+            return Catalogue(blocks, values, skulls, dict)
         }
 
         private fun <T> section(dir: Path, name: String, fetch: (String) -> ByteArray?, raw: Boolean = false, read: (InputStream) -> T): T? {

@@ -36,7 +36,7 @@ object DevSimonSays {
 
     fun install() {
         on<LevelEvent.Load> { reset() }
-        on<MessageEvent.Chat> { if (message == F7Boss.GOLDOR_START) { startClickCounter = 0; firstPhase = true; stopped = true } }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact(F7Boss.GOLDOR_START)) { if (message == F7Boss.GOLDOR_START) { startClickCounter = 0; firstPhase = true; stopped = true } }
         on<BlockUpdateEvent> {
             if (!Devices.simonSaysOn || !Devices.blockWrongStart) return@on
             if (pos == startButton) {
@@ -70,7 +70,7 @@ object DevSimonSays {
             }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
             if (!Devices.simonSaysOn || DungeonUtils.getF7Phase() != M7Phases.P3 || clickNeeded >= clickInOrder.size) return@on
             for (index in clickNeeded until clickInOrder.size) with(clickInOrder[index]) {
                 val color = when (index) {

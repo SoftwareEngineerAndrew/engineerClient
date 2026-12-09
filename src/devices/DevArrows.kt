@@ -91,7 +91,7 @@ object DevArrows {
 
         on<LevelEvent.Load> { restart() }
 
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains(" completed a device! (")) {
             if (isDeviceComplete || !message.contains(" completed a device! (") || !inP3 || !isPlayerInRoom) return@on
             if (deviceCompleteRegex.find(message)?.groupValues?.get(1) == mc.player?.name?.string) onComplete("Chat")
         }

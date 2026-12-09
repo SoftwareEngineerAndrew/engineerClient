@@ -227,7 +227,7 @@ object BrWaypoints2 : Module(
             rebuild()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!DungeonUtils.inDungeons) return@on
             // seen through walls
             for (sh in shapes) {
@@ -277,9 +277,16 @@ object BrWaypoints2 : Module(
         return h
     }
 
+    // box the tracer points at (from the last full rebuild); its shapes only change with rebuildSig
+    private var nextBox: Box? = null
+
     private fun rebuild() {
         val sig = rebuildSig()
-        if (sig == lastRebuildSig && !lastMovingMini) return
+        if (sig == lastRebuildSig) {
+            // same boxes; a patrolling miniboss target only moves the tracer (+ markers as before)
+            if (lastMovingMini) retarget()
+            return
+        }
         lastRebuildSig = sig
         val out = ArrayList<Shape>()
         val drawn = drawn()
@@ -292,6 +299,12 @@ object BrWaypoints2 : Module(
         val here = DungeonUtils.currentRoom?.name
         val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
         lastMovingMini = next != null && next.mini
+        nextBox = next
+        retarget()
+    }
+
+    private fun retarget() {
+        val next = nextBox
         // miniboss patrols off its spawn: trace the mob while loaded
         target = next?.let { b -> if (b.mini) mobs.firstOrNull { !it.dead && cachedClaim(it) === b }?.entity?.boundingBox?.center ?: b.bb.center else b.bb.center }
         markers = if (!spawnMarkers || mobs.isEmpty()) emptyList() else {
@@ -314,29 +327,43 @@ object BrWaypoints2 : Module(
 
     private fun Color.withAlpha(a: Float) = Color(red, green, blue, a)
 
+    // Shared per-tick entity index: only starred tags (classified once per name change) instead of every entity.
+    private val starredCat by lazy {
+        com.engineerclient.performance.EntityIndex.category("brStarred", ArmorStand::class.java) { s -> MOB_NAMES.any { it in s } && STARRED.matches(s) }
+    }
+
     private fun findStarred() {
         val level = mc.level ?: return
-        for (tag in level.entitiesForRendering()) {
-            if (tag !is ArmorStand || !tag.isAlive) continue
+        if (com.engineerclient.performance.EntityIndex.enabled) {
+            val cat = starredCat
+            com.engineerclient.performance.EntityIndex.ensure(level)
+            val list = cat.list
+            for (i in list.indices) starredTag(level, list[i].entity as ArmorStand, true)
+            return
+        }
+        for (tag in level.entitiesForRendering()) if (tag is ArmorStand) starredTag(level, tag, false)
+    }
+
+    private fun starredTag(level: net.minecraft.client.multiplayer.ClientLevel, tag: ArmorStand, classified: Boolean) {
+            if (!tag.isAlive) return
             // tag already bound to visible mob
             val bound = byTag[tag.id]
-            if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) continue
-            if (!starredTag[tag, tag.name]) continue
-            val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: continue
+            if (bound != null && bound.tag === tag && bound.entity?.isRemoved == false) return
+            if (!classified && !starredTag[tag, tag.name]) return
+            val mob = level.getEntities(tag, tag.boundingBox.move(0.0, -1.0, 0.0)) { isMob(it) }.firstOrNull() ?: return
             val known = byId[mob.id]
             if (known != null) {
                 // back in view: Hypixel keeps entity id on re-entering range
                 if (known.entity == null && !known.dead) known.entity = mob
                 if (known.tag !== tag) { known.tag = tag; known.tagGoneAt = null }
                 byTag[tag.id] = known
-                continue
+                return
             }
             val name = tag.name.string
             val m = Mob(mob.boundingBox, mob.x, mob.y, mob.z, roomAt(mob.x, mob.z)?.name, mob, tag, BOSS_NAMES.any { it in name })
             mobs += m
             byId[mob.id] = m
             byTag[tag.id] = m
-        }
     }
 
     // From recorded runs: Hypixel sends no death (no anim, no 0 hp, tag never 0❤); mob+tag removed same tick. Out-of-view removal is farther; tag alone vanishes from ~16 blocks.

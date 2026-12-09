@@ -138,6 +138,10 @@ public final class AeternaProfiler {
    private static long startEntitiesSkipped, startCellsCulled, startHologramsSkipped;
    private static long startPoolHits, startPoolMisses;
 
+   // Tick wave section (event bus gates, entity index, ADR dirty diff, chat dispatch) + session-start reset hook; set by TickEngine.
+   public static volatile java.util.function.@Nullable Supplier<String> tickWaveJson;
+   public static volatile @Nullable Runnable tickWaveStart;
+
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
 
@@ -208,6 +212,7 @@ public final class AeternaProfiler {
       RING.reset();
       COUNTERS.resetFrame();
       MODULE_TIMINGS.clear();
+      SESSION_EPOCH++;
       HUD_WIDGET_CHANGES.clear();
       VMA_LABELS.clear();
       WINDOW_LINES.clear();
@@ -252,6 +257,10 @@ public final class AeternaProfiler {
       START_COALESCER[2] = io.github.aeterna.LevelSwapCoalescer.skippedIntermediate;
       snapshotWarmPool(START_WARM_POOL);
       updateTickContext(Minecraft.getInstance());
+      Runnable twStart = tickWaveStart;
+      if (twStart != null) {
+         try { twStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] tickWave start hook failed: {}", t.toString()); }
+      }
       active = true;
       ProfJfr.start();
       jfrStatus = "{\"available\": true, \"state\": \"recording\"}";
@@ -729,13 +738,28 @@ public final class AeternaProfiler {
       if (!active || owner == null) {
          return;
       }
+      addModuleNs(moduleSlot(owner), ns, bucket);
+   }
+
+   // Keys are subscriber classes (finite, code-defined set) -> no cap. The event bus caches the slot on its listener per session.
+   private static int SESSION_EPOCH;
+
+   public static int sessionEpoch() {
+      return SESSION_EPOCH;
+   }
+
+   public static long[] moduleSlot(Class<?> owner) {
       long[] slot = MODULE_TIMINGS.get(owner);
       if (slot == null) {
-         if (MODULE_TIMINGS.size() >= 128) {
-            return;
-         }
          slot = new long[6];
          MODULE_TIMINGS.put(owner, slot);
+      }
+      return slot;
+   }
+
+   public static void addModuleNs(long[] slot, long ns, int bucket) {
+      if (!active) {
+         return;
       }
       int idx = switch (bucket) {
          case MODULE_BUCKET_TICK -> 0;
@@ -1062,6 +1086,13 @@ public final class AeternaProfiler {
          sb.append(String.format(Locale.ROOT, "{\"label\": \"%s\", \"creates\": %d, \"bytes\": %d}", escapeJson(e.getKey()), v[0], v[1]));
       }
       sb.append("],\n");
+
+      java.util.function.Supplier<String> tw = tickWaveJson;
+      if (tw != null) {
+         String twJson;
+         try { twJson = tw.get(); } catch (Throwable t) { twJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"tickWave\": ").append(twJson).append(",\n");
+      }
 
       // Top 15 EngineerClient modules by total (tick + render + other event) time
       List<Map.Entry<Class<?>, long[]>> mods = new ArrayList<>(MODULE_TIMINGS.entrySet());

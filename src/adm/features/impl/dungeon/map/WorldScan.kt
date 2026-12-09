@@ -161,7 +161,7 @@ object WorldScan {
             tile.room?.also {
                 it.data = data
                 it.type = data.type
-            } ?: DungeonRoom(data.type, tilePos, data).also { DungeonScan.rooms.add(it) }
+            } ?: DungeonRoom(data.type, tilePos, data).also { DungeonScan.rooms.add(it); DungeonRoom.version++ }
         }
 
         if (tile.room !== room) {

@@ -29,7 +29,7 @@ object TemporaryWaypoints {
     private val temporaryWaypoints = mutableListOf<Waypoint>()
 
     init {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains("x: ")) {
             if (!DungeonWaypoints.partyWaypoints || !message.contains("x: ")) return@on
             val match = partyRegex.matchEntire(message)
                 ?: (if (DungeonWaypoints.allChatWaypoints && !message.startsWith("Party > ")) allChatRegex.matchEntire(message) else null)

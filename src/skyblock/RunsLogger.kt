@@ -47,7 +47,7 @@ object RunsLogger {
     private var milestone = 0
 
     fun install() {
-        on<MessageEvent.Chat> {
+        on<MessageEvent.Chat>(gate = com.adm.events.core.GateState.DUNGEON) {
             if (!DungeonUtils.inDungeons) return@on
             val text = message.replace(colorCode, "")
             milestoneRegex.find(text)?.let { m ->

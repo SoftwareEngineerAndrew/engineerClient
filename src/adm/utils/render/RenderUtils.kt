@@ -116,16 +116,67 @@ fun RenderExtractEvent.drawWireFrameBox(aabb: AABB, rgba: Int, thickness: Float 
 }
 
 // drawFilledBox/drawWireFrameBox/drawStyledBox enqueue here; EventDispatcher flushes after all RenderExtractEvent handlers.
-private val frameBoxes = BoxBatch()
+// Two batches alternate per frame (FrameBoxPool): the flushed one is submitted as-is (its arrays are read when the frame
+// renders, after extract), the other is filled next frame. Was: 4 array copies per frame so the batch could be cleared.
+private val frameBoxPair = arrayOf(BoxBatch(), BoxBatch())
+private var frameBoxIdx = 0
+private val frameBoxes: BoxBatch get() = frameBoxPair[frameBoxIdx]
+
+object FrameBoxPool {
+    // A/B: off = copy the batch's arrays per frame (old path).
+    @JvmField @Volatile var enabled = true
+    // stats
+    @JvmField var frames = 0L
+    @JvmField var boxes = 0L
+    // submitted geometry ran after its batch was refilled (would have drawn a later frame's boxes): skipped, counted
+    @JvmField var lateExec = 0L
+    @JvmField var copiedFrames = 0L
+    // MageBeam-style segment scratch
+    @JvmField var segmentFrames = 0L
+    @JvmField var segmentLate = 0L
+}
 
 @Suppress("UnusedReceiverParameter")
 private fun RenderExtractEvent.wireFrameBox(aabb: AABB, rgba: Int, opaque: Boolean, thickness: Float, depth: Boolean) =
     frameBoxes.add(aabb, rgba, opaque, depth, thickness, true)
 
 fun RenderExtractEvent.flushFrameBoxes() {
-    if (frameBoxes.size == 0) return
-    drawBoxes(frameBoxes)
-    frameBoxes.clear()
+    val fb = frameBoxes
+    if (fb.size == 0) return
+    drawBoxes(fb)
+    if (FrameBoxPool.enabled) {
+        frameBoxIdx = frameBoxIdx xor 1
+        frameBoxes.clear()
+    } else fb.clear()
+}
+
+// Gradient segments (x1 y1 z1 x2 y2 z2 each, count doubles) copied into a double-buffered scratch, one submit for all:
+// the caller may change coords right after. Lambda checks the scratch generation (late run = skipped, counted).
+private val segScratch = arrayOf(DoubleArray(96), DoubleArray(96))
+private val segGen = IntArray(2)
+private var segIdx = 0
+
+fun RenderExtractEvent.drawSegmentsGradient(coords: DoubleArray, count: Int, rgba1: Int, rgba2: Int, depth: Boolean, thickness: Float = 3f) {
+    if (count < 6) return
+    val slot = segIdx
+    segIdx = segIdx xor 1
+    if (segScratch[slot].size < count) segScratch[slot] = DoubleArray(count * 2)
+    val buf = segScratch[slot]
+    System.arraycopy(coords, 0, buf, 0, count)
+    val gen = ++segGen[slot]
+    FrameBoxPool.segmentFrames++
+    val poseStack = cameraRelativePose()
+    submitGeometry(poseStack, resolveLineRenderType(depth, rgba1.isFullyOpaque() && rgba2.isFullyOpaque()), depth) { pose, buffer ->
+        if (segGen[slot] != gen) FrameBoxPool.segmentLate++
+        else {
+            var i = 0
+            while (i + 5 < count) {
+                PrimitiveRenderer.renderSegment(pose, buffer, buf[i], buf[i + 1], buf[i + 2], buf[i + 3], buf[i + 4], buf[i + 5], rgba1, rgba2, thickness)
+                i += 6
+            }
+        }
+    }
+    poseStack.popPose()
 }
 
 fun RenderExtractEvent.drawFilledBox(aabb: AABB, color: Color, depth: Boolean = false) {
@@ -171,7 +222,31 @@ class BoxBatch {
     internal var kinds = ByteArray(16)
         private set
 
-    fun clear() { size = 0 }
+    // bumped on clear: geometry submitted from this batch checks it still holds the same frame's boxes
+    internal var gen = 0
+        private set
+
+    fun clear() { size = 0; gen++ }
+
+    // Without an AABB (no allocation): bounds as doubles.
+    fun filled(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, depth: Boolean = false) =
+        addRaw(minX, minY, minZ, maxX, maxY, maxZ, rgba, rgba.isFullyOpaque(), depth, 0f, false)
+    fun outline(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, thickness: Float = 3f, depth: Boolean = false) =
+        addRaw(minX, minY, minZ, maxX, maxY, maxZ, rgba, rgba.isFullyOpaque(), depth, thickness, true)
+
+    internal fun addRaw(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double, rgba: Int, opaque: Boolean, depth: Boolean, thickness: Float, outline: Boolean) {
+        if (size == colors.size) {
+            val cap = size * 2
+            bounds = bounds.copyOf(cap * 6); colors = colors.copyOf(cap); widths = widths.copyOf(cap); kinds = kinds.copyOf(cap)
+        }
+        val o = size * 6
+        bounds[o] = minX.toFloat(); bounds[o + 1] = minY.toFloat(); bounds[o + 2] = minZ.toFloat()
+        bounds[o + 3] = maxX.toFloat(); bounds[o + 4] = maxY.toFloat(); bounds[o + 5] = maxZ.toFloat()
+        colors[size] = rgba
+        widths[size] = thickness
+        kinds[size] = ((if (outline) KIND_OUTLINE else 0) or (if (depth) KIND_DEPTH else 0) or (if (opaque) KIND_OPAQUE else 0)).toByte()
+        size++
+    }
 
     fun filled(aabb: AABB, color: Color, depth: Boolean = false) = add(aabb, color.rgba, color.alphaFloat >= 0.999f, depth, 0f, false)
     fun filled(aabb: AABB, rgba: Int, depth: Boolean = false) = add(aabb, rgba, rgba.isFullyOpaque(), depth, 0f, false)
@@ -239,10 +314,17 @@ fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
         frameBoxes.addAll(batch)
         return
     }
-    val bounds = batch.bounds.copyOf(n * 6)
-    val colors = batch.colors.copyOf(n)
-    val widths = batch.widths.copyOf(n)
-    val kinds = batch.kinds.copyOf(n)
+    val pooled = FrameBoxPool.enabled
+    FrameBoxPool.frames++
+    FrameBoxPool.boxes += n
+    if (!pooled) FrameBoxPool.copiedFrames++
+    // pooled: this batch isn't written again until the frame after next (flushFrameBoxes alternates); gen guards a late run
+    val bounds = if (pooled) batch.bounds else batch.bounds.copyOf(n * 6)
+    val colors = if (pooled) batch.colors else batch.colors.copyOf(n)
+    val widths = if (pooled) batch.widths else batch.widths.copyOf(n)
+    val kinds = if (pooled) batch.kinds else batch.kinds.copyOf(n)
+    val gen = batch.gen
+    val owner = if (pooled) batch else null
 
     var depthKinds = 0
     var anyNoDepth = false
@@ -256,11 +338,13 @@ fun RenderExtractEvent.drawBoxes(batch: BoxBatch) {
     for (kind in 0 until 8) {
         if (depthKinds and (1 shl kind) == 0) continue
         collector.submitCustomGeometry(poseStack, BoxBatch.renderType(kind)) { pose, buffer ->
-            for (i in 0 until n) if (kinds[i].toInt() == kind) BoxBatch.render(pose, buffer, kind, bounds, colors[i], widths[i], i)
+            if (owner != null && owner.gen != gen) FrameBoxPool.lateExec++
+            else for (i in 0 until n) if (kinds[i].toInt() == kind) BoxBatch.render(pose, buffer, kind, bounds, colors[i], widths[i], i)
         }
     }
     if (anyNoDepth) collector.submitCustom(SubmitRenderPhases.SEE_THROUGH_NAME_TAGS, NoDepthSubmit(poseStack.last().copy()) { pose, buffers ->
-        for (i in 0 until n) {
+        if (owner != null && owner.gen != gen) FrameBoxPool.lateExec++
+        else for (i in 0 until n) {
             val k = kinds[i].toInt()
             if (k and BoxBatch.KIND_DEPTH == 0) BoxBatch.render(pose, buffers.apply(BoxBatch.renderType(k)), k, bounds, colors[i], widths[i], i)
         }
@@ -285,13 +369,26 @@ fun RenderExtractEvent.drawBeaconBeam(position: BlockPos, color: Color) {
 private val visualOrders = HashMap<String, FormattedCharSequence>()
 private var visualOrderLanguage: Language? = null
 
+object VisualOrderCache {
+    // Cap (not derived from data; TickEngine setting + overlay): changing texts (timers, distances) would grow it unbounded.
+    @JvmField @Volatile var cap = 512
+    @JvmField var clears = 0L
+    @JvmField var misses = 0L
+    @JvmField var lookups = 0L
+    val size: Int get() = visualOrders.size
+}
+
 private fun visualOrder(text: String): FormattedCharSequence {
     val language = Language.getInstance()
+    VisualOrderCache.lookups++
     // Cap: changing texts (timers, distances) would grow cache unbounded.
-    if (language !== visualOrderLanguage || visualOrders.size >= 512) {
+    if (language !== visualOrderLanguage || visualOrders.size >= VisualOrderCache.cap) {
+        if (visualOrders.isNotEmpty()) VisualOrderCache.clears++
         visualOrders.clear()
         visualOrderLanguage = language
     }
+    visualOrders[text]?.let { return it }
+    VisualOrderCache.misses++
     return visualOrders.getOrPut(text) { language.getVisualOrder(FormattedText.of(text)) }
 }
 

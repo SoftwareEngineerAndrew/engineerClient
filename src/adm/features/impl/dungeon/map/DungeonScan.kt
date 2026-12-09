@@ -85,6 +85,7 @@ object DungeonScan {
     private fun clear() {
         for (i in tiles.indices) tiles[i] = freshTile(i)
         rooms.clear()
+        com.adm.features.impl.dungeon.map.tile.DungeonRoom.version++
         doors.clear()
         mapNoDoors.clear()
         viewableDoors.clear()

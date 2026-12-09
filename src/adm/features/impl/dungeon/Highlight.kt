@@ -89,7 +89,7 @@ object Highlight : Module(
     private val outlines = BoxBatch()
 
     init {
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if ((!teammateBox && !teammateName) || !DungeonUtils.inDungeons) return@on
             val level = mc.level ?: return@on
             val self = mc.player?.gameProfile?.name ?: return@on
