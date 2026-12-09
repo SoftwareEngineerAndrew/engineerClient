@@ -63,6 +63,10 @@ public final class ItemModelMemo {
    public static long misses;
    public static long pathChanges;
    public static long stackChanges;
+   // same stack object + count, but its components were edited in place (version moved): the identity fast path refused it and
+   // the full ItemStack.matches comparison decided (inPlaceEditHits = content still equal, inPlaceEditMisses = re-resolved)
+   public static long inPlaceEditHits;
+   public static long inPlaceEditMisses;
    public static long contextChanges;
    public static long shadowChecks;
    public static long shadowMismatches;
@@ -90,7 +94,22 @@ public final class ItemModelMemo {
       int depth;
       @Nullable ItemStack from;
       @Nullable ItemStack source;
+      // source's component version when it was last proven equal to `from` (-1 = unknown: identity fast path never taken)
+      int sourceVersion = -1;
       @Nullable ItemDisplayContext context;
+   }
+
+   static int componentVersion(ItemStack stack) {
+      return stack.getComponents() instanceof ComponentVersionHolder h ? h.aeterna$componentVersion() : -1;
+   }
+
+   /**
+    * Identity fast path: the very stack object resolved last time, same count, and its components were not mutated since
+    * (PatchedDataComponentMap version, bumped by every mutator). A stack edited in place (same object) must fall through to the
+    * full ItemStack.matches comparison, else the memo keeps a stale leaf.
+    */
+   static boolean identityHit(boolean sameObject, int count, int recordedCount, int version, int recordedVersion) {
+      return sameObject && count == recordedCount && version != -1 && version == recordedVersion;
    }
 
    /** Pure: is this root a memo tree? -1 = yes, else the V_* reason. */
@@ -229,11 +248,21 @@ public final class ItemModelMemo {
 
       boolean samePath = rec != null && rec.depth == depth && samePrefix(rec.path, depth);
       boolean sameContext = rec != null && rec.context == context && ((ItemAppearanceCache.Holder)out).aeterna$displayContext() == context;
-      boolean sameStack = rec != null && rec.from != null && (item == rec.source && item.getCount() == rec.from.getCount() || ItemStack.matches(rec.from, item));
-      if (samePath && sameContext && sameStack && ItemAppearanceCache.classify(leaf, 0)) {
-         if (item != rec.source) {
-            rec.source = item;
+      int itemVersion = componentVersion(item);
+      boolean sameStack;
+      if (rec == null || rec.from == null) {
+         sameStack = false;
+      } else if (identityHit(item == rec.source, item.getCount(), rec.from.getCount(), itemVersion, rec.sourceVersion)) {
+         sameStack = true;
+      } else {
+         sameStack = ItemStack.matches(rec.from, item);
+         if (item == rec.source && item.getCount() == rec.from.getCount()) {
+            if (sameStack) inPlaceEditHits++; else inPlaceEditMisses++;
          }
+      }
+      if (samePath && sameContext && sameStack && ItemAppearanceCache.classify(leaf, 0)) {
+         rec.source = item;
+         rec.sourceVersion = itemVersion;
          hits++;
          if (shadowVerify) {
             shadow(resolver, out, item, context, entity, modelId);
@@ -278,11 +307,13 @@ public final class ItemModelMemo {
             rec.from = item.copy();
          }
          rec.source = item;
+         rec.sourceVersion = itemVersion;
          rec.context = context;
       } else if (rec != null) {
          rec.depth = 0;
          rec.from = null;
          rec.source = null;
+         rec.sourceVersion = -1;
       }
       Arrays.fill(PATH, 0, depth, null);
       resolveNs += System.nanoTime() - t1;
@@ -346,8 +377,8 @@ public final class ItemModelMemo {
    }
 
    public static String summary() {
-      return String.format(java.util.Locale.ROOT, "hit %d miss %d (path %d stack %d ctx %d) | vanilla %s | shadow %d/%d",
-         hits, misses, pathChanges, stackChanges, contextChanges, vanillaLine(), shadowMismatches, shadowChecks);
+      return String.format(java.util.Locale.ROOT, "hit %d miss %d (path %d stack %d ctx %d) | inPlaceEdit %d/%d | vanilla %s | shadow %d/%d",
+         hits, misses, pathChanges, stackChanges, contextChanges, inPlaceEditHits, inPlaceEditMisses, vanillaLine(), shadowMismatches, shadowChecks);
    }
 
    public static String vanillaLine() {

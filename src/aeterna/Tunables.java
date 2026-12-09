@@ -52,9 +52,7 @@ public final class Tunables {
    public static int losStaticMaxAge = DEF_LOS_STATIC_MAX_AGE;
    public static int rigidLightRecheck = DEF_RIGID_LIGHT_RECHECK;
 
-   // --- Skull block retention: light recheck interval (ticks).
-   public static final int DEF_SKULL_LIGHT_RECHECK = 10;
-   public static int skullLightRecheck = DEF_SKULL_LIGHT_RECHECK;
+   // (skull block light recheck interval removed: skull light is event-driven, BlockEntityFilter light index / LightSectionSwapMixin)
 
    // --- Retained world overlays (World Overlays > Tuning writes these on the client tick; read on the render thread).
    // Draws between shadow rebuilds of a key-driven layer (0 = off).
@@ -257,10 +255,10 @@ public final class Tunables {
 
    public static String describeVisibility() {
       return String.format(Locale.ROOT,
-         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt skullLight %dt | state spread %d exp %d+%d",
+         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt | state spread %d exp %d+%d",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks,
          losNearDist, losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge,
-         rigidLightRecheck, skullLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread);
+         rigidLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread);
    }
 
    public static String describeHud() {
@@ -280,7 +278,7 @@ public final class Tunables {
       return String.format(Locale.ROOT,
          "{\"visPad\": %.3f, \"visTopPadNamed\": %.3f, \"visFallbackWidth\": %.2f, \"visFallbackHeight\": %.2f, \"raycastBudget\": %d, \"cameraJump\": %.2f, "
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
-            + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, \"skullLightRecheck\": %d, "
+            + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, "
             + "\"stateSlowCheckSpread\": %d, \"stateExpiryTicks\": %d, \"stateExpirySpread\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
             + "\"hudSlowRebuildMs\": %.3f, \"hudThirdPartyProbeTicks\": %d, \"hudThirdPartyQuietTicks\": %d, "
@@ -289,7 +287,7 @@ public final class Tunables {
             + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
-         skullLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
+         stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);

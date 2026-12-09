@@ -212,8 +212,9 @@ object ItemNameTagEngine : Module(
             if (RetainedItemEngine.enabled) "on" else "OFF", if (RetainedItemEngine.glint) "on" else "OFF", rate[5], rate[6], rate[7], rate[8],
             RetainedItemEngine.meshCount(), RetainedItemEngine.meshBytesLive / 1024, rate[10], rate[11], RetainedItemEngine.shadowMismatches, RetainedItemEngine.shadowChecks)
         lines += "Item not retained (total):" + reasons(RetainedItemEngine.REASON_NAMES, RetainedItemEngine.REASONS, RetainedItemEngine.R_DRAWN)
-        lines += String.format(f, "Item memo %s | hit %d/s miss %d/s path %d/s | vanilla %s | shadow miss %d | appearance hit %d miss %d dyn %d",
-            if (ItemModelMemo.enabled) "on" else "OFF", rate[12], rate[13], rate[14], ItemModelMemo.vanillaLine(), ItemModelMemo.shadowMismatches,
+        lines += String.format(f, "Item memo %s | hit %d/s miss %d/s path %d/s | in-place edits same %d changed %d | vanilla %s | shadow miss %d | appearance hit %d miss %d dyn %d",
+            if (ItemModelMemo.enabled) "on" else "OFF", rate[12], rate[13], rate[14], ItemModelMemo.inPlaceEditHits, ItemModelMemo.inPlaceEditMisses,
+            ItemModelMemo.vanillaLine(), ItemModelMemo.shadowMismatches,
             LiveStateStats.itemHits, LiveStateStats.itemMisses, LiveStateStats.itemDynamic)
         lines += String.format(f, "Holograms direct %d/s fallback %d/s light %d/s | deny rechecks %d recovered %d |%s",
             rate[18], rate[19], rate[20], HologramFastPath.denyRechecks, HologramFastPath.denyRecovered, reasons(HologramFastPath.DENY_NAMES, HologramFastPath.DENIES))

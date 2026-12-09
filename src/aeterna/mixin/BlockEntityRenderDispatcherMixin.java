@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.ModCompat;
 import io.github.aeterna.RenderStateCache;
-import io.github.aeterna.Tunables;
 import io.github.aeterna.residency.BlockEntityFilter;
 import io.github.aeterna.residency.SkullBlockResident;
 import io.github.aeterna.residency.SkullBlockResident.Mode;
@@ -16,7 +15,6 @@ import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer.CrumblingOverlay;
 import net.minecraft.world.item.component.ResolvableProfile;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SkullBlockEntity;
 import org.jspecify.annotations.Nullable;
@@ -26,7 +24,8 @@ import org.spongepowered.asm.mixin.injection.At;
 // Skull residency tagging on extraction (zero-alloc @ModifyReturnValue). What is skipped (room-culled, GPU-retained, cached
 // extract state) is decided per section by BlockEntityFilter when a residency/visibility input changes, not here per block
 // entity per frame; the old cancellable HEAD inject and its per-frame block state / owner profile / light checks are gone
-// (block state / data / removal / destruction / animation / light are events that bump BlockEntityFilter).
+// (block state / data / removal / destruction / animation / light are events that bump BlockEntityFilter; light: the client light
+// swap reports the sections it publishes, LightSectionSwapMixin, and residents there are re-read before this frame's extraction).
 @Mixin(BlockEntityRenderDispatcher.class)
 abstract class BlockEntityRenderDispatcherMixin {
    @ModifyReturnValue(method = "tryExtractRenderState", at = @At("RETURN"))
@@ -58,8 +57,6 @@ abstract class BlockEntityRenderDispatcherMixin {
          return returned;
       }
 
-      Level level = skull.getLevel();
-      long now = level != null ? level.getGameTime() : 0L;
       boolean retainThisSkull = Aeterna.gpuRetained && ModCompat.shouldRetainSkullBlock(skull);
       if (!retainThisSkull) {
          if (ModCompat.isBakedByObe(skull)) {
@@ -79,7 +76,6 @@ abstract class BlockEntityRenderDispatcherMixin {
          resident.cachedExtractEpoch = RenderStateCache.currentEpoch();
          resident.lastBlockState = skull.getBlockState();
          resident.lastLightCoords = state.lightCoords;
-         resident.nextLightCheckTick = now + Tunables.skullLightRecheck;
          BlockEntityFilter.track(resident);
          if (newlyCached) {
             BlockEntityFilter.bump(BlockEntityFilter.BUMP_TAG);
@@ -98,7 +94,6 @@ abstract class BlockEntityRenderDispatcherMixin {
       resident.cachedOwnerProfile = profile;
       resident.lastBlockState = skull.getBlockState();
       resident.lastLightCoords = state.lightCoords;
-      resident.nextLightCheckTick = now + Tunables.skullLightRecheck;
       BlockEntityFilter.track(resident);
       ((SkullRenderStateHolder)state).aeterna$setSkullResident(resident);
       return returned;
