@@ -29,6 +29,16 @@ public final class LiveStateStats {
    public static long nameHits;
    public static long nameMisses;
    public static final long[] fallbacks = new long[FB_NAMES.length];
+   // Project J pose-only refresh
+   public static long allocSamples;
+   private static int allocSampleCounter;
+   public static long canCacheMemoHits;
+   public static long canCacheMemoMisses;
+   public static long canCacheMemoMismatches;
+   public static long poseShadowChecks;
+   public static long poseShadowMismatches;
+   // "type.fieldPath" -> times a pose shadow found it different from a fresh vanilla extract (measured per-frame field set)
+   public static final java.util.Map<String, long[]> POSE_SHADOW_FIELDS = new java.util.TreeMap<>();
 
    // Last HUD window (deltas between two window() calls).
    public static double winRefreshesPerFrame;
@@ -68,10 +78,44 @@ public final class LiveStateStats {
       return bean == null ? 0L : bean.getCurrentThreadAllocatedBytes();
    }
 
+   // true on 1 of Tunables.liveAllocSampleEvery refreshes: the JNI allocation probe is taken only then
+   static boolean allocSampleDue() {
+      int every = Math.max(1, Tunables.liveAllocSampleEvery);
+      if (++allocSampleCounter >= every) {
+         allocSampleCounter = 0;
+         return true;
+      }
+      return false;
+   }
+
+   static void notePoseShadowField(String key) {
+      long[] c = POSE_SHADOW_FIELDS.get(key);
+      if (c == null) {
+         c = new long[1];
+         POSE_SHADOW_FIELDS.put(key, c);
+      }
+      c[0]++;
+   }
+
+   public static String poseShadowFieldsJson() {
+      StringBuilder sb = new StringBuilder("{");
+      for (java.util.Map.Entry<String, long[]> e : POSE_SHADOW_FIELDS.entrySet()) {
+         if (sb.length() > 1) {
+            sb.append(", ");
+         }
+         sb.append('"').append(e.getKey().replace("\\", "\\\\").replace("\"", "\\\"")).append("\": ").append(e.getValue()[0]);
+      }
+      return sb.append('}').toString();
+   }
+
+   // bytes < 0 = not sampled; a sample stands for Tunables.liveAllocSampleEvery refreshes (estimate)
    static void noteRefresh(long ns, long bytes) {
       refreshes++;
       refreshNs += ns;
-      refreshAllocBytes += Math.max(0L, bytes);
+      if (bytes >= 0L) {
+         allocSamples++;
+         refreshAllocBytes += bytes * Math.max(1, Tunables.liveAllocSampleEvery);
+      }
       if (ns > maxRefreshNs) {
          maxRefreshNs = ns;
       }
@@ -133,6 +177,8 @@ public final class LiveStateStats {
          "{\"frames\": %d, \"refreshes\": %d, \"refreshAvgUs\": %.3f, \"refreshMaxUs\": %.1f, \"allocBytesPerRefresh\": %.1f, "
             + "\"equip\": {\"hits\": %d, \"misses\": %d}, \"itemModel\": {\"hits\": %d, \"misses\": %d, \"dynamicModels\": %d}, "
             + "\"light\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, "
+            + "\"poseOnly\": {\"on\": %s, \"shadow\": %s, \"canCacheMemoHits\": %d, \"canCacheMemoMisses\": %d, \"canCacheMemoMismatches\": %d, "
+            + "\"shadowChecks\": %d, \"shadowMismatches\": %d, \"allocSamples\": %d, \"allocSampleEvery\": %d, \"promoted\": \"%s\", \"shadowFields\": %s}, "
             + "\"config\": {\"reuseEntityStates\": %s, \"appearanceCache\": %s, \"recheckTicks\": %d}, \"fallbacks\": {",
          now[0] - start[0], now[1] - start[1],
          now[1] == start[1] ? 0.0 : (now[2] - start[2]) / 1000.0 / (now[1] - start[1]),
@@ -140,6 +186,8 @@ public final class LiveStateStats {
          now[1] == start[1] ? 0.0 : (double)(now[3] - start[3]) / (now[1] - start[1]),
          now[4] - start[4], now[5] - start[5], now[6] - start[6], now[7] - start[7], now[12] - start[12],
          now[8] - start[8], now[9] - start[9], now[10] - start[10], now[11] - start[11],
+         RenderStateCache.poseOnlyRefresh, RenderStateCache.poseShadow, canCacheMemoHits, canCacheMemoMisses, canCacheMemoMismatches,
+         poseShadowChecks, poseShadowMismatches, allocSamples, Tunables.liveAllocSampleEvery, RenderStateCache.promotedSummary(), poseShadowFieldsJson(),
          Aeterna.reuseEntityStates, Aeterna.entityAppearanceCache, Aeterna.entityStateRecheckTicks
       ));
       for (int i = 0; i < FB_NAMES.length; i++) {
@@ -174,6 +222,8 @@ public final class LiveStateStats {
       frames = refreshes = refreshNs = refreshAllocBytes = maxRefreshNs = 0L;
       equipHits = equipMisses = itemHits = itemMisses = itemDynamic = 0L;
       lightHits = lightMisses = nameHits = nameMisses = 0L;
+      allocSamples = canCacheMemoHits = canCacheMemoMisses = canCacheMemoMismatches = poseShadowChecks = poseShadowMismatches = 0L;
+      POSE_SHADOW_FIELDS.clear();
       java.util.Arrays.fill(fallbacks, 0L);
       java.util.Arrays.fill(prev, 0L);
       winMaxNs = 0L;
