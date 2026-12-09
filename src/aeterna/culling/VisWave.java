@@ -46,13 +46,15 @@ public final class VisWave {
    public static final int EC_HIDE_EVALS = 31;
    public static final int TAG_KEPT_OCCLUDED = 32;
    public static final int ROOM_KEPT = 33;
-   public static final int COUNT = 34;
+   // EC hide rules not run: the entity was off view on a frame its cached answer had expired
+   public static final int HIDE_DEFERRED = 34;
+   public static final int COUNT = 35;
    public static final String[] NAMES = {
       "frames", "entities", "skipEcHide", "skipInvisibleStand", "skipRoom", "skipFrustum", "skipSodium", "skipDistance",
       "skipRays", "skipCell", "skipSectionUnbuilt", "residentDrawn", "undRendererOverride", "undUnknownBox", "undLeash", "undCamera",
       "visible", "rayEntities", "raysCast", "rayVisibleReuse", "rayBudgetVisible", "rayUnmeshedSections", "graceVisible",
       "sodiumQueries", "cellsTested", "cellsFrustumCulled", "shadowChecks", "shadowMismatch", "boxChecks", "boxMismatch",
-      "starMismatch", "ecHideEvals", "tagKeptOccluded", "roomKept",
+      "starMismatch", "ecHideEvals", "tagKeptOccluded", "roomKept", "hideDeferred",
    };
    public static final long[] C = new long[COUNT];
    private static final long[] PROF_START = new long[COUNT];

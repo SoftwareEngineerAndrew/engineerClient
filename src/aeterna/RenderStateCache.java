@@ -634,7 +634,7 @@ public final class RenderStateCache {
          resident.cachedRenderer = renderer;
          resident.cachedGlowing = SpatialVisibilityCache.isGlowingFast(entity);
          resident.lastRawGlowing = entity.isCurrentlyGlowing();
-         HologramFastPath.refreshHologramMetadata(resident, stand, renderer, partialTick, level.getGameTime());
+         HologramFastPath.refreshHologramMetadata(resident, stand, renderer, partialTick);
          AABB box = ((EntityRendererInvoker)renderer).aeterna$getBoundingBoxForCulling(entity, partialTick).inflate(0.5);
          boolean affected = ((EntityRendererInvoker)renderer).aeterna$affectedByCulling(entity);
          resident.promoteToHologram(SectionPos.asLong(entity.blockPosition()), box, affected);

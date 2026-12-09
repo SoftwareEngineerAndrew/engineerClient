@@ -48,8 +48,11 @@ public final class SpatialVisibilityCache {
 
 
    private static int frameId = 1;
-   private static boolean tickRanSinceLastExtract;
-   private static boolean extractIsTickFrame;
+   private static long frameHideKey = -2L;
+   // A/B (Entity Culling): EC hide answers kept per tick + packet + setting epoch (off = per frame); entities vanilla draws
+   // nothing for skip the hide rules (off = rules first)
+   public static boolean ecHidePerTick = true;
+   public static boolean cullBeforeHide = true;
    private static double camX;
    private static double camY;
    private static double camZ;
@@ -104,10 +107,6 @@ public final class SpatialVisibilityCache {
       cellsCulled = 0L;
       entitiesSkipped = 0L;
       hologramsSkipped = 0L;
-   }
-
-   public static void noteTickRan() {
-      tickRanSinceLastExtract = true;
    }
 
 
@@ -187,8 +186,6 @@ public final class SpatialVisibilityCache {
       prevCamZ = Double.NaN;
       levelLoadTick = Long.MIN_VALUE;
       cameraJumpedThisFrame = true;
-      tickRanSinceLastExtract = false;
-      extractIsTickFrame = false;
       frameWallRayBudget = io.github.aeterna.Tunables.wallRayEntityBudget;
       worldGeometryEpoch++;
       FRAME_SURVIVORS.clear();
@@ -241,11 +238,10 @@ public final class SpatialVisibilityCache {
       if (levelLoadTick == Long.MIN_VALUE) {
          levelLoadTick = frameTick;
       }
-      extractIsTickFrame = tickRanSinceLastExtract;
-      tickRanSinceLastExtract = false;
       frameWallRayBudget = io.github.aeterna.Tunables.wallRayEntityBudget;
       spectatorOutlines = mc.player != null && mc.player.isSpectator() && mc.options.keySpectatorOutlines.isDown();
       frameId++;
+      frameHideKey = hideKey(ecHidePerTick, tickKey, io.github.aeterna.gui.HudVersions.packets + io.github.aeterna.gui.HudVersions.settings, frameId);
       VISIBLE_DYNAMIC_PARTS.clear();
       ModCompat.beginVisibilityFrame();
       EntityCullPredicate.beginFrame(mc, level, frameId);
@@ -367,13 +363,42 @@ public final class SpatialVisibilityCache {
    public static long ecHideFallbacks;
 
    public static boolean ecHideDecidedThisFrame(Entity entity) {
-      return Aeterna.enabled && !StateVerifier.active && entity instanceof CacheHolder holder
-         && holder.aeterna$ecHideTick() == ecHideKey() && holder.aeterna$ecHideConfigHash() == lastVisualConfigHash;
+      return Aeterna.enabled && !StateVerifier.active && entity instanceof CacheHolder holder && hideCached(holder)
+         && !bypassesHideCache(entity);
    }
 
-   // Engineer hide inputs (names, HP text, equipment) change mid-tick: keyed on the frame (negative, never a tick value).
-   private static long ecHideKey() {
-      return -(long)frameId - 1L;
+   private static boolean hideCached(CacheHolder holder) {
+      return holder.aeterna$ecHideTick() == frameHideKey && holder.aeterna$ecHideConfigHash() == lastVisualConfigHash;
+   }
+
+   // Every EC hide rule reads tick-, packet- or setting-driven state (EntityVisibilityTest pins the list), so its answer holds
+   // until the next tick, handled packet or setting change. Per frame (negative, never a tick key): the old A/B path.
+   public static long hideKey(boolean perTick, long tick, int epoch, int frame) {
+      return perTick ? tick << 32 | (epoch & 0xFFFFFFFFL) : -(long)frame - 1L;
+   }
+
+   // the rules that read frame-time state (camera distance and leap timer of Hide Players, Early Pickup's send time) run every frame
+   public static boolean bypassesHideCache(Entity entity) {
+      return entity instanceof Player && com.engineerclient.culling.EntityVisibilityBridge.isHidePlayersActive()
+         || entity instanceof net.minecraft.world.entity.item.ItemEntity && com.engineerclient.secretping.EarlyPickup.hasTaken();
+   }
+
+   private static boolean ecHidden(Entity entity, CacheHolder holder, boolean cached, boolean bypass) {
+      if (cached) {
+         return holder.aeterna$ecHidden();
+      }
+      VisWave.inc(VisWave.EC_HIDE_EVALS);
+      boolean hidden = com.engineerclient.culling.EntityVisibilityBridge.shouldHideByEngineerClient(entity);
+      if (!bypass) {
+         holder.aeterna$setEcHide(frameHideKey, lastVisualConfigHash, hidden);
+      }
+      return hidden;
+   }
+
+   private static int skipEcHidden(CacheHolder holder) {
+      VisWave.inc(VisWave.SKIP_EC_HIDE);
+      markResidentCulled(holder);
+      return DECISION_SKIP_VANILLA;
    }
 
    // An entity skipped before its resident handler (Engineer hide, room cull) must not be drawn by its retained GPU cell.
@@ -423,26 +448,12 @@ public final class SpatialVisibilityCache {
       if (!Aeterna.enabled || StateVerifier.active || !(entity instanceof CacheHolder holder)) {
          return DECISION_FALLBACK;
       }
-      // per-tick hide cache bypassed where the answer can change mid-tick: hidden players, items Early Pickup just took
-      boolean bypassHideCache = entity instanceof Player && com.engineerclient.culling.EntityVisibilityBridge.isHidePlayersActive()
-         || entity instanceof net.minecraft.world.entity.item.ItemEntity && com.engineerclient.secretping.EarlyPickup.hasTaken();
-      boolean ecHidden;
-      long ecKey = ecHideKey();
-      if (!bypassHideCache
-         && holder.aeterna$ecHideTick() == ecKey
-         && holder.aeterna$ecHideConfigHash() == lastVisualConfigHash) {
-         ecHidden = holder.aeterna$ecHidden();
-      } else {
-         VisWave.inc(VisWave.EC_HIDE_EVALS);
-         ecHidden = com.engineerclient.culling.EntityVisibilityBridge.shouldHideByEngineerClient(entity);
-         if (!bypassHideCache) {
-            holder.aeterna$setEcHide(ecKey, lastVisualConfigHash, ecHidden);
-         }
-      }
-      if (ecHidden) {
-         VisWave.inc(VisWave.SKIP_EC_HIDE);
-         markResidentCulled(holder);
-         return DECISION_SKIP_VANILLA;
+      boolean bypass = bypassesHideCache(entity);
+      boolean cached = !bypass && hideCached(holder);
+      // rules not run yet this epoch: first skip what vanilla draws nothing for (each skip below is final whatever they say)
+      boolean deferHide = !cached && cullBeforeHide && Aeterna.spatialCulling;
+      if (!deferHide && ecHidden(entity, holder, cached, bypass)) {
+         return skipEcHidden(holder);
       }
 
       if (Aeterna.spatialCulling
@@ -463,6 +474,20 @@ public final class SpatialVisibilityCache {
             VisWave.inc(VisWave.SKIP_INVISIBLE_STAND);
             markResidentCulled(holder);
             return DECISION_SKIP_VANILLA;
+         }
+      }
+
+      if (deferHide) {
+         int view = EntityCullPredicate.viewTest(entity, frustum, camX, camY, camZ);
+         if (EntityCullPredicate.isHidden(view)) {
+            VisWave.countResult(view);
+            VisWave.inc(VisWave.HIDE_DEFERRED);
+            entitiesSkipped++;
+            markResidentCulled(holder);
+            return DECISION_SKIP_VANILLA;
+         }
+         if (ecHidden(entity, holder, false, bypass)) {
+            return skipEcHidden(holder);
          }
       }
 
@@ -681,12 +706,10 @@ public final class SpatialVisibilityCache {
       if (emitDynamic) {
          long now = frameTick;
          if (hologram) {
-            boolean nameWasDirty = resident.dirtyName;
+            boolean nameWasDirty = resident.nameStale();
             EntityRenderer<?, ?> renderer = fastRenderer(resident, entity, frameDispatcher);
-            if (nameWasDirty || (!extractIsTickFrame && now >= resident.nextNameOrLightCheckTick)) {
-               if (renderer != null) {
-                  HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick, now);
-               }
+            if (nameWasDirty && renderer != null) {
+               HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick);
             }
             // Keep other mods' EntityRenderer.shouldRender hooks (hide 0HP tags, dying stands, mob dialogue, damage numbers) on HOLOGRAM_ONLY stands.
             if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick || !resident.cachedShouldRender)) {
@@ -711,7 +734,7 @@ public final class SpatialVisibilityCache {
                hologramsSkipped++;
                return DECISION_SKIP_VANILLA;
             }
-         } else if (resident.dirtyName) {
+         } else if (entity instanceof ArmorStand ? resident.nameStale() : resident.dirtyName) {
             if (entity instanceof ArmorStand) {
                EntityRenderer<?, ?> renderer = frameDispatcher != null ? fastRenderer(resident, entity, frameDispatcher) : null;
                if (renderer != null) {
@@ -723,7 +746,7 @@ public final class SpatialVisibilityCache {
                   resident.cachedNameTag = entity.shouldShowName() ? entity.getDisplayName() : null;
                }
                resident.hasNameTag = resident.cachedNameTag != null;
-               resident.dirtyName = false;
+               resident.markNameBuilt();
             } else {
                resident.invalidateGeometry();
                return DECISION_FALLBACK;
@@ -745,8 +768,7 @@ public final class SpatialVisibilityCache {
       if (renderer == null) {
          return;
       }
-      long now = frameTick;
-      HologramFastPath.refreshHologramMetadata(resident, stand, renderer, partialTick, now);
+      HologramFastPath.refreshHologramMetadata(resident, stand, renderer, partialTick);
       resident.cachedGlowing = isGlowingFast(stand);
       resident.lastRawGlowing = stand.isCurrentlyGlowing();
       if (stand.getVehicle() == null && isStationary(stand)) {
@@ -852,7 +874,7 @@ public final class SpatialVisibilityCache {
          RigidGpuBatchManager.markVisible(resident);
       }
       if (resident.hasNameTag || (!bodyCulled && resident.hasShadow && frameShadows)) {
-         if (resident.dirtyName && entity instanceof ArmorStand) {
+         if (entity instanceof ArmorStand && resident.nameStale()) {
             EntityRenderer<?, ?> renderer = frameDispatcher != null ? fastRenderer(resident, entity, frameDispatcher) : null;
             if (renderer != null) {
                EntityRendererInvoker invoker = (EntityRendererInvoker)renderer;
@@ -863,7 +885,7 @@ public final class SpatialVisibilityCache {
                resident.cachedNameTag = entity.shouldShowName() ? entity.getDisplayName() : null;
             }
             resident.hasNameTag = resident.cachedNameTag != null;
-            resident.dirtyName = false;
+            resident.markNameBuilt();
          }
          VISIBLE_DYNAMIC_PARTS.add(resident);
       }
@@ -988,7 +1010,7 @@ public final class SpatialVisibilityCache {
                collector.submitShadow(poseStack, r.cachedShadowRadius, r.cachedShadows);
                poseStack.popPose();
             }
-            if (r.hasNameTag && r.cachedNameTag != null && distSq < r.nameRangeSq) {
+            if (r.hasNameTag) {
                HologramFastPath.submitHologramNameTag(r, poseStack, collector, camera, cx, cy, cz, distSq);
             }
          }

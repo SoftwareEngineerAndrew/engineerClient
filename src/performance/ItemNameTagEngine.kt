@@ -46,7 +46,7 @@ object ItemNameTagEngine : Module(
     private val retainedGlint by BooleanSetting("Retained Enchant Glint", true, desc = "Enchanted items use the same stored model for the glint. Off = enchanted items drawn on the CPU (old way).").withDependency { retainedItems }
     private val itemMemo by BooleanSetting("Item Model Memo", true, desc = "Held items whose look depends on the holder (bow pull, crossbow, compass, clock, eating) only re-check the deciding values each frame and keep the resolved model when nothing changed. Off = full resolution every frame.")
     private val holoDirect by BooleanSetting("Direct Hologram Tags", true, desc = "Moving hologram tags go straight to the retained name tag engine (vanilla's exact tag placement). Off = through vanilla's submit (old path).")
-    private val holoLight by BooleanSetting("Hologram Light On Block Change", true, desc = "A moving hologram's light is looked up only when it enters a new block. Off = light cached until the hologram's periodic recheck (old path).")
+    private val holoLight by BooleanSetting("Hologram Light On Change", true, desc = "A hologram's light is looked up only when it enters a new block or the world's light changed. Off = every frame.")
     private val holoRecheck by BooleanSetting("Recheck Denied Holograms", true, desc = "Holograms refused by the fast path are rechecked every few ticks (they can become eligible). Off = refused for good (old path).")
     private val legacyQuadLru by BooleanSetting("Item Quad Cache LRU", true, desc = "The old item path's per-model cache drops its least used quarter when full. Off = cleared entirely when full (old behaviour).")
 
@@ -59,7 +59,7 @@ object ItemNameTagEngine : Module(
     private val tNear by NumberSetting("Tag LOS Near", Tunables.DEF_NAMETAG_MIN_CULL_DIST, 0.0..32.0, 0.25, desc = "Behind-Wall Mob Rays: mobs closer than this are never hidden by walls. Guessed.", unit = " blocks").withDependency { tuningDropdown }
     private val tSteps by NumberSetting("Tag LOS Steps", Tunables.DEF_NAMETAG_MAX_STEPS, 8..1024, 8, desc = "Behind-Wall Mob Rays: block steps per ray before it counts as clear. Guessed.").withDependency { tuningDropdown }
     private val tSettle by NumberSetting("Old Tag GPU Settle", Tunables.DEF_NAMETAG_GPU_SETTLE_MS.toInt(), 0..5000, 10, desc = "Old name tag path only: a tag waits this long before going to the graphics card. Guessed.", unit = " ms").withDependency { tuningDropdown }
-    private val tHoloRecheck by NumberSetting("Hologram Recheck", Tunables.DEF_HOLOGRAM_RECHECK_TICKS, 1..200, 1, desc = "Moving holograms re-read their name/flags (and refused ones retry) this often. Guessed.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHoloRecheck by NumberSetting("Hologram Recheck", Tunables.DEF_HOLOGRAM_RECHECK_TICKS, 1..200, 1, desc = "Holograms refused by the fast path retry this often. Guessed.", unit = " ticks").withDependency { tuningDropdown }
     private val tItemFloor by NumberSetting("Old Item GPU Floor", Tunables.DEF_ITEM_LEGACY_MIN_VERTICES, 0..4096, 4, desc = "Old item path only: dropped/held items with fewer vertices stay on the CPU. Guessed.").withDependency { tuningDropdown }
     private val tMeshCap by NumberSetting("Item Mesh Cap", Tunables.DEF_ITEM_MESH_CAP, 16..16384, 16, desc = "Item models kept on the graphics card (least recently drawn dropped first). Guessed.").withDependency { tuningDropdown }
     private val tQuadCap by NumberSetting("Old Item Quad Cache", Tunables.DEF_ITEM_QUAD_LIST_CAP, 16..65536, 16, desc = "Old item path: per-model render type cache size. Guessed.").withDependency { tuningDropdown }
@@ -108,7 +108,7 @@ object ItemNameTagEngine : Module(
         ItemModelMemo.enabled = on && itemMemo
         ItemModelMemo.shadowVerify = on && itemMemo && shadowMemo
         HologramFastPath.direct = on && holoDirect
-        HologramFastPath.lightOnBlockChange = !on || holoLight
+        HologramFastPath.lightOnChange = !on || holoLight
         HologramFastPath.denyRecheck = !on || holoRecheck
         ItemGpuBatchManager.quadListLru = !on || legacyQuadLru
         Tunables.nametagMinCullDist = tNear
@@ -234,7 +234,7 @@ object ItemNameTagEngine : Module(
         sb.append("\"enabled\": ").append(enabled)
         sb.append(", \"switches\": {\"retainedTags\": ").append(RetainedTextEngine.enabled).append(", \"retainedItems\": ").append(RetainedItemEngine.enabled)
         sb.append(", \"glint\": ").append(RetainedItemEngine.glint).append(", \"itemMemo\": ").append(ItemModelMemo.enabled)
-        sb.append(", \"holoDirect\": ").append(HologramFastPath.direct).append(", \"holoLightOnBlockChange\": ").append(HologramFastPath.lightOnBlockChange)
+        sb.append(", \"holoDirect\": ").append(HologramFastPath.direct).append(", \"holoLightOnChange\": ").append(HologramFastPath.lightOnChange)
         sb.append(", \"holoDenyRecheck\": ").append(HologramFastPath.denyRecheck).append(", \"quadListLru\": ").append(ItemGpuBatchManager.quadListLru)
         sb.append(", \"shadowTags\": ").append(RetainedTextEngine.shadowVerify).append(", \"shadowItems\": ").append(RetainedItemEngine.shadowVerify)
         sb.append(", \"shadowMemo\": ").append(ItemModelMemo.shadowVerify).append('}')

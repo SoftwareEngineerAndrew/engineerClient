@@ -27,6 +27,7 @@ object SubscribeWhile {
 
     @JvmStatic
     fun changed() {
+        io.github.aeterna.gui.HudVersions.settingsChanged()
         for (i in watchers.indices) watchers[i]()
         for (i in gates.indices) update(gates[i])
     }

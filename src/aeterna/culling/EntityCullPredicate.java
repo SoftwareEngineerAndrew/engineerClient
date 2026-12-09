@@ -343,6 +343,27 @@ public final class EntityCullPredicate {
 
    // Camera and local player are left to vanilla (its extract loop has camera rules). Needs beginFrame this frame.
    public static int evaluate(Entity e, Frustum frustum, double camX, double camY, double camZ) {
+      int view = viewTest(e, frustum, camX, camY, camZ);
+      if (view != VISIBLE) {
+         return view;
+      }
+      if (player != null && e.hasIndirectPassenger(player)) {
+         return sectionReady(e) ? VISIBLE : HIDDEN_SECTION;
+      }
+      // Sodium ANDs its answer with shouldRender, so testing it last changes no answer, only the reason: off view wins over
+      // occluded, so a keep-name-tag mode never keeps a tag vanilla would not draw unoccluded. Named / glowing kept first.
+      boolean mayCull = sodiumMayCull(ModCompat.sodiumEntityCulling(), appearsGlowing(e), e.shouldShowName(),
+         (cMaxX - cMinX) * (cMaxY - cMinY) * (cMaxZ - cMinZ));
+      if (mayCull && !sodiumBoxVisible(cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ)
+         && !com.engineerclient.culling.EntityCulling.keepsInHiddenRoom(e)) {
+         return HIDDEN_SODIUM;
+      }
+      return sectionReady(e) ? VISIBLE : HIDDEN_SECTION;
+   }
+
+   // evaluate's first steps: HIDDEN_DISTANCE / HIDDEN_FRUSTUM = vanilla draws nothing of it this frame, whatever any other
+   // rule says. VISIBLE = in view (or the player rides it), UND_* = vanilla decides.
+   public static int viewTest(Entity e, Frustum frustum, double camX, double camY, double camZ) {
       if (e == cameraEntity || e == player) {
          return UND_CAMERA;
       }
@@ -350,16 +371,8 @@ public final class EntityCullPredicate {
       if (st != VISIBLE) {
          return st;
       }
-      boolean passenger = player != null && e.hasIndirectPassenger(player);
-      if (passenger) {
-         return sectionReady(e) ? VISIBLE : HIDDEN_SECTION;
-      }
-      // Sodium first (it wraps shouldRender): named / glowing kept before any section query.
-      boolean mayCull = sodiumMayCull(ModCompat.sodiumEntityCulling(), appearsGlowing(e), e.shouldShowName(),
-         (cMaxX - cMinX) * (cMaxY - cMinY) * (cMaxZ - cMinZ));
-      if (mayCull && !sodiumBoxVisible(cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ)
-         && !com.engineerclient.culling.EntityCulling.keepsInHiddenRoom(e)) {
-         return HIDDEN_SODIUM;
+      if (player != null && e.hasIndirectPassenger(player)) {
+         return VISIBLE;
       }
       if (!e.shouldRender(camX, camY, camZ)) {
          return HIDDEN_DISTANCE;
@@ -374,7 +387,7 @@ public final class EntityCullPredicate {
          }
          return HIDDEN_FRUSTUM;
       }
-      return sectionReady(e) ? VISIBLE : HIDDEN_SECTION;
+      return VISIBLE;
    }
 
    // LevelExtractor.isEntityVisible's second half: outside build height, or the entity's section is compiled.

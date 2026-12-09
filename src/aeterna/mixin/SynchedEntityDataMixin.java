@@ -64,6 +64,10 @@ abstract class SynchedEntityDataMixin {
          resident.onNameDataChanged();
          return;
       }
+      if (this.entity instanceof net.minecraft.world.entity.decoration.ArmorStand) {
+         // flags (crouch = discrete tag), small / marker (tag attachment): re-read with the name tag
+         resident.dirtyName = true;
+      }
       if (cached != null
          || accessor == EntityAccessor.aeterna$dataAirSupply()
          || accessor == EntityAccessor.aeterna$dataSilent()

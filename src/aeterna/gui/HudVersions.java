@@ -22,6 +22,8 @@ public final class HudVersions {
    // client-thread packets handled (PacketProcessor queue drains): EngineerHudCache.oncePerTick re-reads mod state after any
    // packet, not only on the tick (mod state changes when a chat/scoreboard/title packet is handled, which is every frame)
    public static volatile int packets;
+   // SubscribeWhile.changed(): a module or setting toggled (client thread); per-epoch caches of rules that read settings
+   public static int settings;
 
    private static final VarHandle OVERLAY;
 
@@ -57,6 +59,10 @@ public final class HudVersions {
    // atomic: LeapMenu calls this from the netty thread (teleport packet listener) as well as the client thread
    public static void markOverlayDirty() {
       OVERLAY.getAndAdd(1);
+   }
+
+   public static void settingsChanged() {
+      settings++;
    }
 
    // client thread only (PacketProcessor.processQueuedPackets)

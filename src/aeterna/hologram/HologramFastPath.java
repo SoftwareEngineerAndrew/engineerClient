@@ -3,6 +3,7 @@ package io.github.aeterna.hologram;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.aeterna.CacheHolder;
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.RenderStateCache;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import io.github.aeterna.mixin.EntityRendererInvoker;
 import io.github.aeterna.residency.EntityResident;
@@ -14,6 +15,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.Vec3;
@@ -33,8 +35,8 @@ public final class HologramFastPath {
    // Direct: queue the retained name tag mesh straight from the resident (no SubmitNodeCollector.submitNameTag, no Submit /
    // Text records, no font width per frame); off = the old collector call.
    public static volatile boolean direct = true;
-   // Light: looked up when the light-probe block changes (and on the metadata recheck); off = only on the metadata recheck.
-   public static volatile boolean lightOnBlockChange = true;
+   // Light: looked up when the light-probe block or the client light engine changed; off = every frame.
+   public static volatile boolean lightOnChange = true;
    // Deny recheck: a denied stand is re-evaluated every Tunables.hologramRecheckTicks; off = old permanent latch.
    public static volatile boolean denyRecheck = true;
 
@@ -148,7 +150,7 @@ public final class HologramFastPath {
       return true;
    }
 
-   public static void refreshHologramMetadata(EntityResident resident, ArmorStand stand, EntityRenderer<?, ?> renderer, float partialTick, long now) {
+   public static void refreshHologramMetadata(EntityResident resident, ArmorStand stand, EntityRenderer<?, ?> renderer, float partialTick) {
       EntityRendererInvoker invoker = (EntityRendererInvoker)renderer;
       boolean show = invoker.aeterna$shouldShowName(stand, 0.0)
          && !com.engineerclient.render.ScoreboardNametags.dinnerbone(stand);
@@ -156,15 +158,12 @@ public final class HologramFastPath {
       resident.cachedNameTag = displayName;
       resident.hasNameTag = displayName != null;
       resident.cachedNameAttachment = stand.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, stand.getYRot(partialTick));
-      double maxDist = stand.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
-      resident.nameRangeSq = maxDist * maxDist;
+      resident.lightEpoch = RenderStateCache.lightEpoch();
       resident.cachedLightCoords = ((EntityRenderer)renderer).getPackedLightCoords(stand, partialTick);
       resident.cachedDiscrete = stand.isDiscrete();
-      // compared against SpatialVisibilityCache's client-tick key; callers may pass level game time
-      resident.nextNameOrLightCheckTick = SpatialVisibilityCache.frameTickKey() + io.github.aeterna.Tunables.hologramRecheckTicks;
       resident.lightProbeKey = lightProbeKey(stand, partialTick);
       lightLookups++;
-      resident.dirtyName = false;
+      resident.markNameBuilt();
    }
 
    public static void submitHologramNameTag(
@@ -178,22 +177,25 @@ public final class HologramFastPath {
       double distSq
    ) {
       Component name = resident.cachedNameTag;
-      if (name == null || distSq >= resident.nameRangeSq) {
+      Entity e = resident.entity;
+      double range = e instanceof LivingEntity living ? living.getAttributeValue(Attributes.NAME_TAG_DISTANCE) : 64.0;
+      if (name == null || distSq >= range * range) {
          return;
       }
       Vec3 attachment = resident.cachedNameAttachment;
       if (attachment == null) {
          return;
       }
-      Entity e = resident.entity;
       float pt = SpatialVisibilityCache.partialTick();
       double ex = Mth.lerp(pt, e.xOld, e.getX());
       double ey = Mth.lerp(pt, e.yOld, e.getY());
       double ez = Mth.lerp(pt, e.zOld, e.getZ());
-      if (lightOnBlockChange && e instanceof ArmorStand stand) {
+      if (e instanceof ArmorStand stand) {
          long key = lightProbeKey(stand, pt);
-         if (key != resident.lightProbeKey) {
+         int epoch = RenderStateCache.lightEpoch();
+         if (!lightOnChange || key != resident.lightProbeKey || epoch != resident.lightEpoch) {
             resident.lightProbeKey = key;
+            resident.lightEpoch = epoch;
             EntityRenderer<?, ?> renderer = resident.cachedRenderer;
             if (renderer != null) {
                @SuppressWarnings({"unchecked", "rawtypes"})

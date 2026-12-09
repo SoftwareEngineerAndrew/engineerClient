@@ -298,6 +298,8 @@ object Visibility : Module(
         on<LevelEvent.Unload> { ScoreboardLines.hideLines = false }
         on<LevelEvent.Load> { tagKinds.clear(); ScoreboardNametags.clearMemos(); clearOrbs() }
         on<EntityEvent.Remove> { if (orbIds.remove(entity.id)) { orbs.remove(entity); orbTags.remove(entity) } }
+        // timers found when named, not when drawn: an orb's head is hidden even while its timer is off view or room-culled
+        on<EntityEvent.SetData> { (entity as? ArmorStand)?.let(::checkOrbTag) }
 
         // Hide Action Bar: routed in HudRetainedCacheMixin (hidesActionBar(), static layer key), hidden at draw only;
         // action bar readers (secrets, mana) still get it. No HudElementRegistry.replaceElement wrappers (AGENTS.md).
@@ -418,6 +420,24 @@ object Visibility : Module(
         return dx * dx + dz * dz < 1.0 && kotlin.math.abs(stand.y - tag.y) < 3.0
     }
 
+    private fun checkOrbTag(tag: ArmorStand) {
+        if (!on(HIDE_HEALER_ORBS) || !tag.isInvisible) return
+        val name = tag.customName ?: return
+        if (tagKinds[tag, name] == TAG_ORB) noteOrbTag(tag)
+    }
+
+    private var orbsWatched = false
+
+    // turned on (or module enabled): timers already named are found now, stale ones from while it was off dropped
+    private fun watchOrbs() {
+        val on = on(HIDE_HEALER_ORBS)
+        if (on && !orbsWatched) {
+            clearOrbs()
+            mc.level?.entitiesForRendering()?.forEach { (it as? ArmorStand)?.let(::checkOrbTag) }
+        }
+        orbsWatched = on
+    }
+
     private fun noteOrbTag(tag: ArmorStand) {
         if (orbIds.contains(tag.id)) return
         addOrb(tag)
@@ -448,9 +468,7 @@ object Visibility : Module(
         }
         if (mask == 0 || !entity.isInvisible) return false
         val name = entity.customName ?: return false
-        val kind = tagKinds[entity, name] and mask
-        if (kind == TAG_ORB) noteOrbTag(entity)
-        return kind != 0
+        return (tagKinds[entity, name] and mask) != 0
     }
 
     private fun hidesDamageHereCached() = when (damageWhereCached) {
@@ -1004,6 +1022,7 @@ object Visibility : Module(
                 hideAllPlayersCached = hideAllPlayers
                 leapHideMsCached = if (playersAfterLeap) (playersLeapTime * 1000).toLong() else 0L
             }
+            watchOrbs()
         }
     }
 }

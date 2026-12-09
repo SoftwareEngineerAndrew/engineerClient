@@ -129,4 +129,113 @@ class EntityVisibilityTest {
         ClientTickClock.advance()
         assertEquals(a + 1, ClientTickClock.now())
     }
+
+    @Test
+    fun hideKeyHoldsForTheEpochOnly() {
+        val k = SpatialVisibilityCache.hideKey(true, 100L, 7, 5)
+        assertEquals(k, SpatialVisibilityCache.hideKey(true, 100L, 7, 6))
+        assertTrue(k != SpatialVisibilityCache.hideKey(true, 101L, 7, 5))
+        assertTrue(k != SpatialVisibilityCache.hideKey(true, 100L, 8, 5))
+        assertTrue(k != SpatialVisibilityCache.hideKey(true, 100L, -1, 5))
+        assertTrue(SpatialVisibilityCache.hideKey(true, 0L, -1, 5) >= 0L)
+        // per-frame A/B keys are negative and never -1 (the cleared value)
+        assertTrue(SpatialVisibilityCache.hideKey(false, 100L, 7, 1) < -1L)
+        assertTrue(SpatialVisibilityCache.hideKey(false, 100L, 7, 1) != SpatialVisibilityCache.hideKey(false, 100L, 7, 2))
+    }
+
+    private val modPrefixes = listOf("com/engineerclient/", "com/adm/")
+
+    private fun modCalls(m: MethodNode) = m.instructions.toArray().filterIsInstance<MethodInsnNode>()
+        .filter { c -> modPrefixes.any { c.owner.startsWith(it) } }
+
+    private fun MethodNode.reads(owner: String, name: String) =
+        instructions.toArray().any { it is FieldInsnNode && it.owner == owner && it.name == name }
+
+    // frame-time state: anything a rule reads from here changes between two frames of one tick with no packet
+    private fun frameTime(c: MethodInsnNode) =
+        c.owner == "net/minecraft/client/DeltaTracker" || c.owner == "net/minecraft/client/DeltaTracker\$Timer" ||
+            c.owner == "net/minecraft/client/Camera" || c.name == "mainCamera" || c.name == "getDeltaTracker" ||
+            c.owner == "java/lang/System" && (c.name == "currentTimeMillis" || c.name == "nanoTime")
+
+    // Every EC hide rule input is tick-, packet- or setting-driven (the per-epoch hide cache relies on it). A new rule must be
+    // added here after checking its inputs; one reading the camera, partial tick or a clock joins bypassesHideCache instead.
+    @Test
+    fun hideRuleInputsAreTickPacketOrSettingDriven() {
+        val bridge = node("com.engineerclient.culling.EntityVisibilityBridge")
+        val rules = bridge.methods.filter { it.name == "shouldHideByEngineerClient" }.flatMap { modCalls(it) }
+            .map { it.owner.substringAfterLast('/') + "." + it.name }.toSortedSet()
+        assertEquals(sortedSetOf(
+            "Arrows.hidesGroundedArrows", "Arrows.hidesOwnArrow", "ArrowInGroundInvoker.ec\$isInGround",
+            "EarlyPickup.hides", "Highlight.hidesTag", "ItemHighlight.hides", "LividSolver.hidesWrong", "M4.hidesMob", "M4.hidesTag",
+            "PuzzleSolvers.shouldHideBlaze", "ScoreboardNametags.hidesMobDialogue", "Visibility.hidesDamageNumber",
+            "Visibility.shouldRenderPlayer",
+        ), rules)
+        val bypassed = setOf("EarlyPickup.hides", "Visibility.shouldRenderPlayer")
+        val seen = HashSet<String>()
+        val hits = ArrayList<String>()
+        fun walk(owner: String, name: String, desc: String, path: String, depth: Int) {
+            if (depth > 5 || !seen.add("$owner.$name$desc")) return
+            val cls = runCatching { node(owner.replace('/', '.')) }.getOrNull() ?: return
+            for (m in cls.methods.filter { it.name == name && it.desc == desc }) for (c in m.instructions.toArray().filterIsInstance<MethodInsnNode>()) {
+                if (frameTime(c)) hits += "$path -> ${c.owner}.${c.name}"
+                else if (modPrefixes.any { c.owner.startsWith(it) }) walk(c.owner, c.name, c.desc, "$path > ${c.name}", depth + 1)
+            }
+        }
+        for (m in bridge.methods.filter { it.name == "shouldHideByEngineerClient" }) for (c in modCalls(m)) {
+            if ((c.owner.substringAfterLast('/') + "." + c.name) !in bypassed) walk(c.owner, c.name, c.desc, c.name, 0)
+        }
+        assertEquals(emptyList(), hits)
+        // the walk does see frame-time reads: the bypassed Hide Players range reads the camera
+        val visibility = "com/engineerclient/render/Visibility"
+        walk(visibility, "shouldRenderPlayer", node("com.engineerclient.render.Visibility").methods.first { it.name == "shouldRenderPlayer" }.desc, "bypassed", 0)
+        assertTrue(hits.any { it.endsWith("mainCamera") }, hits.toString())
+        val svc = node("io.github.aeterna.culling.SpatialVisibilityCache")
+        val bypass = svc.methods.first { it.name == "bypassesHideCache" }
+        assertEquals(1, bypass.calls("com/engineerclient/culling/EntityVisibilityBridge", "isHidePlayersActive").size)
+        assertEquals(1, bypass.calls("com/engineerclient/secretping/EarlyPickup", "hasTaken").size)
+        // vanilla's shouldRender hook reuses the prefilter's answer
+        assertEquals(1, bridge.methods.first { it.name == "shouldHideForRenderer" }.calls("io/github/aeterna/culling/SpatialVisibilityCache", "ecHideDecidedThisFrame").size)
+        // the per-epoch key reads the packet and setting counters
+        val begin = svc.methods.first { it.name == "beginExtract" }
+        assertTrue(begin.reads("io/github/aeterna/gui/HudVersions", "packets") && begin.reads("io/github/aeterna/gui/HudVersions", "settings"))
+        assertTrue(node("com.adm.events.core.SubscribeWhile").methods.first { it.name == "changed" }.calls("io/github/aeterna/gui/HudVersions", "settingsChanged").size == 1)
+    }
+
+    // off view is tested before the rules run, and before Sodium in the shared predicate (Sodium only ANDs, so order is free)
+    @Test
+    fun offViewDecidedBeforeHideRulesAndSodium() {
+        val svc = node("io.github.aeterna.culling.SpatialVisibilityCache")
+        val fast = svc.methods.first { it.name == "tryFastVisibility" }
+        val view = fast.calls("io/github/aeterna/culling/EntityCullPredicate", "viewTest").single()
+        val rules = fast.calls("io/github/aeterna/culling/SpatialVisibilityCache", "ecHidden")
+        assertEquals(2, rules.size)
+        assertTrue(rules[0] < view && view < rules[1])
+        val ecp = node("io.github.aeterna.culling.EntityCullPredicate")
+        val eval = ecp.methods.first { it.name == "evaluate" }
+        assertTrue(eval.calls(null, "viewTest").single() < eval.calls(null, "sodiumBoxVisible").single())
+        assertEquals(emptyList(), ecp.methods.first { it.name == "viewTest" }.calls(null, "sodiumBoxVisible"))
+    }
+
+    // healer orbs are found on name data, not as a side effect of drawing (culled or off-view timers were missed)
+    @Test
+    fun healerOrbsFoundOnNameData() {
+        val vis = node("com.engineerclient.render.Visibility")
+        assertEquals(emptyList(), vis.methods.first { it.name == "hidesDamageNumber" }.calls(null, "noteOrbTag"))
+        assertEquals(1, vis.methods.first { it.name == "checkOrbTag" }.calls(null, "noteOrbTag").size)
+    }
+
+    // hologram tags: light keyed on the light engine epoch, name on team packets + settings; no periodic recheck
+    @Test
+    fun hologramTagsEventDriven() {
+        val holo = node("io.github.aeterna.hologram.HologramFastPath")
+        assertEquals(1, holo.methods.first { it.name == "submitHologramNameTag" }.calls("io/github/aeterna/RenderStateCache", "lightEpoch").size)
+        val refresh = holo.methods.first { it.name == "refreshHologramMetadata" }
+        assertEquals(1, refresh.calls("io/github/aeterna/residency/EntityResident", "markNameBuilt").size)
+        assertFalse(refresh.reads("io/github/aeterna/residency/EntityResident", "nextNameOrLightCheckTick"))
+        val stale = node("io.github.aeterna.residency.EntityResident").methods.first { it.name == "nameStale" }
+        assertTrue(stale.reads("io/github/aeterna/gui/HudVersions", "tab") && stale.reads("io/github/aeterna/gui/HudVersions", "settings"))
+        val handle = node("io.github.aeterna.culling.SpatialVisibilityCache").methods.first { it.name == "handleRetainedOrHologramVisibility" }
+        assertFalse(handle.reads("io/github/aeterna/residency/EntityResident", "nextNameOrLightCheckTick"))
+        assertEquals(2, handle.calls("io/github/aeterna/residency/EntityResident", "nameStale").size)
+    }
 }

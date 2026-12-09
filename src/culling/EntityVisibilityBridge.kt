@@ -11,7 +11,9 @@ import com.engineerclient.mixin.ArrowInGroundInvoker
 import com.engineerclient.render.ScoreboardNametags
 import com.engineerclient.render.Visibility
 import com.engineerclient.skyblock.Arrows
+import io.github.aeterna.CacheHolder
 import io.github.aeterna.culling.NameTagVisibility
+import io.github.aeterna.culling.SpatialVisibilityCache
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
@@ -100,38 +102,24 @@ object EntityVisibilityBridge {
         vh = 31 * vh + ScoreboardNametags.fakeName.hashCode()
         if (vh == 0) vh = 1
         visualHashCached = vh
-        frameSeq++
-        lastCheckedEntity = null
     }
-
-    private var frameSeq = 0
-    private var lastCheckedFrame = -1
-    private var lastCheckedEntity: Entity? = null
-    private var lastCheckedResult = false
 
     @JvmStatic fun isDisableGlowing(): Boolean = disableGlowingCached
     @JvmStatic fun isHideEntityFire(): Boolean = hideEntityFireCached
     @JvmStatic fun isHidePlayersActive(): Boolean = (activeHideMask and FLAG_HIDE_PLAYERS) != 0
     @JvmStatic fun visualConfigHash(): Int = visualHashCached
 
+    // vanilla's shouldRender for a prefilter survivor: the prefilter's answer for this epoch, not a second run of the rules
     @JvmStatic
     fun shouldHideForRenderer(entity: Entity): Boolean {
-        if (lastCheckedFrame == frameSeq && lastCheckedEntity === entity) {
-            return lastCheckedResult
-        }
+        if (SpatialVisibilityCache.ecHideDecidedThisFrame(entity)) return (entity as CacheHolder).`aeterna$ecHidden`()
         return shouldHideByEngineerClient(entity)
     }
 
+    // Every input is tick-, packet- or setting-driven except Hide Players' range and Early Pickup (SpatialVisibilityCache
+    // .bypassesHideCache): a rule reading the camera, partial tick or a clock must join that bypass (EntityVisibilityTest).
     @JvmStatic
     fun shouldHideByEngineerClient(entity: Entity): Boolean {
-        val result = computeShouldHideByEngineerClient(entity)
-        lastCheckedFrame = frameSeq
-        lastCheckedEntity = entity
-        lastCheckedResult = result
-        return result
-    }
-
-    private fun computeShouldHideByEngineerClient(entity: Entity): Boolean {
         // Early Pickup: an item already taken client-side (was a cancellable shouldRender HEAD inject per entity per frame)
         if (entity is ItemEntity && com.engineerclient.secretping.EarlyPickup.hides(entity)) return true
         val mask = activeHideMask

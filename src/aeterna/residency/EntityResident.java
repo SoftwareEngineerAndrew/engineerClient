@@ -9,6 +9,7 @@ import io.github.aeterna.gpu.RegionDrawSlice;
 import io.github.aeterna.gpu.ResidentEntry;
 import io.github.aeterna.gpu.RigidGpuBatchManager;
 import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
+import io.github.aeterna.gui.HudVersions;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -68,11 +69,14 @@ public final class EntityResident implements ResidentEntry {
    public boolean hasNameTag;
    public @Nullable Component cachedNameTag;
    public @Nullable Vec3 cachedNameAttachment;
-   public double nameRangeSq = 4096.0;
    public int cachedLightCoords;
    public boolean cachedDiscrete;
    public long nextNameOrLightCheckTick;
    public boolean dirtyName;
+   // team packets (HudVersions.tab) and setting changes the cached ArmorStand name tag was built at; light epoch of cachedLightCoords
+   public int nameTab = Integer.MIN_VALUE;
+   public int nameSettings;
+   public int lightEpoch;
    public long lastShouldRenderTick = -1L;
    public boolean cachedShouldRender = true;
 
@@ -141,6 +145,17 @@ public final class EntityResident implements ResidentEntry {
       this.hologramDenied = false;
       this.lastShouldRenderTick = -1L;
       this.cachedShouldRender = true;
+   }
+
+   // name tag inputs besides the synced name (dirtyName): team prefix / colour, EC's name settings
+   public boolean nameStale() {
+      return this.dirtyName || this.nameTab != HudVersions.tab || this.nameSettings != HudVersions.settings;
+   }
+
+   public void markNameBuilt() {
+      this.dirtyName = false;
+      this.nameTab = HudVersions.tab;
+      this.nameSettings = HudVersions.settings;
    }
 
    public void onNameDataChanged() {

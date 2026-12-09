@@ -10,6 +10,7 @@ import com.adm.features.Module
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import io.github.aeterna.Aeterna
 import io.github.aeterna.culling.EntityCullPredicate
+import io.github.aeterna.culling.SpatialVisibilityCache
 import io.github.aeterna.culling.VisWave
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
@@ -30,6 +31,10 @@ object EntityCulling : Module(
 
     private val everywhereDropdown by DropdownSetting("Everywhere", desc = "Wall culling outside dungeons too.")
     private val wallRays by BooleanSetting("Behind-Wall Mob Rays", false, desc = "Visible change: also hides unnamed mobs that block rays prove fully behind walls, which Sodium alone would still draw.").withDependency { everywhereDropdown }
+
+    private val hideDropdown by DropdownSetting("Hide Rules", desc = "When Engineer's entity hide rules run.")
+    private val hidePerTick by BooleanSetting("Hide Rules Per Tick", true, desc = "Re-run once per tick, packet and setting change instead of every frame. Off = every frame.").withDependency { hideDropdown }
+    private val cullBeforeHide by BooleanSetting("Skip Off-Screen", true, desc = "Not run for entities vanilla draws nothing for this frame. Off = run first.").withDependency { hideDropdown }
 
     private val debugDropdown by DropdownSetting("Debug", desc = "Checks for the culling itself.")
     private val shadowVerify by BooleanSetting("Shadow Verify", false, desc = "Re-checks every skipped entity against vanilla and logs mismatches. Costs FPS.").withDependency { debugDropdown }
@@ -75,6 +80,8 @@ object EntityCulling : Module(
         Aeterna.spatialCulling = enabled
         Aeterna.wallRayCulling = enabled && wallRays
         VisWave.shadow = enabled && shadowVerify
+        SpatialVisibilityCache.ecHidePerTick = hidePerTick
+        SpatialVisibilityCache.cullBeforeHide = cullBeforeHide
     }
 
     @JvmStatic
