@@ -61,6 +61,7 @@ object TermDoneWarning {
             MIMIC -> { com.engineerclient.mimic.MimicFinder.heard(b); return }
             com.engineerclient.lcm.LockedChests.LOCKED -> { com.engineerclient.lcm.LockedChests.heard(b); return }
             PartyChat.LINE -> { PartyChat.heard(sender, b); return }
+            com.adm.features.impl.boss.DragonDamage.DAMAGE -> { com.adm.features.impl.boss.DragonDamage.heard(sender, b); return }
             TERMINAL_DONE -> if (b.remaining() != 1) return
             else -> return
         }

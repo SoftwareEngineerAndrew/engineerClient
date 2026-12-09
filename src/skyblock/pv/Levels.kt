@@ -34,6 +34,17 @@ object Levels {
 }
 
 object Skills {
+    val averaged = listOf("farming", "mining", "combat", "foraging", "fishing", "enchanting", "alchemy", "taming", "carpentry")
+    val order = averaged + listOf("runecrafting", "social", "hunting")
+
+    fun level(m: PvMember, skill: String, tables: Map<String, IntArray>): Level? {
+        val table = tables[skill] ?: return null
+        val cap = when (skill) { "farming" -> m.farmingCap; "taming" -> m.tamingCap; else -> table.size }
+        return Levels.fromCumulative(m.skillXp["SKILL_" + skill.uppercase()] ?: 0.0, table, cap)
+    }
+
+    fun average(m: PvMember, tables: Map<String, IntArray>) = averaged.map { level(m, it, tables)?.level ?: 0 }.average()
+
     private const val URL = "https://api.hypixel.net/v2/resources/skyblock/skills"
     @Volatile private var cached: Map<String, IntArray>? = null
 

@@ -131,6 +131,7 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
         if (floor == null) line = "${c.floor} · $line"
         if (c.paul) line += " · Paul"
         g.centeredText(font, line, x + CARD_W / 2, y + MAP + 8, -1)
+        if (c.heat.isNotEmpty()) g.text(font, "heat", x + CARD_W - 3 - font.width("heat"), y + 3, ACCENT)
         if (c.skipped.isNotEmpty()) {
             val text = "skipped " + c.skipped.joinToString(", ")
             val fit = if (font.width(text) <= CARD_W - 4) text else font.plainSubstrByWidth(text, CARD_W - 4 - font.width("...")) + "..."
@@ -173,9 +174,14 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
             val col = (mx - gridX) / (CARD_W + GAP)
             val row = (my - gridY + scroll) / (CARD_H + GAP)
             val inCard = (mx - gridX) % (CARD_W + GAP) < CARD_W && (my - gridY + scroll) % (CARD_H + GAP) < CARD_H
-            if (col < cols && inCard) shown.getOrNull(row * cols + col)?.let { open(it); return true }
+            if (col < cols && inCard) shown.getOrNull(row * cols + col)?.let { pick(it); return true }
         }
         return super.mouseClicked(event, doubleClick)
+    }
+
+    private fun pick(c: Clear) {
+        if (c.heat.isEmpty()) { open(c); return }
+        mc.gui.setScreen(ClearHeatScreen(this, c, all.orEmpty()) { open(it) })
     }
 
     private fun open(c: Clear) {

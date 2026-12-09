@@ -1864,7 +1864,7 @@ object ConfigMigration {
             changed = true
         }
 
-        // Wither Dragons / Storm Last Breath: Terminator vs Last Breath settings named apart
+        // Wither Dragons / Storm Last Breath: Terminator vs Last Breath settings named apart; Party Arrow Hits -> Dragon Damage Leaderboard (2026-12-09)
         if (Files.exists(coreFile)) {
             val core = JsonParser.parseString(Files.readString(coreFile)).asJsonArray
             var moved = false
@@ -1873,7 +1873,8 @@ object ConfigMigration {
                 for ((o, n) in pairs) s.remove(o)?.let { if (!s.has(n)) s.add(n, it); moved = true }
             }
             renameIn("Wither Dragons", listOf("Aim Target" to "Terminator Aim Target", "Target Color" to "Terminator Aim Color", "Arrow Hits" to "My Arrow Hits",
-                "Release Ding" to "Last Breath Ding", "Aim Marker" to "Last Breath Aim Marker", "Marker Color" to "Last Breath Marker Color", "Last Breath HUD" to "Last Breath Status"))
+                "Release Ding" to "Last Breath Ding", "Aim Marker" to "Last Breath Aim Marker", "Marker Color" to "Last Breath Marker Color", "Last Breath HUD" to "Last Breath Status",
+                "Party Arrow Hits" to "Dragon Damage Leaderboard"))
             renameIn("Storm Last Breath", listOf("Release Ding" to "Purple Release Ding", "Aim Marker" to "Purple Aim Marker", "Marker Color" to "Purple Marker Color"))
             if (moved) write(coreFile, core)
         }

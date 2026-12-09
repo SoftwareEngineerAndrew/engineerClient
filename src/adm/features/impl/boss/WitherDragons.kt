@@ -11,6 +11,7 @@ import com.adm.clickgui.settings.impl.StringSetting
 import com.adm.events.*
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
+import com.adm.events.core.onSend
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.drawBeaconBeam
@@ -25,6 +26,7 @@ import com.adm.utils.skyblock.dungeon.M7Phases
 import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundAttackPacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.item.BowItem
@@ -71,7 +73,7 @@ object WitherDragons : Module(
     val sendSpawned by BooleanSetting("Send Dragon Spawned", true, desc = "Sends a message when a dragon has spawned.").withDependency { dragonAlerts }
     val sendSpray by BooleanSetting("Send Ice Sprayed", true, desc = "Sends a message when a dragon has been ice sprayed.").withDependency { dragonAlerts }
     val arrowHits by BooleanSetting("My Arrow Hits", false, desc = "Your own bow hits on the dragon you aim at, added to its death message.").withDependency { dragonAlerts }
-    val partyArrowHits by BooleanSetting("Party Arrow Hits", false, desc = "Every party member's arrows into each dragon, listed in chat when it dies.").withDependency { dragonAlerts }
+    val damageBoard by BooleanSetting("Dragon Damage Leaderboard", false, desc = "When a dragon dies: the damage each EngineerClient player did to it, and everyone's arrows into it. A teammate without EngineerClient is shown only if they're the only one (~ = what's left of the dragon's health).").withDependency { dragonAlerts }
 
     private val lastBreathDropDown by DropdownSetting("Last Breath Dropdown", desc = "Times and aims Last Breath shots to be in your dragon as it spawns.", label = "Last Breath")
     private val lastBreath by BooleanSetting("Last Breath Release", false, desc = "Times and aims each Last Breath shot to be in your dragon as it spawns.").withDependency { lastBreathDropDown }
@@ -131,16 +133,21 @@ object WitherDragons : Module(
         on<EntityEvent.Add> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             if (entity.type == EntityTypes.ENDER_DRAGON) DragonCheck.dragonSpawn(this)
-            else if (partyArrowHits) DragonArrowHits.add(entity)
+            else DragonArrowHits.add(entity)
         }
 
         on<EntityEvent.Remove> {
-            if (partyArrowHits && DungeonUtils.getF7Phase() == M7Phases.P5) DragonArrowHits.remove(entity)
+            if (DungeonUtils.getF7Phase() == M7Phases.P5) DragonArrowHits.remove(entity)
+        }
+
+        onSend<ServerboundAttackPacket> {
+            if (DungeonUtils.getF7Phase() == M7Phases.P5) DragonDamage.attacked(entityId)
         }
 
         on<TickEvent.End> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
-            if (partyArrowHits) DragonArrowHits.tick()
+            DragonArrowHits.tick()
+            DragonDamage.tick()
         }
 
         on<EntityEvent.SetData> {
@@ -187,6 +194,7 @@ object WitherDragons : Module(
             runOver = false
             DragonCheck.clear()
             DragonArrowHits.clear()
+            DragonDamage.clear()
             WitherDragonsEnum.reset()
         }
     }

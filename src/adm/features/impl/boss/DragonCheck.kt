@@ -43,6 +43,7 @@ object DragonCheck {
             val v = values[i]
             if (v.id == 9) { hp = v.value as? Float ?: return; break }
         }
+        if (hp > SYNCED_HP || hp == 0f) DragonDamage.health(entity, hp)
         if (hp > SYNCED_HP) {
             dragonHealthMap[entity.uuid] = Pair(entity, hp)
             val text = healthText(hp, maxHealth(entity, hp))

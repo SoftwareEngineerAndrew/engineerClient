@@ -1,7 +1,6 @@
 package com.adm.features.impl.boss
 
 import com.adm.AdmMod.mc
-import com.adm.utils.modMessage
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon
@@ -48,18 +47,15 @@ object DragonArrowHits {
             if (entity.y < dragon.y - REACH || entity.y > dragon.y + 8 + REACH) continue
             val m = hits.getOrPut(d) { HashMap() }
             m[owner] = (m[owner] ?: 0) + 1
+            DragonDamage.arrowHit(d, owner)
             return
         }
     }
 
     // spawns/deaths can come off the netty thread; the tracks live on the client thread
-    fun spawned(d: WitherDragonsEnum) = mc.execute { hits.remove(d) }
+    fun spawned(d: WitherDragonsEnum) = mc.execute { hits.remove(d); DragonDamage.spawned(d) }
 
-    fun report(d: WitherDragonsEnum) = mc.execute {
-        val m = hits.remove(d) ?: return@execute
-        val line = m.entries.sortedByDescending { it.value }.joinToString("§7, ") { "§f${it.key} §e${it.value}" }
-        modMessage("§${d.colorCode}${d.name} §7arrows: $line")
-    }
+    fun died(d: WitherDragonsEnum) = mc.execute { DragonDamage.died(d, hits.remove(d)) }
 
     private fun ownerNear(arrow: Entity): String? {
         var best: String? = null; var bd = NEAR

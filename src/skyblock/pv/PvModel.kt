@@ -31,9 +31,19 @@ class PvMember(
     val farmingCap: Int = 50,
     val tamingCap: Int = 50,
     val worn: Int = 0,
+    val misc: PvMisc = PvMisc(),
 ) {
     val inventoryApi get() = blobs[Blob.INV].isNullOrEmpty().not()
 }
+
+class PvMisc(
+    val essence: Map<String, Int> = emptyMap(),
+    val kuudra: Map<String, Int> = emptyMap(),
+    val faction: String? = null,
+    val reputation: Map<String, Int> = emptyMap(),
+    val dojo: Map<String, Int> = emptyMap(),
+    val crystalsPlaced: Map<String, Int> = emptyMap(),
+)
 
 data class Slayer(val xp: Long, val kills: IntArray)
 

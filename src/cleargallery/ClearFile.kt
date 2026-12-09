@@ -13,6 +13,7 @@ data class Clear(
     val recording: String, val floor: String, val startMs: Long, val timeMs: Long, val paul: Boolean,
     val players: List<String>, val skipped: List<String>, val rooms: List<SavedRoom>, val doors: List<SavedDoor>,
     val lobby: String?, val gameTime: Long, val viewer: String?,
+    val heat: List<RoomHeat> = emptyList(),
 ) {
     val size get() = players.size
 }
@@ -47,6 +48,13 @@ object ClearFile {
         c.lobby?.let { addProperty("lobby", it) }
         addProperty("gameTime", c.gameTime)
         c.viewer?.let { addProperty("viewer", it) }
+        if (c.heat.isNotEmpty()) add("heat", JsonArray().also { a ->
+            for (h in c.heat) a.add(JsonObject().apply {
+                addProperty("name", h.name); addProperty("ticks", h.ticks); addProperty("visits", h.visits); addProperty("found", h.found)
+                h.lastTwoTicks?.let { addProperty("lastTwo", it) }
+                add("path", JsonArray().also { xs -> for (pt in h.path) { xs.add(pt.x2); xs.add(pt.z2) } })
+            })
+        })
     }.toString()
 
     fun read(text: String): Clear? = runCatching {
@@ -66,6 +74,12 @@ object ClearFile {
                 SavedDoor(d["x"].asInt, d["z"].asInt, d["rotation"].asString, d["type"].asString, d["color"].asInt)
             },
             lobby = o["lobby"]?.asString, gameTime = o["gameTime"].asLong, viewer = o["viewer"]?.asString,
+            heat = o["heat"]?.asJsonArray?.map { e ->
+                val h = e.asJsonObject
+                val xs = h["path"].asJsonArray.map { it.asInt }
+                RoomHeat(h["name"].asString, h["ticks"].asInt, h["visits"].asInt, h["found"].asInt, h["lastTwo"]?.asInt,
+                    (0 until xs.size / 2).map { HeatPoint(xs[it * 2], xs[it * 2 + 1]) })
+            } ?: emptyList(),
         )
     }.getOrNull()
 

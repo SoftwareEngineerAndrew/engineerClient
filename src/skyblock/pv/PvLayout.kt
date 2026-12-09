@@ -101,8 +101,6 @@ object PvLayout {
         "zombie" to 0xFF55AA55.toInt(), "spider" to 0xFFAA5555.toInt(), "wolf" to 0xFFDDDDDD.toInt(),
         "enderman" to 0xFFAA55FF.toInt(), "blaze" to 0xFFFFAA00.toInt(), "vampire" to 0xFFFF5555.toInt(),
     )
-    val averaged = listOf("farming", "mining", "combat", "foraging", "fishing", "enchanting", "alchemy", "taming", "carpentry")
-    private val skillOrder = averaged + listOf("runecrafting", "social", "hunting")
 
     fun build(
         tab: Tab, sub: Sub, page: Int, profile: PvProfile, items: PvItems,
@@ -133,7 +131,7 @@ object PvLayout {
     private fun overview(o: Out, p: PvProfile, items: PvItems, skills: Map<String, IntArray>?, w: Int) {
         val m = p.member
         val cata = m.dungeons.dungeonTypes.catacombs.level.toDouble()
-        val avg = skills?.takeIf { it.isNotEmpty() }?.let { t -> averaged.map { level(m, it, t)?.level ?: 0 }.average() }
+        val avg = skills?.takeIf { it.isNotEmpty() }?.let { t -> Skills.average(m, t) }
         val cards = listOf(
             Card("Catacombs", "§c${cata.toFixed()}", if (cata >= 50) 1.0 else cata - cata.toInt()),
             Card("Class Average", "§a${m.dungeons.classAverage.toFixed(1)}"),
@@ -167,16 +165,10 @@ object PvLayout {
         o.y = y
     }
 
-    private fun level(m: PvMember, skill: String, tables: Map<String, IntArray>): Level? {
-        val table = tables[skill] ?: return null
-        val cap = when (skill) { "farming" -> m.farmingCap; "taming" -> m.tamingCap; else -> table.size }
-        return Levels.fromCumulative(m.skillXp["SKILL_" + skill.uppercase()] ?: 0.0, table, cap)
-    }
-
     private fun skills(o: Out, m: PvMember, tables: Map<String, IntArray>?, w: Int) {
         if (tables == null) return o.line("Loading...", color = GREY)
         if (tables.isEmpty()) return o.line("Couldn't load skill data", color = RED)
-        val rows = skillOrder.mapNotNull { s -> level(m, s, tables)?.let { s to it } }
+        val rows = Skills.order.mapNotNull { s -> Skills.level(m, s, tables)?.let { s to it } }
         o.card(0, 0, w, rows.size * 16 + 8)
         var y = 6
         for ((s, l) in rows) {

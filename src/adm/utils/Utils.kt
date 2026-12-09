@@ -18,7 +18,6 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import java.util.*
 
 inline val String?.noControlCodes: String
     get() {
@@ -89,9 +88,6 @@ fun String.capitalizeFirst(): String =
 fun String.capitalizeWords(): String = split(" ").joinToString(" ") { word ->
     word.replaceFirstChar(Char::titlecase)
 }
-
-fun Number.toFixed(decimals: Int = 2): String =
-    "%.${decimals}f".format(Locale.US, this)
 
 // ring cache of last few format() results; HUD text redrawn every frame from per-tick values. Render thread only.
 class FormatCache(size: Int = 4, private val format: (Double) -> String) {
@@ -169,16 +165,6 @@ fun BlockPos.getBlockBounds() =
 
 fun Player.clickSlot(slotIndex: Int, button: Int = 0, containerInput: ContainerInput = ContainerInput.PICKUP) {
     mc.gameMode?.handleContainerInput(containerMenu.containerId, slotIndex, button, containerInput, this)
-}
-
-fun formatNumber(numStr: String): String {
-    val num = numStr.replace(",", "").toDoubleOrNull() ?: return numStr
-    return when {
-        num >= 1_000_000_000 -> "%.2fB".format(num / 1_000_000_000)
-        num >= 1_000_000 -> "%.2fM".format(num / 1_000_000)
-        num >= 1_000 -> "%.2fK".format(num / 1_000)
-        else -> "%.0f".format(num)
-    }
 }
 
 fun Module.createSoundSettings(name: String, default: String, maxVolume: Double = 1.0, dependencies: () -> Boolean): () -> Triple<String, Float, Float> {

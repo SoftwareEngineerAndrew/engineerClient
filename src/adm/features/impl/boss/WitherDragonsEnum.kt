@@ -67,7 +67,7 @@ enum class WitherDragonsEnum(
             WitherDragons.dragonPBs.time(name, (currentTick - spawnedTime) / 20f, "s§7!", "§${colorCode}${name} §7was alive for §6")
         if (WitherDragons.enabled && WitherDragons.arrowHits && realTime)
             modMessage("§${colorCode}${name} §7took §e$arrowHits §7of your arrows.")
-        if (WitherDragons.enabled && WitherDragons.partyArrowHits && realTime) DragonArrowHits.report(this)
+        if (WitherDragons.enabled && realTime) DragonArrowHits.died(this)
     }
 
     companion object {

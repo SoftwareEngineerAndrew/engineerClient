@@ -72,9 +72,21 @@ object PvReader {
         var tamingCap = 50
         var wornSet = 0
         var wornSlot = 0
+        val essence = HashMap<String, Int>()
+        val kuudra = HashMap<String, Int>()
+        var faction: String? = null
+        val reputation = HashMap<String, Int>()
+        val dojo = HashMap<String, Int>()
+        val placed = HashMap<String, Int>()
         r.obj { key ->
             when (key) {
-                "currencies" -> obj { if (it == "coin_purse") purse = nullOr { nextDouble() } ?: 0.0 else skipValue() }
+                "currencies" -> obj {
+                    when (it) {
+                        "coin_purse" -> purse = nullOr { nextDouble() } ?: 0.0
+                        "essence" -> obj { type -> obj { f -> if (f == "current") essence[type] = int(this) else skipValue() } }
+                        else -> skipValue()
+                    }
+                }
                 "fairy_soul" -> obj { if (it == "total_collected") souls = nullOr { nextInt() } ?: 0 else skipValue() }
                 "leveling" -> obj { if (it == "experience") sbXp = nullOr { nextDouble().toInt() } ?: 0 else skipValue() }
                 "player_data" -> obj {
@@ -127,13 +139,24 @@ object PvReader {
                 }
                 "rift" -> obj { if (it == "access") obj { a -> if (a == "consumed_prism") prism = nullOr { nextBoolean() } ?: false else skipValue() } else skipValue() }
                 "nether_island_player_data" -> obj {
-                    if (it == "abiphone") obj { a -> if (a == "active_contacts") contacts = count(this) else skipValue() } else skipValue()
+                    when (it) {
+                        "abiphone" -> obj { a -> if (a == "active_contacts") contacts = count(this) else skipValue() }
+                        "kuudra_completed_tiers" -> obj { t -> if (t.startsWith("highest_wave")) skipValue() else kuudra[t] = int(this) }
+                        "selected_faction" -> faction = nullOr { nextString() }
+                        "mages_reputation", "barbarians_reputation" -> reputation[it.removeSuffix("_reputation")] = int(this)
+                        "dojo" -> obj { d -> if (d.startsWith("dojo_points_")) dojo[d.removePrefix("dojo_points_")] = int(this) else skipValue() }
+                        else -> skipValue()
+                    }
+                }
+                "mining_core" -> obj {
+                    if (it == "crystals") obj { c -> obj { f -> if (f == "total_placed") placed[c.removeSuffix("_crystal")] = int(this) else skipValue() } }
+                    else skipValue()
                 }
                 else -> skipValue()
             }
         }
         return PvMember(purse, souls, sbXp, skills, slayers, pets, dungeons, power, tunings, blobs, backpacks, wardrobe, prism, contacts, farmingCap, tamingCap,
-            (if (wornSet > 0) wornSet else wornSlot).coerceAtLeast(0))
+            (if (wornSet > 0) wornSet else wornSlot).coerceAtLeast(0), PvMisc(essence, kuudra, faction, reputation, dojo, placed))
     }
 
     private fun slayer(r: JsonReader): Slayer? {

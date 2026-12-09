@@ -493,6 +493,18 @@ class ConfigMigrationTest {
         assertFalse(mods.first { it["name"].asString == "Storm Last Breath" }.getAsJsonObject("settings")["Purple Release Ding"].asBoolean)
     }
 
+    @Test fun partyArrowHitsIsDragonDamageLeaderboard() {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        Files.writeString(core.resolve("addons").resolve("engineerclient.json"), "[]")
+        val coreFile = core.resolve("adm-config.json")
+        Files.writeString(coreFile, """[{"name":"Wither Dragons","enabled":true,"settings":{"Party Arrow Hits":true}}]""")
+        ConfigMigration.run(core)
+        val wd = JsonParser.parseString(Files.readString(coreFile)).asJsonArray.first().asJsonObject.getAsJsonObject("settings")
+        assertEquals(true, wd["Dragon Damage Leaderboard"].asBoolean)
+        assertFalse(wd.has("Party Arrow Hits"))
+    }
+
     @Test fun spiritBearIsM4WithBearTimer() {
         val core = Files.createTempDirectory("odin")
         Files.createDirectories(core.resolve("addons"))

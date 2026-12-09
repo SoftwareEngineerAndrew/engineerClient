@@ -70,12 +70,14 @@ object SecretWaypoints {
     private val throughWalls = BooleanSetting("Secret Through Walls", true, desc = "Draws them through walls.").withDependency { dropdown.value && show.value }
     private val currentRoomOnly = BooleanSetting("Current Room Only", true, desc = "Only the secrets of the room you're in.").withDependency { dropdown.value && show.value }
     private val hideGreen = BooleanSetting("Hide Green Rooms", true, desc = "No waypoints in a room whose checkmark is green.").withDependency { dropdown.value && show.value }
+    private val crypts = BooleanSetting("Crypt Highlight", false, desc = "Boxes each crypt not yet blown open, until you have the 5 that count for score.").withDependency { dropdown.value }
+    private val cryptColor = ColorSetting("Crypt Color", Color(255, 255, 255), true, desc = "Crypt boxes.").withDependency { dropdown.value && crypts.value }
 
     enum class Style(private val label: String) { CELL("Devonian"), OUTLINE("Outline"), FILLED_OUTLINE("Filled Outline"), FULL_BLOCK("Full Block"); override fun toString() = label }
 
-    private enum class Kind(val label: String, val tag: String = label) { CHEST("Chest"), ITEM("Item"), ESSENCE("Essence"), BAT("Bat"), KEY("Redstone Key", "Redstone"), LEVER("Lever") }
+    private enum class Kind(val label: String, val tag: String = label) { CHEST("Chest"), ITEM("Item"), ESSENCE("Essence"), BAT("Bat"), KEY("Redstone Key", "Redstone"), LEVER("Lever"), CRYPT("Crypt") }
 
-    private class Spot(val kind: Kind, val pos: BlockPos, val box: AABB)
+    private class Spot(val kind: Kind, val pos: BlockPos, val box: AABB, val blocks: List<BlockPos> = emptyList())
 
     private val secrets get() = SecretPack.bundled
     @Volatile private var ownPack: RoomPack? = null
@@ -99,7 +101,8 @@ object SecretWaypoints {
     private var lastRoom: DungeonRoom? = null
 
     fun install() {
-        for (s in listOf(dropdown, show, style, lineWidth, fillOpacity, smallBoxes, chestColor, itemColor, essenceColor, batColor, keyColor, leverColor, text, hideCollected, throughWalls, currentRoomOnly, hideGreen))
+        for (s in listOf(dropdown, show, style, lineWidth, fillOpacity, smallBoxes, chestColor, itemColor, essenceColor, batColor, keyColor, leverColor, text, hideCollected, throughWalls, currentRoomOnly, hideGreen,
+            crypts, cryptColor))
             SecretClicked.registerSetting(s)
 
         on<LevelEvent.Load> { reset() }
@@ -112,6 +115,7 @@ object SecretWaypoints {
             lastRoom = room
             val pack = roomsPack ?: return@on load()
             EngineerClient.safely("secret waypoints") { refresh(room, pack) }
+            if (crypts.value) markBlownCrypts()
         }
 
         on<SecretPickupEvent.Interact> {
@@ -137,10 +141,17 @@ object SecretWaypoints {
             val fill = fillOpacity.value / 255f
             val cam = EngineerClient.mc.gameRenderer.mainCamera().position()
             val cull = !currentRoomOnly.value
+            val cryptsLeft = crypts.value && DungeonUtils.cryptCount < CRYPTS_FOR_SCORE
             for (i in shown.indices) {
                 val r = shown[i]
-                if (hideGreen.value && r.room.checkmark == MapCheckmark.GREEN) continue
+                val green = hideGreen.value && r.room.checkmark == MapCheckmark.GREEN
                 for (s in r.spots) {
+                    if (s.kind == Kind.CRYPT) {
+                        // crypts count for score whatever the room's checkmark
+                        if (cryptsLeft && s.pos !in collected) drawWireFrameBox(s.box, cryptColor.value, width, depth)
+                        continue
+                    }
+                    if (!show.value || green) continue
                     if (hideCollected.value && s.pos in collected) continue
                     if (cull) {
                         val dx = s.pos.x + 0.5 - cam.x; val dz = s.pos.z + 0.5 - cam.z
@@ -168,10 +179,22 @@ object SecretWaypoints {
                 }
             }
         }
-        SubscribeWhile.add(this, ::reset) { SecretClicked.enabled && show.value }
+        SubscribeWhile.add(this, ::reset) { SecretClicked.enabled && (show.value || crypts.value) }
     }
 
     private fun reset() { placed.clear(); sitesCache.clear(); byRoom.clear(); shown.clear(); spots = emptyList(); collected.clear(); cores.clear(); lastChest = null; lastRoom = null }
+
+    private const val CRYPTS_FOR_SCORE = 5
+
+    private fun markBlownCrypts() {
+        val level = EngineerClient.mc.level ?: return
+        for (s in spots) {
+            if (s.kind != Kind.CRYPT || s.pos in collected) continue
+            var air = 0; var loaded = 0
+            for (b in s.blocks) if (level.isLoaded(b)) { loaded++; if (level.getBlockState(b).isAir) air++ }
+            if (loaded > 0 && air * 2 > loaded) collected += s.pos
+        }
+    }
 
     private fun active() = DungeonUtils.inClear
 
@@ -181,7 +204,7 @@ object SecretWaypoints {
         else drawFilledBox(box, c.multiplyAlphaRgba(factor), depth)
     }
 
-    val packWanted get() = SecretClicked.enabled && show.value || com.adm.features.impl.dungeon.Mimic.chestHighlightOn
+    val packWanted get() = SecretClicked.enabled && (show.value || crypts.value) || com.adm.features.impl.dungeon.Mimic.chestHighlightOn
 
     private fun refresh(here: DungeonRoom?, pack: RoomPack) {
         var changed = false
@@ -277,6 +300,7 @@ object SecretWaypoints {
         Kind.BAT -> batColor.value
         Kind.KEY -> keyColor.value
         Kind.LEVER -> leverColor.value
+        Kind.CRYPT -> cryptColor.value
     }
 
     private fun spotsOf(room: DungeonRoom, pack: RoomPack): List<Spot> {
@@ -291,8 +315,9 @@ object SecretWaypoints {
         val key = "${design.id}|$rot|$tiles"
         placed[key]?.let { return it }
         val p = try { design.place(rot, tiles) } catch (e: Exception) { return emptyList() }
-        val d = secrets.design(design.id) ?: return emptyList<Spot>().also { placed[key] = it }
         val out = ArrayList<Spot>()
+        for (c in design.crypts) crypt(c, p)?.let { out += it }
+        val d = secrets.design(design.id) ?: return out.also { placed[key] = it }
         val puzzle = room.data?.type == RoomType.PUZZLE
         for (s in d.sites) {
             // x sites = extras: puzzle reward chest; x item on a chest isn't a secret
@@ -316,6 +341,14 @@ object SecretWaypoints {
         (it.type == SecretType.CHEST || it.type == SecretType.LOCKED_CHEST) && it.pos.x == at.x && it.pos.z == at.z && at.y - it.pos.y in 1..2
     }
 
+    private fun crypt(blocks: List<Pos>, p: Placement): Spot? {
+        if (blocks.isEmpty()) return null
+        val world = blocks.map { b -> p.toWorld(b.x, b.y, b.z).let { BlockPos(it.x, it.y, it.z) } }
+        val box = AABB(world.minOf { it.x }.toDouble(), world.minOf { it.y }.toDouble(), world.minOf { it.z }.toDouble(),
+            world.maxOf { it.x } + 1.0, world.maxOf { it.y } + 1.0, world.maxOf { it.z } + 1.0)
+        return Spot(Kind.CRYPT, world[0], box, world)
+    }
+
     private fun spot(kind: Kind, c: Pos, p: Placement): Spot {
         val w = p.toWorld(c.x, c.y, c.z)
         val pos = BlockPos(w.x, w.y, w.z)
@@ -326,6 +359,7 @@ object SecretWaypoints {
             Kind.LEVER -> AABB(x + 0.25, y, z + 0.25, x + 0.75, y + 0.6, z + 0.75)
             Kind.ITEM -> AABB(x + 0.25, y, z + 0.25, x + 0.75, y + 0.5, z + 0.75)
             Kind.BAT -> AABB(x + 0.25, y + 0.25, z + 0.25, x + 0.75, y + 0.75, z + 0.75)
+            Kind.CRYPT -> AABB(pos)
         }
         return Spot(kind, pos, box)
     }

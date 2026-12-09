@@ -163,7 +163,7 @@ class PvLayoutTest {
     }
 
     @Test fun skillsLeftTextStopsBeforeXp() {
-        val tables = PvLayout.averaged.associateWith { IntArray(61) { it * 1000 } }
+        val tables = Skills.averaged.associateWith { IntArray(61) { it * 1000 } }
         for (w in listOf(130, 178, 230)) {
             val texts = narrow(Tab.SKILLS, w, tables).filterIsInstance<Op.Text>()
             for (xp in texts.filter { it.s.string.endsWith(" XP") }) {
@@ -175,7 +175,7 @@ class PvLayoutTest {
     }
 
     @Test fun overviewRowCardsShareHeight() {
-        val tables = PvLayout.averaged.associateWith { IntArray(61) { it * 1000 } }
+        val tables = Skills.averaged.associateWith { IntArray(61) { it * 1000 } }
         for (sk in listOf(null, tables)) for (w in listOf(170, 230)) {
             val cards = narrow(Tab.OVERVIEW, w, sk).filterIsInstance<Op.Round>().filter { it.color == PvTheme.surface }
             for ((_, row) in cards.groupBy { it.y }) assertEquals(1, row.map { it.h }.distinct().size)
@@ -184,7 +184,7 @@ class PvLayoutTest {
 
     @Test fun skillAverageCardHasNoBarWhenSkillsUnknown() {
         fun bars(sk: Map<String, IntArray>?) = narrow(Tab.OVERVIEW, 230, sk).filterIsInstance<Op.Round>().count { it.color == PvTheme.TRACK }
-        val tables = PvLayout.averaged.associateWith { IntArray(61) { it * 1000 } }
+        val tables = Skills.averaged.associateWith { IntArray(61) { it * 1000 } }
         assertEquals(1, bars(null))
         assertEquals(1, bars(emptyMap()))
         assertEquals(2, bars(tables))
