@@ -74,7 +74,7 @@ object ChunkCulling : Module(
         val line: String
         val w: Int
         if (example) {
-            line = "Culling: 142/641 sections, 24/169 chunks | 38 ents, 64 ptcs"
+            line = "Culling: 142/641 sections, 24/169 chunks | 38 ents, 64 ptcs | ptc spawn 40/90 render 24/300 lazy"
             cachedTunLine = CullTunables.describe()
             w = maxOf(mc.font.width(line), mc.font.width(cachedTunLine))
         } else {
@@ -155,6 +155,10 @@ object ChunkCulling : Module(
         if (ents > 0 || ptcs > 0) {
             sb.append(" | ").append(ents).append(" ents, ").append(ptcs).append(" ptcs")
         }
+        // spawn vs render cull (culled/checked this frame): render ~0 while spawn culls = the render hook is dead weight
+        sb.append(" | ptc spawn ").append(CullState.lastParticlesSpawnCulled).append('/').append(CullState.lastParticlesSpawnChecked)
+            .append(" render ").append(CullState.lastParticlesRenderCulled).append('/').append(CullState.lastParticlesRenderChecked)
+            .append(if (ParticleCulling.lazyRenderCheck) " lazy" else " all")
         return sb.toString()
     }
 }

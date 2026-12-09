@@ -135,7 +135,8 @@ object RoundedRectRenderer {
         if (radius > MAX_RADIUS && radius >= full) FULL_ROUND
         else (radius.coerceIn(0f, MAX_RADIUS) * RADIUS_SCALE).roundToInt().coerceIn(0, FULL_ROUND - 1)
 
-    private class Element(
+    // data class: content hashCode, so retained HUD captures with unchanged rounded rects compare equal (GuiContentHasher)
+    private data class Element(
         private val pose: Matrix3x2fc,
         private val x0: Float, private val y0: Float,
         private val x1: Float, private val y1: Float,

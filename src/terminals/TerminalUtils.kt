@@ -1,6 +1,7 @@
 package com.engineerclient.terminals
 
 import com.engineerclient.EngineerClient.mc
+import com.adm.events.core.PostGuard
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.adm.events.*
 import com.adm.events.core.EventPriority
@@ -24,16 +25,16 @@ object TerminalUtils {
     fun install() = listen {
         on<ScreenEvent.Open>(EventPriority.HIGHEST) {
             val handler = TerminalTypes.handlerFor(screen.title.string) ?: return@on
-            currentTerm?.let { TerminalEvent.Close(it).postAndCatch(); it.release() }
+            currentTerm?.let { if (PostGuard.wants<TerminalEvent.Close>()) TerminalEvent.Close(it).postAndCatch(); it.release() }
             currentTerm = handler
             lastTermOpened = handler
-            TerminalEvent.Open(handler).postAndCatch()
+            if (PostGuard.wants<TerminalEvent.Open>()) TerminalEvent.Open(handler).postAndCatch()
         }
 
         on<ScreenCloseEvent> {
             val term = currentTerm ?: return@on
             currentTerm = null
-            TerminalEvent.Close(term).postAndCatch()
+            if (PostGuard.wants<TerminalEvent.Close>()) TerminalEvent.Close(term).postAndCatch()
             term.release()
         }
 
@@ -52,7 +53,7 @@ object TerminalUtils {
 
         on<P3Progress.Done> {
             if (task.kind != P3Progress.Kind.Terminal || !task.activated || task.name != mc.player?.name?.string) return@on
-            lastTermOpened?.let { TerminalEvent.Solve(it).postAndCatch() }
+            lastTermOpened?.let { if (PostGuard.wants<TerminalEvent.Solve>()) TerminalEvent.Solve(it).postAndCatch() }
         }
 
         // simulator = local screen: clicks never reach server; server slot updates belong to inventory

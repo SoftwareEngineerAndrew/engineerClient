@@ -272,8 +272,8 @@ object PosePov : Module(
         if (perfAt == 0L) perfAt = now
         if (now - perfAt < 10_000) return
         val n = perfFrames.coerceAtLeast(1)
-        EngineerClient.logger.info("[pose pov] {} frames: prepare {} ms, draw {} ms a frame (worst {} ms), {} draws and {} entities a frame, {} views reused, {} piece buffers",
-            n, "%.2f".format(perfPrep / 1e6 / n), "%.2f".format(perfRender / 1e6 / n), "%.1f".format(perfWorst / 1e6), perfDraws / n, perfEntities / n, perfReused, PiecePool.poolCount)
+        EngineerClient.logger.info("[pose pov] {} frames: prepare {} ms, draw {} ms a frame (worst {} ms), {} draws and {} entities a frame, {} views reused, {} piece buffers ({} MB held)",
+            n, "%.2f".format(perfPrep / 1e6 / n), "%.2f".format(perfRender / 1e6 / n), "%.1f".format(perfWorst / 1e6), perfDraws / n, perfEntities / n, perfReused, PiecePool.poolCount, PiecePool.heldBytes shr 20)
         perfFrames = 0; perfPrep = 0; perfRender = 0; perfWorst = 0; perfDraws = 0; perfEntities = 0; perfReused = 0; perfAt = now
     }
 
@@ -549,7 +549,7 @@ object PosePov : Module(
         }
         gfx.fill(4, 5, 9, 10, dot)
         gfx.text(status, 12, 4, Color(200, 200, 200), shadow = true)
-        if (debugInfo) panel(gfx, PoseShare.debugLines())
+        if (debugInfo) panel(gfx, PoseShare.debugLines() + (PiecePool.debugLine() to 0xFFB0B0B0.toInt()))
     }
 
     private class Seen(val en: Entity, val state: EntityRenderState?, val at: Vec3, val box: net.minecraft.world.phys.AABB, val room: KnownWorld.Room?, val cluster: Int, val bare: Boolean, val rgb: Int) { var d2 = 0.0 }

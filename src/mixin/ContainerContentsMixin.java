@@ -1,6 +1,7 @@
 package com.engineerclient.mixin;
 
 import com.engineerclient.terminals.ContainerContentsEvent;
+import com.adm.events.core.PostGuard;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,6 +15,6 @@ import java.util.List;
 public class ContainerContentsMixin {
     @Inject(method = "initializeContents", at = @At("TAIL"))
     private void ec$contents(int stateId, List<ItemStack> items, ItemStack carried, CallbackInfo ci) {
-        new ContainerContentsEvent((AbstractContainerMenu) (Object) this).postAndCatch();
+        if (PostGuard.wants(ContainerContentsEvent.class)) new ContainerContentsEvent((AbstractContainerMenu) (Object) this).postAndCatch();
     }
 }

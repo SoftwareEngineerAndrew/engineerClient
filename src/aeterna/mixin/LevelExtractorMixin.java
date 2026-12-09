@@ -57,9 +57,17 @@ abstract class LevelExtractorMixin {
       if (state instanceof SubmitHolder holder && !holder.aeterna$nametagChecked()) {
          // EntityCulling extractEntityRedir (renderNametagsThroughWalls) returns dummy state w/o EntityRenderer.finalizeRenderState:
          // enforce Instant Hide on it; don't cache it in RenderStateCache
-         holder.aeterna$setNametagVisible(
-            state.nameTag == null || state.outlineColor != 0 || NameTagVisibility.isEntityNametagVisible(entity, state.nameTag)
-         );
+         boolean visible;
+         if (state.nameTag == null || state.outlineColor != 0) {
+            visible = true;
+         } else if (!NameTagVisibility.renderStateLosRead()) {
+            visible = true;
+            NameTagVisibility.stateLosSkipped++;
+         } else {
+            visible = NameTagVisibility.isEntityNametagVisible(entity, state.nameTag);
+            NameTagVisibility.stateLosComputed++;
+         }
+         holder.aeterna$setNametagVisible(visible);
          return;
       }
       MotionProbe.drawn(entity, state, false);

@@ -694,6 +694,8 @@ object BlockMesh {
         touchedRoom.clear(); touchedRooms.clear(); touchedArena.clear(); dirtyAt.clear(); dirtyRoom.clear()
         worldPending.clear(); ownPending.clear(); chunkOnly.clear(); builtFrom.clear(); stale.clear(); staleOwn.clear()
         nearDone = null; allDone = false
+        // own geometry released above: room pieces go too, pools left empty close (arena pieces kept)
+        PiecePool.newRun()
     }
 
     fun clear() {

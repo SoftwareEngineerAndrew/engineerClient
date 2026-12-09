@@ -200,7 +200,8 @@ object PuzzleSolvers : Module(
             IceFillSolver.onBlockChange(this)
         }
 
-        on<ParticleEvent> {
+        // gate CLEAR: blaze rooms only exist in clear (inBlazeRoom implies it)
+        on<ParticleEvent>(gate = GateState.CLEAR) {
             if (blazeSolver && hideBlazes && particle == ParticleTypes.LARGE_SMOKE && BlazeSolver.inBlazeRoom) cancel()
         }
 

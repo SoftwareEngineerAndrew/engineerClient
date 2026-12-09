@@ -1,6 +1,7 @@
 package com.adm.mixin.mixins;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.adm.events.core.PostGuard;
 import com.adm.events.BlockClickEvent;
 import com.adm.events.BlockInteractEvent;
 import com.adm.events.EntityInteractEvent;
@@ -25,24 +26,24 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"))
     private void onBlockAttack(CallbackInfoReturnable<Boolean> cir) {
-        if (this.hitResult instanceof BlockHitResult blockHitResult) new BlockClickEvent(blockHitResult.getBlockPos()).postAndCatch();
+        if (this.hitResult instanceof BlockHitResult blockHitResult && PostGuard.wants(BlockClickEvent.class)) new BlockClickEvent(blockHitResult.getBlockPos()).postAndCatch();
     }
 
     @Inject(method = "startUseItem", at = @At("HEAD"))
     private void onBlockUse(CallbackInfo ci) {
-        if (this.hitResult instanceof BlockHitResult blockHitResult) new BlockClickEvent(blockHitResult.getBlockPos()).postAndCatch();
+        if (this.hitResult instanceof BlockHitResult blockHitResult && PostGuard.wants(BlockClickEvent.class)) new BlockClickEvent(blockHitResult.getBlockPos()).postAndCatch();
     }
 
     @Inject(method = "startUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;useItemOn(Lnet/minecraft/client/player/LocalPlayer;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;"), cancellable = true)
     private void cancelBlockUse(CallbackInfo ci) {
         if (!(this.hitResult instanceof BlockHitResult blockHitResult)) return;
-        if (new BlockInteractEvent(blockHitResult.getBlockPos()).postAndCatch()) ci.cancel();
+        if (PostGuard.wants(BlockInteractEvent.class) && new BlockInteractEvent(blockHitResult.getBlockPos()).postAndCatch()) ci.cancel();
     }
 
     @Inject(method = "startUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;interact(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/EntityHitResult;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResult;"), cancellable = true)
     private void cancelEntityUse(CallbackInfo ci) {
         if (!(this.hitResult instanceof EntityHitResult entityHitResult)) return;
-        if (new EntityInteractEvent(entityHitResult.getLocation(), entityHitResult.getEntity()).postAndCatch()) ci.cancel();
+        if (PostGuard.wants(EntityInteractEvent.class) && new EntityInteractEvent(entityHitResult.getLocation(), entityHitResult.getEntity()).postAndCatch()) ci.cancel();
     }
 
     @ModifyExpressionValue(method = "resizeGui", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/OptionInstance;get()Ljava/lang/Object;"))

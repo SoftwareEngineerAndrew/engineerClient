@@ -27,7 +27,19 @@ public final class NameTagVisibility {
    private static final int MAX_STEPS = 128;
    private static final Optional<Boolean> FOUND_STAR = Optional.of(Boolean.TRUE);
 
+   // Per-render-state LOS (EntityRendererNameDisplayMixin.markFreshState, LevelExtractorMixin dummy states) is only read by
+   // the Instant Hide nametag cull, which needs Render Engine on: computed at the source only when it will be read.
+   // A/B: Hook Engine > Nametag Rays Only When Read (false = computed for every named entity, old). Render thread.
+   public static volatile boolean losOnlyWhenRead = true;
+   public static long stateLosComputed;
+   public static long stateLosSkipped;
+
    private NameTagVisibility() {
+   }
+
+   // whether the render-state nametag flags (SubmitHolder nametagVisible/partial) will be read this frame
+   public static boolean renderStateLosRead() {
+      return !losOnlyWhenRead || (Aeterna.enabled && Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_INSTANT);
    }
 
    public static boolean isStarredName(@Nullable Component name) {

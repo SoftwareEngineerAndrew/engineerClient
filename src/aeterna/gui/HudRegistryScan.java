@@ -50,6 +50,11 @@ public final class HudRegistryScan {
       HELD_ITEM_TOOLTIP, SPECTATOR_TOOLTIP
    };
 
+   // Roots whose vanilla element (and therefore whatever Fabric attached around it) is drawn inside a retained layer capture.
+   // Attachments there are probed at the third-party cadence and become a key term of that layer (RetainedHudCache).
+   public static final int[] HOTBAR_LAYER_ROOTS = HOTBAR_GROUP;
+   public static final int[] STATIC_LAYER_ROOTS = {MOB_EFFECTS, BOSS_BAR, DEMO_TIMER, SCOREBOARD, OVERLAY_MESSAGE, TITLE_AND_SUBTITLE, CHAT};
+
    private static final Identifier[] IDS = {
       VanillaHudElements.MISC_OVERLAYS, VanillaHudElements.CROSSHAIR, VanillaHudElements.SPECTATOR_MENU, VanillaHudElements.HOTBAR,
       VanillaHudElements.ARMOR_BAR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.AIR_BAR,
@@ -138,6 +143,43 @@ public final class HudRegistryScan {
 
    public static boolean unavailable() {
       return unavailable;
+   }
+
+   public static int attachedSum(int[] roots) {
+      int n = 0;
+      for (int root : roots) {
+         n += ATTACHED[root];
+      }
+      return n;
+   }
+
+   // Change probe: draws only the third-party elements attached to these roots (no vanilla element, not our own Engineer
+   // element) into whatever state the extractor targets, in root order. Returns how many elements were run.
+   public static int extractAttachedProbe(int[] roots, GuiGraphicsExtractor graphics, DeltaTracker delta) {
+      int ran = 0;
+      for (int root : roots) {
+         if (ATTACHED[root] == 0) {
+            continue;
+         }
+         List<HudLayer> layers = LAYERS[root];
+         if (layers == null) {
+            continue;
+         }
+         Identifier rootId = IDS[root];
+         for (int i = 0, size = layers.size(); i < size; i++) {
+            HudLayer layer = layers.get(i);
+            if (layer.isRemoved()) {
+               continue;
+            }
+            Identifier id = layer.id();
+            if (id.equals(rootId) || id.equals(ownLayer)) {
+               continue;
+            }
+            layer.element(NO_VANILLA).extractRenderState(graphics, delta);
+            ran++;
+         }
+      }
+      return ran;
    }
 
    // Draws only the non-vanilla elements attached to a root (vanilla element hidden). Zero-alloc: attached layers return

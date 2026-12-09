@@ -76,7 +76,7 @@ object Camera : Module(
         }
     }
 
-    private var shownFactor = 1.0
+    @JvmField val ease = ZoomEase { System.nanoTime() }
     private var scrollMul = 1.0
 
     // true = wheel step consumed by zoom; hotbar doesn't scroll
@@ -86,20 +86,10 @@ object Camera : Module(
         scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, 50.0 / zoomFactor)
         return true
     }
-    private var lastFrame = 0L
+    // eases to target, 60 ms time const, once/frame (ZoomEase: converged frames return without clock/exp)
+    @JvmStatic fun zoomFov(fov: Float): Float = ease.fov(fov, if (zooming) zoomFactor * scrollMul else 1.0, smoothZoom)
 
-    // eases to target, 60 ms time const, once/frame
-    @JvmStatic fun zoomFov(fov: Float): Float {
-        val target = if (zooming) zoomFactor * scrollMul else 1.0
-        val now = System.nanoTime()
-        val dt = (now - lastFrame) / 1e9
-        lastFrame = now
-        shownFactor = if (!smoothZoom || dt > 0.5) target else target + (shownFactor - target) * kotlin.math.exp(-dt / 0.06)
-        if (kotlin.math.abs(shownFactor - target) < 1e-3) shownFactor = target
-        return (fov / shownFactor).toFloat()
-    }
-
-    @JvmStatic fun zoomTurnScale(): Double = if (slowZoomTurn && shownFactor > 1.0) 1.0 / shownFactor else 1.0
+    @JvmStatic fun zoomTurnScale(): Double { val s = ease.shown; return if (slowZoomTurn && s > 1.0) 1.0 / s else 1.0 }
 
     @JvmStatic fun offsetBlocks(): Float = if (enabled) offset.toFloat() else 0f
     @JvmStatic fun instantSneak() = enabled && instantSneak

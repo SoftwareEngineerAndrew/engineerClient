@@ -83,6 +83,11 @@ object AeternaModule : Module(
     private val waveBakeCrosshair by BooleanSetting("Bake Crosshair", true, desc = "The (non-inverted) crosshair is stored with the hotbar instead of drawn separately every frame.").withDependency { hudEngineDropdown }
     private val waveVignetteCache by BooleanSetting("Vignette Tick Cache", true, desc = "The vignette's colour and size are worked out once a tick and the same blit is replayed on the other frames (it still draws every frame: it darkens the world under it). Off = vanilla every frame.").withDependency { hudEngineDropdown }
     private val waveEffectsTickBlink by BooleanSetting("Vanilla Effect Blink", true, desc = "Ending potion effect icons blink every tick like vanilla (off: 4 times a second).").withDependency { hudEngineDropdown }
+    private val waveContentHash by BooleanSetting("Skip Unchanged Redraws", true, desc = "A HUD part that was re-read but looks exactly the same is not redrawn on the graphics card, and the merged HUD image is not rebuilt.").withDependency { hudEngineDropdown }
+    private val waveSplitChurn by BooleanSetting("Split Busy HUD Parts", true, desc = "HUD parts that change several times a second are drawn on their own instead of rebuilding the merged HUD image every time.").withDependency { hudEngineDropdown }
+    private val waveAttachedProbe by BooleanSetting("Track Other Mods' HUD Parts", true, desc = "HUD elements other mods attach next to the hotbar, chat, scoreboard, bossbar or action bar are checked every tick and redrawn when they change (off: they can freeze until the vanilla part changes).").withDependency { hudEngineDropdown }
+    private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
+    private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
@@ -106,6 +111,7 @@ object AeternaModule : Module(
     private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpirySpread by NumberSetting("State Expiry Spread", Tunables.DEF_STATE_EXPIRY_SPREAD, 1..2000, 1, desc = "Rebuilds are spread over this many ticks so they don't land together. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudChurn by NumberSetting("Busy HUD Part Limit", Tunables.DEF_HUD_COMPOSITE_CHURN_LIMIT, 1..60, 1, desc = "HUD parts that change this many times a second or more are drawn on their own instead of being merged into one picture. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
     private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
     private val tTextTtl by NumberSetting("Text Cache Idle", Tunables.DEF_TEXT_IDLE_TTL_MS.toInt(), 100..60000, 100, desc = "Unused text layouts are dropped after this long. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tTextPressureTtl by NumberSetting("Text Cache Idle Full", Tunables.DEF_TEXT_PRESSURE_TTL_MS.toInt(), 50..60000, 50, desc = "Same, once the cache holds more than the cap. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
@@ -120,6 +126,9 @@ object AeternaModule : Module(
     private var waveHudLine2 = ""
     private var waveHudLine3 = ""
     private var waveHudLine4 = ""
+    private var waveHudLine5 = ""
+    private var waveHudLine6 = ""
+    private var waveHudLine7 = ""
     private var waveHudWidth = 0
 
     private val hudWaveHud by HUD(
@@ -133,14 +142,17 @@ object AeternaModule : Module(
         if (example) {
             val l = "HUD/s rb hot 3 (hearts2 items1) tp 0 skip 60 | eng 0/0/5 sp 1 comp 4 | tab 0 | ovl 0/20"
             text(l, 0, 0, Colors.WHITE, shadow = true)
-            return@HUD mc.font.width(l) to mc.font.lineHeight * 4
+            return@HUD mc.font.width(l) to mc.font.lineHeight * 7
         }
         waveHudLines()
         text(waveHudLine1, 0, 0, Colors.WHITE, shadow = true)
         text(waveHudLine2, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
         text(waveHudLine3, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
         text(waveHudLine4, 0, mc.font.lineHeight * 3, Colors.WHITE, shadow = true)
-        waveHudWidth to mc.font.lineHeight * 4
+        text(waveHudLine5, 0, mc.font.lineHeight * 4, Colors.WHITE, shadow = true)
+        text(waveHudLine6, 0, mc.font.lineHeight * 5, Colors.WHITE, shadow = true)
+        text(waveHudLine7, 0, mc.font.lineHeight * 6, Colors.WHITE, shadow = true)
+        waveHudWidth to mc.font.lineHeight * 7
     }.withStateHash {
         if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
     }
@@ -185,7 +197,24 @@ object AeternaModule : Module(
         waveHudLine4 = "Tun " + Tunables.describeHud() + " | text slots " + io.github.aeterna.TextLayoutCache.slotCount() +
             " miss first " + io.github.aeterna.TextLayoutCache.missFirstLayout + " pos " + io.github.aeterna.TextLayoutCache.missOtherPosition +
             " expired " + io.github.aeterna.TextLayoutCache.expiredResets
-        waveHudWidth = maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4))
+        val vol = io.github.aeterna.gui.GuiContentHasher.VOL_ELEMENTS
+        waveHudLine5 = String.format(
+            Locale.ROOT,
+            "Hash/s cmp %d same %d empty %d chg %d vol %d | comp skip %d split %d | probe %d (%d el) | depth %d alloc %d freed %d | vol tot obf %d anim %d pip %d id %d tex %d",
+            r[HudWaveStats.CONTENT_COMPARED], r[HudWaveStats.CONTENT_UNCHANGED], r[HudWaveStats.CONTENT_EMPTY_SKIPS], r[HudWaveStats.CONTENT_CHANGED],
+            r[HudWaveStats.CONTENT_VOLATILE], r[HudWaveStats.COMPOSITE_SKIPS], r[HudWaveStats.COMPOSITE_SPLIT_FRAMES],
+            r[HudWaveStats.ATTACH_PROBES], r[HudWaveStats.ATTACH_PROBE_ELEMENTS],
+            r[HudWaveStats.DEPTH_TARGET_FLUSHES], c[HudWaveStats.TARGET_ALLOCS], c[HudWaveStats.TARGETS_FREED],
+            vol[io.github.aeterna.gui.GuiContentHasher.VOL_OBFUSCATED], vol[io.github.aeterna.gui.GuiContentHasher.VOL_ANIMATED_ITEM],
+            vol[io.github.aeterna.gui.GuiContentHasher.VOL_PICTURE_IN_PICTURE], vol[io.github.aeterna.gui.GuiContentHasher.VOL_IDENTITY_HASH],
+            vol[io.github.aeterna.gui.GuiContentHasher.VOL_UNVERSIONED_TEXTURE],
+        )
+        waveHudLine6 = io.github.aeterna.gui.RetainedHudCache.vramLine()
+        waveHudLine7 = io.github.aeterna.gui.RetainedHudCache.churnLine()
+        waveHudWidth = maxOf(
+            maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4)),
+            maxOf(mc.font.width(waveHudLine5), mc.font.width(waveHudLine6), mc.font.width(waveHudLine7)),
+        )
     }
 
     // Debug overlay for live entity states + appearance cache, 2 Hz snapshot (same cadence as Culling HUD).
@@ -382,6 +411,7 @@ object AeternaModule : Module(
         Tunables.stateExpiryTicks = tStateExpiry
         Tunables.stateExpirySpread = tStateExpirySpread
         Tunables.hudDirectBlitMaxLayers = tHudLayers
+        Tunables.hudCompositeChurnLimit = tHudChurn
         Tunables.textIdleTtlNs = tTextTtl * 1_000_000L
         Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
         Tunables.textMaxSlots = tTextCap
@@ -412,6 +442,11 @@ object AeternaModule : Module(
         HudWaveStats.bakeCrosshair = waveBakeCrosshair
         HudWaveStats.effectsTickBlink = waveEffectsTickBlink
         HudWaveStats.vignetteTickCache = waveVignetteCache
+        HudWaveStats.contentHash = waveContentHash
+        HudWaveStats.splitChurnLayers = waveSplitChurn
+        HudWaveStats.attachedProbe = waveAttachedProbe
+        HudWaveStats.noDepthTargets = waveNoDepth
+        HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
     }
 
     private fun syncFromEngine() {

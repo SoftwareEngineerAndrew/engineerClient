@@ -6,7 +6,6 @@
   "client": [
     "BlockUpdateServerThreadMixin",
     "HudElementMixin",
-    "HudOnScreenMixin",
     "PersonalBestSimMixin",
     "SecretItemChimeMixin",
     "PaulScoreMixin",

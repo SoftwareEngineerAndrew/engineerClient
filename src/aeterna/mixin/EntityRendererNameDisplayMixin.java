@@ -58,10 +58,18 @@ abstract class EntityRendererNameDisplayMixin {
          holder.aeterna$setResident(null);
          holder.aeterna$bumpPoseVersion();
          holder.aeterna$setBaseIsDiscrete(state.isDiscrete);
-         net.minecraft.network.chat.Component starCheckName = entity.getCustomName() != null ? entity.getCustomName() : state.nameTag;
-         int vis = state.nameTag == null || state.outlineColor != 0
-            ? NameTagVisibility.NAMETAG_VISIBLE
-            : NameTagVisibility.nametagState(entity, starCheckName, Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starCheckName));
+         int vis;
+         if (state.nameTag == null || state.outlineColor != 0) {
+            vis = NameTagVisibility.NAMETAG_VISIBLE;
+         } else if (!NameTagVisibility.renderStateLosRead()) {
+            // only reader (aeterna$cullNametagBehindWall) needs Render Engine + Instant Hide: no ray for a value never read
+            vis = NameTagVisibility.NAMETAG_VISIBLE;
+            NameTagVisibility.stateLosSkipped++;
+         } else {
+            net.minecraft.network.chat.Component starCheckName = entity.getCustomName() != null ? entity.getCustomName() : state.nameTag;
+            vis = NameTagVisibility.nametagState(entity, starCheckName, Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starCheckName));
+            NameTagVisibility.stateLosComputed++;
+         }
          holder.aeterna$setNametagVisible(vis != NameTagVisibility.NAMETAG_HIDDEN);
          holder.aeterna$setNametagPartial(vis == NameTagVisibility.NAMETAG_PARTIAL);
       }

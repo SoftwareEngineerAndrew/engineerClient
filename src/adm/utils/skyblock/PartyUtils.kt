@@ -1,6 +1,7 @@
 package com.adm.utils.skyblock
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.PartyEvent
@@ -180,7 +181,7 @@ object PartyUtils {
         val connection = mc.connection ?: return
         val names = packet.members.mapNotNull { connection.getPlayerInfo(it)?.profile?.name }
         // other-lobby members have no player info; only fully resolved reply may drop names
-        if (names.size == packet.members.size && members.retainAll(names)) PartyEvent.Leave(members).postAndCatch()
+        if (names.size == packet.members.size && members.retainAll(names) && PostGuard.wants<PartyEvent.Leave>()) PartyEvent.Leave(members).postAndCatch()
         names.forEach(::addMember)
         packet.leader.getOrNull()?.let { connection.getPlayerInfo(it)?.profile?.name }?.let { partyLeader = it }
     }
@@ -194,12 +195,12 @@ object PartyUtils {
         if (playerName !in members) return
         members.remove(playerName)
 
-        PartyEvent.Leave(members).postAndCatch()
+        if (PostGuard.wants<PartyEvent.Leave>()) PartyEvent.Leave(members).postAndCatch()
         if (members.isEmpty()) disband()
     }
 
     private fun disband() {
-        PartyEvent.Leave(members).postAndCatch()
+        if (PostGuard.wants<PartyEvent.Leave>()) PartyEvent.Leave(members).postAndCatch()
         members.clear()
         partyLeader = null
         isInParty = false

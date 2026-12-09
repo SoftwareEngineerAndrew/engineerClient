@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon.map
 
 import com.adm.AdmMod.mc
+import com.adm.events.core.PostGuard
 import com.adm.events.CheckmarkUpdateEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MapUpdateEvent
@@ -247,7 +248,7 @@ object MapScan {
             if (mark == null || mark == now) continue
             room.checkmark = mark
             if (mark == MapCheckmark.GREEN) room.foundSecrets = room.data?.maxSecrets ?: room.foundSecrets
-            CheckmarkUpdateEvent(room, mark).postAndCatch()
+            if (PostGuard.wants<CheckmarkUpdateEvent>()) CheckmarkUpdateEvent(room, mark).postAndCatch()
         }
     }
 

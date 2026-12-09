@@ -140,6 +140,9 @@ object FrameBoxPool {
 private fun RenderExtractEvent.wireFrameBox(aabb: AABB, rgba: Int, opaque: Boolean, thickness: Float, depth: Boolean) =
     frameBoxes.add(aabb, rgba, opaque, depth, thickness, true)
 
+// boxes queued for this frame's flush (PostGuard: the render event is still built when only boxes need flushing)
+fun frameBoxesPending(): Boolean = frameBoxes.size > 0
+
 fun RenderExtractEvent.flushFrameBoxes() {
     val fb = frameBoxes
     if (fb.size == 0) return

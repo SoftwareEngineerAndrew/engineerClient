@@ -21,6 +21,16 @@ public final class HudWaveStats {
    public static boolean bakeCrosshair = true;
    public static boolean effectsTickBlink = true;
    public static boolean vignetteTickCache = true;
+   // capture content hash: unchanged / empty->empty captures skip the GPU flush and the composite
+   public static boolean contentHash = true;
+   // layers whose content changes >= Tunables.hudCompositeChurnLimit times a second are blitted directly, outside the composite
+   public static boolean splitChurnLayers = true;
+   // third-party elements attached to roots drawn inside the hotbar/static captures are probed per tick (key term)
+   public static boolean attachedProbe = true;
+   // retained HUD targets without a depth buffer unless a captured element's pipeline wants one
+   public static boolean noDepthTargets = true;
+   // destroy retained HUD targets + capture renderer while HUD Caching / the engine is off (persistent bypass)
+   public static boolean freeTargetsWhenOff = true;
 
    // ---- counters ----
    public static final int OVERLAY_DIRTY_MARKS = 0;
@@ -64,7 +74,19 @@ public final class HudWaveStats {
    public static final int VIGNETTE_REPLAYS = 38;
    public static final int VIGNETTE_RECOMPUTES = 39;
    public static final int VIGNETTE_SUPPRESSED = 40;
-   public static final int COUNT = 41;
+   public static final int CONTENT_COMPARED = 41;
+   public static final int CONTENT_UNCHANGED = 42;
+   public static final int CONTENT_EMPTY_SKIPS = 43;
+   public static final int CONTENT_CHANGED = 44;
+   public static final int CONTENT_VOLATILE = 45;
+   public static final int COMPOSITE_SKIPS = 46;
+   public static final int COMPOSITE_SPLIT_FRAMES = 47;
+   public static final int ATTACH_PROBES = 48;
+   public static final int ATTACH_PROBE_ELEMENTS = 49;
+   public static final int DEPTH_TARGET_FLUSHES = 50;
+   public static final int TARGETS_FREED = 51;
+   public static final int TARGET_ALLOCS = 52;
+   public static final int COUNT = 53;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -72,7 +94,10 @@ public final class HudWaveStats {
       "atlasBatchPasses", "atlasDirectDraws", "atlasPresized", "strataSkipped", "blitStateRebuilds", "blitStateReuses", "povHideTransitions",
       "povHiddenFrames", "cameraFastFrames", "cameraFullFrames", "crosshairBakedFrames", "crosshairLiveFrames", "hotbarIdenticalResends",
       "hotbarVersionSeen", "tabVersionSeen", "hotbarUnversionedChanges", "tabHeartBlinkTicks", "vignetteReplays", "vignetteRecomputes",
-      "vignetteSuppressed"
+      "vignetteSuppressed",
+      "contentCompared", "contentUnchanged",
+      "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips", "compositeSplitFrames", "attachProbes", "attachProbeElements",
+      "depthTargetFlushes", "targetsFreed", "targetAllocs"
    };
    public static final long[] C = new long[COUNT];
 
@@ -95,10 +120,11 @@ public final class HudWaveStats {
    public static final int HT_ATTACK = 14;
    public static final int HT_CROSSHAIR = 15;
    public static final int HT_POV_HIDE = 16;
-   public static final int HT_COUNT = 17;
+   public static final int HT_ATTACHED = 17;
+   public static final int HT_COUNT = 18;
    public static final String[] HT_NAMES = {
       "mode", "hearts", "heartAnim", "armor", "food", "foodJitter", "air", "xp", "vehicle", "selected", "highlight", "items", "itemsInPlace",
-      "cooldown", "attack", "crosshair", "povHide"
+      "cooldown", "attack", "crosshair", "povHide", "attached"
    };
    public static final long[] HOTBAR_TERM_CHANGES = new long[HT_COUNT];
    // layer captured with no previous content (first build / invalidation), attributed separately
@@ -115,9 +141,10 @@ public final class HudWaveStats {
    public static final int ST_CHAT_SCREEN = 8;
    public static final int ST_BOSS = 9;
    public static final int ST_POV_HIDE = 10;
-   public static final int ST_COUNT = 11;
+   public static final int ST_ATTACHED = 11;
+   public static final int ST_COUNT = 12;
    public static final String[] ST_NAMES = {
-      "scoreboard", "settings", "actionbar", "title", "effects", "effectsBlink", "chat", "chatFade", "chatScreen", "boss", "povHide"
+      "scoreboard", "settings", "actionbar", "title", "effects", "effectsBlink", "chat", "chatFade", "chatScreen", "boss", "povHide", "attached"
    };
    public static final long[] STATIC_TERM_CHANGES = new long[ST_COUNT];
    public static long staticFirstBuilds;
@@ -230,6 +257,11 @@ public final class HudWaveStats {
       appendBool(sb, "cameraOverlayPlan", cameraOverlayPlan, false);
       appendBool(sb, "bakeCrosshair", bakeCrosshair, false);
       appendBool(sb, "effectsTickBlink", effectsTickBlink, false);
+      appendBool(sb, "contentHash", contentHash, false);
+      appendBool(sb, "splitChurnLayers", splitChurnLayers, false);
+      appendBool(sb, "attachedProbe", attachedProbe, false);
+      appendBool(sb, "noDepthTargets", noDepthTargets, false);
+      appendBool(sb, "freeTargetsWhenOff", freeTargetsWhenOff, false);
       sb.append(", \"atlasMinSlots\": ").append(GuiAtlasBatch.MIN_ATLAS_SLOTS);
       sb.append("}, \"counters\": {");
       for (int i = 0; i < COUNT; i++) {
@@ -256,6 +288,8 @@ public final class HudWaveStats {
          sb.append('"').append(ST_NAMES[i]).append("\": ").append(STATIC_TERM_CHANGES[i] - START_ST[i]);
       }
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
+      sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());
+      sb.append(", \"retainedTargets\": ").append(RetainedHudCache.targetsJson());
       sb.append(", \"warmPool\": ").append(io.github.aeterna.gpu.StagedBufferWarmPool.peakJson());
       sb.append(", \"versions\": {\"hotbar\": ").append(HudVersions.hotbar)
          .append(", \"cooldowns\": ").append(HudVersions.cooldowns)

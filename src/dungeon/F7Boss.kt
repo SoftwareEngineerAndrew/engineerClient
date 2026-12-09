@@ -1,6 +1,7 @@
 package com.engineerclient.dungeon
 
 import com.engineerclient.EngineerClient
+import com.adm.events.core.PostGuard
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.storm.StormCrush
 import com.engineerclient.terminals.P3Progress
@@ -137,7 +138,7 @@ object F7Boss {
             val t = ticks
             stormStart?.let { stormFix += StormCrush.stepFix(t, it) }
             steps[pillar] = t
-            PillarStep(pillar, t).postAndCatch()
+            if (PostGuard.wants<PillarStep>()) PillarStep(pillar, t).postAndCatch()
         }
         EventBus.subscribe(this)
     }

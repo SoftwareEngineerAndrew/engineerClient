@@ -26,6 +26,17 @@ object CullState {
     @JvmField var lastParticlesSpawnCulled = 0
     @JvmField var frameParticlesRenderCulled = 0
     @JvmField var lastParticlesRenderCulled = 0
+    // checks = particles a cull test was run for (spawn: every spawn while spawn cull active; render: particles the frustum
+    // kept while render cull active, or every particle with Hook Engine > Lazy Particle Cull off). Render thread only.
+    @JvmField var frameParticlesSpawnChecked = 0
+    @JvmField var lastParticlesSpawnChecked = 0
+    @JvmField var frameParticlesRenderChecked = 0
+    @JvmField var lastParticlesRenderChecked = 0
+    // session totals (never reset): Hook Engine HUD rates + /aeterna prof hookWave deltas
+    @JvmField var totalParticlesSpawnChecked = 0L
+    @JvmField var totalParticlesSpawnCulled = 0L
+    @JvmField var totalParticlesRenderChecked = 0L
+    @JvmField var totalParticlesRenderCulled = 0L
 
     // Sodium render-list check, per section (render thread). Hook flags are set once per frame by markSodiumFrame(),
     // not here: two volatile stores per visited section were fenced writes on the hottest culling path.
@@ -146,6 +157,10 @@ object CullState {
         frameParticlesSpawnCulled = 0
         lastParticlesRenderCulled = frameParticlesRenderCulled
         frameParticlesRenderCulled = 0
+        lastParticlesSpawnChecked = frameParticlesSpawnChecked
+        frameParticlesSpawnChecked = 0
+        lastParticlesRenderChecked = frameParticlesRenderChecked
+        frameParticlesRenderChecked = 0
     }
 
     fun clear() {

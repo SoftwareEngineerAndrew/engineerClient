@@ -91,6 +91,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.misc.BlockInstaclear,
             com.engineerclient.performance.AeternaModule,
             com.engineerclient.performance.TickEngine,
+            com.engineerclient.performance.HookEngine,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
