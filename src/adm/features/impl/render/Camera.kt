@@ -82,11 +82,12 @@ object Camera : Module(
     // true = wheel step consumed by zoom; hotbar doesn't scroll
     @JvmStatic fun onZoomScroll(amount: Double): Boolean {
         if (!zooming || !scrollZoom || amount == 0.0) return false
-        val step = if (amount > 0) 1.25 else 0.8
-        scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, 50.0 / zoomFactor)
+        // step / max: guessed (Tunables, Render Engine > Tuning, Hook Engine HUD)
+        val step = if (amount > 0) io.github.aeterna.Tunables.zoomScrollStep else 1.0 / io.github.aeterna.Tunables.zoomScrollStep
+        scrollMul = (scrollMul * step).coerceIn(1.0 / zoomFactor, io.github.aeterna.Tunables.zoomScrollMax / zoomFactor)
         return true
     }
-    // eases to target, 60 ms time const, once/frame (ZoomEase: converged frames return without clock/exp)
+    // eases to target, Tunables.zoomEaseTimeConstS time const (60 ms default), once/frame (ZoomEase: converged frames return without clock/exp)
     @JvmStatic fun zoomFov(fov: Float): Float = ease.fov(fov, if (zooming) zoomFactor * scrollMul else 1.0, smoothZoom)
 
     @JvmStatic fun zoomTurnScale(): Double { val s = ease.shown; return if (slowZoomTurn && s > 1.0) 1.0 / s else 1.0 }

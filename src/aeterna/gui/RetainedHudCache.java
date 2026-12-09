@@ -58,7 +58,7 @@ import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 // 4 offscreen TextureTarget layers, each redrawn only on own state change: HOTBAR_BARS (hotbar, item name, hp/armor/food/air/xp;
-// instant), THIRD_PARTY_MOD_HUDS (20fps cap on client ticks), ENGINEER_HUDS (EngineerHudCache events; Dungeon Map markers
+// instant), THIRD_PARTY_MOD_HUDS (once per HUD tick, per frame while its content moves between ticks: ThirdPartyCadence), ENGINEER_HUDS (EngineerHudCache events; Dungeon Map markers
 // live separately), STATIC_PACKETS (scoreboard, bossbar, effects, actionbar, titles, chat; on packet). Crosshair, camera
 // overlays, tab list, subtitles, hands: live every frame.
 public final class RetainedHudCache {
@@ -455,6 +455,7 @@ public final class RetainedHudCache {
       for (int i = 0; i < SCHEDULE_ORDER.length; i++) {
          sb.append((compositeMask & (1 << i)) != 0 ? SHORT[i].charAt(0) : '-');
       }
+      appendCadence(sb);
       return sb.toString();
    }
 
@@ -473,6 +474,7 @@ public final class RetainedHudCache {
       for (int i = 0; i < LAYER_COUNT; i++) {
          LAYERS[i].invalidate();
       }
+      TP_CADENCE.reset();
       ENGINEER_STATIC_LAYER.invalidate();
       ENGINEER_SLOW_LAYER.invalidate();
       COMPOSITE_LAYER.invalidate();
@@ -662,13 +664,21 @@ public final class RetainedHudCache {
             COMPOSITE_LAYER.invalidate();
          }
          HudWaveStats.inc(HudWaveStats.THIRD_PARTY_SKIPS);
+         int cadenceBefore = TP_CADENCE.mode();
+         TP_CADENCE.idle(hudTick);
+         noteCadence(cadenceBefore, hudTick);
       } else {
-         thirdPartyDirty = shouldRebuildThirdPartyModHuds(
+         // without the content hash a capture always reads as changed: adaptive cadence has nothing to measure
+         int before = TP_CADENCE.mode();
+         thirdPartyDirty = TP_CADENCE.wantsCapture(
+            adaptiveThirdPartyOn(),
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].hasContent,
             hudTick,
             LAYERS[LAYER_THIRD_PARTY_MOD_HUDS].lastTick,
-            sleeping
+            sleeping,
+            io.github.aeterna.Tunables.hudThirdPartyQuietTicks
          );
+         noteCadence(before, hudTick);
       }
 
       long engineerFp = com.engineerclient.hud.EngineerHudCache.computeFingerprint(hudTick, nowNs);
@@ -730,6 +740,11 @@ public final class RetainedHudCache {
             }
             since[pick] = 0L;
             HudWaveStats.inc(REBUILD_COUNTERS[pick]);
+            if (pick == 1 && !sleeping && adaptiveThirdPartyOn()) {
+               int before = TP_CADENCE.mode();
+               TP_CADENCE.onCapture(hudTick, result == CAPTURE_CHANGED, lastCaptureVolatile, io.github.aeterna.Tunables.hudThirdPartyProbeTicks);
+               noteCadence(before, hudTick);
+            }
             if (pick == 0) {
                // an unchanged capture has the same pixels as the new one, crosshair included
                hotbarCapturedCrosshairTerm = currentCrosshairTerm;
@@ -876,6 +891,79 @@ public final class RetainedHudCache {
    private static int lastPlanTick = Integer.MIN_VALUE;
    private static boolean hotbarFpPovHide;
    private static boolean staticFpPovHide;
+
+   // Third-party layer cadence (ThirdPartyCadence): once per HUD tick, per frame while a probe saw its content move between ticks.
+   static final ThirdPartyCadence TP_CADENCE = new ThirdPartyCadence();
+   // the last flushCapturedLayer's content was volatile (hash can't tell change from no change)
+   private static boolean lastCaptureVolatile;
+   private static long cadenceLogs;
+
+   static boolean adaptiveThirdPartyOn() {
+      return HudWaveStats.adaptiveThirdParty && HudWaveStats.contentHash;
+   }
+
+   // logs every cadence transition (bounded by the probe interval / quiet window: about one a second at most)
+   private static void noteCadence(int before, int hudTick) {
+      ThirdPartyCadence c = TP_CADENCE;
+      if (c.mode() == before) {
+         return;
+      }
+      cadenceLogs++;
+      if (c.mode() == ThirdPartyCadence.MODE_FRAME) {
+         Aeterna.LOG.info(
+            "[HUD][TP_CADENCE] mode=frame reason=probeChanged tick={} probes={} probeChanged={} enters={} attachedSleep={}",
+            hudTick, c.probeCaptures, c.probeChanged, c.enters, HudRegistryScan.attached(HudRegistryScan.SLEEP)
+         );
+      } else {
+         Aeterna.LOG.info(
+            "[HUD][TP_CADENCE] mode=tick reason={} tick={} frameTicks={} frameCaptures={} intraTickChanges={} exits={}",
+            c.lastExitReason >= 0 ? ThirdPartyCadence.EXIT_NAMES[c.lastExitReason] : "-", hudTick, c.frameModeTicks, c.frameCaptures,
+            c.intraTickChanges, c.exitsTotal()
+         );
+      }
+   }
+
+   private static final long[] CADENCE_PREV = new long[6];
+   private static final long[] CADENCE_RATE = new long[6];
+   private static long cadenceWinNs;
+
+   // 1 Hz HUD Engine HUD part (called from churnLine)
+   private static void appendCadence(StringBuilder sb) {
+      ThirdPartyCadence c = TP_CADENCE;
+      long now = System.nanoTime();
+      long[] v = {c.tickCaptures, c.probeCaptures, c.probeChanged, c.frameCaptures, c.intraTickChanges, c.enters + c.exitsTotal()};
+      double sec = cadenceWinNs == 0L ? 1.0 : Math.max(1e-3, (now - cadenceWinNs) / 1e9);
+      cadenceWinNs = now;
+      for (int i = 0; i < v.length; i++) {
+         CADENCE_RATE[i] = Math.round((v[i] - CADENCE_PREV[i]) / sec);
+         CADENCE_PREV[i] = v[i];
+      }
+      sb.append(" | modHud ").append(!adaptiveThirdPartyOn() ? "TICK(off)" : c.mode() == ThirdPartyCadence.MODE_FRAME ? "FRAME" : "tick")
+         .append(" cap/s tick ").append(CADENCE_RATE[0]).append(" probe ").append(CADENCE_RATE[1]).append('(').append(CADENCE_RATE[2]).append(" chg)")
+         .append(" frame ").append(CADENCE_RATE[3]).append(" intra ").append(CADENCE_RATE[4]).append(" switch ").append(CADENCE_RATE[5])
+         .append(" | tot in ").append(c.enters).append(" out q/v/off/idle ")
+         .append(c.exits[ThirdPartyCadence.EXIT_QUIET]).append('/').append(c.exits[ThirdPartyCadence.EXIT_VOLATILE]).append('/')
+         .append(c.exits[ThirdPartyCadence.EXIT_OFF]).append('/').append(c.exits[ThirdPartyCadence.EXIT_IDLE])
+         .append(" | slow rebuilds ").append(HudWaveStats.C[HudWaveStats.SLOW_REBUILDS]);
+   }
+
+   // prof hudWave "thirdPartyCadence" (session totals; the counters are monotonic since launch)
+   public static String cadenceJson() {
+      ThirdPartyCadence c = TP_CADENCE;
+      StringBuilder sb = new StringBuilder(256).append("{\"adaptive\": ").append(adaptiveThirdPartyOn())
+         .append(", \"mode\": \"").append(c.mode() == ThirdPartyCadence.MODE_FRAME ? "frame" : "tick").append('"')
+         .append(", \"tickCaptures\": ").append(c.tickCaptures).append(", \"probeCaptures\": ").append(c.probeCaptures)
+         .append(", \"probeChanged\": ").append(c.probeChanged).append(", \"frameCaptures\": ").append(c.frameCaptures)
+         .append(", \"intraTickChanges\": ").append(c.intraTickChanges).append(", \"enters\": ").append(c.enters)
+         .append(", \"frameModeTicks\": ").append(c.frameModeTicks).append(", \"exits\": {");
+      for (int i = 0; i < ThirdPartyCadence.EXIT_NAMES.length; i++) {
+         if (i > 0) {
+            sb.append(", ");
+         }
+         sb.append('"').append(ThirdPartyCadence.EXIT_NAMES[i]).append("\": ").append(c.exits[i]);
+      }
+      return sb.append("}, \"transitionLogs\": ").append(cadenceLogs).append('}').toString();
+   }
 
    // Third-party layer has nothing to capture: derived from Fabric's registry (no non-vanilla element under SLEEP besides
    // our own Engineer HUD element) and the vanilla sleep fade being off.
@@ -1188,11 +1276,14 @@ public final class RetainedHudCache {
          int result = flushCapturedLayer(layer, graphics, gr, width, height);
          long tFlush = System.nanoTime();
          long totalNs = tFlush - t0;
-         if (totalNs > 4_000_000L) {
+         // threshold guessed (Tunables.hudSlowRebuildNs, Render Engine > Tuning, HUD Engine HUD "Tun" line)
+         if (totalNs > io.github.aeterna.Tunables.hudSlowRebuildNs) {
+            HudWaveStats.inc(HudWaveStats.SLOW_REBUILDS);
             Aeterna.LOG.warn(
-               "[HUD][SLOW_REBUILD] layer={} totalMs={} extractMs={} flushMs={} result={} topWidget={} widgetMs={}",
+               "[HUD][SLOW_REBUILD] layer={} totalMs={} thresholdMs={} extractMs={} flushMs={} result={} topWidget={} widgetMs={}",
                layer.name,
                String.format(java.util.Locale.ROOT, "%.2f", totalNs / 1_000_000.0),
+               String.format(java.util.Locale.ROOT, "%.2f", io.github.aeterna.Tunables.hudSlowRebuildNs / 1_000_000.0),
                String.format(java.util.Locale.ROOT, "%.2f", (tExtract - t0) / 1_000_000.0),
                String.format(java.util.Locale.ROOT, "%.2f", (tFlush - tExtract) / 1_000_000.0),
                result == CAPTURE_CHANGED ? "flushed" : "unchanged",
@@ -1260,6 +1351,7 @@ public final class RetainedHudCache {
          }
       }
       boolean volatileContent = hasher == null || hasher.isVolatile() || unhooked > 0;
+      lastCaptureVolatile = submitted && volatileContent;
       boolean blur = stateFlag.aeterna$blurRequested();
       boolean wantsDepth = !HudWaveStats.noDepthTargets || blur || hasher != null && hasher.depthPipelines() > 0;
       if (submitted) {

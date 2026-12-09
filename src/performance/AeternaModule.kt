@@ -88,6 +88,7 @@ object AeternaModule : Module(
     private val waveAttachedProbe by BooleanSetting("Track Other Mods' HUD Parts", true, desc = "HUD elements other mods attach next to the hotbar, chat, scoreboard, bossbar or action bar are checked every tick and redrawn when they change (off: they can freeze until the vanilla part changes).").withDependency { hudEngineDropdown }
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
     private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
+    private val waveAdaptiveThirdParty by BooleanSetting("Adaptive Mod HUD Cadence", true, desc = "Other mods' HUDs are re-read once a tick like before, but when a quick extra check sees one moving between ticks (live timers, smooth bars) it is re-read every frame until it settles. Needs Skip Unchanged Redraws. Off = always once a tick (20 times a second).").withDependency { hudEngineDropdown }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
@@ -116,6 +117,22 @@ object AeternaModule : Module(
     private val tTextTtl by NumberSetting("Text Cache Idle", Tunables.DEF_TEXT_IDLE_TTL_MS.toInt(), 100..60000, 100, desc = "Unused text layouts are dropped after this long. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tTextPressureTtl by NumberSetting("Text Cache Idle Full", Tunables.DEF_TEXT_PRESSURE_TTL_MS.toInt(), 50..60000, 50, desc = "Same, once the cache holds more than the cap. Guessed: shown on the overlay, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tTextCap by NumberSetting("Text Cache Cap", Tunables.DEF_TEXT_MAX_SLOTS, 256..65536, 256, desc = "Text layouts kept before the shorter idle time applies. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
+    private val tHudSlow by NumberSetting("Slow HUD Rebuild Log", Tunables.DEF_HUD_SLOW_REBUILD_MS, 0.5..50.0, 0.5, desc = "EngineerClient HUD redraws slower than this are logged with the slowest widget. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tTpProbe by NumberSetting("Mod HUD Probe Interval", Tunables.DEF_HUD_THIRD_PARTY_PROBE_TICKS, 1..200, 1, desc = "Adaptive Mod HUD Cadence: how often (at most) an extra mid-tick check looks for other mods' HUDs moving between ticks. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tTpQuiet by NumberSetting("Mod HUD Settle Time", Tunables.DEF_HUD_THIRD_PARTY_QUIET_TICKS, 1..400, 1, desc = "Adaptive Mod HUD Cadence: other mods' HUDs go back to once a tick after this long without moving between ticks. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tZoomTau by NumberSetting("Zoom Ease Time", Tunables.DEF_ZOOM_EASE_TIME_CONST_S * 1000.0, 1.0..1000.0, 1.0, desc = "Zoom eases toward its target with this time constant. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tZoomSnap by NumberSetting("Zoom Snap Gap", Tunables.DEF_ZOOM_SNAP_GAP_S * 1000.0, 10.0..5000.0, 10.0, desc = "A frame gap longer than this (a hitch) makes the zoom jump to its target instead of easing. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tZoomEps by NumberSetting("Zoom Settle Precision", Tunables.DEF_ZOOM_CONVERGE_EPS * 1000.0, 0.01..100.0, 0.01, desc = "Zoom counts as settled (stops easing) within this many thousandths of its target. Guessed: shown on the Hook Engine HUD, tune from it.", unit = "/1000").withDependency { tuningDropdown }
+    private val tZoomStep by NumberSetting("Zoom Scroll Step", Tunables.DEF_ZOOM_SCROLL_STEP, 1.01..4.0, 0.01, desc = "Each scroll step zooms in by this factor (out by its inverse). Guessed: shown on the Hook Engine HUD, tune from it.", unit = "x").withDependency { tuningDropdown }
+    private val tZoomMax by NumberSetting("Zoom Scroll Max", Tunables.DEF_ZOOM_SCROLL_MAX, 1.0..500.0, 1.0, desc = "Scrolling can zoom at most this far. Guessed: shown on the Hook Engine HUD, tune from it.", unit = "x").withDependency { tuningDropdown }
+    private val tPovPoolKv by NumberSetting("POV Pool Size", Tunables.DEF_POV_POOL_VERTICES / 1024, 64..16384, 64, desc = "POV Previews room geometry buffers hold this many thousand vertices each (applies to new buffers). Guessed: shown on the Hook Engine HUD, tune from it.", unit = "K vertices").withDependency { tuningDropdown }
+    private val tPovPools by NumberSetting("POV Max Pools", Tunables.DEF_POV_MAX_POOLS, 1..64, 1, desc = "At most this many POV geometry buffers (memory cap = pools x size). Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
+    private val tPovIdle by NumberSetting("POV Piece Idle", Tunables.DEF_POV_IDLE_MS.toInt(), 1000..600000, 1000, desc = "Room geometry nobody looked at for this long is freed. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tPovCrowded by NumberSetting("POV Piece Idle Full", Tunables.DEF_POV_CROWDED_IDLE_MS.toInt(), 100..600000, 100, desc = "Same, once every buffer is full and new geometry needs space. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tPovSweep by NumberSetting("POV Idle Sweep", Tunables.DEF_POV_IDLE_SWEEP_MS.toInt(), 100..60000, 100, desc = "How often idle POV geometry is looked for. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tPovInFlight by NumberSetting("POV Decodes In Flight", Tunables.DEF_POV_DECODES_IN_FLIGHT, 1..1024, 1, desc = "Room pieces being decoded at once. Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
+    private val tPovWorkers by NumberSetting("POV Decode Threads", Tunables.DEF_POV_DECODE_WORKERS, 1..16, 1, desc = "Background threads decoding room pieces. Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
+    private val tPovAdj by NumberSetting("POV Room Adjacency Cap", Tunables.DEF_POV_ROOM_ADJACENCY_CAP, 64..65536, 64, desc = "Rooms remembered for packing their pieces next to each other (cleared past this). Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
     private val tProfNames by NumberSetting("Prof Name Cap", Tunables.DEF_PROF_NAME_CAP, 16..4096, 16, desc = "Distinct HUD widget names / buffer labels a profile keeps (the rest are counted as dropped). Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
 
     private var syncingFromEngine = false
@@ -416,6 +433,22 @@ object AeternaModule : Module(
         Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
         Tunables.textMaxSlots = tTextCap
         Tunables.profNameCap = tProfNames
+        Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
+        Tunables.hudThirdPartyProbeTicks = tTpProbe
+        Tunables.hudThirdPartyQuietTicks = tTpQuiet
+        Tunables.zoomEaseTimeConstS = tZoomTau / 1000.0
+        Tunables.zoomSnapGapS = tZoomSnap / 1000.0
+        Tunables.zoomConvergeEps = tZoomEps / 1000.0
+        Tunables.zoomScrollStep = tZoomStep
+        Tunables.zoomScrollMax = tZoomMax
+        Tunables.povPoolVertices = tPovPoolKv * 1024
+        Tunables.povMaxPools = tPovPools
+        Tunables.povIdleMs = tPovIdle.toLong()
+        Tunables.povCrowdedIdleMs = tPovCrowded.toLong()
+        Tunables.povIdleSweepMs = tPovSweep.toLong()
+        Tunables.povDecodesInFlight = tPovInFlight
+        Tunables.povDecodeWorkers = tPovWorkers
+        Tunables.povRoomAdjacencyCap = tPovAdj
         Aeterna.reuseEntityStates = reuseEntityStates
         Aeterna.entityAppearanceCache = entityAppearanceCache
         Aeterna.entityStateRecheckTicks = entityStateRecheck
@@ -447,6 +480,7 @@ object AeternaModule : Module(
         HudWaveStats.attachedProbe = waveAttachedProbe
         HudWaveStats.noDepthTargets = waveNoDepth
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
+        HudWaveStats.adaptiveThirdParty = waveAdaptiveThirdParty
     }
 
     private fun syncFromEngine() {

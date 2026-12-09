@@ -166,6 +166,8 @@ object HookEngine : Module(
             if (Camera.ease.idleSkip) "skip" else "ALWAYS", r("zoomIdleFrames"), r("zoomEaseFrames"),
             if (HookStats.monoGainOnlyWhenBoosted) "boost-only" else "ALWAYS", r("soundGainSets"), r("soundGainSkipped"),
             if (OnScreen.clampAtDraw) "at draw" else "MOVE", r("hudClampChecks"), r("hudClampMoved"))
+        // guessed numbers these hooks use (Render Engine > Tuning)
+        lines += "Tun " + io.github.aeterna.Tunables.describeHooks()
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines

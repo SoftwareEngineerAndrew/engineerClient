@@ -109,6 +109,55 @@ public final class Tunables {
    public static long textPressureTtlNs = DEF_TEXT_PRESSURE_TTL_MS * 1_000_000L;
    public static int textMaxSlots = DEF_TEXT_MAX_SLOTS;
 
+   // --- RetainedHudCache: an Engineer layer capture (extract + flush) slower than this logs [HUD][SLOW_REBUILD]. 4 ms = a quarter
+   // of a 60 Hz frame; not measured.
+   public static final double DEF_HUD_SLOW_REBUILD_MS = 4.0;
+   public static long hudSlowRebuildNs = (long)(DEF_HUD_SLOW_REBUILD_MS * 1_000_000.0);
+   // Third-party (other mods') HUD layer cadence (Render Engine > HUD Engine > Adaptive Mod HUD Cadence): after a tick capture
+   // whose content changed, one extra capture later in the same tick probes for changes between ticks, at most once per this
+   // many ticks; a changed probe switches the layer to per-frame captures. 20 = one second (the churn window); guessed.
+   public static final int DEF_HUD_THIRD_PARTY_PROBE_TICKS = 20;
+   public static int hudThirdPartyProbeTicks = DEF_HUD_THIRD_PARTY_PROBE_TICKS;
+   // Per-frame captures fall back to once a tick after this many ticks in a row with at most one content change each
+   // (nothing moved between ticks). 20 = one second; guessed.
+   public static final int DEF_HUD_THIRD_PARTY_QUIET_TICKS = 20;
+   public static int hudThirdPartyQuietTicks = DEF_HUD_THIRD_PARTY_QUIET_TICKS;
+
+   // --- Camera zoom ease (ZoomEase): exponential time constant, frame gap above which the zoom snaps to its target instead
+   // of easing (a hitch/pause), and the factor difference treated as converged. Feel values the zoom shipped with; not measured.
+   public static final double DEF_ZOOM_EASE_TIME_CONST_S = 0.06;
+   public static final double DEF_ZOOM_SNAP_GAP_S = 0.5;
+   public static final double DEF_ZOOM_CONVERGE_EPS = 1e-3;
+   public static double zoomEaseTimeConstS = DEF_ZOOM_EASE_TIME_CONST_S;
+   public static double zoomSnapGapS = DEF_ZOOM_SNAP_GAP_S;
+   public static double zoomConvergeEps = DEF_ZOOM_CONVERGE_EPS;
+   // Scroll zoom: factor per wheel step in (out = 1 / step; was the literal pair 1.25 / 0.8) and the most the wheel can zoom
+   // (x the zoom factor). Not measured.
+   public static final double DEF_ZOOM_SCROLL_STEP = 1.25;
+   public static final double DEF_ZOOM_SCROLL_MAX = 50.0;
+   public static double zoomScrollStep = DEF_ZOOM_SCROLL_STEP;
+   public static double zoomScrollMax = DEF_ZOOM_SCROLL_MAX;
+
+   // --- POV Previews piece pools (PiecePool): pool size (vertices; 2^21 x 16 B CompactMesh vertices = 32 MB),
+   // pool count cap (memory cap = pools x size), idle time before a piece's space is freed (relaxed / when every pool is full),
+   // how often idle pieces are swept, decodes in flight, decode worker threads, room-adjacency map cap. Not measured.
+   public static final int DEF_POV_POOL_VERTICES = 1 << 21;
+   public static final int DEF_POV_MAX_POOLS = 8;
+   public static final long DEF_POV_IDLE_MS = 60_000L;
+   public static final long DEF_POV_CROWDED_IDLE_MS = 2_000L;
+   public static final long DEF_POV_IDLE_SWEEP_MS = 1_000L;
+   public static final int DEF_POV_DECODES_IN_FLIGHT = 64;
+   public static final int DEF_POV_DECODE_WORKERS = 2;
+   public static final int DEF_POV_ROOM_ADJACENCY_CAP = 2048;
+   public static int povPoolVertices = DEF_POV_POOL_VERTICES;
+   public static int povMaxPools = DEF_POV_MAX_POOLS;
+   public static long povIdleMs = DEF_POV_IDLE_MS;
+   public static long povCrowdedIdleMs = DEF_POV_CROWDED_IDLE_MS;
+   public static long povIdleSweepMs = DEF_POV_IDLE_SWEEP_MS;
+   public static int povDecodesInFlight = DEF_POV_DECODES_IN_FLIGHT;
+   public static int povDecodeWorkers = DEF_POV_DECODE_WORKERS;
+   public static int povRoomAdjacencyCap = DEF_POV_ROOM_ADJACENCY_CAP;
+
    // --- AeternaProfiler: distinct HUD widget names / VMA labels kept per session (the rest are counted as dropped).
    public static final int DEF_PROF_NAME_CAP = 128;
    public static int profNameCap = DEF_PROF_NAME_CAP;
@@ -122,8 +171,16 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s | text ttl %dms/%dms cap %d | prof names %d",
-         hudDirectBlitMaxLayers, hudCompositeChurnLimit, textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s slow>%.1fms modHud probe/%dt quiet %dt | text ttl %dms/%dms cap %d | prof names %d",
+         hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks,
+         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
+   }
+
+   // Hook Engine HUD: zoom ease + POV piece pool numbers
+   public static String describeHooks() {
+      return String.format(Locale.ROOT, "zoom tau %.3fs snap>%.2fs eps %.0e scroll x%.2f max %.0f | pov pools %dx%dKv idle %ds/%ds sweep %dms inflight %d workers %d adj %d",
+         zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax, povMaxPools, povPoolVertices >> 10, povIdleMs / 1000L, povCrowdedIdleMs / 1000L,
+         povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);
    }
 
    public static String toJson() {
@@ -132,10 +189,16 @@ public final class Tunables {
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, \"skullLightRecheck\": %d, "
             + "\"stateSlowCheckSpread\": %d, \"stateExpiryTicks\": %d, \"stateExpirySpread\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, "
-            + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d}",
+            + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
+            + "\"hudSlowRebuildMs\": %.3f, \"hudThirdPartyProbeTicks\": %d, \"hudThirdPartyQuietTicks\": %d, "
+            + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
+            + "\"povPoolVertices\": %d, \"povMaxPools\": %d, \"povIdleMs\": %d, \"povCrowdedIdleMs\": %d, \"povIdleSweepMs\": %d, "
+            + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          skullLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers, hudCompositeChurnLimit,
-         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
+         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
+         hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
+         povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);
    }
 }
