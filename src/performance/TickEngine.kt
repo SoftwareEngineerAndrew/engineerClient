@@ -46,6 +46,7 @@ object TickEngine : Module(
     private val driftCheck by BooleanSetting("Gate Drift Check", true, desc = "Every tick recomputes the gates from the area state and logs any difference (should stay 0).").withDependency { gatesDropdown }
     private val busTiming by BooleanSetting("Bus Timing", false, desc = "Times every event dispatch even while the overlay is hidden (overlay and /aeterna prof always time).").withDependency { gatesDropdown }
     private val chatDispatch by BooleanSetting("Chat Keyword Dispatch", true, desc = "Chat handlers that declare the lines they want are only called for those lines (one keyword scan per line). Off = every chat handler sees every line.").withDependency { gatesDropdown }
+    private val chatReuseScratch by BooleanSetting("Reuse Chat Scratch", true, desc = "The keyword scan reuses one small work array per chat handler group instead of building a new one for every chat line. Off = new per line (old).").withDependency { gatesDropdown }
     private val chatShadow by BooleanSetting("Chat Shadow Verify", false, desc = "Calls every chat handler anyway and counts lines a handler's own check would act on that its keywords skipped.").withDependency { gatesDropdown }
     private val chatRing by NumberSetting("Chat Line Ring", 16, 1..256, 1, desc = "Chat lines kept flattened between the network and game thread (one flatten per line). Guessed, not measured: overlay shows the hit rate.").withDependency { gatesDropdown }
 
@@ -124,6 +125,7 @@ object TickEngine : Module(
         GateState.setEnabled(on && gates)
         ChatKeys.dispatch = on && chatDispatch
         ChatKeys.shadow = on && chatShadow
+        ChatKeys.reuseScratch = on && chatReuseScratch
         ChatLines.ringSize = chatRing
         EntityIndex.enabled = on && entityIndex
         AdrStats.dirtyDiff = on && adrDirty
@@ -188,9 +190,10 @@ object TickEngine : Module(
         lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s %d | hud reads %d/%d | far %d",
             if (AdrStats.dirtyDiff) "dirty" else "FULL", rate[15] / 20.0 / 1e3, rate[9], rate[10], rate[11],
             if (AdrStats.shadow) "on" else "off", AdrStats.shadowMismatches, HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
-        lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% | shadow %s %d",
+        lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% | shadow %s %d | scratch %s reused %d busy %d off %d",
             if (ChatKeys.dispatch) "keys" else "ALL", rate[12], per(13, 12), per(16, 12), ChatLines.ringSize,
-            pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches)
+            pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches,
+            if (ChatKeys.reuseScratch) "reuse" else "NEW", ChatKeys.scratchReused, ChatKeys.scratchBusy, ChatKeys.scratchOff)
         lines += String.format(f, "Polls->events SP %d/%d spawn %d | Mimic %d/%d | MapPred %d/%d | Splits %d/%d | HL %d/%d | SW %s %d/%d skip %d | SplitBus %s %d tog %d",
             SecretPing.Tw.finds, SecretPing.Tw.mismatches + SecretPing.Tw.spawnShadowMismatches, SecretPing.Tw.spawnsDropped,
             Mimic.Tw.scans, Mimic.Tw.mismatches, MapPrediction.Tw.updates, MapPrediction.Tw.mismatches,
@@ -229,6 +232,7 @@ object TickEngine : Module(
         "chatLines" to { ChatKeys.lines }, "chatKeyedChecks" to { ChatKeys.keyedListenerChecks }, "chatCandidates" to { ChatKeys.candidates },
         "chatSkipped" to { ChatKeys.skipped }, "chatMatchNs" to { ChatKeys.matchNs }, "chatShadowMismatches" to { ChatKeys.shadowMismatches },
         "chatLineHits" to { ChatLines.hits }, "chatLineMisses" to { ChatLines.misses },
+        "chatScratchReused" to { ChatKeys.scratchReused }, "chatScratchBusy" to { ChatKeys.scratchBusy }, "chatScratchOff" to { ChatKeys.scratchOff },
         "secretPingFinds" to { SecretPing.Tw.finds }, "secretPingMismatches" to { SecretPing.Tw.mismatches },
         "secretPingSpawnPollsSkipped" to { SecretPing.Tw.spawnPollsSkipped }, "secretPingSpawnShadowMismatches" to { SecretPing.Tw.spawnShadowMismatches },
         "mimicScans" to { Mimic.Tw.scans }, "mimicSkipped" to { Mimic.Tw.skipped }, "mimicMismatches" to { Mimic.Tw.mismatches },
@@ -263,7 +267,7 @@ object TickEngine : Module(
         sb.append(", \"config\": {")
         sb.append("\"entityIndex\": ").append(EntityIndex.enabled).append(", \"adrDirtyDiff\": ").append(AdrStats.dirtyDiff).append(", \"adrShadow\": ").append(AdrStats.shadow)
         sb.append(", \"adrShadowLogLimit\": ").append(AdrStats.shadowLogLimit).append(", \"adrFarHalf\": ").append(AdrStats.farHalf).append(", \"adrHudGate\": ").append(HudVersions.gate).append(", \"adrHudShadow\": ").append(HudVersions.shadow)
-        sb.append(", \"chatDispatch\": ").append(ChatKeys.dispatch).append(", \"chatShadow\": ").append(ChatKeys.shadow).append(", \"chatRing\": ").append(ChatLines.ringSize)
+        sb.append(", \"chatDispatch\": ").append(ChatKeys.dispatch).append(", \"chatShadow\": ").append(ChatKeys.shadow).append(", \"chatRing\": ").append(ChatLines.ringSize).append(", \"chatReuseScratch\": ").append(ChatKeys.reuseScratch)
         sb.append(", \"secretPingEvents\": ").append(SecretPing.Tw.events).append(", \"mimicEvents\": ").append(Mimic.Tw.events).append(", \"mapPredEvents\": ").append(MapPrediction.Tw.events)
         sb.append(", \"splitsOnChange\": ").append(SplitsLook.Bests.onChange).append(", \"frameBoxPool\": ").append(FrameBoxPool.enabled)
         sb.append(", \"catalogueCapMb\": ").append(Catalogue.cacheCapMb).append(", \"textLayoutCap\": ").append(VisualOrderCache.cap).append("}")

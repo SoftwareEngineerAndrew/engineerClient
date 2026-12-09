@@ -13,7 +13,6 @@ import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawLine
 import com.adm.utils.render.drawText
 import com.adm.utils.render.textDim
 import com.adm.features.impl.dungeon.map.tile.RoomType
@@ -115,6 +114,10 @@ object BloodCamp : Module(
     private val boxes = BoxBatch()
     // predicted spawn boxes move every frame (blend + lead): instanced (World Overlays)
     private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.BLOOD_CAMP, "predictions")
+    // spawn -> landing lines: content-keyed retained layer; they move while a landing blends / a stand slides (volatile streak -> per-frame
+    // path) and hold still once it settles (GPU, no rebuild)
+    private val lines = BoxBatch()
+    private val lineLayer = com.engineerclient.render.overlay.OverlayLayer(com.engineerclient.render.overlay.OverlayOwner.BLOOD_CAMP, "lines")
 
     private var lastBarName: Component? = null
     private var lastBarIsWatcher = false
@@ -278,6 +281,8 @@ object BloodCamp : Module(
             var nextZ = 0.0
             var due = 0
             boxes.clear()
+            lines.clear()
+            val lineRgba = Colors.MINECRAFT_RED.rgba
             for ((stand, spawn) in spawns) {
                 if (!stand.isAlive) continue
                 val blend = min(now - spawn.landingMs, 100) / 100f
@@ -298,8 +303,8 @@ object BloodCamp : Module(
                     boxes.outline(landBox, pboxColor, depth = true)
                 } else boxes.outline(landBox, fboxColor, depth = true)
 
-                val label = Vec3(landX, landY + 2.0, landZ)
-                if (drawLine) drawLine(listOf(spawn.at.add(0.0, 2.0, 0.0), label), Colors.MINECRAFT_RED, depth = true)
+                // = drawLine(listOf(spawn.at + 2y, label), red, depth): one segment, thickness 3
+                if (drawLine) lines.segment(spawn.at.x, spawn.at.y + 2.0, spawn.at.z, landX, landY + 2.0, landZ, lineRgba, lineRgba, 3f, true)
                 if (untilSpawn > 0) {
                     if (untilSpawn - ping <= 1000) due++
                     if (untilSpawn < nextUntil) {
@@ -309,6 +314,7 @@ object BloodCamp : Module(
                 }
             }
             dynamic.draw(this, boxes)
+            lineLayer.drawContent(this) { it.addAll(lines) }
             if (nextUntil == Long.MAX_VALUE) return@on
             clickMs = nextUntil - ping
             clickDue = due

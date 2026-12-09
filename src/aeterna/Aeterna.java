@@ -303,11 +303,14 @@ public final class Aeterna {
          source.sendFeedback(
             Component.literal(
                String.format(
-                  "Verify %s: %d reused states checked, %d wrong, %d with a name, light or glow change still pending%s",
+                  "Verify %s: %d reused states checked, %d wrong, %d with a name, light or glow change still pending; fresh states %s (%d new, %d via dispatcher)%s",
                   StateVerifier.active ? "on" : "off",
                   StateVerifier.checked,
                   StateVerifier.wrong,
                   StateVerifier.late,
+                  StateVerifier.freshConstruct ? "constructed" : "OLD dispatcher path",
+                  StateVerifier.freshBuilt,
+                  StateVerifier.freshViaDispatcher,
                   StateVerifier.wrongFields.isEmpty() ? "" : "; wrong fields: " + StateVerifier.wrongFields
                )
             )

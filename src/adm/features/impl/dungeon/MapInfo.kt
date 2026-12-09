@@ -14,7 +14,9 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.alert
 import com.adm.utils.modMessage
-import com.adm.utils.render.drawFilledBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -24,6 +26,8 @@ object MapInfo {
     private var portalAABB: AABB? = null
     private var shownTitle = false
     private var ticks = 0
+    // retained portal box (World Overlays): key = the portal box (identity: set once per run) + its score colour
+    private val layer = OverlayLayer(OverlayOwner.MAP_INFO, "portal")
 
     fun install() {
         on<ScoreUpdateEvent> {
@@ -51,7 +55,8 @@ object MapInfo {
             if (!ClearInfo.mapInfoOn || !ClearInfo.highlightPortal || !DungeonUtils.inClear) return@on
             val score = DungeonUtils.score
             val color = if (score >= 300) ClearInfo.portalSPlus else if (score >= 270) ClearInfo.portalS else ClearInfo.portalUnderS
-            if (!color.isTransparent) drawFilledBox(box, color, depth = true)
+            if (color.isTransparent) return@on
+            layer.draw(this, OverlayKeys.versioned(OverlayKeys.L_MAP_INFO, System.identityHashCode(box).toLong(), color.rgba.toLong())) { it.filled(box, color, depth = true) }
         }
 
         on<LevelEvent.Load> {

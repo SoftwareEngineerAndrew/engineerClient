@@ -24,10 +24,11 @@ import com.adm.utils.equalsOneOf
 import com.adm.utils.itemId
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.drawCustomBeacon
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawTracer
 import com.adm.utils.render.textDim
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.Floor
 import com.adm.utils.skyblock.dungeon.M7Phases
@@ -81,6 +82,9 @@ object Relics : Module(
     private val RELIC_BOX = AABB(51.5, 3.0, 73.5, 57.5, 8.0, 79.5)
 
     private var currentRelic: Relic? = null
+    // retained cauldron box + tracer (World Overlays): key = which relic (its box and colours are fixed per relic)
+    private val cauldronLayer = OverlayLayer(OverlayOwner.RELICS, "cauldron")
+    private val cauldronTracerLayer = OverlayTracer(OverlayOwner.RELICS, "cauldronTracer")
     private var relicPlaceTick = -1
     private var p5At = -1
     private val p5Ticks get() = if (p5At < 0) -1 else F7Boss.ticks - p5At
@@ -171,10 +175,10 @@ object Relics : Module(
             if (DungeonUtils.getF7Phase() != M7Phases.P5) return@on
             val relic = currentRelic ?: return@on
             if (relicBeacon) drawCustomBeacon("", relic.cauldron, relic.color, distance = false)
-            if (cauldronTracer) drawTracer(relic.box.center, relic.color, depth = false)
-            if (cauldronHighlight) {
-                drawFilledBox(relic.box, relic.fill, depth = false)
-                drawWireFrameBox(relic.box, relic.color, depth = false)
+            if (cauldronTracer) cauldronTracerLayer.draw(this, relic.box.center, relic.color, depth = false)
+            if (cauldronHighlight) cauldronLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_RELICS, relic.ordinal.toLong())) { batch ->
+                batch.filled(relic.box, relic.fill, depth = false)
+                batch.outline(relic.box, relic.color, depth = false)
             }
         }
 

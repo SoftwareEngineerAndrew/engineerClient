@@ -41,6 +41,7 @@ object HookEngine : Module(
 
     private val povDropdown by DropdownSetting("Pose POV", desc = "POV Previews graphics memory and teammate sharing.")
     private val freeRoomPieces by BooleanSetting("Free Room Pieces Each Run", true, desc = "When a run ends, the dungeon room geometry POV Previews uploaded for it is freed and emptied graphics buffers are closed (boss arena kept). Off = kept until Pose POV is turned off (old).").withDependency { povDropdown }
+    private val adoptInFlightDecodes by BooleanSetting("Adopt In-Flight Room Decodes", true, desc = "A room piece still being decoded when a run ends is kept if the new run asked for the exact same piece meanwhile (same room in the same spot), instead of being thrown away and decoded again. Off = always thrown away (old).").withDependency { povDropdown }
 
     private val smallDropdown by DropdownSetting("Small Hooks", desc = "Zoom, sound gain and HUD placement hooks.")
     private val zoomIdleSkip by BooleanSetting("Zoom Idle Skip", true, desc = "While the zoom isn't moving, the camera's field of view is passed through without reading the clock. Off = eased every frame (old).").withDependency { smallDropdown }
@@ -49,6 +50,7 @@ object HookEngine : Module(
 
     private val eventsDropdown by DropdownSetting("Events", desc = "Event objects built by game hooks.")
     private val skipUnheard by BooleanSetting("Skip Unheard Events", true, desc = "Game hooks (screens, menus, boss bar, clicks, chat, entities, terminals) only build an event when something listens to it. Off = always built and sent (old).").withDependency { eventsDropdown }
+    private val reuseHotEvents by BooleanSetting("Reuse Hot Events", true, desc = "The per-particle and per-boss-bar events are one reused object instead of a new one for every particle / bar drawn. Off = new each time (old).").withDependency { eventsDropdown }
 
     // -- overlay (2 Hz)
     private var hudBucket = Long.MIN_VALUE
@@ -94,6 +96,7 @@ object HookEngine : Module(
         "povBytesFreed" to { PiecePool.bytesFreed },
         "povPoolsClosed" to { PiecePool.poolsClosed },
         "povStaleDecodesDropped" to { PiecePool.staleDecodesDropped },
+        "povStaleDecodesAdopted" to { PiecePool.staleDecodesAdopted },
         "poseShareNameCacheHits" to { PoseShare.lowerHits },
         "poseShareNameCacheMisses" to { PoseShare.lowerMisses },
         "poseSharePartyRebuilds" to { PoseShare.partyRebuilds },
@@ -104,6 +107,11 @@ object HookEngine : Module(
         "soundGainSkipped" to { HookStats.monoGainSkipped },
         "hudClampChecks" to { HookStats.hudClampChecks },
         "hudClampMoved" to { HookStats.hudClampMoved },
+        "particleGateCalls" to { HookStats.particleGateCalls },
+        "bossBarGateCalls" to { HookStats.bossBarGateCalls },
+        "eventsReused" to { com.adm.events.core.EventReuse.reused },
+        "eventsFreshBusy" to { com.adm.events.core.EventReuse.freshBusy },
+        "eventsFreshOff" to { com.adm.events.core.EventReuse.freshOff },
     )
     private var start = LongArray(counters.size)
     private val prev = LongArray(counters.size)
@@ -124,8 +132,10 @@ object HookEngine : Module(
         val on = enabled
         ParticleCulling.lazyRenderCheck = on && lazyParticleCull
         PostGuard.enabled = on && skipUnheard
+        com.adm.events.core.EventReuse.enabled = on && reuseHotEvents
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
+        PiecePool.adoptInFlightDecodes = adoptInFlightDecodes
         Camera.ease.idleSkip = on && zoomIdleSkip
         HookStats.monoGainOnlyWhenBoosted = on && gainOnlyWhenBoosted
         OnScreen.clampAtDraw = on && hudClampAtDraw
@@ -154,18 +164,25 @@ object HookEngine : Module(
         val top = PostGuard.skippedByClass().entries.sortedByDescending { it.value }.take(4).joinToString(" ") { "${it.key} ${it.value}" }
         lines += String.format(f, "Events %s | unheard skipped %d/s | since launch: %s",
             if (PostGuard.enabled) "skip" else "ALL BUILT", r("eventsSkipped"), top.ifEmpty { "none" })
+        lines += String.format(f, "Hot events %s | reused %d/s fresh %d/s (nested/off-thread) %d/s (off) | particle gate %d/s bar gate %d/s",
+            if (com.adm.events.core.EventReuse.enabled) "reuse" else "NEW", r("eventsReused"), r("eventsFreshBusy"), r("eventsFreshOff"),
+            r("particleGateCalls"), r("bossBarGateCalls"))
         lines += String.format(f, "Nametag rays %s | render-state LOS computed %d/s, skipped %d/s (Render Engine %s)",
             if (NameTagVisibility.losOnlyWhenRead) "when read" else "ALWAYS", r("nametagLosComputed"), r("nametagLosSkipped"),
             if (io.github.aeterna.Aeterna.enabled) "on" else "off")
         lines += String.format(f, "POV pieces %s | %d in %d pools, %d/%d MB used/held | hits %d/s (%d/s older run) refetched-after-free %d | run ends: freed %d kept %d, %d pools closed",
             if (PiecePool.freeRoomPiecesOnRun) "free/run" else "KEEP", PiecePool.residentCount, PiecePool.poolCount, PiecePool.usedBytes shr 20, PiecePool.heldBytes shr 20,
             r("povPieceHits"), r("povPieceCrossRunHits"), PiecePool.crossRunRefetches, PiecePool.piecesFreed, PiecePool.piecesKept, PiecePool.poolsClosed)
+        lines += String.format(f, "POV decodes in flight at run end: dropped %d adopted %d (%s)",
+            PiecePool.staleDecodesDropped, PiecePool.staleDecodesAdopted, if (PiecePool.adoptInFlightDecodes) "adopt" else "DROP")
         lines += String.format(f, "PoseShare names cached %d/s missed %d/s | party rebuilt %d/s reused %d/s",
             r("poseShareNameCacheHits"), r("poseShareNameCacheMisses"), r("poseSharePartyRebuilds"), r("poseSharePartyReuses"))
         lines += String.format(f, "Zoom %s idle %d/s eased %d/s | sound gain %s set %d/s skipped %d/s | HUD clamp %s %d/s drawn, %d/s moved",
             if (Camera.ease.idleSkip) "skip" else "ALWAYS", r("zoomIdleFrames"), r("zoomEaseFrames"),
             if (HookStats.monoGainOnlyWhenBoosted) "boost-only" else "ALWAYS", r("soundGainSets"), r("soundGainSkipped"),
             if (OnScreen.clampAtDraw) "at draw" else "MOVE", r("hudClampChecks"), r("hudClampMoved"))
+        // guessed numbers these hooks use (Render Engine > Tuning)
+        lines += "Tun " + io.github.aeterna.Tunables.describeHooks()
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
@@ -182,6 +199,7 @@ object HookEngine : Module(
         sb.append(", \"config\": {")
         sb.append("\"lazyParticleCull\": ").append(ParticleCulling.lazyRenderCheck)
         sb.append(", \"skipUnheardEvents\": ").append(PostGuard.enabled)
+        sb.append(", \"reuseHotEvents\": ").append(com.adm.events.core.EventReuse.enabled)
         sb.append(", \"nametagRaysOnlyWhenRead\": ").append(NameTagVisibility.losOnlyWhenRead)
         sb.append(", \"freeRoomPiecesEachRun\": ").append(PiecePool.freeRoomPiecesOnRun)
         sb.append(", \"zoomIdleSkip\": ").append(Camera.ease.idleSkip)

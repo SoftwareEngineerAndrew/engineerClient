@@ -1,5 +1,6 @@
 package com.engineerclient.pov
 
+import io.github.aeterna.Tunables
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeonpack.pack.Rot
 import com.mojang.blaze3d.systems.RenderSystem
@@ -159,14 +160,10 @@ object MeshBundles {
 }
 
 // GPU pieces in CompactMesh form: decoded+merged on workers only when a feed could show them (minus unseen: RoomCut), into shared pools pre-placed in world coords -> one draw per pool.
-// Room's pieces packed adjacent so draws run on. Pieces idle IDLE_MS free space; at MAX_POOLS LRU evicted -> memory capped. Render thread except decode.
+// Room's pieces packed adjacent so draws run on. Pieces idle Tunables.povIdleMs free space; at Tunables.povMaxPools LRU evicted -> memory capped. Render thread except decode.
+// Sizes/timeouts are guessed (io.github.aeterna.Tunables pov*: Render Engine > Tuning, Hook Engine HUD, prof "tunables"); default 8 x 32 MB = 256 MB max,
+// few pools -> few draws per view.
 object PiecePool {
-    private const val POOL_VERTICES = 1 shl 21
-    // 8 x 32 MB = 256 MB max; few pools -> few draws per view
-    private const val MAX_POOLS = 8
-    private const val IDLE_MS = 60_000L
-    private const val CROWDED_IDLE_MS = 2_000L
-    private const val IN_FLIGHT = 64
 
     // positional: a room piece (key holds the room's world corner) -> freed at run end; arena/own pieces are not
     class Resident internal constructor(val buffer: GpuBuffer, val first: Int, val counts: IntArray, internal val pool: Pool, internal val vertices: Int,
@@ -217,7 +214,7 @@ object PiecePool {
     private val inFlight = HashSet<Long>()
     private val done = java.util.concurrent.ConcurrentLinkedQueue<Done>()
     private var epoch = 0
-    private val workers = Executors.newFixedThreadPool(2) { r -> Thread(r, "pose pov decode").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
+    private val workers = Executors.newFixedThreadPool(Tunables.DEF_POV_DECODE_WORKERS) { r -> Thread(r, "pose pov decode").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     private val quads = ThreadLocal.withInitial { CompactMesh.Quads(1024) }
     private var now = 0L
     private var idleCheckAt = 0L
@@ -242,6 +239,27 @@ object PiecePool {
     var bytesFreed = 0L; private set
     var poolsClosed = 0L; private set
     var staleDecodesDropped = 0L; private set
+    // A decode in flight at a run end belongs to the old run and is dropped on arrival, but its key fully determines its geometry
+    // (bundle/design, piece, rotation, room corner, pockets; the cut is design-derived), so if the NEW run asked for the same key
+    // while it was in flight (get() swallowed that request: already in flight) it is adopted instead of dropped + re-decoded.
+    // A/B: Hook Engine > Adopt In-Flight Room Decodes (off = drop, the new run re-requests next frame).
+    @JvmField @Volatile var adoptInFlightDecodes = true
+    var staleDecodesAdopted = 0L; private set
+    // keys in flight when the run ended, and those of them the current run has asked for since
+    private val staleInFlight = HashSet<Long>()
+    private val adoptWanted = HashSet<Long>()
+
+    const val ARRIVAL_UPLOAD = 0
+    const val ARRIVAL_DROP = 1
+    const val ARRIVAL_ADOPT = 2
+
+    // what a finished decode does (pinned by PieceArrivalTest): current-run / arena -> upload; ended-run room piece -> adopted only
+    // if the new run asked for that key while it was in flight (and adoption is on), else dropped
+    fun arrival(stale: Boolean, adopt: Boolean, wantedByNewRun: Boolean): Int = when {
+        !stale -> ARRIVAL_UPLOAD
+        adopt && wantedByNewRun -> ARRIVAL_ADOPT
+        else -> ARRIVAL_DROP
+    }
     // room piece keys freed at the last run end: a re-request of one = what freeing cost (re-decode + upload)
     private val freedLastRun = HashSet<Long>()
 
@@ -257,7 +275,10 @@ object PiecePool {
         if (k in (if (room != null) emptyRoom else empty) || bundle.lens[piece] == 0) return null
         asked++
         if (freedLastRun.isNotEmpty() && freedLastRun.remove(k)) crossRunRefetches++
-        if (k in inFlight) return null
+        if (k in inFlight) {
+            if (room != null && staleInFlight.isNotEmpty() && k in staleInFlight) adoptWanted += k
+            return null
+        }
         val prev = wanted[k]
         if (prev == null) wanted[k] = Want(bundle, piece, rot, w, d, room, pockets, priority) else if (priority < prev.priority) prev.priority = priority
         return null
@@ -272,14 +293,20 @@ object PiecePool {
             if (d.epoch != epoch) continue
             inFlight.remove(d.key)
             // a room piece decoded for a run that has ended: its room (key) belongs to the old run
-            if (d.positional && d.run != runId && freeRoomPiecesOnRun) { staleDecodesDropped++; continue }
+            staleInFlight.remove(d.key)
+            val stale = d.positional && d.run != runId && freeRoomPiecesOnRun
+            when (arrival(stale, adoptInFlightDecodes, stale && adoptWanted.remove(d.key))) {
+                ARRIVAL_DROP -> { staleDecodesDropped++; continue }
+                ARRIVAL_ADOPT -> staleDecodesAdopted++
+            }
             val p = d.packed
             if (p == null || p.quads == 0) { (if (d.positional) emptyRoom else empty) += d.key; continue }
             upload(d.key, p, d.room, d.positional)
         }
-        if (now - idleCheckAt > 1000) { idleCheckAt = now; evict(IDLE_MS, Int.MAX_VALUE) }
+        if (now - idleCheckAt > Tunables.povIdleSweepMs) { idleCheckAt = now; evict(Tunables.povIdleMs, Int.MAX_VALUE) }
+        syncWorkers()
         if (wanted.isEmpty()) return
-        val room = IN_FLIGHT - inFlight.size
+        val room = Tunables.povDecodesInFlight - inFlight.size
         if (room > 0) for ((k, w) in wanted.entries.sortedBy { it.value.priority }.take(room)) {
             inFlight += k
             val e = epoch
@@ -307,7 +334,7 @@ object PiecePool {
         val r = place(p, lastOfRoom[room]?.takeIf { it.pool in pools }, positional) ?: return
         r.usedAt = now
         resident[k] = r
-        if (lastOfRoom.size > 2048) lastOfRoom.clear()
+        if (lastOfRoom.size > Tunables.povRoomAdjacencyCap) lastOfRoom.clear()
         lastOfRoom[room] = r
     }
 
@@ -320,8 +347,8 @@ object PiecePool {
             return false
         }
         if (!tryAlloc()) {
-            if (pools.size < MAX_POOLS) newPool(vertices)
-            else evict(CROWDED_IDLE_MS, vertices)
+            if (pools.size < Tunables.povMaxPools) newPool(vertices)
+            else evict(Tunables.povCrowdedIdleMs, vertices)
             if (!tryAlloc()) return null
         }
         val pl = pool!!
@@ -349,16 +376,27 @@ object PiecePool {
     }
 
     private fun newPool(atLeast: Int) {
-        val n = maxOf(POOL_VERTICES, atLeast)
+        val n = maxOf(Tunables.povPoolVertices, atLeast)
         val buf = RenderSystem.getDevice().createBuffer({ "pov previews pieces" }, GpuBuffer.USAGE_VERTEX or GpuBuffer.USAGE_COPY_DST, n.toLong() * CompactMesh.VERTEX)
         if (n / 4 * 6 > mostIndices) mostIndices = n / 4 * 6
         pools += Pool(buf, n)
     }
 
+    // decode worker count follows Tunables.povDecodeWorkers (core before max when growing, max before core when shrinking)
+    private var workerCount = Tunables.DEF_POV_DECODE_WORKERS
+    private fun syncWorkers() {
+        val want = Tunables.povDecodeWorkers.coerceAtLeast(1)
+        if (want == workerCount) return
+        val tp = workers as? java.util.concurrent.ThreadPoolExecutor ?: return
+        if (want > workerCount) { tp.maximumPoolSize = want; tp.corePoolSize = want } else { tp.corePoolSize = want; tp.maximumPoolSize = want }
+        EngineerClient.logger.info("[PiecePool][Workers] {} -> {}", workerCount, want)
+        workerCount = want
+    }
+
     fun clear() {
         for (p in pools) p.buffer.close()
         pools.clear(); resident.clear(); empty.clear(); emptyRoom.clear(); wanted.clear(); inFlight.clear(); done.clear(); lastOfRoom.clear()
-        freedLastRun.clear()
+        freedLastRun.clear(); staleInFlight.clear(); adoptWanted.clear()
         epoch++; version++
     }
 
@@ -367,6 +405,9 @@ object PiecePool {
         runId++
         runsEnded++
         freedLastRun.clear()
+        adoptWanted.clear()
+        staleInFlight.clear()
+        staleInFlight.addAll(inFlight)
         if (!freeRoomPiecesOnRun) {
             piecesKept += resident.size
             EngineerClient.logger.info("[PiecePool][RunEnd] free=off kept={} pools={} heldMB={}", resident.size, pools.size, heldBytes shr 20)
@@ -417,6 +458,7 @@ object PiecePool {
 
     val poolCount get() = pools.size
     val usedBytes get() = pools.sumOf { it.used.toLong() } * CompactMesh.VERTEX
-    const val CAP_BYTES = MAX_POOLS.toLong() * POOL_VERTICES * CompactMesh.VERTEX
+    // memory cap the pools can reach with the live tunables (pools are never resized: a changed size applies to new pools)
+    val CAP_BYTES: Long get() = Tunables.povMaxPools.toLong() * Tunables.povPoolVertices * CompactMesh.VERTEX
     val queued get() = inFlight.size
 }

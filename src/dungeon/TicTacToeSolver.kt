@@ -17,7 +17,8 @@ import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.utils.Color
 import com.adm.utils.FormatCache
 import com.adm.utils.ServerUtils
-import com.adm.utils.render.drawFilledBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.drawText
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.client.Minecraft
@@ -96,8 +97,11 @@ object TicTacToeSolver {
         }
         on<RenderExtractEvent> {
             if (!PuzzleSolvers.enabled || !solver.value) return@on
-            if (showNext) for (pos in next) buttonBox(pos)?.let { drawFilledBox(it, if (next.size == 1) bestColor else nextColor, depth = true) }
-            for (pos in best) buttonBox(pos)?.let { drawFilledBox(it, bestColor, depth = true) }
+            // retained button boxes (World Overlays): content-keyed (moves + button shapes read from the world)
+            layer.drawContent(this) { batch ->
+                if (showNext) for (pos in next) buttonBox(pos)?.let { batch.filled(it, if (next.size == 1) bestColor else nextColor, depth = true) }
+                for (pos in best) buttonBox(pos)?.let { batch.filled(it, bestColor, depth = true) }
+            }
             // click lands 1 ping after made; room reply sent 1 ping before it shows
             val left = replyAt - serverTicks - ServerUtils.pingTicks
             if (countdown && left > 0) above?.let { drawText(countdownText(left.toDouble()), it, 1.5f, false) }
@@ -106,6 +110,8 @@ object TicTacToeSolver {
             PuzzleSolvers.enabled && solver.value
         }
     }
+
+    private val layer = OverlayLayer(OverlayOwner.TIC_TAC_TOE, "moves")
 
     private fun reset() { clear(); planned = emptyMap(); cells = emptyMap(); lastBoard = "" }
 

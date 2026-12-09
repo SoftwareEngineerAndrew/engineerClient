@@ -159,6 +159,8 @@ public final class AeternaProfiler {
    // Retained world overlays section + session-start snapshot hook; set by WorldOverlays.
    public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysJson;
    public static volatile @Nullable Runnable worldOverlaysStart;
+   // Per-second world overlay numbers for the windows.jsonl lines ("wo"): deltas since the previous window; set by WorldOverlays.
+   public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysWindowJson;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -837,12 +839,17 @@ public final class AeternaProfiler {
             }
          }
          ph.append('}');
+         String wo = "null";
+         java.util.function.Supplier<String> woWin = worldOverlaysWindowJson;
+         if (woWin != null) {
+            try { wo = woWin.get(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] worldOverlays window json failed: {}", t.toString()); }
+         }
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"}",
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"wo\":%s,\"ctx\":\"%s\"}",
             tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
-            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext)
+            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, wo, escapeJson(cachedFullContext)
          ));
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);

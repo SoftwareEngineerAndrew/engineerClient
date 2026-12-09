@@ -136,7 +136,7 @@ public final class RenderStateCache {
       hits++;
       PolydiumProbe.onHit(entity, state);
       if (StateVerifier.active) {
-         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         EntityRenderState fresh = StateVerifier.fresh(dispatcher, entity, partialTick);
          PolydiumProbe.onVerify(state, fresh);
          StateVerifier.check(entity, state, fresh);
       }
@@ -425,7 +425,7 @@ public final class RenderStateCache {
          }
       }
       if (StateVerifier.active) {
-         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         EntityRenderState fresh = StateVerifier.fresh(dispatcher, entity, partialTick);
          PolydiumProbe.onVerify(state, fresh);
          StateVerifier.check(entity, state, fresh);
       }

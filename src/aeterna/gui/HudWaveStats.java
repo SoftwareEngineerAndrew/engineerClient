@@ -31,6 +31,9 @@ public final class HudWaveStats {
    public static boolean noDepthTargets = true;
    // destroy retained HUD targets + capture renderer while HUD Caching / the engine is off (persistent bypass)
    public static boolean freeTargetsWhenOff = true;
+   // third-party layer captured per frame while a mid-tick probe sees its content move between ticks (ThirdPartyCadence);
+   // off = once per HUD tick (old 20 Hz cadence)
+   public static boolean adaptiveThirdParty = true;
 
    // ---- counters ----
    public static final int OVERLAY_DIRTY_MARKS = 0;
@@ -86,7 +89,9 @@ public final class HudWaveStats {
    public static final int DEPTH_TARGET_FLUSHES = 50;
    public static final int TARGETS_FREED = 51;
    public static final int TARGET_ALLOCS = 52;
-   public static final int COUNT = 53;
+   // Engineer layer captures slower than Tunables.hudSlowRebuildNs ([HUD][SLOW_REBUILD])
+   public static final int SLOW_REBUILDS = 53;
+   public static final int COUNT = 54;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -97,7 +102,7 @@ public final class HudWaveStats {
       "vignetteSuppressed",
       "contentCompared", "contentUnchanged",
       "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips", "compositeSplitFrames", "attachProbes", "attachProbeElements",
-      "depthTargetFlushes", "targetsFreed", "targetAllocs"
+      "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds"
    };
    public static final long[] C = new long[COUNT];
 
@@ -262,6 +267,7 @@ public final class HudWaveStats {
       appendBool(sb, "attachedProbe", attachedProbe, false);
       appendBool(sb, "noDepthTargets", noDepthTargets, false);
       appendBool(sb, "freeTargetsWhenOff", freeTargetsWhenOff, false);
+      appendBool(sb, "adaptiveThirdParty", adaptiveThirdParty, false);
       sb.append(", \"atlasMinSlots\": ").append(GuiAtlasBatch.MIN_ATLAS_SLOTS);
       sb.append("}, \"counters\": {");
       for (int i = 0; i < COUNT; i++) {
@@ -288,6 +294,7 @@ public final class HudWaveStats {
          sb.append('"').append(ST_NAMES[i]).append("\": ").append(STATIC_TERM_CHANGES[i] - START_ST[i]);
       }
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
+      sb.append(", \"thirdPartyCadence\": ").append(RetainedHudCache.cadenceJson());
       sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());
       sb.append(", \"retainedTargets\": ").append(RetainedHudCache.targetsJson());
       sb.append(", \"warmPool\": ").append(io.github.aeterna.gpu.StagedBufferWarmPool.peakJson());

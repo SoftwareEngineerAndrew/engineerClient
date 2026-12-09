@@ -13,8 +13,9 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
 import com.adm.utils.itemId
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawWireFrameBox
+import com.adm.utils.render.BoxBatch
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
@@ -105,15 +106,21 @@ object CritHighlights : Module(
 
         on<RenderExtractEvent> {
             val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(false).toDouble()
+            boxes.clear()
             if (blade) for (mob in bladed.keys) box(mob, pt, 0.1, bladeFill, bladeOutline)
             if (iced) for (mob in frozen.keys) box(mob, pt, if (mob in bladed) 0.2 else 0.1, icedFill, icedOutline)
+            dynamic.draw(this, boxes)
         }
     }
 
-    private fun RenderExtractEvent.box(mob: LivingEntity, pt: Double, grow: Double, fill: Color, outline: Color) {
+    // mob boxes follow interpolated positions every frame: instanced (World Overlays)
+    private val boxes = BoxBatch()
+    private val dynamic = OverlayDynamic(OverlayOwner.CRIT_HIGHLIGHTS, "mobs")
+
+    private fun box(mob: LivingEntity, pt: Double, grow: Double, fill: Color, outline: Color) {
         val box = mob.getDimensions(mob.pose).makeBoundingBox(Mth.lerp(pt, mob.xOld, mob.x), Mth.lerp(pt, mob.yOld, mob.y), Mth.lerp(pt, mob.zOld, mob.z)).inflate(grow)
-        drawFilledBox(box, fill, depth = true)
-        drawWireFrameBox(box, outline, lineWidth, true)
+        boxes.filled(box, fill, depth = true)
+        boxes.outline(box, outline, lineWidth, true)
     }
 
     private fun freezeInFront(sprayer: Player, now: Int) {

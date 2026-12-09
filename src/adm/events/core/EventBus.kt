@@ -276,20 +276,39 @@ object EventBus {
         // keyIdx[i] for all[i]: index into matcher keys, -1 = unkeyed
         private val keyIdx: IntArray
         private val matcher: ChatMatcher?
+        // per-line candidate bits + filter, reused (client thread, not nested); a nested/off-thread line gets its own
+        private val scratch: LongArray
+        private val scratchFilter: Filter
+        private var scratchInUse = false
 
         init {
             val keys = ArrayList<ChatKeys>()
             keyIdx = IntArray(shape.all.size) { i -> shape.all[i].chat?.let { keys += it; keys.size - 1 } ?: -1 }
             matcher = if (keys.isEmpty()) null else ChatMatcher(keys)
+            scratch = LongArray(matcher?.words ?: 0)
+            scratchFilter = Filter(keyIdx, scratch)
         }
 
         override fun invoke(event: Event) {
             val m = matcher
-            val line = (event as MessageEvent).message
             ChatKeys.lines++
             if (m == null || !ChatKeys.dispatch) { dispatch(shape, event, null); return }
+            val reuse = ChatKeys.reuseScratch && !scratchInUse && BusStats.isMain()
+            if (!reuse) { if (ChatKeys.reuseScratch) ChatKeys.scratchBusy++ else ChatKeys.scratchOff++; keyed(event, m, LongArray(m.words), null); return }
+            ChatKeys.scratchReused++
+            scratchInUse = true
+            try {
+                java.util.Arrays.fill(scratch, 0L)
+                keyed(event, m, scratch, scratchFilter)
+            } finally {
+                scratchInUse = false
+            }
+        }
+
+        // filter: the reused one over cand, or null = build one (fresh cand)
+        private fun keyed(event: Event, m: ChatMatcher, cand: LongArray, filter: Filter?) {
+            val line = (event as MessageEvent).message
             val t0 = System.nanoTime()
-            val cand = LongArray(m.words)
             m.match(line, cand)
             ChatKeys.matchNs += System.nanoTime() - t0
             var keyed = 0; var hit = 0
@@ -314,7 +333,7 @@ object EventBus {
                 dispatch(shape, event, null)
                 return
             }
-            dispatch(shape, event, Filter(keyIdx, cand))
+            dispatch(shape, event, filter ?: Filter(keyIdx, cand))
         }
     }
 

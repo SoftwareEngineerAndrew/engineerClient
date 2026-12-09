@@ -28,8 +28,10 @@ import com.adm.utils.Color
 import com.adm.utils.Colors
 import com.adm.utils.ServerUtils
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawSegments
-import com.adm.utils.render.drawStyledBox
+import com.adm.utils.render.BoxBatch
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.drawText
 import com.adm.utils.render.textDim
 import com.adm.utils.renderBoundingBox
@@ -540,7 +542,13 @@ object M4 : Module(
     }
     private val rings = ArrayList<Ring>()
 
-    private fun RenderExtractEvent.ring(x: Double, y: Double, z: Double) {
+    // World Overlays: Thorn/bear/spirit boxes follow their mobs every frame (instanced); spots and bow rings are content-keyed (the set
+    // changes with phase/holding/look distance, rarely per frame)
+    private val mobBoxes = BoxBatch()
+    private val mobs = OverlayDynamic(OverlayOwner.M4, "mobs")
+    private val spotLayer = OverlayLayer(OverlayOwner.M4, "spots")
+
+    private fun ring(batch: BoxBatch, x: Double, y: Double, z: Double) {
         var ring: Ring? = null
         for (r in rings) if (r.x == x && r.y == y && r.z == z) { ring = r; break }
         if (ring == null) {
@@ -548,24 +556,27 @@ object M4 : Module(
             if (rings.size >= 64) rings.clear()
             ring = Ring(x, y, z).also { rings.add(it) }
         }
-        drawSegments(ring.coords, ring.coords.size, Colors.MINECRAFT_GREEN.rgba, true)
+        val c = ring.coords
+        val rgba = Colors.MINECRAFT_GREEN.rgba
+        var i = 0
+        while (i + 5 < c.size) { batch.segment(c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], rgba, rgba, 3f, true); i += 6 }
     }
 
-    private fun RenderExtractEvent.box(e: Entity?, color: Color) {
+    private fun box(e: Entity?, color: Color) {
         if (e == null || e.isRemoved || !e.isAlive) return
-        drawStyledBox(e.renderBoundingBox, color, highlightStyle, true)
+        mobBoxes.styled(e.renderBoundingBox, color, highlightStyle, true)
     }
 
-    private fun RenderExtractEvent.waypoints() {
+    private fun waypoints(batch: BoxBatch) {
         if (bearSpot && (!bearSpotMage || isClass(DungeonClass.MAGE))) {
             val color = if (!Thorn.holding) Colors.MINECRAFT_BLUE else {
                 val d = lookDistance(bearBox)
                 when { d < 0 || d > 100 -> Colors.MINECRAFT_RED; d <= 3 -> Colors.MINECRAFT_GOLD; else -> Colors.MINECRAFT_GREEN }
             }
-            drawStyledBox(bearBox, color, waypointStyle, true)
+            batch.styled(bearBox, color, waypointStyle, true)
         }
         if (bowSpot && (!bowSpotTank || isClass(DungeonClass.TANK))) {
-            for (s in bows) ring(s.x - 0.5, ceil(s.y), s.z - 0.5)
+            for (s in bows) ring(batch, s.x - 0.5, ceil(s.y), s.z - 0.5)
             if (bows.isEmpty() || Thorn.holding) {
                 val b = bearEntity
                 var next = BOW_DROPS[0]
@@ -574,18 +585,18 @@ object M4 : Module(
                     var best = Double.MAX_VALUE
                     for (s in BOW_DROPS) { val d = (s.x - b.x) * (s.x - b.x) + (s.z - b.z) * (s.z - b.z); if (d < best) { best = d; next = s } }
                 }
-                ring(next.x, next.y, next.z)
+                ring(batch, next.x, next.y, next.z)
             }
         }
         if (leaf) {
-            if (isClass(DungeonClass.HEALER)) { if (leafStep < LEAVES.size) drawStyledBox(LEAF_BOXES[leafStep], Colors.MINECRAFT_LIGHT_PURPLE, waypointStyle, false) }
-            else drawStyledBox(LEAF_BOXES[1], Colors.MINECRAFT_GREEN, waypointStyle, false)
+            if (isClass(DungeonClass.HEALER)) { if (leafStep < LEAVES.size) batch.styled(LEAF_BOXES[leafStep], Colors.MINECRAFT_LIGHT_PURPLE, waypointStyle, false) }
+            else batch.styled(LEAF_BOXES[1], Colors.MINECRAFT_GREEN, waypointStyle, false)
         }
-        if (spawnSpots) for (b in SPAWN_BOXES) drawStyledBox(b, Colors.MINECRAFT_GRAY, BoxStyle.OUTLINE, true)
+        if (spawnSpots) for (b in SPAWN_BOXES) batch.styled(b, Colors.MINECRAFT_GRAY, BoxStyle.OUTLINE, true)
         val decoy = decoyBox ?: return
-        if (decoySpot && Thorn.spawns == 0) drawStyledBox(decoy, Colors.MINECRAFT_RED, waypointStyle, true)
+        if (decoySpot && Thorn.spawns == 0) batch.styled(decoy, Colors.MINECRAFT_RED, waypointStyle, true)
         val cave = CAVE_BOXES.getOrNull(decoyIndex)
-        if (caveSpot && cave != null && Thorn.starts in 4..5) drawStyledBox(cave, Colors.MINECRAFT_RED, waypointStyle, true)
+        if (caveSpot && cave != null && Thorn.starts in 4..5) batch.styled(cave, Colors.MINECRAFT_RED, waypointStyle, true)
     }
 
     private val stunText = arrayOfNulls<String>(2)
@@ -673,6 +684,7 @@ object M4 : Module(
             onReceive<ClientboundSetTitlesAnimationPacket> { if (hideTitles) it.cancel() }
 
             on<RenderExtractEvent> {
+                mobBoxes.clear()
                 if (thorn) box(thornEntity, thornColor)
                 if (bear) box(bearEntity, bearColor)
                 if (animals) {
@@ -683,7 +695,8 @@ object M4 : Module(
                         box(spirits[i], if (tap) oneTapColor else if (hold) holdColor else COLORS[kinds.getInt(i)])
                     }
                 }
-                waypoints()
+                mobs.draw(this, mobBoxes)
+                spotLayer.drawContent(this) { waypoints(it) }
                 if (hutches) for (i in HUTCHES.indices) {
                     val text = hutchText[i] ?: continue
                     val n = hutchCounts[i]

@@ -46,9 +46,10 @@ object OverlayPipelines {
     }
 
     // OIT base of the source type's OitPipelineSet (vanilla OIT_DEBUG_FILLED_BOX / OIT_LINES_TRANSLUCENT); ESP types draw in the
-    // see-through pass, which never uses OIT. Pinned against the source types' sets by OverlayEngineTest.
+    // see-through pass, which never uses OIT, and the opaque depth-tested types (6, 7) are solid. Pinned against the source types'
+    // sets by OverlayEngineTest.
     private fun oitBuilder(v: Int): RenderPipeline.Builder? = when (v) {
-        2, 6 -> RenderPipeline.builder(RenderPipelines.OIT_DEBUG_FILLED_SNIPPET)
+        2 -> RenderPipeline.builder(RenderPipelines.OIT_DEBUG_FILLED_SNIPPET)
         3 -> RenderPipeline.builder(RenderPipelines.OIT_LINES_SNIPPET)
         else -> null
     }

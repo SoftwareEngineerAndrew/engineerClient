@@ -9,10 +9,10 @@ import com.engineerclient.terminals.TerminalSection
 import com.engineerclient.terminals.Terminals
 import com.engineerclient.ClassDetect
 import com.adm.utils.Color.Companion.withAlpha
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import net.minecraft.world.entity.player.Player
 
 // P3 terminal click boxes (both stands) in F7/M7 + P3 Sim, coloured by own/other section, aimed, in/out of reach; done ones hidden.
@@ -22,6 +22,10 @@ import net.minecraft.world.entity.player.Player
 // before any block (375 hits, max 2.998). Done/live section from P3Terminals.
 object TerminalHitboxes {
     private val numbers by lazy { P3Terminals.all.map { it.label.removePrefix("T") } }
+    // retained (World Overlays): boxes content-keyed (colours come from per-frame aim/reach checks; the set changes on aim/section/done),
+    // tracer keyed by its target
+    private val boxLayer = OverlayLayer(OverlayOwner.TERMINAL_HITBOXES, "boxes")
+    private val tracerLayer = OverlayTracer(OverlayOwner.TERMINAL_HITBOXES, "tracer")
 
     private fun RenderExtractEvent.drawTerminals() {
         if (!P3Terminals.tracking || !P3Terminals.inFight()) return
@@ -35,6 +39,12 @@ object TerminalHitboxes {
         val aimedAt = (mc.hitResult as? net.minecraft.world.phys.EntityHitResult)?.entity?.let { P3Terminals.of(it) } ?: -1
         if (TerminalSection.tracerOn) tracer(live)
         if (!TerminalSection.hitboxesOn) return
+        boxLayer.drawContent(this) { batch -> boxes(batch, level, player, eye, reach, aimedAt, live) }
+    }
+
+    private fun RenderExtractEvent.boxes(
+        batch: com.adm.utils.render.BoxBatch, level: net.minecraft.world.level.Level, player: Player, eye: net.minecraft.world.phys.Vec3, reach: Double, aimedAt: Int, live: Int,
+    ) {
         P3Terminals.all.forEachIndexed { i, t ->
             // Skip done + earlier sections (section ended only once all done).
             if (t.section < live || P3Terminals.isDone(i)) return@forEachIndexed
@@ -47,8 +57,8 @@ object TerminalHitboxes {
             val near = aimed || inReach(level, player, eye, box, reach)
             val color = if (t.section == live) { if (aimed) TerminalSection.aimColor else if (near) TerminalSection.readyColor else TerminalSection.farColor }
                 else { if (aimed) TerminalSection.idleAimColor else if (near) TerminalSection.idleNearColor else TerminalSection.idleColor }
-            if (TerminalSection.hitboxFill) drawFilledBox(box, color.withAlpha(color.alphaFloat * 0.2f), depth = !TerminalSection.hitboxWalls)
-            drawWireFrameBox(box, color, depth = !TerminalSection.hitboxWalls)
+            if (TerminalSection.hitboxFill) batch.filled(box, color.withAlpha(color.alphaFloat * 0.2f), depth = !TerminalSection.hitboxWalls)
+            batch.outline(box, color, depth = !TerminalSection.hitboxWalls)
             if (TerminalSection.hitboxNumbers) drawText(numbers[i], net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, box.maxY + 0.3, (box.minZ + box.maxZ) / 2), TerminalSection.hitboxNumberSize, !TerminalSection.hitboxWalls)
         }
     }
@@ -60,7 +70,7 @@ object TerminalHitboxes {
         val i = P3Terminals.indexOf(live, n)
         if (i < 0) return
         val at = P3Terminals.all[i].at
-        drawTracer(net.minecraft.world.phys.Vec3(at.x, at.y + 0.8, at.z), TerminalSection.tracerColor, depth = false)
+        tracerLayer.draw(this, at.x, at.y + 0.8, at.z, TerminalSection.tracerColor.rgba, depth = false)
     }
 
     // Vanilla pick: ray meets box < reach from eyes, before any block outline. Nearest point, else grid over box (stand foot is in floor block).

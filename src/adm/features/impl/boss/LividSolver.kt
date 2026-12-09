@@ -11,8 +11,10 @@ import com.adm.utils.Colors
 import com.adm.utils.alert
 import com.adm.utils.modMessage
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.render.textDim
 import com.adm.utils.renderBoundingBox
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -124,12 +126,18 @@ object LividSolver : Module(
             if (inF5Boss() && player.plainTextName == bodyNames[livid]) bodies[livid] = player
         }
 
+        // the right Livid's box follows it every frame: instanced (World Overlays)
+        val boxes = BoxBatch()
+        val dynamic = OverlayDynamic(OverlayOwner.LIVID, "livid")
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: draws only inF5Boss (no side effects before)
             if (!known) return@on
             val body = bodies[livid] ?: return@on
             if (!inF5Boss() || mc.player?.getEffect(MobEffects.BLINDNESS) != null) return@on
             val box = body.renderBoundingBox
-            drawStyledBox(box, highlightColor, BoxStyle.FILLED_OUTLINE, true)
+            boxes.clear()
+            boxes.styled(box, highlightColor, BoxStyle.FILLED_OUTLINE, true)
+            dynamic.draw(this, boxes)
+            // genuinely per frame: its target end follows the Livid every frame (a retained tracer would re-upload each frame)
             if (tracer && !body.isDeadOrDying) drawTracer(box.center, tracerColor, false)
         }
 

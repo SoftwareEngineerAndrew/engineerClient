@@ -153,6 +153,8 @@ object MageBeam : Module(
         }
     }
 
+    // "fade" = removal after Beam Time To Fade, no alpha ramp: the ADM original always dropped the line at the timeout (setting text:
+    // "time until the line disappears"). A ramp would need per-line alpha; the retained layer's tint is per layer (all beams at once).
     private fun fade() {
         val limit = timeToFade / 0.05
         var i = 0
