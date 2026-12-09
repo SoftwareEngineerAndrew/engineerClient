@@ -2,8 +2,32 @@ package com.engineerclient.culling
 
 // Read by Chunk Culling (Sodium + vanilla fallback), Entity Culling (incl. Aeterna GPU cells), Particle Culling (spawn+render).
 object CullState {
-    // null: draw everything.
+    // null: draw everything. Assign through setMask (epochs + growth tracking for the Chunk Build engine).
     @Volatile @JvmField var mask: CullMask? = null
+
+    // Bumped on every mask change (read by Sodium's async cull pass at its start: which mask a graph pass used).
+    @Volatile @JvmField var maskEpoch = 0L
+    // Render thread: epoch of the last change that made something visible that the previous mask hid (door opened, room
+    // entered, culling switched off), and which tiles it added (GROWN_ALL = mask removed: every column).
+    @JvmField var growthEpoch = 0L
+    @JvmField var grownTiles = 0L
+    @JvmField var growths = 0L
+    const val GROWN_ALL = -1L
+
+    @JvmStatic
+    fun setMask(next: CullMask?) {
+        val prev = mask
+        if (prev === next) return
+        mask = next
+        maskEpoch++
+        if (prev == null) return
+        val added = if (next == null) GROWN_ALL else next.tiles and prev.tiles.inv()
+        if (added != 0L) {
+            grownTiles = added
+            growthEpoch = maskEpoch
+            growths++
+        }
+    }
 
     // 36-bit visible tile mask; 0L: culling off, keep everything.
     @Volatile @JvmField var visibleTiles: Long = 0L
@@ -164,7 +188,7 @@ object CullState {
     }
 
     fun clear() {
-        mask = null
+        setMask(null)
         visibleTiles = 0L
         vanillaDirty = false
     }

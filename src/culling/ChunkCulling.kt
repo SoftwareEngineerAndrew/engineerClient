@@ -43,6 +43,12 @@ object ChunkCulling : Module(
     private val tLinkOpen by NumberSetting("Door Recheck", CullTunables.DEF_LINK_OPEN_MS.toInt(), 100..120000, 100, desc = "How long a read doorway is trusted (block changes re-read it at once). Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tLinkUnknown by NumberSetting("Unloaded Recheck", CullTunables.DEF_LINK_UNKNOWN_MS.toInt(), 10..5000, 10, desc = "How often an unloaded wall is re-read. Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tLinkStagger by NumberSetting("Recheck Stagger", CullTunables.DEF_LINK_STAGGER_MS.toInt(), 0..200, 1, desc = "Per-wall offset so re-reads don't all land on one frame. Guessed.", unit = " ms").withDependency { tuningDropdown }
+    private val tPovSteps by NumberSetting("POV Doorway Hops", CullTunables.DEF_POV_MAX_STEPS, 0..36, 1, desc = "Doorways a POV Preview's sightline may pass through (same solver as above). Guessed.").withDependency { tuningDropdown }
+    private val tShadowLog by NumberSetting("Shadow Log Lines", CullTunables.DEF_SHADOW_LOG_BUDGET, 0..10000, 10, desc = "Doorway shadow-check mismatches written to the log per world (all are counted). Guessed.").withDependency { tuningDropdown }
+
+    private val engineDropdown by DropdownSetting("Engine", desc = "How doorways are re-read (A/B switches for testing).")
+    private val eventDoorways by BooleanSetting("Event-Driven Doorways", true, desc = "Doorways are re-read only when a block in them changes or their chunk loads. Off = re-read on timers (old: Wall/Door/Unloaded Recheck).").withDependency { engineDropdown }
+    private val shadowDoorways by BooleanSetting("Doorway Shadow Check", false, desc = "Debug: also re-reads doorways on the old timers and counts (and logs) every time that read disagrees with the event-driven one. Costs the old re-reads.").withDependency { engineDropdown }
 
     private fun syncTunables() {
         val t = CullTunables
@@ -51,6 +57,9 @@ object ChunkCulling : Module(
         t.fovMin = tFovMin; t.fovMax = tFovMax; t.aspectFloor = tAspect; t.depthEpsilon = tDepth; t.joinTopY = tJoinTop
         t.maxRoom = tMaxRoom; t.resolveAngleDeg = tResolveAngle.toFloat(); t.resolveFovDeg = tResolveFov.toFloat()
         t.linkGapMs = tLinkGap.toLong(); t.linkOpenMs = tLinkOpen.toLong(); t.linkUnknownMs = tLinkUnknown.toLong(); t.linkStaggerMs = tLinkStagger.toLong()
+        t.povMaxSteps = tPovSteps; t.shadowLogBudget = tShadowLog
+        DungeonCullEngine.eventLinks = eventDoorways
+        DungeonCullEngine.shadowLinks = eventDoorways && shadowDoorways
         if (before != t.describe()) {
             t.version++
             com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed {}", t.describe())
@@ -90,6 +99,14 @@ object ChunkCulling : Module(
     }
 
     init {
+        // Doorway links are re-read when their chunk (un)loads: Fabric's events directly (no bus event object), always active
+        // so Entity/Particle Culling's use of the engine sees them even with this module off.
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
+            DungeonCullEngine.onChunkChanged(chunk.pos.x(), chunk.pos.z(), true)
+        }
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register { _, chunk ->
+            DungeonCullEngine.onChunkChanged(chunk.pos.x(), chunk.pos.z(), false)
+        }
         on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
         on<com.adm.events.TickEvent.End> { if (++tunableTick % 20 == 0) syncTunables() }
         on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
@@ -98,7 +115,7 @@ object ChunkCulling : Module(
     override fun onDisable() {
         super.onDisable()
         resetHudSnapshot()
-        CullState.mask = null
+        CullState.setMask(null)
         CullState.vanillaDirty = true
     }
 

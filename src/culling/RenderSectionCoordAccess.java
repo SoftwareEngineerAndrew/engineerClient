@@ -5,4 +5,6 @@ package com.engineerclient.culling;
 public interface RenderSectionCoordAccess {
     int ec$chunkX();
     int ec$chunkZ();
+    // a build/sort job for the section is queued or running (Chunk Build reveal tracking: submitted but not meshed yet)
+    boolean ec$hasRunningJobs();
 }
