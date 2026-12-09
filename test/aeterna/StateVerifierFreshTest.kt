@@ -45,8 +45,8 @@ class StateVerifierFreshTest {
         val viaDispatcher = rsc.methods.sumOf { calls(it, "net/minecraft/client/renderer/entity/EntityRenderDispatcher", "extractEntity", "(${ent}F)$ers") }
         assertEquals(0, viaDispatcher, "RenderStateCache must not extract the verifier's fresh state through the dispatcher")
         val viaFresh = rsc.methods.sumOf { calls(it, "io/github/aeterna/StateVerifier", "fresh", "(Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;${ent}F)$ers") }
-        // live + static verify sites, and the pose-only refresh shadow (project J)
-        assertEquals(3, viaFresh)
+        // the live verify site and the pose-only refresh shadow
+        assertEquals(2, viaFresh)
     }
 
     @Test fun switchDefaultsToFreshStates() {

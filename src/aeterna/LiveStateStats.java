@@ -16,6 +16,10 @@ public final class LiveStateStats {
 
    public static long frames;
    public static long refreshes;
+   // refreshes whose cost was measured (only while the profiler runs or the Entity States HUD is shown: LiveStateStats.timed)
+   public static long timedRefreshes;
+   public static volatile boolean hudTimed;
+   public static boolean timed;
    public static long refreshNs;
    public static long refreshAllocBytes;
    public static long maxRefreshNs;
@@ -35,6 +39,20 @@ public final class LiveStateStats {
    public static long canCacheMemoHits;
    public static long canCacheMemoMisses;
    public static long canCacheMemoMismatches;
+   // replay gate (RenderStateCache.replayGate): per live refresh, was the extracted state equal to last frame's
+   public static long replaySame;
+   public static long replayChanged;
+   // changed, and ageInTicks was the only differing field: what a proof that the renderer ignores ageInTicks would unlock
+   public static long replayAgeChanged;
+   public static long replayUnkeyable;
+   public static long replayOff;
+   public static long replayGateNs;
+   public static long replayShadowFrames;
+   public static long replayShadowMismatches;
+   // second extract of one entity in one frame (sleeping first-person local player): served vanilla's fresh state
+   public static long secondExtracts;
+   // live armor stands that came to rest and were handed to the hologram path
+   public static long hologramHandoffs;
    public static long poseShadowChecks;
    public static long poseShadowMismatches;
    // "type.fieldPath" -> times a pose shadow found it different from a fresh vanilla extract (measured per-frame field set)
@@ -110,7 +128,7 @@ public final class LiveStateStats {
 
    // bytes < 0 = not sampled; a sample stands for Tunables.liveAllocSampleEvery refreshes (estimate)
    static void noteRefresh(long ns, long bytes) {
-      refreshes++;
+      timedRefreshes++;
       refreshNs += ns;
       if (bytes >= 0L) {
          allocSamples++;
@@ -122,6 +140,27 @@ public final class LiveStateStats {
       if (ns > winMaxNs) {
          winMaxNs = ns;
       }
+   }
+
+   static void noteReplayGate(long ns) {
+      replayGateNs += ns;
+   }
+
+   /** Replay gate line for the Entity States HUD / prof (cumulative). */
+   public static String replayLine() {
+      long n = replaySame + replayChanged + replayAgeChanged;
+      return String.format(Locale.ROOT, "Replay gate %s: same %d changed %d age %d unkeyable %d off %d | %.2fus/check | shadow %d mism %d | 2nd %d holo %d",
+         RenderStateCache.replayUnchanged ? "on" : "OFF", replaySame, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
+         n == 0L ? 0.0 : replayGateNs / 1000.0 / n, replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
+   }
+
+   public static String replayJson() {
+      long n = replaySame + replayChanged + replayAgeChanged;
+      return String.format(Locale.ROOT,
+         "{\"on\": %s, \"shadow\": %s, \"same\": %d, \"changed\": %d, \"ageChanged\": %d, \"unkeyable\": %d, \"off\": %d, \"checkAvgUs\": %.3f, "
+            + "\"shadowFrames\": %d, \"shadowMismatches\": %d, \"secondExtracts\": %d, \"hologramHandoffs\": %d}",
+         RenderStateCache.replayUnchanged, RenderStateCache.replayShadow, replaySame, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
+         n == 0L ? 0.0 : replayGateNs / 1000.0 / n, replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
    }
 
    static void fallback(int reason) {
@@ -143,6 +182,7 @@ public final class LiveStateStats {
    public static void window() {
       long f = delta(0, frames);
       long r = delta(1, refreshes);
+      long tr = delta(14, timedRefreshes);
       long ns = delta(2, refreshNs);
       long bytes = delta(3, refreshAllocBytes);
       long eh = delta(4, equipHits);
@@ -160,8 +200,8 @@ public final class LiveStateStats {
       }
       winFallbacks = delta(13, fb);
       winRefreshesPerFrame = f == 0L ? 0.0 : (double)r / f;
-      winUsPerRefresh = r == 0L ? 0.0 : ns / 1000.0 / r;
-      winBytesPerRefresh = r == 0L ? 0.0 : (double)bytes / r;
+      winUsPerRefresh = tr == 0L ? 0.0 : ns / 1000.0 / tr;
+      winBytesPerRefresh = tr == 0L ? 0.0 : (double)bytes / tr;
       winMaxUs = winMaxNs / 1000.0;
       winMaxNs = 0L;
       winEquipPct = pct(eh, em);
@@ -179,7 +219,7 @@ public final class LiveStateStats {
             + "\"light\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, "
             + "\"poseOnly\": {\"on\": %s, \"shadow\": %s, \"canCacheMemoHits\": %d, \"canCacheMemoMisses\": %d, \"canCacheMemoMismatches\": %d, "
             + "\"shadowChecks\": %d, \"shadowMismatches\": %d, \"allocSamples\": %d, \"allocSampleEvery\": %d, \"promoted\": \"%s\", \"shadowFields\": %s}, "
-            + "\"config\": {\"reuseEntityStates\": %s, \"appearanceCache\": %s, \"recheckTicks\": %d}, \"fallbacks\": {",
+            + "\"config\": {\"reuseEntityStates\": %s, \"appearanceCache\": %s, \"recheckTicks\": %d}, \"replayGate\": %s, \"fallbacks\": {",
          now[0] - start[0], now[1] - start[1],
          now[1] == start[1] ? 0.0 : (now[2] - start[2]) / 1000.0 / (now[1] - start[1]),
          maxRefreshNs / 1000.0,
@@ -188,7 +228,7 @@ public final class LiveStateStats {
          now[8] - start[8], now[9] - start[9], now[10] - start[10], now[11] - start[11],
          RenderStateCache.poseOnlyRefresh, RenderStateCache.poseShadow, canCacheMemoHits, canCacheMemoMisses, canCacheMemoMismatches,
          poseShadowChecks, poseShadowMismatches, allocSamples, Tunables.liveAllocSampleEvery, RenderStateCache.promotedSummary(), poseShadowFieldsJson(),
-         Aeterna.reuseEntityStates, Aeterna.entityAppearanceCache, Aeterna.entityStateRecheckTicks
+         Aeterna.reuseEntityStates, Aeterna.entityAppearanceCache, Aeterna.entityStateRecheckTicks, replayJson()
       ));
       for (int i = 0; i < FB_NAMES.length; i++) {
          if (i > 0) {
@@ -219,7 +259,7 @@ public final class LiveStateStats {
    }
 
    public static void reset() {
-      frames = refreshes = refreshNs = refreshAllocBytes = maxRefreshNs = 0L;
+      frames = refreshes = timedRefreshes = refreshNs = refreshAllocBytes = maxRefreshNs = 0L;
       equipHits = equipMisses = itemHits = itemMisses = itemDynamic = 0L;
       lightHits = lightMisses = nameHits = nameMisses = 0L;
       allocSamples = canCacheMemoHits = canCacheMemoMisses = canCacheMemoMismatches = poseShadowChecks = poseShadowMismatches = 0L;

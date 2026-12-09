@@ -1281,6 +1281,19 @@ public final class AeternaProfiler {
          sb.append("  \"entityInstancing\": ").append(eiJson).append(",\n");
       }
 
+      // entity audit wave: Mob Smoothness (per-type steps, retargeted handlers) and the replay gate (cumulative, with attribution)
+      String msJson;
+      try { msJson = io.github.aeterna.MobInterpolation.json(); } catch (Throwable t) { msJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+      sb.append("  \"mobSmoothness\": ").append(msJson).append(",\n");
+      String rgJson;
+      try {
+         String gate = io.github.aeterna.LiveStateStats.replayJson();
+         rgJson = gate.substring(0, gate.length() - 1) + ", \"volatileHashes\": " + io.github.aeterna.StateKey.volatileHashes
+            + ", \"topFirstChanged\": \"" + escapeJson(io.github.aeterna.StateKey.topMissesAll(12)) + "\", \"profilePending\": "
+            + io.github.aeterna.ItemAppearanceCache.profilePending + "}";
+      } catch (Throwable t) { rgJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+      sb.append("  \"replayGate\": ").append(rgJson).append(",\n");
+
       java.util.function.Supplier<String> hw = hookWaveJson;
       if (hw != null) {
          String hwJson;

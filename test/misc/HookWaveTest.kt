@@ -135,7 +135,7 @@ class HookWaveTest {
     @Test fun nametagLosIsGatedAtTheSource() {
         val nv = "io/github/aeterna/culling/NameTagVisibility"
         for ((mixin, name, ray) in listOf(
-            Triple("io/github/aeterna/FreshStateMark", "mark", "nametagState"),
+            Triple("io/github/aeterna/FreshStateMark", "markRefreshed", "nametagState"),
             Triple("io/github/aeterna/mixin/LevelExtractorMixin", "aeterna\$remember", "isEntityNametagVisible"),
         )) {
             val m = node(mixin).methods.first { it.name == name }

@@ -177,6 +177,11 @@ public final class SubmitReplay {
       if (record == null || record.lastFrame != frame - 1 || record.poseVersion != poseVersion || record.status != VertexReplay.Status.READY || StateVerifier.active) {
          return false;
       }
+      if (RenderStateCache.replayShadowDue(state)) {
+         // replay shadow: submitted the vanilla way into the recorder; endRecord compares it with this record
+         LiveStateStats.replayShadowFrames++;
+         return false;
+      }
 
       Matrix4f base = poseStack.last().pose();
       if (!sameLinear(record.baseLinear, base)) {
@@ -189,6 +194,8 @@ public final class SubmitReplay {
       float dz = base.m32() - record.baseZ;
       replay(renderer, state, record, poseStack, collector, camera, dx, dy, dz);
       replayed++;
+      // GPU residency of entity states is dormant: live states never carry a resident (FreshStateMark.markRefreshed clears it),
+      // because a GPU-resident entity would skip the per-frame extract the replay gate needs. Needs a per-frame validated GPU draw.
       if (Aeterna.gpuRetained) {
          EntityResident resident = holder.aeterna$resident();
          if (resident != null && resident.mode == Mode.SETTLING) {
@@ -470,6 +477,14 @@ public final class SubmitReplay {
       List<SubmitReplay.Call> calls = recorder.calls;
       recorder.calls = null;
       boolean same = was != null && sameCalls(was, calls, dx, dy, dz);
+      if (record.status == VertexReplay.Status.READY && !same && was != null) {
+         // same pose version = the replay gate said "state unchanged", yet vanilla submitted something else: a key miss
+         LiveStateStats.replayShadowMismatches++;
+         if (LiveStateStats.replayShadowMismatches <= 20L || Long.bitCount(LiveStateStats.replayShadowMismatches) == 1) {
+            Aeterna.LOG.warn("[ReplayGate][ShadowMismatch] state={} diff={} total={}", state.getClass().getSimpleName(),
+               difference(was, calls, dx, dy, dz), LiveStateStats.replayShadowMismatches);
+         }
+      }
       if (record.status == VertexReplay.Status.READY) {
          StateVerifier.checkVertices(
             "replayed submits",

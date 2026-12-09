@@ -95,13 +95,23 @@ public final class Tunables {
          overlayShadowFrames, overlayColdDraws, overlayAutoOffFrames, overlayLogPerSecond, overlayVolatileStreak);
    }
 
-   // --- RenderStateCache: slow-path check spread (ticks, staggered by entity id) and entry expiry (+ spread).
-   public static final int DEF_STATE_SLOW_CHECK_SPREAD = 5;
-   public static final int DEF_STATE_EXPIRY_TICKS = 1200;
-   public static final int DEF_STATE_EXPIRY_SPREAD = 200;
-   public static int stateSlowCheckSpread = DEF_STATE_SLOW_CHECK_SPREAD;
-   public static int stateExpiryTicks = DEF_STATE_EXPIRY_TICKS;
-   public static int stateExpirySpread = DEF_STATE_EXPIRY_SPREAD;
+   // --- Mob Smoothness (MobInterpolation, Server Rate mode): rule applied to the measured packet-gap histograms
+   // (MobPacketIntervals). A gap length counts as a cadence of the type when it carries at least this share of the packets a
+   // vanilla glide could cover; types with fewer samples stay vanilla. Guessed thresholds over measured data.
+   public static final double DEF_MOB_INTERVAL_MIN_SHARE = 0.10;
+   public static final int DEF_MOB_INTERVAL_MIN_SAMPLES = 200;
+   public static double mobIntervalMinShare = DEF_MOB_INTERVAL_MIN_SHARE;
+   public static int mobIntervalMinSamples = DEF_MOB_INTERVAL_MIN_SAMPLES;
+
+   public static String describeMobSmoothness() {
+      return String.format(Locale.ROOT, "minShare %.2f minSamples %d", mobIntervalMinShare, mobIntervalMinSamples);
+   }
+
+   // --- Replay gate (RenderStateCache): an entity's recorded submit / vertices are replayed only on frames whose freshly extracted
+   // state equals the previous frame's field for field. Replay shadow: every N frames a replayed entity is also submitted the
+   // vanilla way and the two submit lists compared (mismatch = a state field the key misses).
+   public static final int DEF_REPLAY_SHADOW_EVERY_FRAMES = 30;
+   public static int replayShadowEveryFrames = DEF_REPLAY_SHADOW_EVERY_FRAMES;
 
    // --- RetainedHudCache: with more than this many active layers one composite blit is drawn instead of per-layer blits.
    public static final int DEF_HUD_DIRECT_BLIT_MAX_LAYERS = 2;
@@ -272,10 +282,10 @@ public final class Tunables {
 
    public static String describeVisibility() {
       return String.format(Locale.ROOT,
-         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt | state spread %d exp %d+%d",
+         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt | replayShadow 1/%df",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks,
          losNearDist, losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge,
-         rigidLightRecheck, stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread);
+         rigidLightRecheck, replayShadowEveryFrames);
    }
 
    public static String describeHud() {
@@ -296,7 +306,7 @@ public final class Tunables {
          "{\"visPad\": %.3f, \"visTopPadNamed\": %.3f, \"visFallbackWidth\": %.2f, \"visFallbackHeight\": %.2f, \"raycastBudget\": %d, \"cameraJump\": %.2f, "
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, "
-            + "\"stateSlowCheckSpread\": %d, \"stateExpiryTicks\": %d, \"stateExpirySpread\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
+            + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
             + "\"hudSlowRebuildMs\": %.3f, \"hudThirdPartyProbeTicks\": %d, \"hudThirdPartyQuietTicks\": %d, "
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
@@ -304,7 +314,7 @@ public final class Tunables {
             + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
-         stateSlowCheckSpread, stateExpiryTicks, stateExpirySpread, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
+         replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);

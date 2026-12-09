@@ -57,7 +57,8 @@ public final class Aeterna {
    public static boolean reuseEntityStates = true;
    // Change-cache held/worn item models, armor copies, light and name tags on live states (A/B toggle).
    public static boolean entityAppearanceCache = true;
-   // Safety-net recheck for appearance inputs with no change signal (in-place light changes, team formatting). Guessed; tune from prof data.
+   // Pre pose-only (A/B off) keys only: periodic name/light recheck those keys need (they miss team formatting and in-place light
+   // changes). The default pose-only keys have a change signal for every input and never use it. Guessed.
    public static int entityStateRecheckTicks = 5;
    // Collapse a packet batch's chain of level swaps (Hypixel login -> dimension_switch -> level) into one renderer init.
    public static boolean coalesceLevelSwaps = true;
@@ -67,7 +68,6 @@ public final class Aeterna {
    public static boolean cacheWindowTitle = true;
    public static boolean highPriorityNetworkThread = true;
    public static boolean fastPacketCompression = true;
-   public static int entityInterpolationSteps = 3;
 
    public static void initFromEngineerClient() {
       if (initialized) {
@@ -306,11 +306,11 @@ public final class Aeterna {
          source.sendFeedback(
             Component.literal(
                String.format(
-                  "Verify %s: %d reused states checked, %d wrong, %d with a name, light or glow change still pending; fresh states %s (%d new, %d via dispatcher)%s",
+                  "Verify %s: %d reused states checked, %d wrong (any differing field), %d other-mod field diffs; fresh states %s (%d new, %d via dispatcher)%s",
                   StateVerifier.active ? "on" : "off",
                   StateVerifier.checked,
                   StateVerifier.wrong,
-                  StateVerifier.late,
+                  StateVerifier.modFieldDiffs,
                   StateVerifier.freshConstruct ? "constructed" : "OLD dispatcher path",
                   StateVerifier.freshBuilt,
                   StateVerifier.freshViaDispatcher,
@@ -356,7 +356,6 @@ public final class Aeterna {
             cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
             fastPacketCompression = Boolean.parseBoolean(properties.getProperty("fast_packet_compression", "true"));
-            entityInterpolationSteps = parseClampedInt(properties.getProperty("entity_interpolation_steps", "3"), 1, 3, 3);
       } catch (IOException e) {
          LOG.warn("Couldn't read {}", CONFIG, e);
       }

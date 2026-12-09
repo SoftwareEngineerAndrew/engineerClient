@@ -25,6 +25,9 @@ abstract class HumanoidEquipmentCacheMixin {
    private static ItemStack aeterna$reuseEquipmentCopy(
       LivingEntity entity, EquipmentSlot slot, Operation<ItemStack> original, @Local(argsOnly = true) HumanoidRenderState state
    ) {
+      if (!RenderStateCache.refreshingLive()) {
+         return original.call(entity, slot);
+      }
       ItemStack previous = switch (slot) {
          case HEAD -> state.headEquipment;
          case CHEST -> state.chestEquipment;

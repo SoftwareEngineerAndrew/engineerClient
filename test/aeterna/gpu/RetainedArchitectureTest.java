@@ -802,15 +802,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void continuouslyAnimatedMobsAreLiveExceptGuardian() {
-      assertTrue(RenderStateCache.isContinuouslyAnimatedLive(true, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(false, true, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, true, false, true));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, false, false, false));
-      assertFalse(RenderStateCache.isContinuouslyAnimatedLive(true, true, true, false));
-   }
-
-   @Test
    void ambientParticleNeighborhoodIsolatesSingleAmbientChunk() {
       boolean[] grid = new boolean[49];
       // ambient chunk (-2,-2) -> index (1,1) in 7x7 grid

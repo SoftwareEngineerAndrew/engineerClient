@@ -144,11 +144,9 @@ public final class EntityResident implements ResidentEntry {
    }
 
    public void onNameDataChanged() {
-      // starredKnown not reset: Hypixel mob star (✯) fixed for lifetime; name updates = HP/status only
+      // A live entry keys its name tag on the synced-data version (RenderStateCache.onDataChanged ran first): it stays.
       this.dirtyName = true;
-      if (this.mode == Mode.DYNAMIC || this.mode == Mode.SETTLING) {
-         this.legacyEntry = null;
-      } else if (this.cell != null) {
+      if (this.cell != null) {
          this.cell.boundsDirty = true;
       }
    }

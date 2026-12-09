@@ -211,7 +211,7 @@ public final class VertexReplay {
    }
 
    private static boolean fixedShape(Object state) {
-      // RenderStateCache sets staticPose on static ArmorStands; skip ones without the SubmitHolder flag (moving).
+      // staticPose = the replay gate found this frame's extracted state equal to last frame's (RenderStateCache.replayGate).
       return state == Unit.INSTANCE
          || state instanceof Float
          || state instanceof State

@@ -78,7 +78,10 @@ object EntityEngine : Module(
         RetainedModelEngine.orderedBlended = inst && orderedBlended
         RetainedModelEngine.shadowVerify = inst && shadowModels
         val pose = on && poseOnly
-        if (pose != RenderStateCache.poseOnlyRefresh) EngineerClient.logger.info("[EntityEngine][Switch] poseOnlyRefresh={}", pose)
+        if (pose != RenderStateCache.poseOnlyRefresh) {
+            EngineerClient.logger.info("[EntityEngine][Switch] poseOnlyRefresh={}", pose)
+            RenderStateCache.clearPromotions()
+        }
         RenderStateCache.poseOnlyRefresh = pose
         RenderStateCache.poseShadow = pose && shadowPose
         Tunables.entityPartMeshCap = tMeshCap

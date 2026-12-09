@@ -35,10 +35,9 @@ object AeternaModule : Module(
         override fun toString() = label
     }
 
-    private enum class MobDelay(private val label: String, val steps: Int) {
-        VANILLA("Smooth", 3),
-        BALANCED("Balanced", 2),
-        LOWEST("Snappy", 1);
+    private enum class MobDelay(private val label: String, val mode: Int) {
+        VANILLA("Smooth", io.github.aeterna.MobInterpolation.MODE_VANILLA),
+        SERVER_RATE("Server Rate", io.github.aeterna.MobInterpolation.MODE_SERVER_RATE);
         override fun toString() = label
     }
 
@@ -51,7 +50,9 @@ object AeternaModule : Module(
     private val renderingDropdown by DropdownSetting("Visuals", desc = "Entity state reuse, HUD caching, and crosshair style.")
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
-    private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Safety-net recheck for entity lighting and team name formatting, which have no change signal. Lower = fresher, higher = cheaper.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
+    private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
+    private val replayUnchanged by BooleanSetting("Replay Unchanged Entities", true, desc = "An entity whose render data equals last frame's redraws last frame's model. Off = vanilla submits every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
+    private val replayShadow by BooleanSetting("Replay Shadow", false, desc = "Debug: compares replayed entities with a vanilla submit every few frames; mismatches on the Entity States HUD.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val coalesceLevelSwaps by BooleanSetting("Fast World Swaps", true, desc = "When Hypixel moves you between servers it swaps worlds 3 times in one moment; this builds the chunk renderer once for the final world instead of 4 times. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
     private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
@@ -65,7 +66,7 @@ object AeternaModule : Module(
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
 
     private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, menu cursor and network thread.")
-    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Controls how smoothly moving mobs and bosses glide between server updates. Smooth is vanilla (150ms), Balanced is 100ms, Snappy shows real positions fastest (50ms).").withDependency { latencyDropdown }
+    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate: mobs Hypixel moves every 2 ticks (skeletons, wither skeletons, spiders, endermen) glide 100 ms instead of 150 ms like vanilla players do, and head turns follow the same rate; may stutter slightly on lag.").withDependency { latencyDropdown }
     @Suppress("unused")
     private val menuCursor by SelectorSetting("Menu Cursor", MenuCursorMode.NORMAL, desc = "Instant now works exactly like Vanilla: a faster release would hide the cursor or move clicks. GUI Engine HUD shows the release cost.").withDependency { latencyDropdown }
     private val fastCompression by BooleanSetting("Fast Packet Compression", true, desc = "Compresses large sent packets at the fastest level: different wire bytes, identical packet for the server. Applies on next connect.").withDependency { latencyDropdown }
@@ -158,9 +159,9 @@ object AeternaModule : Module(
     private val tJump by NumberSetting("Camera Jump", Tunables.DEF_CAMERA_JUMP, 0.25..16.0, 0.25, desc = "Camera move in one frame that counts as a teleport (fresh wall rays). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
     private val tGrace by NumberSetting("Load Grace", Tunables.DEF_LOAD_GRACE_TICKS, 0..200, 1, desc = "After a world load, Sodium's occlusion is ignored this long while chunks mesh. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tStateExpirySpread by NumberSetting("State Expiry Spread", Tunables.DEF_STATE_EXPIRY_SPREAD, 1..2000, 1, desc = "Rebuilds are spread over this many ticks so they don't land together. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tReplayShadow by NumberSetting("Replay Shadow Interval", Tunables.DEF_REPLAY_SHADOW_EVERY_FRAMES, 1..1200, 1, desc = "Replay Shadow compares each replayed entity once per this many frames. Guessed.", unit = " frames").withDependency { tuningDropdown }
+    private val tMobShare by NumberSetting("Server Rate Min Share", Tunables.DEF_MOB_INTERVAL_MIN_SHARE * 100.0, 1.0..100.0, 1.0, desc = "Server Rate: a gap counts as a mob type's update rate when this share of its recorded updates had it. Guessed.", unit = "%").withDependency { tuningDropdown }
+    private val tMobSamples by NumberSetting("Server Rate Min Samples", Tunables.DEF_MOB_INTERVAL_MIN_SAMPLES, 1..100000, 1, desc = "Server Rate: mob types with fewer recorded updates stay vanilla. Guessed.").withDependency { tuningDropdown }
     private val tHudBlitTile by NumberSetting("HUD Blit Tile Size", Tunables.DEF_HUD_BLIT_TILE_PX, 4..256, 4, desc = "Saved HUD pictures are drawn back only over the squares (this many pixels wide) that hold something. Smaller = less empty screen drawn but more pieces. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " px").withDependency { tuningDropdown }
     private val tHudChurn by NumberSetting("Busy HUD Part Limit", Tunables.DEF_HUD_COMPOSITE_CHURN_LIMIT, 1..60, 1, desc = "HUD parts that change this many times a second or more are drawn on their own instead of being merged into one picture. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
     private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
@@ -290,12 +291,13 @@ object AeternaModule : Module(
     private var entityHudWidth = 0
     private var entityHudTunLine = "Tun " + Tunables.describeVisibility()
     private var entityHudBeLine = ""
+    private var entityHudReplayLine = ""
     private val beFrom = LongArray(8)
     private val beNow = LongArray(8)
 
     private val entityStatesHud by HUD(
         "Entity States HUD",
-        "Debug: live entity state refreshes per frame, their cost, appearance cache hit rates and fallbacks.",
+        "Debug: live entity state refreshes per frame, their cost, appearance cache hit rates and fallbacks, and the replay gate (states equal to last frame's, what changed, shadow mismatches).",
         true,
         10,
         135,
@@ -306,13 +308,49 @@ object AeternaModule : Module(
         text(line, 0, 0, Colors.WHITE, shadow = true)
         text(entityHudTunLine, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
         text(entityHudBeLine, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
-        (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 3
+        text(entityHudReplayLine, 0, mc.font.lineHeight * 3, Colors.WHITE, shadow = true)
+        (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 4
     }.withStateHash {
         // tunables + block entity lines are shown whenever the engine is on
         if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 10L) * 2L + 1L
     }
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
+
+    // Mob Smoothness overlay: mode, the measured per-type steps (ms) and how many handlers were retargeted. 1 Hz.
+    @Volatile private var mobHudOn = false
+    private var mobHudBucket = Long.MIN_VALUE
+    private var mobHudLines: List<String> = emptyList()
+    private var mobHudWidth = 0
+
+    private val mobSmoothHud by HUD(
+        "Mob Smoothness HUD",
+        "Debug: Mob Smoothness mode and the glide length each mob type gets (vanilla > now).",
+        true,
+        10,
+        460,
+        1f,
+    ) { example ->
+        val lines = if (example) listOf("Mob Smoothness Server Rate | handlers 120 (retargeted 80) heads 900 (600)", "skeleton pos 3>2 (150>100ms) head 3>2 (150>100ms)") else mobSmoothLines()
+        var y = 0
+        for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
+        (if (example) lines.maxOf { mc.font.width(it) } else mobHudWidth) to y
+    }.withStateHash {
+        if (!mobHudOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+    }
+
+    private fun mobSmoothLines(): List<String> {
+        val bucket = EngineerHudCache.tickToken() / 20L
+        if (bucket == mobHudBucket) return mobHudLines
+        mobHudBucket = bucket
+        val lines = ArrayList<String>(16)
+        lines += io.github.aeterna.MobInterpolation.statusLine()
+        lines += io.github.aeterna.MobInterpolation.typeLines()
+        lines += "Tun " + Tunables.describeMobSmoothness() + " | data " + io.github.aeterna.MobPacketIntervals.SOURCE
+        mobHudLines = lines
+        mobHudWidth = lines.maxOf { mc.font.width(it) }
+        return lines
+    }
 
     // Driver submit/sync/swapchain overlay (1 Hz window over DriverStats' monotonic totals). Answers "is a slower
     // vkQueueSubmit/vkWaitSemaphores ours (more submits / command buffers) or the driver/compositor (same work, slower call,
@@ -406,7 +444,8 @@ object AeternaModule : Module(
         entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
             " | " + io.github.aeterna.PolydiumProbe.describe()
         System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
-        entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine))
+        entityHudReplayLine = LiveStateStats.replayLine() + " | top changed " + io.github.aeterna.StateKey.topMissesAll(4)
+        entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine), mc.font.width(entityHudReplayLine))
         return entityHudLine
     }
 
@@ -454,6 +493,7 @@ object AeternaModule : Module(
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
         io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled
+        LiveStateStats.hudTimed = wantEnabled && entityStatesHud.enabled
         io.github.aeterna.StateVerifier.freshConstruct = verifierFreshStates
         io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
         io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
@@ -461,9 +501,9 @@ object AeternaModule : Module(
         Tunables.cameraJump = tJump
         Tunables.loadGraceTicks = tGrace
         Tunables.rigidLightRecheck = tRigidLight
-        Tunables.stateSlowCheckSpread = tStateSpread
-        Tunables.stateExpiryTicks = tStateExpiry
-        Tunables.stateExpirySpread = tStateExpirySpread
+        Tunables.replayShadowEveryFrames = tReplayShadow
+        Tunables.mobIntervalMinShare = tMobShare / 100.0
+        Tunables.mobIntervalMinSamples = tMobSamples
         Tunables.hudDirectBlitMaxLayers = tHudLayers
         Tunables.hudCompositeChurnLimit = tHudChurn
         Tunables.hudBlitTilePx = tHudBlitTile
@@ -495,7 +535,11 @@ object AeternaModule : Module(
         Aeterna.dynamicCrosshair = dynamicCrosshair
         Aeterna.nametagWallMode = nametagWallMode.mode
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
-        Aeterna.entityInterpolationSteps = mobDelay.steps
+        io.github.aeterna.RenderStateCache.replayUnchanged = replayUnchanged
+        io.github.aeterna.RenderStateCache.replayShadow = replayUnchanged && replayShadow
+        io.github.aeterna.MobInterpolation.mode = mobDelay.mode
+        io.github.aeterna.MobInterpolation.sync()
+        mobHudOn = wantEnabled && mobSmoothHud.enabled
 
         HudWaveStats.eventOverlays = waveEventOverlays
         HudWaveStats.hotbarVersioning = waveHotbarVersioning

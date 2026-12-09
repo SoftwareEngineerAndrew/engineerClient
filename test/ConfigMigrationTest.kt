@@ -507,4 +507,34 @@ class ConfigMigrationTest {
         assertEquals(true, s["Highlight Thorn"].asBoolean)
         assertFalse(s.has("Spirit Bear")); assertFalse(s.has("Highlight Spirit Bow"))
     }
+
+    private fun migrateRenderEngine(modules: String): com.google.gson.JsonObject {
+        val core = Files.createTempDirectory("odin")
+        Files.createDirectories(core.resolve("addons"))
+        val file = core.resolve("addons").resolve("engineerclient.json")
+        Files.writeString(file, modules)
+        ConfigMigration.run(core)
+        return JsonParser.parseString(Files.readString(file)).asJsonArray.map { it.asJsonObject }.first { it["name"].asString == "Render Engine" }.getAsJsonObject("settings")
+    }
+
+    // entity audit: the deleted Monitor-Hz pacer setting is dropped, never renamed into an orphan "Monitor-Hz Mobs" key
+    @Test fun monitorHzAnimationsIsDroppedNotRenamed() {
+        val s = migrateRenderEngine("""[{"name":"Aeterna","enabled":true,"settings":{"Monitor-Hz Animations":true,"Mob Movement Delay":"VANILLA"}}]""")
+        assertFalse(s.has("Monitor-Hz Animations"))
+        assertFalse(s.has("Monitor-Hz Mobs"))
+        assertEquals("VANILLA", s["Mob Smoothness"].asString)
+    }
+
+    @Test fun fasterMobSmoothnessModesBecomeServerRate() {
+        for (old in listOf("BALANCED", "LOWEST", "Balanced", "Snappy")) {
+            val s = migrateRenderEngine("""[{"name":"Render Engine","enabled":true,"settings":{"Mob Smoothness":"$old"}}]""")
+            assertEquals("SERVER_RATE", s["Mob Smoothness"].asString, old)
+        }
+        val renamed = migrateRenderEngine("""[{"name":"Aeterna","enabled":true,"settings":{"Mob Movement Delay":"LOWEST"}}]""")
+        assertEquals("SERVER_RATE", renamed["Mob Smoothness"].asString)
+    }
+
+    @Test fun smoothMobSmoothnessIsKept() {
+        assertEquals("VANILLA", migrateRenderEngine("""[{"name":"Render Engine","enabled":true,"settings":{"Mob Smoothness":"VANILLA"}}]""")["Mob Smoothness"].asString)
+    }
 }

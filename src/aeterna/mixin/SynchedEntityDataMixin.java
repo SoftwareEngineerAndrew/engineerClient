@@ -46,10 +46,9 @@ abstract class SynchedEntityDataMixin {
       }
    }
 
-   // A changed synced value invalidates the entity's cached render state. Every cached entry lives on an EntityResident
-   // (aeterna$setEntry creates one), so resident == null means nothing is cached. Name data only marks the name dirty
-   // (geometry kept). Live entries are re-extracted every frame anyway: invalidating them would just discard the
-   // reusable state object and force a fresh allocation next frame.
+   // A changed synced value: every cached entry lives on an EntityResident (aeterna$setEntry creates one), so resident == null
+   // means nothing is cached. Entries are re-extracted every frame, so a change only bumps the version their gated appearance
+   // steps key on (never discards the reusable state object); name data also marks a hologram resident's name dirty.
    @Unique
    private void aeterna$onDataChanged(CacheHolder holder, EntityDataAccessor<?> accessor) {
       EntityResident resident = holder.aeterna$resident();
@@ -65,15 +64,15 @@ abstract class SynchedEntityDataMixin {
          resident.onNameDataChanged();
          return;
       }
-      if (accessor == EntityAccessor.aeterna$dataAirSupply()
+      if (cached != null
+         || accessor == EntityAccessor.aeterna$dataAirSupply()
          || accessor == EntityAccessor.aeterna$dataSilent()
-         || accessor == EntityAccessor.aeterna$dataNoGravity()) {
+         || accessor == EntityAccessor.aeterna$dataNoGravity()
+         // health draws nothing (hurt flash and death come from entity events, not this value)
+         || accessor == LivingEntityDataAccessor.aeterna$dataHealth()) {
          return;
       }
-      RenderStateCache.Entry entry = holder.aeterna$entry();
-      if (entry != null && RenderStateCache.isLive(entry)) {
-         return;
-      }
+      // a resident without a live entry (hologram / retained): its cached geometry and name metadata are rebuilt
       io.github.aeterna.Diagnostics.noteInvalidation("synchedData");
       holder.aeterna$setEntry(null);
    }

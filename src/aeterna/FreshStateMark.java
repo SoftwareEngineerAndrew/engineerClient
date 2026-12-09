@@ -16,14 +16,24 @@ public final class FreshStateMark {
    private FreshStateMark() {
    }
 
+   // A newly constructed state: nothing recorded for it may be replayed. Engine off: nothing reads these fields.
    public static void mark(Entity entity, EntityRenderState state) {
+      if (!Aeterna.enabled || !(state instanceof SubmitHolder holder)) {
+         return;
+      }
+      holder.aeterna$setStaticPose(false);
+      holder.aeterna$bumpPoseVersion();
+      markRefreshed(entity, state);
+   }
+
+   // A cached live state re-extracted in place: the replay gate (RenderStateCache.replayGate) decides staticPose / pose version
+   // right after, from whether the extracted state equals last frame's.
+   public static void markRefreshed(Entity entity, EntityRenderState state) {
       if (!(state instanceof SubmitHolder holder)) {
          return;
       }
       marks++;
-      holder.aeterna$setStaticPose(false);
       holder.aeterna$setResident(null);
-      holder.aeterna$bumpPoseVersion();
       holder.aeterna$setBaseIsDiscrete(state.isDiscrete);
       int vis;
       if (state.nameTag == null || state.outlineColor != 0) {
