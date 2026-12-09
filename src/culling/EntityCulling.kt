@@ -9,8 +9,8 @@ import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import io.github.aeterna.Aeterna
-import net.minecraft.client.Minecraft
-import net.minecraft.core.SectionPos
+import io.github.aeterna.culling.EntityCullPredicate
+import io.github.aeterna.culling.VisWave
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.entity.BlockEntity
@@ -18,18 +18,21 @@ import net.minecraft.world.level.block.entity.BlockEntity
 object EntityCulling : Module(
     name = "Entity Culling",
     category = Category.custom("Performance", 10, 230),
-    description = "Hides mobs, stands, and items in unseen dungeon rooms and behind solid walls.",
+    description = "Skips mobs, stands, and items vanilla would not draw, and those in unseen dungeon rooms.",
     key = null,
     toggled = true,
 ) {
     private val dungeonDropdown by DropdownSetting("Dungeon Rooms", desc = "Hides mobs and items in unseen dungeon rooms.")
-    private val dungeonEntityCulling by BooleanSetting("Hide Unseen Rooms", true, desc = "Skips mobs, armor stands, and items inside dungeon rooms you can't see yet.").withDependency { dungeonDropdown }
+    private val dungeonEntityCulling by BooleanSetting("Hide Unseen Rooms", true, desc = "Skips unnamed mobs, armor stands, and items inside dungeon rooms you can't see yet. Name tags and mobs in doorways stay.").withDependency { dungeonDropdown }
     private val keepStarred by BooleanSetting("Keep Starred Mobs", true, desc = "Never hides starred (✯) dungeon mobs or their nametags.").withDependency { dungeonDropdown && dungeonEntityCulling }
     private val keepTeammates by BooleanSetting("Keep Teammates", true, desc = "Never hides your dungeon teammates.").withDependency { dungeonDropdown && dungeonEntityCulling }
     private val keepGlowing by BooleanSetting("Keep Highlighted", true, desc = "Never hides glowing or highlighted mobs.").withDependency { dungeonDropdown && dungeonEntityCulling }
 
     private val everywhereDropdown by DropdownSetting("Everywhere", desc = "Wall culling outside dungeons too.")
-    private val wallCulling by BooleanSetting("Behind-Wall Mobs", true, desc = "Hides mobs and props blocked by solid walls everywhere, even outside dungeons.").withDependency { everywhereDropdown }
+    private val wallRays by BooleanSetting("Behind-Wall Mob Rays", false, desc = "Visible change: also hides unnamed mobs that block rays prove fully behind walls, which Sodium alone would still draw.").withDependency { everywhereDropdown }
+
+    private val debugDropdown by DropdownSetting("Debug", desc = "Checks for the culling itself.")
+    private val shadowVerify by BooleanSetting("Shadow Verify", false, desc = "Re-checks every skipped entity against vanilla and logs mismatches. Costs FPS.").withDependency { debugDropdown }
 
     @JvmField var dungeonCullActive = false
     @JvmField var keepStarredCached = true
@@ -69,22 +72,13 @@ object EntityCulling : Module(
 
     @JvmStatic
     fun syncToEngine() {
-        Aeterna.spatialCulling = enabled && wallCulling
+        Aeterna.spatialCulling = enabled
+        Aeterna.wallRayCulling = enabled && wallRays
+        VisWave.shadow = enabled && shadowVerify
     }
 
     @JvmStatic
     fun isDungeonActive(): Boolean = enabled && dungeonEntityCulling && DungeonUtils.inDungeons && !DungeonUtils.inBoss
-
-    @JvmStatic
-    // Aeterna 16^3 static GPU batches.
-    fun cullsCell(sectionKey: Long, hasNamedOrGlowing: Boolean): Boolean {
-        if (hasNamedOrGlowing || !dungeonCullActive) return false
-        if (CullState.cullsChunkColumn(SectionPos.x(sectionKey), SectionPos.z(sectionKey))) {
-            CullState.frameEntitiesCulled++
-            return true
-        }
-        return false
-    }
 
     @JvmStatic
     fun cullsBlockEntity(blockEntity: BlockEntity): Boolean {
@@ -95,37 +89,48 @@ object EntityCulling : Module(
         return true
     }
 
+    private const val ROOM_SHOWN = 0
+    private const val ROOM_HIDDEN = 1
+    private const val ROOM_UNKNOWN = 2
+
+    // Every dungeon tile the drawn culling box touches (a mob in a doorway is in both rooms). Off the grid or a box we can't
+    // replicate = unknown.
+    private fun room(tiles: Long, entity: Entity): Int {
+        if (EntityCullPredicate.box(entity) != EntityCullPredicate.VISIBLE) return ROOM_UNKNOWN
+        val sx = TileRule.boxSpan(Math.floor(EntityCullPredicate.cMinX).toInt(), Math.floor(EntityCullPredicate.cMaxX).toInt())
+        val sz = TileRule.boxSpan(Math.floor(EntityCullPredicate.cMinZ).toInt(), Math.floor(EntityCullPredicate.cMaxZ).toInt())
+        if (sx < 0 || sz < 0) return ROOM_UNKNOWN
+        return if (CullState.keepsSpan(tiles, sx, sz)) ROOM_SHOWN else ROOM_HIDDEN
+    }
+
+    private fun kept(entity: Entity): Boolean {
+        if (keepGlowingCached && !EntityVisibilityBridge.disableGlowingCached && entity.isCurrentlyGlowing) return true
+        if (keepTeammatesCached && entity is Player && EntityVisibilityBridge.isDungeonTeammate(entity)) return true
+        return keepStarredCached && EntityVisibilityBridge.isStarredOrHighlighted(entity)
+    }
+
+    // Prefilter, before frustum and render work. Never culls what vanilla draws a name tag for (tags show through walls).
     @JvmStatic
-    // Called from LevelExtractor before frustum/render work.
     fun cullsEntity(entity: Entity): Boolean {
         val tiles = CullState.visibleTiles
         if (!dungeonCullActive || tiles == 0L) return false
-        if (entity === framePlayer || entity === frameCameraEntity) return false
-        val holder = entity as? io.github.aeterna.CacheHolder
-        if (holder == null) return cullsEntityUncached(entity)
-        // Tile span + keep-flags are tick/position-stable (EntityVisState); per frame only bit tests and glowing remain.
-        val vis = io.github.aeterna.culling.EntityVisState.of(
-            entity, holder, entity.level().gameTime, holder.`aeterna$customNameVisible`()
-        )
-        if (CullState.keepsSpan(tiles, vis.spanX, vis.spanZ)) return false
-        if (keepGlowingCached && !EntityVisibilityBridge.disableGlowingCached && entity.isCurrentlyGlowing) return false
-        if (!vis.keepFlagsValid) {
-            vis.keepTeammate = entity is Player && EntityVisibilityBridge.isDungeonTeammate(entity)
-            vis.keepStarred = EntityVisibilityBridge.isStarredOrHighlighted(entity)
-            vis.keepFlagsValid = true
+        if (entity === framePlayer || entity === frameCameraEntity || entity.shouldShowName()) return false
+        val room = room(tiles, entity)
+        if (room != ROOM_HIDDEN) {
+            if (room == ROOM_UNKNOWN) VisWave.inc(VisWave.ROOM_KEPT)
+            return false
         }
-        if (keepTeammatesCached && vis.keepTeammate) return false
-        if (keepStarredCached && vis.keepStarred) return false
+        if (kept(entity)) return false
         CullState.frameEntitiesCulled++
         return true
     }
 
-    private fun cullsEntityUncached(entity: Entity): Boolean {
-        if (CullState.keepsBlock(entity.blockX, entity.blockZ)) return false
-        if (keepGlowingCached && !EntityVisibilityBridge.disableGlowingCached && entity.isCurrentlyGlowing) return false
-        if (keepTeammatesCached && entity is Player && EntityVisibilityBridge.isDungeonTeammate(entity)) return false
-        if (keepStarredCached && EntityVisibilityBridge.isStarredOrHighlighted(entity)) return false
-        CullState.frameEntitiesCulled++
-        return true
+    // Chunk Culling prunes hidden rooms from Sodium's graph, so Sodium's entity cull hides everything there: the keep rules
+    // win over that (SodiumEntityVisibleMixin, EntityCullPredicate).
+    @JvmStatic
+    fun keepsInHiddenRoom(entity: Entity): Boolean {
+        val tiles = CullState.visibleTiles
+        if (tiles == 0L || room(tiles, entity) == ROOM_SHOWN) return false
+        return kept(entity)
     }
 }

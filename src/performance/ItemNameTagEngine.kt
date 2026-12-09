@@ -56,13 +56,8 @@ object ItemNameTagEngine : Module(
     private val shadowMemo by BooleanSetting("Shadow Item Memo", false, desc = "Each memo hit is also resolved the vanilla way and compared. Compasses/clocks move their needle twice per frame while on.").withDependency { shadowDropdown }
 
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed constants (not derived from data): shown on the Item & Name Tag Engine HUD.")
-    private val tNear by NumberSetting("Tag LOS Near", Tunables.DEF_NAMETAG_MIN_CULL_DIST, 0.0..32.0, 0.25, desc = "Instant Hide: name tags closer than this are never hidden by walls. Guessed.", unit = " blocks").withDependency { tuningDropdown }
-    private val tHalf by NumberSetting("Tag LOS Half Width", Tunables.DEF_NAMETAG_HALF_WIDTH, 0.0..4.0, 0.05, desc = "Instant Hide: side rays this far left/right of the tag centre. Guessed.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLift by NumberSetting("Tag LOS Lift", Tunables.DEF_NAMETAG_LIFT, 0.0..2.0, 0.05, desc = "Instant Hide: ray target this far above the mob's box (vanilla draws the tag 0.5 above the attachment). Guessed.", unit = " blocks").withDependency { tuningDropdown }
-    private val tSteps by NumberSetting("Tag LOS Steps", Tunables.DEF_NAMETAG_MAX_STEPS, 8..1024, 8, desc = "Instant Hide: block steps per wall ray before it counts as clear. Guessed.").withDependency { tuningDropdown }
-    private val tHead by NumberSetting("Body Head Height", Tunables.DEF_BODY_HEAD_FRAC, 0.0..1.0, 0.05, desc = "Instant Hide body rays: head height as a fraction of the mob's box. Guessed.").withDependency { tuningDropdown }
-    private val tShoulder by NumberSetting("Body Half Width", Tunables.DEF_BODY_HALF_WIDTH_FRAC, 0.0..1.0, 0.05, desc = "Instant Hide body rays: shoulder half-width as a fraction of the box. Guessed.").withDependency { tuningDropdown }
-    private val tChest by NumberSetting("Body Chest Height", Tunables.DEF_BODY_CHEST_FRAC, 0.0..1.0, 0.05, desc = "Instant Hide body rays: chest height as a fraction of the box. Guessed.").withDependency { tuningDropdown }
+    private val tNear by NumberSetting("Tag LOS Near", Tunables.DEF_NAMETAG_MIN_CULL_DIST, 0.0..32.0, 0.25, desc = "Behind-Wall Mob Rays: mobs closer than this are never hidden by walls. Guessed.", unit = " blocks").withDependency { tuningDropdown }
+    private val tSteps by NumberSetting("Tag LOS Steps", Tunables.DEF_NAMETAG_MAX_STEPS, 8..1024, 8, desc = "Behind-Wall Mob Rays: block steps per ray before it counts as clear. Guessed.").withDependency { tuningDropdown }
     private val tSettle by NumberSetting("Old Tag GPU Settle", Tunables.DEF_NAMETAG_GPU_SETTLE_MS.toInt(), 0..5000, 10, desc = "Old name tag path only: a tag waits this long before going to the graphics card. Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tHoloRecheck by NumberSetting("Hologram Recheck", Tunables.DEF_HOLOGRAM_RECHECK_TICKS, 1..200, 1, desc = "Moving holograms re-read their name/flags (and refused ones retry) this often. Guessed.", unit = " ticks").withDependency { tuningDropdown }
     private val tItemFloor by NumberSetting("Old Item GPU Floor", Tunables.DEF_ITEM_LEGACY_MIN_VERTICES, 0..4096, 4, desc = "Old item path only: dropped/held items with fewer vertices stay on the CPU. Guessed.").withDependency { tuningDropdown }
@@ -114,12 +109,7 @@ object ItemNameTagEngine : Module(
         HologramFastPath.denyRecheck = !on || holoRecheck
         ItemGpuBatchManager.quadListLru = !on || legacyQuadLru
         Tunables.nametagMinCullDist = tNear
-        Tunables.nametagHalfWidth = tHalf
-        Tunables.nametagLift = tLift
         Tunables.nametagMaxSteps = tSteps
-        Tunables.bodyHeadFrac = tHead
-        Tunables.bodyHalfWidthFrac = tShoulder
-        Tunables.bodyChestFrac = tChest
         Tunables.nametagGpuSettleNs = tSettle.toLong() * 1_000_000L
         Tunables.hologramRecheckTicks = tHoloRecheck
         Tunables.itemLegacyMinVertices = tItemFloor

@@ -309,4 +309,15 @@ public final class Tunables {
          hudSlowRebuildNs / 1e6, hudThirdPartyProbeTicks, hudThirdPartyQuietTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);
    }
+
+   // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging
+   // limbs outside the box. Guessed: vanilla gives no per-model pose bound.
+   public static final double DEF_WALL_RAY_MARGIN = 1.0;
+   // Behind-Wall Mob Rays: entities whose rays may run per frame (up to 9 rays each). Past it an entity counts as visible.
+   public static final int DEF_WALL_RAY_ENTITY_BUDGET = 64;
+   // [VIS] shadow-mismatch log lines per world (all are counted).
+   public static final int DEF_VIS_LOG_BUDGET = 50;
+   public static double wallRayMargin = DEF_WALL_RAY_MARGIN;
+   public static int wallRayEntityBudget = DEF_WALL_RAY_ENTITY_BUDGET;
+   public static int visLogBudget = DEF_VIS_LOG_BUDGET;
 }

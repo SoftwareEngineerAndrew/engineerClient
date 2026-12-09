@@ -34,7 +34,7 @@ abstract class LevelExtractorCullingMixin {
       }
    }
 
-   // Zero-alloc per-frame pre-filter: the loop only ever sees entities our fast path could not decide.
+   // Zero-alloc per-frame pre-filter: the loop only ever sees entities our fast path could not decide. Off = vanilla's list.
    @ModifyExpressionValue(
       method = "extractVisibleEntities",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;entitiesForRendering()Ljava/lang/Iterable;")
@@ -42,6 +42,9 @@ abstract class LevelExtractorCullingMixin {
    private Iterable<Entity> aeterna$prefilterEntities(
       Iterable<Entity> all, @Local(argsOnly = true) Camera camera, @Local(argsOnly = true) Frustum frustum
    ) {
+      if (!SpatialVisibilityCache.prefilterActive()) {
+         return all;
+      }
       net.minecraft.world.phys.Vec3 cam = camera.position();
       return SpatialVisibilityCache.filterEntities(all, frustum, cam.x(), cam.y(), cam.z());
    }

@@ -9,8 +9,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.sugar.Local;
 
 // at SodiumWorldRenderer.setupTerrain first section-manager call (camera pos): ChunkCulling picks kept columns; changed ->
 // render lists rebuilt this frame (flag read by finalizeRenderLists later in setup), as Sodium does on camera move
@@ -27,17 +25,5 @@ public class ChunkCullingFrameMixin {
             this.needsGraphUpdate = true;
             this.needsRenderListUpdate = true;
         }
-    }
-
-    // Zero-alloc: @ModifyReturnValue instead of a cancellable HEAD inject (CallbackInfoReturnable per call).
-    @ModifyReturnValue(method = "isBoxVisible", at = @At("RETURN"), remap = false, require = 0)
-    private boolean ec$cullBoxInHiddenRoom(
-        boolean visible,
-        @Local(argsOnly = true, ordinal = 0) double minX,
-        @Local(argsOnly = true, ordinal = 2) double minZ,
-        @Local(argsOnly = true, ordinal = 3) double maxX,
-        @Local(argsOnly = true, ordinal = 5) double maxZ
-    ) {
-        return visible && !CullState.cullsBox(minX, minZ, maxX, maxZ);
     }
 }

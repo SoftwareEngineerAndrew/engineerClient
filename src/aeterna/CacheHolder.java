@@ -16,10 +16,6 @@ public interface CacheHolder {
 
    byte aeterna$sharedFlags();
 
-   io.github.aeterna.culling.@org.jspecify.annotations.Nullable EntityVisState aeterna$visState();
-
-   void aeterna$setVisState(io.github.aeterna.culling.EntityVisState state);
-
    void aeterna$setSharedFlags(byte flags);
 
    boolean aeterna$customNameVisible();
@@ -44,15 +40,7 @@ public interface CacheHolder {
 
    boolean aeterna$losFastSameTick(long tick, int geoEpoch);
 
-   boolean aeterna$losStillValid(long tick, int geoEpoch, double ex, double ey, double ez, double cx, double cy, double cz);
-
    void aeterna$setLos(long tick, int geoEpoch, boolean visible, double ex, double ey, double ez, double cx, double cy, double cz);
-
-   long aeterna$nametagLosTick();
-
-   int aeterna$nametagLosState();
-
-   void aeterna$setNametagLos(long tick, int state);
 
    boolean aeterna$upsideDownKnown();
 

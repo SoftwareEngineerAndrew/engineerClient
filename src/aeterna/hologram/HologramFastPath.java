@@ -160,7 +160,8 @@ public final class HologramFastPath {
       resident.nameRangeSq = maxDist * maxDist;
       resident.cachedLightCoords = ((EntityRenderer)renderer).getPackedLightCoords(stand, partialTick);
       resident.cachedDiscrete = stand.isDiscrete();
-      resident.nextNameOrLightCheckTick = now + io.github.aeterna.Tunables.hologramRecheckTicks;
+      // compared against SpatialVisibilityCache's client-tick key; callers may pass level game time
+      resident.nextNameOrLightCheckTick = SpatialVisibilityCache.frameTickKey() + io.github.aeterna.Tunables.hologramRecheckTicks;
       resident.lightProbeKey = lightProbeKey(stand, partialTick);
       lightLookups++;
       resident.dirtyName = false;
@@ -206,14 +207,7 @@ public final class HologramFastPath {
       poseStack.pushPose();
       poseStack.translate(ex - camX, ey - camY, ez - camZ);
       Component starCheckName = e.getCustomName() != null ? e.getCustomName() : name;
-      boolean seeThrough = !resident.cachedDiscrete
-         && !(Aeterna.partialNametagOcclusion
-            && Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_INSTANT
-            && io.github.aeterna.culling.NameTagVisibility.nametagState(
-               e,
-               starCheckName,
-               Aeterna.alwaysShowStarredThroughWalls && io.github.aeterna.culling.NameTagVisibility.isStarredEntity(e, starCheckName)
-            ) == io.github.aeterna.culling.NameTagVisibility.NAMETAG_PARTIAL);
+      boolean seeThrough = !resident.cachedDiscrete && io.github.aeterna.culling.NameTagVisibility.residentTagSeeThrough(e, starCheckName);
       if (direct && io.github.aeterna.HologramNameTags.submitDirect(poseStack, attachment, name, seeThrough, resident.cachedLightCoords, camera)) {
          directQueued++;
       } else {

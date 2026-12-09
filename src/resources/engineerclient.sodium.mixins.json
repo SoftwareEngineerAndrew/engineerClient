@@ -9,7 +9,8 @@
     "ChunkBuildManagerMixin",
     "ChunkCullingOcclusionMixin",
     "ChunkJobCollectorMixin",
-    "RenderSectionCoordMixin"
+    "RenderSectionCoordMixin",
+    "SodiumEntityVisibleMixin"
   ],
   "injectors": {
     "defaultRequire": 0

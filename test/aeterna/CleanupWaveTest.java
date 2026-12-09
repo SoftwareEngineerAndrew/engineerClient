@@ -182,19 +182,6 @@ final class CleanupWaveTest {
    }
 
    @Test
-   void losReuseUnchangedAtDefaults() {
-      // occluded, near (<24 blocks): max age 0, 0.5 move
-      assertTrue(io.github.aeterna.culling.SpatialVisibilityCache.isBodyLosStillValid(10L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0.4, 0, 0, 5, 5, 5, 0, false));
-      assertTrue(!io.github.aeterna.culling.SpatialVisibilityCache.isBodyLosStillValid(10L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0.6, 0, 0, 5, 5, 5, 0, false));
-      // still: reused up to age 7 with < 0.25 moves, not at 8
-      assertTrue(io.github.aeterna.culling.SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.2, 0, 0, 5, 5, 5, 0, true));
-      assertTrue(!io.github.aeterna.culling.SpatialVisibilityCache.isBodyLosStillValid(10L, 18L, 1, 1, 0, 0, 0, 5, 5, 5, 0.2, 0, 0, 5, 5, 5, 0, true));
-      // defer only under 4 ticks
-      assertTrue(io.github.aeterna.culling.SpatialVisibilityCache.canDeferRoutineRaycast(true, 5, 3L, true, false));
-      assertTrue(!io.github.aeterna.culling.SpatialVisibilityCache.canDeferRoutineRaycast(true, 5, 4L, true, false));
-   }
-
-   @Test
    void driverStatsSplitsNestedWaitAndBucketsSubmits() {
       long[] from = new long[DriverStats.COUNT];
       long[] now = new long[DriverStats.COUNT];

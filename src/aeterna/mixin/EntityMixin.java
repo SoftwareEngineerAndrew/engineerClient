@@ -70,12 +70,6 @@ abstract class EntityMixin implements CacheHolder {
    private double aeterna$losCamZ;
 
    @Unique
-   private long aeterna$nametagLosTick = -1L;
-
-   @Unique
-   private int aeterna$nametagLosState;
-
-   @Unique
    private long aeterna$ecHideTick = -1L;
 
    @Unique
@@ -114,19 +108,6 @@ abstract class EntityMixin implements CacheHolder {
       if (resident != null) {
          resident.legacyEntry = null;
       }
-   }
-
-   @Unique
-   private io.github.aeterna.culling.@Nullable EntityVisState aeterna$visState;
-
-   @Override
-   public io.github.aeterna.culling.@Nullable EntityVisState aeterna$visState() {
-      return this.aeterna$visState;
-   }
-
-   @Override
-   public void aeterna$setVisState(io.github.aeterna.culling.EntityVisState state) {
-      this.aeterna$visState = state;
    }
 
    @Override
@@ -206,30 +187,6 @@ abstract class EntityMixin implements CacheHolder {
    }
 
    @Override
-   public boolean aeterna$losStillValid(long tick, int geoEpoch, double ex, double ey, double ez, double cx, double cy, double cz) {
-      return SpatialVisibilityCache.isBodyLosStillValid(
-         this.aeterna$losTick,
-         tick,
-         this.aeterna$losGeoEpoch,
-         geoEpoch,
-         this.aeterna$losEntX,
-         this.aeterna$losEntY,
-         this.aeterna$losEntZ,
-         this.aeterna$losCamX,
-         this.aeterna$losCamY,
-         this.aeterna$losCamZ,
-         ex,
-         ey,
-         ez,
-         cx,
-         cy,
-         cz,
-         ((Entity)(Object)this).getId(),
-         this.aeterna$losVisible
-      );
-   }
-
-   @Override
    public void aeterna$setLos(long tick, int geoEpoch, boolean visible, double ex, double ey, double ez, double cx, double cy, double cz) {
       this.aeterna$losTick = tick;
       this.aeterna$losGeoEpoch = geoEpoch;
@@ -240,22 +197,6 @@ abstract class EntityMixin implements CacheHolder {
       this.aeterna$losCamX = cx;
       this.aeterna$losCamY = cy;
       this.aeterna$losCamZ = cz;
-   }
-
-   @Override
-   public long aeterna$nametagLosTick() {
-      return this.aeterna$nametagLosTick;
-   }
-
-   @Override
-   public int aeterna$nametagLosState() {
-      return this.aeterna$nametagLosState;
-   }
-
-   @Override
-   public void aeterna$setNametagLos(long tick, int state) {
-      this.aeterna$nametagLosTick = tick;
-      this.aeterna$nametagLosState = state;
    }
 
    @Override

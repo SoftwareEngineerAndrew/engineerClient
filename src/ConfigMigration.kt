@@ -1878,6 +1878,19 @@ object ConfigMigration {
             if (moved) write(coreFile, core)
         }
 
+        // "Wall Nametags" defaulted to Hide, saved as INSTANT (now HIDE). ADM saves every value, so a saved INSTANT can't be told
+        // from a choice: everyone on it moves to Vanilla once. INSTANT is never written again.
+        module(modules, "Render Engine")?.let { settings(it) }?.let { s ->
+            if (s["Wall Nametags"]?.takeIf { it.isJsonPrimitive }?.asString == "INSTANT") {
+                s.addProperty("Wall Nametags", "DEFAULT")
+                changed = true
+            }
+        }
+        // "Behind-Wall Mobs" (on by default) became the opt-in "Behind-Wall Mob Rays".
+        module(modules, "Entity Culling")?.let { settings(it) }?.let { s ->
+            if (s.remove("Behind-Wall Mobs") != null) changed = true
+        }
+
         if (renameValues(modules)) changed = true
 
         if (changed) {

@@ -560,27 +560,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void bodyLosCacheExtendsWhenStationaryAndInvalidatesOnMoveTeleportOrBlockChange() {
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(-1L, 10L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 9L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-
-      // age 0..1: small motion valid, teleport (>=2.0) invalid
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 1.0, 0, 0, 5.5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 7.1, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 11L, 1, 1, 0, 0, 0, 5, 5, 5, 2.1, 0, 0, 5, 5, 5));
-
-      // age 2..7 stationary window: <0.25 valid, >=0.25 invalid
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.2, 0.1, -0.2, 5.2, 4.9, 5.1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0.26, 0, 0, 5, 5, 5));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 17L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5.26, 5, 5));
-
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 18L, 1, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-
-      // block geometry epoch change invalidates even at age 0
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(10L, 10L, 1, 2, 0, 0, 0, 5, 5, 5, 0, 0, 0, 5, 5, 5));
-   }
-
-   @Test
    void guiTextCacheDetectsObfuscatedCodesAndSniffsSinglePass() {
       assertTrue(GuiTextCache.containsObfuscatedCode("\u00a7ksecret"));
       assertTrue(GuiTextCache.containsObfuscatedCode("prefix \u00a7Ksecret"));
@@ -634,15 +613,6 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void bodyLosStaggerSpreadsMovingExpiryAcrossOddAndEvenTicks() {
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 0));
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 103L, 1, 1, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 2.5, 64, 0.0, 10, 64, 10, 1));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 2, 0, 64, 0, 10, 64, 10, 0.5, 64, 0.5, 10, 64, 10, 1));
-   }
-
-   @Test
    void guiItemCacheVisualPatchIgnoresNonVisualComponentsAndRespectsOrder() {
       net.minecraft.core.component.DataComponentType<String> visualA = new net.minecraft.core.component.DataComponentType<>() {
          @Override public com.mojang.serialization.Codec<String> codec() { return null; }
@@ -689,29 +659,6 @@ class RetainedArchitectureTest {
          new it.unimi.dsi.fastutil.objects.Reference2ObjectArrayMap<>();
       mapMissing.put(visualA, java.util.Optional.of("glint"));
       assertFalse(io.github.aeterna.gui.GuiItemCache.sameVisualPatch(map1, mapMissing, ignore));
-   }
-
-   @Test
-   void hiddenBodyLosTightensCornerRevealCadence() {
-      // occluded dynamic <24 blocks: expires age 1 or disp >=0.5
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.2, 64, 0.2, 10, 64, 10, 1, false));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.3, 64, 0.3, 10, 64, 10, 1, false));
-      assertFalse(SpatialVisibilityCache.isBodyLosStillValid(100L, 100L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, false));
-      // occluded dynamic >=24 blocks: staggered 2-3t, 1.5-block cadence
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 40, 64, 0, 0.6, 64, 0.0, 40, 64, 0, 0, false));
-      // visible dynamic: staggered 2-3t, 2.0-block cadence
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 101L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 0, true));
-      assertTrue(SpatialVisibilityCache.isBodyLosStillValid(100L, 102L, 1, 1, 0, 64, 0, 10, 64, 10, 0.6, 64, 0.0, 10, 64, 10, 1, true));
-   }
-
-   @Test
-   void raycastBudgetDefersRoutineChecksOnTickFramesOnly() {
-      assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(true, 16, 1L, true, false));
-      assertTrue(SpatialVisibilityCache.canDeferRoutineRaycast(false, 0, 1L, true, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(false, 8, 1L, true, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 1L, false, false));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 1L, true, true));
-      assertFalse(SpatialVisibilityCache.canDeferRoutineRaycast(true, 0, 4L, true, false));
    }
 
    @Test

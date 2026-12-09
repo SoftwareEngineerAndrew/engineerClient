@@ -29,6 +29,7 @@ abstract class MinecraftLatencyMixin {
    @Inject(method = "tick", at = @At("HEAD"))
    private void aeterna$noteTickStarted(CallbackInfo ci) {
       this.aeterna$tickStartNs = (FrameWatch.running() || AeternaProfiler.active) ? System.nanoTime() : 0L;
+      io.github.aeterna.ClientTickClock.advance();
       SpatialVisibilityCache.noteTickRan();
    }
 

@@ -25,6 +25,13 @@ object TileRule {
         return if (first > last) -1 else first * N + last
     }
 
+    // span of a block range: first tile of the low block .. last tile of the high block, -1 if either end is off the grid
+    fun boxSpan(lo: Int, hi: Int): Int {
+        val a = span(lo)
+        val b = span(hi)
+        return if (a < 0 || b < 0) -1 else a / N * N + b % N
+    }
+
     // Max joined room size before "not a Hypixel dungeon, cull nothing": CullTunables.maxRoom.
 
     // Tiles joined to (tx,tz) through `joined` slots. Inline + fixed-point flood over the set's bits: no stack array and no

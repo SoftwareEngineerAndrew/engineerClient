@@ -107,7 +107,7 @@ object CullState {
         return false
     }
 
-    // keepsBlock with a precomputed TileRule.span pair (EntityVisState): bit tests only.
+    // keepsBlock with a precomputed TileRule.span pair: bit tests only.
     @JvmStatic
     fun keepsSpan(m: Long, sx: Int, sz: Int): Boolean {
         if (m == 0L) return true
@@ -121,42 +121,6 @@ object CullState {
             }
         }
         return false
-    }
-
-    @JvmStatic
-    fun cullsChunkColumn(cx: Int, cz: Int): Boolean {
-        if (visibleTiles == 0L) return false
-        val m = mask
-        if (m != null) return !m.keeps(cx, cz)
-        val x0 = cx shl 4
-        val z0 = cz shl 4
-        val x1 = x0 + 15
-        val z1 = z0 + 15
-        return !keepsBlock(x0, z0) && !keepsBlock(x1, z0) && !keepsBlock(x0, z1) && !keepsBlock(x1, z1)
-    }
-
-    @JvmStatic
-    fun cullsBox(minX: Double, minZ: Double, maxX: Double, maxZ: Double): Boolean {
-        if (visibleTiles == 0L || (!ChunkCulling.enabled && !EntityCulling.dungeonCullActive)) return false
-        val x0 = Math.floor(minX).toInt()
-        val z0 = Math.floor(minZ).toInt()
-        val x1 = Math.floor(maxX).toInt()
-        val z1 = Math.floor(maxZ).toInt()
-        if (x1 - x0 <= 30 && z1 - z0 <= 30) {
-            return !keepsBlock(x0, z0) && !keepsBlock(x1, z0) && !keepsBlock(x0, z1) && !keepsBlock(x1, z1)
-        }
-        var x = x0
-        while (true) {
-            var z = z0
-            while (true) {
-                if (keepsBlock(x, z)) return false
-                if (z >= z1) break
-                z = minOf(z + 31, z1)
-            }
-            if (x >= x1) break
-            x = minOf(x + 31, x1)
-        }
-        return true
     }
 
     // Called once per Sodium frame (RenderSectionManager.prepareFrame).

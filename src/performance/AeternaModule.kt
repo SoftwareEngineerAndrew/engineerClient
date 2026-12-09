@@ -29,9 +29,9 @@ object AeternaModule : Module(
     toggled = true,
 ) {
     private enum class WallMode(private val label: String, val mode: Int) {
-        INSTANT("Hide", Aeterna.NAMETAG_WALL_INSTANT),
+        HIDE("Hide", Aeterna.NAMETAG_WALL_INSTANT),
         ALWAYS("Show", Aeterna.NAMETAG_WALL_ALWAYS),
-        DEFAULT("Vanilla", Aeterna.NAMETAG_WALL_ENTITYCULLING);
+        DEFAULT("Vanilla", Aeterna.NAMETAG_WALL_VANILLA);
         override fun toString() = label
     }
 
@@ -61,9 +61,8 @@ object AeternaModule : Module(
     private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
 
     private val nametagsDropdown by DropdownSetting("Nametags", desc = "How mob and player nametags behave behind walls.")
-    private var nametagWallMode by SelectorSetting("Wall Nametags", WallMode.INSTANT, desc = "Controls whether normal mob and player nametags stay hidden behind solid walls. Hide gives the cleanest screen and best FPS.").withDependency { nametagsDropdown }
+    private var nametagWallMode by SelectorSetting("Wall Nametags", WallMode.DEFAULT, desc = "Vanilla: as vanilla, through walls. Hide (visible change): walls cover tags, starred and glowing ones excepted. Show: keeps tags of hidden mobs.").withDependency { nametagsDropdown }
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
-    private val partialNametagOcclusion by BooleanSetting("Peeked Edges", false, desc = "Shows a nametag as soon as its side edges peek past a corner even if its center is blocked. Off gives slightly better FPS.").withDependency { nametagsDropdown }
 
     private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, menu cursor and network thread.")
     private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Controls how smoothly moving mobs and bosses glide between server updates. Smooth is vanilla (150ms), Balanced is 100ms, Snappy shows real positions fastest (50ms).").withDependency { latencyDropdown }
@@ -156,20 +155,8 @@ object AeternaModule : Module(
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed engine numbers (not measured). Defaults are the old built-in values; overlays show the live values.")
-    private val tVisPad by NumberSetting("Cull Box Pad", Tunables.DEF_VIS_PAD, 0.0..2.0, 0.05, desc = "Padding around a mob's moving box before it counts as off-screen. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tVisTopPad by NumberSetting("Cull Box Top Pad", Tunables.DEF_VIS_TOP_PAD_NAMED, 0.0..3.0, 0.05, desc = "Top padding for players and named mobs (room for the nametag). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tVisFbW by NumberSetting("Vanilla Above Width", Tunables.DEF_VIS_FALLBACK_WIDTH, 0.5..10.0, 0.25, desc = "Mobs wider than this are always left to vanilla culling. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tVisFbH by NumberSetting("Vanilla Above Height", Tunables.DEF_VIS_FALLBACK_HEIGHT, 0.5..10.0, 0.25, desc = "Mobs taller than this are always left to vanilla culling. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tRays by NumberSetting("Raycast Budget", Tunables.DEF_RAYCAST_BUDGET, 0..256, 1, desc = "Wall line-of-sight checks allowed on frames between ticks. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
-    private val tJump by NumberSetting("Camera Jump", Tunables.DEF_CAMERA_JUMP, 0.25..16.0, 0.25, desc = "Camera move in one frame that counts as a teleport (fresh wall checks). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
+    private val tJump by NumberSetting("Camera Jump", Tunables.DEF_CAMERA_JUMP, 0.25..16.0, 0.25, desc = "Camera move in one frame that counts as a teleport (fresh wall rays). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
     private val tGrace by NumberSetting("Load Grace", Tunables.DEF_LOAD_GRACE_TICKS, 0..200, 1, desc = "After a world load, Sodium's occlusion is ignored this long while chunks mesh. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tLosNear by NumberSetting("LOS Near Distance", Tunables.DEF_LOS_NEAR_DIST, 0.0..128.0, 1.0, desc = "Hidden mobs closer than this are rechecked every tick. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLosStatic by NumberSetting("LOS Still Move", Tunables.DEF_LOS_STATIC_DISP, 0.0..4.0, 0.05, desc = "Move below which a mob and camera count as still (old wall check reused). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLosNearOcc by NumberSetting("LOS Near Hidden Move", Tunables.DEF_LOS_NEAR_OCCLUDED_DISP, 0.0..4.0, 0.05, desc = "Move that rechecks a nearby hidden mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLosFarOcc by NumberSetting("LOS Far Hidden Move", Tunables.DEF_LOS_FAR_OCCLUDED_DISP, 0.0..8.0, 0.05, desc = "Move that rechecks a far hidden mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLosVis by NumberSetting("LOS Visible Move", Tunables.DEF_LOS_VISIBLE_DISP, 0.0..8.0, 0.05, desc = "Move that rechecks a visible mob. Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
-    private val tLosDefer by NumberSetting("LOS Defer Age", Tunables.DEF_LOS_DEFER_AGE, 0..40, 1, desc = "A wall check younger than this may be reused when the frame's budget is spent. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tLosStaticAge by NumberSetting("LOS Still Age", Tunables.DEF_LOS_STATIC_MAX_AGE, 0..80, 1, desc = "How long a still mob's wall check is reused. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
@@ -471,20 +458,8 @@ object AeternaModule : Module(
         io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
         io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
         io.github.aeterna.residency.BlockEntityFilter.lightShadow = beLightShadow
-        Tunables.visPad = tVisPad
-        Tunables.visTopPadNamed = tVisTopPad
-        Tunables.visFallbackWidth = tVisFbW
-        Tunables.visFallbackHeight = tVisFbH
-        Tunables.raycastBudget = tRays
         Tunables.cameraJump = tJump
         Tunables.loadGraceTicks = tGrace
-        Tunables.losNearDist = tLosNear
-        Tunables.losStaticDisp = tLosStatic
-        Tunables.losNearOccludedDisp = tLosNearOcc
-        Tunables.losFarOccludedDisp = tLosFarOcc
-        Tunables.losVisibleDisp = tLosVis
-        Tunables.losDeferAge = tLosDefer
-        Tunables.losStaticMaxAge = tLosStaticAge
         Tunables.rigidLightRecheck = tRigidLight
         Tunables.stateSlowCheckSpread = tStateSpread
         Tunables.stateExpiryTicks = tStateExpiry
@@ -520,7 +495,6 @@ object AeternaModule : Module(
         Aeterna.dynamicCrosshair = dynamicCrosshair
         Aeterna.nametagWallMode = nametagWallMode.mode
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
-        Aeterna.partialNametagOcclusion = partialNametagOcclusion
         Aeterna.entityInterpolationSteps = mobDelay.steps
 
         HudWaveStats.eventOverlays = waveEventOverlays
@@ -551,7 +525,7 @@ object AeternaModule : Module(
         syncingFromEngine = true
         try {
             if (enabled != Aeterna.enabled) toggle()
-            val wall = WallMode.entries.firstOrNull { it.mode == Aeterna.nametagWallMode } ?: WallMode.INSTANT
+            val wall = WallMode.entries.firstOrNull { it.mode == Aeterna.nametagWallMode } ?: WallMode.DEFAULT
             nametagWallMode = wall
             ModuleManager.saveConfigurations()
         } finally {

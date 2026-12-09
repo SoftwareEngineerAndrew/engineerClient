@@ -13,6 +13,17 @@ public final class ArmorStandHeights {
 
    private static float normal = Float.NaN;
    private static float small = Float.NaN;
+   private static float normalWidth = Float.NaN;
+   private static float smallWidth = Float.NaN;
+
+   /** Drawn stand width (vanilla dimensions; was the literal 0.5 in the old ray path, B7). */
+   public static float width(boolean isSmall) {
+      if (normalWidth != normalWidth) {
+         normalWidth = EntityTypes.ARMOR_STAND.getDimensions().width();
+         smallWidth = ArmorStandDimensionsAccessor.aeterna$babyDimensions().width();
+      }
+      return isSmall ? smallWidth : normalWidth;
+   }
 
    public static float visualHeight(boolean isSmall) {
       if (normal != normal) {

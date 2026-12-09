@@ -40,12 +40,15 @@ public final class Aeterna {
    public static boolean spatialCulling = true;
    public static boolean hologramFastPath = true;
    public static boolean retainSkullBlocks = true;
-   public static final int NAMETAG_WALL_ENTITYCULLING = 0;
+   // Wall name tag modes: VANILLA (default); ALWAYS keeps tags of occlusion-culled entities; INSTANT ("Hide") draws tags
+   // depth-tested so blocks in front cover them.
+   public static final int NAMETAG_WALL_VANILLA = 0;
    public static final int NAMETAG_WALL_ALWAYS = 1;
    public static final int NAMETAG_WALL_INSTANT = 2;
-   public static int nametagWallMode = NAMETAG_WALL_INSTANT;
+   public static int nametagWallMode = NAMETAG_WALL_VANILLA;
+   // Entity Culling > Behind-Wall Mob Rays (opt-in); spatialCulling alone skips only what vanilla + Sodium would.
+   public static boolean wallRayCulling = false;
    public static boolean alwaysShowStarredThroughWalls = true;
-   public static boolean partialNametagOcclusion = false;
    public static boolean dynamicCrosshair = false;
    public static boolean guiItemCache = true;
    public static boolean guiTextCache = true;
@@ -171,7 +174,7 @@ public final class Aeterna {
                   }))
                   .then(
                      ClientCommands.literal("nametagwalls")
-                        .then(ClientCommands.literal("entityculling").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ENTITYCULLING)))
+                        .then(ClientCommands.literal("vanilla").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_VANILLA)))
                         .then(ClientCommands.literal("always").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_ALWAYS)))
                         .then(ClientCommands.literal("instant").executes(c -> setNametagWallMode(c.getSource(), NAMETAG_WALL_INSTANT)))
                   )
@@ -240,8 +243,8 @@ public final class Aeterna {
       save();
       String label = switch (nametagWallMode) {
          case NAMETAG_WALL_ALWAYS -> "always show through walls";
-         case NAMETAG_WALL_INSTANT -> "instant hide behind walls (Sodium)";
-         default -> "EntityCulling default";
+         case NAMETAG_WALL_INSTANT -> "hidden by blocks in front (depth-tested)";
+         default -> "vanilla";
       };
       source.sendFeedback(Component.literal("[Aeterna] Nametag wall visibility: " + label));
       return 1;
@@ -337,9 +340,8 @@ public final class Aeterna {
             spatialCulling = Boolean.parseBoolean(properties.getProperty("spatial_culling", "true"));
             hologramFastPath = Boolean.parseBoolean(properties.getProperty("hologram_fast_path", "true"));
             retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
-            nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "2"));
+            nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "0"));
             alwaysShowStarredThroughWalls = Boolean.parseBoolean(properties.getProperty("always_show_starred_through_walls", "true"));
-            partialNametagOcclusion = Boolean.parseBoolean(properties.getProperty("partial_nametag_occlusion", "false"));
             dynamicCrosshair = Boolean.parseBoolean(properties.getProperty("dynamic_crosshair", "false"));
             guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
             guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
@@ -374,7 +376,7 @@ public final class Aeterna {
          int v = Integer.parseInt(raw.trim());
          return Math.max(0, Math.min(2, v));
       } catch (NumberFormatException ignored) {
-         return NAMETAG_WALL_ENTITYCULLING;
+         return NAMETAG_WALL_VANILLA;
       }
    }
 
