@@ -72,7 +72,7 @@ object ADR : Module(
     val runsLogger by BooleanSetting("Runs Logger", true, desc = "Saves every finished run; /runslog <floor> shows your stats, /runslog today reads today's from your recordings.")
     val savedMessage by BooleanSetting("Saved Message", true, desc = "Says \"saved run\" in chat, with the file's size, when a run's recording is saved.")
     private val uploadedMessage by BooleanSetting("Uploaded Message", true, desc = "Says in chat, with the link, when a run has been uploaded. A failed upload is always said.")
-    val sendLosslessLogs by BooleanSetting("Send Lossless Logs", false, desc = "Records a compact lossless dungeon log (.admp.xz + manifest.json) locally in config/engineerclient/adr/lossless/.")
+    val sendLosslessLogs by BooleanSetting("Send Lossless Logs", false, desc = "Records a compact lossless dungeon log (.admp.xz + manifest.json) locally and uploads it to undonecoffee.com/lossless.")
     val sendPerformanceData by BooleanSetting("Send Performance Data", false, desc = "Includes PC specs, frame-time metrics, and mod/client config diagnostics with lossless logs (coming soon).")
     // Site asked once (runs/relist) whether "Private Runs" rename reset this choice.
     private var unlistedChecked by BooleanSetting("Unlisted Runs Checked", false, desc = "").hide()

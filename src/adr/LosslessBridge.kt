@@ -19,6 +19,9 @@ object LosslessBridge {
             EngineerClient.logger.info(
                 "[ec] lossless: saved ${path.fileName} (${packedBytes / 1024} KB packed, ${rawBytes / 1024} KB raw)"
             )
+            if (ADR.enabled && ADR.sendLosslessLogs) {
+                LosslessUploader.uploadAsync(path)
+            }
         }
         adm.line.Hypixel.handlers()
 
@@ -57,6 +60,7 @@ object LosslessBridge {
                 adm.line.AsyncEncoder.requestWarmUp()
                 adm.line.Encoder.captureEnvSnapshot()?.let(adm.line.AsyncEncoder::enqueueEnv)
                 adm.line.Encoder.enabled = true
+                LosslessUploader.scheduleCatchUp(losslessDir)
             }
         }
     }
