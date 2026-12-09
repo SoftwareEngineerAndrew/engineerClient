@@ -25,11 +25,11 @@ import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.monster.Blaze
 import net.minecraft.world.level.block.Blocks
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 
 object PuzzleSolvers : Module(
     name = "Puzzles",
@@ -153,7 +153,6 @@ object PuzzleSolvers : Module(
     private val ICE_FILL_CHESTS = arrayOf(BlockPos(14, 75, 29), BlockPos(16, 75, 29))
     private val BEAMS_CHEST = BlockPos(15, 69, 15)
 
-    internal val worker = Executors.newSingleThreadExecutor { Thread(it, "engineerclient-puzzle-solver").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 
     fun moveToEnd(names: List<String>) {
         val moved = names.mapNotNull { n -> settings.remove(n)?.let { n to it } }
@@ -198,8 +197,8 @@ object PuzzleSolvers : Module(
         }
 
         on<RoomEnterEvent> {
-            if (boulderSolver) BoulderSolver.onRoomEnter(this)
-            if (iceFillSolver) IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
+            BoulderSolver.onRoomEnter(this)
+            IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
@@ -223,8 +222,7 @@ object PuzzleSolvers : Module(
         on<BlockUpdateEvent> {
             if (!DungeonUtils.inClear) return@on
             if (beamsSolver) BeamsSolver.onBlockChange(this)
-            if (boulderSolver) BoulderSolver.onBlockChange(this)
-            IceFillSolver.onBlockChange(this, iceFillSolver)
+            IceFillSolver.onBlockChange(this)
             // chest appears 30 ticks after the fourth beam
             if (puzzleTimers && updated.block == Blocks.CHEST && old.isAir && DungeonUtils.currentRoomName == "Creeper Beams" &&
                 pos == DungeonUtils.currentRoom?.getRealCoords(BEAMS_CHEST)) onPuzzleComplete("Creeper Beams")
@@ -241,6 +239,11 @@ object PuzzleSolvers : Module(
             if ((weirdosBlockWrong && WeirdosSolver.isWrongClick(pos)) || (quizBlockWrong && QuizSolver.isWrongClick(pos))) { cancel(); blocked(); return@on }
             if (quizSolver || quizSplits || puzzleTimers) QuizSolver.onInput(pos)
             if (puzzleTimers && WeirdosSolver.isRight(pos)) onPuzzleComplete("Three Weirdos")
+        }
+
+        on<UseItemOnPostEvent> {
+            if (!DungeonUtils.inClear || hand == InteractionHand.OFF_HAND) return@on
+            if (boulderSolver) BoulderSolver.playerInteract(this)
         }
 
         onReceive<ClientboundPlayerPositionPacket> {
