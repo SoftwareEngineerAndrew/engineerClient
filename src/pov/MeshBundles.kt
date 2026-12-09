@@ -239,6 +239,27 @@ object PiecePool {
     var bytesFreed = 0L; private set
     var poolsClosed = 0L; private set
     var staleDecodesDropped = 0L; private set
+    // A decode in flight at a run end belongs to the old run and is dropped on arrival, but its key fully determines its geometry
+    // (bundle/design, piece, rotation, room corner, pockets; the cut is design-derived), so if the NEW run asked for the same key
+    // while it was in flight (get() swallowed that request: already in flight) it is adopted instead of dropped + re-decoded.
+    // A/B: Hook Engine > Adopt In-Flight Room Decodes (off = drop, the new run re-requests next frame).
+    @JvmField @Volatile var adoptInFlightDecodes = true
+    var staleDecodesAdopted = 0L; private set
+    // keys in flight when the run ended, and those of them the current run has asked for since
+    private val staleInFlight = HashSet<Long>()
+    private val adoptWanted = HashSet<Long>()
+
+    const val ARRIVAL_UPLOAD = 0
+    const val ARRIVAL_DROP = 1
+    const val ARRIVAL_ADOPT = 2
+
+    // what a finished decode does (pinned by PieceArrivalTest): current-run / arena -> upload; ended-run room piece -> adopted only
+    // if the new run asked for that key while it was in flight (and adoption is on), else dropped
+    fun arrival(stale: Boolean, adopt: Boolean, wantedByNewRun: Boolean): Int = when {
+        !stale -> ARRIVAL_UPLOAD
+        adopt && wantedByNewRun -> ARRIVAL_ADOPT
+        else -> ARRIVAL_DROP
+    }
     // room piece keys freed at the last run end: a re-request of one = what freeing cost (re-decode + upload)
     private val freedLastRun = HashSet<Long>()
 
@@ -254,7 +275,10 @@ object PiecePool {
         if (k in (if (room != null) emptyRoom else empty) || bundle.lens[piece] == 0) return null
         asked++
         if (freedLastRun.isNotEmpty() && freedLastRun.remove(k)) crossRunRefetches++
-        if (k in inFlight) return null
+        if (k in inFlight) {
+            if (room != null && staleInFlight.isNotEmpty() && k in staleInFlight) adoptWanted += k
+            return null
+        }
         val prev = wanted[k]
         if (prev == null) wanted[k] = Want(bundle, piece, rot, w, d, room, pockets, priority) else if (priority < prev.priority) prev.priority = priority
         return null
@@ -269,7 +293,12 @@ object PiecePool {
             if (d.epoch != epoch) continue
             inFlight.remove(d.key)
             // a room piece decoded for a run that has ended: its room (key) belongs to the old run
-            if (d.positional && d.run != runId && freeRoomPiecesOnRun) { staleDecodesDropped++; continue }
+            staleInFlight.remove(d.key)
+            val stale = d.positional && d.run != runId && freeRoomPiecesOnRun
+            when (arrival(stale, adoptInFlightDecodes, stale && adoptWanted.remove(d.key))) {
+                ARRIVAL_DROP -> { staleDecodesDropped++; continue }
+                ARRIVAL_ADOPT -> staleDecodesAdopted++
+            }
             val p = d.packed
             if (p == null || p.quads == 0) { (if (d.positional) emptyRoom else empty) += d.key; continue }
             upload(d.key, p, d.room, d.positional)
@@ -367,7 +396,7 @@ object PiecePool {
     fun clear() {
         for (p in pools) p.buffer.close()
         pools.clear(); resident.clear(); empty.clear(); emptyRoom.clear(); wanted.clear(); inFlight.clear(); done.clear(); lastOfRoom.clear()
-        freedLastRun.clear()
+        freedLastRun.clear(); staleInFlight.clear(); adoptWanted.clear()
         epoch++; version++
     }
 
@@ -376,6 +405,9 @@ object PiecePool {
         runId++
         runsEnded++
         freedLastRun.clear()
+        adoptWanted.clear()
+        staleInFlight.clear()
+        staleInFlight.addAll(inFlight)
         if (!freeRoomPiecesOnRun) {
             piecesKept += resident.size
             EngineerClient.logger.info("[PiecePool][RunEnd] free=off kept={} pools={} heldMB={}", resident.size, pools.size, heldBytes shr 20)

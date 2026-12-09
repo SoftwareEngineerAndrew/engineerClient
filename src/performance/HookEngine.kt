@@ -41,6 +41,7 @@ object HookEngine : Module(
 
     private val povDropdown by DropdownSetting("Pose POV", desc = "POV Previews graphics memory and teammate sharing.")
     private val freeRoomPieces by BooleanSetting("Free Room Pieces Each Run", true, desc = "When a run ends, the dungeon room geometry POV Previews uploaded for it is freed and emptied graphics buffers are closed (boss arena kept). Off = kept until Pose POV is turned off (old).").withDependency { povDropdown }
+    private val adoptInFlightDecodes by BooleanSetting("Adopt In-Flight Room Decodes", true, desc = "A room piece still being decoded when a run ends is kept if the new run asked for the exact same piece meanwhile (same room in the same spot), instead of being thrown away and decoded again. Off = always thrown away (old).").withDependency { povDropdown }
 
     private val smallDropdown by DropdownSetting("Small Hooks", desc = "Zoom, sound gain and HUD placement hooks.")
     private val zoomIdleSkip by BooleanSetting("Zoom Idle Skip", true, desc = "While the zoom isn't moving, the camera's field of view is passed through without reading the clock. Off = eased every frame (old).").withDependency { smallDropdown }
@@ -95,6 +96,7 @@ object HookEngine : Module(
         "povBytesFreed" to { PiecePool.bytesFreed },
         "povPoolsClosed" to { PiecePool.poolsClosed },
         "povStaleDecodesDropped" to { PiecePool.staleDecodesDropped },
+        "povStaleDecodesAdopted" to { PiecePool.staleDecodesAdopted },
         "poseShareNameCacheHits" to { PoseShare.lowerHits },
         "poseShareNameCacheMisses" to { PoseShare.lowerMisses },
         "poseSharePartyRebuilds" to { PoseShare.partyRebuilds },
@@ -133,6 +135,7 @@ object HookEngine : Module(
         com.adm.events.core.EventReuse.enabled = on && reuseHotEvents
         NameTagVisibility.losOnlyWhenRead = on && nametagRaysWhenRead
         PiecePool.freeRoomPiecesOnRun = on && freeRoomPieces
+        PiecePool.adoptInFlightDecodes = adoptInFlightDecodes
         Camera.ease.idleSkip = on && zoomIdleSkip
         HookStats.monoGainOnlyWhenBoosted = on && gainOnlyWhenBoosted
         OnScreen.clampAtDraw = on && hudClampAtDraw
@@ -170,6 +173,8 @@ object HookEngine : Module(
         lines += String.format(f, "POV pieces %s | %d in %d pools, %d/%d MB used/held | hits %d/s (%d/s older run) refetched-after-free %d | run ends: freed %d kept %d, %d pools closed",
             if (PiecePool.freeRoomPiecesOnRun) "free/run" else "KEEP", PiecePool.residentCount, PiecePool.poolCount, PiecePool.usedBytes shr 20, PiecePool.heldBytes shr 20,
             r("povPieceHits"), r("povPieceCrossRunHits"), PiecePool.crossRunRefetches, PiecePool.piecesFreed, PiecePool.piecesKept, PiecePool.poolsClosed)
+        lines += String.format(f, "POV decodes in flight at run end: dropped %d adopted %d (%s)",
+            PiecePool.staleDecodesDropped, PiecePool.staleDecodesAdopted, if (PiecePool.adoptInFlightDecodes) "adopt" else "DROP")
         lines += String.format(f, "PoseShare names cached %d/s missed %d/s | party rebuilt %d/s reused %d/s",
             r("poseShareNameCacheHits"), r("poseShareNameCacheMisses"), r("poseSharePartyRebuilds"), r("poseSharePartyReuses"))
         lines += String.format(f, "Zoom %s idle %d/s eased %d/s | sound gain %s set %d/s skipped %d/s | HUD clamp %s %d/s drawn, %d/s moved",
