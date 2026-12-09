@@ -1063,6 +1063,7 @@ public final class AeternaProfiler {
       ));
 
       DriverStats.snapshot(DRV_NOW);
+      sb.append("  \"polydiumOverlap\": ").append(io.github.aeterna.PolydiumProbe.toJson()).append(",\n");
       sb.append("  \"blockEntityFilter\": ").append(io.github.aeterna.residency.BlockEntityFilter.toJson()).append(",\n");
       sb.append("  \"tunables\": ").append(io.github.aeterna.Tunables.toJson()).append(",\n");
       sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");

@@ -307,7 +307,8 @@ object AeternaModule : Module(
         entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f",
             Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small())
         io.github.aeterna.residency.BlockEntityFilter.snapshot(beNow)
-        entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine()
+        entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
+            " | " + io.github.aeterna.PolydiumProbe.describe()
         System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
         entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine))
         return entityHudLine
@@ -358,6 +359,7 @@ object AeternaModule : Module(
         Aeterna.fastPacketCompression = true
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
+        io.github.aeterna.PolydiumProbe.overlay = wantEnabled && entityStatesHud.enabled
         io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
         io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
         Tunables.visPad = tVisPad

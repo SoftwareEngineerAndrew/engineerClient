@@ -134,8 +134,11 @@ public final class RenderStateCache {
          applyNametagVisibility(entity, state, stateHolder);
       }
       hits++;
+      PolydiumProbe.onHit(entity, state);
       if (StateVerifier.active) {
-         StateVerifier.check(entity, state, dispatcher.extractEntity(entity, partialTick));
+         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         PolydiumProbe.onVerify(state, fresh);
+         StateVerifier.check(entity, state, fresh);
       }
       return state;
    }
@@ -410,6 +413,7 @@ public final class RenderStateCache {
       }
 
       hits++;
+      PolydiumProbe.onHit(entity, state);
       if (state instanceof SubmitHolder stateHolder) {
          applyNametagVisibility(entity, state, stateHolder);
          if (entry.staticPose) {
@@ -421,13 +425,16 @@ public final class RenderStateCache {
          }
       }
       if (StateVerifier.active) {
-         StateVerifier.check(entity, state, dispatcher.extractEntity(entity, partialTick));
+         EntityRenderState fresh = dispatcher.extractEntity(entity, partialTick);
+         PolydiumProbe.onVerify(state, fresh);
+         StateVerifier.check(entity, state, fresh);
       }
 
       return state;
    }
 
    public static void remember(Entity entity, EntityRenderState state, float partialTick) {
+      PolydiumProbe.onMiss(entity, state);
       if (Aeterna.enabled && entity instanceof CacheHolder holder && isCachedType(entity)) {
          Minecraft mc = Minecraft.getInstance();
          Level level = entity.level();
