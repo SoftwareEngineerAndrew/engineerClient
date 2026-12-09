@@ -28,10 +28,12 @@ import com.adm.utils.NameMemo
 import com.adm.utils.alert
 import com.adm.utils.render.BoxBatch
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawBoxes
-import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
+import com.engineerclient.render.overlay.OverlayDynamic
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.mappred.MapPrediction
 import com.engineerclient.misc.DoorOutline
@@ -85,9 +87,17 @@ object DoorHighlight : Module(
     // Cached per-door lock state updated on block/room/key changes so RenderExtractEvent performs 0 chunk reads & 0 AABB allocs.
     private val doorLocks = Long2ObjectOpenHashMap<Any>()
     private val UNLOCKED = Any()
+    // every lock-state invalidation bumps locksEpoch: part of the retained door/exit layers' keys
+    private var locksEpoch = 0
     private var locksDirty = true
-    private val doorBatch = BoxBatch()
-    private var doorBatchKey = Long.MIN_VALUE
+        set(v) { if (v) locksEpoch++; field = v }
+    // retained world overlays (World Overlays): doors/exits rebuilt only when their key changes; key box follows its stand
+    private val doorsLayer = OverlayLayer(OverlayOwner.DOOR_HIGHLIGHT, "doors")
+    private val exitsLayer = OverlayLayer(OverlayOwner.DOOR_HIGHLIGHT, "exits")
+    private val doorTracerLayer = OverlayTracer(OverlayOwner.DOOR_HIGHLIGHT, "doorTracer")
+    private val keyTracerLayer = OverlayTracer(OverlayOwner.KEY_BOX, "keyTracer")
+    private val keyBox = OverlayDynamic(OverlayOwner.KEY_BOX, "keyStand")
+    private val keyBoxBatch = BoxBatch()
     private var lastDoorCount = -1
     private var lastPredictedCount = -1
 
@@ -132,26 +142,18 @@ object DoorHighlight : Module(
         on<RenderExtractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
             val style = DoorOutline.style(BoxStyle.FILLED_OUTLINE)
-            val batchKey = (witherKeys.toLong() shl 32) xor
-                ((if (bloodKey) 1L else 0L) shl 28) xor
-                ((if (bloodOpened) 1L else 0L) shl 27) xor
-                ((if (predictedDoors) 1L else 0L) shl 26) xor
-                (style.ordinal.toLong() shl 22) xor
-                (doorHighlightColor.rgba.toLong() shl 1) xor
-                openableColor.rgba.toLong()
-            if (locksDirty || batchKey != doorBatchKey) {
-                doorBatch.clear()
+            // door/prediction count changes and block/chat lock changes all set locksDirty (-> locksEpoch)
+            val doorsKey = OverlayKeys.doors(witherKeys, bloodKey, bloodOpened, predictedDoors, style.ordinal, doorHighlightColor.rgba, openableColor.rgba, locksEpoch)
+            doorsLayer.draw(this, doorsKey) { batch ->
                 scannedDoors.clear()
                 for (door in DungeonScan.doors.values) {
                     scannedDoors.add(spot(door))
-                    lock(door)?.let { addBatchStyledBox(doorBatch, boxOf(door), lockedColor(it), style) }
+                    lock(door)?.let { addBatchStyledBox(batch, boxOf(door), lockedColor(it), style) }
                 }
                 if (predictedDoors) for (door in MapPrediction.certainDoors()) {
-                    if (!scannedDoors.contains(spot(door))) lock(door)?.let { addBatchStyledBox(doorBatch, boxOf(door), lockedColor(it), style) }
+                    if (!scannedDoors.contains(spot(door))) lock(door)?.let { addBatchStyledBox(batch, boxOf(door), lockedColor(it), style) }
                 }
-                doorBatchKey = batchKey
             }
-            if (doorBatch.size > 0) drawBoxes(doorBatch)
 
             if (normalDoors) drawNormalDoors()
             if (doorTracer && (alwaysTracer || witherKeys > 0 || bloodKey)) traceDoor()
@@ -166,9 +168,11 @@ object DoorHighlight : Module(
             val y = stand.y + 1.0
             val z = stand.z + -0.5
             val color = if (keyName == WITHER_KEY) witherColor else bloodColor
-            drawStyledBox(AABB(x, y, z, x + 1.0, y + 1.0, z + 1.0), color, style, true)
+            keyBoxBatch.clear()
+            keyBoxBatch.styled(x, y, z, x + 1.0, y + 1.0, z + 1.0, color, style, true)
+            keyBox.draw(this, keyBoxBatch)
             if (keyTracer && roomAt(stand.blockX, stand.blockZ).let { it != null && it === DungeonUtils.currentRoom })
-                drawTracer(Vec3(stand.x, y + 0.5, stand.z), color, false)
+                keyTracerLayer.draw(this, stand.x, y + 0.5, stand.z, color.rgba, false)
         }
 
         on<LevelEvent.Load> {
@@ -181,8 +185,8 @@ object DoorHighlight : Module(
             doorCenters.clear()
             doorLocks.clear()
             locksDirty = true
-            doorBatch.clear()
-            doorBatchKey = Long.MIN_VALUE
+            doorsLayer.invalidate()
+            exitsLayer.invalidate()
             lastDoorCount = -1
             lastPredictedCount = -1
             labels.clear()
@@ -258,7 +262,8 @@ object DoorHighlight : Module(
             if (d < bestDist) { bestDist = d; best = door; bestLock = lock }
         }
         val door = best ?: return
-        drawTracer(centerOf(door), lockedColor(bestLock ?: return), false)
+        val center = centerOf(door)
+        doorTracerLayer.draw(this, center.x, center.y, center.z, lockedColor(bestLock ?: return).rgba, false)
     }
 
     private fun centerOf(door: DungeonDoor): Vec3 {
@@ -352,10 +357,13 @@ object DoorHighlight : Module(
 
     private fun RenderExtractEvent.drawNormalDoors() {
         if (DungeonUtils.currentRoom == null) return
-        for (i in exits.indices) {
+        // exits only change in findExits (exitsKey); their lock state with locksEpoch / bloodOpened
+        exitsLayer.draw(this, OverlayKeys.exits(exitsKey, locksEpoch, bloodOpened, normalColor.rgba)) { batch ->
+            for (i in exits.indices) if (lock(exits[i]) == null) batch.styled(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
+        }
+        if (doorLabels) for (i in exits.indices) {
             if (lock(exits[i]) != null) continue
-            drawStyledBox(boxOf(exits[i]), normalColor, BoxStyle.OUTLINE, false)
-            if (doorLabels) labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
+            labelOf(pastExits[i])?.let { drawText(it, centerOf(exits[i]).add(0.0, 2.5, 0.0), 1.5f, false) }
         }
     }
 

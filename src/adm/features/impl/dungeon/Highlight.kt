@@ -8,7 +8,6 @@ import com.adm.features.Module
 import com.adm.utils.NameMemo
 import com.adm.utils.hexText
 import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
 import com.adm.utils.render.drawText
 import com.adm.utils.renderBoundingBox
 import com.adm.utils.renderPos
@@ -87,6 +86,8 @@ object Highlight : Module(
     }
 
     private val outlines = BoxBatch()
+    // teammate boxes follow players every frame: instanced (World Overlays)
+    private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.TEAMMATE_BOX, "teammates")
 
     init {
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
@@ -108,7 +109,7 @@ object Highlight : Module(
                     drawText(labelOf(mate), pos.add(0.0, 2.75, 0.0), scale, false)
                 }
             }
-            drawBoxes(outlines)
+            dynamic.draw(this, outlines)
         }
         on<LevelEvent.Load> { labels.clear(); plainMobTag.clear() }
     }

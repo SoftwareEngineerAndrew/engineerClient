@@ -34,12 +34,13 @@ import com.adm.utils.NameMemo
 import com.adm.utils.alert
 import com.adm.utils.itemId
 import com.adm.utils.itemUUID
-import com.adm.utils.render.drawFilledBox
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
@@ -176,7 +177,7 @@ object BrWaypoints2 : Module(
             wasInDungeon = false
             entryDoors.clear(); noPlanSaid.clear(); walkedIn.clear(); myTile = null
             boxes.clear(); boxesVer++; lastRebuildSig = Long.MIN_VALUE; loadedRooms.clear(); roomsSig = 0L; mobs.clear(); byId.clear(); byTag.clear(); starredTag.clear(); transforms.clear()
-            shapes = emptyList(); markers = emptyList(); target = null
+            shapes = emptyList(); shapesVer++; markers = emptyList(); markersHash = 0L; target = null
             rushing = false; rushRoom = null; rushed.clear(); startDoor = false; barriers.clear(); witherSides.clear(); path = emptyMap(); exits = emptyMap(); entrances = emptyMap(); lastRoom = null; lastMapPathKey = Long.MIN_VALUE
             beforeFairy = null; witherSeen = false
         }
@@ -229,18 +230,28 @@ object BrWaypoints2 : Module(
 
         on<RenderExtractEvent>(gate = com.adm.events.core.GateState.DUNGEON) { // gate: returns at once unless inDungeons
             if (!DungeonUtils.inDungeons) return@on
-            // seen through walls
-            for (sh in shapes) {
-                drawFilledBox(sh.box.bb, sh.fill, depth = false)
-                drawWireFrameBox(sh.box.bb, sh.line, depth = false)
-                drawText(sh.label, sh.box.top, 1.5f, false)
+            // seen through walls. Shapes change with rebuild() (shapesVer); their colours are read live (settings can change in place)
+            val shapes = shapes
+            if (shapes.isNotEmpty()) {
+                var colours = 0L
+                for (sh in shapes) colours = BoxBatchKeys.mix(colours, OverlayKeys.pack(sh.fill.rgba, sh.line.rgba))
+                shapesLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_BR_SHAPES, shapesVer, colours)) { batch ->
+                    for (sh in shapes) {
+                        batch.filled(sh.box.bb, sh.fill, depth = false)
+                        batch.outline(sh.box.bb, sh.line, depth = false)
+                    }
+                }
+                for (sh in shapes) drawText(sh.label, sh.box.top, 1.5f, false)
             }
+            val markers = markers
             if (markers.isNotEmpty()) {
                 val colour = hlColour?.value ?: Colors.WHITE
                 val style = hlStyle?.value as? BoxStyle ?: BoxStyle.OUTLINE
-                for (bb in markers) drawStyledBox(bb, colour, style, true)
+                markersLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_BR_MARKERS, markersHash, colour.rgba.toLong(), style.ordinal.toLong())) { batch ->
+                    for (bb in markers) batch.styled(bb, colour, style, true)
+                }
             }
-            target?.let { drawTracer(it, tracerColor, false) }
+            target?.let { tracerLayer.draw(this, it, tracerColor, false) }
         }
     }
 
@@ -249,6 +260,12 @@ object BrWaypoints2 : Module(
     private var shapes: List<Shape> = emptyList()
     private var markers: List<AABB> = emptyList()
     private var target: Vec3? = null
+    // retained world overlays: shapes versioned on reassignment, markers by content (retarget reassigns an equal list every tick)
+    private var shapesVer = 0L
+    private var markersHash = 0L
+    private val shapesLayer = OverlayLayer(OverlayOwner.BR_WAYPOINTS, "shapes")
+    private val markersLayer = OverlayLayer(OverlayOwner.BR_WAYPOINTS, "markers")
+    private val tracerLayer = OverlayTracer(OverlayOwner.BR_WAYPOINTS, "tracer")
     private var lastRebuildSig = Long.MIN_VALUE
     private var lastMovingMini = false
 
@@ -296,6 +313,7 @@ object BrWaypoints2 : Module(
             else Shape(box, fill(colour, if (next) (opacity * 3).coerceIn(opacity + 0.15f, 1f) else opacity), colour, label)
         }
         shapes = out
+        shapesVer++
         val here = DungeonUtils.currentRoom?.name
         val next = if (!tracer || here == null) null else drawn.firstOrNull { it.next && it.box.room == here }?.box
         lastMovingMini = next != null && next.mini
@@ -311,6 +329,12 @@ object BrWaypoints2 : Module(
             val done = DungeonScan.rooms.filter(::cleared).mapTo(HashSet()) { it.name }
             mobs.mapNotNull { m -> m.marker.takeIf { m.room !in done } }
         }
+        var h = markers.size.toLong()
+        for (bb in markers) {
+            h = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(h, bb.minX), bb.minY), bb.minZ)
+            h = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(h, bb.maxX), bb.maxY), bb.maxZ)
+        }
+        markersHash = h
     }
 
     init {

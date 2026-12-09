@@ -92,6 +92,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.performance.AeternaModule,
             com.engineerclient.performance.TickEngine,
             com.engineerclient.performance.HookEngine,
+            com.engineerclient.render.overlay.WorldOverlays,
             com.engineerclient.culling.ChunkCulling,
             com.engineerclient.culling.EntityCulling,
             com.engineerclient.culling.ParticleCulling,
@@ -163,6 +164,8 @@ object EngineerClient : ClientModInitializer {
         safely("team tp maze") { com.engineerclient.tpmaze.TeamTpMaze.install() }
         safely("water board") { com.engineerclient.waterboard.WaterBoardSolver.install() }
         safely("tic tac toe") { com.engineerclient.dungeon.TicTacToeSolver.install() }
+        // before the first resource reload: overlay pipelines must be registered to be precompiled
+        safely("world overlays") { com.engineerclient.render.overlay.WorldOverlays.install() }
         safely("freeze report") { com.engineerclient.misc.FreezeReport.install() }
         safely("health mana") { com.engineerclient.misc.HealthMana.install() }
         safely("lcm melee warning") { com.engineerclient.misc.LcmMeleeWarning.install() }

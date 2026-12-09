@@ -17,8 +17,10 @@ import com.adm.utils.*
 import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawFilledBox
-import com.adm.utils.render.drawWireFrameBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.Island
 import com.adm.utils.skyblock.LocationUtils
 import net.minecraft.core.BlockPos
@@ -59,6 +61,8 @@ object Etherwarp : Module(
     private val soundSettings = createSoundSettings("Etherwarp Sound", "entity.experience_orb.pickup") { sounds && dropdown }
 
     private var etherPos: EtherPos? = null
+    // retained guess box: rebuilt only when the guessed block / its shape / the look settings change
+    private val layer = OverlayLayer(OverlayOwner.ETHERWARP, "guess")
 
     private var cachedMainHandItem: ItemStack? = null
     private var cachedEtherDistance: Double? = null
@@ -94,9 +98,17 @@ object Etherwarp : Module(
             val pos = etherPos.pos ?: return@on
 
             val box = if (fullBlock) AABB(pos) else pos.getBlockBounds()?.move(pos) ?: AABB(pos)
-            val boxColor = (if (etherPos.succeeded) color else failColor).withAlpha(1f)
-            if (renderStyle != BoxStyle.OUTLINE) drawFilledBox(box.inflate(0.00005), boxColor.multiplyAlphaRgba(fillOpacity / 100f), depth)
-            if (renderStyle != BoxStyle.FILLED) drawWireFrameBox(box, boxColor.multiplyAlphaRgba(outlineOpacity / 100f), outlineThickness, depth)
+            val base = if (etherPos.succeeded) color else failColor
+            var shape = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(0L, box.minX), box.minY), box.minZ)
+            shape = BoxBatchKeys.mix(BoxBatchKeys.mix(BoxBatchKeys.mix(shape, box.maxX), box.maxY), box.maxZ)
+            val key = OverlayKeys.etherwarp(
+                pos.asLong(), etherPos.succeeded, fullBlock, shape, base.rgba, renderStyle.ordinal, fillOpacity, outlineOpacity, outlineThickness, depth,
+            )
+            layer.draw(this, key) { batch ->
+                val boxColor = base.withAlpha(1f)
+                if (renderStyle != BoxStyle.OUTLINE) batch.filled(box.inflate(0.00005), boxColor.multiplyAlphaRgba(fillOpacity / 100f), depth)
+                if (renderStyle != BoxStyle.FILLED) batch.outline(box, boxColor.multiplyAlphaRgba(outlineOpacity / 100f), outlineThickness, depth)
+            }
         }
 
         on<InputEvent> {

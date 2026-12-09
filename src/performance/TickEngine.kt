@@ -199,9 +199,9 @@ object TickEngine : Module(
             com.engineerclient.dungeon.SecretWaypoints.Tw.mismatches, com.engineerclient.dungeon.SecretWaypoints.Tw.skipped,
             if (com.engineerclient.splits.DungeonSplits.Tw.gate) "gate" else "TICK", com.engineerclient.splits.DungeonSplits.Tw.mismatches,
             com.engineerclient.splits.DungeonSplits.Tw.tickToggles)
-        lines += String.format(f, "Boxes %d/f late %d copied %d | segs late %d | text %d/%d clears %d | cat %dMB/%d hits %d loads %d",
+        lines += String.format(f, "Old-path boxes %d/f late %d copied %d | text %d/%d clears %d | cat %dMB/%d hits %d loads %d",
             if (FrameBoxPool.frames == 0L) 0 else FrameBoxPool.boxes / FrameBoxPool.frames, FrameBoxPool.lateExec, FrameBoxPool.copiedFrames,
-            FrameBoxPool.segmentLate, VisualOrderCache.size, VisualOrderCache.cap, VisualOrderCache.clears,
+            VisualOrderCache.size, VisualOrderCache.cap, VisualOrderCache.clears,
             Catalogue.cachedBytes shr 20, Catalogue.cacheCapMb, Catalogue.hits, Catalogue.loads)
         hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
@@ -241,7 +241,7 @@ object TickEngine : Module(
         "splitsBusTickToggles" to { com.engineerclient.splits.DungeonSplits.Tw.tickToggles },
         "highlightGateRescans" to { HighlightLook.Shadow.gateRescans }, "highlightShadowMismatches" to { HighlightLook.Shadow.mismatches },
         "frameBoxFrames" to { FrameBoxPool.frames }, "frameBoxBoxes" to { FrameBoxPool.boxes }, "frameBoxLateExec" to { FrameBoxPool.lateExec },
-        "segmentLate" to { FrameBoxPool.segmentLate }, "textLayoutClears" to { VisualOrderCache.clears }, "textLayoutMisses" to { VisualOrderCache.misses },
+        "textLayoutClears" to { VisualOrderCache.clears }, "textLayoutMisses" to { VisualOrderCache.misses },
         "catalogueLoads" to { Catalogue.loads.toLong() }, "catalogueHits" to { Catalogue.hits.toLong() },
         "adrPacks" to { com.engineerclient.adr.ADR.packs.toLong() },
     )

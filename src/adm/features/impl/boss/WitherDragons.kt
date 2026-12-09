@@ -14,9 +14,11 @@ import com.adm.events.core.onReceive
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.drawText
-import com.adm.utils.render.drawTracer
-import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.render.textDim
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.DungeonClass
@@ -109,7 +111,9 @@ object WitherDragons : Module(
 
     val dragonPBs = PersonalBest(this, "DragonPBs")
 
-    private val boxes = BoxBatch()
+    // retained spawn boxes: change only when a dragon dies/respawns (state) or its colour changes
+    private val boxesLayer = OverlayLayer(OverlayOwner.WITHER_DRAGONS, "spawnBoxes")
+    private val tracerLayer = OverlayTracer(OverlayOwner.WITHER_DRAGONS, "tracer")
 
     init {
         // Gates (GateState): every handler below but TickEvent.Server returns unless getF7Phase() == P5, so they sit off the
@@ -210,18 +214,25 @@ object WitherDragons : Module(
             if (hp > 0 && !dragon.isRemoved) drawText(healthTexts(hp.toDouble()), dragon.renderPos, 5f, false)
         }
 
-        boxes.clear()
+        var alive = 0L
+        var colours = 0L
         for (i in dragons.indices) {
             val dragon = dragons[i]
             if (dragonTimer && dragon.timeToSpawn > 0)
                 drawText(timerLabel(dragon), spawnCenters[i], if (displayStyle == DisplayStyle.BLADE) 8f else 5f, false)
-            if (dragonBoxes && dragon.state != WitherDragonState.DEAD) boxes.outline(dragon.aabbDimensions, dragon.color, depth = true)
+            if (dragon.state != WitherDragonState.DEAD) alive = alive or (1L shl i)
+            colours = BoxBatchKeys.mix(colours, dragon.color.rgba)
         }
-        drawBoxes(boxes)
+        if (dragonBoxes && alive != 0L) boxesLayer.draw(this, OverlayKeys.versioned(OverlayKeys.L_DRAGONS, alive, colours)) { batch ->
+            for (i in dragons.indices) {
+                val dragon = dragons[i]
+                if (dragon.state != WitherDragonState.DEAD) batch.outline(dragon.aabbDimensions, dragon.color, depth = true)
+            }
+        }
 
         if (!dragonTracers || mc.player == null) return
         val target = myDragon() ?: return
-        drawTracer(spawnCenters[target.ordinal], target.color, true)
+        tracerLayer.draw(this, spawnCenters[target.ordinal], target.color, true)
     }
 
     private val stackTick = Runnable { ArrowStack.tick(arrowStack, stackDing, stackSolo) }

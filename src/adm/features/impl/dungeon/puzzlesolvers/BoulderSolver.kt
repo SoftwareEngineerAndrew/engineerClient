@@ -7,7 +7,11 @@ import com.adm.events.UseItemOnPostEvent
 import com.adm.utils.Color
 import com.adm.utils.JsonResourceLoader
 import com.adm.utils.render.BoxStyle
-import com.adm.utils.render.drawStyledBox
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.resources.Identifier
@@ -33,12 +37,20 @@ object BoulderSolver {
         }?.toMutableList() ?: return@with
     }
 
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "boulder")
+
     fun onRenderWorld(event: RenderExtractEvent, showAllBoulderClicks: Boolean, boulderStyle: BoxStyle, boulderColor: Color) {
-        if (DungeonUtils.currentRoomName != "Boulder" || currentPositions.isEmpty()) return
-        if (showAllBoulderClicks) currentPositions.forEach {
-            event.drawStyledBox(it.render, boulderColor, boulderStyle, false)
-        } else currentPositions.firstOrNull()?.let {
-            event.drawStyledBox(it.render, boulderColor, boulderStyle, false)
+        val positions = currentPositions
+        if (DungeonUtils.currentRoomName != "Boulder" || positions.isEmpty()) return
+        // list replaced on solve/reset, shrinks on clicks: identity + size + first entry pin its content
+        var key = OverlayKeys.versioned(
+            OverlayKeys.L_BOULDER, System.identityHashCode(positions).toLong(), OverlayKeys.pack(positions.size, boulderColor.rgba),
+            boulderStyle.ordinal.toLong(), OverlayKeys.bits(showAllBoulderClicks),
+        )
+        key = BoxBatchKeys.mix(key, System.identityHashCode(positions[0]).toLong())
+        layer.draw(event, key) { batch ->
+            if (showAllBoulderClicks) positions.forEach { batch.styled(it.render, boulderColor, boulderStyle, false) }
+            else batch.styled(positions[0].render, boulderColor, boulderStyle, false)
         }
     }
 

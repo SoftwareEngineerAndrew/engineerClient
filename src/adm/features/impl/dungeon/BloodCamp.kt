@@ -13,7 +13,6 @@ import com.adm.events.core.on
 import com.adm.features.Module
 import com.adm.utils.*
 import com.adm.utils.render.BoxBatch
-import com.adm.utils.render.drawBoxes
 import com.adm.utils.render.drawLine
 import com.adm.utils.render.drawText
 import com.adm.utils.render.textDim
@@ -114,6 +113,8 @@ object BloodCamp : Module(
     @Volatile private var serverMs = 0L
     @Volatile private var moveTicks = 0
     private val boxes = BoxBatch()
+    // predicted spawn boxes move every frame (blend + lead): instanced (World Overlays)
+    private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.BLOOD_CAMP, "predictions")
 
     private var lastBarName: Component? = null
     private var lastBarIsWatcher = false
@@ -307,7 +308,7 @@ object BloodCamp : Module(
                     }
                 }
             }
-            drawBoxes(boxes)
+            dynamic.draw(this, boxes)
             if (nextUntil == Long.MAX_VALUE) return@on
             clickMs = nextUntil - ping
             clickDue = due

@@ -190,6 +190,7 @@ public final class Aeterna {
       GpuRegionBatchManager.clearAll();
       RigidGpuBatchManager.onWorldSwap();
       HologramGpuBatchManager.clearAll();
+      io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
       ItemGpuBatchManager.onWorldSwap();
       RetainedHudCache.invalidateAll();
       SpatialVisibilityCache.reset();
@@ -204,6 +205,7 @@ public final class Aeterna {
       GpuRegionBatchManager.clearAll();
       RigidGpuBatchManager.clearAll();
       HologramGpuBatchManager.clearAll();
+      io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
       ItemGpuBatchManager.clearAll();
       GuiItemCache.clear();
       GuiTextCache.clear();

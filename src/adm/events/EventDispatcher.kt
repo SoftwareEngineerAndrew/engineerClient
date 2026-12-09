@@ -47,6 +47,8 @@ object EventDispatcher {
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
             com.adm.events.core.GateState.refreshAll()
+            // retained world overlays: frame camera / level / phases before any handler queues a layer
+            try { com.engineerclient.render.overlay.WorldOverlays.beginFrame(context) } catch (t: Throwable) { com.adm.utils.logError(t, "WorldOverlays beginFrame") }
             // frame boxes may be queued outside a listener: the event (their draw context) is still built to flush them
             val heard = PostGuard.wants<RenderExtractEvent>()
             if (heard || frameBoxesPending()) RenderExtractEvent(context).apply { if (heard) postAndCatch(); flushFrameBoxes() }

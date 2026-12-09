@@ -11,7 +11,11 @@ import com.adm.utils.JsonResourceLoader
 import com.adm.utils.isEtherwarpItem
 import com.adm.utils.itemId
 import com.adm.utils.modMessage
-import com.adm.utils.render.drawLine
+import com.engineerclient.render.overlay.BoxBatchKeys
+import com.engineerclient.render.overlay.OverlayKeys
+import com.engineerclient.render.overlay.OverlayLayer
+import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.render.overlay.OverlayTracer
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.resources.Identifier
@@ -24,6 +28,9 @@ object IceFillSolver {
 
     private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList())
     private val currentPatterns: ArrayList<Vec3> = ArrayList()
+    // bumped where currentPatterns changes (room enter, reset): the retained line layer's content version
+    private var patternsVer = 0L
+    private val layer = OverlayLayer(OverlayOwner.PUZZLES, "iceFill")
 
     private val floorCells: List<Set<BlockPos>> = listOf(Triple(14, 7, 3), Triple(13, 12, 5), Triple(12, 19, 7)).mapIndexed { i, (x0, z0, w) ->
         buildSet { for (x in x0 until x0 + w) for (z in z0 until z0 + w) add(BlockPos(x, 69 + i, z)); add(BlockPos(15, 69 + i, z0 + w)) }
@@ -32,8 +39,13 @@ object IceFillSolver {
     private var lastAlert = 0L
 
     fun onRenderWorld(event: RenderExtractEvent, color: Color) {
-        if (currentPatterns.isNotEmpty() && DungeonUtils.currentRoomName == "Ice Fill")
-            event.drawLine(currentPatterns, color, true)
+        if (currentPatterns.isNotEmpty() && DungeonUtils.currentRoomName == "Ice Fill") {
+            val rgba = color.rgba
+            // = drawLine(currentPatterns, color, true): consecutive points joined
+            layer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ICE_FILL, patternsVer, rgba.toLong())) { batch ->
+                for (i in 0 until currentPatterns.size - 1) batch.segment(currentPatterns[i], currentPatterns[i + 1], rgba, 3f, true)
+            }
+        }
     }
 
     fun onRoomEnter(event: RoomEnterEvent, optimizePatterns: Boolean) = with (event.room) {
@@ -46,6 +58,7 @@ object IceFillSolver {
             for (patternIndex in floorIdentifiers.indices) {
                 if (isRealAir(floorIdentifiers[patternIndex][0]) && !isRealAir(floorIdentifiers[patternIndex][1])) {
                     currentPatterns.addAll(patterns[index][patternIndex].map { Vec3(getRealCoords(it)).add(0.5, 0.1, 0.5) })
+                    patternsVer++
                     return@repeat
                 }
             }
@@ -121,6 +134,7 @@ object IceFillSolver {
 
     fun reset() {
         currentPatterns.clear()
+        patternsVer++
         heads.fill(null)
     }
 

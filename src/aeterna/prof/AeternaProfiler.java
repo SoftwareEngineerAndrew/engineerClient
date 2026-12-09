@@ -156,6 +156,9 @@ public final class AeternaProfiler {
    // zoom/sound/HUD clamp) + session-start reset hook; set by HookEngine.
    public static volatile java.util.function.@Nullable Supplier<String> hookWaveJson;
    public static volatile @Nullable Runnable hookWaveStart;
+   // Retained world overlays section + session-start snapshot hook; set by WorldOverlays.
+   public static volatile java.util.function.@Nullable Supplier<String> worldOverlaysJson;
+   public static volatile @Nullable Runnable worldOverlaysStart;
 
    private static @Nullable String lastOutputSummaryName;
    private static @Nullable String lastChatSummary;
@@ -284,6 +287,10 @@ public final class AeternaProfiler {
       Runnable hwStart = hookWaveStart;
       if (hwStart != null) {
          try { hwStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] hookWave start hook failed: {}", t.toString()); }
+      }
+      Runnable woStart = worldOverlaysStart;
+      if (woStart != null) {
+         try { woStart.run(); } catch (Throwable t) { Aeterna.LOG.warn("[Aeterna][Prof] worldOverlays start hook failed: {}", t.toString()); }
       }
       active = true;
       ProfJfr.start();
@@ -1165,6 +1172,12 @@ public final class AeternaProfiler {
          String twJson;
          try { twJson = tw.get(); } catch (Throwable t) { twJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
          sb.append("  \"tickWave\": ").append(twJson).append(",\n");
+      }
+      java.util.function.Supplier<String> wo = worldOverlaysJson;
+      if (wo != null) {
+         String woJson;
+         try { woJson = wo.get(); } catch (Throwable t) { woJson = "{\"error\": \"" + escapeJson(t.toString()) + "\"}"; }
+         sb.append("  \"worldOverlays\": ").append(woJson).append(",\n");
       }
 
       java.util.function.Supplier<String> hw = hookWaveJson;
