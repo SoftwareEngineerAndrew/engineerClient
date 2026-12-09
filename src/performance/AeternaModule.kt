@@ -56,6 +56,7 @@ object AeternaModule : Module(
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
     private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
     private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
+    private val beLightShadow by BooleanSetting("Skull Light Shadow", false, desc = "Kept skulls follow light changes the frame they happen (light events). This also re-reads every kept skull's light each tick and counts changes the events missed (should stay 0; fixed when found). Debug.").withDependency { renderingDropdown }
     private val verifierFreshStates by BooleanSetting("Verifier Fresh States", true, desc = "/aeterna verify compares each reused entity state with a newly built one (with Polydium installed the old way got our own state back and compared it with itself). Off = old way (for A/B testing).").withDependency { renderingDropdown }
     private val dynamicCrosshair by BooleanSetting("Inverted Crosshair", false, desc = "Uses Minecraft's classic color-inverting crosshair instead of the faster solid crosshair.").withDependency { renderingDropdown }
 
@@ -110,7 +111,6 @@ object AeternaModule : Module(
     private val tLosDefer by NumberSetting("LOS Defer Age", Tunables.DEF_LOS_DEFER_AGE, 0..40, 1, desc = "A wall check younger than this may be reused when the frame's budget is spent. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tLosStaticAge by NumberSetting("LOS Still Age", Tunables.DEF_LOS_STATIC_MAX_AGE, 0..80, 1, desc = "How long a still mob's wall check is reused. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
-    private val tSkullLight by NumberSetting("Skull Light Recheck", Tunables.DEF_SKULL_LIGHT_RECHECK, 1..200, 1, desc = "Kept skull blocks recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateSpread by NumberSetting("State Check Spread", Tunables.DEF_STATE_SLOW_CHECK_SPREAD, 1..100, 1, desc = "Reused entity states spread their slow checks over this many ticks. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpiry by NumberSetting("State Expiry", Tunables.DEF_STATE_EXPIRY_TICKS, 20..12000, 20, desc = "Reused entity states are rebuilt from scratch at least this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tStateExpirySpread by NumberSetting("State Expiry Spread", Tunables.DEF_STATE_EXPIRY_SPREAD, 1..2000, 1, desc = "Rebuilds are spread over this many ticks so they don't land together. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
@@ -412,6 +412,7 @@ object AeternaModule : Module(
         io.github.aeterna.StateVerifier.freshConstruct = verifierFreshStates
         io.github.aeterna.residency.BlockEntityFilter.caching = beListCache
         io.github.aeterna.residency.BlockEntityFilter.shadow = beListCache && beListShadow
+        io.github.aeterna.residency.BlockEntityFilter.lightShadow = beLightShadow
         Tunables.visPad = tVisPad
         Tunables.visTopPadNamed = tVisTopPad
         Tunables.visFallbackWidth = tVisFbW
@@ -427,7 +428,6 @@ object AeternaModule : Module(
         Tunables.losDeferAge = tLosDefer
         Tunables.losStaticMaxAge = tLosStaticAge
         Tunables.rigidLightRecheck = tRigidLight
-        Tunables.skullLightRecheck = tSkullLight
         Tunables.stateSlowCheckSpread = tStateSpread
         Tunables.stateExpiryTicks = tStateExpiry
         Tunables.stateExpirySpread = tStateExpirySpread

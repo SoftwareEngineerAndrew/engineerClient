@@ -69,6 +69,7 @@
     "LevelExtractorCullingMixin",
     "LevelExtractorMixin",
     "LevelRendererEntitiesMixin",
+    "LightSectionSwapMixin",
     "LinearInterpolationHandlerMixin",
     "LivingEntityRendererMixin",
     "LivingEntityTickMixin",

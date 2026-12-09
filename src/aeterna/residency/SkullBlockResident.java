@@ -47,12 +47,17 @@ public final class SkullBlockResident implements ResidentEntry {
    public final VertexReplay.Hint hint = new VertexReplay.Hint();
    public @Nullable RegionCell cell;
    private List<RegionDrawSlice> slices = Collections.emptyList();
+   /**
+    * @deprecated obsolete since skull light is event-driven (BlockEntityFilter light index): nothing reads it. Still written by
+    * SpatialVisibilityCache.invalidateSection (owned by the entity-visibility rewrite); delete the field together with that write.
+    */
+   @Deprecated
    public long nextLightCheckTick;
    public int uploadedBuildId;
    public @Nullable SkullBlockRenderState cachedExtractState;
    public @Nullable ResolvableProfile cachedOwnerProfile;
    public int cachedExtractEpoch;
-   // in BlockEntityFilter's light-recheck list
+   // in BlockEntityFilter's resident list + per-section light index
    public boolean tracked;
 
    public SkullBlockResident(SkullBlockEntity skull) {

@@ -167,7 +167,6 @@ final class CleanupWaveTest {
       assertEquals(4, Tunables.DEF_LOS_DEFER_AGE);
       assertEquals(7, Tunables.DEF_LOS_STATIC_MAX_AGE);
       assertEquals(5, Tunables.DEF_RIGID_LIGHT_RECHECK);
-      assertEquals(10, Tunables.DEF_SKULL_LIGHT_RECHECK);
       assertEquals(5, Tunables.DEF_STATE_SLOW_CHECK_SPREAD);
       assertEquals(1200, Tunables.DEF_STATE_EXPIRY_TICKS);
       assertEquals(200, Tunables.DEF_STATE_EXPIRY_SPREAD);
