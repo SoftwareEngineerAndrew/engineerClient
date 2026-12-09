@@ -731,13 +731,29 @@ object PingMenus : Module(
     }
 
     @JvmStatic
-    fun drawQueuedHighlight(g: GuiGraphicsExtractor, screen: AbstractContainerScreen<*>, slot: Slot) {
-        if (!highlight) return
-        val p = pending ?: return
-        if (p.fake != null || p.clicks.isEmpty()) return
-        if (screen.menu.containerId != p.realId && (p.staleDisplayId < 0 || screen.menu.containerId != p.staleDisplayId)) return
-        if (p.clicks.any { it.slot == slot.index }) {
-            g.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x8055FF55.toInt())
+    // Queued-click highlight planned per slot (SlotPlan): epoch = everything the old per-slot draw read besides the slot.
+    val slotPlanProvider = object : com.engineerclient.gui.SlotPlan.Provider {
+        override val name = "Ping Menus queued clicks"
+        override fun epoch(screen: AbstractContainerScreen<*>): Long {
+            if (!highlight) return 0L
+            val p = pending ?: return 1L
+            var e = System.identityHashCode(p).toLong()
+            e = e * 31 + (if (p.fake != null) 1 else 0)
+            e = e * 31 + p.realId
+            e = e * 31 + p.staleDisplayId
+            e = e * 31 + screen.menu.containerId
+            val clicks = p.clicks
+            e = e * 31 + clicks.size
+            for (i in 0 until clicks.size) e = e * 31 + clicks[i].slot
+            return e
+        }
+
+        override fun decorate(screen: AbstractContainerScreen<*>, slot: Slot, stack: net.minecraft.world.item.ItemStack, out: com.engineerclient.gui.SlotPlan.Deco) {
+            if (!highlight) return
+            val p = pending ?: return
+            if (p.fake != null || p.clicks.isEmpty()) return
+            if (screen.menu.containerId != p.realId && (p.staleDisplayId < 0 || screen.menu.containerId != p.staleDisplayId)) return
+            if (p.clicks.any { it.slot == slot.index }) out.fillOver(0, 0, 16, 16, 0x8055FF55.toInt())
         }
     }
 
