@@ -46,7 +46,7 @@ object PetDisplay : Module(
         mc.font.width(name) + 2 to 1 + mc.font.lineHeight
     }.withStateHash {
         val shown = autopetShown
-        if (shown != null && System.currentTimeMillis() < autopetUntil) com.engineerclient.hud.EngineerHudCache.mix(1L, shown.hashCode()) else 0L
+        if (shown != null && com.engineerclient.hud.EngineerHudCache.wallMillis() < autopetUntil) com.engineerclient.hud.EngineerHudCache.mix(1L, shown.hashCode()) else 0L
     }
 
     @Volatile private var autopetShown: String? = null

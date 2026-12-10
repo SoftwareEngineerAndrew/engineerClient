@@ -32,9 +32,11 @@ object LagWarning : Module(
         val label = if (example) "567ms" else "${since}ms"
         text(label, 0, 0, color, true)
         mc.font.width(label) to mc.font.lineHeight
-    }.withStateHash { EngineerHudCache.tickWhile(frozen(System.currentTimeMillis() - lastTick)) }
+    }.withStateHash { EngineerHudCache.countWhile(armed() && EngineerHudCache.wallMillis() - lastTick > threshold) { 0L } }
 
-    private fun frozen(ms: Long) = ms > threshold && !mc.isLocalServer && (!dungeonsOnly || DungeonUtils.inDungeons)
+    private fun armed() = !mc.isLocalServer && (!dungeonsOnly || DungeonUtils.inDungeons)
+
+    private fun frozen(ms: Long) = ms > threshold && armed()
 
     init {
         on<TickEvent.Server> { lastTick = System.currentTimeMillis() }

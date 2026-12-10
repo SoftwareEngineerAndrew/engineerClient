@@ -419,7 +419,7 @@ object Performance : Module(
             }
         }
         "Clock HUD" -> {
-            val bucket = Math.floorDiv(System.currentTimeMillis(), if (seconds) 1000L else 60_000L)
+            val bucket = Math.floorDiv(EngineerHudCache.wallMillis(), if (seconds) 1000L else 60_000L)
             var h = 0x6A09E667F3BCC909L
             h = mixFp(h, (bucket xor (bucket ushr 32)).toInt())
             h = mixFp(h, if (seconds) 1 else 0)
@@ -428,7 +428,7 @@ object Performance : Module(
             h
         }
         "CPS HUD" -> {
-            val now = System.currentTimeMillis()
+            val now = EngineerHudCache.wallMillis()
             val left = leftClicks.count(now)
             val right = rightClicks.count(now)
             var h = 0x517CC1B727220A95L

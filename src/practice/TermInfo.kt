@@ -53,7 +53,8 @@ object TermInfo {
     fun sectionTime(seconds: Double): String? {
         if (P3Sim.inSim && Practice.active) return null
         val s = shown ?: return null
-        return if (System.currentTimeMillis() - s.at <= seconds * 1000) s.text else null
+        // read by a stateHash: wallMillis keeps it rehashed every frame while the time can expire
+        return if (com.engineerclient.hud.EngineerHudCache.wallMillis() - s.at <= seconds * 1000) s.text else null
     }
 
     // Sim: number straight from phase (simPart builds whole count); read every t.

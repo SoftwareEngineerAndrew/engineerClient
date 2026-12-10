@@ -90,7 +90,8 @@ object ActionBarListener {
 
     fun text(stat: Stat): String? = texts[stat.ordinal]
 
-    fun shown(stat: Stat): Boolean = texts[stat.ordinal] != null && System.currentTimeMillis() - seenAt[stat.ordinal] < SHOWN_MS
+    // read by stateHashes: wallMillis keeps the widget rehashed every frame while a value can expire
+    fun shown(stat: Stat): Boolean = texts[stat.ordinal] != null && com.engineerclient.hud.EngineerHudCache.wallMillis() - seenAt[stat.ordinal] < SHOWN_MS
 
     // Room "found/total Secrets"; Secret Counter hands it here before stripping it from bar.
     fun secrets(message: String) {

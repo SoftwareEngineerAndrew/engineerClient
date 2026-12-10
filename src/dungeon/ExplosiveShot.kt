@@ -36,7 +36,7 @@ object ExplosiveShot : Module(
         }
         text(mc.font, shownText, 0, 0, Colors.WHITE.rgba, true)
         shownWidth to 9
-    }.withStateHash { ((readyAt - System.currentTimeMillis() + 99) / 100).coerceAtLeast(0) }
+    }.withStateHash { if (readyAt == 0L) 0L else ((readyAt - com.engineerclient.hud.EngineerHudCache.wallMillis() + 99) / 100).coerceAtLeast(0) }
     private val timerOnlyInClear by PhaseSetting("Timer Only In Clear", timerHud, HudPhaseRules.CLEAR, false, desc = "Only shows the cooldown timer before the boss.")
 
     private const val LEAD = "Your Explosive Shot hit "

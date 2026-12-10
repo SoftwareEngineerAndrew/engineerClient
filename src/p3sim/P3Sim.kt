@@ -111,7 +111,7 @@ object P3Sim : Module(
         val t = if (example) "§514.35" else Practice.endTicks.takeIf { inSim && Practice.active && it >= 0 && System.currentTimeMillis() - Practice.endMs < 4000 }?.let { "§5${Practice.secs(it)}" } ?: return@HUD 0 to 0
         text(t, 0, 0, com.adm.utils.Colors.WHITE, shadow = true)
         mc.font.width(t) to 10
-    }.withStateHash { if (inSim && Practice.active && Practice.endTicks >= 0 && System.currentTimeMillis() - Practice.endMs < 4000) Practice.endTicks + 1L else 0L }
+    }.withStateHash { if (inSim && Practice.active && Practice.endTicks >= 0 && EngineerHudCache.wallMillis() - Practice.endMs < 4000) Practice.endTicks + 1L else 0L }
 
     private val practiceStartHud by HUD("Practice Start Timer", "A practice's start timer counting down, large, until terminals and the rest are up.", true, 440, 250, 4f) { example ->
         val t = if (example) "§e2.4" else Practice.ticks.takeIf { inSim && Practice.active && it < 0 }?.let { "§e${"%.1f".format(java.util.Locale.ROOT, -it / 20.0)}" } ?: return@HUD 0 to 0

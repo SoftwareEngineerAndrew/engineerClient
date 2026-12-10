@@ -99,6 +99,12 @@ object EngineerHudCache {
         return currentFrame
     }
 
+    // the only wall clock a stateHash may read: marks the widget frame-dependent, so epoch reuse rehashes it every frame
+    fun wallMillis(): Long {
+        frameTokenRead = true
+        return System.currentTimeMillis()
+    }
+
     fun linesHash(lines: () -> List<String>): OncePerTick = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
     // hash computed once per tick, and again in a frame where a packet was handled (mod state changes in packet handlers)
