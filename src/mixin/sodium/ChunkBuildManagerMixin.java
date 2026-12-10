@@ -77,6 +77,7 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Shadow(remap = false) private boolean needsRenderListUpdate;
    @Shadow(remap = false) private boolean cameraChanged;
    @Shadow(remap = false) private SortedRenderLists renderLists;
+   @Shadow(remap = false) private int frame;
 
    @Shadow(remap = false)
    private void submitSectionTask(ChunkJobCollector collector, RenderSection section, UploadResourceBudget uploadBudget) {
@@ -269,6 +270,11 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
       ChunkBuildState.latchFlippedSections += this.ec$flipped.size();
       boolean imm = this.ec$effectiveImmediate(this.ec$finalImmOriginal, this.needsRenderListUpdate || this.cameraChanged, false);
       int decision = ChunkBuildState.listDecision(imm, this.ec$finalSync, this.needsGraphUpdate, this.needsRenderListUpdate);
+      if (decision != ChunkBuildState.LIST_KEEP) {
+         // a region's ChunkRenderList is reset only when its frame differs: a second build at finalizeRenderLists' frame lists
+         // none of the regions that build already listed (their terrain is not drawn this frame)
+         this.frame++;
+      }
       if (decision == ChunkBuildState.LIST_TREE) {
          this.readRenderListFromTree(viewport, fog);
          ChunkBuildState.latchRelists++;
