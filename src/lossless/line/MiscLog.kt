@@ -537,7 +537,7 @@ object MiscLog {
     }
 
     private fun decodeDecor(st: MapState, data: ByteArray): List<MapDecoration> {
-        val r = LogIn().apply { of(data, data.size) }
+        val r = LogReader().apply { of(data, data.size) }
         val hdr = r.u8()
         val list: List<MapDecoration> = when {
             hdr < 0x80 -> {
@@ -620,7 +620,7 @@ object MiscLog {
 
     private fun decodePatch(cur: ByteArray, patch: ByteArray): ByteArray {
         if (patch.isNotEmpty()) {
-            val r = LogIn().apply { of(patch, patch.size) }
+            val r = LogReader().apply { of(patch, patch.size) }
             var idx = 0
             while (r.hasMore) {
                 val h = r.varint()

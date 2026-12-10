@@ -12,7 +12,6 @@ import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.EngineerClient
-import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.LiveStateStats
 import io.github.aeterna.RenderStateCache
 import io.github.aeterna.Tunables
@@ -22,6 +21,7 @@ import io.github.aeterna.gpu.RetainedModelEngine
 import io.github.aeterna.gpu.TranslucentReorderGate
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
+import java.util.function.LongSupplier
 
 /**
  * Entity engine (project J): A/B + shadow switches for entity models drawn as GPU-instanced rigid parts (RetainedModelEngine) and
@@ -61,9 +61,7 @@ object EntityEngine : Module(
             sync()
             if (++winTick % 20L == 0L) window()
         }
-        AeternaProfiler.entityInstancingJson = java.util.function.Supplier { json() }
-        AeternaProfiler.entityInstancingStart = Runnable { snapshotStart() }
-        AeternaProfiler.entityInstancingWindow = java.util.function.Supplier { windowJson() }
+        io.github.aeterna.prof.ProfSections.register("entityInstancing", { json() }, { snapshotStart() }, "entityInstancing", { windowJson() })
     }
 
     fun install() {
@@ -96,23 +94,15 @@ object EntityEngine : Module(
         RenderStateCache.poseShadow = pose && shadowPose
         Tunables.entityPartMeshCap = tMeshCap
         Tunables.poseShadowEveryFrames = tShadowEvery
-        // module off = the old cost (probe every refresh)
-        Tunables.liveAllocSampleEvery = if (on) tAllocEvery else 1
+        // instrumentation, the same in both arms: a per-refresh probe with the master off measured the profiler (a JNI call per
+        // entity refresh while profiling), not the old render path
+        Tunables.liveAllocSampleEvery = tAllocEvery
         hudOn = on && overlay.enabled
     }
 
     // -- 1 s windows
 
     private var winTick = 0L
-    private val WIN_NAMES = arrayOf(
-        "submitsInstanced", "submitsVanilla", "records", "verticesAvoided", "drawCalls", "runInstances", "mergedDraws", "orderedRuns",
-        "meshBuilds", "meshEvictions", "flushedRecords", "shadowChecks", "shadowMismatches", "staleAtDraw", "lostSlots", "orderMispredicts",
-        "liveRefreshes", "nameHits", "nameMisses", "lightHits", "lightMisses", "canCacheMemoHits", "canCacheMemoMisses", "poseShadowChecks",
-        "poseShadowMismatches", "instanceBytes", "frames",
-    )
-    private val W = WIN_NAMES.size
-    private val prev = LongArray(W)
-    private val rate = LongArray(W)
 
     private fun vanillaSubmits(): Long {
         var n = 0L
@@ -120,36 +110,82 @@ object EntityEngine : Module(
         return n
     }
 
-    private fun counters(): LongArray = longArrayOf(
-        RetainedModelEngine.REASONS[RetainedModelEngine.R_INSTANCED], vanillaSubmits(), RetainedModelEngine.records, RetainedModelEngine.verticesAvoided,
-        RetainedModelEngine.drawCalls, RetainedModelEngine.runInstances, RetainedModelEngine.instancedDraws, RetainedModelEngine.orderedRuns,
-        RetainedModelEngine.meshBuilds, RetainedModelEngine.meshEvictions, RetainedModelEngine.flushedRecords, RetainedModelEngine.shadowChecks,
-        RetainedModelEngine.shadowMismatches, RetainedModelEngine.staleAtDraw, RetainedModelEngine.lostSlots, RetainedModelEngine.orderMispredicts,
-        LiveStateStats.refreshes, LiveStateStats.nameHits, LiveStateStats.nameMisses, LiveStateStats.lightHits, LiveStateStats.lightMisses,
-        LiveStateStats.canCacheMemoHits, LiveStateStats.canCacheMemoMisses, LiveStateStats.poseShadowChecks, LiveStateStats.poseShadowMismatches,
-        RetainedModelEngine.INSTANCES.uploadBytes, RetainedModelEngine.frames,
+    // names are the prof dump keys. drawCalls counts only the per-run path; with multi-draw indirect on, the runs' draws are
+    // indirectCalls (commands = runs drawn)
+    private val win = EngineCounters(
+        "submitsInstanced" to LongSupplier { RetainedModelEngine.REASONS[RetainedModelEngine.R_INSTANCED] },
+        "submitsVanilla" to LongSupplier { vanillaSubmits() },
+        "records" to LongSupplier { RetainedModelEngine.records },
+        "verticesAvoided" to LongSupplier { RetainedModelEngine.verticesAvoided },
+        "drawCalls" to LongSupplier { RetainedModelEngine.drawCalls },
+        "runInstances" to LongSupplier { RetainedModelEngine.runInstances },
+        "mergedDraws" to LongSupplier { RetainedModelEngine.instancedDraws },
+        "orderedRuns" to LongSupplier { RetainedModelEngine.orderedRuns },
+        "meshBuilds" to LongSupplier { RetainedModelEngine.meshBuilds },
+        "meshEvictions" to LongSupplier { RetainedModelEngine.meshEvictions },
+        "flushedRecords" to LongSupplier { RetainedModelEngine.flushedRecords },
+        "shadowChecks" to LongSupplier { RetainedModelEngine.shadowChecks },
+        "shadowMismatches" to LongSupplier { RetainedModelEngine.shadowMismatches },
+        "staleAtDraw" to LongSupplier { RetainedModelEngine.staleAtDraw },
+        "lostSlots" to LongSupplier { RetainedModelEngine.lostSlots },
+        "orderMispredicts" to LongSupplier { RetainedModelEngine.orderMispredicts },
+        "liveRefreshes" to LongSupplier { LiveStateStats.refreshes },
+        "nameHits" to LongSupplier { LiveStateStats.nameHits },
+        "nameMisses" to LongSupplier { LiveStateStats.nameMisses },
+        "lightHits" to LongSupplier { LiveStateStats.lightHits },
+        "lightMisses" to LongSupplier { LiveStateStats.lightMisses },
+        "canCacheMemoHits" to LongSupplier { LiveStateStats.canCacheMemoHits },
+        "canCacheMemoMisses" to LongSupplier { LiveStateStats.canCacheMemoMisses },
+        "poseShadowChecks" to LongSupplier { LiveStateStats.poseShadowChecks },
+        "poseShadowMismatches" to LongSupplier { LiveStateStats.poseShadowMismatches },
+        "instanceBytes" to LongSupplier { RetainedModelEngine.INSTANCES.uploadBytes },
+        "frames" to LongSupplier { RetainedModelEngine.frames },
+        "indirectCalls" to LongSupplier { RetainedModelEngine.indirectCalls },
+        "indirectCommands" to LongSupplier { RetainedModelEngine.indirectCommands },
+        "apiDrawCalls" to LongSupplier { RetainedModelEngine.apiDrawCalls() },
+        "vanillaRangeDraws" to LongSupplier { RetainedModelEngine.vanillaRangeDraws },
     )
+    private val C_INSTANCED = win.col("submitsInstanced")
+    private val C_VANILLA = win.col("submitsVanilla")
+    private val C_RECORDS = win.col("records")
+    private val C_VERTS_AVOIDED = win.col("verticesAvoided")
+    private val C_RUN_INSTANCES = win.col("runInstances")
+    private val C_MERGED = win.col("mergedDraws")
+    private val C_ORDERED = win.col("orderedRuns")
+    private val C_MESH_BUILDS = win.col("meshBuilds")
+    private val C_MESH_EVICTIONS = win.col("meshEvictions")
+    private val C_FLUSHED = win.col("flushedRecords")
+    private val C_SHADOW_MISMATCHES = win.col("shadowMismatches")
+    private val C_REFRESHES = win.col("liveRefreshes")
+    private val C_NAME_HITS = win.col("nameHits")
+    private val C_NAME_MISSES = win.col("nameMisses")
+    private val C_LIGHT_HITS = win.col("lightHits")
+    private val C_LIGHT_MISSES = win.col("lightMisses")
+    private val C_MEMO_HITS = win.col("canCacheMemoHits")
+    private val C_MEMO_MISSES = win.col("canCacheMemoMisses")
+    private val C_POSE_SHADOW_CHECKS = win.col("poseShadowChecks")
+    private val C_POSE_SHADOW_MISMATCHES = win.col("poseShadowMismatches")
+    private val C_INSTANCE_BYTES = win.col("instanceBytes")
+    private val C_FRAMES = win.col("frames")
+    private val C_INDIRECT_CALLS = win.col("indirectCalls")
+    private val C_API_DRAWS = win.col("apiDrawCalls")
 
-    private fun window() {
-        val now = counters()
-        for (i in 0 until W) { rate[i] = now[i] - prev[i]; prev[i] = now[i] }
-    }
+    private fun window() = win.window()
 
     private fun windowJson(): String {
         val sb = StringBuilder(768).append('{')
-        for (i in 0 until W) { if (i > 0) sb.append(','); sb.append('"').append(WIN_NAMES[i]).append("\":").append(rate[i]) }
+        for (i in 0 until win.size) { if (i > 0) sb.append(','); sb.append('"').append(win.names[i]).append("\":").append(win.rate(i)) }
         sb.append(",\"partMeshes\":").append(RetainedModelEngine.meshCount())
         sb.append(",\"partMeshKB\":").append(RetainedModelEngine.meshBytesLive / 1024)
         sb.append(",\"lastFrameRecords\":").append(RetainedModelEngine.lastFrameRecords)
         sb.append(",\"lastFrameSlots\":").append(RetainedModelEngine.lastFrameSlots)
+        sb.append(",\"mdiActive\":").append(RetainedModelEngine.mdiActive())
         return sb.append('}').toString()
     }
 
     // -- Entity Engine HUD (1 Hz)
 
     @Volatile private var hudOn = false
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
 
     private val overlay by HUD(
         "Entity Engine HUD",
@@ -159,13 +195,13 @@ object EntityEngine : Module(
         420,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Models inst on | 120/s instanced 3/s vanilla | 1400 parts/s 160 draws/s", "Pose-only on | name 98% light 95% canCache memo 97%") else hudLines()
+        val lines = if (example) listOf("Models inst on | 120/s instanced 3/s vanilla | 1400 parts/s 160 draws/s", "Pose-only on | name 98% light 95% canCache memo 97%") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; w = maxOf(w, mc.font.width(l)) }
         w to y
     }.withStateHash {
-        if (!hudOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        hudSnap.key(hudOn)
     }
 
     private fun reasons(names: Array<String>, values: LongArray, skip: Int = -1): String {
@@ -176,25 +212,30 @@ object EntityEngine : Module(
 
     private fun pct(hit: Long, miss: Long): String = if (hit + miss == 0L) "-" else "${100L * hit / (hit + miss)}%"
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Entity Engine HUD", { io.github.aeterna.Tunables.hudDebugSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(10)
-        val frames = maxOf(1L, rate[26])
+        val r = win
+        val frames = maxOf(1L, r.rate(C_FRAMES))
         lines += String.format(f, "Models inst %s blended %s | instanced %d/s vanilla %d/s | parts %d/s (%d/frame) verts avoided %d/s",
-            if (RetainedModelEngine.enabled) "on" else "OFF", if (RetainedModelEngine.orderedBlended) "on" else "OFF", rate[0], rate[1], rate[2], rate[2] / frames, rate[3])
-        lines += String.format(f, "Draws %d/s (%d/frame) inst %d/s merged %d/s ordered %d/s | %d meshes %d KB built %d/s evict %d/s | inst up %d KB/s",
-            rate[4], rate[4] / frames, rate[5], rate[6], rate[7], RetainedModelEngine.meshCount(), RetainedModelEngine.meshBytesLive / 1024, rate[8], rate[9], rate[25] / 1024)
+            if (RetainedModelEngine.enabled) "on" else "OFF", if (RetainedModelEngine.orderedBlended) "on" else "OFF", r.rate(C_INSTANCED), r.rate(C_VANILLA),
+            r.rate(C_RECORDS), r.rate(C_RECORDS) / frames, r.rate(C_VERTS_AVOIDED))
+        lines += String.format(f, "Draws %d/s (%d/frame, mdi %d/s %s) inst %d/s merged %d/s ordered %d/s | %d meshes %d KB built %d/s evict %d/s | inst up %d KB/s",
+            r.rate(C_API_DRAWS), r.rate(C_API_DRAWS) / frames, r.rate(C_INDIRECT_CALLS), if (RetainedModelEngine.mdiActive()) "on" else "off", r.rate(C_RUN_INSTANCES),
+            r.rate(C_MERGED), r.rate(C_ORDERED), RetainedModelEngine.meshCount(), RetainedModelEngine.meshBytesLive / 1024, r.rate(C_MESH_BUILDS),
+            r.rate(C_MESH_EVICTIONS), r.rate(C_INSTANCE_BYTES) / 1024)
         lines += "Vanilla model reasons (total):" + reasons(RetainedModelEngine.REASON_NAMES, RetainedModelEngine.REASONS, RetainedModelEngine.R_INSTANCED)
         lines += "Top models inst/total: " + RetainedModelEngine.topModels(6)
         lines += String.format(f, "Tripwires stale %d lost %d mispredict %d uploadFail %d flushed %d/s | shadow miss %d/s (%d/%d)",
             RetainedModelEngine.staleAtDraw, RetainedModelEngine.lostSlots, RetainedModelEngine.orderMispredicts, RetainedModelEngine.uploadFailures,
-            rate[10], rate[12], RetainedModelEngine.shadowMismatches, RetainedModelEngine.shadowChecks)
+            r.rate(C_FLUSHED), r.rate(C_SHADOW_MISMATCHES), RetainedModelEngine.shadowMismatches, RetainedModelEngine.shadowChecks)
         lines += String.format(f, "Pose-only %s shadow %s | refresh %d/s name %s light %s canCache memo %s | shadow %d/s miss %d/s",
-            if (RenderStateCache.poseOnlyRefresh) "on" else "OFF", if (RenderStateCache.poseShadow) "on" else "off", rate[16],
-            pct(rate[17], rate[18]), pct(rate[19], rate[20]), pct(rate[21], rate[22]), rate[23], rate[24])
+            if (RenderStateCache.poseOnlyRefresh) "on" else "OFF", if (RenderStateCache.poseShadow) "on" else "off", r.rate(C_REFRESHES),
+            pct(r.rate(C_NAME_HITS), r.rate(C_NAME_MISSES)), pct(r.rate(C_LIGHT_HITS), r.rate(C_LIGHT_MISSES)), pct(r.rate(C_MEMO_HITS), r.rate(C_MEMO_MISSES)),
+            r.rate(C_POSE_SHADOW_CHECKS), r.rate(C_POSE_SHADOW_MISMATCHES))
         lines += "Promoted to per-frame: " + RenderStateCache.promotedSummary()
         lines += String.format(f, "CPU prepare %.1f us/frame exec %.1f us/frame | mesh build max %.1f us | bake parts %d drains %d (%d no new)", RetainedModelEngine.prepareNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames),
             RetainedModelEngine.executeNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames), RetainedModelEngine.buildNsMax / 1000.0,
@@ -204,17 +245,14 @@ object EntityEngine : Module(
             RetainedModelEngine.arenaSummary())
         lines += "Device " + RetainedModelEngine.deviceCapabilities + " | position " + RetainedModelEngine.positionProbe
         lines += "Cfg " + Tunables.describeEntityEngine()
-        hudLines = lines
         return lines
     }
 
     // -- /aeterna prof
 
-    private var start = LongArray(0)
-
     private fun snapshotStart() {
         sync()
-        start = counters()
+        win.snapshotStart()
     }
 
     fun json(): String {
@@ -232,9 +270,8 @@ object EntityEngine : Module(
             RetainedModelEngine.lateMeshes, RetainedModelEngine.pinnedMeshes))
         sb.append(String.format(Locale.ROOT, ", \"bake\": {\"partsQueued\": %d, \"drains\": %d, \"drainsNoNew\": %d, \"msTotal\": %.2f}",
             RetainedModelEngine.partsQueued, RetainedModelEngine.bakeDrains, RetainedModelEngine.bakeDrainsNoNew, RetainedModelEngine.bakeNsTotal / 1e6))
-        val now = counters()
         sb.append(", \"deltas\": {")
-        for (i in 0 until W) { if (i > 0) sb.append(", "); sb.append('"').append(WIN_NAMES[i]).append("\": ").append(now[i] - start.getOrElse(i) { 0L }) }
+        for (i in 0 until win.size) { if (i > 0) sb.append(", "); sb.append('"').append(win.names[i]).append("\": ").append(win.delta(i)) }
         sb.append('}')
         sb.append(", \"modelReasons\": {")
         for (i in RetainedModelEngine.REASON_NAMES.indices) { if (i > 0) sb.append(", "); sb.append('"').append(RetainedModelEngine.REASON_NAMES[i]).append("\": ").append(RetainedModelEngine.REASONS[i]) }

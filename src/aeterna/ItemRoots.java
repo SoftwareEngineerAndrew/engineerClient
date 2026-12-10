@@ -45,6 +45,9 @@ public final class ItemRoots {
    private static @Nullable ItemStackRenderState scratch;
 
    public static long hits;
+   // Bumped by clear(): every root resolved before it is void (a pack / Pack Disabler / Custom Textures change, reload, unload).
+   // A cache that reuses a resolution without re-reading its root (ItemAppearanceCache) records this and compares it.
+   public static int generation;
    public static long probes;
    public static long substitutions;
    // the root vanilla reached differed from the walked one (a hook changed its answer for an unchanged stack, or a reload)
@@ -92,13 +95,15 @@ public final class ItemRoots {
 
    public static void clear() {
       ROOTS.clear();
+      generation++;
    }
 
    public static void invalidate(ItemStack stack) {
       ROOTS.remove(stack);
    }
 
-   static int componentVersion(ItemStack stack) {
+   /** The stack's component-map version (bumped by every mutator), -1 when the map isn't tracked. */
+   public static int componentVersion(ItemStack stack) {
       return stack.getComponents() instanceof ComponentVersionHolder h ? h.aeterna$componentVersion() : -1;
    }
 

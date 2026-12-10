@@ -12,7 +12,6 @@ import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.EngineerClient
-import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.FreshStateMark
 import io.github.aeterna.ItemModelMemo
 import io.github.aeterna.LiveStateStats
@@ -25,6 +24,7 @@ import io.github.aeterna.gpu.RetainedTextEngine
 import io.github.aeterna.hologram.HologramFastPath
 import io.github.aeterna.prof.AeternaProfiler
 import java.util.Locale
+import java.util.function.LongSupplier
 
 /**
  * Item & name tag engine (project F): A/B + shadow switches for the retained name tag meshes, the retained item engine (held /
@@ -69,9 +69,7 @@ object ItemNameTagEngine : Module(
             sync()
             if (++winTick % 20L == 0L) window()
         }
-        AeternaProfiler.nameTagsItemsJson = java.util.function.Supplier { json() }
-        AeternaProfiler.nameTagsItemsStart = Runnable { snapshotStart() }
-        AeternaProfiler.nameTagsItemsWindow = java.util.function.Supplier { windowJson() }
+        io.github.aeterna.prof.ProfSections.register("nameTagsItems", { json() }, { snapshotStart() }, "nameTagsItems", { windowJson() })
     }
 
     // client init, before the first resource reload: the twin pipelines must be registered to be precompiled
@@ -108,9 +106,11 @@ object ItemNameTagEngine : Module(
         ItemModelMemo.enabled = on && itemMemo
         ItemModelMemo.shadowVerify = on && itemMemo && shadowMemo
         HologramFastPath.direct = on && holoDirect
-        HologramFastPath.lightOnChange = !on || holoLight
-        HologramFastPath.denyRecheck = !on || holoRecheck
-        ItemGpuBatchManager.quadListLru = !on || legacyQuadLru
+        // master off = old behaviour for every switch (the module's contract). These three were once kept on with the master off
+        // because their old paths were wrong (light cached until a periodic recheck); every old path left is vanilla-correct.
+        HologramFastPath.lightOnChange = on && holoLight
+        HologramFastPath.denyRecheck = on && holoRecheck
+        ItemGpuBatchManager.quadListLru = on && legacyQuadLru
         Tunables.nametagMinCullDist = tNear
         Tunables.nametagMaxSteps = tSteps
         Tunables.nametagGpuSettleNs = tSettle.toLong() * 1_000_000L
@@ -124,36 +124,64 @@ object ItemNameTagEngine : Module(
     // -- 1 s windows
 
     private var winTick = 0L
-    private const val W = 24
-    private val prev = LongArray(W)
-    private val rate = LongArray(W)
-    private val WIN_NAMES = arrayOf(
-        "tagDrawn", "tagBuilt", "tagDrawCalls", "tagUploadBytes", "tagShadowMiss",
-        "itemDrawn", "itemBuilt", "itemDrawCalls", "itemInstancedDraws", "itemUploadBytes", "itemEvict", "itemShadowMiss",
-        "memoHit", "memoMiss", "memoPathChange", "memoShadowMiss",
-        "legacyTagGpu", "legacyTagCpu", "holoDirect", "holoFallback", "holoLightLookups", "quadListEvict", "instanceBytes", "freshMarks",
-    )
 
-    private fun counters(): LongArray = longArrayOf(
-        RetainedTextEngine.REASONS[RetainedTextEngine.R_DRAWN], RetainedTextEngine.REASONS[RetainedTextEngine.R_BUILT], RetainedTextEngine.drawCalls,
-        RetainedTextEngine.meshUploadBytes, RetainedTextEngine.shadowMismatches,
-        RetainedItemEngine.REASONS[RetainedItemEngine.R_DRAWN], RetainedItemEngine.REASONS[RetainedItemEngine.R_BUILT], RetainedItemEngine.drawCalls,
-        RetainedItemEngine.instancedDraws, RetainedItemEngine.meshUploadBytes, RetainedItemEngine.meshEvictions, RetainedItemEngine.shadowMismatches,
-        ItemModelMemo.hits, ItemModelMemo.misses, ItemModelMemo.pathChanges, ItemModelMemo.shadowMismatches,
-        NameTagReplay.LEGACY_REASONS[NameTagReplay.L_GPU_DRAW], NameTagReplay.LEGACY_REASONS[NameTagReplay.L_CPU_REPLAY],
-        HologramFastPath.directQueued, HologramFastPath.directFallbacks, HologramFastPath.lightLookups, ItemGpuBatchManager.quadListEvictions,
-        RetainedTextEngine.INSTANCES.uploadBytes + RetainedItemEngine.LEVEL_INSTANCES.uploadBytes + RetainedItemEngine.HAND_INSTANCES.uploadBytes,
-        FreshStateMark.marks,
+    // names are the prof dump keys
+    private val win = EngineCounters(
+        "tagDrawn" to LongSupplier { RetainedTextEngine.REASONS[RetainedTextEngine.R_DRAWN] },
+        "tagBuilt" to LongSupplier { RetainedTextEngine.REASONS[RetainedTextEngine.R_BUILT] },
+        "tagDrawCalls" to LongSupplier { RetainedTextEngine.drawCalls },
+        "tagUploadBytes" to LongSupplier { RetainedTextEngine.meshUploadBytes },
+        "tagShadowMiss" to LongSupplier { RetainedTextEngine.shadowMismatches },
+        "itemDrawn" to LongSupplier { RetainedItemEngine.REASONS[RetainedItemEngine.R_DRAWN] },
+        "itemBuilt" to LongSupplier { RetainedItemEngine.REASONS[RetainedItemEngine.R_BUILT] },
+        "itemDrawCalls" to LongSupplier { RetainedItemEngine.drawCalls },
+        "itemInstancedDraws" to LongSupplier { RetainedItemEngine.instancedDraws },
+        "itemUploadBytes" to LongSupplier { RetainedItemEngine.meshUploadBytes },
+        "itemEvict" to LongSupplier { RetainedItemEngine.meshEvictions },
+        "itemShadowMiss" to LongSupplier { RetainedItemEngine.shadowMismatches },
+        "memoHit" to LongSupplier { ItemModelMemo.hits },
+        "memoMiss" to LongSupplier { ItemModelMemo.misses },
+        "memoPathChange" to LongSupplier { ItemModelMemo.pathChanges },
+        "memoShadowMiss" to LongSupplier { ItemModelMemo.shadowMismatches },
+        "legacyTagGpu" to LongSupplier { NameTagReplay.LEGACY_REASONS[NameTagReplay.L_GPU_DRAW] },
+        "legacyTagCpu" to LongSupplier { NameTagReplay.LEGACY_REASONS[NameTagReplay.L_CPU_REPLAY] },
+        "holoDirect" to LongSupplier { HologramFastPath.directQueued },
+        "holoFallback" to LongSupplier { HologramFastPath.directFallbacks },
+        "holoLightLookups" to LongSupplier { HologramFastPath.lightLookups },
+        "quadListEvict" to LongSupplier { ItemGpuBatchManager.quadListEvictions },
+        "instanceBytes" to LongSupplier {
+            RetainedTextEngine.INSTANCES.uploadBytes + RetainedItemEngine.LEVEL_INSTANCES.uploadBytes + RetainedItemEngine.HAND_INSTANCES.uploadBytes
+        },
+        "freshMarks" to LongSupplier { FreshStateMark.marks },
     )
+    private val C_TAG_DRAWN = win.col("tagDrawn")
+    private val C_TAG_BUILT = win.col("tagBuilt")
+    private val C_TAG_CALLS = win.col("tagDrawCalls")
+    private val C_TAG_UPLOAD = win.col("tagUploadBytes")
+    private val C_TAG_SHADOW = win.col("tagShadowMiss")
+    private val C_ITEM_DRAWN = win.col("itemDrawn")
+    private val C_ITEM_BUILT = win.col("itemBuilt")
+    private val C_ITEM_CALLS = win.col("itemDrawCalls")
+    private val C_ITEM_MERGED = win.col("itemInstancedDraws")
+    private val C_ITEM_EVICT = win.col("itemEvict")
+    private val C_ITEM_SHADOW = win.col("itemShadowMiss")
+    private val C_MEMO_HIT = win.col("memoHit")
+    private val C_MEMO_MISS = win.col("memoMiss")
+    private val C_MEMO_PATH = win.col("memoPathChange")
+    private val C_LEGACY_GPU = win.col("legacyTagGpu")
+    private val C_LEGACY_CPU = win.col("legacyTagCpu")
+    private val C_HOLO_DIRECT = win.col("holoDirect")
+    private val C_HOLO_FALLBACK = win.col("holoFallback")
+    private val C_HOLO_LIGHT = win.col("holoLightLookups")
+    private val C_QUAD_EVICT = win.col("quadListEvict")
+    private val C_INSTANCE_BYTES = win.col("instanceBytes")
+    private val C_FRESH_MARKS = win.col("freshMarks")
 
-    private fun window() {
-        val now = counters()
-        for (i in 0 until W) { rate[i] = now[i] - prev[i]; prev[i] = now[i] }
-    }
+    private fun window() = win.window()
 
     private fun windowJson(): String {
         val sb = StringBuilder(512).append('{')
-        for (i in 0 until W) { if (i > 0) sb.append(','); sb.append('"').append(WIN_NAMES[i]).append("\":").append(rate[i]) }
+        for (i in 0 until win.size) { if (i > 0) sb.append(','); sb.append('"').append(win.names[i]).append("\":").append(win.rate(i)) }
         sb.append(",\"tagMeshes\":").append(RetainedTextEngine.meshesLive).append(",\"itemMeshes\":").append(RetainedItemEngine.meshCount())
         return sb.append('}').toString()
     }
@@ -161,8 +189,6 @@ object ItemNameTagEngine : Module(
     // -- Item & Name Tag Engine HUD (1 Hz)
 
     @Volatile private var hudOn = false
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
 
     private val overlay by HUD(
@@ -173,7 +199,7 @@ object ItemNameTagEngine : Module(
         300,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Tags GPU on | drawn 140/s built 2/s calls 60/s | 41 meshes 96 KB", "Items GPU on | drawn 80/s merged 12/s | memo hit 40 miss 1") else hudLines()
+        val lines = if (example) listOf("Tags GPU on | drawn 140/s built 2/s calls 60/s | 41 meshes 96 KB", "Items GPU on | drawn 80/s merged 12/s | memo hit 40 miss 1") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; w = maxOf(w, mc.font.width(l)) }
@@ -181,7 +207,7 @@ object ItemNameTagEngine : Module(
         w to y
     }.withStateHash {
         // shown text (rebuilt at its own 1 Hz cadence)
-        if (!hudOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
+        hudSnap.key(hudOn)
     }
 
     private fun reasons(names: Array<String>, values: LongArray, skip: Int = -1): String {
@@ -190,44 +216,43 @@ object ItemNameTagEngine : Module(
         return if (sb.isEmpty()) " -" else sb.toString()
     }
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Item Name Tag HUD", { io.github.aeterna.Tunables.hudDebugSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
+        val r = win
         val lines = ArrayList<String>(10)
         lines += String.format(f, "Tags GPU %s | drawn %d/s built %d/s calls %d/s | %d meshes %d KB | up %d KB/s | shadow miss %d/s (%d/%d)",
-            if (RetainedTextEngine.enabled) "on" else "OFF", rate[0], rate[1], rate[2], RetainedTextEngine.meshesLive, RetainedTextEngine.meshBytesLive / 1024,
-            rate[3] / 1024, rate[4], RetainedTextEngine.shadowMismatches, RetainedTextEngine.shadowChecks)
+            if (RetainedTextEngine.enabled) "on" else "OFF", r.rate(C_TAG_DRAWN), r.rate(C_TAG_BUILT), r.rate(C_TAG_CALLS), RetainedTextEngine.meshesLive,
+            RetainedTextEngine.meshBytesLive / 1024, r.rate(C_TAG_UPLOAD) / 1024, r.rate(C_TAG_SHADOW), RetainedTextEngine.shadowMismatches, RetainedTextEngine.shadowChecks)
         lines += "Tag not retained (total):" + reasons(RetainedTextEngine.REASON_NAMES, RetainedTextEngine.REASONS, RetainedTextEngine.R_DRAWN) +
-            " | old path gpu " + rate[16] + "/s cpu " + rate[17] + "/s"
+            " | old path gpu " + r.rate(C_LEGACY_GPU) + "/s cpu " + r.rate(C_LEGACY_CPU) + "/s"
         lines += "Old tag path (total):" + reasons(NameTagReplay.LEGACY_REASON_NAMES, NameTagReplay.LEGACY_REASONS)
         lines += String.format(f, "Items GPU %s glint %s | drawn %d/s built %d/s calls %d/s merged %d/s | %d meshes %d KB evict %d/s | shadow miss %d/s (%d/%d)",
-            if (RetainedItemEngine.enabled) "on" else "OFF", if (RetainedItemEngine.glint) "on" else "OFF", rate[5], rate[6], rate[7], rate[8],
-            RetainedItemEngine.meshCount(), RetainedItemEngine.meshBytesLive / 1024, rate[10], rate[11], RetainedItemEngine.shadowMismatches, RetainedItemEngine.shadowChecks)
+            if (RetainedItemEngine.enabled) "on" else "OFF", if (RetainedItemEngine.glint) "on" else "OFF", r.rate(C_ITEM_DRAWN), r.rate(C_ITEM_BUILT),
+            r.rate(C_ITEM_CALLS), r.rate(C_ITEM_MERGED), RetainedItemEngine.meshCount(), RetainedItemEngine.meshBytesLive / 1024, r.rate(C_ITEM_EVICT),
+            r.rate(C_ITEM_SHADOW), RetainedItemEngine.shadowMismatches, RetainedItemEngine.shadowChecks)
         lines += "Item not retained (total):" + reasons(RetainedItemEngine.REASON_NAMES, RetainedItemEngine.REASONS, RetainedItemEngine.R_DRAWN)
         lines += String.format(f, "Item memo %s | hit %d/s miss %d/s path %d/s | in-place edits same %d changed %d | vanilla %s | shadow miss %d | appearance hit %d miss %d dyn %d",
-            if (ItemModelMemo.enabled) "on" else "OFF", rate[12], rate[13], rate[14], ItemModelMemo.inPlaceEditHits, ItemModelMemo.inPlaceEditMisses,
+            if (ItemModelMemo.enabled) "on" else "OFF", r.rate(C_MEMO_HIT), r.rate(C_MEMO_MISS), r.rate(C_MEMO_PATH), ItemModelMemo.inPlaceEditHits, ItemModelMemo.inPlaceEditMisses,
             ItemModelMemo.vanillaLine(), ItemModelMemo.shadowMismatches,
             LiveStateStats.itemHits, LiveStateStats.itemMisses, LiveStateStats.itemDynamic)
         lines += String.format(f, "Holograms direct %d/s fallback %d/s light %d/s | deny rechecks %d recovered %d |%s",
-            rate[18], rate[19], rate[20], HologramFastPath.denyRechecks, HologramFastPath.denyRecovered, reasons(HologramFastPath.DENY_NAMES, HologramFastPath.DENIES))
+            r.rate(C_HOLO_DIRECT), r.rate(C_HOLO_FALLBACK), r.rate(C_HOLO_LIGHT), HologramFastPath.denyRechecks, HologramFastPath.denyRecovered, reasons(HologramFastPath.DENY_NAMES, HologramFastPath.DENIES))
         lines += "Twins " + io.github.aeterna.gpu.TwinShaders.VALUES.joinToString(" | ") { RetainedPipelines.describe(it) }
         lines += String.format(f, "Pipelines twins %d skipped %d | instances %d KB/s | old quad cache %d evict %d/s clears %d | fresh marks %d/s",
-            RetainedPipelines.twinCount(), RetainedPipelines.skipped().size, rate[22] / 1024, ItemGpuBatchManager.quadListCount(), rate[21],
-            ItemGpuBatchManager.quadListClears, rate[23])
+            RetainedPipelines.twinCount(), RetainedPipelines.skipped().size, r.rate(C_INSTANCE_BYTES) / 1024, ItemGpuBatchManager.quadListCount(),
+            r.rate(C_QUAD_EVICT), ItemGpuBatchManager.quadListClears, r.rate(C_FRESH_MARKS))
         lines += "Cfg " + Tunables.describeNameTagsItems()
-        hudLines = lines
         return lines
     }
 
     // -- /aeterna prof
 
-    private var start = LongArray(0)
-
     private fun snapshotStart() {
         sync()
-        start = counters()
+        win.snapshotStart()
     }
 
     fun json(): String {
@@ -240,9 +265,8 @@ object ItemNameTagEngine : Module(
         sb.append(", \"shadowTags\": ").append(RetainedTextEngine.shadowVerify).append(", \"shadowItems\": ").append(RetainedItemEngine.shadowVerify)
         sb.append(", \"shadowMemo\": ").append(ItemModelMemo.shadowVerify).append('}')
         sb.append(", \"tunables\": ").append(Tunables.nameTagsItemsJson())
-        val now = counters()
         sb.append(", \"deltas\": {")
-        for (i in 0 until W) { if (i > 0) sb.append(", "); sb.append('"').append(WIN_NAMES[i]).append("\": ").append(now[i] - start.getOrElse(i) { 0L }) }
+        for (i in 0 until win.size) { if (i > 0) sb.append(", "); sb.append('"').append(win.names[i]).append("\": ").append(win.delta(i)) }
         sb.append('}')
         fun obj(name: String, names: Array<String>, values: LongArray) {
             sb.append(", \"").append(name).append("\": {")

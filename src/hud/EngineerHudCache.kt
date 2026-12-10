@@ -9,7 +9,6 @@ import com.adm.features.impl.dungeon.map.renderPlayers
 import com.adm.utils.skyblock.LocationUtils
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
-import com.engineerclient.gui.AdmClickGui
 import com.engineerclient.lcm.LcmStyle
 import com.engineerclient.p3sim.P3Sim
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -31,7 +30,6 @@ object EngineerHudCache {
     private var liveMapMode = LIVE_NONE
     private var currentHudTick = 0
     private var currentFrame = 0L
-    private var frameSerial = 0L
     // HudVersions.packets at this frame (0 = Packet-Fresh HUD Hashes off)
     private var currentPackets = 0
 
@@ -57,6 +55,7 @@ object EngineerHudCache {
     private var lastFpTick = Int.MIN_VALUE
     private var lastFpScreen: Any? = null
     private var lastLayoutEpoch = 0
+    private var lastSettingsVersion = 0
     private var lastHudCount = -1
     private var lastPovHide = false
 
@@ -89,6 +88,17 @@ object EngineerHudCache {
 
     fun tickWhile(on: Boolean): Long = if (on) tickToken() else 0L
 
+    // A value that moves on server ticks (countdowns in server ticks): the server tick the client thread has handled, which
+    // changes in the frame that tick's packets are handled. tickWhile would show it up to a client tick (50 ms) late, by a
+    // fixed phase per session. Never 0, so a running timer is never mistaken for idle.
+    @JvmStatic
+    fun serverTickToken(): Long = (com.adm.utils.ServerUtils.clientServerTick.toLong() shl 1) or 1L
+
+    fun serverTickWhile(on: Boolean): Long = if (on) serverTickToken() else 0L
+
+    // A value that moves on both (a bow's draw in client ticks plus a server-tick countdown)
+    fun anyTickWhile(on: Boolean): Long = if (on) mixLong(serverTickToken(), tickToken()) or 1L else 0L
+
     // Tunables.hudCountFrameNs (60/s) while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
@@ -99,10 +109,15 @@ object EngineerHudCache {
         return currentFrame
     }
 
-    // the only wall clock a stateHash may read: marks the widget frame-dependent, so epoch reuse rehashes it every frame
+    // the only wall clocks a stateHash may read: mark the widget frame-dependent, so epoch reuse rehashes it every frame
     fun wallMillis(): Long {
         frameTokenRead = true
         return System.currentTimeMillis()
+    }
+
+    fun nanoTime(): Long {
+        frameTokenRead = true
+        return System.nanoTime()
     }
 
     fun linesHash(lines: () -> List<String>): OncePerTick = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
@@ -138,6 +153,7 @@ object EngineerHudCache {
     private var overlayActive = false
     private var overlayTick = Int.MIN_VALUE
     private var overlaySeenVersion = Int.MIN_VALUE
+    private var overlayPackets = Int.MIN_VALUE
 
     // fullscreen under HUDs; drawn live every frame while hash != 0 (tracked on the tick)
     fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
@@ -165,15 +181,24 @@ object EngineerHudCache {
         return overlayActive
     }
 
+    // Also re-evaluated in any frame that handled packets: an overlay turned on by a packet (room alert, relic leap, EE highlight,
+    // recore) shows in that frame, not at the next gui tick (up to 50 ms later; latency audit #7). Owners need not mark it.
     private fun ensureOverlays(tick: Int) {
         val v = io.github.aeterna.gui.HudVersions.overlay
+        val p = io.github.aeterna.gui.HudVersions.packets
         if (v != overlaySeenVersion) {
             if (overlaySeenVersion != Int.MIN_VALUE) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_DIRTY_MARKS)
             overlaySeenVersion = v
             overlayTick = tick
+            overlayPackets = p
             refreshOverlays()
         } else if (tick != overlayTick) {
             overlayTick = tick
+            overlayPackets = p
+            refreshOverlays()
+        } else if (p != overlayPackets) {
+            overlayPackets = p
+            io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_PACKET_RECHECKS)
             refreshOverlays()
         }
     }
@@ -263,16 +288,18 @@ object EngineerHudCache {
     fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
         currentHudTick = hudTick
         currentFrame = nowNs / io.github.aeterna.Tunables.hudCountFrameNs
-        frameSerial++
         currentPackets = if (io.github.aeterna.gui.HudWaveStats.oncePerTickPackets) io.github.aeterna.gui.HudVersions.packets else 0
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache
         val layout = HudElement.layoutEpoch
+        // every setting type bumps it on a real change (R4): a HUD that draws a setting redraws once, on the next HUD pass
+        val settingsVersion = io.github.aeterna.gui.HudVersions.settings
         // POV Previews (Mod HUDs) hides the Dungeon Map while its views cover the screen: part of every tier's key so no
         // layer keeps a stale shown/hidden map after covering starts/ends
         val povHide = io.github.aeterna.gui.RetainedHudCache.povHidesVanilla()
         val tickChanged = hudTick != lastFpTick
-        val structural = screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide
+        val structural = screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide ||
+            settingsVersion != lastSettingsVersion
         if (!io.github.aeterna.gui.HudWaveStats.perFrameKeys && !tickChanged && !structural) return cachedDynamicFp
         // stateHash reads only tick, packet, setting or input-driven state (AGENTS.md rule 7) plus frameToken: between epochs
         // a widget's hash can only move if it read frameToken. Any open screen re-reads every frame (mouse-driven editors).
@@ -293,8 +320,11 @@ object EngineerHudCache {
         if (reuse) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_REUSED_FRAMES)
         if (shadow) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_SHADOW_CHECKS)
         if (tickChanged && io.github.aeterna.gui.HudWaveStats.eventOverlays) ensureOverlays()
+        // debug-HUD text for this tick, before any widget's stateHash reads its version
+        if (tickChanged) SnapshotLines.tickAll(hudTick)
         lastPovHide = povHide
         lastLayoutEpoch = layout
+        lastSettingsVersion = settingsVersion
         lastFpTick = hudTick
         lastFpScreen = screen
         lastHudCount = list.size
@@ -307,8 +337,8 @@ object EngineerHudCache {
         base = mix(base, if (DungeonUtils.inClear) 1 else 0)
         base = mix(base, if (P3Sim.inSim) 1 else 0)
         base = mix(base, if (povHide) 1 else 0)
-        // ClickGUI open: settings change without touching any stateHash, so every tier redraws each frame for the preview
-        if (screen is AdmClickGui) base = mixLong(base, frameSerial)
+        // a setting edit (Click GUI preview included) re-keys every tier once; nothing redraws while settings stand still
+        base = mix(base, settingsVersion)
 
         var sHash = base
         var slowHash = base

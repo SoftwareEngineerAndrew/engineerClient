@@ -78,7 +78,6 @@ class SkullRemovedTest {
         GpuRegionBatchManager.clearAll()
         val fixed = BlockEntityFilter.Inputs()
         fixed.skulls = true
-        fixed.gpuRetained = true
         fixed.retainSkulls = true
         BlockEntityFilter.inputSource = java.util.function.Supplier { fixed }
 

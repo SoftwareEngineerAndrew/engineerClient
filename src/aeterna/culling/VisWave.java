@@ -105,7 +105,9 @@ public final class VisWave {
    }
 
    public static String profJson() {
-      StringBuilder sb = new StringBuilder(1024).append("{\"shadow\": ").append(shadow).append(", \"wallRays\": ").append(Aeterna.wallRayCulling);
+      StringBuilder sb = new StringBuilder(1024).append("{\"shadow\": ").append(shadow).append(", \"wallRays\": ").append(Aeterna.wallRayCulling)
+         // renderer-class profile lookups since launch: one per renderer instance, flat once warm (each was a ClassValue slow path per call)
+         .append(", \"cullProfileLookupsTotal\": ").append(EntityCullPredicate.profileLookups);
       for (int i = 0; i < COUNT; i++) {
          sb.append(", \"").append(NAMES[i]).append("\": ").append(C[i] - PROF_START[i]);
       }

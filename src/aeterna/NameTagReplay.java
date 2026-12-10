@@ -629,7 +629,7 @@ public final class NameTagReplay {
    private static boolean tryGpuReplay(
       NameTagReplay.Entry entry, float targetX, float targetY, float targetZ, @Nullable Matrix3f delta
    ) {
-      if (!Aeterna.gpuRetained || !GpuRegionBatchManager.isLevelPassActive() || entry.gpuFailed) {
+      if (!GpuRegionBatchManager.isLevelPassActive() || entry.gpuFailed) {
          return false;
       }
       HologramGpuBatchManager.HologramMesh mesh = entry.gpuMesh;

@@ -24,7 +24,7 @@ open class BooleanSetting(
     @JvmField var raw: Boolean = default
     private var stored: Boolean by SettingState(default)
     override open var value: Boolean
-        get() = if (UiHost.composing == 0) raw else stored
+        get() = if (UiHost.composing != 0) stored else if (abOverride != AB_NONE) abOverride == 1 else raw
         set(v) {
             if (raw == v && stored == v) return
             raw = v
@@ -33,17 +33,26 @@ open class BooleanSetting(
         }
     var enabled: Boolean by this::value
 
+    // /aeterna prof auto (io.github.aeterna.prof.AbHarness): AB_NONE, or 0/1 forcing every game-side read (delegate, value,
+    // enabled). Never shown or saved: composition reads stored, write() and the switch use raw (the user's value), so a crash
+    // mid-run changes nothing on disk.
+    @JvmField var abOverride: Int = AB_NONE
+
     override operator fun getValue(thisRef: Module, property: KProperty<*>): Boolean =
-        if (UiHost.composing == 0) raw else stored
+        if (UiHost.composing != 0) stored else if (abOverride != AB_NONE) abOverride == 1 else raw
+
+    companion object {
+        const val AB_NONE = -1
+    }
 
     @Composable
     override fun Content() {
         SettingRow {
-            Switch(enabled, onClick = { enabled = !enabled })
+            Switch(enabled, onClick = { enabled = !raw })
         }
     }
 
-    override fun write(gson: Gson): JsonElement = JsonPrimitive(enabled)
+    override fun write(gson: Gson): JsonElement = JsonPrimitive(raw)
 
     override fun read(element: JsonElement, gson: Gson) {
         enabled = element.asBoolean

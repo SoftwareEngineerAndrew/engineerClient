@@ -27,7 +27,7 @@ object Rabbits : Module(
         if (air > 0) { width = max(width, textDim("§fAir: §e$air", 0, y, Colors.WHITE).first); y += 9 }
         if (ground > 0) { width = max(width, textDim("§fGround: §e$ground", 0, y, Colors.WHITE).first); y += 9 }
         width to y - 1
-    }.withStateHash { EngineerHudCache.tickWhile(counting()) }
+    }.withStateHash { EngineerHudCache.serverTickWhile(counting()) }
     val hutches by BooleanSetting("Hutches", true, desc = "How many rabbits sit in each hutch.")
 
     private val HUTCH_HIGH = Array(M4.HUTCHES.size) { M4.HUTCHES[it].add(0.0, 0.5, 0.0) }

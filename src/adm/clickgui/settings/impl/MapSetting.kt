@@ -14,6 +14,20 @@ class MapSetting<K : Any, V : Any, T : MutableMap<K, V>>(
 ) : Setting<T>(name, description = ""), Saving {
 
     override var value: T = default
+        set(v) {
+            field = v
+            version++
+            com.adm.clickgui.settings.settingChanged()
+        }
+
+    // in-place mutators that change what a HUD or gate reads must call markChanged() (client thread)
+    @Volatile var version = 0
+        private set
+
+    fun markChanged() {
+        version++
+        com.adm.clickgui.settings.settingChanged()
+    }
 
     override fun write(gson: Gson): JsonElement = gson.toJsonTree(value)
 
@@ -21,6 +35,8 @@ class MapSetting<K : Any, V : Any, T : MutableMap<K, V>>(
         val temp = gson.fromJson<Map<K, V>>(element, type)
         value.clear()
         value.putAll(temp)
+        version++
+        com.adm.clickgui.settings.settingChanged()
     }
 }
 

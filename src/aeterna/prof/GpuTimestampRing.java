@@ -10,30 +10,37 @@ import java.util.OptionalLong;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 4-slot rotating RenderPearl GpuQueryPool ring (> MAX_SUBMITS_IN_FLIGHT = 2)
- * for non-blocking per-pass GPU timestamp profiling on Vulkan 1.2+.
- * Works identically with or without Polydium/Sodium.
+ * 4-slot rotating RenderPearl GpuQueryPool ring for non-blocking per-pass GPU timestamp profiling on Vulkan 1.2+, one slot per
+ * FRAME: AeternaProfiler.onFrameStart rotates on the render thread and harvests the slot written SLOTS frames ago (the GPU runs at
+ * most 2 submits behind). Until 2026-12-10 it rotated on every encoder submit: an extra submit per frame split a frame across slots
+ * (halving gpuAvg) and under Polydium the harvest ran on its PresentThread, racing the render thread's pass recording.
+ * A frame with a missing or wrapped timestamp is not averaged (partialFrames); passes past the per-frame slots are counted
+ * (pairsDropped, truncatedFrames), never silently lost. Works identically with or without Polydium/Sodium.
  */
 public final class GpuTimestampRing {
    public static final int SLOTS = 4;
-   public static final int MAX_PAIRS_PER_FRAME = 32;
-   public static final int QUERIES_PER_SLOT = MAX_PAIRS_PER_FRAME * 2;
-   public static final int TOTAL_QUERIES = SLOTS * QUERIES_PER_SLOT;
 
    private @Nullable GpuQueryPool queryPool;
    private double nanosPerTick = 1.0;
    private boolean available;
+   // pass pairs per frame (Tunables.profGpuMaxPairs at init: the pool is sized from it)
+   private int maxPairs = 1;
+   private int queriesPerSlot = 2;
 
    private int curSlot;
    private final long[] slotFrameIndex = new long[SLOTS];
    private final int[] slotPairCount = new int[SLOTS];
-   private final int[][] slotPairBucket = new int[SLOTS][MAX_PAIRS_PER_FRAME];
+   private int[][] slotPairBucket = new int[SLOTS][1];
    private final boolean[] slotHasData = new boolean[SLOTS];
+   private final boolean[] slotTruncated = new boolean[SLOTS];
 
    // Current open pair inside curSlot (-1 if none)
    private int openPairIndex = -1;
    private long droppedFrames;
    private long harvestedFrames;
+   private long partialFrames;
+   private long pairsDropped;
+   private long truncatedFrames;
 
    public boolean init() {
       close();
@@ -46,15 +53,22 @@ public final class GpuTimestampRing {
          if (!(period > 0.0f) || Float.isNaN(period) || Float.isInfinite(period)) {
             return false;
          }
-         this.queryPool = device.createTimestampQueryPool(TOTAL_QUERIES);
+         this.maxPairs = Math.max(1, io.github.aeterna.Tunables.profGpuMaxPairs);
+         this.queriesPerSlot = maxPairs * 2;
+         this.slotPairBucket = new int[SLOTS][maxPairs];
+         this.queryPool = device.createTimestampQueryPool(SLOTS * queriesPerSlot);
          this.nanosPerTick = period;
          this.available = true;
          this.curSlot = 0;
          this.openPairIndex = -1;
          this.droppedFrames = 0L;
          this.harvestedFrames = 0L;
+         this.partialFrames = 0L;
+         this.pairsDropped = 0L;
+         this.truncatedFrames = 0L;
          for (int i = 0; i < SLOTS; i++) {
             slotHasData[i] = false;
+            slotTruncated[i] = false;
             slotPairCount[i] = 0;
             slotFrameIndex[i] = -1L;
          }
@@ -78,6 +92,22 @@ public final class GpuTimestampRing {
       return harvestedFrames;
    }
 
+   public long partialFrames() {
+      return partialFrames;
+   }
+
+   public long pairsDropped() {
+      return pairsDropped;
+   }
+
+   public long truncatedFrames() {
+      return truncatedFrames;
+   }
+
+   public int maxPairs() {
+      return maxPairs;
+   }
+
    public void beginFrame(long frameIndex) {
       if (!isAvailable()) {
          return;
@@ -85,19 +115,33 @@ public final class GpuTimestampRing {
       slotFrameIndex[curSlot] = frameIndex;
       slotPairCount[curSlot] = 0;
       slotHasData[curSlot] = false;
+      slotTruncated[curSlot] = false;
       openPairIndex = -1;
+   }
+
+   // a pass past this frame's slots: counted, not timed
+   private boolean full() {
+      if (slotPairCount[curSlot] < maxPairs) {
+         return false;
+      }
+      pairsDropped++;
+      if (!slotTruncated[curSlot]) {
+         slotTruncated[curSlot] = true;
+         truncatedFrames++;
+      }
+      return true;
    }
 
    public void beginPass(RenderPass pass, int bucket) {
       if (!isAvailable() || openPairIndex >= 0) {
          return;
       }
-      int pair = slotPairCount[curSlot];
-      if (pair >= MAX_PAIRS_PER_FRAME) {
+      if (full()) {
          return;
       }
+      int pair = slotPairCount[curSlot];
       try {
-         int queryIdx = curSlot * QUERIES_PER_SLOT + pair * 2;
+         int queryIdx = curSlot * queriesPerSlot + pair * 2;
          pass.writeTimestamp(queryPool, queryIdx);
          slotPairBucket[curSlot][pair] = bucket;
          openPairIndex = pair;
@@ -111,7 +155,7 @@ public final class GpuTimestampRing {
          return;
       }
       try {
-         int queryIdx = curSlot * QUERIES_PER_SLOT + openPairIndex * 2 + 1;
+         int queryIdx = curSlot * queriesPerSlot + openPairIndex * 2 + 1;
          pass.writeTimestamp(queryPool, queryIdx);
          slotPairCount[curSlot] = openPairIndex + 1;
          slotHasData[curSlot] = true;
@@ -125,12 +169,12 @@ public final class GpuTimestampRing {
       if (!isAvailable() || openPairIndex >= 0) {
          return;
       }
-      int pair = slotPairCount[curSlot];
-      if (pair >= MAX_PAIRS_PER_FRAME) {
+      if (full()) {
          return;
       }
+      int pair = slotPairCount[curSlot];
       try {
-         int queryIdx = curSlot * QUERIES_PER_SLOT + pair * 2;
+         int queryIdx = curSlot * queriesPerSlot + pair * 2;
          encoder.writeTimestamp(queryPool, queryIdx);
          slotPairBucket[curSlot][pair] = bucket;
          openPairIndex = pair;
@@ -144,7 +188,7 @@ public final class GpuTimestampRing {
          return;
       }
       try {
-         int queryIdx = curSlot * QUERIES_PER_SLOT + openPairIndex * 2 + 1;
+         int queryIdx = curSlot * queriesPerSlot + openPairIndex * 2 + 1;
          encoder.writeTimestamp(queryPool, queryIdx);
          slotPairCount[curSlot] = openPairIndex + 1;
          slotHasData[curSlot] = true;
@@ -155,8 +199,8 @@ public final class GpuTimestampRing {
    }
 
    /**
-    * Advances the ring and non-blockingly harvests the oldest slot (3 frames old).
-    * Returns total GPU span nanos for that harvested frame, or -1L if unavailable/empty.
+    * Frame boundary (render thread, before beginFrame): advances the ring and non-blockingly harvests the slot about to be reused,
+    * written SLOTS frames ago. Returns that frame's total GPU pass nanos, or -1L if unavailable, empty or partial (not averaged).
     */
    public long rotateAndHarvest(long[] outBucketNs) {
       if (!isAvailable()) {
@@ -167,18 +211,35 @@ public final class GpuTimestampRing {
          return -1L;
       }
       int pairs = slotPairCount[curSlot];
-      int base = curSlot * QUERIES_PER_SLOT;
+      int base = curSlot * queriesPerSlot;
       int count = pairs * 2;
       slotHasData[curSlot] = false;
       slotPairCount[curSlot] = 0;
 
       try {
          OptionalLong[] vals = queryPool.getValues(base, count);
+         if (!complete(vals, pairs)) {
+            // a partial sum is not this frame's GPU time: counted, not averaged
+            partialFrames++;
+            return -1L;
+         }
          return accumulateTicks(vals, slotPairBucket[curSlot], pairs, nanosPerTick, outBucketNs);
       } catch (Throwable t) {
          droppedFrames++;
          return -1L;
       }
+   }
+
+   /** Every pair's start and end are available and in order. */
+   public static boolean complete(OptionalLong[] vals, int pairs) {
+      for (int i = 0; i < pairs; i++) {
+         OptionalLong a = vals[i * 2];
+         OptionalLong b = vals[i * 2 + 1];
+         if (a == null || b == null || a.isEmpty() || b.isEmpty() || b.getAsLong() < a.getAsLong()) {
+            return false;
+         }
+      }
+      return true;
    }
 
    /**

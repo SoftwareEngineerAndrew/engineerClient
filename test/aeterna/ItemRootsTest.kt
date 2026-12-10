@@ -28,6 +28,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -204,6 +205,33 @@ class ItemRootsTest {
         assertTrue(ItemModelMemo.update(resolver, out, stack, ctx, null, null, 7))
         assertEquals(hits + 1, ItemModelMemo.hits)
         assertEquals(calls, resolver.hookCalls, "memo hit: no hook, no resolution")
+    }
+
+    // PD4: a held/worn item's reuse record (stack + context only) must not outlive a clear of item roots, or a Pack Disabler /
+    // Custom Textures toggle leaves the old look on an unchanged stack until the stack changes.
+    @Test fun appearanceReuseRecordDiesWithTheRootGeneration() {
+        val out = HolderState()
+        val stack = skyblock("TERMINATOR")
+        out.`aeterna$setResolvedFrom`(stack.copy(), ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)
+        assertNotNull(ItemAppearanceCache.currentRecord(out), "fresh record reused")
+        val stale = ItemAppearanceCache.staleGeneration
+        ItemRoots.clear() // what Aeterna.clearAllCaches runs for every pack / PD / Custom Textures change
+        assertEquals(null, ItemAppearanceCache.currentRecord(out), "record from before the clear")
+        assertEquals(stale + 1, ItemAppearanceCache.staleGeneration)
+        assertEquals(null, out.`aeterna$resolvedFrom`(), "dropped, not kept for later")
+    }
+
+    // B3: the appearance cache's identity hit is ItemModelMemo's (object + count + component version): a stack edited in place
+    // (same object) falls through to the full comparison and no longer matches its old copy
+    @Test fun appearanceIdentityHitNeedsTheSameComponentVersion() {
+        val out = HolderState()
+        val stack = skyblock("TERMINATOR")
+        val copy = stack.copy()
+        out.`aeterna$setResolvedFrom`(copy, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)
+        out.`aeterna$setResolvedSource`(stack)
+        assertTrue(ItemAppearanceCache.sameStack(out, copy, stack), "untouched source: identity hit")
+        stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("edited in place"))
+        assertFalse(ItemAppearanceCache.sameStack(out, copy, stack), "same object, new components: not the recorded look")
     }
 
     @Test fun appearanceClassificationUsesTheHookedRoot() {

@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import com.adm.clickgui.settings.SettingState
+import com.adm.clickgui.settings.settingChanged
 import com.adm.clickgui.GuiTheme
 import com.adm.clickgui.settings.RenderableSetting
 import com.adm.clickgui.settings.Saving
@@ -27,7 +28,10 @@ class StringSetting(
     override var value: String
         get() = text
         set(value) {
-            if (value.length <= length) text = value
+            if (value.length <= length && value != text) {
+                text = value
+                settingChanged()
+            }
         }
 
     @Composable

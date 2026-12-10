@@ -127,6 +127,9 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Unique private final ArrayList<ChunkJob> ec$scratchJobs = new ArrayList<>();
    @Unique private boolean ec$premeshWasActive;
    @Unique private long ec$consumedEpoch;
+   // C1-4: a graph-dirty bit was dropped for a culled column; maskEpoch at the first drop not yet raised again
+   @Unique private boolean ec$droppedDirtyPending;
+   @Unique private long ec$droppedDirtyEpoch;
    @Unique private long ec$promotedEpoch = -1L;
    @Unique private long ec$kickedEpoch;
    @Unique private long ec$trackedGrowth;
@@ -499,8 +502,24 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
       if ((changes & 1) != 0 && CullState.cullsColumnQuiet(section.getChunkX(), section.getChunkZ())) {
          changes &= ~1;
          ChunkBuildState.premeshGraphDirtySkipped++;
+         if (!this.ec$droppedDirtyPending) {
+            this.ec$droppedDirtyPending = true;
+            this.ec$droppedDirtyEpoch = CullState.maskEpoch;
+         }
       }
       return changes;
+   }
+
+   // C1-4 owner: the graph-dirty bits dropped above are raised again here, before prepareRenderTrees decides on a graph pass, once
+   // the mask has grown since the first drop (a dropped section's column may now be visible; growth is a superset, never late).
+   // Before, this was only correct because ChunkCullingFrameMixin forces a graph pass on every mask change for its own reasons.
+   @Inject(method = "prepareRenderTrees", at = @At("HEAD"), remap = false, require = 1)
+   private void ec$raiseDroppedGraphDirty(Viewport viewport, FogParameters fog, boolean occlusion, CallbackInfo ci) {
+      if (this.ec$droppedDirtyPending && CullState.growthEpoch > this.ec$droppedDirtyEpoch) {
+         this.ec$droppedDirtyPending = false;
+         this.needsGraphUpdate = true;
+         ChunkBuildState.premeshGraphDirtyRaised++;
+      }
    }
 
    // consumeCullTaskResults ends its read phase right after installing a pass's trees: that pass started with passStartEpoch

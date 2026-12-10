@@ -54,8 +54,10 @@ import org.lwjgl.system.MemoryUtil;
  *
  * Audit B2: everything a pass binds is validated before its first draw (TerrainMdiValidation), so any unsupported situation sends the
  * WHOLE pass to Sodium's own code for that frame (counted per reason, never a crash). A draw that still throws mid-pass trips the
- * tripwire (MDI off until toggled) and Sodium resumes the pass from the first region MDI had not drawn (its earlier draws suppressed),
- * so nothing is drawn twice and nothing is missing.
+ * tripwire and Sodium resumes the pass from the first region MDI had not drawn (its earlier draws suppressed), so nothing is drawn
+ * twice and nothing is missing. MDI then stays off until the cause can be gone: the renderer is rebuilt (world swap, F3+A, video
+ * settings), resources reload, or the device capabilities change. Never on a toggle (a toggle used to re-arm it, and an A/B run
+ * flipping One Call Per Layer re-enabled a path that had just failed); the A/B block it fired in is tainted, not fitted.
  */
 public final class TerrainMdiRenderer {
    private TerrainMdiRenderer() {
@@ -609,6 +611,10 @@ public final class TerrainMdiRenderer {
 
    private static void midPassFailure(int passIndex, int mode, int regionCount, int groupCount, int failedGroup, int drawsIssued, Throwable t, long t0) {
       TerrainDrawStats.tripwireDisabled = true;
+      TerrainDrawStats.tripwireTrips++;
+      tripCapabilities = TerrainDrawStats.capabilities;
+      // the frames around a failed pass are not either arm's cost
+      io.github.aeterna.prof.AbHarness.taint("terrainTripwire");
       noteException("submit", t);
       int resume = 0;
       boolean partial = false;
@@ -622,7 +628,8 @@ public final class TerrainMdiRenderer {
          }
       }
       Aeterna.LOG.error("[TerrainDraw][Tripwire] kind=submitFailed pass={} mode={} groups={} failedGroup={} drawsIssued={} resumeRegion={} partialRegion={} midPassTotal={}"
-            + " -> MDI disabled until Terrain Draw is toggled; Sodium draws the rest of this pass (regions before resumeRegion suppressed)",
+            + " -> MDI off until the renderer is rebuilt (world swap, F3+A), resources reload or the device capabilities change (never on a toggle);"
+            + " Sodium draws the rest of this pass (regions before resumeRegion suppressed)",
          TerrainDrawStats.PASS_NAMES[passIndex], TerrainDrawStats.MODE_NAMES[mode], groupCount, failedGroup, drawsIssued, resume, partial,
          TerrainDrawStats.midPassFailures);
       fallback(passIndex, TerrainDrawStats.R_EXCEPTION, t0);
@@ -713,12 +720,30 @@ public final class TerrainMdiRenderer {
          info.hintsAndWorkarounds().multiDrawIndirectHasKnownIssues(), capabilityReason < 0 ? "supported" : TerrainDrawStats.REASON_NAMES[capabilityReason],
          directCapable ? "possible (VK_INDIRECT ring)" : "unavailable (needs Sodium's VK_INDIRECT backend; copy encoding runs)");
       Aeterna.LOG.info("[TerrainDraw][Capability] {}", TerrainDrawStats.capabilities);
+      if (tripCapabilities != null && !tripCapabilities.equals(TerrainDrawStats.capabilities)) {
+         clearTripwire("capabilitiesChanged");
+      }
    }
 
-   /** The module's switch changed: re-probe, clear the tripwire, allow GPU timing again; MDI off frees its GPU memory. */
+   // capabilities string when the tripwire fired: a re-probe clears it only if the device changed
+   private static @Nullable String tripCapabilities;
+
+   /** The cause of a tripwire may be gone: MDI is tried again (logged and counted; a lasting cause trips it again, safely). */
+   static void clearTripwire(String cause) {
+      if (!TerrainDrawStats.tripwireDisabled) {
+         return;
+      }
+      TerrainDrawStats.tripwireDisabled = false;
+      TerrainDrawStats.tripwireClears++;
+      TerrainDrawStats.tripwireLastClear = cause;
+      tripCapabilities = null;
+      Aeterna.LOG.warn("[TerrainDraw][Tripwire] kind=cleared cause={} trips={} clears={}", cause, TerrainDrawStats.tripwireTrips,
+         TerrainDrawStats.tripwireClears);
+   }
+
+   /** The module's switch changed: re-probe (a tripwire clears only if the capabilities changed), allow GPU timing again; MDI off frees its GPU memory. */
    public static void reset(boolean mdiOn) {
       probed = false;
-      TerrainDrawStats.tripwireDisabled = false;
       TerrainGpuTimer.reset();
       if (!mdiOn) {
          closeRing();
@@ -729,6 +754,7 @@ public final class TerrainMdiRenderer {
    /** B6: DefaultChunkRenderer.delete (every Sodium renderer teardown: world swap, reload, disconnect). */
    public static void onRendererDeleted() {
       TerrainDrawStats.rendererDeletes++;
+      clearTripwire("rendererDeleted");
       prepareEpoch++;
       TerrainRegionTable.clearOwners();
       clearScratch(regions.length);

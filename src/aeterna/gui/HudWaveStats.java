@@ -123,7 +123,14 @@ public final class HudWaveStats {
    public static final int EPOCH_VANILLA_MISMATCH = 65;
    public static final int EPOCH_WIDGET_MISMATCH = 66;
    public static final int WIDGET_HASHES = 67;
-   public static final int COUNT = 68;
+   // overlay activity / camera overlay plan re-evaluated in a frame that handled packets, between gui ticks (latency #7, #12)
+   public static final int OVERLAY_PACKET_RECHECKS = 68;
+   public static final int CAMERA_PACKET_REPLANS = 69;
+   // debug-HUD text (SnapshotLines): builds on the HUD pass, builds whose text changed (= layer re-captures), build time in ns
+   public static final int SNAPSHOT_BUILDS = 70;
+   public static final int SNAPSHOT_CHANGES = 71;
+   public static final int SNAPSHOT_BUILD_NS = 72;
+   public static final int COUNT = 73;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -135,7 +142,8 @@ public final class HudWaveStats {
       "compositeSplitFrames", "contentKeyedCaptures", "liveKeyCaptures", "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds",
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
       "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
-      "epochWidgetMismatch", "widgetHashes"
+      "epochWidgetMismatch", "widgetHashes", "overlayPacketRechecks", "cameraPacketReplans", "snapshotBuilds", "snapshotChanges",
+      "snapshotBuildNs"
    };
    public static final long[] C = new long[COUNT];
 
@@ -390,6 +398,7 @@ public final class HudWaveStats {
       appendBool(sb, "oncePerTickPackets", oncePerTickPackets, false);
       appendBool(sb, "liveHotbarSlots", liveHotbarSlots, false);
       appendBool(sb, "volatilePassThrough", volatilePassThrough, false);
+      appendBool(sb, "vignetteTickCache", vignetteTickCache, false);
       sb.append(", \"atlasMinSlots\": ").append(GuiAtlasBatch.MIN_ATLAS_SLOTS);
       sb.append("}, \"counters\": {");
       for (int i = 0; i < COUNT; i++) {

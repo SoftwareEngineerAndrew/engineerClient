@@ -12,7 +12,6 @@ import com.adm.features.Module
 import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.EngineerClient
-import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.Tunables
 import io.github.aeterna.prof.AeternaProfiler
 import io.github.aeterna.terrain.TerrainDrawStats
@@ -58,9 +57,7 @@ object TerrainDraw : Module(
             sync()
             if (++winTick % 20L == 0L) window()
         }
-        AeternaProfiler.terrainDrawJson = java.util.function.Supplier { json() }
-        AeternaProfiler.terrainDrawStart = Runnable { snapshotStart() }
-        AeternaProfiler.terrainDrawWindow = java.util.function.Supplier { profWindow() }
+        io.github.aeterna.prof.ProfSections.register("terrainDraw", { json() }, { snapshotStart() }, "terrainDraw", { profWindow() })
         // audit B6: no level = free the MDI ring, region table and GPU timer pool (kept across level swaps like Sodium's pooled buffers)
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
             if (hasSodium) client.execute { disconnectRenderer() }
@@ -72,7 +69,7 @@ object TerrainDraw : Module(
     private fun sync() {
         val on = enabled && mdi
         if (on != lastOn) {
-            if (lastOn != null) EngineerClient.logger.info("[TerrainDraw][Switch] mdi={} (tripwire cleared, capabilities re-probed{})", on, if (on) "" else ", ring + region table freed")
+            if (lastOn != null) EngineerClient.logger.info("[TerrainDraw][Switch] mdi={} (capabilities re-probed; a tripwire stays until its cause is gone{})", on, if (on) "" else ", ring + region table freed")
             lastOn = on
             if (hasSodium) resetRenderer(on)
         }
@@ -158,8 +155,6 @@ object TerrainDraw : Module(
     // -- Terrain Draw HUD (1 Hz)
 
     @Volatile private var overlayOn = false
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
 
     private val overlay by HUD(
@@ -170,21 +165,21 @@ object TerrainDraw : Module(
         230,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Terrain MDI on | solid 1 call 180 cmds 8 binds 4.1us | old 36 calls 77 binds 14.0us", "Old path/s none | shadow 2/s 0 bad") else hudLines()
+        val lines = if (example) listOf("Terrain MDI on | solid 1 call 180 cmds 8 binds 4.1us | old 36 calls 77 binds 14.0us", "Old path/s none | shadow 2/s 0 bad") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        if (!overlayOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        hudSnap.key(overlayOn)
     }
 
     private fun per(v: Long, passes: Long): Double = if (passes <= 0L) 0.0 else v.toDouble() / passes
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Terrain Draw HUD", { io.github.aeterna.Tunables.hudDebugSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(14)
         lines += String.format(f, "Terrain MDI %s%s | sodium %s | pipelines %d/%d compiled",
@@ -246,7 +241,6 @@ object TerrainDraw : Module(
         if (hasSodium && mc.level != null && anyPass == 0L) lines += "WARNING: no terrain pass seen this second (render hook missing or nothing drawn)"
         lines += "Device " + TerrainDrawStats.capabilities
         lines += "Cfg " + TerrainDrawStats.describeConfig() + " (log suppressed " + TerrainDrawStats.logSuppressed + ")"
-        hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
     }
@@ -292,6 +286,9 @@ object TerrainDraw : Module(
         val sb = StringBuilder(2048).append('{')
         sb.append("\"mdiEnabled\": ").append(TerrainDrawStats.mdiEnabled)
         sb.append(", \"tripwireDisabled\": ").append(TerrainDrawStats.tripwireDisabled)
+            .append(", \"tripwireTrips\": ").append(TerrainDrawStats.tripwireTrips)
+            .append(", \"tripwireClears\": ").append(TerrainDrawStats.tripwireClears)
+            .append(", \"tripwireLastClear\": \"").append(TerrainDrawStats.tripwireLastClear).append('"')
         sb.append(", \"sodium\": ").append(hasSodium)
         sb.append(", \"capabilities\": \"").append(esc(TerrainDrawStats.capabilities)).append('"')
         sb.append(", \"config\": \"").append(esc(TerrainDrawStats.describeConfig())).append('"')

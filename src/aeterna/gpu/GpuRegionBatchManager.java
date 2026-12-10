@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import io.github.aeterna.Aeterna;
+import io.github.aeterna.Tunables;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -27,14 +28,26 @@ import org.jspecify.annotations.Nullable;
 
 // GPU-retained 16³ region batches keyed by SectionPos.asLong; geometry relative to cell int origin -> camera motion never re-uploads
 public final class GpuRegionBatchManager {
-   private static final int MAX_CELL_BUILDS_PER_FRAME = 4;
-   private static final int MAX_UPLOAD_BYTES_PER_FRAME = 1024 * 1024;
+   // A resident that leaves a cell's uploaded build (removed, or invalidated: a retextured skull is drawn by vanilla until it is
+   // promoted again) stops drawing from the cell the same frame: its span is skipped at draw (RegionCell.spanDrawn). So the
+   // rebuild budgets (Tunables.skullCellBuildsPerFrame / skullCellUploadKbPerFrame) only pace the background compaction that
+   // drops dead spans and merges new residents, never what is seen.
+   // Render Engine > Visuals > Hide Changed Skulls At Once; off = the old way, a departed resident's geometry draws until its cell
+   // is rebuilt, counted in staleCellDraws (visible cell-frames that drew one; 0 by construction while on).
+   public static volatile boolean hideRemovedSpans = true;
+   public static long staleCellDraws;
+   // visible cell-frames that hid a departed resident's span (what staleCellDraws counted before the fix)
+   public static long hiddenCellFrames;
+   public static long deferredBuilds;
+   public static int maxDirtyVisible;
    private static final int PHASE_COUNT = GpuPassPhase.values().length;
 
    private static final Long2ObjectOpenHashMap<RegionCell> CELLS = new Long2ObjectOpenHashMap<>(512);
    private static final List<RegionCell> ACTIVE_CELLS = new ArrayList<>(128);
    private static final List<RegionCell> VISIBLE_CELLS = new ArrayList<>(128);
    private static final List<SolidDrawItem> SOLID_DRAW_QUEUE = new ArrayList<>(256);
+   // allocation-free stable sort (ArrayList.sort's TimSort allocates a merge buffer per call of 32+ elements)
+   private static final StableSort SOLID_SORT = new StableSort();
    private static final Comparator<SolidDrawItem> SOLID_DRAW_ORDER = (a, b) -> {
       int p = Integer.compare(a.pipelineHash, b.pipelineHash);
       if (p != 0) {
@@ -191,18 +204,33 @@ public final class GpuRegionBatchManager {
    }
 
    public static void prepareFrame() {
-      if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || VISIBLE_CELLS.isEmpty()) {
+      if (preparedThisFrame || !Aeterna.enabled || VISIBLE_CELLS.isEmpty()) {
          return;
       }
       preparedThisFrame = true;
 
       int builds = 0;
       int uploadedBytes = 0;
+      int maxBuilds = Tunables.skullCellBuildsPerFrame;
+      int maxBytes = Tunables.skullCellUploadKbPerFrame << 10;
+      int dirty = 0;
       for (int i = 0, n = VISIBLE_CELLS.size(); i < n; i++) {
          RegionCell cell = VISIBLE_CELLS.get(i);
-         if (cell.dirty && builds < MAX_CELL_BUILDS_PER_FRAME && uploadedBytes < MAX_UPLOAD_BYTES_PER_FRAME) {
-            uploadedBytes += cell.rebuildGpu();
-            builds++;
+         if (cell.dirty) {
+            dirty++;
+            if (builds < maxBuilds && uploadedBytes < maxBytes) {
+               uploadedBytes += cell.rebuildGpu();
+               builds++;
+            } else {
+               deferredBuilds++;
+            }
+         }
+         if (cell.removedSinceBuild > 0 && cell.gpuAlloc != null) {
+            if (hideRemovedSpans) {
+               hiddenCellFrames++;
+            } else {
+               staleCellDraws++;
+            }
          }
          if (cell.gpuAlloc != null) {
             framePhaseMask |= cell.phaseMask;
@@ -215,6 +243,10 @@ public final class GpuRegionBatchManager {
                }
             }
          }
+      }
+
+      if (dirty > maxDirtyVisible) {
+         maxDirtyVisible = dirty;
       }
 
       PrimitiveTopology[] topologies = PrimitiveTopology.values();
@@ -246,7 +278,7 @@ public final class GpuRegionBatchManager {
    }
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase)) {
+      if (!Aeterna.enabled || !hasPhase(phase)) {
          return;
       }
 
@@ -286,9 +318,7 @@ public final class GpuRegionBatchManager {
                SOLID_DRAW_QUEUE.add(item);
             }
          }
-         if (SOLID_DRAW_QUEUE.size() > 1) {
-            SOLID_DRAW_QUEUE.sort(SOLID_DRAW_ORDER);
-         }
+         SOLID_SORT.sort(SOLID_DRAW_QUEUE, SOLID_DRAW_ORDER);
          DynamicTransformBatcher.begin();
          for (int q = 0, qn = SOLID_DRAW_QUEUE.size(); q < qn; q++) {
             SolidDrawItem item = SOLID_DRAW_QUEUE.get(q);
@@ -342,7 +372,7 @@ public final class GpuRegionBatchManager {
             passState.bindDynamicTransforms(pass, dynamicSlice);
 
             AutoStorageIndexBuffer seqIdx = RenderSystem.getSequentialBuffer(bucket.topology);
-            if (!cell.hasAnyCulledResident()) {
+            if (!cell.drawsBySpan()) {
                passState.bindIndexBuffer(pass, seqIdx.getBuffer(bucket.totalIndexCount), seqIdx.type());
                passState.bindVertexBuffer(pass, bucket.wholeSlice != null ? bucket.wholeSlice : cell.gpuAlloc.slice(bucket.byteOffset, bucket.byteLength));
                pass.drawIndexed(bucket.totalIndexCount, 1, 0, 0, 0);
@@ -352,7 +382,7 @@ public final class GpuRegionBatchManager {
                int si = 0;
                int sn = spans.length;
                while (si < sn) {
-                  if (spans[si].resident.isCulledByMods()) {
+                  if (!cell.spanDrawn(spans[si])) {
                      si++;
                      continue;
                   }
@@ -360,7 +390,7 @@ public final class GpuRegionBatchManager {
                   int runBytes = spans[si].byteLength;
                   int runIndices = spans[si].indexCount;
                   int sj = si + 1;
-                  while (sj < sn && !spans[sj].resident.isCulledByMods() && spans[sj].byteOffset == runStartByte + runBytes) {
+                  while (sj < sn && spans[sj].byteOffset == runStartByte + runBytes && cell.spanDrawn(spans[sj])) {
                      runBytes += spans[sj].byteLength;
                      runIndices += spans[sj].indexCount;
                      sj++;
@@ -391,7 +421,7 @@ public final class GpuRegionBatchManager {
          float tx = (float)(cell.originX - camX);
          float ty = (float)(cell.originY - camY);
          float tz = (float)(cell.originZ - camZ);
-         boolean cellPartialCull = cell.hasAnyCulledResident();
+         boolean cellPartialCull = cell.drawsBySpan();
          @Nullable GpuBufferSlice cellDefaultSlice = null;
 
          for (int b = start; b < end; b++) {
@@ -436,7 +466,7 @@ public final class GpuRegionBatchManager {
                int si = 0;
                int sn = spans.length;
                while (si < sn) {
-                  if (spans[si].resident.isCulledByMods()) {
+                  if (!cell.spanDrawn(spans[si])) {
                      si++;
                      continue;
                   }
@@ -444,7 +474,7 @@ public final class GpuRegionBatchManager {
                   int runBytes = spans[si].byteLength;
                   int runIndices = spans[si].indexCount;
                   int sj = si + 1;
-                  while (sj < sn && !spans[sj].resident.isCulledByMods() && spans[sj].byteOffset == runStartByte + runBytes) {
+                  while (sj < sn && spans[sj].byteOffset == runStartByte + runBytes && cell.spanDrawn(spans[sj])) {
                      runBytes += spans[sj].byteLength;
                      runIndices += spans[sj].indexCount;
                      sj++;
@@ -514,6 +544,8 @@ public final class GpuRegionBatchManager {
       public int visibleFrame;
       public int anyCulledFrame = -1;
       public int buildId;
+      // residents that were in the uploaded build (buildId) and left it since: their spans are dead until the next rebuild
+      int removedSinceBuild;
       int phaseMask;
 
       GpuVertexSlabPool.@Nullable Allocation gpuAlloc;
@@ -549,6 +581,10 @@ public final class GpuRegionBatchManager {
 
       void removeResident(ResidentEntry resident) {
          if (this.residents.remove(resident)) {
+            // read before attachCell(null) zeroes it
+            if (this.buildId != 0 && resident.uploadedBuildId() == this.buildId) {
+               this.removedSinceBuild++;
+            }
             resident.attachCell(null);
             this.boundsDirty = true;
             this.dirty = true;
@@ -588,6 +624,32 @@ public final class GpuRegionBatchManager {
          this.boundsDirty = false;
       }
 
+      // per-span drawing: some resident is culled this frame, or left the build (hidden until compaction)
+      boolean drawsBySpan() {
+         return hideRemovedSpans && this.removedSinceBuild > 0 || this.hasAnyCulledResident();
+      }
+
+      // a span's resident is drawn from this cell: still in the uploaded build (when hiding departed ones) and not culled
+      boolean spanDrawn(ResidentSpan span) {
+         ResidentEntry r = span.resident();
+         return (!hideRemovedSpans || this.inBuild(r)) && !r.isCulledByMods();
+      }
+
+      // the resident's geometry was baked into this cell's current build
+      boolean inBuild(ResidentEntry r) {
+         return this.buildId != 0 && r.uploadedBuildId() == this.buildId;
+      }
+
+      /**
+       * The cell draws this resident: in the current build and the build is uploaded. The one membership test. The cell draws a
+       * resident's span only while it is in the build (spanDrawn; the draw loops run only for uploaded cells), and vanilla skips a
+       * retained resident only while its cell holds it (BlockEntityFilter, SpatialVisibilityCache), so a resident hidden from the
+       * cell is always drawn by vanilla.
+       */
+      public boolean holds(ResidentEntry r) {
+         return this.inBuild(r) && this.hasUploadedGpu();
+      }
+
       boolean hasAnyCulledResident() {
          if (Aeterna.spatialCulling) {
             return this.anyCulledFrame == SpatialVisibilityCache.currentFrameId();
@@ -602,6 +664,7 @@ public final class GpuRegionBatchManager {
 
       int rebuildGpu() {
          this.dirty = false;
+         this.removedSinceBuild = 0;
          this.phaseMask = 0;
          Arrays.fill(this.phaseStart, 0);
          Arrays.fill(this.phaseEnd, 0);
@@ -711,6 +774,7 @@ public final class GpuRegionBatchManager {
 
       void retireAndDetach() {
          retireBuffer();
+         this.removedSinceBuild = 0;
          this.buckets = new CompiledBucket[0];
          this.phaseMask = 0;
          for (int i = 0, n = this.residents.size(); i < n; i++) {

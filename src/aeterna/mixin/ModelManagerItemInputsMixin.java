@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Classifies item model inputs when new baked models go live and drops GUI item states and captured roots of the old ones.
+// The single hook on ModelManager.apply (ItemModelsApplied, PD13): classifies item model inputs when new baked models go live,
+// drops every table keyed by an old model's identity, then hands the new ids to the listeners (Pack Disabler, Custom Textures).
 // 26.3 verified with javap: private void apply(ModelManager$ReloadState); private Map<Identifier, ItemModel> bakedItemStackModels.
 @Mixin(ModelManager.class)
 abstract class ModelManagerItemInputsMixin {
@@ -30,5 +31,8 @@ abstract class ModelManagerItemInputsMixin {
       }
       GuiItemCache.clear();
       io.github.aeterna.ItemRoots.clear();
+      io.github.aeterna.ItemAppearanceCache.clear();
+      io.github.aeterna.ItemModelMemo.clear();
+      io.github.aeterna.ItemModelsApplied.fire(this.bakedItemStackModels.keySet());
    }
 }

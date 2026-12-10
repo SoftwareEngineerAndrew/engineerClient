@@ -259,7 +259,7 @@ public final class RetainedModelEngine {
    }
 
    public static boolean isActive() {
-      return enabled && Aeterna.enabled && Aeterna.gpuRetained;
+      return enabled && Aeterna.enabled;
    }
 
    // ---------------------------------------------------------------- meshes
@@ -1934,6 +1934,11 @@ public final class RetainedModelEngine {
 
    public static boolean mdiActive() {
       return multiDrawIndirect && deviceMdi;
+   }
+
+   /** Draw calls the instanced runs recorded, on either path: per-run drawIndexed (drawCalls) or multi-draw indirect (indirectCalls). */
+   public static long apiDrawCalls() {
+      return drawCalls + indirectCalls;
    }
 
    public static String summary() {

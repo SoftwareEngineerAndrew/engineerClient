@@ -129,7 +129,7 @@ public final class MobInterpolation {
       return k * 31L + Tunables.mobIntervalMinSamples;
    }
 
-   // every client tick: re-applies to loaded entities only when the mode or a rule constant changed
+   // on every settings change (AeternaModule.syncToEngine): re-applies to loaded entities only when the mode or a rule constant changed
    public static void sync() {
       long key = configKey();
       if (key == appliedKey) {

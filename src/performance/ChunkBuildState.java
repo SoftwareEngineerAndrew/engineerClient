@@ -100,6 +100,8 @@ public final class ChunkBuildState {
    public static long premeshDirtyRebuilds;
    // C1-4: pre-mesh results in mask-culled columns whose graph-dirty bit was dropped
    public static long premeshGraphDirtySkipped;
+   // ...raised again by ChunkBuildManagerMixin itself once the mask grew past the first drop
+   public static long premeshGraphDirtyRaised;
    public static long idleRouted;
    public static long idlePromoted;
    public static int idleQueuedNow;

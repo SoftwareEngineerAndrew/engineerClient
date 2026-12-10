@@ -434,13 +434,19 @@ abstract class ClientLevelMixin {
       }
       double r = Aeterna.serverBlockUpdateRadius;
       double r2 = r * r;
+      boolean promote;
       if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) <= r2) {
-         return flags | 8;
+         com.engineerclient.performance.ServerBlockPromotion.promotedPlayer++;
+         promote = true;
+      } else {
+         Vec3 zpewCam = com.engineerclient.misc.Zpew.cameraPos();
+         promote = zpewCam != null && pos.distToCenterSqr(zpewCam.x, zpewCam.y, zpewCam.z) <= r2;
+         if (promote) {
+            com.engineerclient.performance.ServerBlockPromotion.promotedZpew++;
+         }
       }
-      Vec3 zpewCam = com.engineerclient.misc.Zpew.cameraPos();
-      if (zpewCam != null && pos.distToCenterSqr(zpewCam.x, zpewCam.y, zpewCam.z) <= r2) {
-         return flags | 8;
-      }
-      return flags;
+      // measured against the rule that decides (Sodium's): observation only, the flags below are unchanged
+      com.engineerclient.performance.ServerBlockPromotion.note(pos, promote);
+      return promote ? flags | 8 : flags;
    }
 }

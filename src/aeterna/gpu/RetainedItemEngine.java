@@ -112,6 +112,10 @@ public final class RetainedItemEngine {
    private static final List<Draw> SOLID = new ArrayList<>(128);
    private static final List<Draw> OIT = new ArrayList<>(64);
    private static final List<Draw> TRANSLUCENT = new ArrayList<>(64);
+   // allocation-free stable sorts (ArrayList.sort's TimSort allocates a merge buffer per call of 32+ elements)
+   private static final StableSort SOLID_SORT = new StableSort();
+   private static final StableSort OIT_SORT = new StableSort();
+   private static final StableSort TRANSLUCENT_SORT = new StableSort();
    private static final List<Draw> POOL = new ArrayList<>(256);
    private static int poolIndex;
    private static int phaseMask;
@@ -135,7 +139,7 @@ public final class RetainedItemEngine {
    }
 
    public static boolean isActive() {
-      return enabled && Aeterna.enabled && Aeterna.gpuRetained;
+      return enabled && Aeterna.enabled;
    }
 
    // ---------------------------------------------------------------- mesh
@@ -426,15 +430,9 @@ public final class RetainedItemEngine {
       }
       prepared = true;
       RetainedInstanceStream stream = handFrame ? HAND_INSTANCES : LEVEL_INSTANCES;
-      if (SOLID.size() > 1) {
-         SOLID.sort(GROUP);
-      }
-      if (OIT.size() > 1) {
-         OIT.sort(GROUP);
-      }
-      if (TRANSLUCENT.size() > 1) {
-         TRANSLUCENT.sort(BACK_TO_FRONT);
-      }
+      SOLID_SORT.sort(SOLID, GROUP);
+      OIT_SORT.sort(OIT, GROUP);
+      TRANSLUCENT_SORT.sort(TRANSLUCENT, BACK_TO_FRONT);
       // instance records in final draw order, so each run of one mesh + type is a contiguous instance range
       writeInstances(stream, SOLID);
       writeInstances(stream, OIT);
@@ -531,7 +529,7 @@ public final class RetainedItemEngine {
          }
       }
       GpuBufferSlice slice = d.access.aeterna$usesDefaultDynamicTransform()
-         ? RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(baseMv))
+         ? RenderSystem.getDynamicUniforms().writeTransform(FrameMatrixPool.copy(baseMv))
          : d.access.aeterna$writeDynamicTransforms(baseMv);
       if (typeTransformCount < TYPE_KEYS.length) {
          TYPE_KEYS[typeTransformCount] = d.renderType;

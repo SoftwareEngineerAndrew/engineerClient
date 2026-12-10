@@ -426,11 +426,8 @@ object ConfigMigration {
             for ((oldKey, newKey) in renames) {
                 s.remove(oldKey)?.let { if (!s.has(newKey)) s.add(newKey, it) }
             }
-            s.remove("Virtual Menu Cursor")?.let { v ->
-                if (!s.has("Menu Cursor")) {
-                    s.addProperty("Menu Cursor", if (v.isJsonPrimitive && v.asBoolean) "VIRTUAL" else "NORMAL")
-                }
-            }
+            // "Virtual Menu Cursor" (and the "Menu Cursor" selector it became, never read) no longer exist: dropped, not renamed
+            s.remove("Virtual Menu Cursor")
             changed = true
         }
 

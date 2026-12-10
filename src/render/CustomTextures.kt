@@ -17,7 +17,6 @@ import net.minecraft.server.packs.PackType
 import net.minecraft.util.Util
 import net.minecraft.world.item.ItemStack
 import java.nio.file.Files
-import java.util.IdentityHashMap
 
 // Catharsis-style lookup: assets/skyblock/items/<id>.json (vanilla loads it as skyblock:<id>) replaces the item's model.
 object CustomTextures : Module(
@@ -36,8 +35,14 @@ object CustomTextures : Module(
     )
 
     @Volatile private var ids: Set<Identifier> = emptySet()
+    // id -> look, for ids whose look is the id alone (SkyBlock's id set is closed: no size bound needed). Cleared per reload.
+    // Ids in SUBS are resolved from their tag every call: ItemRoots already memoizes per stack, so this is only reached on a new
+    // or changed stack, whose tag a memo keyed by tag identity (the old 4096-entry map, which also pinned those tags) never hits.
     private val plain = HashMap<String, Identifier>()
-    private val special = IdentityHashMap<CompoundTag, Identifier>()
+
+    init {
+        io.github.aeterna.ItemModelsApplied.listen("CustomTextures") { reload(it) }
+    }
 
     @JvmStatic
     val active get() = enabled && ids.isNotEmpty()
@@ -55,19 +60,17 @@ object CustomTextures : Module(
     private fun changed() {
         mc.execute {
             plain.clear()
-            special.clear()
             Aeterna.clearAllCaches()
         }
     }
 
-    // ModelManagerMixin, after every resource reload
+    // ItemModelsApplied, after every item model bake (registered in init; a late registration gets the last bake at once)
     @JvmStatic
     fun reload(models: Collection<Identifier>) {
         val set = HashSet<Identifier>()
         for (id in models) if (id.namespace == NS) set.add(id)
         ids = set
         plain.clear()
-        special.clear()
     }
 
     // ItemModelMixin: wins over Pack Disabler
@@ -77,17 +80,7 @@ object CustomTextures : Module(
         val tag = stack.customData
         val id = tag.getStringOr("id", "")
         if (id.isEmpty()) return null
-        val hit = if (id in SUBS) {
-            special[tag] ?: resolve(tag, id).also {
-                if (special.size > 4096) special.clear()
-                special[tag] = it
-            }
-        } else {
-            plain[id] ?: resolve(null, id).also {
-                if (plain.size > 20000) plain.clear()
-                plain[id] = it
-            }
-        }
+        val hit = if (id in SUBS) resolve(tag, id) else plain.getOrPut(id) { resolve(null, id) }
         return if (hit === NONE) null else hit
     }
 

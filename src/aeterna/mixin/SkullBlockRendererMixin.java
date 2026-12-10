@@ -29,7 +29,7 @@ abstract class SkullBlockRendererMixin {
       SkullBlockRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, CallbackInfo ci
    ) {
       this.aeterna$pushedHint = false;
-      if (Aeterna.enabled && Aeterna.gpuRetained && state instanceof SkullRenderStateHolder holder) {
+      if (Aeterna.enabled && state instanceof SkullRenderStateHolder holder) {
          SkullBlockResident resident = holder.aeterna$skullResident();
          if (resident != null && ModCompat.shouldRetainSkullBlock(resident.skull)) {
             VertexReplay.pending = resident.hint;

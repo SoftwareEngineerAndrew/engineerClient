@@ -30,6 +30,8 @@ public final class LiveStateStats {
    public static long lightMisses;
    public static long nameHits;
    public static long nameMisses;
+   // name refreshes caused by EngineerClient's own inputs alone (a claim, a setting): the staleness replay audit A1 closed
+   public static long nameEcRefreshes;
    public static final long[] fallbacks = new long[FB_NAMES.length];
    // Project J pose-only refresh
    public static long allocSamples;
@@ -217,8 +219,8 @@ public final class LiveStateStats {
       StringBuilder sb = new StringBuilder(512);
       sb.append(String.format(Locale.ROOT,
          "{\"frames\": %d, \"refreshes\": %d, \"refreshAvgUs\": %.3f, \"refreshMaxUs\": %.1f, \"allocBytesPerRefresh\": %.1f, "
-            + "\"itemModel\": {\"hits\": %d, \"misses\": %d, \"dynamicModels\": %d}, "
-            + "\"light\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, "
+            + "\"itemModel\": {\"hits\": %d, \"misses\": %d, \"dynamicModels\": %d}, \"equipCopies\": {\"hitsTotal\": %d, \"missesTotal\": %d}, "
+            + "\"light\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d, \"ecInputRefreshes\": %d, \"ecInputChanges\": %d}, "
             + "\"poseOnly\": {\"on\": %s, \"shadow\": %s, \"canCacheMemoHits\": %d, \"canCacheMemoMisses\": %d, \"canCacheMemoMismatches\": %d, "
             + "\"shadowChecks\": %d, \"shadowMismatches\": %d, \"allocSamples\": %d, \"allocSampleEvery\": %d, \"promoted\": \"%s\", \"shadowFields\": %s}, "
             + "\"config\": {\"reuseEntityStates\": %s, \"appearanceCache\": %s, \"recheckTicks\": %d}, \"replayGate\": %s, \"fallbacks\": {",
@@ -226,8 +228,8 @@ public final class LiveStateStats {
          now[1] == start[1] ? 0.0 : (now[2] - start[2]) / 1000.0 / (now[1] - start[1]),
          maxRefreshNs / 1000.0,
          now[1] == start[1] ? 0.0 : (double)(now[3] - start[3]) / (now[1] - start[1]),
-         now[6] - start[6], now[7] - start[7], now[12] - start[12],
-         now[8] - start[8], now[9] - start[9], now[10] - start[10], now[11] - start[11],
+         now[6] - start[6], now[7] - start[7], now[12] - start[12], EquipmentCopies.hits, EquipmentCopies.misses,
+         now[8] - start[8], now[9] - start[9], now[10] - start[10], now[11] - start[11], nameEcRefreshes, RenderStateCache.ecTagInputChanges,
          RenderStateCache.poseOnlyRefresh, RenderStateCache.poseShadow, canCacheMemoHits, canCacheMemoMisses, canCacheMemoMismatches,
          poseShadowChecks, poseShadowMismatches, allocSamples, Tunables.liveAllocSampleEvery, RenderStateCache.promotedSummary(), poseShadowFieldsJson(),
          Aeterna.reuseEntityStates, Aeterna.entityAppearanceCache, Aeterna.entityStateRecheckTicks, replayJson()

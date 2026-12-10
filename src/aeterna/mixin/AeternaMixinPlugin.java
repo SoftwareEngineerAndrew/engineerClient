@@ -16,6 +16,7 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
    private static final boolean HAS_IMMEDIATELYFAST = FabricLoader.getInstance().isModLoaded("immediatelyfast");
    private static final boolean POLYDIUM_TEXT_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class");
    private static final boolean POLYDIUM_ENTITY_RENDERER_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/mixin/client/perf/MixinEntityRendererCache.class");
+   private static final boolean POLYDIUM_PRESENT_THREAD = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PresentThread.class");
 
    private static boolean hasResource(String resourcePath) {
       ClassLoader cl = AeternaMixinPlugin.class.getClassLoader();
@@ -40,6 +41,9 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
       if (POLYDIUM_ENTITY_RENDERER_CACHE && "io.github.aeterna.mixin.EntityRenderDispatcherWrapMixin".equals(mixinClassName)) {
          return false;
       }
+      if ("io.github.aeterna.mixin.ProfPolydiumPresentThreadMixin".equals(mixinClassName)) {
+         return POLYDIUM_PRESENT_THREAD;
+      }
       if ("io.github.aeterna.mixin.SodiumExtraFrameCounterMixin".equals(mixinClassName)) {
          return HAS_SODIUM_EXTRA;
       }
@@ -47,6 +51,7 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
             || "io.github.aeterna.mixin.SodiumMappedBufferDeleteMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumUniformBufferMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumWorldSwapMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.ProfSodiumPhasesMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumBlockEntityFilterMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumTerrainMdiMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumBatchCommandsAccessor".equals(mixinClassName)

@@ -6,7 +6,7 @@ import adm.line.Encoder
 import adm.line.Line
 import adm.line.Location
 import adm.line.Log
-import adm.line.LogIn
+import adm.line.LogReader
 import adm.line.LogPack
 import adm.line.RawPacket
 import adm.line.Rooms
@@ -254,12 +254,12 @@ class LosslessFixesTest {
     @Test
     fun readerRejectsLengthsPastTheEnd() {
         val big = byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x07, 1, 2, 3)
-        for (read in listOf<(LogIn) -> Any?>({ it.bytes() }, { it.uints() }, { it.blob() }, { it.frames() }, { it.str() })) {
-            val r = LogIn().apply { of(big, big.size) }
+        for (read in listOf<(LogReader) -> Any?>({ it.bytes() }, { it.uints() }, { it.blob() }, { it.frames() }, { it.str() })) {
+            val r = LogReader().apply { of(big, big.size) }
             assertFailsWith<EOFException> { read(r) }
         }
         val neg = byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x0f)
-        assertFailsWith<EOFException> { LogIn().apply { of(neg, neg.size) }.blob() }
+        assertFailsWith<EOFException> { LogReader().apply { of(neg, neg.size) }.blob() }
     }
 
     @Test

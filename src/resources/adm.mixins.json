@@ -7,8 +7,10 @@
     "defaultRequire": 1
   },
   "client": [
+    "mixins.AbstractClientPlayerSizeMixin",
     "mixins.AbstractContainerScreenMixin",
     "mixins.AvatarRendererMixin",
+    "mixins.AvatarRenderStateSizeMixin",
     "mixins.BossBarHealthOverlayMixin",
     "mixins.ChatScreenMixin",
     "mixins.EnderDragonRendererMixin",

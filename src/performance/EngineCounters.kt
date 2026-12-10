@@ -16,6 +16,14 @@ class EngineCounters(vararg entries: Pair<String, LongSupplier>) {
 
     fun index(name: String): Int = names.indexOf(name)
 
+    // A HUD's handle on a column, resolved once where the HUD is declared: a name that isn't declared fails loudly at class init
+    // instead of reading a silent 0 forever (EngineCountersHandlesTest checks every col(...) name against its table).
+    fun col(name: String): Int {
+        val i = names.indexOf(name)
+        check(i >= 0) { "[ENGINE_COUNTERS] no column \"$name\" (declared: ${names.joinToString()})" }
+        return i
+    }
+
     // 1 s window
     fun window() { for (i in names.indices) { val v = read(i); rate[i] = v - prev[i]; prev[i] = v } }
 

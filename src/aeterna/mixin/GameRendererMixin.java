@@ -38,6 +38,9 @@ abstract class GameRendererMixin {
    private long aeterna$extractStartNs;
 
    @Unique
+   private long aeterna$guiRenderStartNs;
+
+   @Unique
    private long aeterna$worldStartNs;
 
    @Inject(method = "extract", at = @At("HEAD"))
@@ -67,6 +70,25 @@ abstract class GameRendererMixin {
          FrameWatch.recordWorldNs(dt);
          AeternaProfiler.recordWorldSubmitNs(dt);
          this.aeterna$worldStartNs = 0L;
+      }
+   }
+
+   // prof cpuPhasesAvgMs.guiRender: GuiRenderer.render (the GUI's draw submission after the world); require = 0 because a mod that
+   // @Redirects this call would hide it, which then shows as guiRender 0 rather than a crash
+   @Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"), require = 0)
+   private void aeterna$beginGuiRender(CallbackInfo ci) {
+      this.aeterna$guiRenderStartNs = AeternaProfiler.active ? System.nanoTime() : 0L;
+   }
+
+   @Inject(
+      method = "render()V",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = At.Shift.AFTER),
+      require = 0
+   )
+   private void aeterna$endGuiRender(CallbackInfo ci) {
+      if (this.aeterna$guiRenderStartNs != 0L) {
+         AeternaProfiler.recordGuiRenderNs(System.nanoTime() - this.aeterna$guiRenderStartNs);
+         this.aeterna$guiRenderStartNs = 0L;
       }
    }
 
@@ -117,7 +139,7 @@ abstract class GameRendererMixin {
    private void aeterna$gpuHandItemPass(
       CameraRenderState camera, PlayerRenderState player, GpuTextureView depthTexture, Operation<Void> original
    ) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained) {
+      if (!Aeterna.enabled) {
          original.call(camera, player, depthTexture);
          return;
       }

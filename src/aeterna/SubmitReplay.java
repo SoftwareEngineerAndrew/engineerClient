@@ -242,11 +242,9 @@ public final class SubmitReplay {
       replayed++;
       // GPU residency of entity states is dormant: live states never carry a resident (FreshStateMark.markRefreshed clears it),
       // because a GPU-resident entity would skip the per-frame extract the replay gate needs. Needs a per-frame validated GPU draw.
-      if (Aeterna.gpuRetained) {
-         EntityResident resident = holder.aeterna$resident();
-         if (resident != null && resident.mode == Mode.SETTLING) {
-            tryPromoteToGpu(resident, state, record);
-         }
+      EntityResident resident = holder.aeterna$resident();
+      if (resident != null && resident.mode == Mode.SETTLING) {
+         tryPromoteToGpu(resident, state, record);
       }
       return true;
    }

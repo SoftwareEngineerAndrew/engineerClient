@@ -11,8 +11,6 @@ import io.github.aeterna.gpu.ResidentEntry;
 import io.github.aeterna.residency.EntityResident;
 import io.github.aeterna.residency.EntityResident.Mode;
 import io.github.aeterna.residency.SkullBlockResident;
-import it.unimi.dsi.fastutil.objects.Reference2LongMap;
-import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,12 +31,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 
-// Zero per-frame cost: maps touched only on rejections/invalidations or /aeterna report.
+// Zero per-frame cost: maps touched only on rejections/invalidations or /aeterna report (FpsContractPinsTest pins the model path).
 public final class Diagnostics {
    private static final Map<String, Long> GPU_REJECTIONS = new LinkedHashMap<>();
    private static final Map<String, Long> UNSUPPORTED_SUBMITS = new LinkedHashMap<>();
    private static final Map<String, Long> INVALIDATIONS = new LinkedHashMap<>();
-   private static final Reference2LongOpenHashMap<Class<?>> MODEL_MISSES = new Reference2LongOpenHashMap<>();
    private static int peakPendingRetire;
 
    private Diagnostics() {
@@ -48,14 +45,7 @@ public final class Diagnostics {
       GPU_REJECTIONS.clear();
       UNSUPPORTED_SUBMITS.clear();
       INVALIDATIONS.clear();
-      MODEL_MISSES.clear();
       peakPendingRetire = 0;
-   }
-
-   public static void noteModelMiss(Object model) {
-      if (model != null) {
-         MODEL_MISSES.addTo(model.getClass(), 1L);
-      }
    }
 
    public static void noteGpuReject(String reason) {
@@ -127,7 +117,7 @@ public final class Diagnostics {
                         stuckPromoted++;
                      } else if (cell.dirty) {
                         pendingGpu++;
-                     } else if (!cell.hasUploadedGpu() || res.uploadedBuildId != cell.buildId) {
+                     } else if (!cell.holds(res)) {
                         stuckPromoted++;
                      }
                   }
@@ -183,10 +173,9 @@ public final class Diagnostics {
       sb.append("=== Aeterna Diagnostic Report ===\n");
       sb.append("Time: ").append(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)).append('\n');
       sb.append(String.format(
-         "FPS: %d | enabled=%s gpuRetained=%s spatialCulling=%s hologramFastPath=%s retainSkullBlocks=%s verify=%s oit=%s%n",
+         "FPS: %d | enabled=%s spatialCulling=%s hologramFastPath=%s retainSkullBlocks=%s verify=%s oit=%s%n",
          fps,
          Aeterna.enabled,
-         Aeterna.gpuRetained,
          Aeterna.spatialCulling,
          Aeterna.hologramFastPath,
          Aeterna.retainSkullBlocks,
@@ -323,18 +312,20 @@ public final class Diagnostics {
       return 1;
    }
 
+   // Entity Engine's own per-model counts (RetainedModelEngine.BY_MODEL, the single source): a per-submit map here duplicated
+   // it at ~1.1 us per frame. Empty while Instanced Entity Models is off.
    private static void appendModelMisses(StringBuilder sb) {
-      sb.append("\nModel Cache Misses (Top 10): ");
-      if (MODEL_MISSES.isEmpty()) {
-         sb.append("none\n");
+      sb.append("\nModel submits by model (Top 10, instanced / vanilla path): ");
+      List<Map.Entry<String, long[]>> list = new ArrayList<>(io.github.aeterna.gpu.RetainedModelEngine.BY_MODEL.entrySet());
+      if (list.isEmpty()) {
+         sb.append("none (Instanced Entity Models off or nothing drawn)\n");
          return;
       }
       sb.append('\n');
-      List<Reference2LongMap.Entry<Class<?>>> list = new ArrayList<>(MODEL_MISSES.reference2LongEntrySet());
-      list.sort(Comparator.comparingLong((Reference2LongMap.Entry<Class<?>> e) -> e.getLongValue()).reversed());
+      list.sort(Comparator.comparingLong((Map.Entry<String, long[]> e) -> e.getValue()[0] + e.getValue()[1]).reversed());
       for (int i = 0, n = Math.min(10, list.size()); i < n; i++) {
          var e = list.get(i);
-         sb.append(String.format("  %-42s %d%n", e.getKey().getSimpleName(), e.getLongValue()));
+         sb.append(String.format("  %-42s %d / %d%n", e.getKey(), e.getValue()[0], e.getValue()[1]));
       }
    }
 

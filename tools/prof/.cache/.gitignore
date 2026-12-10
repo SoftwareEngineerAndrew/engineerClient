@@ -1,0 +1,3 @@
+# JfrAgg TSV cache (tools/prof/jfr2tsv.py): ~100 MB per dump, rebuilt from the .jfr on demand.
+*
+!.gitignore

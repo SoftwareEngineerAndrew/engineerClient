@@ -216,10 +216,7 @@ object HighlightLook {
         claimedTags.put(tag.id, kind)
         tagOf[mob.id] = tag.id
         found[mob.id] = mob to kind
-        (tag as? io.github.aeterna.CacheHolder)?.let {
-            it.`aeterna$resident`()?.dirtyName = true
-            it.`aeterna$clearEcHide`()
-        }
+        io.github.aeterna.RenderStateCache.onEcTagInputsChanged(tag)
     }
 
     // Unload only; on death tag still floats briefly.
@@ -227,10 +224,7 @@ object HighlightLook {
         val tag = tagOf.remove(id) ?: return
         if (mob is LivingEntity && mob.isDeadOrDying) return
         claimedTags.remove(tag)
-        (mc.level?.getEntity(tag) as? io.github.aeterna.CacheHolder)?.let {
-            it.`aeterna$resident`()?.dirtyName = true
-            it.`aeterna$clearEcHide`()
-        }
+        mc.level?.getEntity(tag)?.let(io.github.aeterna.RenderStateCache::onEcTagInputsChanged)
     }
 
     private fun match() {
@@ -426,6 +420,8 @@ object HighlightLook {
     }
 
     private fun reset() {
+        // leaving the dungeon area with tags still loaded: each one's name / hide inputs change (Health Only, Hidden)
+        mc.level?.let { level -> claimedTags.keys.forEach { id -> level.getEntity(id)?.let(io.github.aeterna.RenderStateCache::onEcTagInputsChanged) } }
         found.clear(); claimedTags.clear(); pending.clear(); tagOf.clear(); seeded.clear(); missed.clear()
         MobSpawnSpots.clear()
     }

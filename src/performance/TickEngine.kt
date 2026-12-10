@@ -12,6 +12,7 @@ import com.adm.events.core.BusStats
 import com.adm.events.core.ChatKeys
 import com.adm.events.core.GateState
 import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -23,7 +24,6 @@ import com.adm.utils.render.text
 import com.engineerclient.adr.AdrStats
 import com.engineerclient.adr.Catalogue
 import com.engineerclient.adr.HudVersions
-import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.mappred.MapPrediction
 import com.engineerclient.misc.HighlightLook
 import com.engineerclient.secretping.SecretPing
@@ -85,8 +85,6 @@ object TickEngine : Module(
     private val textCap by NumberSetting("Text Layout Cache Cap", 512, 64..8192, 64, desc = "World text layouts kept before the cache is cleared. Guessed: overlay shows clears.").withDependency { renderDropdown }
 
     // -- overlay (2 Hz)
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
 
     private val overlay by HUD(
@@ -97,49 +95,36 @@ object TickEngine : Module(
         150,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Gates on DUNGEON|CLEAR off 41/180 drift 0", "Bus tick 310us/t render 95us/f") else hudLines()
+        val lines = if (example) listOf("Gates on DUNGEON|CLEAR off 41/180 drift 0", "Bus tick 310us/t render 95us/f") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        // shown text (rebuilt at its own 2 Hz cadence): unchanged numbers -> no redraw
-        if (!overlayOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
+        // version of the shown text (SnapshotLines): unchanged numbers -> no redraw
+        hudSnap.key(overlayOn)
     }
 
     @Volatile private var overlayOn = false
 
     // window for rates; -1 = HUD off: the first tick it is on primes the window
     private var winTick = -1L
-    private val prev = LongArray(17)
-    private val now = LongArray(17)
-    private val rate = DoubleArray(17)
 
-    // settings sync on SubscribeWhile.changed(); the HUD toggle and profiler state send none, so they're read each tick
-    private var liveOverlay = false
-    private var liveProf = false
-    private var liveTiming = false
+    // per-tick work only while it is wanted: the HUD's 1 s rate window, and the gate drift check
+    private object RateWindow
+    private object Drift
 
     init {
         EventDispatcher.beforeTick = { _ -> EntityIndex.newTick() }
-        on<TickEvent.End> {
-            live()
-            if (enabled && driftCheck) GateState.checkDrift()
-            if (!overlayOn) winTick = -1L
-            else if (++winTick % 20L == 0L) window()
-        }
+        // settings, module and HUD toggles and profiler start/stop all signal SubscribeWhile.changed(): nothing is re-read per tick
         SubscribeWhile.watch { sync() }
-        AeternaProfiler.tickWaveJson = java.util.function.Supplier { json() }
-        AeternaProfiler.tickWaveStart = Runnable { snapshotStart() }
-    }
-
-    private fun live() {
-        val ov = enabled && overlay.enabled
-        val prof = AeternaProfiler.active
-        if (ov == liveOverlay && prof == liveProf && busTiming == liveTiming) return
-        liveOverlay = ov; liveProf = prof; liveTiming = busTiming
-        overlayOn = ov
-        BusStats.enabled = ov || liveTiming || prof
+        RateWindow.listen({ overlayOn }, { winTick = -1L }) {
+            on<TickEvent.End> { if (++winTick % 20L == 0L) window() }
+        }
+        Drift.listen({ enabled && driftCheck }) {
+            on<TickEvent.End> { GateState.checkDrift() }
+        }
+        io.github.aeterna.prof.ProfSections.register("tickWave", { json() }, { snapshotStart() })
     }
 
     private fun sync() {
@@ -181,30 +166,22 @@ object TickEngine : Module(
         SplitsLook.Bests.shadow = on && splitsShadow
         FrameBoxPool.enabled = on && frameBoxPool
         VisualOrderCache.cap = textCap
-        liveOverlay = on && overlay.enabled; liveProf = AeternaProfiler.active; liveTiming = busTiming
-        overlayOn = liveOverlay
-        BusStats.enabled = liveOverlay || liveTiming || liveProf
+        overlayOn = on && overlay.enabled
+        BusStats.enabled = overlayOn || busTiming || AeternaProfiler.active
     }
 
     // 1 s window rates (20 client ticks)
-    private fun window() {
-        now[0] = BusStats.ns[BusStats.TICK]; now[1] = BusStats.dispatches[BusStats.TICK]
-        now[2] = BusStats.ns[BusStats.RENDER]; now[3] = BusStats.dispatches[BusStats.RENDER]
-        now[4] = BusStats.ns[BusStats.CHAT]; now[5] = BusStats.dispatches[BusStats.CHAT]
-        now[6] = BusStats.offNs[BusStats.PACKET].sum() + BusStats.ns[BusStats.PACKET]; now[7] = EntityIndex.buildNsTotal
-        now[8] = EntityIndex.builds; now[9] = AdrStats.checksRun; now[10] = AdrStats.checksSkipped; now[11] = AdrStats.dirtyMarks
-        now[12] = ChatKeys.lines; now[13] = ChatKeys.candidates; now[14] = ChatKeys.skipped; now[15] = AdrStats.onTickNs
-        now[16] = ChatKeys.keyedListenerChecks
-        for (i in now.indices) { rate[i] = (now[i] - prev[i]).toDouble(); prev[i] = now[i] }
-        counters.window()
+    private fun window() = counters.window()
+
+    private fun per(a: Int, b: Int): Double {
+        val d = counters.rate(b)
+        return if (d <= 0L) 0.0 else counters.rate(a).toDouble() / d
     }
 
-    private fun per(a: Int, b: Int): Double = if (rate[b] <= 0.0) 0.0 else rate[a] / rate[b]
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Tick Engine HUD", { io.github.aeterna.Tunables.hudStatsSnapshotTicks }) { buildHudLines() }
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 10L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(8)
         lines += String.format(f, "Gates %s %s (%s) | off %d/%d listeners | drift %d/%d | slow %d | rebuilds %d",
@@ -212,18 +189,19 @@ object TickEngine : Module(
             BusStats.gatedOff, BusStats.activeListeners, GateState.drifts, GateState.driftChecks, BusStats.slowPaths, BusStats.rebuilds)
         lines += String.format(f, "Gate truth %d changes | positional %s/%s: phase-only %d (no rebuild) live skips %d/s | refresh-skips %d in-refresh %d pos-drift %d | HL area %d",
             GateState.truthChanges, if (GateState.positionalLive) "live" else "BAKED", if (GateState.positionalOnlyRefresh) "pos-only" else "FULL",
-            GateState.positionalOnlyChanges, counters.rate(counters.index("busPositionalLiveSkips")), GateState.positionalSkips,
+            GateState.positionalOnlyChanges, counters.rate(C_POSITIONAL_LIVE_SKIPS), GateState.positionalSkips,
             GateState.positionalRefreshesInRefresh, GateState.positionalDrifts, HighlightLook.Shadow.areaDrains)
         lines += String.format(f, "Bus %s tick %.0fus/t render %.0fus/f chat %.0fus/line packet %.0fus/s",
-            if (BusStats.enabled) "timed" else "untimed", per(0, 1) / 1e3, per(2, 3) / 1e3, per(4, 5) / 1e3, rate[6] / 1e3)
+            if (BusStats.enabled) "timed" else "untimed", per(C_TICK_NS, C_TICK_N) / 1e3, per(C_RENDER_NS, C_RENDER_N) / 1e3, per(C_CHAT_NS, C_CHAT_N) / 1e3,
+            (counters.rate(C_PACKET_NS_MAIN) + counters.rate(C_PACKET_NS_OFF)) / 1e3)
         lines += String.format(f, "EntIdx %s %.1fus/t (max %.0fus) | %d ents | %s",
-            if (EntityIndex.enabled) "on" else "OFF", per(7, 8) / 1e3, EntityIndex.maxBuildNs / 1e3, EntityIndex.all.size, EntityIndex.categoryCounts())
-        lines += String.format(f, "ADR %s %.0fus/t | checked %.0f/s skipped %.0f/s | marks %.0f/s | shadow %s 1/%dt %d/s miss %d | hud reads %d/%d | far %d",
-            if (AdrStats.dirtyDiff) "dirty" else "FULL", rate[15] / 20.0 / 1e3, rate[9], rate[10], rate[11],
-            if (AdrStats.shadow) "on" else "off", AdrStats.shadowSampleEvery, counters.rate(counters.index("adrShadowSampled")), AdrStats.shadowMismatches,
+            if (EntityIndex.enabled) "on" else "OFF", per(C_ENTITY_INDEX_NS, C_ENTITY_INDEX_BUILDS) / 1e3, EntityIndex.maxBuildNs / 1e3, EntityIndex.all.size, EntityIndex.categoryCounts())
+        lines += String.format(f, "ADR %s %.0fus/t | checked %d/s skipped %d/s | marks %d/s | shadow %s 1/%dt %d/s miss %d | hud reads %d/%d | far %d",
+            if (AdrStats.dirtyDiff) "dirty" else "FULL", counters.rate(C_ADR_TICK_NS) / 20.0 / 1e3, counters.rate(C_ADR_CHECKS_RUN), counters.rate(C_ADR_CHECKS_SKIPPED),
+            counters.rate(C_ADR_DIRTY_MARKS), if (AdrStats.shadow) "on" else "off", AdrStats.shadowSampleEvery, counters.rate(C_ADR_SHADOW_SAMPLED), AdrStats.shadowMismatches,
             HudVersions.sidebarReads, HudVersions.sidebarReads + HudVersions.sidebarSkips, AdrStats.farHalf)
-        lines += String.format(f, "Chat %s %.0f lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% %s stale %d | shadow %s %d | scratch %s reused %d busy %d off %d",
-            if (ChatKeys.dispatch) "keys" else "ALL", rate[12], per(13, 12), per(16, 12), ChatLines.ringSize,
+        lines += String.format(f, "Chat %s %d lines/s | %.1f of %.1f keyed run/line | ring %d hit %d%% %s stale %d | shadow %s %d | scratch %s reused %d busy %d off %d",
+            if (ChatKeys.dispatch) "keys" else "ALL", counters.rate(C_CHAT_LINES), per(C_CHAT_CANDIDATES, C_CHAT_LINES), per(C_CHAT_KEYED, C_CHAT_LINES), ChatLines.ringSize,
             pct(ChatLines.hits, ChatLines.hits + ChatLines.misses), if (ChatLines.contentCheck) "checked" else "ID-ONLY", ChatLines.staleRejects,
             if (ChatKeys.shadow) "on" else "off", ChatKeys.shadowMismatches,
             if (ChatKeys.reuseScratch) "reuse" else "NEW", ChatKeys.scratchReused, ChatKeys.scratchBusy, ChatKeys.scratchOff)
@@ -240,7 +218,6 @@ object TickEngine : Module(
             VisualOrderCache.size, VisualOrderCache.cap, VisualOrderCache.clears,
             Catalogue.cachedBytes shr 20, Catalogue.cacheCapMb, Catalogue.hits, Catalogue.loads)
         lines += String.format(f, "Counter read errors %d | Tun %s", counters.readErrors, io.github.aeterna.Tunables.describeTickHookWave2())
-        hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
     }
@@ -290,6 +267,25 @@ object TickEngine : Module(
         "chatLineStaleRejects" to LongSupplier { ChatLines.staleRejects },
         "highlightAreaDrains" to LongSupplier { HighlightLook.Shadow.areaDrains },
     )
+    private val C_TICK_NS = counters.col("busTickNs")
+    private val C_TICK_N = counters.col("busTickDispatches")
+    private val C_RENDER_NS = counters.col("busRenderNs")
+    private val C_RENDER_N = counters.col("busRenderDispatches")
+    private val C_CHAT_NS = counters.col("busChatNs")
+    private val C_CHAT_N = counters.col("busChatDispatches")
+    private val C_PACKET_NS_MAIN = counters.col("busPacketNsMain")
+    private val C_PACKET_NS_OFF = counters.col("busPacketNsOff")
+    private val C_ENTITY_INDEX_NS = counters.col("entityIndexNs")
+    private val C_ENTITY_INDEX_BUILDS = counters.col("entityIndexBuilds")
+    private val C_ADR_TICK_NS = counters.col("adrOnTickNs")
+    private val C_ADR_CHECKS_RUN = counters.col("adrChecksRun")
+    private val C_ADR_CHECKS_SKIPPED = counters.col("adrChecksSkipped")
+    private val C_ADR_DIRTY_MARKS = counters.col("adrDirtyMarks")
+    private val C_ADR_SHADOW_SAMPLED = counters.col("adrShadowSampled")
+    private val C_CHAT_LINES = counters.col("chatLines")
+    private val C_CHAT_CANDIDATES = counters.col("chatCandidates")
+    private val C_CHAT_KEYED = counters.col("chatKeyedChecks")
+    private val C_POSITIONAL_LIVE_SKIPS = counters.col("busPositionalLiveSkips")
     private fun snapshotStart() {
         sync()
         counters.snapshotStart()

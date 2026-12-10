@@ -36,7 +36,6 @@ public final class Aeterna {
    public static boolean vertexReplay = true;
    public static boolean nameTagReplay = true;
    public static boolean submitReplay = true;
-   public static boolean gpuRetained = true;
    public static boolean spatialCulling = true;
    public static boolean hologramFastPath = true;
    public static boolean retainSkullBlocks = true;
@@ -67,7 +66,6 @@ public final class Aeterna {
    public static int serverBlockUpdateRadius = 24;
    public static boolean cacheWindowTitle = true;
    public static boolean highPriorityNetworkThread = true;
-   public static boolean fastPacketCompression = true;
 
    public static void initFromEngineerClient() {
       if (initialized) {
@@ -161,6 +159,24 @@ public final class Aeterna {
                                        c.getSource(),
                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds")
                                     ))
+                              )
+                        )
+                        .then(
+                           ClientCommands.literal("auto")
+                              .executes(c -> io.github.aeterna.prof.AeternaProfiler.startAuto(c.getSource(), 0, 0L))
+                              .then(
+                                 ClientCommands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3600))
+                                    .executes(c -> io.github.aeterna.prof.AeternaProfiler.startAuto(
+                                       c.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds"), 0L
+                                    ))
+                                    .then(
+                                       ClientCommands.argument("seed", com.mojang.brigadier.arguments.LongArgumentType.longArg())
+                                          .executes(c -> io.github.aeterna.prof.AeternaProfiler.startAuto(
+                                             c.getSource(),
+                                             com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds"),
+                                             com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "seed")
+                                          ))
+                                    )
                               )
                         )
                         .then(ClientCommands.literal("stop").executes(c -> io.github.aeterna.prof.AeternaProfiler.stop(c.getSource())))
@@ -337,7 +353,6 @@ public final class Aeterna {
             vertexReplay = Boolean.parseBoolean(properties.getProperty("vertex_replay", "true"));
             nameTagReplay = Boolean.parseBoolean(properties.getProperty("name_tag_replay", "true"));
             submitReplay = Boolean.parseBoolean(properties.getProperty("submit_replay", "true"));
-            gpuRetained = Boolean.parseBoolean(properties.getProperty("gpu_retained", "true"));
             spatialCulling = Boolean.parseBoolean(properties.getProperty("spatial_culling", "true"));
             hologramFastPath = Boolean.parseBoolean(properties.getProperty("hologram_fast_path", "true"));
             retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
@@ -352,11 +367,9 @@ public final class Aeterna {
             entityStateRecheckTicks = parseClampedInt(properties.getProperty("entity_state_recheck_ticks", "5"), 1, 200, 5);
             coalesceLevelSwaps = Boolean.parseBoolean(properties.getProperty("coalesce_level_swaps", "true"));
             frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
-            immediateServerBlockUpdates = Boolean.parseBoolean(properties.getProperty("immediate_server_block_updates", "true"));
             serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);
             cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
-            fastPacketCompression = Boolean.parseBoolean(properties.getProperty("fast_packet_compression", "true"));
       } catch (IOException e) {
          LOG.warn("Couldn't read {}", CONFIG, e);
       }

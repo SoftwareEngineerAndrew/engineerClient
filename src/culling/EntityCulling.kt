@@ -3,8 +3,6 @@ package com.engineerclient.culling
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
-import com.adm.events.TickEvent
-import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -48,7 +46,6 @@ object EntityCulling : Module(
     private var lastSettingsTick = Long.MIN_VALUE
 
     init {
-        on<TickEvent.End> { syncToEngine() }
     }
 
     @JvmStatic
@@ -76,12 +73,18 @@ object EntityCulling : Module(
     }
 
     @JvmStatic
+    /** EngineerClient init (after the config load): the engine copy follows every SubscribeWhile.changed(), never polled per tick. */
+    fun installEngineSync() = com.adm.events.core.SubscribeWhile.watch { syncToEngine() }
+
     fun syncToEngine() {
         Aeterna.spatialCulling = enabled
         Aeterna.wallRayCulling = enabled && wallRays
         VisWave.shadow = enabled && shadowVerify
-        SpatialVisibilityCache.ecHidePerTick = hidePerTick
-        SpatialVisibilityCache.cullBeforeHide = cullBeforeHide
+        // master off = every switch off (the A/B harness randomizes a module's settings only while it is on; the hide rules
+        // themselves belong to other modules and run either way, every frame with this off). Skip Off-Screen also needs the
+        // spatial skip, which its use site checks.
+        SpatialVisibilityCache.ecHidePerTick = enabled && hidePerTick
+        SpatialVisibilityCache.cullBeforeHide = enabled && cullBeforeHide
     }
 
     @JvmStatic

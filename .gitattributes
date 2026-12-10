@@ -1,0 +1,2 @@
+# generated table compared byte-for-byte with a fresh scan (StateOwnershipTest): one line ending everywhere
+src/resources/aeterna/state-ownership.txt text eol=lf

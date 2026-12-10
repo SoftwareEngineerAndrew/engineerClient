@@ -117,7 +117,8 @@ open class HudElement(
             shareY = if (h == 0) Double.NaN else value.toDouble() / h
         }
 
-    var enabled: Boolean by SettingState(enabled)
+    // a show/hide toggle is a settings change: gates, watchers (the engines' setting syncs) and HudVersions.settings all see it
+    var enabled: Boolean by SettingState(enabled) { com.adm.events.core.SubscribeWhile.changed() }
 
     var width: Int = 0
         private set

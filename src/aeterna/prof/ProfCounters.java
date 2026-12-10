@@ -20,7 +20,6 @@ public final class ProfCounters {
    public final int[] scissorChanges = new int[ProfPassBucket.COUNT];
    public final int[] renderPassOpens = new int[ProfPassBucket.COUNT];
    public final long[] cpuPassSubmitNs = new long[ProfPassBucket.COUNT];
-   public final long[] gpuPassNs = new long[ProfPassBucket.COUNT];
 
    // GPU memory & sync counters for the current frame
    public int vmaBufferCreates;
@@ -79,7 +78,6 @@ public final class ProfCounters {
       Arrays.fill(scissorChanges, 0);
       Arrays.fill(renderPassOpens, 0);
       Arrays.fill(cpuPassSubmitNs, 0L);
-      Arrays.fill(gpuPassNs, 0L);
 
       vmaBufferCreates = 0;
       vmaBufferCreateNs = 0L;

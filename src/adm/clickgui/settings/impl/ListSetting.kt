@@ -17,14 +17,16 @@ class ListSetting<E, T : MutableCollection<E>>(
         set(v) {
             field = v
             version++
+            com.adm.clickgui.settings.settingChanged()
         }
 
-    // in-place mutators must call markChanged()
+    // in-place mutators must call markChanged() (client thread: it re-runs SubscribeWhile's gates)
     @Volatile var version = 0
         private set
 
     fun markChanged() {
         version++
+        com.adm.clickgui.settings.settingChanged()
     }
 
     override fun write(gson: Gson): JsonElement = gson.toJsonTree(value)
@@ -35,6 +37,7 @@ class ListSetting<E, T : MutableCollection<E>>(
             value.clear()
             value.addAll(temp)
             version++
+            com.adm.clickgui.settings.settingChanged()
         }
     }
 }

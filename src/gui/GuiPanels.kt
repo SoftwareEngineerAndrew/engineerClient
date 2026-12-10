@@ -55,7 +55,8 @@ object Placement {
         when (module.category.name) {
             "Ascent Client" -> return "AscentClient"
             "Devgineer Client", "Ashley Client" -> return module.category.name
-            "Performance" -> return "Performance"
+            // a Performance module missing from the list above still lands in its panel (7 engines once fell through to Skyblock)
+            "Performance" -> return byName[module.name] ?: "Performance"
         }
         byName[module.name]?.let { return it }
         return when (module.category) {

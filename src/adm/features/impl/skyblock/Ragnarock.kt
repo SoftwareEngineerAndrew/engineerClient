@@ -41,7 +41,7 @@ object Ragnarock : Module(
         if (example) return@HUD textDim(rag("§e") + "§fcasting 2.15s", 0, 0, Colors.WHITE)
         val text = hudText() ?: return@HUD 0 to 0
         textDim(text, 0, 0, Colors.WHITE)
-    }.withStateHash { EngineerHudCache.tickWhile(castStart >= 0 || buffStart >= 0 || ragDragonTimer && WitherDragons.nextSpawnTicks() >= 0) }
+    }.withStateHash { EngineerHudCache.serverTickWhile(castStart >= 0 || buffStart >= 0 || ragDragonTimer && WitherDragons.nextSpawnTicks() >= 0) }
 
     private const val CHANNEL_TICKS = 60
     private const val BUFF_TICKS = 200
@@ -96,7 +96,8 @@ object Ragnarock : Module(
             if (mc.player?.mainHandItem?.itemId == "RAGNAROCK_AXE") clicked = tick
         }
 
-        on<TickEvent.Server> {
+        // client thread, in packet order (was the netty thread): clicked / castStart are set on the client thread from this tick
+        on<TickEvent.ServerClient> {
             tick++
             if (castStart >= 0 && tick - castStart > CHANNEL_TICKS + 40) castStart = -1
             if (buffStart >= 0 && tick - buffStart >= BUFF_TICKS) buffStart = -1

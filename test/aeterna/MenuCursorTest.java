@@ -71,6 +71,9 @@ final class MenuCursorTest {
       assertFalse(mixins.contains("InputConstantsMouseMixin"));
       assertFalse(Files.exists(Path.of("src/aeterna/latency/MouseModeState.java")));
       assertFalse(Files.exists(Path.of("src/aeterna/latency/VirtualGuiCursor.java")));
+      // the "Menu Cursor" selector was never read (vanilla is the only mode left): gone, and the migration no longer writes it
+      assertFalse(Files.readString(Path.of("src/performance/AeternaModule.kt")).contains("\"Menu Cursor\""));
+      assertFalse(Files.readString(Path.of("src/ConfigMigration.kt")).contains("addProperty(\"Menu Cursor\""));
    }
 
    @Test

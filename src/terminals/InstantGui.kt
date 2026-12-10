@@ -9,8 +9,12 @@ import com.adm.events.core.on
 import com.adm.utils.ServerUtils
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
 import net.fabricmc.fabric.api.event.player.UseEntityCallback
+import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Entity
@@ -28,12 +32,39 @@ object InstantGui {
     private var openedAt = 0L
     private var terminal = -1
 
-    private class WaitScreen : Screen(Component.literal("")) {
+    // holdKeys (Hold Keys Until Server Opens, read once at open): InstantGuiHoldKeysMixin skips the release of held keys for this
+    // screen, and the keys' held state keeps following the physical keys and buttons while it is shown, as with no screen (vanilla
+    // routes input to an open screen, so a key let go here would otherwise stay held). Hypixel's window releases them when vanilla would.
+    private class WaitScreen(val holdKeys: Boolean) : Screen(Component.literal("")) {
         override fun isPauseScreen() = false
         override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {}
         override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) =
             TermSolver.drawBlank(graphics, width, height, Terminals.instantStyle.type)
+
+        override fun keyPressed(event: KeyEvent): Boolean {
+            if (holdKeys) KeyMapping.set(InputConstants.getKey(event), true)
+            return super.keyPressed(event)
+        }
+
+        override fun keyReleased(event: KeyEvent): Boolean {
+            if (holdKeys) KeyMapping.set(InputConstants.getKey(event), false)
+            return super.keyReleased(event)
+        }
+
+        override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+            if (holdKeys) KeyMapping.set(InputConstants.Type.MOUSE.getOrCreate(event.button()), true)
+            return super.mouseClicked(event, doubleClick)
+        }
+
+        override fun mouseReleased(event: MouseButtonEvent): Boolean {
+            if (holdKeys) KeyMapping.set(InputConstants.Type.MOUSE.getOrCreate(event.button()), false)
+            return super.mouseReleased(event)
+        }
     }
+
+    /** Gui.setScreen is opening the blank terminal screen with Hold Keys Until Server Opens: keep the held keys. */
+    @JvmStatic
+    fun holdsKeys(screen: Screen?): Boolean = screen is WaitScreen && screen.holdKeys
 
     private fun clicked(entity: Entity) {
         if (!Terminals.enabled || !Terminals.instantGui || P3Sim.localSim || mc.gui.screen() != null) return
@@ -42,7 +73,7 @@ object InstantGui {
         if (P3Terminals.all[i].let { Terminals.instantSkips(it.section, it.label.removePrefix("T").toInt()) }) return
         terminal = i
         openedAt = System.currentTimeMillis()
-        mc.gui.setScreen(WaitScreen())
+        mc.gui.setScreen(WaitScreen(Terminals.instantHoldKeys))
     }
 
     // Hypixel opens no window for another section's or a done terminal

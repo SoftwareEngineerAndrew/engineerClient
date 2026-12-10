@@ -44,7 +44,7 @@ object LividSolver : Module(
     private val hud by HUD("Invulnerability Timer", "Shows time remaining on Livid's invulnerability.") { example ->
         val ticks = if (example) INVULN_TICKS else if (inF5Boss() && invulnTicks > 0) (invulnTicks - ServerUtils.pingTicks).coerceAtLeast(0) else return@HUD 0 to 0
         textDim(timerText(ticks), 0, 0)
-    }.withStateHash { EngineerHudCache.tickWhile(inF5Boss() && invulnTicks > 0) }
+    }.withStateHash { EngineerHudCache.serverTickWhile(inF5Boss() && invulnTicks > 0) }
     private val timerPrefix by BooleanSetting("Timer Prefix", true, desc = "\"Livid:\" in front of the timer.")
     private val highlightColor by ColorSetting("Highlight Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color of the highlight box around Livid.")
     private val tracer by BooleanSetting("Tracer", false, desc = "Draws a line to the correct Livid.")
@@ -194,7 +194,8 @@ object LividSolver : Module(
             if (hpText) hps[livid]?.let { drawText(it, Vec3(box.center.x, box.maxY + HP_ABOVE, box.center.z), 1.5f, false) }
         }
 
-        on<TickEvent.Server> {
+        // client thread, in packet order (was the netty thread): the HUD reads invulnTicks on the render thread
+        on<TickEvent.ServerClient> {
             if (invulnTicks >= 0 && DungeonUtils.floor?.floorNumber == 5) {
                 invulnTicks--
                 if (invulnTicks == ServerUtils.pingTicks.coerceAtMost(INVULN_TICKS - 1) && iceSprayAlert) mc.execute { alert("§bIce Spray Livid!") }

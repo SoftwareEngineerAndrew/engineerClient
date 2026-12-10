@@ -77,6 +77,9 @@ public final class ItemGpuBatchManager {
    private static final List<DrawItem> SOLID_DRAWS = new ArrayList<>(128);
    private static final List<DrawItem> OIT_DRAWS = new ArrayList<>(64);
    private static final List<DrawItem> TRANSLUCENT_DRAWS = new ArrayList<>(64);
+   // allocation-free stable sorts (ArrayList.sort's TimSort allocates a merge buffer per call of 32+ elements)
+   private static final StableSort TRANSLUCENT_SORT = new StableSort();
+   private static final StableSort SOLID_SORT = new StableSort();
    private static final List<DrawItem> POOL_ITEMS = new ArrayList<>(128);
    private static final int[] MAX_INDEX_BY_TOPOLOGY = new int[PrimitiveTopology.values().length];
    private static final Matrix4f SCRATCH_INV_POSE = new Matrix4f();
@@ -317,7 +320,7 @@ public final class ItemGpuBatchManager {
 
    public static boolean tryBeginItem(Object renderer, ItemFeatureRenderer.Submit submit) {
       clearCapture();
-      if (!Aeterna.enabled || !Aeterna.gpuRetained) {
+      if (!Aeterna.enabled) {
          return false;
       }
       if (!GpuRegionBatchManager.isLevelPassActive() && !preparingHandFrame || StateVerifier.active) {
@@ -368,7 +371,6 @@ public final class ItemGpuBatchManager {
    public static boolean tryBeginModel(Object renderer, ModelFeatureRenderer.Submit<?> submit) {
       clearCapture();
       if (!Aeterna.enabled
-         || !Aeterna.gpuRetained
          || !GpuRegionBatchManager.isLevelPassActive()
          || StateVerifier.active) {
          return false;
@@ -510,7 +512,7 @@ public final class ItemGpuBatchManager {
 
    public static void prepareFrame() {
       RetainedItemEngine.prepareFrame();
-      if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || framePhaseMask == 0) {
+      if (preparedThisFrame || !Aeterna.enabled || framePhaseMask == 0) {
          return;
       }
       preparedThisFrame = true;
@@ -520,9 +522,7 @@ public final class ItemGpuBatchManager {
          seqIdx.requestIndexCount(maxIdx);
          seqIdx.resizeToRequestedIndexCount();
       }
-      if (TRANSLUCENT_DRAWS.size() > 1) {
-         TRANSLUCENT_DRAWS.sort(BACK_TO_FRONT);
-      }
+      TRANSLUCENT_SORT.sort(TRANSLUCENT_DRAWS, BACK_TO_FRONT);
       resolveTextures(SOLID_DRAWS);
       resolveTextures(OIT_DRAWS);
       resolveTextures(TRANSLUCENT_DRAWS);
@@ -541,7 +541,7 @@ public final class ItemGpuBatchManager {
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
       RetainedItemEngine.executePhase(phase, oitStage, pass, passState);
-      if (!Aeterna.enabled || !Aeterna.gpuRetained || (framePhaseMask & phase.bit()) == 0) {
+      if (!Aeterna.enabled || (framePhaseMask & phase.bit()) == 0) {
          return;
       }
       List<DrawItem> list = phase == GpuPassPhase.TRANSLUCENT
@@ -567,9 +567,7 @@ public final class ItemGpuBatchManager {
             }
             item.pipeline = compiled;
          }
-         if (list.size() > 1) {
-            list.sort(SOLID_ORDER);
-         }
+         SOLID_SORT.sort(list, SOLID_ORDER);
       }
 
       int maxQuadIdx = MAX_INDEX_BY_TOPOLOGY[PrimitiveTopology.QUADS.ordinal()];

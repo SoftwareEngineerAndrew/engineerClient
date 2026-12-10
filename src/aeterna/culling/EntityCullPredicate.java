@@ -116,6 +116,24 @@ public final class EntityCullPredicate {
       }
    };
 
+   public static long profileLookups;
+
+   // the renderer's own copy (CullProfileHolder) after the first lookup: the class value is computed once per renderer class
+   static Profile profileFor(EntityRenderer<?, ?> r) {
+      if (r instanceof CullProfileHolder h) {
+         Object cached = h.aeterna$cullProfile();
+         if (cached != null) {
+            return (Profile)cached;
+         }
+         Profile p = PROFILES.get(r.getClass());
+         profileLookups++;
+         h.aeterna$setCullProfile(p);
+         return p;
+      }
+      profileLookups++;
+      return PROFILES.get(r.getClass());
+   }
+
    static @Nullable Class<?> declaringClass(Class<?> type, String name, Class<?>... params) {
       for (Class<?> c = type; c != null; c = c.getSuperclass()) {
          try {
@@ -229,7 +247,7 @@ public final class EntityCullPredicate {
       if (r == null) {
          return null;
       }
-      Profile p = PROFILES.get(r.getClass());
+      Profile p = profileFor(r);
       if (holder.aeterna$cachedDispatcher() == d && holder.aeterna$cachedEpoch() == rendererEpoch && holder.aeterna$cachedRenderer() == r) {
          holder.aeterna$setCullProfile(p);
       }
@@ -321,10 +339,7 @@ public final class EntityCullPredicate {
       if (r == null) {
          return UND_NO_RENDERER;
       }
-      Profile p = cachedProfile(e);
-      if (p == null) {
-         return UND_NO_RENDERER;
-      }
+      Profile p = profileFor(r);
       if (p.overridesShouldRender) {
          return UND_RENDERER;
       }
@@ -548,6 +563,21 @@ public final class EntityCullPredicate {
       return sectionReady(e) ? VISIBLE : HIDDEN_SECTION;
    }
 
+   // The shadow's section oracle: vanilla's own LevelRenderer call (Sodium's LevelRendererMixin answers it from its section
+   // tree), never sectionReady's bound handle. Reusing sectionReady here made the shadow agree with itself, so a wrong handle
+   // or a wrong section could never show up as a mismatch.
+   static boolean vanillaSectionVisible(Entity e) {
+      Minecraft m = mc;
+      if (m == null || m.level == null) {
+         return true;
+      }
+      if (m.level.isOutsideBuildHeight(e.getBlockY())) {
+         return true;
+      }
+      long fade = net.minecraft.util.Util.toMillis(m.options.chunkSectionFadeInTime().get());
+      return m.levelRenderer.isSectionCompiledAndVisible(e.blockPosition(), fade);
+   }
+
    // Shadow: vanilla's own dispatcher answer for an entity we hid (mismatch = we hid something vanilla shows).
    public static void shadowVerifyHidden(Entity e, Frustum frustum, double camX, double camY, double camZ, int reason, String path) {
       EntityRenderDispatcher d = dispatcher;
@@ -556,7 +586,7 @@ public final class EntityCullPredicate {
       }
       VisWave.inc(VisWave.SHADOW_CHECKS);
       float pt = entityPartialTick(e);
-      boolean vanilla = (d.shouldRender(e, frustum, camX, camY, camZ, pt) || (player != null && e.hasIndirectPassenger(player))) && sectionReady(e);
+      boolean vanilla = (d.shouldRender(e, frustum, camX, camY, camZ, pt) || (player != null && e.hasIndirectPassenger(player))) && vanillaSectionVisible(e);
       if (vanilla) {
          VisWave.inc(VisWave.SHADOW_MISMATCH);
          VisWave.log("SHADOW", "path=" + path + " reason=" + reason + " type=" + e.getType() + " id=" + e.getId()

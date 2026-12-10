@@ -79,6 +79,9 @@ public final class SpatialVisibilityCache {
    public static long cellsCulled;
    public static long entitiesSkipped;
    public static long hologramsSkipped;
+   // other mods' shouldRender asked for a hologram stand (session), and how many of those asks a handled packet caused mid-tick
+   public static long hologramShouldRenderCalls;
+   public static long hologramPacketRechecks;
 
    private SpatialVisibilityCache() {
    }
@@ -528,7 +531,7 @@ public final class SpatialVisibilityCache {
          return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, true);
       }
 
-      if (mode == Mode.RIGID_INSTANCE_GPU && Aeterna.gpuRetained) {
+      if (mode == Mode.RIGID_INSTANCE_GPU) {
          String rigidFail = stillRigidReason(resident, entity, mc);
          if (rigidFail != null) {
             io.github.aeterna.Diagnostics.noteInvalidation(rigidFail);
@@ -550,7 +553,7 @@ public final class SpatialVisibilityCache {
          return handleRigidVisibility(resident, entity, mc, frustum, cx, cy, cz);
       }
 
-      if (mode == Mode.RETAINED_GPU && Aeterna.gpuRetained) {
+      if (mode == Mode.RETAINED_GPU) {
          RegionCell cell = resident.cell;
          if (!stillRetained(resident, entity, mc)) {
             io.github.aeterna.Diagnostics.noteInvalidation("notStillRetained");
@@ -562,7 +565,7 @@ public final class SpatialVisibilityCache {
             resident.invalidateGeometry();
             return DECISION_FALLBACK;
          }
-         if (cell == null || !cell.hasUploadedGpu() || resident.uploadedBuildId != cell.buildId) {
+         if (cell == null || !cell.holds(resident)) {
             return DECISION_FALLBACK;
          }
          return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, false);
@@ -739,12 +742,21 @@ public final class SpatialVisibilityCache {
                HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick);
             }
             // Keep other mods' EntityRenderer.shouldRender hooks (hide 0HP tags, dying stands, mob dialogue, damage numbers) on HOLOGRAM_ONLY stands.
-            if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick || !resident.cachedShouldRender)) {
+            // A "true" is reused until the next tick or the next handled packet: those hooks read entity state that packets set
+            // (health, death, name), so a tag one hides goes in the frame its packet is handled, not up to a tick later.
+            int packets = io.github.aeterna.gui.HudVersions.packets;
+            boolean packetRecheck = resident.cachedShouldRender && !nameWasDirty && now == resident.lastShouldRenderTick && packets != resident.lastShouldRenderPackets;
+            if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick || !resident.cachedShouldRender || packetRecheck)) {
+               hologramShouldRenderCalls++;
+               if (packetRecheck) {
+                  hologramPacketRechecks++;
+               }
                @SuppressWarnings("unchecked")
                boolean allow = ((EntityRenderer<Entity, ?>)renderer).shouldRender(entity, frustum, cx, cy, cz, partialTick);
                if (allow) {
                   resident.cachedShouldRender = true;
                   resident.lastShouldRenderTick = now;
+                  resident.lastShouldRenderPackets = packets;
                } else {
                   AABB bb = entity.getBoundingBox();
                   if (((FrustumAccessor)frustum).aeterna$testAab(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ)) {

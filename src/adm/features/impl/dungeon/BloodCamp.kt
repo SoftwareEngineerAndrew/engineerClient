@@ -47,7 +47,7 @@ object BloodCamp : Module(
         val ticks = if (example) 10 else moveTicks
         if (ticks <= 0 || !example && !moveForMe) return@HUD 0 to 0
         textDim(moveText(ticks), 0, 0, Colors.MINECRAFT_RED)
-    }.withStateHash { EngineerHudCache.tickWhile(moveTicks > 0 && moveForMe) }
+    }.withStateHash { EngineerHudCache.serverTickWhile(moveTicks > 0 && moveForMe) }
 
     private val moveTimerPrefix by BooleanSetting("Move Timer Prefix", true, desc = "\"Move Timer:\" in front of the move HUD's time.")
     private val assistDropdown by DropdownSetting("Blood Assist Dropdown", desc = "Shows settings for rendering boxes on mobs spawning in the blood room.")
@@ -70,7 +70,7 @@ object BloodCamp : Module(
         if (example) return@HUD textDim(clickHudText(450, 2), 0, 0)
         if (!bloodAssist || !DungeonUtils.inClear || clickMs == Long.MIN_VALUE || !isMoveForMe()) return@HUD 0 to 0
         textDim(clickHudText(clickMs, clickDue), 0, 0)
-    }.withStateHash { EngineerHudCache.tickWhile(bloodAssist && DungeonUtils.inClear && clickMs != Long.MIN_VALUE && isMoveForMe()) }.withDependency { bloodAssist && assistDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(bloodAssist && DungeonUtils.inClear && clickMs != Long.MIN_VALUE && isMoveForMe()) }.withDependency { bloodAssist && assistDropdown }
     private val watcherBar by BooleanSetting("Watcher Bar", true, desc = "Shows the watcher's health.")
     private val hideOutsideBlood by BooleanSetting("Hide Outside Blood", false, desc = "Hides the Watcher's bar when you are not in the blood room.").withDependency { watcherBar }
 

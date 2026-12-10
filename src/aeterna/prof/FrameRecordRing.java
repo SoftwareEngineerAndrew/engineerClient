@@ -136,7 +136,7 @@ public final class FrameRecordRing {
       String contextKey,
       String fullContext
    ) {
-      recordFrame(frameIndex, frameDurationNs, c, null, allocBytes, 0, contextKey, fullContext);
+      recordFrame(frameIndex, frameDurationNs, c, null, allocBytes, 0, 0, contextKey, fullContext);
    }
 
    public void recordFrame(
@@ -145,7 +145,8 @@ public final class FrameRecordRing {
       ProfCounters c,
       @org.jspecify.annotations.Nullable ProfPhases phases,
       long allocBytes,
-      int gcCount,
+      int gcPauses,
+      int gcCycles,
       String contextKey,
       String fullContext
    ) {
@@ -222,6 +223,8 @@ public final class FrameRecordRing {
       if (cs != null) {
          cs.frames++;
          cs.totalNs += frameDurationNs;
+         cs.allocBytes += allocBytes;
+         cs.gcPauses += gcPauses;
          if (frameDurationNs > cs.maxNs) {
             cs.maxNs = frameDurationNs;
          }
@@ -255,7 +258,8 @@ public final class FrameRecordRing {
             c.totalDraws(),
             c.hudRebuiltMask,
             allocBytes,
-            gcCount,
+            gcPauses,
+            gcCycles,
             fullContext,
             c.vkQueueSubmits,
             c.vkSemWaits
@@ -364,6 +368,9 @@ public final class FrameRecordRing {
       public long ge2ms;
       public long gpuFrames;
       public long gpuTotalNs;
+      // render-thread bytes allocated and GC pauses (stop-the-world only) in this context
+      public long allocBytes;
+      public long gcPauses;
    }
 
    public record WorstFrame(
@@ -390,7 +397,9 @@ public final class FrameRecordRing {
       int draws,
       int hudMask,
       long allocBytes,
+      // GC pauses (stop-the-world) that ended during the frame; concurrent collector cycles are gcCycles
       int gcCount,
+      int gcCycles,
       String context,
       int vkQueueSubmits,
       int vkSemWaits

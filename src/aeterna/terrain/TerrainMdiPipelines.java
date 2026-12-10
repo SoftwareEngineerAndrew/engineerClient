@@ -290,6 +290,7 @@ public final class TerrainMdiPipelines {
    /** RenderSystem.setCurrentPipelineCache HEAD (resource reload): old shader sources are about to be closed. */
    public static void onPipelineCacheChanged(@Nullable PipelineCache next, @Nullable ShaderSource nextSource) {
       TerrainDrawStats.pipelineCacheSwaps++;
+      TerrainMdiRenderer.clearTripwire("resourceReload");
       int closed = 0;
       int joined = 0;
       for (Entry e : ENTRIES) {

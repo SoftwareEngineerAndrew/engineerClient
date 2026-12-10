@@ -74,14 +74,14 @@ object TickTimers : Module(
         if (!combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
         current()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(combine && (maxorRuns() || stormRuns() || termStartRuns() || goldorRuns())) }.withDependency { combine }
+    }.withStateHash { EngineerHudCache.serverTickWhile(combine && (maxorRuns() || stormRuns() || termStartRuns() || goldorRuns())) }.withDependency { combine }
 
     private val clearDropdown by DropdownSetting("Clear", desc = "Clear Countdown and Portal Text.")
     private val clearHud by HUD("Clear Countdown", "Counts down 54 s from blood opening to the boss; 4 s once the portal spawns.", true, 420, 200, 2f) { example ->
         val left = if (example) 41.3 else bossTicksLeft()?.let { it / 20.0 } ?: return@HUD 0 to 0
         val colour = when { left > 30 -> "§a"; left > 20 -> "§e"; else -> "§c" }
         draw(colour + oneDecimal(left))
-    }.withStateHash { EngineerHudCache.tickWhile(bossTicksLeft() != null) }.withDependency { clearDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(bossTicksLeft() != null) }.withDependency { clearDropdown }
     private val portalHud by HUD("Portal Text", "\"PORTAL\" in pink for 1.8 s when the portal spawns.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || DungeonUtils.inBoss || portalUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§d§lPORTAL")
@@ -94,13 +94,13 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
         maxorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(!combine && maxorRuns()) }.withDependency { maxorDropdown && !combine && maxorOn }
+    }.withStateHash { EngineerHudCache.serverTickWhile(!combine && maxorRuns()) }.withDependency { maxorDropdown && !combine && maxorOn }
     private val maxorMoveHud by HUD("Maxor Move", "Counts down to Maxor starting to move, 4.25 s after his first line.", true, 10, 100, 1.5f) { example ->
         if (example) timer(100, MAXOR_MOVE) else act(maxorMoveAt, MAXOR_MOVE)?.let { timer(it, MAXOR_MOVE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(act(maxorMoveAt, MAXOR_MOVE) != null) }.withDependency { maxorDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(maxorMoveAt, MAXOR_MOVE) != null) }.withDependency { maxorDropdown }
     private val crystalHud by HUD("Crystal Spawn", "Counts down 2 s to the top crystals coming back after a laser hit.", true, 10, 115, 1.5f) { example ->
         if (example) timer(25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(act(crystalsAt, CRYSTALS_BACK) != null) }.withDependency { maxorDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(crystalsAt, CRYSTALS_BACK) != null) }.withDependency { maxorDropdown }
 
     private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Pad Ticks, Giga Lightning, Storm Stuck and Storm Death Time.")
     private val stormOn by BooleanSetting("Storm Timer", true, desc = "Time since Storm's first line, until he dies.").withDependency { stormDropdown }
@@ -110,21 +110,21 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), stormColor)
         stormText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(!combine && stormRuns()) }.withDependency { stormDropdown && !combine && stormOn }
+    }.withStateHash { EngineerHudCache.serverTickWhile(!combine && stormRuns()) }.withDependency { stormDropdown && !combine && stormOn }
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
         if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
     private val padTickHud by HUD("Pad Ticks", "Counts down to Storm's next pad tick; pads are read every 1 s through his phase.", true, 10, 250, 1.5f) { example ->
         padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(padTicks() != null) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
         if (example) timer(54, gigaTotal()) else act(gigaStrike(), gigaTotal())?.let { timer(it, gigaTotal()) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(act(gigaStrike(), gigaTotal()) != null) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", true, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val gigaSecond: Boolean by BooleanSetting("Giga Second Strike", false, desc = "Counts down to the second strike, 0.5 s after the first.").withDependency { stormDropdown && gigaHud.enabled }
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->
         if (example) timer(12, PILLAR_BREAK) else act(breakAt, PILLAR_BREAK)?.let { timer(it, PILLAR_BREAK) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(act(breakAt, PILLAR_BREAK) != null) }.withDependency { stormDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(breakAt, PILLAR_BREAK) != null) }.withDependency { stormDropdown }
     private val crushTitle by BooleanSetting("Crush Title", false, desc = "\"Storm crushed!\" title when Storm is crushed.").withDependency { stormDropdown }
     private val crushSound by BooleanSetting("Sound On Crush", false, desc = "Plays a sound when Storm is crushed.").withDependency { stormDropdown }
     private val crushSoundSettings = createSoundSettings("Crush Sound", "entity.generic.explode") { stormDropdown && crushSound }
@@ -139,7 +139,7 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(60), YELLOW)
         termStartText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(!combine && termStartRuns()) }.withDependency { termsDropdown && !combine && termStartOn }
+    }.withStateHash { EngineerHudCache.serverTickWhile(!combine && termStartRuns()) }.withDependency { termsDropdown && !combine && termStartOn }
     private val sectionHud: HudElement by HUD("Section Time", "How long each terminal section took, in purple, when it's done.", true, 420, 330, 5f) { example ->
         draw(if (example) "§514.35" else TermInfo.sectionTime(sectionSeconds) ?: return@HUD 0 to 0)
     }.withStateHash { if (TermInfo.sectionTime(sectionSeconds) != null) TermInfo.sectionDoneAt else 0L }.withDependency { termsDropdown }
@@ -153,7 +153,7 @@ object TickTimers : Module(
         if (combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), GREEN)
         goldorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(!combine && goldorRuns()) }.withDependency { goldorDropdown && !combine && goldorOn }
+    }.withStateHash { EngineerHudCache.serverTickWhile(!combine && goldorRuns()) }.withDependency { goldorDropdown && !combine && goldorOn }
     private val exitCoreHud by HUD("Exit Core Text", "\"EXIT CORE\" in pink for 0.8 s once the core is open and everyone is in.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || exitCoreUntil - serverTicks <= 0)) return@HUD 0 to 0
         draw("§d§lEXIT CORE")
@@ -162,12 +162,12 @@ object TickTimers : Module(
     private val necronDropdown by DropdownSetting("Necron", desc = "Necron DPS.")
     private val necronHud by HUD("Necron DPS", "Counts down to Necron first taking damage, 4.45 s after his first line.", true, 10, 175, 1.5f) { example ->
         if (example) timer(35, NECRON_DPS) else act(necronDpsAt, NECRON_DPS)?.let { timer(it, NECRON_DPS) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(act(necronDpsAt, NECRON_DPS) != null) }.withDependency { necronDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(act(necronDpsAt, NECRON_DPS) != null) }.withDependency { necronDropdown }
 
     private val otherDropdown by DropdownSetting("Other", desc = "Tac Insertion and M3's Fire Freeze.")
     private val tacHud by HUD("Tac Insertion", "Counts down 3 s to the Tactical Insertion taking you back.", true, 10, 190, 1.5f) { example ->
         if (example) timer(30, TAC_RETURN) else left(tacReturnAt, TAC_RETURN)?.let { timer(it, TAC_RETURN) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(left(tacReturnAt, TAC_RETURN) != null) }.withDependency { otherDropdown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(left(tacReturnAt, TAC_RETURN) != null) }.withDependency { otherDropdown }
     private val fireFreezeHud by HUD("Fire Freeze Hud", "Displays a timer for when to use fire freeze in M3.") {
         val timeTillFreeze = fireFreezeTime - 100 - ServerUtils.pingTicks
         if (it) textDim(formatTimer(50, 60, "Fire Freeze:"), 0, 0, Colors.MINECRAFT_DARK_RED)
@@ -177,7 +177,7 @@ object TickTimers : Module(
     }.withStateHash {
         when {
             fireFreezeTime < 0 -> 0L
-            fireFreezeTime - 100 > ServerUtils.pingTicks -> EngineerHudCache.tickToken()
+            fireFreezeTime - 100 > ServerUtils.pingTicks -> EngineerHudCache.serverTickToken()
             else -> 1L
         }
     }.withDependency { otherDropdown }

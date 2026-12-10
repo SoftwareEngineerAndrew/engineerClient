@@ -30,8 +30,9 @@ abstract class Setting<T>(
     }
 }
 
-// game code reads plain field (no snapshot lookup); only composition reads state -> GUI still recomposes
-class SettingState<T>(initial: T) : ReadWriteProperty<Any?, T> {
+// game code reads plain field (no snapshot lookup); only composition reads state -> GUI still recomposes.
+// onChange runs only when the value really changes (equals), never on an equal write.
+class SettingState<T>(initial: T, private val onChange: (() -> Unit)? = null) : ReadWriteProperty<Any?, T> {
     @Volatile
     private var plain = initial
     private val state = mutableStateOf(initial)
@@ -39,10 +40,16 @@ class SettingState<T>(initial: T) : ReadWriteProperty<Any?, T> {
     override fun getValue(thisRef: Any?, property: KProperty<*>): T = if (UiHost.composing > 0) state.value else plain
 
     override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        val changed = plain != value
         plain = value
         state.value = value
+        if (changed) onChange?.invoke()
     }
 }
+
+// Every setting type reports a real value change here: it bumps HudVersions.settings (part of every Engineer HUD layer key,
+// so a HUD that draws a setting redraws once, in the first HUD pass after the write) and re-runs SubscribeWhile's gates.
+fun settingChanged() = com.adm.events.core.SubscribeWhile.changed()
 
 abstract class RenderableSetting<T>(name: String, description: String) : Setting<T>(name, description) {
     var hidden: Boolean = false

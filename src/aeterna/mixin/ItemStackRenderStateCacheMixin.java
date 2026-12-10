@@ -26,6 +26,22 @@ abstract class ItemStackRenderStateCacheMixin implements ItemAppearanceCache.Hol
    @Unique
    private @Nullable Object aeterna$memo;
 
+   @Unique
+   private int aeterna$resolvedGeneration;
+
+   @Unique
+   private int aeterna$resolvedSourceVersion = -1;
+
+   @Override
+   public int aeterna$resolvedSourceVersion() {
+      return this.aeterna$resolvedSourceVersion;
+   }
+
+   @Override
+   public int aeterna$resolvedGeneration() {
+      return this.aeterna$resolvedGeneration;
+   }
+
    @Override
    public @Nullable Object aeterna$memo() {
       return this.aeterna$memo;
@@ -44,6 +60,7 @@ abstract class ItemStackRenderStateCacheMixin implements ItemAppearanceCache.Hol
    @Override
    public void aeterna$setResolvedSource(@Nullable ItemStack source) {
       this.aeterna$resolvedSource = source;
+      this.aeterna$resolvedSourceVersion = source == null ? -1 : io.github.aeterna.ItemRoots.componentVersion(source);
    }
 
    @Override
@@ -65,8 +82,10 @@ abstract class ItemStackRenderStateCacheMixin implements ItemAppearanceCache.Hol
    public void aeterna$setResolvedFrom(@Nullable ItemStack from, @Nullable ItemDisplayContext context) {
       this.aeterna$resolvedFrom = from;
       this.aeterna$resolvedContext = context;
+      this.aeterna$resolvedGeneration = io.github.aeterna.ItemRoots.generation;
       if (from == null) {
          this.aeterna$resolvedSource = null;
+         this.aeterna$resolvedSourceVersion = -1;
       }
    }
 }

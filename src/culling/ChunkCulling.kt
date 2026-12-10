@@ -61,7 +61,16 @@ object ChunkCulling : Module(
     private val tRayLog by NumberSetting("Ray Log Lines", CullTunables.DEF_RAY_LOG_BUDGET, 0..10000, 10, desc = "[CULL][FALSE_CULL] lines logged per world (all are counted). Guessed.").withDependency { viewDropdown }
     private val tHookDead by NumberSetting("Hook Dead Frames", CullTunables.DEF_HOOK_DEAD_FRAMES, 1..120, 1, desc = "Frames a culling hook may miss before culling turns itself off ([CULL][HOOK_DEAD]).").withDependency { viewDropdown }
 
-    private fun syncTunables() {
+    /** EngineerClient init (after the config load): the engine copies follow every SubscribeWhile.changed() (settings, module and
+     *  HUD toggles), never polled per tick. Not module-bound: Entity/Particle Culling use the engine and its tunables with this off. */
+    @JvmStatic
+    fun installEngineSync() = com.adm.events.core.SubscribeWhile.watch { syncToEngine() }
+
+    // the switches' last logged state (-1: none yet, so the first sync logs the loaded state)
+    private var loggedFlags = -1
+
+    private fun syncToEngine() {
+        ParticleCulling.cullHudOn = enabled && hud.enabled
         val t = CullTunables
         val before = t.describe() + t.describeView()
         t.maxSteps = tSteps; t.margin = tMargin; t.angleMarginDeg = tAngle; t.roofY = tRoof
@@ -77,17 +86,19 @@ object ChunkCulling : Module(
         DungeonCullEngine.eventLinks = eventDoorways
         DungeonCullEngine.shadowLinks = eventDoorways && shadowDoorways
         val after = t.describe() + t.describeView()
-        if (before != after) {
-            t.version++
-            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed {} {} exactView={} pvs={} rays={}",
-                t.describe(), t.describeView(), exactView, roomPvs, rayTripwire)
+        // the solve key already holds exactView, pvs and event links, and shadow/rays don't change a solve: only numbers re-solve
+        if (before != after) t.version++
+        val flags = (if (exactView) 1 else 0) or (if (roomPvs) 2 else 0) or (if (rayTripwire) 4 else 0) or
+            (if (eventDoorways) 8 else 0) or (if (shadowDoorways) 16 else 0)
+        if (before != after || flags != loggedFlags) {
+            loggedFlags = flags
+            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed v={} {} {} exactView={} pvs={} rays={} events={} shadow={}",
+                t.version, t.describe(), t.describeView(), exactView, roomPvs, rayTripwire, eventDoorways, eventDoorways && shadowDoorways)
         }
     }
 
-    private var lastStatsKey = Long.MIN_VALUE
     private var cachedStatsLine: String? = null
     private var cachedStatsWidth = 0
-    private var tunableTick = 0
     private var cachedTunLine = ""
     // view / PVS / tripwire + hooks / mask churn lines, rebuilt with the 2 Hz snapshot
     private val cachedExtra = arrayOf("", "", "", "")
@@ -107,7 +118,10 @@ object ChunkCulling : Module(
             buildExtra()
             w = maxOf(mc.font.width(line), extraWidth())
         } else {
-            line = snapshotStatsLine() ?: return@HUD 0 to 0
+            // shown only while the engine has a mask or tiles (the key's condition): a re-capture of this tier for another widget
+            // must not draw the last snapshot once that is gone
+            if (!statsShown()) return@HUD 0 to 0
+            line = cachedStatsLine ?: return@HUD 0 to 0
             w = cachedStatsWidth
         }
         val lh = mc.font.lineHeight
@@ -116,9 +130,8 @@ object ChunkCulling : Module(
         for (i in cachedExtra.indices) text(cachedExtra[i], 0, lh * (2 + i), Colors.WHITE, shadow = true)
         w to lh * (2 + cachedExtra.size)
     }.withStateHash {
-        // shown text (snapshot at 2 Hz)
-        val line = snapshotStatsLine()
-        if (line == null) 0L else (line.hashCode().toLong() * 31L + cachedTunLine.hashCode()) shl 1 or 1L
+        // version of the shown text (SnapshotLines, built on the HUD pass): shown while the engine has a mask or tiles
+        statsSnap.key(statsShown())
     }
 
     init {
@@ -133,10 +146,6 @@ object ChunkCulling : Module(
         // Not module-bound: Entity/Particle Culling use the engine and its tunables with this module off.
         Always.listen {
             on<LevelEvent.Load> { resetHudSnapshot(); DungeonCullEngine.reset() }
-            on<com.adm.events.TickEvent.End> {
-                ParticleCulling.cullHudOn = enabled && hud.enabled
-                if (++tunableTick % 20 == 0) syncTunables()
-            }
             on<LevelEvent.Unload> { resetHudSnapshot(); DungeonCullEngine.reset() }
         }
     }
@@ -151,7 +160,6 @@ object ChunkCulling : Module(
     }
 
     private fun resetHudSnapshot() {
-        lastStatsKey = Long.MIN_VALUE
         cachedStatsLine = null
         cachedStatsWidth = 0
     }
@@ -172,24 +180,23 @@ object ChunkCulling : Module(
     }
 
     // Snapshots once per 10-tick window (2 Hz) so neighbor HUD rebuilds cannot leak per-frame cull numbers or re-scan chunks.
-    private fun snapshotStatsLine(): String? {
+    private fun statsShown(): Boolean = CullState.viewMask != null || CullState.visibleTiles != 0L
+
+    // the HUD's text, built by SnapshotLines on the HUD pass every Tunables.hudStatsSnapshotTicks (never inside stateHash)
+    private val statsSnap = com.engineerclient.hud.SnapshotLines("Culling HUD", { io.github.aeterna.Tunables.hudStatsSnapshotTicks }) {
         val m = CullState.viewMask
         val tiles = CullState.visibleTiles
         if (m == null && tiles == 0L) {
             resetHudSnapshot()
-            return null
+            emptyList()
+        } else {
+            val line = buildStatsLine(m, tiles)
+            rates()
+            cachedStatsLine = line
+            buildExtra()
+            cachedStatsWidth = maxOf(mc.font.width(line), extraWidth())
+            listOf(line, cachedTunLine, *cachedExtra)
         }
-        val key = ((EngineerHudCache.tickToken() / 10L) shl 1) or (if (m != null) 1L else 0L)
-        if (key == lastStatsKey && cachedStatsLine != null) {
-            return cachedStatsLine
-        }
-        val line = buildStatsLine(m, tiles)
-        rates()
-        lastStatsKey = key
-        cachedStatsLine = line
-        buildExtra()
-        cachedStatsWidth = maxOf(mc.font.width(line), extraWidth())
-        return line
     }
 
     // per-second rates since the last snapshot: graph mask changes (graph passes), view mask changes (list re-reads),
