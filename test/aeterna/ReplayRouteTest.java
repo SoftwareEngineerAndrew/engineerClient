@@ -189,15 +189,21 @@ class ReplayRouteTest {
       assertEquals(0L, allocated() - b0 - probe);
    }
 
-   // Timing cost per entity-frame at the default sampling: 2 nanoTime calls each for the compare and the submit, and for the prepare
-   // of each submit (4 per entity, armor stand body + head + hands), on 1 frame in replayRouteSampleEvery. It must stay well under the
-   // cheapest compare the route can remove (ReplayGateCostTest: ~150 ns for a name-only armor stand).
+   // Timing runs only on sampled frames while the class is gated: 1 frame in replayRouteSampleEvery. The per-entity timer call count is
+   // pinned by the mixin bytecode; nanoTime's own cost belongs to the machine, so prof reports it (routing.overheadNsPerFrame) instead.
    @Test
-   void timingOverheadIsSmall() {
-      double nanoTime = ReplayRoute.nanoTimeNs();
-      double perEntityFrame = (2 + 2 + 2 * 4) * nanoTime / Tunables.DEF_REPLAY_ROUTE_SAMPLE_EVERY;
-      System.out.printf(java.util.Locale.ROOT, "[ReplayRoute] nanoTime %.1f ns, timing overhead %.2f ns per entity-frame%n", nanoTime, perEntityFrame);
-      assertTrue(perEntityFrame < 10.0, perEntityFrame + " ns");
+   void timingRunsOnSampledFramesOnly() {
+      ReplayRoute r = new ReplayRoute("Sampled");
+      int every = Tunables.DEF_REPLAY_ROUTE_SAMPLE_EVERY;
+      int frames = every * 1000;
+      int measured = 0;
+      for (long f = 0; f < frames; f++) {
+         r.frame(f % every == 0L, false);
+         if (r.measuring) {
+            measured++;
+         }
+      }
+      assertEquals(frames / every, measured);
    }
 
    private static ClassNode node(Class<?> c) throws java.io.IOException {
