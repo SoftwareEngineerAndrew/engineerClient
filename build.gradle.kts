@@ -345,6 +345,8 @@ tasks {
             jvmTarget = JvmTarget.JVM_25
             // Commodore reads command lambdas as classes.
             freeCompilerArgs.add("-Xlambdas=class")
+            // default indy typeSwitch spins a class at each `when (x) { is ... }` site's first run (ms on the game thread mid-run)
+            freeCompilerArgs.add("-Xwhen-expressions=inline")
         }
     }
 

@@ -247,6 +247,7 @@ object EngineerClient : ClientModInitializer {
         DeadPlayers.register()
         ClassDetect.register()
         com.engineerclient.misc.Witherborn.register()
+        com.engineerclient.performance.ColdStart.register()
         com.adm.features.impl.skyblock.ActivePet.register()
         com.engineerclient.misc.Zpew.register()
         com.engineerclient.misc.I4Complete.register()
