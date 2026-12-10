@@ -429,7 +429,8 @@ public final class RenderStateCache {
       }
       double distSq = dispatcher.distanceToSqr(entity);
       Component custom = entity.getCustomName();
-      Object team = entity.getTeam();
+      readNameInputs(entity, e);
+      Object team = e.teamNow;
       int flags = nameFlags(entity);
       if (nameRefreshDue(refreshingRecheck, custom != e.nameCustom || team != e.nameTeam, flags, e.nameFlags, e.nameBuiltAtSq, distSq, e.nameRangeSq, e.scoreRangeSq)) {
          e.nameCustom = custom;
@@ -454,16 +455,13 @@ public final class RenderStateCache {
          return true;
       }
       double distSq = dispatcher.distanceToSqr(entity);
-      double nameRange = 64.0;
-      double scoreRange = 10.0;
-      if (entity instanceof LivingEntity living) {
-         nameRange = living.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
-         scoreRange = living.getAttributeValue(Attributes.BELOW_NAME_DISTANCE);
-      }
+      readNameInputs(entity, e);
+      double nameRange = e.nameRangeNow;
+      double scoreRange = e.scoreRangeNow;
       boolean show = distSq < Mth.square(nameRange) && ((EntityRendererInvoker)renderer).aeterna$shouldShowName(entity, distSq);
       boolean scoreShow = distSq < Mth.square(scoreRange);
       Component custom = entity.getCustomName();
-      Object team = entity.getTeam();
+      Object team = e.teamNow;
       int flags = nameFlags(entity);
       int tab = io.github.aeterna.gui.HudVersions.tab;
       int showBits = (show ? 1 : 0) | (scoreShow ? 2 : 0);
@@ -530,6 +528,28 @@ public final class RenderStateCache {
       }
       LiveStateStats.lightHits++;
       return false;
+   }
+
+   // getTeam (scoreboard lookup) and the two name-distance attributes change only on a tick or a handled packet: read once per
+   // (client tick, packets handled)
+   static void readNameInputs(Entity entity, Entry e) {
+      long key = nameInputsKey(ClientTickClock.now(), io.github.aeterna.gui.HudVersions.packets);
+      if (e.nameInputsKey == key) {
+         return;
+      }
+      e.nameInputsKey = key;
+      e.teamNow = entity.getTeam();
+      if (entity instanceof LivingEntity living) {
+         e.nameRangeNow = living.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
+         e.scoreRangeNow = living.getAttributeValue(Attributes.BELOW_NAME_DISTANCE);
+      } else {
+         e.nameRangeNow = 64.0;
+         e.scoreRangeNow = 10.0;
+      }
+   }
+
+   public static long nameInputsKey(long tick, int packets) {
+      return tick << 32 | (packets & 0xFFFFFFFFL);
    }
 
    static int nameFlags(Entity entity) {
@@ -768,6 +788,11 @@ public final class RenderStateCache {
       int lightTick = Integer.MIN_VALUE;
       int lightEpoch = Integer.MIN_VALUE;
       int canCacheTick = Integer.MIN_VALUE;
+      // readNameInputs' epoch and values
+      long nameInputsKey = Long.MIN_VALUE;
+      @Nullable Object teamNow;
+      double nameRangeNow;
+      double scoreRangeNow;
       int canCacheData = -1;
       boolean canCacheOk;
       // replay gate: last frame's state, slot per field (StateKey); null = this state class can't be keyed (never replayed)
