@@ -103,7 +103,7 @@ object Visibility : Module(
     private val timeMode by SelectorSetting("Time", Time.NOON, desc = "Time of day to show.").withDependency { screenDropdown && timeChanger }
     private val customTime by NumberSetting("Custom Time", 6000, 0..23999, 100, desc = "World time in ticks.").withDependency { screenDropdown && timeChanger && timeMode == Time.CUSTOM }
     private val blackSky by BooleanSetting("Black Sky", true, desc = "Black sky and distant fog instead of blue.").withDependency { screenDropdown }
-    private val noGlint by BooleanSetting("No Enchant Glint", true, desc = "No enchantment glint on items, except in terminals.").withDependency { screenDropdown }
+    private val noGlint by BooleanSetting("No Enchant Glint", false, desc = "No enchantment glint on items, except in terminals. Also improves performance: glinting items no longer need redrawing every frame.").withDependency { screenDropdown }
     private enum class RarityShape { SQUARE, CIRCLE }
     private val rarityBackground by BooleanSetting("Rarity Background", false, desc = "Colors the slot behind SkyBlock items by their rarity.").withDependency { screenDropdown }
     private val rarityShape by SelectorSetting("Rarity Shape", RarityShape.SQUARE, desc = "A full square or a circle behind the item.").withDependency { screenDropdown && rarityBackground }
