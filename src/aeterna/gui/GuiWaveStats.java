@@ -11,6 +11,7 @@ public final class GuiWaveStats {
    public static boolean slotPlanPerProvider = true;
    public static boolean slotPlanShadow = false;
    public static boolean slotHiddenTail = true;
+   public static boolean atlasGlintReplay = true;
 
    public static final int ATLAS_DEFERRED = 0;
    public static final int ATLAS_FLUSH_PASSES = 1;
@@ -34,13 +35,17 @@ public final class GuiWaveStats {
    public static final int ITEM_UNKNOWN_MODEL = 19;
    // atlas draws of items vanilla marks animated (glint Polydium can't bake: block-lit models; animated sprites): every frame
    public static final int ATLAS_ANIMATED = 20;
-   public static final int COUNT = 21;
+   // animated cells drawn from their kept vertices (GuiGlintReplay), vertices (re)built, or drawn by vanilla instead
+   public static final int ATLAS_GLINT_REPLAYED = 21;
+   public static final int ATLAS_GLINT_BUILT = 22;
+   public static final int ATLAS_GLINT_FALLBACK = 23;
+   public static final int COUNT = 24;
    public static final String[] NAMES = {
       "atlasDeferred", "atlasFlushPasses", "atlasBoundsFallback", "atlasDirect", "atlasNoExtentsFallback",
       "obfVanilla", "obfAscii", "tooltipContributorInvalidations",
       "itemKeyDynamic", "itemBypassUncacheable", "itemDynamicMiss", "itemShadowChecks", "itemShadowMismatch",
       "slotProviderReplans", "slotProviderSkips", "slotShadowChecks", "slotShadowMismatch", "slotHiddenTails",
-      "screenReleases", "itemUnknownModel", "atlasAnimated"
+      "screenReleases", "itemUnknownModel", "atlasAnimated", "atlasGlintReplayed", "atlasGlintBuilt", "atlasGlintFallback"
    };
 
    public static final long[] C = new long[COUNT];
@@ -78,9 +83,9 @@ public final class GuiWaveStats {
       return String.format(
          Locale.ROOT,
          "{\"obfuscatedAsciiOnly\": %b, \"tooltipContributors\": %b, \"itemModelInputs\": %b, \"itemCacheShadow\": %b, "
-            + "\"slotPlanPerProvider\": %b, \"slotPlanShadow\": %b, \"slotHiddenTail\": %b}",
+            + "\"slotPlanPerProvider\": %b, \"slotPlanShadow\": %b, \"slotHiddenTail\": %b, \"atlasGlintReplay\": %b, \"atlasGlintGate\": \"%s\"}",
          obfuscatedAsciiOnly, tooltipContributors, itemModelInputs, itemCacheShadow,
-         slotPlanPerProvider, slotPlanShadow, slotHiddenTail
+         slotPlanPerProvider, slotPlanShadow, slotHiddenTail, atlasGlintReplay, GuiGlintReplay.gateState()
       );
    }
 
@@ -126,8 +131,9 @@ public final class GuiWaveStats {
       long[] r = WIN_RATE;
       return String.format(
          Locale.ROOT,
-         "GUI/s atlas defer %d passes %d animated %d bounds-fb %d noext-fb %d direct %d | §k vanilla %d ascii %d%s | tip contrib inval %d",
-         r[ATLAS_DEFERRED], r[ATLAS_FLUSH_PASSES], r[ATLAS_ANIMATED], r[ATLAS_BOUNDS_FALLBACK], r[ATLAS_NO_EXTENTS_FALLBACK], r[ATLAS_DIRECT],
+         "GUI/s atlas defer %d passes %d animated %d (glint replay %d built %d fb %d) bounds-fb %d noext-fb %d direct %d | §k vanilla %d ascii %d%s | tip contrib inval %d",
+         r[ATLAS_DEFERRED], r[ATLAS_FLUSH_PASSES], r[ATLAS_ANIMATED], r[ATLAS_GLINT_REPLAYED], r[ATLAS_GLINT_BUILT], r[ATLAS_GLINT_FALLBACK],
+         r[ATLAS_BOUNDS_FALLBACK], r[ATLAS_NO_EXTENTS_FALLBACK], r[ATLAS_DIRECT],
          r[OBF_VANILLA], r[OBF_ASCII], obfuscatedAsciiOnly ? " (ASCII ON)" : "", r[TIP_CONTRIB_INVALIDATIONS]
       );
    }

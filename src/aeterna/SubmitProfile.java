@@ -202,20 +202,41 @@ public final class SubmitProfile {
    }
 
    static boolean foreignOnPath(IMixinInfo mixin, @Nullable Set<String> path) {
+      return foreignOnPath(mixin, path, ALLOWED_FOREIGN);
+   }
+
+   private static boolean foreignOnPath(IMixinInfo mixin, @Nullable Set<String> path, Set<String> allowed) {
       String name = mixin.getClassName();
       for (String own : OWN) {
          if (name.startsWith(own)) {
             return false;
          }
       }
-      if (ALLOWED_FOREIGN.contains(name)) {
+      if (allowed.contains(name)) {
          return false;
       }
       return touches(mixin.getClassNode(0), path);
    }
 
-   /** Methods a mixin class injects into or overrides, checked against the path (null = every method is on the path). */
-   static boolean touches(ClassNode node, @Nullable Set<String> path) {
+   /** First mixin of another mod (not in {@code allowed}) on internalName touching a path method; null = none. */
+   public static @Nullable String foreignMixin(String internalName, Set<String> path, Set<String> allowed) {
+      ClassInfo info = ClassInfo.fromCache(internalName);
+      if (info == null) {
+         return null;
+      }
+      for (IMixinInfo mixin : info.getAppliedMixins()) {
+         if (foreignOnPath(mixin, path, allowed)) {
+            return mixin.getClassName();
+         }
+      }
+      return null;
+   }
+
+   /**
+    * Methods a mixin class injects into or overrides, checked against the path (null = every method is on the path). An entry is a
+    * name, or name + descriptor where another mod's new overload of the name must not count.
+    */
+   public static boolean touches(ClassNode node, @Nullable Set<String> path) {
       for (MethodNode m : node.methods) {
          if (m.name.equals("<init>") || m.name.equals("<clinit>")) {
             continue;
@@ -224,14 +245,14 @@ public final class SubmitProfile {
          int invisible = m.invisibleAnnotations == null ? 0 : m.invisibleAnnotations.size();
          if (visible + invisible == 0) {
             // an un-annotated instance method is merged as an override
-            if ((m.access & org.objectweb.asm.Opcodes.ACC_STATIC) == 0 && (path == null || path.contains(m.name))) {
+            if ((m.access & org.objectweb.asm.Opcodes.ACC_STATIC) == 0 && onPath(path, m.name, m.desc)) {
                return true;
             }
             continue;
          }
          for (int k = 0; k < visible + invisible; k++) {
             AnnotationNode a = k < visible ? m.visibleAnnotations.get(k) : m.invisibleAnnotations.get(k - visible);
-            if (a.desc.endsWith("/Overwrite;") && (path == null || path.contains(m.name))) {
+            if (a.desc.endsWith("/Overwrite;") && onPath(path, m.name, m.desc)) {
                return true;
             }
             if (a.values == null) {
@@ -240,7 +261,7 @@ public final class SubmitProfile {
             for (int i = 0; i + 1 < a.values.size(); i += 2) {
                if ("method".equals(a.values.get(i)) && a.values.get(i + 1) instanceof List<?> targets) {
                   for (Object t : targets) {
-                     if (t instanceof String target && (path == null || path.contains(targetName(target)) || targetName(target).equals("*"))) {
+                     if (t instanceof String target && (onPath(path, targetName(target), targetDesc(target)) || targetName(target).equals("*"))) {
                         return true;
                      }
                   }
@@ -249,6 +270,27 @@ public final class SubmitProfile {
          }
       }
       return false;
+   }
+
+   // desc null (target without one) = any overload of the name
+   static boolean onPath(@Nullable Set<String> path, String name, @Nullable String desc) {
+      if (path == null || path.contains(name)) {
+         return true;
+      }
+      if (desc != null) {
+         return path.contains(name + desc);
+      }
+      for (String p : path) {
+         if (p.startsWith(name + "(")) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   static @Nullable String targetDesc(String target) {
+      int paren = target.indexOf('(');
+      return paren >= 0 ? target.substring(paren) : null;
    }
 
    static String targetName(String target) {

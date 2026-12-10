@@ -17,9 +17,16 @@ public final class GuiAtlasBatch {
 
    public int count;
    public final int[] groupCount = new int[2];
+   // glinted cells replayed in the group's pass (GuiGlintReplay), not in its storage
+   public final int[] replayCount = new int[2];
 
    public void add(int group) {
       this.groupCount[group]++;
+      this.count++;
+   }
+
+   public void addReplay(int group) {
+      this.replayCount[group]++;
       this.count++;
    }
 
@@ -27,6 +34,8 @@ public final class GuiAtlasBatch {
       this.count = 0;
       this.groupCount[GROUP_FLAT] = 0;
       this.groupCount[GROUP_3D] = 0;
+      this.replayCount[GROUP_FLAT] = 0;
+      this.replayCount[GROUP_3D] = 0;
    }
 
    /**

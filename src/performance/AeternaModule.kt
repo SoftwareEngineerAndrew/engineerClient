@@ -109,6 +109,7 @@ object AeternaModule : Module(
     private val guiSlotPerProvider by BooleanSetting("Per-Provider Slot Plans", true, desc = "A changed slot highlight re-plans only itself. Off = every highlight re-plans.").withDependency { guiEngineDropdown }
     private val guiSlotShadow by BooleanSetting("Slot Plan Shadow", false, desc = "Also re-plans every slot each frame and counts differences (should stay 0). Debug.").withDependency { guiEngineDropdown }
     private val guiHiddenTail by BooleanSetting("Hidden Slot Decorations", true, desc = "Slots a highlight redraws keep Item Protection outlines, labels and Search Bar shading. Off = previous behaviour.").withDependency { guiEngineDropdown }
+    private val guiGlintReplay by BooleanSetting("Replay Glint Items", true, desc = "Enchanted 3D items in menus and the hotbar redraw their glint from stored vertices instead of rebuilding the item every frame. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
 
     private var guiHudBucket = Long.MIN_VALUE
@@ -155,6 +156,7 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiWaveStats.slotPlanPerProvider = guiSlotPerProvider
         io.github.aeterna.gui.GuiWaveStats.slotPlanShadow = guiSlotShadow
         io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
+        io.github.aeterna.gui.GuiWaveStats.atlasGlintReplay = guiGlintReplay
         io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
     }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }

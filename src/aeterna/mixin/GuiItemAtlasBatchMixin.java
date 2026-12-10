@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.github.aeterna.gui.GuiAtlasBatch;
+import io.github.aeterna.gui.GuiGlintReplay;
 import io.github.aeterna.gui.GuiWaveStats;
 import io.github.aeterna.gui.HudWaveStats;
 import java.util.Optional;
@@ -26,6 +27,7 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import org.joml.Vector4fc;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -43,6 +45,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 // (PoseStack, SubmitNodeCollector, III) once, FeatureRenderDispatcher.prepareFrame once, CommandEncoder.createRenderPass
 // (Supplier, GpuTextureView, Optional, GpuTextureView, OptionalDouble) once, RenderSystem.bindDefaultUniforms once,
 // FeatureRenderDispatcher.renderAllFeatures once; the try-with-resources null-checks both resources before close().
+// Animated (glinted) deferred cells submit into GuiGlintReplay's capture instead: replayed in the group's pass, handed on to the
+// group storage (not replayable), or, when the capture holds more than item submits, drawn right here like unbatched vanilla.
 @Mixin(GuiItemAtlas.class)
 abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
    @Shadow @Final private FeatureRenderDispatcher featureRenderDispatcher;
@@ -62,13 +66,26 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
    private boolean aeterna$deferring;
    @Unique
    private int aeterna$group;
+   // this drawToSlot's submit goes to the glint capture (animated cell), cell in slots
+   @Unique
+   private boolean aeterna$capturing;
+   @Unique
+   private int aeterna$cellX;
+   @Unique
+   private int aeterna$cellY;
+   @Unique
+   private @Nullable GuiGlintReplay aeterna$glint;
 
    @ModifyExpressionValue(
       method = "drawToSlot",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;usesBlockLight()Z")
    )
-   private boolean aeterna$decideDeferral(boolean blockLight, @Local(argsOnly = true) ItemStackRenderState item) {
+   private boolean aeterna$decideDeferral(
+      boolean blockLight, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int y,
+      @Local(argsOnly = true) ItemStackRenderState item
+   ) {
       this.aeterna$deferring = false;
+      this.aeterna$capturing = false;
       if (item.isAnimated()) {
          GuiWaveStats.inc(GuiWaveStats.ATLAS_ANIMATED);
       }
@@ -95,6 +112,11 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
       }
       this.aeterna$deferring = true;
       this.aeterna$group = blockLight ? GuiAtlasBatch.GROUP_3D : GuiAtlasBatch.GROUP_FLAT;
+      if (item.isAnimated() && GuiWaveStats.atlasGlintReplay && GuiGlintReplay.gateOpen()) {
+         this.aeterna$capturing = true;
+         this.aeterna$cellX = x;
+         this.aeterna$cellY = y;
+      }
       return blockLight;
    }
 
@@ -110,14 +132,34 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
       if (!this.aeterna$deferring) {
          return collector;
       }
-      int g = this.aeterna$group;
+      if (this.aeterna$capturing) {
+         GuiGlintReplay glint = this.aeterna$glint;
+         if (glint == null) {
+            glint = new GuiGlintReplay(this.textureSize, this.slotTextureSize);
+            this.aeterna$glint = glint;
+         } else if (!glint.capture.storageEmpty()) {
+            // a submit that threw mid-way last time
+            this.aeterna$drain(glint.capture);
+         }
+         return glint.begin();
+      }
+      return this.aeterna$deferInto(this.aeterna$group);
+   }
+
+   @Unique
+   private SubmitNodeStorage aeterna$deferInto(int g) {
+      this.aeterna$batch.add(g);
+      GuiWaveStats.inc(GuiWaveStats.ATLAS_DEFERRED);
+      return this.aeterna$groupStorage(g);
+   }
+
+   @Unique
+   private SubmitNodeStorage aeterna$groupStorage(int g) {
       SubmitNodeStorage s = this.aeterna$groups[g];
       if (s == null) {
          s = new SubmitNodeStorage();
          this.aeterna$groups[g] = s;
       }
-      this.aeterna$batch.add(g);
-      GuiWaveStats.inc(GuiWaveStats.ATLAS_DEFERRED);
       return s;
    }
 
@@ -132,6 +174,21 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
    private FeatureRenderDispatcher.PreparedFrame aeterna$deferPrepare(
       FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage, Operation<FeatureRenderDispatcher.PreparedFrame> original
    ) {
+      if (this.aeterna$capturing && this.aeterna$deferring) {
+         this.aeterna$capturing = false;
+         GuiGlintReplay glint = this.aeterna$glint;
+         int g = this.aeterna$group;
+         switch (glint.end(this.aeterna$cellX, this.aeterna$cellY, g, this.aeterna$groupStorage(g))) {
+            case GuiGlintReplay.REPLAYED -> this.aeterna$batch.addReplay(g);
+            case GuiGlintReplay.DEFERRED -> this.aeterna$deferInto(g);
+            default -> {
+               // the capture holds more than item submits: drawn exactly as vanilla's unbatched drawToSlot draws it
+               this.aeterna$deferring = false;
+               return original.call(dispatcher, glint.capture);
+            }
+         }
+         return null;
+      }
       return this.aeterna$deferring ? null : original.call(dispatcher, storage);
    }
 
@@ -182,17 +239,31 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
    private void aeterna$dropBatch(CallbackInfo ci) {
       this.aeterna$batch.reset();
       this.aeterna$deferring = false;
+      this.aeterna$capturing = false;
       // drain what a failed frame may have left (prepare drains the storage; nothing is drawn)
       for (int g = 0; g < 2; g++) {
          SubmitNodeStorage s = this.aeterna$groups[g];
          if (s != null) {
-            try (FeatureRenderDispatcher.PreparedFrame frame = this.featureRenderDispatcher.prepareFrame(s)) {
-               // drained
-            } catch (RuntimeException e) {
-               io.github.aeterna.Aeterna.LOG.warn("[GUI][ATLAS_BATCH] drain on close failed: {}", e.toString());
-            }
+            this.aeterna$drain(s);
             this.aeterna$groups[g] = null;
          }
+      }
+      GuiGlintReplay glint = this.aeterna$glint;
+      if (glint != null) {
+         if (!glint.capture.storageEmpty()) {
+            this.aeterna$drain(glint.capture);
+         }
+         glint.close();
+         this.aeterna$glint = null;
+      }
+   }
+
+   @Unique
+   private void aeterna$drain(SubmitNodeStorage s) {
+      try (FeatureRenderDispatcher.PreparedFrame frame = this.featureRenderDispatcher.prepareFrame(s)) {
+         // drained
+      } catch (RuntimeException e) {
+         io.github.aeterna.Aeterna.LOG.warn("[GUI][ATLAS_BATCH] drain failed: {}", e.toString());
       }
    }
 
@@ -213,20 +284,34 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
          // same projection drawToSlot set per slot; scissor stays off (every batched item provably fits its cell)
          this.projection.setupOrtho(-1000.0F, 1000.0F, this.textureSize, this.textureSize, true);
          RenderSystem.setProjectionMatrix(this.projectionMatrixBuffer.getBuffer(this.projection), ProjectionType.ORTHOGRAPHIC);
+         GuiGlintReplay glint = this.aeterna$glint;
          for (int g = 0; g < 2; g++) {
             SubmitNodeStorage s = this.aeterna$groups[g];
-            if (b.groupCount[g] == 0 || s == null) {
+            boolean items = b.groupCount[g] > 0 && s != null;
+            boolean replays = b.replayCount[g] > 0 && glint != null;
+            if (!items && !replays) {
                continue;
             }
             Minecraft.getInstance().gameRenderer.lighting().setupFor(g == GuiAtlasBatch.GROUP_3D ? Lighting.Entry.ITEMS_3D : Lighting.Entry.ITEMS_FLAT);
             try (
-               FeatureRenderDispatcher.PreparedFrame frame = this.featureRenderDispatcher.prepareFrame(s);
-               RenderPass pass = RenderSystem.getDevice()
-                  .createCommandEncoder()
-                  .createRenderPass(() -> "Batched items to GUI item atlas", this.textureView, Optional.empty(), this.depthTextureView, OptionalDouble.empty())
+               FeatureRenderDispatcher.PreparedFrame frame = items ? this.featureRenderDispatcher.prepareFrame(s) : null
             ) {
-               RenderSystem.bindDefaultUniforms(pass);
-               FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+               if (replays) {
+                  glint.prepare(g);
+               }
+               try (
+                  RenderPass pass = RenderSystem.getDevice()
+                     .createCommandEncoder()
+                     .createRenderPass(() -> "Batched items to GUI item atlas", this.textureView, Optional.empty(), this.depthTextureView, OptionalDouble.empty())
+               ) {
+                  RenderSystem.bindDefaultUniforms(pass);
+                  if (frame != null) {
+                     FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+                  }
+                  if (replays) {
+                     glint.draw(pass, g);
+                  }
+               }
             }
             passes++;
          }
@@ -236,6 +321,9 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
       } finally {
          b.reset();
          this.aeterna$deferring = false;
+         if (this.aeterna$glint != null) {
+            this.aeterna$glint.clearQueue();
+         }
       }
    }
 }
