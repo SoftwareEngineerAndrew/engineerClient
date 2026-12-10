@@ -15,8 +15,12 @@ public final class HudVersions {
    public static volatile int scoreboard;
    // tab list: player info update/remove, header/footer, team handlers + score/objective handlers (tabScoreChanged)
    public static volatile int tab;
+   // tab list player skin downloads completing off-thread (SkinManager.get future completion)
+   public static volatile int tabSkin;
    // gui tick of the last score/objective change; HEARTS tab objective blinks for a vanilla-defined window after it
    public static volatile int tabScoreTick = Integer.MIN_VALUE / 2;
+   // Gui.setScreen transitions (client thread): lets screen-gated overlays & HUDs react the frame a screen closes
+   public static volatile int screen;
    // explicit "full-screen overlay activity may have changed" marks (LeapMenu pick/clear/teleport; netty thread too)
    public static volatile int overlay;
    // client-thread packets handled (PacketProcessor queue drains): EngineerHudCache.oncePerTick re-reads mod state after any
@@ -29,10 +33,12 @@ public final class HudVersions {
    public static int input;
 
    private static final VarHandle OVERLAY;
+   private static final VarHandle TAB_SKIN;
 
    static {
       try {
          OVERLAY = MethodHandles.lookup().findStaticVarHandle(HudVersions.class, "overlay", int.class);
+         TAB_SKIN = MethodHandles.lookup().findStaticVarHandle(HudVersions.class, "tabSkin", int.class);
       } catch (ReflectiveOperationException e) {
          throw new ExceptionInInitializerError(e);
       }
@@ -54,9 +60,19 @@ public final class HudVersions {
       tab++;
    }
 
+   // atomic: SkinManager.get CompletableFuture completion runs on skin worker threads
+   public static void bumpTabSkin() {
+      TAB_SKIN.getAndAdd(1);
+   }
+
    public static void tabScoreChanged(int guiTick) {
       tabScoreTick = guiTick;
       tab++;
+   }
+
+   public static void screenChanged() {
+      screen++;
+      markOverlayDirty();
    }
 
    // atomic: LeapMenu calls this from the netty thread (teleport packet listener) as well as the client thread

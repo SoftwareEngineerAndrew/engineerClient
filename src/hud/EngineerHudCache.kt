@@ -128,12 +128,15 @@ object EngineerHudCache {
     class OncePerTick(private val compute: () -> Long) : StateHash {
         private var tick = Int.MIN_VALUE
         private var packets = Int.MIN_VALUE
+        private var screenVersion = Int.MIN_VALUE
         private var last = 0L
 
         override fun hash(): Long {
-            if (tick != currentHudTick || packets != currentPackets) {
+            val s = io.github.aeterna.gui.HudVersions.screen
+            if (tick != currentHudTick || packets != currentPackets || screenVersion != s) {
                 tick = currentHudTick
                 packets = currentPackets
+                screenVersion = s
                 // map may change under it: redraw then + next tick
                 last = try { compute() } catch (_: RuntimeException) { tickToken() }
             }
@@ -154,6 +157,7 @@ object EngineerHudCache {
     private var overlayTick = Int.MIN_VALUE
     private var overlaySeenVersion = Int.MIN_VALUE
     private var overlayPackets = Int.MIN_VALUE
+    private var overlayScreen = Int.MIN_VALUE
 
     // fullscreen under HUDs; drawn live every frame while hash != 0 (tracked on the tick)
     fun overlay(name: String, hash: () -> Long, draw: (GuiGraphicsExtractor) -> Unit) {
@@ -186,18 +190,22 @@ object EngineerHudCache {
     private fun ensureOverlays(tick: Int) {
         val v = io.github.aeterna.gui.HudVersions.overlay
         val p = io.github.aeterna.gui.HudVersions.packets
+        val s = io.github.aeterna.gui.HudVersions.screen
         if (v != overlaySeenVersion) {
             if (overlaySeenVersion != Int.MIN_VALUE) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_DIRTY_MARKS)
             overlaySeenVersion = v
             overlayTick = tick
             overlayPackets = p
+            overlayScreen = s
             refreshOverlays()
         } else if (tick != overlayTick) {
             overlayTick = tick
             overlayPackets = p
+            overlayScreen = s
             refreshOverlays()
-        } else if (p != overlayPackets) {
+        } else if (p != overlayPackets || s != overlayScreen) {
             overlayPackets = p
+            overlayScreen = s
             io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.OVERLAY_PACKET_RECHECKS)
             refreshOverlays()
         }

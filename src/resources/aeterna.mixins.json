@@ -166,6 +166,8 @@
     "HudKeyInputEpochMixin",
     "HudMouseInputEpochMixin",
     "HudPacketVersionMixin",
+    "GuiScreenVersionMixin",
+    "SkinManagerMixin",
     "TerrainMdiPipelineCacheMixin",
     "TextFeatureRendererMixin",
     "TextGlyphRendererMixin",

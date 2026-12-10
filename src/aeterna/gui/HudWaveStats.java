@@ -130,7 +130,9 @@ public final class HudWaveStats {
    public static final int SNAPSHOT_BUILDS = 70;
    public static final int SNAPSHOT_CHANGES = 71;
    public static final int SNAPSHOT_BUILD_NS = 72;
-   public static final int COUNT = 73;
+   // event-driven tab-list skin completion bumps observed by tabFingerprint (L01)
+   public static final int TAB_SKIN_EPOCH_BUMPS = 73;
+   public static final int COUNT = 74;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -143,7 +145,7 @@ public final class HudWaveStats {
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
       "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
       "epochWidgetMismatch", "widgetHashes", "overlayPacketRechecks", "cameraPacketReplans", "snapshotBuilds", "snapshotChanges",
-      "snapshotBuildNs"
+      "snapshotBuildNs", "tabSkinEpochBumps"
    };
    public static final long[] C = new long[COUNT];
 

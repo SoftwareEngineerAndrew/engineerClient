@@ -61,23 +61,16 @@ object MelodyMessage : Module(
             }
         }
         (cell * 5 + 2 + captionWidth) to (cell * rows)
-    }.withStateHash(EngineerHudCache.oncePerTick { guiHash() })
+    }.withStateHash { guiHash() }
 
-    // what the rows show; was redrawn every tick while any row existed
+    // Bumped after every mutation (websocket, party chat, clear): gives render thread happens-before visibility and zero-alloc O(1) hashing (L18).
+    @Volatile private var stateVersion = 0
+
+    // Zero-alloc version hash; returns 0L when no melody row is active.
     private fun guiHash(): Long {
+        val v = stateVersion
         if (melodies.isEmpty()) return 0L
-        val self = mc.user.name
-        var h = EngineerHudCache.mix(1L, showPlayer.ordinal)
-        for ((name, d) in melodies) {
-            if (name == self) continue
-            h = EngineerHudCache.mix(h, name.hashCode())
-            h = EngineerHudCache.mix(h, d.pane ?: -1)
-            h = EngineerHudCache.mix(h, d.purple ?: -1)
-            h = EngineerHudCache.mix(h, d.clay ?: -1)
-            h = EngineerHudCache.mix(h, if (d.chat) 1 else 0)
-            h = EngineerHudCache.mix(h, d.dungeonClass.ordinal)
-        }
-        return h
+        return (EngineerHudCache.mix(v.toLong(), showPlayer.ordinal) shl 1) or 1L
     }
 
     private val showPlayer by SelectorSetting("Show Player", ShowPlayer.NONE, desc = "How player details should be rendered in the Melody GUI.")
@@ -96,6 +89,7 @@ object MelodyMessage : Module(
                 PURPLE -> data.purple = update.slot
                 PANE -> data.pane = update.slot
             }
+            stateVersion++
         }
     }
 
@@ -117,7 +111,8 @@ object MelodyMessage : Module(
                 CORE_OPENING -> {
                     melodyWebSocket.shutdown()
                     melodies.clear()
-            socketNames.clear()
+                    socketNames.clear()
+                    stateVersion++
                 }
                 GOLDOR_START -> LocationUtils.lobbyId?.let { melodyWebSocket.connect("${ClickGUIModule.webSocketUrl}$it") }
             }
@@ -134,6 +129,7 @@ object MelodyMessage : Module(
             sent.clay = null
             sent.purple = null
             sent.pane = null
+            stateVersion++
         }
 
         on<TerminalEvent.Close> {
@@ -149,7 +145,11 @@ object MelodyMessage : Module(
         if (have == null) {
             val clazz = DungeonUtils.dungeonTeammates.firstOrNull { it.name.equals(name, true) }?.clazz ?: return
             melodies[name] = MelodyData(null, null, clay, clazz).apply { chat = true }
-        } else if ((have.clay ?: 1) < clay) have.clay = clay
+            stateVersion++
+        } else if ((have.clay ?: 1) < clay) {
+            have.clay = clay
+            stateVersion++
+        }
     }
 
     fun socketProgress(): Map<String, Double> {
@@ -172,7 +172,7 @@ object MelodyMessage : Module(
     fun socketMelody(): Set<String> = socketNames
 
     fun chatDone(name: String? = null) {
-        melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }
+        if (melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }) stateVersion++
     }
 
     private fun inLiveMelody(type: TerminalTypes) =

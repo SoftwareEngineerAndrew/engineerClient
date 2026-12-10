@@ -511,6 +511,7 @@ public final class RetainedHudCache {
       }
       HudKeys.clearWorldRefs();
       tabFpObjective = null;
+      tabFpSkinEpoch = Integer.MIN_VALUE;
    }
 
    public static void destroy() {
@@ -543,6 +544,7 @@ public final class RetainedHudCache {
       activeThisFrame = false;
       lastKeyTick = Integer.MIN_VALUE;
       tabFpObjective = null;
+      tabFpSkinEpoch = Integer.MIN_VALUE;
       HudKeys.clearWorldRefs();
    }
 
@@ -1998,9 +2000,9 @@ public final class RetainedHudCache {
    private static long tabFp;
    private static int tabFpTick = Integer.MIN_VALUE;
    private static int tabFpVersion = Integer.MIN_VALUE;
+   private static int tabFpSkinEpoch = Integer.MIN_VALUE;
    private static int tabFpWidth = -1;
    private static Object tabFpObjective;
-   private static long tabSkinHash;
    private static long tabLastFrame = Long.MIN_VALUE;
 
    public static void extractTabList(
@@ -2035,11 +2037,19 @@ public final class RetainedHudCache {
    private static long tabFingerprint(Minecraft mc, int screenWidth, net.minecraft.world.scores.@Nullable Objective objective) {
       int guiTick = mc.gui.hud.getGuiTicks();
       int version = HudVersions.tab;
-      if (guiTick == tabFpTick && version == tabFpVersion && screenWidth == tabFpWidth && objective == tabFpObjective) {
+      int skinEpoch = HudVersions.tabSkin;
+      if (guiTick == tabFpTick && version == tabFpVersion && skinEpoch == tabFpSkinEpoch && screenWidth == tabFpWidth && objective == tabFpObjective) {
          return tabFp;
       }
       if (version != tabFpVersion) {
          HudWaveStats.inc(HudWaveStats.TAB_VERSION_SEEN);
+      }
+      if (skinEpoch != tabFpSkinEpoch) {
+         if (tabFpSkinEpoch != Integer.MIN_VALUE) {
+            HudWaveStats.inc(HudWaveStats.TAB_SKIN_EPOCH_BUMPS);
+            HudWaveStats.inc(HudWaveStats.TAB_SKIN_CHANGES);
+         }
+         tabFpSkinEpoch = skinEpoch;
       }
       tabFpTick = guiTick;
       tabFpVersion = version;
@@ -2047,26 +2057,11 @@ public final class RetainedHudCache {
       tabFpObjective = objective;
       long h = 0x2545F4914F6CDD1DL;
       h = mix(h, version);
+      h = mix(h, skinEpoch);
       h = mix(h, screenWidth);
       h = mix(h, System.identityHashCode(objective));
       h = mix(h, Visibility.tabSettingsHash());
       h = mix(h, mc.options.getBackgroundColor(553648127));
-      // skins finish loading asynchronously (no packet): identity of each listed player's resolved skin, once per tick and
-      // only while the tab list is visible
-      long skins = 0x9E3779B97F4A7C15L;
-      LocalPlayer player = mc.player;
-      if (player != null) {
-         for (net.minecraft.client.multiplayer.PlayerInfo info : player.connection.getListedOnlinePlayers()) {
-            skins = mix(skins, System.identityHashCode(info.getSkin()));
-         }
-      }
-      if (skins != tabSkinHash) {
-         if (tabSkinHash != 0L) {
-            HudWaveStats.inc(HudWaveStats.TAB_SKIN_CHANGES);
-         }
-         tabSkinHash = skins;
-      }
-      h = mixLong(h, skins);
       if (objective != null
          && objective.getRenderType() == net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.HEARTS
          && guiTick - HudVersions.tabScoreTick <= TAB_HEARTS_ANIM_TICKS) {
