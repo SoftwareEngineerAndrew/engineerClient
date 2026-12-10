@@ -36,7 +36,10 @@ abstract class BlockEntityRenderDispatcherMixin {
       @Nullable CrumblingOverlay crumblingOverlay,
       boolean offScreen
    ) {
+      // removed but still in the section's stale list until its rebuild lands: vanilla draws it from that list, a resident
+      // would outlive the list (setRemoved already ran, nothing would release it)
       if (!Aeterna.enabled
+         || blockEntity.isRemoved()
          || !(returned instanceof SkullBlockRenderState state)
          || !(blockEntity instanceof SkullBlockEntity skull)
          || !(blockEntity instanceof SkullResidentHolder holder)) {

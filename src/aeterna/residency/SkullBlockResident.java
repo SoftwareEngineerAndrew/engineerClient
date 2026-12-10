@@ -100,7 +100,8 @@ public final class SkullBlockResident implements ResidentEntry {
       double camY,
       double camZ
    ) {
-      if (!Aeterna.gpuRetained || !ModCompat.shouldRetainSkullBlock(this.skull)) {
+      // a cell draws until unregistered and only setRemoved unregisters: a removed skull must never get one
+      if (this.skull.isRemoved() || !Aeterna.gpuRetained || !ModCompat.shouldRetainSkullBlock(this.skull)) {
          return false;
       }
       boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
