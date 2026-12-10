@@ -1,10 +1,8 @@
 package io.github.aeterna;
 
 import io.github.aeterna.mixin.ConditionalItemModelAccessor;
-import io.github.aeterna.mixin.ItemStackRenderStateAccessor;
 import io.github.aeterna.mixin.RangeSelectItemModelAccessor;
 import io.github.aeterna.mixin.SelectItemModelAccessor;
-import it.unimi.dsi.fastutil.objects.Object2ByteOpenHashMap;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,8 +14,6 @@ import java.util.TreeMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.item.ConditionalItemModel;
 import net.minecraft.client.renderer.item.ItemModel;
-import net.minecraft.client.renderer.item.ItemModelResolver;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.RangeSelectItemModel;
 import net.minecraft.client.renderer.item.SelectItemModel;
 import net.minecraft.client.renderer.item.properties.conditional.ComponentMatches;
@@ -43,9 +39,8 @@ public final class ItemModelInputs {
    public static final String[] CLASS_NAMES = {"stackOnly", "path", "uncacheable"};
    public static final int MAX_DEPTH = ItemModelMemo.MAX_DEPTH;
 
-   private static final Object2ByteOpenHashMap<Identifier> CLASSES = new Object2ByteOpenHashMap<>();
-   // root model identity -> class, for model ids not in the reload map (missing model and later lookups)
-   private static final IdentityHashMap<ItemModel, Byte> BY_ROOT = new IdentityHashMap<>();
+   // root model identity -> class (the root ItemRoots captured, whatever id a hook resolved it from)
+   static final IdentityHashMap<ItemModel, Byte> BY_ROOT = new IdentityHashMap<>();
    private static final long[] CLASS_COUNTS = new long[3];
    private static final TreeMap<String, long[]> UNCACHEABLE_REASONS = new TreeMap<>();
    private static final TreeMap<String, long[]> DECISION_PROPERTIES = new TreeMap<>();
@@ -56,17 +51,12 @@ public final class ItemModelInputs {
    // a decision may read a component the visual key ignores (or could not be enumerated): HUD fingerprint keeps every component
    public static volatile boolean decisionsReadNonVisual;
 
-   static {
-      CLASSES.defaultReturnValue((byte)-1);
-   }
-
    private ItemModelInputs() {
    }
 
    // ModelManager.apply TAIL (render thread): the new baked item models are live
    public static void precompute(Map<Identifier, ItemModel> baked, java.util.function.Predicate<DataComponentType<?>> nonVisual) {
       long t0 = System.nanoTime();
-      CLASSES.clear();
       BY_ROOT.clear();
       java.util.Arrays.fill(CLASS_COUNTS, 0L);
       UNCACHEABLE_REASONS.clear();
@@ -77,7 +67,7 @@ public final class ItemModelInputs {
       for (Map.Entry<Identifier, ItemModel> e : baked.entrySet()) {
          ItemModel root = e.getValue();
          byte c = classifyRoot(root, true);
-         CLASSES.put(e.getKey(), c);
+         BY_ROOT.put(root, c);
          CLASS_COUNTS[c]++;
          if (c == PATH) {
             readsNonVisual |= scanDecisions(root, 0, nonVisual, scanned);
@@ -95,16 +85,11 @@ public final class ItemModelInputs {
    }
 
    public static void clear() {
-      CLASSES.clear();
       BY_ROOT.clear();
    }
 
-   /** Class of the stack's model; {@code root} = ModelManager.getItemModel(modelId). */
-   public static byte classOf(Identifier modelId, ItemModel root) {
-      byte c = CLASSES.getByte(modelId);
-      if (c >= 0) {
-         return c;
-      }
+   /** Class of a root model (ItemRoots.Root.model). */
+   public static byte classOf(ItemModel root) {
       Byte b = BY_ROOT.get(root);
       if (b == null) {
          b = classifyRoot(root, false);
@@ -165,20 +150,6 @@ public final class ItemModelInputs {
             return depth;
          }
       }
-   }
-
-   /** = ItemModelResolver.updateForTopItem(out, item, GUI, level, owner, seed) for a walked chain, without re-evaluating it. */
-   public static void resolveFromWalk(
-      ItemModelResolver resolver, boolean oversizedInGui, ItemStackRenderState out, ItemStack item, @Nullable ClientLevel level,
-      @Nullable LivingEntity owner, int seed, Object[] path, int depth
-   ) {
-      out.clear();
-      ((ItemStackRenderStateAccessor)out).aeterna$setDisplayContext(ItemDisplayContext.GUI);
-      out.setOversizedInGui(oversizedInGui);
-      for (int i = 0; i < depth - 1; i++) {
-         out.appendModelIdentityElement(path[i]);
-      }
-      ((ItemModel)path[depth - 1]).update(out, item, resolver, ItemDisplayContext.GUI, level, owner, seed);
    }
 
    public static int pathHash(Object[] path, int depth) {

@@ -5,6 +5,7 @@ import io.github.aeterna.mixin.CuboidItemModelWrapperAccessor;
 import java.util.IdentityHashMap;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.color.item.Constant;
 import net.minecraft.client.color.item.CustomModelDataSource;
 import net.minecraft.client.color.item.Dye;
@@ -16,14 +17,17 @@ import net.minecraft.client.renderer.item.CompositeModel;
 import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
 import net.minecraft.client.renderer.item.EmptyModel;
 import net.minecraft.client.renderer.item.ItemModel;
+import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.MissingItemModel;
 import net.minecraft.client.renderer.item.SpecialModelWrapper;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.ItemOwner;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
 // Change cache for held/worn item model resolution on live entity states. A resolution is reused only when the
@@ -120,14 +124,14 @@ public final class ItemAppearanceCache {
    }
 
    // After vanilla resolved: remember the source only for stack-only models (copy is made once per change).
-   public static void record(ItemStackRenderState out, ItemStack item, ItemDisplayContext context) {
+   public static void record(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
       if (!RenderStateCache.appearanceCaching()) {
          return;
       }
       Holder h = (Holder)out;
       if (item.isEmpty()) {
          h.aeterna$setResolvedFrom(null, null);
-      } else if (isStackOnly(item, resolvingProfileDone)) {
+      } else if (isStackOnly(rootOf(resolver, item, context, entity), resolvingProfileDone)) {
          h.aeterna$setResolvedFrom(item.copy(), context);
          h.aeterna$setResolvedSource(item);
       } else {
@@ -152,16 +156,23 @@ public final class ItemAppearanceCache {
       return profile == null || Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
    }
 
-   public static boolean isStackOnly(ItemStack item) {
-      return isStackOnly(item, profileDone(item));
+   private static ItemRoots.Root rootOf(ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
+      ClientLevel level = entity.level() instanceof ClientLevel cl ? cl : null;
+      return ItemRoots.of(resolver, item, context, level, entity, entity.getId() + context.ordinal());
    }
 
-   static boolean isStackOnly(ItemStack item, boolean profileDone) {
-      Identifier modelId = com.engineerclient.render.ItemModels.of(item);
-      if (modelId == null) {
+   /** Is a non-empty stack's resolution in {@code context} (updateForTopItem's arguments) a function of the stack alone. */
+   public static boolean isStackOnly(
+      ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, @Nullable Level level, @Nullable ItemOwner owner, int seed
+   ) {
+      return isStackOnly(ItemRoots.of(resolver, item, context, level, owner, seed), profileDone(item));
+   }
+
+   static boolean isStackOnly(ItemRoots.Root root, boolean profileDone) {
+      ItemModel model = root.model;
+      if (model == null) {
          return true;
       }
-      ItemModel model = Minecraft.getInstance().getModelManager().getItemModel(modelId);
       Byte known = KINDS.get(model);
       if (known == null) {
          known = classifyKind(model, 0);

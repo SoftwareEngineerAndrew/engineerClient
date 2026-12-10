@@ -1,8 +1,8 @@
 package io.github.aeterna;
 
 import io.github.aeterna.mixin.ConditionalItemModelAccessor;
-import io.github.aeterna.mixin.ItemLayerRenderStateAccessor;
 import io.github.aeterna.mixin.ItemStackRenderStateAccessor;
+import io.github.aeterna.mixin.ItemLayerRenderStateAccessor;
 import io.github.aeterna.mixin.RangeSelectItemModelAccessor;
 import io.github.aeterna.mixin.SelectItemModelAccessor;
 import java.util.Arrays;
@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.item.ConditionalItemModel;
 import net.minecraft.client.renderer.item.ItemModel;
@@ -18,8 +17,6 @@ import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.RangeSelectItemModel;
 import net.minecraft.client.renderer.item.SelectItemModel;
-import net.minecraft.client.resources.model.ModelManager;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -34,9 +31,9 @@ import org.jspecify.annotations.Nullable;
  * order (so stateful properties like the compass / clock wobble advance exactly as in vanilla), and records the chain of chosen
  * nodes. The leaf it lands on must be stack-only (ItemAppearanceCache.classify): then the leaf's output is a function of (stack,
  * display context) alone, so when the chain, the stack and the context match the last resolution of this render state the state
- * already holds what vanilla would produce and nothing else runs. Otherwise the leaf is resolved directly from the walk (= vanilla
- * updateForTopItem: clear, display context, oversized flag, identity elements of the chain, leaf.update), never by a second
- * vanilla resolution, which would evaluate the properties twice.
+ * already holds what vanilla would produce and nothing else runs. Otherwise vanilla's updateForTopItem resolves it with the root's
+ * update replaced by the walked chain (ItemRoots.resolve), so the properties are never evaluated twice. The root is the one
+ * vanilla's appendItemLayers reaches after every mod hook (ItemRoots).
  *
  * <p>Trees containing anything else (composite above a dynamic node, bundle, modded node, a leaf with an owner-dependent tint)
  * stay on vanilla, counted per reason, logged once per model id.
@@ -74,7 +71,7 @@ public final class ItemModelMemo {
    public static long resolveNs;
 
    // structural verdict per root model: V_* (or -1 = memoable). Bounded by the loaded item models; cleared with the caches.
-   private static final IdentityHashMap<ItemModel, Integer> VERDICT = new IdentityHashMap<>();
+   static final IdentityHashMap<ItemModel, Integer> VERDICT = new IdentityHashMap<>();
    private static final Object[] PATH = new Object[MAX_DEPTH];
    // property kind -> path changes (logged / prof): which properties actually move
    public static final Map<String, long[]> CHANGES_BY_PROPERTY = new HashMap<>();
@@ -258,35 +255,46 @@ public final class ItemModelMemo {
     * tree, nothing was evaluated, the caller runs vanilla.
     */
    public static boolean update(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
-      if (resolve(resolver, out, item, context, entity)) {
+      ClientLevel level = entity.level() instanceof ClientLevel cl ? cl : null;
+      return update(resolver, out, item, context, level, entity, entity.getId() + context.ordinal());
+   }
+
+   /** updateForLiving's arguments as updateForTopItem receives them. */
+   static boolean update(
+      ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, @Nullable ClientLevel level,
+      @Nullable LivingEntity entity, int seed
+   ) {
+      if (resolve(resolver, out, item, context, level, entity, seed)) {
          return true;
       }
       forget(out);
       return false;
    }
 
-   private static boolean resolve(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
-      if (!enabled || item.isEmpty() || !RenderStateCache.appearanceCaching()) {
+   private static boolean resolve(
+      ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, @Nullable ClientLevel level,
+      @Nullable LivingEntity entity, int seed
+   ) {
+      if (!enabled || item.isEmpty()) {
          return false;
       }
-      Identifier modelId = com.engineerclient.render.ItemModels.of(item);
-      if (modelId == null) {
+      ItemRoots.Root rootInfo = ItemRoots.of(resolver, item, context, level, entity, seed);
+      ItemModel root = rootInfo.model;
+      if (root == null) {
          VANILLA[V_NOT_TREE]++;
          return false;
       }
-      ModelManager models = Minecraft.getInstance().getModelManager();
-      ItemModel root = models.getItemModel(modelId);
+      Identifier modelId = rootInfo.id;
       int verdict = verdict(root);
       if (verdict != -1) {
          VANILLA[verdict]++;
-         if (verdict != V_STACK_ONLY && LOGGED_VANILLA.size() < 256 && LOGGED_VANILLA.add(modelId)) {
+         if (verdict != V_STACK_ONLY && modelId != null && LOGGED_VANILLA.size() < 256 && LOGGED_VANILLA.add(modelId)) {
             Aeterna.LOG.info("[ItemMemo][Vanilla] model={} reason={} root={}", modelId, VANILLA_NAMES[verdict], root.getClass().getSimpleName());
          }
          return false;
       }
       long t0 = System.nanoTime();
-      ClientLevel level = entity.level() instanceof ClientLevel cl ? cl : null;
-      int seed = entity.getId() + context.ordinal();
+      ItemStack drawn = rootInfo.drawn(item);
       ItemModel node = root;
       int depth = 0;
       Object changedProperty = null;
@@ -305,16 +313,16 @@ public final class ItemModelMemo {
          if (c == SelectItemModel.class) {
             SelectItemModelAccessor a = (SelectItemModelAccessor)node;
             property = a.aeterna$property();
-            Object value = a.aeterna$property().get(item, level, entity, seed, context);
+            Object value = a.aeterna$property().get(drawn, level, entity, seed, context);
             next = a.aeterna$models().get(value, level);
          } else if (c == ConditionalItemModel.class) {
             ConditionalItemModelAccessor a = (ConditionalItemModelAccessor)node;
             property = a.aeterna$property();
-            next = a.aeterna$property().get(item, level, entity, seed, context) ? a.aeterna$onTrue() : a.aeterna$onFalse();
+            next = a.aeterna$property().get(drawn, level, entity, seed, context) ? a.aeterna$onTrue() : a.aeterna$onFalse();
          } else if (c == RangeSelectItemModel.class) {
             RangeSelectItemModelAccessor a = (RangeSelectItemModelAccessor)node;
             property = a.aeterna$property();
-            float value = a.aeterna$property().get(item, level, entity, seed) * a.aeterna$scale();
+            float value = a.aeterna$property().get(drawn, level, entity, seed) * a.aeterna$scale();
             next = rangeChild(a.aeterna$thresholds(), a.aeterna$models(), a.aeterna$fallback(), value);
          } else {
             break;
@@ -328,20 +336,21 @@ public final class ItemModelMemo {
       walkNs += System.nanoTime() - t0;
 
       boolean samePath = samePath(rec, PATH, depth);
-      boolean sameContext = sameContext(rec, context, ((ItemAppearanceCache.Holder)out).aeterna$displayContext());
+      boolean sameContext = sameContext(rec, context, holder.aeterna$displayContext());
       int itemVersion = componentVersion(item);
       boolean sameStack = sameStack(rec, item, itemVersion);
       if (samePath && sameContext && sameStack && ItemAppearanceCache.classify(leaf, 0)) {
          rec.source = item;
          rec.sourceVersion = itemVersion;
          hits++;
-         if (shadowVerify) {
+         Arrays.fill(PATH, 0, depth, null);
+         if (shadowVerify && entity != null) {
             shadow(resolver, out, item, context, entity, modelId);
          }
          return true;
       }
 
-      // miss: resolve from the walk (vanilla updateForTopItem + appendItemLayers, without re-evaluating any property)
+      // miss: vanilla updateForTopItem with the root's update replaced by this walk (no property evaluated again)
       long t1 = System.nanoTime();
       misses++;
       if (!samePath) {
@@ -359,14 +368,8 @@ public final class ItemModelMemo {
       } else {
          contextChanges++;
       }
-      out.clear();
-      ((ItemStackRenderStateAccessor)out).aeterna$setDisplayContext(context);
-      out.setOversizedInGui(models.getItemProperties(modelId).oversizedInGui());
-      for (int i = 0; i < depth - 1; i++) {
-         out.appendModelIdentityElement(PATH[i]);
-      }
-      leaf.update(out, item, resolver, context, level, entity, seed);
-      if (ItemAppearanceCache.classify(leaf, 0)) {
+      boolean walked = ItemRoots.resolve(resolver, out, item, context, level, entity, seed, rootInfo, PATH, depth);
+      if (walked && ItemAppearanceCache.classify(leaf, 0)) {
          if (rec == null) {
             rec = new Record();
             holder.aeterna$setMemo(rec);
@@ -383,7 +386,7 @@ public final class ItemModelMemo {
    private static @Nullable ItemStackRenderState scratch;
    private static int shadowLogs;
 
-   private static void shadow(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity, Identifier modelId) {
+   private static void shadow(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity, @Nullable Identifier modelId) {
       shadowChecks++;
       ItemStackRenderState s = scratch;
       if (s == null) {

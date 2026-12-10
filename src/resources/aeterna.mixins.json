@@ -91,6 +91,7 @@
     "StagedVertexBufferAccessor",
     "ModelHashMixin",
     "ModelManagerItemInputsMixin",
+    "ItemRootCaptureMixin",
     "ModelSubmitMixin",
     "MouseHandlerLatencyMixin",
     "MoveEntityPacketAccessor",

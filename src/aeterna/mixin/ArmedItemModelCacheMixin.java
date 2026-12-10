@@ -37,7 +37,7 @@ abstract class ArmedItemModelCacheMixin {
          if (!ItemModelMemo.update(resolver, out, item, context, entity)) {
             original.call(resolver, out, item, context, entity);
          }
-         ItemAppearanceCache.record(out, item, context);
+         ItemAppearanceCache.record(resolver, out, item, context, entity);
       }
    }
 }

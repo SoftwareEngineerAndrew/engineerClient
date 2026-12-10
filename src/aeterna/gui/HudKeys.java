@@ -428,13 +428,13 @@ public final class HudKeys {
             SLOT_VISUAL[i] = visual;
             SLOT_COMP_VERSION[i] = compVersion;
             SLOT_BAR[i] = barOf(s);
-            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(s);
+            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
          } else if (compVersion != SLOT_COMP_VERSION[i] || compVersion < 0 && !s.isEmpty()) {
             // components patched in place (durability, lore...) or untracked component map: re-hash this slot only
             SLOT_COMP_VERSION[i] = compVersion;
             SLOT_VISUAL[i] = s.isEmpty() ? 0 : GuiItemCache.visualFingerprint(s);
             SLOT_BAR[i] = barOf(s);
-            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(s);
+            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
          }
          if ((live & (1 << i)) != 0) {
             continue;

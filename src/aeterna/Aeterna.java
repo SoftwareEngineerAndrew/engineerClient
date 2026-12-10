@@ -213,6 +213,7 @@ public final class Aeterna {
       GuiTextCache.clear();
       ItemAppearanceCache.clear();
       ItemModelMemo.clear();
+      ItemRoots.clear();
       io.github.aeterna.gui.ObfuscatedGlyphs.clear();
       io.github.aeterna.gui.TooltipCache.clear();
       RetainedHudCache.destroy();

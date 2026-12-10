@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Classifies item model inputs when new baked models go live and drops GUI item states of the old ones.
+// Classifies item model inputs when new baked models go live and drops GUI item states and captured roots of the old ones.
 // 26.3 verified with javap: private void apply(ModelManager$ReloadState); private Map<Identifier, ItemModel> bakedItemStackModels.
 @Mixin(ModelManager.class)
 abstract class ModelManagerItemInputsMixin {
@@ -29,5 +29,6 @@ abstract class ModelManagerItemInputsMixin {
          io.github.aeterna.Aeterna.LOG.warn("[GUI][ITEM_MODEL_INPUTS] precompute failed, classifying lazily: {}", e.toString());
       }
       GuiItemCache.clear();
+      io.github.aeterna.ItemRoots.clear();
    }
 }

@@ -260,6 +260,7 @@ object ItemNameTagEngine : Module(
         sb.append(", \"text\": \"").append(RetainedTextEngine.summary()).append('"')
         sb.append(", \"items\": \"").append(RetainedItemEngine.summary()).append('"')
         sb.append(", \"memo\": \"").append(ItemModelMemo.summary()).append('"')
+        sb.append(", \"itemRoots\": \"").append(io.github.aeterna.ItemRoots.summary()).append('"')
         sb.append(", \"timingsUs\": {\"tagBuild\": ").append(RetainedTextEngine.buildNs / 1000).append(", \"tagBuildMax\": ").append(RetainedTextEngine.buildNsMax / 1000)
         sb.append(", \"tagPrepare\": ").append(RetainedTextEngine.prepareNs / 1000).append(", \"tagExecute\": ").append(RetainedTextEngine.executeNs / 1000)
         sb.append(", \"itemBuild\": ").append(RetainedItemEngine.buildNs / 1000).append(", \"itemBuildMax\": ").append(RetainedItemEngine.buildNsMax / 1000)
