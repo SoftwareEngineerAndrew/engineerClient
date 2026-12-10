@@ -55,52 +55,10 @@ object TerrainDraw : Module(
     // Decide Iris presence once at startup: zero per-tick polling when Iris is absent.
     private val hasIris = FabricLoader.getInstance().isModLoaded("iris")
     private var lastOn: Boolean? = null
+    private var lastDirect: Boolean? = null
 
     private object RateWindow
     private object IrisPoll
-
-    init {
-        SubscribeWhile.watch { sync() }
-        RateWindow.listen({ overlayOn }, { winTick = -1L }) {
-            on<TickEvent.End> { if (++winTick % 20L == 0L) window() }
-        }
-        IrisPoll.listen({ hasIris && enabled }) {
-            on<TickEvent.End> { TerrainDrawStats.irisActive = com.adm.utils.IrisCompatability.shaderPackInUse() }
-        }
-        io.github.aeterna.prof.ProfSections.register("terrainDraw", { json() }, { snapshotStart() }, "terrainDraw", { profWindow() })
-        // audit B6: no level = free the MDI ring, region table and GPU timer pool (kept across level swaps like Sodium's pooled buffers)
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
-            if (hasSodium) client.execute { disconnectRenderer() }
-        }
-    }
-
-    private var lastDirect: Boolean? = null
-
-    private fun sync() {
-        val on = enabled && mdi
-        if (on != lastOn) {
-            if (lastOn != null) EngineerClient.logger.info("[TerrainDraw][Switch] mdi={} (capabilities re-probed; a tripwire stays until its cause is gone{})", on, if (on) "" else ", ring + region table freed")
-            lastOn = on
-            if (hasSodium) resetRenderer(on)
-        }
-        val directOn = on && direct
-        if (directOn != lastDirect) {
-            if (lastDirect != null) EngineerClient.logger.info("[TerrainDraw][Switch] direct={} (firstInstance stamps follow at the next prepare)", directOn)
-            lastDirect = directOn
-        }
-        TerrainDrawStats.directEnabled = directOn
-        TerrainDrawStats.gpuTimingEnabled = gpuTiming
-        TerrainDrawStats.gpuTimingActive = enabled && gpuTiming && (overlay.enabled || AeternaProfiler.active)
-        Tunables.terrainGpuTimerPairs = gpuPairs
-        TerrainDrawStats.mdiEnabled = on
-        TerrainDrawStats.hooksOn = enabled
-        TerrainDrawStats.shadowEveryFrames = shadowEvery
-        TerrainDrawStats.logLinesPerSecond = logRate
-        Tunables.terrainMdiRingInitialKb = ringKb
-        Tunables.terrainMdiRingGrowFactor = ringGrow
-        TerrainDrawStats.irisActive = hasIris && com.adm.utils.IrisCompatability.shaderPackInUse()
-        overlayOn = enabled && overlay.enabled
-    }
 
     // TerrainMdiRenderer touches Sodium classes: only loaded when Sodium is
     private fun resetRenderer(on: Boolean) = io.github.aeterna.terrain.TerrainMdiRenderer.reset(on)
@@ -188,6 +146,48 @@ object TerrainDraw : Module(
 
     // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
     private val hudSnap = com.engineerclient.hud.SnapshotLines("Terrain Draw HUD", { io.github.aeterna.Tunables.hudDebugSnapshotTicks }) { buildHudLines() }
+
+    // After all setting/HUD delegates so SubscribeWhile.watch { sync() } never reads an uninitialized delegate.
+    init {
+        SubscribeWhile.watch { sync() }
+        RateWindow.listen({ overlayOn }, { winTick = -1L }) {
+            on<TickEvent.End> { if (++winTick % 20L == 0L) window() }
+        }
+        IrisPoll.listen({ hasIris && enabled }) {
+            on<TickEvent.End> { TerrainDrawStats.irisActive = com.adm.utils.IrisCompatability.shaderPackInUse() }
+        }
+        io.github.aeterna.prof.ProfSections.register("terrainDraw", { json() }, { snapshotStart() }, "terrainDraw", { profWindow() })
+        // audit B6: no level = free the MDI ring, region table and GPU timer pool (kept across level swaps like Sodium's pooled buffers)
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+            if (hasSodium) client.execute { disconnectRenderer() }
+        }
+    }
+
+    private fun sync() {
+        val on = enabled && mdi
+        if (on != lastOn) {
+            if (lastOn != null) EngineerClient.logger.info("[TerrainDraw][Switch] mdi={} (capabilities re-probed; a tripwire stays until its cause is gone{})", on, if (on) "" else ", ring + region table freed")
+            lastOn = on
+            if (hasSodium) resetRenderer(on)
+        }
+        val directOn = on && direct
+        if (directOn != lastDirect) {
+            if (lastDirect != null) EngineerClient.logger.info("[TerrainDraw][Switch] direct={} (firstInstance stamps follow at the next prepare)", directOn)
+            lastDirect = directOn
+        }
+        TerrainDrawStats.directEnabled = directOn
+        TerrainDrawStats.gpuTimingEnabled = gpuTiming
+        TerrainDrawStats.gpuTimingActive = enabled && gpuTiming && (overlay.enabled || AeternaProfiler.active)
+        Tunables.terrainGpuTimerPairs = gpuPairs
+        TerrainDrawStats.mdiEnabled = on
+        TerrainDrawStats.hooksOn = enabled
+        TerrainDrawStats.shadowEveryFrames = shadowEvery
+        TerrainDrawStats.logLinesPerSecond = logRate
+        Tunables.terrainMdiRingInitialKb = ringKb
+        Tunables.terrainMdiRingGrowFactor = ringGrow
+        TerrainDrawStats.irisActive = hasIris && com.adm.utils.IrisCompatability.shaderPackInUse()
+        overlayOn = enabled && overlay.enabled
+    }
 
     private fun buildHudLines(): List<String> {
         val f = Locale.ROOT

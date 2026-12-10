@@ -140,6 +140,15 @@ class MixinDescriptorsTest {
     fun allSodiumAndCoreMixinDescriptorsMatchTargetBytecode() {
         verifyConfig("src/resources/engineerclient.sodium.mixins.json")
         verifyConfig("src/resources/engineerclient.core.mixins.json")
+        // PersonalBest.time(String, float, ...) stores oldPB to the 1st FSTORE (float ordinal 1, after float parameter time).
+        val pb = readClass("com/adm/utils/PersonalBest").methods.first { it.name == "time" && !it.name.endsWith("\$default") }
+        val fstores = pb.instructions.toArray().filterIsInstance<org.objectweb.asm.tree.VarInsnNode>()
+            .filter { it.opcode == org.objectweb.asm.Opcodes.FSTORE }
+        assertEquals(listOf(6), fstores.map { it.`var` }, "PersonalBest.time must store oldPB at FSTORE slot 6")
+        val ecNoNewPb = readClass("com/engineerclient/mixin/core/PersonalBestSimMixin").methods.first { it.name == "ec\$noNewPb" }
+        val mvAnn = (ecNoNewPb.visibleAnnotations.orEmpty() + ecNoNewPb.invisibleAnnotations.orEmpty())
+            .first { it.desc == "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;" }
+        assertEquals(1, annValue(mvAnn, "ordinal"), "ec\$noNewPb targets float ordinal 1 (oldPB), not ordinal 0 (time arg)")
     }
 
     @Test

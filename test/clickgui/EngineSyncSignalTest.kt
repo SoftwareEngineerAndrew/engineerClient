@@ -79,4 +79,34 @@ class EngineSyncSignalTest {
             assertFalse(Regex("""on<TickEvent\.End>\s*\{\s*sync\(\)""").containsMatchIn(src), "$f must not poll sync per tick")
         }
     }
+
+    @Test fun terrainDrawInitializesDelegatesBeforeWatch() {
+        val stream = javaClass.classLoader.getResourceAsStream("com/engineerclient/render/terrain/TerrainDraw.class")!!
+        val node = org.objectweb.asm.tree.ClassNode().also {
+            org.objectweb.asm.ClassReader(stream.readBytes()).accept(it, org.objectweb.asm.ClassReader.SKIP_FRAMES)
+        }
+        val clinit = node.methods.first { it.name == "<clinit>" }.instructions.toArray()
+        val overlayPut = clinit.indexOfFirst {
+            it is org.objectweb.asm.tree.FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.PUTSTATIC && it.name == "overlay\$delegate"
+        }
+        val watchCall = clinit.indexOfFirst {
+            it is org.objectweb.asm.tree.MethodInsnNode && it.owner == "com/adm/events/core/SubscribeWhile" && it.name == "watch"
+        }
+        assertTrue(overlayPut >= 0 && watchCall > overlayPut, "TerrainDraw <clinit> must assign overlay\$delegate ($overlayPut) before SubscribeWhile.watch ($watchCall)")
+
+        // Guard every Module calling SubscribeWhile.watch inside init { ... } against declaring delegates after init.
+        for (path in listOf(
+            "src/render/terrain/TerrainDraw.kt",
+            "src/performance/ChunkBuildEngine.kt",
+            "src/performance/HookEngine.kt",
+            "src/performance/TickEngine.kt",
+            "src/visual/Performance.kt",
+            "src/render/Visibility.kt",
+        )) {
+            val src = Files.readString(Path.of(path))
+            val initPos = src.indexOf("\n    init {")
+            val lastDelegate = maxOf(src.lastIndexOf(" by HUD("), src.lastIndexOf("Setting("))
+            assertTrue(initPos > lastDelegate, "$path declares a delegate after init { ... } which SubscribeWhile.watch runs synchronously")
+        }
+    }
 }
