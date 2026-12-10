@@ -117,8 +117,10 @@ class EntityStateWaveTest {
         // queued so vanilla interpolate() pulls mobs backwards once u >= 1.0 clears rtActive.
         for (m in listOf(tick, sync)) {
             assertEquals(0, calls(m, "net/minecraft/core/PositionAndRotation\$Mutable", "set", "(Lnet/minecraft/world/phys/Vec3;FF)V"), m.name)
-            assertTrue(calls(m, mixin.name, "hasActiveInterpolation", "()Z") > 0, m.name)
-            assertTrue(calls(m, mixin.name, "cancel", "()V") >= 3, m.name)
+            // through the interface that declares them: a @Shadow of an inherited member fails to apply (adf877aa login crash)
+            assertTrue(calls(m, "net/minecraft/world/entity/InterpolationHandler", "hasActiveInterpolation", "()Z") > 0, m.name)
+            assertTrue(calls(m, "net/minecraft/world/entity/InterpolationHandler", "cancel", "()V") >= 3, m.name)
+            assertEquals(0, calls(m, mixin.name, "hasActiveInterpolation", "()Z") + calls(m, mixin.name, "cancel", "()V"), m.name)
             assertTrue(calls(m, mixin.name, "setLastPositionAndRotation", "()V") > 0, m.name)
         }
     }
