@@ -8,8 +8,9 @@ public final class TimedClientTicks {
    private TimedClientTicks() {
    }
 
-   public static Object wrap(Object listener) {
-      if (listener instanceof ClientTickEvents.EndTick h) {
+   // keyed on the event, not the listener: one listener may implement both StartTick and EndTick (spark)
+   public static Object wrap(Object event, Object listener) {
+      if (event == ClientTickEvents.END_CLIENT_TICK && listener instanceof ClientTickEvents.EndTick h) {
          Class<?> owner = owner(listener.getClass());
          return (ClientTickEvents.EndTick) mc -> {
             if (!AeternaProfiler.active) {
@@ -24,7 +25,7 @@ public final class TimedClientTicks {
             }
          };
       }
-      if (listener instanceof ClientTickEvents.StartTick h) {
+      if (event == ClientTickEvents.START_CLIENT_TICK && listener instanceof ClientTickEvents.StartTick h) {
          Class<?> owner = owner(listener.getClass());
          return (ClientTickEvents.StartTick) mc -> {
             if (!AeternaProfiler.active) {

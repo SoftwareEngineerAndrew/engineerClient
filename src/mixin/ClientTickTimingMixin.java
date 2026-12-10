@@ -9,6 +9,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public class ClientTickTimingMixin {
    @ModifyVariable(method = "register(Lnet/minecraft/resources/Identifier;Ljava/lang/Object;)V", at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0)
    private Object engineerclient$timeClientTick(Object listener) {
-      return TimedClientTicks.wrap(listener);
+      return TimedClientTicks.wrap(this, listener);
    }
 }
