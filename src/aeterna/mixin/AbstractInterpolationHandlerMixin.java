@@ -3,6 +3,7 @@ package io.github.aeterna.mixin;
 import com.adm.utils.ServerUtils;
 import io.github.aeterna.MobInterpolation;
 import net.minecraft.core.PositionAndRotation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.AbstractInterpolationHandler;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionPath;
@@ -27,7 +28,13 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    protected int interpolationSteps;
 
    @Shadow
-   protected abstract PositionAndRotation.Mutable interpolationData();
+   public abstract boolean hasActiveInterpolation();
+
+   @Shadow
+   public abstract void cancel();
+
+   @Shadow
+   protected abstract void setLastPositionAndRotation();
 
    @Unique
    private int aeterna$vanillaSteps;
@@ -90,6 +97,9 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       Vec3 end = path.endPosition();
       boolean moved = !this.aeterna$targetKnown || !MobInterpolation.withinEpsilon(
          end.x, end.y, end.z, this.aeterna$targetX, this.aeterna$targetY, this.aeterna$targetZ, 1e-8);
+      boolean rotChanged = !this.aeterna$targetKnown
+         || Math.abs(Mth.wrapDegrees(yRot - this.aeterna$targetYRot)) > 1e-4F
+         || Math.abs(xRot - this.aeterna$targetXRot) > 1e-4F;
       if (moved) {
          this.aeterna$targetSetNs = nowNs;
          this.aeterna$targetMeasured = false;
@@ -106,18 +116,23 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
          this.aeterna$rtHasApplied = false;
          return;
       }
+      if (this.aeterna$rtActive && !moved && !rotChanged) {
+         return;
+      }
 
-      double curX = this.entity.getX();
-      double curY = this.entity.getY();
-      double curZ = this.entity.getZ();
+      double extX = this.entity.getX();
+      double extY = this.entity.getY();
+      double extZ = this.entity.getZ();
+      double curX = extX;
+      double curY = extY;
+      double curZ = extZ;
       float curYRot = this.entity.getYRot();
       float curXRot = this.entity.getXRot();
       if (this.aeterna$rtActive) {
          double uPrev = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
-         curX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$rtAppliedX == curX ? this.aeterna$targetX : curX, uPrev);
-         // Note: if nothing teleported entity externally, sample continuous glide cleanly:
+         // Note: check external snap against raw entity pos before replacing curX/Y/Z with the smooth sample.
          if (!this.aeterna$rtHasApplied || MobInterpolation.withinEpsilon(
-            curX, curY, curZ, this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
+            extX, extY, extZ, this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
             curX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, uPrev);
             curY = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, uPrev);
             curZ = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, uPrev);
@@ -151,9 +166,15 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       if (!this.aeterna$rtActive) {
          return;
       }
+      if (!this.hasActiveInterpolation()) {
+         this.aeterna$rtActive = false;
+         this.aeterna$rtHasApplied = false;
+         return;
+      }
       if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.cancel();
          return;
       }
       // If entity snapped externally (e.g. teleport/dismount), drop render-time glide cleanly.
@@ -162,6 +183,7 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
          this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.cancel();
          return;
       }
       long nowNs = System.nanoTime();
@@ -175,12 +197,14 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       this.entity.setPos(gx, gy, gz);
       this.entity.setYRot(gYRot);
       this.entity.setXRot(gXRot);
-      this.interpolationData().set(new Vec3(gx, gy, gz), gYRot, gXRot);
+      this.setLastPositionAndRotation();
       this.aeterna$rtAppliedX = gx;
       this.aeterna$rtAppliedY = gy;
       this.aeterna$rtAppliedZ = gz;
       this.aeterna$rtHasApplied = true;
       if (u >= 1.0) {
+         // Cancel vanilla's queued steps so SteppedInterpolationHandler never replays stale steps on subsequent ticks.
+         this.cancel();
          this.aeterna$rtActive = false;
       }
       ci.cancel();
@@ -203,7 +227,18 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
 
    @Override
    public void aeterna$rtSyncForFrame(long nowNs) {
-      if (!this.aeterna$rtActive || !MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
+      if (!this.aeterna$rtActive) {
+         return;
+      }
+      if (!this.hasActiveInterpolation()) {
+         this.aeterna$rtActive = false;
+         this.aeterna$rtHasApplied = false;
+         return;
+      }
+      if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
+         this.aeterna$rtActive = false;
+         this.aeterna$rtHasApplied = false;
+         this.cancel();
          return;
       }
       if (this.aeterna$rtHasApplied && !MobInterpolation.withinEpsilon(
@@ -211,6 +246,7 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
          this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.cancel();
          return;
       }
       double u = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
@@ -228,12 +264,15 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       this.entity.setPos(gx, gy, gz);
       this.entity.setYRot(gYRot);
       this.entity.setXRot(gXRot);
+      this.setLastPositionAndRotation();
       this.aeterna$rtAppliedX = gx;
       this.aeterna$rtAppliedY = gy;
       this.aeterna$rtAppliedZ = gz;
       this.aeterna$rtHasApplied = true;
       MobInterpolation.rtFramesSynced++;
       if (u >= 1.0) {
+         // Cancel vanilla's queued steps so SteppedInterpolationHandler never replays stale steps on subsequent ticks.
+         this.cancel();
          this.aeterna$rtActive = false;
       }
    }

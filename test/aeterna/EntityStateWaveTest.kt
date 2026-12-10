@@ -109,6 +109,20 @@ class EntityStateWaveTest {
         assertTrue(MobInterpolation.json().contains("\"arrivalSamples\": 1") || MobInterpolation.json().contains("\"samples\": 1"))
     }
 
+    @Test fun renderTimeCancelsVanillaStepsAndNeverCorruptsInterpolationData() {
+        val mixin = node("io/github/aeterna/mixin/AbstractInterpolationHandlerMixin")
+        val tick = method(mixin, "aeterna\$rtTickInterpolate", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
+        val sync = method(mixin, "aeterna\$rtSyncForFrame", "(J)V")
+        // Writing mid-glide coordinates to interpolationData() without cancelling leaves SteppedInterpolationHandler.remainingSteps
+        // queued so vanilla interpolate() pulls mobs backwards once u >= 1.0 clears rtActive.
+        for (m in listOf(tick, sync)) {
+            assertEquals(0, calls(m, "net/minecraft/core/PositionAndRotation\$Mutable", "set", "(Lnet/minecraft/world/phys/Vec3;FF)V"), m.name)
+            assertTrue(calls(m, mixin.name, "hasActiveInterpolation", "()Z") > 0, m.name)
+            assertTrue(calls(m, mixin.name, "cancel", "()V") >= 3, m.name)
+            assertTrue(calls(m, mixin.name, "setLastPositionAndRotation", "()V") > 0, m.name)
+        }
+    }
+
     // ---------------------------------------------------------------- replay gate
 
     @Test fun replayGateKeysEveryField() {
