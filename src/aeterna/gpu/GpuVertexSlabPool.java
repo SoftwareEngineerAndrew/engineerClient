@@ -19,6 +19,9 @@ public final class GpuVertexSlabPool {
 
    private static final Map<String, Slab> ACTIVE_BY_POOL = new HashMap<>(8);
    private static final List<Slab> ALL_SLABS = new ArrayList<>(16);
+   // bumped by every release / slab retire: an Allocation's isClosed() can only turn true after a bump (a buffer is closed only
+   // after its allocation was released or its slab retired)
+   public static long closeEpoch;
 
    private GpuVertexSlabPool() {
    }
@@ -59,6 +62,7 @@ public final class GpuVertexSlabPool {
          return;
       }
       slab.retired = true;
+      closeEpoch++;
       if (ACTIVE_BY_POOL.get(slab.poolLabel) == slab) {
          ACTIVE_BY_POOL.remove(slab.poolLabel);
       }
@@ -71,6 +75,7 @@ public final class GpuVertexSlabPool {
          Slab slab = ALL_SLABS.get(i);
          if (!slab.retired) {
             slab.retired = true;
+            closeEpoch++;
             GpuRetainedPool.retire(slab.buffer);
          }
       }
@@ -126,6 +131,7 @@ public final class GpuVertexSlabPool {
             return;
          }
          this.released = true;
+         closeEpoch++;
          if (this.slab == null) {
             GpuRetainedPool.retire(this.buffer);
             return;

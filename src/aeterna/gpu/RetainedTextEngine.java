@@ -125,6 +125,8 @@ public final class RetainedTextEngine {
       final int bytes;
       boolean retired;
       int liveIndex = -1;
+      // GpuVertexSlabPool.closeEpoch at the last check that found every slice open (closing is permanent, so open holds until a bump)
+      long openEpoch = -1L;
 
       Mesh(Slice[] slices, int bytes) {
          this.slices = slices;
@@ -135,11 +137,16 @@ public final class RetainedTextEngine {
          if (this.retired) {
             return true;
          }
+         long epoch = GpuVertexSlabPool.closeEpoch;
+         if (epoch == this.openEpoch) {
+            return false;
+         }
          for (Slice s : this.slices) {
             if (s.alloc.isClosed()) {
                return true;
             }
          }
+         this.openEpoch = epoch;
          return false;
       }
 
