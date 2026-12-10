@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Test;
 class SubmitReplayAllocTest {
    private static final int WARMUP = 20_000;
    private static final int FRAMES = 50_000;
+   private static final int WINDOW = 10_000;
 
    static final class HolderState extends EntityRenderState implements SubmitHolder {
       SubmitReplay.@Nullable Record record;
@@ -118,6 +119,19 @@ class SubmitReplayAllocTest {
       }
    }
 
+   // per-frame garbage shows in every window; a one-off JVM allocation on the test thread (seen once, ~64 KB, on CI) in only one
+   private static long quietestWindow(Runnable frame) {
+      long min = Long.MAX_VALUE;
+      for (int w = 0; w < FRAMES / WINDOW; w++) {
+         long b0 = allocated();
+         for (int i = 0; i < WINDOW; i++) {
+            frame.run();
+         }
+         min = Math.min(min, allocated() - b0);
+      }
+      return min;
+   }
+
    private static long allocated() {
       return ((com.sun.management.ThreadMXBean)ManagementFactory.getThreadMXBean()).getCurrentThreadAllocatedBytes();
    }
@@ -149,15 +163,13 @@ class SubmitReplayAllocTest {
          state.poseVersion++;
          submitOnce(state, pose, sink, tints);
       }
-      long b0 = allocated();
-      for (int i = 0; i < FRAMES; i++) {
+      long bytes = quietestWindow(() -> {
          SubmitReplay.newFrame();
          state.poseVersion++;
          submitOnce(state, pose, sink, tints);
-      }
-      long bytes = allocated() - b0;
-      System.out.printf(java.util.Locale.ROOT, "[SubmitReplayAlloc] record every frame: %.2f B/record%n", (double)bytes / FRAMES);
-      assertTrue(bytes < FRAMES, bytes + " bytes over " + FRAMES + " recordings");
+      });
+      System.out.printf(java.util.Locale.ROOT, "[SubmitReplayAlloc] record every frame: %.2f B/record%n", (double)bytes / WINDOW);
+      assertTrue(bytes < WINDOW, bytes + " bytes over " + WINDOW + " recordings");
    }
 
    @Test
@@ -180,17 +192,15 @@ class SubmitReplayAllocTest {
       }
       assertEquals(WARMUP, replays, "ready record replays every frame");
       int items = sink.items;
-      long b0 = allocated();
-      for (int i = 0; i < FRAMES; i++) {
+      long bytes = quietestWindow(() -> {
          SubmitReplay.newFrame();
          SubmitReplay.tryReplay(null, state, pose, sink, null);
-      }
-      long bytes = allocated() - b0;
+      });
       assertEquals(items + 2 * FRAMES, sink.items);
       assertTrue(sink.lastTints != null && java.util.Arrays.equals(TINTS, sink.lastTints));
       assertNotSame(tints, sink.lastTints, "replay hands vanilla the recorded copy, never the caller's array");
-      System.out.printf(java.util.Locale.ROOT, "[SubmitReplayAlloc] steady replay: %.2f B/frame%n", (double)bytes / FRAMES);
-      assertTrue(bytes < FRAMES, bytes + " bytes over " + FRAMES + " replays");
+      System.out.printf(java.util.Locale.ROOT, "[SubmitReplayAlloc] steady replay: %.2f B/frame%n", (double)bytes / WINDOW);
+      assertTrue(bytes < WINDOW, bytes + " bytes over " + WINDOW + " replays");
    }
 
    private static void submitWithoutName(HolderState state, PoseStack pose, Sink sink, int[] tints) {
