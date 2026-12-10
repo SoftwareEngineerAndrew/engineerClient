@@ -66,13 +66,17 @@ abstract class LevelExtractorMixin {
       )
    )
    private EntityRenderState aeterna$reuseOrExtract(EntityRenderDispatcher dispatcher, Entity entity, float partialTick) {
+      io.github.aeterna.MobInterpolation.onBeforeExtract(entity, System.nanoTime());
       EntityRenderState cached = RenderStateCache.reuse(entity, partialTick);
       if (cached != null) {
+         io.github.aeterna.MobInterpolation.onAfterExtract(entity, cached, System.nanoTime());
          MotionProbe.drawn(entity, cached, true);
          aeterna$reused = true;
          return cached;
       }
-      return dispatcher.extractEntity(entity, partialTick);
+      EntityRenderState extracted = dispatcher.extractEntity(entity, partialTick);
+      io.github.aeterna.MobInterpolation.onAfterExtract(entity, extracted, System.nanoTime());
+      return extracted;
    }
 
    @ModifyReturnValue(method = "extractEntity", at = @At("RETURN"))

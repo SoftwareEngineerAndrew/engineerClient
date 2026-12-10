@@ -105,6 +105,22 @@ abstract class MinecraftLatencyMixin {
 
    @Inject(
       method = "renderFrame",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;update(Lnet/minecraft/client/DeltaTracker;)V")
+   )
+   private void aeterna$lateLatchMouseBeforeCamera(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.MouseLateLatch.beginPreview((Minecraft)(Object)this, renderLevel);
+   }
+
+   @Inject(
+      method = "renderFrame",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V", shift = At.Shift.AFTER)
+   )
+   private void aeterna$restoreMouseAfterExtract(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.MouseLateLatch.endPreview();
+   }
+
+   @Inject(
+      method = "renderFrame",
       at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V", shift = At.Shift.AFTER)
    )
    private void aeterna$flushCursorAfterSubmit(boolean renderLevel, CallbackInfo ci) {
@@ -113,6 +129,7 @@ abstract class MinecraftLatencyMixin {
 
    @Inject(method = "renderFrame", at = @At("RETURN"))
    private void aeterna$endRenderFrame(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.MouseLateLatch.endPreview();
       io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false);
       FrameWatch.recordPresentFromRenderDone();
    }

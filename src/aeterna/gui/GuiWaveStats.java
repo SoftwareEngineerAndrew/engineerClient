@@ -12,6 +12,7 @@ public final class GuiWaveStats {
    public static boolean slotPlanShadow = false;
    public static boolean slotHiddenTail = true;
    public static boolean atlasGlintReplay = true;
+   public static boolean skipMenuBlur = false;
 
    public static final int ATLAS_DEFERRED = 0;
    public static final int ATLAS_FLUSH_PASSES = 1;

@@ -9,6 +9,7 @@ import com.engineerclient.performance.ChunkJobCollectorAccess;
 import com.engineerclient.performance.ChunkJobSignal;
 import com.engineerclient.performance.IdleLaneAccess;
 import com.engineerclient.performance.LatchAccess;
+import com.engineerclient.performance.ServerBlockPromotion;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
@@ -26,6 +27,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.LimitedResourceBudget;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UnlimitedResourceBudget;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UploadResourceBudget;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJob;
@@ -84,6 +86,10 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    }
 
    @Shadow(remap = false)
+   private void submitSectionTask(ChunkJobCollector collector, RenderSection section, int updateType, UploadResourceBudget uploadBudget, boolean immediate) {
+   }
+
+   @Shadow(remap = false)
    private float getSearchDistance(FogParameters fogParameters) {
       return 0.0F;
    }
@@ -135,6 +141,7 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
    @Unique private long ec$trackedGrowth;
    @Unique private long ec$trackTiles;
    @Unique private int ec$trackFrames;
+   @Unique private long[] ec$serverBlockScratch = new long[64];
 
    // --- 3. shadow compare: lists built from the graph last frame, and the inputs to rebuild them by frustum walk
    @Unique private @Nullable SortedRenderLists ec$countedLists;
@@ -314,6 +321,48 @@ public abstract class ChunkBuildManagerMixin implements LatchAccess {
       this.ec$premeshDirty.clear();
       ChunkBuildState.premeshQueued = 0;
       ChunkBuildState.idleQueuedNow = 0;
+      ServerBlockPromotion.clear();
+   }
+
+   // ===================================================================== 1b. server-block reserved lane
+
+   @Inject(method = "submitSectionTasks", at = @At("HEAD"), remap = false)
+   private void ec$submitServerBlockLane(
+      ChunkJobCollector immediate, ChunkJobCollector oneFrame, ChunkJobCollector deferred, UploadResourceBudget uploadBudget, Viewport viewport, CallbackInfo ci
+   ) {
+      if (!ChunkBuildState.engineOn || !io.github.aeterna.Aeterna.immediateServerBlockUpdates) {
+         return;
+      }
+      int cap = Math.max(1, io.github.aeterna.Tunables.serverBlockCapPerFrame);
+      long[] buf = this.ec$serverBlockScratch;
+      if (buf.length < cap) {
+         buf = new long[cap];
+         this.ec$serverBlockScratch = buf;
+      }
+      int count = ServerBlockPromotion.drain(buf, cap);
+      if (count == 0) {
+         return;
+      }
+      ChunkBuildState.routeServerBlock = true;
+      try {
+         for (int i = 0; i < count; i++) {
+            RenderSection s = this.renderSections.getConsistent(buf[i]);
+            if (s == null || s.isDisposed()) {
+               ServerBlockPromotion.laneSkippedEmpty++;
+               continue;
+            }
+            int pending = s.getPendingUpdate();
+            if (pending == 0) {
+               ServerBlockPromotion.laneSkippedEmpty++;
+               continue;
+            }
+            this.submitSectionTask(deferred, s, pending & ~ChunkUpdateTypes.IMPORTANT, UnlimitedResourceBudget.INSTANCE, false);
+            ServerBlockPromotion.laneSubmitted++;
+            ServerBlockPromotion.laneStallsAvoided++;
+         }
+      } finally {
+         ChunkBuildState.routeServerBlock = false;
+      }
    }
 
    // ===================================================================== 2. pre-mesh

@@ -25,6 +25,11 @@ public interface ChunkJobSignal {
 
    void ec$setIdle(boolean idle);
 
+   // queued on the non-blocking reserved server-block lane: polled before normal jobs, excluded from deferred duration sum
+   boolean ec$isServerBlock();
+
+   void ec$setServerBlock(boolean serverBlock);
+
    // the job's RenderSection (Object: callers need no Sodium import)
    Object ec$section();
 }

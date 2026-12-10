@@ -7,18 +7,24 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.InterpolationHandler;
+import org.jspecify.annotations.Nullable;
 
-// Mob Smoothness. Server Rate: a type's glide (Stepped/Linear handler steps, head lerp) = the server gap its packets come at
-// (MobPacketIntervals), never longer than vanilla. Shorter than the real gap arrives early and waits (stop-go); longer queues
-// steps and trails the real position. Display entities keep the server's length. Client-side only: no packet changes.
+// Mob Smoothness:
+// - Smooth (0): vanilla stepped interpolation
+// - Server Rate (1): steps tuned per type from MobPacketIntervals
+// - Render Time (2): continuous wall-clock interpolation toward each packet target from arrival, eliminating dead tick phase
 public final class MobInterpolation {
    public static final int MODE_VANILLA = 0;
    public static final int MODE_SERVER_RATE = 1;
+   public static final int MODE_RENDER_TIME = 2;
    // vanilla ClientPacketListener.handleRotateMob: entity.lerpHeadTo(yHeadRot, 3)
    public static final int VANILLA_HEAD_STEPS = 3;
 
@@ -31,6 +37,14 @@ public final class MobInterpolation {
    public static long applyPasses;
    public static long applyHandlersChanged;
 
+   // Render-Time metrics & "first frame drawn within epsilon of target" across ALL modes
+   public static long rtRetargets;
+   public static long rtFramesSynced;
+   public static long rtAdaptiveHits;
+   public static long arrivalSamples;
+   public static long arrivalTotalNs;
+   public static long arrivalMaxNs;
+
    // type -> {vanillaPos, pos, head}
    private static final Map<EntityType<?>, int[]> RESOLVED = new IdentityHashMap<>();
    private static long appliedKey = Long.MIN_VALUE;
@@ -41,13 +55,109 @@ public final class MobInterpolation {
       int aeterna$steps();
 
       void aeterna$setSteps(int steps);
+
+      void aeterna$rtSyncForFrame(long nowNs);
+
+      void aeterna$rtCheckArrival(double x, double y, double z, long nowNs, double epsSq);
    }
 
    private MobInterpolation() {
    }
 
    private static boolean active() {
-      return mode == MODE_SERVER_RATE && Aeterna.enabled;
+      return mode != MODE_VANILLA && Aeterna.enabled;
+   }
+
+   public static boolean isRenderTimeMode() {
+      return mode == MODE_RENDER_TIME && Aeterna.enabled;
+   }
+
+   public static boolean renderTimeEligible(@Nullable Entity entity, int vanillaSteps) {
+      return entity != null && vanillaSteps > 1 && !(entity instanceof Display) && !(entity instanceof LocalPlayer)
+         && entity.level().isClientSide() && !entity.isPassenger();
+   }
+
+   public static boolean renderTimeActive(@Nullable Entity entity, int vanillaSteps) {
+      return isRenderTimeMode() && renderTimeEligible(entity, vanillaSteps);
+   }
+
+   public static int priorPosTicks(String entityId, int vanillaSteps) {
+      Integer p = MobPacketIntervals.AGENT_T_POS_PRIOR.get(entityId);
+      if (p == null) {
+         return vanillaSteps;
+      }
+      return Math.max(1, Math.min(vanillaSteps, p));
+   }
+
+   public static int renderTimePriorPos(Entity entity, int vanillaSteps) {
+      return priorPosTicks(id(entity.getType()), vanillaSteps);
+   }
+
+   public static int resolveCadenceTicks(int gapCount, int gap0, int gap1, int priorTicks, int vanillaSteps) {
+      if (gapCount >= 2 && gap0 >= 1 && gap1 >= 1) {
+         return Math.max(1, Math.min(vanillaSteps, Math.max(gap0, gap1)));
+      }
+      return Math.max(1, Math.min(vanillaSteps, priorTicks));
+   }
+
+   public static double progress(long nowNs, long startNs, long durationNs) {
+      if (durationNs <= 0L || nowNs <= startNs) {
+         return nowNs <= startNs ? 0.0 : 1.0;
+      }
+      double u = (double)(nowNs - startNs) / (double)durationNs;
+      return u >= 1.0 ? 1.0 : u;
+   }
+
+   public static double lerpCoord(double a, double b, double u) {
+      return a + (b - a) * u;
+   }
+
+   public static float rotLerpDeg(float a, float b, double u) {
+      return Mth.rotLerp((float)u, a, b);
+   }
+
+   public static boolean withinEpsilon(double x, double y, double z, double tx, double ty, double tz, double epsSq) {
+      double dx = x - tx;
+      double dy = y - ty;
+      double dz = z - tz;
+      return dx * dx + dy * dy + dz * dz <= epsSq;
+   }
+
+   public static void recordTargetArrival(long latencyNs) {
+      if (latencyNs < 0L) {
+         return;
+      }
+      arrivalSamples++;
+      arrivalTotalNs += latencyNs;
+      if (latencyNs > arrivalMaxNs) {
+         arrivalMaxNs = latencyNs;
+      }
+   }
+
+   public static void onBeforeExtract(@Nullable Entity entity, long nowNs) {
+      if (entity == null || !isRenderTimeMode()) {
+         return;
+      }
+      InterpolationHandler handler = entity instanceof Display ? null : entity.getInterpolation();
+      if (handler instanceof Handler h) {
+         h.aeterna$rtSyncForFrame(nowNs);
+      }
+   }
+
+   public static void onAfterExtract(@Nullable Entity entity, @Nullable EntityRenderState state, long nowNs) {
+      if (entity == null || state == null || entity instanceof Display) {
+         return;
+      }
+      InterpolationHandler handler = entity.getInterpolation();
+      if (handler instanceof Handler h) {
+         double eps = Tunables.mobInterpEpsilon;
+         h.aeterna$rtCheckArrival(state.x, state.y, state.z, nowNs, eps * eps);
+      }
+   }
+
+   public static int renderTimePriorTicksHead(String entityId, int vanillaSteps) {
+      Integer p = MobPacketIntervals.AGENT_T_HEAD_PRIOR.get(entityId);
+      return p == null ? vanillaSteps : Math.max(1, Math.min(vanillaSteps, p));
    }
 
    // The longest gap within 1..vanillaSteps that carries at least minShare of those packets: every common cadence is covered.
@@ -85,11 +195,13 @@ public final class MobInterpolation {
       int[] r = RESOLVED.get(type);
       if (r == null || r[0] != vanillaPos) {
          String id = id(type);
-         r = new int[]{
-            vanillaPos,
-            stepsFor(MODE_SERVER_RATE, MobPacketIntervals.POS.get(id), vanillaPos),
-            stepsFor(MODE_SERVER_RATE, MobPacketIntervals.HEAD.get(id), VANILLA_HEAD_STEPS)
-         };
+         int pos = mode == MODE_RENDER_TIME
+            ? priorPosTicks(id, vanillaPos)
+            : stepsFor(MODE_SERVER_RATE, MobPacketIntervals.POS.get(id), vanillaPos);
+         int head = mode == MODE_RENDER_TIME
+            ? renderTimePriorTicksHead(id, VANILLA_HEAD_STEPS)
+            : stepsFor(MODE_SERVER_RATE, MobPacketIntervals.HEAD.get(id), VANILLA_HEAD_STEPS);
+         r = new int[]{vanillaPos, pos, head};
          RESOLVED.put(type, r);
       }
       return r;
@@ -99,6 +211,9 @@ public final class MobInterpolation {
       if (!active() || vanillaSteps <= 1 || entity instanceof Display || !entity.level().isClientSide()) {
          return vanillaSteps;
       }
+      if (mode == MODE_RENDER_TIME) {
+         return priorPosTicks(id(entity.getType()), vanillaSteps);
+      }
       return resolved(entity.getType(), vanillaSteps)[1];
    }
 
@@ -107,7 +222,9 @@ public final class MobInterpolation {
       if (!active() || vanillaSteps != VANILLA_HEAD_STEPS) {
          return vanillaSteps;
       }
-      int s = resolved(entity.getType(), entity.getType().updateInterval())[2];
+      int s = mode == MODE_RENDER_TIME
+         ? renderTimePriorTicksHead(id(entity.getType()), VANILLA_HEAD_STEPS)
+         : resolved(entity.getType(), entity.getType().updateInterval())[2];
       if (s != vanillaSteps) {
          headLerpsRetargeted++;
       }
@@ -124,7 +241,7 @@ public final class MobInterpolation {
    }
 
    private static long configKey() {
-      long k = active() ? 1L : 0L;
+      long k = Aeterna.enabled ? mode : MODE_VANILLA;
       k = k * 31L + Double.doubleToLongBits(Tunables.mobIntervalMinShare);
       return k * 31L + Tunables.mobIntervalMinSamples;
    }
@@ -159,19 +276,30 @@ public final class MobInterpolation {
       applyPasses++;
       applyHandlersChanged += changed;
       Aeterna.LOG.info("[MobSmooth][Apply] mode={} handlers={} changed={} minShare={} minSamples={}",
-         active() ? "serverRate" : "vanilla", seen, changed, Tunables.mobIntervalMinShare, Tunables.mobIntervalMinSamples);
+         modeName(active() ? mode : MODE_VANILLA), seen, changed, Tunables.mobIntervalMinShare, Tunables.mobIntervalMinSamples);
+   }
+
+   public static String modeName(int m) {
+      return switch (m) {
+         case MODE_RENDER_TIME -> "renderTime";
+         case MODE_SERVER_RATE -> "serverRate";
+         default -> "vanilla";
+      };
    }
 
    public static List<String> typeLines() {
       List<String> out = new ArrayList<>();
+      if (Minecraft.getInstance() == null) {
+         return out;
+      }
       java.util.TreeSet<String> ids = new java.util.TreeSet<>(MobPacketIntervals.POS.keySet());
       ids.addAll(MobPacketIntervals.HEAD.keySet());
       for (String id : ids) {
          EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(net.minecraft.resources.Identifier.parse(id));
          int vanillaPos = type.updateInterval();
-         int m = active() ? MODE_SERVER_RATE : MODE_VANILLA;
-         int pos = stepsFor(m, MobPacketIntervals.POS.get(id), vanillaPos);
-         int head = stepsFor(m, MobPacketIntervals.HEAD.get(id), VANILLA_HEAD_STEPS);
+         int m = active() ? mode : MODE_VANILLA;
+         int pos = m == MODE_RENDER_TIME ? priorPosTicks(id, vanillaPos) : stepsFor(m, MobPacketIntervals.POS.get(id), vanillaPos);
+         int head = m == MODE_RENDER_TIME ? renderTimePriorTicksHead(id, VANILLA_HEAD_STEPS) : stepsFor(m, MobPacketIntervals.HEAD.get(id), VANILLA_HEAD_STEPS);
          out.add(String.format(Locale.ROOT, "%s pos %d>%d (%dms) head %d>%d (%dms)",
             id.substring(id.indexOf(':') + 1), vanillaPos, pos, pos * 50, VANILLA_HEAD_STEPS, head, head * 50));
       }
@@ -179,18 +307,30 @@ public final class MobInterpolation {
    }
 
    public static String statusLine() {
-      return String.format(Locale.ROOT, "Mob Smoothness %s%s | handlers %d (retargeted %d) heads %d (%d) | applied %dx changed %d",
-         mode == MODE_SERVER_RATE ? "Server Rate" : "Smooth (vanilla)", mode == MODE_SERVER_RATE && !active() ? " [engine off]" : "",
-         handlersCreated, handlersRetargeted, headLerps, headLerpsRetargeted, applyPasses, applyHandlersChanged);
+      String label = switch (mode) {
+         case MODE_RENDER_TIME -> "Render Time";
+         case MODE_SERVER_RATE -> "Server Rate";
+         default -> "Smooth (vanilla)";
+      };
+      double avgArrMs = arrivalSamples == 0L ? 0.0 : arrivalTotalNs / 1e6 / arrivalSamples;
+      return String.format(Locale.ROOT,
+         "Mob Smoothness %s%s | handlers %d (%d) heads %d (%d) | rt %d adapt %d | target<-%d %.1fms max %.1fms",
+         label, mode != MODE_VANILLA && !active() ? " [engine off]" : "",
+         handlersCreated, handlersRetargeted, headLerps, headLerpsRetargeted, rtRetargets, rtAdaptiveHits,
+         arrivalSamples, avgArrMs, arrivalMaxNs / 1e6);
    }
 
    public static String json() {
-      StringBuilder sb = new StringBuilder(512);
+      double avgArrMs = arrivalSamples == 0L ? 0.0 : arrivalTotalNs / 1e6 / arrivalSamples;
+      StringBuilder sb = new StringBuilder(640);
       sb.append(String.format(Locale.ROOT,
-         "{\"mode\": \"%s\", \"active\": %s, \"minShare\": %.3f, \"minSamples\": %d, \"source\": \"%s\", \"handlersCreated\": %d, "
-            + "\"handlersRetargeted\": %d, \"headLerps\": %d, \"headLerpsRetargeted\": %d, \"applyPasses\": %d, \"applyHandlersChanged\": %d, \"types\": [",
-         mode == MODE_SERVER_RATE ? "serverRate" : "vanilla", active(), Tunables.mobIntervalMinShare, Tunables.mobIntervalMinSamples,
-         MobPacketIntervals.SOURCE, handlersCreated, handlersRetargeted, headLerps, headLerpsRetargeted, applyPasses, applyHandlersChanged));
+         "{\"mode\": \"%s\", \"active\": %s, \"minShare\": %.3f, \"minSamples\": %d, \"targetEpsilon\": %.3f, \"source\": \"%s\", \"handlersCreated\": %d, "
+            + "\"handlersRetargeted\": %d, \"headLerps\": %d, \"headLerpsRetargeted\": %d, \"applyPasses\": %d, \"applyHandlersChanged\": %d, "
+            + "\"renderTime\": {\"retargets\": %d, \"framesSynced\": %d, \"adaptiveHits\": %d}, "
+            + "\"targetArrival\": {\"samples\": %d, \"avgMs\": %.3f, \"maxMs\": %.3f}, \"types\": [",
+         modeName(mode), active(), Tunables.mobIntervalMinShare, Tunables.mobIntervalMinSamples, Tunables.mobInterpEpsilon,
+         MobPacketIntervals.SOURCE, handlersCreated, handlersRetargeted, headLerps, headLerpsRetargeted, applyPasses, applyHandlersChanged,
+         rtRetargets, rtFramesSynced, rtAdaptiveHits, arrivalSamples, avgArrMs, arrivalMaxNs / 1e6));
       List<String> lines = typeLines();
       for (int i = 0; i < lines.size(); i++) {
          if (i > 0) {

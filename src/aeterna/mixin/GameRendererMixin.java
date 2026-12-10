@@ -14,8 +14,10 @@ import io.github.aeterna.TextLayoutCache;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.gpu.GpuTextures;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
+import io.github.aeterna.latency.MouseLateLatch;
 import io.github.aeterna.prof.AeternaProfiler;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -30,6 +32,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class GameRendererMixin {
+   @Shadow
+   @Final
+   private Minecraft minecraft;
+
    @Shadow
    @Final
    private SubmitNodeStorage handAndScreenSubmitNodeStorage;
@@ -55,6 +61,16 @@ abstract class GameRendererMixin {
          FrameWatch.recordExtractNs(dt);
          AeternaProfiler.recordExtractTotalNs(dt);
          this.aeterna$extractStartNs = 0L;
+      }
+   }
+
+   @Inject(
+      method = "extract",
+      at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;extractRenderState(Lnet/minecraft/client/DeltaTracker;ZZ)V")
+   )
+   private void aeterna$lateLatchGuiCursor(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
+      if (Aeterna.enabled) {
+         MouseLateLatch.latchGuiMotion(this.minecraft);
       }
    }
 

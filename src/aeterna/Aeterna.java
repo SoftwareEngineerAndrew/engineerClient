@@ -63,7 +63,6 @@ public final class Aeterna {
    public static boolean coalesceLevelSwaps = true;
    public static boolean frameWatch = false;
    public static boolean immediateServerBlockUpdates = true;
-   public static int serverBlockUpdateRadius = 24;
    public static boolean cacheWindowTitle = true;
    public static boolean highPriorityNetworkThread = true;
 
@@ -367,7 +366,6 @@ public final class Aeterna {
             entityStateRecheckTicks = parseClampedInt(properties.getProperty("entity_state_recheck_ticks", "5"), 1, 200, 5);
             coalesceLevelSwaps = Boolean.parseBoolean(properties.getProperty("coalesce_level_swaps", "true"));
             frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
-            serverBlockUpdateRadius = parseClampedInt(properties.getProperty("server_block_update_radius", "24"), 4, 128, 24);
             cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
       } catch (IOException e) {

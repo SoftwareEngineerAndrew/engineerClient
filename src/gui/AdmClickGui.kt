@@ -28,7 +28,8 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
     private var full = mutableListOf<Panel>()
     private var solo: Module? = null
     private var builtFor = -1
-    private var hits = ArrayList<Hit>()
+    private var hits = ArrayList<Hit>(256)
+    private var backHits = ArrayList<Hit>(256)
 
     var focus: Any? = null
         private set
@@ -104,7 +105,8 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         }
         val mx = mouseX / scale.toDouble()
         val my = mouseY / scale.toDouble()
-        val frameHits = ArrayList<Hit>()
+        val frameHits = backHits
+        frameHits.clear()
         val ui = Ui(graphics, mx, my, frameHits)
         val query = search.text.trim()
         val sx0 = vw / 2 - SEARCH_W / 2
@@ -128,6 +130,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         ui.text("§lADM", 6, vh - 14, ClickGUIModule.clickGUIColor.rgba)
         drawTooltip(ui)
         graphics.pose().popMatrix()
+        backHits = hits
         hits = frameHits
     }
 

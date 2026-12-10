@@ -38,7 +38,8 @@ object AeternaModule : Module(
 
     private enum class MobDelay(private val label: String, val mode: Int) {
         VANILLA("Smooth", io.github.aeterna.MobInterpolation.MODE_VANILLA),
-        SERVER_RATE("Server Rate", io.github.aeterna.MobInterpolation.MODE_SERVER_RATE);
+        SERVER_RATE("Server Rate", io.github.aeterna.MobInterpolation.MODE_SERVER_RATE),
+        RENDER_TIME("Render Time", io.github.aeterna.MobInterpolation.MODE_RENDER_TIME);
         override fun toString() = label
     }
 
@@ -64,8 +65,9 @@ object AeternaModule : Module(
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
 
     private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, block update speed and network thread.")
-    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate: mobs Hypixel moves every 2 ticks (skeletons, wither skeletons, spiders, endermen) glide 100 ms instead of 150 ms like vanilla players do, and head turns follow the same rate; may stutter slightly on lag.").withDependency { latencyDropdown }
-    private val instantBlockUpdates by BooleanSetting("Instant Block Updates", true, desc = "Blocks the server changes near you (doors opening, secrets, broken blocks) are redrawn in that same frame instead of a few frames later. Each one makes that frame wait for its rebuild, so on an older CPU with few cores you can turn this off if block changes stutter. Off = Sodium's normal timing. Chunk Build Engine HUD shows how often it fires.").withDependency { latencyDropdown }
+    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate = tuned tick steps per mob type. Render Time = glides continuously toward each packet at render time (~65 ms earlier than vanilla, adaptive per mob).").withDependency { latencyDropdown }
+    private val instantBlockUpdates by BooleanSetting("Instant Block Updates", true, desc = "Blocks changed by the server (doors, secrets, etherwarp landings) are rebuilt on a reserved non-blocking chunk lane ahead of queued chunk work and uploaded with no render-thread wait stall. Off = Sodium's normal timing. Chunk Build HUD shows the lane counters.").withDependency { latencyDropdown }
+    private val mouseLateLatch by BooleanSetting("Mouse Late-Latch", true, desc = "Re-reads queued mouse motion right before updating the camera in-game and before drawing menus, so turns and menu hover/drags land on the same frame using your real OS cursor (outgoing server rotation stays vanilla; works on Windows and Linux).").withDependency { latencyDropdown }
     private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
 
     // HUD wave C: every behaviour change has an A/B switch here (on = new architecture, off = previous behaviour)
@@ -107,7 +109,8 @@ object AeternaModule : Module(
     private val guiHiddenTail by BooleanSetting("Hidden Slot Decorations", true, desc = "Slots a highlight redraws keep Item Protection outlines, labels and Search Bar shading. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiGlintReplay by BooleanSetting("Replay Glint Items", true, desc = "Enchanted 3D items in menus and the hotbar redraw their glint from stored vertices instead of rebuilding the item every frame. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
-    private val guiInstantCursor by BooleanSetting("Instant Menu Cursor", false, desc = "Releases mouse-look cleanly right away when opening a menu and defers the slow OS cursor release until right after submitting that frame. Off = vanilla (blocking release).").withDependency { guiEngineDropdown }
+    private val guiInstantCursor by BooleanSetting("Instant Menu Cursor", false, desc = "Defers the blocking OS cursor release until right after submitting the first menu frame (real OS cursor still takes over right away after submit). Off = vanilla (blocking release).").withDependency { guiEngineDropdown }
+    private val guiSkipMenuBlur by BooleanSetting("Skip Menu Blur", false, desc = "Visible change: skips the blurry background shader in menus (Pause, Options, Mods) so they open and draw faster with no extra GPU blur pass. Off = vanilla.").withDependency { guiEngineDropdown }
 
     private var guiHudLines = arrayOf("", "", "", "")
     // debug HUD text is built on the HUD pass by SnapshotLines, never inside stateHash (AGENTS.md)
@@ -138,7 +141,7 @@ object AeternaModule : Module(
     private fun guiWaveLines(): Array<String> {
         io.github.aeterna.gui.GuiWaveStats.rollWindow()
         guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
-            io.github.aeterna.latency.CursorReleaseTimer.line())
+            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line())
         guiHudWidth = guiHudLines.maxOf { mc.font.width(it) }
         return guiHudLines
     }
@@ -152,9 +155,12 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiWaveStats.slotPlanShadow = guiSlotShadow
         io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
         io.github.aeterna.gui.GuiWaveStats.atlasGlintReplay = guiGlintReplay
+        io.github.aeterna.gui.GuiWaveStats.skipMenuBlur = guiSkipMenuBlur && Aeterna.enabled
         io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
         io.github.aeterna.latency.InstantMenuCursor.enabled = guiInstantCursor
         if (!guiInstantCursor) io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false)
+        io.github.aeterna.latency.MouseLateLatch.enabled = mouseLateLatch && Aeterna.enabled
+        if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
 
@@ -176,6 +182,8 @@ object AeternaModule : Module(
     private val tRouteProbeFrames by NumberSetting("Replay Probe Length", Tunables.DEF_REPLAY_ROUTE_PROBE_FRAMES, 3..256, 1, desc = "Frames each probe lasts (the first 2 fill the check and are not timed). Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tMobShare by NumberSetting("Server Rate Min Share", Tunables.DEF_MOB_INTERVAL_MIN_SHARE * 100.0, 1.0..100.0, 1.0, desc = "Server Rate: a gap counts as a mob type's update rate when this share of its recorded updates had it. Guessed.", unit = "%").withDependency { tuningDropdown }
     private val tMobSamples by NumberSetting("Server Rate Min Samples", Tunables.DEF_MOB_INTERVAL_MIN_SAMPLES, 1..100000, 1, desc = "Server Rate: mob types with fewer recorded updates stay vanilla. Guessed.").withDependency { tuningDropdown }
+    private val tMobEpsilon by NumberSetting("Mob Target Arrival Epsilon", Tunables.DEF_MOB_INTERP_EPSILON, 0.01..0.50, 0.01, desc = "Distance threshold (blocks) used by Mob Smoothness telemetry to measure packet-to-drawn arrival latency. Guessed.", unit = " blocks").withDependency { tuningDropdown }
+    private val tServerBlockCap by NumberSetting("Server Block Cap / Frame", Tunables.DEF_SERVER_BLOCK_CAP_PER_FRAME, 8..512, 8, desc = "Max server-changed chunk sections pushed onto the reserved non-blocking build lane per frame. Guessed: keeps bulk floor drops smooth while normal doors/secrets submit immediately.", unit = " sections").withDependency { tuningDropdown }
     private val tHudBlitTile by NumberSetting("HUD Blit Tile Size", Tunables.DEF_HUD_BLIT_TILE_PX, 4..256, 4, desc = "Saved HUD pictures are drawn back only over the squares (this many pixels wide) that hold something. Smaller = less empty screen drawn but more pieces. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " px").withDependency { tuningDropdown }
     private val tHudChurn by NumberSetting("Busy HUD Part Limit", Tunables.DEF_HUD_COMPOSITE_CHURN_LIMIT, 1..60, 1, desc = "HUD parts that change this many times a second or more are drawn on their own instead of being merged into one picture. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
     private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
@@ -542,6 +550,7 @@ object AeternaModule : Module(
 
     init {
         Aeterna.onSettingsChanged = Runnable { syncFromEngine() }
+        io.github.aeterna.prof.ProfSections.register("mouseLateLatch", { io.github.aeterna.latency.MouseLateLatch.toJson() })
     }
 
     // engine copies of this module's settings since launch (prof/overlay: should move only on setting, module or HUD toggles)
@@ -620,12 +629,14 @@ object AeternaModule : Module(
         Tunables.hudStatsSnapshotTicks = tHudStatsSnap
         Tunables.skullCellUploadKbPerFrame = tSkullCellUploadKb
         Tunables.guiItemSharedMax = tGuiItemShared
+        Tunables.serverBlockCapPerFrame = tServerBlockCap
         Tunables.replayRouteSampleEvery = tRouteSample
         Tunables.replayRouteWindow = tRouteWindow
         Tunables.replayRouteProbeEvery = tRouteProbeEvery
         Tunables.replayRouteProbeFrames = tRouteProbeFrames
         Tunables.mobIntervalMinShare = tMobShare / 100.0
         Tunables.mobIntervalMinSamples = tMobSamples
+        Tunables.mobInterpEpsilon = tMobEpsilon
         Tunables.hudDirectBlitMaxLayers = tHudLayers
         Tunables.hudCompositeChurnLimit = tHudChurn
         Tunables.hudBlitTilePx = tHudBlitTile

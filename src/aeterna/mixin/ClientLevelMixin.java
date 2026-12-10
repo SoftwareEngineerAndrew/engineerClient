@@ -10,14 +10,12 @@ import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.function.Predicate;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.world.attribute.EnvironmentAttribute;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.attribute.EnvironmentAttributes;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -26,7 +24,6 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.Timeline;
 import net.minecraft.util.RandomSource;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +31,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientLevel.class)
@@ -423,30 +419,17 @@ abstract class ClientLevelMixin {
       return original.call(system, attribute, pos);
    }
 
-   @ModifyVariable(method = "setServerVerifiedBlockState", at = @At("HEAD"), argsOnly = true)
-   private int aeterna$prioritizeNearbyServerBlockUpdates(int flags, BlockPos pos, BlockState state) {
-      if (!Aeterna.enabled || !Aeterna.immediateServerBlockUpdates || (flags & 8) != 0) {
-         return flags;
+   @Inject(
+      method = "setServerVerifiedBlockState",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z",
+         shift = At.Shift.AFTER
+      )
+   )
+   private void aeterna$markServerBlockLane(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
+      if (Aeterna.enabled && Aeterna.immediateServerBlockUpdates) {
+         com.engineerclient.performance.ServerBlockPromotion.mark(pos);
       }
-      Player player = Minecraft.getInstance().player;
-      if (player == null) {
-         return flags;
-      }
-      double r = Aeterna.serverBlockUpdateRadius;
-      double r2 = r * r;
-      boolean promote;
-      if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) <= r2) {
-         com.engineerclient.performance.ServerBlockPromotion.promotedPlayer++;
-         promote = true;
-      } else {
-         Vec3 zpewCam = com.engineerclient.misc.Zpew.cameraPos();
-         promote = zpewCam != null && pos.distToCenterSqr(zpewCam.x, zpewCam.y, zpewCam.z) <= r2;
-         if (promote) {
-            com.engineerclient.performance.ServerBlockPromotion.promotedZpew++;
-         }
-      }
-      // measured against the rule that decides (Sodium's): observation only, the flags below are unchanged
-      com.engineerclient.performance.ServerBlockPromotion.note(pos, promote);
-      return promote ? flags | 8 : flags;
    }
 }

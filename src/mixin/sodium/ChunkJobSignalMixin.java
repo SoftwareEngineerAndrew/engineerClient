@@ -28,6 +28,7 @@ public abstract class ChunkJobSignalMixin implements ChunkJobSignal {
    @Unique private boolean ec$owedRelease;
    @Unique private volatile @Nullable ChunkJobCollector ec$collector;
    @Unique private volatile boolean ec$idle;
+   @Unique private volatile boolean ec$serverBlock;
 
    @Override
    public synchronized boolean ec$claimSignal() {
@@ -73,6 +74,16 @@ public abstract class ChunkJobSignalMixin implements ChunkJobSignal {
    @Override
    public void ec$setIdle(boolean idle) {
       this.ec$idle = idle;
+   }
+
+   @Override
+   public boolean ec$isServerBlock() {
+      return this.ec$serverBlock;
+   }
+
+   @Override
+   public void ec$setServerBlock(boolean serverBlock) {
+      this.ec$serverBlock = serverBlock;
    }
 
    @Override

@@ -34,6 +34,34 @@ public final class MobPacketIntervals {
       Map.entry("minecraft:zombie", new int[]{438, 5492, 594, 255, 42, 179, 21, 115, 43, 79})
    );
 
+   // Agent T 522-recording default tick cadences (DATA_TIMERS.md §7.6, used until a live entity logs 2 server-tick gaps):
+   // Spider/zombie/armor_stand/giant/wither POS settle at 3t (150 ms) over all 522 captures; skeleton/wither_skeleton/player/enderman/mannequin at 2t.
+   public static final Map<String, Integer> AGENT_T_POS_PRIOR = Map.ofEntries(
+      Map.entry("minecraft:armor_stand", 3),
+      Map.entry("minecraft:bat", 3),
+      Map.entry("minecraft:enderman", 2),
+      Map.entry("minecraft:giant", 3),
+      Map.entry("minecraft:mannequin", 2),
+      Map.entry("minecraft:player", 2),
+      Map.entry("minecraft:silverfish", 3),
+      Map.entry("minecraft:skeleton", 2),
+      Map.entry("minecraft:spider", 3),
+      Map.entry("minecraft:wither", 3),
+      Map.entry("minecraft:wither_skeleton", 2),
+      Map.entry("minecraft:zombie", 3)
+   );
+
+   public static final Map<String, Integer> AGENT_T_HEAD_PRIOR = Map.ofEntries(
+      Map.entry("minecraft:enderman", 2),
+      Map.entry("minecraft:mannequin", 2),
+      Map.entry("minecraft:player", 2),
+      Map.entry("minecraft:skeleton", 2),
+      Map.entry("minecraft:spider", 3),
+      Map.entry("minecraft:wither", 3),
+      Map.entry("minecraft:wither_skeleton", 2),
+      Map.entry("minecraft:zombie", 3)
+   );
+
    private MobPacketIntervals() {
    }
 }

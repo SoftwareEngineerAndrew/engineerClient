@@ -100,11 +100,13 @@ public final class Tunables {
    // vanilla glide could cover; types with fewer samples stay vanilla. Guessed thresholds over measured data.
    public static final double DEF_MOB_INTERVAL_MIN_SHARE = 0.10;
    public static final int DEF_MOB_INTERVAL_MIN_SAMPLES = 200;
+   public static final double DEF_MOB_INTERP_EPSILON = 0.05;
    public static double mobIntervalMinShare = DEF_MOB_INTERVAL_MIN_SHARE;
    public static int mobIntervalMinSamples = DEF_MOB_INTERVAL_MIN_SAMPLES;
+   public static double mobInterpEpsilon = DEF_MOB_INTERP_EPSILON;
 
    public static String describeMobSmoothness() {
-      return String.format(Locale.ROOT, "minShare %.2f minSamples %d", mobIntervalMinShare, mobIntervalMinSamples);
+      return String.format(Locale.ROOT, "minShare %.2f minSamples %d eps %.2fb", mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon);
    }
 
    // --- Replay gate (RenderStateCache): an entity's recorded submit / vertices are replayed only on frames whose freshly extracted
@@ -464,7 +466,7 @@ public final class Tunables {
          "{\"visPad\": %.3f, \"visTopPadNamed\": %.3f, \"visFallbackWidth\": %.2f, \"visFallbackHeight\": %.2f, \"raycastBudget\": %d, \"cameraJump\": %.2f, "
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, "
-            + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
+            + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"mobInterpEpsilon\": %.3f, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
             + "\"hudSlowRebuildMs\": %.3f, \"hudCompositeChurnRejoin\": %d, \"hudCountFrameMs\": %.3f, \"hudVolatileWindowTicks\": %d, \"hudSlowCadenceTicks\": %d, "
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
@@ -474,16 +476,16 @@ public final class Tunables {
             + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
             + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
-            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d}",
+            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
-         replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
+         replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudCompositeChurnRejoin, hudCountFrameNs / 1e6, hudVolatileWindowTicks, hudSlowCadenceTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
          abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
-         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax);
+         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame);
    }
 
    // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging
@@ -493,7 +495,10 @@ public final class Tunables {
    public static final int DEF_WALL_RAY_ENTITY_BUDGET = 64;
    // [VIS] shadow-mismatch log lines per world (all are counted).
    public static final int DEF_VIS_LOG_BUDGET = 50;
+   // Instant Block Updates: non-blocking server-verified section rebuild cap per frame (prevents huge /fill spikes).
+   public static final int DEF_SERVER_BLOCK_CAP_PER_FRAME = 64;
    public static double wallRayMargin = DEF_WALL_RAY_MARGIN;
    public static int wallRayEntityBudget = DEF_WALL_RAY_ENTITY_BUDGET;
    public static int visLogBudget = DEF_VIS_LOG_BUDGET;
+   public static int serverBlockCapPerFrame = DEF_SERVER_BLOCK_CAP_PER_FRAME;
 }

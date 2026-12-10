@@ -105,8 +105,9 @@ public final class ChunkBuildState {
    public static long idleRouted;
    public static long idlePromoted;
    public static int idleQueuedNow;
-   // render thread: the next ChunkJobQueue.add goes to the idle lane
+   // render thread: the next ChunkJobQueue.add goes to the idle lane or front-of-line server-block lane
    public static boolean routeIdle;
+   public static boolean routeServerBlock;
 
    // --- room reveal tracking (CullState growth: door opened / mask removed): frames until every newly kept section is meshed
    public static long reveals;

@@ -4,6 +4,7 @@ import com.engineerclient.misc.HookWaveTest.Companion.calls
 import com.engineerclient.misc.HookWaveTest.Companion.method
 import com.engineerclient.misc.HookWaveTest.Companion.node
 import net.minecraft.client.renderer.entity.state.ZombieRenderState
+import net.minecraft.util.Mth
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
@@ -68,7 +69,44 @@ class EntityStateWaveTest {
         val rot = method(node("net/minecraft/client/multiplayer/ClientPacketListener"), "handleRotateMob", "(Lnet/minecraft/network/protocol/game/ClientboundRotateHeadPacket;)V")
         val call = rot.instructions.single { it is MethodInsnNode && it.owner == "net/minecraft/world/entity/Entity" && it.name == "lerpHeadTo" && it.desc == "(FI)V" }
         assertEquals(Opcodes.ICONST_3, (call.previous as InsnNode).opcode)
+        // AbstractInterpolationHandler hooks for Render Time mode
+        method(aih, "interpolateTo", "(Lnet/minecraft/world/entity/PositionPath;FFZ)Z")
+        method(aih, "interpolate", "()V")
         assertTrue(javaClass.classLoader.getResource("io/github/aeterna/mixin/LinearInterpolationHandlerMixin.class") == null)
+    }
+
+    @Test fun renderTimePriorsCadenceAndArrivalMetrics() {
+        assertEquals(2, MobInterpolation.MODE_RENDER_TIME)
+        assertEquals(2, MobInterpolation.priorPosTicks("minecraft:player", 2))
+        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:armor_stand", 3))
+        assertEquals(2, MobInterpolation.priorPosTicks("minecraft:skeleton", 3))
+        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:zombie", 3))
+        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:cow", 3), "unknown falls back to vanilla steps")
+        assertEquals(2, MobInterpolation.renderTimePriorTicksHead("minecraft:player", 3))
+        assertEquals(2, MobInterpolation.renderTimePriorTicksHead("minecraft:skeleton", 3))
+
+        // Uses Agent T prior for first packet, then adapts once 2 consecutive gaps match
+        assertEquals(2, MobInterpolation.resolveCadenceTicks(0, 0, 0, 2, 3))
+        assertEquals(2, MobInterpolation.resolveCadenceTicks(1, 1, 0, 2, 3))
+        assertEquals(1, MobInterpolation.resolveCadenceTicks(2, 1, 1, 2, 3))
+        assertEquals(3, MobInterpolation.resolveCadenceTicks(3, 1, 3, 2, 3), "never drops below recent gap")
+
+        assertEquals(0.0, MobInterpolation.progress(100L, 100L, 50_000_000L), 1e-9)
+        assertEquals(0.5, MobInterpolation.progress(125_000_000L, 100_000_000L, 50_000_000L), 1e-9)
+        assertEquals(1.0, MobInterpolation.progress(200_000_000L, 100_000_000L, 50_000_000L), 1e-9)
+        assertEquals(15.0, MobInterpolation.lerpCoord(10.0, 20.0, 0.5), 1e-9)
+        assertEquals(0.0F, Mth.wrapDegrees(MobInterpolation.rotLerpDeg(350.0F, 10.0F, 0.5)), 1e-4F)
+        assertTrue(MobInterpolation.withinEpsilon(1.0, 2.0, 3.0, 1.03, 2.02, 3.0, 0.05 * 0.05))
+        assertFalse(MobInterpolation.withinEpsilon(1.0, 2.0, 3.0, 1.10, 2.0, 3.0, 0.05 * 0.05))
+
+        MobInterpolation.arrivalSamples = 0L
+        MobInterpolation.arrivalTotalNs = 0L
+        MobInterpolation.arrivalMaxNs = 0L
+        MobInterpolation.recordTargetArrival(12_000_000L)
+        assertEquals(1L, MobInterpolation.arrivalSamples)
+        assertEquals(12_000_000L, MobInterpolation.arrivalMaxNs)
+        assertTrue(MobInterpolation.statusLine().startsWith("Mob Smoothness "))
+        assertTrue(MobInterpolation.json().contains("\"arrivalSamples\": 1") || MobInterpolation.json().contains("\"samples\": 1"))
     }
 
     // ---------------------------------------------------------------- replay gate

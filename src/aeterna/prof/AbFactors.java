@@ -83,7 +83,7 @@ final class AbFactors {
       exclude(TE, "Chat Line Content Check", String.format(event, "chat lines (a few per second at most)"));
       exclude(RE, "Lean HUD Memory", "UNSAFE: changes the saved HUD image layout (depth buffer), so every flip reallocates every HUD texture");
       String ui = "UI: a visible feature or visual-fidelity choice, not a performance path; flipping it changes what the player sees";
-      for (String s : new String[]{"Starred Mobs", "Pixel-Exact HUD Blit", "Hidden Slot Decorations"}) {
+      for (String s : new String[]{"Starred Mobs", "Pixel-Exact HUD Blit", "Hidden Slot Decorations", "Instant Menu Cursor", "Skip Menu Blur"}) {
          exclude(RE, s, ui);
       }
       exclude(CC, "Broken Walls", ui);
@@ -126,7 +126,7 @@ final class AbFactors {
       fast(PC, "Hide Room Particles");
       fast(RE, "Animated HUD Parts", "Block Entity List Cache", "Cached Tab List", "Cached Tooltips", "Camera Overlay Plan", "Entity Appearance Cache",
          "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates",
-         "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
+         "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Mouse Late-Latch", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
          "Per-Provider Slot Plans", "Planned Slot Highlights", "Replay Glint Items", "Replay Through Idle Animation", "Replay Unchanged Entities",
          "Reuse Entity States", "Route Replay By Cost", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",
          "Warm Pool Peak Retention", "Zero-Alloc HUD Frame");
