@@ -93,11 +93,15 @@ public final class RetainedInstanceStream {
          b.putFloat(off + 64, 0.0F).putFloat(off + 68, 1.0F).putFloat(off + 72, 0.0F).putFloat(off + 76, 0.0F);
          b.putFloat(off + 80, 0.0F).putFloat(off + 84, 0.0F).putFloat(off + 88, 1.0F).putFloat(off + 92, 0.0F);
       }
-      // packed coords = u | v << 16 (BufferBuilder.putPackedUv)
-      b.putShort(off + 96, (short)(light & 0xFFFF)).putShort(off + 98, (short)(light >>> 16));
-      b.putShort(off + 100, (short)(overlay & 0xFFFF)).putShort(off + 102, (short)(overlay >>> 16));
-      // ARGB -> RGBA8 bytes (= BufferBuilder.putRgba on little endian)
-      b.put(off + 104, (byte)(color >> 16)).put(off + 105, (byte)(color >> 8)).put(off + 106, (byte)color).put(off + 107, (byte)(color >>> 24));
+      // packed coords = u | v << 16 (BufferBuilder.putPackedUv); ARGB -> RGBA8 bytes (= BufferBuilder.putRgba on little endian)
+      if (b.order() == ByteOrder.LITTLE_ENDIAN) {
+         b.putInt(off + 96, light).putInt(off + 100, overlay);
+         b.putInt(off + 104, (color >> 16 & 0xFF) | (color & 0xFF00) | (color & 0xFF) << 16 | color & 0xFF000000);
+      } else {
+         b.putShort(off + 96, (short)(light & 0xFFFF)).putShort(off + 98, (short)(light >>> 16));
+         b.putShort(off + 100, (short)(overlay & 0xFFFF)).putShort(off + 102, (short)(overlay >>> 16));
+         b.put(off + 104, (byte)(color >> 16)).put(off + 105, (byte)(color >> 8)).put(off + 106, (byte)color).put(off + 107, (byte)(color >>> 24));
+      }
       b.putFloat(off + 108, 0.0F);
    }
 
