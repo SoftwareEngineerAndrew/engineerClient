@@ -117,7 +117,7 @@ public final class Diagnostics {
                         stuckPromoted++;
                      } else if (cell.dirty) {
                         pendingGpu++;
-                     } else if (!cell.hasUploadedGpu() || res.uploadedBuildId != cell.buildId) {
+                     } else if (!cell.holds(res)) {
                         stuckPromoted++;
                      }
                   }

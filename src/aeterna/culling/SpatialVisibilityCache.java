@@ -553,7 +553,7 @@ public final class SpatialVisibilityCache {
             resident.invalidateGeometry();
             return DECISION_FALLBACK;
          }
-         if (cell == null || !cell.hasUploadedGpu() || resident.uploadedBuildId != cell.buildId) {
+         if (cell == null || !cell.holds(resident)) {
             return DECISION_FALLBACK;
          }
          return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, false);

@@ -632,7 +632,22 @@ public final class GpuRegionBatchManager {
       // a span's resident is drawn from this cell: still in the uploaded build (when hiding departed ones) and not culled
       boolean spanDrawn(ResidentSpan span) {
          ResidentEntry r = span.resident();
-         return (!hideRemovedSpans || r.uploadedBuildId() == this.buildId) && !r.isCulledByMods();
+         return (!hideRemovedSpans || this.inBuild(r)) && !r.isCulledByMods();
+      }
+
+      // the resident's geometry was baked into this cell's current build
+      boolean inBuild(ResidentEntry r) {
+         return this.buildId != 0 && r.uploadedBuildId() == this.buildId;
+      }
+
+      /**
+       * The cell draws this resident: in the current build and the build is uploaded. The one membership test. The cell draws a
+       * resident's span only while it is in the build (spanDrawn; the draw loops run only for uploaded cells), and vanilla skips a
+       * retained resident only while its cell holds it (BlockEntityFilter, SpatialVisibilityCache), so a resident hidden from the
+       * cell is always drawn by vanilla.
+       */
+      public boolean holds(ResidentEntry r) {
+         return this.inBuild(r) && this.hasUploadedGpu();
       }
 
       boolean hasAnyCulledResident() {

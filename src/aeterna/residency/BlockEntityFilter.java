@@ -258,7 +258,7 @@ public final class BlockEntityFilter {
             if (r != null && skull.getAnimation(0.0F) == 0.0F && skull.getAnimation(1.0F) == 0.0F && skull.getBlockState() == r.lastBlockState) {
                boolean retainThis = ModCompat.shouldRetainSkullBlock(skull);
                if (r.mode == SkullBlockResident.Mode.RETAINED_GPU && retainThis
-                  && r.cell != null && r.cell.hasUploadedGpu() && r.uploadedBuildId() == r.cell.buildId) {
+                  && r.cell != null && r.cell.holds(r)) {
                   retainedSkipped++;
                   continue;
                }

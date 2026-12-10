@@ -472,3 +472,22 @@ Goal: `.claude/GOAL_AWAY.md`. No questions; every choice is a row in `.claude/DE
       - In F5, set Size Y to 2, then to −1 (upside down): the model scales exactly as before.
       - Vanilla never draws your own name tag. So for the tag, watch a player who has a custom size (Show Custom Sizes on): it should stay at a fixed height above the scaled model.
       - Toggle Render Engine > Reuse Entity States and Pose-Only Refresh: nothing should move.
+
+66. **Skull cells hide changes at once (§4 item 2).**
+    - **Before:** a kept skull that was removed or retextured left its GPU cell, but the cell's old geometry kept drawing it until the cell's budgeted rebuild (4 cells / 1 MiB per frame).
+      - A removed skull lingered.
+      - A retextured skull drew twice: the old look from the cell and the new look from vanilla.
+      - The prof counted these as `staleCellDraws`: 2 in every dump this session.
+    - **Now:**
+      - Each cell counts the residents that left its uploaded build, updated at the single removal point (`removedSinceBuild`).
+      - While that count is above zero, the cell draws span by span and skips the departed spans in the same frame. This reuses the per-resident ranges culling already had.
+      - One membership test, `RegionCell.holds` (in the build and uploaded), now decides both "the cell draws this skull" and "vanilla skips this skull" (`BlockEntityFilter`, `SpatialVisibilityCache`, `Diagnostics`). So a skull hidden from its cell is always drawn by vanilla: never twice, never missing.
+      - The 4-builds / 1 MiB budgets now only pace the background compaction; their setting descriptions say so.
+    - **New setting:** Render Engine > Visuals > **Hide Changed Skulls At Once** (default on; it is an A/B factor). Off is the old way.
+    - **Prof:** `blockEntityFilter.cellBudget` adds `hideRemoved` and `hiddenCellFrames` (cell-frames where a departed skull was hidden). `staleCellDraws` now only counts with the switch off, so it reads **0** with it on.
+    - **Tests:** `SkullCellHideTest`, 5 tests:
+      - a departed skull is hidden the same frame while its neighbour still draws;
+      - a skull re-added before the rebuild stays with vanilla;
+      - a skull added after the build is never counted as departed;
+      - a rebuild clears the count;
+      - off is the old way.
