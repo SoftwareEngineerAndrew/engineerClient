@@ -55,7 +55,13 @@ final class ReaderGen {
    // field's exact flat type
    static byte[] bytes(Class<?> type, Field[] fields, byte[] kinds, int[] bound, List<Object> data) throws IllegalAccessException {
       String name = "io/github/aeterna/StateKeyReader" + serial++;
-      ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+      ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES) {
+         // branch targets only ever join identical frames: no type merge to resolve
+         @Override
+         protected String getCommonSuperClass(String a, String b) {
+            return "java/lang/Object";
+         }
+      };
       cw.visit(Opcodes.V17, Opcodes.ACC_FINAL | Opcodes.ACC_SUPER, name, null, "java/lang/Object", new String[]{KEY + "$Reader"});
 
       MethodVisitor init = cw.visitMethod(0, "<init>", "()V", null, null);
@@ -88,11 +94,15 @@ final class ReaderGen {
       MethodVisitor read = cw.visitMethod(Opcodes.ACC_PUBLIC, "read", "(Ljava/lang/Object;[J)V", null, null);
       read.visitCode();
       cast(read, type, owner);
+      unknownFirst(read, fields, kinds, slot, false);
       for (int i = 0; i < fields.length; i++) {
          read.visitVarInsn(Opcodes.ALOAD, 2);
          push(read, i);
          value(read, fields, kinds, slot, bound, flat, i);
          read.visitInsn(Opcodes.LASTORE);
+         if (walks(kinds, bound, i)) {
+            exitIfUnkeyable(read, false);
+         }
       }
       read.visitInsn(Opcodes.RETURN);
       read.visitMaxs(0, 0);
@@ -101,6 +111,7 @@ final class ReaderGen {
       MethodVisitor hash = cw.visitMethod(Opcodes.ACC_PUBLIC, "hash", "(Ljava/lang/Object;)J", null, null);
       hash.visitCode();
       cast(hash, type, owner);
+      unknownFirst(hash, fields, kinds, slot, true);
       hash.visitLdcInsn(31L);
       hash.visitVarInsn(Opcodes.ALOAD, 1);
       hash.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
@@ -110,6 +121,9 @@ final class ReaderGen {
       for (int i = 0; i < fields.length; i++) {
          value(hash, fields, kinds, slot, bound, flat, i);
          hash.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "mix", "(JJ)J", false);
+         if (walks(kinds, bound, i)) {
+            exitIfUnkeyable(hash, true);
+         }
       }
       hash.visitInsn(Opcodes.LRETURN);
       hash.visitMaxs(0, 0);
@@ -117,6 +131,47 @@ final class ReaderGen {
 
       cw.visitEnd();
       return cw.toByteArray();
+   }
+
+   // A reference field the ownership table doesn't know keys only while null: those are null-checked before anything is walked,
+   // so a state that can't be keyed costs a few getfields, not a walk.
+   private static void unknownFirst(MethodVisitor mv, Field[] fields, byte[] kinds, int[] getter, boolean hash) {
+      for (int i = 0; i < fields.length; i++) {
+         if (kinds[i] != StateKey.K_UNKNOWN) {
+            continue;
+         }
+         org.objectweb.asm.Label known = new org.objectweb.asm.Label();
+         raw(mv, fields[i], getter[i]);
+         mv.visitJumpInsn(Opcodes.IFNULL, known);
+         mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "markUnkeyable", "()V", false);
+         if (hash) {
+            mv.visitInsn(Opcodes.LCONST_0);
+            mv.visitInsn(Opcodes.LRETURN);
+         } else {
+            mv.visitInsn(Opcodes.RETURN);
+         }
+         mv.visitLabel(known);
+      }
+   }
+
+   // fields whose value is a walk into owned objects, where an unknown field further down can make the state unkeyable
+   static boolean walks(byte[] kinds, int[] bound, int i) {
+      return bound[i] >= 0 || kinds[i] == StateKey.K_OWNED || kinds[i] == StateKey.K_OWNED_DEEP;
+   }
+
+   // after a walk: stop at once when it found the state unkeyable (hash: the running value on the stack is dropped)
+   private static void exitIfUnkeyable(MethodVisitor mv, boolean hash) {
+      org.objectweb.asm.Label go = new org.objectweb.asm.Label();
+      mv.visitMethodInsn(Opcodes.INVOKESTATIC, KEY, "isUnkeyable", "()Z", false);
+      mv.visitJumpInsn(Opcodes.IFEQ, go);
+      if (hash) {
+         mv.visitInsn(Opcodes.POP2);
+         mv.visitInsn(Opcodes.LCONST_0);
+         mv.visitInsn(Opcodes.LRETURN);
+      } else {
+         mv.visitInsn(Opcodes.RETURN);
+      }
+      mv.visitLabel(go);
    }
 
    // local 3 = the object, cast to its class when linkable

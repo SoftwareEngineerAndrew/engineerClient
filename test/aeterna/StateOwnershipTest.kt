@@ -393,4 +393,93 @@ class StateOwnershipTest {
         assertNotEquals(-1, cmp(s))
         assertNotEquals(-1, cmp(s), "light engine is live")
     }
+
+    // StateOwnership.IMMUTABLE_TYPES: each one reviewed here as immutable by type (not by how vanilla happens to use it)
+    @Test fun immutableTypesReviewed() {
+        for (t in StateOwnership.IMMUTABLE_TYPES) {
+            val review = REVIEW[t] ?: fail("$t not reviewed")
+            assertTrue(review.first == RECORD || review.first == IDENTITY, t)
+            assertTrue(!cls(t).isInterface, "$t: an interface admits mutable implementations")
+        }
+    }
+
+    // ItemStackRenderState as Polydium's MixinGuiItemBakeState leaves it: polydium$glintSprite (a TextureAtlasSprite, set on every
+    // enchanted flat item's update and never cleared) next to vanilla's fields
+    class GlintItemState : net.minecraft.client.renderer.item.ItemStackRenderState() {
+        @JvmField var glintSprite: net.minecraft.client.renderer.texture.TextureAtlasSprite? = null
+        @JvmField var bakedBits = 0
+    }
+
+    // an unknown owned field below the top level (Fabric's LayerRenderState.mutableMesh shape: allocated once, cleared in place)
+    class MeshItemState : net.minecraft.client.renderer.item.ItemStackRenderState() {
+        @JvmField var mesh: Any? = null
+    }
+
+    private val unsafe by lazy { sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").also { it.isAccessible = true }.get(null) as sun.misc.Unsafe }
+
+    private fun sprite() = unsafe.allocateInstance(net.minecraft.client.renderer.texture.TextureAtlasSprite::class.java) as net.minecraft.client.renderer.texture.TextureAtlasSprite
+
+    private fun avatarHolding(item: net.minecraft.client.renderer.item.ItemStackRenderState): net.minecraft.client.renderer.entity.state.AvatarRenderState {
+        val s = net.minecraft.client.renderer.entity.state.AvatarRenderState()
+        net.minecraft.client.renderer.entity.state.ArmedEntityRenderState::class.java.getDeclaredField("rightHandItemState").also { it.isAccessible = true }.set(s, item)
+        item.newLayer()
+        return s
+    }
+
+    // the in-game Avatar unkeyable ("rightHandItemState:ItemStackRenderState"): a mod-added field of an immutable type is borrowed
+    @Test fun modFieldOfImmutableTypeIsBorrowed() {
+        val f = GlintItemState::class.java.getDeclaredField("glintSprite")
+        assertEquals(StateOwnership.BORROWED, StateOwnership.mode(f))
+        assertEquals(StateOwnership.UNKNOWN, StateOwnership.mode(MeshItemState::class.java.getDeclaredField("mesh")))
+        val item = GlintItemState()
+        val s = avatarHolding(item)
+        val a = sprite()
+        item.glintSprite = a
+        item.bakedBits = 2
+        cmp(s, false)
+        assertEquals(-1, cmp(s), "unchanged with the glint sprite set")
+        item.glintSprite = sprite()
+        assertNotEquals(-1, cmp(s), "another sprite")
+        assertNotEquals(-2, cmp(s, false))
+        assertEquals(-1, cmp(s))
+    }
+
+    @Test fun unknownTopLevelFieldStopsBeforeTheWalk() {
+        val s = ModState()
+        s.rightHandItemState.newLayer()
+        s.headItem.newLayer()
+        cmp(s, false)
+        s.modRef = Any()
+        val was = LiveStateStats.timed
+        LiveStateStats.timed = true
+        try {
+            val a = StateKey.walkStats(s.javaClass)
+            assertEquals(-2, cmp(s))
+            val b = StateKey.walkStats(s.javaClass)
+            assertEquals(0L, (b[1] - a[1]) + (b[2] - a[2]), "nothing walked or hashed before the unknown field")
+        } finally {
+            LiveStateStats.timed = was
+        }
+    }
+
+    @Test fun unknownNestedFieldEndsTheWalkAndIsNamed() {
+        val item = MeshItemState()
+        val s = avatarHolding(item)
+        val (walked, borrowed) = nodes(s)
+        item.mesh = Any()
+        val was = LiveStateStats.timed
+        LiveStateStats.timed = true
+        try {
+            val a = StateKey.walkStats(s.javaClass)
+            assertEquals(-2, cmp(s))
+            val b = StateKey.walkStats(s.javaClass)
+            assertTrue((b[1] - a[1]) + (b[2] - a[2]) < walked + borrowed, "the walk stops at the unknown field")
+            assertEquals("rightHandItemState.mesh:Object", StateKey.culprit(StateKey.planOf(s.javaClass)!!, s))
+        } finally {
+            LiveStateStats.timed = was
+        }
+        item.mesh = null
+        assertNotEquals(-2, cmp(s, false))
+        assertEquals(-1, cmp(s))
+    }
 }

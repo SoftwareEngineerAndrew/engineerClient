@@ -23,16 +23,29 @@ abstract class BlockModelFeatureRendererMixin {
       }
       for (int i = 0, n = submits.size(); i < n; i++) {
          Submit submit = submits.get(i);
-         if (VertexReplay.beginBlockModel(this, submit)) {
-            continue;
-         }
-         this.aeterna$single.set(0, submit);
+         Object slot = ((io.github.aeterna.HintHolder)(Object)submit).aeterna$costSlot();
+         long t0 = slot == null ? 0L : System.nanoTime();
          try {
-            original.call(context, this.aeterna$single);
+            this.aeterna$build(context, submit, original);
          } finally {
-            this.aeterna$single.set(0, null);
-            VertexReplay.endCapture();
+            if (slot != null) {
+               io.github.aeterna.ReplayRoute.prepared(slot, System.nanoTime() - t0);
+            }
          }
+      }
+   }
+
+   @Unique
+   private void aeterna$build(FeatureFrameContext context, Submit submit, Operation<Void> original) {
+      if (VertexReplay.beginBlockModel(this, submit)) {
+         return;
+      }
+      this.aeterna$single.set(0, submit);
+      try {
+         original.call(context, this.aeterna$single);
+      } finally {
+         this.aeterna$single.set(0, null);
+         VertexReplay.endCapture();
       }
    }
 }

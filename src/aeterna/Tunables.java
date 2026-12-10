@@ -112,6 +112,17 @@ public final class Tunables {
    // vanilla way and the two submit lists compared (mismatch = a state field the key misses).
    public static final int DEF_REPLAY_SHADOW_EVERY_FRAMES = 30;
    public static int replayShadowEveryFrames = DEF_REPLAY_SHADOW_EVERY_FRAMES;
+   // Replay routing (ReplayRoute): a class's gate / submit / prepare costs are timed on 1 of this many frames (nothing timed on the
+   // others); each cost is smoothed over this many timed frames; a class routed to vanilla is gated again for this many frames (the
+   // first ReplayRoute.WARMUP untimed) every this many frames. Measurement rate vs reaction time: not derived.
+   public static final int DEF_REPLAY_ROUTE_SAMPLE_EVERY = 64;
+   public static final int DEF_REPLAY_ROUTE_WINDOW = 16;
+   public static final int DEF_REPLAY_ROUTE_PROBE_FRAMES = 8;
+   public static final int DEF_REPLAY_ROUTE_PROBE_EVERY = 1024;
+   public static int replayRouteSampleEvery = DEF_REPLAY_ROUTE_SAMPLE_EVERY;
+   public static int replayRouteWindow = DEF_REPLAY_ROUTE_WINDOW;
+   public static int replayRouteProbeFrames = DEF_REPLAY_ROUTE_PROBE_FRAMES;
+   public static int replayRouteProbeEvery = DEF_REPLAY_ROUTE_PROBE_EVERY;
 
    // --- RetainedHudCache: with more than this many active layers one composite blit is drawn instead of per-layer blits.
    public static final int DEF_HUD_DIRECT_BLIT_MAX_LAYERS = 2;

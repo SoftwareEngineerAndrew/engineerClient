@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.aeterna.LiveStateStats;
+import io.github.aeterna.ReplayRoute;
 import io.github.aeterna.StateKey;
 import io.github.aeterna.SubmitReplay;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -32,22 +33,38 @@ abstract class EntityRenderDispatcherSubmitMixin {
       Operation<Void> original
    ) {
       boolean timed = LiveStateStats.timed;
-      long t0 = timed ? System.nanoTime() : 0L;
-      if (SubmitReplay.tryReplay(renderer, state, poseStack, collector, camera)) {
-         if (timed) {
-            StateKey.noteSubmit(state, StateKey.SUB_REPLAY, System.nanoTime() - t0);
-         }
-         return;
+      // ReplayRoute: on its sampled frames a live state's submit is timed by kind, and the submits it makes carry a slot their
+      // prepare is timed into
+      ReplayRoute route = ReplayRoute.anyMeasuring ? ReplayRoute.measuringFor(state) : null;
+      ReplayRoute.Slot slot = route == null ? null : ReplayRoute.acquire(route);
+      Object outer = ReplayRoute.owner;
+      if (slot != null) {
+         ReplayRoute.owner = slot;
       }
-
-      SubmitNodeCollector target = SubmitReplay.beginRecord(state, poseStack, collector);
+      long t0 = timed || slot != null ? System.nanoTime() : 0L;
+      int kind = StateKey.SUB_REPLAY;
       try {
-         original.call(renderer, state, poseStack, target, camera);
-      } finally {
-         SubmitReplay.endRecord(state, poseStack);
-         if (timed) {
-            StateKey.noteSubmit(state, target != collector ? StateKey.SUB_RECORD : StateKey.SUB_PLAIN, System.nanoTime() - t0);
+         if (SubmitReplay.tryReplay(renderer, state, poseStack, collector, camera)) {
+            return;
          }
+         SubmitNodeCollector target = SubmitReplay.beginRecord(state, poseStack, collector);
+         kind = target != collector ? StateKey.SUB_RECORD : StateKey.SUB_PLAIN;
+         try {
+            original.call(renderer, state, poseStack, target, camera);
+         } finally {
+            SubmitReplay.endRecord(state, poseStack);
+         }
+      } finally {
+         if (timed || slot != null) {
+            long ns = System.nanoTime() - t0;
+            if (timed) {
+               StateKey.noteSubmit(state, kind, ns);
+            }
+            if (slot != null) {
+               ReplayRoute.submitted(slot, kind, ns);
+            }
+         }
+         ReplayRoute.owner = outer;
       }
    }
 }
