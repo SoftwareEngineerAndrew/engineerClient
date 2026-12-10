@@ -124,6 +124,15 @@ public final class RetainedHudCache {
    // tick of the last vanilla key evaluation (Per-Frame Keys off: once per tick)
    private static int lastKeyTick = Integer.MIN_VALUE;
    private static boolean lastKeyPovHide;
+   // epoch of the last full vanilla key computation (HudWaveStats.epochKeys)
+   private static int lastKeyPackets;
+   private static int lastKeySettings;
+   private static int lastKeyInput;
+   private static int lastKeyGuiW;
+   private static int lastKeyGuiH;
+   private static @Nullable Object lastKeyPlayer;
+   private static final long[] SHADOW_KEYS = new long[HudUnits.UNIT_COUNT];
+   private static int epochMismatchLogs;
    private static final long[] UNIT_KEYS = new long[HudUnits.UNIT_COUNT];
    private static long hotbarFp;
    private static long staticFp;
@@ -537,6 +546,21 @@ public final class RetainedHudCache {
       HudKeys.clearWorldRefs();
    }
 
+   // Shadow: the full keys must equal the reused ones; the full ones are kept.
+   private static void shadowVanillaKeys(Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor hudAcc, DeltaTracker delta) {
+      HudWaveStats.inc(HudWaveStats.EPOCH_SHADOW_CHECKS);
+      System.arraycopy(UNIT_KEYS, 0, SHADOW_KEYS, 0, SHADOW_KEYS.length);
+      HudKeys.computeVanillaKeys(mc, player, hud, hudAcc, delta, povHide, UNIT_KEYS);
+      for (int u = 0; u < SHADOW_KEYS.length; u++) {
+         if (SHADOW_KEYS[u] != UNIT_KEYS[u]) {
+            HudWaveStats.inc(HudWaveStats.EPOCH_VANILLA_MISMATCH);
+            if (epochMismatchLogs++ < 32) {
+               Aeterna.LOG.warn("[HUD][EPOCH_MISMATCH] unit={}", HudUnits.NAMES[u]);
+            }
+         }
+      }
+   }
+
    public static boolean shouldSkipDuringCapture(int activeCaptureLayer, int elementLayer) {
       return activeCaptureLayer != LAYER_NONE && activeCaptureLayer != elementLayer;
    }
@@ -622,9 +646,31 @@ public final class RetainedHudCache {
 
       boolean keysDue = HudWaveStats.perFrameKeys || hudTick != lastKeyTick || povHide != lastKeyPovHide;
       if (keysDue) {
+         int packets = HudVersions.packets;
+         int settings = HudVersions.settings;
+         int input = HudVersions.input;
+         int guiW = window.getGuiScaledWidth();
+         int guiH = window.getGuiScaledHeight();
+         boolean epochMoved = hudTick != lastKeyTick || povHide != lastKeyPovHide || packets != lastKeyPackets || settings != lastKeySettings
+            || input != lastKeyInput || guiW != lastKeyGuiW || guiH != lastKeyGuiH || player != lastKeyPlayer || mc.gui.screen() != null
+            || HudKeys.fullDue;
          lastKeyTick = hudTick;
          lastKeyPovHide = povHide;
-         HudKeys.computeVanillaKeys(mc, player, hud, hudAcc, delta, povHide, UNIT_KEYS);
+         lastKeyPackets = packets;
+         lastKeySettings = settings;
+         lastKeyInput = input;
+         lastKeyGuiW = guiW;
+         lastKeyGuiH = guiH;
+         lastKeyPlayer = player;
+         if (epochMoved || !HudWaveStats.perFrameKeys || !HudWaveStats.epochKeys) {
+            HudKeys.computeVanillaKeys(mc, player, hud, hudAcc, delta, povHide, UNIT_KEYS);
+         } else {
+            HudWaveStats.inc(HudWaveStats.EPOCH_REUSED_FRAMES);
+            HudKeys.refreshFrameKeys(mc, player, hud, hudAcc, delta, povHide, UNIT_KEYS);
+            if (HudWaveStats.epochKeysShadow) {
+               shadowVanillaKeys(mc, player, hud, hudAcc, delta);
+            }
+         }
       }
       long tKeys = System.nanoTime();
       if (keysDue) {

@@ -242,6 +242,7 @@ public final class HudKeys {
    static void computeVanillaKeys(Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor acc, DeltaTracker delta, boolean povHide,
                                   long[] keys) {
       java.util.Arrays.fill(T, 0L);
+      fullDue = false;
       float partial = delta.getGameTimeDeltaPartialTick(false);
       int hudTick = acc.aeterna$tickCount();
       int hideMask = PlayerDisplay.vanillaHideMask();
@@ -249,7 +250,9 @@ public final class HudKeys {
       boolean spectator = mode == GameType.SPECTATOR;
       Player camera = mc.getCameraEntity() instanceof Player p ? p : null;
 
-      HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
+      keyedPlannedMask = HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
+      keyedHideMask = hideMask;
+      keyedSpectator = spectator;
       boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hideMask, spectator);
       keys[HudUnits.U_HOTBAR] = hotbarLive ? LIVE : unitKey(HudUnits.U_HOTBAR, povHide);
 
@@ -314,6 +317,18 @@ public final class HudKeys {
       }
       keys[HudUnits.U_SCOREBOARD] = unitKey(HudUnits.U_SCOREBOARD, povHide);
 
+      actionbarTerm(acc, partial);
+      keys[HudUnits.U_ACTIONBAR] = unitKey(HudUnits.U_ACTIONBAR, povHide);
+
+      titleTerm(acc, partial);
+      // titles stay drawn while POV Previews covers the screen: no povHide term
+      keys[HudUnits.U_TITLE] = unitKey(HudUnits.U_TITLE, false);
+
+      chatTerms(mc, hud, hudTick);
+      keys[HudUnits.U_CHAT] = unitKey(HudUnits.U_CHAT, povHide);
+   }
+
+   private static void actionbarTerm(HudStateAccessor acc, float partial) {
       boolean hideActionBar = Visibility.hidesActionBar();
       long a = mix(1L, hideActionBar ? 1 : 0);
       if (!hideActionBar) {
@@ -329,8 +344,10 @@ public final class HudKeys {
          }
       }
       T[KT_ACTIONBAR] = a;
-      keys[HudUnits.U_ACTIONBAR] = unitKey(HudUnits.U_ACTIONBAR, povHide);
+   }
 
+   private static void titleTerm(HudStateAccessor acc, float partial) {
+      T[KT_TITLE] = 0L;
       Component title = acc.aeterna$title();
       int titleTime = acc.aeterna$titleTime();
       if (title != null && titleTime > 0) {
@@ -343,16 +360,72 @@ public final class HudKeys {
          }
          T[KT_TITLE] = t;
       }
-      // titles stay drawn while POV Previews covers the screen: no povHide term
-      keys[HudUnits.U_TITLE] = unitKey(HudUnits.U_TITLE, false);
+   }
 
+   // ---- epoch reuse (HudWaveStats.epochKeys) ----
+   // what the last full computeVanillaKeys keyed with; the hotbar terms read the partial tick, a cooldown clock or a dynamic
+   // item model (bow pull, compass: camera yaw) while hotbarFrameVariant
+   private static int keyedPlannedMask;
+   private static int keyedHideMask;
+   private static boolean keyedSpectator;
+   private static boolean hotbarFrameVariant;
+   // world refs cleared: the next frame computes every term
+   static boolean fullDue = true;
+
+   // A frame where no epoch moved since the last full computeVanillaKeys (HUD tick, packets, settings, input, screen, GUI
+   // size, POV): every term whose inputs are tick / packet / setting / input-driven still holds. Recomputed here: the hotbar
+   // live-slot plan (moved by captures), hotbar terms while frame-variant, status (Util.getMillis catch-up; extraction
+   // writes displayHealth / lastHealthTime / healthBlinkTime, also in frames drawn live), action bar and title (partial
+   // tick; mods set them from tasks), boss bars (progress lerps on Util.getMillis) and chat (mods add lines from tasks).
+   static void refreshFrameKeys(Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor acc, DeltaTracker delta, boolean povHide, long[] keys) {
+      float partial = delta.getGameTimeDeltaPartialTick(false);
+      int hudTick = acc.aeterna$tickCount();
+      int hideMask = keyedHideMask;
+      boolean spectator = keyedSpectator;
+      Player camera = mc.getCameraEntity() instanceof Player p ? p : null;
+      int mask = HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
+      if (mask != keyedPlannedMask || hotbarFrameVariant) {
+         keyedPlannedMask = mask;
+         for (int i = KT_HB_MODE; i <= KT_HB_ATTACK; i++) {
+            T[i] = 0L;
+         }
+         boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hideMask, spectator);
+         keys[HudUnits.U_HOTBAR] = hotbarLive ? LIVE : unitKey(HudUnits.U_HOTBAR, povHide);
+      }
+      clearStatusTerms();
+      statusTerms(mc, camera, acc, hudTick, hideMask);
+      keys[HudUnits.U_STATUS] = unitKey(HudUnits.U_STATUS, povHide);
+      ctxMc = mc;
+      ctxCamera = camera;
+      ctxAcc = acc;
+      ctxHudTick = hudTick;
+      ctxHideMask = hideMask;
+      ctxPovHide = povHide;
+      actionbarTerm(acc, partial);
+      keys[HudUnits.U_ACTIONBAR] = unitKey(HudUnits.U_ACTIONBAR, povHide);
+      titleTerm(acc, partial);
+      keys[HudUnits.U_TITLE] = unitKey(HudUnits.U_TITLE, false);
+      bossTerms(mc, hud);
+      keys[HudUnits.U_BOSS] = unitKey(HudUnits.U_BOSS, povHide);
+      T[KT_CHAT] = 0L;
+      T[KT_CHAT_FADE] = 0L;
+      T[KT_CHAT_OPTIONS] = 0L;
       chatTerms(mc, hud, hudTick);
       keys[HudUnits.U_CHAT] = unitKey(HudUnits.U_CHAT, povHide);
+   }
+
+   private static void clearStatusTerms() {
+      for (int i = 0; i < KT_COUNT; i++) {
+         if (TERM_UNIT[i] == HudUnits.U_STATUS) {
+            T[i] = 0L;
+         }
+      }
    }
 
    // true = LIVE (spectator hotbar fades with Util.getMillis)
    private static boolean hotbarTerms(Minecraft mc, LocalPlayer player, @Nullable Player camera, DeltaTracker delta, float partial, int hideMask,
                                       boolean spectator) {
+      hotbarFrameVariant = false;
       if (spectator) {
          return true;
       }
@@ -381,6 +454,7 @@ public final class HudKeys {
          }
          T[KT_HB_ITEMS] = h;
          T[KT_HB_MODELS] = modelTerm(mc, camera, inv, true);
+         hotbarFrameVariant = true;
       }
       if (mc.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR) {
          T[KT_HB_ATTACK] = hotbarAttackProgress(player.getAttackStrengthScale(0.0F));
@@ -410,6 +484,7 @@ public final class HudKeys {
       long pop = 0L;
       long cd = 0L;
       boolean anyDynamic = false;
+      boolean anyPop = false;
       // slots drawn live (HotbarLiveSlots) are not in the capture: only the set itself is keyed
       int live = HotbarLiveSlots.plannedMask;
       items = mix(items, live);
@@ -448,6 +523,7 @@ public final class HudKeys {
          anyDynamic |= SLOT_DYNAMIC[i];
          int popTime = s.getPopTime();
          if (popTime > 0) {
+            anyPop = true;
             // Hud.extractSlot: pop = popTime - partialTick; squeeze transform drawn while pop > 0
             float p = popTime - partial;
             if (p > 0.0F) {
@@ -466,6 +542,7 @@ public final class HudKeys {
       T[KT_HB_POP] = pop;
       T[KT_HB_COOLDOWN] = cd;
       T[KT_HB_MODELS] = anyDynamic ? modelTerm(mc, camera, inv, false) : 0L;
+      hotbarFrameVariant = cooling || anyDynamic || anyPop;
    }
 
    // Model identity of every slot whose model can change without a stack change (bow pull, compass, clock, keybind / selected
@@ -575,11 +652,7 @@ public final class HudKeys {
       if (ctxMc == null || ctxAcc == null) {
          return LIVE;
       }
-      for (int i = 0; i < KT_COUNT; i++) {
-         if (TERM_UNIT[i] == HudUnits.U_STATUS) {
-            T[i] = 0L;
-         }
-      }
+      clearStatusTerms();
       statusTerms(ctxMc, ctxCamera, ctxAcc, ctxHudTick, ctxHideMask);
       return unitKey(HudUnits.U_STATUS, ctxPovHide);
    }
@@ -784,6 +857,7 @@ public final class HudKeys {
 
    // world swap / destroy: drop every reference into the old level's entities and stacks (H-B3)
    static void clearWorldRefs() {
+      fullDue = true;
       java.util.Arrays.fill(SLOT_STACK, null);
       java.util.Arrays.fill(EFFECT_SORT, null);
       slotOwner = null;

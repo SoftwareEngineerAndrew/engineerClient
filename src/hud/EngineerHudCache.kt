@@ -42,6 +42,15 @@ object EngineerHudCache {
     private var hudSlowStreak = IntArray(128)
     private var hudDynamic = BooleanArray(128)
     private var hudTier = IntArray(128)
+    // last stateHash-derived hash per widget, and whether that evaluation read frameToken (rehashed every frame then)
+    private var hudItemHash = LongArray(128)
+    private var hudFrameDep = BooleanArray(128)
+    private var frameTokenRead = false
+    private var lastEpochPackets = Int.MIN_VALUE
+    private var lastEpochSettings = Int.MIN_VALUE
+    private var lastEpochInput = Int.MIN_VALUE
+    private var lastGuiW = -1
+    private var lastGuiH = -1
     private var cachedStaticFp = 0L
     private var cachedSlowFp = 0L
     private var cachedDynamicFp = 0L
@@ -85,7 +94,10 @@ object EngineerHudCache {
 
     fun countWhile(on: Boolean, idle: StateHash): Long = if (on) frameToken() else idle.hash()
 
-    fun frameToken(): Long = currentFrame
+    fun frameToken(): Long {
+        frameTokenRead = true
+        return currentFrame
+    }
 
     fun linesHash(lines: () -> List<String>): OncePerTick = oncePerTick { lines().let { if (it.isEmpty()) 0L else it.hashCode().toLong() } }
 
@@ -256,6 +268,24 @@ object EngineerHudCache {
         val tickChanged = hudTick != lastFpTick
         val structural = screen !== lastFpScreen || list.size != lastHudCount || layout != lastLayoutEpoch || povHide != lastPovHide
         if (!io.github.aeterna.gui.HudWaveStats.perFrameKeys && !tickChanged && !structural) return cachedDynamicFp
+        // stateHash reads only tick, packet, setting or input-driven state (AGENTS.md rule 7) plus frameToken: between epochs
+        // a widget's hash can only move if it read frameToken. Any open screen re-reads every frame (mouse-driven editors).
+        val packets = io.github.aeterna.gui.HudVersions.packets
+        val settings = io.github.aeterna.gui.HudVersions.settings
+        val input = io.github.aeterna.gui.HudVersions.input
+        val guiW = mc.window.guiScaledWidth
+        val guiH = mc.window.guiScaledHeight
+        val epochMoved = tickChanged || structural || screen != null || packets != lastEpochPackets || settings != lastEpochSettings ||
+            input != lastEpochInput || guiW != lastGuiW || guiH != lastGuiH
+        lastEpochPackets = packets
+        lastEpochSettings = settings
+        lastEpochInput = input
+        lastGuiW = guiW
+        lastGuiH = guiH
+        val reuse = io.github.aeterna.gui.HudWaveStats.epochKeys && !epochMoved
+        val shadow = reuse && io.github.aeterna.gui.HudWaveStats.epochKeysShadow
+        if (reuse) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_REUSED_FRAMES)
+        if (shadow) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_SHADOW_CHECKS)
         if (tickChanged && io.github.aeterna.gui.HudWaveStats.eventOverlays) ensureOverlays()
         lastPovHide = povHide
         lastLayoutEpoch = layout
@@ -287,34 +317,32 @@ object EngineerHudCache {
             hudSlowStreak = hudSlowStreak.copyOf(newSize)
             hudDynamic = hudDynamic.copyOf(newSize)
             hudTier = hudTier.copyOf(newSize)
+            hudItemHash = hudItemHash.copyOf(newSize)
+            hudFrameDep = hudFrameDep.copyOf(newSize)
         }
 
-        // Every widget is hashed every frame (its own oncePerTick wrappers keep costly state at tick / packet cadence); its
-        // tier is reclassified once per tick. A widget mixes its hash into its own tier and a fixed marker into the others,
+        // Every widget is hashed in every frame an epoch moved (its own oncePerTick wrappers keep costly state at tick / packet
+        // cadence), fast-tier and frame-token widgets in every frame; its tier is reclassified once per tick. A widget mixes its hash into its own tier and a fixed marker into the others,
         // so a tier change moves both layers in the same frame (both are recaptured together).
         for (i in list.indices) {
             val setting = list[i]
-            var allowDynamic = false
-            val itemHash: Long = if (!setting.isEnabled) {
-                0L
-            } else {
-                val hud = setting.hud
-                val gate = HudPhases.gate(hud)
-                if (gate == HudPhaseRules.HIDDEN) {
-                    gate.toLong()
+            val itemHash = if (reuse && !hudFrameDep[i] && hudTier[i] != TIER_FAST) {
+                val kept = hudItemHash[i]
+                if (shadow) {
+                    val full = hashWidget(i, setting, hudTick)
+                    if (full != kept) {
+                        io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_WIDGET_MISMATCH)
+                        // a stateHash input that moves with no tick, packet, setting or input event (AGENTS.md rule 7)
+                        if (mismatchLogs++ < 32) io.github.aeterna.Aeterna.LOG.warn("[HUD][EPOCH_MISMATCH] widget={}", setting.name)
+                    }
+                    full
                 } else {
-                    val sh = setting.stateHash
-                    val state = if (sh != null) sh.hash() else hudTick.toLong()
-                    var h = 1L
-                    if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
-                    h = mix(h, hud.x)
-                    h = mix(h, hud.y)
-                    h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
-                    h = mix(h, hud.centerOffset)
-                    allowDynamic = !setting.alwaysStatic
-                    mixLong(h, state)
+                    kept
                 }
+            } else {
+                hashWidget(i, setting, hudTick)
             }
+            val allowDynamic = widgetAllowDynamic
             val tier = if (tickChanged) {
                 if (io.github.aeterna.prof.AeternaProfiler.active && itemHash != hudLastHash[i]) {
                     io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
@@ -348,6 +376,39 @@ object EngineerHudCache {
         cachedSlowFp = slowHash
         cachedDynamicFp = dHash
         return dHash
+    }
+
+    private var mismatchLogs = 0
+    // allowDynamic of the last hashWidget call
+    private var widgetAllowDynamic = false
+
+    private fun hashWidget(i: Int, setting: com.adm.clickgui.settings.impl.HUDSetting, hudTick: Int): Long {
+        io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.WIDGET_HASHES)
+        frameTokenRead = false
+        widgetAllowDynamic = false
+        val itemHash: Long = if (!setting.isEnabled) {
+            0L
+        } else {
+            val hud = setting.hud
+            val gate = HudPhases.gate(hud)
+            if (gate == HudPhaseRules.HIDDEN) {
+                gate.toLong()
+            } else {
+                val sh = setting.stateHash
+                val state = if (sh != null) sh.hash() else hudTick.toLong()
+                var h = 1L
+                if (gate == HudPhaseRules.SHOWN) h = mix(h, gate)
+                h = mix(h, hud.x)
+                h = mix(h, hud.y)
+                h = mix(h, java.lang.Float.floatToRawIntBits(hud.scale))
+                h = mix(h, hud.centerOffset)
+                widgetAllowDynamic = !setting.alwaysStatic
+                mixLong(h, state)
+            }
+        }
+        hudItemHash[i] = itemHash
+        hudFrameDep[i] = frameTokenRead
+        return itemHash
     }
 
     internal fun resetTiersForTest() {

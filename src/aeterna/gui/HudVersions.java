@@ -24,6 +24,9 @@ public final class HudVersions {
    public static volatile int packets;
    // SubscribeWhile.changed(): a module or setting toggled (client thread); per-epoch caches of rules that read settings
    public static int settings;
+   // key, char, mouse-button and scroll events handled (client thread): state they change between ticks (scroll moves the
+   // selected slot, a key toggles a module) re-keys the HUD in the same frame
+   public static int input;
 
    private static final VarHandle OVERLAY;
 
@@ -63,6 +66,10 @@ public final class HudVersions {
 
    public static void settingsChanged() {
       settings++;
+   }
+
+   public static void inputHandled() {
+      input++;
    }
 
    // client thread only (PacketProcessor.processQueuedPackets)

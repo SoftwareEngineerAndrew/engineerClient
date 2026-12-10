@@ -94,6 +94,8 @@ object AeternaModule : Module(
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
     private val waveFreeWhenOff by BooleanSetting("Free HUD Memory When Off", true, desc = "Releases the saved HUD images while HUD Caching (or the Render Engine) is turned off.").withDependency { hudEngineDropdown }
     private val wavePerFrameKeys by BooleanSetting("Per-Frame HUD Keys", true, desc = "Every HUD part is checked for changes every frame, so it never shows anything later than vanilla. Off = once a tick.").withDependency { hudEngineDropdown }
+    private val waveEpochKeys by BooleanSetting("Epoch HUD Keys", true, desc = "With Per-Frame HUD Keys: HUD parts are re-read only in frames where a tick, packet, key press, click, scroll, setting or screen change happened; animations that move between ticks are still re-read every frame. Off = everything every frame.").withDependency { hudEngineDropdown }
+    private val waveEpochShadow by BooleanSetting("Epoch HUD Keys Check", false, desc = "Debug: also re-reads everything every frame and counts any difference (epochVanillaMismatch / epochWidgetMismatch in /aeterna prof).").withDependency { hudEngineDropdown }
     private val waveContentKeyed by BooleanSetting("Per-Frame Mod HUDs", true, desc = "Other mods' HUDs are read every frame and redrawn only when they change. Off = once a tick.").withDependency { hudEngineDropdown }
     private val waveVolatileRecapture by BooleanSetting("Animated HUD Parts", true, desc = "HUD parts with glint, obfuscated text or 3D previews redraw every frame like vanilla. Off = they freeze until something else changes.").withDependency { hudEngineDropdown }
     private val waveExactBlitUv by BooleanSetting("Pixel-Exact HUD Blit", true, desc = "Saved HUD pictures land on screen pixel for pixel at every window size. Off = previous mapping (shifts when the size isn't a multiple of the GUI scale).").withDependency { hudEngineDropdown }
@@ -592,6 +594,8 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
         HudWaveStats.freeTargetsWhenOff = waveFreeWhenOff
         HudWaveStats.perFrameKeys = wavePerFrameKeys
+        HudWaveStats.epochKeys = waveEpochKeys
+        HudWaveStats.epochKeysShadow = waveEpochShadow
         HudWaveStats.contentKeyed = waveContentKeyed
         HudWaveStats.volatileRecapture = waveVolatileRecapture
         HudWaveStats.exactBlitUv = waveExactBlitUv

@@ -25,6 +25,13 @@ public final class HudWaveStats {
    public static boolean splitChurnLayers = true;
    // every layer key (vanilla units, attached-element probes, Engineer widgets) evaluated every frame; off = once per HUD tick
    public static boolean perFrameKeys = true;
+   // with perFrameKeys: keys and widget hashes are recomputed only when an epoch moves (HUD tick, packets, settings, input,
+   // screen, layout, POV, GUI size); between epochs only the frame-varying terms (partial tick / clock animations, chat,
+   // frame-token widgets) are. Off = everything every frame.
+   public static boolean epochKeys = true;
+   // computes the full keys too on every reused frame and counts differences (epochVanillaMismatch / epochWidgetMismatch);
+   // the full answer is used. Debug only.
+   public static boolean epochKeysShadow = false;
    // third-party (SLEEP) layer extracted every frame, flushed only when its content hash changes; off = once per HUD tick
    public static boolean contentKeyed = true;
    // a layer whose last capture was volatile (glint, obfuscated text, picture-in-picture) is recaptured every frame; off =
@@ -110,7 +117,13 @@ public final class HudWaveStats {
    public static final int LIVE_SLOT_EXCEEDS = 60;
    public static final int PASS_THROUGH_LAYERS = 61;
    public static final int PASS_THROUGH_EXITS = 62;
-   public static final int COUNT = 63;
+   // frames whose keys were reused between epochs, shadow comparisons, differences found, widget stateHash calls
+   public static final int EPOCH_REUSED_FRAMES = 63;
+   public static final int EPOCH_SHADOW_CHECKS = 64;
+   public static final int EPOCH_VANILLA_MISMATCH = 65;
+   public static final int EPOCH_WIDGET_MISMATCH = 66;
+   public static final int WIDGET_HASHES = 67;
+   public static final int COUNT = 68;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -121,7 +134,8 @@ public final class HudWaveStats {
       "vignetteSuppressed", "contentCompared", "contentUnchanged", "contentEmptySkips", "contentChanged", "contentVolatile", "compositeSkips",
       "compositeSplitFrames", "contentKeyedCaptures", "liveKeyCaptures", "depthTargetFlushes", "targetsFreed", "targetAllocs", "slowRebuilds",
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
-      "passThroughLayers", "passThroughExits"
+      "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
+      "epochWidgetMismatch", "widgetHashes"
    };
    public static final long[] C = new long[COUNT];
 
@@ -368,6 +382,8 @@ public final class HudWaveStats {
       appendBool(sb, "noDepthTargets", noDepthTargets, false);
       appendBool(sb, "freeTargetsWhenOff", freeTargetsWhenOff, false);
       appendBool(sb, "perFrameKeys", perFrameKeys, false);
+      appendBool(sb, "epochKeys", epochKeys, false);
+      appendBool(sb, "epochKeysShadow", epochKeysShadow, false);
       appendBool(sb, "contentKeyed", contentKeyed, false);
       appendBool(sb, "volatileRecapture", volatileRecapture, false);
       appendBool(sb, "exactBlitUv", exactBlitUv, false);

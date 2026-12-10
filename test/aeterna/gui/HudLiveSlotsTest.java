@@ -203,11 +203,16 @@ final class HudLiveSlotsTest {
 
    @Test
    void engineerKeysReadStateHashesWithoutBoxing() throws Exception {
-      MethodNode fp = method(node("com/engineerclient/hud/EngineerHudCache"), "computeFingerprint", null);
-      assertEquals(0, calls(fp, "kotlin/jvm/functions/Function0", "invoke"), "Function0<Long>.invoke boxes a Long per widget per frame");
-      assertEquals(1, calls(fp, "com/engineerclient/hud/StateHash", "hash"));
-      assertEquals(0, calls(fp, "java/lang/String", "equals"));
-      assertEquals(0, calls(fp, "kotlin/jvm/internal/Intrinsics", "areEqual"));
+      ClassNode cache = node("com/engineerclient/hud/EngineerHudCache");
+      MethodNode fp = method(cache, "computeFingerprint", null);
+      MethodNode widget = method(cache, "hashWidget", null);
+      for (MethodNode m : new MethodNode[] {fp, widget}) {
+         assertEquals(0, calls(m, "kotlin/jvm/functions/Function0", "invoke"), "Function0<Long>.invoke boxes a Long per widget per frame");
+         assertEquals(0, calls(m, "java/lang/String", "equals"));
+         assertEquals(0, calls(m, "kotlin/jvm/internal/Intrinsics", "areEqual"));
+      }
+      assertEquals(0, calls(fp, "com/engineerclient/hud/StateHash", "hash"));
+      assertEquals(1, calls(widget, "com/engineerclient/hud/StateHash", "hash"));
    }
 
    @Test

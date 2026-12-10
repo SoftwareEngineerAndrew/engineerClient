@@ -152,6 +152,8 @@
     "SubmitNodeCollectionMixin",
     "SynchedEntityDataMixin",
     "HudPacketEpochMixin",
+    "HudKeyInputEpochMixin",
+    "HudMouseInputEpochMixin",
     "HudPacketVersionMixin",
     "TerrainMdiPipelineCacheMixin",
     "TextFeatureRendererMixin",
