@@ -357,17 +357,19 @@ Goal: `.claude/GOAL_AWAY.md`. No questions; every choice is a row in `.claude/DE
 
 ### Current state (rewritten at every checkpoint)
 
-- **Installed:** cp13 (`2026.12.10+39c47ae.away.cp13`), 1086 tests, 0 failures. Holds items 55–62.
+- **Installed:** cp14 (`2026.12.10+39c47ae.away.cp14`), 1095 tests, 0 failures. Holds items 55–66 (adds Player Size, item 65, and the skull cells hiding at once, item 66).
+- **Git:** everything is committed on the local branch `away-1210` (not pushed; main untouched). The owner asked for this mid-run (D20). Every later checkpoint is committed there too.
 - **Rollback jars:**
+  - cp13: `.claude/backups/away-1210-cp14/EngineerClient-26.3.jar.cp13`
   - cp12: `.claude/backups/away-1210-cp13/EngineerClient-26.3.jar.cp12`
   - cp11: `.claude/backups/away-1210-0928/EngineerClient-26.3.jar.cp11`
   - before last night: `.claude/backups/overnight-1210-0513/EngineerClient-26.3.jar.before-overnight`
-- **Source backup:** `.claude/backups/away-1210-cp13/` (`tracked.patch` + `untracked.tar`).
+- **Source:** the branch itself; `.claude/backups/away-1210-cp14/HEAD.txt` names the commit cp14 was built from.
 - **Staging agents running:**
   - `mixfix`: §2b mixin partials and §2d chathide.
   - `renderfix`: §2a verify mismatches and §2c classicSort.
-  - Both stage under `.claude/agents/`; I merge their work.
-- **Working on:** §3 analysis, then §4 builds.
+  - Both stage under `.claude/agents/` (not committed); I merge, test and commit their work.
+- **Working on:** small §5 flags, then §4 item 3 (Pack Disabler instant switch).
 
 61. **Checkpoint 12 installed** (`2026.12.10+39c47ae.away.cp12`, **1073 tests, 0 failures**): items 55–60 are now in the TEST jar (nodev variant, SHA-256 verified after copy).
 
@@ -491,3 +493,9 @@ Goal: `.claude/GOAL_AWAY.md`. No questions; every choice is a row in `.claude/DE
       - a skull added after the build is never counted as departed;
       - a rebuild clears the count;
       - off is the old way.
+
+67. **Checkpoint 14 installed** (`2026.12.10+39c47ae.away.cp14`, **1095 tests, 0 failures**): items 65 (Player Size) and 66 (skull cells hide at once) are now in the TEST jar (nodev variant, SHA-256 verified after copy). The rollback is cp13.
+    - **What to test:**
+      - **Player Size:** look at a player with a custom size (or set your own Size X/Y/Z and check in F5). Their name tag should sit at the head and never drift upward over time. Toggling Reuse Entity States or Pose-Only Refresh must not change it.
+      - **Skulls:** in a dungeon, break or watch a kept skull change (a secret, a lever head). It should vanish or change in the same frame, never show the old head for a moment, and never show two heads.
+      - **Prof:** `blockEntityFilter.cellBudget.staleCellDraws` should read 0, and `hiddenCellFrames` counts how often the fix applied.
