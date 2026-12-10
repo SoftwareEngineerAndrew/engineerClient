@@ -126,9 +126,108 @@ public final class HudWaveStats {
    public static final long[] C = new long[COUNT];
 
    // Unit key terms (HudKeys.KT_*): on every unit capture, each of the unit's terms that differs from its value at the
-   // unit's previous capture is counted, so recapture causes are attributed (prof "unitTerms", overlay top terms).
+   // unit's previous capture is counted (prof "unitTerms").
    public static final long[] TERM_CHANGES = new long[HudKeys.KT_COUNT];
    public static final long[] UNIT_FIRST_BUILDS = new long[HudUnits.UNIT_COUNT];
+
+   // First cause of every keyed-layer capture (hotbar, static): exactly one per capture, so the counts sum to the layer's
+   // rebuilds. Terms in vanilla draw order, then the non-term key inputs. "unattributed" = the key moved with no known input
+   // moving (an input missing from this attribution).
+   public static final int CAUSE_LIVE = HudKeys.KT_COUNT;
+   public static final int CAUSE_FIRST_BUILD = CAUSE_LIVE + HudUnits.UNIT_COUNT;
+   public static final int CAUSE_STALE = CAUSE_FIRST_BUILD + 1;
+   public static final int CAUSE_VOLATILE = CAUSE_STALE + 1;
+   public static final int CAUSE_POV_HIDE = CAUSE_VOLATILE + 1;
+   public static final int CAUSE_ATTACHED = CAUSE_POV_HIDE + 1;
+   public static final int CAUSE_UNATTRIBUTED = CAUSE_ATTACHED + 1;
+   public static final int CAUSE_COUNT = CAUSE_UNATTRIBUTED + 1;
+   public static final String[] CAUSE_NAMES = causeNames();
+   // [0] = hotbar layer, [1] = static layer
+   public static final long[][] FIRST_CAUSE = new long[2][CAUSE_COUNT];
+   private static final long[][] START_CAUSE = new long[2][CAUSE_COUNT];
+   private static final long[][] WIN_PREV_CAUSE = new long[2][CAUSE_COUNT];
+   public static final long[][] WIN_RATE_CAUSE = new long[2][CAUSE_COUNT];
+
+   private static String[] causeNames() {
+      String[] n = new String[CAUSE_COUNT];
+      System.arraycopy(HudKeys.KT_NAMES, 0, n, 0, HudKeys.KT_COUNT);
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         n[CAUSE_LIVE + u] = "live:" + HudUnits.NAMES[u];
+      }
+      n[CAUSE_FIRST_BUILD] = "firstBuild";
+      n[CAUSE_STALE] = "stale";
+      n[CAUSE_VOLATILE] = "volatile";
+      n[CAUSE_POV_HIDE] = "povHide";
+      n[CAUSE_ATTACHED] = "attached";
+      n[CAUSE_UNATTRIBUTED] = "unattributed";
+      return n;
+   }
+
+   /** The first input of a keyed layer's key that moved since its previous capture (pure; called before the capture). */
+   public static int firstCause(int layerId, boolean firstBuild, boolean stale, boolean keyed, long[] unitKeys, long[] terms, long[] termsAtCapture,
+                                boolean povHide, boolean povHideAtCapture, long attached, long attachedAtCapture) {
+      if (firstBuild) {
+         return CAUSE_FIRST_BUILD;
+      }
+      if (stale) {
+         return CAUSE_STALE;
+      }
+      if (!keyed) {
+         return CAUSE_VOLATILE;
+      }
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if (HudUnits.LAYER[u] != layerId) {
+            continue;
+         }
+         if (unitKeys[u] == HudKeys.LIVE) {
+            return CAUSE_LIVE + u;
+         }
+         for (int i = 0; i < HudKeys.KT_COUNT; i++) {
+            if (HudKeys.TERM_UNIT[i] == u && terms[i] != termsAtCapture[i]) {
+               return i;
+            }
+         }
+      }
+      if (povHide != povHideAtCapture) {
+         return CAUSE_POV_HIDE;
+      }
+      if (attached != attachedAtCapture) {
+         return CAUSE_ATTACHED;
+      }
+      return CAUSE_UNATTRIBUTED;
+   }
+
+   public static void countFirstCause(int layerSlot, int cause) {
+      FIRST_CAUSE[layerSlot][cause]++;
+   }
+
+   // Top first causes of a layer in the last window, e.g. "itemModels946 heartAnim20"
+   public static String topCauses(int layerSlot, int max) {
+      long[] rate = WIN_RATE_CAUSE[layerSlot];
+      StringBuilder sb = new StringBuilder();
+      long prevBest = Long.MAX_VALUE;
+      int prevIdx = -1;
+      for (int n = 0; n < max; n++) {
+         int best = -1;
+         for (int i = 0; i < CAUSE_COUNT; i++) {
+            long r = rate[i];
+            boolean after = r < prevBest || r == prevBest && i > prevIdx;
+            if (r > 0 && after && (best < 0 || r > rate[best])) {
+               best = i;
+            }
+         }
+         if (best < 0) {
+            break;
+         }
+         prevBest = rate[best];
+         prevIdx = best;
+         if (sb.length() > 0) {
+            sb.append(' ');
+         }
+         sb.append(CAUSE_NAMES[best]).append(rate[best]);
+      }
+      return sb.length() == 0 ? "-" : sb.toString();
+   }
 
    // ---- per-frame cost of the per-frame key evaluation (H-V1), content-keyed extraction (H-V7) and captures ----
    public static final int FC_KEYS = 0;
@@ -168,13 +267,12 @@ public final class HudWaveStats {
    // ---- session (prof) baselines ----
    private static final long[] START = new long[COUNT];
    private static final long[] START_TERMS = new long[HudKeys.KT_COUNT];
+   private static long startDynamicModelResolves;
    private static final long[] START_FIRST = new long[HudUnits.UNIT_COUNT];
 
    // ---- 1 s window for the debug overlay ----
    private static final long[] WIN_PREV = new long[COUNT];
    public static final long[] WIN_RATE = new long[COUNT];
-   private static final long[] WIN_PREV_TERMS = new long[HudKeys.KT_COUNT];
-   public static final long[] WIN_RATE_TERMS = new long[HudKeys.KT_COUNT];
    private static long winAtNs;
 
    private HudWaveStats() {
@@ -215,9 +313,11 @@ public final class HudWaveStats {
          WIN_RATE[i] = Math.round((C[i] - WIN_PREV[i]) / sec);
          WIN_PREV[i] = C[i];
       }
-      for (int i = 0; i < HudKeys.KT_COUNT; i++) {
-         WIN_RATE_TERMS[i] = Math.round((TERM_CHANGES[i] - WIN_PREV_TERMS[i]) / sec);
-         WIN_PREV_TERMS[i] = TERM_CHANGES[i];
+      for (int l = 0; l < 2; l++) {
+         for (int i = 0; i < CAUSE_COUNT; i++) {
+            WIN_RATE_CAUSE[l][i] = Math.round((FIRST_CAUSE[l][i] - WIN_PREV_CAUSE[l][i]) / sec);
+            WIN_PREV_CAUSE[l][i] = FIRST_CAUSE[l][i];
+         }
       }
       long frames = Math.max(1L, fcFrames);
       for (int i = 0; i < FC_COUNT; i++) {
@@ -235,33 +335,14 @@ public final class HudWaveStats {
       return total == 0L ? -1 : (int)(hits * 100L / total);
    }
 
-   // Top unit recapture causes in the last window, e.g. "hearts2 items1"
-   public static String topTerms(int max) {
-      StringBuilder sb = new StringBuilder();
-      boolean[] used = new boolean[HudKeys.KT_COUNT];
-      for (int n = 0; n < max; n++) {
-         int best = -1;
-         for (int i = 0; i < HudKeys.KT_COUNT; i++) {
-            if (!used[i] && WIN_RATE_TERMS[i] > 0 && (best < 0 || WIN_RATE_TERMS[i] > WIN_RATE_TERMS[best])) {
-               best = i;
-            }
-         }
-         if (best < 0) {
-            break;
-         }
-         used[best] = true;
-         if (sb.length() > 0) {
-            sb.append(' ');
-         }
-         sb.append(HudKeys.KT_NAMES[best]).append(WIN_RATE_TERMS[best]);
-      }
-      return sb.length() == 0 ? "-" : sb.toString();
-   }
-
    public static void resetSession() {
       System.arraycopy(C, 0, START, 0, COUNT);
       System.arraycopy(TERM_CHANGES, 0, START_TERMS, 0, HudKeys.KT_COUNT);
+      startDynamicModelResolves = HudKeys.dynamicModelResolves;
       System.arraycopy(UNIT_FIRST_BUILDS, 0, START_FIRST, 0, HudUnits.UNIT_COUNT);
+      for (int l = 0; l < 2; l++) {
+         System.arraycopy(FIRST_CAUSE[l], 0, START_CAUSE[l], 0, CAUSE_COUNT);
+      }
       java.util.Arrays.fill(FC_SESSION_SUM, 0L);
       java.util.Arrays.fill(FC_SESSION_MAX, 0L);
       fcSessionFrames = 0L;
@@ -317,13 +398,30 @@ public final class HudWaveStats {
          }
          sb.append('"').append(HudUnits.NAMES[u]).append("\": ").append(UNIT_FIRST_BUILDS[u] - START_FIRST[u]);
       }
+      sb.append("}, \"firstCause\": {");
+      for (int l = 0; l < 2; l++) {
+         sb.append(l == 0 ? "\"hotbar\": {" : ", \"static\": {");
+         boolean first = true;
+         for (int i = 0; i < CAUSE_COUNT; i++) {
+            long n = FIRST_CAUSE[l][i] - START_CAUSE[l][i];
+            if (n == 0L) {
+               continue;
+            }
+            if (!first) {
+               sb.append(", ");
+            }
+            first = false;
+            sb.append('"').append(CAUSE_NAMES[i]).append("\": ").append(n);
+         }
+         sb.append('}');
+      }
       sb.append("}, \"frameCost\": {\"frames\": ").append(fcSessionFrames);
       for (int i = 0; i < FC_COUNT; i++) {
          sb.append(", \"").append(FC_NAMES[i]).append("\": {\"avgUs\": ")
             .append(String.format(Locale.ROOT, "%.2f", FC_SESSION_SUM[i] / 1000.0 / Math.max(1L, fcSessionFrames)))
             .append(", \"maxUs\": ").append(String.format(Locale.ROOT, "%.1f", FC_SESSION_MAX[i] / 1000.0)).append('}');
       }
-      sb.append(", \"dynamicModelResolves\": ").append(HudKeys.dynamicModelResolves);
+      sb.append(", \"dynamicModelResolves\": ").append(HudKeys.dynamicModelResolves - startDynamicModelResolves);
       sb.append(", \"componentHashMisses\": ").append(HudKeys.componentHashMisses);
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
       sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());

@@ -24,6 +24,7 @@ import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.TypeInsnNode
 import org.objectweb.asm.tree.analysis.Analyzer
 import org.objectweb.asm.tree.analysis.BasicInterpreter
 import org.objectweb.asm.tree.analysis.BasicValue
@@ -92,6 +93,44 @@ class EntityEngineTest {
     }
 
     // ---------------------------------------------------------------- mixin targets (26.3 bytecode)
+
+    // ---------------------------------------------------------------- bake at construction
+
+    private fun news(m: MethodNode, type: String): Int =
+        m.instructions.toArray().count { it is TypeInsnNode && it.opcode == Opcodes.NEW && it.desc == type }
+
+    @Test fun modelsAreNotABakeTrigger() {
+        // vanilla wraps the part in a new Model.Simple on every submitModelPart call: a Model.<init> hook queued a bake every frame
+        val osc = node("net/minecraft/client/renderer/OrderedSubmitNodeCollector")
+        val submit = method(osc, "submitModelPart",
+            "(Lnet/minecraft/client/model/geom/ModelPart;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/rendertype/RenderType;IILnet/minecraft/client/renderer/texture/UvMapping;II)V")
+        assertEquals(1, news(submit, "net/minecraft/client/model/Model\$Simple"))
+        assertNull(nodeOrNull("io/github/aeterna/mixin/ModelMeshSetMixin"), "no Model.<init> hook")
+        val json = javaClass.classLoader.getResourceAsStream("aeterna.mixins.json")!!.readBytes().decodeToString()
+        assertFalse(json.contains("ModelMeshSetMixin"))
+        val mixin = node("io/github/aeterna/mixin/ModelPartMeshMixin")
+        val hook = mixin.methods.single { it.name == "aeterna\$queueBake" }
+        val inject = (hook.visibleAnnotations.orEmpty() + hook.invisibleAnnotations.orEmpty()).single { it.desc == "Lorg/spongepowered/asm/mixin/injection/Inject;" }
+        assertEquals(listOf("<init>"), inject.values[inject.values.indexOf("method") + 1])
+        assertTrue(json.contains("\"ModelPartMeshMixin\""))
+    }
+
+    @Test fun partsAreOnlyConstructedWhenLayersAreBaked() {
+        // ModelPart.<init> is the bake trigger: in 26.3 client code only PartDefinition.bake (resource reload) constructs one
+        val loc = ModelPart::class.java.protectionDomain.codeSource.location
+        val sites = ArrayList<String>()
+        java.util.zip.ZipFile(java.io.File(loc.toURI())).use { zip ->
+            for (e in zip.entries()) {
+                if (!e.name.startsWith("net/minecraft/") || !e.name.endsWith(".class")) continue
+                val c = ClassNode()
+                ClassReader(zip.getInputStream(e).readBytes()).accept(c, ClassReader.SKIP_FRAMES or ClassReader.SKIP_DEBUG)
+                for (m in c.methods) {
+                    if (news(m, "net/minecraft/client/model/geom/ModelPart") > 0) sites += c.name + "." + m.name
+                }
+            }
+        }
+        assertEquals(listOf("net/minecraft/client/model/geom/builders/PartDefinition.bake"), sites)
+    }
 
     @Test fun modelSubmitTargetsExist() {
         val mfr = node("net/minecraft/client/renderer/feature/ModelFeatureRenderer")

@@ -129,6 +129,9 @@ public final class RetainedHudCache {
    private static long staticFp;
    private static long hotbarAttachedTerm;
    private static long staticAttachedTerm;
+   // key inputs outside HudKeys.T at the keyed layers' last capture ([0] hotbar, [1] static): first-cause attribution only
+   private static final long[] ATTACHED_AT_CAPTURE = new long[2];
+   private static final boolean[] POV_AT_CAPTURE = new boolean[2];
 
    private static final class HudLayerTarget {
       final String name;
@@ -698,6 +701,14 @@ public final class RetainedHudCache {
          if (i == 0 && hotbarLive || i == 5 && staticLive) {
             HudWaveStats.inc(HudWaveStats.LIVE_KEY_CAPTURES);
          }
+         int causeSlot = i == 0 ? 0 : i == 5 ? 1 : -1;
+         int cause = -1;
+         if (causeSlot >= 0) {
+            long attached = causeSlot == 0 ? hotbarAttachedTerm : staticAttachedTerm;
+            cause = HudWaveStats.firstCause(causeSlot == 0 ? LAYER_HOTBAR_BARS : LAYER_STATIC_PACKETS, firstBuild, layer.stale,
+               fp[i] != layer.lastFingerprint, UNIT_KEYS, HudKeys.T, HudKeys.T_AT_CAPTURE, povHide, POV_AT_CAPTURE[causeSlot], attached,
+               ATTACHED_AT_CAPTURE[causeSlot]);
+         }
          int result = switch (i) {
             case 0 -> captureLayer(LAYER_HOTBAR_BARS, hud, delta, mc, width, height);
             case 1 -> captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, delta, mc, width, height);
@@ -711,6 +722,11 @@ public final class RetainedHudCache {
             break;
          }
          captured = true;
+         if (cause >= 0) {
+            HudWaveStats.countFirstCause(causeSlot, cause);
+            ATTACHED_AT_CAPTURE[causeSlot] = causeSlot == 0 ? hotbarAttachedTerm : staticAttachedTerm;
+            POV_AT_CAPTURE[causeSlot] = povHide;
+         }
          layer.stale = false;
          if (i == 0) {
             // Hud.extractPlayerHealth moved displayHealth / lastHealthTime / healthBlinkTime while it was captured

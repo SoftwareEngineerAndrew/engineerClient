@@ -20,4 +20,9 @@ public interface ModelPartAccess {
    @Nullable Object aeterna$partMeshes();
 
    void aeterna$setPartMeshes(@Nullable Object meshes);
+
+   /** RetainedModelEngine.ModelSet of every model whose root is this part, null until first use. */
+   @Nullable Object aeterna$modelSet();
+
+   void aeterna$setModelSet(@Nullable Object set);
 }

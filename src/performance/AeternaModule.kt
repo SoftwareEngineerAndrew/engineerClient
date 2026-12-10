@@ -247,9 +247,9 @@ object AeternaModule : Module(
         val c = HudWaveStats.C
         waveHudLine1 = String.format(
             Locale.ROOT,
-            "HUD/s rb hot %d (%s) tp %d skip %d | eng %d/%d/%d sp %d comp %d | tab %d (%d f, blink<=%dt) | ovl %d/%d | crossh %s",
-            r[HudWaveStats.REBUILD_HOTBAR], HudWaveStats.topTerms(3), r[HudWaveStats.REBUILD_THIRD_PARTY], r[HudWaveStats.THIRD_PARTY_SKIPS],
-            r[HudWaveStats.REBUILD_ENG_STATIC], r[HudWaveStats.REBUILD_ENG_SLOW], r[HudWaveStats.REBUILD_ENG_FAST], r[HudWaveStats.REBUILD_STATIC],
+            "HUD/s rb hot %d (%s) tp %d skip %d | eng %d/%d/%d sp %d (%s) comp %d | tab %d (%d f, blink<=%dt) | ovl %d/%d | crossh %s",
+            r[HudWaveStats.REBUILD_HOTBAR], HudWaveStats.topCauses(0, 3), r[HudWaveStats.REBUILD_THIRD_PARTY], r[HudWaveStats.THIRD_PARTY_SKIPS],
+            r[HudWaveStats.REBUILD_ENG_STATIC], r[HudWaveStats.REBUILD_ENG_SLOW], r[HudWaveStats.REBUILD_ENG_FAST], r[HudWaveStats.REBUILD_STATIC], HudWaveStats.topCauses(1, 2),
             r[HudWaveStats.REBUILD_COMPOSITE], r[HudWaveStats.TAB_REBUILDS], r[HudWaveStats.TAB_FRAMES],
             io.github.aeterna.gui.RetainedHudCache.TAB_HEARTS_ANIM_TICKS,
             r[HudWaveStats.OVERLAY_DIRTY_MARKS], r[HudWaveStats.OVERLAY_RECOMPUTES],

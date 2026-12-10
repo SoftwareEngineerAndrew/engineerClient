@@ -55,8 +55,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Meshes. Each distinct part geometry gets one model-local mesh per vertex format, written by the active {@code Cube.compile}
  * (vanilla's, or Sodium's writer: whatever the game would write) with an identity pose, light 0, no overlay and color -1. Meshes are
- * baked when a {@link Model} is constructed (resource reload: every renderer's models; {@code Model.<init>} hook), not when an entity
- * is first seen; identical geometry of different model instances shares one mesh (content key). All meshes of a format live in one
+ * baked when a {@link ModelPart} is constructed (resource reload: every baked layer definition; {@code ModelPart.<init>} hook), not
+ * when an entity is first seen; identical geometry of different parts shares one mesh (content key). All meshes of a format live in one
  * {@link ModelMeshArena} (one vertex buffer, coalescing free ranges, fenced reuse). Meshes baked at construction are pinned (bounded
  * by the game's model set); meshes a frame had to bake (models built while the engine was off, parts a mod added after
  * construction) are "late" and kept in an LRU capped by {@link Tunables#entityPartMeshCap}: eviction happens only when a late mesh
@@ -97,7 +97,7 @@ public final class RetainedModelEngine {
    public static volatile boolean exactOrder = true;
    // A/B: a slot's runs as one multi-draw-indirect call (device permitting). Off = one drawIndexed per run (same output).
    public static volatile boolean multiDrawIndirect = true;
-   // A/B: part meshes baked when a model is constructed (resource reload). Off = baked when first drawn (old behaviour).
+   // A/B: part meshes baked when a part is constructed (resource reload). Off = baked when first drawn (old behaviour).
    public static volatile boolean bakeAtConstruction = true;
 
    public static final int R_INSTANCED = 0;
@@ -165,8 +165,10 @@ public final class RetainedModelEngine {
    public static long capPressureFrames;
    public static long meshBytesLive;
    public static long childSnapshots;
-   public static long modelsBaked;
+   // parts queued at construction / drains that baked something new / drains that only found already-baked meshes
+   public static long partsQueued;
    public static long bakeDrains;
+   public static long bakeDrainsNoNew;
    public static long bakeNsLast;
    public static long bakeNsTotal;
    public static long sinkAborts;
@@ -219,8 +221,8 @@ public final class RetainedModelEngine {
    private static final HashMap<MeshKey, Mesh> DEDUPE = new HashMap<>(4096);
    private static final IdentityHashMap<RenderType, Integer> TYPE_INFO = new IdentityHashMap<>();
    private static final PoseStack.Pose IDENTITY = new PoseStack().last();
-   private static final List<WeakReference<Model<?>>> PENDING_MODELS = new ArrayList<>();
-   private static final List<WeakReference<Model<?>>> DRAIN = new ArrayList<>();
+   private static final List<WeakReference<ModelPart>> PENDING_PARTS = new ArrayList<>();
+   private static final List<WeakReference<ModelPart>> DRAIN = new ArrayList<>();
    private static @Nullable VertexFormat @Nullable [] twinFormats;
    private static @Nullable ByteBufferBuilder buildBuffer;
    private static @Nullable ByteBufferBuilder shadowBuffer;
@@ -361,7 +363,7 @@ public final class RetainedModelEngine {
       }
    }
 
-   /** Per model: the mesh generation each format was last fully validated in, and a permanent deny (custom classes, shadow). */
+   /** Per model root part (shared by every Model wrapping it): the mesh generation each format was last fully validated in, and a permanent deny (custom classes, shadow). */
    static final class ModelSet {
       VertexFormat[] formats = new VertexFormat[2];
       int[] liveGen = new int[2];
@@ -661,13 +663,14 @@ public final class RetainedModelEngine {
 
    // ---------------------------------------------------------------- bake at construction
 
-   /** Model.<init> RETURN (any thread): queued, baked at the next level frame start on the render thread. */
-   public static void onModelConstructed(Model<?> model) {
-      if (!bakeAtConstruction) {
+   /** ModelPart.<init> RETURN (any thread): queued if it has cubes, baked at the next level frame start on the render thread. */
+   public static void onPartConstructed(ModelPart part) {
+      if (!bakeAtConstruction || ((ModelPartAccess)(Object)part).aeterna$cubes().isEmpty()) {
          return;
       }
-      synchronized (PENDING_MODELS) {
-         PENDING_MODELS.add(new WeakReference<>(model));
+      synchronized (PENDING_PARTS) {
+         PENDING_PARTS.add(new WeakReference<>(part));
+         partsQueued++;
       }
    }
 
@@ -692,59 +695,53 @@ public final class RetainedModelEngine {
       return twinFormats;
    }
 
-   private static void drainPendingModels() {
+   private static void drainPendingParts() {
       VertexFormat[] formats = twinFormats();
       if (formats == null) {
          return;
       }
-      synchronized (PENDING_MODELS) {
-         if (PENDING_MODELS.isEmpty()) {
+      synchronized (PENDING_PARTS) {
+         if (PENDING_PARTS.isEmpty()) {
             return;
          }
-         DRAIN.addAll(PENDING_MODELS);
-         PENDING_MODELS.clear();
+         DRAIN.addAll(PENDING_PARTS);
+         PENDING_PARTS.clear();
       }
       long t0 = System.nanoTime();
       long builds0 = meshBuilds;
       long dedupe0 = dedupeHits;
-      int models = 0;
       int parts = 0;
       int failed = 0;
-      Model<?> probeModel = null;
-      for (int m = 0, mn = DRAIN.size(); m < mn; m++) {
-         Model<?> model = DRAIN.get(m).get();
-         if (model == null) {
+      ModelPart probeRoot = null;
+      for (int p = 0, pn = DRAIN.size(); p < pn; p++) {
+         ModelPart part = DRAIN.get(p).get();
+         if (part == null) {
             continue;
          }
-         models++;
-         List<ModelPart> all = model.allParts();
-         for (int p = 0, pn = all.size(); p < pn; p++) {
-            ModelPart part = all.get(p);
-            if (((ModelPartAccess)(Object)part).aeterna$cubes().isEmpty()) {
-               continue;
-            }
-            parts++;
-            for (VertexFormat f : formats) {
-               if (resolve(part, f, true) != BUILD_OK) {
-                  failed++;
-               }
+         parts++;
+         for (VertexFormat f : formats) {
+            if (resolve(part, f, true) != BUILD_OK) {
+               failed++;
             }
          }
-         if (probeModel == null) {
-            probeModel = model;
-         }
+         // parents are constructed after their children (PartDefinition.bake): the last part drained is a root
+         probeRoot = part;
       }
       DRAIN.clear();
       long ns = System.nanoTime() - t0;
-      modelsBaked += models;
-      bakeDrains++;
       bakeNsLast = ns;
       bakeNsTotal += ns;
-      Aeterna.LOG.info("[EntityModel][Bake] models={} parts={} formats={} newMeshes={} dedupeHits={} failures={} ms={} pinned={} late={} totalMeshes={}",
-         models, parts, formats.length, meshBuilds - builds0, dedupeHits - dedupe0, failed, String.format(Locale.ROOT, "%.2f", ns / 1e6), pinnedMeshes,
-         lateMeshes, DEDUPE.size());
-      if (!positionProbed && probeModel != null) {
-         probePositions(probeModel);
+      long newMeshes = meshBuilds - builds0;
+      if (newMeshes == 0 && failed == 0) {
+         bakeDrainsNoNew++;
+      } else {
+         bakeDrains++;
+         Aeterna.LOG.info("[EntityModel][Bake] parts={} formats={} newMeshes={} dedupeHits={} failures={} ms={} pinned={} late={} totalMeshes={}",
+            parts, formats.length, newMeshes, dedupeHits - dedupe0, failed, String.format(Locale.ROOT, "%.2f", ns / 1e6), pinnedMeshes, lateMeshes,
+            DEDUPE.size());
+      }
+      if (!positionProbed && probeRoot != null) {
+         probePositions(probeRoot);
       }
    }
 
@@ -753,7 +750,7 @@ public final class RetainedModelEngine {
     * twin's position math ({@link #emulate}, = JOML order). Exact = an instanced base and a vanilla-path EQUAL-depth decal over it
     * produce the same depth.
     */
-   static void probePositions(Model<?> model) {
+   static void probePositions(ModelPart root) {
       positionProbed = true;
       VertexFormat format = com.mojang.blaze3d.vertex.DefaultVertexFormat.ENTITY;
       ByteBufferBuilder scratch = new ByteBufferBuilder(1 << 14);
@@ -763,7 +760,7 @@ public final class RetainedModelEngine {
       int maxUlp = 0;
       try {
          Random r = new Random(0x5EED);
-         List<ModelPart> all = model.allParts();
+         List<ModelPart> all = root.getAllParts();
          for (int s = 0; s < 8; s++) {
             PoseStack ps = new PoseStack();
             ps.translate(r.nextFloat() * 20f - 10f, r.nextFloat() * 4f, r.nextFloat() * 20f - 10f);
@@ -813,8 +810,8 @@ public final class RetainedModelEngine {
             }
          }
          positionExact = compared > 0 && differing == 0;
-         positionProbe = String.format(Locale.ROOT, "%s (%d/%d coords differ, max %d ulp, model %s)", compared == 0 ? "no data" : positionExact ? "exact" : "NOT exact",
-            differing, compared, maxUlp, model.getClass().getSimpleName());
+         positionProbe = String.format(Locale.ROOT, "%s (%d/%d coords differ, max %d ulp, tree of %s)", compared == 0 ? "no data" : positionExact ? "exact" : "NOT exact",
+            differing, compared, maxUlp, all.size() + " parts");
       } catch (Throwable t) {
          positionProbe = "failed: " + t;
       } finally {
@@ -827,11 +824,11 @@ public final class RetainedModelEngine {
 
    // Validates the model for this format: every part of allParts has a drawable mesh. O(1) while the mesh generation is unchanged.
    private static int ensure(Model<?> model, VertexFormat format) {
-      ModelMeshSetHolder holder = (ModelMeshSetHolder)(Object)model;
-      ModelSet set = (ModelSet)holder.aeterna$meshSet();
+      ModelPartAccess root = (ModelPartAccess)(Object)model.root();
+      ModelSet set = (ModelSet)root.aeterna$modelSet();
       if (set == null) {
          set = new ModelSet();
-         holder.aeterna$setMeshSet(set);
+         root.aeterna$setModelSet(set);
       }
       if (set.denyReason != BUILD_OK) {
          return set.denyReason;
@@ -1052,7 +1049,7 @@ public final class RetainedModelEngine {
       }
       gpuHeld = true;
       capPressureFrameStart();
-      drainPendingModels();
+      drainPendingParts();
       flushArenas();
       preparing = true;
       return previous;
@@ -1246,8 +1243,8 @@ public final class RetainedModelEngine {
       for (ModelMeshArena a : ARENAS.values()) {
          a.clearFailure();
       }
-      synchronized (PENDING_MODELS) {
-         PENDING_MODELS.removeIf(w -> w.get() == null);
+      synchronized (PENDING_PARTS) {
+         PENDING_PARTS.removeIf(w -> w.get() == null);
       }
    }
 
@@ -1371,7 +1368,7 @@ public final class RetainedModelEngine {
             slot.runLen[startRuns - 1] = lastLen;
          }
          maxIndexCount = startMaxIndex;
-         ModelSet set = (ModelSet)((ModelMeshSetHolder)(Object)model).aeterna$meshSet();
+         ModelSet set = (ModelSet)((ModelPartAccess)(Object)model.root()).aeterna$modelSet();
          int r;
          if (!walked) {
             sinkAborts++;

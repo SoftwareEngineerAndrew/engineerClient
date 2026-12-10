@@ -19,7 +19,6 @@ import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.components.LerpingBossEvent;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.item.TrackingItemStackRenderState;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.FluidTags;
@@ -104,7 +103,7 @@ public final class HudKeys {
    private static final int[] SLOT_BAR = new int[HOTBAR_SLOTS];
    // slot's model is not stack-only (ItemModelInputs): its identity is re-resolved every frame
    private static final boolean[] SLOT_DYNAMIC = new boolean[HOTBAR_SLOTS];
-   private static final TrackingItemStackRenderState MODEL_SCRATCH = new TrackingItemStackRenderState();
+   private static final ModelIdentityKey MODEL_SCRATCH = new ModelIdentityKey();
    private static @Nullable Player slotOwner;
    private static int seenHotbarVersion = Integer.MIN_VALUE;
    private static final MobEffectInstance[] EFFECT_SORT = new MobEffectInstance[64];
@@ -484,16 +483,7 @@ public final class HudKeys {
          }
          mc.getItemModelResolver().updateForTopItem(MODEL_SCRATCH, s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
          dynamicModelResolves++;
-         h = mix(h, i);
-         Object identity = MODEL_SCRATCH.getModelIdentity();
-         if (identity instanceof List<?> list) {
-            for (int k = 0, n = list.size(); k < n; k++) {
-               Object part = list.get(k);
-               h = mix(h, part == null ? 0 : part.hashCode());
-            }
-         } else {
-            h = mix(h, identity == null ? 0 : identity.hashCode());
-         }
+         h = mixLong(mix(h, i), MODEL_SCRATCH.identityHash());
       }
       return h;
    }

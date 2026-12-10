@@ -195,8 +195,9 @@ object EntityEngine : Module(
             if (RenderStateCache.poseOnlyRefresh) "on" else "OFF", if (RenderStateCache.poseShadow) "on" else "off", rate[16],
             pct(rate[17], rate[18]), pct(rate[19], rate[20]), pct(rate[21], rate[22]), rate[23], rate[24])
         lines += "Promoted to per-frame: " + RenderStateCache.promotedSummary()
-        lines += String.format(f, "CPU prepare %.1f us/frame exec %.1f us/frame | mesh build max %.1f us", RetainedModelEngine.prepareNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames),
-            RetainedModelEngine.executeNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames), RetainedModelEngine.buildNsMax / 1000.0)
+        lines += String.format(f, "CPU prepare %.1f us/frame exec %.1f us/frame | mesh build max %.1f us | bake parts %d drains %d (%d no new)", RetainedModelEngine.prepareNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames),
+            RetainedModelEngine.executeNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames), RetainedModelEngine.buildNsMax / 1000.0,
+            RetainedModelEngine.partsQueued, RetainedModelEngine.bakeDrains, RetainedModelEngine.bakeDrainsNoNew)
         lines += String.format(f, "Twin %s | fallback frames %d | cap pressure %s (%d) | arenas %s", EntityTwinShaders.describe(),
             RetainedModelEngine.fallbackFrames, if (RetainedModelEngine.capPressureNow()) "NOW" else "no", RetainedModelEngine.capPressureEvents,
             RetainedModelEngine.arenaSummary())
@@ -228,6 +229,8 @@ object EntityEngine : Module(
         sb.append(String.format(Locale.ROOT, ", \"fallback\": {\"frames\": %d, \"records\": %d, \"equalDepthVanilla\": %d, \"capPressureEvents\": %d, \"lateMeshes\": %d, \"pinnedMeshes\": %d}",
             RetainedModelEngine.fallbackFrames, RetainedModelEngine.fallbackRecords, RetainedModelEngine.equalDepthVanilla, RetainedModelEngine.capPressureEvents,
             RetainedModelEngine.lateMeshes, RetainedModelEngine.pinnedMeshes))
+        sb.append(String.format(Locale.ROOT, ", \"bake\": {\"partsQueued\": %d, \"drains\": %d, \"drainsNoNew\": %d, \"msTotal\": %.2f}",
+            RetainedModelEngine.partsQueued, RetainedModelEngine.bakeDrains, RetainedModelEngine.bakeDrainsNoNew, RetainedModelEngine.bakeNsTotal / 1e6))
         val now = counters()
         sb.append(", \"deltas\": {")
         for (i in 0 until W) { if (i > 0) sb.append(", "); sb.append('"').append(WIN_NAMES[i]).append("\": ").append(now[i] - start.getOrElse(i) { 0L }) }

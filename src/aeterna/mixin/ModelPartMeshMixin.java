@@ -9,8 +9,14 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Project J: per-part state for RetainedModelEngine (retained meshes, children snapshot). Fields only, no injection.
+// Project J: per-part state for RetainedModelEngine (retained meshes, children snapshot, the validation record of models rooted
+// here), and every constructed part queued for its meshes to be baked ahead of time. Parts are built when layer definitions are
+// baked (resource reload); Model instances are not a bake trigger: vanilla wraps a part in a new Model.Simple on every
+// submitModelPart call.
 @Mixin(ModelPart.class)
 abstract class ModelPartMeshMixin implements ModelPartAccess {
    @Shadow
@@ -26,6 +32,14 @@ abstract class ModelPartMeshMixin implements ModelPartAccess {
 
    @Unique
    private @Nullable Object aeterna$partMeshes;
+
+   @Unique
+   private @Nullable Object aeterna$modelSet;
+
+   @Inject(method = "<init>", at = @At("RETURN"))
+   private void aeterna$queueBake(CallbackInfo ci) {
+      io.github.aeterna.gpu.RetainedModelEngine.onPartConstructed((ModelPart)(Object)this);
+   }
 
    @Override
    public List<ModelPart.Cube> aeterna$cubes() {
@@ -55,5 +69,15 @@ abstract class ModelPartMeshMixin implements ModelPartAccess {
    @Override
    public void aeterna$setPartMeshes(@Nullable Object meshes) {
       this.aeterna$partMeshes = meshes;
+   }
+
+   @Override
+   public @Nullable Object aeterna$modelSet() {
+      return this.aeterna$modelSet;
+   }
+
+   @Override
+   public void aeterna$setModelSet(@Nullable Object set) {
+      this.aeterna$modelSet = set;
    }
 }
