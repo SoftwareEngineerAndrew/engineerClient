@@ -378,10 +378,15 @@ public final class HudKeys {
    // writes displayHealth / lastHealthTime / healthBlinkTime, also in frames drawn live), action bar and title (partial
    // tick; mods set them from tasks), boss bars (progress lerps on Util.getMillis) and chat (mods add lines from tasks).
    static void refreshFrameKeys(Minecraft mc, LocalPlayer player, Hud hud, HudStateAccessor acc, DeltaTracker delta, boolean povHide, long[] keys) {
+      // the hide mask reads module state (Player Display enabled, in SkyBlock) that can move outside any epoch
+      int hideMask = PlayerDisplay.vanillaHideMask();
+      boolean spectator = mc.gameMode != null && mc.gameMode.getPlayerMode() == GameType.SPECTATOR;
+      if (hideMask != keyedHideMask || spectator != keyedSpectator) {
+         computeVanillaKeys(mc, player, hud, acc, delta, povHide, keys);
+         return;
+      }
       float partial = delta.getGameTimeDeltaPartialTick(false);
       int hudTick = acc.aeterna$tickCount();
-      int hideMask = keyedHideMask;
-      boolean spectator = keyedSpectator;
       Player camera = mc.getCameraEntity() instanceof Player p ? p : null;
       int mask = HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
       if (mask != keyedPlannedMask || hotbarFrameVariant) {

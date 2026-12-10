@@ -98,6 +98,16 @@ final class HudEpochKeysTest {
       assertTrue(reads(method(hk, "refreshFrameKeys"), "io/github/aeterna/gui/HudKeys", "hotbarFrameVariant"));
    }
 
+   // status / hotbar terms take the hide mask from module state (Player Display, in SkyBlock) that moves outside any epoch:
+   // a reused frame reads it fresh and falls back to the full keys when it (or spectator) differs from the keyed one
+   @Test
+   void reusedFrameRereadsHideMask() throws Exception {
+      Set<String> refresh = callNames(method(node("io/github/aeterna/gui/HudKeys"), "refreshFrameKeys"));
+      assertTrue(refresh.contains("vanillaHideMask"));
+      assertTrue(refresh.contains("getPlayerMode"));
+      assertTrue(refresh.contains("computeVanillaKeys"));
+   }
+
    @Test
    void worldResetForcesFullKeys() throws Exception {
       HudKeys.fullDue = false;
