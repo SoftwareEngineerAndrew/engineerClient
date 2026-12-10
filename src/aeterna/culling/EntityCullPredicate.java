@@ -420,6 +420,7 @@ public final class EntityCullPredicate {
    public static boolean sodiumBoxVisible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
       if (SpatialVisibilityCache.inLoadGrace()) {
          VisWave.inc(VisWave.GRACE_VISIBLE);
+         inexact = true;
          return true;
       }
       VisWave.inc(VisWave.SODIUM_QUERIES);
@@ -432,7 +433,16 @@ public final class EntityCullPredicate {
    }
 
    // Camera and local player are left to vanilla (its extract loop has camera rules). Needs beginFrame this frame.
+   // set when the last evaluate's VISIBLE leaned visible where vanilla + Sodium may not (load grace, Sodium sections unreadable)
+   private static boolean inexact;
+
+   // the last evaluate returned VISIBLE exactly as vanilla's LevelExtractor.isEntityVisible would answer it
+   public static boolean lastVisibleExact() {
+      return !inexact;
+   }
+
    public static int evaluate(Entity e, Frustum frustum, double camX, double camY, double camZ) {
+      inexact = false;
       int view = viewTest(e, frustum, camX, camY, camZ);
       if (view != VISIBLE) {
          return view;
@@ -502,6 +512,7 @@ public final class EntityCullPredicate {
    public static boolean sectionReady(Entity e) {
       Minecraft m = mc;
       if (m == null || m.level == null) {
+         inexact = true;
          return true;
       }
       int by = e.getBlockY();
@@ -510,7 +521,11 @@ public final class EntityCullPredicate {
       }
       if (ModCompat.sodiumAvailable()) {
          // unknown (handle not bound) = ready: never hide more than vanilla
-         return !ModCompat.sodiumSectionsReadable() || ModCompat.isSectionBuiltInSodium(e.getBlockX() >> 4, by >> 4, e.getBlockZ() >> 4);
+         if (!ModCompat.sodiumSectionsReadable()) {
+            inexact = true;
+            return true;
+         }
+         return ModCompat.isSectionBuiltInSodium(e.getBlockX() >> 4, by >> 4, e.getBlockZ() >> 4);
       }
       long fade = net.minecraft.util.Util.toMillis(m.options.chunkSectionFadeInTime().get());
       return m.levelRenderer.isSectionCompiledAndVisible(e.blockPosition(), fade);

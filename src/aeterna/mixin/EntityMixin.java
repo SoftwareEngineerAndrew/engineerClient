@@ -84,6 +84,9 @@ abstract class EntityMixin implements CacheHolder {
    @Unique
    private boolean aeterna$invisibleTo;
 
+   @Unique
+   private int aeterna$visibleStamp;
+
    @Override
    public RenderStateCache.@Nullable Entry aeterna$entry() {
       EntityResident resident = this.aeterna$resident;
@@ -251,6 +254,16 @@ abstract class EntityMixin implements CacheHolder {
    @Override
    public void aeterna$clearEcHide() {
       this.aeterna$ecHideTick = -1L;
+   }
+
+   @Override
+   public int aeterna$visibleStamp() {
+      return this.aeterna$visibleStamp;
+   }
+
+   @Override
+   public void aeterna$setVisibleStamp(int frame) {
+      this.aeterna$visibleStamp = frame;
    }
 
    @Override

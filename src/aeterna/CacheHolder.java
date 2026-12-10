@@ -61,6 +61,11 @@ public interface CacheHolder {
    void aeterna$clearEcHide();
 
    // isInvisibleTo(local player) for the hide epoch in aeterna$invisibleToKey (spectator, teams, flags: all packet-driven)
+   // SpatialVisibilityCache frame in which the exact predicate found this entity visible (vanilla's re-test skipped)
+   int aeterna$visibleStamp();
+
+   void aeterna$setVisibleStamp(int frame);
+
    long aeterna$invisibleToKey();
 
    boolean aeterna$invisibleTo();

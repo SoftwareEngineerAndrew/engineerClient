@@ -52,14 +52,18 @@ public final class VisWave {
    public static final int PREFILTER_SKIP = 35;
    public static final int PREFILTER_CHECKS = 36;
    public static final int PREFILTER_MISMATCH = 37;
-   public static final int COUNT = 38;
+   // LevelExtractor's isEntityVisible skipped for a stamped survivor; shadow re-runs vanilla's test for it
+   public static final int STAMP_SKIPS = 38;
+   public static final int STAMP_CHECKS = 39;
+   public static final int STAMP_MISMATCH = 40;
+   public static final int COUNT = 41;
    public static final String[] NAMES = {
       "frames", "entities", "skipEcHide", "skipInvisibleStand", "skipRoom", "skipFrustum", "skipSodium", "skipDistance",
       "skipRays", "skipCell", "skipSectionUnbuilt", "residentDrawn", "undRendererOverride", "undUnknownBox", "undLeash", "undCamera",
       "visible", "rayEntities", "raysCast", "rayVisibleReuse", "rayBudgetVisible", "rayUnmeshedSections", "graceVisible",
       "sodiumQueries", "cellsTested", "cellsFrustumCulled", "shadowChecks", "shadowMismatch", "boxChecks", "boxMismatch",
       "starMismatch", "ecHideEvals", "tagKeptOccluded", "roomKept", "hideDeferred", "prefilterSkip",
-      "prefilterChecks", "prefilterMismatch",
+      "prefilterChecks", "prefilterMismatch", "stampSkips", "stampChecks", "stampMismatch",
    };
    public static final long[] C = new long[COUNT];
    private static final long[] PROF_START = new long[COUNT];

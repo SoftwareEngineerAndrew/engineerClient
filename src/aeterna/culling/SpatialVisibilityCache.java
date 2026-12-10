@@ -620,7 +620,22 @@ public final class SpatialVisibilityCache {
          entitiesSkipped++;
          return DECISION_SKIP_VANILLA;
       }
+      if (r == EntityCullPredicate.VISIBLE && stampable(entity, holder)) {
+         holder.aeterna$setVisibleStamp(frameId);
+      }
       return DECISION_FALLBACK;
+   }
+
+   // VISIBLE is vanilla's own isEntityVisible answer: exact predicate, and every EC hook on shouldRender already decided
+   // (hide cached this epoch; P3 Sim bots are re-checked by OwnArrowsHideMixin every frame)
+   private static boolean stampable(Entity entity, CacheHolder holder) {
+      return EntityCullPredicate.lastVisibleExact() && !(entity instanceof net.minecraft.world.entity.decoration.Mannequin)
+         && !bypassesHideCache(entity) && hideCached(holder) && VisibleStampGate.allowed();
+   }
+
+   // LevelExtractor.extractVisibleEntities' isEntityVisible: true for an entity the prefilter found visible this frame
+   public static boolean visibleStamped(Entity entity) {
+      return Aeterna.enabled && !StateVerifier.active && entity instanceof CacheHolder holder && holder.aeterna$visibleStamp() == frameId;
    }
 
    // Opt-in rays never touch: glowing bodies, entities whose name tag vanilla would draw, real players, player's vehicle.
