@@ -130,6 +130,7 @@ object EngineerClient : ClientModInitializer {
         try { ConfigMigration.run(com.adm.AdmMod.configFile.toPath()) } catch (t: Throwable) { logger.warn("[ec] module settings migration failed", t) }
         val firstRun = EcConfig.load()
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register { _, _, _ -> EcConfig.migrateRoleBindings(); ModTakeover.announce(); warmDungeonAssets() }
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> com.engineerclient.render.HypixelPack.left() }
 
         // ADM addon path: own ClickGUI panel "Engineer Client", config config/core/addons/engineerclient.json
         ModuleManager.registerModules(ModuleConfig("engineerclient.json"), *MODULES.toTypedArray())

@@ -22,7 +22,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
-// Port of the PackDisabler mod (CC0). Hypixel's pack stays loaded; only its looks are swapped back at render time.
+// Port of the PackDisabler mod (CC0). Hypixel's pack stays loaded (as a local pack, HypixelPack); only its looks are swapped back at render time.
 // Old look per id: items.tsv.gz, built by tools/packdisabler/table.py from the mod's skyblock-items.json.
 // Fragged = STARRED_ id, falls back to the unfragged id. Ids in neither (newer items) use the vanilla item Hypixel sends.
 object PackDisabler : Module(
@@ -128,6 +128,7 @@ object PackDisabler : Module(
     @JvmStatic
     fun fromHypixel(res: Resource): Boolean {
         val pack = res.source()
-        return pack.packId().startsWith("server/") && HYPIXEL in pack.getNamespaces(PackType.CLIENT_RESOURCES)
+        val id = pack.packId()
+        return (id.startsWith("server/") || id == HypixelPack.ID) && HYPIXEL in pack.getNamespaces(PackType.CLIENT_RESOURCES)
     }
 }
