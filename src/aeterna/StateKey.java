@@ -14,8 +14,9 @@ import org.jspecify.annotations.Nullable;
 // from reference-free values (all-primitive classes, boxes, strings: content) and live types (never equal). A reference field the
 // table doesn't know (mod-added) keys only while it is null, else the state is unkeyable that frame. So a walk never leaves the
 // objects the state owns. Left out: distanceToCameraSq (read by extract code alone, pinned by EntityStateWaveTest), aeterna$ fields
-// and X fields (never read for drawing). Slot layout: fields, TERMS submit terms (SubmitProfile), then the extra bits. Fields are
-// read by a generated class per state class.
+// and X fields (never read for drawing), array elements past a bound field (StateOwnership.BOUNDS). Slot layout: fields, TERMS
+// submit terms (SubmitProfile), then the extra bits. Fields are read by a generated class per state class (ReaderGen); a class it
+// can't be generated for is never keyed.
 public final class StateKey {
    static final byte K_BOOL = 0;
    static final byte K_BYTE = 1;
@@ -50,7 +51,7 @@ public final class StateKey {
    public static final int EX_AGE = 1;
    public static final int EX_WALK = 2;
    public static final int EX_WIGGLE = 4;
-   // A/B for the generated readers (tests compare both); reflective = Field.get per slot
+   // tests only: false = read through the reflective oracle (Field.get per slot) to check the generated readers against it
    static boolean generated = true;
    // live references hashed to the never-equal token
    public static long liveHashes;
@@ -65,16 +66,25 @@ public final class StateKey {
       // per field: the EX_* bit that drops it from the submit compare (0 = always compared)
       final int[] exBits;
       final long[] scratch;
-      final Reader reflective;
-      final @Nullable Reader generatedReader;
+      // per field: index of the int field bounding this array's live prefix, -1 = none
+      final int[] bound;
+      final Reflective reflective;
+      final Reader generatedReader;
       // walk cost per compare (top-level plans, while LiveStateStats.timed)
       long compares;
       long walked;
       long borrowed;
       long maxNodes;
       long unkeyableCompares;
+      // first top-level field found making a compare unkeyable (diagnostic, while LiveStateStats.timed)
+      @Nullable String unkeyableBy;
+      // gate and submit cost of this class (top-level plans, while LiveStateStats.timed): the compare, then the entity submit by kind
+      long gateCount;
+      long gateNs;
+      final long[] submitCount = new long[3];
+      final long[] submitNs = new long[3];
 
-      Plan(Class<?> type, Field[] fields, byte[] kinds, String[] names) {
+      Plan(Class<?> type, Field[] fields, byte[] kinds, String[] names, int[] bound, Reader generatedReader) {
          this.fields = fields;
          this.kinds = kinds;
          this.names = names;
@@ -95,12 +105,13 @@ public final class StateKey {
             }
          }
          this.ageIndex = age;
+         this.bound = bound;
          this.reflective = new Reflective(this);
-         this.generatedReader = ReaderGen.generate(type, fields, kinds);
+         this.generatedReader = generatedReader;
       }
 
       Reader reader() {
-         return generated && this.generatedReader != null ? this.generatedReader : this.reflective;
+         return generated ? this.generatedReader : this.reflective;
       }
    }
 
@@ -122,7 +133,7 @@ public final class StateKey {
       public void read(Object o, long[] out) throws IllegalAccessException {
          Field[] f = this.plan.fields;
          for (int i = 0; i < f.length; i++) {
-            out[i] = readSlow(f[i], this.plan.kinds[i], o);
+            out[i] = this.slot(f, i, o);
          }
       }
 
@@ -131,9 +142,14 @@ public final class StateKey {
          long h = mix(31L, System.identityHashCode(o.getClass()));
          Field[] f = this.plan.fields;
          for (int i = 0; i < f.length; i++) {
-            h = mix(h, readSlow(f[i], this.plan.kinds[i], o));
+            h = mix(h, this.slot(f, i, o));
          }
          return h;
+      }
+
+      long slot(Field[] f, int i, Object o) throws IllegalAccessException {
+         int b = this.plan.bound[i];
+         return b >= 0 ? prefix(f[i].get(o), f[b].getInt(o)) : readSlow(f[i], this.plan.kinds[i], o);
       }
    }
 
@@ -211,11 +227,27 @@ public final class StateKey {
       Field[] f = fields.toArray(new Field[0]);
       byte[] kinds = new byte[f.length];
       String[] names = new String[f.length];
+      int[] bound = new int[f.length];
       for (int i = 0; i < f.length; i++) {
          kinds[i] = kindOf(f[i]);
          names[i] = f[i].getName();
+         bound[i] = -1;
+         String b = StateOwnership.bound(f[i]);
+         if (b == null) {
+            continue;
+         }
+         for (int j = 0; j < f.length; j++) {
+            if (f[j].getName().equals(b) && f[j].getType() == int.class && f[j].getDeclaringClass() == f[i].getDeclaringClass()) {
+               bound[i] = j;
+            }
+         }
+         if (bound[i] < 0 || kinds[i] != K_OWNED_DEEP || !f[i].getType().isArray()) {
+            Aeterna.LOG.warn("[ReplayGate][Plan] {}.{}: bound field {} missing: never keyed by content", type.getName(), names[i], b);
+            return null;
+         }
       }
-      return new Plan(type, f, kinds, names);
+      Reader reader = ReaderGen.generate(type, f, kinds, bound);
+      return reader == null ? null : new Plan(type, f, kinds, names, bound, reader);
    }
 
    static byte kindOf(Field f) {
@@ -237,15 +269,37 @@ public final class StateKey {
       };
    }
 
+   // the top-level field whose value made the key unkeyable, read once per class through the reflective oracle
+   private static String culprit(Plan p, Object state) {
+      long w = walkedNodes;
+      long b = borrowedNodes;
+      try {
+         for (int i = 0; i < p.fields.length; i++) {
+            unkeyable = false;
+            p.reflective.slot(p.fields, i, state);
+            if (unkeyable) {
+               Object v = p.fields[i].get(state);
+               return p.names[i] + (v == null ? "" : ":" + v.getClass().getSimpleName());
+            }
+         }
+         return "?";
+      } catch (IllegalAccessException e) {
+         return "?";
+      } finally {
+         unkeyable = true;
+         walkedNodes = w;
+         borrowedNodes = b;
+      }
+   }
+
    /** Slots a state of this class needs (allocate once per entry). -1 = the class can't be keyed (never replayed). */
    public static int slots(Class<?> stateClass) {
       Plan p = PLANS.get(stateClass);
       return p == null ? -1 : p.fields.length + TERMS + 1;
    }
 
-   static boolean hasGeneratedReader(Class<?> stateClass) {
-      Plan p = PLANS.get(stateClass);
-      return p != null && p.generatedReader != null;
+   static @Nullable Plan planOf(Class<?> stateClass) {
+      return PLANS.get(stateClass);
    }
 
    /** Field names of a state class in slot order (tests / overlay). */
@@ -290,7 +344,7 @@ public final class StateKey {
          if (ex == 0 && p.ageIndex >= 0) {
             // ageInTicks moves every frame while the game ticks: the state differs, and the rest of the walk is skipped. Checked even
             // when the snapshot is invalid, so an entity whose age keeps moving costs one read per frame, not a full walk every other.
-            long age = readSlow(p.fields[p.ageIndex], K_FLOAT, state);
+            long age = floatBits(((net.minecraft.client.renderer.entity.state.EntityRenderState)state).ageInTicks);
             if (snapshot[p.ageIndex] != age) {
                snapshot[p.ageIndex] = age;
                lastDiffs = -1;
@@ -313,6 +367,9 @@ public final class StateKey {
          }
          if (unkeyable) {
             p.unkeyableCompares++;
+            if (counting && p.unkeyableBy == null) {
+               p.unkeyableBy = culprit(p, state);
+            }
             return -2;
          }
       } catch (IllegalAccessException e) {
@@ -396,6 +453,65 @@ public final class StateKey {
       };
    }
 
+   // borrowed fields whose declared type fixes the branch of borrowed() (ReaderGen): same values, no type dispatch
+   static long refEnum(@Nullable Object o) {
+      if (o == null) {
+         return NULL_HASH;
+      }
+      if (LiveStateStats.timed) {
+         borrowedNodes++;
+      }
+      return System.identityHashCode(o);
+   }
+
+   static long refStack(@Nullable Object o) {
+      if (o == null) {
+         return NULL_HASH;
+      }
+      if (LiveStateStats.timed) {
+         borrowedNodes++;
+      }
+      return stackKey((ItemStack)o);
+   }
+
+   static long refFlat(@Nullable Object o, Reader flat) throws IllegalAccessException {
+      if (o == null) {
+         return NULL_HASH;
+      }
+      if (LiveStateStats.timed) {
+         borrowedNodes++;
+      }
+      return flat.hash(o);
+   }
+
+   // generated reader of a reference-free final class (every instance is exactly it), null otherwise
+   static @Nullable Reader exactFlatReader(Class<?> type) {
+      if (!Modifier.isFinal(type.getModifiers()) || type.isArray() || type.isPrimitive() || Number.class.isAssignableFrom(type)
+         || type == Boolean.class || type == Character.class || type == String.class || Enum.class.isAssignableFrom(type)
+         || ItemStack.class.isAssignableFrom(type)) {
+         return null;
+      }
+      Plan p = FLAT.get(type);
+      return p == null ? null : p.generatedReader;
+   }
+
+   // the live prefix of a bounded owned array (StateOwnership.BOUNDS)
+   static long prefix(@Nullable Object a, int n) {
+      if (a == null) {
+         return NULL_HASH;
+      }
+      if (LiveStateStats.timed) {
+         walkedNodes++;
+      }
+      Object[] x = (Object[])a;
+      int len = Math.min(Math.max(n, 0), x.length);
+      long h = mix(11L, len);
+      for (int i = 0; i < len; i++) {
+         h = mix(h, element(x[i], true));
+      }
+      return h;
+   }
+
    private static long element(@Nullable Object e, boolean deep) {
       return e == null ? NULL_HASH : deep ? owned(e, false) : borrowed(e);
    }
@@ -474,9 +590,7 @@ public final class StateKey {
          return System.identityHashCode(o);
       }
       if (o instanceof ItemStack stack) {
-         // states hold private copies (vanilla copies on extract; the equipment wrap reuses the copy only when the live stack
-         // still matches it), never mutated afterwards: identity + count is exact for them
-         return mix(System.identityHashCode(stack), stack.getCount());
+         return stackKey(stack);
       }
       Plan flat = FLAT.get(o.getClass());
       if (flat != null) {
@@ -488,6 +602,41 @@ public final class StateKey {
          }
       }
       return mix(41L, System.identityHashCode(o));
+   }
+
+   private static final java.lang.invoke.MethodHandle ITEM = getter(ItemStack.class, "item", Object.class);
+   private static final java.lang.invoke.MethodHandle COUNT = getter(ItemStack.class, "count", int.class);
+   private static final java.lang.invoke.MethodHandle COMPONENTS = getter(ItemStack.class, "components", Object.class);
+   private static final java.lang.invoke.MethodHandle PROTOTYPE = getter(net.minecraft.core.component.PatchedDataComponentMap.class, "prototype", Object.class);
+   private static final java.lang.invoke.MethodHandle PATCH = getter(net.minecraft.core.component.PatchedDataComponentMap.class, "patch", Object.class);
+
+   // (Object)type getter of a private field (a static final handle: the JIT folds it into a getfield)
+   private static java.lang.invoke.MethodHandle getter(Class<?> owner, String name, Class<?> type) {
+      try {
+         Field f = owner.getDeclaredField(name);
+         f.setAccessible(true);
+         return java.lang.invoke.MethodHandles.lookup().unreflectGetter(f).asType(java.lang.invoke.MethodType.methodType(type, Object.class));
+      } catch (ReflectiveOperationException e) {
+         throw new IllegalStateException(owner.getName() + "." + name, e);
+      }
+   }
+
+   // States hold copies (vanilla re-copies the held / worn stacks every extract) that are never mutated. A copy shares its source's
+   // patch map copy-on-write (PatchedDataComponentMap.copy), and the source clones it before any change: the same item, count,
+   // prototype and patch map instance is the same content, whichever copy carries it. Raw fields: no registry lookups.
+   static long stackKey(ItemStack stack) {
+      try {
+         long h = mix(43L, System.identityHashCode((Object)ITEM.invokeExact((Object)stack)));
+         h = mix(h, (int)COUNT.invokeExact((Object)stack));
+         Object components = (Object)COMPONENTS.invokeExact((Object)stack);
+         if (components == null) {
+            return mix(h, NULL_HASH);
+         }
+         h = mix(h, System.identityHashCode((Object)PROTOTYPE.invokeExact(components)));
+         return mix(h, System.identityHashCode((Object)PATCH.invokeExact(components)));
+      } catch (Throwable t) {
+         throw new IllegalStateException(t);
+      }
    }
 
    private static long hashArray(Object a, boolean deep) {
@@ -516,26 +665,65 @@ public final class StateKey {
       return h;
    }
 
-   /** "State nodes avg/max (walked/borrowed)" of the n keyed classes with the most nodes hashed, for the Entity States HUD. */
-   public static String walkLine(int n) {
+   // entity submit kinds (noteSubmit): vanilla with nothing recorded, vanilla recorded for a replay, replayed
+   public static final int SUB_PLAIN = 0;
+   public static final int SUB_RECORD = 1;
+   public static final int SUB_REPLAY = 2;
+
+   /** RenderStateCache.replayGate, while LiveStateStats.timed: one compare of this state's class took ns. */
+   public static void noteGate(Object state, long ns) {
+      Plan p = PLANS.get(state.getClass());
+      if (p != null) {
+         p.gateCount++;
+         p.gateNs += ns;
+      }
+   }
+
+   /** The entity submit wrap, while LiveStateStats.timed: one submit of this state, by SUB_* kind. */
+   public static void noteSubmit(Object state, int kind, long ns) {
+      Plan p = PLANS.get(state.getClass());
+      if (p != null) {
+         p.submitCount[kind]++;
+         p.submitNs[kind] += ns;
+      }
+   }
+
+   private static double avg(long ns, long n) {
+      return n == 0L ? 0.0 : (double)ns / n;
+   }
+
+   // per compare: what the replays saved against a vanilla submit, minus the compare itself and the recording overhead (negative = the
+   // gate costs this class more than vanilla); NaN until both a vanilla and a replayed submit were timed
+   static double netNs(Plan p) {
+      double plain = avg(p.submitNs[SUB_PLAIN], p.submitCount[SUB_PLAIN]);
+      if (p.gateCount == 0L || p.submitCount[SUB_PLAIN] == 0L || p.submitCount[SUB_REPLAY] == 0L) {
+         return Double.NaN;
+      }
+      double saved = p.submitCount[SUB_REPLAY] * (plain - avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]));
+      double record = p.submitCount[SUB_RECORD] * (avg(p.submitNs[SUB_RECORD], p.submitCount[SUB_RECORD]) - plain);
+      return (saved - record - p.gateNs) / p.gateCount;
+   }
+
+   /** Per keyed class with timed compares, most compares first: compare ns, nodes, submit ns vanilla / replayed, net ns (Entity States HUD). */
+   public static String costLine(int n) {
       List<java.util.Map.Entry<Class<?>, Plan>> top = new ArrayList<>();
       for (java.util.Map.Entry<Class<?>, Plan> e : TOP.entrySet()) {
-         if (e.getValue().compares > 0) {
+         if (e.getValue().gateCount > 0) {
             top.add(e);
          }
       }
-      top.sort((x, y) -> Long.compare(y.getValue().walked + y.getValue().borrowed, x.getValue().walked + x.getValue().borrowed));
+      top.sort((x, y) -> Long.compare(y.getValue().gateCount, x.getValue().gateCount));
       StringBuilder sb = new StringBuilder();
       for (int i = 0; i < Math.min(n, top.size()); i++) {
          Plan p = top.get(i).getValue();
          if (sb.length() > 0) {
-            sb.append(' ');
+            sb.append(" | ");
          }
-         sb.append(top.get(i).getKey().getSimpleName().replace("RenderState", "")).append(' ')
-            .append(String.format(java.util.Locale.ROOT, "%.1f/%d (%.1fw %.1fb)", (double)(p.walked + p.borrowed) / p.compares, p.maxNodes,
-               (double)p.walked / p.compares, (double)p.borrowed / p.compares));
+         sb.append(top.get(i).getKey().getSimpleName().replace("RenderState", "")).append(String.format(java.util.Locale.ROOT,
+            " cmp %.0fns %.1fn sub %.0f rep %.0f net %+.0fns", avg(p.gateNs, p.gateCount), avg(p.walked + p.borrowed, p.compares),
+            avg(p.submitNs[SUB_PLAIN], p.submitCount[SUB_PLAIN]), avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]), netNs(p)));
          if (p.unkeyableCompares > 0) {
-            sb.append(" unkeyable ").append(p.unkeyableCompares);
+            sb.append(" unkeyable ").append(p.unkeyableCompares).append(" by ").append(p.unkeyableBy);
          }
       }
       return sb.length() == 0 ? "-" : sb.toString();
@@ -547,22 +735,27 @@ public final class StateKey {
       return p == null ? new long[5] : new long[]{p.compares, p.walked, p.borrowed, p.maxNodes, p.unkeyableCompares};
    }
 
-   /** Per keyed class: compares counted, nodes per compare (avg / max), walked vs borrowed, unkeyable compares (prof JSON). */
+   /** Per keyed class: walk (compares, nodes per compare avg / max, walked vs borrowed, unkeyable) and cost (prof JSON). */
    public static String walkJson() {
       StringBuilder sb = new StringBuilder("{");
       for (java.util.Map.Entry<Class<?>, Plan> e : TOP.entrySet()) {
          Plan p = e.getValue();
-         if (p.compares == 0 && p.unkeyableCompares == 0) {
+         if (p.compares == 0 && p.unkeyableCompares == 0 && p.gateCount == 0) {
             continue;
          }
          if (sb.length() > 1) {
             sb.append(", ");
          }
          long c = Math.max(1L, p.compares);
+         double net = netNs(p);
          sb.append(String.format(java.util.Locale.ROOT,
-            "\"%s\": {\"compares\": %d, \"nodesAvg\": %.2f, \"nodesMax\": %d, \"walkedAvg\": %.2f, \"borrowedAvg\": %.2f, \"unkeyable\": %d}",
+            "\"%s\": {\"compares\": %d, \"nodesAvg\": %.2f, \"nodesMax\": %d, \"walkedAvg\": %.2f, \"borrowedAvg\": %.2f, \"unkeyable\": %d, "
+               + "\"unkeyableBy\": \"%s\", \"gateNsAvg\": %.1f, \"submits\": {\"vanilla\": %d, \"recorded\": %d, \"replayed\": %d}, "
+               + "\"submitNsAvg\": {\"vanilla\": %.1f, \"recorded\": %.1f, \"replayed\": %.1f}, \"netNsPerCompare\": %s}",
             e.getKey().getSimpleName(), p.compares, (double)(p.walked + p.borrowed) / c, p.maxNodes, (double)p.walked / c, (double)p.borrowed / c,
-            p.unkeyableCompares));
+            p.unkeyableCompares, p.unkeyableBy == null ? "-" : p.unkeyableBy.replace("\"", "'"), avg(p.gateNs, p.gateCount), p.submitCount[SUB_PLAIN], p.submitCount[SUB_RECORD], p.submitCount[SUB_REPLAY],
+            avg(p.submitNs[SUB_PLAIN], p.submitCount[SUB_PLAIN]), avg(p.submitNs[SUB_RECORD], p.submitCount[SUB_RECORD]),
+            avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]), Double.isNaN(net) ? "null" : String.format(java.util.Locale.ROOT, "%.1f", net)));
       }
       return sb.append('}').toString();
    }

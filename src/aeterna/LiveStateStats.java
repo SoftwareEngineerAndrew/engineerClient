@@ -23,8 +23,6 @@ public final class LiveStateStats {
    public static long refreshNs;
    public static long refreshAllocBytes;
    public static long maxRefreshNs;
-   public static long equipHits;
-   public static long equipMisses;
    public static long itemHits;
    public static long itemMisses;
    public static long itemDynamic;
@@ -66,7 +64,6 @@ public final class LiveStateStats {
    public static double winUsPerRefresh;
    public static double winBytesPerRefresh;
    public static double winMaxUs;
-   public static int winEquipPct = -1;
    public static int winItemPct = -1;
    public static int winLightPct = -1;
    public static int winNamePct = -1;
@@ -191,8 +188,6 @@ public final class LiveStateStats {
       long tr = delta(14, timedRefreshes);
       long ns = delta(2, refreshNs);
       long bytes = delta(3, refreshAllocBytes);
-      long eh = delta(4, equipHits);
-      long em = delta(5, equipMisses);
       long ih = delta(6, itemHits);
       long im = delta(7, itemMisses);
       long lh = delta(8, lightHits);
@@ -210,7 +205,6 @@ public final class LiveStateStats {
       winBytesPerRefresh = tr == 0L ? 0.0 : (double)bytes / tr;
       winMaxUs = winMaxNs / 1000.0;
       winMaxNs = 0L;
-      winEquipPct = pct(eh, em);
       winItemPct = pct(ih, im);
       winLightPct = pct(lh, lm);
       winNamePct = pct(nh, nm);
@@ -221,7 +215,7 @@ public final class LiveStateStats {
       StringBuilder sb = new StringBuilder(512);
       sb.append(String.format(Locale.ROOT,
          "{\"frames\": %d, \"refreshes\": %d, \"refreshAvgUs\": %.3f, \"refreshMaxUs\": %.1f, \"allocBytesPerRefresh\": %.1f, "
-            + "\"equip\": {\"hits\": %d, \"misses\": %d}, \"itemModel\": {\"hits\": %d, \"misses\": %d, \"dynamicModels\": %d}, "
+            + "\"itemModel\": {\"hits\": %d, \"misses\": %d, \"dynamicModels\": %d}, "
             + "\"light\": {\"hits\": %d, \"misses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, "
             + "\"poseOnly\": {\"on\": %s, \"shadow\": %s, \"canCacheMemoHits\": %d, \"canCacheMemoMisses\": %d, \"canCacheMemoMismatches\": %d, "
             + "\"shadowChecks\": %d, \"shadowMismatches\": %d, \"allocSamples\": %d, \"allocSampleEvery\": %d, \"promoted\": \"%s\", \"shadowFields\": %s}, "
@@ -230,7 +224,7 @@ public final class LiveStateStats {
          now[1] == start[1] ? 0.0 : (now[2] - start[2]) / 1000.0 / (now[1] - start[1]),
          maxRefreshNs / 1000.0,
          now[1] == start[1] ? 0.0 : (double)(now[3] - start[3]) / (now[1] - start[1]),
-         now[4] - start[4], now[5] - start[5], now[6] - start[6], now[7] - start[7], now[12] - start[12],
+         now[6] - start[6], now[7] - start[7], now[12] - start[12],
          now[8] - start[8], now[9] - start[9], now[10] - start[10], now[11] - start[11],
          RenderStateCache.poseOnlyRefresh, RenderStateCache.poseShadow, canCacheMemoHits, canCacheMemoMisses, canCacheMemoMismatches,
          poseShadowChecks, poseShadowMismatches, allocSamples, Tunables.liveAllocSampleEvery, RenderStateCache.promotedSummary(), poseShadowFieldsJson(),
@@ -251,8 +245,6 @@ public final class LiveStateStats {
       s[1] = refreshes;
       s[2] = refreshNs;
       s[3] = refreshAllocBytes;
-      s[4] = equipHits;
-      s[5] = equipMisses;
       s[6] = itemHits;
       s[7] = itemMisses;
       s[8] = lightHits;
@@ -266,7 +258,7 @@ public final class LiveStateStats {
 
    public static void reset() {
       frames = refreshes = timedRefreshes = refreshNs = refreshAllocBytes = maxRefreshNs = 0L;
-      equipHits = equipMisses = itemHits = itemMisses = itemDynamic = 0L;
+      itemHits = itemMisses = itemDynamic = 0L;
       lightHits = lightMisses = nameHits = nameMisses = 0L;
       allocSamples = canCacheMemoHits = canCacheMemoMisses = canCacheMemoMismatches = poseShadowChecks = poseShadowMismatches = 0L;
       POSE_SHADOW_FIELDS.clear();

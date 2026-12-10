@@ -3,6 +3,8 @@ package io.github.aeterna.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.aeterna.LiveStateStats;
+import io.github.aeterna.StateKey;
 import io.github.aeterna.SubmitReplay;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -29,7 +31,12 @@ abstract class EntityRenderDispatcherSubmitMixin {
       CameraRenderState camera,
       Operation<Void> original
    ) {
+      boolean timed = LiveStateStats.timed;
+      long t0 = timed ? System.nanoTime() : 0L;
       if (SubmitReplay.tryReplay(renderer, state, poseStack, collector, camera)) {
+         if (timed) {
+            StateKey.noteSubmit(state, StateKey.SUB_REPLAY, System.nanoTime() - t0);
+         }
          return;
       }
 
@@ -38,6 +45,9 @@ abstract class EntityRenderDispatcherSubmitMixin {
          original.call(renderer, state, poseStack, target, camera);
       } finally {
          SubmitReplay.endRecord(state, poseStack);
+         if (timed) {
+            StateKey.noteSubmit(state, target != collector ? StateKey.SUB_RECORD : StateKey.SUB_PLAIN, System.nanoTime() - t0);
+         }
       }
    }
 }

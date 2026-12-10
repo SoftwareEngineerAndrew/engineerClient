@@ -448,9 +448,9 @@ object AeternaModule : Module(
         LiveStateStats.window()
         entityHudLine = String.format(
             Locale.ROOT,
-            "Ent: %.1f/f %.1fus %.0fB max %.0fus | eq %s item %s (dyn %d) light %s name %s | fb %d | recheck %dt",
+            "Ent: %.1f/f %.1fus %.0fB max %.0fus | item %s (dyn %d) light %s name %s | fb %d | recheck %dt",
             LiveStateStats.winRefreshesPerFrame, LiveStateStats.winUsPerRefresh, LiveStateStats.winBytesPerRefresh, LiveStateStats.winMaxUs,
-            pctText(LiveStateStats.winEquipPct), pctText(LiveStateStats.winItemPct), LiveStateStats.winItemDynamic,
+            pctText(LiveStateStats.winItemPct), LiveStateStats.winItemDynamic,
             pctText(LiveStateStats.winLightPct), pctText(LiveStateStats.winNamePct), LiveStateStats.winFallbacks,
             Aeterna.entityStateRecheckTicks,
         )
@@ -461,7 +461,7 @@ object AeternaModule : Module(
             " | " + io.github.aeterna.PolydiumProbe.describe()
         System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
         entityHudReplayLine = LiveStateStats.replayLine() + " | top changed " + io.github.aeterna.StateKey.topMissesAll(4) +
-            " | walk " + io.github.aeterna.StateKey.walkLine(3)
+            " | gate " + io.github.aeterna.StateKey.costLine(3)
         entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine), mc.font.width(entityHudReplayLine))
         return entityHudLine
     }

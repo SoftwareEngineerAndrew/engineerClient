@@ -837,7 +837,7 @@ class EntityEngineTest {
         val states = listOf(net.minecraft.client.renderer.entity.state.ZombieRenderState(), net.minecraft.client.renderer.entity.state.SkeletonRenderState(),
             net.minecraft.client.renderer.entity.state.ArmorStandRenderState(), net.minecraft.client.renderer.entity.state.AvatarRenderState())
         for (s in states) {
-            assertTrue(StateKey.hasGeneratedReader(s.javaClass), s.javaClass.simpleName)
+            assertTrue(StateKey.slots(s.javaClass) > 0, s.javaClass.simpleName)
             repeat(20) {
                 s.ageInTicks = rnd.nextFloat() * 100f
                 s.lightCoords = rnd.nextInt()

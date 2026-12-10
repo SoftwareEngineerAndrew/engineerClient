@@ -27,7 +27,14 @@ public final class StateOwnership {
    // reseeded before every read (scratchRandomSource): its content never reaches the submit
    static final Set<String> UNREAD = Set.of("net/minecraft/client/renderer/block/BlockModelRenderState.randomSource");
 
+   // owned arrays reused across extracts whose live length is a sibling int field: elements past it are stale and never drawn
+   static final Map<String, String> BOUNDS = Map.of("net/minecraft/client/renderer/item/ItemStackRenderState.layers", "activeLayerCount");
+
    private StateOwnership() {
+   }
+
+   static @org.jspecify.annotations.Nullable String bound(Field f) {
+      return BOUNDS.get(f.getDeclaringClass().getName().replace('.', '/') + "." + f.getName());
    }
 
    static byte mode(Field f) {

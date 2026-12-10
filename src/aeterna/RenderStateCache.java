@@ -20,7 +20,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ambient.Bat;
@@ -127,7 +126,7 @@ public final class RenderStateCache {
       refreshing = entry;
       refreshingRecheck = recheck;
       refreshingPartialTick = partialTick;
-      refreshingEquipPromoted = !PROMOTED.isEmpty() && promoted(entity, STEP_EQUIPMENT);
+      refreshingEquipPromoted = promoted(entity, STEP_EQUIPMENT);
       try {
          ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
          ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
@@ -181,7 +180,9 @@ public final class RenderStateCache {
       long t0 = timed ? System.nanoTime() : 0L;
       int first = gateCompare(entry, state, holder, entry.keyValid);
       if (timed) {
-         LiveStateStats.noteReplayGate(System.nanoTime() - t0);
+         long ns = System.nanoTime() - t0;
+         LiveStateStats.noteReplayGate(ns);
+         StateKey.noteGate(state, ns);
       }
       boolean submitSame = StateKey.submitSame;
       holder.aeterna$setStaticPose(first == -1);
@@ -244,6 +245,9 @@ public final class RenderStateCache {
    }
 
    static boolean promoted(Entity entity, int step) {
+      if (PROMOTED.isEmpty()) {
+         return false;
+      }
       int[] mask = PROMOTED.get(entity.getType());
       return mask != null && (mask[0] & step) != 0;
    }
@@ -296,7 +300,7 @@ public final class RenderStateCache {
    /**
     * Which gated step owns a differing state field path (StateVerifier.diffPaths form, e.g. ".nameTag", ".headEquipment.count").
     * Name: everything extractNameTags writes; light: lightCoords; any other field is written by vanilla every frame, so a diff
-    * there can only come from the item / equipment wraps.
+    * there can only come from the item model wraps.
     */
    public static int stepOfField(String path) {
       String top = path.startsWith(".") ? path.substring(1) : path;
@@ -507,44 +511,6 @@ public final class RenderStateCache {
       }
       LiveStateStats.lightHits++;
       return false;
-   }
-
-   // getEquipmentIfRenderable wrap: previous armor copy when it still matches, else null (vanilla copies).
-   // Identity first: the entity keeps the same ItemStack instance until a SetEquipment packet replaces it, and
-   // ItemStack.matches deep-compares components (ItemLore.equals re-styles every lore line: ~7 MB/s of garbage).
-   public static @Nullable ItemStack reusableEquipment(LivingEntity entity, EquipmentSlot slot, ItemStack previous) {
-      Entry e = refreshing;
-      if (e == null || !Aeterna.entityAppearanceCache || shadowFull || previous.isEmpty() || promoted(entity, STEP_EQUIPMENT)) {
-         return null;
-      }
-      int i = armorIndex(slot);
-      ItemStack current = entity.getItemBySlot(slot);
-      if (i >= 0 && current == e.equipSources[i] && current.getCount() == previous.getCount()) {
-         LiveStateStats.equipHits++;
-         return previous;
-      }
-      if (ItemStack.matches(previous, current)) {
-         if (i >= 0) {
-            e.equipSources[i] = current;
-         }
-         LiveStateStats.equipHits++;
-         return previous;
-      }
-      if (i >= 0) {
-         e.equipSources[i] = current;
-      }
-      LiveStateStats.equipMisses++;
-      return null;
-   }
-
-   private static int armorIndex(EquipmentSlot slot) {
-      return switch (slot) {
-         case HEAD -> 0;
-         case CHEST -> 1;
-         case LEGS -> 2;
-         case FEET -> 3;
-         default -> -1;
-      };
    }
 
    static int nameFlags(Entity entity) {
@@ -774,8 +740,6 @@ public final class RenderStateCache {
       @Nullable Object nameTeam;
       int nameFlags;
       long lightKey = Long.MIN_VALUE;
-      // ItemStack instances the armor copies were made from (identity fast path for reusableEquipment)
-      final ItemStack[] equipSources = new ItemStack[4];
       // Project J pose-only keys: synced-data version (SynchedEntityDataMixin) and what the cached name / light were built from
       int dataVersion;
       int nameData = -1;

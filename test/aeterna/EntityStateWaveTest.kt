@@ -156,9 +156,6 @@ class EntityStateWaveTest {
         val mark = method(node("io/github/aeterna/FreshStateMark"), "mark", "(${ent}Lnet/minecraft/client/renderer/entity/state/EntityRenderState;)V")
         val first = mark.instructions.first { it is FieldInsnNode } as FieldInsnNode
         assertEquals("enabled", first.name)
-        val eq = node("io/github/aeterna/mixin/HumanoidEquipmentCacheMixin").methods.single { it.name == "aeterna\$reuseEquipmentCopy" }
-        val firstCall = eq.instructions.first { it is MethodInsnNode } as MethodInsnNode
-        assertEquals("refreshingLive", firstCall.name)
         // refresh timing (nanoTime / ThreadMXBean) only when someone reads it
         val refresh = node("io/github/aeterna/RenderStateCache").methods.single { it.name == "refreshLive" }
         val timedRead = refresh.instructions.indexOfFirst { it is FieldInsnNode && it.name == "timed" }

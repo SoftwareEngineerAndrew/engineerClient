@@ -88,7 +88,7 @@ class StateOwnershipTest {
             "net/minecraft/world/entity/player/PlayerSkin" to (RECORD to "final texture assets + model"),
             "net/minecraft/world/item/DyeColor" to (ENUM to ""),
             "net/minecraft/world/item/ItemDisplayContext" to (ENUM to ""),
-            "net/minecraft/world/item/ItemStack" to (IDENTITY to "private copies never mutated after extract: identity + count (StateKey.borrowed)"),
+            "net/minecraft/world/item/ItemStack" to (IDENTITY to "copies never mutated after extract: item, count and the copy-on-write patch map (StateKey.stackKey)"),
             "net/minecraft/world/item/component/ResolvableProfile" to (IDENTITY to "data component: final fields, resolving makes a new object"),
             "net/minecraft/world/level/CardinalLighting" to (FLAT to ""),
             "net/minecraft/world/level/block/SkullBlock\$Type" to (IDENTITY to "skull type constants (SkullBlock.Types)"),
@@ -288,8 +288,9 @@ class StateOwnershipTest {
         val frame = net.minecraft.client.renderer.entity.state.ItemFrameRenderState()
         val counts = listOf(zombie, avatar, stand, frame).associate { it.javaClass.simpleName to nodes(it) }
         println("walk nodes per compare (walked, borrowed): $counts")
-        // zombie: 3 item states (head, hands) x (state, layer array, first layer, its Matrix4f) + the shadow list
-        assertEquals(mapOf("ZombieRenderState" to 13L, "AvatarRenderState" to 17L, "ArmorStandRenderState" to 14L, "ItemFrameRenderState" to 8L),
+        // zombie: 3 item states (head, hands) x (state, live layer prefix: empty) + the shadow list; the stand's head adds its one live
+        // layer and that layer's Matrix4f. Before StateOwnership.BOUNDS every item state also walked its stale first layer (13/17/14/8).
+        assertEquals(mapOf("ZombieRenderState" to 7L, "AvatarRenderState" to 9L, "ArmorStandRenderState" to 10L, "ItemFrameRenderState" to 6L),
             counts.mapValues { it.value.first })
         assertEquals(counts["ZombieRenderState"]!!.first, nodes(zombie).first, "a walk is a function of the owned graph")
     }

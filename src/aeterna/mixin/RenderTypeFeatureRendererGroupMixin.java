@@ -1,9 +1,9 @@
 package io.github.aeterna.mixin;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.FastHashHolder;
-import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.StagedVertexBuffer.Draw;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.jspecify.annotations.Nullable;
@@ -24,20 +24,7 @@ abstract class RenderTypeFeatureRendererGroupMixin {
 
    @Shadow
    @Final
-   private StagedVertexBuffer stagedBuffer;
-
-   @Shadow
-   @Final
    private boolean canReorder;
-
-   @Shadow
-   private @Nullable RenderType lastRenderType;
-
-   @Shadow
-   private @Nullable Draw lastDraw;
-
-   @Shadow
-   protected abstract Draw getOrAddDraw(RenderType renderType);
 
    // RenderType -> Draw memo. Groups are created per frame, so per-instance arrays were re-allocated every frame
    // (12.6 MB/s in prof). One render-thread table tagged with its owning group: a slot is valid only for that group.
@@ -54,16 +41,13 @@ abstract class RenderTypeFeatureRendererGroupMixin {
    @Unique
    private static @Nullable Thread aeterna$tableThread;
 
-   @Inject(method = "getVertexBuilder", at = @At("HEAD"), cancellable = true)
-   private void aeterna$fastGroupBuilder(RenderType renderType, CallbackInfoReturnable<VertexConsumer> cir) {
+   // Runs only when vanilla's consecutive-type fast path in getVertexBuilder missed; a hit skips RenderType.prepare (two allocations)
+   // and the indexOf scan.
+   @Inject(method = "getOrAddDraw", at = @At("HEAD"), cancellable = true)
+   private void aeterna$memoDraw(RenderType renderType, CallbackInfoReturnable<Draw> cir) {
       if (!Aeterna.enabled || !this.canReorder || !renderType.canConsolidateConsecutiveGeometry()) {
          return;
       }
-      if (this.lastDraw != null && this.lastRenderType == renderType) {
-         cir.setReturnValue(this.stagedBuffer.getVertexBuilder(this.lastDraw));
-         return;
-      }
-
       Thread current = Thread.currentThread();
       if (aeterna$tableThread == null) {
          aeterna$tableThread = current;
@@ -72,21 +56,18 @@ abstract class RenderTypeFeatureRendererGroupMixin {
       }
       int slot = ((FastHashHolder)(Object)renderType).aeterna$idHash() & GROUP_CACHE_MASK;
       if (AETERNA$OWNERS[slot] == this && AETERNA$TYPES[slot] == renderType) {
-         Draw draw = AETERNA$DRAWS[slot];
-         this.lastRenderType = renderType;
-         this.lastDraw = draw;
-         cir.setReturnValue(this.stagedBuffer.getVertexBuilder(draw));
-         return;
+         cir.setReturnValue(AETERNA$DRAWS[slot]);
       }
+   }
 
-      Draw draw = this.getOrAddDraw(renderType);
-      this.lastRenderType = renderType;
-      this.lastDraw = draw;
-      if (draw != null) {
+   @ModifyReturnValue(method = "getOrAddDraw", at = @At("RETURN"))
+   private Draw aeterna$rememberDraw(Draw draw, @Local(argsOnly = true) RenderType renderType) {
+      if (draw != null && Aeterna.enabled && this.canReorder && renderType.canConsolidateConsecutiveGeometry() && aeterna$tableThread == Thread.currentThread()) {
+         int slot = ((FastHashHolder)(Object)renderType).aeterna$idHash() & GROUP_CACHE_MASK;
          AETERNA$OWNERS[slot] = this;
          AETERNA$TYPES[slot] = renderType;
          AETERNA$DRAWS[slot] = draw;
       }
-      cir.setReturnValue(this.stagedBuffer.getVertexBuilder(draw));
+      return draw;
    }
 }
