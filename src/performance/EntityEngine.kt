@@ -16,7 +16,8 @@ import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.LiveStateStats
 import io.github.aeterna.RenderStateCache
 import io.github.aeterna.Tunables
-import io.github.aeterna.gpu.EntityTwinShaders
+import io.github.aeterna.gpu.RetainedPipelines
+import io.github.aeterna.gpu.TwinShaders
 import io.github.aeterna.gpu.RetainedModelEngine
 import io.github.aeterna.gpu.TranslucentReorderGate
 import io.github.aeterna.prof.AeternaProfiler
@@ -198,7 +199,7 @@ object EntityEngine : Module(
         lines += String.format(f, "CPU prepare %.1f us/frame exec %.1f us/frame | mesh build max %.1f us | bake parts %d drains %d (%d no new)", RetainedModelEngine.prepareNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames),
             RetainedModelEngine.executeNs / 1000.0 / maxOf(1L, RetainedModelEngine.frames), RetainedModelEngine.buildNsMax / 1000.0,
             RetainedModelEngine.partsQueued, RetainedModelEngine.bakeDrains, RetainedModelEngine.bakeDrainsNoNew)
-        lines += String.format(f, "Twin %s | fallback frames %d | cap pressure %s (%d) | arenas %s", EntityTwinShaders.describe(),
+        lines += String.format(f, "Twin %s | fallback frames %d | cap pressure %s (%d) | arenas %s", RetainedPipelines.describe(TwinShaders.Kind.ENTITY) + " | " + RetainedPipelines.describe(TwinShaders.Kind.OUTLINE),
             RetainedModelEngine.fallbackFrames, if (RetainedModelEngine.capPressureNow()) "NOW" else "no", RetainedModelEngine.capPressureEvents,
             RetainedModelEngine.arenaSummary())
         lines += "Device " + RetainedModelEngine.deviceCapabilities + " | position " + RetainedModelEngine.positionProbe
@@ -223,7 +224,7 @@ object EntityEngine : Module(
         sb.append(", \"shadowModels\": ").append(RetainedModelEngine.shadowVerify).append(", \"poseOnlyRefresh\": ").append(RenderStateCache.poseOnlyRefresh)
         sb.append(", \"shadowPose\": ").append(RenderStateCache.poseShadow).append('}')
         sb.append(", \"tunables\": ").append(Tunables.entityEngineJson())
-        sb.append(", \"twinShaders\": ").append(EntityTwinShaders.json())
+        sb.append(", \"twinShaders\": ").append(RetainedPipelines.json())
         sb.append(", \"arenas\": ").append(RetainedModelEngine.arenaJson())
         sb.append(", \"reorder\": ").append(TranslucentReorderGate.json())
         sb.append(String.format(Locale.ROOT, ", \"fallback\": {\"frames\": %d, \"records\": %d, \"equalDepthVanilla\": %d, \"capPressureEvents\": %d, \"lateMeshes\": %d, \"pinnedMeshes\": %d}",

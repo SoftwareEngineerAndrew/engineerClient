@@ -9,7 +9,6 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import io.github.aeterna.Aeterna;
 import java.nio.ByteBuffer;
@@ -58,9 +57,12 @@ public final class RetainedTextEngine {
    public static final int R_EMPTY = 9;
    public static final int R_UPLOAD_FAIL = 10;
    public static final int R_VERIFY_ACTIVE = 11;
-   public static final int REASON_COUNT = 12;
+   // a twin of the type (any OIT stage) did not compile this shader reload (RetainedPipelines)
+   public static final int R_TWIN_FAILED = 12;
+   public static final int REASON_COUNT = 13;
    public static final String[] REASON_NAMES = {
-      "drawn", "built", "off", "notLevelPass", "noLayout", "scrambled", "outline", "nonQuad", "noTwin", "empty", "uploadFail", "stateVerifier"
+      "drawn", "built", "off", "notLevelPass", "noLayout", "scrambled", "outline", "nonQuad", "noTwin", "empty", "uploadFail", "stateVerifier",
+      "twinFailed"
    };
    public static final long[] REASONS = new long[REASON_COUNT];
 
@@ -399,6 +401,17 @@ public final class RetainedTextEngine {
       INSTANCES.close();
    }
 
+   /** Record-time check: every slice's type has compiled twins in the current pipeline cache (else the tag takes the CPU path). */
+   public static boolean drawable(Mesh mesh) {
+      for (Slice s : mesh.slices) {
+         if (!RetainedPipelines.usable(s.access)) {
+            REASONS[R_TWIN_FAILED]++;
+            return false;
+         }
+      }
+      return true;
+   }
+
    /** Queues one name tag: its submit pose + light; the mesh never changes for either. */
    public static void queue(Mesh mesh, Matrix4fc pose, int light) {
       DrawItem item = obtain();
@@ -532,8 +545,7 @@ public final class RetainedTextEngine {
          return;
       }
       if (!s.cachedValid || s.cachedStage != stage) {
-         RenderPipeline twin = RetainedPipelines.twinFor(s.access.aeterna$resolvePipeline(stage));
-         s.cachedPipeline = twin == null ? null : RenderSystem.getCompiledPipelineNullable(twin);
+         s.cachedPipeline = RetainedPipelines.compiledTwin(s.access.aeterna$resolvePipeline(stage));
          s.cachedStage = stage;
          s.cachedValid = true;
       }
@@ -691,7 +703,7 @@ public final class RetainedTextEngine {
    }
 
    /**
-    * CPU emulation of retained_text.vsh's inputs as vanilla would have baked them: position = pose * local, UV2 = light.
+    * CPU emulation of the text twin's rebuilt inputs (TwinShaders TEXT) as vanilla would have baked them: position = pose * local, UV2 = light.
     * Pure; pinned by the tests against Matrix4f.transformPosition.
     */
    public static byte[] emulate(byte[] local, VertexFormat format, int count, Matrix4fc pose, int light) {

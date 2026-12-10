@@ -86,7 +86,7 @@
     "ModelSlotExecuteMixin",
     "StagedDrawSlotMixin",
     "StagedDrawInvoker",
-    "EntityTwinShaderSourceMixin",
+    "TwinShaderSourceMixin",
     "RetainedModelPipelineCacheMixin",
     "StagedVertexBufferAccessor",
     "ModelHashMixin",

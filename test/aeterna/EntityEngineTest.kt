@@ -9,7 +9,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
 import com.mojang.renderpearl.api.pipeline.ShaderType
 import com.mojang.renderpearl.api.vertex.VertexFormat
 import io.github.aeterna.gpu.RetainedModelEngine
-import io.github.aeterna.gpu.EntityTwinShaders
+import io.github.aeterna.gpu.TwinShaders
 import io.github.aeterna.gpu.RetainedPipelines
 import io.github.aeterna.gpu.TranslucentReorderGate
 import io.github.aeterna.gpu.VertexRangeAllocator
@@ -186,16 +186,18 @@ class EntityEngineTest {
     private fun vanillaVsh(id: String): String =
         javaClass.classLoader.getResource("assets/minecraft/shaders/$id.vsh")!!.readText()
 
+    private fun kind(id: String) = TwinShaders.Kind.ofVanilla(net.minecraft.resources.Identifier.withDefaultNamespace(id))!!
+
     private fun twinSource(src: com.mojang.renderpearl.api.pipeline.RenderPipeline): String {
         val vsh = src.shaders[ShaderType.VERTEX]!!
-        val r = EntityTwinShaders.transform(vanillaVsh(vsh.path))
+        val r = TwinShaders.transform(TwinShaders.Kind.ofVanilla(vsh)!!, vanillaVsh(vsh.path))
         assertTrue(r.ok(), "${src.location}: ${r.reason()}")
         return r.source()!!
     }
 
     @Test fun vanillaTwinShadersTransform() {
         for (id in listOf("core/entity", "core/rendertype_outline")) {
-            val r = EntityTwinShaders.transform(vanillaVsh(id))
+            val r = TwinShaders.transform(kind(id), vanillaVsh(id))
             assertTrue(r.ok(), "$id: ${r.reason()}")
             val out = r.source()!!
             assertTrue(out.contains("invariant gl_Position;"), "$id: EQUAL-depth decals need an invariant position")
@@ -206,14 +208,14 @@ class EntityEngineTest {
 
     @Test fun packShaderEditsSurviveTheTransform() {
         val pack = vanillaVsh("core/entity").replace("texCoord0 = UV0;", "texCoord0 = UV0 * 0.5; // pack edit")
-        val r = EntityTwinShaders.transform(pack)
+        val r = TwinShaders.transform(TwinShaders.Kind.ENTITY, pack)
         assertTrue(r.ok(), r.reason())
         assertTrue(r.source()!!.contains("texCoord0 = UV0 * 0.5;"), "the pack's own code must be what the twin runs")
     }
 
     @Test fun untransformablePackShadersAreRefused() {
         val v = vanillaVsh("core/entity")
-        fun reason(src: String?) = EntityTwinShaders.transform(src).also { assertFalse(it.ok()) }.reason()
+        fun reason(src: String?) = TwinShaders.transform(TwinShaders.Kind.ENTITY, src).also { assertFalse(it.ok()) }.reason()
         assertEquals("missingSource", reason(null))
         assertTrue(reason(v.replace("in vec3 Normal;", "in vec4 Normal;")).startsWith("inputType:Normal"))
         assertTrue(reason(v.replace("layout(location = 5) in vec3 Normal;", "layout(location = 5) in vec3 Normal;\nlayout(location = 9) in vec4 Extra;")).startsWith("locationClash"))

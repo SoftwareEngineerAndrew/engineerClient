@@ -2,7 +2,9 @@ package io.github.aeterna.gpu;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.ArrayList;
@@ -18,26 +20,23 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Instanced twins of vanilla's world text and item pipelines (every OIT stage included): identical state (shaders' fragment half,
- * defines, bind groups, blend, depth, cull, topology), vertex shader swapped for engineerclient:core/retained_text or
- * retained_item, plus binding 1 = one {@link #INSTANCE_FORMAT} record per drawn instance. The mesh in binding 0 is in
+ * Instanced twins of vanilla's world text, item and entity pipelines (every OIT stage included): identical state (fragment shader,
+ * defines, bind groups, blend, depth, cull, topology), vertex shader swapped for the twin generated from the live vanilla / pack
+ * source ({@link TwinShaders}), plus binding 1 = one {@link #INSTANCE_FORMAT} record per drawn instance. The mesh in binding 0 is in
  * model-local space (built with an identity pose); the instance carries everything vanilla bakes per draw: the camera-relative
- * pose and normal matrix, the packed light and the overlay. So one retained mesh serves every light, overlay and position, and
- * a later per-ModelPart instancing pass can reuse the same record and twin builder.
+ * pose and normal matrix, the packed light, the overlay and the color.
  *
- * <p>Registered optional at client init (before the first resource reload, so they are precompiled): a twin that fails to
- * compile only sends its draws back to the CPU path ({@link #twinFor} returns null, counted by the caller).
+ * <p>Registered optional at client init (before the first resource reload), so every reload precompiles them. Which twins are
+ * usable is decided once per pipeline cache ({@link #onPipelineCacheChanged}) from what that reload compiled: a twin that failed
+ * (pack shader not transformable, compile or link error) has no compiled pipeline here, so the engines' record-time checks send its
+ * draws down the CPU path, and nothing ever compiles a twin on the render thread.
  */
 public final class RetainedPipelines {
-   public static final Identifier TEXT_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_text");
-   public static final Identifier ITEM_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_item");
+   public static final Identifier TEXT_VSH = TwinShaders.Kind.TEXT.twin;
+   public static final Identifier ITEM_VSH = TwinShaders.Kind.ITEM.twin;
    // Project J (RetainedModelEngine): per-ModelPart instancing of entity models and of their glowing outline pass.
-   public static final Identifier ENTITY_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_entity");
-   public static final Identifier OUTLINE_VSH = Identifier.fromNamespaceAndPath("engineerclient", "core/retained_outline");
-   private static final Identifier VANILLA_TEXT_VSH = Identifier.withDefaultNamespace("core/text");
-   private static final Identifier VANILLA_ITEM_VSH = Identifier.withDefaultNamespace("core/item");
-   private static final Identifier VANILLA_ENTITY_VSH = Identifier.withDefaultNamespace("core/entity");
-   private static final Identifier VANILLA_OUTLINE_VSH = Identifier.withDefaultNamespace("core/rendertype_outline");
+   public static final Identifier ENTITY_VSH = TwinShaders.Kind.ENTITY.twin;
+   public static final Identifier OUTLINE_VSH = TwinShaders.Kind.OUTLINE.twin;
 
    // 112 bytes: pose rows (camera-relative, row i = (m0i, m1i, m2i, m3i)), normal matrix rows (.w of row 0 = 1 when the pose's
    // normals are untrusted -> normalize, = PoseStack.Pose.transformNormal), light u/v + overlay u/v, color multiplier, pad.
@@ -54,6 +53,7 @@ public final class RetainedPipelines {
       .addAttribute("InstPad", GpuFormat.R32_FLOAT)
       .build();
 
+   private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Aeterna");
    private static final IdentityHashMap<RenderPipeline, RenderPipeline> TWINS = new IdentityHashMap<>();
    private static final List<String> SKIPPED = new ArrayList<>();
    private static boolean installed;
@@ -76,7 +76,7 @@ public final class RetainedPipelines {
       for (RenderPipeline p : modelSources()) {
          register(p);
       }
-      io.github.aeterna.Aeterna.LOG.info("[Retained][Pipelines] twins={} skipped={} {}", TWINS.size(), SKIPPED.size(), SKIPPED);
+      LOG.info("[Retained][Pipelines] twins={} skipped={} {}", TWINS.size(), SKIPPED.size(), SKIPPED);
    }
 
    public static List<RenderPipeline> textSources() {
@@ -141,8 +141,8 @@ public final class RetainedPipelines {
       if (p == null || out.contains(p)) {
          return;
       }
-      Identifier vsh = p.getShaders().get(ShaderType.VERTEX);
-      if (VANILLA_ENTITY_VSH.equals(vsh) || VANILLA_OUTLINE_VSH.equals(vsh)) {
+      TwinShaders.Kind k = TwinShaders.Kind.ofVanilla(p.getShaders().get(ShaderType.VERTEX));
+      if (k == TwinShaders.Kind.ENTITY || k == TwinShaders.Kind.OUTLINE) {
          out.add(p);
       }
    }
@@ -167,20 +167,8 @@ public final class RetainedPipelines {
 
    /** The retained vertex shader that replaces {@code source}'s, or null when its vertex shader is not text / item / entity / outline. */
    public static @Nullable Identifier twinVertexShader(RenderPipeline source) {
-      Identifier vsh = source.getShaders().get(ShaderType.VERTEX);
-      if (VANILLA_TEXT_VSH.equals(vsh)) {
-         return TEXT_VSH;
-      }
-      if (VANILLA_ITEM_VSH.equals(vsh)) {
-         return ITEM_VSH;
-      }
-      if (VANILLA_ENTITY_VSH.equals(vsh)) {
-         return ENTITY_VSH;
-      }
-      if (VANILLA_OUTLINE_VSH.equals(vsh)) {
-         return OUTLINE_VSH;
-      }
-      return null;
+      TwinShaders.Kind k = TwinShaders.Kind.ofVanilla(source.getShaders().get(ShaderType.VERTEX));
+      return k == null ? null : k.twin;
    }
 
    /** Same state as {@code source}, retained vertex shader, binding 1 = instance records. Null when not twinnable. */
@@ -233,6 +221,7 @@ public final class RetainedPipelines {
       return sb.toString();
    }
 
+   /** The registered twin of {@code source} (compiled or not). Draw decisions use {@link #usable} / {@link #compiledTwin}. */
    public static @Nullable RenderPipeline twinFor(@Nullable RenderPipeline source) {
       return source == null ? null : TWINS.get(source);
    }
@@ -247,5 +236,166 @@ public final class RetainedPipelines {
 
    public static Map<RenderPipeline, RenderPipeline> twinsView() {
       return java.util.Collections.unmodifiableMap(TWINS);
+   }
+
+   // ---------------------------------------------------------------- per pipeline cache (one shader reload): which twins compiled
+
+   public static final int STATE_OK = 0;
+   public static final int STATE_NO_TWIN = 1;
+   public static final int STATE_SHADER_PATCH = 2;
+   public static final int STATE_NOT_COMPILED = 3;
+
+   /** Per twin kind, refreshed with every pipeline cache. */
+   public static final class KindState {
+      public int ok;
+      public int failed;
+      public String origin = "notCompiledYet";
+      public String reason = "-";
+      public String firstFailed = "-";
+      public long reloads;
+   }
+
+   private static final KindState[] KIND_STATES = new KindState[TwinShaders.VALUES.length];
+
+   static {
+      for (int i = 0; i < KIND_STATES.length; i++) {
+         KIND_STATES[i] = new KindState();
+      }
+   }
+
+   private static final IdentityHashMap<RenderPipeline, CompiledRenderPipeline> LIVE = new IdentityHashMap<>();
+   private static final boolean[] DERIVED = new boolean[TwinShaders.VALUES.length];
+   private static final IdentityHashMap<Object, Boolean> TYPE_USABLE = new IdentityHashMap<>();
+   private static final OitStage[] STAGES = OitStage.values();
+
+   /**
+    * RenderSystem.setCurrentPipelineCache (end of every shader reload; render thread): the twins this cache holds compiled are
+    * the only usable ones until the next cache. {@code compiled} is read, never compiled into.
+    */
+   public static synchronized void onPipelineCacheChanged(@Nullable Map<RenderPipeline, CompiledRenderPipeline> compiled, @Nullable ShaderSource source) {
+      LIVE.clear();
+      TYPE_USABLE.clear();
+      if (compiled == null) {
+         java.util.Arrays.fill(DERIVED, false);
+         LOG.info("[Retained][Twins] no pipeline cache: every retained draw on the CPU path");
+         return;
+      }
+      for (TwinShaders.Kind k : TwinShaders.VALUES) {
+         KindState st = KIND_STATES[k.ordinal()];
+         TwinShaders.Result r = TwinShaders.resultIn(source, k);
+         DERIVED[k.ordinal()] = r != null && r.ok();
+         st.ok = 0;
+         st.failed = 0;
+         st.origin = r == null ? "noTwinSource" : k.status.origin;
+         st.reason = r == null ? "noTwinSource" : r.ok() ? "-" : "transform:" + r.reason();
+         st.firstFailed = "-";
+         st.reloads++;
+      }
+      for (Map.Entry<RenderPipeline, RenderPipeline> e : TWINS.entrySet()) {
+         RenderPipeline twin = e.getValue();
+         TwinShaders.Kind k = TwinShaders.Kind.ofTwin(twin.getShaders().get(ShaderType.VERTEX));
+         if (k == null) {
+            continue;
+         }
+         KindState st = KIND_STATES[k.ordinal()];
+         CompiledRenderPipeline c = compiled.get(twin);
+         if (c != null) {
+            LIVE.put(e.getKey(), c);
+            st.ok++;
+         } else {
+            st.failed++;
+            if ("-".equals(st.firstFailed)) {
+               st.firstFailed = twin.getLocation().toString();
+            }
+            if ("-".equals(st.reason)) {
+               st.reason = "compileFailed";
+            }
+         }
+      }
+      for (TwinShaders.Kind k : TwinShaders.VALUES) {
+         KindState st = KIND_STATES[k.ordinal()];
+         if (st.failed == 0) {
+            LOG.info("[Retained][Twins] kind={} origin={} ok={} failed=0", k.key, st.origin, st.ok);
+         } else {
+            LOG.warn("[Retained][Twins] kind={} origin={} ok={} failed={} reason={} first={} -> those draws stay on the CPU path",
+               k.key, st.origin, st.ok, st.failed, st.reason, st.firstFailed);
+         }
+      }
+   }
+
+   /** The compiled twin of {@code source} in the current pipeline cache, or null (no twin, or it failed this reload). Never compiles. */
+   public static @Nullable CompiledRenderPipeline compiledTwin(@Nullable RenderPipeline source) {
+      return source == null ? null : LIVE.get(source);
+   }
+
+   /** STATE_*: why {@code source} can or can't be drawn instanced with the current pipeline cache. */
+   public static int state(@Nullable RenderPipeline source) {
+      RenderPipeline twin = twinFor(source);
+      if (twin == null) {
+         return STATE_NO_TWIN;
+      }
+      if (LIVE.containsKey(source)) {
+         return STATE_OK;
+      }
+      TwinShaders.Kind k = TwinShaders.Kind.ofTwin(twin.getShaders().get(ShaderType.VERTEX));
+      return k != null && !DERIVED[k.ordinal()] ? STATE_SHADER_PATCH : STATE_NOT_COMPILED;
+   }
+
+   /** True when {@code base} and every OIT stage of {@code set} have a compiled twin: whatever stage a draw resolves to is drawable. */
+   public static boolean usable(@Nullable RenderPipeline base, @Nullable OitPipelineSet set) {
+      if (compiledTwin(base) == null) {
+         return false;
+      }
+      if (set != null) {
+         for (OitStage stage : STAGES) {
+            if (compiledTwin(set.getPipeline(stage)) == null) {
+               return false;
+            }
+         }
+      }
+      return true;
+   }
+
+   /** {@link #usable(RenderPipeline, OitPipelineSet)} of a render type, cached per type until the next pipeline cache. */
+   public static boolean usable(RenderTypePrepareAccess type) {
+      Boolean cached = TYPE_USABLE.get(type);
+      if (cached != null) {
+         return cached;
+      }
+      boolean ok = compiledTwin(type.aeterna$resolvePipeline(null)) != null;
+      if (ok && type.aeterna$hasOit()) {
+         for (OitStage stage : STAGES) {
+            if (compiledTwin(type.aeterna$resolvePipeline(stage)) == null) {
+               ok = false;
+               break;
+            }
+         }
+      }
+      TYPE_USABLE.put(type, ok ? Boolean.TRUE : Boolean.FALSE);
+      return ok;
+   }
+
+   public static KindState kindState(TwinShaders.Kind k) {
+      return KIND_STATES[k.ordinal()];
+   }
+
+   public static String describe(TwinShaders.Kind k) {
+      KindState st = KIND_STATES[k.ordinal()];
+      return k.key + " " + st.origin + " " + st.ok + "/" + (st.ok + st.failed) + (st.failed == 0 ? "" : " FAIL(" + st.reason + ")");
+   }
+
+   public static String json() {
+      StringBuilder sb = new StringBuilder(512).append('{');
+      for (TwinShaders.Kind k : TwinShaders.VALUES) {
+         KindState st = KIND_STATES[k.ordinal()];
+         TwinShaders.Status ts = k.status;
+         if (k.ordinal() > 0) {
+            sb.append(", ");
+         }
+         sb.append(String.format(java.util.Locale.ROOT,
+            "\"%s\": {\"origin\": \"%s\", \"derived\": %b, \"ok\": %d, \"failed\": %d, \"reason\": \"%s\", \"firstFailed\": \"%s\", \"reloads\": %d, \"chars\": %d, \"transforms\": %d, \"transformFailures\": %d}",
+            k.key, st.origin, DERIVED[k.ordinal()], st.ok, st.failed, st.reason.replace("\"", "'"), st.firstFailed, st.reloads, ts.chars, ts.transforms, ts.failures));
+      }
+      return sb.append('}').toString();
    }
 }

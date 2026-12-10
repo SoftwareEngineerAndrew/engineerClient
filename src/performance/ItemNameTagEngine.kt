@@ -212,6 +212,7 @@ object ItemNameTagEngine : Module(
             LiveStateStats.itemHits, LiveStateStats.itemMisses, LiveStateStats.itemDynamic)
         lines += String.format(f, "Holograms direct %d/s fallback %d/s light %d/s | deny rechecks %d recovered %d |%s",
             rate[18], rate[19], rate[20], HologramFastPath.denyRechecks, HologramFastPath.denyRecovered, reasons(HologramFastPath.DENY_NAMES, HologramFastPath.DENIES))
+        lines += "Twins " + io.github.aeterna.gpu.TwinShaders.VALUES.joinToString(" | ") { RetainedPipelines.describe(it) }
         lines += String.format(f, "Pipelines twins %d skipped %d | instances %d KB/s | old quad cache %d evict %d/s clears %d | fresh marks %d/s",
             RetainedPipelines.twinCount(), RetainedPipelines.skipped().size, rate[22] / 1024, ItemGpuBatchManager.quadListCount(), rate[21],
             ItemGpuBatchManager.quadListClears, rate[23])
@@ -269,6 +270,7 @@ object ItemNameTagEngine : Module(
         sb.append(", \"tripwires\": {\"tagMissingPipeline\": ").append(RetainedTextEngine.missingPipelineAtDraw).append(", \"tagStaleAtDraw\": ").append(RetainedTextEngine.staleAtDraw)
         sb.append(", \"itemMissingPipeline\": ").append(RetainedItemEngine.missingPipelineAtDraw).append(", \"itemStaleAtDraw\": ").append(RetainedItemEngine.staleAtDraw).append('}')
         sb.append(", \"pipelines\": {\"twins\": ").append(RetainedPipelines.twinCount()).append(", \"skipped\": ").append(RetainedPipelines.skipped().size).append('}')
+        sb.append(", \"twinShaders\": ").append(RetainedPipelines.json())
         return sb.append('}').toString()
     }
 }

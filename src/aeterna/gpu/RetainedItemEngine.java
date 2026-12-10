@@ -11,7 +11,6 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.Tunables;
@@ -70,13 +69,15 @@ public final class RetainedItemEngine {
    public static final int R_UPLOAD_FAIL = 10;
    public static final int R_EMPTY = 11;
    public static final int R_VERIFY_ACTIVE = 12;
-   public static final int REASON_COUNT = 13;
+   public static final int R_TWIN_FAILED = 13;
+   public static final int REASON_COUNT = 14;
    // off = retained engine switched off (legacy path ran); notPass = submit outside the level / hand frame; staticHint = baked into
    // a static region by VertexReplay instead; specialFoil = pose-dependent glint decal; mixedOrAnimated = quads of mixed render types or an animated sprite (ItemGpuBatchManager.inspectQuadList);
-   // classicSort = a sorted translucent type GpuPassPhase leaves to vanilla.
+   // classicSort = a sorted translucent type GpuPassPhase leaves to vanilla; twinFailed = a twin of the type (any OIT stage) did not
+   // compile this shader reload (RetainedPipelines, reason in the reload log / prof twinShaders).
    public static final String[] REASON_NAMES = {
       "drawn", "built", "off", "notPass", "staticHint", "specialFoil", "glintOff", "mixedOrAnimated", "classicSort", "noTwin", "uploadFail",
-      "empty", "stateVerifier"
+      "empty", "stateVerifier", "twinFailed"
    };
    public static final long[] REASONS = new long[REASON_COUNT];
 
@@ -299,6 +300,10 @@ public final class RetainedItemEngine {
          REASONS[R_NO_TWIN]++;
          return false;
       }
+      if (!RetainedPipelines.usable((RenderTypePrepareAccess)(Object)renderType)) {
+         REASONS[R_TWIN_FAILED]++;
+         return false;
+      }
       List<BakedQuad> quads = submit.quads();
       Mesh mesh = MESHES.get(LOOKUP.set(quads, submit.tintLayers()));
       // the glint and plain item types share the ENTITY format; a type with another format (modded) gets its own build
@@ -494,8 +499,7 @@ public final class RetainedItemEngine {
             staleAtDraw++;
             continue;
          }
-         RenderPipeline twin = RetainedPipelines.twinFor(first.access.aeterna$resolvePipeline(stage));
-         CompiledRenderPipeline compiled = twin == null ? null : RenderSystem.getCompiledPipelineNullable(twin);
+         CompiledRenderPipeline compiled = RetainedPipelines.compiledTwin(first.access.aeterna$resolvePipeline(stage));
          if (compiled == null) {
             missingPipelineAtDraw++;
             continue;
@@ -565,9 +569,9 @@ public final class RetainedItemEngine {
       return MESHES.size();
    }
 
-   // ---------------------------------------------------------------- CPU emulation of retained_item.vsh + shadow verify
+   // ---------------------------------------------------------------- CPU emulation of the item twin (TwinShaders ITEM) + shadow verify
 
-   /** retained_item.vsh retained_light: = LightCoordsUtil.lightCoordsWithEmission(light, emission) given the mesh's UV2. */
+   /** item twin aeterna_light: = LightCoordsUtil.lightCoordsWithEmission(light, emission) given the mesh's UV2. */
    public static int emulateLight(int light, int meshUv2) {
       if (meshUv2 == 0) {
          return light;
@@ -579,12 +583,12 @@ public final class RetainedItemEngine {
       return (Math.max((u >> 4) & 15, eu) << 4) | (Math.max((v >> 4) & 15, ev) << 4) << 16;
    }
 
-   /** retained_item.vsh normal: normal matrix x local, normalize when untrusted, BufferBuilder.normalIntValue quantization. */
+   /** item twin normal: normal matrix x local, normalize when untrusted, BufferBuilder.normalIntValue quantization. */
    public static byte quantizeNormal(float c) {
       return (byte)((int)(Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
    }
 
-   /** What retained_item.vsh feeds the rasterizer for this mesh + instance, as the vertex bytes vanilla would have baked. */
+   /** What the item twin feeds the rasterizer for this mesh + instance, as the vertex bytes vanilla would have baked. */
    public static byte[] emulate(byte[] local, VertexFormat format, int count, Matrix4fc pose, Matrix3fc normal, boolean normalize, int light, int overlay) {
       int stride = format.getVertexSize();
       byte[] out = Arrays.copyOf(local, count * stride);

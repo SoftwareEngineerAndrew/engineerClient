@@ -11,6 +11,7 @@ import com.mojang.renderpearl.api.pipeline.ShaderType
 import io.github.aeterna.gpu.RetainedInstanceStream
 import io.github.aeterna.gpu.RetainedItemEngine
 import io.github.aeterna.gpu.RetainedPipelines
+import io.github.aeterna.gpu.TwinShaders
 import io.github.aeterna.gpu.RetainedTextEngine
 import io.github.aeterna.hologram.HologramFastPath
 import net.minecraft.client.gui.Font
@@ -104,6 +105,14 @@ class ItemNameTagEngineTest {
 
     // ---------------------------------------------------------------- pipelines + instance records
 
+    private fun derivedTwinSource(src: com.mojang.renderpearl.api.pipeline.RenderPipeline): String {
+        val vsh = src.shaders[ShaderType.VERTEX]!!
+        val text = javaClass.classLoader.getResource("assets/minecraft/shaders/${vsh.path}.vsh")!!.readText()
+        val r = TwinShaders.transform(TwinShaders.Kind.ofVanilla(vsh)!!, text)
+        assertTrue(r.ok(), "${src.location}: ${r.reason()}")
+        return r.source()!!
+    }
+
     @Test fun everyTwinCompilesAndLinksLikeInGame() {
         val sources = RetainedPipelines.textSources() + RetainedPipelines.itemSources()
         val paths = HashSet<String>()
@@ -118,7 +127,7 @@ class ItemNameTagEngineTest {
             assertEquals(src.shaderDefines, twin.shaderDefines)
             assertEquals(src.bindGroupLayouts.toSet(), twin.bindGroupLayouts.toSet(), "${src.location}: bind groups (matched by uniform name, order free)")
             assertEquals(src.isCull, twin.isCull)
-            ShaderHarness.validate(twin)
+            ShaderHarness.validate(twin, derivedTwinSource(src))
         }
         assertEquals(sources.size, paths.size)
         // SPECIAL foil (pose-dependent glint UV) is deliberately not twinned
@@ -171,9 +180,11 @@ class ItemNameTagEngineTest {
             assertEquals(m.invoke(null, c) as Byte, RetainedItemEngine.quantizeNormal(c), "c=$c")
             c += 0.000731f
         }
-        val src = javaClass.classLoader.getResource("assets/engineerclient/shaders/core/retained_item.vsh")!!.readText()
-        assertTrue("max((light >> 4) & 15, emission >> 4) << 4" in src, "retained_item.vsh emission rule changed: update emulateLight + this test")
-        assertTrue("trunc(clamp(n, -1.0, 1.0) * 127.0) / 127.0" in src, "retained_item.vsh normal quantization changed")
+        val src = derivedTwinSource(net.minecraft.client.renderer.RenderPipelines.ITEM_CUTOUT)
+        assertTrue("max((light >> 4) & 15, emission >> 4) << 4" in src, "item twin emission rule changed: update emulateLight + this test")
+        assertTrue("aeterna_UV2 = aeterna_light(InstLightOverlay.xy, UV2);" in src, "item twin light rebuild changed")
+        assertTrue("ivec3(trunc(clamp(aeterna_n, -1.0, 1.0) * 127.0)) + 127" in src, "item twin normal quantization changed")
+        assertFalse("aeterna_Color" in src, "item mesh color is vanilla's baked color (instance color white): not rebuilt")
     }
 
     // ---------------------------------------------------------------- items

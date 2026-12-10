@@ -264,7 +264,7 @@ public final class NameTagReplay {
             entry.retainedFailed[slot] = true;
          }
       }
-      return mesh;
+      return mesh == null || !RetainedTextEngine.drawable(mesh) ? null : mesh;
    }
 
    public static void finishVisit() {

@@ -78,7 +78,7 @@ import org.jspecify.annotations.Nullable;
  * vanilla, opaque and blended alike. The runs of a slot are one multi-draw-indirect call when the device supports it.
  *
  * <p>Equivalence (what is and isn't exact). The twin vertex shader is generated from the live core/entity / rendertype_outline
- * source ({@link EntityTwinShaders}) and feeds the pack's main() the same inputs Cube.compile would bake: bit-identical for the
+ * source ({@link TwinShaders}) and feeds the pack's main() the same inputs Cube.compile would bake: bit-identical for the
  * vanilla cube writer with trusted normals (positions in JOML's operation order, precise); with Sodium's writer positions differ by
  * float rounding (measured at runtime by the position probe, on the HUD); untrusted normals are normalized on the GPU (within sqrt
  * precision). Anything the engine can't reproduce goes to vanilla for that submit, counted by reason; the shadow mode compares every
@@ -128,7 +128,8 @@ public final class RetainedModelEngine {
    // customCube = a mod's ModelPart / Cube subclass (in the drawn tree); meshFail = the cube writer threw (retried after a reload);
    // meshColor = the cube writer didn't write the white color the tint multiply needs (retried after a reload); shadowDenied = this
    // model instance failed a shadow compare earlier; shadowMismatch = rolled back this frame by the shadow; shaderPatch = the pack's
-   // entity / outline vertex shader couldn't be transformed into a twin (reason on the HUD); orderedMixed = old order only: blended
+   // entity / outline vertex shader couldn't be transformed into a twin (reason on the HUD); notCompiled = the twin failed to compile
+   // this shader reload; orderedMixed = old order only: blended
    // slot vanilla already wrote into; device = no non-zero firstInstance; meshPending = the mesh upload failed (retried on the next
    // arena event: eviction, reload, release).
    public static final String[] REASON_NAMES = {
@@ -1308,15 +1309,14 @@ public final class RetainedModelEngine {
       return BUILD_OK;
    }
 
+   // decided once per pipeline cache (RetainedPipelines): never compiles
    private static int twinReason(@Nullable RenderPipeline source) {
-      RenderPipeline twin = RetainedPipelines.twinFor(source);
-      if (twin == null) {
-         return R_NO_TWIN;
-      }
-      if (!EntityTwinShaders.sourceOk(twin.getShaders().get(ShaderType.VERTEX))) {
-         return R_SHADER_PATCH;
-      }
-      return RenderSystem.getCompiledPipelineNullable(twin) == null ? R_NOT_COMPILED : BUILD_OK;
+      return switch (RetainedPipelines.state(source)) {
+         case RetainedPipelines.STATE_OK -> BUILD_OK;
+         case RetainedPipelines.STATE_SHADER_PATCH -> R_SHADER_PATCH;
+         case RetainedPipelines.STATE_NOT_COMPILED -> R_NOT_COMPILED;
+         default -> R_NO_TWIN;
+      };
    }
 
    /** Blended types whose order shows: not drawn in an OIT pass (mirrors SubmitNodeCollection's phase routing). */
@@ -1664,8 +1664,7 @@ public final class RetainedModelEngine {
       }
       // everything this slot needs is resolved before anything is drawn (never half a slot)
       CompiledRenderPipeline vanillaPipe = split || fallbackFrame ? RenderSystem.getCompiledPipelineNullable(source) : null;
-      RenderPipeline twin = fallbackFrame ? null : RetainedPipelines.twinFor(source);
-      CompiledRenderPipeline twinPipe = twin == null ? null : RenderSystem.getCompiledPipelineNullable(twin);
+      CompiledRenderPipeline twinPipe = fallbackFrame ? null : RetainedPipelines.compiledTwin(source);
       StagedVertexBuffer sb = stagedBuffer;
       StagedVertexBuffer.ExecuteInfo vanillaInfo = split && sb != null ? sb.getExecuteInfo(draw) : null;
       StagedVertexBuffer.ExecuteInfo fbInfo = fallbackFrame && sb != null && slot.fallbackDraw != null ? sb.getExecuteInfo(slot.fallbackDraw) : null;
