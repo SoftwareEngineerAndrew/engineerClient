@@ -148,7 +148,7 @@ public final class ItemAppearanceCache {
    }
 
    private static boolean profileDone(ItemStack item) {
-      ResolvableProfile profile = item.isEmpty() ? null : item.get(DataComponents.PROFILE);
+      ResolvableProfile profile = item.isEmpty() ? null : com.engineerclient.render.PackDisabler.profile(item, item.get(DataComponents.PROFILE));
       return profile == null || Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
    }
 
@@ -157,7 +157,7 @@ public final class ItemAppearanceCache {
    }
 
    static boolean isStackOnly(ItemStack item, boolean profileDone) {
-      Identifier modelId = item.get(DataComponents.ITEM_MODEL);
+      Identifier modelId = com.engineerclient.render.ItemModels.of(item);
       if (modelId == null) {
          return true;
       }

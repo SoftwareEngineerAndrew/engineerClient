@@ -106,6 +106,11 @@ val mainCommand = Commodore("adm") {
         }
     }
 
+    literal("convertpack").executable {
+        param("name") { suggests { com.engineerclient.render.CustomTextures.packs() } }
+        runs { name: GreedyString -> com.engineerclient.render.CustomTextures.convert(name.string.trim()) }
+    }
+
     literal("profile") {
         literal("list").runs {
             val names = Profiles.list()

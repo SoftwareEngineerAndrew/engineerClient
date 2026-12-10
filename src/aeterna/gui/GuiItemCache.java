@@ -146,7 +146,7 @@ public final class GuiItemCache {
    private static @Nullable TrackingItemStackRenderState getOrResolveClassified(
       Minecraft mc, @Nullable LivingEntity entity, @Nullable Level level, ItemStack stack, int seed
    ) {
-      Identifier modelId = stack.get(DataComponents.ITEM_MODEL);
+      Identifier modelId = com.engineerclient.render.ItemModels.of(stack);
       if (modelId == null) {
          return null;
       }
@@ -216,8 +216,9 @@ public final class GuiItemCache {
          return null;
       }
       // decision inputs are in the path, leaves are stack-only: components a leaf can't read never enter the key
-      int hash = visualHash(stack, false);
-      LOOKUP_KEY.set(hash, seed, hasEntity, false, stack, WALK, depth, pathHash);
+      boolean customData = customDataPicksModel();
+      int hash = visualHash(stack, customData);
+      LOOKUP_KEY.set(hash, seed, hasEntity, customData, stack, WALK, depth, pathHash);
       TrackingItemStackRenderState shared = SHARED_CACHE.get(LOOKUP_KEY);
       LOOKUP_KEY.set(0, 0, false, false, ItemStack.EMPTY);
       if (shared != null) {
@@ -240,7 +241,7 @@ public final class GuiItemCache {
       if (!resolved.isOversizedInGui()) {
          ItemStack snap = stack.copyWithCount(1);
          Object[] path = depth > 0 ? java.util.Arrays.copyOf(WALK, depth) : null;
-         SHARED_CACHE.put(new Key(hash, seed, hasEntity, false, snap, path, depth, pathHash), resolved);
+         SHARED_CACHE.put(new Key(hash, seed, hasEntity, customData, snap, path, depth, pathHash), resolved);
          recordInstance(stack, inst, item, comps, version, seed, hasEntity, resolved, WALK, depth);
       }
       return resolved;
@@ -271,7 +272,15 @@ public final class GuiItemCache {
       s.clear();
    }
 
+   // Pack Disabler and Custom Textures pick the model from custom_data id, before vanilla's model tree reads anything
+   private static boolean customDataPicksModel() {
+      return com.engineerclient.render.PackDisabler.getActive() || com.engineerclient.render.CustomTextures.getActive();
+   }
+
    private static boolean shouldIncludeCustomData(Minecraft mc) {
+      if (customDataPicksModel()) {
+         return true;
+      }
       if (CUSTOM_DATA_SCAN_STARTED.compareAndSet(false, true)) {
          ResourceManager rm = mc.getResourceManager();
          CompletableFuture.runAsync(() -> {
@@ -333,14 +342,14 @@ public final class GuiItemCache {
    public static int visualFingerprint(ItemStack stack) {
       if (GuiWaveStats.itemModelInputs) {
          if (!io.github.aeterna.ItemModelInputs.decisionsReadNonVisual) {
-            return visualHash(stack, false);
+            return visualHash(stack, customDataPicksModel());
          }
          if (stack.getComponents() instanceof ComponentVersionHolder holder) {
             return 31 * visualPatchHash(stack.getItem(), holder.aeterna$patchMap(), IGNORE_NOTHING) + System.identityHashCode(holder.aeterna$prototypeMap());
          }
          return ItemStack.hashItemAndComponents(stack);
       }
-      return visualHash(stack, customDataAffectsModels);
+      return visualHash(stack, customDataAffectsModels || customDataPicksModel());
    }
 
    private static int visualHash(ItemStack stack, boolean includeCustomData) {
@@ -472,7 +481,7 @@ public final class GuiItemCache {
    }
 
    private static boolean isProfileReady(ItemStack stack, Minecraft mc) {
-      ResolvableProfile profile = stack.get(DataComponents.PROFILE);
+      ResolvableProfile profile = com.engineerclient.render.PackDisabler.profile(stack, stack.get(DataComponents.PROFILE));
       return profile == null || mc.playerSkinRenderCache().lookup(profile).isDone();
    }
 

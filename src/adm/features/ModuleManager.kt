@@ -16,6 +16,7 @@ import com.adm.features.impl.boss.*
 import com.adm.features.impl.dungeon.*
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.map.DungeonMap
+import com.adm.features.impl.m4.*
 import com.adm.features.impl.dungeon.puzzlesolvers.PuzzleSolvers
 import com.adm.features.impl.render.*
 import com.adm.features.impl.skyblock.*
@@ -49,10 +50,12 @@ object ModuleManager {
         registerModules(config = ModuleConfig(file = File(AdmMod.configFile, "adm-config.json")),
             PuzzleSolvers, BlessingDisplay, LeapMenu, SecretClicked, Mimic,
             DoorHighlight, BloodCamp, TerracottaTimer, LividSolver,
-            InvincibilityTimer, M4, StormLastBreath, DungeonWaypoints, BetterPartyFinder, Croesus, MageBeam,
+            InvincibilityTimer, StormLastBreath, DungeonWaypoints, BetterPartyFinder, Croesus, MageBeam,
             DungeonMap, ClassColors, AbilityKeybind,
 
             MelodyMessage, WitherDragons,
+
+            BearTimer, M4Waypoints, M4Highlight, StunTimer, Rabbits, M4Titles, MobCounter, BlockOverkill, HideCrowd, HideSpiritTags,
 
             ClickGUIModule, Camera, Etherwarp, PlayerSize,
             PlayerDisplay, Highlight, GyroWand,
@@ -60,6 +63,7 @@ object ModuleManager {
             ChatCommands, Ragnarock, SpringBoots, MenuKeybinds,
             CommandKeybinds, SlotBinds, Splits, PetDisplay,
         )
+        M4.start()
 
         on<InputEvent> {
             for (setting in keybindSettingsCache) {

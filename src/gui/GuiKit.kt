@@ -18,7 +18,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 object Theme {
-    const val WIDTH = 140
+    const val WIDTH = 138
     const val ROW = 21
     const val SETTING = 19
     const val MODULE = 19

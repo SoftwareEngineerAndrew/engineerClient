@@ -269,7 +269,7 @@ public final class ItemModelMemo {
       if (!enabled || item.isEmpty() || !RenderStateCache.appearanceCaching()) {
          return false;
       }
-      Identifier modelId = item.get(DataComponents.ITEM_MODEL);
+      Identifier modelId = com.engineerclient.render.ItemModels.of(item);
       if (modelId == null) {
          VANILLA[V_NOT_TREE]++;
          return false;

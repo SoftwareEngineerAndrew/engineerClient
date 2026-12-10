@@ -16,6 +16,8 @@ data class Category private constructor(val name: String, val x: Int, val y: Int
         val SKYBLOCK = custom("Skyblock",520, 10)
         @JvmField
         val NETHER = custom("Nether",690, 10)
+        @JvmField
+        val M4 = custom("M4", 860, 10)
 
         fun custom(name: String, x: Int, y: Int): Category = categories.getOrPut(name) { Category(name, x, y) }
     }
