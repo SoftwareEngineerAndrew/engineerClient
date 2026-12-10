@@ -395,6 +395,18 @@ public final class SpatialVisibilityCache {
       return hidden;
    }
 
+   // Entity.isInvisibleTo reads the player's game mode, both teams and the invisible flag: packet-driven, so the answer holds
+   // for the hide epoch (per-frame keys in the A/B mode). The player itself only changes with a packet.
+   static boolean invisibleToPlayer(Entity entity, CacheHolder holder, Player player) {
+      long key = frameHideKey;
+      if (holder.aeterna$invisibleToKey() == key) {
+         return holder.aeterna$invisibleTo();
+      }
+      boolean invisible = entity.isInvisibleTo(player);
+      holder.aeterna$setInvisibleTo(key, invisible);
+      return invisible;
+   }
+
    private static int skipEcHidden(CacheHolder holder) {
       VisWave.inc(VisWave.SKIP_EC_HIDE);
       markResidentCulled(holder);
@@ -469,7 +481,7 @@ public final class SpatialVisibilityCache {
             && !stand.isVehicle()
             && !stand.isPassenger()
             && HologramFastPath.hasEmptyEquipment(stand)
-            && (framePlayer == null || stand.isInvisibleTo((Player)framePlayer))) {
+            && (framePlayer == null || invisibleToPlayer(stand, holder, (Player)framePlayer))) {
             entitiesSkipped++;
             VisWave.inc(VisWave.SKIP_INVISIBLE_STAND);
             markResidentCulled(holder);

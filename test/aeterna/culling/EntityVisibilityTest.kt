@@ -238,4 +238,19 @@ class EntityVisibilityTest {
         assertFalse(handle.reads("io/github/aeterna/residency/EntityResident", "nextNameOrLightCheckTick"))
         assertEquals(2, handle.calls("io/github/aeterna/residency/EntityResident", "nameStale").size)
     }
+
+    // the invisible-stand skip reads isInvisibleTo once per hide epoch: its 26.3 inputs are the player's game mode, both teams
+    // and the invisible flag (all packet-driven)
+    @Test
+    fun invisibleToCachedPerHideEpoch() {
+        val svc = node("io.github.aeterna.culling.SpatialVisibilityCache")
+        val fast = svc.methods.first { it.name == "tryFastVisibility" }
+        assertEquals(emptyList(), fast.calls(null, "isInvisibleTo"))
+        assertEquals(1, fast.calls("io/github/aeterna/culling/SpatialVisibilityCache", "invisibleToPlayer").size)
+        val cached = svc.methods.first { it.name == "invisibleToPlayer" }
+        assertTrue(cached.reads("io/github/aeterna/culling/SpatialVisibilityCache", "frameHideKey"))
+        val vanilla = node("net.minecraft.world.entity.Entity").methods.first { it.name == "isInvisibleTo" }
+        val calls = vanilla.instructions.toArray().filterIsInstance<MethodInsnNode>().map { it.name }.toSet()
+        assertEquals(setOf("isSpectator", "getTeam", "canSeeFriendlyInvisibles", "isInvisible"), calls)
+    }
 }

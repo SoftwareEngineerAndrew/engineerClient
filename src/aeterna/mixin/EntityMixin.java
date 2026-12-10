@@ -78,6 +78,12 @@ abstract class EntityMixin implements CacheHolder {
    @Unique
    private boolean aeterna$ecHidden;
 
+   @Unique
+   private long aeterna$invisibleToKey = Long.MIN_VALUE;
+
+   @Unique
+   private boolean aeterna$invisibleTo;
+
    @Override
    public RenderStateCache.@Nullable Entry aeterna$entry() {
       EntityResident resident = this.aeterna$resident;
@@ -245,6 +251,22 @@ abstract class EntityMixin implements CacheHolder {
    @Override
    public void aeterna$clearEcHide() {
       this.aeterna$ecHideTick = -1L;
+   }
+
+   @Override
+   public long aeterna$invisibleToKey() {
+      return this.aeterna$invisibleToKey;
+   }
+
+   @Override
+   public boolean aeterna$invisibleTo() {
+      return this.aeterna$invisibleTo;
+   }
+
+   @Override
+   public void aeterna$setInvisibleTo(long key, boolean invisible) {
+      this.aeterna$invisibleToKey = key;
+      this.aeterna$invisibleTo = invisible;
    }
 
    @Inject(method = "updateFluidInteraction", at = @At("HEAD"), cancellable = true)

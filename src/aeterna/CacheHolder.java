@@ -59,4 +59,11 @@ public interface CacheHolder {
    void aeterna$setEcHide(long tick, int configHash, boolean hidden);
 
    void aeterna$clearEcHide();
+
+   // isInvisibleTo(local player) for the hide epoch in aeterna$invisibleToKey (spectator, teams, flags: all packet-driven)
+   long aeterna$invisibleToKey();
+
+   boolean aeterna$invisibleTo();
+
+   void aeterna$setInvisibleTo(long key, boolean invisible);
 }
