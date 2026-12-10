@@ -822,6 +822,25 @@ public final class AeternaProfiler {
       addModuleNs(moduleSlot(owner), ns, bucket);
    }
 
+   /**
+    * Tick handler timing: module totals plus the frame's slowest handler (worstFrames slowTick). Render thread only.
+    */
+   public static void recordTickNs(Class<?> owner, long ns) {
+      if (!active) {
+         return;
+      }
+      addModuleNs(moduleSlot(owner), ns, MODULE_BUCKET_TICK);
+      noteTickNs(owner, ns);
+   }
+
+   public static void noteTickNs(Class<?> owner, long ns) {
+      COUNTERS.tickHandlersNs += ns;
+      if (ns > COUNTERS.slowTickNs) {
+         COUNTERS.slowTickNs = ns;
+         COUNTERS.slowTickClass = owner;
+      }
+   }
+
    // Keys are subscriber classes (finite, code-defined set) -> no cap. The event bus caches the slot on its listener per session.
    private static int SESSION_EPOCH;
 
@@ -1380,11 +1399,11 @@ public final class AeternaProfiler {
          }
          ev.append(']');
          sb.append(String.format(Locale.ROOT,
-            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"pollMs\": %.3f, \"extractMs\": %.3f, \"extractGuiMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"waitMs\": %.3f, \"acquireMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"vkSubmits\": %d, \"semWaits\": %d, \"phasesMs\": %s, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"vma\": \"%s\", \"slowPacket\": \"%s\", \"draws\": %d, \"allocKB\": %d, \"phaseAllocKB\": %s, \"hudRebuilt\": \"%s\", \"events\": %s, \"ctx\": \"%s\"}%s\n",
+            "    {\"frame\": %d, \"ms\": %.3f, \"tickMs\": %.3f, \"pollMs\": %.3f, \"extractMs\": %.3f, \"extractGuiMs\": %.3f, \"worldMs\": %.3f, \"hudMs\": %.3f, \"waitMs\": %.3f, \"acquireMs\": %.3f, \"blitMs\": %.3f, \"submitMs\": %.3f, \"presentMs\": %.3f, \"vkSubmits\": %d, \"semWaits\": %d, \"phasesMs\": %s, \"unaccountedMs\": %.3f, \"gc\": %d, \"vmaCreates\": %d, \"vma\": \"%s\", \"slowPacket\": \"%s\", \"slowTick\": \"%s\", \"draws\": %d, \"allocKB\": %d, \"phaseAllocKB\": %s, \"hudRebuilt\": \"%s\", \"events\": %s, \"ctx\": \"%s\"}%s\n",
             w.frameIndex(), w.durationNs() / 1e6, w.tickNs() / 1e6, w.pollEventsNs() / 1e6, w.extractWorldNs() / 1e6, w.extractGuiNs() / 1e6,
             w.worldSubmitNs() / 1e6, w.hudCaptureNs() / 1e6, w.presentWaitNs() / 1e6, w.acquireNs() / 1e6, w.presentBlitNs() / 1e6,
             w.vkSubmitNs() / 1e6, w.vkPresentNs() / 1e6, w.vkQueueSubmits(), w.vkSemWaits(), ph, unaccountedNs / 1e6, w.gcCount(),
-            w.vmaCreates(), escapeJson(w.vmaDetail()), escapeJson(w.slowPacket()), w.draws(), w.allocBytes() >> 10, pa, FrameWatch.formatHudMask(w.hudMask()), ev,
+            w.vmaCreates(), escapeJson(w.vmaDetail()), escapeJson(w.slowPacket()), escapeJson(w.slowTick()), w.draws(), w.allocBytes() >> 10, pa, FrameWatch.formatHudMask(w.hudMask()), ev,
             escapeJson(w.context()), i + 1 < RING.worstFrames.size() ? "," : ""
          ));
       }

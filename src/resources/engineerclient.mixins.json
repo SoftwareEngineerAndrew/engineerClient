@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ClickGuiSwapMixin",
+    "ClientTickTimingMixin",
     "CameraInstantSneakMixin",
     "CameraOffsetMixin",
     "ZoomFovMixin",

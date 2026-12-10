@@ -414,6 +414,7 @@ private fun recordProf(l: EventBus.EventListener, ns: Long, bucket: Int) {
         l.profEpoch = epoch
     }
     AeternaProfiler.addModuleNs(slot, ns, bucket)
+    if (bucket == AeternaProfiler.MODULE_BUCKET_TICK) AeternaProfiler.noteTickNs(l.subscriberClass, ns)
 }
 
 private fun slowFrom(s: EventBus.Shape, event: Event, from: Int, filter: EventBus.Filter?) {

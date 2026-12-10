@@ -45,6 +45,10 @@ public final class ProfCounters {
    public long slowPacketNs;
    public @org.jspecify.annotations.Nullable Class<?> slowPacketClass;
    public int packetsHandled;
+   // Slowest timed tick handler (bus listener or fabric client tick callback) of the frame, and all timed handlers' sum.
+   public long slowTickNs;
+   public @org.jspecify.annotations.Nullable Class<?> slowTickClass;
+   public long tickHandlersNs;
 
    // Exclusive CPU phase timings for the current frame (sum <= frameDurationNs)
    public long tickNs;
@@ -93,6 +97,9 @@ public final class ProfCounters {
       slowPacketNs = 0L;
       slowPacketClass = null;
       packetsHandled = 0;
+      slowTickNs = 0L;
+      slowTickClass = null;
+      tickHandlersNs = 0L;
 
       tickNs = 0L;
       pollEventsNs = 0L;
