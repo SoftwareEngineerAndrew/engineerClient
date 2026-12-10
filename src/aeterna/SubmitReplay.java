@@ -136,7 +136,7 @@ public final class SubmitReplay {
       }
    }
 
-   private static String difference(List<SubmitReplay.Call> a, List<SubmitReplay.Call> b, float dx, float dy, float dz) {
+   private static String difference(CallList a, CallList b, float dx, float dy, float dz) {
       if (a.size() != b.size()) {
          return "count " + a.size() + " -> " + b.size();
       }
@@ -254,7 +254,7 @@ public final class SubmitReplay {
    private static final long LIVING_SETTLE_TICKS = 10L;
 
    private static void tryPromoteToGpu(EntityResident resident, EntityRenderState state, Record record) {
-      List<Call> calls = record.calls;
+      CallList calls = record.calls;
       if (calls == null || calls.isEmpty()) {
          if (calls != null
             && resident.entity instanceof net.minecraft.world.entity.Interaction
@@ -464,7 +464,7 @@ public final class SubmitReplay {
 
       activeRecord = record;
       SubmitReplay.Recorder recorder = OUTER.holdsRecorder(REUSABLE_RECORDER) ? new SubmitReplay.Recorder() : REUSABLE_RECORDER;
-      recorder.reset(collector);
+      recorder.reset(collector, record.recordTarget(frame));
       current = recorder;
       return recorder;
    }
@@ -512,8 +512,8 @@ public final class SubmitReplay {
       float dx = x - record.baseX;
       float dy = y - record.baseY;
       float dz = z - record.baseZ;
-      List<SubmitReplay.Call> was = record.calls;
-      List<SubmitReplay.Call> calls = recorder.calls;
+      CallList was = record.calls;
+      CallList calls = recorder.calls;
       recorder.calls = null;
       boolean same = was != null && sameCalls(was, calls, dx, dy, dz);
       if (record.status == VertexReplay.Status.READY && !same && was != null) {
@@ -566,7 +566,8 @@ public final class SubmitReplay {
       float dy,
       float dz
    ) {
-      List<SubmitReplay.Call> calls = Objects.requireNonNull(record.calls);
+      CallList calls = Objects.requireNonNull(record.calls);
+      calls.usedFrame = frame;
       int lastOrder = Integer.MIN_VALUE;
       OrderedSubmitNodeCollector lastTarget = collector;
       for (int i = 0, n = calls.size(); i < n; i++) {
@@ -598,7 +599,7 @@ public final class SubmitReplay {
 
    private static void replayCall(OrderedSubmitNodeCollector target, SubmitReplay.Call call, PoseStack pose) {
       if (call.hint == null) {
-         call.hint = new VertexReplay.Hint();
+         call.hint = call.freshHint();
       }
 
       VertexReplay.pending = call.hint;
@@ -644,7 +645,7 @@ public final class SubmitReplay {
       }
    }
 
-   private static boolean sameCalls(List<SubmitReplay.Call> a, List<SubmitReplay.Call> b, float dx, float dy, float dz) {
+   private static boolean sameCalls(CallList a, CallList b, float dx, float dy, float dz) {
       int n = a.size();
       if (n != b.size()) {
          return false;
@@ -706,17 +707,18 @@ public final class SubmitReplay {
    public static SubmitNodeCollector redirectNameDisplay(SubmitNodeCollector collector, PoseStack poseStack) {
       SubmitReplay.Recorder recorder = current;
       if (recorder != null && collector == recorder) {
-         recorder.calls.add(new SubmitReplay.Call(SubmitReplay.Kind.NAME_DISPLAY, -1, poseStack));
+         recorder.calls.add(SubmitReplay.Kind.NAME_DISPLAY, -1, poseStack);
          return Objects.requireNonNull(recorder.root);
       }
 
       return collector;
    }
 
+   // Owned by a Record's call buffer and reused by every recording into that buffer: pose, hint and tint array included.
    private static final class Call {
-      final SubmitReplay.Kind kind;
-      final int order;
-      final Pose pose;
+      SubmitReplay.Kind kind;
+      int order;
+      final Pose pose = new Pose();
       @Nullable Model model;
       @Nullable Object state;
       @Nullable ModelPart part;
@@ -741,11 +743,71 @@ public final class SubmitReplay {
       int textColor;
       int backgroundColor;
       VertexReplay.@Nullable Hint hint;
+      private VertexReplay.@Nullable Hint spareHint;
+      private int @Nullable [] spareTints;
 
-      Call(SubmitReplay.Kind kind, int order, PoseStack poseStack) {
+      Call(SubmitReplay.Kind kind, int order, Pose pose) {
+         this.reset(kind, order, pose);
+      }
+
+      // equal to a freshly constructed call; the hint and tint array are kept aside for reuse
+      void reset(SubmitReplay.Kind kind, int order, Pose pose) {
          this.kind = kind;
          this.order = order;
-         this.pose = poseStack.last().copy();
+         this.pose.set(pose);
+         this.model = null;
+         this.state = null;
+         this.part = null;
+         this.renderType = null;
+         this.uvMapping = null;
+         this.light = 0;
+         this.overlay = 0;
+         this.tint = 0;
+         this.outline = 0;
+         this.displayContext = null;
+         if (this.tintLayers != null && this.tintLayers.length != 0) {
+            this.spareTints = this.tintLayers;
+         }
+         this.tintLayers = null;
+         this.quads = null;
+         this.foilType = null;
+         this.blockParts = null;
+         this.textX = 0.0F;
+         this.textY = 0.0F;
+         this.textX1 = 0.0F;
+         this.textY1 = 0.0F;
+         this.formattedText = null;
+         this.dropShadow = false;
+         this.displayMode = null;
+         this.textColor = 0;
+         this.backgroundColor = 0;
+         if (this.hint != null) {
+            this.spareHint = this.hint;
+         }
+         this.hint = null;
+      }
+
+      // A tint array handed to vanilla (submits, vertex replay keys) is never written again: equal contents reuse it, others copy.
+      void setTints(int[] tints) {
+         if (tints.length == 0) {
+            this.tintLayers = EMPTY_INTS;
+         } else if (this.spareTints != null && Arrays.equals(this.spareTints, tints)) {
+            this.tintLayers = this.spareTints;
+         } else {
+            this.tintLayers = tints.clone();
+            this.spareTints = this.tintLayers;
+         }
+      }
+
+      // A recycled call's hint was last attached to a submit of an earlier, finished frame (a record is replayed or recorded once a frame).
+      VertexReplay.Hint freshHint() {
+         VertexReplay.Hint h = this.spareHint;
+         if (h == null) {
+            return new VertexReplay.Hint();
+         }
+         this.spareHint = null;
+         h.clear();
+         return h;
       }
 
       boolean sameAs(SubmitReplay.Call o, float dx, float dy, float dz) {
@@ -809,6 +871,65 @@ public final class SubmitReplay {
       NAME_DISPLAY;
    }
 
+   static final class CallList {
+      private SubmitReplay.Call[] items = new SubmitReplay.Call[8];
+      private int size;
+      int usedFrame = Integer.MIN_VALUE;
+
+      int size() {
+         return this.size;
+      }
+
+      boolean isEmpty() {
+         return this.size == 0;
+      }
+
+      SubmitReplay.Call get(int i) {
+         if (i >= this.size) {
+            throw new IndexOutOfBoundsException(i);
+         }
+         return this.items[i];
+      }
+
+      void clear() {
+         this.size = 0;
+      }
+
+      // the next slot reset for (kind, order, pose); becomes part of the list only at commit()
+      SubmitReplay.Call claim(SubmitReplay.Kind kind, int order, PoseStack poseStack) {
+         if (this.size == this.items.length) {
+            this.items = Arrays.copyOf(this.items, this.size * 2);
+         }
+         SubmitReplay.Call call = this.items[this.size];
+         if (call == null) {
+            call = new SubmitReplay.Call(kind, order, poseStack.last());
+            this.items[this.size] = call;
+         } else {
+            call.reset(kind, order, poseStack.last());
+         }
+         return call;
+      }
+
+      void commit() {
+         this.size++;
+      }
+
+      SubmitReplay.Call add(SubmitReplay.Kind kind, int order, PoseStack poseStack) {
+         SubmitReplay.Call call = this.claim(kind, order, poseStack);
+         this.commit();
+         return call;
+      }
+
+      @Override
+      public String toString() {
+         StringBuilder b = new StringBuilder("[");
+         for (int i = 0; i < this.size; i++) {
+            b.append(i == 0 ? "" : ", ").append(this.items[i]);
+         }
+         return b.append(']').toString();
+      }
+   }
+
    public static final class Record {
       VertexReplay.Status status = VertexReplay.Status.SEEN;
       int lastFrame;
@@ -820,11 +941,31 @@ public final class SubmitReplay {
       double camX;
       double camY;
       double camZ;
-      @Nullable List<SubmitReplay.Call> calls;
+      // committed calls: null or one of the two buffers; a recording fills the other one, so the compare sees both
+      @Nullable CallList calls;
+      private @Nullable CallList bufferA;
+      private @Nullable CallList bufferB;
       int @Nullable [] counters;
 
       Record(int poseVersion) {
          this.poseVersion = poseVersion;
+      }
+
+      // never the committed buffer, nor one whose calls (hints, tints) were handed to submits earlier this frame
+      CallList recordTarget(int frame) {
+         boolean committedIsA = this.calls != null && this.calls == this.bufferA;
+         CallList target = committedIsA ? this.bufferB : this.bufferA;
+         if (target == null || target.usedFrame == frame) {
+            target = new CallList();
+            if (committedIsA) {
+               this.bufferB = target;
+            } else {
+               this.bufferA = target;
+            }
+         }
+         target.clear();
+         target.usedFrame = frame;
+         return target;
       }
 
       void reset(int poseVersion) {
@@ -840,7 +981,7 @@ public final class SubmitReplay {
       OrderedSubmitNodeCollector target;
       @Nullable SubmitNodeCollector root;
       int order;
-      List<SubmitReplay.Call> calls;
+      CallList calls;
       boolean unsupported;
       @Nullable String why;
       private final SubmitReplay.Recorder top;
@@ -858,11 +999,11 @@ public final class SubmitReplay {
          this.top = top;
       }
 
-      void reset(SubmitNodeCollector root) {
+      void reset(SubmitNodeCollector root, CallList calls) {
          this.target = root;
          this.root = root;
          this.order = -1;
-         this.calls = new ArrayList<>(8);
+         this.calls = calls;
          this.unsupported = false;
          this.why = null;
       }
@@ -897,7 +1038,7 @@ public final class SubmitReplay {
          @Nullable UvMapping uvMapping,
          int outlineColor
       ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.MODEL, this.order, poseStack);
+         SubmitReplay.Call call = this.calls.claim(SubmitReplay.Kind.MODEL, this.order, poseStack);
          call.model = model;
          call.state = state;
          call.renderType = renderType;
@@ -906,14 +1047,14 @@ public final class SubmitReplay {
          call.tint = tintedColor;
          call.uvMapping = uvMapping;
          call.outline = outlineColor;
-         call.hint = new VertexReplay.Hint();
+         call.hint = call.freshHint();
          VertexReplay.pending = call.hint;
          try {
             this.target.submitModel(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, uvMapping, outlineColor);
          } finally {
             VertexReplay.pending = null;
          }
-         this.calls.add(call);
+         this.calls.commit();
       }
 
       @Override
@@ -942,7 +1083,7 @@ public final class SubmitReplay {
          int tintedColor,
          int outlineColor
       ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.MODEL_PART, this.order, poseStack);
+         SubmitReplay.Call call = this.calls.claim(SubmitReplay.Kind.MODEL_PART, this.order, poseStack);
          call.part = modelPart;
          call.renderType = renderType;
          call.light = lightCoords;
@@ -951,7 +1092,7 @@ public final class SubmitReplay {
          call.tint = tintedColor;
          call.outline = outlineColor;
          this.target.submitModelPart(modelPart, poseStack, renderType, lightCoords, overlayCoords, uvMapping, tintedColor, outlineColor);
-         this.calls.add(call);
+         this.calls.commit();
       }
 
       @Override
@@ -965,22 +1106,22 @@ public final class SubmitReplay {
          ItemQuads quads,
          FoilType foilType
       ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.ITEM, this.order, poseStack);
+         SubmitReplay.Call call = this.calls.claim(SubmitReplay.Kind.ITEM, this.order, poseStack);
          call.displayContext = displayContext;
          call.light = lightCoords;
          call.overlay = overlayCoords;
          call.outline = outlineColor;
-         call.tintLayers = tintLayers.length == 0 ? EMPTY_INTS : tintLayers.clone();
+         call.setTints(tintLayers);
          call.quads = quads;
          call.foilType = foilType;
-         call.hint = new VertexReplay.Hint();
+         call.hint = call.freshHint();
          VertexReplay.pending = call.hint;
          try {
             this.target.submitItem(poseStack, displayContext, lightCoords, overlayCoords, outlineColor, tintLayers, quads, foilType);
          } finally {
             VertexReplay.pending = null;
          }
-         this.calls.add(call);
+         this.calls.commit();
       }
 
       @Override
@@ -1011,7 +1152,7 @@ public final class SubmitReplay {
          int outlineColor
       ) {
          if (!this.top.unsupported) {
-            SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.TEXT, this.order, poseStack);
+            SubmitReplay.Call call = this.calls.add(SubmitReplay.Kind.TEXT, this.order, poseStack);
             call.textX = x;
             call.textY = y;
             call.formattedText = string;
@@ -1021,7 +1162,6 @@ public final class SubmitReplay {
             call.textColor = color;
             call.backgroundColor = backgroundColor;
             call.outline = outlineColor;
-            this.calls.add(call);
          }
          this.target.submitText(poseStack, x, y, string, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor);
       }
@@ -1031,7 +1171,7 @@ public final class SubmitReplay {
          PoseStack poseStack, float x0, float y0, float x1, float y1, int color, DisplayMode displayMode, int lightCoords
       ) {
          if (!this.top.unsupported) {
-            SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.TEXT_BACKGROUND, this.order, poseStack);
+            SubmitReplay.Call call = this.calls.add(SubmitReplay.Kind.TEXT_BACKGROUND, this.order, poseStack);
             call.textX = x0;
             call.textY = y0;
             call.textX1 = x1;
@@ -1039,7 +1179,6 @@ public final class SubmitReplay {
             call.textColor = color;
             call.displayMode = displayMode;
             call.light = lightCoords;
-            this.calls.add(call);
          }
          this.target.submitTextBackground(poseStack, x0, y0, x1, y1, color, displayMode, lightCoords);
       }
@@ -1066,21 +1205,21 @@ public final class SubmitReplay {
       public void submitBlockModel(
          PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> parts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor
       ) {
-         SubmitReplay.Call call = new SubmitReplay.Call(SubmitReplay.Kind.BLOCK_MODEL, this.order, poseStack);
+         SubmitReplay.Call call = this.calls.claim(SubmitReplay.Kind.BLOCK_MODEL, this.order, poseStack);
          call.renderType = renderType;
          call.blockParts = parts;
-         call.tintLayers = tintLayers.length == 0 ? EMPTY_INTS : tintLayers.clone();
+         call.setTints(tintLayers);
          call.light = lightCoords;
          call.overlay = overlayCoords;
          call.outline = outlineColor;
-         call.hint = new VertexReplay.Hint();
+         call.hint = call.freshHint();
          VertexReplay.pending = call.hint;
          try {
             this.target.submitBlockModel(poseStack, renderType, parts, tintLayers, lightCoords, overlayCoords, outlineColor);
          } finally {
             VertexReplay.pending = null;
          }
-         this.calls.add(call);
+         this.calls.commit();
       }
 
       @Override
