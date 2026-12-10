@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * are published here, and onLightUpdate fires from here for sectionsAffectedByLightUpdates). On the client it runs in
  * ClientLevel.update, every frame before extraction. HEAD: note the sections about to be published (both sets, the integrated
  * server's storages ignored); RETURN: the data is visible, re-read residents there (BlockEntityFilter.flushLightSections).
- * Non-cancellable, runs at most twice per frame (sky + block storage), and both sets are walked only while a skull is kept.
+ * Non-cancellable, runs at most twice per frame (sky + block storage); the sets are probed per kept skull section, never walked.
  */
 @Mixin(LayerLightSectionStorage.class)
 abstract class LightSectionSwapMixin {
@@ -38,8 +38,7 @@ abstract class LightSectionSwapMixin {
    @Inject(method = "swapSectionMap", at = @At("HEAD"), require = 1)
    private void aeterna$noteLightSections(CallbackInfo ci) {
       if (this.chunkSource instanceof ClientChunkCache && BlockEntityFilter.wantsLightSections()) {
-         this.changedSections.forEach(BlockEntityFilter.NOTE_LIGHT_SECTION);
-         this.sectionsAffectedByLightUpdates.forEach(BlockEntityFilter.NOTE_LIGHT_SECTION);
+         BlockEntityFilter.noteLightSections(this.changedSections, this.sectionsAffectedByLightUpdates);
       }
    }
 

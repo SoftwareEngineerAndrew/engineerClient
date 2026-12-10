@@ -32,13 +32,15 @@ public final class GuiWaveStats {
    public static final int SLOT_HIDDEN_TAILS = 17;
    public static final int SCREEN_RELEASES = 18;
    public static final int ITEM_UNKNOWN_MODEL = 19;
-   public static final int COUNT = 20;
+   // atlas draws of items vanilla marks animated (glint Polydium can't bake: block-lit models; animated sprites): every frame
+   public static final int ATLAS_ANIMATED = 20;
+   public static final int COUNT = 21;
    public static final String[] NAMES = {
       "atlasDeferred", "atlasFlushPasses", "atlasBoundsFallback", "atlasDirect", "atlasNoExtentsFallback",
       "obfVanilla", "obfAscii", "tooltipContributorInvalidations",
       "itemKeyDynamic", "itemBypassUncacheable", "itemDynamicMiss", "itemShadowChecks", "itemShadowMismatch",
       "slotProviderReplans", "slotProviderSkips", "slotShadowChecks", "slotShadowMismatch", "slotHiddenTails",
-      "screenReleases", "itemUnknownModel"
+      "screenReleases", "itemUnknownModel", "atlasAnimated"
    };
 
    public static final long[] C = new long[COUNT];
@@ -124,8 +126,8 @@ public final class GuiWaveStats {
       long[] r = WIN_RATE;
       return String.format(
          Locale.ROOT,
-         "GUI/s atlas defer %d passes %d bounds-fb %d noext-fb %d direct %d | §k vanilla %d ascii %d%s | tip contrib inval %d",
-         r[ATLAS_DEFERRED], r[ATLAS_FLUSH_PASSES], r[ATLAS_BOUNDS_FALLBACK], r[ATLAS_NO_EXTENTS_FALLBACK], r[ATLAS_DIRECT],
+         "GUI/s atlas defer %d passes %d animated %d bounds-fb %d noext-fb %d direct %d | §k vanilla %d ascii %d%s | tip contrib inval %d",
+         r[ATLAS_DEFERRED], r[ATLAS_FLUSH_PASSES], r[ATLAS_ANIMATED], r[ATLAS_BOUNDS_FALLBACK], r[ATLAS_NO_EXTENTS_FALLBACK], r[ATLAS_DIRECT],
          r[OBF_VANILLA], r[OBF_ASCII], obfuscatedAsciiOnly ? " (ASCII ON)" : "", r[TIP_CONTRIB_INVALIDATIONS]
       );
    }

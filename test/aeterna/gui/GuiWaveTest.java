@@ -126,20 +126,27 @@ final class GuiWaveTest {
 
    // Polydium contract (TEST instance has guiItemGlint: true): drawToSlot is @WrapMethod-wrapped and the foil is dropped at
    // LayerRenderState.submit (inside drawToSlot, before the deferred prepare) -> the batch keeps Polydium's foil stripping.
-   @Test
-   void polydiumStripsFoilAtSubmitInsideDrawToSlot() throws Exception {
-      Path jar = null;
+   private static Path polydiumJar() throws Exception {
       for (Path mods : List.of(
          Path.of(System.getenv().getOrDefault("APPDATA", ""), "PrismLauncher", "instances", "Skyblock Performance 26.3 TEST", "minecraft", "mods"),
          Path.of(System.getProperty("user.home"), ".local", "share", "PrismLauncher", "instances", "26.3 Public", "minecraft", "mods")
       )) {
-         if (jar == null && Files.isDirectory(mods)) {
+         if (Files.isDirectory(mods)) {
             try (var s = Files.list(mods)) {
-               jar = s.filter(p -> p.getFileName().toString().startsWith("polydium-") && p.getFileName().toString().endsWith(".jar")).findFirst().orElse(null);
+               Path jar = s.filter(p -> p.getFileName().toString().startsWith("polydium-") && p.getFileName().toString().endsWith(".jar")).findFirst().orElse(null);
+               if (jar != null) {
+                  return jar;
+               }
             }
          }
       }
-      Assumptions.assumeTrue(jar != null, "Polydium jar not present on this machine");
+      Assumptions.assumeTrue(false, "Polydium jar not present on this machine");
+      return null;
+   }
+
+   @Test
+   void polydiumStripsFoilAtSubmitInsideDrawToSlot() throws Exception {
+      Path jar = polydiumJar();
       try (ZipFile zip = new ZipFile(jar.toFile())) {
          ClassNode atlasMixin = read(zip.getInputStream(entry(zip, "org/polyfrost/polydium/mixin/client/perf/MixinGuiItemBakeAtlas.class")).readAllBytes());
          boolean wrapsDrawToSlot = false;
@@ -171,6 +178,20 @@ final class GuiWaveTest {
             }
          }
          assertTrue(readsAtSubmit, "Polydium reads withoutFoil at LayerRenderState.submit (submit time, not render time)");
+      }
+   }
+
+   // Polydium bakes a STANDARD glint out of the atlas cell only for flat models (usesBlockLight false); on a block-lit model the
+   // foil keeps vanilla's setAnimated, so the cell is redrawn every frame (guiWave atlasAnimated). A per-frame atlas draw of a
+   // block-lit enchanted item is vanilla behaviour, not a cache miss.
+   @Test
+   void polydiumBakesGlintOnlyForFlatModels() throws Exception {
+      try (ZipFile zip = new ZipFile(polydiumJar().toFile())) {
+         ClassNode model = read(zip.getInputStream(entry(zip, "org/polyfrost/polydium/mixin/client/perf/MixinGuiItemBakeModel.class")).readAllBytes());
+         assertTrue(deep(model.invisibleAnnotations).contains("CuboidItemModelWrapper"));
+         MethodNode bake = method(model, "polydium$bakeFoil", null);
+         assertEquals(1, calls(bake, "net/minecraft/client/renderer/item/ModelRenderProperties", "usesBlockLight", "()Z"));
+         assertEquals(1, calls(bake, ISRS, "setAnimated", "()V"));
       }
    }
 

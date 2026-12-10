@@ -3,6 +3,7 @@ package io.github.aeterna.residency
 import net.minecraft.SharedConstants
 import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState
 import net.minecraft.core.BlockPos
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.SectionPos
 import net.minecraft.server.Bootstrap
 import net.minecraft.world.level.block.Blocks
@@ -67,9 +68,7 @@ class SkullLightEventTest {
         val bump0 = BlockEntityFilter.BUMPS[BlockEntityFilter.BUMP_LIGHT]
         val k0 = BlockEntityFilter.key(true)
         // both of the swap's sets report the same section (dedupe) + a section without residents
-        BlockEntityFilter.noteLightSection(section(a))
-        BlockEntityFilter.noteLightSection(section(a))
-        BlockEntityFilter.noteLightSection(SectionPos.asLong(-5, 2, -5))
+        BlockEntityFilter.noteLightSections(sets(section(a), SectionPos.asLong(-5, 2, -5)), sets(section(a)))
         BlockEntityFilter.flushPending { r -> now[r] ?: BlockEntityFilter.LightProbe.SKIP }
 
         assertNull(a.cachedExtractState, "moved light -> cached state dropped, vanilla re-extracts this frame")
@@ -91,7 +90,7 @@ class SkullLightEventTest {
         val a = cachedSkull(1, 64, 1, 1)
         BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { false }
         val off0 = BlockEntityFilter.lightOffThread
-        BlockEntityFilter.noteLightSection(section(a))
+        BlockEntityFilter.noteLightSections(sets(section(a)), sets())
         BlockEntityFilter.flushPending { 2 }
         assertEquals(1, BlockEntityFilter.lightOffThread - off0)
         assertNotNull(a.cachedExtractState)
@@ -99,15 +98,67 @@ class SkullLightEventTest {
         BlockEntityFilter.flushPending { throw AssertionError("pending was dropped") }
     }
 
+    private fun sets(vararg keys: Long) = LongOpenHashSet().also { s -> keys.forEach { s.add(it) } }
+
     @Test
-    fun noSkullsKeptMeansTheSwapSetsAreNotWalked() {
+    fun noSkullsKeptMeansNothingIsNoted() {
         BlockEntityFilter.onUnload()
         assertFalse(BlockEntityFilter.wantsLightSections())
         val seen = BlockEntityFilter.lightSectionsSeen
-        BlockEntityFilter.noteLightSection(0L) // not indexed -> not pending
+        val probes = BlockEntityFilter.lightProbes
+        BlockEntityFilter.noteLightSections(sets(0L), sets(0L))
         BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
         BlockEntityFilter.flushPending { throw AssertionError("no residents") }
-        assertEquals(1, BlockEntityFilter.lightSectionsSeen - seen)
+        assertEquals(0, BlockEntityFilter.lightSectionsSeen - seen)
+        assertEquals(0, BlockEntityFilter.lightProbes - probes)
+    }
+
+    // vanilla clear()s both sets each swap and fastutil's clear keeps the table: the old forEach walk cost the session's
+    // high-water capacity every frame (JFR: the scan loop, not the consumer). Work is per indexed section, whatever the capacity.
+    @Test
+    fun swapCostIsPerIndexedSectionNotPerSetCapacity() {
+        BlockEntityFilter.onUnload()
+        BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
+        val a = cachedSkull(1, 64, 1, 1)
+        val b = cachedSkull(40, 64, 40, 1)
+        val changed = LongOpenHashSet()
+        val affected = LongOpenHashSet()
+        for (i in 1..200_000L) changed.add(SectionPos.asLong(1000 + i.toInt(), 0, 0))
+        changed.clear()
+        assertTrue(changed.isEmpty())
+
+        val probes0 = BlockEntityFilter.lightProbes
+        BlockEntityFilter.noteLightSections(changed, affected)
+        assertEquals(0, BlockEntityFilter.lightProbes - probes0, "empty swap: nothing probed")
+
+        changed.add(section(b))
+        changed.add(SectionPos.asLong(-9, 1, -9))
+        val seen0 = BlockEntityFilter.lightSectionsSeen
+        BlockEntityFilter.noteLightSections(changed, affected)
+        assertEquals(2, BlockEntityFilter.lightProbes - probes0, "one probe per indexed section")
+        assertEquals(1, BlockEntityFilter.lightSectionsSeen - seen0)
+        val read = ArrayList<SkullBlockResident>()
+        BlockEntityFilter.flushPending { r -> read += r; 1 }
+        assertEquals(listOf(b), read, "only the published section's resident is re-read")
+        assertNotNull(a.cachedExtractState)
+    }
+
+    @Test
+    fun sectionIndexFollowsTrackAndUnload() {
+        BlockEntityFilter.onUnload()
+        BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
+        val a = cachedSkull(1, 64, 1, 1)
+        cachedSkull(2, 64, 2, 1)                         // same section: indexed once
+        cachedSkull(40, 64, 40, 1)
+        assertEquals(2, BlockEntityFilter.indexedSectionCount())
+        val probes0 = BlockEntityFilter.lightProbes
+        BlockEntityFilter.noteLightSections(sets(section(a)), sets())
+        assertEquals(2, BlockEntityFilter.lightProbes - probes0)
+        BlockEntityFilter.flushPending { 1 }
+        BlockEntityFilter.onUnload()
+        val probes1 = BlockEntityFilter.lightProbes
+        BlockEntityFilter.noteLightSections(sets(section(a)), sets(section(a)))
+        assertEquals(0, BlockEntityFilter.lightProbes - probes1, "unload drops the section keys with the index")
     }
 
     @Test

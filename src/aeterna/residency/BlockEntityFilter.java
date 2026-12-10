@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.client.Minecraft;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -43,8 +44,8 @@ import org.jspecify.annotations.Nullable;
  * <p>Light (C4-1): a cached / GPU-retained skull keeps the light coords vanilla extracted it with. Vanilla re-reads them on
  * every extract; the only thing they read that no other bump covers is the light engine's visible section data, which changes
  * exclusively in LayerLightSectionStorage.swapSectionMap (ClientLevel.update, every frame BEFORE extraction). LightSectionSwapMixin
- * reports every section that swap publishes (changedSections = data changed, sectionsAffectedByLightUpdates = what vanilla
- * re-meshes terrain for), residents are indexed by section, and each resident there whose coords moved is invalidated and the
+ * hands over the two sets that swap publishes (changedSections = data changed, sectionsAffectedByLightUpdates = what vanilla
+ * re-meshes terrain for), residents are indexed by section, each indexed section is probed in them, and each resident there whose coords moved is invalidated and the
  * filter bumped in that same frame, so the frame's extraction already re-reads the new light (vanilla timing, zero lag). The old
  * Tunables.skullLightRecheck 10-tick sweep (up to 500 ms late) is gone. Shadow (lightShadow): every tick re-read every tracked
  * resident and count/log/repair coords the events missed (must stay 0).
@@ -299,11 +300,13 @@ public final class BlockEntityFilter {
 
    private static final ArrayList<SkullBlockResident> TRACKED = new ArrayList<>(64);
    private static final Long2ObjectOpenHashMap<ArrayList<SkullBlockResident>> BY_SECTION = new Long2ObjectOpenHashMap<>(64);
+   // BY_SECTION's keys, walked per light swap without an iterator
+   private static final LongArrayList SECTION_KEYS = new LongArrayList(64);
 
-   // light event stats (monotonic): swaps seen (client storage only), sections reported, sections holding residents, residents
-   // re-read, residents whose coords moved (invalidated), off-thread swaps refused, shadow sweep checks / missed events
-   // (lightChecks, declared with the other stats above, = residents re-read on light events)
-   public static long lightSwaps, lightSectionsSeen, lightSectionHits, lightInvalidations, lightOffThread, lightEventNs;
+   // light event stats (monotonic): swaps seen (client storage only), indexed sections probed in a non-empty swap, sections noted,
+   // sections holding residents, residents re-read, residents whose coords moved (invalidated), off-thread swaps refused, shadow
+   // sweep checks / missed events (lightChecks, declared with the other stats above, = residents re-read on light events)
+   public static long lightSwaps, lightProbes, lightSectionsSeen, lightSectionHits, lightInvalidations, lightOffThread, lightEventNs;
    public static long lightShadowChecks, lightShadowMisses;
    // Shadow: re-read every tracked resident each tick and count coords the light events missed (repaired + logged). Debug.
    public static boolean lightShadow = false;
@@ -316,6 +319,7 @@ public final class BlockEntityFilter {
          if (list == null) {
             list = new ArrayList<>(4);
             BY_SECTION.put(r.sectionKey, list);
+            SECTION_KEYS.add(r.sectionKey);
          }
          list.add(r);
       }
@@ -337,6 +341,10 @@ public final class BlockEntityFilter {
          }
          if (list.isEmpty()) {
             BY_SECTION.remove(r.sectionKey);
+            int k = SECTION_KEYS.indexOf(r.sectionKey);
+            int lastKey = SECTION_KEYS.size() - 1;
+            SECTION_KEYS.set(k, SECTION_KEYS.getLong(lastKey));
+            SECTION_KEYS.removeLong(lastKey);
          }
       }
    }
@@ -350,18 +358,34 @@ public final class BlockEntityFilter {
    private static final LongArrayList PENDING = new LongArrayList(64);
    // test seam: headless tests have no Minecraft instance
    static java.util.function.BooleanSupplier renderThread = () -> Minecraft.getInstance().isSameThread();
-   /** Zero-alloc consumer handed to the light storage's LongSets. */
-   public static final java.util.function.LongConsumer NOTE_LIGHT_SECTION = BlockEntityFilter::noteLightSection;
-
-   /** Anything to check? (LightSectionSwapMixin skips walking the swap's section sets when no skull is kept.) */
+   /** Anything to check? (LightSectionSwapMixin skips the swap's section sets when no skull is kept.) */
    public static boolean wantsLightSections() {
       return !BY_SECTION.isEmpty();
    }
 
-   /** A client light swap is about to publish new data for this section (or vanilla re-meshes it for a light change). */
-   public static void noteLightSection(long sectionKey) {
+   /**
+    * HEAD of a client light swap: note every indexed section in either set it publishes. Probes the sets per indexed section, never
+    * walks them: vanilla only clear()s them and fastutil's clear keeps the table, so a walk costs their session high-water
+    * capacity every frame, even empty.
+    */
+   public static void noteLightSections(LongSet changed, LongSet affected) {
+      boolean c = !changed.isEmpty();
+      boolean a = !affected.isEmpty();
+      if (!c && !a) {
+         return;
+      }
+      for (int i = 0, n = SECTION_KEYS.size(); i < n; i++) {
+         long key = SECTION_KEYS.getLong(i);
+         lightProbes++;
+         if (c && changed.contains(key) || a && affected.contains(key)) {
+            noteLightSection(key);
+         }
+      }
+   }
+
+   private static void noteLightSection(long sectionKey) {
       lightSectionsSeen++;
-      if (BY_SECTION.containsKey(sectionKey) && PENDING_SET.add(sectionKey)) {
+      if (PENDING_SET.add(sectionKey)) {
          PENDING.add(sectionKey);
       }
    }
@@ -489,6 +513,7 @@ public final class BlockEntityFilter {
       }
       TRACKED.clear();
       BY_SECTION.clear();
+      SECTION_KEYS.clear();
       PENDING.clear();
       PENDING_SET.clear();
       bump(BUMP_UNLOAD);
@@ -508,10 +533,10 @@ public final class BlockEntityFilter {
 
    public static String describe(long[] from) {
       return String.format(Locale.ROOT, "BE lists %d (%d skulls in %d sections) | uses %d rebuild %d reuse %d | in %d kept %d culled %d gpu %d cachedSt %d | shadow %s %d/%d"
-            + " | light swaps %d sec %d hit %d read %d inval %d %.0fus offThread %d shadow %s miss %d/%d",
+            + " | light swaps %d probes %d sec %d hit %d read %d inval %d %.0fus offThread %d shadow %s miss %d/%d",
          ENTRIES.size(), TRACKED.size(), BY_SECTION.size(), uses - from[0], rebuilds - from[1], reuses - from[2], input - from[3], kept - from[4], culled - from[5],
          retainedSkipped - from[6], cachedAppended - from[7], shadow ? "on" : "off", shadowMismatches, shadowChecks,
-         lightSwaps, lightSectionsSeen, lightSectionHits, lightChecks, lightInvalidations, lightEventNs / 1000.0, lightOffThread,
+         lightSwaps, lightProbes, lightSectionsSeen, lightSectionHits, lightChecks, lightInvalidations, lightEventNs / 1000.0, lightOffThread,
          lightShadow ? "on" : "off", lightShadowMisses, lightShadowChecks);
    }
 
@@ -532,10 +557,10 @@ public final class BlockEntityFilter {
       sb.append(String.format(Locale.ROOT,
          "{\"caching\": %s, \"shadow\": %s, \"entries\": %d, \"trackedSkulls\": %d, \"uses\": %d, \"rebuilds\": %d, \"reuses\": %d, \"input\": %d, \"kept\": %d, "
             + "\"culled\": %d, \"retainedSkipped\": %d, \"cachedAppended\": %d, \"shadowChecks\": %d, \"shadowMismatches\": %d, \"lightChecks\": %d, \"evictions\": %d, "
-            + "\"light\": {\"indexedSections\": %d, \"swaps\": %d, \"sectionsSeen\": %d, \"sectionHits\": %d, \"invalidations\": %d, \"eventUs\": %.1f, "
+            + "\"light\": {\"indexedSections\": %d, \"swaps\": %d, \"probes\": %d, \"sectionsSeen\": %d, \"sectionHits\": %d, \"invalidations\": %d, \"eventUs\": %.1f, "
             + "\"offThread\": %d, \"shadow\": %s, \"shadowChecks\": %d, \"shadowMisses\": %d}, \"bumps\": {",
          caching, shadow, ENTRIES.size(), TRACKED.size(), uses, rebuilds, reuses, input, kept, culled, retainedSkipped, cachedAppended, shadowChecks, shadowMismatches,
-         lightChecks, evictions, BY_SECTION.size(), lightSwaps, lightSectionsSeen, lightSectionHits, lightInvalidations, lightEventNs / 1000.0, lightOffThread,
+         lightChecks, evictions, BY_SECTION.size(), lightSwaps, lightProbes, lightSectionsSeen, lightSectionHits, lightInvalidations, lightEventNs / 1000.0, lightOffThread,
          lightShadow, lightShadowChecks, lightShadowMisses));
       for (int i = 0; i < BUMP_REASONS.length; i++) {
          if (i > 0) sb.append(", ");

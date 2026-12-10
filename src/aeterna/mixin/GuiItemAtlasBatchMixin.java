@@ -69,6 +69,9 @@ abstract class GuiItemAtlasBatchMixin implements GuiAtlasBatch.Holder {
    )
    private boolean aeterna$decideDeferral(boolean blockLight, @Local(argsOnly = true) ItemStackRenderState item) {
       this.aeterna$deferring = false;
+      if (item.isAnimated()) {
+         GuiWaveStats.inc(GuiWaveStats.ATLAS_ANIMATED);
+      }
       if (!HudWaveStats.atlasBatch) {
          HudWaveStats.inc(HudWaveStats.ATLAS_DIRECT_DRAWS);
          GuiWaveStats.inc(GuiWaveStats.ATLAS_DIRECT);
