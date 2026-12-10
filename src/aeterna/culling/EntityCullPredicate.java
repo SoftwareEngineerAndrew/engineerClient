@@ -3,6 +3,7 @@ package io.github.aeterna.culling;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.FastRendererAccess;
 import io.github.aeterna.ModCompat;
+import io.github.aeterna.RendererCacheHolder;
 import io.github.aeterna.mixin.EntityRendererInvoker;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -97,11 +98,13 @@ public final class EntityCullPredicate {
    static final class Profile {
       final int box;
       final boolean overridesShouldRender;
+      final boolean overridesAffectedByCulling;
       final String declaring;
 
-      Profile(int box, boolean overridesShouldRender, String declaring) {
+      Profile(int box, boolean overridesShouldRender, boolean overridesAffectedByCulling, String declaring) {
          this.box = box;
          this.overridesShouldRender = overridesShouldRender;
+         this.overridesAffectedByCulling = overridesAffectedByCulling;
          this.declaring = declaring;
       }
    }
@@ -152,7 +155,8 @@ public final class EntityCullPredicate {
    static Profile profileOf(Class<?> rendererClass) {
       Class<?> box = declaringClass(rendererClass, "getBoundingBoxForCulling", Entity.class, float.class);
       Class<?> sr = declaringClass(rendererClass, "shouldRender", Entity.class, Frustum.class, double.class, double.class, double.class, float.class);
-      Profile p = new Profile(boxKindOf(box), sr != EntityRenderer.class, box == null ? "?" : box.getSimpleName());
+      Class<?> abc = declaringClass(rendererClass, "affectedByCulling", Entity.class);
+      Profile p = new Profile(boxKindOf(box), sr != EntityRenderer.class, abc != EntityRenderer.class, box == null ? "?" : box.getSimpleName());
       if (p.box == BOX_UNKNOWN || p.overridesShouldRender) {
          VisWave.log("PROFILE", "renderer=" + rendererClass.getName() + " box=" + p.declaring + " shouldRender=" + (sr == null ? "?" : sr.getSimpleName())
             + " -> vanilla decides");
@@ -170,10 +174,12 @@ public final class EntityCullPredicate {
    private static float ptLive;
    private static float ptFrozen;
    private static int frameId;
+   private static int rendererEpoch;
 
    public static void beginFrame(Minecraft minecraft, ClientLevel level, int frame) {
       mc = minecraft;
       dispatcher = minecraft.getEntityRenderDispatcher();
+      rendererEpoch = ((FastRendererAccess)dispatcher).aeterna$rendererEpoch();
       player = minecraft.player;
       cameraEntity = minecraft.getCameraEntity();
       tickRates = level.tickRateManager();
@@ -205,6 +211,79 @@ public final class EntityCullPredicate {
    public static @Nullable EntityRenderer<?, ?> rendererOf(Entity e) {
       EntityRenderDispatcher d = dispatcher;
       return d == null ? null : ((FastRendererAccess)d).aeterna$fastRendererAccess(e);
+   }
+
+   // Renderer profile, kept on the EntityType beside FastRendererAccess's cached renderer (same dispatcher + epoch, so a
+   // resource reload rebuilds it). Avatars (renderer per skin model) never hold a cached renderer: looked up each time.
+   static @Nullable Profile cachedProfile(Entity e) {
+      EntityRenderDispatcher d = dispatcher;
+      if (d == null) {
+         return null;
+      }
+      RendererCacheHolder holder = (RendererCacheHolder)(Object)e.getType();
+      if (holder.aeterna$cachedDispatcher() == d && holder.aeterna$cachedEpoch() == rendererEpoch
+         && holder.aeterna$cullProfile() instanceof Profile p) {
+         return p;
+      }
+      EntityRenderer<?, ?> r = rendererOf(e);
+      if (r == null) {
+         return null;
+      }
+      Profile p = PROFILES.get(r.getClass());
+      if (holder.aeterna$cachedDispatcher() == d && holder.aeterna$cachedEpoch() == rendererEpoch && holder.aeterna$cachedRenderer() == r) {
+         holder.aeterna$setCullProfile(p);
+      }
+      return p;
+   }
+
+   // ----- conservative off-view prefilter -----
+   // Per box kind, the most computeBox grows the interpolated bounding box on each axis (dragon head and vanilla's inflate
+   // included); NaN = growth depends on entity state (happy ghast height, minecart display offset, unknown): exact path only.
+   static final double[] PAD_XZ = {0.5, 1.0, 4.0, 1.0 + 0.6F, Double.NaN, 2.0, Double.NaN, Double.NaN};
+   static final double[] PAD_Y = {0.5, 1.0, 1.0, 1.0 + 0.6F, Double.NaN, 2.0, Double.NaN, Double.NaN};
+   // covers the double rounding of computeBox's lerp and pad sums (a few ulps of a world coordinate)
+   static final double PREFILTER_SLACK = 1.0 / 16.0;
+   static double sMinX, sMinY, sMinZ, sMaxX, sMaxY, sMaxZ;
+
+   // Superset of exactBoxes' frustum box for every partial tick and equipment: bb united with bb moved back to the old
+   // position (d = old - current), padded. False = no superset (kind, inverted or NaN box): take the exact path.
+   static boolean supersetBox(int kind, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dx, double dy, double dz) {
+      if (kind < 0 || kind >= PAD_XZ.length || Double.isNaN(PAD_XZ[kind])) {
+         return false;
+      }
+      if (!(minX <= maxX && minY <= maxY && minZ <= maxZ)) {
+         return false;
+      }
+      double pxz = PAD_XZ[kind] + PREFILTER_SLACK;
+      double py = PAD_Y[kind] + PREFILTER_SLACK;
+      sMinX = Math.min(minX, minX + dx) - pxz;
+      sMinY = Math.min(minY, minY + dy) - py;
+      sMinZ = Math.min(minZ, minZ + dz) - pxz;
+      sMaxX = Math.max(maxX, maxX + dx) + pxz;
+      sMaxY = Math.max(maxY, maxY + dy) + py;
+      sMaxZ = Math.max(maxZ, maxZ + dz) + pxz;
+      return sMinX <= sMaxX && sMinY <= sMaxY && sMinZ <= sMaxZ;
+   }
+
+   // True = the frustum misses the superset, so it misses the exact frustum box too (the test only grows with the box):
+   // vanilla's shouldRender is false whatever the equipment or distance. Never true where the exact path decides otherwise
+   // off view: no renderer, shouldRender / affectedByCulling overrides, the player's vehicle, leashed.
+   static boolean offViewSuperset(Entity e, Frustum frustum) {
+      Profile p = cachedProfile(e);
+      if (p == null || p.overridesShouldRender || p.overridesAffectedByCulling) {
+         return false;
+      }
+      if (player != null && e.hasIndirectPassenger(player)) {
+         return false;
+      }
+      if (e instanceof Leashable leashable && leashable.getLeashHolder() != null) {
+         return false;
+      }
+      AABB bb = e.getBoundingBox();
+      if (!supersetBox(p.box, bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ, e.xOld - e.getX(), e.yOld - e.getY(), e.zOld - e.getZ())) {
+         return false;
+      }
+      return !((FrustumAccessor)frustum).aeterna$testAab(sMinX, sMinY, sMinZ, sMaxX, sMaxY, sMaxZ);
    }
 
    // ----- the exact culling box of the entity last boxed this frame -----
@@ -242,7 +321,10 @@ public final class EntityCullPredicate {
       if (r == null) {
          return UND_NO_RENDERER;
       }
-      Profile p = PROFILES.get(r.getClass());
+      Profile p = cachedProfile(e);
+      if (p == null) {
+         return UND_NO_RENDERER;
+      }
       if (p.overridesShouldRender) {
          return UND_RENDERER;
       }
@@ -251,29 +333,43 @@ public final class EntityCullPredicate {
       }
       float pt = entityPartialTick(e);
       boxPt = pt;
+      int kind = p.box;
+      // LivingEntityRenderer: dragon head on the head slot -> inflate(0.5, 0.5, 0.5)
+      boolean dragonHead = (kind == BOX_LIVING || kind == BOX_ILLUSIONER || kind == BOX_SNIFFER || kind == BOX_HAPPY_GHAST)
+         && e instanceof LivingEntity living && living.getItemBySlot(EquipmentSlot.HEAD).is(Items.DRAGON_HEAD);
+      double cartDy = 0.0;
+      if (kind == BOX_MINECART && e instanceof AbstractMinecart cart && !cart.getDisplayBlockState().isAir()) {
+         cartDy = cart.getDisplayOffset() * 0.75F / 16.0F;
+      }
       AABB bb = e.getBoundingBox();
-      double x = e.getX();
-      double y = e.getY();
-      double z = e.getZ();
+      exactBoxes(kind, dragonHead, kind == BOX_HAPPY_GHAST ? e.getBbHeight() : 0.0F, cartDy, bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ,
+         e.xOld, e.yOld, e.zOld, e.getX(), e.getY(), e.getZ(), pt);
+      if (VisWave.shadow) {
+         shadowBox(e, r, pt);
+      }
+      return VISIBLE;
+   }
+
+   // computeBox's arithmetic on plain inputs: fills cMin/cMax (culling box) and fMin/fMax (frustum box).
+   static void exactBoxes(int kind, boolean dragonHead, float height, double cartDy, double bbMinX, double bbMinY, double bbMinZ,
+      double bbMaxX, double bbMaxY, double bbMaxZ, double xOld, double yOld, double zOld, double x, double y, double z, float pt) {
       double ox = 0.0;
       double oy = 0.0;
       double oz = 0.0;
       // Entity.getInterpolatedBoundingBox: bb moved by lerp(pt, old, cur) - cur unless old == cur on every axis.
-      if (!(e.xOld == x && e.yOld == y && e.zOld == z)) {
-         ox = lerp(pt, e.xOld, x) - x;
-         oy = lerp(pt, e.yOld, y) - y;
-         oz = lerp(pt, e.zOld, z) - z;
+      if (!(xOld == x && yOld == y && zOld == z)) {
+         ox = lerp(pt, xOld, x) - x;
+         oy = lerp(pt, yOld, y) - y;
+         oz = lerp(pt, zOld, z) - z;
       }
-      double minX = bb.minX + ox;
-      double minY = bb.minY + oy;
-      double minZ = bb.minZ + oz;
-      double maxX = bb.maxX + ox;
-      double maxY = bb.maxY + oy;
-      double maxZ = bb.maxZ + oz;
-      int kind = p.box;
+      double minX = bbMinX + ox;
+      double minY = bbMinY + oy;
+      double minZ = bbMinZ + oz;
+      double maxX = bbMaxX + ox;
+      double maxY = bbMaxY + oy;
+      double maxZ = bbMaxZ + oz;
       if (kind == BOX_LIVING || kind == BOX_ILLUSIONER || kind == BOX_SNIFFER || kind == BOX_HAPPY_GHAST) {
-         // LivingEntityRenderer: dragon head on the head slot -> inflate(0.5, 0.5, 0.5)
-         if (e instanceof LivingEntity living && living.getItemBySlot(EquipmentSlot.HEAD).is(Items.DRAGON_HEAD)) {
+         if (dragonHead) {
             minX -= 0.5; minY -= 0.5; minZ -= 0.5; maxX += 0.5; maxY += 0.5; maxZ += 0.5;
          }
          if (kind == BOX_ILLUSIONER) {
@@ -282,17 +378,15 @@ public final class EntityCullPredicate {
             double g = 0.6F;
             minX -= g; minY -= g; minZ -= g; maxX += g; maxY += g; maxZ += g;
          } else if (kind == BOX_HAPPY_GHAST) {
-            float height = e.getBbHeight();
             minY = minY - height / 2.0F;
          }
       } else if (kind == BOX_TRIDENT) {
          minX -= 1.5; minY -= 1.5; minZ -= 1.5; maxX += 1.5; maxY += 1.5; maxZ += 1.5;
-      } else if (kind == BOX_MINECART && e instanceof AbstractMinecart cart && !cart.getDisplayBlockState().isAir()) {
-         double dy = cart.getDisplayOffset() * 0.75F / 16.0F;
-         if (dy < 0.0) {
-            minY += dy;
+      } else if (kind == BOX_MINECART) {
+         if (cartDy < 0.0) {
+            minY += cartDy;
          } else {
-            maxY += dy;
+            maxY += cartDy;
          }
       }
       cMinX = minX; cMinY = minY; cMinZ = minZ; cMaxX = maxX; cMaxY = maxY; cMaxZ = maxZ;
@@ -303,10 +397,6 @@ public final class EntityCullPredicate {
          double h = VANILLA_NAN_BOX_HALF;
          fMinX = x - h; fMinY = y - h; fMinZ = z - h; fMaxX = x + h; fMaxY = y + h; fMaxZ = z + h;
       }
-      if (VisWave.shadow) {
-         shadowBox(e, r, pt);
-      }
-      return VISIBLE;
    }
 
    private static double lerp(float pt, double a, double b) {
@@ -367,6 +457,24 @@ public final class EntityCullPredicate {
       if (e == cameraEntity || e == player) {
          return UND_CAMERA;
       }
+      if (offViewSuperset(e, frustum)) {
+         VisWave.inc(VisWave.PREFILTER_SKIP);
+         if (VisWave.shadow) {
+            VisWave.inc(VisWave.PREFILTER_CHECKS);
+            int exact = exactViewTest(e, frustum, camX, camY, camZ);
+            if (!isHidden(exact)) {
+               VisWave.inc(VisWave.PREFILTER_MISMATCH);
+               VisWave.log("SHADOW_PREFILTER", "type=" + e.getType() + " id=" + e.getId() + " exact=" + exact + " pos=" + e.position());
+               return exact;
+            }
+         }
+         // the exact test may say HIDDEN_DISTANCE: same answer (hidden), counted as frustum
+         return HIDDEN_FRUSTUM;
+      }
+      return exactViewTest(e, frustum, camX, camY, camZ);
+   }
+
+   static int exactViewTest(Entity e, Frustum frustum, double camX, double camY, double camZ) {
       int st = box(e);
       if (st != VISIBLE) {
          return st;

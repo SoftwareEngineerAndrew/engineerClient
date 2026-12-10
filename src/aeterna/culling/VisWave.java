@@ -48,13 +48,18 @@ public final class VisWave {
    public static final int ROOM_KEPT = 33;
    // EC hide rules not run: the entity was off view on a frame its cached answer had expired
    public static final int HIDE_DEFERRED = 34;
-   public static final int COUNT = 35;
+   // off view decided by the superset prefilter (no renderer, box or equipment reads); shadow re-runs the exact test
+   public static final int PREFILTER_SKIP = 35;
+   public static final int PREFILTER_CHECKS = 36;
+   public static final int PREFILTER_MISMATCH = 37;
+   public static final int COUNT = 38;
    public static final String[] NAMES = {
       "frames", "entities", "skipEcHide", "skipInvisibleStand", "skipRoom", "skipFrustum", "skipSodium", "skipDistance",
       "skipRays", "skipCell", "skipSectionUnbuilt", "residentDrawn", "undRendererOverride", "undUnknownBox", "undLeash", "undCamera",
       "visible", "rayEntities", "raysCast", "rayVisibleReuse", "rayBudgetVisible", "rayUnmeshedSections", "graceVisible",
       "sodiumQueries", "cellsTested", "cellsFrustumCulled", "shadowChecks", "shadowMismatch", "boxChecks", "boxMismatch",
-      "starMismatch", "ecHideEvals", "tagKeptOccluded", "roomKept", "hideDeferred",
+      "starMismatch", "ecHideEvals", "tagKeptOccluded", "roomKept", "hideDeferred", "prefilterSkip",
+      "prefilterChecks", "prefilterMismatch",
    };
    public static final long[] C = new long[COUNT];
    private static final long[] PROF_START = new long[COUNT];

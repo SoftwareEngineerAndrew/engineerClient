@@ -18,6 +18,9 @@ abstract class EntityTypeMixin implements RendererCacheHolder {
    @Unique
    private int aeterna$cachedEpoch;
 
+   @Unique
+   private @Nullable Object aeterna$cullProfile;
+
    @Override
    public @Nullable EntityRenderer<?, ?> aeterna$cachedRenderer() {
       return this.aeterna$cachedRenderer;
@@ -38,5 +41,16 @@ abstract class EntityTypeMixin implements RendererCacheHolder {
       this.aeterna$cachedDispatcher = dispatcher;
       this.aeterna$cachedEpoch = epoch;
       this.aeterna$cachedRenderer = renderer;
+      this.aeterna$cullProfile = null;
+   }
+
+   @Override
+   public @Nullable Object aeterna$cullProfile() {
+      return this.aeterna$cullProfile;
+   }
+
+   @Override
+   public void aeterna$setCullProfile(Object profile) {
+      this.aeterna$cullProfile = profile;
    }
 }
