@@ -171,7 +171,7 @@ public final class RenderStateCache {
    // the submits). Anything else bumps the pose version, dropping older records.
    static void replayGate(Entry entry, EntityRenderState state, SubmitHolder holder) {
       ReplayRoute route = entry.route;
-      if (!replayUnchanged || !Aeterna.submitReplay || route == null) {
+      if (!replayUnchanged || route == null) {
          submitVanilla(entry, holder);
          LiveStateStats.replayOff++;
          return;

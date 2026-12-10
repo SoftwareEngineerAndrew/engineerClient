@@ -78,24 +78,12 @@ public final class NameTagReplay {
       if (RetainedTextEngine.isActive() && tryRetained(submit, text, font)) {
          return true;
       }
-      if (!Aeterna.enabled || (!Aeterna.nameTagLayouts && !Aeterna.nameTagReplay)) {
+      if (!Aeterna.enabled) {
          clearIfastIfDirty(glyphRenderer);
          return false;
       }
 
-      boolean useLayouts = Aeterna.nameTagLayouts;
-      boolean useReplay = Aeterna.nameTagReplay;
-      if (!useReplay) {
-         clearIfastIfDirty(glyphRenderer);
-         TextLayoutCache.Layout layout = TextLayoutCache.layoutFor(text, font, true);
-         if (layout != null && layout.text != null) {
-            layout.text.visit(glyphRenderer);
-            return true;
-         }
-         return false;
-      }
-
-      TextLayoutCache.Layout layout = TextLayoutCache.layoutFor(text, font, useLayouts && text.outlineColor() == 0);
+      TextLayoutCache.Layout layout = TextLayoutCache.layoutFor(text, font, text.outlineColor() == 0);
       if (layout == null) {
          clearIfastIfDirty(glyphRenderer);
          return false;
@@ -148,7 +136,7 @@ public final class NameTagReplay {
             clearIfastIfDirty(glyphRenderer);
             if (entry.status == VertexReplay.Status.ANIMATED) {
                LEGACY_REASONS[L_ANIMATED]++;
-               if (useLayouts && layout.text != null) {
+               if (layout.text != null) {
                   layout.text.visit(glyphRenderer);
                   return true;
                }
@@ -158,7 +146,7 @@ public final class NameTagReplay {
             CAPTURE_BUFFER.clear();
             capturing = CAPTURE_BUFFER;
             capturingEntry = entry;
-            capturingDeterministic = useLayouts && layout.text != null && !StateVerifier.active;
+            capturingDeterministic = layout.text != null && !StateVerifier.active;
             captureX = x;
             captureY = y;
             captureZ = z;
@@ -166,7 +154,7 @@ public final class NameTagReplay {
             pendingBuilder = null;
             pendingType = null;
 
-            if (useLayouts && layout.text != null) {
+            if (layout.text != null) {
                try {
                   layout.text.visit(glyphRenderer);
                } finally {
@@ -186,14 +174,14 @@ public final class NameTagReplay {
       CAPTURE_BUFFER.clear();
       capturing = CAPTURE_BUFFER;
       capturingEntry = entry;
-      capturingDeterministic = useLayouts && layout.text != null && !StateVerifier.active;
+      capturingDeterministic = layout.text != null && !StateVerifier.active;
       captureX = pose.m30();
       captureY = pose.m31();
       captureZ = pose.m32();
       failed = false;
       pendingBuilder = null;
       pendingType = null;
-      if (useLayouts && layout.text != null) {
+      if (layout.text != null) {
          try {
             layout.text.visit(glyphRenderer);
          } finally {

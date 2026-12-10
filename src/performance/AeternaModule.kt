@@ -599,17 +599,8 @@ object AeternaModule : Module(
         if (wasEnabled != wantEnabled) {
             Aeterna.setEnabled(wantEnabled)
         }
-        // lossless caches/GPU batching/GUI caches/latency fixes always on while enabled; only tunables exposed
-        Aeterna.nameTagLayouts = true
-        Aeterna.vertexReplay = true
-        Aeterna.nameTagReplay = true
-        Aeterna.submitReplay = true
-        Aeterna.hologramFastPath = true
-        Aeterna.retainSkullBlocks = true
         io.github.aeterna.gpu.GpuRegionBatchManager.hideRemovedSpans = hideChangedSkulls
-        Aeterna.guiTextCache = true
         Aeterna.immediateServerBlockUpdates = instantBlockUpdates
-        Aeterna.cacheWindowTitle = true
         Aeterna.highPriorityNetworkThread = netThreadPriority
         Tunables.nettyThreadPriority = tNettyPriority
 

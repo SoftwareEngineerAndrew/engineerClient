@@ -5,7 +5,6 @@ import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.GpuRetainedPool;
 import io.github.aeterna.gpu.HologramGpuBatchManager;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
 import io.github.aeterna.gui.GuiItemCache;
 import io.github.aeterna.gui.GuiTextCache;
 import io.github.aeterna.gui.RetainedHudCache;
@@ -32,13 +31,7 @@ public final class Aeterna {
    public static @Nullable Runnable onSettingsChanged;
    private static boolean initialized;
    public static boolean enabled = true;
-   public static boolean nameTagLayouts = true;
-   public static boolean vertexReplay = true;
-   public static boolean nameTagReplay = true;
-   public static boolean submitReplay = true;
    public static boolean spatialCulling = true;
-   public static boolean hologramFastPath = true;
-   public static boolean retainSkullBlocks = true;
    // Wall name tag modes: VANILLA (default); ALWAYS keeps tags of occlusion-culled entities; INSTANT ("Hide") draws tags
    // depth-tested so blocks in front cover them.
    public static final int NAMETAG_WALL_VANILLA = 0;
@@ -50,7 +43,6 @@ public final class Aeterna {
    public static boolean alwaysShowStarredThroughWalls = true;
    public static boolean solidCrosshair = false;
    public static boolean guiItemCache = true;
-   public static boolean guiTextCache = true;
    public static boolean retainedHud = true;
    // Live entity states: moving mobs/players keep one state object re-extracted in place each frame (A/B: vanilla fresh state).
    public static boolean reuseEntityStates = true;
@@ -63,7 +55,6 @@ public final class Aeterna {
    public static boolean coalesceLevelSwaps = true;
    public static boolean frameWatch = false;
    public static boolean immediateServerBlockUpdates = true;
-   public static boolean cacheWindowTitle = true;
    public static boolean highPriorityNetworkThread = true;
 
    public static void initFromEngineerClient() {
@@ -114,7 +105,6 @@ public final class Aeterna {
                      SubmitReplay.replayed = 0L;
                      GpuRegionBatchManager.cellUploads = 0L;
                      GpuRegionBatchManager.retainedDraws = 0L;
-                     RigidGpuBatchManager.resetStats();
                      HologramGpuBatchManager.resetStats();
                      ItemGpuBatchManager.resetStats();
                      SpatialVisibilityCache.resetStats();
@@ -203,7 +193,6 @@ public final class Aeterna {
    public static void onWorldSwap() {
       HookGuard.run(HookGuard.WORLD_SWAP_RENDER_STATES, RenderStateCache::invalidateAll);
       HookGuard.run(HookGuard.WORLD_SWAP_REGION_BATCHES, GpuRegionBatchManager::clearAll);
-      HookGuard.run(HookGuard.WORLD_SWAP_RIGID_BATCHES, RigidGpuBatchManager::onWorldSwap);
       HookGuard.run(HookGuard.WORLD_SWAP_HOLOGRAM_BATCHES, HologramGpuBatchManager::clearAll);
       HookGuard.run(HookGuard.WORLD_SWAP_OVERLAY_BATCHES, io.github.aeterna.gpu.OverlayGpuBatchManager::clearAll);
       HookGuard.run(HookGuard.WORLD_SWAP_ITEM_BATCHES, ItemGpuBatchManager::onWorldSwap);
@@ -219,7 +208,6 @@ public final class Aeterna {
       TextLayoutCache.clear();
       VertexReplay.clear();
       GpuRegionBatchManager.clearAll();
-      RigidGpuBatchManager.clearAll();
       HologramGpuBatchManager.clearAll();
       io.github.aeterna.gpu.OverlayGpuBatchManager.clearAll();
       ItemGpuBatchManager.clearAll();
@@ -348,25 +336,17 @@ public final class Aeterna {
          try (Reader reader = Files.newBufferedReader(CONFIG)) {
             properties.load(reader);
             enabled = Boolean.parseBoolean(properties.getProperty("enabled", "true"));
-            nameTagLayouts = Boolean.parseBoolean(properties.getProperty("name_tag_layouts", "true"));
-            vertexReplay = Boolean.parseBoolean(properties.getProperty("vertex_replay", "true"));
-            nameTagReplay = Boolean.parseBoolean(properties.getProperty("name_tag_replay", "true"));
-            submitReplay = Boolean.parseBoolean(properties.getProperty("submit_replay", "true"));
             spatialCulling = Boolean.parseBoolean(properties.getProperty("spatial_culling", "true"));
-            hologramFastPath = Boolean.parseBoolean(properties.getProperty("hologram_fast_path", "true"));
-            retainSkullBlocks = Boolean.parseBoolean(properties.getProperty("retain_skull_blocks", "true"));
             nametagWallMode = parseWallMode(properties.getProperty("nametag_wall_mode", "0"));
             alwaysShowStarredThroughWalls = Boolean.parseBoolean(properties.getProperty("always_show_starred_through_walls", "true"));
             solidCrosshair = Boolean.parseBoolean(properties.getProperty("solid_crosshair", "false"));
             guiItemCache = Boolean.parseBoolean(properties.getProperty("gui_item_cache", "true"));
-            guiTextCache = Boolean.parseBoolean(properties.getProperty("gui_text_cache", "true"));
             retainedHud = Boolean.parseBoolean(properties.getProperty("retained_hud", "true"));
             reuseEntityStates = Boolean.parseBoolean(properties.getProperty("reuse_entity_states", "true"));
             entityAppearanceCache = Boolean.parseBoolean(properties.getProperty("entity_appearance_cache", "true"));
             entityStateRecheckTicks = parseClampedInt(properties.getProperty("entity_state_recheck_ticks", "5"), 1, 200, 5);
             coalesceLevelSwaps = Boolean.parseBoolean(properties.getProperty("coalesce_level_swaps", "true"));
             frameWatch = Boolean.parseBoolean(properties.getProperty("frame_watch", "false"));
-            cacheWindowTitle = Boolean.parseBoolean(properties.getProperty("cache_window_title", "true"));
             highPriorityNetworkThread = Boolean.parseBoolean(properties.getProperty("high_priority_network_thread", "true"));
       } catch (IOException e) {
          LOG.warn("Couldn't read {}", CONFIG, e);

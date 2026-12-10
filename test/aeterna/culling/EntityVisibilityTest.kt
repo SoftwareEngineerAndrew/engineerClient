@@ -247,9 +247,9 @@ class EntityVisibilityTest {
         assertFalse(refresh.reads("io/github/aeterna/residency/EntityResident", "nextNameOrLightCheckTick"))
         val stale = node("io.github.aeterna.residency.EntityResident").methods.first { it.name == "nameStale" }
         assertTrue(stale.reads("io/github/aeterna/gui/HudVersions", "tab") && stale.reads("io/github/aeterna/gui/HudVersions", "settings"))
-        val handle = node("io.github.aeterna.culling.SpatialVisibilityCache").methods.first { it.name == "handleRetainedOrHologramVisibility" }
+        val handle = node("io.github.aeterna.culling.SpatialVisibilityCache").methods.first { it.name == "handleHologramVisibility" }
         assertFalse(handle.reads("io/github/aeterna/residency/EntityResident", "nextNameOrLightCheckTick"))
-        assertEquals(2, handle.calls("io/github/aeterna/residency/EntityResident", "nameStale").size)
+        assertEquals(1, handle.calls("io/github/aeterna/residency/EntityResident", "nameStale").size)
     }
 
     // the invisible-stand skip reads isInvisibleTo once per hide epoch: its 26.3 inputs are the player's game mode, both teams

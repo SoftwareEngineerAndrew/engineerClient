@@ -110,8 +110,8 @@ public final class DriverStats {
       + " their per-frame values read 0). encoderSubmitExcl = VulkanCommandEncoder.submit minus the frames-in-flight awaitSubmitCompletion"
       + " nested in it, since commit 153aca86 (2026-12-08 23:01 -08:00 = 2026-12-09 07:01 UTC); before it the profiler's submit numbers"
       + " (windows submitUs, worst-frame submitMs) were inclusive, so compare older dumps with encoderSubmitIncl, never Excl. Under"
-      + " Polydium the frame's last submit still holds the present hand-off (handoffWaitInSubmit and, on inline frames, the inline"
-      + " vkQueueSubmit2 + present)."
+      + " Polydium the frame's last submit still holds the present hand-off (handoffWaitInSubmit, now excluded from"
+      + " encoderSubmitExcl as well, and, on inline frames, the inline vkQueueSubmit2 + present)."
       + " presents = vanilla VulkanGpuSurface.present (presentsVanilla, timed as presentUs) + Polydium PresentThread.queuePresent"
       + " (presentsPolydiumWorker on its worker thread, presentsPolydiumInline on the render thread, each timed on its own)."
       + " presentPath: vanilla | polydium-present-thread (Polydium presented, some or all on its worker) | polydium-inline (Polydium"
@@ -164,9 +164,10 @@ public final class DriverStats {
    private static volatile boolean warnedBlitUnhooked;
    private static volatile boolean warnedWaitUnhooked;
 
-   // --- encoder submit nesting (await inside submit = frames-in-flight wait, outside = fence wait); render thread ---
+   // --- encoder submit nesting (await inside submit = frames-in-flight / hand-off wait, outside = fence wait); render thread ---
    private static int submitDepth;
    private static long awaitInsideSubmitNs;
+   private static long handoffWaitInsideSubmitNs;
 
    /** True on the thread that last called onFrame (the render thread). */
    public static boolean onRenderThread() {
@@ -212,6 +213,7 @@ public final class DriverStats {
    public static void onEncoderSubmitBegin() {
       submitDepth++;
       awaitInsideSubmitNs = 0L;
+      handoffWaitInsideSubmitNs = 0L;
       Thread t = Thread.currentThread();
       if (t != lastSubmitThread) {
          lastSubmitThread = t;
@@ -220,15 +222,16 @@ public final class DriverStats {
       }
    }
 
-   /** @return exclusive submit ns (minus the nested await) for the frame phase counters. */
+   /** @return exclusive submit ns (minus the nested frames-in-flight and Polydium hand-off waits) for the frame phase counters. */
    public static long onEncoderSubmitEnd(long inclNs) {
       if (submitDepth > 0) submitDepth--;
-      long excl = Math.max(0L, inclNs - awaitInsideSubmitNs);
+      long excl = Math.max(0L, inclNs - awaitInsideSubmitNs - handoffWaitInsideSubmitNs);
       boolean own = onRenderThread();
       add(own, ENCODER_SUBMITS, 1L);
       add(own, ENC_SUBMIT_INCL_NS, inclNs);
       add(own, ENC_SUBMIT_EXCL_NS, excl);
       awaitInsideSubmitNs = 0L;
+      handoffWaitInsideSubmitNs = 0L;
       return excl;
    }
 
@@ -329,6 +332,7 @@ public final class DriverStats {
       add(own, H_PT_WAIT + histBucket(ns), 1L);
       if (own && submitDepth > 0) {
          T[PT_WAIT_IN_SUBMIT_NS] += ns;
+         handoffWaitInsideSubmitNs += ns;
       }
    }
 

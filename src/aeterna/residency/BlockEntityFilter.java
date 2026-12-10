@@ -98,7 +98,7 @@ public final class BlockEntityFilter {
       in.cullActive = EntityCulling.dungeonCullActive && CullState.visibleTiles != 0L;
       in.tiles = in.cullActive ? CullState.visibleTiles : 0L;
       in.skulls = Aeterna.enabled && !StateVerifier.active;
-      in.retainSkulls = Aeterna.retainSkullBlocks;
+      in.retainSkulls = io.github.aeterna.ModCompat.shouldRetainSkullBlocks();
       in.epoch = RenderStateCache.currentEpoch();
       in.uploads = GpuRegionBatchManager.cellUploads;
       return in;

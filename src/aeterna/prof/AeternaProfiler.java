@@ -19,7 +19,6 @@ import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.GpuRetainedPool;
 import io.github.aeterna.gpu.HologramGpuBatchManager;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
 import io.github.aeterna.gui.GuiItemCache;
 import io.github.aeterna.gui.GuiTextCache;
 import io.github.aeterna.gui.RetainedHudCache;
@@ -177,7 +176,6 @@ public final class AeternaProfiler {
    // Cache snapshots at session start for exact deltas
    private static long startHudRebuilds, startHudReuses;
    private static long startVertexHits, startVertexMisses;
-   private static long startRigidUploads, startRigidHits, startRigidDraws;
    private static long startCellUploads, startCellDraws;
    private static long startItemUploads, startItemHits;
    private static long startHoloUploads, startHoloDraws;
@@ -1135,9 +1133,6 @@ public final class AeternaProfiler {
       startHudReuses = RetainedHudCache.totalReuses();
       startVertexHits = VertexReplay.replayed;
       startVertexMisses = VertexReplay.built;
-      startRigidUploads = RigidGpuBatchManager.meshUploads;
-      startRigidHits = RigidGpuBatchManager.meshHits;
-      startRigidDraws = RigidGpuBatchManager.rigidDraws;
       startCellUploads = GpuRegionBatchManager.cellUploads;
       startCellDraws = GpuRegionBatchManager.retainedDraws;
       startItemUploads = ItemGpuBatchManager.meshUploads;
@@ -1334,7 +1329,7 @@ public final class AeternaProfiler {
       ));
 
       sb.append(String.format(Locale.ROOT,
-         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d, \"byLayer\": {\"hotbar\": %d, \"thirdParty\": %d, \"engStatic\": %d, \"engFast\": %d, \"staticPackets\": %d, \"engSlow\": %d}}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d, \"widthMutations\": %d, \"widthEpochMisses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d, \"sharedEvictionsTotal\": %d, \"sharedSize\": %d, \"sharedPeak\": %d, \"sharedMax\": %d, \"headDeferredTotal\": %d, \"headWaitsTotal\": %d, \"heads\": %s}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"rigidGpu\": {\"uploads\": %d, \"hits\": %d, \"draws\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pooledBytes\": %d, \"pooledBuffers\": %d, \"hits\": %d, \"misses\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
+         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d, \"byLayer\": {\"hotbar\": %d, \"thirdParty\": %d, \"engStatic\": %d, \"engFast\": %d, \"staticPackets\": %d, \"engSlow\": %d}}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d, \"widthMutations\": %d, \"widthEpochMisses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d, \"sharedEvictionsTotal\": %d, \"sharedSize\": %d, \"sharedPeak\": %d, \"sharedMax\": %d, \"headDeferredTotal\": %d, \"headWaitsTotal\": %d, \"heads\": %s}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pooledBytes\": %d, \"pooledBuffers\": %d, \"hits\": %d, \"misses\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
          RetainedHudCache.totalRebuilds() - startHudRebuilds, RetainedHudCache.totalReuses() - startHudReuses,
          HUD_LAYER_REBUILDS[0], HUD_LAYER_REBUILDS[1], HUD_LAYER_REBUILDS[2], HUD_LAYER_REBUILDS[3], HUD_LAYER_REBUILDS[4], HUD_LAYER_REBUILDS[5],
          RenderStateCache.hits - startStateHits, RenderStateCache.rebuilt - startStateRebuilt,
@@ -1345,7 +1340,6 @@ public final class AeternaProfiler {
          GuiItemCache.hits - startGuiItemHits, GuiItemCache.misses - startGuiItemMisses, GuiItemCache.sharedEvictions, GuiItemCache.sharedSize(), GuiItemCache.sharedPeak, io.github.aeterna.Tunables.guiItemSharedMax,
          GuiItemCache.headDeferred, GuiItemCache.headWaits, io.github.aeterna.HeadProfiles.json(),
          GuiTextCache.hits - startGuiTextHits, GuiTextCache.misses - startGuiTextMisses,
-         RigidGpuBatchManager.meshUploads - startRigidUploads, RigidGpuBatchManager.meshHits - startRigidHits, RigidGpuBatchManager.rigidDraws - startRigidDraws,
          GpuRegionBatchManager.cellUploads - startCellUploads, GpuRegionBatchManager.retainedDraws - startCellDraws,
          ItemGpuBatchManager.meshUploads - startItemUploads, ItemGpuBatchManager.itemHits - startItemHits,
          HologramGpuBatchManager.meshUploads - startHoloUploads, HologramGpuBatchManager.hologramDraws - startHoloDraws,

@@ -1,6 +1,7 @@
 package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import io.github.aeterna.prof.AeternaProfiler;
 import io.github.aeterna.prof.DriverStats;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -35,7 +36,11 @@ abstract class ProfPolydiumPresentThreadMixin {
       long t0 = aeterna$presentStartNs;
       if (t0 != 0L) {
          aeterna$presentStartNs = 0L;
-         DriverStats.onPolydiumPresent(System.nanoTime() - t0, vkResult);
+         long ns = System.nanoTime() - t0;
+         if (DriverStats.onRenderThread()) {
+            AeternaProfiler.recordPresentSubmitNs(ns);
+         }
+         DriverStats.onPolydiumPresent(ns, vkResult);
       }
       return vkResult;
    }
@@ -53,7 +58,9 @@ abstract class ProfPolydiumPresentThreadMixin {
          long t0 = aeterna$waitStartNs;
          if (t0 != 0L) {
             aeterna$waitStartNs = 0L;
-            DriverStats.onPolydiumWait(System.nanoTime() - t0);
+            long ns = System.nanoTime() - t0;
+            AeternaProfiler.recordPresentWaitNs(ns);
+            DriverStats.onPolydiumWait(ns);
          }
       }
    }

@@ -53,7 +53,7 @@ public final class ModCompat {
    }
 
    public static boolean shouldRetainSkullBlocks() {
-      return Aeterna.retainSkullBlocks && !HAS_BBE && (!HAS_OBE || ObeCompat.AVAILABLE);
+      return !HAS_BBE && (!HAS_OBE || ObeCompat.AVAILABLE);
    }
 
    public static boolean shouldRetainSkullBlock(boolean retainConfig, boolean hasBbe, boolean hasObe, boolean bakedByObe) {
@@ -61,7 +61,7 @@ public final class ModCompat {
    }
 
    public static boolean shouldRetainSkullBlock(SkullBlockEntity skull) {
-      if (!Aeterna.retainSkullBlocks || HAS_BBE) {
+      if (HAS_BBE) {
          return false;
       }
       if (!HAS_OBE) {

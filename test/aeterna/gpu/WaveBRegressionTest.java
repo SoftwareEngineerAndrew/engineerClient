@@ -38,48 +38,6 @@ final class WaveBRegressionTest {
    }
 
    @Test
-   void rigidMeshIsEntityLocalAndKeepsItsCaptureYaw() {
-      VertexFormat format = DefaultVertexFormat.ENTITY;
-      int stride = format.getVertexSize();
-      int posOffset = VertexReplay.positionOffset(format);
-      int normalOffset = VertexReplay.normalOffset(format);
-      float baseX = 0.5F;
-      float baseY = 1.25F;
-      float baseZ = -0.35F;
-
-      byte[] bytesA = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xF000F0, 0.25F, 0.5F);
-      byte[] localA = RigidGpuBatchManager.toEntityLocal(bytesA, format, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-
-      double camX = 123.456;
-      double camY = 70.25;
-      double camZ = -412.75;
-      double entX = 130.0;
-      double entY = 69.0;
-      double entZ = -400.0;
-      byte[] bytesB = makeEntityVertex(
-         stride, posOffset, normalOffset, (float)(baseX + entX - camX), (float)(baseY + entY - camY), (float)(baseZ + entZ - camZ), 1.0F, 0.0F, 0.0F,
-         0xF000F0, 0.25F, 0.5F
-      );
-      byte[] localB = RigidGpuBatchManager.toEntityLocal(bytesB, format, 1, camX, camY, camZ, entX, entY, entZ);
-      assertEquals(RigidGpuBatchManager.hashVertexAttributes(format, 1, localA), RigidGpuBatchManager.hashVertexAttributes(format, 1, localB));
-      assertTrue(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, localB));
-
-      // the same stand captured at another yaw keeps its own normals: the shader lights stored normals, so sharing a yaw-0 mesh
-      // would light every stand as if it faced yaw 0
-      double rad = Math.toRadians(-137.5);
-      float cos = (float)Math.cos(rad);
-      float sin = (float)Math.sin(rad);
-      byte[] rotated = makeEntityVertex(stride, posOffset, normalOffset, baseX * cos + baseZ * sin, baseY, -baseX * sin + baseZ * cos, cos, 0.0F, -sin,
-         0xF000F0, 0.25F, 0.5F);
-      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, RigidGpuBatchManager.toEntityLocal(rotated, format, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)));
-
-      byte[] diffLight = makeEntityVertex(stride, posOffset, normalOffset, baseX, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xA000A0, 0.25F, 0.5F);
-      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, diffLight));
-      byte[] diffPos = makeEntityVertex(stride, posOffset, normalOffset, baseX + 0.05F, baseY, baseZ, 1.0F, 0.0F, 0.0F, 0xF000F0, 0.25F, 0.5F);
-      assertFalse(RigidGpuBatchManager.matchVertexBytes(format, 1, localA, diffPos));
-   }
-
-   @Test
    void gpuPassStateDeduplicatesSamplersAndResetsOnPipelineSwitch() {
       List<String> boundCalls = new ArrayList<>();
       RenderPass pass = (RenderPass)Proxy.newProxyInstance(
@@ -139,51 +97,6 @@ final class WaveBRegressionTest {
       state.bindSampler(pass, "Sampler0", texB, sampler);
       state.bindSampler(pass, "Sampler1", overlay, sampler);
       assertEquals(List.of("PIPELINE", "Sampler0", "Sampler1"), boundCalls);
-   }
-
-   @Test
-   void rigidWorldEpochGuardsAgainstStaleResidentRelease() {
-      int before = RigidGpuBatchManager.currentWorldEpoch();
-      RigidGpuBatchManager.onWorldSwap();
-      int after = RigidGpuBatchManager.currentWorldEpoch();
-      assertEquals(before + 1, after);
-      // Should safely no-op on null or mismatched epoch
-      RigidGpuBatchManager.releaseMesh(null, before);
-   }
-
-   private static byte[] makeEntityVertex(
-      int stride,
-      int posOffset,
-      int normalOffset,
-      float x,
-      float y,
-      float z,
-      float nx,
-      float ny,
-      float nz,
-      int light,
-      float u,
-      float v
-   ) {
-      byte[] bytes = new byte[stride];
-      ByteBuffer buf = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
-      buf.putFloat(posOffset, x);
-      buf.putFloat(posOffset + 4, y);
-      buf.putFloat(posOffset + 8, z);
-      // Put deterministic color/UV/light in remaining slots around pos/normal
-      if (posOffset + 16 + 8 <= stride) {
-         buf.putFloat(posOffset + 16, u);
-         buf.putFloat(posOffset + 20, v);
-      }
-      if (stride >= 32) {
-         buf.putInt(stride - 8, light);
-      }
-      if (normalOffset >= 0) {
-         bytes[normalOffset] = (byte)Math.round(Math.max(-1.0F, Math.min(1.0F, nx)) * 127.0F);
-         bytes[normalOffset + 1] = (byte)Math.round(Math.max(-1.0F, Math.min(1.0F, ny)) * 127.0F);
-         bytes[normalOffset + 2] = (byte)Math.round(Math.max(-1.0F, Math.min(1.0F, nz)) * 127.0F);
-      }
-      return bytes;
    }
 
    private static GpuTextureView dummyView() {

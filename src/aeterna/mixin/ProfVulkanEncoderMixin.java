@@ -1,5 +1,6 @@
 package io.github.aeterna.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import io.github.aeterna.prof.AeternaProfiler;
 import io.github.aeterna.prof.DriverStats;
@@ -7,6 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -27,20 +29,23 @@ abstract class ProfVulkanEncoderMixin {
    @Unique
    private boolean aeterna$semWaitCalled;
 
-   @Inject(method = "awaitSubmitCompletion", at = @At("HEAD"))
-   private void aeterna$profWaitStart(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
+   // HEAD / RETURN without a CallbackInfoReturnable so fast awaitSubmitCompletion checks allocate nothing.
+   @ModifyVariable(method = "awaitSubmitCompletion", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+   private long aeterna$profWaitStart(long submitIndex) {
       this.aeterna$profWaitStartNs = DriverStats.on() ? System.nanoTime() : 0L;
       this.aeterna$semWaitCalled = false;
+      return submitIndex;
    }
 
-   @Inject(method = "awaitSubmitCompletion", at = @At("RETURN"))
-   private void aeterna$profWaitEnd(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
+   @ModifyReturnValue(method = "awaitSubmitCompletion", at = @At("RETURN"))
+   private boolean aeterna$profWaitEnd(boolean completed) {
       if (this.aeterna$profWaitStartNs != 0L) {
          long ns = System.nanoTime() - this.aeterna$profWaitStartNs;
          DriverStats.onAwait(ns, this.aeterna$semWaitCalled);
          AeternaProfiler.recordPresentWaitNs(ns);
          this.aeterna$profWaitStartNs = 0L;
       }
+      return completed;
    }
 
    // The real driver wait. submit() closes submit N, opens N+1, then awaits currentSubmitIndex - 2 = N-1: the previous submit, so

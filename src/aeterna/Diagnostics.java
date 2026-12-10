@@ -31,9 +31,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 
-// Zero per-frame cost: maps touched only on rejections/invalidations or /aeterna report (FpsContractPinsTest pins the model path).
+// Zero per-frame cost: maps touched only on invalidations or /aeterna report (FpsContractPinsTest pins the model path).
 public final class Diagnostics {
-   private static final Map<String, Long> GPU_REJECTIONS = new LinkedHashMap<>();
    private static final Map<String, Long> UNSUPPORTED_SUBMITS = new LinkedHashMap<>();
    private static final Map<String, Long> INVALIDATIONS = new LinkedHashMap<>();
    private static int peakPendingRetire;
@@ -42,16 +41,9 @@ public final class Diagnostics {
    }
 
    public static void reset() {
-      GPU_REJECTIONS.clear();
       UNSUPPORTED_SUBMITS.clear();
       INVALIDATIONS.clear();
       peakPendingRetire = 0;
-   }
-
-   public static void noteGpuReject(String reason) {
-      if (GPU_REJECTIONS.size() < 64 || GPU_REJECTIONS.containsKey(reason)) {
-         GPU_REJECTIONS.merge(reason, 1L, Long::sum);
-      }
    }
 
    public static void noteUnsupportedSubmit(String method) {
@@ -81,62 +73,25 @@ public final class Diagnostics {
       int totalEntities = 0;
       int noResident = 0;
       int modeDynamic = 0;
-      int modeSettling = 0;
-      int modeGpu = 0;
-      int modeAnimated = 0;
       int modeHologram = 0;
-      int stuckPromoted = 0;
-      int pendingGpu = 0;
 
       Map<String, int[]> byType = new LinkedHashMap<>();
       if (level != null) {
          for (Entity e : level.entitiesForRendering()) {
             totalEntities++;
             String typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
-            int[] counts = byType.computeIfAbsent(typeKey, k -> new int[6]);
+            int[] counts = byType.computeIfAbsent(typeKey, k -> new int[3]);
             counts[0]++;
             EntityResident res = e instanceof CacheHolder h ? h.aeterna$resident() : null;
             if (res == null) {
                noResident++;
-               counts[5]++;
+               counts[2]++;
+            } else if (res.mode == Mode.HOLOGRAM_ONLY) {
+               modeHologram++;
+               counts[1]++;
             } else {
-               switch (res.mode) {
-                  case DYNAMIC -> {
-                     modeDynamic++;
-                     counts[5]++;
-                  }
-                  case SETTLING -> {
-                     modeSettling++;
-                     counts[4]++;
-                  }
-                  case RETAINED_GPU -> {
-                     modeGpu++;
-                     counts[1]++;
-                     RegionCell cell = res.cell;
-                     if (cell == null) {
-                        stuckPromoted++;
-                     } else if (cell.dirty) {
-                        pendingGpu++;
-                     } else if (!cell.holds(res)) {
-                        stuckPromoted++;
-                     }
-                  }
-                  case RIGID_INSTANCE_GPU -> {
-                     modeGpu++;
-                     counts[1]++;
-                     if (res.rigidMesh == null) {
-                        stuckPromoted++;
-                     }
-                  }
-                  case RETAINED_ANIMATED -> {
-                     modeAnimated++;
-                     counts[3]++;
-                  }
-                  case HOLOGRAM_ONLY -> {
-                     modeHologram++;
-                     counts[2]++;
-                  }
-               }
+               modeDynamic++;
+               counts[2]++;
             }
          }
       }
@@ -173,12 +128,10 @@ public final class Diagnostics {
       sb.append("=== Aeterna Diagnostic Report ===\n");
       sb.append("Time: ").append(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)).append('\n');
       sb.append(String.format(
-         "FPS: %d | enabled=%s spatialCulling=%s hologramFastPath=%s retainSkullBlocks=%s verify=%s oit=%s%n",
+         "FPS: %d | enabled=%s spatialCulling=%s verify=%s oit=%s%n",
          fps,
          Aeterna.enabled,
          Aeterna.spatialCulling,
-         Aeterna.hologramFastPath,
-         Aeterna.retainSkullBlocks,
          StateVerifier.active,
          oit
       ));
@@ -218,7 +171,7 @@ public final class Diagnostics {
          GuiTextCache.misses
       ));
       sb.append(String.format(
-         "GPU Pool: %.2f MB VRAM (%d buffers, %d pendingRetire, peakPending=%d) | Cells: active=%d visible=%d uploaded=%d dirty=%d empty=%d (entities=%d skulls=%d) | uploads=%d retainedDraws=%d | Rigid: meshes=%d visible=%d uploads=%d hits=%d draws=%d%n",
+         "GPU Pool: %.2f MB VRAM (%d buffers, %d pendingRetire, peakPending=%d) | Cells: active=%d visible=%d uploaded=%d dirty=%d empty=%d (entities=%d skulls=%d) | uploads=%d retainedDraws=%d%n",
          GpuRetainedPool.liveBytes() / (1024.0 * 1024.0),
          GpuRetainedPool.liveBuffers(),
          GpuRetainedPool.pendingRetireCount(),
@@ -231,12 +184,7 @@ public final class Diagnostics {
          cellEntityResidents,
          cellSkullResidents,
          GpuRegionBatchManager.cellUploads,
-         GpuRegionBatchManager.retainedDraws,
-         io.github.aeterna.gpu.RigidGpuBatchManager.activeMeshCount(),
-         io.github.aeterna.gpu.RigidGpuBatchManager.visibleRigidCount(),
-         io.github.aeterna.gpu.RigidGpuBatchManager.meshUploads,
-         io.github.aeterna.gpu.RigidGpuBatchManager.meshHits,
-         io.github.aeterna.gpu.RigidGpuBatchManager.rigidDraws
+         GpuRegionBatchManager.retainedDraws
       ));
       sb.append(String.format(
          "Culling: entitiesSkipped=%d cellsCulled=%d hologramsSkipped=%d%n",
@@ -245,20 +193,19 @@ public final class Diagnostics {
          SpatialVisibilityCache.hologramsSkipped
       ));
       sb.append(String.format(
-         "Live Entities (%d): GPU=%d Hologram=%d Animated=%d Settling=%d Dynamic=%d Uncached=%d (pendingGpu=%d, stuckGpu=%d)%n",
-         totalEntities, modeGpu, modeHologram, modeAnimated, modeSettling, modeDynamic, noResident, pendingGpu, stuckPromoted
+         "Live Entities (%d): Hologram=%d Dynamic=%d Uncached=%d%n",
+         totalEntities, modeHologram, modeDynamic, noResident
       ));
 
-      sb.append("\nTop Entity Types (total | gpu | hologram | animated | settling | dynamic/uncached):\n");
+      sb.append("\nTop Entity Types (total | hologram | dynamic/uncached):\n");
       List<Map.Entry<String, int[]>> sortedTypes = new ArrayList<>(byType.entrySet());
       sortedTypes.sort(Comparator.comparingInt((Map.Entry<String, int[]> e) -> e.getValue()[0]).reversed());
       for (int i = 0, n = Math.min(15, sortedTypes.size()); i < n; i++) {
          var e = sortedTypes.get(i);
          int[] c = e.getValue();
-         sb.append(String.format("  %-34s total=%4d gpu=%4d holo=%4d anim=%4d set=%3d dyn=%4d%n", e.getKey(), c[0], c[1], c[2], c[3], c[4], c[5]));
+         sb.append(String.format("  %-34s total=%4d holo=%4d dyn=%4d%n", e.getKey(), c[0], c[1], c[2]));
       }
 
-      appendMap(sb, "GPU Promotion Rejections", GPU_REJECTIONS);
       appendMap(sb, "Unsupported Submit Calls", UNSUPPORTED_SUBMITS);
       appendMap(sb, "Resident Invalidations", INVALIDATIONS);
       appendModelMisses(sb);
@@ -270,14 +217,8 @@ public final class Diagnostics {
       if (GpuRetainedPool.pendingRetireCount() > 64) {
          warnings.add("High pendingRetire GPU buffers: " + GpuRetainedPool.pendingRetireCount());
       }
-      if (stuckPromoted > 0) {
-         warnings.add("Stuck RETAINED_GPU residents missing uploaded cell/buildId: " + stuckPromoted);
-      }
       if (emptyCells > 0) {
          warnings.add("Empty RegionCells left in map: " + emptyCells);
-      }
-      if (modeAnimated > modeGpu && totalEntities > 20) {
-         warnings.add("More RETAINED_ANIMATED (" + modeAnimated + ") than RETAINED_GPU (" + modeGpu + ") — check GPU Promotion Rejections above");
       }
       sb.append("\nAnomalies: ").append(warnings.isEmpty() ? "none" : String.join("; ", warnings)).append('\n');
 
@@ -293,8 +234,8 @@ public final class Diagnostics {
       Aeterna.LOG.info("\n{}", reportText);
 
       source.sendFeedback(Component.literal(String.format(
-         "[Aeterna] %d FPS | Live %d entities: GPU=%d Holo=%d Anim=%d Dyn=%d | SkullsInGpu=%d",
-         fps, totalEntities, modeGpu, modeHologram, modeAnimated, modeDynamic + noResident, cellSkullResidents
+         "[Aeterna] %d FPS | Live %d entities: Holo=%d Dyn=%d | SkullsInGpu=%d",
+         fps, totalEntities, modeHologram, modeDynamic + noResident, cellSkullResidents
       )));
       source.sendFeedback(Component.literal(String.format(
          "GPU cells: %d active (%d visible, %.2f MB VRAM, %d pendingRetire), %d retained draws | Culling skipped: %d entities, %d cells",

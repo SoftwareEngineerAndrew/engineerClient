@@ -25,4 +25,27 @@ class DeadConfigKeysTest {
         assertTrue("Aeterna.immediateServerBlockUpdates = instantBlockUpdates" in m && "Aeterna.immediateServerBlockUpdates = true" !in m)
         assertTrue("\"Instant Block Updates\"" in Files.readString(Path.of("src/aeterna/prof/AbFactors.java")), "an A/B factor")
     }
+
+    @Test fun forcedOnFlagsAndIgnoredPropertiesAreGone() {
+        val deadTokens = listOf(
+            "Aeterna.nameTagLayouts", "name_tag_layouts",
+            "Aeterna.vertexReplay", "vertex_replay",
+            "Aeterna.nameTagReplay", "name_tag_replay",
+            "Aeterna.submitReplay", "submit_replay",
+            "Aeterna.hologramFastPath", "hologram_fast_path",
+            "Aeterna.retainSkullBlocks", "retain_skull_blocks",
+            "Aeterna.guiTextCache", "gui_text_cache",
+            "Aeterna.cacheWindowTitle", "cache_window_title",
+        )
+        val deadFields = listOf(
+            "boolean nameTagLayouts", "boolean vertexReplay", "boolean nameTagReplay", "boolean submitReplay",
+            "boolean hologramFastPath", "boolean retainSkullBlocks", "boolean guiTextCache", "boolean cacheWindowTitle",
+        )
+        val hits = File("src").walkTopDown().filter { it.extension == "java" || it.extension == "kt" }
+            .filter { f ->
+                val t = f.readText()
+                deadTokens.any { it in t } || (f.name == "Aeterna.java" && deadFields.any { it in t })
+            }.map { it.path }.toList()
+        assertEquals(emptyList(), hits)
+    }
 }

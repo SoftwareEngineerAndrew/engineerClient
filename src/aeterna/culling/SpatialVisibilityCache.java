@@ -9,7 +9,6 @@ import io.github.aeterna.StateVerifier;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.GpuRegionBatchManager.RegionCell;
 import io.github.aeterna.gpu.ResidentEntry;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
 import io.github.aeterna.hologram.HologramFastPath;
 import io.github.aeterna.mixin.EntityAccessor;
 import io.github.aeterna.mixin.EntityRendererInvoker;
@@ -214,7 +213,6 @@ public final class SpatialVisibilityCache {
       }
       lastVisualConfigHash = visualHash;
       GpuRegionBatchManager.syncLevel(level);
-      RigidGpuBatchManager.syncLevel(level);
       io.github.aeterna.gpu.HologramGpuBatchManager.syncLevel(level);
       io.github.aeterna.gpu.ItemGpuBatchManager.syncLevel(level);
       Vec3 pos = camera.position();
@@ -250,7 +248,6 @@ public final class SpatialVisibilityCache {
       EntityCullPredicate.beginFrame(mc, level, frameId);
       VisWave.inc(VisWave.FRAMES);
       GpuRegionBatchManager.beginFrame(camX, camY, camZ);
-      RigidGpuBatchManager.beginFrame(camX, camY, camZ, partialTick);
       io.github.aeterna.gpu.HologramGpuBatchManager.beginFrame();
       io.github.aeterna.gpu.ItemGpuBatchManager.beginFrame();
       com.engineerclient.culling.DungeonCullEngine.updateFromCamera(level, camera);
@@ -509,8 +506,7 @@ public final class SpatialVisibilityCache {
       Minecraft mc = frameMc != null ? frameMc : Minecraft.getInstance();
       EntityResident resident = holder.aeterna$resident();
       if (resident == null) {
-         if (Aeterna.hologramFastPath
-            && entity instanceof ArmorStand
+         if (entity instanceof ArmorStand
             && (holder.aeterna$sharedFlags() & 32) != 0
             && holder.aeterna$customNameVisible()
             && HologramFastPath.isEligible(entity, true)) {
@@ -528,51 +524,10 @@ public final class SpatialVisibilityCache {
             resident.invalidateAll();
             return DECISION_FALLBACK;
          }
-         return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, true);
+         return handleHologramVisibility(resident, entity, mc, frustum, cx, cy, cz);
       }
 
-      if (mode == Mode.RIGID_INSTANCE_GPU) {
-         String rigidFail = stillRigidReason(resident, entity, mc);
-         if (rigidFail != null) {
-            io.github.aeterna.Diagnostics.noteInvalidation(rigidFail);
-            resident.invalidateGeometry();
-            return DECISION_FALLBACK;
-         }
-         long curSec = SectionPos.asLong(entity.blockPosition());
-         long now = frameTick;
-         if (curSec != resident.sectionKey || now >= resident.nextNameOrLightCheckTick) {
-            resident.sectionKey = curSec;
-            resident.needsLightRecheck = true;
-            resident.nextNameOrLightCheckTick = now + io.github.aeterna.Tunables.rigidLightRecheck;
-         }
-         if (needsLightInvalidate(resident, entity, mc)) {
-            io.github.aeterna.Diagnostics.noteInvalidation("lightChanged");
-            resident.invalidateGeometry();
-            return DECISION_FALLBACK;
-         }
-         return handleRigidVisibility(resident, entity, mc, frustum, cx, cy, cz);
-      }
-
-      if (mode == Mode.RETAINED_GPU) {
-         RegionCell cell = resident.cell;
-         if (!stillRetained(resident, entity, mc)) {
-            io.github.aeterna.Diagnostics.noteInvalidation("notStillRetained");
-            resident.invalidateGeometry();
-            return DECISION_FALLBACK;
-         }
-         if (needsLightInvalidate(resident, entity, mc)) {
-            io.github.aeterna.Diagnostics.noteInvalidation("lightChanged");
-            resident.invalidateGeometry();
-            return DECISION_FALLBACK;
-         }
-         if (cell == null || !cell.holds(resident)) {
-            return DECISION_FALLBACK;
-         }
-         return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, false);
-      }
-
-      if (Aeterna.hologramFastPath
-         && (!resident.hologramDenied
+      if ((!resident.hologramDenied
             || HologramFastPath.mayRecheckDenied(HologramFastPath.denyRecheck, frameTick, resident.hologramDeniedTick, io.github.aeterna.Tunables.hologramRecheckTicks))
          && entity instanceof ArmorStand
          && mode == Mode.DYNAMIC
@@ -589,7 +544,7 @@ public final class SpatialVisibilityCache {
                resident.hologramDenied = false;
             }
             promoteHologram(resident, (ArmorStand)entity, mc);
-            return handleRetainedOrHologramVisibility(resident, entity, mc, frustum, cx, cy, cz, true);
+            return handleHologramVisibility(resident, entity, mc, frustum, cx, cy, cz);
          }
          HologramFastPath.DENIES[deny]++;
          resident.hologramDenied = true;
@@ -685,32 +640,17 @@ public final class SpatialVisibilityCache {
       return !visible;
    }
 
-   private static boolean needsLightInvalidate(EntityResident resident, Entity entity, Minecraft mc) {
-      if (!resident.needsLightRecheck || com.engineerclient.render.Visibility.INSTANCE.fullbright()) {
-         return false;
-      }
-      resident.needsLightRecheck = false;
-      EntityRenderer<?, ?> renderer = fastRenderer(resident, entity, mc.getEntityRenderDispatcher());
-      if (renderer == null) {
-         return false;
-      }
-      @SuppressWarnings("unchecked")
-      int light = ((EntityRenderer<Entity, ?>)renderer).getPackedLightCoords(entity, partialTick);
-      return light != resident.cachedLightCoords;
-   }
-
-   private static int handleRetainedOrHologramVisibility(
+   private static int handleHologramVisibility(
       EntityResident resident,
       Entity entity,
       Minecraft mc,
       Frustum frustum,
       double cx,
       double cy,
-      double cz,
-      boolean hologram
+      double cz
    ) {
       RegionCell cell = resident.cell;
-      int code = exactResidentCull(resident, entity, frustum, !hologram);
+      int code = exactResidentCull(resident, entity, frustum, false);
       boolean bodyCulled = code != RES_DRAWN;
       boolean keepAllowed = code == RES_OCCLUDED;
       resident.setCulledForFrame(frameId, bodyCulled);
@@ -720,84 +660,59 @@ public final class SpatialVisibilityCache {
 
       net.minecraft.network.chat.Component starName = entity.getCustomName() != null ? entity.getCustomName() : resident.cachedNameTag;
       boolean starredNametag = Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starName);
-      boolean keepNametagThroughWalls = (Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_ALWAYS && (resident.hasNameTag || hologram))
+      boolean keepNametagThroughWalls = (Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_ALWAYS)
          || starredNametag;
       if (bodyCulled && !(keepAllowed && keepNametagThroughWalls)) {
          entitiesSkipped++;
-         if (hologram) {
-            hologramsSkipped++;
-         }
+         hologramsSkipped++;
          return DECISION_SKIP_VANILLA;
       }
       VisWave.inc(bodyCulled ? VisWave.TAG_KEPT_OCCLUDED : VisWave.RESIDENT_DRAWN);
 
-      boolean showNametag = resident.hasNameTag;
-      boolean emitDynamic = showNametag || (!hologram && !bodyCulled && resident.hasShadow && frameShadows);
-      if (emitDynamic) {
+      if (resident.hasNameTag) {
          long now = frameTick;
-         if (hologram) {
-            boolean nameWasDirty = resident.nameStale();
-            EntityRenderer<?, ?> renderer = fastRenderer(resident, entity, frameDispatcher);
-            if (nameWasDirty && renderer != null) {
-               HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick);
+         boolean nameWasDirty = resident.nameStale();
+         EntityRenderer<?, ?> renderer = fastRenderer(resident, entity, frameDispatcher);
+         if (nameWasDirty && renderer != null) {
+            HologramFastPath.refreshHologramMetadata(resident, (ArmorStand)entity, renderer, partialTick);
+         }
+         // Keep other mods' EntityRenderer.shouldRender hooks (hide 0HP tags, dying stands, mob dialogue, damage numbers) on HOLOGRAM_ONLY stands.
+         // A "true" is reused until the next tick or the next handled packet: those hooks read entity state that packets set
+         // (health, death, name), so a tag one hides goes in the frame its packet is handled, not up to a tick later.
+         int packets = io.github.aeterna.gui.HudVersions.packets;
+         boolean packetRecheck = resident.cachedShouldRender && !nameWasDirty && now == resident.lastShouldRenderTick && packets != resident.lastShouldRenderPackets;
+         if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick || !resident.cachedShouldRender || packetRecheck)) {
+            hologramShouldRenderCalls++;
+            if (packetRecheck) {
+               hologramPacketRechecks++;
             }
-            // Keep other mods' EntityRenderer.shouldRender hooks (hide 0HP tags, dying stands, mob dialogue, damage numbers) on HOLOGRAM_ONLY stands.
-            // A "true" is reused until the next tick or the next handled packet: those hooks read entity state that packets set
-            // (health, death, name), so a tag one hides goes in the frame its packet is handled, not up to a tick later.
-            int packets = io.github.aeterna.gui.HudVersions.packets;
-            boolean packetRecheck = resident.cachedShouldRender && !nameWasDirty && now == resident.lastShouldRenderTick && packets != resident.lastShouldRenderPackets;
-            if (renderer != null && (nameWasDirty || now != resident.lastShouldRenderTick || !resident.cachedShouldRender || packetRecheck)) {
-               hologramShouldRenderCalls++;
-               if (packetRecheck) {
-                  hologramPacketRechecks++;
-               }
-               @SuppressWarnings("unchecked")
-               boolean allow = ((EntityRenderer<Entity, ?>)renderer).shouldRender(entity, frustum, cx, cy, cz, partialTick);
-               if (allow) {
-                  resident.cachedShouldRender = true;
+            @SuppressWarnings("unchecked")
+            boolean allow = ((EntityRenderer<Entity, ?>)renderer).shouldRender(entity, frustum, cx, cy, cz, partialTick);
+            if (allow) {
+               resident.cachedShouldRender = true;
+               resident.lastShouldRenderTick = now;
+               resident.lastShouldRenderPackets = packets;
+            } else {
+               AABB bb = entity.getBoundingBox();
+               if (((FrustumAccessor)frustum).aeterna$testAab(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ)) {
+                  resident.cachedShouldRender = false;
                   resident.lastShouldRenderTick = now;
-                  resident.lastShouldRenderPackets = packets;
-               } else {
-                  AABB bb = entity.getBoundingBox();
-                  if (((FrustumAccessor)frustum).aeterna$testAab(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ)) {
-                     resident.cachedShouldRender = false;
-                     resident.lastShouldRenderTick = now;
-                  }
-                  entitiesSkipped++;
-                  hologramsSkipped++;
-                  return DECISION_SKIP_VANILLA;
                }
-            }
-            if (!resident.cachedShouldRender) {
                entitiesSkipped++;
                hologramsSkipped++;
                return DECISION_SKIP_VANILLA;
             }
-         } else if (entity instanceof ArmorStand ? resident.nameStale() : resident.dirtyName) {
-            if (entity instanceof ArmorStand) {
-               EntityRenderer<?, ?> renderer = frameDispatcher != null ? fastRenderer(resident, entity, frameDispatcher) : null;
-               if (renderer != null) {
-                  EntityRendererInvoker invoker = (EntityRendererInvoker)renderer;
-                  boolean show = invoker.aeterna$shouldShowName(entity, 0.0)
-                     && !com.engineerclient.render.ScoreboardNametags.dinnerbone(entity);
-                  resident.cachedNameTag = show ? invoker.aeterna$getNameTag(entity) : null;
-               } else {
-                  resident.cachedNameTag = entity.shouldShowName() ? entity.getDisplayName() : null;
-               }
-               resident.hasNameTag = resident.cachedNameTag != null;
-               resident.markNameBuilt();
-            } else {
-               resident.invalidateGeometry();
-               return DECISION_FALLBACK;
-            }
+         }
+         if (!resident.cachedShouldRender) {
+            entitiesSkipped++;
+            hologramsSkipped++;
+            return DECISION_SKIP_VANILLA;
          }
          VISIBLE_DYNAMIC_PARTS.add(resident);
       }
 
       entitiesSkipped++;
-      if (hologram) {
-         hologramsSkipped++;
-      }
+      hologramsSkipped++;
       return DECISION_SKIP_VANILLA;
    }
 
@@ -889,130 +804,6 @@ public final class SpatialVisibilityCache {
       return false;
    }
 
-   private static int handleRigidVisibility(
-      EntityResident resident, Entity entity, Minecraft mc, Frustum frustum, double cx, double cy, double cz
-   ) {
-      if (resident.rigidMesh == null) {
-         resident.invalidateGeometry();
-         return DECISION_FALLBACK;
-      }
-      int code = exactResidentCull(resident, entity, frustum, true);
-      boolean bodyCulled = code != RES_DRAWN;
-      boolean keepAllowed = code == RES_OCCLUDED;
-      net.minecraft.network.chat.Component starName = entity.getCustomName() != null ? entity.getCustomName() : resident.cachedNameTag;
-      boolean starredNametag = Aeterna.alwaysShowStarredThroughWalls && NameTagVisibility.isStarredEntity(entity, starName);
-      boolean keepNametagThroughWalls = (Aeterna.nametagWallMode == Aeterna.NAMETAG_WALL_ALWAYS && resident.hasNameTag)
-         || starredNametag;
-      if (bodyCulled && !(keepAllowed && keepNametagThroughWalls)) {
-         entitiesSkipped++;
-         return DECISION_SKIP_VANILLA;
-      }
-      VisWave.inc(bodyCulled ? VisWave.TAG_KEPT_OCCLUDED : VisWave.RESIDENT_DRAWN);
-
-      if (!bodyCulled) {
-         RigidGpuBatchManager.markVisible(resident);
-      }
-      if (resident.hasNameTag || (!bodyCulled && resident.hasShadow && frameShadows)) {
-         if (entity instanceof ArmorStand && resident.nameStale()) {
-            EntityRenderer<?, ?> renderer = frameDispatcher != null ? fastRenderer(resident, entity, frameDispatcher) : null;
-            if (renderer != null) {
-               EntityRendererInvoker invoker = (EntityRendererInvoker)renderer;
-               boolean show = invoker.aeterna$shouldShowName(entity, 0.0)
-                  && !com.engineerclient.render.ScoreboardNametags.dinnerbone(entity);
-               resident.cachedNameTag = show ? invoker.aeterna$getNameTag(entity) : null;
-            } else {
-               resident.cachedNameTag = entity.shouldShowName() ? entity.getDisplayName() : null;
-            }
-            resident.hasNameTag = resident.cachedNameTag != null;
-            resident.markNameBuilt();
-         }
-         VISIBLE_DYNAMIC_PARTS.add(resident);
-      }
-      entitiesSkipped++;
-      return DECISION_SKIP_VANILLA;
-   }
-
-   private static @Nullable String stillRigidReason(EntityResident resident, Entity entity, Minecraft mc) {
-      if (entity.isRemoved()) {
-         return "notStillRigid:removed";
-      }
-      if (entity.isVehicle() || entity.getVehicle() != null) {
-         return "notStillRigid:vehicle";
-      }
-      if (isDisplayFireFast(entity)) {
-         return "notStillRigid:fire";
-      }
-      if (isGlowingFast(entity) != resident.cachedGlowing) {
-         return "notStillRigid:glow";
-      }
-      EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-      if (dispatcher.crosshairPickEntity == entity || mc.getCameraEntity() == entity) {
-         return "notStillRigid:pick";
-      }
-      if (entity.getXRot() != resident.rigidCaptureXRot) {
-         return "notStillRigid:xRot";
-      }
-      if (entity instanceof LivingEntity living) {
-         if (living.hurtTime > 0 || living.deathTime > 0) {
-            return "notStillRigid:hurt";
-         }
-         if (!resident.rigidAllowYaw && living.yBodyRot != resident.rigidCaptureYaw) {
-            return "notStillRigid:yaw";
-         }
-         if (!(entity instanceof ArmorStand) && Math.abs((living.yHeadRot - living.yBodyRot) - resident.rigidCaptureHeadDelta) > 1.0E-3F) {
-            return "notStillRigid:headDelta";
-         }
-         if (entity instanceof ArmorStand stand) {
-            long now = entity.level().getGameTime();
-            if (now - stand.lastHit < 5L) {
-               return "notStillRigid:hit";
-            }
-            if (!stand.isInvisible()) {
-               return "notStillRigid:visible";
-            }
-         }
-      } else if (!resident.rigidAllowYaw && entity.getYRot() != resident.rigidCaptureYaw) {
-         return "notStillRigid:yaw";
-      }
-      return null;
-   }
-
-   private static boolean stillRetained(EntityResident resident, Entity entity, Minecraft mc) {
-      if (!isStationary(entity) || !resident.hasFreshBounds()) {
-         return false;
-      }
-      if (entity.isRemoved() || entity.isVehicle() || entity.getVehicle() != null || isDisplayFireFast(entity)) {
-         return false;
-      }
-      if (SectionPos.asLong(entity.blockPosition()) != resident.sectionKey) {
-         return false;
-      }
-      if (isGlowingFast(entity) != resident.cachedGlowing) {
-         return false;
-      }
-      EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-      if (dispatcher.crosshairPickEntity == entity || mc.getCameraEntity() == entity) {
-         return false;
-      }
-      if (entity instanceof LivingEntity living) {
-         if (living.yBodyRot != living.yBodyRotO || living.yHeadRot != living.yHeadRotO) {
-            return false;
-         }
-         if (living.hurtTime > 0 || living.deathTime > 0) {
-            return false;
-         }
-         if (entity instanceof ArmorStand stand) {
-            long now = entity.level().getGameTime();
-            if (now - stand.lastHit < 5L) {
-               return false;
-            }
-         } else if (living.getFallFlyingTicks() > 0 || living.isSwinging() || living.getTicksSinceLastKineticHitFeedback(0.0F) != 0.0F) {
-            return false;
-         }
-      }
-      return true;
-   }
-
    public static boolean isGlowingFlagFast(byte flags) {
       return !frameDisableGlowing && (flags & 64) != 0;
    }
@@ -1042,16 +833,6 @@ public final class SpatialVisibilityCache {
          double distSq = dx * dx + dy * dy + dz * dz;
          if (r.mode == Mode.HOLOGRAM_ONLY) {
             HologramFastPath.submitHologramNameTag(r, poseStack, collector, camera, cx, cy, cz, distSq);
-         } else if (r.mode == Mode.RETAINED_GPU || r.mode == Mode.RIGID_INSTANCE_GPU) {
-            if (r.hasShadow && frameShadows && !r.cachedShadows.isEmpty()) {
-               poseStack.pushPose();
-               poseStack.translate(dx, dy, dz);
-               collector.submitShadow(poseStack, r.cachedShadowRadius, r.cachedShadows);
-               poseStack.popPose();
-            }
-            if (r.hasNameTag) {
-               HologramFastPath.submitHologramNameTag(r, poseStack, collector, camera, cx, cy, cz, distSq);
-            }
          }
       }
    }

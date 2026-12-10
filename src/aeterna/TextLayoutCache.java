@@ -102,14 +102,14 @@ public final class TextLayoutCache {
    }
 
    public static int cachedWidth(Component text) {
-      if (!Aeterna.enabled || !Aeterna.nameTagLayouts) {
+      if (!Aeterna.enabled) {
          return -1;
       }
       return slotWidth(text);
    }
 
    public static void storeWidth(Component text, int width) {
-      if (Aeterna.enabled && Aeterna.nameTagLayouts) {
+      if (Aeterna.enabled) {
          putWidth(text, width);
       }
    }

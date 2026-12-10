@@ -4,13 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.PoseStack.Pose;
 import io.github.aeterna.gpu.GpuPassPhase;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
-import io.github.aeterna.gpu.RegionDrawSlice;
 import io.github.aeterna.gpu.RenderTypePrepareAccess;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
 import io.github.aeterna.mixin.EntityRendererInvoker;
 import io.github.aeterna.residency.EntityResident;
-import io.github.aeterna.residency.EntityResident.Mode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,8 +27,6 @@ import net.minecraft.client.renderer.block.MovingBlockRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.ArmorStandRenderState;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState.LeashState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState.ShadowPiece;
@@ -213,7 +207,7 @@ public final class SubmitReplay {
       SubmitNodeCollector collector,
       CameraRenderState camera
    ) {
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
+      if (!Aeterna.enabled || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
          return false;
       }
 
@@ -239,189 +233,7 @@ public final class SubmitReplay {
       float dz = base.m32() - record.baseZ;
       replay(renderer, state, record, poseStack, collector, camera, dx, dy, dz);
       replayed++;
-      // GPU residency of entity states is dormant: live states never carry a resident (FreshStateMark.markRefreshed clears it),
-      // because a GPU-resident entity would skip the per-frame extract the replay gate needs. Needs a per-frame validated GPU draw.
-      EntityResident resident = holder.aeterna$resident();
-      if (resident != null && resident.mode == Mode.SETTLING) {
-         tryPromoteToGpu(resident, state, record);
-      }
       return true;
-   }
-
-   private static final long LIVING_SETTLE_TICKS = 10L;
-
-   private static void tryPromoteToGpu(EntityResident resident, EntityRenderState state, Record record) {
-      CallList calls = record.calls;
-      if (calls == null || calls.isEmpty()) {
-         if (calls != null
-            && resident.entity instanceof net.minecraft.world.entity.Interaction
-            && state.nameTag == null
-            && state.shadowRadius <= 0.0F
-            && state.leashStates == null
-            && state.outlineColor == 0
-            && !state.displayFireAnimation) {
-            long secKey = SectionPos.asLong(resident.entity.blockPosition());
-            resident.promoteToEmptyHologram(
-               secKey,
-               new net.minecraft.world.phys.AABB(resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ),
-               resident.affectedByCulling
-            );
-         }
-         return;
-      }
-      if (resident.entity instanceof net.minecraft.world.entity.LivingEntity
-         && !(resident.entity instanceof net.minecraft.world.entity.decoration.ArmorStand)) {
-         long now = resident.entity.level().getGameTime();
-         if (resident.settledTick < 0L) {
-            resident.settledTick = now;
-            return;
-         }
-         if (now - resident.settledTick < LIVING_SETTLE_TICKS) {
-            return;
-         }
-      }
-      if (state.outlineColor != 0
-         || state.leashStates != null
-         || state.passengerOffset != null
-         || state.displayFireAnimation
-         || io.github.aeterna.culling.SpatialVisibilityCache.isDisplayFireFast(resident.entity)
-         || (state instanceof AvatarRenderState avatar && avatar.scoreText != null)
-         || (state instanceof DisplayEntityRenderState display
-            && (display.renderState == null || display.renderState.billboardConstraints() != BillboardConstraints.FIXED))) {
-         if (state.outlineColor != 0) {
-            Diagnostics.noteGpuReject("outlineColor");
-         } else if (state.leashStates != null || state.passengerOffset != null || state.displayFireAnimation) {
-            Diagnostics.noteGpuReject("leashOrPassengerOrFire");
-         } else if (state instanceof AvatarRenderState) {
-            Diagnostics.noteGpuReject("avatarScoreText");
-         } else {
-            Diagnostics.noteGpuReject("nonFixedDisplay");
-         }
-         resident.mode = Mode.RETAINED_ANIMATED;
-         return;
-      }
-
-      boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-      boolean rigidInstance = EntityResident.isRigidCandidate(resident.entity);
-      float captureYaw = rigidInstance
-         ? (resident.entity instanceof net.minecraft.world.entity.LivingEntity living ? living.yBodyRot : resident.entity.getYRot())
-         : 0.0F;
-      float captureHeadDelta = rigidInstance && resident.entity instanceof net.minecraft.world.entity.LivingEntity living
-         ? living.yHeadRot - living.yBodyRot
-         : 0.0F;
-      float captureXRot = rigidInstance ? resident.entity.getXRot() : 0.0F;
-      long secKey = SectionPos.asLong(resident.entity.blockPosition());
-      int originX = SectionPos.sectionToBlockCoord(SectionPos.x(secKey));
-      int originY = SectionPos.sectionToBlockCoord(SectionPos.y(secKey));
-      int originZ = SectionPos.sectionToBlockCoord(SectionPos.z(secKey));
-      double entityX = state.x;
-      double entityY = state.y;
-      double entityZ = state.z;
-
-      List<RegionDrawSlice> slices = new ArrayList<>(calls.size());
-      for (int i = 0, n = calls.size(); i < n; i++) {
-         Call call = calls.get(i);
-         if (call.kind == Kind.NAME_DISPLAY) {
-            continue;
-         }
-         if (call.kind == Kind.TEXT || call.kind == Kind.TEXT_BACKGROUND) {
-            Diagnostics.noteGpuReject("textSubmit");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (call.kind == Kind.ITEM && call.foilType == FoilType.SPECIAL) {
-            Diagnostics.noteGpuReject("specialFoilItem");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (call.uvMapping != null || call.outline != 0) {
-            Diagnostics.noteGpuReject(call.uvMapping != null ? "uvMapping" : "callOutline");
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         if (VertexReplay.isAnimatedHint(call.hint)) {
-            Diagnostics.noteGpuReject("animatedHint:" + call.kind);
-            resident.mode = Mode.RETAINED_ANIMATED;
-            return;
-         }
-         List<VertexReplay.ReadySnapshot> snapshots = VertexReplay.readySnapshots(
-            call.hint, call.pose.pose(), record.camX, record.camY, record.camZ
-         );
-         if (snapshots == null) {
-            if (++resident.settleFailures > 6) {
-               Diagnostics.noteGpuReject("settleTimeout:" + call.kind);
-               resident.mode = Mode.RETAINED_ANIMATED;
-            }
-            return;
-         }
-         for (int s = 0, sn = snapshots.size(); s < sn; s++) {
-            VertexReplay.ReadySnapshot snap = snapshots.get(s);
-            if (VertexReplay.positionOffset(snap.format()) < 0) {
-               Diagnostics.noteGpuReject("noPositionElement");
-               resident.mode = Mode.RETAINED_ANIMATED;
-               return;
-            }
-            GpuPassPhase phase = GpuPassPhase.classify(snap.renderType(), useOit);
-            if (phase == null) {
-               Diagnostics.noteGpuReject("phaseNull:" + ((RenderTypePrepareAccess)(Object)snap.renderType()).aeterna$name());
-               resident.mode = Mode.RETAINED_ANIMATED;
-               return;
-            }
-            byte[] localBytes = rigidInstance
-               ? RigidGpuBatchManager.toEntityLocal(
-                  snap.data(),
-                  snap.format(),
-                  snap.vertexCount(),
-                  snap.camX(),
-                  snap.camY(),
-                  snap.camZ(),
-                  entityX,
-                  entityY,
-                  entityZ
-               )
-               : GpuRegionBatchManager.toRegionLocal(
-                  snap.data(),
-                  snap.format(),
-                  snap.vertexCount(),
-                  snap.camX(),
-                  snap.camY(),
-                  snap.camZ(),
-                  originX,
-                  originY,
-                  originZ
-               );
-            slices.add(new RegionDrawSlice(phase, snap.renderType(), snap.renderType().primitiveTopology(), snap.format(), snap.vertexCount(), localBytes));
-         }
-      }
-
-      if (slices.isEmpty()) {
-         return;
-      }
-
-      resident.hasNameTag = state.nameTag != null;
-      resident.cachedNameTag = state.nameTag;
-      resident.cachedNameAttachment = state.nameTagAttachment;
-      resident.cachedLightCoords = state.lightCoords;
-      resident.cachedDiscrete = state.isDiscrete;
-      resident.dirtyName = false;
-      resident.hasShadow = state.shadowRadius > 0.0F && !state.shadowPieces.isEmpty();
-      resident.cachedShadowRadius = state.shadowRadius;
-      resident.cachedShadows = resident.hasShadow ? List.copyOf(state.shadowPieces) : Collections.emptyList();
-      resident.legacyEntry = null;
-      net.minecraft.world.phys.AABB cullBox = new net.minecraft.world.phys.AABB(
-         resident.minX, resident.minY, resident.minZ, resident.maxX, resident.maxY, resident.maxZ
-      );
-      if (rigidInstance) {
-         RigidMesh mesh = RigidGpuBatchManager.acquireMesh(slices);
-         if (mesh == null) {
-            return;
-         }
-         resident.promoteToRigidInstanceGpu(
-            mesh, cullBox, resident.affectedByCulling, entityX, entityY, entityZ, captureYaw, captureHeadDelta, captureXRot, false
-         );
-         return;
-      }
-      resident.promoteToRetainedGpu(secKey, slices, cullBox, resident.affectedByCulling);
    }
 
    /** Every beginRecord must be paired with exactly one endRecord, whatever it returned. */
@@ -429,7 +241,7 @@ public final class SubmitReplay {
       OUTER.push(activeRecord, current);
       activeRecord = null;
       current = null;
-      if (!Aeterna.enabled || !Aeterna.submitReplay || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
+      if (!Aeterna.enabled || !(state instanceof SubmitHolder holder) || !holder.aeterna$submitStatic()) {
          return collector;
       }
 

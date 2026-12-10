@@ -7,8 +7,6 @@ import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.GpuRegionBatchManager.RegionCell;
 import io.github.aeterna.gpu.RegionDrawSlice;
 import io.github.aeterna.gpu.ResidentEntry;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager.RigidMesh;
 import io.github.aeterna.gui.HudVersions;
 import java.util.Collections;
 import java.util.List;
@@ -16,11 +14,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState.ShadowPiece;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -28,10 +22,6 @@ import org.jspecify.annotations.Nullable;
 public final class EntityResident implements ResidentEntry {
    public enum Mode {
       DYNAMIC,
-      SETTLING,
-      RETAINED_GPU,
-      RIGID_INSTANCE_GPU,
-      RETAINED_ANIMATED,
       HOLOGRAM_ONLY
    }
 
@@ -40,16 +30,6 @@ public final class EntityResident implements ResidentEntry {
 
    public RenderStateCache.@Nullable Entry legacyEntry;
    public @Nullable RegionCell cell;
-   public @Nullable RigidMesh rigidMesh;
-   public int rigidWorldEpoch;
-   public double rigidCaptureX;
-   public double rigidCaptureY;
-   public double rigidCaptureZ;
-   public float rigidCaptureYaw;
-   public float rigidCaptureHeadDelta;
-   public float rigidCaptureXRot;
-   public boolean rigidAllowYaw;
-   private List<RegionDrawSlice> gpuSlices = Collections.emptyList();
 
    public long sectionKey;
    public double minX;
@@ -90,8 +70,6 @@ public final class EntityResident implements ResidentEntry {
    public float cachedShadowRadius;
    public List<ShadowPiece> cachedShadows = Collections.emptyList();
 
-   public int settleFailures;
-   public long settledTick = -1L;
    public int uploadedBuildId;
    public boolean needsLightRecheck;
    public int culledFrame = -1;
@@ -114,20 +92,6 @@ public final class EntityResident implements ResidentEntry {
          GpuRegionBatchManager.unregisterResident(this, this.cell);
          this.cell = null;
       }
-      if (this.rigidMesh != null) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
-         this.rigidMesh = null;
-         this.rigidWorldEpoch = 0;
-      }
-      this.gpuSlices = Collections.emptyList();
-      if (this.mode == Mode.RETAINED_GPU
-         || this.mode == Mode.RIGID_INSTANCE_GPU
-         || this.mode == Mode.RETAINED_ANIMATED
-         || this.mode == Mode.SETTLING) {
-         this.mode = Mode.DYNAMIC;
-      }
-      this.settleFailures = 0;
-      this.settledTick = -1L;
       this.uploadedBuildId = 0;
       this.needsLightRecheck = false;
       this.culledFrame = -1;
@@ -199,74 +163,6 @@ public final class EntityResident implements ResidentEntry {
       this.hologramDenied = false;
       this.hasShadow = false;
       this.mode = Mode.HOLOGRAM_ONLY;
-      GpuRegionBatchManager.registerResident(this);
-   }
-
-   public void promoteToRigidInstanceGpu(
-      RigidMesh mesh,
-      AABB cullBox,
-      boolean affectedByCulling,
-      double captureX,
-      double captureY,
-      double captureZ,
-      float captureYaw,
-      float captureHeadDelta,
-      float captureXRot,
-      boolean allowYaw
-   ) {
-      if (this.cell != null) {
-         GpuRegionBatchManager.unregisterResident(this, this.cell);
-         this.cell = null;
-      }
-      if (this.rigidMesh != null && this.rigidMesh != mesh) {
-         RigidGpuBatchManager.releaseMesh(this.rigidMesh, this.rigidWorldEpoch);
-      }
-      this.rigidMesh = mesh;
-      this.rigidWorldEpoch = RigidGpuBatchManager.currentWorldEpoch();
-      this.legacyEntry = null;
-      this.rigidCaptureX = captureX;
-      this.rigidCaptureY = captureY;
-      this.rigidCaptureZ = captureZ;
-      this.rigidCaptureYaw = captureYaw;
-      this.rigidCaptureHeadDelta = captureHeadDelta;
-      this.rigidCaptureXRot = captureXRot;
-      this.rigidAllowYaw = allowYaw;
-      this.gpuSlices = Collections.emptyList();
-      setBoundsFromBox(cullBox, affectedByCulling);
-      this.mode = Mode.RIGID_INSTANCE_GPU;
-   }
-
-   public static boolean isRigidCandidate(Entity entity) {
-      if (entity instanceof ArmorStand stand) {
-         return stand.isInvisible()
-            && !stand.isVehicle()
-            && stand.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
-            && stand.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
-            && stand.getItemBySlot(EquipmentSlot.FEET).isEmpty()
-            && (!stand.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
-               || !stand.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()
-               || !stand.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty());
-      }
-      if (entity instanceof Display.ItemDisplay display) {
-         Display.RenderState rs = display.renderState();
-         return rs != null && rs.billboardConstraints() == Display.BillboardConstraints.FIXED;
-      }
-      return false;
-   }
-
-   public void promoteToRetainedGpu(long sectionKey, List<RegionDrawSlice> slices, AABB cullBox, boolean affectedByCulling) {
-      if (this.cell != null && this.sectionKey != sectionKey) {
-         GpuRegionBatchManager.unregisterResident(this, this.cell);
-         this.cell = null;
-      }
-      this.sectionKey = sectionKey;
-      setBoundsFromBox(cullBox, affectedByCulling);
-      if (this.oversized) {
-         invalidateGeometry();
-         return;
-      }
-      this.gpuSlices = slices;
-      this.mode = Mode.RETAINED_GPU;
       GpuRegionBatchManager.registerResident(this);
    }
 
@@ -355,24 +251,19 @@ public final class EntityResident implements ResidentEntry {
 
    @Override
    public boolean isReadyForGpu() {
-      return this.mode == Mode.RETAINED_GPU && !this.gpuSlices.isEmpty();
+      return false;
    }
 
    @Override
    public List<RegionDrawSlice> gpuSlices() {
-      return this.gpuSlices;
+      return Collections.emptyList();
    }
 
    @Override
    public void attachCell(@Nullable RegionCell cell) {
       this.cell = cell;
       if (cell == null) {
-         this.gpuSlices = Collections.emptyList();
          this.uploadedBuildId = 0;
-         this.settledTick = -1L;
-         if (this.mode == Mode.RETAINED_GPU) {
-            this.mode = Mode.DYNAMIC;
-         }
       }
    }
 

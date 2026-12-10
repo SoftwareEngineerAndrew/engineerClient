@@ -152,7 +152,6 @@ public final class VertexReplay {
       // ModelFeatureRendererMixin runs ItemGpuBatchManager.tryBeginModel first; if it armed a capture, skip here
       // or we steal the draw and leave its capture dangling.
       if (!Aeterna.enabled
-         || !Aeterna.vertexReplay
          || ItemGpuBatchManager.isCapturing()
          || submit.uvMapping() != null
          || submit.sheetedDecalPose() != null) {
@@ -164,7 +163,7 @@ public final class VertexReplay {
          return false;
       }
       SkullBlockResident skull = hintHolder.aeterna$skull();
-      if (hint == null && skull == null && Aeterna.submitReplay && ModCompat.HAS_BLOCK_ENTITY_MESHING_MOD) {
+      if (hint == null && skull == null && ModCompat.HAS_BLOCK_ENTITY_MESHING_MOD) {
          return false;
       }
       if (!fixedShape(submit.state())) {
@@ -189,7 +188,6 @@ public final class VertexReplay {
       captureEntry = null;
       captureSkull = null;
       if (Aeterna.enabled
-         && Aeterna.vertexReplay
          && submit.sheetedDecalPose() == null
          && !submit.modelParts().isEmpty()) {
          return beginDraw(
@@ -221,14 +219,14 @@ public final class VertexReplay {
    public static boolean beginItem(Object renderer, net.minecraft.client.renderer.feature.ItemFeatureRenderer.Submit submit) {
       captureEntry = null;
       captureSkull = null;
-      if (!Aeterna.enabled || !Aeterna.vertexReplay || ItemGpuBatchManager.isCapturing()) {
+      if (!Aeterna.enabled || ItemGpuBatchManager.isCapturing()) {
          return false;
       }
 
       VertexReplay.Hint hint = ((HintHolder)(Object)submit).aeterna$hint();
       // With SubmitReplay active, static entity items carry a Hint; null hint = moving entity or 1st-person hand,
       // would miss every frame. Animated hints change every frame too.
-      if ((hint == null && Aeterna.submitReplay) || (hint != null && isAnimatedHint(hint))) {
+      if (hint == null || isAnimatedHint(hint)) {
          return false;
       }
 

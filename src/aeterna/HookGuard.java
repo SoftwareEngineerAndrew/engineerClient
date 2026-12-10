@@ -11,35 +11,34 @@ public final class HookGuard {
    public static final int EQUIPMENT_INVALIDATE = 0;
    public static final int WORLD_SWAP_RENDER_STATES = 1;
    public static final int WORLD_SWAP_REGION_BATCHES = 2;
-   public static final int WORLD_SWAP_RIGID_BATCHES = 3;
-   public static final int WORLD_SWAP_HOLOGRAM_BATCHES = 4;
-   public static final int WORLD_SWAP_OVERLAY_BATCHES = 5;
-   public static final int WORLD_SWAP_ITEM_BATCHES = 6;
-   public static final int WORLD_SWAP_HUD = 7;
-   public static final int WORLD_SWAP_VISIBILITY = 8;
-   public static final int WORLD_SWAP_BLOCK_ENTITIES = 9;
-   public static final int ENTITY_EVENT_INVALIDATE = 10;
-   public static final int TRAPPED_CHEST_LOADED = 11;
-   public static final int TICK_START = 12;
-   public static final int TICK_BLOCK_ENTITY_LIGHT = 13;
-   public static final int TICK_TIMING = 14;
-   public static final int ARMOR_STAND_TICK_SKIP = 15;
-   public static final int MOTION_PROBE = 16;
-   public static final int PROF_PACKET_EVENT = 17;
-   public static final int SYNCHED_DATA = 18;
-   public static final int LEVEL_BLOCK_UPDATED = 19;
-   public static final int LEVEL_SECTION_DIRTY = 20;
-   public static final int LEVEL_CHUNK_UNLOAD = 21;
-   public static final int FALLBACK_INVALIDATE = 22;
-   public static final int COUNT = 23;
+   public static final int WORLD_SWAP_HOLOGRAM_BATCHES = 3;
+   public static final int WORLD_SWAP_OVERLAY_BATCHES = 4;
+   public static final int WORLD_SWAP_ITEM_BATCHES = 5;
+   public static final int WORLD_SWAP_HUD = 6;
+   public static final int WORLD_SWAP_VISIBILITY = 7;
+   public static final int WORLD_SWAP_BLOCK_ENTITIES = 8;
+   public static final int ENTITY_EVENT_INVALIDATE = 9;
+   public static final int TRAPPED_CHEST_LOADED = 10;
+   public static final int TICK_START = 11;
+   public static final int TICK_BLOCK_ENTITY_LIGHT = 12;
+   public static final int TICK_TIMING = 13;
+   public static final int ARMOR_STAND_TICK_SKIP = 14;
+   public static final int MOTION_PROBE = 15;
+   public static final int PROF_PACKET_EVENT = 16;
+   public static final int SYNCHED_DATA = 17;
+   public static final int LEVEL_BLOCK_UPDATED = 18;
+   public static final int LEVEL_SECTION_DIRTY = 19;
+   public static final int LEVEL_CHUNK_UNLOAD = 20;
+   public static final int FALLBACK_INVALIDATE = 21;
+   public static final int COUNT = 22;
 
    static final String[] SUBSYSTEM = {
-      "RenderStateCache", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna",
+      "RenderStateCache", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna", "Aeterna",
       "RenderStateCache", "Mimic", "Aeterna", "BlockEntityFilter", "FrameWatch", "ArmorStandTick", "MotionProbe", "Prof",
       "RenderStateCache", "Aeterna", "Aeterna", "Aeterna", "RenderStateCache"
    };
    static final String[] SITE = {
-      "handleSetEquipment.HEAD", "onWorldSwap.renderStates", "onWorldSwap.regionBatches", "onWorldSwap.rigidBatches",
+      "handleSetEquipment.HEAD", "onWorldSwap.renderStates", "onWorldSwap.regionBatches",
       "onWorldSwap.hologramBatches", "onWorldSwap.overlayBatches", "onWorldSwap.itemBatches", "onWorldSwap.hud",
       "onWorldSwap.visibility", "onWorldSwap.blockEntities", "handleEntityEvent.RETURN", "LevelChunk.setBlockEntity.HEAD",
       "Minecraft.tick.HEAD", "Minecraft.tick.RETURN.tickLight", "Minecraft.tick.RETURN.timing", "LivingEntity.tick.HEAD",

@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.HologramGpuBatchManager;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -35,7 +34,6 @@ abstract class FeatureRenderDispatcherMixin {
       boolean isHand = !isLevel && ItemGpuBatchManager.isActiveHandStorage(storage);
       if (isLevel) {
          GpuRegionBatchManager.prepareFrame();
-         RigidGpuBatchManager.prepareFrame();
       }
       boolean prevLevel = GpuRegionBatchManager.setPreparingLevelFrame(isLevel);
       boolean prevHand = ItemGpuBatchManager.setPreparingHandFrame(isHand);

@@ -16,7 +16,7 @@ abstract class WindowTitleMixin {
 
    @Inject(method = "setTitle", at = @At("HEAD"), cancellable = true)
    private void aeterna$dedupSetTitle(String title, CallbackInfo ci) {
-      if (!Aeterna.enabled || !Aeterna.cacheWindowTitle) {
+      if (!Aeterna.enabled) {
          this.aeterna$lastTitle = title;
          return;
       }

@@ -171,6 +171,34 @@ final class DriverStatsFrameTest {
    }
 
    @Test
+   void polydiumHandoffWaitInsideSubmitIsExcludedFromEncoderSubmitExcl() {
+      long s = boundary();
+      long[] from = snap();
+      DriverStats.onEncoderSubmitBegin();
+      DriverStats.onAwait(20_000L, false);
+      DriverStats.onPolydiumWait(70_000L);
+      long excl = DriverStats.onEncoderSubmitEnd(200_000L);
+      DriverStats.onFrame(s + 1);
+      long[] now = snap();
+      assertEquals(110_000L, excl);
+      assertEquals(200.0, DriverStats.usPerFrame(now, from, DriverStats.ENC_SUBMIT_INCL_NS), 1e-9);
+      assertEquals(110.0, DriverStats.usPerFrame(now, from, DriverStats.ENC_SUBMIT_EXCL_NS), 1e-9);
+      assertEquals(70.0, DriverStats.usPerFrame(now, from, DriverStats.PT_WAIT_IN_SUBMIT_NS), 1e-9);
+   }
+
+   @Test
+   void vulkanAwaitHeadReturnAvoidCallbackInfoAllocation() throws Exception {
+      ClassNode c = classNode("io/github/aeterna/mixin/ProfVulkanEncoderMixin", ClassReader.SKIP_CODE);
+      for (MethodNode m : c.methods) {
+         if (m.name.equals("aeterna$profWaitStart") || m.name.equals("aeterna$profWaitEnd")) {
+            for (Type t : Type.getArgumentTypes(m.desc)) {
+               assertFalse(t.getDescriptor().contains("CallbackInfo"), m.name + " must not allocate CallbackInfo");
+            }
+         }
+      }
+   }
+
+   @Test
    void inlinePolydiumPresentsAndTheirResultCodes() {
       long s = boundary();
       long[] from = snap();

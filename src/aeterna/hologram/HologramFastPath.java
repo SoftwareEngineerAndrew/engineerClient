@@ -68,7 +68,7 @@ public final class HologramFastPath {
 
    /** Why a stand is not a hologram (index into DENY_NAMES), -1 = eligible. Same checks, same order as isEligible. */
    public static int denyReason(Entity entity, boolean alreadyCheckedEngineerHide) {
-      if (!Aeterna.enabled || !Aeterna.hologramFastPath || !(entity instanceof ArmorStand stand)) {
+      if (!Aeterna.enabled || !(entity instanceof ArmorStand stand)) {
          return D_OFF;
       }
       CacheHolder holder = (CacheHolder)stand;
@@ -126,7 +126,7 @@ public final class HologramFastPath {
    }
 
    public static boolean isEligibleFlags(Entity entity, boolean alreadyCheckedEngineerHide) {
-      if (!Aeterna.enabled || !Aeterna.hologramFastPath || !(entity instanceof ArmorStand stand)) {
+      if (!Aeterna.enabled || !(entity instanceof ArmorStand stand)) {
          return false;
       }
       CacheHolder holder = (CacheHolder)stand;

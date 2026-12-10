@@ -47,24 +47,6 @@ import org.lwjgl.system.MemoryUtil;
 
 class RetainedArchitectureTest {
    @Test
-   void toEntityLocalShiftsCameraRelativeVerticesToEntityOrigin() {
-      VertexFormat format = DefaultVertexFormat.ENTITY;
-      int stride = format.getVertexSize();
-      int posOffset = VertexReplay.positionOffset(format);
-      byte[] src = new byte[stride];
-      ByteBuffer buf = ByteBuffer.wrap(src).order(ByteOrder.nativeOrder());
-      buf.putFloat(posOffset, 10.5F);
-      buf.putFloat(posOffset + 4, 2.0F);
-      buf.putFloat(posOffset + 8, -4.25F);
-
-      byte[] local = RigidGpuBatchManager.toEntityLocal(src, format, 1, 100.0, 64.0, 200.0, 110.0, 65.0, 195.0);
-      ByteBuffer out = ByteBuffer.wrap(local).order(ByteOrder.nativeOrder());
-      assertEquals(0.5F, out.getFloat(posOffset), 1.0E-4F);
-      assertEquals(1.0F, out.getFloat(posOffset + 4), 1.0E-4F);
-      assertEquals(0.75F, out.getFloat(posOffset + 8), 1.0E-4F);
-   }
-
-   @Test
    void alignUpRespectsPageAlignment() {
       assertEquals(4096, GpuRetainedPool.alignUp(1));
       assertEquals(4096, GpuRetainedPool.alignUp(4096));
@@ -403,6 +385,7 @@ class RetainedArchitectureTest {
       String src = Files.readString(Path.of("src/aeterna/RenderStateCache.java"));
       assertFalse(src.contains("RefreshRatePacer"), "RenderStateCache must not time-pace entity poses");
       assertFalse(Files.exists(Path.of("src/aeterna/RefreshRatePacer.java")));
+      assertFalse(Files.exists(Path.of("src/aeterna/gpu/RigidGpuBatchManager.java")));
    }
 
    @Test

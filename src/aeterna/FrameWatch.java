@@ -5,7 +5,6 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils;
 import com.engineerclient.p3sim.P3Sim;
 import io.github.aeterna.gpu.GpuRegionBatchManager;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
-import io.github.aeterna.gpu.RigidGpuBatchManager;
 import io.github.aeterna.gui.RetainedHudCache;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -327,8 +326,6 @@ public final class FrameWatch {
 
          long prevHudRebuilds = RetainedHudCache.totalRebuilds();
          long prevHudReuses = RetainedHudCache.totalReuses();
-         long prevRigidUploads = RigidGpuBatchManager.meshUploads;
-         long prevRigidHits = RigidGpuBatchManager.meshHits;
          long prevCellUploads = GpuRegionBatchManager.cellUploads;
          long prevItemUploads = ItemGpuBatchManager.meshUploads;
          long prevItemHits = ItemGpuBatchManager.itemHits;
@@ -442,8 +439,6 @@ public final class FrameWatch {
 
                long curHudRebuilds = RetainedHudCache.totalRebuilds();
                long curHudReuses = RetainedHudCache.totalReuses();
-               long curRigidUploads = RigidGpuBatchManager.meshUploads;
-               long curRigidHits = RigidGpuBatchManager.meshHits;
                long curCellUploads = GpuRegionBatchManager.cellUploads;
                long curItemUploads = ItemGpuBatchManager.meshUploads;
                long curItemHits = ItemGpuBatchManager.itemHits;
@@ -461,10 +456,6 @@ public final class FrameWatch {
                      + (curHudRebuilds - prevHudRebuilds)
                      + ",hudReuses="
                      + (curHudReuses - prevHudReuses)
-                     + ",rigidUploads="
-                     + (curRigidUploads - prevRigidUploads)
-                     + ",rigidHits="
-                     + (curRigidHits - prevRigidHits)
                      + ",cellUploads="
                      + (curCellUploads - prevCellUploads)
                      + ",itemUploads="
@@ -483,8 +474,6 @@ public final class FrameWatch {
                );
                prevHudRebuilds = curHudRebuilds;
                prevHudReuses = curHudReuses;
-               prevRigidUploads = curRigidUploads;
-               prevRigidHits = curRigidHits;
                prevCellUploads = curCellUploads;
                prevItemUploads = curItemUploads;
                prevItemHits = curItemHits;
