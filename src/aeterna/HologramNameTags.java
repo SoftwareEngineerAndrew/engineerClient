@@ -2,9 +2,12 @@ package io.github.aeterna;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.aeterna.gpu.RetainedTextEngine;
+import io.github.aeterna.mixin.SubmitNodeCollectionInvoker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Font.DisplayMode;
+import net.minecraft.client.renderer.feature.TextFeatureRenderer.Content.Text;
+import net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
@@ -13,11 +16,11 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionfc;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Resident hologram name tags straight into the retained text engine: the same pose, layout keys, colors, light and display
- * modes as vanilla SubmitNodeCollection.submitNameTag (+ the TextFeatureRenderer submit it creates), without the Submit / Text
- * records and the collector round trip. Every frame a moving hologram costs one PoseStack transform and one instance record;
+ * Resident hologram name tags straight into the retained text engine: the same pose, light and display modes as vanilla
+ * SubmitNodeCollection.submitNameTag, each part's text built by vanilla's nameTag factory, without the collector round trip. Every frame a moving hologram costs one PoseStack transform and one instance record;
  * its mesh is shared with every other frame, light and position.
  */
 public final class HologramNameTags {
@@ -55,43 +58,66 @@ public final class HologramNameTags {
       float backgroundAlpha = mc.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F);
       int backgroundColor = ARGB.color(backgroundAlpha, -16777216);
       int textColor = ARGB.color(textAlpha(backgroundAlpha), -1);
-      TextLayoutCache.Layout main;
-      TextLayoutCache.Layout behind = null;
-      RetainedTextEngine.Mesh mainMesh;
-      RetainedTextEngine.Mesh behindMesh = null;
-      if (seeThrough) {
-         main = TextLayoutCache.layoutFor(seq, x, 0.0F, -1, 0, false, 0, font, true);
-         behind = TextLayoutCache.layoutFor(seq, x, 0.0F, textColor, backgroundColor, false, 0, font, true);
-         if (main == null || behind == null) {
-            RetainedTextEngine.REASONS[RetainedTextEngine.R_SCRAMBLED]++;
-            return false;
-         }
-         mainMesh = NameTagReplay.retainedMesh(main, DisplayMode.NORMAL);
-         behindMesh = NameTagReplay.retainedMesh(behind, DisplayMode.SEE_THROUGH);
-         if (mainMesh == null || behindMesh == null) {
-            return false;
-         }
-      } else {
-         main = TextLayoutCache.layoutFor(seq, x, 0.0F, textColor, backgroundColor, false, 0, font, true);
-         if (main == null) {
-            RetainedTextEngine.REASONS[RetainedTextEngine.R_SCRAMBLED]++;
-            return false;
-         }
-         mainMesh = NameTagReplay.retainedMesh(main, DisplayMode.NORMAL);
-         if (mainMesh == null) {
-            return false;
-         }
-      }
       poseStack.pushPose();
       applyNameTagPose(poseStack, attachment, camera.orientation);
       Matrix4f pose = poseStack.last().pose();
+      // Parts come from vanilla's factory so its content mixins (Hide Nametag Background, Shadowed Nametag) apply here too.
+      boolean queued;
       if (seeThrough) {
-         NameTagReplay.queueRetained(main, mainMesh, DisplayMode.NORMAL, pose, LightCoordsUtil.lightCoordsWithEmission(light, 2));
-         NameTagReplay.queueRetained(behind, behindMesh, DisplayMode.SEE_THROUGH, pose, light);
+         queued = queue(
+            SubmitNodeCollectionInvoker.aeterna$nameTag(
+               pose, x, 0.0F, seq, LightCoordsUtil.lightCoordsWithEmission(light, 2), -1, 0, DisplayMode.NORMAL
+            ),
+            SubmitNodeCollectionInvoker.aeterna$nameTag(pose, x, 0.0F, seq, light, textColor, backgroundColor, DisplayMode.SEE_THROUGH),
+            font
+         );
       } else {
-         NameTagReplay.queueRetained(main, mainMesh, DisplayMode.NORMAL, pose, light);
+         queued = queue(
+            SubmitNodeCollectionInvoker.aeterna$nameTag(pose, x, 0.0F, seq, light, textColor, backgroundColor, DisplayMode.NORMAL), null, font
+         );
       }
       poseStack.popPose();
+      return queued;
+   }
+
+   // All parts or none: a part the engine can't retain sends the whole tag back to the collector.
+   private static boolean queue(Submit first, @Nullable Submit second, Font font) {
+      TextLayoutCache.Layout firstLayout = layout(first, font);
+      if (firstLayout == null) {
+         return false;
+      }
+      RetainedTextEngine.Mesh firstMesh = NameTagReplay.retainedMesh(firstLayout, first.displayMode());
+      if (firstMesh == null) {
+         return false;
+      }
+      TextLayoutCache.Layout secondLayout = null;
+      RetainedTextEngine.Mesh secondMesh = null;
+      if (second != null) {
+         secondLayout = layout(second, font);
+         if (secondLayout == null) {
+            return false;
+         }
+         secondMesh = NameTagReplay.retainedMesh(secondLayout, second.displayMode());
+         if (secondMesh == null) {
+            return false;
+         }
+      }
+      NameTagReplay.queueRetained(firstLayout, firstMesh, first.displayMode(), first.pose(), first.lightCoords());
+      if (second != null) {
+         NameTagReplay.queueRetained(secondLayout, secondMesh, second.displayMode(), second.pose(), second.lightCoords());
+      }
       return true;
+   }
+
+   private static TextLayoutCache.@Nullable Layout layout(Submit part, Font font) {
+      if (!(part.content() instanceof Text text) || text.outlineColor() != 0) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_OUTLINE]++;
+         return null;
+      }
+      TextLayoutCache.Layout layout = TextLayoutCache.layoutFor(text, font, true);
+      if (layout == null) {
+         RetainedTextEngine.REASONS[RetainedTextEngine.R_SCRAMBLED]++;
+      }
+      return layout;
    }
 }

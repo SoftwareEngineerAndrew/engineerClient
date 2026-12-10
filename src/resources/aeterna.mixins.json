@@ -147,6 +147,7 @@
     "SodiumUniformBufferMixin",
     "SodiumWorldSwapMixin",
     "StringSplitterWidthMixin",
+    "SubmitNodeCollectionInvoker",
     "SubmitNodeCollectionMixin",
     "SynchedEntityDataMixin",
     "HudPacketEpochMixin",

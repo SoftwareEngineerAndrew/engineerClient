@@ -146,8 +146,7 @@ public final class TextLayoutCache {
       );
    }
 
-   // = layoutFor(new Text(string, x, y, ...)) without the record (direct hologram name tags).
-   static TextLayoutCache.@Nullable Layout layoutFor(
+   private static TextLayoutCache.@Nullable Layout layoutFor(
       FormattedCharSequence string, float x, float y, int color, int bg, boolean shadow, int outline, Font font, boolean allowPrepare
    ) {
       TextLayoutCache.Slot slot = textSlot(string);

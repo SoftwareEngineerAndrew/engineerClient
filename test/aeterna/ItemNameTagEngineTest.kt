@@ -270,6 +270,31 @@ class ItemNameTagEngineTest {
         assertEquals(0.5f, HologramNameTags.textAlpha(0f))
     }
 
+    // Hide Nametag Background / Shadowed Nametag (NametagStyleMixin) rewrite SubmitNodeCollection.nameTag's Text: the direct hologram
+    // path must take every part from that factory, or the settings silently stop applying while the Render Engine is on.
+    @Test fun directTagPartsComeFromVanillasNameTagFactory() {
+        val snc = node("net/minecraft/client/renderer/SubmitNodeCollection")
+        val factory = snc.methods.single { it.name == "nameTag" }
+        assertEquals(3, calls(snc.methods.single { it.name == "submitNameTag" }, snc.name, "nameTag", factory.desc).size)
+
+        val style = node("com/engineerclient/mixin/NametagStyleMixin")
+        val styleTargets = style.methods.flatMap { m -> (m.visibleAnnotations.orEmpty() + m.invisibleAnnotations.orEmpty())
+            .filter { it.desc == "Lorg/spongepowered/asm/mixin/injection/ModifyArg;" }
+            .map { a -> (a.values.chunked(2).first { it[0] == "method" }[1] as List<*>).single() } }
+        assertEquals(listOf("nameTag", "nameTag"), styleTargets)
+
+        val invoker = node("io/github/aeterna/mixin/SubmitNodeCollectionInvoker").methods.single { it.name == "aeterna\$nameTag" }
+        assertEquals(factory.desc, invoker.desc)
+
+        val direct = node("io/github/aeterna/HologramNameTags").methods.single { it.name == "submitDirect" }
+        assertEquals(3, calls(direct, "io/github/aeterna/mixin/SubmitNodeCollectionInvoker", "aeterna\$nameTag", factory.desc).size)
+        val own = direct.instructions.toArray().filterIsInstance<MethodInsnNode>().filter {
+            it.owner == "net/minecraft/client/renderer/feature/TextFeatureRenderer\$Content\$Text" && it.name == "<init>"
+                || it.owner == "io/github/aeterna/TextLayoutCache" && it.name == "layoutFor"
+        }
+        assertTrue(own.isEmpty(), "submitDirect builds tag text itself: ${own.map { it.owner + "." + it.name + it.desc }}")
+    }
+
     @Test fun nameTagHookTargetsExist() {
         val glyph = node("net/minecraft/client/renderer/feature/TextFeatureRenderer\$GlyphRenderer")
         val accept = glyph.methods.first { it.name == "acceptRenderable" }
