@@ -454,12 +454,6 @@ public final class AeternaProfiler {
       return 0;
    }
 
-   public static void onDisconnect() {
-      if (active) {
-         finishSession(null);
-      }
-   }
-
    public static void onDeviceClose() {
       active = false;
       ProfThreads.stopNow();
@@ -1252,7 +1246,8 @@ public final class AeternaProfiler {
          .append("\"netLatency.queueWait\": \"netty arrival of a server tick's ping -> the client-thread marker queued behind it (the frame-gated wait of that tick's packets; the queue drains once per frame); *AtMost = upper edge of the log2 bucket holding the quantile\", ")
          .append("\"netLatency.tickPhase\": \"client tick start - netty arrival of the newest server tick, once per server tick: the extra wait of what Minecraft applies only in a client tick; lateTicks = a whole tick or more\", ")
          .append("\"caches.guiItem.heads\": \"HeadProfiles: player-head skins as vanilla drew them (after every hook); captures = heads drawn inside a cache's resolution, notLoaded = of them still on the default skin (never kept), probes/uncaptured = hotbar pre-checks / ones whose skin read a mod hid\", ")
-         .append("\"caches.guiItem.sharedEvictionsTotal\": \"GUI item states pushed out of the shared 512-entry LRU (guessed size): near 0 means its size and key granularity cost nothing\", ")
+         .append("\"caches.guiItem.sharedEvictionsTotal\": \"GUI item states pushed out of the shared LRU (sharedMax: Tuning > GUI Item Cache Size, guessed): near 0 means its size and key granularity cost nothing\", ")
+         .append("\"caches.guiItem.sharedPeak\": \"largest the shared LRU has been since launch: with 0 evictions, the working set to derive sharedMax from\", ")
          .append("\"windows\": \"type win: one line per second; type threads: every thread's CPU over that second (one window late)\"},\n");
       sb.append("  \"provenance\": ").append(provenanceJson()).append(",\n");
       sb.append(String.format(Locale.ROOT,
@@ -1320,7 +1315,7 @@ public final class AeternaProfiler {
       ));
 
       sb.append(String.format(Locale.ROOT,
-         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d, \"byLayer\": {\"hotbar\": %d, \"thirdParty\": %d, \"engStatic\": %d, \"engFast\": %d, \"staticPackets\": %d, \"engSlow\": %d}}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d, \"widthMutations\": %d, \"widthEpochMisses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d, \"sharedEvictionsTotal\": %d, \"sharedSize\": %d, \"headDeferredTotal\": %d, \"headWaitsTotal\": %d, \"heads\": %s}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"rigidGpu\": {\"uploads\": %d, \"hits\": %d, \"draws\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pooledBytes\": %d, \"pooledBuffers\": %d, \"hits\": %d, \"misses\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
+         "  \"caches\": {\"retainedHud\": {\"rebuilds\": %d, \"reuses\": %d, \"byLayer\": {\"hotbar\": %d, \"thirdParty\": %d, \"engStatic\": %d, \"engFast\": %d, \"staticPackets\": %d, \"engSlow\": %d}}, \"stateCache\": {\"hits\": %d, \"rebuilt\": %d}, \"vertexReplay\": {\"hits\": %d, \"misses\": %d}, \"submitReplay\": {\"hits\": %d, \"misses\": %d}, \"textLayout\": {\"hits\": %d, \"misses\": %d, \"widthMutations\": %d, \"widthEpochMisses\": %d}, \"nameTag\": {\"hits\": %d, \"misses\": %d}, \"guiItem\": {\"hits\": %d, \"misses\": %d, \"sharedEvictionsTotal\": %d, \"sharedSize\": %d, \"sharedPeak\": %d, \"sharedMax\": %d, \"headDeferredTotal\": %d, \"headWaitsTotal\": %d, \"heads\": %s}, \"guiText\": {\"hits\": %d, \"misses\": %d}, \"rigidGpu\": {\"uploads\": %d, \"hits\": %d, \"draws\": %d}, \"regionGpu\": {\"uploads\": %d, \"draws\": %d}, \"itemGpu\": {\"uploads\": %d, \"hits\": %d}, \"hologramGpu\": {\"uploads\": %d, \"draws\": %d}, \"gpuPool\": {\"liveBytes\": %d, \"liveBuffers\": %d, \"pooledBytes\": %d, \"pooledBuffers\": %d, \"hits\": %d, \"misses\": %d, \"pendingRetire\": %d}, \"spatialCull\": {\"entitiesSkipped\": %d, \"cellsCulled\": %d, \"hologramsSkipped\": %d}},\n",
          RetainedHudCache.totalRebuilds() - startHudRebuilds, RetainedHudCache.totalReuses() - startHudReuses,
          HUD_LAYER_REBUILDS[0], HUD_LAYER_REBUILDS[1], HUD_LAYER_REBUILDS[2], HUD_LAYER_REBUILDS[3], HUD_LAYER_REBUILDS[4], HUD_LAYER_REBUILDS[5],
          RenderStateCache.hits - startStateHits, RenderStateCache.rebuilt - startStateRebuilt,
@@ -1328,7 +1323,7 @@ public final class AeternaProfiler {
          SubmitReplay.replayed - startSubmitHits, SubmitReplay.built - startSubmitMisses,
          TextLayoutCache.hits - startLayoutHits, TextLayoutCache.misses - startLayoutMisses, TextLayoutCache.widthMutations, TextLayoutCache.widthEpochMisses,
          NameTagReplay.replayed - startNameTagHits, NameTagReplay.built - startNameTagMisses,
-         GuiItemCache.hits - startGuiItemHits, GuiItemCache.misses - startGuiItemMisses, GuiItemCache.sharedEvictions, GuiItemCache.sharedSize(),
+         GuiItemCache.hits - startGuiItemHits, GuiItemCache.misses - startGuiItemMisses, GuiItemCache.sharedEvictions, GuiItemCache.sharedSize(), GuiItemCache.sharedPeak, io.github.aeterna.Tunables.guiItemSharedMax,
          GuiItemCache.headDeferred, GuiItemCache.headWaits, io.github.aeterna.HeadProfiles.json(),
          GuiTextCache.hits - startGuiTextHits, GuiTextCache.misses - startGuiTextMisses,
          RigidGpuBatchManager.meshUploads - startRigidUploads, RigidGpuBatchManager.meshHits - startRigidHits, RigidGpuBatchManager.rigidDraws - startRigidDraws,

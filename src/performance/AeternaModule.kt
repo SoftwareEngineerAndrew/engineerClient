@@ -161,6 +161,7 @@ object AeternaModule : Module(
     private val tHudStatsSnap by NumberSetting("Stats HUD Text Interval", Tunables.DEF_HUD_STATS_SNAPSHOT_TICKS, 1..200, 1, desc = "The 2 Hz debug HUDs (Entity States, Culling, Chunk Build, Hook, Tick) rebuild their text every this many ticks. Guessed: shown on the HUD Engine HUD.", unit = " ticks").withDependency { tuningDropdown }
     private val tSkullCellBuilds by NumberSetting("Skull Cell Builds / Frame", Tunables.DEF_SKULL_CELL_BUILDS_PER_FRAME, 1..256, 1, desc = "Changed skull cells merged per frame. A changed skull is already hidden from its cell and drawn by the game, so this only paces the background merge (prof: blockEntityFilter.cellBudget.deferredBuilds). Guessed: shown on the Entity States HUD.").withDependency { tuningDropdown }
     private val tSkullCellUploadKb by NumberSetting("Skull Cell Upload KB / Frame", Tunables.DEF_SKULL_CELL_UPLOAD_KB_PER_FRAME, 64..65536, 64, desc = "Upload budget per frame for the background merge of changed skull cells. Guessed: shown on the Entity States HUD.", unit = " KB").withDependency { tuningDropdown }
+    private val tGuiItemShared by NumberSetting("GUI Item Cache Size", Tunables.DEF_GUI_ITEM_SHARED_MAX, 16..8192, 16, desc = "Most distinct item looks kept ready for menus and HUDs; the least recently drawn go first. No test has filled it yet (largest 302, in the Hub). Guessed: shown on the HUD Engine HUD (prof: caches.guiItem.sharedPeak).").withDependency { tuningDropdown }
     private val tReplayShadow by NumberSetting("Replay Shadow Interval", Tunables.DEF_REPLAY_SHADOW_EVERY_FRAMES, 1..1200, 1, desc = "Replay Shadow compares each replayed entity once per this many frames. Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tRouteSample by NumberSetting("Replay Cost Sample Interval", Tunables.DEF_REPLAY_ROUTE_SAMPLE_EVERY, 1..1024, 1, desc = "Route Replay By Cost times entity costs on 1 of this many frames (nothing timed on the others). Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tRouteWindow by NumberSetting("Replay Cost Window", Tunables.DEF_REPLAY_ROUTE_WINDOW, 1..1024, 1, desc = "Route Replay By Cost averages each cost over this many timed frames. Guessed.", unit = " samples").withDependency { tuningDropdown }
@@ -611,6 +612,7 @@ object AeternaModule : Module(
         Tunables.hudDebugSnapshotTicks = tHudDebugSnap
         Tunables.hudStatsSnapshotTicks = tHudStatsSnap
         Tunables.skullCellUploadKbPerFrame = tSkullCellUploadKb
+        Tunables.guiItemSharedMax = tGuiItemShared
         Tunables.replayRouteSampleEvery = tRouteSample
         Tunables.replayRouteWindow = tRouteWindow
         Tunables.replayRouteProbeEvery = tRouteProbeEvery

@@ -369,7 +369,13 @@ Goal: `.claude/GOAL_AWAY.md`. No questions; every choice is a row in `.claude/DE
   - `mixfix`: §2b mixin partials and §2d chathide.
   - `renderfix`: §2a verify mismatches and §2c classicSort.
   - Both stage under `.claude/agents/` (not committed); I merge, test and commit their work.
-- **Working on:** small §5 flags, then §4 item 3 (Pack Disabler instant switch).
+- **Stopped:** the owner's usage limit ran out after item 68. Left:
+  - the agents' staged §2a–d work in `.claude/agents/mixfix` and `.claude/agents/renderfix` (read each REPORT.md, merge, test, commit);
+  - §4 items 3–10;
+  - the rest of §5;
+  - §6 IDEAS_100, §7 self-audit, §8;
+  - the end-of-run summary (§2e goes there).
+  - Item 68 is committed but not in a jar yet: the next checkpoint is cp15.
 
 61. **Checkpoint 12 installed** (`2026.12.10+39c47ae.away.cp12`, **1073 tests, 0 failures**): items 55–60 are now in the TEST jar (nodev variant, SHA-256 verified after copy).
 
@@ -499,3 +505,12 @@ Goal: `.claude/GOAL_AWAY.md`. No questions; every choice is a row in `.claude/DE
       - **Player Size:** look at a player with a custom size (or set your own Size X/Y/Z and check in F5). Their name tag should sit at the head and never drift upward over time. Toggling Reuse Entity States or Pose-Only Refresh must not change it.
       - **Skulls:** in a dungeon, break or watch a kept skull change (a secret, a lever head). It should vanish or change in the same frame, never show the old head for a moment, and never show two heads.
       - **Prof:** `blockEntityFilter.cellBudget.staleCellDraws` should read 0, and `hiddenCellFrames` counts how often the fix applied.
+
+68. **Three §5 flags closed** (1095 tests, 0 failures; committed, not yet in a jar).
+    - **GUI Item Cache Size:** the guessed cap of 512 on the shared GUI item cache is now a setting, Render Engine > Tuning > **GUI Item Cache Size**.
+      - The HUD Engine overlay's "Tun" line shows it as `gui items size/cap pk peak`.
+      - The prof adds `caches.guiItem.sharedPeak` and `sharedMax`, plus `Tunables.guiItemSharedMax`.
+      - Lowering the cap now really shrinks the cache: before, an LRU like this one dropped only one entry per insert, so it never shrank below its old size.
+      - The default stays 512. It has never filled: 0 evictions, and sizes of 302, 59 and 11 at dump time. Those sizes are only lower bounds, so `sharedPeak` from the next test is the number to derive the cap from.
+    - **`AeternaProfiler.onDisconnect()` deleted:** nothing called it, and a profiling session runs across a disconnect by design.
+    - **`ProfVulkanEncoderMixin` comment corrected (from javap):** `submit()` closes submit N, opens N+1 and waits on N−1, the previous submit, so one submit stays in flight. The old "N-2" counted from the newly opened submit.

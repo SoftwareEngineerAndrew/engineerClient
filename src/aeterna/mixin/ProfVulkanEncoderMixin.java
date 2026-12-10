@@ -43,7 +43,8 @@ abstract class ProfVulkanEncoderMixin {
       }
    }
 
-   // The real driver wait: only reached when the GPU has not finished submit N-2 yet.
+   // The real driver wait. submit() closes submit N, opens N+1, then awaits currentSubmitIndex - 2 = N-1: the previous submit, so
+   // one stays in flight (javap 26.3). Reached only when the GPU hasn't finished N-1; else completedSubmitIndex returns early.
    @Inject(
       method = "awaitSubmitCompletion",
       at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK12;vkWaitSemaphores(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkSemaphoreWaitInfo;J)I")

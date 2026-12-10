@@ -32,12 +32,11 @@ import org.jspecify.annotations.Nullable;
 // caches TrackingItemStackRenderState so GUI/HUD items skip ItemModelResolver.updateForTopItem per frame. The root model is the
 // one vanilla resolves with after every mod hook (ItemRoots); shared entries are keyed by it.
 public final class GuiItemCache {
-   private static final int MAX_SHARED_ENTRIES = 512;
    private static final WeakHashMap<ItemStack, InstanceEntry> INSTANCE_CACHE = new WeakHashMap<>(256);
    private static final LinkedHashMap<Key, TrackingItemStackRenderState> SHARED_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<Key, TrackingItemStackRenderState> eldest) {
-         if (this.size() > MAX_SHARED_ENTRIES) {
+         if (this.size() > io.github.aeterna.Tunables.guiItemSharedMax) {
             sharedEvictions++;
             return true;
          }
@@ -55,6 +54,8 @@ public final class GuiItemCache {
    public static long headDeferred;
    public static long headWaits;
    public static long sharedEvictions;
+   // largest the shared LRU has been since launch: with no evictions, the working set the cap can be derived from
+   public static int sharedPeak;
 
    // NON_VISUAL: components neither a model (outside a decision node) nor a look-swapping hook reads. custom_data / custom_name /
    // item_name stay visual: pack disablers and retexture mods pick roots and head skins from them.
@@ -149,7 +150,7 @@ public final class GuiItemCache {
       // Cache resolved item layers even for foil / Polydium-baked animated sprites (clocks/compasses/active-use items
       // are already excluded by isCacheable(); foil & sprite animation run later in GuiRenderer, not updateForTopItem).
       if (!resolved.isOversizedInGui()) {
-         SHARED_CACHE.put(new Key(hash, seed, hasEntity, root.model, drawn.copyWithCount(1)), resolved);
+         putShared(new Key(hash, seed, hasEntity, root.model, drawn.copyWithCount(1)), resolved);
          recordInstance(stack, inst, item, comps, version, seed, hasEntity, resolved);
       }
       return resolved;
@@ -260,7 +261,7 @@ public final class GuiItemCache {
       // !walked: vanilla reached another root than the walked one and resolved this itself; drawn, never cached
       if (walked && !resolved.isOversizedInGui()) {
          Object[] path = depth > 0 ? java.util.Arrays.copyOf(WALK, depth) : null;
-         SHARED_CACHE.put(new Key(hash, seed, hasEntity, root.model, drawn.copyWithCount(1), path, depth, pathHash), resolved);
+         putShared(new Key(hash, seed, hasEntity, root.model, drawn.copyWithCount(1), path, depth, pathHash), resolved);
          recordInstance(stack, inst, item, comps, version, seed, hasEntity, resolved, WALK, depth);
       }
       return resolved;
@@ -469,6 +470,24 @@ public final class GuiItemCache {
       }
       HEAD_WAIT.remove(stack);
       return false;
+   }
+
+   // removeEldestEntry holds the LRU at the cap one entry per put; a cap lowered in Tuning is trimmed here (rare: an iterator)
+   private static void putShared(Key key, TrackingItemStackRenderState state) {
+      SHARED_CACHE.put(key, state);
+      int size = SHARED_CACHE.size();
+      int cap = io.github.aeterna.Tunables.guiItemSharedMax;
+      if (size > cap) {
+         var it = SHARED_CACHE.values().iterator();
+         for (; size > cap && it.hasNext(); size--) {
+            it.next();
+            it.remove();
+            sharedEvictions++;
+         }
+      }
+      if (size > sharedPeak) {
+         sharedPeak = size;
+      }
    }
 
    public static int sharedSize() {

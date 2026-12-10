@@ -161,6 +161,11 @@ public final class Tunables {
    public static long textPressureTtlNs = DEF_TEXT_PRESSURE_TTL_MS * 1_000_000L;
    public static int textMaxSlots = DEF_TEXT_MAX_SLOTS;
 
+   // GuiItemCache's shared LRU (distinct item looks drawn in GUIs/HUDs). Never filled in any dump: sizes 302 (Hub) / 59 (dungeon) /
+   // 11 (A/B), 0 evictions. caches.guiItem.sharedPeak gives the real working set to derive it from; until then the old value.
+   public static final int DEF_GUI_ITEM_SHARED_MAX = 512;
+   public static int guiItemSharedMax = DEF_GUI_ITEM_SHARED_MAX;
+
    // --- RetainedHudCache: an Engineer layer capture (extract + flush) slower than this logs [HUD][SLOW_REBUILD]. 4 ms = a quarter
    // of a 60 Hz frame; not measured.
    public static final double DEF_HUD_SLOW_REBUILD_MS = 4.0;
@@ -440,10 +445,11 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt",
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt | gui items %d/%d pk %d",
          hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountFrameNs / 1e6, hudVolatileWindowTicks,
          hudSlowCadenceTicks, hudBlitTilePx,
-         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap, hudDebugSnapshotTicks, hudStatsSnapshotTicks);
+         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap, hudDebugSnapshotTicks, hudStatsSnapshotTicks,
+         io.github.aeterna.gui.GuiItemCache.sharedSize(), guiItemSharedMax, io.github.aeterna.gui.GuiItemCache.sharedPeak);
    }
 
    // Hook Engine HUD: zoom ease + POV piece pool numbers
@@ -468,7 +474,7 @@ public final class Tunables {
             + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
             + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
-            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d}",
+            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
@@ -477,7 +483,7 @@ public final class Tunables {
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
          abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
-         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks);
+         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax);
    }
 
    // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging
