@@ -41,10 +41,25 @@ object PackDisabler : Module(
     // the standalone mod does all of this already
     private val modLoaded = FabricLoader.getInstance().isModLoaded("packdisabler")
 
+    private val textShaderSetting = object : BooleanSetting(
+        "Vanilla Text Shader",
+        true,
+        "Uses the vanilla text shader instead of Hypixel's custom text color shader. Switches instantly without reloading resources.",
+    ) {
+        override var value: Boolean
+            get() = super.value
+            set(v) {
+                val was = raw
+                super.value = v
+                if (was != raw) changed()
+            }
+    }
+    val vanillaTextShader by textShaderSetting
+
     private val itemShaderSetting = object : BooleanSetting(
         "Vanilla Item Shader",
         false,
-        "Also hides Hypixel's item shader, which lights up marked pixels of its own item textures. Off = it stays, so items Pack Disabler can't map back keep their glow; vanilla textures draw the same either way unless they use those exact alpha values. A change reloads resources while Hypixel's pack is loaded.",
+        "Also hides Hypixel's item shader, which lights up marked pixels of its own item textures. Off = it stays, so items Pack Disabler can't map back keep their glow; vanilla textures draw the same either way unless they use those exact alpha values. Switches instantly without reloading resources.",
     ) {
         override var value: Boolean
             get() = super.value
@@ -130,9 +145,15 @@ object PackDisabler : Module(
         if (modLoaded) return
         mc.execute {
             PackDisablerView.toggles++
+            val want = PackDisablerView.wanted()
+            PackDisablerView.syncTooltipState(active)
+            io.github.aeterna.gpu.PackDisablerShaders.applyWanted(want)
             Aeterna.clearAllCaches()
-            val reload = PackDisablerView.needsReload()
-            EngineerClient.logger.info("[PackDisabler][TOGGLE] active={} itemShader={} reload={} pack={}", active, vanillaItemShader, reload, PackDisablerView.loaded?.packId)
+            val reload = PackDisablerView.needsReload(want)
+            EngineerClient.logger.info(
+                "[PackDisabler][TOGGLE] active={} textShader={} itemShader={} reload={} pack={}",
+                active, vanillaTextShader, vanillaItemShader, reload, PackDisablerView.loaded?.packId,
+            )
             if (reload) {
                 PackDisablerView.togglesReloaded++
                 mc.reloadResourcePacks()
@@ -208,13 +229,19 @@ object PackDisabler : Module(
         return ResolvableProfile.createResolved(GameProfile(UUID.nameUUIDFromBytes(skin.toByteArray()), "PackDisabler", props))
     }
 
+    private val ALT_TOOLTIP_STYLE = Identifier.fromNamespaceAndPath("engineerclient", "pd_alt")
+
     // TooltipStyleMixin
     @JvmStatic
-    fun tooltipStyle(style: Identifier?): Identifier? = if (active && style?.namespace == HYPIXEL) null else style
+    fun tooltipStyle(style: Identifier?): Identifier? {
+        val base = if (active && style?.namespace == HYPIXEL) null else style
+        if (base == null && PackDisablerView.tooltipNeedsAlt(active)) return ALT_TOOLTIP_STYLE
+        return base
+    }
 
     /** /aeterna prof summary: "packDisabler". */
     fun toJson(): String =
-        "{\"active\": $active, \"standaloneMod\": $modLoaded, \"tableRows\": $tableRows, \"unmappedModels\": ${unmapped.size}, " +
+        "{\"active\": $active, \"vanillaTextShader\": $vanillaTextShader, \"vanillaItemShader\": $vanillaItemShader, \"standaloneMod\": $modLoaded, \"tableRows\": $tableRows, \"unmappedModels\": ${unmapped.size}, " +
             "\"outcomes\": {${Outcome.entries.joinToString { "\"${it.name}\": ${outcomes[it.ordinal]}" }}}, " +
-            "\"missIds\": ${loggedMisses.size}, \"headProfiles\": ${profiles.size}, \"starredFallbacks\": $starredFallbacks, \"view\": ${PackDisablerView.toJson()}}"
+            "\"missIds\": ${loggedMisses.size}, \"headProfiles\": ${profiles.size}, \"starredFallbacks\": $starredFallbacks, \"shaders\": ${io.github.aeterna.gpu.PackDisablerShaders.toJson()}, \"view\": ${PackDisablerView.toJson()}}"
 }

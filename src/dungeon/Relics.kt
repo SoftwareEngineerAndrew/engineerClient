@@ -8,6 +8,7 @@ import com.engineerclient.practice.LeapTeammates
 import com.engineerclient.terminals.P3Terminals
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.events.BlockInteractEvent
+import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.RenderExtractEvent
@@ -45,6 +46,21 @@ import net.minecraft.world.phys.AABB
 import java.util.Locale
 import kotlin.math.hypot
 
+/**
+ * Pure server-tick arithmetic for P5 Relics (isolated from Minecraft/Module init so unit tests can load it headlessly).
+ */
+internal object RelicTiming {
+    const val THROES_TO_RELICS = 60
+
+    fun computeSpawnTick(throesTick: Int, leadTicks: Int = THROES_TO_RELICS): Int = throesTick + leadTicks
+
+    fun spawnTicksRemaining(spawnTick: Int, currentServerTick: Int): Int =
+        if (spawnTick < 0) 0 else (spawnTick - currentServerTick).coerceAtLeast(0)
+
+    fun elapsedServerTicks(startTick: Int, currentServerTick: Int): Int =
+        if (startTick < 0) -1 else (currentServerTick - startTick).coerceAtLeast(0)
+}
+
 object Relics : Module(
     name = "Relics",
     category = Category.BOSS,
@@ -57,7 +73,7 @@ object Relics : Module(
     private val spawnHud by HUD("Relic Spawn HUD", "Time until the relics appear, from Necron's death throes.") { example ->
         if (example) return@HUD textDim(if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) "§dRelics: §a2.95s" else "§a2.95s", 0, 0, Colors.WHITE)
         val t = spawnIn
-        if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)((t - ServerUtils.pingTicks).coerceAtLeast(0).toDouble()), 0, 0, Colors.WHITE)
+        if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)(t.toDouble()), 0, 0, Colors.WHITE)
     }.withStateHash { EngineerHudCache.serverTickWhile(spawnIn > 0) }
     private val spawnPrefix by BooleanSetting("Relic Spawn Prefix", true, desc = "\"Relics:\" in front of the spawn time.")
     private val blockWrong by BooleanSetting("Block Wrong Cauldron", true, desc = "Right clicks on a cauldron that isn't your relic's do nothing.")
@@ -87,21 +103,25 @@ object Relics : Module(
     // retained cauldron box + tracer (World Overlays): key = which relic (its box and colours are fixed per relic)
     private val cauldronLayer = OverlayLayer(OverlayOwner.RELICS, "cauldron")
     private val cauldronTracerLayer = OverlayTracer(OverlayOwner.RELICS, "cauldronTracer")
+    private var relicPlaceStartTick = -1
     private var relicPlaceTick = -1
     private var p5At = -1
-    private val p5Ticks get() = if (p5At < 0) -1 else F7Boss.ticks - p5At
+    private val p5Ticks get() = RelicTiming.elapsedServerTicks(p5At, ServerUtils.clientServerTick)
     private val placed = HashMap<Relic, Int>()
     private var sent = false
     private val inBoxSince = LinkedHashMap<String, Long>()
-    // Server ticks to relic spawn; 0 none coming, -1 already due this run.
-    @Volatile private var spawnIn = 0
+    // Server ticks stamped from Necron's first death-throes sound (S + 60); -1 = none armed yet this run.
+    private var throesTick = -1
+    private var spawnTick = -1
+    @Volatile private var throesQueued = false
+    private var reportedSpawnsMask = 0
+    private val spawnIn: Int get() = RelicTiming.spawnTicksRemaining(spawnTick, ServerUtils.clientServerTick)
     private val spawnTexts = FormatCache(4) { "§dRelics: §a${String.format(Locale.ROOT, "%.2f", it / 20.0)}s" }
     private val bareSpawnTexts = FormatCache(4) { "§a${String.format(Locale.ROOT, "%.2f", it / 20.0)}s" }
 
     private fun relicAt(pos: BlockPos) = Relic.entries.firstOrNull { pos.x == it.cauldron.x && pos.z == it.cauldron.z && (pos.y == 7 || pos.y == 6) }
 
     private val RELICS = Relic.values()
-    private const val THROES_TO_RELICS = 59
     private const val THROES_MAX_Y = 100.0
 
     private fun nearOpenCauldron(x: Double, z: Double): Boolean {
@@ -110,7 +130,22 @@ object Relics : Module(
     }
 
     private fun reset() {
-        currentRelic = null; relicPlaceTick = -1; p5At = -1; placed.clear(); sent = false; inBoxSince.clear(); spawnIn = 0
+        currentRelic = null; relicPlaceStartTick = -1; relicPlaceTick = -1; p5At = -1; placed.clear(); sent = false; inBoxSince.clear()
+        throesTick = -1; spawnTick = -1; throesQueued = false; reportedSpawnsMask = 0
+    }
+
+    private fun acceptThroes(tick: Int, src: String) {
+        if (spawnTick >= 0 || DungeonUtils.floor != Floor.M7 || !DungeonUtils.inBoss) return
+        throesTick = tick
+        spawnTick = RelicTiming.computeSpawnTick(tick)
+        EngineerClient.logger.info("[RELICS][THROES] S={} spawnTick={} src={}", tick, spawnTick, src)
+    }
+
+    @JvmStatic
+    fun onSound(packet: ClientboundSoundPacket) {
+        if (spawnTick >= 0 || !enabled) return
+        if (packet.volume != 15f || packet.pitch != 1f || packet.y > THROES_MAX_Y || packet.sound.value() != SoundEvents.WITHER_HURT) return
+        if (DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss) acceptThroes(ServerUtils.clientServerTick, "client")
     }
 
     private fun beforeP5() = DungeonUtils.isFloor(7) && DungeonUtils.inBoss && DungeonUtils.getF7Phase() != M7Phases.P5
@@ -150,7 +185,10 @@ object Relics : Module(
         Boss.on<SetSlotEvent> {
             if (DungeonUtils.getF7Phase() != M7Phases.P5 || menu !== mc.player?.inventoryMenu || slotIndex != 44) return@on
             currentRelic = Relic.entries.find { it.id == itemStack.itemId }
-            if (currentRelic != null && relicPlaceTick == -1) relicPlaceTick = 0
+            if (currentRelic != null && relicPlaceStartTick == -1) {
+                relicPlaceStartTick = ServerUtils.clientServerTick
+                relicPlaceTick = 0
+            }
         }
 
         Boss.on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.contains(" picked the Corrupted ")) {
@@ -171,8 +209,11 @@ object Relics : Module(
                 EngineerClient.chat("§cBlocked a click on the wrong cauldron.")
                 return@on
             }
-            if (clicked != relic || relicPlaceTick < 0 || !mc.level?.getBlockState(pos)?.block.equalsOneOf(Blocks.CAULDRON, Blocks.ANVIL)) return@on
-            relicPBs.time(relic.name, relicPlaceTick / 20f, message = "§${relic.colorCode}${relic.name} relic §7placed in §6")
+            if (clicked != relic || relicPlaceStartTick < 0 || !mc.level?.getBlockState(pos)?.block.equalsOneOf(Blocks.CAULDRON, Blocks.ANVIL)) return@on
+            val placeTicks = RelicTiming.elapsedServerTicks(relicPlaceStartTick, ServerUtils.clientServerTick)
+            relicPlaceTick = placeTicks
+            relicPBs.time(relic.name, placeTicks / 20f, message = "§${relic.colorCode}${relic.name} relic §7placed in §6")
+            relicPlaceStartTick = -2
             relicPlaceTick = -2
         }
 
@@ -187,18 +228,36 @@ object Relics : Module(
             }
         }
 
-        // Necron death throes start with this sound at arena middle; relics spawn 59t later.
-        // Players often already on relic floor -> distinguish from Storm's by sound height, not player phase.
-        Boss.onReceive<ClientboundSoundPacket> {
-            if (spawnIn != 0 || volume != 15f || pitch != 1f || y > THROES_MAX_Y || sound.value() != SoundEvents.WITHER_HURT) return@onReceive
-            if (DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss) spawnIn = THROES_TO_RELICS
+        // Necron death throes start with this sound at arena middle; fresh relic stands spawn S + 60 ticks later.
+        // Client-thread ServerSoundMixin stamps S in packet order; this high-priority receive fallback still arms it if Mute F7 drops audio.
+        Boss.onReceive<ClientboundSoundPacket>(priority = 10) {
+            if (spawnTick >= 0 || throesQueued || volume != 15f || pitch != 1f || y > THROES_MAX_Y || sound.value() != SoundEvents.WITHER_HURT) return@onReceive
+            if (DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss) {
+                throesQueued = true
+                val tick = ServerUtils.serverTicks
+                mc.execute { acceptThroes(tick, "netty_fallback") }
+            }
         }
 
-        Boss.on<TickEvent.Server> {
-            if (spawnIn > 0) { spawnIn--; if (spawnIn == 0) spawnIn = -1 }
-            if (DungeonUtils.getF7Phase() == M7Phases.P5 && relicPlaceTick >= 0) relicPlaceTick++
+        Boss.on<EntityEvent.SetItemSlot> {
+            if (throesTick < 0 || entity !is ArmorStand || DungeonUtils.floor != Floor.M7 || !DungeonUtils.inBoss) return@on
+            val id = stack.itemId
+            if (!id.endsWith("_KING_RELIC")) return@on
+            val relic = Relic.entries.find { it.id == id } ?: return@on
+            val bit = 1 shl relic.ordinal
+            if ((reportedSpawnsMask and bit) != 0 || relic in placed || nearOpenCauldron(entity.x, entity.z)) return@on
+            reportedSpawnsMask = reportedSpawnsMask or bit
+            val dn = ServerUtils.clientServerTick - throesTick
+            if (dn == RelicTiming.THROES_TO_RELICS) EngineerClient.logger.info("[RELICS][SPAWN] color={} dn={}", relic.name, dn)
+            else EngineerClient.logger.warn("[RELICS][SPAWN] color={} dn={} expected={}", relic.name, dn, RelicTiming.THROES_TO_RELICS)
+        }
+
+        Boss.on<TickEvent.ServerClient> {
+            if (DungeonUtils.getF7Phase() == M7Phases.P5 && relicPlaceStartTick >= 0) {
+                relicPlaceTick = RelicTiming.elapsedServerTicks(relicPlaceStartTick, serverTick)
+            }
             // M7 only: on F7 nothing ends the scan.
-            if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = F7Boss.ticks
+            if (p5At < 0 && DungeonUtils.floor == Floor.M7 && DungeonUtils.inBoss && DungeonUtils.getF7Phase() == M7Phases.P5) p5At = serverTick
         }
 
         Boss.on<TickEvent.End>(gate = com.adm.events.core.GateState.BOSS) { // gate: returns at once unless inBoss (last of its first checks, none with side effects)

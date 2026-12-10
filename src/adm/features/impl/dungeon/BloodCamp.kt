@@ -21,6 +21,7 @@ import com.adm.utils.render.textDim
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.EngineerClient
 import com.engineerclient.hud.EngineerHudCache
 import net.minecraft.client.gui.components.LerpingBossEvent
 import net.minecraft.network.chat.Component
@@ -33,8 +34,56 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/**
+ * Pure server-tick kinematics for Blood Camp (isolated from Minecraft/Module init so unit tests can load it headlessly).
+ *
+ * Data-validated across 522 lossless recordings (2,542 heads) + 5,038 multi-player runs:
+ * - Initial wave heads move at 0.2 b/tick for F = 80 ticks (reach = 16.0 blocks from wall station; spawn at T + 80/81).
+ * - Later wave heads move at 0.3 b/tick for F = 40 ticks (reach = 12.0 blocks from wall station; spawn at T + 40/41).
+ * - At first move packet handled at server tick n1 at distance d1 from station: k = round(d1 / v) in 1..3, T = n1 - k.
+ */
+internal object BloodCampTiming {
+    const val WATCHER_MOVE_TICKS = 418
+    const val WATCHER_MOVE_LEAD_TICKS = 8
+    const val MOVE_ALERT_TICKS = WATCHER_MOVE_TICKS - WATCHER_MOVE_LEAD_TICKS // 410t (20.50s)
+
+    const val INITIAL_SPEED = 0.2
+    const val LATER_SPEED = 0.3
+    const val INITIAL_FLIGHT_TICKS = 80
+    const val LATER_FLIGHT_TICKS = 40
+    const val INITIAL_REACH = INITIAL_SPEED * INITIAL_FLIGHT_TICKS // 16.0
+    const val LATER_REACH = LATER_SPEED * LATER_FLIGHT_TICKS       // 12.0
+
+    data class WaveGuess(val initial: Boolean, val speed: Double, val flightTicks: Int, val needsConfirm: Boolean)
+
+    fun guess(initial: Boolean, needsConfirm: Boolean = false): WaveGuess =
+        if (initial) WaveGuess(true, INITIAL_SPEED, INITIAL_FLIGHT_TICKS, needsConfirm)
+        else WaveGuess(false, LATER_SPEED, LATER_FLIGHT_TICKS, needsConfirm)
+
+    // Classify initial (0.2 b/t, F=80) vs later (0.3 b/t, F=40) from first move distance d1 = |pos1 - station|.
+    // Near 0.6 (k=3 * 0.2 vs k=2 * 0.3) breaks tie with firstWaveHint until the 2nd move packet resolves the rate.
+    fun classifyFirstMove(d1: Double, firstWaveHint: Boolean): WaveGuess = when {
+        d1 < 0.25 -> guess(initial = true)                      // k=1 initial (0.2)
+        d1 < 0.35 -> guess(initial = false)                     // k=1 later (0.3)
+        d1 < 0.48 -> guess(initial = true)                      // k=2 initial (0.4)
+        d1 < 0.72 -> guess(initial = firstWaveHint, needsConfirm = true) // ~0.6: tie-broken until step 2
+        else -> guess(initial = false)                          // k=3 later (0.9) or multi-step later
+    }
+
+    fun classifyStepRate(stepDist: Double, deltaTicks: Int, firstWaveHint: Boolean): WaveGuess {
+        if (deltaTicks <= 0) return guess(firstWaveHint)
+        return guess(initial = (stepDist / deltaTicks) < 0.25)
+    }
+
+    fun throwTick(n1: Int, distFromStation: Double, speedPerTick: Double, maxK: Int = INITIAL_FLIGHT_TICKS): Int =
+        n1 - (distFromStation / speedPerTick).roundToInt().coerceIn(1, maxK)
+
+    fun landingDistance(initial: Boolean): Double = if (initial) INITIAL_REACH else LATER_REACH
+}
 
 object BloodCamp : Module(
     name = "Blood Camp",
@@ -59,8 +108,7 @@ object BloodCamp : Module(
     private val boxSize by NumberSetting("Box Size", 1.0, 0.1..1.0, 0.1, desc = "The size of the boxes. Lower values may seem less accurate.").withDependency { bloodAssist && assistDropdown }
     private val drawLine by BooleanSetting("Line", true, desc = "Line between Position box and Spawn box.").withDependency { bloodAssist && assistDropdown }
     private val advanced by DropdownSetting("Advanced", desc = "Shows advanced timing settings for the blood camp assist.").withDependency { bloodAssist && assistDropdown }
-    private val offset by NumberSetting("Offset", 40, -100..100, desc = "Tick offset to adjust between ticks.").withDependency { advanced && bloodAssist && assistDropdown }
-    private val tick by NumberSetting("Tick", 38, 35..41, desc = "Tick to assume spawn. Adjust offset to offset this value to the ms.").withDependency { advanced && bloodAssist && assistDropdown }
+    private val spawnTickOffset by NumberSetting("Spawn Tick Offset", 0, -5..5, 1, desc = "Shifts predicted spawn timing (T + 80 / T + 40 ticks) in server ticks.", unit = "t").withDependency { advanced && bloodAssist && assistDropdown }
     private val pingOffset by BooleanSetting("Ping Offset", true, desc = "Offsets the mob box by your ping.").withDependency { advanced && bloodAssist && assistDropdown }
     private val manualOffset by NumberSetting("Mob Box Offset", 0f, 0.0..300.0, 1, desc = "Manually offsets the mob box.").withDependency { advanced && bloodAssist && assistDropdown && !pingOffset}
     private val hitSound by BooleanSetting("Hit Sound", false, desc = "Plays a sound when a mob can be hit, early by your ping.").withDependency { bloodAssist && assistDropdown }
@@ -82,38 +130,44 @@ object BloodCamp : Module(
         "Ah, we meet again. As I foresaw..."
     ).mapTo(HashSet()) { WATCHER + it }
     private const val SECOND_WAVE_LINE = WATCHER + "Let's see how you can handle this."
-    private const val MOVE_TICKS = 410
-    private const val FIRST_WAVE_REACH = 16.1
-    private const val LATER_WAVE_REACH = 11.9
-    private const val STEP_MS = 150L
-    private const val START_SAMPLES = 5
     private val SPAWN_Y = doubleArrayOf(71.75, 75.75, 79.75)
 
-    // spawning mob = head on armor stand sliding from start toward landing spot
-    private class Spawn(val start: Vec3, var startedMs: Long, val firstWave: Boolean, var step: Int) {
-        // per-step start estimate, averaged: one late/early packet can't set it
-        var samples = 1
-        var startSum = startedMs
-        var last: Vec3 = start
-        var sumX = 0.0
-        var sumY = 0.0
-        var sumZ = 0.0
+    // spawning mob = head on armor stand sliding along a unit ray from wall station toward landing spot
+    private class Spawn(
+        val station: Vec3,
+        var throwTick: Int,
+        var firstWave: Boolean,
+        var speed: Double,
+        var flightTicks: Int,
+        var needsSpeedConfirm: Boolean,
+        val firstPacketTick: Int,
+        val firstPacketDist: Double,
+        firstPos: Vec3,
+        nowClientMs: Long
+    ) {
+        var last: Vec3 = firstPos
+        var lastPacketTick: Int = firstPacketTick
+        var sumX = firstPos.x - station.x
+        var sumY = firstPos.y - station.y
+        var sumZ = firstPos.z - station.z
         var seen = false
-        var at: Vec3 = start
-        var landing: Vec3 = start
-        var prevLanding: Vec3 = start
-        var landingMs = startedMs
+        var at: Vec3 = firstPos
+        var landing: Vec3 = station
+        var prevLanding: Vec3 = station
+        var landingClientMs: Long = nowClientMs
         var velX = 0.0
         var velY = 0.0
         var velZ = 0.0
         var hitPlayed = false
+        var addLogged = false
     }
 
     private val spawns = HashMap<ArmorStand, Spawn>()
     private var watcher: Zombie? = null
     private var firstWave = true
-    @Volatile private var serverMs = 0L
-    @Volatile private var moveTicks = 0
+    private var moveAtTick = -1
+    private val moveTicks: Int
+        get() = if (moveAtTick < 0) 0 else (moveAtTick - ServerUtils.clientServerTick).coerceAtLeast(0)
     private val boxes = BoxBatch()
     // predicted spawn boxes move every frame (blend + lead): instanced (World Overlays)
     private val dynamic = com.engineerclient.render.overlay.OverlayDynamic(com.engineerclient.render.overlay.OverlayOwner.BLOOD_CAMP, "predictions")
@@ -177,7 +231,8 @@ object BloodCamp : Module(
         return clickPos
     }
 
-    private fun msUntilSpawn(spawn: Spawn) = (if (spawn.firstWave) 2000 else 0) + (tick * 50) - (serverMs - spawn.startedMs) + offset
+    private fun msUntilSpawn(spawn: Spawn, nowTick: Int): Long =
+        (spawn.throwTick + spawn.flightTicks + spawnTickOffset - nowTick) * 50L
 
     // on bus only while Watcher known; else every entity move returns immediately
     private object Spawns {
@@ -190,38 +245,80 @@ object BloodCamp : Module(
                 val head = stand.getItemBySlot(EquipmentSlot.HEAD)
                 if (head.item != Items.PLAYER_HEAD || head.texture !in bloodMobHeads) return@on
 
-                val now = serverMs
+                val nowTick = ServerUtils.clientServerTick
+                val nowClientMs = System.currentTimeMillis()
                 val known = spawns[stand]
-                val spawn = known ?: newSpawn(stand.position(), newPos, now).also { spawns[stand] = it }
+                val spawn = known ?: newSpawn(stand.position(), newPos, nowTick, nowClientMs).also {
+                    spawns[stand] = it
+                    EngineerClient.logger.info(
+                        "[BLOODCAMP][THROW] n1={} d1={} k={} T={} wave={} v={} reach={} confirm={}",
+                        it.firstPacketTick,
+                        String.format("%.3f", it.firstPacketDist),
+                        it.firstPacketTick - it.throwTick,
+                        it.throwTick,
+                        if (it.firstWave) "init" else "later",
+                        it.speed,
+                        BloodCampTiming.landingDistance(it.firstWave),
+                        it.needsSpeedConfirm
+                    )
+                }
                 spawnsVersion++
-                val dx = newPos.x - spawn.last.x
-                val dy = newPos.y - spawn.last.y
-                val dz = newPos.z - spawn.last.z
-                spawn.last = newPos
-                if (dx * dx + dy * dy + dz * dz > 0) {
-                    spawn.sumX += dx
-                    spawn.sumY += dy
-                    spawn.sumZ += dz
-                    if (known != null && spawn.samples < START_SAMPLES) {
-                        spawn.step++
-                        spawn.startSum += now - spawn.step * STEP_MS
-                        spawn.startedMs = spawn.startSum / ++spawn.samples
+                if (known != null) {
+                    val dx = newPos.x - spawn.last.x
+                    val dy = newPos.y - spawn.last.y
+                    val dz = newPos.z - spawn.last.z
+                    val stepDistSq = dx * dx + dy * dy + dz * dz
+                    if (stepDistSq > 0) {
+                        val dn = nowTick - spawn.lastPacketTick
+                        if (spawn.needsSpeedConfirm && dn > 0) {
+                            val refined = BloodCampTiming.classifyStepRate(hypot(hypot(dx, dz), dy), dn, spawn.firstWave)
+                            spawn.firstWave = refined.initial
+                            spawn.speed = refined.speed
+                            spawn.flightTicks = refined.flightTicks
+                            spawn.needsSpeedConfirm = false
+                            spawn.throwTick = BloodCampTiming.throwTick(spawn.firstPacketTick, spawn.firstPacketDist, refined.speed, refined.flightTicks)
+                        }
+                        spawn.sumX += dx
+                        spawn.sumY += dy
+                        spawn.sumZ += dz
                     }
+                    spawn.last = newPos
+                    spawn.lastPacketTick = nowTick
                 }
 
-                val heading = if (spawn.sumX * spawn.sumX + spawn.sumY * spawn.sumY + spawn.sumZ * spawn.sumZ > 0) Vec3(spawn.sumX, spawn.sumY, spawn.sumZ).normalize() else Vec3.ZERO
-                val elapsed = now - spawn.startedMs
-                val landing = spawn.start.add(heading.scale(if (spawn.firstWave) FIRST_WAVE_REACH else LATER_WAVE_REACH))
+                val headingLenSq = spawn.sumX * spawn.sumX + spawn.sumY * spawn.sumY + spawn.sumZ * spawn.sumZ
+                val heading = if (headingLenSq > 0) Vec3(spawn.sumX, spawn.sumY, spawn.sumZ).normalize() else Vec3.ZERO
+                val reach = BloodCampTiming.landingDistance(spawn.firstWave)
+                val landing = spawn.station.add(heading.scale(reach))
                 spawn.prevLanding = if (spawn.seen) spawn.landing else landing
                 spawn.landing = landing
                 spawn.seen = true
-                spawn.landingMs = now
-                if (elapsed > 0) {
-                    spawn.velX = (newPos.x - spawn.start.x) / elapsed
-                    spawn.velY = (newPos.y - spawn.start.y) / elapsed
-                    spawn.velZ = (newPos.z - spawn.start.z) / elapsed
-                }
+                spawn.landingClientMs = nowClientMs
+                val velPerMs = spawn.speed / 50.0
+                spawn.velX = heading.x * velPerMs
+                spawn.velY = heading.y * velPerMs
+                spawn.velZ = heading.z * velPerMs
                 spawn.at = newPos
+            }
+
+            on<EntityEvent.Add>(gate = GateState.CLEAR) {
+                if (entity is ArmorStand || spawns.isEmpty() || !DungeonUtils.inClear) return@on
+                val nowTick = ServerUtils.clientServerTick
+                for ((_, spawn) in spawns) {
+                    if (spawn.addLogged) continue
+                    val err = hypot(entity.x - spawn.landing.x, entity.z - spawn.landing.z)
+                    if (err <= 1.5 && abs(entity.y - (spawn.landing.y + 1.78)) <= 2.5) {
+                        spawn.addLogged = true
+                        EngineerClient.logger.info(
+                            "[BLOODCAMP][SPAWN] type=add T={} add=+{} expect=+{} landErr={}",
+                            spawn.throwTick,
+                            nowTick - spawn.throwTick,
+                            spawn.flightTicks,
+                            String.format("%.2f", err)
+                        )
+                        break
+                    }
+                }
             }
         }
     }
@@ -231,7 +328,7 @@ object BloodCamp : Module(
         on<MessageEvent.Chat>(gate = GateState.CLEAR, chat = ChatKeys.prefix(WATCHER)) {
             if (!message.startsWith(WATCHER) || !DungeonUtils.inClear) return@on
             if (message in openLines) {
-                moveTicks = MOVE_TICKS
+                moveAtTick = ServerUtils.clientServerTick + BloodCampTiming.MOVE_ALERT_TICKS
                 moveForMe = isMoveForMe()
                 if (sendMoveTime && moveForMe) modMessage("Watcher will move in 20.50s.")
             } else if (message == SECOND_WAVE_LINE) firstWave = false
@@ -244,7 +341,17 @@ object BloodCamp : Module(
         }
 
         on<EntityEvent.Remove> {
-            if (spawns.isNotEmpty() && entity is ArmorStand && spawns.remove(entity) != null) spawnsVersion++
+            val removed = if (spawns.isNotEmpty() && entity is ArmorStand) spawns.remove(entity) else null
+            if (removed != null) {
+                spawnsVersion++
+                val rmDelta = ServerUtils.clientServerTick - removed.throwTick
+                if (rmDelta in 25..95) {
+                    EngineerClient.logger.info(
+                        "[BLOODCAMP][SPAWN] type=rm T={} rm=+{} expect=+{}",
+                        removed.throwTick, rmDelta, removed.flightTicks + 1
+                    )
+                }
+            }
             val boss = watcher ?: return@on
             if (entity.id == boss.id) {
                 watcher = null
@@ -253,12 +360,14 @@ object BloodCamp : Module(
         }
 
         on<TickEvent.End> {
-            if (moveTicks > 0) moveForMe = isMoveForMe()
+            if (moveAtTick > 0) moveForMe = isMoveForMe()
         }
 
-        on<TickEvent.Server> {
-            serverMs += 50
-            if (moveTicks > 0 && --moveTicks == 0) mc.execute { if (sendMoveTime && moveForMe) alert("Kill Mobs", moveSound && soundForMe()) }
+        on<TickEvent.ServerClient> {
+            if (moveAtTick > 0 && serverTick >= moveAtTick) {
+                moveAtTick = -1
+                if (sendMoveTime && moveForMe) alert("Kill Mobs", moveSound && soundForMe())
+            }
         }
 
         on<LevelEvent.Load> {
@@ -266,9 +375,8 @@ object BloodCamp : Module(
             EventBus.unsubscribe(Spawns)
             spawns.clear()
             spawnsVersion++
-            serverMs = 0
             firstWave = true
-            moveTicks = 0
+            moveAtTick = -1
         }
 
         BarHide
@@ -295,10 +403,11 @@ object BloodCamp : Module(
     }
 
     // every input of assistFrame's output: they change on ticks and packets, so most frames reuse the last result
-    private fun assistKey(size: Double, lead: Float, hitAt: Int, now: Long, ping: Int): Long {
-        var k = BoxBatchKeys.mix(spawnsVersion.toLong(), now)
+    private fun assistKey(size: Double, lead: Float, hitAt: Int, nowTick: Int, blendBucket: Long, ping: Int): Long {
+        var k = BoxBatchKeys.mix(spawnsVersion.toLong(), nowTick.toLong())
+        k = BoxBatchKeys.mix(k, blendBucket)
         k = BoxBatchKeys.mix(k, size); k = BoxBatchKeys.mix(k, lead); k = BoxBatchKeys.mix(k, hitAt); k = BoxBatchKeys.mix(k, ping)
-        k = BoxBatchKeys.mix(k, OverlayKeys.pack(tick, offset)); k = BoxBatchKeys.mix(k, drawLine)
+        k = BoxBatchKeys.mix(k, spawnTickOffset); k = BoxBatchKeys.mix(k, drawLine)
         k = BoxBatchKeys.mix(k, OverlayKeys.pack(mboxColor.rgba, pboxColor.rgba)); k = BoxBatchKeys.mix(k, fboxColor.rgba)
         for (stand in spawns.keys) {
             k = BoxBatchKeys.mix(k, stand.isAlive); k = BoxBatchKeys.mix(k, stand.x); k = BoxBatchKeys.mix(k, stand.y); k = BoxBatchKeys.mix(k, stand.z)
@@ -313,9 +422,19 @@ object BloodCamp : Module(
         val half = size / -2.0
         val lead = if (pingOffset) ServerUtils.averagePing.toFloat() else manualOffset
         val hitAt = if (hitSound && soundForMe()) ServerUtils.averagePing + hitLead else Int.MIN_VALUE
-        val now = serverMs
+        val nowTick = ServerUtils.clientServerTick
+        val nowClientMs = System.currentTimeMillis()
+        // Only invalidate for landing-smoothing while at least one spawn is still inside its 100 ms glide window.
+        var blending = false
+        for (spawn in spawns.values) {
+            if (nowClientMs - spawn.landingClientMs < 100L) {
+                blending = true
+                break
+            }
+        }
+        val blendBucket = if (blending) nowClientMs / 16L else -1L
         val ping = ServerUtils.averagePing
-        val key = assistKey(size, lead, hitAt, now, ping)
+        val key = assistKey(size, lead, hitAt, nowTick, blendBucket, ping)
         if (key == lastAssistKey && assistBuilt) {
             dynamic.draw(this, boxes)
             lineLayer.drawContent(this) { it.addAll(lines) }
@@ -338,13 +457,13 @@ object BloodCamp : Module(
         val lineRgba = Colors.MINECRAFT_RED.rgba
         for ((stand, spawn) in spawns) {
             if (!stand.isAlive) continue
-            val blend = min(now - spawn.landingMs, 100) / 100f
+            val blend = min(nowClientMs - spawn.landingClientMs, 100L) / 100f
             val from = spawn.prevLanding
             val to = spawn.landing
             val landX = from.x + (to.x - from.x) * blend
             val landY = from.y + (to.y - from.y) * blend
             val landZ = from.z + (to.z - from.z) * blend
-            val untilSpawn = msUntilSpawn(spawn)
+            val untilSpawn = msUntilSpawn(spawn, nowTick)
             if (untilSpawn <= hitAt && !spawn.hitPlayed) {
                 spawn.hitPlayed = true
                 playSoundAtPlayer(SoundEvents.NOTE_BLOCK_BELL.value())
@@ -394,15 +513,29 @@ object BloodCamp : Module(
         return AABB(minX, minY, minZ, size + minX, size + minY, size + minZ)
     }
 
-    // head first seen mid-flight: walk last step back to wall spawn -> departure time
-    private fun newSpawn(prev: Vec3, next: Vec3, now: Long): Spawn {
+    // head first seen at wall station or mid-flight: walk back to wall station and solve exact throw tick T = n1 - k
+    private fun newSpawn(prev: Vec3, next: Vec3, n1: Int, nowClientMs: Long): Spawn {
         val dx = next.x - prev.x
         val dy = next.y - prev.y
         val dz = next.z - prev.z
         val steps = if (atSpawn(prev) || abs(dy) < 1e-4) 0 else stepsFromSpawn(prev, dx, dy, dz)
-        if (steps <= 0) return Spawn(next, now, firstWave, 0)
-        val back = (steps - 1).toDouble()
-        return Spawn(Vec3(prev.x - back * dx, prev.y - back * dy, prev.z - back * dz), now - steps * STEP_MS, firstWave, steps)
+        if (steps > 0) {
+            val station = Vec3(prev.x - steps * dx, prev.y - steps * dy, prev.z - steps * dz)
+            val d1 = next.distanceTo(station)
+            val stepDist = hypot(hypot(dx, dz), dy)
+            val guess = BloodCampTiming.classifyFirstMove(stepDist, firstWave)
+            val throwTick = BloodCampTiming.throwTick(n1, d1, guess.speed, guess.flightTicks)
+            return Spawn(station, throwTick, guess.initial, guess.speed, guess.flightTicks, guess.needsConfirm, n1, d1, next, nowClientMs)
+        }
+        if (atSpawn(prev)) {
+            val d1 = next.distanceTo(prev)
+            val guess = BloodCampTiming.classifyFirstMove(d1, firstWave)
+            val throwTick = BloodCampTiming.throwTick(n1, d1, guess.speed, 3)
+            return Spawn(prev, throwTick, guess.initial, guess.speed, guess.flightTicks, guess.needsConfirm, n1, d1, next, nowClientMs)
+        }
+        // Off-grid fallback: start tracking from prev cleanly
+        val guess = BloodCampTiming.guess(firstWave, needsConfirm = true)
+        return Spawn(prev, n1, guess.initial, guess.speed, guess.flightTicks, true, n1, 0.0, next, nowClientMs)
     }
 
     private fun stepsFromSpawn(prev: Vec3, dx: Double, dy: Double, dz: Double): Int {

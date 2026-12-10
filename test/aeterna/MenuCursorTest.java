@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.aeterna.latency.CursorReleaseTimer;
+import io.github.aeterna.latency.InstantMenuCursor;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,29 +64,86 @@ final class MenuCursorTest {
    }
 
    @Test
-   void menuCursorNeverDefersOrDedups() throws Exception {
+   void instantCursorHooksMatchMinecraftBytecodeAndPreserveAdmNoCursorReset() throws Exception {
       String latency = Files.readString(Path.of("src/aeterna/mixin/MouseHandlerLatencyMixin.java"));
-      assertFalse(latency.contains("cancellable"), "Instant = vanilla: nothing cancelled");
-      assertTrue(latency.contains(RELEASE_TARGET));
-      String mixins = Files.readString(Path.of("src/resources/aeterna.mixins.json"));
-      assertFalse(mixins.contains("InputConstantsMouseMixin"));
-      assertFalse(Files.exists(Path.of("src/aeterna/latency/MouseModeState.java")));
-      assertFalse(Files.exists(Path.of("src/aeterna/latency/VirtualGuiCursor.java")));
-      // the "Menu Cursor" selector was never read (vanilla is the only mode left): gone, and the migration no longer writes it
-      assertFalse(Files.readString(Path.of("src/performance/AeternaModule.kt")).contains("\"Menu Cursor\""));
-      assertFalse(Files.readString(Path.of("src/ConfigMigration.kt")).contains("addProperty(\"Menu Cursor\""));
+      assertTrue(latency.contains("priority = 900"), "Latency mixin wraps inside ADM MouseHandlerMixin (priority 1000)");
+      assertTrue(latency.contains("@WrapOperation(") && latency.contains(RELEASE_TARGET));
+      assertTrue(latency.contains("aeterna$applyRelativeMotionWhileDeferred"));
+      assertTrue(latency.contains("aeterna$cancelDeferredReleaseOnGrab"));
+      assertTrue(latency.contains("aeterna$skipResyncWhileDeferred"));
+
+      String mcMixin = Files.readString(Path.of("src/aeterna/mixin/MinecraftLatencyMixin.java"));
+      assertTrue(mcMixin.contains("Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V"));
+      MethodNode renderFrame = method("net/minecraft/client/Minecraft", "renderFrame", "(Z)V");
+      assertEquals(1, calls(renderFrame, "com/mojang/renderpearl/api/commands/CommandEncoder", "submit"),
+         "renderFrame submits once so post-submit flush runs right after submit");
+
+      MethodNode onMove = method("net/minecraft/client/MouseHandler", "onMove", "(JDDDD)V");
+      assertNotNull(onMove);
+      assertNotNull(method("net/minecraft/client/MouseHandler", "grabMouse", "()V"));
+      assertNotNull(method("net/minecraft/client/MouseHandler", "resyncMousePosition", "()V"));
+
+      String aeternaKt = Files.readString(Path.of("src/performance/AeternaModule.kt"));
+      assertTrue(aeternaKt.contains("\"Instant Menu Cursor\", false"), "Instant Menu Cursor defaults off until tested in-game");
+      assertFalse(Files.readString(Path.of("src/resources/aeterna.mixins.json")).contains("InputConstantsMouseMixin"));
    }
 
    @Test
-   void releaseTimerTracksLastAverageAndMax() {
+   void instantMenuCursorStateMachineTracksMovesGrabsAndFallbacks() {
+      boolean prevEnabled = InstantMenuCursor.enabled;
+      InstantMenuCursor.resetForTest();
+      try {
+         assertFalse(prevEnabled, "InstantMenuCursor must default off");
+         assertFalse(InstantMenuCursor.isDeferred());
+
+         assertEquals(0.0, InstantMenuCursor.clampCoord(-12.5, 1920));
+         assertEquals(1919.0, InstantMenuCursor.clampCoord(1950.0, 1920));
+         assertEquals(960.0, InstantMenuCursor.clampCoord(960.0, 1920));
+         assertEquals(0.0, InstantMenuCursor.clampCoord(50.0, 0));
+
+         InstantMenuCursor.beginDefer(null, 960.0, 540.0);
+         assertTrue(InstantMenuCursor.isDeferred());
+         assertEquals(960.0, InstantMenuCursor.targetX());
+         assertEquals(540.0, InstantMenuCursor.targetY());
+
+         InstantMenuCursor.updatePosition(1010.5, 512.0);
+         assertEquals(1010.5, InstantMenuCursor.targetX());
+         assertEquals(512.0, InstantMenuCursor.targetY());
+         assertEquals(1L, InstantMenuCursor.relMovesApplied);
+
+         assertTrue(InstantMenuCursor.cancelOnGrab());
+         assertFalse(InstantMenuCursor.isDeferred());
+         assertEquals(1L, InstantMenuCursor.cancelledOnGrab);
+         assertFalse(InstantMenuCursor.cancelOnGrab());
+
+         InstantMenuCursor.beginDefer(null, 500.0, 300.0);
+         InstantMenuCursor.flushIfDeferred(false);
+         assertFalse(InstantMenuCursor.isDeferred());
+         assertEquals(1L, InstantMenuCursor.fallbackFlushes);
+      } finally {
+         InstantMenuCursor.resetForTest();
+         InstantMenuCursor.enabled = prevEnabled;
+      }
+   }
+
+   @Test
+   void releaseTimerTracksBothSyncAndDeferredCosts() {
       long n = CursorReleaseTimer.count;
       long t = CursorReleaseTimer.totalNs;
+      long dn = CursorReleaseTimer.deferredCount;
+      long dt = CursorReleaseTimer.deferredTotalNs;
       CursorReleaseTimer.record(2_000_000L);
       CursorReleaseTimer.record(1_000_000L);
+      CursorReleaseTimer.recordDeferred(1_500_000L);
       assertEquals(n + 2, CursorReleaseTimer.count);
       assertEquals(t + 3_000_000L, CursorReleaseTimer.totalNs);
       assertEquals(1_000_000L, CursorReleaseTimer.lastNs);
       assertTrue(CursorReleaseTimer.maxNs >= 2_000_000L);
+      assertEquals(dn + 1, CursorReleaseTimer.deferredCount);
+      assertEquals(dt + 1_500_000L, CursorReleaseTimer.deferredTotalNs);
+      assertEquals(1_500_000L, CursorReleaseTimer.deferredLastNs);
+      assertTrue(CursorReleaseTimer.deferredMaxNs >= 1_500_000L);
       assertTrue(CursorReleaseTimer.line().startsWith("Cursor release: "));
+      assertTrue(CursorReleaseTimer.toJson().contains("\"deferred\": "));
    }
 }

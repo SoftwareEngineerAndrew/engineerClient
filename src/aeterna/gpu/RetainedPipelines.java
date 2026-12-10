@@ -323,6 +323,21 @@ public final class RetainedPipelines {
       }
    }
 
+   /** Updates cached compiled twins after Pack Disabler swaps pipeline handles inside the active PipelineCache. */
+   public static synchronized void refreshCompiledTwins(@Nullable Map<RenderPipeline, CompiledRenderPipeline> compiled) {
+      if (compiled == null) {
+         return;
+      }
+      for (Map.Entry<RenderPipeline, RenderPipeline> e : TWINS.entrySet()) {
+         CompiledRenderPipeline c = compiled.get(e.getValue());
+         if (c != null) {
+            LIVE.put(e.getKey(), c);
+         } else {
+            LIVE.remove(e.getKey());
+         }
+      }
+   }
+
    /** The compiled twin of {@code source} in the current pipeline cache, or null (no twin, or it failed this reload). Never compiles. */
    public static @Nullable CompiledRenderPipeline compiledTwin(@Nullable RenderPipeline source) {
       return source == null ? null : LIVE.get(source);

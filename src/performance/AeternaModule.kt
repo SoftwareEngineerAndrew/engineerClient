@@ -107,6 +107,7 @@ object AeternaModule : Module(
     private val guiHiddenTail by BooleanSetting("Hidden Slot Decorations", true, desc = "Slots a highlight redraws keep Item Protection outlines, labels and Search Bar shading. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiGlintReplay by BooleanSetting("Replay Glint Items", true, desc = "Enchanted 3D items in menus and the hotbar redraw their glint from stored vertices instead of rebuilding the item every frame. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
+    private val guiInstantCursor by BooleanSetting("Instant Menu Cursor", false, desc = "Releases mouse-look cleanly right away when opening a menu and defers the slow OS cursor release until right after submitting that frame. Off = vanilla (blocking release).").withDependency { guiEngineDropdown }
 
     private var guiHudLines = arrayOf("", "", "", "")
     // debug HUD text is built on the HUD pass by SnapshotLines, never inside stateHash (AGENTS.md)
@@ -152,6 +153,8 @@ object AeternaModule : Module(
         io.github.aeterna.gui.GuiWaveStats.slotHiddenTail = guiHiddenTail
         io.github.aeterna.gui.GuiWaveStats.atlasGlintReplay = guiGlintReplay
         io.github.aeterna.gui.GuiWaveStats.obfuscatedAsciiOnly = guiAsciiObf
+        io.github.aeterna.latency.InstantMenuCursor.enabled = guiInstantCursor
+        if (!guiInstantCursor) io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false)
     }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
 

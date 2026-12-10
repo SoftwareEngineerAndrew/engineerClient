@@ -95,6 +95,7 @@ abstract class MinecraftLatencyMixin {
          DriverStats.onFrame();
       }
       AeternaProfiler.onFrameStart();
+      io.github.aeterna.gpu.PackDisablerShaders.onFrameRendered();
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
          this.aeterna$lastWindowActive = active;
@@ -102,8 +103,17 @@ abstract class MinecraftLatencyMixin {
       }
    }
 
+   @Inject(
+      method = "renderFrame",
+      at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V", shift = At.Shift.AFTER)
+   )
+   private void aeterna$flushCursorAfterSubmit(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(true);
+   }
+
    @Inject(method = "renderFrame", at = @At("RETURN"))
    private void aeterna$endRenderFrame(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(false);
       FrameWatch.recordPresentFromRenderDone();
    }
 }

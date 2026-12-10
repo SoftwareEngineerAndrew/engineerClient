@@ -2,6 +2,8 @@ package com.engineerclient.render
 
 import com.engineerclient.render.PackDisabler.Outcome
 import com.engineerclient.render.PackDisablerView.Rule
+import io.github.aeterna.gpu.PackDisablerShaders
+import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.packs.PackLocationInfo
@@ -97,19 +99,34 @@ class PackDisablerViewTest {
         assertEquals("vanilla item", read(managerFor(textAndTooltips or Rule.ITEM_SHADER.bit), "shaders/core/item.vsh"))
     }
 
-    @Test fun nothingWantedLeavesThePackListAlone() {
+    @Test fun nothingWantedLeavesMinecraftResourcesAloneAndStagesAlternates() {
         val packs = listOf(vanilla, hypixel)
-        assertSame(packs, PackDisablerView.onClientReload(packs, 0))
+        val out = PackDisablerView.onClientReload(packs, 0)
+        val rm = MultiPackResourceManager(PackType.CLIENT_RESOURCES, out)
+        assertEquals("hypixel text", read(rm, "shaders/core/text.vsh"))
+        assertEquals("hypixel bg", read(rm, "textures/gui/sprites/tooltip/background.png"))
+        val altBg = rm.getResource(Identifier.fromNamespaceAndPath("engineerclient", "textures/gui/sprites/tooltip/pd_alt_background.png")).get()
+        assertEquals("vanilla bg", altBg.open().use { it.readBytes().decodeToString() })
+        val altMeta = rm.getResource(Identifier.fromNamespaceAndPath("engineerclient", "textures/gui/sprites/tooltip/pd_alt_background.png.mcmeta")).get()
+        assertEquals("vanilla bg meta", altMeta.open().use { it.readBytes().decodeToString() })
         val l = PackDisablerView.loaded!!
         assertEquals(0, l.applied)
         assertEquals(Rule.TEXT_SHADER.bit or Rule.TOOLTIP_SPRITES.bit or Rule.ITEM_SHADER.bit, l.present)
+        assertTrue(l.tooltipHotSwappable)
+        assertFalse(l.altText!!.altIsHypixel)
+        assertFalse(l.altItem!!.altIsHypixel)
+        // Without tooltip sprites or any active rules, exact list instance is returned untouched.
+        val shadersOnly = listOf(vanilla, MemPack("server/hypixel", mapOf("hypixel_skyblock/items/a.json" to "a")))
+        assertSame(shadersOnly, PackDisablerView.onClientReload(shadersOnly, 0))
     }
 
-    @Test fun reloadOnlyWhenTheHiddenSetWouldChange() {
+    @Test fun reloadFallsBackOnlyWhenInstantShadersNotReady() {
         PackDisablerView.onClientReload(listOf(vanilla, hypixel), textAndTooltips)
         assertFalse(PackDisablerView.needsReload(textAndTooltips), "already applied")
-        assertTrue(PackDisablerView.needsReload(0), "toggled off: Hypixel's art must come back")
-        assertTrue(PackDisablerView.needsReload(textAndTooltips or Rule.ITEM_SHADER.bit), "the pack has an item shader to hide")
+        // Before a GPU reload compiles both pipeline variants, shader toggles still report needsReload;
+        // tooltip-only switches use AltTooltipPack without reload.
+        assertTrue(PackDisablerView.needsReload(0), "text shader not compiled for instant swap yet")
+        assertTrue(PackDisablerView.needsReload(textAndTooltips or Rule.ITEM_SHADER.bit), "item shader not compiled for instant swap yet")
         // no Hypixel pack (launch, other servers, a profile switch elsewhere): a toggle never reloads
         PackDisablerView.onClientReload(listOf(vanilla), textAndTooltips)
         assertFalse(PackDisablerView.needsReload(textAndTooltips))
@@ -117,6 +134,22 @@ class PackDisablerViewTest {
         // a Hypixel pack with nothing PD hides: no reload either
         PackDisablerView.onClientReload(listOf(vanilla, MemPack("server/hypixel", mapOf("hypixel_skyblock/items/a.json" to "a"))), 0)
         assertFalse(PackDisablerView.needsReload(textAndTooltips))
+    }
+
+    @Test fun pd2TooltipStyleAndPipelineClassification() {
+        val rm = managerFor(textAndTooltips)
+        val altBg = rm.getResource(Identifier.fromNamespaceAndPath("engineerclient", "textures/gui/sprites/tooltip/pd_alt_background.png")).get()
+        assertEquals("hypixel bg", altBg.open().use { it.readBytes().decodeToString() })
+        assertTrue(PackDisablerView.loaded!!.altText!!.altIsHypixel)
+        assertFalse(PackDisablerView.tooltipNeedsAlt(active = true))
+        assertTrue(PackDisablerView.tooltipNeedsAlt(active = false))
+
+        assertTrue(PackDisablerShaders.matchesGroup(RenderPipelines.TEXT, true))
+        assertTrue(PackDisablerShaders.matchesGroup(RenderPipelines.GUI_TEXT, true))
+        assertFalse(PackDisablerShaders.matchesGroup(RenderPipelines.GUI_TEXT, false))
+        assertTrue(PackDisablerShaders.matchesGroup(RenderPipelines.ITEM_CUTOUT, false))
+        assertTrue(PackDisablerShaders.matchesGroup(RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL, false))
+        assertFalse(PackDisablerShaders.matchesGroup(RenderPipelines.ITEM_CUTOUT, true))
     }
 
     @Test fun onlyTheHypixelServerPackIsWrapped() {
