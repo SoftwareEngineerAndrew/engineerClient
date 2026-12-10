@@ -184,15 +184,20 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         private set
 
     override fun key(item: ItemStack) = 0
-    override fun canClickShown(slot: Int, button: Int) = slot == activeButton()
+    override fun canClickShown(slot: Int, button: Int) = slot == activeButton() || slot == skipButton()
 
     private fun activeButton() = if (button >= 0) button else -1
 
-    // Skip: next row's button sent too, betting its column is the one just hit; wrong = Hypixel's 1s lockout.
+    // Skip: after a row's click, until the server moves on, the next row's button may be clicked too, betting its column is the one just hit; wrong = Hypixel's 1s lockout.
+    private var skipFrom = -1
+    private fun skipButton(): Int {
+        if (!Terminals.melodySkip || skipFrom !in 0 until BUTTONS.lastIndex || BUTTONS.indexOf(button) != skipFrom) return -1
+        return BUTTONS[skipFrom + 1]
+    }
+
     override fun click(slot: Int, button: Int): Boolean {
         if (!super.click(slot, button)) return false
-        val row = BUTTONS.indexOf(slot)
-        if (Terminals.melodySkip && row in 0 until BUTTONS.lastIndex) sendClick(BUTTONS[row + 1], button)
+        skipFrom = BUTTONS.indexOf(slot)
         return true
     }
 
@@ -231,6 +236,7 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
     override fun release() {
         super.release()
         prevMetronomePointer = -1
+        skipFrom = -1
     }
 
     // each row's answer column as shown, for staircase
