@@ -1,7 +1,5 @@
 package io.github.aeterna.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.sugar.Local;
 import io.github.aeterna.Aeterna;
 import io.github.aeterna.FastHashHolder;
 import net.minecraft.client.renderer.StagedVertexBuffer.Draw;
@@ -12,8 +10,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = "net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer$Group")
 abstract class RenderTypeFeatureRendererGroupMixin {
@@ -41,29 +39,37 @@ abstract class RenderTypeFeatureRendererGroupMixin {
    @Unique
    private static @Nullable Thread aeterna$tableThread;
 
-   // Runs only when vanilla's consecutive-type fast path in getVertexBuilder missed; a hit skips RenderType.prepare (two allocations)
-   // and the indexOf scan.
-   @Inject(method = "getOrAddDraw", at = @At("HEAD"), cancellable = true)
-   private void aeterna$memoDraw(RenderType renderType, CallbackInfoReturnable<Draw> cir) {
+   @Shadow
+   private Draw getOrAddDraw(RenderType renderType) {
+      throw new AssertionError();
+   }
+
+   // getVertexBuilder's call, reached only when vanilla's consecutive-type fast path missed; a hit skips getOrAddDraw (RenderType.prepare's
+   // two allocations and the indexOf scan). A @Redirect, not a cancellable @Inject: the callback object was allocated per call
+   // (1.7 MB/s). Its only caller; the receiver is always this.
+   @Redirect(
+      method = "getVertexBuilder",
+      at = @At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/feature/RenderTypeFeatureRenderer$Group;getOrAddDraw(Lnet/minecraft/client/renderer/rendertype/RenderType;)Lnet/minecraft/client/renderer/StagedVertexBuffer$Draw;"
+      )
+   )
+   private Draw aeterna$memoDraw(@Coerce Object group, RenderType renderType) {
       if (!Aeterna.enabled || !this.canReorder || !renderType.canConsolidateConsecutiveGeometry()) {
-         return;
+         return this.getOrAddDraw(renderType);
       }
       Thread current = Thread.currentThread();
       if (aeterna$tableThread == null) {
          aeterna$tableThread = current;
       } else if (aeterna$tableThread != current) {
-         return;
+         return this.getOrAddDraw(renderType);
       }
       int slot = ((FastHashHolder)(Object)renderType).aeterna$idHash() & GROUP_CACHE_MASK;
       if (AETERNA$OWNERS[slot] == this && AETERNA$TYPES[slot] == renderType) {
-         cir.setReturnValue(AETERNA$DRAWS[slot]);
+         return AETERNA$DRAWS[slot];
       }
-   }
-
-   @ModifyReturnValue(method = "getOrAddDraw", at = @At("RETURN"))
-   private Draw aeterna$rememberDraw(Draw draw, @Local(argsOnly = true) RenderType renderType) {
-      if (draw != null && Aeterna.enabled && this.canReorder && renderType.canConsolidateConsecutiveGeometry() && aeterna$tableThread == Thread.currentThread()) {
-         int slot = ((FastHashHolder)(Object)renderType).aeterna$idHash() & GROUP_CACHE_MASK;
+      Draw draw = this.getOrAddDraw(renderType);
+      if (draw != null) {
          AETERNA$OWNERS[slot] = this;
          AETERNA$TYPES[slot] = renderType;
          AETERNA$DRAWS[slot] = draw;

@@ -913,6 +913,12 @@ public final class VertexReplay {
          return -1;
       }
 
+      void clear() {
+         Arrays.fill(this.keys, null);
+         Arrays.fill(this.entries, null);
+         this.size = 0;
+      }
+
       void add(VertexReplay.Key key, VertexReplay.Entry entry) {
          if (this.size < MAX) {
             this.keys[this.size] = key;

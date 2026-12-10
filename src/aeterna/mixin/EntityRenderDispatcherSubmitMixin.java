@@ -1,7 +1,5 @@
 package io.github.aeterna.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.aeterna.LiveStateStats;
 import io.github.aeterna.StateKey;
@@ -13,10 +11,14 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
+// Runs for every entity submit every frame: a @Redirect, because a wrapped call boxes its five arguments into an Object[] per
+// call (6 MB/s on a 500-entity island). No installed mod targets this call; MixinExtras wrappers from others still compose over it.
 @Mixin(EntityRenderDispatcher.class)
 abstract class EntityRenderDispatcherSubmitMixin {
-   @WrapOperation(
+   @SuppressWarnings({"unchecked", "rawtypes"})
+   @Redirect(
       method = "submit",
       at = @At(
          value = "INVOKE",
@@ -24,12 +26,11 @@ abstract class EntityRenderDispatcherSubmitMixin {
       )
    )
    private void aeterna$replaySubmit(
-      EntityRenderer<?, ?> renderer,
+      EntityRenderer renderer,
       EntityRenderState state,
       PoseStack poseStack,
       SubmitNodeCollector collector,
-      CameraRenderState camera,
-      Operation<Void> original
+      CameraRenderState camera
    ) {
       boolean timed = LiveStateStats.timed;
       long t0 = timed ? System.nanoTime() : 0L;
@@ -42,7 +43,7 @@ abstract class EntityRenderDispatcherSubmitMixin {
 
       SubmitNodeCollector target = SubmitReplay.beginRecord(state, poseStack, collector);
       try {
-         original.call(renderer, state, poseStack, target, camera);
+         renderer.submit(state, poseStack, target, camera);
       } finally {
          SubmitReplay.endRecord(state, poseStack);
          if (timed) {
