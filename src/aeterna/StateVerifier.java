@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.AnimationState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
@@ -185,7 +186,7 @@ public final class StateVerifier {
                         out.add(path + "." + field.getName() + " (unreadable)");
                      }
                   }
-               } else if (!a.getClass().getName().startsWith("net.minecraft.client.renderer.")) {
+               } else if (!a.getClass().getName().startsWith("net.minecraft.client.renderer.") && !(a instanceof AnimationState)) {
                   if (!a.equals(b)) {
                      out.add(path);
                   }

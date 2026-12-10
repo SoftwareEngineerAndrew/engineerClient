@@ -4,7 +4,14 @@ import com.engineerclient.EngineerClient
 import com.engineerclient.misc.DiskWrites
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
+import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.StringReader
+import com.mojang.brigadier.arguments.ArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.exceptions.CommandSyntaxException
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType
+import com.mojang.brigadier.context.CommandContext
+import net.minecraft.network.chat.Component
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.core.SubscribeWhile
@@ -78,25 +85,44 @@ object RunsLogger {
         }
         on<LevelEvent.Unload> { flush() }
 
-        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
-            dispatcher.register(literal("runslog")
-                .executes { show(DungeonUtils.floor?.name ?: runs.lastOrNull()?.floor ?: "F7", false); 1 }
-                .then(literal("today").executes { show(DungeonUtils.floor?.name ?: runs.lastOrNull()?.floor ?: "F7", true); 1 })
-                .then(argument("floor", StringArgumentType.word())
-                    .executes { show(StringArgumentType.getString(it, "floor").uppercase(), false); 1 }
-                    .then(literal("today").executes { show(StringArgumentType.getString(it, "floor").uppercase(), true); 1 })
-                    .then(literal("player").then(argument("name", StringArgumentType.word()).executes {
-                        val floor = StringArgumentType.getString(it, "floor").uppercase()
-                        val name = StringArgumentType.getString(it, "name")
-                        summarize("$floor with $name", false, runs.filter { r -> r.floor == floor && r.party.any { p -> p.equals(name, true) } })
-                        1
-                    }))
-                    .then(literal("from").then(argument("start", StringArgumentType.word())
-                        .executes { between(it.floor(), StringArgumentType.getString(it, "start"), null); 1 }
-                        .then(argument("end", StringArgumentType.word())
-                            .executes { between(it.floor(), StringArgumentType.getString(it, "start"), StringArgumentType.getString(it, "end")); 1 })))))
-        }
+        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ -> registerCommands(dispatcher) }
         SubscribeWhile.add(this, ::flush) { com.engineerclient.adr.ADR.runsLogger }
+    }
+
+    private val FLOOR_TODAY_CONFLICT = SimpleCommandExceptionType(Component.literal("Reserved subcommand: today"))
+
+    // Word argument that rejects the sibling literal "today" so Brigadier reports no command-tree ambiguity.
+    private object FloorArgument : ArgumentType<String> {
+        private val EXAMPLES = listOf("F7", "M7")
+        override fun parse(reader: StringReader): String {
+            val word = reader.readUnquotedString()
+            if (word.equals("today", ignoreCase = true)) throw FLOOR_TODAY_CONFLICT.createWithContext(reader)
+            return word
+        }
+        override fun getExamples(): Collection<String> = EXAMPLES
+    }
+
+    internal fun <S> registerCommands(dispatcher: CommandDispatcher<S>) {
+        @Suppress("UNCHECKED_CAST")
+        fun lit(name: String) = com.mojang.brigadier.builder.LiteralArgumentBuilder.literal<S>(name)
+        fun <T> arg(name: String, type: ArgumentType<T>) = com.mojang.brigadier.builder.RequiredArgumentBuilder.argument<S, T>(name, type)
+        fun src(ctx: CommandContext<S>) = ctx as CommandContext<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource>
+        dispatcher.register(lit("runslog")
+            .executes { show(DungeonUtils.floor?.name ?: runs.lastOrNull()?.floor ?: "F7", false); 1 }
+            .then(lit("today").executes { show(DungeonUtils.floor?.name ?: runs.lastOrNull()?.floor ?: "F7", true); 1 })
+            .then(arg("floor", FloorArgument)
+                .executes { show(StringArgumentType.getString(it, "floor").uppercase(), false); 1 }
+                .then(lit("today").executes { show(StringArgumentType.getString(it, "floor").uppercase(), true); 1 })
+                .then(lit("player").then(arg("name", StringArgumentType.word()).executes {
+                    val floor = StringArgumentType.getString(it, "floor").uppercase()
+                    val name = StringArgumentType.getString(it, "name")
+                    summarize("$floor with $name", false, runs.filter { r -> r.floor == floor && r.party.any { p -> p.equals(name, true) } })
+                    1
+                }))
+                .then(lit("from").then(arg("start", StringArgumentType.word())
+                    .executes { between(src(it).floor(), StringArgumentType.getString(it, "start"), null); 1 }
+                    .then(arg("end", StringArgumentType.word())
+                        .executes { between(src(it).floor(), StringArgumentType.getString(it, "start"), StringArgumentType.getString(it, "end")); 1 })))))
     }
 
     private fun flush() {

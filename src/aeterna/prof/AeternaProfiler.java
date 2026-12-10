@@ -1600,6 +1600,7 @@ public final class AeternaProfiler {
       sb.append(", \"os\": {\"name\": \"").append(escapeJson(System.getProperty("os.name", "?"))).append("\", \"version\": \"")
          .append(escapeJson(System.getProperty("os.version", "?"))).append("\", \"arch\": \"").append(escapeJson(System.getProperty("os.arch", "?"))).append("\"}");
       sb.append(", \"jfr\": ").append(io.github.aeterna.Tunables.profJfr).append(", \"abRun\": ").append(sessionAbRun);
+      sb.append(", \"mixinPartials\": ").append(io.github.aeterna.MixinGate.partialsJson());
       sb.append(", \"settingsAtStart\": ").append(ProfSettings.startJson());
       sb.append(", \"settingsChanges\": ").append(ProfSettings.changesJson());
       return sb.append('}').toString();

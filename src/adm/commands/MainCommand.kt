@@ -55,9 +55,9 @@ val mainCommand = Commodore("adm") {
     }
 
     literal("chathide") {
+        literal("add").runs { regex: GreedyString -> com.engineerclient.chat.ChatHider.addRule(regex.string) }
         literal("list").runs { com.engineerclient.chat.ChatHider.listRules() }
         literal("remove").runs { index: Int -> com.engineerclient.chat.ChatHider.removeRule(index) }
-        runs { regex: GreedyString -> com.engineerclient.chat.ChatHider.addRule(regex.string) }
     }
 
     literal("sendcoords").runs { message: GreedyString? ->

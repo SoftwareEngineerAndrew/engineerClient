@@ -537,25 +537,22 @@ public final class RenderStateCache {
       return recheck || probeKey != prevProbeKey || dataVersion != builtData || tick != builtTick || epoch != builtEpoch;
    }
 
-   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = vanilla's light probe: the eye block, or for a marker armor
-   // stand (ArmorStand.getLightProbePosition: the brightest block of its standing box at position(), no partial tick) that position
-   // object itself, which Entity.setPosRaw replaces on every move (same object = same box; light changes = the epoch).
+   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = LightProbeKey (vanilla's probe inputs: xo/yo/zo eye block,
+   // or marker ArmorStand position() object identity + isBaby; plus synced data, tick and lightEpoch).
    public static boolean lightDue(Entity entity, EntityRenderState state) {
       Entry e = refreshing;
       if (e == null || !Aeterna.entityAppearanceCache || shadowFull || !(entity instanceof LivingEntity)) {
          return true;
       }
-      Object probe = null;
-      if (entity instanceof ArmorStand stand) {
-         if (!poseOnlyRefresh) {
-            return true; // the pre pose-only keys never covered the marker probe
-         }
-         if (stand.isMarker()) {
-            probe = stand.position();
-         }
-      }
-      long key = probe != null ? 0L : BlockPos.asLong(Mth.floor(state.x), Mth.floor(state.y + entity.getEyeHeight()), Mth.floor(state.z));
       if (poseOnlyRefresh) {
+         if (!LightProbeKey.keyable(entity, e.renderer)) {
+            e.lightKey = Long.MIN_VALUE;
+            e.lightProbe = null;
+            LiveStateStats.lightMisses++;
+            return true;
+         }
+         Object probe = LightProbeKey.probeObject(entity);
+         long key = LightProbeKey.probeKey(entity, refreshingPartialTick);
          int epoch = lightEpoch;
          if (promoted(entity, STEP_LIGHT)
             || poseLightRefreshDue(refreshingRecheck, key, e.lightKey, e.dataVersion, e.lightData, entity.tickCount, e.lightTick, epoch, e.lightEpoch)
@@ -571,6 +568,10 @@ public final class RenderStateCache {
          LiveStateStats.lightHits++;
          return false;
       }
+      if (entity instanceof ArmorStand || !LightProbeKey.keyable(entity, e.renderer)) {
+         return true; // the pre pose-only keys never covered the marker probe or unkeyable overrides
+      }
+      long key = LightProbeKey.eyeBlock(entity, refreshingPartialTick);
       if (lightRefreshDue(refreshingRecheck, key, e.lightKey)) {
          e.lightKey = key;
          LiveStateStats.lightMisses++;

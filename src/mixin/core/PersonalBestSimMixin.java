@@ -33,7 +33,7 @@ public class PersonalBestSimMixin {
 
     // Nothing stored -> every faster sim run prints "(New PB) Old PB was X"; PB capped at this run -> "(this time)".
     @ModifyVariable(method = "time(Ljava/lang/String;FLjava/lang/String;Ljava/lang/String;Z)V", at = @At("STORE"), ordinal = 0, remap = false)
-    private float ec$noNewPb(float old, String name, float time) {
+    private float ec$noNewPb(float old, String name, float time, String unit, String message, boolean sendMessage) {
         return P3Sim.getInSim() ? Math.min(old, time) : old;
     }
 }

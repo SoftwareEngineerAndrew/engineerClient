@@ -38,8 +38,10 @@ object CustomRenderPipelines {
         .withColorTargetState(ColorTargetState.DEFAULT)
         .withCull(false)
 
+    // ESP quads are only used for fully opaque colours (resolveQuadRenderType): no blending needed, matching QUADS_OPAQUE.
     internal fun quadsEspBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
         .withDepthStencilState(NO_DEPTH)
+        .withColorTargetState(ColorTargetState.DEFAULT)
         .withCull(false)
 
     internal fun quadsTranslucentBuilder(): RenderPipeline.Builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)

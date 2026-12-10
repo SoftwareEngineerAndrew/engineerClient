@@ -52,11 +52,10 @@ object CustomRenderType {
             .createRenderSetup()
     )
 
+    // Truly opaque ESP (no blending, no OIT, no per-frame quad sorting): only fully opaque colours route here.
     val QUADS_ESP: RenderType = RenderType.create(
         "quads-esp",
         RenderSetup.builder(CustomRenderPipelines.QUADS_ESP)
-            .setOitPipelines(CustomRenderPipelines.OIT_QUADS_ESP)
-            .sortOnUpload()
             .createRenderSetup()
     )
 

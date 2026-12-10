@@ -105,12 +105,12 @@ public final class HologramFastPath {
       return recheck && nowTick - deniedTick >= Math.max(1, intervalTicks);
    }
 
-   /** Light-probe block of the stand at this frame's partial tick (= Entity.getLightProbePosition: the eye position). */
+   /** Light-probe key matching Entity.getLightProbePosition / ArmorStand marker box via LightProbeKey. */
    public static long lightProbeKey(Entity e, float pt) {
-      int x = Mth.floor(Mth.lerp(pt, e.xOld, e.getX()));
-      int y = Mth.floor(Mth.lerp(pt, e.yOld, e.getY()) + e.getEyeHeight());
-      int z = Mth.floor(Mth.lerp(pt, e.zOld, e.getZ()));
-      return net.minecraft.core.BlockPos.asLong(x, y, z);
+      if (e instanceof ArmorStand stand && stand.isMarker()) {
+         return io.github.aeterna.LightProbeKey.markerHash(stand);
+      }
+      return io.github.aeterna.LightProbeKey.eyeBlock(e, pt);
    }
 
    public static boolean isEligible(Entity entity) {

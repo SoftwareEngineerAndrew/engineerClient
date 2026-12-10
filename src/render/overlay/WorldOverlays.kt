@@ -112,6 +112,7 @@ object WorldOverlays : Module(
     private val coldMaxNs = LongArray(OWNERS)
     private val coldTotalNs = LongArray(OWNERS)
     private val logBudget = IntArray(OWNERS)
+    private val fallbackLogGate = FallbackLogGate(OWNERS)
     private val logSuppressed = LongArray(OWNERS)
     private val fallbackTotals = LongArray(FALLBACK_COUNT)
     @JvmField var poseTrips = 0L
@@ -170,6 +171,7 @@ object WorldOverlays : Module(
         if (m != lastMaster) {
             lastMaster = m
             OverlayGpuBatchManager.autoOff = false
+            fallbackLogGate.reset()
             if (!m) OverlayGpuBatchManager.clearAll()
             EngineerClient.logger.info("[Overlay][Switch] master={} (autoOff reset, layers {})", m, if (m) "rebuild on next draw" else "freed")
         }
@@ -315,13 +317,24 @@ object WorldOverlays : Module(
 
     fun noteGpu(owner: OverlayOwner) { gpuFrames[owner.ordinal]++ }
 
+    // logs at most once per (owner, cause) rather than flooding logs every frame/second; counters still count every fallback
+    internal fun shouldLogFallback(owner: OverlayOwner, reason: Int): Boolean {
+        if (fallbackLogGate.tryAcquire(owner.ordinal, reason)) return true
+        logSuppressed[owner.ordinal]++
+        return false
+    }
+
+    internal fun resetFallbackLogs() {
+        fallbackLogGate.reset()
+    }
+
     fun noteCpu(layer: OverlayLayer, reason: Int) {
         val o = layer.owner.ordinal
         cpuFrames[o]++
         cpuByReason[o][reason]++
         fallbackTotals[reason]++
         // switches are a choice, not a failure, and per-frame content is a routing decision: log only real fallbacks
-        if (reason != C_MASTER_OFF && reason != C_OWNER_OFF && reason != C_TRACERS_OFF && reason != C_INSTANCING_OFF && reason != C_VOLATILE && logAllowed(o))
+        if (reason != C_MASTER_OFF && reason != C_OWNER_OFF && reason != C_TRACERS_OFF && reason != C_INSTANCING_OFF && reason != C_VOLATILE && shouldLogFallback(layer.owner, reason))
             EngineerClient.logger.warn(
                 "[Overlay][Fallback] owner={} layer={} reason={} count={} variants={} improvedTransparency={}",
                 layer.owner.name, layer.name, FALLBACK_NAMES[reason], cpuByReason[o][reason], OverlayGpuBatchManager.describeVariants(),

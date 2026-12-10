@@ -238,3 +238,17 @@ object BoxBatchKeys {
     fun mix(h: Long, v: Float): Long = mix(h, v.toRawBits().toLong())
     fun mix(h: Long, c: Color): Long = mix(h, c.rgba.toLong())
 }
+
+// Tracks which (owner, reason) pairs already emitted a fallback warning so each cause logs once per session/reset.
+internal class FallbackLogGate(owners: Int) {
+    private val mask = IntArray(owners)
+
+    fun tryAcquire(ownerOrdinal: Int, reason: Int): Boolean {
+        val bit = 1 shl reason
+        if ((mask[ownerOrdinal] and bit) != 0) return false
+        mask[ownerOrdinal] = mask[ownerOrdinal] or bit
+        return true
+    }
+
+    fun reset() = mask.fill(0)
+}

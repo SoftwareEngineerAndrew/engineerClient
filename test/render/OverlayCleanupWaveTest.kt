@@ -254,4 +254,26 @@ class OverlayCleanupWaveTest {
             NoDepthSubmits.pooled = wasPooled
         }
     }
+
+    @Test
+    fun quadsEspIsOpaqueAndDoesNotSortOrUseOit() {
+        assertFalse(CustomRenderType.QUADS_ESP.sortOnUpload(), "opaque ESP quads never sort on upload")
+        assertNull(oitOf(CustomRenderType.QUADS_ESP), "opaque ESP quads never draw in OIT")
+        assertEquals(CustomRenderPipelines.LINES_ESP.colorTargetStates, CustomRenderPipelines.QUADS_ESP.colorTargetStates)
+    }
+
+    @Test
+    fun fallbackWarningLogsOncePerOwnerAndReason() {
+        val gate = com.engineerclient.render.overlay.FallbackLogGate(com.engineerclient.render.overlay.OverlayOwner.entries.size)
+        val mimic = com.engineerclient.render.overlay.OverlayOwner.MIMIC.ordinal
+        val door = com.engineerclient.render.overlay.OverlayOwner.DOOR_HIGHLIGHT.ordinal
+        assertTrue(gate.tryAcquire(mimic, io.github.aeterna.gpu.OverlayGpuBatchManager.R_CLASSIC_SORT))
+        assertFalse(gate.tryAcquire(mimic, io.github.aeterna.gpu.OverlayGpuBatchManager.R_CLASSIC_SORT))
+        // a different cause for the same owner still logs once
+        assertTrue(gate.tryAcquire(mimic, io.github.aeterna.gpu.OverlayGpuBatchManager.R_PIPELINE))
+        // a different owner still logs once
+        assertTrue(gate.tryAcquire(door, io.github.aeterna.gpu.OverlayGpuBatchManager.R_CLASSIC_SORT))
+        gate.reset()
+        assertTrue(gate.tryAcquire(mimic, io.github.aeterna.gpu.OverlayGpuBatchManager.R_CLASSIC_SORT))
+    }
 }
