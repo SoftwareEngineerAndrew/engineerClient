@@ -100,7 +100,7 @@ public final class SkullBlockResident implements ResidentEntry {
       double camY,
       double camZ
    ) {
-      if (!Aeterna.gpuRetained || !ModCompat.shouldRetainSkullBlock(this.skull)) {
+      if (!ModCompat.shouldRetainSkullBlock(this.skull)) {
          return false;
       }
       boolean useOit = Minecraft.getInstance().gameRenderer.useImprovedTransparency();

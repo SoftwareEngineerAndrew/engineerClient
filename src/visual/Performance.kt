@@ -96,19 +96,19 @@ object Performance : Module(
             text(font, perfLine, 1, 1, -1)
         }
         lastHudSize
-    }.withStateHash { hudFingerprint("Performance HUD") }
+    }.withStateHash { perfFingerprint() }
 
     private val clockHud by HUD("Clock HUD", "The system time.", true, 10, 10, 1f) {
         refreshClock()
         text(mc.font, clockLine, 0, 0, clockColor.rgba)
         clockSize
-    }.withStateHash { hudFingerprint("Clock HUD") }
+    }.withStateHash { clockFingerprint() }
 
     private val cpsHud by HUD("CPS HUD", "Left and right clicks in the last second.", true, 10, 22, 1f) {
         refreshCps()
         text(mc.font, cpsLine, 0, 0, -1)
         cpsSize
-    }.withStateHash { hudFingerprint("CPS HUD") }
+    }.withStateHash { cpsFingerprint() }
 
     init {
         SubscribeWhile.watch {
@@ -381,66 +381,66 @@ object Performance : Module(
     private var lastPerfFpColors = 0L
     private var cachedPerfFp = 0L
 
-    fun hudFingerprint(hudName: String): Long = when (hudName) {
-        "Performance HUD" -> {
-            val mask = (if (showTPS) 1 else 0) or
-                (if (showFPS) 2 else 0) or
-                (if (show1Low) 4 else 0) or
-                (if (show01Low) 8 else 0) or
-                (if (showPing) 16 else 0)
-            // nothing shown: idle, no sampling
-            if (mask == 0) return 0L
-            val bucket = EngineerHudCache.tickToken() / 10L
-            ensurePerfSampled(bucket)
-            val nRgba = nameColor.rgba
-            val vRgba = valueColor.rgba
-            val tRgba = if (showTPS && colorTps) tpsColor(sampledTpsTenths).rgba else vRgba
-            val pRgba = if (showPing && colorPing) pingColor(sampledPing).rgba else vRgba
-            val cfgSig = ((nRgba.toLong() * 31L + vRgba) * 31L + tRgba) * 31L + pRgba + (direction.ordinal.toLong() shl 48) + (mask.toLong() shl 52)
-            if (bucket == lastPerfFpBucket && cfgSig == lastPerfFpColors && cachedPerfFp != 0L) {
-                cachedPerfFp
-            } else {
-                lastPerfFpBucket = bucket
-                lastPerfFpColors = cfgSig
-                var h = 0x517CC1B727220A95L
-                h = mixFp(h, sampledTpsTenths)
-                h = mixFp(h, sampledFps)
-                h = mixFp(h, sampledLow1)
-                h = mixFp(h, sampledLow01)
-                h = mixFp(h, sampledPing)
-                h = mixFp(h, mask)
-                h = mixFp(h, nRgba)
-                h = mixFp(h, vRgba)
-                h = mixFp(h, tRgba)
-                h = mixFp(h, pRgba)
-                h = mixFp(h, direction.ordinal)
-                cachedPerfFp = if (h == 0L) 1L else h
-                cachedPerfFp
-            }
-        }
-        "Clock HUD" -> {
-            val bucket = Math.floorDiv(System.currentTimeMillis(), if (seconds) 1000L else 60_000L)
-            var h = 0x6A09E667F3BCC909L
-            h = mixFp(h, (bucket xor (bucket ushr 32)).toInt())
-            h = mixFp(h, if (seconds) 1 else 0)
-            h = mixFp(h, if (twelveHour) 1 else 0)
-            h = mixFp(h, clockColor.rgba)
-            h
-        }
-        "CPS HUD" -> {
-            val now = System.currentTimeMillis()
-            val left = leftClicks.count(now)
-            val right = rightClicks.count(now)
+    // one key function per widget (no per-frame name dispatch)
+    private fun perfFingerprint(): Long {
+        val mask = (if (showTPS) 1 else 0) or
+            (if (showFPS) 2 else 0) or
+            (if (show1Low) 4 else 0) or
+            (if (show01Low) 8 else 0) or
+            (if (showPing) 16 else 0)
+        // nothing shown: idle, no sampling
+        if (mask == 0) return 0L
+        val bucket = EngineerHudCache.tickToken() / 10L
+        ensurePerfSampled(bucket)
+        val nRgba = nameColor.rgba
+        val vRgba = valueColor.rgba
+        val tRgba = if (showTPS && colorTps) tpsColor(sampledTpsTenths).rgba else vRgba
+        val pRgba = if (showPing && colorPing) pingColor(sampledPing).rgba else vRgba
+        val cfgSig = ((nRgba.toLong() * 31L + vRgba) * 31L + tRgba) * 31L + pRgba + (direction.ordinal.toLong() shl 48) + (mask.toLong() shl 52)
+        return if (bucket == lastPerfFpBucket && cfgSig == lastPerfFpColors && cachedPerfFp != 0L) {
+            cachedPerfFp
+        } else {
+            lastPerfFpBucket = bucket
+            lastPerfFpColors = cfgSig
             var h = 0x517CC1B727220A95L
-            h = mixFp(h, left)
-            h = mixFp(h, right)
-            h = mixFp(h, cpsLabelPosition.ordinal)
-            h = mixFp(h, cpsLabelColor.rgba)
-            h = mixFp(h, cpsNumberColor.rgba)
-            h = mixFp(h, cpsSeparatorColor.rgba)
-            h
+            h = mixFp(h, sampledTpsTenths)
+            h = mixFp(h, sampledFps)
+            h = mixFp(h, sampledLow1)
+            h = mixFp(h, sampledLow01)
+            h = mixFp(h, sampledPing)
+            h = mixFp(h, mask)
+            h = mixFp(h, nRgba)
+            h = mixFp(h, vRgba)
+            h = mixFp(h, tRgba)
+            h = mixFp(h, pRgba)
+            h = mixFp(h, direction.ordinal)
+            cachedPerfFp = if (h == 0L) 1L else h
+            cachedPerfFp
         }
-        else -> 0L
+    }
+
+    private fun clockFingerprint(): Long {
+        val bucket = Math.floorDiv(System.currentTimeMillis(), if (seconds) 1000L else 60_000L)
+        var h = 0x6A09E667F3BCC909L
+        h = mixFp(h, (bucket xor (bucket ushr 32)).toInt())
+        h = mixFp(h, if (seconds) 1 else 0)
+        h = mixFp(h, if (twelveHour) 1 else 0)
+        h = mixFp(h, clockColor.rgba)
+        return h
+    }
+
+    private fun cpsFingerprint(): Long {
+        val now = System.currentTimeMillis()
+        val left = leftClicks.count(now)
+        val right = rightClicks.count(now)
+        var h = 0x517CC1B727220A95L
+        h = mixFp(h, left)
+        h = mixFp(h, right)
+        h = mixFp(h, cpsLabelPosition.ordinal)
+        h = mixFp(h, cpsLabelColor.rgba)
+        h = mixFp(h, cpsNumberColor.rgba)
+        h = mixFp(h, cpsSeparatorColor.rgba)
+        return h
     }
 
     private fun mixFp(h: Long, v: Int): Long = (h xor (v.toLong() and 0xFFFFFFFFL)) * 0x100000001B3L

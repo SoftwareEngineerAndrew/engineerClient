@@ -22,14 +22,15 @@ object StormLastBreath : Module(
     private val countdown by HUD("Storm Last Breath Countdown", "Seconds and ticks to the Purple release, ping included.", true, 400, 280, 3f) { example ->
         if (example) return@HUD textDim("§e1.25 §725t", 0, 0, Colors.WHITE)
         StormRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(StormRelease.aiming) }
+    }.withStateHash { EngineerHudCache.anyTickWhile(StormRelease.aiming) }
 
     private fun inM7() = DungeonUtils.inBoss && DungeonUtils.floor?.let { it.isMM && it.floorNumber == 7 } == true
 
     private val tick = Runnable { StormRelease.tick(ding && inM7(), inM7()) }
 
     init {
-        on<TickEvent.Server> { mc.execute(tick) }
+        // the client thread runs it where the tick's packets are handled (was: queued from the netty thread)
+        on<TickEvent.ServerClient> { tick.run() }
         on<RenderExtractEvent> { if (marker) StormRelease.render(this, color) }
     }
 }

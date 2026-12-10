@@ -34,6 +34,9 @@ public final class HologramGpuBatchManager {
    private static final List<DrawItem> FRAME_DRAWS = new ArrayList<>(128);
    private static final List<DrawItem> POOL_ITEMS = new ArrayList<>(128);
    private static final List<SliceDrawItem> PASS_QUEUE = new ArrayList<>(256);
+   // allocation-free stable sorts (ArrayList.sort's TimSort allocates a merge buffer per call of 32+ elements)
+   private static final StableSort FRAME_SORT = new StableSort();
+   private static final StableSort PASS_SORT = new StableSort();
    private static final List<SliceDrawItem> SLICE_POOL = new ArrayList<>(256);
    private static final int[] MAX_INDEX_BY_TOPOLOGY = new int[PrimitiveTopology.values().length];
    private static final Matrix4f SCRATCH_MV = new Matrix4f();
@@ -257,7 +260,7 @@ public final class HologramGpuBatchManager {
 
    public static void prepareFrame() {
       RetainedTextEngine.prepareFrame();
-      if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || FRAME_DRAWS.isEmpty()) {
+      if (preparedThisFrame || !Aeterna.enabled || FRAME_DRAWS.isEmpty()) {
          return;
       }
       preparedThisFrame = true;
@@ -270,9 +273,7 @@ public final class HologramGpuBatchManager {
             seqIdx.resizeToRequestedIndexCount();
          }
       }
-      if (FRAME_DRAWS.size() > 1) {
-         FRAME_DRAWS.sort(BACK_TO_FRONT);
-      }
+      FRAME_SORT.sort(FRAME_DRAWS, BACK_TO_FRONT);
       for (int i = 0, n = FRAME_DRAWS.size(); i < n; i++) {
          for (MeshSlice slice : FRAME_DRAWS.get(i).mesh.slices) {
             GpuTextures.resolve(slice.access);
@@ -289,7 +290,7 @@ public final class HologramGpuBatchManager {
       if ((framePhaseMask & phase.bit()) == 0) {
          return;
       }
-      if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase) || FRAME_DRAWS.isEmpty()) {
+      if (!Aeterna.enabled || !hasPhase(phase) || FRAME_DRAWS.isEmpty()) {
          return;
       }
       if (!preparedThisFrame) {
@@ -337,9 +338,7 @@ public final class HologramGpuBatchManager {
       if (count == 0) {
          return;
       }
-      if (count > 1) {
-         PASS_QUEUE.sort(SLICE_DRAW_ORDER);
-      }
+      PASS_SORT.sort(PASS_QUEUE, SLICE_DRAW_ORDER);
       for (int i = 0; i < count; i++) {
          SliceDrawItem entry = PASS_QUEUE.get(i);
          drawSlice(entry.item, entry.slice, entry.pipeline, baseMv, pass, passState);

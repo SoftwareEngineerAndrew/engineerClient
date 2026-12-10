@@ -110,6 +110,23 @@ public final class Tunables {
    // --- Replay gate (RenderStateCache): an entity's recorded submit / vertices are replayed only on frames whose freshly extracted
    // state equals the previous frame's field for field. Replay shadow: every N frames a replayed entity is also submitted the
    // vanilla way and the two submit lists compared (mismatch = a state field the key misses).
+   // Retained skull region cells (GpuRegionBatchManager): a changed cell is rebuilt within these per-frame budgets; over budget it
+   // keeps drawing its old geometry (a removed or retextured skull lingers) - counted as staleCellDraws in the prof
+   // blockEntityFilter.cellBudget section. Guessed: both pre-date measurement.
+   // Debug HUD text (SnapshotLines): rebuilt every N gui ticks on the HUD pass, never in stateHash. Debug = the 1 Hz HUDs (GUI Engine,
+   // HUD Engine, Driver Sync, Mob Smoothness, Item Name Tags, Entity Engine, Overlay Engine, Terrain Draw), stats = the 2 Hz ones
+   // (Entity States, Culling, Chunk Build, Hook, Tick).
+   // Guessed: the cadences the HUDs already had.
+   public static final int DEF_HUD_DEBUG_SNAPSHOT_TICKS = 20;
+   public static final int DEF_HUD_STATS_SNAPSHOT_TICKS = 10;
+   public static int hudDebugSnapshotTicks = DEF_HUD_DEBUG_SNAPSHOT_TICKS;
+   public static int hudStatsSnapshotTicks = DEF_HUD_STATS_SNAPSHOT_TICKS;
+
+   public static final int DEF_SKULL_CELL_BUILDS_PER_FRAME = 4;
+   public static final int DEF_SKULL_CELL_UPLOAD_KB_PER_FRAME = 1024;
+   public static int skullCellBuildsPerFrame = DEF_SKULL_CELL_BUILDS_PER_FRAME;
+   public static int skullCellUploadKbPerFrame = DEF_SKULL_CELL_UPLOAD_KB_PER_FRAME;
+
    public static final int DEF_REPLAY_SHADOW_EVERY_FRAMES = 30;
    public static int replayShadowEveryFrames = DEF_REPLAY_SHADOW_EVERY_FRAMES;
    // Replay routing (ReplayRoute): a class's gate / submit / prepare costs are timed on 1 of this many frames (nothing timed on the
@@ -232,6 +249,82 @@ public final class Tunables {
    public static final int DEF_PROF_NAME_CAP = 128;
    public static int profNameCap = DEF_PROF_NAME_CAP;
 
+   // --- /aeterna prof auto (AbHarness). Guessed, not measured:
+   // block length (each block runs one random on/off assignment of every factor);
+   // settle: frames this soon after a switch are not counted (must exceed one client tick, 50 ms, so every module's tick sync
+   // has pushed the new value, plus cache refill after a flip);
+   // default run length when the command gives none, and the longest run accepted;
+   // slow hold: slow toggles (AbFactors.SLOW: cache rebuilds, visibility graphs) are redrawn only this often; also the segment
+   // length that clusters the robust standard errors;
+   // slow settle: after a slow toggle actually changes, frames are not counted until this has passed (must cover Chunk
+   // Culling's once-a-second settings sync, 1000 ms, plus the rebuild it triggers).
+   public static final int DEF_AB_BLOCK_MS = 500;
+   public static final int DEF_AB_SETTLE_MS = 150;
+   public static final int DEF_AB_SECONDS = 300;
+   public static final int DEF_AB_MAX_SECONDS = 900;
+   public static final int DEF_AB_SLOW_HOLD_MS = 5000;
+   public static final int DEF_AB_SLOW_SETTLE_MS = 1500;
+   public static int abBlockMs = DEF_AB_BLOCK_MS;
+   public static int abSettleMs = DEF_AB_SETTLE_MS;
+   public static int abSeconds = DEF_AB_SECONDS;
+   public static int abMaxSeconds = DEF_AB_MAX_SECONDS;
+   public static int abSlowHoldMs = DEF_AB_SLOW_HOLD_MS;
+   public static int abSlowSettleMs = DEF_AB_SLOW_SETTLE_MS;
+
+   // --- /aeterna prof JFR side-recording (ProfJfr). Guessed, not measured:
+   // on/off (off = no .jfr, for the lightest possible FPS baseline);
+   // native: sampling period of threads inside native code (Vulkan driver, SDL); JFR's own "profile" preset uses 20 ms;
+   // safepoint: safepoints shorter than this are not recorded;
+   // thread stats: period of the per-thread allocation totals (who besides the render thread feeds the GC).
+   public static final boolean DEF_PROF_JFR = true;
+   public static final int DEF_PROF_JFR_NATIVE_MS = 20;
+   public static final int DEF_PROF_JFR_SAFEPOINT_MS = 1;
+   public static final int DEF_PROF_JFR_THREAD_STATS_MS = 1000;
+   public static boolean profJfr = DEF_PROF_JFR;
+   public static int profJfrNativeMs = DEF_PROF_JFR_NATIVE_MS;
+   public static int profJfrSafepointMs = DEF_PROF_JFR_SAFEPOINT_MS;
+   public static int profJfrThreadStatsMs = DEF_PROF_JFR_THREAD_STATS_MS;
+   // JFR sampling knobs of a /aeterna prof session (guessed starting points; ProfJfr snapshots them when a session starts and
+   // writes that snapshot into the jfr summary "config"):
+   // execution: Java CPU sample period per thread; alloc: ObjectAllocationSample throttle, samples per second;
+   // lock / park / compile / vm op: the shortest monitor wait, thread park, JIT compile and VM operation that is recorded;
+   // top: entries kept in each ranked list of the summary; stack depth: app frames (after the JDK's) that name a call site.
+   public static final int DEF_PROF_JFR_EXECUTION_MS = 1;
+   public static final int DEF_PROF_JFR_ALLOC_PER_SEC = 3000;
+   public static final int DEF_PROF_JFR_LOCK_MS = 1;
+   public static final int DEF_PROF_JFR_PARK_MS = 2;
+   public static final int DEF_PROF_JFR_COMPILE_MS = 20;
+   public static final int DEF_PROF_JFR_VM_OP_MS = 1;
+   public static final int DEF_PROF_JFR_TOP = 40;
+   public static final int DEF_PROF_JFR_STACK_DEPTH = 3;
+   // GPU pass timestamp pairs recorded per frame (each pass's start/end). Passes past it are counted (gpuRing.pairsDropped), not
+   // timed. Guessed: raise it when pairsDropped is not 0. Read at /aeterna prof start (the query pool is sized from it).
+   public static final int DEF_PROF_GPU_MAX_PAIRS = 32;
+   public static int profGpuMaxPairs = DEF_PROF_GPU_MAX_PAIRS;
+   public static int profJfrExecutionMs = DEF_PROF_JFR_EXECUTION_MS;
+   public static int profJfrAllocPerSec = DEF_PROF_JFR_ALLOC_PER_SEC;
+   public static int profJfrLockMs = DEF_PROF_JFR_LOCK_MS;
+   public static int profJfrParkMs = DEF_PROF_JFR_PARK_MS;
+   public static int profJfrCompileMs = DEF_PROF_JFR_COMPILE_MS;
+   public static int profJfrVmOpMs = DEF_PROF_JFR_VM_OP_MS;
+   public static int profJfrTop = DEF_PROF_JFR_TOP;
+   public static int profJfrStackDepth = DEF_PROF_JFR_STACK_DEPTH;
+
+   public static String describeProf() {
+      return String.format(Locale.ROOT, "jfr %s native %dms safepoint>=%dms threadStats %dms | gpu pass slots %d", profJfr ? "on" : "OFF", profJfrNativeMs,
+         profJfrSafepointMs, profJfrThreadStatsMs, profGpuMaxPairs);
+   }
+
+   public static String describeProfSampling() {
+      return String.format(Locale.ROOT, "jfr cpu %dms alloc %d/s lock>=%dms park>=%dms compile>=%dms vmop>=%dms top %d depth %d", profJfrExecutionMs,
+         profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth);
+   }
+
+   public static String describeAb() {
+      return String.format(Locale.ROOT, "block %dms settle %dms slow hold %dms settle %dms run %ds max %ds", abBlockMs, abSettleMs, abSlowHoldMs, abSlowSettleMs,
+         abSeconds, abMaxSeconds);
+   }
+
    // --- Terrain Draw (multi-draw-indirect terrain, project K). Guessed, not measured:
    // first size of the per-frame ring (region pages + indirect commands; a dungeon frame needs ~3 passes x (16 KiB page + ~4 KB));
    // growth factor when a frame needs more; frames between shadow verifications; structured log lines per second.
@@ -340,17 +433,17 @@ public final class Tunables {
 
    public static String describeVisibility() {
       return String.format(Locale.ROOT,
-         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt | replayShadow 1/%df",
+         "pad %.2f top %.2f fb %.1fx%.1f | rays %d jump %.1f grace %dt | los near %.0f disp %.2f/%.2f/%.2f/%.2f age %d/%d | rigidLight %dt | replayShadow 1/%df | skullCells %d/f %dKB/f",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks,
          losNearDist, losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge,
-         rigidLightRecheck, replayShadowEveryFrames);
+         rigidLightRecheck, replayShadowEveryFrames, skullCellBuildsPerFrame, skullCellUploadKbPerFrame);
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d",
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt",
          hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountFrameNs / 1e6, hudVolatileWindowTicks,
          hudSlowCadenceTicks, hudBlitTilePx,
-         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap);
+         textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap, hudDebugSnapshotTicks, hudStatsSnapshotTicks);
    }
 
    // Hook Engine HUD: zoom ease + POV piece pool numbers
@@ -370,13 +463,21 @@ public final class Tunables {
             + "\"hudSlowRebuildMs\": %.3f, \"hudCompositeChurnRejoin\": %d, \"hudCountFrameMs\": %.3f, \"hudVolatileWindowTicks\": %d, \"hudSlowCadenceTicks\": %d, "
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
             + "\"povPoolVertices\": %d, \"povMaxPools\": %d, \"povIdleMs\": %d, \"povCrowdedIdleMs\": %d, \"povIdleSweepMs\": %d, "
-            + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d}",
+            + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d, "
+            + "\"abBlockMs\": %d, \"abSettleMs\": %d, \"abSeconds\": %d, \"abMaxSeconds\": %d, \"abSlowHoldMs\": %d, \"abSlowSettleMs\": %d, "
+            + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
+            + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
+            + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
+            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudCompositeChurnRejoin, hudCountFrameNs / 1e6, hudVolatileWindowTicks, hudSlowCadenceTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
-         povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap);
+         povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
+         abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
+         profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
+         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks);
    }
 
    // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging

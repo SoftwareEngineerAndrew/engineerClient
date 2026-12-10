@@ -89,7 +89,7 @@ object OdinInternals {
         Probe("odin.solver", "BoulderSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "BoulderSolver", "boxes")),
         Probe("odin.solver", "IceFillSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "IceFillSolver", "line")),
         Probe("odin.solver", "WeirdosSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "WeirdosSolver", "correctPos", "wrongPositions")),
-        Probe("odin.solver", "BeamsSolver", PUZZLE + "PuzzleSolvers", fields(PUZZLE + "BeamsSolver", "currentLanternPairs", "scanned")),
+        Probe("odin.solver", "BeamsSolver", PUZZLE + "PuzzleSolvers", listOf(M("state") { com.adm.features.impl.dungeon.puzzlesolvers.BeamsSolver.probeState() })),
         Probe("odin.solver", "PuzzleSolvers", PUZZLE + "PuzzleSolvers", listOf(M("puzzleTimersMap") {
             (Reflect.field(PUZZLE + "PuzzleSolvers", "puzzleTimersMap") as? Map<*, *>)?.entries?.toList()?.associate { (k, t) ->
                 k.toString() to t?.let { mapOf("timeEntered" to Reflect.field(it, "timeEntered"), "sentMessage" to Reflect.field(it, "sentMessage")) }

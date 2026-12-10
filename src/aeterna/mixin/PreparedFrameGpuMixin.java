@@ -92,7 +92,7 @@ abstract class PreparedFrameGpuMixin {
    private boolean aeterna$beginPhase(
       GpuPassPhase phase, RenderPass pass, boolean includeHologram, boolean includeItem
    ) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained) {
+      if (!Aeterna.enabled) {
          return false;
       }
       boolean any = false;
@@ -125,7 +125,6 @@ abstract class PreparedFrameGpuMixin {
    private void aeterna$hasWaterMask(CallbackInfoReturnable<Boolean> cir) {
       if (this.aeterna$isLevelFrame()
          && Aeterna.enabled
-         && Aeterna.gpuRetained
          && (GpuRegionBatchManager.hasPhase(GpuPassPhase.WATER_MASK) || RigidGpuBatchManager.hasPhase(GpuPassPhase.WATER_MASK))) {
          cir.setReturnValue(true);
       }
@@ -135,7 +134,6 @@ abstract class PreparedFrameGpuMixin {
    private void aeterna$hasOutline(CallbackInfoReturnable<Boolean> cir) {
       if (this.aeterna$isLevelFrame()
          && Aeterna.enabled
-         && Aeterna.gpuRetained
          && (GpuRegionBatchManager.hasPhase(GpuPassPhase.OUTLINE) || RigidGpuBatchManager.hasPhase(GpuPassPhase.OUTLINE))) {
          cir.setReturnValue(true);
       }
@@ -143,7 +141,7 @@ abstract class PreparedFrameGpuMixin {
 
    @Inject(method = "isEmpty", at = @At("HEAD"), cancellable = true)
    private void aeterna$notEmpty(CallbackInfoReturnable<Boolean> cir) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained) {
+      if (!Aeterna.enabled) {
          return;
       }
       if (this.aeterna$isLevelFrame()

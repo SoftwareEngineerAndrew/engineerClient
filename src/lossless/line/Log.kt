@@ -55,7 +55,7 @@ object Log {
     private const val CHUNK_SIZE = 32 * 1024
     private val HEADER get() = 4 + 2 + 4 + 4 * Catalogue.sizes.size + 8
     private val rec = LogOut()
-    private val back = LogIn()
+    private val back = LogReader()
     private val chunkBuf = ByteArray(CHUNK_SIZE)
     private var chunkPos = 0
     private var recording = false
@@ -424,7 +424,7 @@ object Log {
         ParticleLog.reset()
         TabLog.reset()
         TextLog.reset()
-        val r = LogIn().apply { of(bytes, bytes.size, HEADER) }
+        val r = LogReader().apply { of(bytes, bytes.size, HEADER) }
         var t = 0
         try {
             while (true) {
@@ -872,7 +872,7 @@ class LogOut internal constructor() {
     }
 }
 
-class LogIn internal constructor() {
+class LogReader internal constructor() {
     private var b = ByteArray(0)
     private var end = 0
     private var pos = 0

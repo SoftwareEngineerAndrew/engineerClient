@@ -36,6 +36,18 @@ object ServerUtils {
     val serverTicks: Int
         get() = tickCount
 
+    // The server tick whose packets the client thread has handled: set by the tick marker, in packet order. The redraw key of
+    // every HUD that shows a server-tick value (EngineerHudCache.serverTickWhile), so it redraws in the frame that tick's packets
+    // and TickEvent.ServerClient handlers run, not at the next client tick (latency audit #3).
+    @JvmStatic
+    var clientServerTick = 0
+        private set
+
+    // ServerTickMarker.handle (client thread)
+    internal fun onClientTick(tick: Int) {
+        clientServerTick = tick
+    }
+
     private var pingsThisWorld = false
     private var lastBurst = 0L
     private var burstTicks = 0
@@ -95,15 +107,36 @@ object ServerUtils {
         val count = tickCount
         tickTimes[count and TICK_MASK] = now
         tickCount = count + 1
+        lastTickNanos = now
         TickEvent.Server.postAndCatch()
-        if (EventBus.hasListeners(TickEvent.ServerClient::class.java)) queueClientTick(count + 1)
+        // always: clientServerTick keys server-tick HUDs even when no TickEvent.ServerClient listener is subscribed
+        queueClientTick(count + 1, now)
+    }
+
+    // netty arrival (nanoTime) of the newest server tick; the client tick start reads it (NetLatency tick phase)
+    @Volatile private var lastTickNanos = 0L
+    private var sampledTickNanos = 0L
+
+    /** START_CLIENT_TICK (client thread): once per new server tick, how long its data waited for this client tick. */
+    @JvmStatic
+    fun sampleTickPhase() {
+        val arrival = lastTickNanos
+        // catch-up ticks share one arrival: sampled once
+        if (arrival == 0L || arrival == sampledTickNanos) return
+        sampledTickNanos = arrival
+        io.github.aeterna.prof.NetLatency.tickPhase(System.nanoTime() - arrival)
     }
 
     // Queued on the client's packet queue ahead of the packet that marked the tick (this runs before Connection hands it
     // on), so TickEvent.ServerClient runs on the client thread exactly where that tick's packets are handled.
-    private class ServerTickMarker(val tick: Int, val arrivedMs: Long) : Packet<ClientGamePacketListener> {
+    private class ServerTickMarker(val tick: Int, val arrivedMs: Long, val arrivedNanos: Long) : Packet<ClientGamePacketListener> {
         override fun type(): PacketType<ServerTickMarker> = MARKER_TYPE
-        override fun handle(listener: ClientGamePacketListener) { if (PostGuard.wants(TickEvent.ServerClient::class.java)) TickEvent.ServerClient(tick, arrivedMs).postAndCatch() }
+        override fun handle(listener: ClientGamePacketListener) {
+            // queued right behind the tick's ping: it waited exactly as long as that tick's packets
+            io.github.aeterna.prof.NetLatency.queueWait(System.nanoTime() - arrivedNanos)
+            onClientTick(tick)
+            if (PostGuard.wants(TickEvent.ServerClient::class.java)) TickEvent.ServerClient(tick, arrivedMs).postAndCatch()
+        }
     }
     private val MARKER_TYPE = PacketType<ServerTickMarker>(PacketFlow.CLIENTBOUND, Identifier.fromNamespaceAndPath("engineerclient", "server_tick"))
 
@@ -111,10 +144,10 @@ object ServerUtils {
     @JvmStatic
     fun isTickMarker(p: Packet<*>): Boolean = p is ServerTickMarker
 
-    private fun queueClientTick(tick: Int) {
+    private fun queueClientTick(tick: Int, arrivedNanos: Long) {
         val mc = Minecraft.getInstance()
         val listener = mc.connection ?: return
-        try { mc.packetProcessor().scheduleIfPossible<ClientGamePacketListener>(listener, ServerTickMarker(tick, System.currentTimeMillis())) }
+        try { mc.packetProcessor().scheduleIfPossible<ClientGamePacketListener>(listener, ServerTickMarker(tick, System.currentTimeMillis(), arrivedNanos)) }
         catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
 

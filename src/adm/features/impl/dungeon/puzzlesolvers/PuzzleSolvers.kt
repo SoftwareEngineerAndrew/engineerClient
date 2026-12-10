@@ -3,9 +3,11 @@ package com.adm.features.impl.dungeon.puzzlesolvers
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
 import com.adm.events.*
+import com.adm.events.core.EventPriority
 import com.adm.events.core.GateState
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
+import com.adm.events.core.onSend
 import com.adm.features.Module
 import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.utils.*
@@ -25,7 +27,7 @@ import net.minecraft.network.chat.Style
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.monster.Blaze
@@ -80,7 +82,16 @@ object PuzzleSolvers : Module(
     private val beamsAlpha by NumberSetting("Beams Color Alpha", .7f, 0.0..1.0, .05f, desc = "The alpha of the color.").withDependency { beamsSolver && beamsDropDown }
     private val beamsNextTracer by BooleanSetting("Next Lantern Tracer", false, desc = "Shows a tracer to the next lantern to hit.").withDependency { beamsSolver && beamsDropDown }
     private val beamsNextTracerColor by ColorSetting("Next Lantern Tracer Color", Colors.MINECRAFT_GREEN, true, desc = "Color for the next lantern tracer.").withDependency { beamsNextTracer && beamsSolver && beamsDropDown }
-    val beamsBlockWrong by BooleanSetting("Beams Block Wrong Hits", true, desc = "Blocks shots and punches on lanterns that aren't the solution's next one.").withDependency { beamsDropDown }
+    val beamsBlockWrong by BooleanSetting("Beams Block Wrong Hits", true, desc = "Blocks shots and punches that would select a lantern no beam can use, or link a pair that is not a solution. Never blocks re-hitting your selected lantern or hitting a partner of it.").withDependency { beamsDropDown }
+    private val beamsDebugHud by HUD("Beams Debug Hud", "The Creeper Beams blocker: your selection as the server holds it, every block and let-through, the sounds it read and the tuning in use.") { example ->
+        BeamsSolver.drawDebug(this, example)
+    }.withStateHash { BeamsSolver.debugHash() }.withDependency { beamsDropDown }
+    private val beamsTuningDropDown by DropdownSetting("Beams Tuning", desc = "The Creeper Beams blocker's guessed numbers (also on the Beams Debug Hud).").withDependency { beamsDropDown }
+    val beamsSpread by NumberSetting("Beams Spread SDs", 3.0, 0.0..5.0, 0.25, desc = "A shot is blocked only when it would be wrong along every line this many spread deviations off your aim (Hypixel's arrow spread is 0.0075 per axis). Guessed.").withDependency { beamsTuningDropDown && beamsDropDown }
+    val beamsSpreadLines by NumberSetting("Beams Spread Lines", 8, 4..16, 4, desc = "How many lines round your aim are checked at that spread. Guessed.").withDependency { beamsTuningDropDown && beamsDropDown }
+    val beamsPunchSlack by NumberSetting("Beams Punch Slack", 2, 0..6, 1, desc = "Server ticks past your ping a punch's lantern sound may take and still count as yours. Guessed (1 tick was the most seen at 35 ms).").withDependency { beamsTuningDropDown && beamsDropDown }
+    val beamsArrowTicks by NumberSetting("Beams Arrow Window", 3, 0..8, 1, desc = "Ticks before an arrow of yours reaches a lantern that its sound may still be matched to it. Guessed.").withDependency { beamsTuningDropDown && beamsDropDown }
+    val beamsOthersReach by NumberSetting("Beams Teammate Reach", 32, 8..64, 4, desc = "A lantern sound with no arrow or punch seen is taken as possibly a teammate's when one stands this close to the lantern (blocks). Guessed: one room width.").withDependency { beamsTuningDropDown && beamsDropDown }
     private val beamsReset by ActionSetting("Reset Beams", desc = "Resets the solver.") { BeamsSolver.reset() }.withDependency { beamsSolver && beamsDropDown }
 
     private val icePathDropDown by DropdownSetting("Ice Path", desc = "Shows settings for the Ice Path puzzle.")
@@ -106,7 +117,7 @@ object PuzzleSolvers : Module(
     private val quizTimerHud by HUD("Quiz Timer Hud", "Displays a timer counting down until you must answer the quiz question.") { example ->
         val text = if (quizSolver) QuizSolver.timerText(example) else null
         if (text != null) textDim(text, 0, 0, Colors.WHITE) else 0 to 0
-    }.withStateHash { EngineerHudCache.tickWhile(quizSolver && QuizSolver.timerText(false) != null) }.withDependency { quizDropdown && quizSolver }
+    }.withStateHash { EngineerHudCache.serverTickWhile(quizSolver && QuizSolver.timerText(false) != null) }.withDependency { quizDropdown && quizSolver }
     private val quizTracer by BooleanSetting("Quiz Tracer", false, desc = "Shows a tracer to the correct answer.").withDependency { quizDropdown && quizSolver }
     private val quizTracerColor by ColorSetting("Quiz Tracer Color", Colors.MINECRAFT_GREEN, true, desc = "Color for the quiz tracer.").withDependency { quizDropdown && quizSolver && quizTracer }
     private val quizBlockWrong by BooleanSetting("Quiz Block Wrong Clicks", true, desc = "Blocks clicking an answer that isn't the right one.").withDependency { quizDropdown }
@@ -215,6 +226,20 @@ object PuzzleSolvers : Module(
 
         on<EntityEvent.Remove> {
             if (blazeSolver || puzzleTimers) BlazeSolver.onEntityRemove(this)
+            BeamsSolver.onEntityRemove(entity)
+        }
+
+        // the Creeper Beams blocker tags Hypixel's ownerless side arrows to the volley they came from
+        on<EntityEvent.Add>(gate = GateState.CLEAR) { BeamsSolver.onEntityAdd(entity) }
+
+        on<TickEvent.ServerClient>(gate = GateState.CLEAR) { BeamsSolver.onServerTick(serverTick) }
+
+        // a chunk of the Creeper Beams room came back after unloading: its lanterns changed unseen
+        on<ChunkEvent.Load>(gate = GateState.CLEAR) { BeamsSolver.onChunkLoad(chunk) }
+
+        // a dig start on a lantern is a hit the server counts: recorded only once it really goes out
+        onSend<ServerboundPlayerActionPacket>(EventPriority.LOW, ignoreCancelled = true, gate = GateState.CLEAR) {
+            if (action == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK) BeamsSolver.punched(pos)
         }
 
         on<EntityEvent.Event> {
@@ -224,7 +249,9 @@ object PuzzleSolvers : Module(
         // gate CLEAR: handlers marked return at once unless inClear
         on<BlockUpdateEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on
-            if (beamsSolver) BeamsSolver.onBlockChange(this)
+            // every lantern change, drawn or not: the selection the server holds for us depends on them, and switching the
+            // solver or the blocker on mid-room must find the room as it is
+            BeamsSolver.onBlockChange(this)
             IceFillSolver.onBlockChange(this)
             // chest appears 30 ticks after the fourth beam
             if (puzzleTimers && updated.block == Blocks.CHEST && old.isAir && DungeonUtils.currentRoomName == "Creeper Beams" &&
@@ -235,8 +262,6 @@ object PuzzleSolvers : Module(
         on<ParticleEvent>(gate = GateState.CLEAR) {
             if (blazeSolver && hideBlazes && particle == ParticleTypes.LARGE_SMOKE && BlazeSolver.inBlazeRoom) cancel()
         }
-
-        onReceive<ClientboundSoundPacket> { BeamsSolver.onSound(this) }
 
         on<BlockInteractEvent>(gate = GateState.CLEAR) {
             if (!DungeonUtils.inClear) return@on

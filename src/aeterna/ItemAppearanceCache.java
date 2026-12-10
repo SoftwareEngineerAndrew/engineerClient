@@ -4,7 +4,6 @@ import io.github.aeterna.mixin.CompositeModelAccessor;
 import io.github.aeterna.mixin.CuboidItemModelWrapperAccessor;
 import java.util.IdentityHashMap;
 import java.util.List;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.color.item.Constant;
 import net.minecraft.client.color.item.CustomModelDataSource;
@@ -21,12 +20,10 @@ import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.MissingItemModel;
 import net.minecraft.client.renderer.item.SpecialModelWrapper;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
@@ -34,12 +31,13 @@ import org.jspecify.annotations.Nullable;
 // stack is unchanged AND its model tree reads nothing but the stack (no owner/level/time properties, no team tint);
 // otherwise vanilla resolves every frame. Bow pull, crossbow charge, compass etc. always resolve live. A player head's
 // resolution also reads the asynchronous skin cache (PlayerHeadSpecialRenderer.extractArgument = getOrDefault): it counts as
-// stack-only only once that profile's skin lookup has finished (before that vanilla resolves it every frame, so the skin appears
-// the frame it arrives). The single source of truth for "does this item's resolution depend on more than the stack".
+// stack-only only once the skin vanilla drew had loaded (HeadProfiles: the profile after every hook; before that vanilla resolves
+// it every frame, so the skin appears the frame it arrives). The single source of truth for "does this item's resolution depend
+// on more than the stack".
 public final class ItemAppearanceCache {
    public static final byte KIND_STACK_ONLY = 0;
    public static final byte KIND_DYNAMIC = 1;
-   // stack-only once the stack's PROFILE skin lookup is done
+   // stack-only once the skin vanilla draws for it has loaded (HeadProfiles)
    public static final byte KIND_PROFILE = 2;
    private static final IdentityHashMap<ItemModel, Byte> KINDS = new IdentityHashMap<>();
    // vanilla special renderers whose extractArgument reads nothing but the stack (pinned by ItemAppearanceCacheTest's bytecode
@@ -59,8 +57,8 @@ public final class ItemAppearanceCache {
       net.minecraft.client.renderer.special.TridentSpecialRenderer.class
    );
    public static long profilePending;
-   // tryReuse -> record of one resolution (render thread): was the stack's skin lookup done BEFORE vanilla resolved it
-   private static boolean resolvingProfileDone;
+   // reuse records dropped because item roots were cleared after they were made (PD4: a toggle no longer leaves a held item stale)
+   public static long staleGeneration;
 
    private ItemAppearanceCache() {
    }
@@ -72,12 +70,19 @@ public final class ItemAppearanceCache {
 
       @Nullable ItemDisplayContext aeterna$resolvedContext();
 
+      // Also records ItemRoots.generation: a record from an older generation is never reused.
       void aeterna$setResolvedFrom(@Nullable ItemStack from, @Nullable ItemDisplayContext context);
+
+      // ItemRoots.generation when the record above was made
+      int aeterna$resolvedGeneration();
 
       // The live ItemStack instance last resolved/matched (identity fast path; the copy above is the equality fallback).
       @Nullable ItemStack aeterna$resolvedSource();
 
+      // Also records the source's component version (ItemRoots.componentVersion): an in-place edit moves it.
       void aeterna$setResolvedSource(@Nullable ItemStack source);
+
+      int aeterna$resolvedSourceVersion();
 
       // ItemModelMemo's per-state record (decision path + stack it was resolved for); null until the first dynamic resolution.
       @Nullable Object aeterna$memo();
@@ -87,6 +92,7 @@ public final class ItemAppearanceCache {
 
    public static void clear() {
       KINDS.clear();
+      HeadProfiles.clear();
    }
 
    // true = out already holds the resolution vanilla would produce; skip updateForLiving.
@@ -98,22 +104,36 @@ public final class ItemAppearanceCache {
          }
          return false;
       }
-      ItemStack from = h.aeterna$resolvedFrom();
+      ItemStack from = currentRecord(h);
       boolean hit = canReuse(item.isEmpty(), out.isEmpty(), h.aeterna$displayContext(), from != null, h.aeterna$resolvedContext(), context)
          && (item.isEmpty() || from != null && sameStack(h, from, item));
       if (hit) {
          LiveStateStats.itemHits++;
       } else {
          LiveStateStats.itemMisses++;
-         // sampled before vanilla resolves: a lookup finishing mid-resolution must not mark a default-skin result stack-only
-         resolvingProfileDone = profileDone(item);
+         // tryReuse -> record is one resolution: HeadProfiles sees each skin vanilla draws, checked before the skin cache answers
+         HeadProfiles.begin();
       }
       return hit;
    }
 
-   // Identity first (no component walk, no ItemLore re-styling), equality on a new instance, then adopt it as source.
-   private static boolean sameStack(Holder h, ItemStack from, ItemStack item) {
-      if (item == h.aeterna$resolvedSource() && item.getCount() == from.getCount()) {
+   /** The holder's reuse record, or null (and dropped) if item roots were cleared after it was made. */
+   static @Nullable ItemStack currentRecord(Holder h) {
+      ItemStack from = h.aeterna$resolvedFrom();
+      if (from != null && h.aeterna$resolvedGeneration() != ItemRoots.generation) {
+         // the root this resolution came from was cleared (pack / Pack Disabler / Custom Textures change): resolve again
+         staleGeneration++;
+         h.aeterna$setResolvedFrom(null, null);
+         return null;
+      }
+      return from;
+   }
+
+   // Identity first (no component walk, no ItemLore re-styling), equality on a new instance, then adopt it as source. The identity
+   // check is ItemModelMemo's: same object, same count AND same component version, so a stack another mod edits in place (same
+   // object) falls through to the full comparison instead of keeping its old look (replay audit B3).
+   static boolean sameStack(Holder h, ItemStack from, ItemStack item) {
+      if (ItemModelMemo.identityHit(item == h.aeterna$resolvedSource(), item.getCount(), from.getCount(), ItemRoots.componentVersion(item), h.aeterna$resolvedSourceVersion())) {
          return true;
       }
       if (ItemStack.matches(from, item)) {
@@ -125,13 +145,14 @@ public final class ItemAppearanceCache {
 
    // After vanilla resolved: remember the source only for stack-only models (copy is made once per change).
    public static void record(ItemModelResolver resolver, ItemStackRenderState out, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
+      boolean skinsLoaded = HeadProfiles.end() == null;
       if (!RenderStateCache.appearanceCaching()) {
          return;
       }
       Holder h = (Holder)out;
       if (item.isEmpty()) {
          h.aeterna$setResolvedFrom(null, null);
-      } else if (isStackOnly(rootOf(resolver, item, context, entity), resolvingProfileDone)) {
+      } else if (isStackOnly(rootOf(resolver, item, context, entity), skinsLoaded)) {
          h.aeterna$setResolvedFrom(item.copy(), context);
          h.aeterna$setResolvedSource(item);
       } else {
@@ -151,10 +172,6 @@ public final class ItemAppearanceCache {
       return hasRecord && recordedContext == requestedContext && currentContext == requestedContext && requestedContext != ItemDisplayContext.NONE;
    }
 
-   private static boolean profileDone(ItemStack item) {
-      ResolvableProfile profile = item.isEmpty() ? null : com.engineerclient.render.PackDisabler.profile(item, item.get(DataComponents.PROFILE));
-      return profile == null || Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
-   }
 
    private static ItemRoots.Root rootOf(ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, LivingEntity entity) {
       ClientLevel level = entity.level() instanceof ClientLevel cl ? cl : null;
@@ -165,7 +182,21 @@ public final class ItemAppearanceCache {
    public static boolean isStackOnly(
       ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, @Nullable Level level, @Nullable ItemOwner owner, int seed
    ) {
-      return isStackOnly(ItemRoots.of(resolver, item, context, level, owner, seed), profileDone(item));
+      ItemRoots.Root root = ItemRoots.of(resolver, item, context, level, owner, seed);
+      // only a head root asks its renderer (HeadProfiles.loaded: every hook applies); anything else never probes
+      return isStackOnly(root, kindOf(root.model) != KIND_PROFILE || HeadProfiles.loaded(root, item));
+   }
+
+   private static byte kindOf(@Nullable ItemModel model) {
+      if (model == null) {
+         return KIND_STACK_ONLY;
+      }
+      Byte known = KINDS.get(model);
+      if (known == null) {
+         known = classifyKind(model, 0);
+         KINDS.put(model, known);
+      }
+      return known;
    }
 
    static boolean isStackOnly(ItemRoots.Root root, boolean profileDone) {

@@ -25,7 +25,7 @@ object StunTimer : Module(
         if (!shown()) return@HUD 0 to 0
         val left = Thorn.stunLeft(ServerUtils.serverTicks)
         textDim(if (left >= 0) "§5Stunned for ${M4.seconds(left)}" else "§5Stunned for §cN/A", 0, 0, Colors.WHITE)
-    }.withStateHash { if (!shown()) 0L else if (Thorn.stunLeft(ServerUtils.serverTicks) >= 0) EngineerHudCache.tickToken() else 1L }
+    }.withStateHash { if (!shown()) 0L else if (Thorn.stunLeft(ServerUtils.serverTicks) >= 0) EngineerHudCache.serverTickToken() else 1L }
     private val stunHelper by BooleanSetting("Stun Helper", true, desc = "Counts down to each stun at its spot.")
     private val healerOnly by BooleanSetting("Only On Healer", true, desc = "Only shows on Healer.")
 

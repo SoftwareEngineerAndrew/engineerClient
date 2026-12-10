@@ -86,7 +86,7 @@ abstract class OverlayPreparedFrameMixin {
 
    @Unique
    private boolean ec$hologramSeeThrough() {
-      return Aeterna.enabled && Aeterna.gpuRetained && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)
+      return Aeterna.enabled && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)
          && GpuRegionBatchManager.isActiveLevelStorage(this.submitNodeStorage);
    }
 
@@ -104,7 +104,7 @@ abstract class OverlayPreparedFrameMixin {
             || OverlayGpuBatchManager.hasPhase(GpuPassPhase.TRANSLUCENT)
             || OverlayGpuBatchManager.hasPhase(GpuPassPhase.OIT)
             || OverlayGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)
-            || (Aeterna.enabled && Aeterna.gpuRetained && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)))) {
+            || (Aeterna.enabled && HologramGpuBatchManager.hasPhase(GpuPassPhase.SEE_THROUGH)))) {
          cir.setReturnValue(false);
       }
    }

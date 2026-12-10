@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.client.Minecraft;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -85,7 +86,6 @@ public final class BlockEntityFilter {
       boolean cullActive;
       long tiles;
       boolean skulls;
-      boolean gpuRetained;
       boolean retainSkulls;
       int epoch;
       long uploads;
@@ -98,7 +98,6 @@ public final class BlockEntityFilter {
       in.cullActive = EntityCulling.dungeonCullActive && CullState.visibleTiles != 0L;
       in.tiles = in.cullActive ? CullState.visibleTiles : 0L;
       in.skulls = Aeterna.enabled && !StateVerifier.active;
-      in.gpuRetained = Aeterna.gpuRetained;
       in.retainSkulls = Aeterna.retainSkullBlocks;
       in.epoch = RenderStateCache.currentEpoch();
       in.uploads = GpuRegionBatchManager.cellUploads;
@@ -117,7 +116,7 @@ public final class BlockEntityFilter {
       if (!skullSection) {
          return k * 0x100000001B3L + (in.cullActive ? 1 : 0);
       }
-      k = k * 0x100000001B3L + ((in.cullActive ? 1 : 0) | (in.skulls ? 2 : 0) | (in.gpuRetained ? 4 : 0) | (in.retainSkulls ? 8 : 0));
+      k = k * 0x100000001B3L + ((in.cullActive ? 1 : 0) | (in.skulls ? 2 : 0) | (in.retainSkulls ? 8 : 0));
       k = k * 0x100000001B3L + in.epoch;
       k = k * 0x100000001B3L + in.uploads;
       return k;
@@ -257,7 +256,7 @@ public final class BlockEntityFilter {
          if (!crumbling && skulls && be instanceof SkullBlockEntity skull && be instanceof SkullResidentHolder holder) {
             SkullBlockResident r = holder.aeterna$skullResident();
             if (r != null && skull.getAnimation(0.0F) == 0.0F && skull.getAnimation(1.0F) == 0.0F && skull.getBlockState() == r.lastBlockState) {
-               boolean retainThis = in.gpuRetained && ModCompat.shouldRetainSkullBlock(skull);
+               boolean retainThis = ModCompat.shouldRetainSkullBlock(skull);
                if (r.mode == SkullBlockResident.Mode.RETAINED_GPU && retainThis
                   && r.cell != null && r.cell.hasUploadedGpu() && r.uploadedBuildId() == r.cell.buildId) {
                   retainedSkipped++;
@@ -299,6 +298,12 @@ public final class BlockEntityFilter {
 
    private static final ArrayList<SkullBlockResident> TRACKED = new ArrayList<>(64);
    private static final Long2ObjectOpenHashMap<ArrayList<SkullBlockResident>> BY_SECTION = new Long2ObjectOpenHashMap<>(64);
+   // BY_SECTION's keys as a dense list: a light swap probes these (O(kept sections)) instead of walking its own change sets.
+   // fastutil's forEach walks the whole backing table and clear() never shrinks it, so after the dungeon-load light burst
+   // (~410k changed sections) that walk cost ~1.4 us every frame with nothing to find (R7).
+   private static final LongArrayList SECTION_KEYS = new LongArrayList(64);
+   // swaps with both sets empty (skipped), swaps probed, section keys probed, probe time, most sections kept at once
+   public static long lightSwapsEmpty, lightSwapsProbed, lightProbes, lightProbeNs, lightMaxTrackedSections;
 
    // light event stats (monotonic): swaps seen (client storage only), sections reported, sections holding residents, residents
    // re-read, residents whose coords moved (invalidated), off-thread swaps refused, shadow sweep checks / missed events
@@ -316,6 +321,10 @@ public final class BlockEntityFilter {
          if (list == null) {
             list = new ArrayList<>(4);
             BY_SECTION.put(r.sectionKey, list);
+            SECTION_KEYS.add(r.sectionKey);
+            if (SECTION_KEYS.size() > lightMaxTrackedSections) {
+               lightMaxTrackedSections = SECTION_KEYS.size();
+            }
          }
          list.add(r);
       }
@@ -337,6 +346,12 @@ public final class BlockEntityFilter {
          }
          if (list.isEmpty()) {
             BY_SECTION.remove(r.sectionKey);
+            int k = SECTION_KEYS.indexOf(r.sectionKey);
+            if (k >= 0) {
+               int lastKey = SECTION_KEYS.size() - 1;
+               SECTION_KEYS.set(k, SECTION_KEYS.getLong(lastKey));
+               SECTION_KEYS.removeLong(lastKey);
+            }
          }
       }
    }
@@ -350,8 +365,6 @@ public final class BlockEntityFilter {
    private static final LongArrayList PENDING = new LongArrayList(64);
    // test seam: headless tests have no Minecraft instance
    static java.util.function.BooleanSupplier renderThread = () -> Minecraft.getInstance().isSameThread();
-   /** Zero-alloc consumer handed to the light storage's LongSets. */
-   public static final java.util.function.LongConsumer NOTE_LIGHT_SECTION = BlockEntityFilter::noteLightSection;
 
    /** Anything to check? (LightSectionSwapMixin skips walking the swap's section sets when no skull is kept.) */
    public static boolean wantsLightSections() {
@@ -361,9 +374,55 @@ public final class BlockEntityFilter {
    /** A client light swap is about to publish new data for this section (or vanilla re-meshes it for a light change). */
    public static void noteLightSection(long sectionKey) {
       lightSectionsSeen++;
+      notePending(sectionKey);
+   }
+
+   private static void notePending(long sectionKey) {
       if (BY_SECTION.containsKey(sectionKey) && PENDING_SET.add(sectionKey)) {
          PENDING.add(sectionKey);
       }
+   }
+
+   /**
+    * Light swap HEAD (LightSectionSwapMixin): notes every kept skull's section this swap publishes, i.e. (changed U affected)
+    * intersected with the kept sections, exactly the set the old walk of both change sets produced. O(kept sections), zero alloc;
+    * nothing at all when no skull is kept or both sets are empty.
+    */
+   public static void noteLightSwap(LongSet changed, LongSet affected) {
+      int n = SECTION_KEYS.size();
+      if (n == 0) {
+         return;
+      }
+      boolean c = !changed.isEmpty();
+      boolean a = !affected.isEmpty();
+      if (!c && !a) {
+         lightSwapsEmpty++;
+         return;
+      }
+      long t0 = System.nanoTime();
+      lightSwapsProbed++;
+      lightSectionsSeen += changed.size() + affected.size();
+      for (int i = 0; i < n; i++) {
+         long k = SECTION_KEYS.getLong(i);
+         if (c && changed.contains(k) || a && affected.contains(k)) {
+            notePending(k);
+         }
+      }
+      lightProbes += n;
+      lightProbeNs += System.nanoTime() - t0;
+   }
+
+   // test seam: the dense key list mirrors BY_SECTION exactly
+   static boolean sectionKeysMatchIndex() {
+      if (SECTION_KEYS.size() != BY_SECTION.size()) {
+         return false;
+      }
+      for (int i = 0; i < SECTION_KEYS.size(); i++) {
+         if (!BY_SECTION.containsKey(SECTION_KEYS.getLong(i))) {
+            return false;
+         }
+      }
+      return true;
    }
 
    /**
@@ -489,6 +548,7 @@ public final class BlockEntityFilter {
       }
       TRACKED.clear();
       BY_SECTION.clear();
+      SECTION_KEYS.clear();
       PENDING.clear();
       PENDING_SET.clear();
       bump(BUMP_UNLOAD);
@@ -533,14 +593,22 @@ public final class BlockEntityFilter {
          "{\"caching\": %s, \"shadow\": %s, \"entries\": %d, \"trackedSkulls\": %d, \"uses\": %d, \"rebuilds\": %d, \"reuses\": %d, \"input\": %d, \"kept\": %d, "
             + "\"culled\": %d, \"retainedSkipped\": %d, \"cachedAppended\": %d, \"shadowChecks\": %d, \"shadowMismatches\": %d, \"lightChecks\": %d, \"evictions\": %d, "
             + "\"light\": {\"indexedSections\": %d, \"swaps\": %d, \"sectionsSeen\": %d, \"sectionHits\": %d, \"invalidations\": %d, \"eventUs\": %.1f, "
-            + "\"offThread\": %d, \"shadow\": %s, \"shadowChecks\": %d, \"shadowMisses\": %d}, \"bumps\": {",
+            + "\"offThread\": %d, \"shadow\": %s, \"shadowChecks\": %d, \"shadowMisses\": %d, \"swapsEmpty\": %d, \"swapsProbed\": %d, \"probes\": %d, "
+            + "\"probeUs\": %.1f, \"maxTrackedSections\": %d}, \"bumps\": {",
          caching, shadow, ENTRIES.size(), TRACKED.size(), uses, rebuilds, reuses, input, kept, culled, retainedSkipped, cachedAppended, shadowChecks, shadowMismatches,
          lightChecks, evictions, BY_SECTION.size(), lightSwaps, lightSectionsSeen, lightSectionHits, lightInvalidations, lightEventNs / 1000.0, lightOffThread,
-         lightShadow, lightShadowChecks, lightShadowMisses));
+         lightShadow, lightShadowChecks, lightShadowMisses, lightSwapsEmpty, lightSwapsProbed, lightProbes, lightProbeNs / 1000.0, lightMaxTrackedSections));
       for (int i = 0; i < BUMP_REASONS.length; i++) {
          if (i > 0) sb.append(", ");
          sb.append('"').append(BUMP_REASONS[i]).append("\": ").append(BUMPS[i]);
       }
+      sb.append("}, \"cellBudget\": {\"buildsPerFrame\": ").append(io.github.aeterna.Tunables.skullCellBuildsPerFrame)
+         .append(", \"uploadKbPerFrame\": ").append(io.github.aeterna.Tunables.skullCellUploadKbPerFrame)
+         .append(", \"hideRemoved\": ").append(io.github.aeterna.gpu.GpuRegionBatchManager.hideRemovedSpans)
+         .append(", \"staleCellDraws\": ").append(io.github.aeterna.gpu.GpuRegionBatchManager.staleCellDraws)
+         .append(", \"hiddenCellFrames\": ").append(io.github.aeterna.gpu.GpuRegionBatchManager.hiddenCellFrames)
+         .append(", \"deferredBuilds\": ").append(io.github.aeterna.gpu.GpuRegionBatchManager.deferredBuilds)
+         .append(", \"maxDirtyVisible\": ").append(io.github.aeterna.gpu.GpuRegionBatchManager.maxDirtyVisible);
       return sb.append("}}").toString();
    }
 }

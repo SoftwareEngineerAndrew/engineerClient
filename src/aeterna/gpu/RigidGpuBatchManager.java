@@ -168,7 +168,7 @@ public final class RigidGpuBatchManager {
    }
 
    public static void prepareFrame() {
-      if (preparedThisFrame || !Aeterna.enabled || !Aeterna.gpuRetained || VISIBLE_RIGID.isEmpty()) {
+      if (preparedThisFrame || !Aeterna.enabled || VISIBLE_RIGID.isEmpty()) {
          return;
       }
       preparedThisFrame = true;
@@ -204,7 +204,7 @@ public final class RigidGpuBatchManager {
    }
 
    public static void executePhase(GpuPassPhase phase, @Nullable OitStage oitStage, RenderPass pass, GpuPassState passState) {
-      if (!Aeterna.enabled || !Aeterna.gpuRetained || !hasPhase(phase) || VISIBLE_RIGID.isEmpty()) {
+      if (!Aeterna.enabled || !hasPhase(phase) || VISIBLE_RIGID.isEmpty()) {
          return;
       }
 

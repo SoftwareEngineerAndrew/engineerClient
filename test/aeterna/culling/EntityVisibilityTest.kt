@@ -29,6 +29,19 @@ class EntityVisibilityTest {
     private fun MethodNode.calls(owner: String?, name: String) =
         instructions.toArray().withIndex().filter { (_, i) -> i is MethodInsnNode && (owner == null || i.owner == owner) && i.name == name }.map { it.index }
 
+    // Shadow Verify's oracle must be vanilla's own LevelRenderer call: with the predicate's own sectionReady it agreed with
+    // itself and could never report a mismatch from a wrong Sodium handle or section.
+    @Test
+    fun cullShadowUsesVanillasSectionCheckNotItsOwn() {
+        val c = node("io.github.aeterna.culling.EntityCullPredicate")
+        val shadow = c.methods.first { it.name == "shadowVerifyHidden" }
+        assertTrue(shadow.calls(null, "vanillaSectionVisible").isNotEmpty())
+        assertTrue(shadow.calls(null, "sectionReady").isEmpty(), "shadow reuses the predicate's own section answer")
+        val oracle = c.methods.first { it.name == "vanillaSectionVisible" }
+        assertTrue(oracle.calls(null, "isSectionCompiledAndVisible").isNotEmpty())
+        assertTrue(oracle.calls(null, "isSectionBuiltInSodium").isEmpty() && oracle.calls(null, "sectionReady").isEmpty())
+    }
+
     @Test
     fun defaultsAreVanilla() {
         // Aeterna's static init needs Fabric: read the initial values from its <clinit>

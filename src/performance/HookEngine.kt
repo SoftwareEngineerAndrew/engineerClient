@@ -8,6 +8,7 @@ import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.TickEvent
 import com.adm.events.core.PostGuard
 import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -15,7 +16,6 @@ import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.engineerclient.culling.CullState
 import com.engineerclient.culling.ParticleCulling
-import com.engineerclient.hud.EngineerHudCache
 import com.adm.features.impl.render.Camera
 import com.engineerclient.misc.OnScreen
 import com.engineerclient.pov.PiecePool
@@ -62,8 +62,6 @@ object HookEngine : Module(
     private val hookErrorInterval by NumberSetting("Hook Error Log Interval", (io.github.aeterna.Tunables.DEF_HOOK_ERROR_LOG_INTERVAL_MS / 1000L).toInt(), 1..600, 1, desc = "Then at most one log line per hook this often (all are counted). Guessed.", unit = " s").withDependency { errorsDropdown }
 
     // -- overlay (2 Hz)
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
     @Volatile private var overlayOn = false
 
@@ -75,14 +73,14 @@ object HookEngine : Module(
         230,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Particles lazy | spawn 120/s of 900/s | render 40/s of 300/s") else hudLines()
+        val lines = if (example) listOf("Particles lazy | spawn 120/s of 900/s | render 40/s of 300/s") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        // shown text (rebuilt at its own 2 Hz cadence): unchanged numbers -> no redraw
-        if (!overlayOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
+        // version of the shown text (SnapshotLines): unchanged numbers -> no redraw
+        hudSnap.key(overlayOn)
     }
 
     // -- counters: name -> session-total reader. Overlay shows per-second rates, prof the session deltas.
@@ -131,18 +129,16 @@ object HookEngine : Module(
     // -1 = HUD off: the first tick it is on primes the window, so its first rate is a real second
     private var winTick = -1L
 
+    // the HUD's 1 s rate window: on the tick bus only while the HUD is shown
+    private object RateWindow
+
     init {
-        on<TickEvent.End> {
-            // settings sync on SubscribeWhile.changed(); a HUD toggle sends none
-            overlayOn = enabled && overlay.enabled
-            ParticleCulling.hookHudOn = overlayOn
-            PostGuard.counting = overlayOn || AeternaProfiler.active
-            if (!overlayOn) winTick = -1L
-            else if (++winTick % 20L == 0L) counters.window()
-        }
+        // settings, module and HUD toggles and profiler start/stop all signal SubscribeWhile.changed(): nothing is re-read per tick
         SubscribeWhile.watch { sync() }
-        AeternaProfiler.hookWaveJson = java.util.function.Supplier { json() }
-        AeternaProfiler.hookWaveStart = Runnable { snapshotStart() }
+        RateWindow.listen({ overlayOn }, { winTick = -1L }) {
+            on<TickEvent.End> { if (++winTick % 20L == 0L) counters.window() }
+        }
+        io.github.aeterna.prof.ProfSections.register("hookWave", { json() }, { snapshotStart() })
     }
 
     private fun sync() {
@@ -162,14 +158,16 @@ object HookEngine : Module(
         HookStats.monoGainOnlyWhenBoosted = on && gainOnlyWhenBoosted
         OnScreen.clampAtDraw = on && hudClampAtDraw
         overlayOn = on && overlay.enabled
+        ParticleCulling.hookHudOn = overlayOn
+        PostGuard.counting = overlayOn || AeternaProfiler.active
     }
 
     private fun r(name: String): Long = counters.rate(counters.index(name))
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 10L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Hook Engine HUD", { io.github.aeterna.Tunables.hudStatsSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(8)
         lines += String.format(f, "Particles %s | spawn culled %d/s of %d/s | render culled %d/s of %d/s checked",
@@ -205,7 +203,6 @@ object HookEngine : Module(
         // guessed numbers these hooks use (Render Engine > Tuning)
         lines += "Tun " + io.github.aeterna.Tunables.describeHooks()
         lines += String.format(f, "Tun2 %s | read errors %d", io.github.aeterna.Tunables.describeTickHookWave2(), counters.readErrors)
-        hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
     }

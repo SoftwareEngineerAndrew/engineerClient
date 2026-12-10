@@ -58,7 +58,7 @@ object Relics : Module(
         if (example) return@HUD textDim(if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) "§dRelics: §a2.95s" else "§a2.95s", 0, 0, Colors.WHITE)
         val t = spawnIn
         if (!enabled || t <= 0) 0 to 0 else textDim((if (com.adm.features.impl.render.ClickGUIModule.timerPrefixes && spawnPrefix) spawnTexts else bareSpawnTexts)((t - ServerUtils.pingTicks).coerceAtLeast(0).toDouble()), 0, 0, Colors.WHITE)
-    }.withStateHash { EngineerHudCache.tickWhile(spawnIn > 0) }
+    }.withStateHash { EngineerHudCache.serverTickWhile(spawnIn > 0) }
     private val spawnPrefix by BooleanSetting("Relic Spawn Prefix", true, desc = "\"Relics:\" in front of the spawn time.")
     private val blockWrong by BooleanSetting("Block Wrong Cauldron", true, desc = "Right clicks on a cauldron that isn't your relic's do nothing.")
     private val allTimes by BooleanSetting("All Relic Times", true, desc = "Once all five relics are in, says in chat when each was placed.")

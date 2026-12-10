@@ -615,7 +615,14 @@ public final class RetainedHudCache {
 
       if (hudTick != lastPlanTick) {
          lastPlanTick = hudTick;
+         lastPlanPackets = HudVersions.packets;
          HudRegistryScan.refresh();
+         planCameraOverlays(mc, player);
+      } else if (HudVersions.packets != lastPlanPackets) {
+         // armor (carved pumpkin) and frozen ticks (powder snow) arrive in packets: re-plan in that frame, as vanilla's per-frame
+         // check would, not at the next HUD tick (latency audit #12)
+         lastPlanPackets = HudVersions.packets;
+         HudWaveStats.inc(HudWaveStats.CAMERA_PACKET_REPLANS);
          planCameraOverlays(mc, player);
       }
       cameraFastPathThisFrame = cameraFastPathPlanned;
@@ -813,6 +820,8 @@ public final class RetainedHudCache {
       HudWaveStats.frameCost(HudWaveStats.FC_ENGINEER_KEYS, tEngineer - tProbes);
       HudWaveStats.frameCost(HudWaveStats.FC_CAPTURES, tEnd - tEngineer);
       HudWaveStats.frameCostFrame();
+      // same timestamps as the frame-cost buckets above (vanilla keys + content probes + engineer keys), not a second timer
+      io.github.aeterna.prof.AeternaProfiler.phaseAddNs(io.github.aeterna.prof.ProfPhases.HUD_KEYS, tEngineer - nowNs);
    }
 
    private static boolean hotbarLive;
@@ -949,6 +958,7 @@ public final class RetainedHudCache {
    };
 
    private static int lastPlanTick = Integer.MIN_VALUE;
+   private static int lastPlanPackets = Integer.MIN_VALUE;
    private static boolean lastCaptureVolatile;
 
    // Third-party layer has nothing to capture: derived from Fabric's registry (no non-vanilla element under SLEEP besides
@@ -1833,8 +1843,9 @@ public final class RetainedHudCache {
       return cameraFastPathThisFrame;
    }
 
-   // Per tick: does anything besides the vignette need vanilla's per-frame camera-overlay pass? (spyglass, equipped camera
-   // overlays such as the carved pumpkin, powder snow, portal/nausea). All inputs change on the client tick.
+   // Per tick, and in a frame that handled packets: does anything besides the vignette need vanilla's per-frame camera-overlay
+   // pass? (spyglass, equipped camera overlays such as the carved pumpkin, powder snow, portal/nausea). Scoping and the camera
+   // type change on the client tick; armor and frozen ticks also change when their packets are handled.
    private static void planCameraOverlays(Minecraft mc, LocalPlayer player) {
       boolean fast = HudWaveStats.cameraOverlayPlan && !HudRegistryScan.unavailable() && HudRegistryScan.attached(HudRegistryScan.MISC_OVERLAYS) == 0;
       if (fast && mc.options.getCameraType().isFirstPerson()) {

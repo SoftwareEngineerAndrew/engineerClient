@@ -5,8 +5,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
-import com.adm.events.TickEvent
-import com.adm.events.core.on
+import com.adm.events.core.SubscribeWhile
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.features.ModuleManager
@@ -18,6 +17,8 @@ import io.github.aeterna.LiveStateStats
 import io.github.aeterna.Tunables
 import io.github.aeterna.gpu.StagedBufferWarmPool
 import io.github.aeterna.gui.HudWaveStats
+import io.github.aeterna.prof.AbHarness
+import io.github.aeterna.prof.AeternaProfiler
 import io.github.aeterna.prof.DriverStats as D
 import java.util.Locale
 
@@ -41,12 +42,6 @@ object AeternaModule : Module(
         override fun toString() = label
     }
 
-    private enum class MenuCursorMode(private val label: String) {
-        NORMAL("Vanilla"),
-        INSTANT("Instant");
-        override fun toString() = label
-    }
-
     private val renderingDropdown by DropdownSetting("Visuals", desc = "Entity state reuse, HUD caching, and crosshair style.")
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
@@ -59,6 +54,7 @@ object AeternaModule : Module(
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
     private val beListCache by BooleanSetting("Block Entity List Cache", true, desc = "Which block entities each chunk section draws (room-culled, GPU-kept skulls, cached skulls) is worked out when something changes, not per block entity per frame. Off = rebuilt every frame (for A/B testing).").withDependency { renderingDropdown }
     private val beListShadow by BooleanSetting("Block Entity Shadow", false, desc = "Also rebuilds every frame and counts sections whose cached list was stale (should stay 0). Debug.").withDependency { renderingDropdown && beListCache }
+    private val hideChangedSkulls by BooleanSetting("Hide Changed Skulls At Once", true, desc = "A kept skull that is removed or changes texture stops drawing from its GPU copy the same frame; the game draws the new look until the copy is rebuilt. Off = the old way: its old look stays until the rebuild (prof: blockEntityFilter.cellBudget.staleCellDraws).").withDependency { renderingDropdown }
     private val beLightShadow by BooleanSetting("Skull Light Shadow", false, desc = "Kept skulls follow light changes the frame they happen (light events). This also re-reads every kept skull's light each tick and counts changes the events missed (should stay 0; fixed when found). Debug.").withDependency { renderingDropdown }
     private val verifierFreshStates by BooleanSetting("Verifier Fresh States", true, desc = "/aeterna verify compares each reused entity state with a newly built one (with Polydium installed the old way got our own state back and compared it with itself). Off = old way (for A/B testing).").withDependency { renderingDropdown }
     private val solidCrosshair by BooleanSetting("Solid Crosshair", false, desc = "Plain white crosshair without the colour-inverting blend (not vanilla). The attack indicator stays.").withDependency { renderingDropdown }
@@ -67,11 +63,9 @@ object AeternaModule : Module(
     private var nametagWallMode by SelectorSetting("Wall Nametags", WallMode.DEFAULT, desc = "Vanilla: as vanilla, through walls. Hide (visible change): walls cover tags, starred and glowing ones excepted. Show: keeps tags of hidden mobs.").withDependency { nametagsDropdown }
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
 
-    private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, menu cursor and network thread.")
+    private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, block update speed and network thread.")
     private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate: mobs Hypixel moves every 2 ticks (skeletons, wither skeletons, spiders, endermen) glide 100 ms instead of 150 ms like vanilla players do, and head turns follow the same rate; may stutter slightly on lag.").withDependency { latencyDropdown }
-    @Suppress("unused")
-    private val menuCursor by SelectorSetting("Menu Cursor", MenuCursorMode.NORMAL, desc = "Instant now works exactly like Vanilla: a faster release would hide the cursor or move clicks. GUI Engine HUD shows the release cost.").withDependency { latencyDropdown }
-    private val fastCompression by BooleanSetting("Fast Packet Compression", true, desc = "Compresses large sent packets at the fastest level: different wire bytes, identical packet for the server. Applies on next connect.").withDependency { latencyDropdown }
+    private val instantBlockUpdates by BooleanSetting("Instant Block Updates", true, desc = "Blocks the server changes near you (doors opening, secrets, broken blocks) are redrawn in that same frame instead of a few frames later. Each one makes that frame wait for its rebuild, so on an older CPU with few cores you can turn this off if block changes stutter. Off = Sodium's normal timing. Chunk Build Engine HUD shows how often it fires.").withDependency { latencyDropdown }
     private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
 
     // HUD wave C: every behaviour change has an A/B switch here (on = new architecture, off = previous behaviour)
@@ -111,8 +105,9 @@ object AeternaModule : Module(
     private val guiHiddenTail by BooleanSetting("Hidden Slot Decorations", true, desc = "Slots a highlight redraws keep Item Protection outlines, labels and Search Bar shading. Off = previous behaviour.").withDependency { guiEngineDropdown }
     private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
 
-    private var guiHudBucket = Long.MIN_VALUE
     private var guiHudLines = arrayOf("", "", "", "")
+    // debug HUD text is built on the HUD pass by SnapshotLines, never inside stateHash (AGENTS.md)
+    private val guiHudSnap = com.engineerclient.hud.SnapshotLines("GUI Engine HUD", { Tunables.hudDebugSnapshotTicks }) { guiWaveLines().asList() }
     private var guiHudWidth = 0
 
     private val guiWaveHud by HUD(
@@ -128,18 +123,15 @@ object AeternaModule : Module(
             "Item/s dyn 12 dyn-miss 0 bypass 3 unknown 0 | shadow 0/0 (tot mism 0) | models gen 1: 1500 (stack 1400 path 90 unc 10)",
             "Slot/s prov replan 9 skip 800 hidden-tail 0 | shadow 0/0 (tot mism 0) | screen releases 2",
             "Cursor release: 3 opens, last 0.050 ms, avg 0.060 ms, max 0.090 ms",
-        ) else guiWaveLines()
+        ) else guiHudLines
         var y = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
         (if (example) lines.maxOf { mc.font.width(it) } else guiHudWidth) to y
     }.withStateHash {
-        if (!Aeterna.enabled) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        guiHudSnap.key(Aeterna.enabled)
     }
 
     private fun guiWaveLines(): Array<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == guiHudBucket) return guiHudLines
-        guiHudBucket = bucket
         io.github.aeterna.gui.GuiWaveStats.rollWindow()
         guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
             io.github.aeterna.latency.CursorReleaseTimer.line())
@@ -165,6 +157,10 @@ object AeternaModule : Module(
     private val tJump by NumberSetting("Camera Jump", Tunables.DEF_CAMERA_JUMP, 0.25..16.0, 0.25, desc = "Camera move in one frame that counts as a teleport (fresh wall rays). Guessed: shown on the overlay, tune from it.", unit = " blocks").withDependency { tuningDropdown }
     private val tGrace by NumberSetting("Load Grace", Tunables.DEF_LOAD_GRACE_TICKS, 0..200, 1, desc = "After a world load, Sodium's occlusion is ignored this long while chunks mesh. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudDebugSnap by NumberSetting("Debug HUD Text Interval", Tunables.DEF_HUD_DEBUG_SNAPSHOT_TICKS, 1..200, 1, desc = "The 1 Hz debug HUDs (GUI Engine, HUD Engine, Driver Sync, Mob Smoothness, Item Name Tags, Entity Engine, Overlay Engine, Terrain Draw) rebuild their text every this many ticks. Guessed: shown on the HUD Engine HUD.", unit = " ticks").withDependency { tuningDropdown }
+    private val tHudStatsSnap by NumberSetting("Stats HUD Text Interval", Tunables.DEF_HUD_STATS_SNAPSHOT_TICKS, 1..200, 1, desc = "The 2 Hz debug HUDs (Entity States, Culling, Chunk Build, Hook, Tick) rebuild their text every this many ticks. Guessed: shown on the HUD Engine HUD.", unit = " ticks").withDependency { tuningDropdown }
+    private val tSkullCellBuilds by NumberSetting("Skull Cell Builds / Frame", Tunables.DEF_SKULL_CELL_BUILDS_PER_FRAME, 1..256, 1, desc = "Changed skull cells merged per frame. A changed skull is already hidden from its cell and drawn by the game, so this only paces the background merge (prof: blockEntityFilter.cellBudget.deferredBuilds). Guessed: shown on the Entity States HUD.").withDependency { tuningDropdown }
+    private val tSkullCellUploadKb by NumberSetting("Skull Cell Upload KB / Frame", Tunables.DEF_SKULL_CELL_UPLOAD_KB_PER_FRAME, 64..65536, 64, desc = "Upload budget per frame for the background merge of changed skull cells. Guessed: shown on the Entity States HUD.", unit = " KB").withDependency { tuningDropdown }
     private val tReplayShadow by NumberSetting("Replay Shadow Interval", Tunables.DEF_REPLAY_SHADOW_EVERY_FRAMES, 1..1200, 1, desc = "Replay Shadow compares each replayed entity once per this many frames. Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tRouteSample by NumberSetting("Replay Cost Sample Interval", Tunables.DEF_REPLAY_ROUTE_SAMPLE_EVERY, 1..1024, 1, desc = "Route Replay By Cost times entity costs on 1 of this many frames (nothing timed on the others). Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tRouteWindow by NumberSetting("Replay Cost Window", Tunables.DEF_REPLAY_ROUTE_WINDOW, 1..1024, 1, desc = "Route Replay By Cost averages each cost over this many timed frames. Guessed.", unit = " samples").withDependency { tuningDropdown }
@@ -197,11 +193,92 @@ object AeternaModule : Module(
     private val tPovWorkers by NumberSetting("POV Decode Threads", Tunables.DEF_POV_DECODE_WORKERS, 1..16, 1, desc = "Background threads decoding room pieces. Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
     private val tPovAdj by NumberSetting("POV Room Adjacency Cap", Tunables.DEF_POV_ROOM_ADJACENCY_CAP, 64..65536, 64, desc = "Rooms remembered for packing their pieces next to each other (cleared past this). Guessed: shown on the Hook Engine HUD, tune from it.").withDependency { tuningDropdown }
     private val tProfNames by NumberSetting("Prof Name Cap", Tunables.DEF_PROF_NAME_CAP, 16..4096, 16, desc = "Distinct HUD widget names / buffer labels a profile keeps (the rest are counted as dropped). Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
+    private val tAbBlock by NumberSetting("A/B Block", Tunables.DEF_AB_BLOCK_MS, 100..10000, 50, desc = "/aeterna prof auto: each random on/off assignment of the performance toggles runs this long. Guessed: shown on the A/B Run HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tAbSettle by NumberSetting("A/B Settle", Tunables.DEF_AB_SETTLE_MS, 50..5000, 10, desc = "/aeterna prof auto: frames this soon after a switch are not counted (at least one 50 ms tick, so every module has applied the switch). Guessed: shown on the A/B Run HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tAbSeconds by NumberSetting("A/B Run Length", Tunables.DEF_AB_SECONDS, 30..3600, 30, desc = "/aeterna prof auto with no length runs this long. Guessed: shown on the A/B Run HUD, tune from it.", unit = " s").withDependency { tuningDropdown }
+    private val tAbMax by NumberSetting("A/B Max Run", Tunables.DEF_AB_MAX_SECONDS, 60..3600, 30, desc = "Longest /aeterna prof auto accepted. Guessed: shown on the A/B Run HUD, tune from it.", unit = " s").withDependency { tuningDropdown }
+    private val tAbSlowHold by NumberSetting("A/B Slow Hold", Tunables.DEF_AB_SLOW_HOLD_MS, 500..60000, 250, desc = "/aeterna prof auto: toggles with a slow switch-over (HUD Caching, Room PVS, retained items...) get a new random state only this often. Shorter = more independent samples of them but more time lost settling. Guessed: shown on the A/B Run HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfr by BooleanSetting("Prof JFR", Tunables.DEF_PROF_JFR, desc = "/aeterna prof also records Java Flight Recorder data (CPU, allocation, locks, GC, native code, safepoints) into .jfr files. Off = lighter profiling, for the cleanest FPS baseline.").withDependency { tuningDropdown }
+    private val tProfJfrNative by NumberSetting("Prof JFR Native Sample", Tunables.DEF_PROF_JFR_NATIVE_MS, 1..1000, 1, desc = "/aeterna prof: how often threads running native code (graphics driver, SDL) are sampled. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrSafepoint by NumberSetting("Prof JFR Safepoint Min", Tunables.DEF_PROF_JFR_SAFEPOINT_MS, 0..100, 1, desc = "/aeterna prof: JVM safepoints that take less than this to reach are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrThreads by NumberSetting("Prof JFR Thread Stats", Tunables.DEF_PROF_JFR_THREAD_STATS_MS, 100..10000, 100, desc = "/aeterna prof: how often every thread's allocation total is recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrExec by NumberSetting("Prof JFR CPU Sample", Tunables.DEF_PROF_JFR_EXECUTION_MS, 1..100, 1, desc = "/aeterna prof: how often each thread's Java code is sampled (CPU per method). Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrAlloc by NumberSetting("Prof JFR Alloc Samples", Tunables.DEF_PROF_JFR_ALLOC_PER_SEC, 10..20000, 10, desc = "/aeterna prof: most allocation samples recorded per second (allocation per call site). Guessed: shown on the Profiler HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
+    private val tProfJfrLock by NumberSetting("Prof JFR Lock Min", Tunables.DEF_PROF_JFR_LOCK_MS, 0..100, 1, desc = "/aeterna prof: lock waits shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrPark by NumberSetting("Prof JFR Park Min", Tunables.DEF_PROF_JFR_PARK_MS, 0..100, 1, desc = "/aeterna prof: thread parks (waits on queues and futures) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrCompile by NumberSetting("Prof JFR Compile Min", Tunables.DEF_PROF_JFR_COMPILE_MS, 0..1000, 1, desc = "/aeterna prof: JIT compiles shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrVmOp by NumberSetting("Prof JFR VM Op Min", Tunables.DEF_PROF_JFR_VM_OP_MS, 0..100, 1, desc = "/aeterna prof: JVM operations (GC phases, deoptimization, thread dumps) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfJfrTop by NumberSetting("Prof JFR Top Entries", Tunables.DEF_PROF_JFR_TOP, 5..500, 5, desc = "/aeterna prof: entries kept in each ranked list of the .jfr summary (hottest methods, allocation sites, locks...). Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
+    private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
+    private val tProfJfrDepth by NumberSetting("Prof JFR Stack Depth", Tunables.DEF_PROF_JFR_STACK_DEPTH, 1..12, 1, desc = "/aeterna prof: how many of our own stack frames name a call site in the .jfr summary. More = finer sites, fewer merged. Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
+    private val tAbSlowSettle by NumberSetting("A/B Slow Settle", Tunables.DEF_AB_SLOW_SETTLE_MS, 100..30000, 50, desc = "/aeterna prof auto: after a slow toggle changes, frames are not counted until this has passed (covers Chunk Culling's once-a-second settings sync and the rebuild a switch triggers). Guessed: shown on the A/B Run HUD, tune from it (blocks carry the time since the last slow switch).", unit = " ms").withDependency { tuningDropdown }
+
+    private val abRunHud by HUD(
+        "A/B Run HUD",
+        "Debug: progress of /aeterna prof auto (time, blocks, context, toggles) and its guessed timing numbers. Blank when no run is active.",
+        true,
+        10,
+        260,
+        1f,
+    ) { example ->
+        if (!example && !AbHarness.running) return@HUD 0 to 0
+        val l1 = if (example) "A/B run 120/300s | blocks 150 kept 4 dropped 60 settling 0 unfocused | seg 24 | ctx DC" else AbHarness.hudLine1()
+        val l2 = if (example) "toggles 86 (11 slow, 0 unclassified) | ${Tunables.describeAb()}" else AbHarness.hudLine2()
+        text(l1, 0, 0, Colors.WHITE, shadow = true)
+        text(l2, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
+        maxOf(mc.font.width(l1), mc.font.width(l2)) to mc.font.lineHeight * 2
+    }.withStateHash {
+        if (!AbHarness.running) 0L else {
+            var h = EngineerHudCache.mixLong(0L, AbHarness.hudSecond())
+            h = EngineerHudCache.mix(h, AbHarness.blocksKept)
+            h = EngineerHudCache.mix(h, AbHarness.blocksDropped)
+            h = EngineerHudCache.mix(h, AbHarness.blocksUnfocused)
+            h = EngineerHudCache.mix(h, AbHarness.blocksSettling)
+            h = EngineerHudCache.mix(h, AbHarness.segment)
+            h = EngineerHudCache.mix(h, AbHarness.currentCtx)
+            h = EngineerHudCache.mix(h, AbHarness.factorCount)
+            h = EngineerHudCache.mix(h, AbHarness.slowCount)
+            h = EngineerHudCache.mix(h, AbHarness.unclassifiedCount)
+            h = EngineerHudCache.mix(h, Tunables.abBlockMs)
+            h = EngineerHudCache.mix(h, Tunables.abSettleMs)
+            h = EngineerHudCache.mix(h, Tunables.abSeconds)
+            h = EngineerHudCache.mix(h, Tunables.abMaxSeconds)
+            h = EngineerHudCache.mix(h, Tunables.abSlowHoldMs)
+            h = EngineerHudCache.mix(h, Tunables.abSlowSettleMs)
+            (h shl 1) or 1L
+        }
+    }
+
+    private val profHud by HUD(
+        "Profiler HUD",
+        "Debug: /aeterna prof session status, the profiler's guessed sampling numbers and the packet latency legs (queue wait, tick phase). Blank when no session runs.",
+        true,
+        10,
+        285,
+        1f,
+    ) { example ->
+        if (!example && !AeternaProfiler.isActive()) return@HUD 0 to 0
+        val l1 = if (example) "prof 42s | 61234 frames | 42 windows (0 dropped)" else AeternaProfiler.hudLine()
+        val l2 = "Tun " + Tunables.describeProf()
+        val l3 = "Tun " + Tunables.describeProfSampling()
+        val l4 = if (example) "Lat queue p50<=512us p99<=4096us max 6.8ms | tick phase avg 24.6ms p90<=45ms late 3 (n 840)" else io.github.aeterna.prof.NetLatency.hudLine()
+        text(l1, 0, 0, Colors.WHITE, shadow = true)
+        text(l2, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
+        text(l3, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
+        text(l4, 0, mc.font.lineHeight * 3, Colors.WHITE, shadow = true)
+        maxOf(maxOf(mc.font.width(l1), mc.font.width(l2)), maxOf(mc.font.width(l3), mc.font.width(l4))) to mc.font.lineHeight * 4
+    }.withStateHash {
+        // the Tun lines need no terms: a setting change bumps HudVersions.settings, which every layer key carries
+        if (!AeternaProfiler.isActive()) 0L else (EngineerHudCache.mixLong(0L, AeternaProfiler.hudSecond()) shl 1) or 1L
+    }
 
     private var syncingFromEngine = false
 
     // HUD wave C debug overlay: per-second rates of every event-driven path, 1 Hz snapshot
-    private var waveHudBucket = Long.MIN_VALUE
+    private val hudWaveSnap = com.engineerclient.hud.SnapshotLines("HUD Engine HUD", { Tunables.hudDebugSnapshotTicks }) {
+        waveHudLines()
+        listOf(waveHudLine1, waveHudLine2, waveHudLine3, waveHudLine4, waveHudLine5, waveHudLine6, waveHudLine7)
+    }
     private var waveHudLine1 = ""
     private var waveHudLine2 = ""
     private var waveHudLine3 = ""
@@ -224,7 +301,6 @@ object AeternaModule : Module(
             text(l, 0, 0, Colors.WHITE, shadow = true)
             return@HUD mc.font.width(l) to mc.font.lineHeight * 7
         }
-        waveHudLines()
         text(waveHudLine1, 0, 0, Colors.WHITE, shadow = true)
         text(waveHudLine2, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
         text(waveHudLine3, 0, mc.font.lineHeight * 2, Colors.WHITE, shadow = true)
@@ -234,19 +310,10 @@ object AeternaModule : Module(
         text(waveHudLine7, 0, mc.font.lineHeight * 6, Colors.WHITE, shadow = true)
         waveHudWidth to mc.font.lineHeight * 7
     }.withStateHash {
-        if (!Aeterna.enabled) 0L else {
-            waveHudLines()
-            var h = waveHudLine1.hashCode().toLong()
-            h = h * 31L + waveHudLine2.hashCode(); h = h * 31L + waveHudLine3.hashCode(); h = h * 31L + waveHudLine4.hashCode()
-            h = h * 31L + waveHudLine5.hashCode(); h = h * 31L + waveHudLine6.hashCode(); h = h * 31L + waveHudLine7.hashCode()
-            h shl 1 or 1L
-        }
+        hudWaveSnap.key(Aeterna.enabled)
     }
 
     private fun waveHudLines() {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == waveHudBucket) return
-        waveHudBucket = bucket
         HudWaveStats.rollWindow(System.nanoTime())
         val r = HudWaveStats.WIN_RATE
         val c = HudWaveStats.C
@@ -282,7 +349,8 @@ object AeternaModule : Module(
         )
         waveHudLine4 = "Tun " + Tunables.describeHud() + " | text slots " + io.github.aeterna.TextLayoutCache.slotCount() +
             " miss first " + io.github.aeterna.TextLayoutCache.missFirstLayout + " pos " + io.github.aeterna.TextLayoutCache.missOtherPosition +
-            " expired " + io.github.aeterna.TextLayoutCache.expiredResets
+            " expired " + io.github.aeterna.TextLayoutCache.expiredResets + " | debug text " + r[HudWaveStats.SNAPSHOT_BUILDS] + "/s chg " +
+            r[HudWaveStats.SNAPSHOT_CHANGES] + "/s " + r[HudWaveStats.SNAPSHOT_BUILD_NS] / 1000L + "us/s"
         val vol = io.github.aeterna.gui.GuiContentHasher.VOL_ELEMENTS
         waveHudLine5 = String.format(
             Locale.ROOT,
@@ -304,7 +372,10 @@ object AeternaModule : Module(
     }
 
     // Debug overlay for live entity states + appearance cache, 2 Hz snapshot (same cadence as Culling HUD).
-    private var entityHudBucket = Long.MIN_VALUE
+    private val entitySnap = com.engineerclient.hud.SnapshotLines("Entity States HUD", { Tunables.hudStatsSnapshotTicks }) {
+        entityStatesLine()
+        listOf(entityHudLine, entityHudTunLine, entityHudBeLine, entityHudReplayLine)
+    }
     private var entityHudLine = ""
     private var entityHudWidth = 0
     private var entityHudTunLine = "Tun " + Tunables.describeVisibility()
@@ -321,7 +392,7 @@ object AeternaModule : Module(
         135,
         1f,
     ) { example ->
-        val line = if (example) "Ent: 6.0/f 2.1us 0B max 9us | eq 100% item 97% (dyn 4) light 95% name 99% | fb 2 | recheck 5t" else entityStatesLine()
+        val line = if (example) "Ent: 6.0/f 2.1us 0B max 9us | eq 100% item 97% (dyn 4) light 95% name 99% | fb 2 | recheck 5t" else entityHudLine
         if (line.isEmpty()) return@HUD 0 to 0
         text(line, 0, 0, Colors.WHITE, shadow = true)
         text(entityHudTunLine, 0, mc.font.lineHeight, Colors.WHITE, shadow = true)
@@ -330,17 +401,14 @@ object AeternaModule : Module(
         (if (example) maxOf(mc.font.width(line), mc.font.width(entityHudTunLine)) else entityHudWidth) to mc.font.lineHeight * 4
     }.withStateHash {
         // tunables + block entity lines are shown whenever the engine is on
-        if (!Aeterna.enabled) 0L else {
-            val line = entityStatesLine()
-            ((line.hashCode().toLong() * 31L + entityHudTunLine.hashCode()) * 31L + entityHudBeLine.hashCode()) shl 1 or 1L
-        }
+        entitySnap.key(Aeterna.enabled)
     }
 
     private fun pctText(p: Int) = if (p < 0) "-" else "$p%"
 
     // Mob Smoothness overlay: mode, the measured per-type steps (ms) and how many handlers were retargeted. 1 Hz.
     @Volatile private var mobHudOn = false
-    private var mobHudBucket = Long.MIN_VALUE
+    private val mobSnap = com.engineerclient.hud.SnapshotLines("Mob Smoothness HUD", { Tunables.hudDebugSnapshotTicks }) { mobSmoothLines() }
     private var mobHudLines: List<String> = emptyList()
     private var mobHudWidth = 0
 
@@ -352,18 +420,15 @@ object AeternaModule : Module(
         460,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Mob Smoothness Server Rate | handlers 120 (retargeted 80) heads 900 (600)", "skeleton pos 3>2 (150>100ms) head 3>2 (150>100ms)") else mobSmoothLines()
+        val lines = if (example) listOf("Mob Smoothness Server Rate | handlers 120 (retargeted 80) heads 900 (600)", "skeleton pos 3>2 (150>100ms) head 3>2 (150>100ms)") else mobHudLines
         var y = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
         (if (example) lines.maxOf { mc.font.width(it) } else mobHudWidth) to y
     }.withStateHash {
-        if (!mobHudOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        mobSnap.key(mobHudOn)
     }
 
     private fun mobSmoothLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == mobHudBucket) return mobHudLines
-        mobHudBucket = bucket
         val lines = ArrayList<String>(16)
         lines += io.github.aeterna.MobInterpolation.statusLine()
         lines += io.github.aeterna.MobInterpolation.typeLines()
@@ -378,7 +443,7 @@ object AeternaModule : Module(
     // present mode / image count change, suboptimal presents after alt-tab)".
     private val drvFrom = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
     private val drvNow = LongArray(io.github.aeterna.prof.DriverStats.COUNT)
-    private var drvBucket = Long.MIN_VALUE
+    private val drvSnap = com.engineerclient.hud.SnapshotLines("Driver Sync HUD", { Tunables.hudDebugSnapshotTicks }) { driverLines().asList() }
     private var drvLines = arrayOf("", "", "")
     private var drvWidth = 0
 
@@ -392,14 +457,14 @@ object AeternaModule : Module(
     ) { example ->
         val lines = if (example) arrayOf(
             "Vk/f sub 1.00 (enc 1.00) cb 2.0 | drv 40us (40/call) incl 210 excl 50 | wait 0.95x 150us fast 5% fence 0",
-            "Swap FIFO x3 1920x1080 | recreate 1 (initial, 12s ago) | pres 60us acq 20us blit 15us | subopt 0 ood 0 | thr Render thread",
+            "Swap FIFO x3 1920x1080 | recreate 1 (initial, 12s ago) | path polydium-present-thread pres van 0 wrk 60 inl 0us handoff 8us | acq 20us blit 15us | subopt 0 ood 0 | thr Render thread / PresentThread",
             "drv hist <8:0 <16:0 <32:12 <64:48 <128:0 ... | wait hist <64:3 <128:20 <256:37",
-        ) else driverLines()
+        ) else drvLines
         var y = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight }
         (if (example) lines.maxOf { mc.font.width(it) } else drvWidth) to y
     }.withStateHash {
-        if (!Aeterna.enabled) 0L else driverLines().contentHashCode().toLong() shl 1 or 1L
+        drvSnap.key(Aeterna.enabled)
     }
 
     private fun drvHist(base: Int): String {
@@ -414,9 +479,6 @@ object AeternaModule : Module(
     }
 
     private fun driverLines(): Array<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == drvBucket) return drvLines
-        drvBucket = bucket
 
         D.snapshot(drvNow)
         val n = drvNow
@@ -434,9 +496,10 @@ object AeternaModule : Module(
             ),
             String.format(
                 Locale.ROOT,
-                "Swap %s x%d %dx%d | recreate %d (%s, %ss ago) | pres %.0fus acq %.0fus blit %.0fus | subopt %d ood %d | thr %s / %s",
+                "Swap %s x%d %dx%d | recreate %d (%s, %ss ago) | path %s pres van %.0f wrk %.0f inl %.0fus handoff %s | acq %s blit %s | subopt %d ood %d | thr %s / %s",
                 D.presentMode, D.imageCount, D.width, D.height, n[D.SWAPCHAIN_RECREATES], D.lastReason, if (ago < 0) "-" else ago.toString(),
-                D.usPerFrame(n, f, D.PRESENT_NS), D.usPerFrame(n, f, D.ACQUIRE_NS), D.usPerFrame(n, f, D.BLIT_NS),
+                D.presentPath(n, f), D.usPerFrame(n, f, D.PRESENT_NS), D.usPerFrame(n, f, D.PT_WORKER_PRESENT_NS), D.usPerFrame(n, f, D.PT_INLINE_PRESENT_NS),
+                D.hudUs(n, f, D.PT_WAIT_NS, D.PT_WAITS), D.hudUs(n, f, D.ACQUIRE_NS, D.ACQUIRES), D.hudUs(n, f, D.BLIT_NS, D.BLITS),
                 D.d(n, f, D.PRESENT_SUBOPTIMAL), D.d(n, f, D.PRESENT_OUT_OF_DATE), D.submitThread, D.presentThread,
             ),
             "drv hist " + drvHist(D.H_SUBMIT) + " | wait hist " + drvHist(D.H_SEMWAIT),
@@ -447,9 +510,6 @@ object AeternaModule : Module(
     }
 
     private fun entityStatesLine(): String {
-        val bucket = EngineerHudCache.tickToken() / 10L
-        if (bucket == entityHudBucket) return entityHudLine
-        entityHudBucket = bucket
         LiveStateStats.window()
         entityHudLine = String.format(
             Locale.ROOT,
@@ -459,8 +519,9 @@ object AeternaModule : Module(
             pctText(LiveStateStats.winLightPct), pctText(LiveStateStats.winNamePct), LiveStateStats.winFallbacks,
             Aeterna.entityStateRecheckTicks,
         )
-        entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f",
-            Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small())
+        entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f | engine syncs %d",
+            Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small(),
+            engineSyncs)
         io.github.aeterna.residency.BlockEntityFilter.snapshot(beNow)
         entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
             " | " + io.github.aeterna.PolydiumProbe.describe()
@@ -473,8 +534,17 @@ object AeternaModule : Module(
 
     init {
         Aeterna.onSettingsChanged = Runnable { syncFromEngine() }
-        on<TickEvent.End> { syncToEngine() }
     }
+
+    // engine copies of this module's settings since launch (prof/overlay: should move only on setting, module or HUD toggles)
+    @JvmField var engineSyncs = 0L
+
+    /**
+     * EngineerClient init, after the config is loaded and the engine initialised: copies every setting into the engine now and again
+     * in each SubscribeWhile.changed() (any setting, module or HUD toggle; A/B blocks too), instead of every tick (report O3: about
+     * 100 copies, 12-19 us per tick, and a change took effect up to a tick late).
+     */
+    fun installEngineSync() = SubscribeWhile.watch { syncToEngine() }
 
     override fun onEnable() {
         super.onEnable()
@@ -492,8 +562,21 @@ object AeternaModule : Module(
         }
     }
 
+    // The thread that made the first copy: EngineerClient init, inside Minecraft's constructor on the thread that becomes its game
+    // thread. mc.isSameThread can't be used: Minecraft.gameThread is assigned later in that constructor (false during init).
+    private var syncOwner: Thread? = null
+
     @JvmStatic
     fun syncToEngine() {
+        val thread = Thread.currentThread()
+        val owner = syncOwner ?: thread.also { syncOwner = it }
+        if (thread !== owner) {
+            // engine flags and GPU pools belong to the client thread: hand the copy over instead of racing the render loop
+            Aeterna.LOG.warn("[AETERNA][SYNC][THREAD] thread={} owner={} -> deferred to client thread", thread.name, owner.name)
+            mc.execute { syncToEngine() }
+            return
+        }
+        engineSyncs++
         val wasEnabled = Aeterna.enabled
         val wantEnabled = enabled
         if (wasEnabled != wantEnabled) {
@@ -504,14 +587,13 @@ object AeternaModule : Module(
         Aeterna.vertexReplay = true
         Aeterna.nameTagReplay = true
         Aeterna.submitReplay = true
-        Aeterna.gpuRetained = true
         Aeterna.hologramFastPath = true
         Aeterna.retainSkullBlocks = true
+        io.github.aeterna.gpu.GpuRegionBatchManager.hideRemovedSpans = hideChangedSkulls
         Aeterna.guiTextCache = true
-        Aeterna.immediateServerBlockUpdates = true
+        Aeterna.immediateServerBlockUpdates = instantBlockUpdates
         Aeterna.cacheWindowTitle = true
         Aeterna.highPriorityNetworkThread = netThreadPriority
-        Aeterna.fastPacketCompression = fastCompression
         Tunables.nettyThreadPriority = tNettyPriority
 
         io.github.aeterna.prof.DriverStats.live = wantEnabled && driverHud.enabled
@@ -525,6 +607,10 @@ object AeternaModule : Module(
         Tunables.loadGraceTicks = tGrace
         Tunables.rigidLightRecheck = tRigidLight
         Tunables.replayShadowEveryFrames = tReplayShadow
+        Tunables.skullCellBuildsPerFrame = tSkullCellBuilds
+        Tunables.hudDebugSnapshotTicks = tHudDebugSnap
+        Tunables.hudStatsSnapshotTicks = tHudStatsSnap
+        Tunables.skullCellUploadKbPerFrame = tSkullCellUploadKb
         Tunables.replayRouteSampleEvery = tRouteSample
         Tunables.replayRouteWindow = tRouteWindow
         Tunables.replayRouteProbeEvery = tRouteProbeEvery
@@ -538,6 +624,25 @@ object AeternaModule : Module(
         Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
         Tunables.textMaxSlots = tTextCap
         Tunables.profNameCap = tProfNames
+        Tunables.abBlockMs = tAbBlock
+        Tunables.abSettleMs = tAbSettle
+        Tunables.abSeconds = tAbSeconds
+        Tunables.abMaxSeconds = tAbMax
+        Tunables.abSlowHoldMs = tAbSlowHold
+        Tunables.abSlowSettleMs = tAbSlowSettle
+        Tunables.profJfr = tProfJfr
+        Tunables.profJfrNativeMs = tProfJfrNative
+        Tunables.profJfrSafepointMs = tProfJfrSafepoint
+        Tunables.profJfrThreadStatsMs = tProfJfrThreads
+        Tunables.profJfrExecutionMs = tProfJfrExec
+        Tunables.profJfrAllocPerSec = tProfJfrAlloc
+        Tunables.profJfrLockMs = tProfJfrLock
+        Tunables.profJfrParkMs = tProfJfrPark
+        Tunables.profJfrCompileMs = tProfJfrCompile
+        Tunables.profJfrVmOpMs = tProfJfrVmOp
+        Tunables.profJfrTop = tProfJfrTop
+        Tunables.profJfrStackDepth = tProfJfrDepth
+        Tunables.profGpuMaxPairs = tProfGpuPairs
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
         Tunables.hudCompositeChurnRejoin = tHudRejoin
         Tunables.hudCountFrameNs = 1_000_000_000L / tHudCountFps

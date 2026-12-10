@@ -160,7 +160,8 @@ object InvincibilityTimer : Module(
     }
 
     init {
-        on<TickEvent.Server> {
+        // client thread, in packet order (was the netty thread): the HUD reads these counters on the render thread
+        on<TickEvent.ServerClient> {
             for (item in items) {
                 if (item.cooldownLeft > 0 && --item.cooldownLeft == 0 && readyAlert) mc.execute { alert("§a${item.label} Ready!") }
                 if (item.savedLeft > 0) item.savedLeft--

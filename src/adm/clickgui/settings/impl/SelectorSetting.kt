@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import com.adm.clickgui.settings.SettingState
+import com.adm.clickgui.settings.settingChanged
 import com.adm.clickgui.GuiTheme
 import com.adm.clickgui.settings.RenderableSetting
 import com.adm.clickgui.settings.Saving
@@ -41,7 +42,7 @@ class SelectorSetting<E : Enum<E>>(
     val options: List<E> = default.declaringJavaClass.enumConstants.asList()
 ) : RenderableSetting<E>(name, desc), Saving {
 
-    override var value: E by SettingState(default)
+    override var value: E by SettingState(default, ::settingChanged)
 
     fun cycle() {
         val next = options.indexOf(value) + 1

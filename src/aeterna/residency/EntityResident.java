@@ -78,6 +78,8 @@ public final class EntityResident implements ResidentEntry {
    public int nameSettings;
    public int lightEpoch;
    public long lastShouldRenderTick = -1L;
+   // HudVersions.packets when the cached "true" above was taken: a packet handled since re-asks (latency audit #17)
+   public int lastShouldRenderPackets;
    public boolean cachedShouldRender = true;
 
    public boolean cachedGlowing;
@@ -353,7 +355,7 @@ public final class EntityResident implements ResidentEntry {
 
    @Override
    public boolean isReadyForGpu() {
-      return this.mode == Mode.RETAINED_GPU && !this.gpuSlices.isEmpty() && Aeterna.gpuRetained;
+      return this.mode == Mode.RETAINED_GPU && !this.gpuSlices.isEmpty();
    }
 
    @Override

@@ -20,17 +20,26 @@ import org.jspecify.annotations.Nullable;
  * All JFR types are referenced only inside this class so a runtime without jdk.jfr just reports "unavailable".
  */
 final class ProfJfr {
-   // Sampling knobs (guessed starting points; written into the summary "config" so results are interpretable).
-   static final long EXECUTION_PERIOD_MS = 1L;
-   static final String ALLOCATION_THROTTLE = "3000/s";
-   static final long LOCK_THRESHOLD_MS = 1L;
-   static final long PARK_THRESHOLD_MS = 2L;
-   static final long COMPILE_THRESHOLD_MS = 20L;
-   static final long VM_OP_THRESHOLD_MS = 1L;
-   private static final int TOP = 40;
-   private static final int STACK_KEY_DEPTH = 3;
+   /**
+    * The sampling knobs of one recording (Tunables.profJfr*, guessed starting points), read once at start: the recording and its
+    * summary use the same values even when a setting changes mid-session, and the summary "config" says which ones they were.
+    */
+   static final class Config {
+      final int executionMs = io.github.aeterna.Tunables.profJfrExecutionMs;
+      final int allocPerSec = io.github.aeterna.Tunables.profJfrAllocPerSec;
+      final int lockMs = io.github.aeterna.Tunables.profJfrLockMs;
+      final int parkMs = io.github.aeterna.Tunables.profJfrParkMs;
+      final int compileMs = io.github.aeterna.Tunables.profJfrCompileMs;
+      final int vmOpMs = io.github.aeterna.Tunables.profJfrVmOpMs;
+      final int nativeMs = io.github.aeterna.Tunables.profJfrNativeMs;
+      final int safepointMs = io.github.aeterna.Tunables.profJfrSafepointMs;
+      final int threadStatsMs = io.github.aeterna.Tunables.profJfrThreadStatsMs;
+      final int top = Math.max(1, io.github.aeterna.Tunables.profJfrTop);
+      final int stackDepth = Math.max(1, io.github.aeterna.Tunables.profJfrStackDepth);
+   }
 
    private static @Nullable Object recording;
+   private static @Nullable Config config;
    private static @Nullable String unavailableReason;
    private static String renderThreadName = "Render thread";
 
@@ -40,20 +49,34 @@ final class ProfJfr {
    static void start() {
       unavailableReason = null;
       renderThreadName = Thread.currentThread().getName();
+      if (!io.github.aeterna.Tunables.profJfr) {
+         recording = null;
+         unavailableReason = "off (Render Engine > Tuning > Prof JFR)";
+         return;
+      }
+      Config c = new Config();
       try {
          jdk.jfr.Recording r = new jdk.jfr.Recording();
          r.setName("aeterna-prof");
-         r.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", ALLOCATION_THROTTLE);
-         r.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(EXECUTION_PERIOD_MS));
+         r.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", c.allocPerSec + "/s");
+         r.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(c.executionMs));
          r.enable("jdk.GarbageCollection");
          r.enable("jdk.GCPhasePause");
-         r.enable("jdk.JavaMonitorEnter").withThreshold(Duration.ofMillis(LOCK_THRESHOLD_MS)).withStackTrace();
-         r.enable("jdk.ThreadPark").withThreshold(Duration.ofMillis(PARK_THRESHOLD_MS)).withStackTrace();
-         r.enable("jdk.Compilation").withThreshold(Duration.ofMillis(COMPILE_THRESHOLD_MS));
-         r.enable("jdk.ExecuteVMOperation").withThreshold(Duration.ofMillis(VM_OP_THRESHOLD_MS));
+         r.enable("jdk.JavaMonitorEnter").withThreshold(Duration.ofMillis(c.lockMs)).withStackTrace();
+         r.enable("jdk.ThreadPark").withThreshold(Duration.ofMillis(c.parkMs)).withStackTrace();
+         r.enable("jdk.Compilation").withThreshold(Duration.ofMillis(c.compileMs));
+         r.enable("jdk.ExecuteVMOperation").withThreshold(Duration.ofMillis(c.vmOpMs));
+         // render-thread time inside native code (Vulkan driver, SDL) that ExecutionSample cannot see
+         r.enable("jdk.NativeMethodSample").withPeriod(Duration.ofMillis(c.nativeMs));
+         // ZGC allocation stalls: the GC hitch that pause counts miss (a thread waits for memory, no pause is logged)
+         r.enable("jdk.ZAllocationStall").withThreshold(Duration.ZERO).withStackTrace();
+         r.enable("jdk.SafepointBegin").withThreshold(Duration.ofMillis(c.safepointMs));
+         r.enable("jdk.Deoptimization").withThreshold(Duration.ZERO);
+         r.enable("jdk.ThreadAllocationStatistics").withPeriod(Duration.ofMillis(c.threadStatsMs));
          r.setToDisk(true);
          r.start();
          recording = r;
+         config = c;
       } catch (Throwable t) {
          recording = null;
          unavailableReason = t.toString();
@@ -65,17 +88,15 @@ final class ProfJfr {
    // Returns the summary.json "jfr" entry naming the files that will appear.
    static String stopAsync(Path jfrPath, Path summaryPath, double durationSec, Runnable onDone) {
       Object rec = recording;
+      Config c = config;
       recording = null;
-      if (rec == null) {
+      config = null;
+      if (rec == null || c == null) {
          return "{\"available\": false, \"reason\": \"" + esc(unavailableReason == null ? "not started" : unavailableReason) + "\"}";
       }
       net.minecraft.util.Util.ioPool().execute(() -> {
          try {
-            jdk.jfr.Recording r = (jdk.jfr.Recording)rec;
-            r.stop();
-            r.dump(jfrPath);
-            r.close();
-            Files.writeString(summaryPath, summarize(jfrPath, durationSec), StandardCharsets.UTF_8);
+            finishRecording(rec, c, jfrPath, summaryPath, durationSec);
             Aeterna.LOG.info("[AeternaProf/JFR] wrote {} and {}", jfrPath.getFileName(), summaryPath.getFileName());
             onDone.run();
          } catch (Throwable t) {
@@ -84,6 +105,27 @@ final class ProfJfr {
       });
       return "{\"available\": true, \"file\": \"" + esc(jfrPath.getFileName().toString()) + "\", \"summaryFile\": \""
          + esc(summaryPath.getFileName().toString()) + "\"}";
+   }
+
+   /** stopAsync's work on the calling thread (ProfJfrTest runs the whole record -> dump -> summary path headless). */
+   static boolean stopSync(Path jfrPath, Path summaryPath, double durationSec) throws Exception {
+      Object rec = recording;
+      Config c = config;
+      recording = null;
+      config = null;
+      if (rec == null || c == null) {
+         return false;
+      }
+      finishRecording(rec, c, jfrPath, summaryPath, durationSec);
+      return true;
+   }
+
+   private static void finishRecording(Object rec, Config c, Path jfrPath, Path summaryPath, double durationSec) throws Exception {
+      jdk.jfr.Recording r = (jdk.jfr.Recording)rec;
+      r.stop();
+      r.dump(jfrPath);
+      r.close();
+      Files.writeString(summaryPath, summarize(jfrPath, durationSec, c), StandardCharsets.UTF_8);
    }
 
    private static final class Counter {
@@ -100,7 +142,7 @@ final class ProfJfr {
       }
    }
 
-   private static String summarize(Path jfrPath, double durationSec) throws Exception {
+   private static String summarize(Path jfrPath, double durationSec, Config c) throws Exception {
       Map<String, Counter> allocSites = new HashMap<>();
       Map<String, Counter> allocClasses = new HashMap<>();
       Map<String, Counter> allocOtherThreads = new HashMap<>();
@@ -113,6 +155,23 @@ final class ProfJfr {
       Map<String, Counter> compiles = new HashMap<>();
       Map<String, Counter> vmOps = new HashMap<>();
       List<String> gcPauses = new ArrayList<>();
+      Map<String, Counter> nativeSelf = new HashMap<>();
+      Map<String, Counter> nativeApp = new HashMap<>();
+      Map<String, Counter> nativeByThread = new HashMap<>();
+      Map<String, Counter> stalls = new HashMap<>();
+      Map<String, Counter> stallThreads = new HashMap<>();
+      Map<String, Counter> deopts = new HashMap<>();
+      // thread id -> {first allocated, last allocated}; ThreadAllocationStatistics carries running totals
+      Map<Long, long[]> threadAlloc = new HashMap<>();
+      Map<Long, String> threadAllocName = new HashMap<>();
+      List<String> safepointEvents = new ArrayList<>();
+      long renderNativeSamples = 0L;
+      long stallCount = 0L;
+      long stallTotalNs = 0L;
+      long stallMaxNs = 0L;
+      long safepointCount = 0L;
+      long safepointTotalNs = 0L;
+      long safepointMaxNs = 0L;
       long renderSamples = 0L;
       long renderAllocWeight = 0L;
       long gcCount = 0L;
@@ -134,7 +193,7 @@ final class ProfJfr {
                   String cls = e.getClass("objectClass") == null ? "?" : e.getClass("objectClass").getName();
                   if (isRender(e.getThread("eventThread"))) {
                      renderAllocWeight += w;
-                     allocSites.computeIfAbsent(cls + " @ " + appKey(e.getStackTrace(), STACK_KEY_DEPTH), k -> new Counter()).add(w);
+                     allocSites.computeIfAbsent(cls + " @ " + appKey(e.getStackTrace(), c.stackDepth), k -> new Counter()).add(w);
                      allocClasses.computeIfAbsent(cls, k -> new Counter()).add(w);
                   } else {
                      allocOtherThreads.computeIfAbsent(threadName(e.getThread("eventThread")) + " | " + cls, k -> new Counter()).add(w);
@@ -186,18 +245,68 @@ final class ProfJfr {
                case "jdk.JavaMonitorEnter" -> {
                   if (isRender(e.getThread("eventThread"))) {
                      String mon = e.getClass("monitorClass") == null ? "?" : e.getClass("monitorClass").getName();
-                     locks.computeIfAbsent(mon + " @ " + appKey(e.getStackTrace(), STACK_KEY_DEPTH), k -> new Counter())
+                     locks.computeIfAbsent(mon + " @ " + appKey(e.getStackTrace(), c.stackDepth), k -> new Counter())
                         .add(e.getDuration().toNanos());
                   }
                }
                case "jdk.ThreadPark" -> {
                   if (isRender(e.getThread("eventThread"))) {
-                     parks.computeIfAbsent(appKey(e.getStackTrace(), STACK_KEY_DEPTH + 1), k -> new Counter()).add(e.getDuration().toNanos());
+                     parks.computeIfAbsent(appKey(e.getStackTrace(), c.stackDepth + 1), k -> new Counter()).add(e.getDuration().toNanos());
                   }
                }
                case "jdk.Compilation" -> {
                   String m = e.getValue("method") instanceof jdk.jfr.consumer.RecordedMethod rm ? rm.getType().getName() + "." + rm.getName() : "?";
                   compiles.computeIfAbsent(m, k -> new Counter()).add(e.getDuration().toNanos());
+               }
+               case "jdk.NativeMethodSample" -> {
+                  jdk.jfr.consumer.RecordedThread t = e.getThread("sampledThread");
+                  nativeByThread.computeIfAbsent(threadName(t), k -> new Counter()).add(1L);
+                  if (!isRender(t)) {
+                     continue;
+                  }
+                  renderNativeSamples++;
+                  jdk.jfr.consumer.RecordedStackTrace st = e.getStackTrace();
+                  if (st == null || st.getFrames().isEmpty()) {
+                     continue;
+                  }
+                  nativeSelf.computeIfAbsent(frameKey(st.getFrames().get(0)), k -> new Counter()).add(1L);
+                  nativeApp.computeIfAbsent(appKey(st, c.stackDepth), k -> new Counter()).add(1L);
+               }
+               case "jdk.ZAllocationStall" -> {
+                  long d = e.getDuration().toNanos();
+                  stallCount++;
+                  stallTotalNs += d;
+                  if (d > stallMaxNs) {
+                     stallMaxNs = d;
+                  }
+                  stallThreads.computeIfAbsent(threadName(e.getThread("eventThread")), k -> new Counter()).add(d);
+                  stalls.computeIfAbsent(appKey(e.getStackTrace(), c.stackDepth), k -> new Counter()).add(d);
+               }
+               case "jdk.SafepointBegin" -> {
+                  long d = e.getDuration().toNanos();
+                  safepointCount++;
+                  safepointTotalNs += d;
+                  if (d > safepointMaxNs) {
+                     safepointMaxNs = d;
+                  }
+                  if (safepointEvents.size() < 60) {
+                     safepointEvents.add(String.format(Locale.ROOT, "{\"tSec\": %.2f, \"ms\": %.3f}", (e.getStartTime().toEpochMilli() - firstTs) / 1000.0,
+                        d / 1e6));
+                  }
+               }
+               case "jdk.Deoptimization" -> {
+                  String m = e.getValue("method") instanceof jdk.jfr.consumer.RecordedMethod rm ? rm.getType().getName() + "." + rm.getName() : "?";
+                  String reason = safeString(e, "reason");
+                  deopts.computeIfAbsent(m + " (" + reason + ")", k -> new Counter()).add(1L);
+               }
+               case "jdk.ThreadAllocationStatistics" -> {
+                  jdk.jfr.consumer.RecordedThread t = e.getThread("thread");
+                  if (t != null) {
+                     long allocated = e.getLong("allocated");
+                     long[] fl = threadAlloc.computeIfAbsent(t.getJavaThreadId(), k -> new long[]{allocated, allocated});
+                     fl[1] = allocated;
+                     threadAllocName.putIfAbsent(t.getJavaThreadId(), threadName(t));
+                  }
                }
                case "jdk.ExecuteVMOperation" -> {
                   // getString, not String.valueOf(getValue(..)): the generic getValue binds to valueOf(char[]) and throws
@@ -210,11 +319,11 @@ final class ProfJfr {
       }
 
       StringBuilder sb = new StringBuilder(64 * 1024);
-      sb.append("{\n  \"schemaVersion\": 1,\n");
+      sb.append("{\n  \"schemaVersion\": 2,\n");
       sb.append(String.format(
          Locale.ROOT,
-         "  \"config\": {\"executionPeriodMs\": %d, \"allocationThrottle\": \"%s\", \"lockThresholdMs\": %d, \"parkThresholdMs\": %d, \"compileThresholdMs\": %d, \"vmOpThresholdMs\": %d, \"renderThread\": \"%s\", \"durationSec\": %.2f},\n",
-         EXECUTION_PERIOD_MS, ALLOCATION_THROTTLE, LOCK_THRESHOLD_MS, PARK_THRESHOLD_MS, COMPILE_THRESHOLD_MS, VM_OP_THRESHOLD_MS,
+         "  \"config\": {\"executionPeriodMs\": %d, \"allocationThrottle\": \"%d/s\", \"lockThresholdMs\": %d, \"parkThresholdMs\": %d, \"compileThresholdMs\": %d, \"vmOpThresholdMs\": %d, \"nativePeriodMs\": %d, \"safepointMinMs\": %d, \"threadStatsPeriodMs\": %d, \"top\": %d, \"stackKeyDepth\": %d, \"renderThread\": \"%s\", \"durationSec\": %.2f},\n",
+         c.executionMs, c.allocPerSec, c.lockMs, c.parkMs, c.compileMs, c.vmOpMs, c.nativeMs, c.safepointMs, c.threadStatsMs, c.top, c.stackDepth,
          esc(renderThreadName), durationSec
       ));
       sb.append(String.format(
@@ -226,22 +335,42 @@ final class ProfJfr {
          Locale.ROOT, "  \"gc\": {\"count\": %d, \"pauseTotalMs\": %.3f, \"pauseMaxMs\": %.3f, \"events\": [%s]},\n",
          gcCount, gcPauseTotalNs / 1e6, gcPauseMaxNs / 1e6, String.join(", ", gcPauses)
       ));
-      appendTop(sb, "renderAllocSites", allocSites, "bytes", durationSec, true);
-      appendTop(sb, "renderAllocClasses", allocClasses, "bytes", durationSec, true);
-      appendTop(sb, "otherThreadAllocs", allocOtherThreads, "bytes", durationSec, true);
-      appendTop(sb, "renderCpuSelf", cpuSelf, "samples", durationSec, true);
-      appendTop(sb, "renderCpuInclusive", cpuInclusive, "samples", durationSec, true);
-      appendTop(sb, "renderCpuFirstModFrame", cpuModFrames, "samples", durationSec, true);
-      appendTop(sb, "cpuByThread", cpuByThread, "samples", durationSec, true);
-      appendTop(sb, "renderLockWaits", locks, "ns", durationSec, true);
-      appendTop(sb, "renderParks", parks, "ns", durationSec, true);
-      appendTop(sb, "slowCompiles", compiles, "ns", durationSec, true);
-      appendTop(sb, "vmOperations", vmOps, "ns", durationSec, false);
+      appendTop(sb, c.top, "renderAllocSites", allocSites, "bytes", durationSec, true);
+      appendTop(sb, c.top, "renderAllocClasses", allocClasses, "bytes", durationSec, true);
+      appendTop(sb, c.top, "otherThreadAllocs", allocOtherThreads, "bytes", durationSec, true);
+      appendTop(sb, c.top, "renderCpuSelf", cpuSelf, "samples", durationSec, true);
+      appendTop(sb, c.top, "renderCpuInclusive", cpuInclusive, "samples", durationSec, true);
+      appendTop(sb, c.top, "renderCpuFirstModFrame", cpuModFrames, "samples", durationSec, true);
+      appendTop(sb, c.top, "cpuByThread", cpuByThread, "samples", durationSec, true);
+      appendTop(sb, c.top, "renderLockWaits", locks, "ns", durationSec, true);
+      appendTop(sb, c.top, "renderParks", parks, "ns", durationSec, true);
+      appendTop(sb, c.top, "slowCompiles", compiles, "ns", durationSec, true);
+      appendTop(sb, c.top, "vmOperations", vmOps, "ns", durationSec, true);
+      Map<String, Counter> threadAllocs = new HashMap<>();
+      for (Map.Entry<Long, long[]> en : threadAlloc.entrySet()) {
+         long d = en.getValue()[1] - en.getValue()[0];
+         if (d > 0L) {
+            threadAllocs.computeIfAbsent(threadAllocName.getOrDefault(en.getKey(), "?"), k -> new Counter()).add(d);
+         }
+      }
+      sb.append(String.format(Locale.ROOT, "  \"renderNative\": {\"samples\": %d, \"periodMs\": %d},\n", renderNativeSamples,
+         io.github.aeterna.Tunables.profJfrNativeMs));
+      appendTop(sb, c.top, "renderNativeSelf", nativeSelf, "samples", durationSec, true);
+      appendTop(sb, c.top, "renderNativeApp", nativeApp, "samples", durationSec, true);
+      appendTop(sb, c.top, "nativeByThread", nativeByThread, "samples", durationSec, true);
+      sb.append(String.format(Locale.ROOT, "  \"allocationStalls\": {\"count\": %d, \"totalMs\": %.3f, \"maxMs\": %.3f},\n", stallCount, stallTotalNs / 1e6,
+         stallMaxNs / 1e6));
+      appendTop(sb, c.top, "allocationStallThreads", stallThreads, "ns", durationSec, true);
+      appendTop(sb, c.top, "allocationStallSites", stalls, "ns", durationSec, true);
+      sb.append(String.format(Locale.ROOT, "  \"safepointSync\": {\"what\": \"time for every thread to reach a safepoint (the operation itself is in vmOperations)\", \"count\": %d, \"totalMs\": %.3f, \"maxMs\": %.3f, \"minRecordedMs\": %d, \"events\": [%s]},\n",
+         safepointCount, safepointTotalNs / 1e6, safepointMaxNs / 1e6, io.github.aeterna.Tunables.profJfrSafepointMs, String.join(", ", safepointEvents)));
+      appendTop(sb, c.top, "deoptimizations", deopts, "deopts", durationSec, true);
+      appendTop(sb, c.top, "threadAllocations", threadAllocs, "bytes", durationSec, false);
       sb.append("}\n");
       return sb.toString();
    }
 
-   private static void appendTop(StringBuilder sb, String name, Map<String, Counter> map, String unit, double durationSec, boolean comma) {
+   private static void appendTop(StringBuilder sb, int top, String name, Map<String, Counter> map, String unit, double durationSec, boolean comma) {
       List<Map.Entry<String, Counter>> list = new ArrayList<>(map.entrySet());
       list.sort((a, b) -> Long.compare(b.getValue().weight, a.getValue().weight));
       long total = 0L;
@@ -249,7 +378,7 @@ final class ProfJfr {
          total += en.getValue().weight;
       }
       sb.append("  \"").append(name).append("\": {\"unit\": \"").append(unit).append("\", \"total\": ").append(total).append(", \"top\": [");
-      for (int i = 0, n = Math.min(TOP, list.size()); i < n; i++) {
+      for (int i = 0, n = Math.min(top, list.size()); i < n; i++) {
          Map.Entry<String, Counter> en = list.get(i);
          Counter c = en.getValue();
          if (i > 0) {
@@ -277,7 +406,7 @@ final class ProfJfr {
       return n == null ? "?" : n.replaceAll("\\d+", "#");
    }
 
-   // First STACK_KEY_DEPTH frames starting at the first non-JDK frame: the code that actually asked for the work.
+   // First `depth` frames (Tunables.profJfrStackDepth) starting at the first non-JDK frame: the code that actually asked for the work.
    private static String appKey(jdk.jfr.consumer.@Nullable RecordedStackTrace st, int depth) {
       if (st == null || st.getFrames().isEmpty()) {
          return "?";
@@ -315,6 +444,15 @@ final class ProfJfr {
 
    private static String frameKey(jdk.jfr.consumer.RecordedFrame f) {
       return methodKey(f) + ":" + f.getLineNumber();
+   }
+
+   private static String safeString(jdk.jfr.consumer.RecordedEvent e, String field) {
+      try {
+         String v = e.getString(field);
+         return v == null ? "?" : v;
+      } catch (Throwable t) {
+         return "?";
+      }
    }
 
    private static long durNs(jdk.jfr.consumer.RecordedEvent e, String field) {

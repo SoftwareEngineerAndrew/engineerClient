@@ -47,6 +47,7 @@ object Terminals : Module(
     val oneClickPerPress by BooleanSetting("One Click Per Press", true, desc = "Holding Q (or E) is one click, not one per repeat.").withDependency { solverDrop }
     val clickLimit by BooleanSetting("Click Limit", true, desc = "Hypixel takes 5 terminal clicks per 10 server ticks; one it would drop isn't sent.").withDependency { solverDrop }
     val instantGui by BooleanSetting("Open GUI Instantly", false, desc = "A blank screen as soon as you click a terminal; the slots fill in as Hypixel sends them.").withDependency { solverDrop }
+    val instantHoldKeys by BooleanSetting("Hold Keys Until Server Opens", false, desc = "Off: the blank screen lets go of your keys the moment you click, so you stop walking about one ping sooner than you would without this feature. On: keys you hold keep working until Hypixel's real window opens, exactly like vanilla, so your movement is not changed by the early screen.").withDependency { solverDrop && instantGui }
     val instantStyle by SelectorSetting("Style", InstantGui.Size.SELECT, desc = "Which terminal's size the blank screen takes.").withDependency { solverDrop && instantGui }
     private val instantOffS1 by StringSetting("Off in S1", "", 16, desc = "Section 1 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }
     private val instantOffS2 by StringSetting("Off in S2", "", 16, desc = "Section 2 terminals it skips, like 2 or 1,3.", placeholder = "none").withDependency { solverDrop && instantGui }

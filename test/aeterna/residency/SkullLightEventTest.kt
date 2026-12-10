@@ -1,5 +1,6 @@
 package io.github.aeterna.residency
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.SharedConstants
 import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState
 import net.minecraft.core.BlockPos
@@ -108,6 +109,84 @@ class SkullLightEventTest {
         BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
         BlockEntityFilter.flushPending { throw AssertionError("no residents") }
         assertEquals(1, BlockEntityFilter.lightSectionsSeen - seen)
+    }
+
+    // R7: the swap probes each kept section with contains instead of walking both change sets; the noted sections must be
+    // exactly (changed U affected) intersected with the kept sections, as the old walk produced, for random sets.
+    @Test
+    fun swapProbeNotesExactlyWhatTheOldSetWalkNoted() {
+        val rnd = java.util.Random(7)
+        repeat(200) {
+            BlockEntityFilter.onUnload()
+            BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
+            val kept = (0 until 1 + rnd.nextInt(12)).map { cachedSkull(rnd.nextInt(20) * 16, 64 + rnd.nextInt(3) * 16, rnd.nextInt(20) * 16, 1) }
+            assertTrue(BlockEntityFilter.sectionKeysMatchIndex())
+            val keptKeys = kept.map { it.sectionKey }.toSet()
+            val changed = LongOpenHashSet()
+            val affected = LongOpenHashSet()
+            for (k in keptKeys) if (rnd.nextInt(3) == 0) changed.add(k) else if (rnd.nextInt(3) == 0) affected.add(k)
+            repeat(rnd.nextInt(400)) { changed.add(SectionPos.asLong(rnd.nextInt(200) - 100, rnd.nextInt(24), rnd.nextInt(200) - 100)) }
+            repeat(rnd.nextInt(400)) { affected.add(SectionPos.asLong(rnd.nextInt(200) - 100, rnd.nextInt(24), rnd.nextInt(200) - 100)) }
+            val expected = HashSet<Long>()
+            changed.forEach(java.util.function.LongConsumer { k -> if (k in keptKeys) expected += k })
+            affected.forEach(java.util.function.LongConsumer { k -> if (k in keptKeys) expected += k })
+            BlockEntityFilter.noteLightSwap(changed, affected)
+            val read = HashSet<Long>()
+            BlockEntityFilter.flushPending { r -> read += r.sectionKey; BlockEntityFilter.LightProbe.SKIP }
+            assertEquals(expected, read)
+        }
+    }
+
+    @Test
+    fun emptySwapsProbeNothingAndTheKeyListTracksTheIndex() {
+        BlockEntityFilter.onUnload()
+        val a = cachedSkull(1, 64, 1, 1)
+        val b = cachedSkull(40, 64, 40, 1)
+        val empty = LongOpenHashSet()
+        val probes = BlockEntityFilter.lightProbes
+        val skipped = BlockEntityFilter.lightSwapsEmpty
+        BlockEntityFilter.noteLightSwap(empty, empty)
+        assertEquals(probes, BlockEntityFilter.lightProbes)
+        assertEquals(1, BlockEntityFilter.lightSwapsEmpty - skipped)
+        assertTrue(BlockEntityFilter.sectionKeysMatchIndex())
+        // the lifecycle pass untracks a resident (TRACKED index 0 = a, alone in its section): its section key goes with it
+        val untrack = BlockEntityFilter::class.java.getDeclaredMethod("untrack", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        untrack.invoke(null, 0)
+        assertTrue(BlockEntityFilter.sectionKeysMatchIndex())
+        assertEquals(1, BlockEntityFilter.indexedSectionCount())
+        val changed = LongOpenHashSet(longArrayOf(a.sectionKey, b.sectionKey))
+        BlockEntityFilter.renderThread = java.util.function.BooleanSupplier { true }
+        BlockEntityFilter.noteLightSwap(changed, empty)
+        val read = HashSet<Long>()
+        BlockEntityFilter.flushPending { r -> read += r.sectionKey; BlockEntityFilter.LightProbe.SKIP }
+        assertEquals(setOf(b.sectionKey), read, "an untracked section is never probed")
+        BlockEntityFilter.onUnload()
+        assertTrue(BlockEntityFilter.sectionKeysMatchIndex())
+        assertFalse(BlockEntityFilter.wantsLightSections())
+    }
+
+    @Test
+    fun swapHookNeverWalksTheLightStorageSets() {
+        val mixin = node("io/github/aeterna/mixin/LightSectionSwapMixin")
+        val hook = mixin.methods.first { it.name == "aeterna\$noteLightSections" }
+        val walks = hook.instructions.toArray().filterIsInstance<MethodInsnNode>().filter { it.name == "forEach" || it.name == "iterator" }
+        assertTrue(walks.isEmpty(), "the swap hook walks a light set again: $walks")
+        assertTrue(hook.instructions.toArray().filterIsInstance<MethodInsnNode>().any { it.name == "noteLightSwap" })
+    }
+
+    // B2: the entity / hologram light epoch is bumped only where the client light storages publish new data, so a refresh after a
+    // bump always reads the new light (the old entry-point bumps ran before publication)
+    @Test
+    fun lightEpochIsBumpedOnlyWhereLightIsPublished() {
+        val callers = java.nio.file.Files.walk(java.nio.file.Path.of("src")).use { paths ->
+            paths.filter { val n = it.toString(); n.endsWith(".java") || n.endsWith(".kt") }
+                .filter { "bumpLightEpoch()" in java.nio.file.Files.readString(it) }
+                .map { it.fileName.toString() }.toList()
+        }
+        assertEquals(setOf("LightSectionSwapMixin.java", "RenderStateCache.java"), callers.toSet())
+        val mixin = node("io/github/aeterna/mixin/LightSectionSwapMixin")
+        val flush = mixin.methods.first { it.name == "aeterna\$flushLightSections" }
+        assertTrue(flush.instructions.toArray().filterIsInstance<MethodInsnNode>().any { it.name == "bumpLightEpoch" })
     }
 
     @Test

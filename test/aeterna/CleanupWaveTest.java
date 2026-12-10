@@ -185,6 +185,9 @@ final class CleanupWaveTest {
    void driverStatsSplitsNestedWaitAndBucketsSubmits() {
       long[] from = new long[DriverStats.COUNT];
       long[] now = new long[DriverStats.COUNT];
+      // frames are renderFrame boundaries (onFrame), not presents; a non-adjacent sequence number opens a fresh frame
+      long seq = 5_000_000_000L;
+      DriverStats.onFrame(seq);
       DriverStats.snapshot(from);
       // one frame: encoder submit 200us containing a 150us real semaphore wait, one 40us driver submit with 2 cmd buffers
       DriverStats.onEncoderSubmitBegin();
@@ -196,7 +199,9 @@ final class CleanupWaveTest {
       DriverStats.onPresent(60_000L, false, false);
       // a fence wait outside submit is not subtracted from any submit
       DriverStats.onAwait(10_000L, false);
+      DriverStats.onFrame(seq + 1);
       DriverStats.snapshot(now);
+      assertEquals(1L, DriverStats.d(now, from, DriverStats.FRAMES));
       assertEquals(1L, DriverStats.d(now, from, DriverStats.PRESENTS));
       assertEquals(1.0, DriverStats.perFrame(now, from, DriverStats.QUEUE_SUBMITS));
       assertEquals(2.0, DriverStats.ratio(now, from, DriverStats.CMD_BUFFERS, DriverStats.QUEUE_SUBMITS));

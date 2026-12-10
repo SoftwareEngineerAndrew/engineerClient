@@ -60,7 +60,8 @@ public final class RenderStateCache {
    // Submit-static key (Replay Through Idle Animation): for renderers SubmitProfile proves never read ageInTicks / walk / wiggle at
    // submit, a state differing only there replays last frame's submits; the model is still posed live at prepare. Off = full key.
    public static volatile boolean submitStaticKey = true;
-   // light engine mutations (LightEpochMixin): any block/sky light change can change an entity's packed light this frame
+   // bumped where the client light storages publish new data (LightSectionSwapMixin, swapSectionMap RETURN): any block/sky light
+   // change can change an entity's packed light this frame, and a refresh after the bump reads the published data
    private static volatile int lightEpoch;
    // steps a pose shadow mismatch promoted back to full per-frame evaluation, per entity type (bit STEP_*). Sticky for the session
    // (cleared when Pose-Only Refresh is switched): a type that once differed stays exact.
@@ -292,6 +293,35 @@ public final class RenderStateCache {
       entry.dataVersion++;
    }
 
+   public static long ecTagInputChanges;
+
+   /**
+    * EngineerClient's per-entity inputs to this entity's name tag (EntityRendererMixin.getNameTag -> Visibility.damageName,
+    * HighlightLook.tagName) and to its EC hide decision changed (a tag claimed / unclaimed): the live name, the hologram name and
+    * bounds, and the EC hide verdict all rebuild. The single entry point (replay audit A1): callers never set
+    * EntityResident.dirtyName or clear the EC hide cache themselves. Their settings need nothing here: they bump
+    * HudVersions.settings, which both name caches key on. Client thread.
+    */
+   public static void onEcTagInputsChanged(Entity entity) {
+      if (!(entity instanceof CacheHolder holder)) {
+         return;
+      }
+      ecTagInputChanges++;
+      Entry entry = holder.aeterna$entry();
+      if (entry != null) {
+         entry.nameInputs++;
+      }
+      EntityResident resident = holder.aeterna$resident();
+      if (resident != null) {
+         resident.onNameDataChanged();
+      }
+      holder.aeterna$clearEcHide();
+   }
+
+   static long nameEcKey(int entityInputs, int settings) {
+      return ((long)entityInputs << 32) | (settings & 0xFFFFFFFFL);
+   }
+
    /** Promotions so far, "type:steps" (HUD / prof). */
    public static String promotedSummary() {
       if (PROMOTED.isEmpty()) {
@@ -467,13 +497,18 @@ public final class RenderStateCache {
       int flags = nameFlags(entity);
       int tab = io.github.aeterna.gui.HudVersions.tab;
       int showBits = (show ? 1 : 0) | (scoreShow ? 2 : 0);
-      if (poseNameRefreshDue(refreshingRecheck, custom != e.nameCustom || team != e.nameTeam, flags, e.nameFlags, e.dataVersion, e.nameData, tab, e.nameTab, showBits, e.nameShow)) {
+      long ec = nameEcKey(e.nameInputs, io.github.aeterna.gui.HudVersions.settings);
+      if (poseNameRefreshDue(refreshingRecheck, custom != e.nameCustom || team != e.nameTeam, flags, e.nameFlags, e.dataVersion, e.nameData, tab, e.nameTab, showBits, e.nameShow, ec, e.nameEc)) {
+         if (ec != e.nameEc && e.nameEc != Long.MIN_VALUE) {
+            LiveStateStats.nameEcRefreshes++;
+         }
          e.nameCustom = custom;
          e.nameTeam = team;
          e.nameFlags = flags;
          e.nameData = e.dataVersion;
          e.nameTab = tab;
          e.nameShow = showBits;
+         e.nameEc = ec;
          e.nameBuiltAtSq = distSq;
          LiveStateStats.nameMisses++;
          return true;
@@ -486,11 +521,14 @@ public final class RenderStateCache {
       return false;
    }
 
-   // Pure decision, pinned by EntityEngineTest. showBits = name shown (1) | score in range (2), -1 = never built.
+   // Pure decision, pinned by EntityEngineTest. showBits = name shown (1) | score in range (2), -1 = never built. ec = EngineerClient's
+   // own name inputs (nameEcKey: per-entity claim version, HudVersions.settings).
    public static boolean poseNameRefreshDue(
-      boolean recheck, boolean identityChanged, int flags, int prevFlags, int dataVersion, int builtDataVersion, int tab, int builtTab, int showBits, int builtShowBits
+      boolean recheck, boolean identityChanged, int flags, int prevFlags, int dataVersion, int builtDataVersion, int tab, int builtTab, int showBits, int builtShowBits,
+      long ec, long builtEc
    ) {
-      return recheck || identityChanged || flags != prevFlags || dataVersion != builtDataVersion || tab != builtTab || showBits != builtShowBits;
+      return recheck || identityChanged || flags != prevFlags || dataVersion != builtDataVersion || tab != builtTab || showBits != builtShowBits
+         || ec != builtEc;
    }
 
    // Pure decision, pinned by EntityEngineTest: light probe block, synced data (fire), tick (renderers' tick-driven block light
@@ -501,19 +539,31 @@ public final class RenderStateCache {
       return recheck || probeKey != prevProbeKey || dataVersion != builtData || tick != builtTick || epoch != builtEpoch;
    }
 
-   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = vanilla light probe block (eye position; ArmorStand overrides
-   // the probe, so its light is always read the vanilla way).
+   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = vanilla's light probe: the eye block, or for a marker armor
+   // stand (ArmorStand.getLightProbePosition: the brightest block of its standing box at position(), no partial tick) that position
+   // object itself, which Entity.setPosRaw replaces on every move (same object = same box; light changes = the epoch).
    public static boolean lightDue(Entity entity, EntityRenderState state) {
       Entry e = refreshing;
-      if (e == null || !Aeterna.entityAppearanceCache || shadowFull || !(entity instanceof LivingEntity) || entity instanceof ArmorStand) {
+      if (e == null || !Aeterna.entityAppearanceCache || shadowFull || !(entity instanceof LivingEntity)) {
          return true;
       }
-      long key = BlockPos.asLong(Mth.floor(state.x), Mth.floor(state.y + entity.getEyeHeight()), Mth.floor(state.z));
+      Object probe = null;
+      if (entity instanceof ArmorStand stand) {
+         if (!poseOnlyRefresh) {
+            return true; // the pre pose-only keys never covered the marker probe
+         }
+         if (stand.isMarker()) {
+            probe = stand.position();
+         }
+      }
+      long key = probe != null ? 0L : BlockPos.asLong(Mth.floor(state.x), Mth.floor(state.y + entity.getEyeHeight()), Mth.floor(state.z));
       if (poseOnlyRefresh) {
          int epoch = lightEpoch;
          if (promoted(entity, STEP_LIGHT)
-            || poseLightRefreshDue(refreshingRecheck, key, e.lightKey, e.dataVersion, e.lightData, entity.tickCount, e.lightTick, epoch, e.lightEpoch)) {
+            || poseLightRefreshDue(refreshingRecheck, key, e.lightKey, e.dataVersion, e.lightData, entity.tickCount, e.lightTick, epoch, e.lightEpoch)
+            || probe != e.lightProbe) {
             e.lightKey = key;
+            e.lightProbe = probe;
             e.lightData = e.dataVersion;
             e.lightTick = entity.tickCount;
             e.lightEpoch = epoch;
@@ -764,7 +814,13 @@ public final class RenderStateCache {
       int nameData = -1;
       int nameTab = Integer.MIN_VALUE;
       int nameShow = -1;
+      // EngineerClient's own name inputs (onEcTagInputsChanged: claim / unclaim) and what the cached name was built from: that
+      // version in the high half, HudVersions.settings (every EC setting / module toggle) in the low half
+      int nameInputs;
+      long nameEc = Long.MIN_VALUE;
       int lightData = -1;
+      // marker armor stands: the position object their light was probed at (lightDue)
+      @Nullable Object lightProbe;
       int lightTick = Integer.MIN_VALUE;
       int lightEpoch = Integer.MIN_VALUE;
       int canCacheTick = Integer.MIN_VALUE;

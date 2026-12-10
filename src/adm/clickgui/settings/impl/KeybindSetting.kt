@@ -24,6 +24,11 @@ class KeybindSetting(
     constructor(name: String, defaultKeyCode: Int, desc: String = "") : this(name, InputConstants.Type.KEYBOARD.getOrCreate(defaultKeyCode), desc)
 
     override var value: InputConstants.Key = default
+        set(v) {
+            if (field == v) return
+            field = v
+            com.adm.clickgui.settings.settingChanged()
+        }
     val boundKey: InputConstants.Key get() = value
 
     var onPress: (() -> Unit)? = null

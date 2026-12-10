@@ -16,7 +16,6 @@ import com.adm.utils.render.PrimitiveRenderer
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.LocationUtils
 import com.engineerclient.EngineerClient
-import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.Tunables
 import io.github.aeterna.gpu.OverlayGpuBatchManager
 import io.github.aeterna.prof.AeternaProfiler
@@ -80,6 +79,8 @@ object WorldOverlays : Module(
     private val ownerOn: List<BooleanSetting> = OverlayOwner.entries.map { o ->
         registerSetting(BooleanSetting("GPU ${o.label}", true, desc = "${o.label} overlays on the GPU path. Off = old per-frame path.").withDependency { ownersDropdown })
     }
+    /** The per-feature GPU toggles in OverlayOwner order: /aeterna prof auto randomizes them as one group (AbFactors.OWNERS_KEY). */
+    val ownerSettings: List<BooleanSetting> get() = ownerOn
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed constants (not derived from data): shown on the Overlay Engine HUD.")
     private val debugChecks by BooleanSetting("Debug Checks", Tunables.DEVGINEER, desc = "Shadow verify, cold-start timing and a log line per rebuild/upload. Default on only in the Devgineer jar.").withDependency { tuningDropdown }
     private val shadowInterval by NumberSetting("Shadow Verify Frames", Tunables.DEF_OVERLAY_SHADOW_FRAMES, 0..600, 1, desc = "Every this many draws a retained overlay is rebuilt on the side and compared; a difference means its change key misses an input (logged, counted, fixed). 0 = off. Guessed.").withDependency { tuningDropdown }
@@ -139,9 +140,7 @@ object WorldOverlays : Module(
             if (!overlayOn) windowPrimed = false
             else if (!windowPrimed || winTick % 20L == 0L) { window(); windowPrimed = true }
         }
-        AeternaProfiler.worldOverlaysJson = java.util.function.Supplier { json() }
-        AeternaProfiler.worldOverlaysStart = Runnable { snapshotStart() }
-        AeternaProfiler.worldOverlaysWindowJson = java.util.function.Supplier { windowJson() }
+        io.github.aeterna.prof.ProfSections.register("worldOverlays", { json() }, { snapshotStart() }, "wo", { windowJson() })
     }
 
     // client init, before the first resource reload: pipelines registered (precompiled at reload), render types / renderers class-loaded
@@ -448,8 +447,6 @@ object WorldOverlays : Module(
     // -- Overlay Engine HUD (1 Hz)
 
     @Volatile private var overlayOn = false
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
 
     private val overlay by HUD(
@@ -460,21 +457,21 @@ object WorldOverlays : Module(
         230,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Overlays GPU on | live 12 q 9/f | 34 KB | up 1/s 2 KB/s | draws 14/f inst 22/f", "Rebuild/s DOOR 0 ETHER 3 | cpu/s 0") else hudLines()
+        val lines = if (example) listOf("Overlays GPU on | live 12 q 9/f | 34 KB | up 1/s 2 KB/s | draws 14/f inst 22/f", "Rebuild/s DOOR 0 ETHER 3 | cpu/s 0") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        if (!overlayOn) 0L else (EngineerHudCache.tickToken() / 20L) * 2L + 1L
+        hudSnap.key(overlayOn)
     }
 
     private fun perFrame(v: Long): Double = if (rate[0] <= 0L) 0.0 else v.toDouble() / rate[0]
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 20L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Overlay Engine HUD", { io.github.aeterna.Tunables.hudDebugSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(16)
         lines += String.format(f, "Overlays GPU %s%s | live %d q %.1f/f | %d KB | up %d/s %d KB/s | draws %.1f/f inst %.1f/f (%.1f calls) | xf %.1f/f | %d fps",
@@ -530,7 +527,6 @@ object WorldOverlays : Module(
             shadowEvery, coldLimit, OverlayGpuBatchManager.autoOffAfterUndrawnFrames, logLimit, volatileLimit,
             logSuppressed.sum() + poseLogSuppressed + OverlayGpuBatchManager.tripLogsSuppressed, if (instancingOn) "on" else "off", if (tracersOn) "on" else "off",
             OverlayGpuBatchManager.bufferGrows + OverlayTessellator.grows)
-        hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
     }

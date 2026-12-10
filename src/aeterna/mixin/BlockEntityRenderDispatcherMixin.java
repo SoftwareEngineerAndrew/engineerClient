@@ -57,7 +57,7 @@ abstract class BlockEntityRenderDispatcherMixin {
          return returned;
       }
 
-      boolean retainThisSkull = Aeterna.gpuRetained && ModCompat.shouldRetainSkullBlock(skull);
+      boolean retainThisSkull = ModCompat.shouldRetainSkullBlock(skull);
       if (!retainThisSkull) {
          if (ModCompat.isBakedByObe(skull)) {
             return returned;

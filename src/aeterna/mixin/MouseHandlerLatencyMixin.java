@@ -8,7 +8,7 @@ import net.minecraft.client.MouseHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-// Times the one InputConstants.releaseMouse call per menu open (cost C of Menu Cursor). Behaviour unchanged.
+// Times the one InputConstants.releaseMouse call per menu open (GUI Engine HUD "Cursor release"). Behaviour unchanged.
 @Mixin(MouseHandler.class)
 abstract class MouseHandlerLatencyMixin {
    @WrapOperation(

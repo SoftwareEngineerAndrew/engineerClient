@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.SettingState
+import com.adm.clickgui.settings.settingChanged
 import com.adm.clickgui.GuiTheme
 import com.adm.clickgui.fullHue
 import com.adm.clickgui.settings.RenderableSetting
@@ -30,7 +31,7 @@ class ColorSetting(
     private val startExpanded: Boolean = false
 ) : RenderableSetting<Color>(name, desc), Saving {
 
-    override var value: Color by SettingState(default.copy())
+    override var value: Color by SettingState(default.copy(), ::settingChanged)
 
     private val digits = if (allowAlpha) 8 else 6
 

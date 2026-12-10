@@ -15,7 +15,6 @@ import com.engineerclient.culling.CullState
 import com.engineerclient.culling.CullTunables
 import com.engineerclient.culling.DungeonCullEngine
 import com.engineerclient.culling.LinkStats
-import com.engineerclient.hud.EngineerHudCache
 import io.github.aeterna.Aeterna
 import io.github.aeterna.Tunables
 import io.github.aeterna.gpu.SodiumRendererPool
@@ -51,8 +50,6 @@ object ChunkBuildEngine : Module(
     private val pools by BooleanSetting("Keep Renderer Buffers", true, desc = "Sodium's chunk geometry buffers (tens of MB each) and indirect draw buffer are kept when you change world and reused by the next one. Off = closed and created again on every world change (old).").withDependency { poolsDropdown }
 
     // -- overlay (2 Hz)
-    private var hudBucket = Long.MIN_VALUE
-    private var hudLines: List<String> = emptyList()
     private var hudWidth = 0
     @Volatile private var overlayOn = false
 
@@ -64,14 +61,14 @@ object ChunkBuildEngine : Module(
         260,
         1f,
     ) { example ->
-        val lines = if (example) listOf("Waits latch | armed 12/s blocked 1/s hidden 0.40ms/s") else hudLines()
+        val lines = if (example) listOf("Waits latch | armed 12/s blocked 1/s hidden 0.40ms/s") else hudSnap.lines
         var y = 0
         var w = 0
         for (l in lines) { text(l, 0, y, Colors.WHITE, shadow = true); y += mc.font.lineHeight; if (example) w = maxOf(w, mc.font.width(l)) }
         (if (example) w else hudWidth) to y
     }.withStateHash {
-        // shown text (rebuilt at its own 2 Hz cadence): unchanged numbers -> no redraw
-        if (!overlayOn) 0L else hudLines().hashCode().toLong() shl 1 or 1L
+        // version of the shown text (SnapshotLines): unchanged numbers -> no redraw
+        hudSnap.key(overlayOn)
     }
 
     // -- counters: name -> session-total reader. Overlay shows per-second rates, prof the session deltas, windows.jsonl the
@@ -99,6 +96,11 @@ object ChunkBuildEngine : Module(
         "tripOverRelease" to { ChunkBuildState.tripOverRelease },
         "tripStalls" to { ChunkBuildState.tripStalls },
         "tripUnsignalledExit" to { ChunkBuildState.tripUnsignalledExit },
+        "serverBlockUpdates" to { ServerBlockPromotion.seen },
+        "promotedPlayer" to { ServerBlockPromotion.promotedPlayer },
+        "promotedZpew" to { ServerBlockPromotion.promotedZpew },
+        "promotedSodiumIgnores" to { ServerBlockPromotion.promotedSodiumIgnores },
+        "sodiumNearNotPromoted" to { ServerBlockPromotion.sodiumNearNotPromoted },
         "waitsLatch" to { ChunkBuildState.waits[ChunkBuildState.KIND_LATCH] },
         "waitsHead" to { ChunkBuildState.waits[ChunkBuildState.KIND_HEAD] },
         "waitsImmediate" to { ChunkBuildState.waits[ChunkBuildState.KIND_IMMEDIATE] },
@@ -118,6 +120,7 @@ object ChunkBuildEngine : Module(
         "premeshSkippedKept" to { ChunkBuildState.premeshSkippedKept },
         "premeshDirtyRebuilds" to { ChunkBuildState.premeshDirtyRebuilds },
         "premeshGraphDirtySkipped" to { ChunkBuildState.premeshGraphDirtySkipped },
+        "premeshGraphDirtyRaised" to { ChunkBuildState.premeshGraphDirtyRaised },
         "idleRouted" to { ChunkBuildState.idleRouted },
         "idlePromoted" to { ChunkBuildState.idlePromoted },
         "premeshResults" to { ChunkBuildState.premeshResults },
@@ -176,9 +179,7 @@ object ChunkBuildEngine : Module(
             sync()
             if (enabled && ++winTick % 20L == 0L) window()
         }
-        AeternaProfiler.chunkBuildJson = java.util.function.Supplier { json() }
-        AeternaProfiler.chunkBuildStart = Runnable { snapshotStart() }
-        AeternaProfiler.chunkBuildWindowJson = java.util.function.Supplier { windowJson() }
+        io.github.aeterna.prof.ProfSections.register("chunkBuild", { json() }, { snapshotStart() }, "chunkBuild", { windowJson() })
     }
 
     private fun sync() {
@@ -219,10 +220,10 @@ object ChunkBuildEngine : Module(
 
     private fun mb(bytes: Long): Double = bytes / (1024.0 * 1024.0)
 
-    private fun hudLines(): List<String> {
-        val bucket = EngineerHudCache.tickToken() / 10L
-        if (bucket == hudBucket) return hudLines
-        hudBucket = bucket
+    // the overlay's text, built by hudSnap on the HUD pass (never inside stateHash)
+    private val hudSnap = com.engineerclient.hud.SnapshotLines("Chunk Build HUD", { io.github.aeterna.Tunables.hudStatsSnapshotTicks }) { buildHudLines() }
+
+    private fun buildHudLines(): List<String> {
         val f = Locale.ROOT
         val lines = ArrayList<String>(12)
         lines += String.format(f, "Waits %s | armed %d/s (at extract %d, render %d, missed %d) blocked %d/s | stall would %.2fms/s waited %.2fms/s hidden %.2fms/s (max %.2fms) | relists %d/s walks %d/s | recheck %d/s recovered %d",
@@ -230,19 +231,23 @@ object ChunkBuildEngine : Module(
             r("latchArmed"), r("latchExtract"), r("latchRender"), r("latchMissed"), r("latchBlocked"),
             ms(r("latchWouldWaitNanos")), ms(r("latchWaitNanos")), ms(r("latchHiddenNanos")), ms(ChunkBuildState.latchHiddenMax),
             r("latchRelists"), r("latchWalks"), r("recheckFrames"), ChunkBuildState.recheckRecovered)
+        lines += String.format(f, "Server block updates %d/s | promoted %d/s (player %d, zpew %d) | Sodium ignores %d/s, would honour unpromoted %d/s (totals %d/%d) | %s",
+            r("serverBlockUpdates"), r("promotedPlayer") + r("promotedZpew"), r("promotedPlayer"), r("promotedZpew"),
+            r("promotedSodiumIgnores"), r("sodiumNearNotPromoted"), ServerBlockPromotion.promotedSodiumIgnores,
+            ServerBlockPromotion.sodiumNearNotPromoted, ServerBlockPromotion.describe())
         lines += String.format(f, "Wait time/s: latch %.2fms (%d) head %.2fms (%d) immediate %.2fms (%d) | blocked %d/s | max %.2f/%.2f/%.2f/%.2fms | permits: claim lost %d, trips %d/%d/%d",
             ms(r("waitNanosLatch")), r("waitsLatch"), ms(r("waitNanosHead")), r("waitsHead"),
             ms(r("waitNanosImmediate")), r("waitsImmediate"), r("blockedWaits"),
             ms(ChunkBuildState.waitMaxNanos[0]), ms(ChunkBuildState.waitMaxNanos[1]), ms(ChunkBuildState.waitMaxNanos[2]), ms(ChunkBuildState.waitMaxNanos[3]),
             ChunkBuildState.signalsClaimLost, ChunkBuildState.tripOverRelease, ChunkBuildState.tripStalls, ChunkBuildState.tripUnsignalledExit)
         val res = ChunkBuildState.premeshResults
-        lines += String.format(f, "Pre-mesh %s%s | queued %d (at scan %d) lane %d | submitted %d/s, total %d, already built %d | built %d/s total %d | latency avg %.1fms max %.1fms | scans %d budget stops %d/s | graph dirty skipped %d",
+        lines += String.format(f, "Pre-mesh %s%s | queued %d (at scan %d) lane %d | submitted %d/s, total %d, already built %d | built %d/s total %d | latency avg %.1fms max %.1fms | scans %d budget stops %d/s | graph dirty skipped %d raised %d",
             if (!ChunkBuildState.premeshEnabled) "OFF" else if (ChunkBuildState.premeshActive) "ACTIVE" else "idle",
             if (ChunkBuildState.premeshIdleLane) " (idle lane)" else "", 
             ChunkBuildState.premeshQueued, ChunkBuildState.premeshPendingAtScan, ChunkBuildState.idleQueuedNow, r("premeshSubmitted"), ChunkBuildState.premeshSubmitted,
             ChunkBuildState.premeshAlreadyDone, r("premeshResults"), res,
             if (res > 0) ms(ChunkBuildState.premeshLatencyNanos) / res else 0.0, ms(ChunkBuildState.premeshLatencyMaxNanos),
-            ChunkBuildState.premeshFullScans, r("premeshBudgetStops"), ChunkBuildState.premeshGraphDirtySkipped)
+            ChunkBuildState.premeshFullScans, r("premeshBudgetStops"), ChunkBuildState.premeshGraphDirtySkipped, ChunkBuildState.premeshGraphDirtyRaised)
         lines += String.format(f, "Door reveals %d (clean %d) | frames with unbuilt sections %d (target 0, %d sections, last %d) | frames with stale mesh %d | stale-graph fallback %s %d/s (%d)",
             ChunkBuildState.reveals, ChunkBuildState.revealsClean, ChunkBuildState.revealFramesUnmeshed, ChunkBuildState.revealUnmeshedSections,
             ChunkBuildState.revealLastUnmeshed, ChunkBuildState.revealFramesStaleMesh,
@@ -271,7 +276,6 @@ object ChunkBuildEngine : Module(
         val bbox = r("hudBboxArea")
         lines += String.format(f, "HUD blit (tile %dpx) | %s | this second: %.1f%% of bbox area, %d rects",
             Tunables.hudBlitTilePx, GuiTileMask.describe(), if (bbox > 0) 100.0 * r("hudTileArea") / bbox else 100.0, r("hudTileRects"))
-        hudLines = lines
         hudWidth = lines.maxOf { mc.font.width(it) }
         return lines
     }

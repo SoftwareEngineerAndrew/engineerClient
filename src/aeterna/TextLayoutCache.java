@@ -15,6 +15,7 @@ import net.minecraft.client.gui.font.TextRenderable.Styled;
 import net.minecraft.client.renderer.feature.TextFeatureRenderer.Content.Text;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.FormattedCharSink;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +34,14 @@ public final class TextLayoutCache {
    public static long missOtherPosition;
    public static long expiredResets;
    private static final boolean DEBUG = Boolean.getBoolean("aeterna.debugText");
+   // Name-tag widths are cached per Component object while vanilla measures every frame. A MutableComponent edited in place after
+   // its width was cached (another mod's append / setStyle on a live name) must not keep the old width: storeWidth marks the
+   // measured tree observed (MutableComponentMixin), an edit of an observed component bumps widthEpoch, and every width cached
+   // before the bump is measured again (replay audit B4). The drawn text is vanilla's own getVisualOrderText cache, which ignores
+   // such edits in vanilla too. Not seen: getSiblings().add(..) on the raw list (vanilla's text cache misses it as well).
+   private static volatile int widthEpoch;
+   public static long widthMutations;
+   public static long widthEpochMisses;
    private static final Map<String, Integer> reasons = new TreeMap<>();
    private static final Map<String, Integer> samples = new TreeMap<>();
 
@@ -96,21 +105,62 @@ public final class TextLayoutCache {
       if (!Aeterna.enabled || !Aeterna.nameTagLayouts) {
          return -1;
       }
+      return slotWidth(text);
+   }
 
+   public static void storeWidth(Component text, int width) {
+      if (Aeterna.enabled && Aeterna.nameTagLayouts) {
+         putWidth(text, width);
+      }
+   }
+
+   // ungated slot logic (tests run without the engine's config)
+   static int slotWidth(Component text) {
       TextLayoutCache.Slot slot = widthSlot(text, false);
       if (slot == null || slot.scrambled) {
+         return -1;
+      }
+      if (slot.widthEpoch != widthEpoch) {
+         widthEpochMisses++;
          return -1;
       }
 
       return slot.width;
    }
 
-   public static void storeWidth(Component text, int width) {
-      if (Aeterna.enabled && Aeterna.nameTagLayouts) {
-         TextLayoutCache.Slot slot = widthSlot(text, true);
-         if (slot != null && !slot.scrambled) {
-            slot.width = width;
+   static void putWidth(Component text, int width) {
+      TextLayoutCache.Slot slot = widthSlot(text, true);
+      if (slot != null && !slot.scrambled) {
+         int epoch = widthEpoch;
+         // every store (misses only): a sibling appended since the last store must be observed too
+         markObserved(text);
+         slot.width = width;
+         slot.widthEpoch = epoch;
+      }
+   }
+
+   /** An observed component was edited in place (MutableComponentMixin): every cached width is measured again. Any thread. */
+   public static void observedComponentMutated() {
+      widthEpoch++;
+      widthMutations++;
+   }
+
+   // The whole tree the width was measured from: siblings and translation arguments (both feed Font.width). Unbounded on purpose:
+   // vanilla's width walk over the same tree just returned, so it is finite.
+   static void markObserved(Component c) {
+      if (c instanceof LayoutHolder h) {
+         h.aeterna$markObserved();
+      }
+      if (c.getContents() instanceof TranslatableContents t) {
+         for (Object arg : t.getArgs()) {
+            if (arg instanceof Component a) {
+               markObserved(a);
+            }
          }
+      }
+      List<Component> siblings = c.getSiblings();
+      for (int i = 0, n = siblings.size(); i < n; i++) {
+         markObserved(siblings.get(i));
       }
    }
 
@@ -292,6 +342,7 @@ public final class TextLayoutCache {
       int generation;
       long lastSeenNs;
       int width;
+      int widthEpoch;
       TextLayoutCache.@Nullable Layout first;
       @Nullable List<TextLayoutCache.Layout> extra;
       boolean scrambled;

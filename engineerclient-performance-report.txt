@@ -1,0 +1,124 @@
+ENGINEERCLIENT PERFORMANCE DATA (MC 26.3 / VULKAN)
+==================================================
+
+ENV
+---
+GPU:       NVIDIA GeForce RTX 4070 Laptop GPU
+Driver:    Vulkan 1.4.357 (NVIDIA 621.01)
+Runtime:   MC 26.3 | Fabric 0.20.1 | Java 27 ZGC (8 GiB) | RD 8 / Sim 5
+Mods:      EngineerClient 8e83a97, Polydium 1.4.37 (occlusionCulling=false), Sodium 0.9.4+mc26.3,
+           Sodium Extra 0.9.7+mc26.3, OBE 1.2.17, MoreCulling 1.9.2, Lithium 0.26.4,
+           ModernFix 5.27.21, FerriteCore 9.0.0, OneConfig 1.11.1 (ImmediatelyFast off)
+Sample:    180.0 s | 408,997 frames (408,987 GPU-measured, 0 dropped)
+
+FRAME TIMES
+-----------
+avg:       0.440 ms (2,273 FPS)
+p50:       0.34 ms  (2,941 FPS)
+p95:       0.83 ms  (1,205 FPS)
+p99:       1.65 ms  (606 FPS)
+p99.9:     2.94 ms  (340 FPS)
+max:       31.705 ms
+>=2ms:     2,301 (0.56%)
+>=5ms:     74
+>=10ms:    17
+>=16ms:    6
+
+BY CONTEXT
+----------
+Context                          Frames      Avg FPS     Avg ms    GPU ms    Max ms    >=2ms
+DungeonClear                     319,166     2,404       0.416     0.186     16.27     1,390 (0.44%)
+DungeonHub                        30,699     2,242       0.446     0.194     11.90       112 (0.36%)
+Hub                               27,104     1,425       0.702     0.183     18.33       530 (1.96%)
+ChatScreen|DungeonClear           11,893     2,288       0.437     0.191      5.54        32 (0.27%)
+ContainerScreen|DungeonHub         4,431     1,529       0.654     0.361      3.93        68 (1.53%)
+LevelLoadingScreen|Hub             3,869     4,065       0.246     0.017     31.71        15 (0.39%)
+PrivateIsland                      2,713     2,174       0.460     0.121     14.27        10 (0.37%)
+ContainerScreen|DungeonClear       2,675     2,058       0.486     0.221      3.82        10 (0.37%)
+LevelLoadingScreen|DungeonClear    1,811     4,082       0.245     0.017      5.33         2 (0.11%)
+
+CPU PHASES (AVG)
+----------------
+worldSubmit:      0.1595 ms (36.3%)
+presentSubmit:    0.1264 ms (28.7%)
+presentWait:      0.0802 ms (18.2%)
+extractWorld:     0.0668 ms (15.2%)
+tick:             0.0117 ms  (2.7%)
+presentBlit:      0.0116 ms  (2.6%)
+hudCapture:       0.0100 ms  (2.3%)
+pollEvents:       0.0063 ms  (1.4%)
+Vulkan submit+wait+blit total: 0.2182 ms (49.6%)
+All EC features combined:      0.0095 ms (2.15% | modules 7.93 us/f + EC HUD layers 1.52 us/f)
+
+GPU PASSES (AVG)
+----------------
+Pass                      GPU us    CPU Sub us  Draws/f  Indirect/f  Pipelines  UBOs    Textures
+TERRAIN_SOLID             114.60    43.49       155.6    8.96        14.4       114.2   25.4
+GUI_HUD_BLIT               50.07     4.58         4.38   0.0          3.58        5.57   4.38
+ENTITIES_AND_FEATURES      15.53     6.05         3.13   0.0          3.13       27.69   2.93
+GUI_SCREENS                 4.00     0.55         0.66   0.0          0.61        0.32   0.68
+HUD_RETAINED_CAPTURE        0.69     0.30         0.19   0.0          0.11        0.23   0.21
+TOTAL                     184.90    54.97       164.0    8.96        21.8       148.0   33.6
+(GPU share of frame: 42.0%)
+
+CACHES
+------
+retainedHud:   401,460 reuses / 6,067 rebuilds (98.51%) [hotbar=2919 staticPackets=2223 engFast=390 engSlow=355 engStatic=180 thirdParty=0]
+guiItem:       480,922 hits / 420 misses (99.91%)
+textLayout:    6,556,090 hits / 6,054 misses (99.91%)
+nameTag:       6,419,412 hits / 142,732 misses (97.82%)
+vertexReplay:  592,734 hits / 30,529 misses (95.10%)
+submitReplay:  394,388 hits / 25,428 misses (93.94%)
+stateCache:    2,308,066 hits / 448,579 rebuilt (83.73%)
+itemGpu:       1,097,782 hits / 600 uploads (99.95%)
+hologramGpu:   3,378,829 draws / 1,265 uploads
+regionGpu:     3,650,817 draws / 935 uploads
+rigidGpu:      361,835 draws / 180 uploads
+gpuPool:       68 hits / 12 misses | 18 live buffers (4.25 MiB) | 3 pooled (0.50 MiB) | 0 pendingRetire
+spatialCull:   43,834,955 entities skipped | 11,019,721 cells culled | 4,538,057 holograms skipped
+
+VULKAN MEMORY & GC
+------------------
+vmaCreates:        151 (7.24 ms total, 1.12 GB)
+  Arena buffer:                  18 (1.06 GB)
+  Indirect ring buffer #0/#1/#2: 69 (35.3 MB)
+  Shared Buffer - Vertex:        32 (13.1 MB)
+  Shared index buffer:            7 (2.95 MB)
+  AeternaItemSlab:                5 (1.31 MB)
+  Shared Buffer - Index:          5 (1.31 MB)
+  Aeterna CellSlab:               3 (0.79 MB)
+  AeternaHologramSlab:            2 (0.52 MB)
+  SodiumUniformPool:              0
+stagingUploads:    21,147 (7.74 MB/s)
+renderThreadAlloc: 223.75 MB/s
+gcCount:           38 (0 GC frames in top 25 worst)
+directMem:         5 MB
+
+TOP MODULES (180s TOTAL / PER FRAME)
+------------------------------------
+Module               Render ms (us/f)    Tick ms (max)       Event ms (max)
+ADR                  125.5 (0.31)        592.2 (3.06)        12.0 (2.58)
+BrWaypoints2         316.9 (0.77)        118.0 (3.28)         1.3 (0.02)
+PuzzleSolvers        276.5 (0.68)          9.7 (0.13)        27.5 (0.08)
+BlockOverlay         231.2 (0.57)          0.0 (0.00)         0.0 (0.00)
+DoorHighlight        205.0 (0.50)         13.2 (0.09)        18.3 (1.39)
+SecretPing           113.7 (0.28)         53.0 (2.66)         3.4 (0.06)
+Etherwarp            154.1 (0.38)          0.0 (0.00)         1.7 (0.03)
+BloodCamp            124.7 (0.30)          6.1 (0.03)        10.6 (0.12)
+Mimic                112.4 (0.27)         16.8 (2.28)         1.1 (0.25)
+DungeonWaypoints     125.1 (0.31)          0.0 (0.00)         4.6 (0.72)
+DungeonSplits         85.9 (0.21)         32.9 (1.29)        10.1 (0.54)
+PositionalMessages   101.6 (0.25)         10.7 (0.04)         1.0 (0.14)
+Zpew                   0.0 (0.00)         58.3 (0.27)        53.3 (5.27)
+MageBeam             100.6 (0.25)          5.1 (0.16)         2.0 (0.04)
+SecretClicked        105.0 (0.26)          0.0 (0.00)         2.0 (0.09)
+
+TOP HUD REBUILDERS (180s)
+-------------------------
+Clear Countdown:  372
+Performance HUD:  363
+Culling HUD:      282
+Dungeon Map:      140
+Map Info HUD:      30
+Secret Counter:    22
+Blessing Display:   2

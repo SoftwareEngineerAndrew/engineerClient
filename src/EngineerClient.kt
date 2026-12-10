@@ -193,11 +193,17 @@ object EngineerClient : ClientModInitializer {
         safely("item highlight") { com.engineerclient.misc.ItemHighlight.install() }
         safely("close chest on key") { com.engineerclient.skyblock.CloseChestOnKey.install() }
         safely("posmsg command") { com.engineerclient.dungeon.PosMsgCommand.install() }
+        // packet latency legs for /aeterna prof (NetLatency): the client tick's phase against the newest server tick
+        safely("net latency") {
+            net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register { com.adm.utils.ServerUtils.sampleTickPhase() }
+        }
         safely("map configs") { ModuleManager.loadConfigurations() }
         safely("aeterna init") {
             io.github.aeterna.Aeterna.initFromEngineerClient()
-            com.engineerclient.performance.AeternaModule.syncToEngine()
-            com.engineerclient.culling.EntityCulling.syncToEngine()
+            // copies now, then on every SubscribeWhile.changed() (settings, module and HUD toggles)
+            com.engineerclient.performance.AeternaModule.installEngineSync()
+            com.engineerclient.culling.EntityCulling.installEngineSync()
+            com.engineerclient.culling.ChunkCulling.installEngineSync()
         }
         runCatching { com.engineerclient.misc.UpdateCheck.install() }
         safely("leap order") { com.engineerclient.misc.LeapOrder.install() }
@@ -217,10 +223,8 @@ object EngineerClient : ClientModInitializer {
                 com.engineerclient.culling.ChunkCulling,
                 com.engineerclient.culling.EntityCulling,
                 com.engineerclient.culling.ParticleCulling,
-            )) if (!m.enabled) m.toggle()
+            )) if (!m.enabled) m.toggle() // each toggle signals SubscribeWhile.changed(): the engine syncs follow
             ModuleManager.saveConfigurations()
-            com.engineerclient.performance.AeternaModule.syncToEngine()
-            com.engineerclient.culling.EntityCulling.syncToEngine()
         }
         safely("mod import") { com.engineerclient.misc.ModImport.run(mc.gameDirectory) }
 

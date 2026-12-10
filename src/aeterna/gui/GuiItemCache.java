@@ -22,10 +22,10 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
+import io.github.aeterna.HeadProfiles;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
@@ -37,14 +37,24 @@ public final class GuiItemCache {
    private static final LinkedHashMap<Key, TrackingItemStackRenderState> SHARED_CACHE = new LinkedHashMap<>(256, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<Key, TrackingItemStackRenderState> eldest) {
-         return this.size() > MAX_SHARED_ENTRIES;
+         if (this.size() > MAX_SHARED_ENTRIES) {
+            sharedEvictions++;
+            return true;
+         }
+         return false;
       }
    };
 
    private static final Key LOOKUP_KEY = new Key(0, 0, false, null, ItemStack.EMPTY);
+   // stack instance -> the skin lookup its last resolution drew the default skin for (HeadProfiles): vanilla draws it until done
+   private static final WeakHashMap<ItemStack, java.util.concurrent.CompletableFuture<?>> HEAD_WAIT = new WeakHashMap<>(16);
 
    public static long hits;
    public static long misses;
+   // resolutions drawn with a skin still loading (not kept) / lookups handed to vanilla while waiting / LRU evictions
+   public static long headDeferred;
+   public static long headWaits;
+   public static long sharedEvictions;
 
    // NON_VISUAL: components neither a model (outside a decision node) nor a look-swapping hook reads. custom_data / custom_name /
    // item_name stay visual: pack disablers and retexture mods pick roots and head skins from them.
@@ -57,6 +67,7 @@ public final class GuiItemCache {
    public static void clear() {
       INSTANCE_CACHE.clear();
       SHARED_CACHE.clear();
+      HEAD_WAIT.clear();
       LOOKUP_KEY.set(0, 0, false, null, ItemStack.EMPTY);
    }
 
@@ -107,7 +118,7 @@ public final class GuiItemCache {
          }
       }
 
-      if (inst == null && !isProfileReady(stack)) {
+      if (inst == null && headWaiting(stack)) {
          return null;
       }
 
@@ -124,8 +135,17 @@ public final class GuiItemCache {
       }
 
       TrackingItemStackRenderState resolved = new TrackingItemStackRenderState();
-      resolver.updateForTopItem(resolved, stack, ItemDisplayContext.GUI, level, entity, seed);
+      HeadProfiles.begin();
+      java.util.concurrent.CompletableFuture<?> skin;
+      try {
+         resolver.updateForTopItem(resolved, stack, ItemDisplayContext.GUI, level, entity, seed);
+      } finally {
+         skin = HeadProfiles.end();
+      }
       misses++;
+      if (skin != null) {
+         return deferHead(stack, skin, resolved);
+      }
       // Cache resolved item layers even for foil / Polydium-baked animated sprites (clocks/compasses/active-use items
       // are already excluded by isCacheable(); foil & sprite animation run later in GuiRenderer, not updateForTopItem).
       if (!resolved.isOversizedInGui()) {
@@ -206,7 +226,7 @@ public final class GuiItemCache {
             inst = null;
          }
       }
-      if (inst == null && !isProfileReady(stack)) {
+      if (inst == null && headWaiting(stack)) {
          return null;
       }
       // decision inputs are in the path, leaves are stack-only: components a leaf can't read never enter the key
@@ -225,8 +245,18 @@ public final class GuiItemCache {
          GuiWaveStats.inc(GuiWaveStats.ITEM_DYNAMIC_MISS);
       }
       TrackingItemStackRenderState resolved = new TrackingItemStackRenderState();
-      boolean walked = ItemRoots.resolve(resolver, resolved, stack, ItemDisplayContext.GUI, level, entity, seed, root, WALK, depth);
+      HeadProfiles.begin();
+      boolean walked;
+      java.util.concurrent.CompletableFuture<?> skin;
+      try {
+         walked = ItemRoots.resolve(resolver, resolved, stack, ItemDisplayContext.GUI, level, entity, seed, root, WALK, depth);
+      } finally {
+         skin = HeadProfiles.end();
+      }
       misses++;
+      if (skin != null) {
+         return deferHead(stack, skin, resolved);
+      }
       // !walked: vanilla reached another root than the walked one and resolved this itself; drawn, never cached
       if (walked && !resolved.isOversizedInGui()) {
          Object[] path = depth > 0 ? java.util.Arrays.copyOf(WALK, depth) : null;
@@ -420,9 +450,29 @@ public final class GuiItemCache {
       return item != Items.CLOCK && item != Items.COMPASS && item != Items.RECOVERY_COMPASS;
    }
 
-   private static boolean isProfileReady(ItemStack stack) {
-      ResolvableProfile profile = com.engineerclient.render.PackDisabler.profile(stack, stack.get(DataComponents.PROFILE));
-      return profile == null || Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
+   // A head skin the resolution drew was still loading: draw this default-skin resolution once, keep nothing, and hand the stack
+   // to vanilla until the lookup is done (the frame it lands, the next lookup resolves and keeps the real skin).
+   private static TrackingItemStackRenderState deferHead(ItemStack stack, java.util.concurrent.CompletableFuture<?> skin, TrackingItemStackRenderState resolved) {
+      headDeferred++;
+      HEAD_WAIT.put(stack, skin);
+      return resolved;
+   }
+
+   private static boolean headWaiting(ItemStack stack) {
+      java.util.concurrent.CompletableFuture<?> skin = HEAD_WAIT.get(stack);
+      if (skin == null) {
+         return false;
+      }
+      if (!skin.isDone()) {
+         headWaits++;
+         return true;
+      }
+      HEAD_WAIT.remove(stack);
+      return false;
+   }
+
+   public static int sharedSize() {
+      return SHARED_CACHE.size();
    }
 
    // 2 slots: hotbar (entity=player, seed=slot) + mod HUD (entity=null, seed=0) both hit O(1), no SHARED_CACHE ping-pong.

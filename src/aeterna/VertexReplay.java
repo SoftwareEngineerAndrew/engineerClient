@@ -355,7 +355,6 @@ public final class VertexReplay {
                captureSkull = null;
                if (skull != null
                   && skull.mode != SkullBlockResident.Mode.RETAINED_GPU
-                  && Aeterna.gpuRetained
                   && ModCompat.shouldRetainSkullBlock(skull.skull)
                   && entry.key != null
                   && entry.key.renderType != null) {
@@ -478,7 +477,6 @@ public final class VertexReplay {
          entry.captureCamY = SpatialVisibilityCache.camY();
          entry.captureCamZ = SpatialVisibilityCache.camZ();
          if (nextStatus == VertexReplay.Status.READY
-            && Aeterna.gpuRetained
             && skull != null
             && ModCompat.shouldRetainSkullBlock(skull.skull)
             && skull.mode != SkullBlockResident.Mode.RETAINED_GPU) {

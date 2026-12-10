@@ -58,7 +58,7 @@ object WitherDragons : Module(
             if (w > width) width = w
         }
         if (count == 0) 0 to 0 else width to count * 10 - 1
-    }.withStateHash { EngineerHudCache.tickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
+    }.withStateHash { EngineerHudCache.serverTickWhile(anySpawning()) }.withDependency { dragonTimerDropDown }
 
     private val dragonsDropDown by DropdownSetting("Dragons Dropdown", desc = "How the dragons and their spawn boxes are drawn.", label = "Dragons")
     private val dragonBoxes by BooleanSetting("Dragon Boxes", true, desc = "Displays boxes for where M7 dragons spawn.").withDependency { dragonsDropDown }
@@ -89,12 +89,12 @@ object WitherDragons : Module(
         if (example) return@HUD textDim("§cRed §ffirst shot in §e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.hudText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
+    }.withStateHash { EngineerHudCache.anyTickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
     private val lastBreathCountdown by HUD("Last Breath Countdown", "Big tick count: to the first Last Breath shot, then to each full draw, ping included.", true, 400, 280, 3f) { example ->
         if (example) return@HUD textDim("§e25t", 0, 0, Colors.WHITE)
         if (!lastBreath) return@HUD 0 to 0
         LastBreathRelease.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
+    }.withStateHash { EngineerHudCache.anyTickWhile(lastBreath && LastBreathRelease.aiming) }.withDependency { lastBreathDropDown && lastBreath }
 
     private val stackDropDown by DropdownSetting("Terminator Dropdown", desc = "Where to aim your Terminator at your dragon, and when to run at it so your arrows land together on its spawn.", label = "Terminator")
     private val aimTarget by BooleanSetting("Terminator Aim Target", true, desc = "Ring where every arrow of a shot crosses your dragon's spawn box, nearest where you'll aim once it starts moving; ahead of it once alive. Hidden while the Last Breath ring shows.").withDependency { stackDropDown }
@@ -106,7 +106,7 @@ object WitherDragons : Module(
         if (example) return@HUD textDim("§eRUN 0.65 §713t", 0, 0, Colors.WHITE)
         if (!arrowStack) return@HUD 0 to 0
         ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
-    }.withStateHash { EngineerHudCache.tickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }
+    }.withStateHash { EngineerHudCache.anyTickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }
 
     // spawn packets + server ticks: netty thread; deaths: client thread
     val spawnOrder: MutableList<WitherDragonsEnum> = CopyOnWriteArrayList()

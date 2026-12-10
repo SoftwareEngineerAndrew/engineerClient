@@ -22,4 +22,11 @@ public abstract class ServerSoundMixin {
     private void ec$serverSoundEnd(CallbackInfo ci) {
         if (Minecraft.getInstance().isSameThread()) Sounds.fromServer = false;
     }
+
+    // Creeper Beams lantern sounds, read where the client handles them: in packet order, so the arrow that made the sound is still
+    // in the world and ServerUtils.clientServerTick is the sound's own tick (a mc.execute hop runs after the whole packet queue).
+    @Inject(method = "handleSoundEvent", at = @At("HEAD"))
+    private void ec$beamsSound(ClientboundSoundPacket packet, CallbackInfo ci) {
+        if (Minecraft.getInstance().isSameThread()) com.adm.features.impl.dungeon.puzzlesolvers.BeamsSolver.onSound(packet);
+    }
 }

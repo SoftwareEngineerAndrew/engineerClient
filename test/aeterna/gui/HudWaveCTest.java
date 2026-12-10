@@ -371,4 +371,17 @@ final class HudWaveCTest {
       assertEquals(HudUnits.UNIT_COUNT, HudUnits.NAMES.length);
       assertEquals(HudUnits.UNIT_COUNT, HudUnits.LAYER.length);
    }
+
+   // every HUD Engine switch is in the prof config (inventory: Vignette Tick Cache was not, so dumps could not say which arm ran)
+   @Test
+   void everyWaveSwitchIsInTheProfConfig() throws Exception {
+      String src = Files.readString(Path.of("src/aeterna/gui/HudWaveStats.java"));
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile("public static (?:volatile )?boolean (\\w+)\\s*=").matcher(src);
+      int n = 0;
+      while (m.find()) {
+         n++;
+         assertTrue(src.contains("appendBool(sb, \"" + m.group(1) + "\""), m.group(1) + " missing from HudWaveStats.toJson config");
+      }
+      assertTrue(n >= 23, "switches found: " + n);
+   }
 }

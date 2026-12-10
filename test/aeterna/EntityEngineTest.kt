@@ -92,6 +92,27 @@ class EntityEngineTest {
         assertFalse(RenderStateCache.poseShadow)
     }
 
+    // multi-draw indirect counts indirectCalls/indirectCommands, never drawCalls: the window and summary export them and the
+    // API draw total, or "drawCalls" reads 0 whenever MDI is on
+    @Test fun instancingExportsMdiDraws() {
+        val d0 = RetainedModelEngine.drawCalls
+        val i0 = RetainedModelEngine.indirectCalls
+        try {
+            RetainedModelEngine.drawCalls = 3
+            RetainedModelEngine.indirectCalls = 2
+            assertEquals(5L, RetainedModelEngine.apiDrawCalls())
+        } finally {
+            RetainedModelEngine.drawCalls = d0
+            RetainedModelEngine.indirectCalls = i0
+        }
+        val src = java.io.File("src/performance/EntityEngine.kt").readText()
+        for (k in listOf("indirectCalls", "indirectCommands", "apiDrawCalls", "vanillaRangeDraws")) {
+            assertTrue("\"$k\"" in src, "window/summary key $k")
+        }
+        assertTrue("RetainedModelEngine.apiDrawCalls()" in src)
+        assertTrue("RetainedModelEngine.indirectCommands" in src)
+    }
+
     // ---------------------------------------------------------------- mixin targets (26.3 bytecode)
 
     // ---------------------------------------------------------------- bake at construction
@@ -432,14 +453,16 @@ class EntityEngineTest {
     // ---------------------------------------------------------------- pose-only refresh decisions
 
     @Test fun poseNameAndLightDecisions() {
-        assertFalse(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 3, 3))
-        assertTrue(RenderStateCache.poseNameRefreshDue(true, false, 4, 4, 7, 7, 3, 3, 3, 3), "periodic recheck")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, true, 4, 4, 7, 7, 3, 3, 3, 3), "custom name / team identity")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 5, 4, 7, 7, 3, 3, 3, 3), "flags")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 8, 7, 3, 3, 3, 3), "synced data changed")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 4, 3, 3, 3), "team / score packet")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 1, 3), "vanilla's show decision flipped")
-        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 3, -1), "never built")
+        assertFalse(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 3, 3, 9L, 9L))
+        assertTrue(RenderStateCache.poseNameRefreshDue(true, false, 4, 4, 7, 7, 3, 3, 3, 3, 9L, 9L), "periodic recheck")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, true, 4, 4, 7, 7, 3, 3, 3, 3, 9L, 9L), "custom name / team identity")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 5, 4, 7, 7, 3, 3, 3, 3, 9L, 9L), "flags")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 8, 7, 3, 3, 3, 3, 9L, 9L), "synced data changed")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 3, 3, 10L, 9L), "EC name inputs (claim / setting) changed: replay audit A1")
+        assertTrue(RenderStateCache.nameEcKey(1, 5) != RenderStateCache.nameEcKey(0, 5) && RenderStateCache.nameEcKey(0, 6) != RenderStateCache.nameEcKey(0, 5))
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 4, 3, 3, 3, 9L, 9L), "team / score packet")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 1, 3, 9L, 9L), "vanilla's show decision flipped")
+        assertTrue(RenderStateCache.poseNameRefreshDue(false, false, 4, 4, 7, 7, 3, 3, 3, -1, 9L, 9L), "never built")
 
         assertFalse(RenderStateCache.poseLightRefreshDue(false, 42L, 42L, 1, 1, 100, 100, 9, 9))
         assertTrue(RenderStateCache.poseLightRefreshDue(true, 42L, 42L, 1, 1, 100, 100, 9, 9))

@@ -37,9 +37,6 @@ abstract class ModelFeatureRendererMixin {
          return;
       }
 
-      if (io.github.aeterna.Aeterna.enabled) {
-         io.github.aeterna.Diagnostics.noteModelMiss(submit.model());
-      }
       try {
          original.call(submit);
       } finally {

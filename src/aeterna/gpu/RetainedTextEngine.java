@@ -99,8 +99,11 @@ public final class RetainedTextEngine {
    private static final Matrix4f IDENTITY = new Matrix4f();
    private static final List<ByteBufferBuilder> BUILD_BUFFERS = new ArrayList<>(4);
    private static final Capture CAPTURE = new Capture();
-   private static final @Nullable GpuBufferSlice[] TYPE_TRANSFORMS = new GpuBufferSlice[16];
-   private static final @Nullable RenderType[] TYPE_KEYS = new RenderType[16];
+   // one transform block per render type per pass; grown, never capped (a capped table re-wrote every type past 16 once per slice)
+   private static @Nullable GpuBufferSlice[] TYPE_TRANSFORMS = new GpuBufferSlice[16];
+   private static @Nullable RenderType[] TYPE_KEYS = new RenderType[16];
+   private static final StableSort FRAME_SORT = new StableSort();
+   private static final StableSort PASS_SORT = new StableSort();
    private static int typeTransformCount;
 
    private static int poolIndex;
@@ -115,7 +118,7 @@ public final class RetainedTextEngine {
    }
 
    public static boolean isActive() {
-      return enabled && Aeterna.enabled && Aeterna.gpuRetained;
+      return enabled && Aeterna.enabled;
    }
 
    // ---------------------------------------------------------------- mesh
@@ -443,9 +446,7 @@ public final class RetainedTextEngine {
          seq.requestIndexCount(maxIndexCount);
          seq.resizeToRequestedIndexCount();
       }
-      if (FRAME.size() > 1) {
-         FRAME.sort(BACK_TO_FRONT);
-      }
+      FRAME_SORT.sort(FRAME, BACK_TO_FRONT);
       for (int i = 0, n = FRAME.size(); i < n; i++) {
          for (Slice s : FRAME.get(i).mesh.slices) {
             GpuTextures.resolve(s.access);
@@ -490,9 +491,7 @@ public final class RetainedTextEngine {
       if (count == 0) {
          return;
       }
-      if (count > 1) {
-         PASS.sort(GROUP_ORDER);
-      }
+      PASS_SORT.sort(PASS, GROUP_ORDER);
       Matrix4f baseMv = RenderSystem.getModelViewStack();
       AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
       GpuBufferSlice instances = frameInstances;
@@ -528,15 +527,18 @@ public final class RetainedTextEngine {
             return TYPE_TRANSFORMS[i];
          }
       }
-      // fresh matrix: the dynamic uniform storage keeps the written instance for its equality dedupe until the frame ends
+      // a distinct matrix per write: the dynamic uniform storage keeps the written instance for its equality dedupe until
+      // DynamicGpuData.reset (FrameMatrixPool)
       GpuBufferSlice slice = s.access.aeterna$usesDefaultDynamicTransform()
-         ? RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(baseMv))
+         ? RenderSystem.getDynamicUniforms().writeTransform(FrameMatrixPool.copy(baseMv))
          : s.access.aeterna$writeDynamicTransforms(baseMv);
-      if (typeTransformCount < TYPE_KEYS.length) {
-         TYPE_KEYS[typeTransformCount] = s.renderType;
-         TYPE_TRANSFORMS[typeTransformCount] = slice;
-         typeTransformCount++;
+      if (typeTransformCount == TYPE_KEYS.length) {
+         TYPE_KEYS = java.util.Arrays.copyOf(TYPE_KEYS, typeTransformCount << 1);
+         TYPE_TRANSFORMS = java.util.Arrays.copyOf(TYPE_TRANSFORMS, typeTransformCount << 1);
       }
+      TYPE_KEYS[typeTransformCount] = s.renderType;
+      TYPE_TRANSFORMS[typeTransformCount] = slice;
+      typeTransformCount++;
       return slice;
    }
 

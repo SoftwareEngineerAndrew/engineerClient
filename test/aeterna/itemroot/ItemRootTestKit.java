@@ -69,6 +69,18 @@ public final class ItemRootTestKit {
       private @Nullable ItemDisplayContext fromContext;
       private @Nullable ItemStack source;
       private @Nullable Object memo;
+      private int generation;
+      private int sourceVersion = -1;
+
+      @Override
+      public int aeterna$resolvedSourceVersion() {
+         return this.sourceVersion;
+      }
+
+      @Override
+      public int aeterna$resolvedGeneration() {
+         return this.generation;
+      }
 
       @Override
       public ItemDisplayContext aeterna$displayContext() {
@@ -89,6 +101,7 @@ public final class ItemRootTestKit {
       public void aeterna$setResolvedFrom(@Nullable ItemStack from, @Nullable ItemDisplayContext context) {
          this.from = from;
          this.fromContext = context;
+         this.generation = io.github.aeterna.ItemRoots.generation;
       }
 
       @Override
@@ -99,6 +112,7 @@ public final class ItemRootTestKit {
       @Override
       public void aeterna$setResolvedSource(@Nullable ItemStack source) {
          this.source = source;
+         this.sourceVersion = source == null ? -1 : io.github.aeterna.ItemRoots.componentVersion(source);
       }
 
       @Override

@@ -161,6 +161,10 @@ public final class TerrainDrawStats {
    public static long gpuPoolCreates;
    public static String gpuStatus = "not started";
    public static boolean tripwireDisabled;
+   // the tripwire clears only when its cause is gone (renderer rebuilt, resources reloaded, device capabilities changed), never on a toggle
+   public static long tripwireTrips;
+   public static long tripwireClears;
+   public static String tripwireLastClear = "-";
    public static String capabilities = "not probed yet (first terrain pass)";
    public static String lastShadowMismatch = "-";
    public static String lastException = "-";

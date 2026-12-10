@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.zip.ZipFile
+import java.io.DataInputStream
 
 // Loom only on Fabric's maven -> loaded here, not via settings file.
 buildscript {
@@ -190,7 +191,7 @@ val generateLines = tasks.register("generateLines") {
         sb.appendLine()
         sb.appendLine("object Lines {")
         sb.appendLine("    const val COUNT = ${forms.size}")
-        sb.appendLine("    internal fun read(r: LogIn, formId: Int): Line = when (formId) {")
+        sb.appendLine("    internal fun read(r: LogReader, formId: Int): Line = when (formId) {")
         for ((id, name, pair) in forms) {
             val (cls, blanks) = pair
             if (blanks.isEmpty()) {
@@ -237,7 +238,7 @@ repositories {
 }
 
 // Local converter benchmark vs SkyBlockPV's item-data-fixer; never part of build, test or the jar.
-val bench: SourceSet by sourceSets.creating {
+val bench: SourceSet = sourceSets.create("bench") {
     java.setSrcDirs(listOf("bench"))
     kotlin.setSrcDirs(listOf("bench"))
     resources.setSrcDirs(emptyList<String>())
@@ -245,7 +246,7 @@ val bench: SourceSet by sourceSets.creating {
     runtimeClasspath += sourceSets.main.get().output + sourceSets.main.get().runtimeClasspath
 }
 
-val bundled: Configuration by configurations.creating
+val bundled: Configuration = configurations.create("bundled")
 configurations.implementation { extendsFrom(bundled) }
 
 dependencies {
@@ -298,7 +299,7 @@ extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI>("loom") {
 
 // Same jar minus Devgineer Client (com.devgineerclient): player download.
 val noDevModJson = layout.buildDirectory.file("nodev/fabric.mod.json")
-val noDevMeta by tasks.registering {
+val noDevMeta = tasks.register("noDevMeta") {
     // From built jar: Loom adds nested "jars" to fabric.mod.json only there.
     val full = tasks.named<Jar>("jar")
     dependsOn(full)
@@ -316,7 +317,7 @@ val noDevMeta by tasks.registering {
         noDevModJson.get().asFile.apply { parentFile.mkdirs(); writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(json))) }
     }
 }
-val noDevJar by tasks.registering(Jar::class) {
+val noDevJar = tasks.register<Jar>("noDevJar") {
     val full = tasks.named<Jar>("jar")
     dependsOn(full, noDevMeta)
     archiveClassifier.set("nodev")
@@ -327,6 +328,61 @@ val noDevJar by tasks.registering(Jar::class) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 tasks.named("assemble") { dependsOn(noDevJar) }
+
+// this_class of a class file, straight from the constant pool (no ASM needed on the build classpath)
+fun classNameOf(f: File): String = DataInputStream(f.inputStream().buffered()).use { d ->
+    d.readInt(); d.readUnsignedShort(); d.readUnsignedShort()
+    val n = d.readUnsignedShort()
+    val utf8 = arrayOfNulls<String>(n)
+    val classIdx = IntArray(n)
+    var i = 1
+    while (i < n) {
+        when (val tag = d.readUnsignedByte()) {
+            1 -> utf8[i] = d.readUTF()
+            7 -> classIdx[i] = d.readUnsignedShort()
+            8, 16, 19, 20 -> d.readUnsignedShort()
+            3, 4, 9, 10, 11, 12, 17, 18 -> d.readInt()
+            5, 6 -> { d.readLong(); i++ }
+            15 -> { d.readUnsignedByte(); d.readUnsignedShort() }
+            else -> throw GradleException("${f.path}: unknown constant pool tag $tag")
+        }
+        i++
+    }
+    d.readUnsignedShort()
+    utf8[classIdx[d.readUnsignedShort()]] ?: throw GradleException("${f.path}: no this_class")
+}
+
+// Two classes whose names differ only by letter case can't coexist on Windows' case-insensitive disk: one .class overwrites the
+// other and every jar built there silently ships without either working (adm.line.LogIn vs Login, c40b777c). Fails the build on
+// any OS: Linux sees two paths equal ignoring case, Windows sees a file holding a different class than its name says.
+val verifyClassNames = tasks.register("verifyClassNames") {
+    val dirs = sourceSets.main.get().output.classesDirs
+    dependsOn(tasks.named("classes"))
+    inputs.files(dirs)
+    val report = layout.buildDirectory.file("verifyClassNames.txt")
+    outputs.file(report)
+    doLast {
+        val problems = ArrayList<String>()
+        val byLower = HashMap<String, String>()
+        var scanned = 0
+        for (dir in dirs.files) {
+            if (!dir.isDirectory) continue
+            dir.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }.forEach { f ->
+                scanned++
+                val path = f.relativeTo(dir).invariantSeparatorsPath.removeSuffix(".class")
+                val held = classNameOf(f)
+                if (held != path) problems += "$path.class holds $held: a class differing only by case overwrote it on this disk"
+                val prev = byLower.put(path.lowercase(), path)
+                if (prev != null && prev != path) problems += "case-only clash: $prev vs $path"
+            }
+        }
+        val line = "[BUILD][CLASSNAMES] scanned=$scanned problems=${problems.size}"
+        report.get().asFile.writeText(line + "\n" + problems.joinToString("\n") + "\n")
+        if (problems.isNotEmpty()) throw GradleException(line + "\n  " + problems.joinToString("\n  "))
+        logger.lifecycle(line)
+    }
+}
+tasks.named("jar") { dependsOn(verifyClassNames) }
 
 tasks {
     processResources {

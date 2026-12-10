@@ -8,6 +8,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.aeterna.FrameWatch;
 import io.github.aeterna.HookGuard;
 import io.github.aeterna.prof.AeternaProfiler;
+import io.github.aeterna.prof.DriverStats;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -89,6 +90,10 @@ abstract class MinecraftLatencyMixin {
    @Inject(method = "renderFrame", at = @At("HEAD"))
    private void aeterna$syncWindowFocusState(boolean renderLevel, CallbackInfo ci) {
       FrameWatch.newFrame();
+      // before onFrameStart: a profiler window flushed there then holds whole frames (count, work and submits-per-frame bucket)
+      if (DriverStats.on()) {
+         DriverStats.onFrame();
+      }
       AeternaProfiler.onFrameStart();
       boolean active = this.isWindowActive();
       if (active != this.aeterna$lastWindowActive) {
