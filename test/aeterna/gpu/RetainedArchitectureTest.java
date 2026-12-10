@@ -406,7 +406,7 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void vertexReplaySameVerticesHandlesExactAndTolerantMatches() {
+   void vertexReplaySameVerticesRequiresBitwiseMatch() {
       VertexFormat format = DefaultVertexFormat.ENTITY;
       int stride = format.getVertexSize();
       int posOffset = VertexReplay.positionOffset(format);
@@ -423,7 +423,7 @@ class RetainedArchitectureTest {
 
       assertTrue(VertexReplay.sameVertices(a, b, format, 1, 0.0F, 0.0F, 0.0F));
       bb.putFloat(posOffset, 1.00005F);
-      assertTrue(VertexReplay.sameVertices(a, b, format, 1, 0.0F, 0.0F, 0.0F));
+      assertFalse(VertexReplay.sameVertices(a, b, format, 1, 0.0F, 0.0F, 0.0F));
       bb.putFloat(posOffset, 1.1F);
       assertFalse(VertexReplay.sameVertices(a, b, format, 1, 0.0F, 0.0F, 0.0F));
    }
@@ -554,6 +554,8 @@ class RetainedArchitectureTest {
       assertTrue(VertexReplay.sameVertices(a, a, stride, posOffset, ranges, 1, 0.0F, 0.0F, 0.0F));
       assertTrue(VertexReplay.sameVertices(a, b, stride, posOffset, ranges, 1, 2.0F, -0.5F, -4.0F));
       assertFalse(VertexReplay.sameVertices(a, b, stride, posOffset, ranges, 1, 2.1F, -0.5F, -4.0F));
+      // bitwise pose equality (no guessed 1e-4 tolerance): sub-1e-4 drift must miss cleanly
+      assertFalse(VertexReplay.sameVertices(a, b, stride, posOffset, ranges, 1, 2.0F + 5.0E-5F, -0.5F, -4.0F));
       b[posOffset + 12] ^= 1;
       assertFalse(VertexReplay.sameVertices(a, b, stride, posOffset, ranges, 1, 2.0F, -0.5F, -4.0F));
 

@@ -82,7 +82,8 @@ public final class ChunkBuildState {
    // dungeon, so a door never opens onto unmeshed rooms. Idle lane (C1-2): the jobs run only when Sodium's own queue is empty.
    public static volatile boolean premeshEnabled = true;
    public static volatile boolean premeshIdleLane = true;
-   // client tick: dungeon clear (not boss), switch on, a culling mask exists
+   // client event sync: dungeon clear (not boss) + switch on; combined with CullState.graphMask into premeshActive
+   public static volatile boolean premeshAllowed;
    public static volatile boolean premeshActive;
    public static long premeshFullScans;
    public static long premeshEnqueued;

@@ -58,7 +58,6 @@ import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
 public final class SubmitReplay {
-   private static final float POSITION_TOLERANCE = 1.0E-4F;
    private static final int[] EMPTY_INTS = new int[0];
    public static long replayed;
    public static long built;
@@ -688,9 +687,9 @@ public final class SubmitReplay {
          && p.m22() == q.m22()
          && p.m23() == q.m23()
          && p.m33() == q.m33()
-         && Math.abs(p.m30() + dx - q.m30()) <= POSITION_TOLERANCE
-         && Math.abs(p.m31() + dy - q.m31()) <= POSITION_TOLERANCE
-         && Math.abs(p.m32() + dz - q.m32()) <= POSITION_TOLERANCE
+         && Float.floatToRawIntBits(p.m30() + dx) == Float.floatToRawIntBits(q.m30())
+         && Float.floatToRawIntBits(p.m31() + dy) == Float.floatToRawIntBits(q.m31())
+         && Float.floatToRawIntBits(p.m32() + dz) == Float.floatToRawIntBits(q.m32())
          && n.m00 == o.m00
          && n.m01 == o.m01
          && n.m02 == o.m02

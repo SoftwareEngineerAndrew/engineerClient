@@ -31,6 +31,7 @@ object CullState {
         val prev = graphMask
         if (prev === graph) return
         graphMask = graph
+        ChunkBuildState.premeshActive = ChunkBuildState.premeshAllowed && graph != null
         maskEpoch++
         if (prev == null) return
         val added = if (graph == null) GROWN_ALL else graph.tiles and prev.tiles.inv()

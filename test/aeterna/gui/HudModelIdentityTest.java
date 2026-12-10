@@ -88,4 +88,15 @@ final class HudModelIdentityTest {
       assertEquals(HudWaveStats.CAUSE_LIVE + HudUnits.U_CONTEXT, cause(false, false, true, units, t2, at, false, false, 0, 0));
       assertEquals("live:context", HudWaveStats.CAUSE_NAMES[HudWaveStats.CAUSE_LIVE + HudUnits.U_CONTEXT]);
    }
+
+   @Test
+   void pendingPlayerHeadReEvaluatesWithoutStackChange() throws Exception {
+      String keys = Files.readString(Path.of("src/aeterna/gui/HudKeys.java"));
+      assertTrue(keys.contains("SLOT_HEAD_PENDING"));
+      assertTrue(keys.contains("ItemAppearanceCache.hotbarSlotMode("));
+      assertTrue(keys.contains("else if (SLOT_HEAD_PENDING[i] && hudTick != SLOT_HEAD_PROBE_TICK[i])"));
+      assertEquals(0, io.github.aeterna.ItemAppearanceCache.SLOT_STACK_ONLY);
+      assertEquals(1, io.github.aeterna.ItemAppearanceCache.SLOT_HEAD_PENDING);
+      assertEquals(2, io.github.aeterna.ItemAppearanceCache.SLOT_DYNAMIC);
+   }
 }

@@ -5,6 +5,8 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -171,13 +173,23 @@ object ChunkBuildEngine : Module(
     private val prev = LongArray(counters.size)
     private val rate = LongArray(counters.size)
     private val winPrev = LongArray(counters.size)
-    private var winTick = 0L
+    private var winTick = -1L
     private var lastPoolsOn = true
 
+    private object RateWindow
+
     init {
-        on<TickEvent.End> {
-            sync()
-            if (enabled && ++winTick % 20L == 0L) window()
+        SubscribeWhile.watch { sync() }
+        RateWindow.listen({ enabled && overlayOn }, { winTick = -1L }) {
+            on<TickEvent.End> { if (++winTick % 20L == 0L) window() }
+        }
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+            client.execute {
+                if (SodiumRendererPool.holding()) {
+                    SodiumRendererPool.closeAll()
+                    Aeterna.LOG.info("[CHUNKBUILD][POOLS_FREED] no level: closed pooled buffers")
+                }
+            }
         }
         io.github.aeterna.prof.ProfSections.register("chunkBuild", { json() }, { snapshotStart() }, "chunkBuild", { windowJson() })
     }
@@ -188,7 +200,9 @@ object ChunkBuildEngine : Module(
         ChunkBuildState.latchEnabled = on && latch
         ChunkBuildState.premeshEnabled = on && premesh
         ChunkBuildState.premeshIdleLane = idleLane
-        ChunkBuildState.premeshActive = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss && CullState.graphMask != null
+        val allowed = ChunkBuildState.premeshEnabled && DungeonUtils.inDungeons && !DungeonUtils.inBoss
+        ChunkBuildState.premeshAllowed = allowed
+        ChunkBuildState.premeshActive = allowed && CullState.graphMask != null
         ChunkBuildState.staleFallbackEnabled = on && staleFallback
         ChunkBuildState.graphSkipEnabled = on && graphSkip
         ChunkBuildState.graphSkipShadow = on && graphShadow
@@ -199,7 +213,6 @@ object ChunkBuildEngine : Module(
             SodiumRendererPool.closeAll()
             Aeterna.LOG.info("[CHUNKBUILD][POOLS_OFF] closed pooled buffers")
         } else if (mc.level == null && SodiumRendererPool.holding()) {
-            // title screen / disconnected: no renderer will claim them until the next world
             SodiumRendererPool.closeAll()
             Aeterna.LOG.info("[CHUNKBUILD][POOLS_FREED] no level: closed pooled buffers")
         }

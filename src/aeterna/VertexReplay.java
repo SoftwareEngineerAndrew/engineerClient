@@ -33,7 +33,6 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 public final class VertexReplay {
-   private static final float POSITION_TOLERANCE = 1.0E-4F;
    private static final int MAX_POOL = 512;
    public static long replayed;
    public static long built;
@@ -585,9 +584,9 @@ public final class VertexReplay {
       for (int i = 0; i < count; i++) {
          int v = i * size;
          int px = v + position;
-         if (Math.abs(getFloat(a, px) + dx - getFloat(b, px)) > POSITION_TOLERANCE
-            || Math.abs(getFloat(a, px + 4) + dy - getFloat(b, px + 4)) > POSITION_TOLERANCE
-            || Math.abs(getFloat(a, px + 8) + dz - getFloat(b, px + 8)) > POSITION_TOLERANCE) {
+         if (Float.floatToRawIntBits(getFloat(a, px) + dx) != Float.floatToRawIntBits(getFloat(b, px))
+            || Float.floatToRawIntBits(getFloat(a, px + 4) + dy) != Float.floatToRawIntBits(getFloat(b, px + 4))
+            || Float.floatToRawIntBits(getFloat(a, px + 8) + dz) != Float.floatToRawIntBits(getFloat(b, px + 8))) {
             return false;
          }
 
@@ -701,7 +700,7 @@ public final class VertexReplay {
                float a = getFloat(pa, v + o);
                float b = getFloat(fresh, v + o);
                float d = axis == 0 ? dx : (axis == 1 ? dy : dz);
-               if (Math.abs(a + d - b) > POSITION_TOLERANCE) {
+               if (Float.floatToRawIntBits(a + d) != Float.floatToRawIntBits(b)) {
                   out.append(" first difference at vertex ").append(i).append(" position byte ").append(o).append(": ").append(a).append(" vs ").append(b);
                   return out.toString();
                }

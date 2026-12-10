@@ -73,5 +73,10 @@ class EngineSyncSignalTest {
             assertTrue(Regex("""RateWindow\.listen\(\{ overlayOn \}""").containsMatchIn(src), "$f rolls its rate window only while the HUD is shown")
             assertFalse("send none" in src || "sends no signal" in src, "$f keeps the stale 'no signal' comment")
         }
+        for (f in listOf("src/render/terrain/TerrainDraw.kt", "src/performance/ChunkBuildEngine.kt")) {
+            val src = Files.readString(Path.of(f))
+            assertTrue("SubscribeWhile.watch { sync() }" in src, "$f pushes sync on change")
+            assertFalse(Regex("""on<TickEvent\.End>\s*\{\s*sync\(\)""").containsMatchIn(src), "$f must not poll sync per tick")
+        }
     }
 }

@@ -178,13 +178,32 @@ public final class ItemAppearanceCache {
       return ItemRoots.of(resolver, item, context, level, entity, entity.getId() + context.ordinal());
    }
 
+   public static final int SLOT_STACK_ONLY = 0;
+   public static final int SLOT_HEAD_PENDING = 1;
+   public static final int SLOT_DYNAMIC = 2;
+
    /** Is a non-empty stack's resolution in {@code context} (updateForTopItem's arguments) a function of the stack alone. */
    public static boolean isStackOnly(
       ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, @Nullable Level level, @Nullable ItemOwner owner, int seed
    ) {
+      return hotbarSlotMode(resolver, item, context, level, owner, seed) == SLOT_STACK_ONLY;
+   }
+
+   /** Classifies a hotbar item as stack-only (0), head-only waiting for its skin (1), or dynamically modelled (2). */
+   public static int hotbarSlotMode(
+      ItemModelResolver resolver, ItemStack item, ItemDisplayContext context, @Nullable Level level, @Nullable ItemOwner owner, int seed
+   ) {
       ItemRoots.Root root = ItemRoots.of(resolver, item, context, level, owner, seed);
-      // only a head root asks its renderer (HeadProfiles.loaded: every hook applies); anything else never probes
-      return isStackOnly(root, kindOf(root.model) != KIND_PROFILE || HeadProfiles.loaded(root, item));
+      byte known = kindOf(root.model);
+      if (known == KIND_PROFILE) {
+         boolean done = HeadProfiles.loaded(root, item);
+         if (!done) {
+            profilePending++;
+            return SLOT_HEAD_PENDING;
+         }
+         return SLOT_STACK_ONLY;
+      }
+      return known == KIND_STACK_ONLY ? SLOT_STACK_ONLY : SLOT_DYNAMIC;
    }
 
    private static byte kindOf(@Nullable ItemModel model) {

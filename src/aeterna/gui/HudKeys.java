@@ -103,6 +103,9 @@ public final class HudKeys {
    private static final int[] SLOT_BAR = new int[HOTBAR_SLOTS];
    // slot's model is not stack-only (ItemModelInputs): its identity is re-resolved every frame
    private static final boolean[] SLOT_DYNAMIC = new boolean[HOTBAR_SLOTS];
+   // slot is dynamic only because its player-head skin hadn't loaded yet: re-checked once per tick until ready
+   private static final boolean[] SLOT_HEAD_PENDING = new boolean[HOTBAR_SLOTS];
+   private static final int[] SLOT_HEAD_PROBE_TICK = new int[HOTBAR_SLOTS];
    private static final ModelIdentityKey MODEL_SCRATCH = new ModelIdentityKey();
    private static @Nullable Player slotOwner;
    private static int seenHotbarVersion = Integer.MIN_VALUE;
@@ -253,7 +256,7 @@ public final class HudKeys {
       keyedPlannedMask = HotbarLiveSlots.plan(!spectator && (hideMask & 16) == 0 ? camera : null, hudTick, povHide);
       keyedHideMask = hideMask;
       keyedSpectator = spectator;
-      boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hideMask, spectator);
+      boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hudTick, hideMask, spectator);
       keys[HudUnits.U_HOTBAR] = hotbarLive ? LIVE : unitKey(HudUnits.U_HOTBAR, povHide);
 
       statusTerms(mc, camera, acc, hudTick, hideMask);
@@ -394,7 +397,7 @@ public final class HudKeys {
          for (int i = KT_HB_MODE; i <= KT_HB_ATTACK; i++) {
             T[i] = 0L;
          }
-         boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hideMask, spectator);
+         boolean hotbarLive = hotbarTerms(mc, player, camera, delta, partial, hudTick, hideMask, spectator);
          keys[HudUnits.U_HOTBAR] = hotbarLive ? LIVE : unitKey(HudUnits.U_HOTBAR, povHide);
       }
       clearStatusTerms();
@@ -428,8 +431,8 @@ public final class HudKeys {
    }
 
    // true = LIVE (spectator hotbar fades with Util.getMillis)
-   private static boolean hotbarTerms(Minecraft mc, LocalPlayer player, @Nullable Player camera, DeltaTracker delta, float partial, int hideMask,
-                                      boolean spectator) {
+   private static boolean hotbarTerms(Minecraft mc, LocalPlayer player, @Nullable Player camera, DeltaTracker delta, float partial,
+                                      int hudTick, int hideMask, boolean spectator) {
       hotbarFrameVariant = false;
       if (spectator) {
          return true;
@@ -448,7 +451,7 @@ public final class HudKeys {
       Inventory inv = camera.getInventory();
       T[KT_HB_SELECTED] = inv.getSelectedSlot() + 1;
       if (HudWaveStats.hotbarVersioning) {
-         versionedItemTerms(mc, player, camera, inv, delta, partial);
+         versionedItemTerms(mc, player, camera, inv, delta, partial, hudTick);
       } else {
          ItemCooldowns cooldowns = player.getCooldowns();
          float cdPartial = delta.getGameTimeDeltaPartialTick(true);
@@ -470,7 +473,7 @@ public final class HudKeys {
    // Items without re-hashing stacks every frame: identity + component-version compare per slot (field reads), visual hash
    // only when a slot's stack object or its components changed. Per-frame drawn quantities (pop squeeze, cooldown rows)
    // come from vanilla's formulas with this frame's partial ticks. HudVersions.hotbar is a tripwire only.
-   private static void versionedItemTerms(Minecraft mc, LocalPlayer player, Player camera, Inventory inv, DeltaTracker delta, float partial) {
+   private static void versionedItemTerms(Minecraft mc, LocalPlayer player, Player camera, Inventory inv, DeltaTracker delta, float partial, int hudTick) {
       int version = HudVersions.hotbar;
       boolean versionMoved = version != seenHotbarVersion;
       if (versionMoved) {
@@ -479,6 +482,7 @@ public final class HudKeys {
       }
       if (camera != slotOwner) {
          java.util.Arrays.fill(SLOT_STACK, null);
+         java.util.Arrays.fill(SLOT_HEAD_PENDING, false);
          slotOwner = camera;
       }
       ItemCooldowns cooldowns = player.getCooldowns();
@@ -508,13 +512,24 @@ public final class HudKeys {
             SLOT_VISUAL[i] = visual;
             SLOT_COMP_VERSION[i] = compVersion;
             SLOT_BAR[i] = barOf(s);
-            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
+            int slotMode = s.isEmpty() ? ItemAppearanceCache.SLOT_STACK_ONLY : ItemAppearanceCache.hotbarSlotMode(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
+            SLOT_DYNAMIC[i] = slotMode != ItemAppearanceCache.SLOT_STACK_ONLY;
+            SLOT_HEAD_PENDING[i] = slotMode == ItemAppearanceCache.SLOT_HEAD_PENDING;
+            SLOT_HEAD_PROBE_TICK[i] = hudTick;
          } else if (compVersion != SLOT_COMP_VERSION[i] || compVersion < 0 && !s.isEmpty()) {
             // components patched in place (durability, lore...) or untracked component map: re-hash this slot only
             SLOT_COMP_VERSION[i] = compVersion;
             SLOT_VISUAL[i] = s.isEmpty() ? 0 : GuiItemCache.visualFingerprint(s);
             SLOT_BAR[i] = barOf(s);
-            SLOT_DYNAMIC[i] = !s.isEmpty() && !ItemAppearanceCache.isStackOnly(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
+            int slotMode = s.isEmpty() ? ItemAppearanceCache.SLOT_STACK_ONLY : ItemAppearanceCache.hotbarSlotMode(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
+            SLOT_DYNAMIC[i] = slotMode != ItemAppearanceCache.SLOT_STACK_ONLY;
+            SLOT_HEAD_PENDING[i] = slotMode == ItemAppearanceCache.SLOT_HEAD_PENDING;
+            SLOT_HEAD_PROBE_TICK[i] = hudTick;
+         } else if (SLOT_HEAD_PENDING[i] && hudTick != SLOT_HEAD_PROBE_TICK[i]) {
+            SLOT_HEAD_PROBE_TICK[i] = hudTick;
+            int slotMode = ItemAppearanceCache.hotbarSlotMode(mc.getItemModelResolver(), s, ItemDisplayContext.GUI, mc.level, camera, i + 1);
+            SLOT_DYNAMIC[i] = slotMode != ItemAppearanceCache.SLOT_STACK_ONLY;
+            SLOT_HEAD_PENDING[i] = slotMode == ItemAppearanceCache.SLOT_HEAD_PENDING;
          }
          if ((live & (1 << i)) != 0) {
             continue;

@@ -6,6 +6,8 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.events.TickEvent
+import com.adm.events.core.SubscribeWhile
+import com.adm.events.core.listen
 import com.adm.events.core.on
 import com.adm.features.Category
 import com.adm.features.Module
@@ -50,12 +52,20 @@ object TerrainDraw : Module(
     private val logRate by NumberSetting("Log Lines/s", Tunables.DEF_TERRAIN_LOG_LINES_PER_SECOND, 0..10000, 1, desc = "Fallback/compile/shadow log lines per second (the rest are counted as suppressed). Guessed.").withDependency { tuningDropdown }
 
     private val hasSodium = FabricLoader.getInstance().isModLoaded("sodium")
+    // Decide Iris presence once at startup: zero per-tick polling when Iris is absent.
+    private val hasIris = FabricLoader.getInstance().isModLoaded("iris")
     private var lastOn: Boolean? = null
 
+    private object RateWindow
+    private object IrisPoll
+
     init {
-        on<TickEvent.End> {
-            sync()
-            if (++winTick % 20L == 0L) window()
+        SubscribeWhile.watch { sync() }
+        RateWindow.listen({ overlayOn }, { winTick = -1L }) {
+            on<TickEvent.End> { if (++winTick % 20L == 0L) window() }
+        }
+        IrisPoll.listen({ hasIris && enabled }) {
+            on<TickEvent.End> { TerrainDrawStats.irisActive = com.adm.utils.IrisCompatability.shaderPackInUse() }
         }
         io.github.aeterna.prof.ProfSections.register("terrainDraw", { json() }, { snapshotStart() }, "terrainDraw", { profWindow() })
         // audit B6: no level = free the MDI ring, region table and GPU timer pool (kept across level swaps like Sodium's pooled buffers)
@@ -88,7 +98,7 @@ object TerrainDraw : Module(
         TerrainDrawStats.logLinesPerSecond = logRate
         Tunables.terrainMdiRingInitialKb = ringKb
         Tunables.terrainMdiRingGrowFactor = ringGrow
-        TerrainDrawStats.irisActive = com.adm.utils.IrisCompatability.shaderPackInUse()
+        TerrainDrawStats.irisActive = hasIris && com.adm.utils.IrisCompatability.shaderPackInUse()
         overlayOn = enabled && overlay.enabled
     }
 
@@ -98,7 +108,7 @@ object TerrainDraw : Module(
 
     // -- 1 s windows (20 ticks) for the overlay
 
-    private var winTick = 0L
+    private var winTick = -1L
     private val prevMdi = Array(7) { LongArray(PASSES) }
     private val prevOld = Array(5) { LongArray(PASSES) }
     private val rateMdi = Array(7) { LongArray(PASSES) }
