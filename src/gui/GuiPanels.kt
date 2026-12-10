@@ -35,7 +35,7 @@ object Placement {
         "Render" to listOf("Visibility", "Sounds", "Camera", "Item Animations", "Player Size", "Block Overlay", "Colors", "Click GUI", "Render Tweaks"),
         "Inventory" to listOf("50 Ping Menus", "LD WD Pet Keybinds", "Slot Binds", "Search Bar", "Item Protection", "Item Tweaks", "Enchant Colors", "Scrollable Tooltip", "Croesus", "Salvage Overlay"),
         "M4" to listOf("Bear Timer", "Block Overkill", "M4 Titles", "M4 Waypoints", "M4 Highlight", "Stun Timer", "Rabbits", "Mob Counter", "Hide Crowd", "Hide Spirit Tags"),
-        "Performance" to listOf("Render Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance", "Lag Warning"),
+        "Performance" to listOf("Render Engine", "Entity Engine", "Item & Name Tag Engine", "Terrain Draw", "Chunk Build Engine", "World Overlays", "Hook Engine", "Tick Engine", "Chunk Culling", "Entity Culling", "Particle Culling", "Performance", "Lag Warning"),
     )
 
     private val byName: Map<String, String> = lists.flatMap { (panel, names) -> names.map { it to panel } }.toMap()
@@ -55,6 +55,7 @@ object Placement {
         when (module.category.name) {
             "Ascent Client" -> return "AscentClient"
             "Devgineer Client", "Ashley Client" -> return module.category.name
+            "Performance" -> return "Performance"
         }
         byName[module.name]?.let { return it }
         return when (module.category) {
