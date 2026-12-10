@@ -90,7 +90,6 @@ object Zpew {
     private val queue = ZpewQueue<Click>(::land)
     @Volatile private var camera: Vec3? = null
     private var ticks = 0L
-    private var lastTpTick = -1L
     private var lastSneakStartTick = -100L
     private var wasSneaking = false
     // Counted on netty thread: stop while server lags.
@@ -154,9 +153,13 @@ object Zpew {
     // Tile t spans -200 + 32t..+31; exact tile index avoids refusing valid teleports from/into 1-block doorways adjacent to Trap/Boulder/Maze.
     internal fun tileIndex(coord: Double): Int = Math.floorDiv(floor(coord).toInt() + 200, 32)
 
-    // Same-tick TP or player != camera means mc.hitResult was picked from pre-TP pos -> UseItemOn ignored on server, UseItem casts with own look.
-    internal fun useMoveLook(effectiveBlockClick: Boolean?, moveYaw: Float, onTpTick: Boolean, movedFromCamera: Boolean): Boolean =
-        effectiveBlockClick == false && !moveYaw.isNaN() && !onTpTick && !movedFromCamera
+    // Player != camera means mc.hitResult was picked from predicted camera rather than server pos -> UseItemOn ignored on server, UseItem casts with own look.
+    // Same-tick teleports (without movedFromCamera) still cast using moveYaw/movePitch on Hypixel.
+    internal fun useMoveLook(effectiveBlockClick: Boolean?, moveYaw: Float, movedFromCamera: Boolean): Boolean =
+        effectiveBlockClick == false && !moveYaw.isNaN() && !movedFromCamera
+
+    internal fun isRefusalMessage(message: String, overlay: Boolean): Boolean =
+        REFUSALS.any { message.contains(it) } || (overlay && message.contains("NOT ENOUGH MANA"))
 
     private fun lastSentPos(p: net.minecraft.client.player.LocalPlayer): DoubleArray =
         if (!lastSentX.isNaN() && !lastSentY.isNaN() && !lastSentZ.isNaN()) doubleArrayOf(lastSentX, lastSentY, lastSentZ)
@@ -164,7 +167,6 @@ object Zpew {
 
     @JvmStatic fun onTeleportApplied(x: Double, y: Double, z: Double) {
         lastSentX = x; lastSentY = y; lastSentZ = z
-        lastTpTick = ticks
         val waited = queue.size
         val was = before.also { before = null }
         val tp = doubleArrayOf(x, y, z)
@@ -251,7 +253,6 @@ object Zpew {
         lastSentX = Double.NaN
         lastSentY = Double.NaN
         lastSentZ = Double.NaN
-        lastTpTick = -1L
         lastSneakStartTick = -100L
         wasSneaking = false
         blockClick = null
@@ -328,9 +329,10 @@ object Zpew {
         val eye = if (swimming) TeleportLaw.SWIM_EYE else if (sneaking) TeleportLaw.SNEAK_EYE else TeleportLaw.STAND_EYE
         val pos = clickedBlockPos
         val cam = camera
-        val ox = cam?.x ?: if (!lastSentX.isNaN()) lastSentX else p.x
-        val oy = cam?.y ?: if (!lastSentY.isNaN()) lastSentY else p.y
-        val oz = cam?.z ?: if (!lastSentZ.isNaN()) lastSentZ else p.z
+        // Server checks UseItemOn reach against its own last-acked position, not our predicted camera.
+        val ox = if (!lastSentX.isNaN()) lastSentX else p.x
+        val oy = if (!lastSentY.isNaN()) lastSentY else p.y
+        val oz = if (!lastSentZ.isNaN()) lastSentZ else p.z
         val effectiveBlockClick = if (pos != null && !inServerReach(ox, oy, oz, eye, pos)) null else blockClick
         if (effectiveBlockClick == true || (DungeonUtils.inBoss && DungeonUtils.isFloor(7)) || (!LegitZpew.inPuzzles && DungeonUtils.currentRoom?.type == RoomType.PUZZLE)) return null
         val stack = p.getItemInHand(packet.hand)
@@ -338,7 +340,7 @@ object Zpew {
             if (!lastSentX.isNaN() && !lastSentY.isNaN() && !lastSentZ.isNaN()) cam.distanceToSqr(lastSentX, lastSentY, lastSentZ) > 1e-4
             else cam.distanceToSqr(p.x, p.y, p.z) > 1e-4
         )
-        val (yaw, pitch) = if (useMoveLook(effectiveBlockClick, moveYaw, lastTpTick == ticks, movedFromCamera)) moveYaw to movePitch else packet.yRot to packet.xRot
+        val (yaw, pitch) = if (useMoveLook(effectiveBlockClick, moveYaw, movedFromCamera)) moveYaw to movePitch else packet.yRot to packet.xRot
         // Eye = click's own sneak state (alldata), even right after sneak change: server pose then is a coin flip.
         if (sneaking) stack.isEtherwarpItem()?.let { return if (etherwarp) Click(true, yaw, pitch, true, Etherwarp.getEtherwarpDistance(it), swimming = swimming) else null }
         val id = stack.itemId
@@ -358,8 +360,8 @@ object Zpew {
 
         on<LevelEvent.Load> { if (live()) { reset(); EtherSound.clear() } }
 
-        on<MessageEvent.Chat> { refused(message) }
-        on<MessageEvent.Overlay> { refused(message) }
+        on<MessageEvent.Chat> { refused(message, overlay = false) }
+        on<MessageEvent.Overlay> { refused(message, overlay = true) }
 
         on<TickEvent.Server> { if (enabled) serverTicks.incrementAndGet() }
 
@@ -430,10 +432,11 @@ object Zpew {
                 }
             }
             val serverFrom = lastSentPos(p)
-            if (capture && counts) {
-                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: serverFrom
+            val from = if (counts) camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: serverFrom else null
+            val pred = if (from != null) land(from, c) else null
+            if (capture && counts && from != null) {
                 c.from = from
-                c.predicted = land(from, c)
+                c.predicted = pred
                 c.cells = snapshot(from, c)
                 c.player = serverFrom
                 c.sinceTeleport = System.currentTimeMillis() - lastTeleportMs
@@ -443,20 +446,19 @@ object Zpew {
                 c.witherImpact -> EtherSound.Kind.HYPE.takeIf { LegitZpew.hyperionSound }
                 else -> EtherSound.Kind.AOTV.takeIf { LegitZpew.aotvSound }
             }
-            if (sound != null && counts) {
-                val from = camera?.let { doubleArrayOf(it.x, it.y, it.z) } ?: serverFrom
-                if (land(from, c) != null) EtherSound.played(sound)
-            }
-            queue.click(c, serverTicks.get(), serverFrom, counts, ticks)
+            if (sound != null && pred != null) EtherSound.played(sound)
+            // Keep refused (null-prediction) clicks queued with counts=false so they don't stall camera/blocked/fallback attribution,
+            // while still allowing answers() to match them if a prior TP moves w.from into a valid cast.
+            queue.click(c, serverTicks.get(), serverFrom, counts && pred != null, ticks)
             if (debug) log("CLICK ${if (c.ether) "ether" else if (c.witherImpact) "hype" else "aotv"} yaw=${c.yaw} pitch=${c.pitch} sneak=${c.sneaking}${if (c.ether) " sneakAge=${ticks - lastSneakStartTick}" else ""}${if (c.swimming) " swim" else ""} dist=${c.distance} counts=$counts block=$usedBlockClick on=${c.block} hit=${mc.hitResult?.type} own=${c.own.replace(' ', ',')} player=${fmt(serverFrom)} ping=${com.adm.utils.ServerUtils.currentPing}")
             sync("click")
         }
         SubscribeWhile.add(this, { reset(); wasEnabled = false }) { enabled }
     }
 
-    private fun refused(message: String) {
+    private fun refused(message: String, overlay: Boolean = false) {
         if (!enabled) return
-        if (!queue.isEmpty && REFUSALS.any { message.contains(it) }) { log("REFUSED $message"); queue.refuse(); sync("refuse") }
+        if (!queue.isEmpty && isRefusalMessage(message, overlay)) { log("REFUSED $message"); queue.refuse(); sync("refuse") }
         if (!queue.isEmpty && message.contains("There are blocks in the way!")) {
             val mark = { log("BLOCKED"); queue.blocked(ticks) }
             if (mc.isSameThread) mark() else mc.execute { mark() }

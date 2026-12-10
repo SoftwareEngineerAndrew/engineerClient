@@ -1,8 +1,10 @@
 package com.engineerclient.misc
 
 import net.minecraft.core.BlockPos
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -104,12 +106,111 @@ class ZpewMovingTest {
     }
 
     @Test
-    fun useMoveLookSkipsStaleMoveRotOnTpTickOrMovedFromCamera() {
-        assertTrue(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = false, movedFromCamera = false))
-        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = true, movedFromCamera = false))
-        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, onTpTick = false, movedFromCamera = true))
-        assertFalse(Zpew.useMoveLook(effectiveBlockClick = null, moveYaw = 90f, onTpTick = false, movedFromCamera = false))
-        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = Float.NaN, onTpTick = false, movedFromCamera = false))
+    fun useMoveLookAllowsTpTickAndSkipsWhenMovedFromCamera() {
+        assertTrue(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, movedFromCamera = false))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = 90f, movedFromCamera = true))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = null, moveYaw = 90f, movedFromCamera = false))
+        assertFalse(Zpew.useMoveLook(effectiveBlockClick = false, moveYaw = Float.NaN, movedFromCamera = false))
+    }
+
+    @Test
+    fun refusalDetectionIncludesManaOverlayOnly() {
+        assertTrue(Zpew.isRefusalMessage("NOT ENOUGH MANA!", overlay = true))
+        assertFalse(Zpew.isRefusalMessage("NOT ENOUGH MANA!", overlay = false))
+        assertTrue(Zpew.isRefusalMessage("You cannot use abilities in this room!", overlay = false))
+    }
+
+    @Test
+    fun nonCountingNullClickDoesNotHijackCameraBlockedOrRefuseButStillMatches() {
+        val queue = ZpewQueue<Double> { from, dist ->
+            if (dist == 0.0) null else doubleArrayOf(from[0] + dist, from[1], from[2])
+        }
+        // Null-predicted click queued with counts = false leaves camera null
+        queue.click(0.0, tick = 10L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = false, wall = 10L)
+        assertNull(queue.camera)
+        assertNull(queue.oldestCounting())
+
+        // Subsequent valid click sets camera without chaining on the null click
+        queue.click(10.0, tick = 11L, player = doubleArrayOf(0.5, 69.0, 0.5), counts = true, wall = 11L)
+        assertArrayEquals(doubleArrayOf(10.5, 69.0, 0.5), queue.camera!!, 1e-6)
+
+        // Blocked / refuse affect the counting click, not the leading non-counting null click
+        queue.blocked(12L)
+        assertTrue(queue.settleBlocked(15L))
+        assertNull(queue.camera)
+        assertEquals(1, queue.size) // non-counting null entry remains without blocking camera
+    }
+
+    @Test
+    fun teleportLawBlockSolidityAndShapesMatchVerifiedHypixelRules() {
+        // B2: Skulls/heads are solid with floor and wall hitboxes
+        assertTrue(TeleportLaw.isSolid("player_head"))
+        assertTrue(TeleportLaw.isSolid("wither_skeleton_skull"))
+        assertTrue(TeleportLaw.isSolid("player_wall_head"))
+        assertArrayEquals(doubleArrayOf(0.25, 0.0, 0.25, 0.75, 0.5, 0.75), TeleportLaw.shapes("player_head") { null }.single(), 1e-6)
+        assertArrayEquals(doubleArrayOf(0.25, 0.25, 0.5, 0.75, 0.75, 1.0), TeleportLaw.shapes("player_wall_head") { if (it == "facing") "north" else null }.single(), 1e-6)
+
+        // B3: Signs, banners, pressure plates, cobweb, moving_piston are non-solid in blink checks
+        for (id in listOf("oak_sign", "oak_hanging_sign", "white_banner", "stone_pressure_plate", "cobweb", "moving_piston")) {
+            assertFalse(TeleportLaw.isSolid(id), "expected non-solid: $id")
+            assertTrue(TeleportLaw.shapes(id) { null }.isEmpty())
+        }
+
+        // B4: Modern collisionless plants are non-solid, while walls/fence gates stay solid
+        for (id in listOf("wither_rose", "leaf_litter", "bush", "short_dry_grass", "seagrass", "spore_blossom")) {
+            assertFalse(TeleportLaw.isSolid(id), "expected non-solid plant: $id")
+        }
+        assertTrue(TeleportLaw.isSolid("cobblestone_wall"))
+        assertTrue(TeleportLaw.isSolid("oak_fence_gate"))
+    }
+
+    @Test
+    fun etherwarpOriginCellAndSkullPassthroughWorkAsExpected() {
+        val world = object : TeleportLaw.Cells {
+            override fun id(x: Int, y: Int, z: Int): String = when {
+                x == 0 && y == 70 && z == 0 -> "white_carpet"
+                x == 0 && y == 70 && z == 5 -> "player_head"
+                x == 0 && y == 70 && z == 8 -> "stone"
+                else -> "air"
+            }
+            override fun top(x: Int, y: Int, z: Int): Double = when {
+                x == 0 && y == 70 && z == 0 -> 0.0625
+                x == 0 && y == 70 && z == 5 -> 0.5
+                x == 0 && y == 70 && z == 8 -> 1.0
+                else -> 0.0
+            }
+        }
+        // E1: Eye starts inside (0, 70, 0) carpet -> lands on top of origin cell (0.5, 71.05, 0.5)
+        val originLanding = TeleportLaw.etherwarp(0.5, 69.0, 0.5, yaw = 0f, pitch = 0f, distance = 57.0, w = world)
+        assertArrayEquals(doubleArrayOf(0.5, 71.05, 0.5), originLanding!!, 1e-6)
+
+        // Skulls never stop etherwarp ray, so ray passes through (0, 70, 5) head to (0, 70, 8) stone
+        val passHead = TeleportLaw.etherwarp(0.5, 69.0, 1.5, yaw = 0f, pitch = 1f, distance = 57.0, w = world, eye = 1.27)
+        assertArrayEquals(doubleArrayOf(0.5, 71.05, 8.5), passHead!!, 1e-6)
+    }
+
+    @Test
+    fun blinkStopsOnSkullsAndPassesThroughSignsAndModernPlants() {
+        val world = object : TeleportLaw.Cells {
+            override fun id(x: Int, y: Int, z: Int): String = when {
+                y == 68 -> "stone"
+                x == 0 && y == 69 && z == 2 -> "oak_sign"
+                x == 0 && y == 69 && z == 3 -> "wither_rose"
+                x == 0 && y == 70 && z == 5 -> "player_head"
+                else -> "air"
+            }
+            override fun top(x: Int, y: Int, z: Int): Double = when {
+                y == 68 -> 1.0
+                x == 0 && y == 70 && z == 5 -> 0.5
+                else -> 0.0
+            }
+            override fun boxes(x: Int, y: Int, z: Int): List<DoubleArray> =
+                if (x == 0 && y == 70 && z == 5) TeleportLaw.shapes("player_head") { null }
+                else super.boxes(x, y, z)
+        }
+        // Walks cleanly through sign at z=2 and wither_rose at z=3, stops before solid skull at (0, 70, 5) -> lands at z=4
+        val land = TeleportLaw.blink(0.5, 69.0, 0.5, yaw = 0f, pitch = 0f, sneaking = false, distance = 10, w = world)
+        assertArrayEquals(doubleArrayOf(0.5, 69.0, 4.5), land!!, 1e-6)
     }
 
     @Test

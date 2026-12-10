@@ -126,7 +126,13 @@ object TeleportLaw {
             id == "soul_sand" -> listOf(box(0.0, 0.0, 0.0, 1.0, 0.875, 1.0))
             id == "dragon_egg" -> listOf(box(0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375))
             id == "cactus" -> listOf(box(0.0625, 0.0, 0.0625, 0.9375, 0.9375, 0.9375))
-            id == "cobweb" || id.endsWith("_sign") || id.endsWith("_banner") || id.endsWith("_pressure_plate") || id == "moving_piston" -> emptyList()
+            id.endsWith("_wall_head") || id.endsWith("_wall_skull") -> listOf(when (prop("facing")) {
+                "north" -> box(0.25, 0.25, 0.5, 0.75, 0.75, 1.0)
+                "south" -> box(0.25, 0.25, 0.0, 0.75, 0.75, 0.5)
+                "west" -> box(0.5, 0.25, 0.25, 1.0, 0.75, 0.75)
+                else -> box(0.0, 0.25, 0.25, 0.5, 0.75, 0.75)
+            })
+            id.endsWith("_head") || id.endsWith("_skull") -> listOf(box(0.25, 0.0, 0.25, 0.75, 0.5, 0.75))
             else -> FULL
         }
     }
@@ -200,8 +206,8 @@ object TeleportLaw {
         val s = IntArray(3) { sign(d[it]).toInt() }
         val inv = DoubleArray(3) { if (d[it] != 0.0) abs(1 / d[it]) else Double.POSITIVE_INFINITY }
         val tn = DoubleArray(3) { k -> if (s[k] > 0) (c[k] + 1 - e[k]) * inv[k] else if (s[k] < 0) (e[k] - c[k]) * inv[k] else Double.POSITIVE_INFINITY }
-        var hit: IntArray? = null
-        while (true) {
+        var hit: IntArray? = if (stops(w.id(c[0], c[1], c[2]), w.top(c[0], c[1], c[2]))) c.copyOf() else null
+        while (hit == null) {
             val k = if (tn[0] < tn[1]) (if (tn[0] < tn[2]) 0 else 2) else (if (tn[1] < tn[2]) 1 else 2)
             if (tn[k] > distance) break
             c[k] += s[k]; tn[k] += inv[k]
@@ -230,9 +236,11 @@ object TeleportLaw {
         Regex("^(air|cave_air|void_air|water|lava|fire|soul_fire|nether_portal|end_portal|end_gateway)$"),
         Regex("(^|_)(torch|wall_torch)$"), Regex("^lever$"), Regex("_button$"), Regex("(^|_)rail$"), Regex("^redstone_wire$"),
         Regex("^tripwire(_hook)?$"), Regex("^ladder$"),
-        Regex("(_head|_skull|_wall_head|_wall_skull)$"), Regex("^(flower_pot|potted_.*)$"), Regex("^(repeater|comparator)$"),
+        Regex("^(flower_pot|potted_.*)$"), Regex("^(repeater|comparator)$"),
         Regex("_carpet$"), Regex("^snow$"), Regex("^vine$"),
+        Regex("^cobweb$|^moving_piston$|_sign$|_banner$|_pressure_plate$"),
         Regex("^(short_grass|tall_grass|grass|fern|large_fern|dead_bush|dandelion|poppy|blue_orchid|allium|azure_bluet|.*_tulip|oxeye_daisy|sunflower|lilac|rose_bush|peony|brown_mushroom|red_mushroom|wheat|carrots|potatoes|sugar_cane|lily_pad|.*_sapling|nether_wart|melon_stem|pumpkin_stem|attached_.*_stem|cocoa)$"),
+        Regex("^(wither_rose|cornflower|lily_of_the_valley|golden_dandelion|torchflower|torchflower_crop|pitcher_crop|pitcher_plant|beetroots|bush|short_dry_grass|tall_dry_grass|seagrass|tall_seagrass|kelp|kelp_plant|sweet_berry_bush|leaf_litter|pink_petals|wildflowers|cactus_flower|glow_lichen|resin_clump|spore_blossom|big_dripleaf|big_dripleaf_stem|small_dripleaf|hanging_roots|pale_hanging_moss|open_eyeblossom|closed_eyeblossom|firefly_bush|mangrove_propagule|warped_fungus|warped_roots|nether_sprouts|crimson_fungus|weeping_vines|weeping_vines_plant|twisting_vines|twisting_vines_plant|crimson_roots|cave_vines|cave_vines_plant|sculk_vein|frogspawn|light|structure_void|bubble_column)$"),
     )
 
     fun isSolid(blockId: String): Boolean = (flags(blockId) and F_SOLID) != 0
