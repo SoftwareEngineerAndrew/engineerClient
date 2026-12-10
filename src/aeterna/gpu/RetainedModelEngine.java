@@ -53,8 +53,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Project J: entity models drawn as GPU-instanced rigid parts.
  *
- * <p>Meshes. Each distinct part geometry gets one model-local mesh per vertex format, written by the active {@code Cube.compile}
- * (vanilla's, or Sodium's writer: whatever the game would write) with an identity pose, light 0, no overlay and color -1. Meshes are
+ * <p>Meshes. Each distinct part geometry gets one model-local mesh per vertex format, written by vanilla's {@code Cube.compile} body
+ * ({@link #writeLocal}, never a replacing writer's) with an identity pose, light 0, no overlay and color -1. Meshes are
  * baked when a {@link ModelPart} is constructed (resource reload: every baked layer definition; {@code ModelPart.<init>} hook), not
  * when an entity is first seen; identical geometry of different parts shares one mesh (content key). All meshes of a format live in one
  * {@link ModelMeshArena} (one vertex buffer, coalescing free ranges, fenced reuse). Meshes baked at construction are pinned (bounded
@@ -386,10 +386,26 @@ public final class RetainedModelEngine {
       }
    }
 
-   /** Model-local vertices of a part's cubes exactly as the active Cube.compile writes them for identity pose, light 0, no overlay, white. */
+   /**
+    * Model-local vertices of a part's cubes for identity pose, light 0, no overlay, white: vanilla Cube.compile's body run here, so a
+    * writer that replaces compile can't change the mesh. Sodium's writer caches face normals per normal matrix in statics that start
+    * as (identity, all zero): a bake before any other cube draw got zero normals (instanced parts lit by ambient only).
+    */
    public static void writeLocal(List<ModelPart.Cube> cubes, BufferBuilder out) {
+      Vector3f normal = new Vector3f();
+      Vector3f position = new Vector3f();
+      org.joml.Matrix4f pose = IDENTITY.pose();
       for (int i = 0, n = cubes.size(); i < n; i++) {
-         cubes.get(i).compile(IDENTITY, out, 0, 0, -1);
+         for (ModelPart.Polygon polygon : cubes.get(i).polygons) {
+            Vector3f nv = IDENTITY.transformNormal(polygon.normal(), normal);
+            float nx = nv.x();
+            float ny = nv.y();
+            float nz = nv.z();
+            for (ModelPart.Vertex vertex : polygon.vertices()) {
+               Vector3f p = pose.transformPosition(vertex.worldX(), vertex.worldY(), vertex.worldZ(), position);
+               out.addVertex(p.x(), p.y(), p.z(), -1, vertex.u(), vertex.v(), 0, 0, nx, ny, nz);
+            }
+         }
       }
    }
 
