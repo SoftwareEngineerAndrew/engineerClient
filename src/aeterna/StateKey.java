@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 // (StateOwnership, derived from the game jar): what the state owns and refills in place is walked by content, field by field under
 // the same rules; a borrowed reference (models, registries, caches, other entities) is hashed by identity and never followed, apart
 // from reference-free values (all-primitive classes, boxes, strings: content) and live types (never equal). A reference field the
-// table doesn't know (mod-added) keys only while it is null, else the state is unkeyable that frame. So a walk never leaves the
+// table doesn't know (mod-added) is borrowed when its declared type is immutable (StateOwnership.mode), else it keys only while
+// null: such fields are null-checked before any walk and a walk stops where one is set (unkeyable that frame). So a walk never leaves the
 // objects the state owns. Left out: distanceToCameraSq (read by extract code alone, pinned by EntityStateWaveTest), aeterna$ fields
 // and X fields (never read for drawing), array elements past a bound field (StateOwnership.BOUNDS). Slot layout: fields, TERMS
 // submit terms (SubmitProfile), then the extra bits. Fields are read by a generated class per state class (ReaderGen); a class it
@@ -83,6 +84,8 @@ public final class StateKey {
       long gateNs;
       final long[] submitCount = new long[3];
       final long[] submitNs = new long[3];
+      // top-level plans: whether the gate runs for this class (ReplayRoute)
+      @Nullable ReplayRoute route;
 
       Plan(Class<?> type, Field[] fields, byte[] kinds, String[] names, int[] bound, Reader generatedReader) {
          this.fields = fields;
@@ -160,6 +163,8 @@ public final class StateKey {
       protected Plan computeValue(Class<?> type) {
          Plan p = plan(type, true);
          if (p != null) {
+            p.route = new ReplayRoute(type.getSimpleName().replace("RenderState", ""));
+            ReplayRoute.register(p.route);
             TOP.put(type, p);
          }
          return p;
@@ -269,20 +274,21 @@ public final class StateKey {
       };
    }
 
-   // the top-level field whose value made the key unkeyable, read once per class through the reflective oracle
-   private static String culprit(Plan p, Object state) {
+   static void markUnkeyable() {
+      unkeyable = true;
+   }
+
+   static boolean isUnkeyable() {
+      return unkeyable;
+   }
+
+   // the path to the field that made the key unkeyable ("rightHandItemState.layers[0].mutableMesh:MutableMeshImpl"), read once per
+   // class through the reflective oracle
+   static String culprit(Plan p, Object state) {
       long w = walkedNodes;
       long b = borrowedNodes;
       try {
-         for (int i = 0; i < p.fields.length; i++) {
-            unkeyable = false;
-            p.reflective.slot(p.fields, i, state);
-            if (unkeyable) {
-               Object v = p.fields[i].get(state);
-               return p.names[i] + (v == null ? "" : ":" + v.getClass().getSimpleName());
-            }
-         }
-         return "?";
+         return culpritIn(p, state);
       } catch (IllegalAccessException e) {
          return "?";
       } finally {
@@ -290,6 +296,42 @@ public final class StateKey {
          walkedNodes = w;
          borrowedNodes = b;
       }
+   }
+
+   private static String culpritIn(Plan p, Object o) throws IllegalAccessException {
+      for (int i = 0; i < p.fields.length; i++) {
+         unkeyable = false;
+         p.reflective.slot(p.fields, i, o);
+         if (unkeyable) {
+            return p.names[i] + culpritValue(p.fields[i].get(o), p.kinds[i] == K_OWNED || p.kinds[i] == K_OWNED_DEEP);
+         }
+      }
+      return "?";
+   }
+
+   private static String culpritValue(@Nullable Object v, boolean owned) throws IllegalAccessException {
+      if (v == null) {
+         return "";
+      }
+      if (!owned || v instanceof java.util.Collection<?> && !(v instanceof List<?>) || v instanceof java.util.Map<?, ?>) {
+         return ":" + v.getClass().getSimpleName();
+      }
+      if (v instanceof Object[] || v instanceof List<?>) {
+         List<?> l = v instanceof Object[] a ? java.util.Arrays.asList(a) : (List<?>)v;
+         for (int j = 0; j < l.size(); j++) {
+            Object e = l.get(j);
+            unkeyable = false;
+            if (e != null) {
+               owned(e, false);
+            }
+            if (unkeyable) {
+               return "[" + j + "]" + culpritValue(e, true);
+            }
+         }
+         return ":" + v.getClass().getSimpleName();
+      }
+      Plan n = v.getClass().isArray() ? null : NESTED.get(v.getClass());
+      return n == null ? ":" + v.getClass().getSimpleName() : "." + culpritIn(n, v);
    }
 
    /** Slots a state of this class needs (allocate once per entry). -1 = the class can't be keyed (never replayed). */
@@ -300,6 +342,11 @@ public final class StateKey {
 
    static @Nullable Plan planOf(Class<?> stateClass) {
       return PLANS.get(stateClass);
+   }
+
+   static @Nullable ReplayRoute routeOf(Class<?> stateClass) {
+      Plan p = PLANS.get(stateClass);
+      return p == null ? null : p.route;
    }
 
    /** Field names of a state class in slot order (tests / overlay). */
@@ -506,7 +553,7 @@ public final class StateKey {
       Object[] x = (Object[])a;
       int len = Math.min(Math.max(n, 0), x.length);
       long h = mix(11L, len);
-      for (int i = 0; i < len; i++) {
+      for (int i = 0; i < len && !unkeyable; i++) {
          h = mix(h, element(x[i], true));
       }
       return h;
@@ -543,7 +590,7 @@ public final class StateKey {
       if (o instanceof List<?> list) {
          long h = mix(17L, list.size());
          if (list instanceof RandomAccess) {
-            for (int i = 0, n = list.size(); i < n; i++) {
+            for (int i = 0, n = list.size(); i < n && !unkeyable; i++) {
                h = mix(h, element(list.get(i), deep));
             }
          } else {
@@ -660,7 +707,7 @@ public final class StateKey {
       } else {
          Object[] x = (Object[])a;
          h = mix(h, x.length);
-         for (Object v : x) h = mix(h, element(v, deep));
+         for (int i = 0; i < x.length && !unkeyable; i++) h = mix(h, element(x[i], deep));
       }
       return h;
    }
@@ -708,11 +755,11 @@ public final class StateKey {
    public static String costLine(int n) {
       List<java.util.Map.Entry<Class<?>, Plan>> top = new ArrayList<>();
       for (java.util.Map.Entry<Class<?>, Plan> e : TOP.entrySet()) {
-         if (e.getValue().gateCount > 0) {
+         if (e.getValue().gateCount > 0 || e.getValue().route != null && e.getValue().route.vanillaFrames > 0L) {
             top.add(e);
          }
       }
-      top.sort((x, y) -> Long.compare(y.getValue().gateCount, x.getValue().gateCount));
+      top.sort((x, y) -> Long.compare(y.getValue().gateCount + y.getValue().submitCount[SUB_PLAIN], x.getValue().gateCount + x.getValue().submitCount[SUB_PLAIN]));
       StringBuilder sb = new StringBuilder();
       for (int i = 0; i < Math.min(n, top.size()); i++) {
          Plan p = top.get(i).getValue();
@@ -722,6 +769,9 @@ public final class StateKey {
          sb.append(top.get(i).getKey().getSimpleName().replace("RenderState", "")).append(String.format(java.util.Locale.ROOT,
             " cmp %.0fns %.1fn sub %.0f rep %.0f net %+.0fns", avg(p.gateNs, p.gateCount), avg(p.walked + p.borrowed, p.compares),
             avg(p.submitNs[SUB_PLAIN], p.submitCount[SUB_PLAIN]), avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]), netNs(p)));
+         if (p.route != null) {
+            sb.append(" route ").append(p.route.hudText());
+         }
          if (p.unkeyableCompares > 0) {
             sb.append(" unkeyable ").append(p.unkeyableCompares).append(" by ").append(p.unkeyableBy);
          }
@@ -740,7 +790,7 @@ public final class StateKey {
       StringBuilder sb = new StringBuilder("{");
       for (java.util.Map.Entry<Class<?>, Plan> e : TOP.entrySet()) {
          Plan p = e.getValue();
-         if (p.compares == 0 && p.unkeyableCompares == 0 && p.gateCount == 0) {
+         if (p.compares == 0 && p.unkeyableCompares == 0 && p.gateCount == 0 && (p.route == null || p.route.vanillaFrames == 0L)) {
             continue;
          }
          if (sb.length() > 1) {
@@ -751,11 +801,12 @@ public final class StateKey {
          sb.append(String.format(java.util.Locale.ROOT,
             "\"%s\": {\"compares\": %d, \"nodesAvg\": %.2f, \"nodesMax\": %d, \"walkedAvg\": %.2f, \"borrowedAvg\": %.2f, \"unkeyable\": %d, "
                + "\"unkeyableBy\": \"%s\", \"gateNsAvg\": %.1f, \"submits\": {\"vanilla\": %d, \"recorded\": %d, \"replayed\": %d}, "
-               + "\"submitNsAvg\": {\"vanilla\": %.1f, \"recorded\": %.1f, \"replayed\": %.1f}, \"netNsPerCompare\": %s}",
+               + "\"submitNsAvg\": {\"vanilla\": %.1f, \"recorded\": %.1f, \"replayed\": %.1f}, \"netNsPerCompare\": %s, \"routing\": %s}",
             e.getKey().getSimpleName(), p.compares, (double)(p.walked + p.borrowed) / c, p.maxNodes, (double)p.walked / c, (double)p.borrowed / c,
             p.unkeyableCompares, p.unkeyableBy == null ? "-" : p.unkeyableBy.replace("\"", "'"), avg(p.gateNs, p.gateCount), p.submitCount[SUB_PLAIN], p.submitCount[SUB_RECORD], p.submitCount[SUB_REPLAY],
             avg(p.submitNs[SUB_PLAIN], p.submitCount[SUB_PLAIN]), avg(p.submitNs[SUB_RECORD], p.submitCount[SUB_RECORD]),
-            avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]), Double.isNaN(net) ? "null" : String.format(java.util.Locale.ROOT, "%.1f", net)));
+            avg(p.submitNs[SUB_REPLAY], p.submitCount[SUB_REPLAY]), Double.isNaN(net) ? "null" : String.format(java.util.Locale.ROOT, "%.1f", net),
+            p.route == null ? "null" : p.route.json()));
       }
       return sb.append('}').toString();
    }

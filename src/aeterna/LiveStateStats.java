@@ -47,6 +47,8 @@ public final class LiveStateStats {
    public static long replaySubmitSame;
    public static long profileRefused;
    public static long replayOff;
+   // live refreshes of a class ReplayRoute sent to vanilla (no compare)
+   public static long replayRouted;
    public static long replayGateNs;
    public static long replayShadowFrames;
    public static long replayShadowMismatches;
@@ -150,19 +152,19 @@ public final class LiveStateStats {
    public static String replayLine() {
       long n = replaySame + replaySubmitSame + replayChanged + replayAgeChanged;
       return String.format(Locale.ROOT,
-         "Replay gate %s/%s: same %d submit %d changed %d age %d unkeyable %d off %d refused %d | replayed %d | %.2fus/check | shadow %d mism %d | 2nd %d holo %d",
+         "Replay gate %s/%s: same %d submit %d changed %d age %d unkeyable %d off %d routed %d refused %d | replayed %d | %.2fus/check | shadow %d mism %d | 2nd %d holo %d",
          RenderStateCache.replayUnchanged ? "on" : "OFF", RenderStateCache.submitStaticKey ? "on" : "OFF", replaySame, replaySubmitSame, replayChanged,
-         replayAgeChanged, replayUnkeyable, replayOff, profileRefused, SubmitReplay.replayed, n == 0L ? 0.0 : replayGateNs / 1000.0 / n,
+         replayAgeChanged, replayUnkeyable, replayOff, replayRouted, profileRefused, SubmitReplay.replayed, n == 0L ? 0.0 : replayGateNs / 1000.0 / n,
          replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
    }
 
    public static String replayJson() {
       long n = replaySame + replaySubmitSame + replayChanged + replayAgeChanged;
       return String.format(Locale.ROOT,
-         "{\"on\": %s, \"submitKey\": %s, \"shadow\": %s, \"same\": %d, \"submitSame\": %d, \"refused\": %d, \"replayed\": %d, \"changed\": %d, \"ageChanged\": %d, \"unkeyable\": %d, \"off\": %d, \"checkAvgUs\": %.3f, "
+         "{\"on\": %s, \"submitKey\": %s, \"shadow\": %s, \"same\": %d, \"submitSame\": %d, \"refused\": %d, \"replayed\": %d, \"changed\": %d, \"ageChanged\": %d, \"unkeyable\": %d, \"off\": %d, \"routed\": %d, \"checkAvgUs\": %.3f, "
             + "\"shadowFrames\": %d, \"shadowMismatches\": %d, \"secondExtracts\": %d, \"hologramHandoffs\": %d}",
          RenderStateCache.replayUnchanged, RenderStateCache.submitStaticKey, RenderStateCache.replayShadow, replaySame, replaySubmitSame, profileRefused,
-         SubmitReplay.replayed, replayChanged, replayAgeChanged, replayUnkeyable, replayOff,
+         SubmitReplay.replayed, replayChanged, replayAgeChanged, replayUnkeyable, replayOff, replayRouted,
          n == 0L ? 0.0 : replayGateNs / 1000.0 / n, replayShadowFrames, replayShadowMismatches, secondExtracts, hologramHandoffs);
    }
 

@@ -12,6 +12,21 @@ import org.spongepowered.asm.mixin.Mixin;
 abstract class ItemFeatureRendererMixin {
    @WrapMethod(method = "prepareMainSubmit")
    private void aeterna$replay(Submit submit, Operation<Void> original) {
+      Object slot = ((io.github.aeterna.HintHolder)(Object)submit).aeterna$costSlot();
+      if (slot == null) {
+         this.aeterna$prepare(submit, original);
+         return;
+      }
+      long t0 = System.nanoTime();
+      try {
+         this.aeterna$prepare(submit, original);
+      } finally {
+         io.github.aeterna.ReplayRoute.prepared(slot, System.nanoTime() - t0);
+      }
+   }
+
+   @org.spongepowered.asm.mixin.Unique
+   private void aeterna$prepare(Submit submit, Operation<Void> original) {
       if (ItemGpuBatchManager.tryBeginItem(this, submit)) {
          return;
       }

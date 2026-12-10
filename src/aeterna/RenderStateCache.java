@@ -81,6 +81,7 @@ public final class RenderStateCache {
       frameFirstPerson = mc.options.getCameraType().isFirstPerson();
       LiveStateStats.frames++;
       LiveStateStats.timed = LiveStateStats.hudTimed || io.github.aeterna.prof.AeternaProfiler.active;
+      ReplayRoute.newFrame(LiveStateStats.frames);
    }
 
    // Live entries re-run vanilla extract IN PLACE every frame on the cached state object: pose, limbs, shadow and
@@ -168,21 +169,31 @@ public final class RenderStateCache {
    // staticPose = this frame's state equals last frame's (fixed vertices); submitStatic = every field the submit reads does (replay
    // the submits). Anything else bumps the pose version, dropping older records.
    static void replayGate(Entry entry, EntityRenderState state, SubmitHolder holder) {
-      if (!replayUnchanged || !Aeterna.submitReplay || entry.key == null) {
-         holder.aeterna$setStaticPose(false);
-         holder.aeterna$setSubmitStatic(false);
-         holder.aeterna$bumpPoseVersion();
-         entry.keyValid = false;
+      ReplayRoute route = entry.route;
+      if (!replayUnchanged || !Aeterna.submitReplay || route == null) {
+         submitVanilla(entry, holder);
          LiveStateStats.replayOff++;
          return;
       }
+      if (!route.gateRuns) {
+         // ReplayRoute: the gate costs this class more than it saves
+         submitVanilla(entry, holder);
+         LiveStateStats.replayRouted++;
+         return;
+      }
       boolean timed = LiveStateStats.timed;
-      long t0 = timed ? System.nanoTime() : 0L;
+      boolean measured = route.rateMeasured;
+      long t0 = timed || measured ? System.nanoTime() : 0L;
       int first = gateCompare(entry, state, holder, entry.keyValid);
-      if (timed) {
+      if (timed || measured) {
          long ns = System.nanoTime() - t0;
-         LiveStateStats.noteReplayGate(ns);
-         StateKey.noteGate(state, ns);
+         if (timed) {
+            LiveStateStats.noteReplayGate(ns);
+            StateKey.noteGate(state, ns);
+         }
+         if (measured) {
+            route.gated(ns);
+         }
       }
       boolean submitSame = StateKey.submitSame;
       holder.aeterna$setStaticPose(first == -1);
@@ -202,6 +213,14 @@ public final class RenderStateCache {
          }
       }
       entry.keyValid = first != -2 && first != StateKey.AGE_CHANGED;
+   }
+
+   // the gate-off path: nothing compared or recorded, the submit runs the vanilla way
+   static void submitVanilla(Entry entry, SubmitHolder holder) {
+      holder.aeterna$setStaticPose(false);
+      holder.aeterna$setSubmitStatic(false);
+      holder.aeterna$bumpPoseVersion();
+      entry.keyValid = false;
    }
 
    private static int gateCompare(Entry entry, EntityRenderState state, SubmitHolder holder, boolean valid) {
@@ -756,6 +775,8 @@ public final class RenderStateCache {
       boolean keyValid;
       // null = full key (SubmitProfile.of)
       final @Nullable SubmitProfile profile;
+      // the key's class route (null with the key)
+      final @Nullable ReplayRoute route;
       long lastRefreshFrame = -1L;
 
       Entry(Entity entity, EntityRenderState state, EntityRenderer<?, ?> renderer, int epoch, boolean shadows, Level level) {
@@ -768,6 +789,7 @@ public final class RenderStateCache {
          int slots = StateKey.slots(state.getClass());
          this.key = slots < 0 ? null : new long[slots];
          this.profile = this.key == null ? null : SubmitProfile.of(renderer);
+         this.route = this.key == null ? null : StateKey.routeOf(state.getClass());
          this.nextSlowCheck = entity.tickCount + Aeterna.entityStateRecheckTicks;
          this.nameBuiltAtSq = state.distanceToCameraSq;
          this.nameCustom = entity.getCustomName();

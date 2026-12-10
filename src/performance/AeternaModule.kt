@@ -53,6 +53,7 @@ object AeternaModule : Module(
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val replayUnchanged by BooleanSetting("Replay Unchanged Entities", true, desc = "An entity whose render data equals last frame's redraws last frame's model. Off = vanilla submits every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
     private val replayIdle by BooleanSetting("Replay Through Idle Animation", true, desc = "Replays entities whose only change is an idle animation timer; the model still animates live. Off = replay only fully unchanged entities.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
+    private val replayRoute by BooleanSetting("Route Replay By Cost", true, desc = "Per entity kind, measures what checking and replaying costs against drawing it the normal way and only checks kinds where it saves time (re-measured every second). Looks the same either way. Off = check every kind every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val replayShadow by BooleanSetting("Replay Shadow", false, desc = "Debug: compares replayed entities with a vanilla submit every few frames; mismatches on the Entity States HUD.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val coalesceLevelSwaps by BooleanSetting("Fast World Swaps", true, desc = "When Hypixel moves you between servers it swaps worlds 3 times in one moment; this builds the chunk renderer once for the final world instead of 4 times. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val retainedHud by BooleanSetting("HUD Caching", true, desc = "Saves your HUD on your graphics card and only redraws each part when something changes (swapping slots, taking damage, scoreboard updates). Big FPS boost with no delay.").withDependency { renderingDropdown }
@@ -165,6 +166,10 @@ object AeternaModule : Module(
     private val tGrace by NumberSetting("Load Grace", Tunables.DEF_LOAD_GRACE_TICKS, 0..200, 1, desc = "After a world load, Sodium's occlusion is ignored this long while chunks mesh. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tRigidLight by NumberSetting("Retained Mob Light Recheck", Tunables.DEF_RIGID_LIGHT_RECHECK, 1..200, 1, desc = "GPU-kept mobs recheck their lighting this often. Guessed: shown on the overlay, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tReplayShadow by NumberSetting("Replay Shadow Interval", Tunables.DEF_REPLAY_SHADOW_EVERY_FRAMES, 1..1200, 1, desc = "Replay Shadow compares each replayed entity once per this many frames. Guessed.", unit = " frames").withDependency { tuningDropdown }
+    private val tRouteSample by NumberSetting("Replay Cost Sample Interval", Tunables.DEF_REPLAY_ROUTE_SAMPLE_EVERY, 1..1024, 1, desc = "Route Replay By Cost times entity costs on 1 of this many frames (nothing timed on the others). Guessed.", unit = " frames").withDependency { tuningDropdown }
+    private val tRouteWindow by NumberSetting("Replay Cost Window", Tunables.DEF_REPLAY_ROUTE_WINDOW, 1..1024, 1, desc = "Route Replay By Cost averages each cost over this many timed frames. Guessed.", unit = " samples").withDependency { tuningDropdown }
+    private val tRouteProbeEvery by NumberSetting("Replay Probe Interval", Tunables.DEF_REPLAY_ROUTE_PROBE_EVERY, 16..65536, 16, desc = "An entity kind drawn the normal way is checked again for a few frames once per this many frames, to notice when replaying would pay. Guessed.", unit = " frames").withDependency { tuningDropdown }
+    private val tRouteProbeFrames by NumberSetting("Replay Probe Length", Tunables.DEF_REPLAY_ROUTE_PROBE_FRAMES, 3..256, 1, desc = "Frames each probe lasts (the first 2 fill the check and are not timed). Guessed.", unit = " frames").withDependency { tuningDropdown }
     private val tMobShare by NumberSetting("Server Rate Min Share", Tunables.DEF_MOB_INTERVAL_MIN_SHARE * 100.0, 1.0..100.0, 1.0, desc = "Server Rate: a gap counts as a mob type's update rate when this share of its recorded updates had it. Guessed.", unit = "%").withDependency { tuningDropdown }
     private val tMobSamples by NumberSetting("Server Rate Min Samples", Tunables.DEF_MOB_INTERVAL_MIN_SAMPLES, 1..100000, 1, desc = "Server Rate: mob types with fewer recorded updates stay vanilla. Guessed.").withDependency { tuningDropdown }
     private val tHudBlitTile by NumberSetting("HUD Blit Tile Size", Tunables.DEF_HUD_BLIT_TILE_PX, 4..256, 4, desc = "Saved HUD pictures are drawn back only over the squares (this many pixels wide) that hold something. Smaller = less empty screen drawn but more pieces. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " px").withDependency { tuningDropdown }
@@ -461,7 +466,7 @@ object AeternaModule : Module(
             " | " + io.github.aeterna.PolydiumProbe.describe()
         System.arraycopy(beNow, 0, beFrom, 0, beNow.size)
         entityHudReplayLine = LiveStateStats.replayLine() + " | top changed " + io.github.aeterna.StateKey.topMissesAll(4) +
-            " | gate " + io.github.aeterna.StateKey.costLine(3)
+            " | " + io.github.aeterna.ReplayRoute.hudLine() + " | gate " + io.github.aeterna.StateKey.costLine(3)
         entityHudWidth = maxOf(mc.font.width(entityHudLine), mc.font.width(entityHudTunLine), mc.font.width(entityHudBeLine), mc.font.width(entityHudReplayLine))
         return entityHudLine
     }
@@ -520,6 +525,10 @@ object AeternaModule : Module(
         Tunables.loadGraceTicks = tGrace
         Tunables.rigidLightRecheck = tRigidLight
         Tunables.replayShadowEveryFrames = tReplayShadow
+        Tunables.replayRouteSampleEvery = tRouteSample
+        Tunables.replayRouteWindow = tRouteWindow
+        Tunables.replayRouteProbeEvery = tRouteProbeEvery
+        Tunables.replayRouteProbeFrames = tRouteProbeFrames
         Tunables.mobIntervalMinShare = tMobShare / 100.0
         Tunables.mobIntervalMinSamples = tMobSamples
         Tunables.hudDirectBlitMaxLayers = tHudLayers
@@ -557,6 +566,7 @@ object AeternaModule : Module(
         Aeterna.alwaysShowStarredThroughWalls = alwaysShowStarred
         io.github.aeterna.RenderStateCache.replayUnchanged = replayUnchanged
         io.github.aeterna.RenderStateCache.replayShadow = replayUnchanged && replayShadow
+        io.github.aeterna.ReplayRoute.enabled = replayRoute
         io.github.aeterna.RenderStateCache.submitStaticKey = replayIdle
         io.github.aeterna.MobInterpolation.mode = mobDelay.mode
         io.github.aeterna.MobInterpolation.sync()

@@ -16,9 +16,13 @@ abstract class BlockModelSubmitMixin implements HintHolder {
    @Unique
    private VertexReplay.@Nullable Hint aeterna$hint;
 
+   @Unique
+   private @Nullable Object aeterna$costSlot;
+
    @Inject(method = "<init>", at = @At("RETURN"))
    private void aeterna$takeHint(CallbackInfo ci) {
       this.aeterna$hint = VertexReplay.pending;
+      this.aeterna$costSlot = io.github.aeterna.ReplayRoute.owner;
    }
 
    @Override
@@ -29,5 +33,10 @@ abstract class BlockModelSubmitMixin implements HintHolder {
    @Override
    public @Nullable SkullBlockResident aeterna$skull() {
       return null;
+   }
+
+   @Override
+   public @Nullable Object aeterna$costSlot() {
+      return this.aeterna$costSlot;
    }
 }

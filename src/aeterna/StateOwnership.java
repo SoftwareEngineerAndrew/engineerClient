@@ -14,6 +14,7 @@ import java.util.Set;
 // shipped as /aeterna/state-ownership.txt: O = allocated by the state and refilled in place (hashed by content), OO = an owned
 // container whose elements are owned too, OB = an owned container of borrowed elements, B = handed in from elsewhere (identity),
 // L = borrowed and live (content changes behind the reference: never equal), X = never read for drawing (left out of the key).
+// A field missing from the table was added by another mod: borrowed when its declared type is immutable(), else unknown.
 public final class StateOwnership {
    static final byte UNKNOWN = 0;
    static final byte OWNED = 1;
@@ -37,9 +38,51 @@ public final class StateOwnership {
       return BOUNDS.get(f.getDeclaringClass().getName().replace('.', '/') + "." + f.getName());
    }
 
+   // Declared types whose drawn content can't change while the reference stays, by the type itself (final fields, interned or
+   // registry-bound; reviewed in StateOwnershipTest.REVIEW): identity is exact whoever stores the reference.
+   static final Set<String> IMMUTABLE_TYPES = Set.of(
+      "net/minecraft/client/renderer/rendertype/RenderType",
+      "net/minecraft/client/renderer/texture/TextureAtlasSprite",
+      "net/minecraft/client/resources/model/cuboid/ItemTransform",
+      "net/minecraft/client/resources/model/geometry/ItemQuads",
+      "net/minecraft/client/resources/model/sprite/Material$Baked",
+      "net/minecraft/resources/Identifier",
+      "net/minecraft/world/entity/EntityType",
+      "net/minecraft/world/entity/player/PlayerSkin",
+      "net/minecraft/world/item/component/ResolvableProfile",
+      "net/minecraft/world/level/block/state/BlockState",
+      "net/minecraft/world/phys/shapes/VoxelShape"
+   );
+
    static byte mode(Field f) {
       Byte b = Table.MAP.get(f.getDeclaringClass().getName().replace('.', '/') + "." + f.getName());
-      return b == null ? UNKNOWN : b;
+      if (b != null) {
+         return b;
+      }
+      // a field the jar doesn't declare (another mod's mixin): no store to derive ownership from, so it is classified by its type
+      return immutable(f.getType()) ? BORROWED : UNKNOWN;
+   }
+
+   // identity (or content, for reference-free finals) is exact for every value of the type: enums, reviewed immutable types, final
+   // classes without reference fields (StateKey.borrowed hashes them by content)
+   static boolean immutable(Class<?> t) {
+      if (t.isPrimitive() || t.isArray()) {
+         return false;
+      }
+      if (t.isEnum() || IMMUTABLE_TYPES.contains(t.getName().replace('.', '/'))) {
+         return true;
+      }
+      if (!java.lang.reflect.Modifier.isFinal(t.getModifiers())) {
+         return false;
+      }
+      for (Class<?> c = t; c != null && c != Object.class; c = c.getSuperclass()) {
+         for (Field x : c.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(x.getModifiers()) && !x.getType().isPrimitive()) {
+               return false;
+            }
+         }
+      }
+      return true;
    }
 
    static byte parse(String mode) {
