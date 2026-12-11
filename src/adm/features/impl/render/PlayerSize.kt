@@ -47,10 +47,9 @@ object PlayerSize : Module(
         on<TickEvent.End> {
             if (customSizes && fetchedAt != 0L && System.currentTimeMillis() - fetchedAt >= REFRESH_MS) refreshCustomSizes()
         }
-        ProfSections.register("playerSize", {
-            "{\"resolves\":$resolves,\"sizedExtracts\":$sizedExtracts,\"tagHits\":$tagHits,\"tagBuilds\":$tagBuilds,\"fetches\":$fetches," +
-                "\"cosmeticsVersion\":${cosmeticsVersion.get()},\"customSizes\":${customSizeById.size}}"
-        })
+        ProfSections.registerCounters("playerSize", arrayOf("resolves", "sizedExtracts", "tagHits", "tagBuilds", "fetches"),
+            { longArrayOf(resolves, sizedExtracts, tagHits, tagBuilds, fetches) },
+            { "\"cosmeticsVersion\": ${cosmeticsVersion.get()}, \"customSizes\": ${customSizeById.size}" })
     }
 
     @JvmStatic

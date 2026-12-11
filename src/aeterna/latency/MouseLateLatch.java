@@ -343,10 +343,15 @@ public final class MouseLateLatch {
          shadowChecks, shadowMismatches);
    }
 
+   public static final String[] COUNTERS = {"framesChecked", "framesLatched", "eventsLatched", "guiFramesChecked", "guiFramesLatched",
+      "guiEventsLatched", "shadowChecks", "shadowMismatches"};
+
+   public static long[] counters() {
+      return new long[] {framesChecked, framesLatched, eventsLatched, guiFramesChecked, guiFramesLatched, guiEventsLatched, shadowChecks,
+         shadowMismatches};
+   }
+
    public static String toJson() {
-      return String.format(Locale.ROOT,
-         "{\"enabled\": %s, \"framesChecked\": %d, \"framesLatched\": %d, \"eventsLatched\": %d, \"guiFramesChecked\": %d, \"guiFramesLatched\": %d, \"guiEventsLatched\": %d, \"shadowChecks\": %d, \"shadowMismatches\": %d}",
-         enabled, framesChecked, framesLatched, eventsLatched, guiFramesChecked, guiFramesLatched, guiEventsLatched,
-         shadowChecks, shadowMismatches);
+      return "\"enabled\": " + enabled;
    }
 }

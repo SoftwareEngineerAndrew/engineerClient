@@ -92,9 +92,11 @@ final class MouseLateLatchTest {
       String line = MouseLateLatch.line();
       assertTrue(line.startsWith("Late-latch "));
       assertTrue(line.contains("gui 0/0 (0 ev)"));
-      String json = MouseLateLatch.toJson();
-      assertTrue(json.contains("\"shadowMismatches\": 0"));
-      assertTrue(json.contains("\"guiEventsLatched\": 0"));
-      assertFalse(json.isEmpty());
+      // counters go through ProfSections.registerCounters (session + total); toJson keeps the non-counter fields
+      assertTrue(MouseLateLatch.toJson().startsWith("\"enabled\": "));
+      java.util.List<String> names = java.util.List.of(MouseLateLatch.COUNTERS);
+      long[] v = MouseLateLatch.counters();
+      assertTrue(names.contains("shadowMismatches") && names.contains("guiEventsLatched"));
+      assertTrue(v.length == names.size() && v[names.indexOf("shadowMismatches")] == 0L && v[names.indexOf("guiEventsLatched")] == 0L);
    }
 }

@@ -189,6 +189,12 @@ def period_ms(d, n):
     return 1, 'ASSUMED-no-jfr-summary'
 
 
+def session_start_ms(d, n):
+    """Wall-clock ms of the session start (window 't' counts from it): JfrAgg's time base. None for dumps before cp22."""
+    v = ((summary(d, n) or {}).get('meta') or {}).get('sessionStartEpochMs')
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
 def session_sec(d, n):
     return ((summary(d, n) or {}).get('meta') or {}).get('durationSec')
 
@@ -221,6 +227,11 @@ def ensure_tsv(n, d, tsv_dir, mode='cpu', thread=None, force=False, java=None):
     th = thread if thread is not None else render_thread(d, n)
     tmp = out + '.tmp'
     cmd = [java_exe(java), JFRAGG, jfr, tmp, mode, th]
+    start_ms = session_start_ms(d, n)
+    if start_ms is not None:
+        cmd.append(str(start_ms))
+    else:
+        note(f"[PROF][TSV] id={n} no meta.sessionStartEpochMs (dump before cp22): seconds counted from the first sample, APPROXIMATE")
     note(f"[PROF][TSV] id={n} mode={mode} thread='{th}' building {os.path.basename(out)} via {cmd[0]}")
     t0 = time.time()
     r = subprocess.run(cmd, capture_output=True, text=True)

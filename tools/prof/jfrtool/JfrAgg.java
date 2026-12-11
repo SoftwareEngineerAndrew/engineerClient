@@ -7,7 +7,9 @@ import java.io.*;
  *  Usage: java JfrAgg.java <file.jfr> <out.tsv> <cpu|alloc|native> [thread=Render thread | *]
  *  cpu = jdk.ExecutionSample (weight 1 per sample), alloc = jdk.ObjectAllocationSample (weight = sampled bytes, leaf
  *  frame "<alloc Class>"), native = jdk.NativeMethodSample (only present if the recording enabled it).
- *  secondSinceStart counts from the earliest event of any type in the file (the recording start).
+ *  secondSinceStart counts from the session start: the optional 5th argument (epoch ms; summary meta.sessionStartEpochMs,
+ *  the instant window 't' counts from). Without it, from the first event of the sampled TYPE (approximate; the earliest event
+ *  of ANY type could be minutes before the session and left whole dumps unmapped). The base used is printed.
  *  Truncated stacks (JFR depth limit) get a "[TRUNC]" root frame; thread "*" makes the thread name the root frame.
  *  Normally run through tools/prof/jfr2tsv.py, which caches the TSV and checks it against the jfr-summary. */
 public class JfrAgg {
@@ -22,6 +24,7 @@ public class JfrAgg {
     Path out = Path.of(a[1]);
     String mode = a[2];
     String thread = a.length > 3 ? a[3] : "Render thread";
+    long sessionStartMs = a.length > 4 ? Long.parseLong(a[4]) : -1L;
     String evName = switch (mode) {
       case "cpu" -> "jdk.ExecutionSample";
       case "alloc" -> "jdk.ObjectAllocationSample";
@@ -30,13 +33,20 @@ public class JfrAgg {
     };
     long minTs = Long.MAX_VALUE;
     HashMap<String, long[]> agg = new HashMap<>();
-    long events = 0, truncated = 0;
-    // pass 1: find recording start (min event start time over all events)
-    try (RecordingFile rf = new RecordingFile(jfr)) {
-      while (rf.hasMoreEvents()) {
-        RecordedEvent e = rf.readEvent();
-        long t = e.getStartTime().toEpochMilli();
-        if (t < minTs) minTs = t;
+    long events = 0, truncated = 0, early = 0;
+    String base = "session";
+    if (sessionStartMs > 0) {
+      minTs = sessionStartMs;
+    } else {
+      // pass 1 (old dumps): first event of the sampled type
+      base = "firstSample-APPROX";
+      try (RecordingFile rf = new RecordingFile(jfr)) {
+        while (rf.hasMoreEvents()) {
+          RecordedEvent e = rf.readEvent();
+          if (!e.getEventType().getName().equals(evName)) continue;
+          long t = e.getStartTime().toEpochMilli();
+          if (t < minTs) minTs = t;
+        }
       }
     }
     try (RecordingFile rf = new RecordingFile(jfr)) {
@@ -65,7 +75,8 @@ public class JfrAgg {
           String oc = e.getClass("objectClass") == null ? "?" : e.getClass("objectClass").getName();
           sb.append(";<alloc ").append(oc).append('>');
         }
-        long sec = (e.getStartTime().toEpochMilli() - minTs) / 1000L;
+        long sec = Math.floorDiv(e.getStartTime().toEpochMilli() - minTs, 1000L);
+        if (sec < 0) { early++; continue; }
         long w = mode.equals("alloc") ? e.getLong("weight") : 1L;
         String key = sec + "\t" + (thread.equals("*") ? tn + ";" : "") + sb;
         agg.computeIfAbsent(key, k -> new long[1])[0] += w;
@@ -76,6 +87,6 @@ public class JfrAgg {
         bw.write(Long.toString(en.getValue()[0])); bw.write('\t'); bw.write(en.getKey()); bw.write('\n');
       }
     }
-    System.out.println("events=" + events + " truncated=" + truncated + " uniqueKeys=" + agg.size() + " minTs=" + minTs);
+    System.out.println("events=" + events + " truncated=" + truncated + " uniqueKeys=" + agg.size() + " minTs=" + minTs + " base=" + base + " beforeSession=" + early);
   }
 }

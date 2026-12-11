@@ -96,6 +96,9 @@ public final class AeternaProfiler {
    private static long droppedNames;
 
    private static long sessionStartNs;
+   // the same instant in wall-clock ms: window 't' counts from sessionStartNs, JFR stamps wall-clock time, so the analysis
+   // tools need this to put JFR samples in the right second (they used the earliest JFR event, up to minutes earlier)
+   private static long sessionStartEpochMs;
    private static long sessionEndTargetNs;
    private static long renderThreadId = -1L;
    private static long frameIndex;
@@ -331,6 +334,7 @@ public final class AeternaProfiler {
       submitsAtStart = SUBMITS.sum();
       long now = System.nanoTime();
       sessionStartNs = now;
+      sessionStartEpochMs = System.currentTimeMillis();
       sessionEndTargetNs = clampedSec > 0 ? now + clampedSec * 1_000_000_000L : 0L;
       renderThreadId = Thread.currentThread().threadId();
       frameIndex = 0L;
@@ -1265,8 +1269,8 @@ public final class AeternaProfiler {
          .append("\"windows\": \"type win: one line per second; type threads: every thread's CPU over that second (one window late)\"},\n");
       sb.append("  \"provenance\": ").append(provenanceJson()).append(",\n");
       sb.append(String.format(Locale.ROOT,
-         "  \"meta\": {\"gpu\": \"%s\", \"driver\": \"%s\", \"durationSec\": %.3f, \"totalFrames\": %d, \"gpuMeasuredFrames\": %d, \"droppedGpuFrames\": %d, \"mods\": {\"sodium\": %s, \"polydium\": %s, \"immediatelyfast\": %s, \"obe\": %s, \"moreculling\": %s}},\n",
-         escapeJson(gpuName), escapeJson(driver), durationSec, RING.totalFrames(), RING.gpuMeasuredFrames, GPU_RING.droppedFrames(),
+         "  \"meta\": {\"gpu\": \"%s\", \"driver\": \"%s\", \"durationSec\": %.3f, \"sessionStartEpochMs\": %d, \"totalFrames\": %d, \"gpuMeasuredFrames\": %d, \"droppedGpuFrames\": %d, \"mods\": {\"sodium\": %s, \"polydium\": %s, \"immediatelyfast\": %s, \"obe\": %s, \"moreculling\": %s}},\n",
+         escapeJson(gpuName), escapeJson(driver), durationSec, sessionStartEpochMs, RING.totalFrames(), RING.gpuMeasuredFrames, GPU_RING.droppedFrames(),
          fl.isModLoaded("sodium"), fl.isModLoaded("polydium"), fl.isModLoaded("immediatelyfast"), fl.isModLoaded("obe"), fl.isModLoaded("moreculling")
       ));
 

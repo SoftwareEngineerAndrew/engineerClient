@@ -81,6 +81,15 @@ object MelodyMessage : Module(
 
     private var offThreadLogged = false
 
+    // the HUD draws only rows (guiHash is 0 without any): an empty clear changes nothing it shows, so no epoch move
+    // (cp19 dumps: every world load bumped HudVersions.data with no rows)
+    private fun clearRows() {
+        socketNames.clear()
+        if (melodies.isEmpty()) return
+        melodies.clear()
+        changed()
+    }
+
     // Zero-alloc version hash; returns 0L when no melody row is active.
     private fun guiHash(): Long {
         val v = stateVersion
@@ -132,9 +141,7 @@ object MelodyMessage : Module(
             when (message) {
                 CORE_OPENING -> {
                     melodyWebSocket.shutdown()
-                    melodies.clear()
-                    socketNames.clear()
-                    changed()
+                    clearRows()
                 }
                 GOLDOR_START -> LocationUtils.lobbyId?.let { melodyWebSocket.connect("${ClickGUIModule.webSocketUrl}$it") }
             }
@@ -151,7 +158,7 @@ object MelodyMessage : Module(
             sent.clay = null
             sent.purple = null
             sent.pane = null
-            changed()
+            clearRows()
         }
 
         on<TerminalEvent.Close> {

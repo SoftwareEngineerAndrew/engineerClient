@@ -1,6 +1,5 @@
 package io.github.aeterna.latency;
 
-import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,7 +40,9 @@ public final class FrameNesting {
       return "nested frames " + nestedFrames;
    }
 
-   public static String toJson() {
-      return String.format(Locale.ROOT, "{\"nestedFrames\":%d}", nestedFrames);
+   public static final String[] COUNTERS = {"nestedFrames"};
+
+   public static long[] counters() {
+      return new long[] {nestedFrames};
    }
 }

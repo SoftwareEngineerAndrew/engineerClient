@@ -555,9 +555,12 @@ object AeternaModule : Module(
 
     init {
         Aeterna.onSettingsChanged = Runnable { syncFromEngine() }
-        io.github.aeterna.prof.ProfSections.register("mouseLateLatch", { io.github.aeterna.latency.MouseLateLatch.toJson() })
-        io.github.aeterna.prof.ProfSections.register("sameTickCamera", { io.github.aeterna.latency.SameTickCamera.toJson() })
-        io.github.aeterna.prof.ProfSections.register("frameNesting", { io.github.aeterna.latency.FrameNesting.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("mouseLateLatch", io.github.aeterna.latency.MouseLateLatch.COUNTERS,
+            { io.github.aeterna.latency.MouseLateLatch.counters() }, { io.github.aeterna.latency.MouseLateLatch.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("sameTickCamera", io.github.aeterna.latency.SameTickCamera.COUNTERS,
+            { io.github.aeterna.latency.SameTickCamera.counters() }, { io.github.aeterna.latency.SameTickCamera.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("frameNesting", io.github.aeterna.latency.FrameNesting.COUNTERS,
+            { io.github.aeterna.latency.FrameNesting.counters() }, null)
     }
 
     // engine copies of this module's settings since launch (prof/overlay: should move only on setting, module or HUD toggles)

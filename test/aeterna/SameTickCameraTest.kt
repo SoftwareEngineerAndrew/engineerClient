@@ -62,7 +62,8 @@ class SameTickCameraTest {
             assertEquals(missed + 1, SameTickCamera.missed)
             SameTickCamera.afterEntities()
             assertEquals(3, runs.size, "every deferred step ran exactly once")
-            assertTrue(SameTickCamera.toJson().contains("\"missed\":"))
+            assertEquals(SameTickCamera.COUNTERS.size, SameTickCamera.counters().size)
+            assertEquals(SameTickCamera.missed, SameTickCamera.counters()[SameTickCamera.COUNTERS.indexOf("missed")])
         } finally {
             SameTickCamera.enabled = was
             runner.set(null, oldRunner)

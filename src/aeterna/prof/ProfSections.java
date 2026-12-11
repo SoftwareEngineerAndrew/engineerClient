@@ -41,6 +41,35 @@ public final class ProfSections {
       register(key, summary, null, null, null);
    }
 
+   /**
+    * A section of counters that only grow (since launch): the dump shows each one for THIS session (minus its value at session
+    * start) and since launch. Counters reported without the snapshot made a later dump carry every earlier session's totals.
+    * {@code extra} = more fields for the object, without braces (or null).
+    */
+   public static void registerCounters(String key, String[] names, Supplier<long[]> values, @Nullable Supplier<String> extra) {
+      long[] base = new long[names.length];
+      register(key, () -> counterJson(names, values.get(), base, extra == null ? null : extra.get()), () -> {
+         long[] v = values.get();
+         System.arraycopy(v, 0, base, 0, Math.min(v.length, base.length));
+      });
+   }
+
+   static String counterJson(String[] names, long[] now, long[] base, @Nullable String extra) {
+      StringBuilder sb = new StringBuilder(64 + names.length * 48).append('{');
+      if (extra != null && !extra.isEmpty()) {
+         sb.append(extra).append(", ");
+      }
+      sb.append("\"session\": {");
+      for (int i = 0; i < names.length; i++) {
+         sb.append(i == 0 ? "" : ", ").append('"').append(names[i]).append("\": ").append(now[i] - base[i]);
+      }
+      sb.append("}, \"total\": {");
+      for (int i = 0; i < names.length; i++) {
+         sb.append(i == 0 ? "" : ", ").append('"').append(names[i]).append("\": ").append(now[i]);
+      }
+      return sb.append("}}").toString();
+   }
+
    static int size() {
       return SECTIONS.size();
    }

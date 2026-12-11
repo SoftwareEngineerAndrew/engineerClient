@@ -93,6 +93,7 @@ object PackDisabler : Module(
 
     // render-time counts per Outcome (model(): every item model resolution that reaches Pack Disabler)
     @JvmField val outcomes = LongArray(Outcome.entries.size)
+    private val outcomesAtStart = LongArray(Outcome.entries.size)
     // look(): STARRED_ ids read through their unfragged row (one substring each)
     @JvmField var starredFallbacks = 0L
 
@@ -121,7 +122,8 @@ object PackDisabler : Module(
             "%.1f".format((System.nanoTime() - t0) / 1e6),
         )
         if (modLoaded) EngineerClient.logger.info("[PackDisabler] the standalone packdisabler mod is installed: this module stays inactive")
-        io.github.aeterna.prof.ProfSections.register("packDisabler", { toJson() })
+        // outcomes count since launch: the start hook snapshots them so the dump shows this session's (and the total)
+        io.github.aeterna.prof.ProfSections.register("packDisabler", { toJson() }, { outcomes.copyInto(outcomesAtStart) })
         io.github.aeterna.ItemModelsApplied.listen("PackDisabler") { onItemModels(it) }
     }
 
@@ -242,6 +244,7 @@ object PackDisabler : Module(
     /** /aeterna prof summary: "packDisabler". */
     fun toJson(): String =
         "{\"active\": $active, \"vanillaTextShader\": $vanillaTextShader, \"vanillaItemShader\": $vanillaItemShader, \"standaloneMod\": $modLoaded, \"tableRows\": $tableRows, \"unmappedModels\": ${unmapped.size}, " +
-            "\"outcomes\": {${Outcome.entries.joinToString { "\"${it.name}\": ${outcomes[it.ordinal]}" }}}, " +
+            "\"outcomes\": {${Outcome.entries.joinToString { "\"${it.name}\": ${outcomes[it.ordinal] - outcomesAtStart[it.ordinal]}" }}}, " +
+            "\"outcomesTotal\": {${Outcome.entries.joinToString { "\"${it.name}\": ${outcomes[it.ordinal]}" }}}, " +
             "\"missIds\": ${loggedMisses.size}, \"headProfiles\": ${profiles.size}, \"starredFallbacks\": $starredFallbacks, \"shaders\": ${io.github.aeterna.gpu.PackDisablerShaders.toJson()}, \"view\": ${PackDisablerView.toJson()}}"
 }

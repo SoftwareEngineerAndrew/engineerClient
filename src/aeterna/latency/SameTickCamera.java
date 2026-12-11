@@ -83,8 +83,13 @@ public final class SameTickCamera {
          enabled ? "on" : "off", deferred, ranAfterEntities, poseChangesSooner, missed);
    }
 
+   public static final String[] COUNTERS = {"deferred", "ranAfterEntities", "poseChangesSooner", "missed"};
+
+   public static long[] counters() {
+      return new long[] {deferred, ranAfterEntities, poseChangesSooner, missed};
+   }
+
    public static String toJson() {
-      return String.format(Locale.ROOT, "{\"enabled\":%b,\"deferred\":%d,\"ranAfterEntities\":%d,\"poseChangesSooner\":%d,\"missed\":%d}",
-         enabled, deferred, ranAfterEntities, poseChangesSooner, missed);
+      return String.format(Locale.ROOT, "\"enabled\": %b", enabled);
    }
 }

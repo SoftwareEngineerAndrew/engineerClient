@@ -30,6 +30,18 @@ class NoNestedFrameTest {
         FrameNesting.enter()
         FrameNesting.exit()
         assertEquals(before + 1, FrameNesting.nestedFrames)
-        assertTrue(FrameNesting.toJson().contains("nestedFrames"))
+        assertEquals(listOf("nestedFrames"), FrameNesting.COUNTERS.toList())
+        assertEquals(FrameNesting.nestedFrames, FrameNesting.counters()[0])
+    }
+
+    // cp19 dumps: counters registered without a session snapshot made each later dump carry every earlier session's totals
+    @Test
+    fun counterSectionsReportTheSessionAndTheTotal() {
+        val json = io.github.aeterna.prof.ProfSections::class.java.getDeclaredMethod("counterJson", Array<String>::class.java,
+            LongArray::class.java, LongArray::class.java, String::class.java).apply { isAccessible = true }
+            .invoke(null, arrayOf("a", "b"), longArrayOf(10, 3), longArrayOf(4, 3), "\"enabled\": true") as String
+        assertEquals("{\"enabled\": true, \"session\": {\"a\": 6, \"b\": 0}, \"total\": {\"a\": 10, \"b\": 3}}", json)
+        val src = Files.readString(Path.of("src/performance/AeternaModule.kt"))
+        for (k in listOf("mouseLateLatch", "sameTickCamera", "frameNesting")) assertTrue("registerCounters(\"$k\"" in src, k)
     }
 }
