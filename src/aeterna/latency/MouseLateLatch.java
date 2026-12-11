@@ -196,7 +196,51 @@ public final class MouseLateLatch {
       shadowExpectedPitch = player.getXRot();
    }
 
+   // Minecraft.renderFrame (26.3 javap): GameRenderer.update -> pick(F) -> GameRenderer.extract, all inside the preview. pick sets
+   // mc.hitResult / crosshairPickEntity, which the next tick's attack, use and destroy act on, while that tick's movement packet
+   // carries the real rotation: pick must see the rotation vanilla has there (the saved one, vanilla's turn ran before renderFrame),
+   // never the preview, or the target would come from a rotation the server was never sent. Pinned by MouseLateLatchPickTest.
+   private static float previewYRot;
+   private static float previewXRot;
+   private static float previewYRotO;
+   private static float previewXRotO;
+   private static boolean pickSuspended;
+   public static long picksSuspended;
+
+   public static void suspendForPick() {
+      LocalPlayer player = previewPlayer;
+      if (!previewActive || player == null) {
+         return;
+      }
+      previewYRot = player.getYRot();
+      previewXRot = player.getXRot();
+      previewYRotO = player.yRotO;
+      previewXRotO = player.xRotO;
+      player.setYRot(savedYRot);
+      player.setXRot(savedXRot);
+      player.yRotO = savedYRotO;
+      player.xRotO = savedXRotO;
+      pickSuspended = true;
+      picksSuspended++;
+   }
+
+   public static void resumeAfterPick() {
+      LocalPlayer player = previewPlayer;
+      if (!pickSuspended) {
+         return;
+      }
+      pickSuspended = false;
+      if (!previewActive || player == null) {
+         return;
+      }
+      player.setYRot(previewYRot);
+      player.setXRot(previewXRot);
+      player.yRotO = previewYRotO;
+      player.xRotO = previewXRotO;
+   }
+
    public static void endPreview() {
+      pickSuspended = false;
       if (!previewActive) {
          return;
       }
@@ -338,17 +382,17 @@ public final class MouseLateLatch {
    }
 
    public static String line() {
-      return String.format(Locale.ROOT, "Late-latch %s | %d/%d frames (%d ev) | gui %d/%d (%d ev) | shadow %d (mism %d)",
-         enabled ? "on" : "off", framesLatched, framesChecked, eventsLatched, guiFramesLatched, guiFramesChecked, guiEventsLatched,
+      return String.format(Locale.ROOT, "Late-latch %s | %d/%d frames (%d ev, %d real-rotation picks) | gui %d/%d (%d ev) | shadow %d (mism %d)",
+         enabled ? "on" : "off", framesLatched, framesChecked, eventsLatched, picksSuspended, guiFramesLatched, guiFramesChecked, guiEventsLatched,
          shadowChecks, shadowMismatches);
    }
 
    public static final String[] COUNTERS = {"framesChecked", "framesLatched", "eventsLatched", "guiFramesChecked", "guiFramesLatched",
-      "guiEventsLatched", "shadowChecks", "shadowMismatches"};
+      "guiEventsLatched", "shadowChecks", "shadowMismatches", "picksSuspended"};
 
    public static long[] counters() {
       return new long[] {framesChecked, framesLatched, eventsLatched, guiFramesChecked, guiFramesLatched, guiEventsLatched, shadowChecks,
-         shadowMismatches};
+         shadowMismatches, picksSuspended};
    }
 
    public static String toJson() {

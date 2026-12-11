@@ -51,6 +51,7 @@
     "SwingStateClockMixin",
     "LivingEntityDeathClockMixin",
     "LivingEntityCullHeadMemoMixin",
+    "LevelExtractorFirstPersonAvatarMixin",
     "FabricCommandAmbiguityMixin",
     "LerpingBossEventInstantMixin",
     "PlayerSkinRenderCacheMemoMixin",

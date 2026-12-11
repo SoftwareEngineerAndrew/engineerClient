@@ -48,6 +48,8 @@ object AeternaModule : Module(
     private val equipmentLayerMemo by BooleanSetting("Armor Layer Memo", true, desc = "Armor layer textures and render types are looked up once per layer instead of rebuilding lookup keys for every armor piece every frame. Same textures.").withDependency { renderingDropdown }
     private val signEmptyMemo by BooleanSetting("Sign Empty Memo", true, desc = "With MoreCulling: whether a sign has any text is remembered per sign text instead of rebuilt from every line every frame. Rechecked after a resource reload (language change).").withDependency { renderingDropdown }
     private val atlasSweepSkip by BooleanSetting("Atlas Sweep Skip", true, desc = "The GUI item atlas skips its every-frame walk over all stored items when nothing asked to be freed since the last one (the walk could not free anything).").withDependency { guiEngineDropdown }
+    private val firstPersonAvatar by BooleanSetting("First Person Avatar", true, desc = "In first person the game re-reads your whole player model state every frame only for your hands; this fills just the 14 values the hands and screen effects read. Third person, sleeping or a detached camera use the full read.").withDependency { renderingDropdown }
+    private val firstPersonAvatarShadow by BooleanSetting("First Person Avatar Check", false, desc = "Debug: also runs the full read every frame and logs any of the 14 values that differ ([FPAVATAR][SHADOW], shadowMismatches in /aeterna prof). Costs FPS.").withDependency { renderingDropdown }
     private val cullHeadMemo by BooleanSetting("Cull Head Memo", true, desc = "The culling box of every mob asked each frame whether it wears a dragon head (the box grows for one); the answer is kept per head item until the mob's head item changes.").withDependency { renderingDropdown }
     private val skinLookupResolve by BooleanSetting("Skin Lookup Resolve", true, desc = "A player whose skin was still downloading when they appeared keeps re-reading the finished download on every frame; once it finished, the answer is kept.").withDependency { renderingDropdown }
     private val handStackMemo by BooleanSetting("Hand Stack Memo", true, desc = "The every-tick check for a swapped held item reuses its last answer while neither the held item nor its saved copy has changed (no deep compare of the item's lore and data each tick). Same answer as vanilla.").withDependency { renderingDropdown }
@@ -82,7 +84,7 @@ object AeternaModule : Module(
     private val swingClock by BooleanSetting("Instant Swing", true, desc = "Arm swings (yours and other players') start moving when the swing starts instead of after one still tick (50 ms; others' up to ~75). Same swing shape and length, Item Animations included; visual only, attacks and packets are unchanged.").withDependency { latencyDropdown }
     private val deathClock by BooleanSetting("Instant Death Tilt", true, desc = "Mobs and players start tipping over (and turn red) on the frame their health reaches 0 instead of the next tick (up to 50 ms later). Same fall, removal unchanged; visual only.").withDependency { latencyDropdown }
     private val itemNamePopup by BooleanSetting("Instant Item Name", true, desc = "The held item's name above the hotbar (and the Item Name HUD) appears on the frame you switch items instead of the next tick (up to 50 ms later). Same text and fade as vanilla; HUD only.").withDependency { latencyDropdown }
-    private val mouseLateLatch by BooleanSetting("Mouse Late-Latch", true, desc = "Re-reads queued mouse motion right before updating the camera in-game and before drawing menus, so turns and menu hover/drags land on the same frame using your real OS cursor (outgoing server rotation stays vanilla; works on Windows and Linux).").withDependency { latencyDropdown }
+    private val mouseLateLatch by BooleanSetting("Mouse Late-Latch", true, desc = "Re-reads queued mouse motion right before updating the camera in-game and before drawing menus, so turns and menu hover/drags land on the same frame using your real OS cursor (outgoing server rotation and the crosshair target your clicks act on stay vanilla; works on Windows and Linux).").withDependency { latencyDropdown }
     private val instantBossBar by BooleanSetting("Instant Boss Bar", false, desc = "Boss bars jump to the server's value on the frame it arrives instead of easing over 100 ms. Off = vanilla's ease.").withDependency { latencyDropdown }
     private val commandWalkOffThread by BooleanSetting("Background Command Checks", true, desc = "Fabric's check for ambiguous client commands (log warnings only) runs on a background thread instead of freezing each world join for ~2 ms, and each warning is logged once per session.").withDependency { latencyDropdown }
     private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
@@ -192,6 +194,8 @@ object AeternaModule : Module(
         io.github.aeterna.AtlasSweepSkip.enabled = atlasSweepSkip && Aeterna.enabled
         io.github.aeterna.SkinLookupResolve.enabled = skinLookupResolve && Aeterna.enabled
         io.github.aeterna.culling.CullHeadMemo.enabled = cullHeadMemo && Aeterna.enabled
+        io.github.aeterna.FirstPersonAvatar.enabled = firstPersonAvatar && Aeterna.enabled
+        io.github.aeterna.FirstPersonAvatar.shadow = firstPersonAvatarShadow && firstPersonAvatar && Aeterna.enabled
         io.github.aeterna.EquipmentLayerMemo.enabled = equipmentLayerMemo && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
@@ -633,6 +637,8 @@ object AeternaModule : Module(
             { io.github.aeterna.SignTextMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("atlasSweepSkip", io.github.aeterna.AtlasSweepSkip.COUNTERS,
             { io.github.aeterna.AtlasSweepSkip.counters() }, null)
+        io.github.aeterna.prof.ProfSections.registerCounters("firstPersonAvatar", io.github.aeterna.FirstPersonAvatar.COUNTERS,
+            { io.github.aeterna.FirstPersonAvatar.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("cullHeadMemo", io.github.aeterna.culling.CullHeadMemo.COUNTERS,
             { io.github.aeterna.culling.CullHeadMemo.counters() }, { "\"hiddenTableBuilds\": " + com.engineerclient.culling.CullState.hiddenTableBuilds })
         io.github.aeterna.prof.ProfSections.registerCounters("skinLookupResolve", io.github.aeterna.SkinLookupResolve.COUNTERS,

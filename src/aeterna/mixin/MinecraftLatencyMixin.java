@@ -131,6 +131,17 @@ abstract class MinecraftLatencyMixin {
       io.github.aeterna.latency.MouseLateLatch.beginPreview((Minecraft)(Object)this, renderLevel);
    }
 
+   // the crosshair pick is gameplay (the next tick's attack / use / destroy target): real rotation only (MouseLateLatch.suspendForPick)
+   @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;pick(F)V"))
+   private void aeterna$pickWithRealRotation(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.MouseLateLatch.suspendForPick();
+   }
+
+   @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;pick(F)V", shift = At.Shift.AFTER))
+   private void aeterna$previewAfterPick(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.MouseLateLatch.resumeAfterPick();
+   }
+
    @Inject(
       method = "renderFrame",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V", shift = At.Shift.AFTER)
