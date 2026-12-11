@@ -550,7 +550,7 @@ public final class RetainedTextEngine {
          passState.bindDynamicTransforms(pass, typeTransforms(s, baseMv));
          passState.bindIndexBuffer(pass, seq.getBuffer(s.indexCount), seq.type());
          passState.bindVertexBuffer(pass, s.vertexSlice);
-         pass.setVertexBuffer(1, instances);
+         passState.bindInstanceBuffer(pass, instances);
          pass.drawIndexed(s.indexCount, 1, 0, 0, d.item.instance);
          drawCalls++;
          if (backgrounds) {
@@ -775,9 +775,10 @@ public final class RetainedTextEngine {
 
    public static String summary() {
       return String.format(java.util.Locale.ROOT,
-         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d",
+         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d | inst binds %d skipped %d",
          meshesLive, meshBytesLive / 1024, INSTANCES.count(), INSTANCES.ringCapacity / 1024 * 3, REASONS[R_DRAWN], REASONS[R_BUILT],
          drawCalls, backgroundDraws, seeThroughDraws, oitDraws, translucentDraws, shadowMismatches, shadowChecks,
-         groupSort ? "grouped" : "sorted", GroupStableSort.sorts, GroupStableSort.fallbacks, groupSortMismatches, groupSortChecks);
+         groupSort ? "grouped" : "sorted", GroupStableSort.sorts, GroupStableSort.fallbacks, groupSortMismatches, groupSortChecks,
+         GpuPassState.instanceBinds, GpuPassState.instanceBindsSkipped);
    }
 }

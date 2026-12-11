@@ -17,6 +17,11 @@ public final class GpuPassState {
    private @Nullable IndexType lastIndexType;
    private @Nullable GpuBufferSlice lastDynamicSlice;
    private @Nullable GpuBufferSlice lastVertexSlice;
+   // P09: slot 1 (per-instance stream). Vertex bindings survive setPipeline on both backends (26.3 javap: GlRenderPass only marks
+   // vertexBufferDirty and rebinds from its stored array; VulkanRenderPass leaves command-buffer bindings alone), like slot 0.
+   private @Nullable GpuBufferSlice lastInstanceSlice;
+   public static long instanceBinds;
+   public static long instanceBindsSkipped;
    private @Nullable GpuTextureView lastSampler0View;
    private @Nullable GpuSampler lastSampler0Sampler;
    private @Nullable GpuTextureView lastSampler1View;
@@ -31,6 +36,7 @@ public final class GpuPassState {
       this.lastIndexType = null;
       this.lastDynamicSlice = null;
       this.lastVertexSlice = null;
+      this.lastInstanceSlice = null;
       resetSamplers();
    }
 
@@ -101,6 +107,17 @@ public final class GpuPassState {
          pass.setIndexBuffer(buffer, type);
          this.lastIndexBuffer = buffer;
          this.lastIndexType = type;
+      }
+   }
+
+   /** Every slot-1 bind inside a phase goes through here (RetainedTextEngine, RetainedItemEngine, OverlayGpuBatchManager). */
+   public void bindInstanceBuffer(RenderPass pass, GpuBufferSlice slice) {
+      if (slice != this.lastInstanceSlice) {
+         pass.setVertexBuffer(1, slice);
+         this.lastInstanceSlice = slice;
+         instanceBinds++;
+      } else {
+         instanceBindsSkipped++;
       }
    }
 

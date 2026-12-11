@@ -509,7 +509,7 @@ public final class RetainedItemEngine {
          passState.bindDynamicTransforms(pass, typeTransforms(first, baseMv));
          passState.bindIndexBuffer(pass, seq.getBuffer(mesh.indexCount), seq.type());
          passState.bindVertexBuffer(pass, mesh.vertexSlice);
-         pass.setVertexBuffer(1, instances);
+         passState.bindInstanceBuffer(pass, instances);
          pass.drawIndexed(mesh.indexCount, run, 0, 0, first.instance);
          drawCalls++;
          runInstances += run;

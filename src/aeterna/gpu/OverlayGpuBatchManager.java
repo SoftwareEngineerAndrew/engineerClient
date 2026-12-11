@@ -1786,7 +1786,7 @@ public final class OverlayGpuBatchManager {
       } else if (first != 0 || count != INST_COUNT[v]) {
          inst = inst.slice((long)first * INSTANCE_STRIDE, (long)count * INSTANCE_STRIDE);
       }
-      pass.setVertexBuffer(1, inst);
+      passState.bindInstanceBuffer(pass, inst);
       pass.drawIndexed(indexCount, count, 0, 0, firstInst);
       instanceDraws++;
       drawCalls++;
