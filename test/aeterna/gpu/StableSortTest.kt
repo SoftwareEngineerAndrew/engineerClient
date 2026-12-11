@@ -35,7 +35,7 @@ class StableSortTest {
         }
     }
 
-    // every per-frame draw list sorts through StableSort, and every dynamic transform copy comes from FrameMatrixPool
+    // every per-frame draw list sorts through StableSort or GroupStableSort (both reuse their buffers), and every dynamic transform copy comes from FrameMatrixPool
     @Test fun perFrameSortsAndCopiesAreAllocationFree() {
         fun src(f: String) = java.nio.file.Files.readString(java.nio.file.Path.of(f))
         for (f in listOf("RetainedTextEngine", "RetainedItemEngine", "HologramGpuBatchManager", "ItemGpuBatchManager")) {

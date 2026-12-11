@@ -104,6 +104,32 @@ public final class RetainedTextEngine {
    private static @Nullable RenderType[] TYPE_KEYS = new RenderType[16];
    private static final StableSort FRAME_SORT = new StableSort();
    private static final StableSort PASS_SORT = new StableSort();
+   // P08: PASS is enqueued in FRAME (back-to-front) order, so GROUP_ORDER's stable sort is a stable grouping by its first three keys
+   private static final GroupStableSort<SliceDraw> PASS_GROUP_SORT = new GroupStableSort<>();
+   private static final GroupStableSort.Keys<SliceDraw> PASS_KEYS = new GroupStableSort.Keys<>() {
+      @Override
+      public int a(SliceDraw d) {
+         return d.pipelineHash;
+      }
+
+      @Override
+      public int b(SliceDraw d) {
+         return d.renderTypeHash;
+      }
+
+      @Override
+      public int c(SliceDraw d) {
+         return d.slabHash;
+      }
+
+      @Override
+      public int order(SliceDraw d) {
+         return d.order;
+      }
+   };
+   public static volatile boolean groupSort = true;
+   public static long groupSortChecks;
+   public static long groupSortMismatches;
    private static int typeTransformCount;
 
    private static int poolIndex;
@@ -498,7 +524,19 @@ public final class RetainedTextEngine {
       if (count == 0) {
          return;
       }
-      PASS_SORT.sort(PASS, GROUP_ORDER);
+      if (!groupSort || !PASS_GROUP_SORT.sort(PASS, PASS_KEYS)) {
+         PASS_SORT.sort(PASS, GROUP_ORDER);
+      } else if (shadowVerify) {
+         // the grouped order must be GROUP_ORDER-sorted (equal full keys share one item, kept in list order by both sorts)
+         groupSortChecks++;
+         for (int i = 1; i < count; i++) {
+            if (GROUP_ORDER.compare(PASS.get(i - 1), PASS.get(i)) > 0) {
+               groupSortMismatches++;
+               Aeterna.LOG.warn("[Retained][Text][GroupSortMismatch] index={} count={}", i, count);
+               break;
+            }
+         }
+      }
       Matrix4f baseMv = RenderSystem.getModelViewStack();
       AutoStorageIndexBuffer seq = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
       GpuBufferSlice instances = frameInstances;
@@ -737,8 +775,9 @@ public final class RetainedTextEngine {
 
    public static String summary() {
       return String.format(java.util.Locale.ROOT,
-         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d",
+         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d",
          meshesLive, meshBytesLive / 1024, INSTANCES.count(), INSTANCES.ringCapacity / 1024 * 3, REASONS[R_DRAWN], REASONS[R_BUILT],
-         drawCalls, backgroundDraws, seeThroughDraws, oitDraws, translucentDraws, shadowMismatches, shadowChecks);
+         drawCalls, backgroundDraws, seeThroughDraws, oitDraws, translucentDraws, shadowMismatches, shadowChecks,
+         groupSort ? "grouped" : "sorted", GroupStableSort.sorts, GroupStableSort.fallbacks, groupSortMismatches, groupSortChecks);
    }
 }

@@ -44,6 +44,7 @@ object ItemNameTagEngine : Module(
     private val retainedTags by BooleanSetting("Retained Name Tags", true, desc = "Name tags and hologram text stored once per text on the graphics card; position and light are sent per tag per frame (no re-upload when the light changes or the tag moves). Off = old name tag path.")
     private val retainedItems by BooleanSetting("Retained Items", true, desc = "Held, dropped and displayed items stored once per model on the graphics card, drawn with their position, light and overlay per frame; identical items share one draw. Off = old item path.")
     private val retainedGlint by BooleanSetting("Retained Enchant Glint", true, desc = "Enchanted items use the same stored model for the glint. Off = enchanted items drawn on the CPU (old way).").withDependency { retainedItems }
+    private val groupedTagOrder by BooleanSetting("Grouped Tag Order", true, desc = "Retained name tags are put in draw order by grouping (one pass) instead of a full sort twice per pass. Same order; checked against the sort while Shadow Name Tags is on.").withDependency { retainedTags }
     private val itemMemo by BooleanSetting("Item Model Memo", true, desc = "Held items whose look depends on the holder (bow pull, crossbow, compass, clock, eating) only re-check the deciding values each frame and keep the resolved model when nothing changed. Off = full resolution every frame.")
     private val holoDirect by BooleanSetting("Direct Hologram Tags", true, desc = "Moving hologram tags go straight to the retained name tag engine (vanilla's exact tag placement). Off = through vanilla's submit (old path).")
     private val holoLight by BooleanSetting("Hologram Light On Change", true, desc = "A hologram's light is looked up only when it enters a new block or the world's light changed. Off = every frame.")
@@ -100,6 +101,7 @@ object ItemNameTagEngine : Module(
         if (items && shadowItems && !RetainedItemEngine.shadowVerify) RetainedItemEngine.clearAll()
         RetainedTextEngine.enabled = tags
         RetainedTextEngine.shadowVerify = tags && shadowTags
+        RetainedTextEngine.groupSort = groupedTagOrder
         RetainedItemEngine.enabled = items
         RetainedItemEngine.glint = glint
         RetainedItemEngine.shadowVerify = items && shadowItems

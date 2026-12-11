@@ -122,7 +122,7 @@ final class AbFactors {
       fast(EE, "Exact Submission Order", "Instanced Blended Parts", "Multi-Draw Indirect", "Pose-Only Refresh");
       fast(HE, "HUD Clamp Without Moving", "Lazy Particle Cull", "Nametag Rays Only When Read", "Reuse Hot Events", "Skip Unheard Events",
          "Skip Unwanted Packet Events", "Sound Gain Only When Boosted", "Zoom Idle Skip");
-      fast(INT, "Direct Hologram Tags", "Hologram Light On Change", "Item Model Memo", "Item Quad Cache LRU", "Recheck Denied Holograms");
+      fast(INT, "Grouped Tag Order", "Direct Hologram Tags", "Hologram Light On Change", "Item Model Memo", "Item Quad Cache LRU", "Recheck Denied Holograms");
       fast(PC, "Hide Room Particles");
       fast(RE, "Animated HUD Parts", "Background Command Checks", "Head Skin Memo", "Block Entity List Cache", "Cached Tab List", "Cached Tooltips", "Camera Overlay Plan", "Entity Appearance Cache",
          "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates", "Instant Death Tilt", "Instant Item Name", "Instant Perspective Toggle", "Instant Swing",
@@ -147,7 +147,7 @@ final class AbFactors {
       children(RE, "GUI Item Cache", "Item Model Inputs");
       children(EE, "Instanced Entity Models", "Instanced Blended Parts", "Exact Submission Order", "Multi-Draw Indirect");
       children(INT, "Retained Items", "Retained Enchant Glint");
-      children(INT, "Retained Name Tags", "Direct Hologram Tags");
+      children(INT, "Retained Name Tags", "Direct Hologram Tags", "Grouped Tag Order");
       children(WO, "GPU Overlays", "Instanced Mob Boxes", "GPU Tracers", "Persistent Frame Rings", "Sorted Translucent Boxes");
       PARENT.put(OWNERS_KEY, key(WO, "GPU Overlays"));
       children(TD, "One Call Per Layer", "Draw From Sodium's Buffer");
