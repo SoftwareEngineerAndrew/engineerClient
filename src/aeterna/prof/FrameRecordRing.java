@@ -17,16 +17,114 @@ public final class FrameRecordRing {
    public static final int HIST_BUCKETS = 4096;
    public static final int MAX_WORST_FRAMES = 25;
 
-   private final int[] hist = new int[HIST_BUCKETS];
-   private final List<Long> overflowNs = new ArrayList<>(64);
+   /** Frame-time distribution: 0.01 ms histogram + overflow, totals and threshold counts. Zero-allocation per frame. */
+   public static final class Dist {
+      private final int[] hist = new int[HIST_BUCKETS];
+      private final List<Long> overflowNs = new ArrayList<>(64);
+      private long frames;
+      private long totalNs;
+      private long maxNs;
+      private long ge2ms;
+      private long ge5ms;
+      private long ge10ms;
+      private long ge16ms;
 
-   private long totalFrames;
-   private long totalFrameNs;
-   private long maxFrameNs;
-   private long ge2msCount;
-   private long ge5msCount;
-   private long ge10msCount;
-   private long ge16msCount;
+      void reset() {
+         Arrays.fill(hist, 0);
+         overflowNs.clear();
+         frames = 0L;
+         totalNs = 0L;
+         maxNs = 0L;
+         ge2ms = 0L;
+         ge5ms = 0L;
+         ge10ms = 0L;
+         ge16ms = 0L;
+      }
+
+      void add(long ns) {
+         frames++;
+         totalNs += ns;
+         if (ns > maxNs) {
+            maxNs = ns;
+         }
+         if (ns >= 2_000_000L) {
+            ge2ms++;
+            if (ns >= 5_000_000L) {
+               ge5ms++;
+               if (ns >= 10_000_000L) {
+                  ge10ms++;
+                  if (ns >= 16_000_000L) {
+                     ge16ms++;
+                  }
+               }
+            }
+         }
+         int bucket = (int)(ns / 10_000L); // 0.01 ms
+         if (bucket < HIST_BUCKETS) {
+            hist[bucket]++;
+         } else {
+            overflowNs.add(ns);
+         }
+      }
+
+      public long frames() {
+         return frames;
+      }
+
+      public double avgMs() {
+         return frames == 0L ? 0.0 : (totalNs / (double)frames) / 1_000_000.0;
+      }
+
+      public double maxMs() {
+         return maxNs / 1_000_000.0;
+      }
+
+      public long ge2msCount() {
+         return ge2ms;
+      }
+
+      public long ge5msCount() {
+         return ge5ms;
+      }
+
+      public long ge10msCount() {
+         return ge10ms;
+      }
+
+      public long ge16msCount() {
+         return ge16ms;
+      }
+
+      /** Percentile p in [0.0, 100.0] in milliseconds. */
+      public double percentileMs(double p) {
+         if (frames == 0L) {
+            return 0.0;
+         }
+         long target = Math.min(frames, Math.max(1L, (long)Math.ceil(frames * (p / 100.0))));
+         long seen = 0L;
+         for (int i = 0; i < HIST_BUCKETS; i++) {
+            seen += hist[i];
+            if (seen >= target) {
+               return i * 0.01;
+            }
+         }
+         if (overflowNs.isEmpty()) {
+            return maxMs();
+         }
+         long[] sorted = new long[overflowNs.size()];
+         for (int i = 0; i < sorted.length; i++) {
+            sorted[i] = overflowNs.get(i);
+         }
+         Arrays.sort(sorted);
+         int idx = (int)Math.min(sorted.length - 1, Math.max(0L, target - seen - 1L));
+         return sorted[idx] / 1_000_000.0;
+      }
+   }
+
+   // every frame (the session's real cost) and focused frames only: an unfocused window is capped by vanilla (60 fps on the
+   // pause screen), so its 16.7 ms frames are not spikes and must not move the headline percentiles (1210-221432: 914 of them)
+   private final Dist all = new Dist();
+   private final Dist focused = new Dist();
 
    // Cumulative CPU phase nanos
    public long sumTickNs;
@@ -76,15 +174,8 @@ public final class FrameRecordRing {
    private long worstMinNs;
 
    public void reset() {
-      Arrays.fill(hist, 0);
-      overflowNs.clear();
-      totalFrames = 0L;
-      totalFrameNs = 0L;
-      maxFrameNs = 0L;
-      ge2msCount = 0L;
-      ge5msCount = 0L;
-      ge10msCount = 0L;
-      ge16msCount = 0L;
+      all.reset();
+      focused.reset();
 
       sumTickNs = 0L;
       sumPollEventsNs = 0L;
@@ -136,7 +227,7 @@ public final class FrameRecordRing {
       String contextKey,
       String fullContext
    ) {
-      recordFrame(frameIndex, frameDurationNs, c, null, allocBytes, 0, 0, contextKey, fullContext);
+      recordFrame(frameIndex, frameDurationNs, c, null, allocBytes, 0, 0, contextKey, fullContext, true);
    }
 
    public void recordFrame(
@@ -148,35 +239,15 @@ public final class FrameRecordRing {
       int gcPauses,
       int gcCycles,
       String contextKey,
-      String fullContext
+      String fullContext,
+      boolean windowFocused
    ) {
       if (frameDurationNs < 0L) {
          frameDurationNs = 0L;
       }
-      totalFrames++;
-      totalFrameNs += frameDurationNs;
-      if (frameDurationNs > maxFrameNs) {
-         maxFrameNs = frameDurationNs;
-      }
-
-      if (frameDurationNs >= 2_000_000L) {
-         ge2msCount++;
-         if (frameDurationNs >= 5_000_000L) {
-            ge5msCount++;
-            if (frameDurationNs >= 10_000_000L) {
-               ge10msCount++;
-               if (frameDurationNs >= 16_000_000L) {
-                  ge16msCount++;
-               }
-            }
-         }
-      }
-
-      int bucket = (int)(frameDurationNs / 10_000L); // 0.01 ms
-      if (bucket < HIST_BUCKETS) {
-         hist[bucket]++;
-      } else {
-         overflowNs.add(frameDurationNs);
+      all.add(frameDurationNs);
+      if (windowFocused) {
+         focused.add(frameDurationNs);
       }
 
       sumTickNs += c.tickNs;
@@ -307,58 +378,29 @@ public final class FrameRecordRing {
    }
 
    public long totalFrames() {
-      return totalFrames;
+      return all.frames();
    }
 
    public double avgMs() {
-      return totalFrames == 0L ? 0.0 : (totalFrameNs / (double)totalFrames) / 1_000_000.0;
+      return all.avgMs();
    }
 
    public double maxMs() {
-      return maxFrameNs / 1_000_000.0;
+      return all.maxMs();
    }
 
-   public long ge2msCount() {
-      return ge2msCount;
-   }
-
-   public long ge5msCount() {
-      return ge5msCount;
-   }
-
-   public long ge10msCount() {
-      return ge10msCount;
-   }
-
-   public long ge16msCount() {
-      return ge16msCount;
-   }
-
-   /**
-    * Computes percentile p in [0.0, 100.0] in milliseconds.
-    */
    public double percentileMs(double p) {
-      if (totalFrames == 0L) {
-         return 0.0;
-      }
-      long target = Math.min(totalFrames, Math.max(1L, (long)Math.ceil(totalFrames * (p / 100.0))));
-      long seen = 0L;
-      for (int i = 0; i < HIST_BUCKETS; i++) {
-         seen += hist[i];
-         if (seen >= target) {
-            return i * 0.01;
-         }
-      }
-      if (overflowNs.isEmpty()) {
-         return maxMs();
-      }
-      long[] sorted = new long[overflowNs.size()];
-      for (int i = 0; i < sorted.length; i++) {
-         sorted[i] = overflowNs.get(i);
-      }
-      Arrays.sort(sorted);
-      int idx = (int)Math.min(sorted.length - 1, Math.max(0L, target - seen - 1L));
-      return sorted[idx] / 1_000_000.0;
+      return all.percentileMs(p);
+   }
+
+   /** Every frame, focused or not. */
+   public Dist all() {
+      return all;
+   }
+
+   /** Focused-window frames only: the headline frameTimesMs. */
+   public Dist focused() {
+      return focused;
    }
 
    public static final class ContextStats {

@@ -25,10 +25,10 @@ class AeternaProfilerTest {
       }
 
       assertEquals(100_000L, ring.totalFrames());
-      assertEquals(1_000L, ring.ge2msCount());
-      assertEquals(100L, ring.ge5msCount());
-      assertEquals(10L, ring.ge10msCount());
-      assertEquals(10L, ring.ge16msCount());
+      assertEquals(1_000L, ring.all().ge2msCount());
+      assertEquals(100L, ring.all().ge5msCount());
+      assertEquals(10L, ring.all().ge10msCount());
+      assertEquals(10L, ring.all().ge16msCount());
       assertEquals(0.50, ring.percentileMs(50.0), 0.02);
       assertEquals(0.50, ring.percentileMs(95.0), 0.02);
       assertEquals(0.50, ring.percentileMs(99.0), 0.02);
@@ -36,6 +36,25 @@ class AeternaProfilerTest {
       assertEquals(50.00, ring.maxMs(), 0.01);
       assertEquals(FrameRecordRing.MAX_WORST_FRAMES, ring.worstFrames.size());
       assertEquals(50_000_000L, ring.worstFrames.get(0).durationNs());
+   }
+
+   @Test
+   void unfocusedFramesStayOutOfTheHeadlineDistribution() {
+      FrameRecordRing ring = new FrameRecordRing();
+      ProfCounters c = new ProfCounters();
+      for (int i = 0; i < 9_000; i++) {
+         ring.recordFrame(i, 500_000L, c, null, 0L, 0, 0, "none|DungeonClear", "none|5|DungeonClear", true);
+      }
+      // alt-tabbed on the pause screen: vanilla caps it at 60 fps
+      for (int i = 0; i < 1_000; i++) {
+         ring.recordFrame(9_000 + i, 16_670_000L, c, null, 0L, 0, 0, "PauseScreen|DungeonClear", "PauseScreen|5|DungeonClear", false);
+      }
+      assertEquals(10_000L, ring.all().frames());
+      assertEquals(9_000L, ring.focused().frames());
+      assertEquals(1_000L, ring.all().ge16msCount());
+      assertEquals(0L, ring.focused().ge16msCount());
+      assertEquals(0.50, ring.focused().percentileMs(99.9), 0.02);
+      assertEquals(16.67, ring.all().percentileMs(99.9), 0.02);
    }
 
    @Test

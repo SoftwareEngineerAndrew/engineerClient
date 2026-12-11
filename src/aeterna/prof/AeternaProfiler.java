@@ -606,7 +606,8 @@ public final class AeternaProfiler {
          COUNTERS.vkSemWaits = (int)(drvSemWaits - drvFrameSemWaits0);
          drvFrameSubmits0 = drvSubmits;
          drvFrameSemWaits0 = drvSemWaits;
-         RING.recordFrame(frameIndex, durationNs, COUNTERS, PHASES, frameAlloc, framePauses, frameCycles, cachedContextKey, cachedFullContext);
+         RING.recordFrame(frameIndex, durationNs, COUNTERS, PHASES, frameAlloc, framePauses, frameCycles, cachedContextKey, cachedFullContext,
+            Minecraft.getInstance().isWindowActive());
          if (AbHarness.running) {
             AbHarness.onFrame(prevFrameStartNs, now, durationNs, frameAlloc, COUNTERS, PHASES, cachedCtxGroup, cachedContextKey, lastPlayers);
          }
@@ -1321,6 +1322,7 @@ public final class AeternaProfiler {
          .append("\"caches.guiItem.heads\": \"HeadProfiles: player-head skins as vanilla drew them (after every hook); captures = heads drawn inside a cache's resolution, notLoaded = of them still on the default skin (never kept), probes/uncaptured = hotbar pre-checks / ones whose skin read a mod hid\", ")
          .append("\"caches.guiItem.sharedEvictionsTotal\": \"GUI item states pushed out of the shared LRU (sharedMax: Tuning > GUI Item Cache Size, guessed): near 0 means its size and key granularity cost nothing\", ")
          .append("\"caches.guiItem.sharedPeak\": \"largest the shared LRU has been since launch: with 0 evictions, the working set to derive sharedMax from\", ")
+         .append("\"frameTimesMs\": \"focused-window frames only (since 2026-12-11; earlier dumps mixed in unfocused frames, which vanilla caps at 60 fps on the pause screen); frameTimesMsAll = every frame; unfocusedFrames = the difference\", ")
          .append("\"windows\": \"type win: one line per second; type threads: every thread's CPU over that second (one window late)\"},\n");
       sb.append("  \"provenance\": ").append(provenanceJson()).append(",\n");
       sb.append(String.format(Locale.ROOT,
@@ -1329,11 +1331,9 @@ public final class AeternaProfiler {
          fl.isModLoaded("sodium"), fl.isModLoaded("polydium"), fl.isModLoaded("immediatelyfast"), fl.isModLoaded("obe"), fl.isModLoaded("moreculling")
       ));
 
-      sb.append(String.format(Locale.ROOT,
-         "  \"frameTimesMs\": {\"avg\": %.3f, \"p50\": %.3f, \"p95\": %.3f, \"p99\": %.3f, \"p999\": %.3f, \"max\": %.3f, \"ge2ms\": %d, \"ge2msPct\": %.2f, \"ge5ms\": %d, \"ge10ms\": %d, \"ge16ms\": %d},\n",
-         RING.avgMs(), RING.percentileMs(50.0), RING.percentileMs(95.0), RING.percentileMs(99.0), RING.percentileMs(99.9), RING.maxMs(),
-         RING.ge2msCount(), 100.0 * RING.ge2msCount() / n, RING.ge5msCount(), RING.ge10msCount(), RING.ge16msCount()
-      ));
+      appendFrameTimes(sb, "frameTimesMs", RING.focused());
+      appendFrameTimes(sb, "frameTimesMsAll", RING.all());
+      sb.append("  \"unfocusedFrames\": ").append(RING.all().frames() - RING.focused().frames()).append(",\n");
 
       sb.append(String.format(Locale.ROOT,
          "  \"cpuPhasesAvgMs\": {\"tick\": %.4f, \"pollEvents\": %.4f, \"extractWorld\": %.4f, \"extractGui\": %.4f, \"worldSubmit\": %.4f, \"hudCapture\": %.4f, \"guiRender\": %.4f, \"presentBlit\": %.4f, \"presentWait\": %.4f, \"presentSubmit\": %.4f},\n",
@@ -1687,5 +1687,13 @@ public final class AeternaProfiler {
    private static String escapeJson(String s) {
       if (s == null) return "";
       return s.replace("\\", "\\\\").replace("\"", "\\\"");
+   }
+
+   private static void appendFrameTimes(StringBuilder sb, String name, FrameRecordRing.Dist d) {
+      long n = Math.max(1L, d.frames());
+      sb.append(String.format(Locale.ROOT,
+         "  \"%s\": {\"frames\": %d, \"avg\": %.3f, \"p50\": %.3f, \"p95\": %.3f, \"p99\": %.3f, \"p999\": %.3f, \"max\": %.3f, \"ge2ms\": %d, \"ge2msPct\": %.2f, \"ge5ms\": %d, \"ge10ms\": %d, \"ge16ms\": %d},\n",
+         name, d.frames(), d.avgMs(), d.percentileMs(50.0), d.percentileMs(95.0), d.percentileMs(99.0), d.percentileMs(99.9), d.maxMs(),
+         d.ge2msCount(), 100.0 * d.ge2msCount() / n, d.ge5msCount(), d.ge10msCount(), d.ge16msCount()));
    }
 }
