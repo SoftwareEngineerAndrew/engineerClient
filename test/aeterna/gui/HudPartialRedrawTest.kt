@@ -64,7 +64,7 @@ class HudPartialRedrawTest {
     @Test
     fun partialFallsBackWhereItCannotBeExact() {
         val plan = cache.substring(cache.indexOf("private static int planPartial("), cache.indexOf("private static void orInto("))
-        assertTrue(plan.contains("UNIT_KEYS[u] == HudKeys.LIVE || u == HudUnits.U_HOTBAR"))
+        assertTrue(plan.contains("movedUnits(layerId, UNIT_KEYS, UNIT_KEYS_AT_CAPTURE)"), "LIVE / hotbar rule: aLiveUnitInTheLayerForcesAFullCapture...")
         assertTrue(plan.contains("HotbarLiveSlots.liveMask() != 0") && plan.contains("layer.targetHasDepth"))
         assertTrue(plan.contains("sl >= HudUnits.UNIT_COUNT || sl == HudUnits.U_HOTBAR"), "overlap with never-redrawn slots")
         val cp = cache.substring(cache.indexOf("private static int capturePartial("))
@@ -101,5 +101,22 @@ class HudPartialRedrawTest {
         assertTrue(inv.contains("HudUnitRegions.invalidateAll()"))
         val free = cache.substring(cache.indexOf("static void freeTargets()"), cache.indexOf("private static void shadowVanillaKeys("))
         assertTrue(free.contains("HudUnitRegions.invalidateAll()"))
+    }
+
+    @Test
+    fun aLiveUnitInTheLayerForcesAFullCaptureEvenWhenItsKeyIsUnchanged() {
+        val layer = HudUnits.LAYER[HudUnits.U_CONTEXT]
+        val other = (0 until HudUnits.UNIT_COUNT).first { it != HudUnits.U_CONTEXT && it != HudUnits.U_HOTBAR && HudUnits.LAYER[it] == layer }
+        val cap = LongArray(HudUnits.UNIT_COUNT) { 7L }
+        val now = cap.copyOf()
+        now[other] = 8L
+        assertEquals(1 shl other, RetainedHudCache.movedUnits(layer, now, cap), "plain moved unit: partial")
+        cap[HudUnits.U_CONTEXT] = HudKeys.LIVE
+        now[HudUnits.U_CONTEXT] = HudKeys.LIVE
+        assertEquals(-1, RetainedHudCache.movedUnits(layer, now, cap), "LIVE == LIVE: jump/locator bar must redraw, so full capture")
+        now[HudUnits.U_CONTEXT] = 9L
+        assertEquals(-1, RetainedHudCache.movedUnits(layer, now, cap), "LIVE at capture: kept pixels are stale")
+        now.fill(7L); cap.fill(7L)
+        assertEquals(0, RetainedHudCache.movedUnits(layer, now, cap))
     }
 }

@@ -1673,6 +1673,30 @@ public final class RetainedHudCache {
 
    // ---- Q17 partial recapture (HudUnitRegions) ----
 
+   /**
+    * Units of the layer whose keys moved since its capture (bit per HudUnits unit), 0 if none, or -1 when a partial can't be exact:
+    * a LIVE unit (pixels change every frame, so LIVE == LIVE still means "redraw", and its kept pixels are a frame old) anywhere in
+    * the layer, or a moved hotbar (live-slot bookkeeping runs only in a full capture).
+    */
+   static int movedUnits(int layerId, long[] now, long[] atCapture) {
+      int moved = 0;
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if (HudUnits.LAYER[u] != layerId) {
+            continue;
+         }
+         if (now[u] == HudKeys.LIVE || atCapture[u] == HudKeys.LIVE) {
+            return -1;
+         }
+         if (now[u] != atCapture[u]) {
+            if (u == HudUnits.U_HOTBAR) {
+               return -1;
+            }
+            moved |= 1 << u;
+         }
+      }
+      return moved;
+   }
+
    // The units to redraw (bit per HudUnits unit) when only unit keys moved, or 0 for a full capture. Leaves the region to clear in
    // clearRegion: the moved units' kept tiles, closed under overlap with every other slot of the layer.
    private static int planPartial(int layerId, HudLayerTarget layer, Minecraft mc, int width, int height) {
@@ -1683,18 +1707,8 @@ public final class RetainedHudCache {
          HudUnitRegions.fallbackOther++;
          return 0;
       }
-      int moved = 0;
-      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
-         if (HudUnits.LAYER[u] == layerId && UNIT_KEYS[u] != UNIT_KEYS_AT_CAPTURE[u]) {
-            if (UNIT_KEYS[u] == HudKeys.LIVE || u == HudUnits.U_HOTBAR) {
-               // per-frame unit, or the hotbar slots (live-slot bookkeeping runs only in a full capture)
-               HudUnitRegions.fallbackOther++;
-               return 0;
-            }
-            moved |= 1 << u;
-         }
-      }
-      if (moved == 0) {
+      int moved = movedUnits(layerId, UNIT_KEYS, UNIT_KEYS_AT_CAPTURE);
+      if (moved <= 0) {
          HudUnitRegions.fallbackOther++;
          return 0;
       }
