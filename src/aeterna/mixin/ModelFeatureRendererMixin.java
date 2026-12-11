@@ -1,32 +1,42 @@
 package io.github.aeterna.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import io.github.aeterna.VertexReplay;
 import io.github.aeterna.gpu.ItemGpuBatchManager;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer.Submit;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
+// Replay / GPU-batch routing around each model prepare. P19: a Redirect of buildGroup's call (26.3 javap @30: prepareModel is
+// private, buildGroup its only caller) instead of a WrapMethod, whose Operation lambda + Object[] were allocated per submit
+// (1.77 MB/s in 151716). The original runs as a plain call, so injections inside prepareModel (ModelInstancingMixin) still apply.
 @Mixin(ModelFeatureRenderer.class)
 abstract class ModelFeatureRendererMixin {
-   @WrapMethod(method = "prepareModel")
-   private void aeterna$replay(Submit<?> submit, Operation<Void> original) {
+   @Shadow
+   private <S> void prepareModel(Submit<S> submit) {
+      throw new AssertionError();
+   }
+
+   @Redirect(method = "buildGroup", at = @At(value = "INVOKE",
+      target = "Lnet/minecraft/client/renderer/feature/ModelFeatureRenderer;prepareModel(Lnet/minecraft/client/renderer/feature/ModelFeatureRenderer$Submit;)V"))
+   private void aeterna$replay(ModelFeatureRenderer self, Submit<?> submit) {
       Object slot = ((io.github.aeterna.HintHolder)(Object)submit).aeterna$costSlot();
       if (slot == null) {
-         this.aeterna$prepare(submit, original);
+         this.aeterna$prepare(submit);
          return;
       }
       long t0 = System.nanoTime();
       try {
-         this.aeterna$prepare(submit, original);
+         this.aeterna$prepare(submit);
       } finally {
          io.github.aeterna.ReplayRoute.prepared(slot, System.nanoTime() - t0);
       }
    }
 
    @org.spongepowered.asm.mixin.Unique
-   private void aeterna$prepare(Submit<?> submit, Operation<Void> original) {
+   private void aeterna$prepare(Submit<?> submit) {
       if (ItemGpuBatchManager.tryBeginModel(this, submit)) {
          return;
       }
@@ -38,7 +48,7 @@ abstract class ModelFeatureRendererMixin {
       }
 
       try {
-         original.call(submit);
+         this.prepareModel(submit);
       } finally {
          ItemGpuBatchManager.endCapture();
          VertexReplay.endCapture();
