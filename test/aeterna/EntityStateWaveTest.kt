@@ -121,6 +121,33 @@ class EntityStateWaveTest {
         }
     }
 
+    @Test fun shadowEarlyArrivalDoesNotCrashOrResync() {
+        fun handler(target: net.minecraft.world.phys.Vec3?): net.minecraft.world.entity.InterpolationHandler =
+            object : net.minecraft.world.entity.InterpolationHandler {
+                override fun target() = target?.let { net.minecraft.core.PositionAndRotation.of(it, 0f, 0f) }
+                override fun interpolateTo(p: net.minecraft.world.entity.PositionPath?, y: Float, x: Float, r: Boolean) = false
+                override fun interpolate() {}
+                override fun applyPredictedMovement(d: net.minecraft.world.phys.Vec3) {}
+                override fun hasActiveInterpolation() = target != null
+                override fun cancel() {}
+            }
+        val t1 = net.minecraft.world.phys.Vec3(44.0, 68.0, -41.0)
+        val t2 = net.minecraft.world.phys.Vec3(45.0, 68.0, -41.0)
+        // Shadow finished its shorter step count while vanilla is still interpolating to t1: must not NPE or resync
+        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(null), 43.5, 68.0, -41.0, 44.0, 68.0, -41.0))
+        // 1-ULP FP rounding from final-step lerp(1.0) must not trigger a resync
+        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(null), 43.5, 68.0, -41.0, 44.0 + 1e-13, 68.0, -41.0))
+        // Shadow parked at a different position than self's target (e.g. predicted delta diverged): must resync
+        assertTrue(MobInterpolation.shouldResyncShadow(handler(t2), handler(null), 43.5, 68.0, -41.0, 44.0, 68.0, -41.0))
+        // Both active with matching targets -> keep; mismatched targets -> resync
+        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(t1), 43.5, 68.0, -41.0, 43.75, 68.0, -41.0))
+        assertTrue(MobInterpolation.shouldResyncShadow(handler(t1), handler(t2), 43.5, 68.0, -41.0, 43.75, 68.0, -41.0))
+        // Self idle: shadow still active -> resync; both idle at same pos (even 1-ULP apart) -> keep; moved -> resync
+        assertTrue(MobInterpolation.shouldResyncShadow(handler(null), handler(t1), 44.0, 68.0, -41.0, 44.0, 68.0, -41.0))
+        assertFalse(MobInterpolation.shouldResyncShadow(handler(null), handler(null), 44.0, 68.0, -41.0, 44.0 + 1e-13, 68.0, -41.0))
+        assertTrue(MobInterpolation.shouldResyncShadow(handler(null), handler(null), 44.0, 68.0, -41.0, 46.0, 68.0, -41.0))
+    }
+
     // ---------------------------------------------------------------- replay gate
 
     @Test fun replayGateKeysEveryField() {

@@ -100,6 +100,26 @@ public final class MobInterpolation {
       return resolved(entity.getType(), vanillaSteps)[1];
    }
 
+   /**
+    * Whether the shadow interpolation handler diverged from the real handler at the end of a tick and must resync.
+    * Because the shadow runs fewer steps, it normally finishes while {@code self} is still interpolating, making
+    * {@code shadow.target()} {@code null}; keep the shadow parked while {@code shadowEntity} is already at {@code self}'s
+    * target (within FP rounding from final-step lerp).
+    */
+   public static boolean shouldResyncShadow(InterpolationHandler self, InterpolationHandler shadow,
+      double realX, double realY, double realZ, double shadowX, double shadowY, double shadowZ) {
+      net.minecraft.core.PositionAndRotation selfTarget = self.target();
+      net.minecraft.core.PositionAndRotation shadowTarget = shadow.target();
+      if (selfTarget == null) {
+         return shadowTarget != null || !withinEpsilon(shadowX, shadowY, shadowZ, realX, realY, realZ, 1.0e-12);
+      }
+      if (shadowTarget != null) {
+         return !selfTarget.position().equals(shadowTarget.position());
+      }
+      net.minecraft.world.phys.Vec3 targetPos = selfTarget.position();
+      return !withinEpsilon(shadowX, shadowY, shadowZ, targetPos.x, targetPos.y, targetPos.z, 1.0e-12);
+   }
+
    public static boolean withinEpsilon(double x, double y, double z, double tx, double ty, double tz, double epsSq) {
       double dx = x - tx;
       double dy = y - ty;

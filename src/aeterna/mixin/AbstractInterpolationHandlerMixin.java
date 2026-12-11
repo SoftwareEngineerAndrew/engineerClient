@@ -122,19 +122,16 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       InterpolationHandler shadow = this.aeterna$shadow;
       shadowEntity.setOldPosAndRot();
       shadow.interpolate();
-      InterpolationHandler self = this.aeterna$self();
-      if (!self.hasActiveInterpolation()) {
-         // both idle at one position, unless the real entity was moved by something else (teleport / snap / cancel)
-         if (shadow.hasActiveInterpolation() || shadowEntity.getX() != this.entity.getX() || shadowEntity.getY() != this.entity.getY()
-            || shadowEntity.getZ() != this.entity.getZ()) {
-            this.aeterna$resync();
-         }
-      } else if (!self.target().position().equals(shadow.target().position())) {
+      double rx = this.entity.getX();
+      double ry = this.entity.getY();
+      double rz = this.entity.getZ();
+      if (MobInterpolation.shouldResyncShadow(this.aeterna$self(), shadow, rx, ry, rz,
+            shadowEntity.getX(), shadowEntity.getY(), shadowEntity.getZ())) {
          this.aeterna$resync();
       }
-      this.aeterna$realX = this.entity.getX();
-      this.aeterna$realY = this.entity.getY();
-      this.aeterna$realZ = this.entity.getZ();
+      this.aeterna$realX = rx;
+      this.aeterna$realY = ry;
+      this.aeterna$realZ = rz;
       this.aeterna$realOX = this.entity.xOld;
       this.aeterna$realOY = this.entity.yOld;
       this.aeterna$realOZ = this.entity.zOld;
@@ -149,10 +146,10 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    // a shadow of the real handler's own class on a Marker that is never added to the level (no ticking, no events, nothing sent)
    @Unique
    private boolean aeterna$ensureShadow(int tuned) {
-      if (this.aeterna$shadowCurrent()) {
+      if (this.aeterna$shadowCurrent() && this.aeterna$shadowEntity.level() == this.entity.level()) {
          return true;
       }
-      if (this.aeterna$shadow == null) {
+      if (this.aeterna$shadow == null || this.aeterna$shadowEntity.level() != this.entity.level()) {
          Object self = this;
          Marker marker = new Marker(EntityTypes.MARKER, this.entity.level());
          InterpolationHandler h;
