@@ -5,7 +5,7 @@ import com.adm.utils.skyblock.SplitsManager
 
 // Sim starts partway (P1/P2/P3/section/core/P4) -> Mort/Watcher lines never come. Run started directly; starting split timed; earlier splits
 // filled backwards w/ Pace targets (Engineer F7 boxes, blank -> ADM PB, neither -> dark green time): real times unknowable, blanks break next
-// "took" line + split lengths. ADM split = moment (clock + tick) its line came; length = next - own. PBs never saved in sim (PersonalBestSimMixin).
+// "took" line + split lengths. ADM split = moment (clock + tick) its line came; length = next - own. PBs never saved in sim (PersonalBest.set).
 object SimSplits {
     private val groupField = runCatching { SplitsManager::class.java.getDeclaredField("currentSplits").apply { isAccessible = true } }.getOrNull()
     private val ticksField = runCatching { SplitsManager::class.java.getDeclaredField("tickCounter").apply { isAccessible = true } }.getOrNull()

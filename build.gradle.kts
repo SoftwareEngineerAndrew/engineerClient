@@ -322,7 +322,7 @@ val noDevJar = tasks.register<Jar>("noDevJar") {
     dependsOn(full, noDevMeta)
     archiveClassifier.set("nodev")
     from(full.flatMap { it.archiveFile }.map { zipTree(it) }) {
-        exclude("com/devgineerclient/**", "devgineerclient.mixins.json", "devgineerclient.core.mixins.json", "fabric.mod.json")
+        exclude("com/devgineerclient/**", "devgineerclient.mixins.json", "fabric.mod.json")
     }
     from(noDevModJson)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

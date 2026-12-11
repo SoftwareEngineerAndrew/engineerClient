@@ -24,9 +24,8 @@ object TermTimes {
     private var phaseTimer = 0L
     private var lastSplit = ""
 
-    @JvmStatic
-    fun format(message: Any?): Any? {
-        if (!TerminalSection.twoDecimals || message !is String) return message
+    fun format(message: String): String {
+        if (!TerminalSection.twoDecimals) return message
         return decimal.replace(message) { String.format(Locale.ROOT, "%.2f", it.value.toDouble()) }
     }
 
@@ -47,7 +46,7 @@ object TermTimes {
             on<P3Progress.Core> {
                 if (!splitsOn()) return@on
                 resetSection()
-                modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s") as String)
+                modMessage(format("§bTimes: §a${times.joinToString(" §8| ") { "§a${it}s" }}§8, §bTotal: §a${phaseTimer.seconds}s"))
             }
 
             on<LevelEvent.Load> { resetSection(true) }
@@ -74,7 +73,7 @@ object TermTimes {
 
     private fun splitsOn() = TerminalSection.timesOn && TerminalSection.sectionSplits
 
-    private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)") as String
+    private fun split() = format("§8(§7${sectionTimer.seconds}s §8| §7${phaseTimer.seconds}s§8)")
 
     // style as Hypixel sent: first piece's style, or its leading § codes
     private fun nameOf(original: Component, name: String): Component {

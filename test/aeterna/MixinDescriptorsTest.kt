@@ -16,7 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 // §2b: every descriptor declared in optional mixin configs (sodium + core) resolves cleanly against the target bytecode,
-// PersonalBestSimMixin's @ModifyVariable carries full trailing params, and MixinGate's ERROR tripwire catches real misses.
+// and P3 Sim PB handling lives in PersonalBest itself (no mixin into our own class; MixinGateTest pins the runtime audit).
 class MixinDescriptorsTest {
     private val injectorDescs = setOf(
         "Lorg/spongepowered/asm/mixin/injection/Inject;",
@@ -140,48 +140,5 @@ class MixinDescriptorsTest {
     fun allSodiumAndCoreMixinDescriptorsMatchTargetBytecode() {
         verifyConfig("src/resources/engineerclient.sodium.mixins.json")
         verifyConfig("src/resources/engineerclient.core.mixins.json")
-        // PersonalBest.time(String, float, ...) stores oldPB to the 1st FSTORE (float ordinal 1, after float parameter time).
-        val pb = readClass("com/adm/utils/PersonalBest").methods.first { it.name == "time" && !it.name.endsWith("\$default") }
-        val fstores = pb.instructions.toArray().filterIsInstance<org.objectweb.asm.tree.VarInsnNode>()
-            .filter { it.opcode == org.objectweb.asm.Opcodes.FSTORE }
-        assertEquals(listOf(6), fstores.map { it.`var` }, "PersonalBest.time must store oldPB at FSTORE slot 6")
-        val ecNoNewPb = readClass("com/engineerclient/mixin/core/PersonalBestSimMixin").methods.first { it.name == "ec\$noNewPb" }
-        val mvAnn = (ecNoNewPb.visibleAnnotations.orEmpty() + ecNoNewPb.invisibleAnnotations.orEmpty())
-            .first { it.desc == "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;" }
-        assertEquals(1, annValue(mvAnn, "ordinal"), "ec\$noNewPb targets float ordinal 1 (oldPB), not ordinal 0 (time arg)")
-    }
-
-    @Test
-    fun mixinGateDetectsMatchedAndMissingHandlers() {
-        MixinGate.PARTIALS.clear()
-        MixinGate.partialCount = 0
-
-        val mixinNode = ClassNode().apply {
-            name = "test/FakeMixin"
-            methods.add(MethodNode(0, "ec\$found", "()V", null, null).apply {
-                visitAnnotation("Lcom/llamalad7/mixinextras/injector/v2/WrapWithCondition;", false)
-            })
-            methods.add(MethodNode(0, "ec\$missing", "()V", null, null).apply {
-                visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", false)
-            })
-        }
-        val targetNode = ClassNode().apply {
-            name = "test/FakeTarget"
-            methods.add(MethodNode(0, "tick", "()V", null, null).apply {
-                instructions.add(MethodInsnNode(184, "test/FakeTarget", "handler\$abc\$ec\$found", "()V", false))
-                instructions.add(InsnNode(177))
-            })
-        }
-        val unmatched = MixinGate.unmatchedHandlers(targetNode, mixinNode)
-        assertEquals(listOf("ec\$missing"), unmatched)
-
-        MixinGate.verifyClass("test.FakeTarget", "FakeMixin", mixinNode, targetNode)
-        assertEquals(1, MixinGate.partialCount)
-        assertFalse(MixinGate.PARTIALS.isEmpty())
-        assertTrue(MixinGate.partialsJson().contains("ec\$missing"))
-
-        // clean up global tripwire state after unit test so other tests/runs see zero
-        MixinGate.PARTIALS.clear()
-        MixinGate.partialCount = 0
     }
 }

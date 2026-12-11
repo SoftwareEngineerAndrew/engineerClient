@@ -77,7 +77,7 @@ object I4Aims : Module(
     // On client thread (inside bundle): run now so packets keep order; else queue.
     private inline fun onClient(crossinline f: () -> Unit) { if (mc.isSameThread) f() else mc.execute { f() } }
 
-    // Read by ArrowsDeviceAimMixin: hides Odin's aim cubes.
+    // Read by DevArrows.aimsReplaced (DevgineerClient): hides the device aim cubes.
     @JvmStatic fun replacesOdinAims(): Boolean = enabled
 
     private var lastBow = "TERMINATOR"

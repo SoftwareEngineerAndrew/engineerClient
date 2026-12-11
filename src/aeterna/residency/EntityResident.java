@@ -80,6 +80,8 @@ public final class EntityResident implements ResidentEntry {
    // tick of the last denial (HologramFastPath.mayRecheckDenied) and the light-probe block the cached light was read at
    public long hologramDeniedTick;
    public long lightProbeKey = Long.MIN_VALUE;
+   // identity half of the light key: a marker stand's position object (LightProbeKey.probeObject), else null
+   public @Nullable Object lightProbe;
 
    public EntityResident(Entity entity) {
       this.entity = entity;

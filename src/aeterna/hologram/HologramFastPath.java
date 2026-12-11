@@ -105,12 +105,13 @@ public final class HologramFastPath {
       return recheck && nowTick - deniedTick >= Math.max(1, intervalTicks);
    }
 
-   /** Light-probe key matching Entity.getLightProbePosition / ArmorStand marker box via LightProbeKey. */
+   /**
+    * Value half of the stand's light key, vanilla's own probe inputs (LightProbeKey): the eye block lerped from xo/yo/zo (was the
+    * render position's xOld/yOld/zOld, which absSnapTo-style writes split from it), or a marker's box size class; the identity half
+    * is LightProbeKey.probeObject (a marker stand's position object).
+    */
    public static long lightProbeKey(Entity e, float pt) {
-      if (e instanceof ArmorStand stand && stand.isMarker()) {
-         return io.github.aeterna.LightProbeKey.markerHash(stand);
-      }
-      return io.github.aeterna.LightProbeKey.eyeBlock(e, pt);
+      return io.github.aeterna.LightProbeKey.probeKey(e, pt);
    }
 
    public static boolean isEligible(Entity entity) {
@@ -162,6 +163,7 @@ public final class HologramFastPath {
       resident.cachedLightCoords = ((EntityRenderer)renderer).getPackedLightCoords(stand, partialTick);
       resident.cachedDiscrete = stand.isDiscrete();
       resident.lightProbeKey = lightProbeKey(stand, partialTick);
+      resident.lightProbe = io.github.aeterna.LightProbeKey.probeObject(stand);
       lightLookups++;
       resident.markNameBuilt();
    }
@@ -192,11 +194,14 @@ public final class HologramFastPath {
       double ez = Mth.lerp(pt, e.zOld, e.getZ());
       if (e instanceof ArmorStand stand) {
          long key = lightProbeKey(stand, pt);
+         Object probe = io.github.aeterna.LightProbeKey.probeObject(stand);
          int epoch = RenderStateCache.lightEpoch();
-         if (!lightOnChange || key != resident.lightProbeKey || epoch != resident.lightEpoch) {
+         EntityRenderer<?, ?> renderer = resident.cachedRenderer;
+         if (!lightOnChange || key != resident.lightProbeKey || probe != resident.lightProbe || epoch != resident.lightEpoch
+            || !io.github.aeterna.LightProbeKey.levelsKeyable(renderer)) {
             resident.lightProbeKey = key;
+            resident.lightProbe = probe;
             resident.lightEpoch = epoch;
-            EntityRenderer<?, ?> renderer = resident.cachedRenderer;
             if (renderer != null) {
                @SuppressWarnings({"unchecked", "rawtypes"})
                int light = ((EntityRenderer)renderer).getPackedLightCoords(stand, pt);

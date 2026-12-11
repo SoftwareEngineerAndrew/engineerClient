@@ -10,12 +10,8 @@ import kotlin.test.assertTrue
 
 // LightProbeKey's derivation of vanilla's light inputs, step by step against the 26.3 jar, and that every cache key built on it
 // reads vanilla's probe fields (xo/yo/zo), never the render position's (xOld/yOld/zOld: the verify mismatch vector).
-// delta-audit port of away-1210 563e4c45's LightProbeKeyTest (main has its own, weaker LightProbeKeyTest). Adapted only where main's
-// API forces it: declaresLightLevelsIn is inlined (main has no such method); lightVerifyCauses is dropped (main has no
-// RenderStateCache.lightVerifyCause / LV_* / LiveStateStats.LIGHT_VERIFY: the light-mismatch classification is missing on main).
+// away-1210 563e4c45 LightProbeKeyTest (main keeps its own LightProbeKeyTest alongside).
 class LightProbeKeyBytecodeAuditTest {
-    private fun declaresLightLevelsIn(methodNames: Iterable<String>): Boolean =
-        methodNames.any { it == "getBlockLightLevel" || it == "getSkyLightLevel" }
     private val ER = "net/minecraft/client/renderer/entity/EntityRenderer"
     private val LER = "net/minecraft/client/renderer/entity/LivingEntityRenderer"
     private val ENTITY = "net/minecraft/world/entity/Entity"
@@ -64,7 +60,7 @@ class LightProbeKeyBytecodeAuditTest {
     @Test
     fun livingLightLevelOverridesAreTheReviewedOnes() {
         val declarers = LightBytecode.names
-            .filter { LightBytecode.isSubclass(it, LER) && declaresLightLevelsIn(LightBytecode.methodNames(it).toList()) }
+            .filter { LightBytecode.isSubclass(it, LER) && LightProbeKey.declaresLightLevelsIn(LightBytecode.methodNames(it).toList()) }
             .map { it.replace('/', '.') }.toSortedSet()
         assertEquals(LightProbeKey.REVIEWED_LIGHT_LEVELS.toSortedSet(), declarers)
         // each reviewed override reads only tick / synced-data inputs: a constant 15, or GlowSquid's dark ticks with super's level
@@ -98,13 +94,19 @@ class LightProbeKeyBytecodeAuditTest {
         assertTrue(LightBytecode.fieldInsns(due, Opcodes.GETFIELD).none { it.name in stateX }, "lightDue reads the render position")
         val holo = LightBytecode.method(LightBytecode.repoClass("io/github/aeterna/hologram/HologramFastPath"), "lightProbeKey")
         assertTrue(LightBytecode.fieldInsns(holo, Opcodes.GETFIELD).none { it.name in stateX }, "hologram light key reads the render position")
+        assertTrue(LightBytecode.invokes(holo).any { it.owner == "io/github/aeterna/LightProbeKey" && it.name == "probeKey" })
     }
 
-    // split out by the delta-audit port so the xo/xOld checks above report separately from the marker-key derivation
     @Test
-    fun hologramMarkerKeyIsVanillasProbe() {
-        val holo = LightBytecode.method(LightBytecode.repoClass("io/github/aeterna/hologram/HologramFastPath"), "lightProbeKey")
-        assertTrue(LightBytecode.invokes(holo).any { it.owner == "io/github/aeterna/LightProbeKey" && it.name == "probeKey" }, "hologram light key calls: " + LightBytecode.invokes(holo).map { "${it.owner}.${it.name}" })
+    fun lightVerifyCauses() {
+        fun cause(computed: Boolean = false, poseOnly: Boolean = true, mutated: Boolean = false, probe: Boolean = true, tick: Boolean = true, data: Boolean = true, epoch: Boolean = true) =
+            RenderStateCache.lightVerifyCause(computed, poseOnly, mutated, probe, tick, data, epoch)
+        assertEquals(RenderStateCache.LV_COMPUTED_DIFFERS, cause(computed = true, probe = false))
+        assertEquals(RenderStateCache.LV_MUTATED_BETWEEN_FRAMES, cause(mutated = true))
+        assertEquals(RenderStateCache.LV_PROBE_MOVED, cause(probe = false))
+        assertEquals(RenderStateCache.LV_OLD_KEYS, cause(poseOnly = false))
+        assertEquals(RenderStateCache.LV_UNPUBLISHED_CHANGE, cause())
+        assertEquals(RenderStateCache.LV_INPUTS_CHANGED_BUT_CACHED, cause(epoch = false))
+        assertEquals(RenderStateCache.LV_NAMES.size, LiveStateStats.LIGHT_VERIFY.size)
     }
-
 }

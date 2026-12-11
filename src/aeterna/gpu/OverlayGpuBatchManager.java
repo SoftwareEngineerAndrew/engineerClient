@@ -69,11 +69,17 @@ public final class OverlayGpuBatchManager {
    public static final int R_TINT_OPAQUE = 9;
    public static final int R_NO_INSTANCING = 10;
    public static final int R_UPLOAD_FAIL = 11;
-   public static final int REASON_COUNT = 12;
+   // Sorted Translucent switched off (a choice, e.g. an A/B block): sortOnUpload variants take the old path. R_CLASSIC_SORT is only
+   // a real inability: an instanced box under classic sort (per-quad order of instances is not drawable), or a structural tripwire
+   // (a sortOnUpload variant that is not position-carrying QUADS, or GpuPassPhase leaving a type to vanilla).
+   public static final int R_SORT_OFF = 12;
+   public static final int REASON_COUNT = 13;
    public static final String[] REFUSAL_NAMES = {
       "none", "disabled", "unregistered", "pipeline", "classicSort", "stale", "noFrame", "autoOff", "offThread", "tintOpaque",
-      "noInstancing", "uploadFail"
+      "noInstancing", "uploadFail", "sortOff"
    };
+   // classicSort structural tripwires (resolveVariants), logged once per variant per pipeline epoch
+   public static long tripClassicSortStructural;
 
    private static final Logger LOG = LoggerFactory.getLogger("Aeterna/Overlay");
    private static final int MAX_MODIFIERS = 4;
@@ -124,7 +130,7 @@ public final class OverlayGpuBatchManager {
    // Classic transparency: quad variants whose source type sorts on upload stay retained; each frame their quads are sorted like
    // vanilla (MeshData.sortQuads: centroid of vertices 0 and 2, camera distance squared, far first, stable) into an index ring.
    // TRANSLUCENT: one global order across the frame's layers (old path: one sorted draw per frame), drawn as runs of one layer.
-   // SEE_THROUGH: per run (old path: one sorted draw per render type switch). Off = R_CLASSIC_SORT (old path).
+   // SEE_THROUGH: per run (old path: one sorted draw per render type switch). Off = R_SORT_OFF (old path).
    public static volatile boolean sortedTranslucent = true;
    private static @Nullable OverlayStreamRing indexRing;
    private static ByteBuffer indexStage = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder());
@@ -446,9 +452,15 @@ public final class OverlayGpuBatchManager {
          var.instRefusal = R_NONE;
          var.sorted = false;
          if (!improvedTransparency && var.source.sortOnUpload()) {
+            if (!sortedTranslucent) {
+               var.staticRefusal = R_SORT_OFF;
+               var.instRefusal = R_SORT_OFF;
+               continue;
+            }
             var.instRefusal = R_CLASSIC_SORT;
-            if (!sortedTranslucent || var.topology != PrimitiveTopology.QUADS || var.positionOffset < 0) {
+            if (var.topology != PrimitiveTopology.QUADS || var.positionOffset < 0) {
                var.staticRefusal = R_CLASSIC_SORT;
+               classicSortTrip(var, var.topology != PrimitiveTopology.QUADS ? "notQuads" : "noPosition");
                continue;
             }
             var.sorted = true;
@@ -460,8 +472,10 @@ public final class OverlayGpuBatchManager {
          }
          GpuPassPhase phase = var.seeThrough ? GpuPassPhase.SEE_THROUGH : GpuPassPhase.classify(var.source, improvedTransparency);
          if (phase == null) {
+            // classify returns null only for a sortOnUpload type under classic transparency, handled above: unreachable today
             var.staticRefusal = R_CLASSIC_SORT;
             var.instRefusal = R_CLASSIC_SORT;
+            classicSortTrip(var, "unclassified");
             continue;
          }
          var.phase = phase;
@@ -474,6 +488,15 @@ public final class OverlayGpuBatchManager {
          } else if (oit ? !allPresent(var.cInstancedOit) : var.cInstanced == null) {
             var.instRefusal = R_PIPELINE;
          }
+      }
+   }
+
+   private static void classicSortTrip(Variant var, String why) {
+      tripClassicSortStructural++;
+      if (var.classicTripEpoch != pipelineEpoch) {
+         var.classicTripEpoch = pipelineEpoch;
+         LOG.error("[Overlay][Trip] kind=classicSortStructural variant={} why={} topology={} positionOffset={} source={} -> its overlays take the old path",
+            var.index, why, var.topology, var.positionOffset, var.source);
       }
    }
 
@@ -1891,6 +1914,7 @@ public final class OverlayGpuBatchManager {
       final @Nullable CompiledRenderPipeline[] cRetainedOit = new CompiledRenderPipeline[OitStage.values().length];
       final @Nullable CompiledRenderPipeline[] cInstancedOit = new CompiledRenderPipeline[OitStage.values().length];
       int resolveEpoch = -1;
+      int classicTripEpoch = -1;
       @Nullable GpuPassPhase phase;
       int staticRefusal;
       int instRefusal;

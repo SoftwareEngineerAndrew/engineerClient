@@ -1,17 +1,15 @@
 package io.github.aeterna.mixin;
 
-import java.util.List;
-import java.util.Set;
+import io.github.aeterna.MixinAuditPlugin;
+import io.github.aeterna.MixinGate;
 import net.fabricmc.loader.api.FabricLoader;
-import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
-import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 // Disables mixins fully superseded by installed perf mods (e.g. Polydium) at classload; avoids MixinExtras lambda bridge overhead on hot paths.
-public final class AeternaMixinPlugin implements IMixinConfigPlugin {
+// Applied handlers are audited by MixinAuditPlugin -> MixinGate; every gate decision is recorded as a [MIXIN][SKIPPED] line.
+public final class AeternaMixinPlugin extends MixinAuditPlugin {
    private static final boolean HAS_POLYDIUM = FabricLoader.getInstance().isModLoaded("polydium");
    // Sodium mixins apply only inside the version range they were checked against (MixinGate.SODIUM_RANGE)
-   private static final boolean HAS_SODIUM = io.github.aeterna.MixinGate.sodiumOk();
+   private static final boolean HAS_SODIUM = MixinGate.sodiumOk();
    private static final boolean HAS_SODIUM_EXTRA = FabricLoader.getInstance().isModLoaded("sodium-extra");
    private static final boolean HAS_IMMEDIATELYFAST = FabricLoader.getInstance().isModLoaded("immediatelyfast");
    private static final boolean POLYDIUM_TEXT_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class");
@@ -24,16 +22,17 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
    }
 
    @Override
-   public void onLoad(String mixinPackage) {
-   }
-
-   @Override
-   public String getRefMapperConfig() {
-      return null;
-   }
-
-   @Override
    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+      boolean apply = gate(mixinClassName);
+      if (!apply) {
+         MixinGate.skipped(mixinClassName, targetClassName, "polydiumTextCache=" + POLYDIUM_TEXT_CACHE + " polydiumEntityRendererCache="
+            + POLYDIUM_ENTITY_RENDERER_CACHE + " polydiumPresentThread=" + POLYDIUM_PRESENT_THREAD + " sodiumInRange=" + HAS_SODIUM
+            + " sodiumExtra=" + HAS_SODIUM_EXTRA + " immediatelyFast=" + HAS_IMMEDIATELYFAST, false);
+      }
+      return apply;
+   }
+
+   private static boolean gate(String mixinClassName) {
       if (POLYDIUM_TEXT_CACHE && ("io.github.aeterna.mixin.GuiTextRenderStateMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.StringSplitterWidthMixin".equals(mixinClassName))) {
          return false;
@@ -68,22 +67,5 @@ public final class AeternaMixinPlugin implements IMixinConfigPlugin {
          return !HAS_IMMEDIATELYFAST;
       }
       return true;
-   }
-
-   @Override
-   public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
-   }
-
-   @Override
-   public List<String> getMixins() {
-      return null;
-   }
-
-   @Override
-   public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-   }
-
-   @Override
-   public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
    }
 }

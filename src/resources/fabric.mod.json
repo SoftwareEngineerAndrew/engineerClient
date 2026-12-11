@@ -9,7 +9,7 @@
   "environment": "client",
   "breaks": { "devgineerclient": "*", "aeterna": "*" },
   "accessWidener": "adm.accesswidener",
-  "mixins": ["adm.mixins.json", "engineerclient.mixins.json", "engineerclient.core.mixins.json", "engineerclient.sodium.mixins.json", "aeterna.mixins.json", "devgineerclient.mixins.json", "devgineerclient.core.mixins.json"],
+  "mixins": ["adm.mixins.json", "engineerclient.mixins.json", "engineerclient.core.mixins.json", "engineerclient.sodium.mixins.json", "aeterna.mixins.json", "devgineerclient.mixins.json"],
   "entrypoints": {
     "modmenu": ["com.adm.clickgui.ModMenuIntegration"],
     "preLaunch": [{ "adapter": "kotlin", "value": "com.engineerclient.ModTakeover" }],

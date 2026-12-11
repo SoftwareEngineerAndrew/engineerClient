@@ -318,7 +318,8 @@ public final class Aeterna {
                   StateVerifier.freshConstruct ? "constructed" : "OLD dispatcher path",
                   StateVerifier.freshBuilt,
                   StateVerifier.freshViaDispatcher,
-                  StateVerifier.wrongFields.isEmpty() ? "" : "; wrong fields: " + StateVerifier.wrongFields
+                  (StateVerifier.wrongFields.isEmpty() ? "" : "; wrong fields: " + StateVerifier.wrongFields)
+                     + (StateVerifier.lightCauses.isEmpty() ? "" : "; light causes: " + StateVerifier.lightCauses)
                )
             )
          );

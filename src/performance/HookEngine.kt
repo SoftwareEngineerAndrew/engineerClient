@@ -139,6 +139,9 @@ object HookEngine : Module(
             on<TickEvent.End> { if (++winTick % 20L == 0L) counters.window() }
         }
         io.github.aeterna.prof.ProfSections.register("hookWave", { json() }, { snapshotStart() })
+        // mixin injection audit (MixinGate): every handler applied or missed so far; later class loads log their own [MIXIN] lines
+        io.github.aeterna.prof.ProfSections.register("mixinAudit", { io.github.aeterna.MixinGate.json() }, { io.github.aeterna.MixinGate.logSummary("prof start") })
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED.register { io.github.aeterna.MixinGate.logSummary("client started") }
     }
 
     private fun sync() {
@@ -193,6 +196,7 @@ object HookEngine : Module(
         lines += String.format(f, "Packet events %s | skipped %d/s (no listener for the type)",
             if (PostGuard.packetClassCheck) "by type" else "ALL", r("packetEventsSkipped"))
         lines += io.github.aeterna.HookGuard.describe()
+        lines += io.github.aeterna.MixinGate.describeLines()
         lines += io.github.aeterna.NetTuning.describe()
         lines += String.format(f, "PoseShare names cached %d/s missed %d/s | party rebuilt %d/s reused %d/s",
             r("poseShareNameCacheHits"), r("poseShareNameCacheMisses"), r("poseSharePartyRebuilds"), r("poseSharePartyReuses"))

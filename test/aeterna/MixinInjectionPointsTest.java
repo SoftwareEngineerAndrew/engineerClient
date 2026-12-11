@@ -48,8 +48,6 @@ import org.objectweb.asm.tree.VarInsnNode;
 // per LocalVariableDiscriminator (implicit = exactly one local of the type, ordinal counts same-type locals in slot order, STORE read
 // at the instruction after the store). Each selector must match a method and each handler must reach max(1, MixinGate.need) points.
 // The runtime audit (MixinGate) checks the same handlers on the final classes in game; this catches a drifted descriptor before a build.
-// delta-audit port of away-1210 e8bd1250: MixinGate.value/injector/need and MixinAuditPlugin do not exist on main; the helpers are
-// local copies and the plugin check asks whether a config reaches main's MixinGate.report. Selection rules are unchanged.
 class MixinInjectionPointsTest {
    private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
    private static final String PSEUDO = "Lorg/spongepowered/asm/mixin/Pseudo;";
@@ -117,7 +115,7 @@ class MixinInjectionPointsTest {
                   continue;
                }
                for (AnnotationNode a : cn.visibleAnnotations) {
-                  if (ANNOTATION_TYPE.equals(a.desc) && value(a, "value") instanceof Type t) {
+                  if (ANNOTATION_TYPE.equals(a.desc) && MixinGate.value(a, "value") instanceof Type t) {
                      String d = t.getDescriptor();
                      if (!d.contains("/impl/") && !d.contains("/wrapper/")) {
                         out.add(d);
@@ -139,66 +137,13 @@ class MixinInjectionPointsTest {
          inModJson.add(e.getAsString());
       }
       Set<String> onDisk = new TreeSet<>();
-      List<String> unaudited = new ArrayList<>();
       for (Config c : configs()) {
          onDisk.add(c.file());
-         // delta-audit port: main has no MixinAuditPlugin; its runtime audit is reached only from a plugin's postApply calling
-         // MixinGate.report (bytecode check), so that is what "audited" means here
-         if (c.plugin() == null) {
-            unaudited.add(c.file() + " (no plugin)");
-         } else if (!postApplyReportsToMixinGate(c.plugin())) {
-            unaudited.add(c.file() + " (" + c.plugin() + ".postApply never calls MixinGate.report)");
-         }
+         assertTrue(c.plugin() != null, c.file() + " has no plugin: its handlers would never be audited (MixinGate)");
+         Class<?> plugin = Class.forName(c.plugin(), false, MixinInjectionPointsTest.class.getClassLoader());
+         assertTrue(MixinAuditPlugin.class.isAssignableFrom(plugin), c.file() + ": " + c.plugin() + " does not extend MixinAuditPlugin");
       }
       assertEquals(onDisk, inModJson, "fabric.mod.json mixins vs src/resources/*.mixins.json");
-      assertTrue(unaudited.isEmpty(), "configs whose handlers the runtime audit never sees: " + unaudited);
-   }
-
-   private static boolean postApplyReportsToMixinGate(String plugin) throws IOException {
-      ClassNode cn = read(plugin.replace('.', '/'), ClassReader.SKIP_FRAMES);
-      if (cn == null) {
-         return false;
-      }
-      for (MethodNode m : cn.methods) {
-         if (m.name.equals("postApply")) {
-            for (AbstractInsnNode insn : m.instructions) {
-               if (insn instanceof MethodInsnNode mi && mi.owner.equals("io/github/aeterna/MixinGate") && mi.name.equals("report")) {
-                  return true;
-               }
-            }
-         }
-      }
-      return false;
-   }
-
-   // ---- delta-audit port: the helpers away-1210's MixinGate exposed (value / injector / need), absent on main
-   static Object value(AnnotationNode a, String key) {
-      if (a.values != null) {
-         for (int i = 0; i + 1 < a.values.size(); i += 2) {
-            if (key.equals(a.values.get(i))) {
-               return a.values.get(i + 1);
-            }
-         }
-      }
-      return null;
-   }
-
-   static AnnotationNode injector(MethodNode m, Set<String> injectorDescs) {
-      for (List<AnnotationNode> list : java.util.Arrays.asList(m.visibleAnnotations, m.invisibleAnnotations)) {
-         if (list != null) {
-            for (AnnotationNode a : list) {
-               if (injectorDescs.contains(a.desc)) {
-                  return a;
-               }
-            }
-         }
-      }
-      return null;
-   }
-
-   // fewest injections a handler accepts on one target: Mixin's expect (default 1; 0 = may miss) and require (hard minimum, -1 = unset)
-   static int need(int require, int expect) {
-      return Math.max(require < 0 ? 0 : require, expect < 0 ? 1 : expect);
    }
 
    @Test
@@ -230,7 +175,7 @@ class MixinInjectionPointsTest {
             Set<String> names = new HashSet<>();
             List<MethodNode> injectors = new ArrayList<>();
             for (MethodNode h : mixin.methods) {
-               AnnotationNode a = injector(h, kinds);
+               AnnotationNode a = MixinGate.injector(h, kinds);
                if (a == null) {
                   continue;
                }
@@ -239,8 +184,8 @@ class MixinInjectionPointsTest {
                if (!names.add(h.name)) {
                   failures.add(mixinName + ": two injector handlers named " + h.name + " (the audit could not tell them apart)");
                }
-               int require = value(a, "require") instanceof Integer r ? r : -1;
-               int expect = value(a, "expect") instanceof Integer e ? e : -1;
+               int require = MixinGate.value(a, "require") instanceof Integer r ? r : -1;
+               int expect = MixinGate.value(a, "expect") instanceof Integer e ? e : -1;
                if (expect == 0 && require != 0 && c.defaultRequire() > 0) {
                   failures.add(mixinName + "." + h.name + ": expect = 0 in a defaultRequire " + c.defaultRequire() + " config needs require = 0");
                }
@@ -259,11 +204,11 @@ class MixinInjectionPointsTest {
                pairs++;
                for (MethodNode h : injectors) {
                   handlers++;
-                  AnnotationNode a = injector(h, kinds);
+                  AnnotationNode a = MixinGate.injector(h, kinds);
                   String where = mixinName + "." + h.name + " -> " + target;
                   try {
-                     int need = need(value(a, "require") instanceof Integer r ? r : -1,
-                        value(a, "expect") instanceof Integer e ? e : -1);
+                     int need = MixinGate.need(MixinGate.value(a, "require") instanceof Integer r ? r : -1,
+                        MixinGate.value(a, "expect") instanceof Integer e ? e : -1);
                      int points = points(tc, h, a, where, failures);
                      if (points < Math.max(1, need)) {
                         failures.add(where + ": " + points + " injection points, needs " + Math.max(1, need));
@@ -325,12 +270,12 @@ class MixinInjectionPointsTest {
       if (m == null) {
          return out;
       }
-      if (value(m, "value") instanceof List<?> types) {
+      if (MixinGate.value(m, "value") instanceof List<?> types) {
          for (Object t : types) {
             out.add(((Type) t).getInternalName());
          }
       }
-      if (value(m, "targets") instanceof List<?> names) {
+      if (MixinGate.value(m, "targets") instanceof List<?> names) {
          for (Object n : names) {
             out.add(((String) n).replace('.', '/'));
          }
@@ -347,7 +292,7 @@ class MixinInjectionPointsTest {
    }
 
    private static String str(AnnotationNode a, String key, String def) {
-      Object v = value(a, key);
+      Object v = MixinGate.value(a, key);
       if (v instanceof String[] e) {
          return e[1];
       }
@@ -355,13 +300,13 @@ class MixinInjectionPointsTest {
    }
 
    private static int integer(AnnotationNode a, String key, int def) {
-      return value(a, key) instanceof Integer i ? i : def;
+      return MixinGate.value(a, key) instanceof Integer i ? i : def;
    }
 
    // ----------------------------------------------------------------------------------------------------- target method selection
 
    private static int points(ClassNode tc, MethodNode h, AnnotationNode a, String where, List<String> failures) throws Unsupported {
-      List<Object> selectors = list(value(a, "method"));
+      List<Object> selectors = list(MixinGate.value(a, "method"));
       if (selectors.isEmpty()) {
          throw new Unsupported("handler without method selectors");
       }
@@ -443,13 +388,13 @@ class MixinInjectionPointsTest {
       if ("WrapMethod".equals(kind)) {
          return 1;
       }
-      List<Object> ats = list(value(a, "at"));
+      List<Object> ats = list(MixinGate.value(a, "at"));
       if (ats.isEmpty()) {
          if (!"ModifyConstant".equals(kind)) {
             throw new Unsupported(kind + " without at");
          }
          int n = 0;
-         List<Object> constants = list(value(a, "constant"));
+         List<Object> constants = list(MixinGate.value(a, "constant"));
          if (constants.isEmpty()) {
             throw new Unsupported("ModifyConstant without constant");
          }
@@ -471,7 +416,7 @@ class MixinInjectionPointsTest {
 
    // the handler's @Slice (single, default id) as an inclusive instruction range; null = a bound matched nothing
    private static int[] slice(MethodNode m, AbstractInsnNode[] insns, AnnotationNode a) throws Unsupported {
-      List<Object> slices = list(value(a, "slice"));
+      List<Object> slices = list(MixinGate.value(a, "slice"));
       if (slices.isEmpty()) {
          return new int[]{0, insns.length - 1};
       }
@@ -485,14 +430,14 @@ class MixinInjectionPointsTest {
       int from = 0;
       int to = insns.length - 1;
       int[] all = {0, insns.length - 1};
-      if (value(s, "from") instanceof AnnotationNode f) {
+      if (MixinGate.value(s, "from") instanceof AnnotationNode f) {
          List<Integer> hits = matches(m, insns, all, f);
          if (hits.isEmpty()) {
             return null;
          }
          from = hits.get(0);
       }
-      if (value(s, "to") instanceof AnnotationNode t) {
+      if (MixinGate.value(s, "to") instanceof AnnotationNode t) {
          List<Integer> hits = matches(m, insns, all, t);
          if (hits.isEmpty()) {
             return null;
@@ -679,7 +624,7 @@ class MixinInjectionPointsTest {
       }
       int index = integer(a, "index", -1);
       int ordinal = integer(a, "ordinal", -1);
-      List<Object> names = list(value(a, "name"));
+      List<Object> names = list(MixinGate.value(a, "name"));
       if (index >= 0) {
          return index;
       }
@@ -708,7 +653,7 @@ class MixinInjectionPointsTest {
       throws Unsupported {
       Type type = Type.getReturnType(h.desc);
       int opcode = type.getOpcode(store ? Opcodes.ISTORE : Opcodes.ILOAD);
-      boolean argsOnly = Boolean.TRUE.equals(value(a, "argsOnly"));
+      boolean argsOnly = Boolean.TRUE.equals(MixinGate.value(a, "argsOnly"));
       int n = 0;
       for (int i = range[0]; i <= range[1]; i++) {
          if (insns[i] instanceof VarInsnNode v && v.getOpcode() == opcode) {

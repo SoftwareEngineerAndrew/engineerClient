@@ -15,10 +15,8 @@ import net.minecraft.client.gui.Font.PreparedText;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.AnimationState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +37,10 @@ public final class StateVerifier {
    public static long modFieldDiffs;
    public static final Map<String, Integer> wrongFields = new TreeMap<>();
    public static final Map<String, Integer> checkedTypes = new TreeMap<>();
+   // "type cause" -> lightCoords mismatches classified by RenderStateCache.lightVerifyMismatch (LV_NAMES)
+   public static final Map<String, Integer> lightCauses = new TreeMap<>();
    private static final Map<Class<?>, List<Field>> FIELDS = new IdentityHashMap<>();
+   private static final Map<Class<?>, List<Slot>> SLOTS = new IdentityHashMap<>();
    private static final ClassValue<Boolean> OWN_EQUALS = new ClassValue<Boolean>() {
       protected Boolean computeValue(Class<?> type) {
          try {
@@ -76,6 +77,7 @@ public final class StateVerifier {
       checked = 0L;
       wrongFields.clear();
       checkedTypes.clear();
+      lightCauses.clear();
    }
 
    static void checkVertices(String kind, boolean same, Supplier<String> detail) {
@@ -155,67 +157,108 @@ public final class StateVerifier {
                if (a instanceof Reference<?> x) {
                   diff(path, x.get(), ((Reference)b).get(), out, depth + 1, seen);
                } else if (a.getClass().isArray()) {
-                  int length = Array.getLength(a);
-                  if (length != Array.getLength(b)) {
-                     out.add(path);
-                  } else {
-                     for (int i = 0; i < length; i++) {
-                        diff(path + "[" + i + "]", Array.get(a, i), Array.get(b, i), out, depth + 1, seen);
-                     }
-                  }
-               } else if (a instanceof List<?> x) {
-                  List<?> y = (List<?>)b;
-                  if (x.size() != y.size()) {
-                     out.add(path);
-                  } else {
-                     for (int i = 0; i < x.size(); i++) {
-                        diff(path + "[" + i + "]", x.get(i), y.get(i), out, depth + 1, seen);
-                     }
-                  }
+                  elements(path, a, b, -1, false, out, depth, seen);
+               } else if (a instanceof List<?>) {
+                  elements(path, a, b, -1, false, out, depth, seen);
                } else if (!a.getClass().getName().startsWith("net.minecraft.")
                   && !hasOwnEquals(a.getClass())
                   && !(a instanceof Entity)
                   && !(a instanceof Map)
                   && !(a instanceof Collection)) {
-                  seen.put(a, b);
-
-                  for (Field field : fields(a.getClass())) {
-                     try {
-                        diff(path + "." + field.getName(), field.get(a), field.get(b), out, depth + 1, seen);
-                     } catch (IllegalAccessException e) {
-                        out.add(path + "." + field.getName() + " (unreadable)");
-                     }
-                  }
-               } else if (!a.getClass().getName().startsWith("net.minecraft.client.renderer.") && !(a instanceof AnimationState)) {
+                  walk(path, a, b, out, depth, seen);
+               } else if (!a.getClass().getName().startsWith("net.minecraft.client.renderer.")) {
                   if (!a.equals(b)) {
                      out.add(path);
                   }
                } else {
-                  seen.put(a, b);
-                  boolean itemState = a instanceof ItemStackRenderState;
-
-                  for (Field field : fields(a.getClass())) {
-                     try {
-                        Object x = field.get(a);
-                        Object y = field.get(b);
-                        if (itemState && field.getName().equals("layers")) {
-                           int active = activeLayers((ItemStackRenderState)a);
-                           if (active != activeLayers((ItemStackRenderState)b)) {
-                              out.add(path + ".layers");
-                           } else {
-                              for (int i = 0; i < active; i++) {
-                                 diff(path + ".layers[" + i + "]", Array.get(x, i), Array.get(y, i), out, depth + 1, seen);
-                              }
-                           }
-                        } else {
-                           diff(path + "." + field.getName(), x, y, out, depth + 1, seen);
-                        }
-                     } catch (IllegalAccessException e) {
-                        out.add(path + "." + field.getName() + " (unreadable)");
-                     }
-                  }
+                  walk(path, a, b, out, depth, seen);
                }
             }
+         }
+      }
+   }
+
+   // Every field of a and b (same class) by its StateOwnership mode, the bytecode-derived table StateKey uses: an owned value
+   // (allocated by the state, refilled in place) is compared by content whatever its package (AnimationState, SkullModelBase$State,
+   // DragonFlightHistory have no equals: identity made every reused/fresh pair "differ"); live = identity; excluded = skipped;
+   // borrowed and unknown (another mod's field) = the value heuristic above.
+   private static void walk(String path, Object a, Object b, List<String> out, int depth, Map<Object, Object> seen) {
+      seen.put(a, b);
+      for (Slot slot : slots(a.getClass())) {
+         Field field = slot.field;
+         String p = path + "." + field.getName();
+         try {
+            Object x = field.get(a);
+            Object y = field.get(b);
+            switch (slot.mode) {
+               case StateOwnership.EXCLUDED -> {
+               }
+               case StateOwnership.LIVE -> {
+                  if (x != y) {
+                     out.add(p);
+                  }
+               }
+               case StateOwnership.OWNED, StateOwnership.OWNED_DEEP -> {
+                  int na = slot.bound == null ? -1 : slot.bound.getInt(a);
+                  if (slot.bound != null && na != slot.bound.getInt(b)) {
+                     out.add(p);
+                  } else {
+                     owned(p, x, y, na, slot.mode == StateOwnership.OWNED_DEEP, out, depth + 1, seen);
+                  }
+               }
+               default -> diff(p, x, y, out, depth + 1, seen);
+            }
+         } catch (IllegalAccessException e) {
+            out.add(p + " (unreadable)");
+         }
+      }
+   }
+
+   // content of an owned value: containers element-wise (first `bound` elements when the table names a live-length sibling),
+   // a type with its own equals by it (joml Matrix4f ignores its properties cache), anything else field by field
+   private static void owned(String path, @Nullable Object a, @Nullable Object b, int bound, boolean deep, List<String> out, int depth, Map<Object, Object> seen) {
+      if (a == b) {
+         return;
+      }
+      if (a == null || b == null || a.getClass() != b.getClass()) {
+         out.add(path);
+      } else if (depth > 8 || a instanceof Float || a instanceof Double || a instanceof ItemStack) {
+         diff(path, a, b, out, depth, seen);
+      } else if (a.getClass().isArray() || a instanceof List<?>) {
+         elements(path, a, b, bound, deep, out, depth, seen);
+      } else if (seen.get(a) == b) {
+         return;
+      } else if (hasOwnEquals(a.getClass())) {
+         if (!a.equals(b)) {
+            out.add(path);
+         }
+      } else {
+         walk(path, a, b, out, depth, seen);
+      }
+   }
+
+   private static void elements(String path, Object a, Object b, int bound, boolean deep, List<String> out, int depth, Map<Object, Object> seen) {
+      boolean array = a.getClass().isArray();
+      int la = array ? Array.getLength(a) : ((List<?>)a).size();
+      int lb = array ? Array.getLength(b) : ((List<?>)b).size();
+      if (bound >= 0) {
+         if (bound > la || bound > lb) {
+            out.add(path);
+            return;
+         }
+         la = lb = bound;
+      }
+      if (la != lb) {
+         out.add(path);
+         return;
+      }
+      for (int i = 0; i < la; i++) {
+         Object x = array ? Array.get(a, i) : ((List<?>)a).get(i);
+         Object y = array ? Array.get(b, i) : ((List<?>)b).get(i);
+         if (deep) {
+            owned(path + "[" + i + "]", x, y, -1, false, out, depth + 1, seen);
+         } else {
+            diff(path + "[" + i + "]", x, y, out, depth + 1, seen);
          }
       }
    }
@@ -224,17 +267,27 @@ public final class StateVerifier {
       return type.isEnum() || type.isRecord() || OWN_EQUALS.get(type);
    }
 
-   private static int activeLayers(ItemStackRenderState state) {
-      try {
-         for (Field field : fields(ItemStackRenderState.class)) {
-            if (field.getName().equals("activeLayerCount")) {
-               return field.getInt(state);
-            }
-         }
-      } catch (IllegalAccessException var3) {
-      }
+   private record Slot(Field field, byte mode, @Nullable Field bound) {
+   }
 
-      return -1;
+   private static List<Slot> slots(Class<?> type) {
+      return SLOTS.computeIfAbsent(type, t -> {
+         List<Field> fields = fields(t);
+         List<Slot> slots = new ArrayList<>(fields.size());
+         for (Field f : fields) {
+            String boundName = StateOwnership.bound(f);
+            Field bound = null;
+            if (boundName != null) {
+               for (Field g : fields) {
+                  if (g.getName().equals(boundName) && g.getType() == int.class) {
+                     bound = g;
+                  }
+               }
+            }
+            slots.add(new Slot(f, f.getType().isPrimitive() ? StateOwnership.UNKNOWN : StateOwnership.mode(f), bound));
+         }
+         return slots;
+      });
    }
 
    private static List<Field> fields(Class<?> type) {

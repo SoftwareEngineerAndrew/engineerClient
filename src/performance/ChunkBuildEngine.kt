@@ -280,7 +280,6 @@ object ChunkBuildEngine : Module(
             solves, if (solves > 0) r("cullSolveNanos") / 1e3 / solves else 0.0, DungeonCullEngine.solveMaxNanos / 1e3,
             r("cullTopologySolves"), r("cullTopologyReuses"), DungeonCullEngine.lastEdges(), CullTunables.describe())
         if (LinkStats.lastShadowMismatch.isNotEmpty()) lines += "Last doorway mismatch: " + LinkStats.lastShadowMismatch
-        if (io.github.aeterna.MixinGate.partialCount > 0) lines += "ERROR MIXIN PARTIAL ${io.github.aeterna.MixinGate.partialCount}: ${io.github.aeterna.MixinGate.partialsSummary()}"
         lines += String.format(f, "Pools %s | ring created %d (%.1fMB) reused %d (%.1fMB) | arenas created %d (%.0fMB) reused %d (%.0fMB) pooled %d | holding %d (%.0fMB) | closed unclaimed %d overflow %d",
             if (SodiumRendererPool.enabled) "on" else "OFF", SodiumRendererPool.ringsCreated, mb(SodiumRendererPool.ringBytesCreated),
             SodiumRendererPool.ringsReused, mb(SodiumRendererPool.ringBytesReused), SodiumRendererPool.arenasCreated,

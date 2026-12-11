@@ -112,11 +112,14 @@ object WorldOverlays : Module(
     private val coldMaxNs = LongArray(OWNERS)
     private val coldTotalNs = LongArray(OWNERS)
     private val logBudget = IntArray(OWNERS)
-    private val fallbackLogGate = FallbackLogGate(OWNERS)
     private val logSuppressed = LongArray(OWNERS)
     private val fallbackTotals = LongArray(FALLBACK_COUNT)
     @JvmField var poseTrips = 0L
     @JvmField var irisFrames = 0L
+    // [Overlay][Fallback] is one line per (owner, layer, reason) per overlay epoch (world swap): causes = lines logged, repeats =
+    // old-path frames of an already-logged cause (were one WARN each, budgeted per second: 2,568 lines in one A/B run)
+    @JvmField var fallbackCauses = 0L
+    @JvmField var fallbackRepeats = 0L
 
     @JvmField val shadowScratch = BoxBatch()
 
@@ -171,7 +174,6 @@ object WorldOverlays : Module(
         if (m != lastMaster) {
             lastMaster = m
             OverlayGpuBatchManager.autoOff = false
-            fallbackLogGate.reset()
             if (!m) OverlayGpuBatchManager.clearAll()
             EngineerClient.logger.info("[Overlay][Switch] master={} (autoOff reset, layers {})", m, if (m) "rebuild on next draw" else "freed")
         }
@@ -317,29 +319,31 @@ object WorldOverlays : Module(
 
     fun noteGpu(owner: OverlayOwner) { gpuFrames[owner.ordinal]++ }
 
-    // logs at most once per (owner, cause) rather than flooding logs every frame/second; counters still count every fallback
-    internal fun shouldLogFallback(owner: OverlayOwner, reason: Int): Boolean {
-        if (fallbackLogGate.tryAcquire(owner.ordinal, reason)) return true
-        logSuppressed[owner.ordinal]++
-        return false
-    }
-
-    internal fun resetFallbackLogs() {
-        fallbackLogGate.reset()
-    }
-
     fun noteCpu(layer: OverlayLayer, reason: Int) {
         val o = layer.owner.ordinal
         cpuFrames[o]++
         cpuByReason[o][reason]++
         fallbackTotals[reason]++
-        // switches are a choice, not a failure, and per-frame content is a routing decision: log only real fallbacks
-        if (reason != C_MASTER_OFF && reason != C_OWNER_OFF && reason != C_TRACERS_OFF && reason != C_INSTANCING_OFF && reason != C_VOLATILE && shouldLogFallback(layer.owner, reason))
-            EngineerClient.logger.warn(
-                "[Overlay][Fallback] owner={} layer={} reason={} count={} variants={} improvedTransparency={}",
-                layer.owner.name, layer.name, FALLBACK_NAMES[reason], cpuByReason[o][reason], OverlayGpuBatchManager.describeVariants(),
-                OverlayGpuBatchManager.improvedTransparency(),
-            )
+        val epoch = OverlayGpuBatchManager.epoch()
+        if (layer.loggedEpoch != epoch) { layer.loggedEpoch = epoch; layer.loggedReasons = 0L }
+        if (!firstOfCause(layer.loggedReasons, reason)) { fallbackRepeats++; return }
+        layer.loggedReasons = layer.loggedReasons or (1L shl reason)
+        logFallback(layer.owner, layer.name, "layer", reason, layer.cache.batch.count, cpuByReason[o][reason])
+    }
+
+    /** Pure, pinned by OverlayFallbackLogTest: a cause not yet logged in the owner's bitmask. */
+    @JvmStatic fun firstOfCause(logged: Long, reason: Int): Boolean = logged and (1L shl reason) == 0L
+
+    /** Switches are a choice and per-frame content a routing decision (info); anything else is a real inability (warn). */
+    @JvmStatic fun isSwitchReason(reason: Int): Boolean = reason == C_MASTER_OFF || reason == C_OWNER_OFF || reason == C_TRACERS_OFF ||
+        reason == C_INSTANCING_OFF || reason == C_VOLATILE || reason == OverlayGpuBatchManager.R_SORT_OFF
+
+    private fun logFallback(owner: OverlayOwner, name: String, kind: String, reason: Int, items: Int, count: Long) {
+        fallbackCauses++
+        val msg = "[Overlay][Fallback] owner={} layer={} kind={} reason={} items={} count={} epoch={} variants={} improvedTransparency={} sortedTranslucent={} (once per cause per world; repeats counted)"
+        val args = arrayOf<Any>(owner.name, name, kind, FALLBACK_NAMES[reason], items, count, OverlayGpuBatchManager.epoch(), OverlayGpuBatchManager.describeVariants(),
+            OverlayGpuBatchManager.improvedTransparency(), OverlayGpuBatchManager.sortedTranslucent)
+        if (isSwitchReason(reason)) EngineerClient.logger.info(msg, *args) else EngineerClient.logger.warn(msg, *args)
     }
 
     fun noteUpload(layer: OverlayLayer, reason: Int, res: OverlayTessellator.Result, tessNs: Long, ns: Long, refusal: Int) {
@@ -363,12 +367,17 @@ object WorldOverlays : Module(
 
     fun noteInstances(owner: OverlayOwner, n: Int) { instanceCount[owner.ordinal] += n.toLong(); gpuFrames[owner.ordinal]++ }
 
-    fun noteInstanceCpu(owner: OverlayOwner, reason: Int, n: Int) {
-        val o = owner.ordinal
+    fun noteInstanceCpu(dynamic: OverlayDynamic, reason: Int, n: Int) {
+        val o = dynamic.owner.ordinal
         instanceCpu[o] += n.toLong()
         cpuFrames[o]++
         cpuByReason[o][reason]++
         fallbackTotals[reason]++
+        val epoch = OverlayGpuBatchManager.epoch()
+        if (dynamic.loggedEpoch != epoch) { dynamic.loggedEpoch = epoch; dynamic.loggedReasons = 0L }
+        if (!firstOfCause(dynamic.loggedReasons, reason)) { fallbackRepeats++; return }
+        dynamic.loggedReasons = dynamic.loggedReasons or (1L shl reason)
+        logFallback(dynamic.owner, dynamic.name, "instanced", reason, n, cpuByReason[o][reason])
     }
 
     // -- cold start: first N draws of each owner timed + logged with context (BlockOverlay's 7.5 ms max-frame finding)
@@ -510,6 +519,8 @@ object WorldOverlays : Module(
         any = false
         for (r in 0 until FALLBACK_COUNT) if (fallbackRate[r] > 0) { any = true; cpu.append(' ').append(FALLBACK_NAMES[r]).append(' ').append(fallbackRate[r]) }
         if (!any) cpu.append(" -")
+        cpu.append(" | causes logged ").append(fallbackCauses).append(" repeats ").append(fallbackRepeats)
+            .append(" | classicSort trips ").append(OverlayGpuBatchManager.tripClassicSortStructural)
         lines += cpu.toString()
         lines += String.format(f, "Tripwires undrawn %d (last %s) staleFrame %d staleQ %d staleDraw %d uploadFail %d offThread %d pose %d pipeAtDraw %d xfFail %d | shadow %d/%d | iris %d | swaps %d",
             OverlayGpuBatchManager.tripUndrawnFrames, OverlayGpuBatchManager.phaseNames(OverlayGpuBatchManager.lastUndrawnMask), OverlayGpuBatchManager.tripStaleFrame, OverlayGpuBatchManager.tripStaleQueued,
@@ -573,6 +584,8 @@ object WorldOverlays : Module(
         com.adm.features.impl.dungeon.map.DoorEdits.adds, com.adm.features.impl.dungeon.map.DoorEdits.removes,
         com.adm.features.impl.dungeon.map.DoorEdits.typeChanges, com.adm.features.impl.dungeon.map.DoorEdits.clears,
         com.adm.features.impl.dungeon.DoorHighlight.sourceChanges,
+        // renderfix 2c (appended)
+        fallbackCauses, fallbackRepeats, OverlayGpuBatchManager.tripClassicSortStructural,
     )
 
     private val MANAGER_NAMES = arrayOf(
@@ -583,6 +596,7 @@ object WorldOverlays : Module(
         "hologramSeeThroughSlices", "noDepthObtained", "noDepthCreated", "noDepthDrawn", "noDepthLateSkips",
         "noDepthGrowths", "noDepthTripStaleBuild", "noDepthTripPoolOverPeak",
         "doorAdds", "doorRemoves", "doorTypeChanges", "doorClears", "doorSourceChanges",
+        "fallbackCauses", "fallbackRepeats", "tripClassicSortStructural",
     )
 
     private fun ownerCounters(): LongArray {

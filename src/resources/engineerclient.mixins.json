@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.engineerclient.mixin",
+  "plugin": "io.github.aeterna.MixinAuditPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ClickGuiSwapMixin",

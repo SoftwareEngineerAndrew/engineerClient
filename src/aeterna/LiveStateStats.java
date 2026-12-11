@@ -62,6 +62,8 @@ public final class LiveStateStats {
    public static long poseShadowMismatches;
    // "type.fieldPath" -> times a pose shadow found it different from a fresh vanilla extract (measured per-frame field set)
    public static final java.util.Map<String, long[]> POSE_SHADOW_FIELDS = new java.util.TreeMap<>();
+   // verifier lightCoords mismatches per cause (RenderStateCache.LV_NAMES; only while /aeterna verify is on)
+   public static final long[] LIGHT_VERIFY = new long[RenderStateCache.LV_NAMES.length];
 
    // Last HUD window (deltas between two window() calls).
    public static double winRefreshesPerFrame;
@@ -240,6 +242,11 @@ public final class LiveStateStats {
          }
          sb.append('"').append(FB_NAMES[i]).append("\": ").append(now[13 + i] - start[13 + i]);
       }
+      sb.append("}, \"lightVerify\": {\"unkeyableProbeClasses\": ").append(LightProbeKey.unkeyableProbeClasses)
+         .append(", \"unkeyableRendererClasses\": ").append(LightProbeKey.unkeyableRendererClasses);
+      for (int i = 0; i < LIGHT_VERIFY.length; i++) {
+         sb.append(", \"").append(RenderStateCache.LV_NAMES[i]).append("\": ").append(LIGHT_VERIFY[i]);
+      }
       return sb.append("}}").toString();
    }
 
@@ -266,6 +273,7 @@ public final class LiveStateStats {
       lightHits = lightMisses = nameHits = nameMisses = 0L;
       allocSamples = canCacheMemoHits = canCacheMemoMisses = canCacheMemoMismatches = poseShadowChecks = poseShadowMismatches = 0L;
       POSE_SHADOW_FIELDS.clear();
+      java.util.Arrays.fill(LIGHT_VERIFY, 0L);
       java.util.Arrays.fill(fallbacks, 0L);
       java.util.Arrays.fill(prev, 0L);
       winMaxNs = 0L;

@@ -171,7 +171,7 @@ object Terminals : Module(
     private val openSim by ActionSetting("Open Simulator", desc = "Opens the simulator.") { TermSimulator.open() }.withDependency { simDrop }
     private val simKey by KeybindSetting("Simulator Key", InputConstants.UNKNOWN, "Opens the simulator.").onPress { TermSimulator.open() }.withDependency { simDrop }
 
-    val termSimPBs = PersonalBest(this, "TermsimPBs")
+    val termSimPBs = PersonalBest(this, "TermsimPBs") { TermTimes.format(it) }
 
     val solverOn get() = enabled && solver
     val soundsOn get() = enabled && sounds

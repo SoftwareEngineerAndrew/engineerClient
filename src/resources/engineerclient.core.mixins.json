@@ -6,7 +6,6 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "HudElementMixin",
-    "PersonalBestSimMixin",
     "PaulScoreMixin",
     "TpMazeRenderMixin",
     "NumberSettingNoneMixin",

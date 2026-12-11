@@ -231,26 +231,6 @@ final class ProjectIWaveTest {
    }
 
    @Test
-   void unmatchedInjectorsAreReported() {
-      ClassNode mixin = new ClassNode();
-      mixin.name = "m/Mixin";
-      MethodNode hit = new MethodNode(Opcodes.ACC_PRIVATE, "ec$hit", "()V", null, null);
-      hit.invisibleAnnotations = new java.util.ArrayList<>(java.util.List.of(new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/injection/Inject;")));
-      MethodNode miss = new MethodNode(Opcodes.ACC_PRIVATE, "ec$miss", "(Z)Z", null, null);
-      miss.invisibleAnnotations = new java.util.ArrayList<>(java.util.List.of(new org.objectweb.asm.tree.AnnotationNode("Lcom/llamalad7/mixinextras/injector/v2/WrapWithCondition;")));
-      MethodNode plain = new MethodNode(Opcodes.ACC_PUBLIC, "ec$accessor", "()I", null, null);
-      mixin.methods.add(hit);
-      mixin.methods.add(miss);
-      mixin.methods.add(plain);
-      ClassNode target = new ClassNode();
-      target.name = "t/Target";
-      MethodNode body = new MethodNode(Opcodes.ACC_PUBLIC, "run", "()V", null, null);
-      body.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKESPECIAL, "t/Target", "handler$zza000$ec$hit", "()V"));
-      target.methods.add(body);
-      assertEquals(java.util.List.of("ec$miss"), MixinGate.unmatchedHandlers(target, mixin));
-   }
-
-   @Test
    void sodiumVersionRange() {
       assertTrue(MixinGate.inRange("0.9.3+mc26.3"));
       assertTrue(MixinGate.inRange("0.9.4+mc26.3"));

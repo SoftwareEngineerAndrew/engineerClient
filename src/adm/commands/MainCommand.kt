@@ -1,7 +1,9 @@
 package com.adm.commands
 
 import com.github.stivais.commodore.Commodore
+import com.github.stivais.commodore.nodes.LiteralNode
 import com.github.stivais.commodore.parsers.CommandParsable
+import com.github.stivais.commodore.parsers.CommandParser
 import com.github.stivais.commodore.utils.GreedyString
 import com.github.stivais.commodore.utils.SyntaxException
 import com.adm.AdmMod.mc
@@ -58,6 +60,11 @@ val mainCommand = Commodore("adm") {
         literal("add").runs { regex: GreedyString -> com.engineerclient.chat.ChatHider.addRule(regex.string) }
         literal("list").runs { com.engineerclient.chat.ChatHider.listRules() }
         literal("remove").runs { index: Int -> com.engineerclient.chat.ChatHider.removeRule(index) }
+        val chathide = this
+        executable {
+            param("regex") { customParser = TextAfterLiterals(chathide) }
+            runs { regex: GreedyString -> com.engineerclient.chat.ChatHider.addRule(regex.string) }
+        }
     }
 
     literal("sendcoords").runs { message: GreedyString? ->
@@ -170,4 +177,19 @@ private enum class KuudraTier(private val test: String) {
     T1("normal"), T2("hot"), T3("burning"), T4("fiery"), T5("infernal");
 
     fun instance() = "kuudra_${test}"
+}
+
+// Greedy text whose first word is never one of the node's literal subcommands. Brigadier always routes such input to the literal
+// (literal-first), so rejecting it here changes no parse; it only stops the literal and the text argument from both accepting
+// "list"/"remove", which Brigadier's findAmbiguities reported on every command registration.
+internal class TextAfterLiterals(private val node: LiteralNode) : CommandParser<GreedyString> {
+    override fun parse(reader: com.mojang.brigadier.StringReader): GreedyString {
+        val rest = reader.remaining
+        val word = rest.substringBefore(' ')
+        if (node.children.any { it is LiteralNode && (it.name == word || word in it.aliases) }) {
+            throw SyntaxException("\"$word\" is a ${node.name} subcommand")
+        }
+        reader.cursor = reader.totalLength
+        return GreedyString(rest)
+    }
 }

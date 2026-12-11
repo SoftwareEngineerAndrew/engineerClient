@@ -7,13 +7,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// NAME_STEP_FIELDS / LIGHT_STEP_FIELDS (stepOfField: which gated step a pose shadow diff promotes) derived from the
+// RenderStateCache.NAME_STEP_FIELDS / LIGHT_STEP_FIELDS (stepOfField: which gated step a pose shadow diff promotes) derived from the
 // 26.3 jar, so a field vanilla starts writing in either step can never be missed again.
-// delta-audit port of away-1210 563e4c45: main has no RenderStateCache.NAME_STEP_FIELDS / LIGHT_STEP_FIELDS; its stepOfField
-// hardcodes the sets in a switch, mirrored here so the jar derivation is checked against main's actual mapping.
 class StepFieldsBytecodeTest {
-    private val NAME_STEP_FIELDS = setOf("nameTag", "nameTagAttachment", "scoreText", "distanceToCameraSq")
-    private val LIGHT_STEP_FIELDS = setOf("lightCoords")
     private val ER = "net/minecraft/client/renderer/entity/EntityRenderer"
     private val LER = "net/minecraft/client/renderer/entity/LivingEntityRenderer"
     private val STATE_PKG = "net/minecraft/client/renderer/entity/state/"
@@ -40,7 +36,7 @@ class StepFieldsBytecodeTest {
             }
         }
         assertTrue(done.any { it.first == LER && it.second == "extractNameTags" }, "LivingEntityRenderer.extractNameTags reached")
-        assertEquals(NAME_STEP_FIELDS.toSortedSet(), stored, "fields the name step writes (followed calls: ${done.map { it.second }.toSortedSet()})")
+        assertEquals(RenderStateCache.NAME_STEP_FIELDS.toSortedSet(), stored, "fields the name step writes (followed calls: ${done.map { it.second }.toSortedSet()})")
     }
 
     @Test
@@ -51,15 +47,15 @@ class StepFieldsBytecodeTest {
         assertEquals(1, calls.size, "one getPackedLightCoords call in EntityRenderer.extractRenderState")
         val store = insns.drop(calls.single().index + 1).first { it is FieldInsnNode && it.opcode == Opcodes.PUTFIELD } as FieldInsnNode
         assertTrue(store.owner.startsWith(STATE_PKG))
-        assertEquals(LIGHT_STEP_FIELDS, setOf(store.name))
+        assertEquals(RenderStateCache.LIGHT_STEP_FIELDS, setOf(store.name))
         // the light step's field is written nowhere else in extractRenderState (a second store would bypass the wrap)
         assertEquals(1, LightBytecode.fieldInsns(extract, Opcodes.PUTFIELD).count { it.name == store.name })
     }
 
     @Test
     fun stepOfFieldUsesTheDerivedSets() {
-        for (f in NAME_STEP_FIELDS) assertEquals(RenderStateCache.STEP_NAME, RenderStateCache.stepOfField(".$f"))
-        for (f in LIGHT_STEP_FIELDS) assertEquals(RenderStateCache.STEP_LIGHT, RenderStateCache.stepOfField(".$f.sub[0]"))
+        for (f in RenderStateCache.NAME_STEP_FIELDS) assertEquals(RenderStateCache.STEP_NAME, RenderStateCache.stepOfField(".$f"))
+        for (f in RenderStateCache.LIGHT_STEP_FIELDS) assertEquals(RenderStateCache.STEP_LIGHT, RenderStateCache.stepOfField(".$f.sub[0]"))
         assertEquals(RenderStateCache.STEP_EQUIPMENT, RenderStateCache.stepOfField(".flyAnimationState.startTick"))
     }
 }

@@ -125,6 +125,8 @@ public final class RenderStateCache {
       // allocation probe = a JNI ThreadMXBean call: sampled 1 of N refreshes (scaled up in LiveStateStats), not 2 per refresh
       boolean allocSample = timed && LiveStateStats.allocSampleDue();
       long startBytes = allocSample ? LiveStateStats.allocBytes() : 0L;
+      // a cached light frame serves the state's field as it is now: differing from what the last refresh left = written in between
+      entry.lightMutated = state.lightCoords != entry.lightValue;
       refreshing = entry;
       refreshingRecheck = recheck;
       refreshingPartialTick = partialTick;
@@ -133,6 +135,7 @@ public final class RenderStateCache {
          ((EntityRendererInvoker)entry.renderer).aeterna$extractRenderState(entity, state, partialTick);
          ((EntityRendererInvoker)entry.renderer).aeterna$finalizeRenderState(entity, state);
          FreshStateMark.markRefreshed(entity, state);
+         entry.lightValue = state.lightCoords;
       } finally {
          refreshing = null;
       }
@@ -163,6 +166,9 @@ public final class RenderStateCache {
          EntityRenderState fresh = StateVerifier.fresh(dispatcher, entity, partialTick);
          PolydiumProbe.onVerify(state, fresh);
          StateVerifier.check(entity, state, fresh);
+         if (state.lightCoords != fresh.lightCoords) {
+            lightVerifyMismatch(entity, entry, state, fresh, partialTick);
+         }
       }
       return state;
    }
@@ -346,10 +352,17 @@ public final class RenderStateCache {
       return sb.length() == 0 ? "-" : sb.substring(0, sb.length() - 1);
    }
 
+   // The state fields each gated step writes, derived from the 26.3 bytecode and pinned by StepFieldsBytecodeTest: name = every
+   // EntityRenderState field stored by EntityRenderer / LivingEntityRenderer.extractNameTags and the renderer methods it calls
+   // (transitively, every override in the jar); light = the field EntityRenderer.extractRenderState stores the result of
+   // getPackedLightCoords into. A game update that adds a write fails the test instead of silently mis-attributing a diff.
+   public static final java.util.Set<String> NAME_STEP_FIELDS = java.util.Set.of("distanceToCameraSq", "nameTag", "nameTagAttachment", "scoreText");
+   public static final java.util.Set<String> LIGHT_STEP_FIELDS = java.util.Set.of("lightCoords");
+
    /**
     * Which gated step owns a differing state field path (StateVerifier.diffPaths form, e.g. ".nameTag", ".headEquipment.count").
-    * Name: everything extractNameTags writes; light: lightCoords; any other field is written by vanilla every frame, so a diff
-    * there can only come from the item model wraps.
+    * Name: NAME_STEP_FIELDS; light: LIGHT_STEP_FIELDS; any other field is written by vanilla every frame, so a diff there can only
+    * come from the item model wraps.
     */
    public static int stepOfField(String path) {
       String top = path.startsWith(".") ? path.substring(1) : path;
@@ -365,11 +378,10 @@ public final class RenderStateCache {
          // another mod's mixin bookkeeping on the state (owner$field): not a vanilla output, counted and logged only
          return 0;
       }
-      return switch (top) {
-         case "nameTag", "nameTagAttachment", "scoreText", "distanceToCameraSq" -> STEP_NAME;
-         case "lightCoords" -> STEP_LIGHT;
-         default -> STEP_EQUIPMENT;
-      };
+      if (NAME_STEP_FIELDS.contains(top)) {
+         return STEP_NAME;
+      }
+      return LIGHT_STEP_FIELDS.contains(top) ? STEP_LIGHT : STEP_EQUIPMENT;
    }
 
    // Every N frames per entity: the gated state vs a fresh vanilla extract (every wrap passing through). A differing field promotes
@@ -537,20 +549,24 @@ public final class RenderStateCache {
       return recheck || probeKey != prevProbeKey || dataVersion != builtData || tick != builtTick || epoch != builtEpoch;
    }
 
-   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = LightProbeKey (vanilla's probe inputs: xo/yo/zo eye block,
-   // or marker ArmorStand position() object identity + isBaby; plus synced data, tick and lightEpoch).
+   // getPackedLightCoords wrap: false = keep state.lightCoords. Key = vanilla's own probe inputs (LightProbeKey, derived from the
+   // bytecode): the eye block lerped from xo/yo/zo at this partial tick (not the render position, which lerps from xOld), or for a
+   // marker armor stand (ArmorStand.getLightProbePosition: the brightest block of its standing box at position(), no partial tick)
+   // that position object itself, which Entity.setPosRaw replaces on every move (same object = same box; light changes = the
+   // epoch). Entities / renderers whose probe or light levels the derivation does not cover are computed every frame.
    public static boolean lightDue(Entity entity, EntityRenderState state) {
       Entry e = refreshing;
       if (e == null || !Aeterna.entityAppearanceCache || shadowFull || !(entity instanceof LivingEntity)) {
-         return true;
+         return lightComputed(e);
+      }
+      if (!e.lightKeyable) {
+         // probe or renderer light levels outside the derivation (LightProbeKey.keyable, decided once per entry): every frame
+         e.lightKey = Long.MIN_VALUE;
+         e.lightProbe = null;
+         LiveStateStats.lightMisses++;
+         return lightComputed(e);
       }
       if (poseOnlyRefresh) {
-         if (!LightProbeKey.keyable(entity, e.renderer)) {
-            e.lightKey = Long.MIN_VALUE;
-            e.lightProbe = null;
-            LiveStateStats.lightMisses++;
-            return true;
-         }
          Object probe = LightProbeKey.probeObject(entity);
          long key = LightProbeKey.probeKey(entity, refreshingPartialTick);
          int epoch = lightEpoch;
@@ -563,19 +579,19 @@ public final class RenderStateCache {
             e.lightTick = entity.tickCount;
             e.lightEpoch = epoch;
             LiveStateStats.lightMisses++;
-            return true;
+            return lightComputed(e);
          }
          LiveStateStats.lightHits++;
          return false;
       }
-      if (entity instanceof ArmorStand || !LightProbeKey.keyable(entity, e.renderer)) {
-         return true; // the pre pose-only keys never covered the marker probe or unkeyable overrides
+      if (entity instanceof ArmorStand) {
+         return lightComputed(e); // the pre pose-only keys never covered the marker probe
       }
       long key = LightProbeKey.eyeBlock(entity, refreshingPartialTick);
       if (lightRefreshDue(refreshingRecheck, key, e.lightKey)) {
          e.lightKey = key;
          LiveStateStats.lightMisses++;
-         return true;
+         return lightComputed(e);
       }
       LiveStateStats.lightHits++;
       return false;
@@ -601,6 +617,65 @@ public final class RenderStateCache {
 
    public static long nameInputsKey(long tick, int packets) {
       return tick << 32 | (packets & 0xFFFFFFFFL);
+   }
+
+   // forensics (lightVerifyMismatch): the frame the live entry's light was last computed by vanilla's call
+   private static boolean lightComputed(@Nullable Entry e) {
+      if (e != null) {
+         e.lightFrame = LiveStateStats.frames;
+      }
+      return true;
+   }
+
+   // Light verify causes (LiveStateStats.LIGHT_VERIFY, /aeterna status, prof "lightVerify"). Pure classification, pinned by
+   // LightProbeKeyTest: computed = vanilla's call ran in this frame's in-place extract; mutatedBetweenFrames = the state's lightCoords
+   // at this refresh's start differed from what the last refresh left (a cached frame serves that field: someone wrote it).
+   public static final int LV_COMPUTED_DIFFERS = 0;
+   public static final int LV_MUTATED_BETWEEN_FRAMES = 1;
+   public static final int LV_PROBE_MOVED = 2;
+   public static final int LV_UNPUBLISHED_CHANGE = 3;
+   public static final int LV_INPUTS_CHANGED_BUT_CACHED = 4;
+   public static final int LV_OLD_KEYS = 5;
+   public static final String[] LV_NAMES = {"computedDiffers", "mutatedBetweenFrames", "probeMoved", "unpublishedChange", "inputsChangedButCached", "oldKeys"};
+
+   public static int lightVerifyCause(
+      boolean computed, boolean poseOnly, boolean mutatedBetweenFrames, boolean probeSame, boolean tickSame, boolean dataSame, boolean epochSame
+   ) {
+      if (computed) {
+         return LV_COMPUTED_DIFFERS;
+      }
+      if (mutatedBetweenFrames) {
+         return LV_MUTATED_BETWEEN_FRAMES;
+      }
+      if (!probeSame) {
+         return LV_PROBE_MOVED;
+      }
+      if (!poseOnly) {
+         return LV_OLD_KEYS;
+      }
+      return tickSame && dataSame && epochSame ? LV_UNPUBLISHED_CHANGE : LV_INPUTS_CHANGED_BUT_CACHED;
+   }
+
+   // Verifier found this frame's lightCoords different from a fresh vanilla extract: classify with everything the key saw and log
+   // once per (type, cause). Verify-only (allocates).
+   private static void lightVerifyMismatch(Entity entity, Entry e, EntityRenderState state, EntityRenderState fresh, float pt) {
+      boolean computed = e.lightFrame == LiveStateStats.frames;
+      long probeKey = LightProbeKey.probeKey(entity, pt);
+      Object probe = LightProbeKey.probeObject(entity);
+      int cause = lightVerifyCause(computed, poseOnlyRefresh, e.lightMutated, probeKey == e.lightKey && probe == e.lightProbe,
+         entity.tickCount == e.lightTick, e.dataVersion == e.lightData, lightEpoch == e.lightEpoch);
+      LiveStateStats.LIGHT_VERIFY[cause]++;
+      String type = entity.getType().toShortString();
+      if (StateVerifier.lightCauses.merge(type + " " + LV_NAMES[cause], 1, Integer::sum) == 1) {
+         long renderKey = LightProbeKey.renderPositionBlock(entity, state.x, state.y, state.z);
+         Aeterna.LOG.warn(
+            "[EntityState][LightVerify] type={} cause={} cached={} fresh={} refreshEnd={} key={} probe={} renderKey={} keyable={} marker={} "
+               + "xo={} xOld={} x={} yo={} yOld={} y={} pt={} tick={} lightTick={} data={} lightData={} epoch={} lightEpoch={} frame={} lightFrame={} onFire={} promoted={}",
+            type, LV_NAMES[cause], Integer.toHexString(state.lightCoords), Integer.toHexString(fresh.lightCoords), Integer.toHexString(e.lightValue),
+            BlockPos.of(e.lightKey).toShortString(), BlockPos.of(probeKey).toShortString(), BlockPos.of(renderKey).toShortString(), e.lightKeyable,
+            probe != null, entity.xo, entity.xOld, entity.getX(), entity.yo, entity.yOld, entity.getY(), pt, entity.tickCount, e.lightTick,
+            e.dataVersion, e.lightData, lightEpoch, e.lightEpoch, LiveStateStats.frames, e.lightFrame, entity.isOnFire(), promoted(entity, STEP_LIGHT));
+      }
    }
 
    static int nameFlags(Entity entity) {
@@ -844,6 +919,12 @@ public final class RenderStateCache {
       @Nullable Object lightProbe;
       int lightTick = Integer.MIN_VALUE;
       int lightEpoch = Integer.MIN_VALUE;
+      // LightProbeKey.keyable(entity, renderer), decided once: false = light computed every frame
+      final boolean lightKeyable;
+      // forensics: frame of the last computed light (lightDue true) and state.lightCoords when the last refresh ended
+      long lightFrame = -1L;
+      int lightValue;
+      boolean lightMutated;
       int canCacheTick = Integer.MIN_VALUE;
       // readNameInputs' epoch and values
       long nameInputsKey = Long.MIN_VALUE;
@@ -868,6 +949,8 @@ public final class RenderStateCache {
          this.shadows = shadows;
          this.level = level;
          this.vehicle = entity.getVehicle();
+         this.lightKeyable = LightProbeKey.keyable(entity, renderer);
+         this.lightValue = state.lightCoords;
          int slots = StateKey.slots(state.getClass());
          this.key = slots < 0 ? null : new long[slots];
          this.profile = this.key == null ? null : SubmitProfile.of(renderer);

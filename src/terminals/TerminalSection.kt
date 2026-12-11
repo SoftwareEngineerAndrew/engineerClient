@@ -146,7 +146,7 @@ object TerminalSection : Module(
     val tracerClass by SelectorSetting("Tracer Class", StackClass.Auto, desc = "Auto reads it from the tab list.").withDependency { hitboxesDrop && tracer }
     val tracerColor by ColorSetting("Tracer Color", Color(0, 255, 255, 1f), true, desc = "Tracer color.").withDependency { hitboxesDrop && tracer }
 
-    val terminalPBs = PersonalBest(this, "TerminalPBs")
+    val terminalPBs = PersonalBest(this, "TerminalPBs") { TermTimes.format(it) }
 
     val timesOn get() = enabled && times
     val progressOn get() = enabled && progress

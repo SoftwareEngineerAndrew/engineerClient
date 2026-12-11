@@ -65,6 +65,9 @@ class OverlayLayer(val owner: OverlayOwner, val name: String, @PublishedApi inte
     // content + epoch whose upload failed: drawn on the old path until either changes, not re-uploaded every frame
     internal var failedHash = 0L
     internal var failedEpoch = -1
+    // fallback reasons already logged this overlay epoch (bit per WorldOverlays fallback code; WorldOverlays.noteCpu)
+    internal var loggedReasons = 0L
+    internal var loggedEpoch = -1
     // consecutive draws whose content changed (key/shadow/content rebuild); >= WorldOverlays volatile streak = per-frame content -> old path
     @PublishedApi internal var changeStreak = 0
     // drawContent's per-frame fill target (lazy: key-driven layers never need it)
@@ -191,6 +194,9 @@ class OverlayTracer(val owner: OverlayOwner, name: String) {
  */
 class OverlayDynamic(val owner: OverlayOwner, val name: String) {
     private val leftover = BoxBatch()
+    // fallback reasons already logged this overlay epoch (WorldOverlays.noteInstanceCpu)
+    internal var loggedReasons = 0L
+    internal var loggedEpoch = -1
 
     fun draw(event: RenderExtractEvent, batch: BoxBatch) {
         val n = batch.count
@@ -198,7 +204,7 @@ class OverlayDynamic(val owner: OverlayOwner, val name: String) {
         val t0 = WorldOverlays.coldBegin(owner)
         val route = WorldOverlays.routeInstanced(owner)
         if (route != OverlayGpuBatchManager.R_NONE) {
-            WorldOverlays.noteInstanceCpu(owner, route, n)
+            WorldOverlays.noteInstanceCpu(this, route, n)
             event.drawBoxes(batch)
             if (t0 != 0L) WorldOverlays.coldEndDynamic(owner, name, t0, route, n)
             return
@@ -216,7 +222,7 @@ class OverlayDynamic(val owner: OverlayOwner, val name: String) {
                 gpu++
             } else {
                 leftover.addItem(batch, i)
-                WorldOverlays.noteInstanceCpu(owner, r, 1)
+                WorldOverlays.noteInstanceCpu(this, r, 1)
             }
         }
         if (gpu > 0) WorldOverlays.noteInstances(owner, gpu)
@@ -239,16 +245,3 @@ object BoxBatchKeys {
     fun mix(h: Long, c: Color): Long = mix(h, c.rgba.toLong())
 }
 
-// Tracks which (owner, reason) pairs already emitted a fallback warning so each cause logs once per session/reset.
-internal class FallbackLogGate(owners: Int) {
-    private val mask = IntArray(owners)
-
-    fun tryAcquire(ownerOrdinal: Int, reason: Int): Boolean {
-        val bit = 1 shl reason
-        if ((mask[ownerOrdinal] and bit) != 0) return false
-        mask[ownerOrdinal] = mask[ownerOrdinal] or bit
-        return true
-    }
-
-    fun reset() = mask.fill(0)
-}

@@ -22,9 +22,8 @@ import org.slf4j.LoggerFactory;
  * Shulker.setPos and LevelExtractor's tickCount == 0 fix each write only one of the two old positions, so a key built from the render
  * position can name another block than the one vanilla reads (the old RenderStateCache / hologram key did).
  *
- * The level light at p changes only where the client publishes it (LightSectionSwapMixin -> RenderStateCache.lightEpoch); fire and
- * the reviewed renderer overrides read tick / synced-data inputs (the callers' tick and data keys). Classes this derivation does not
- * cover are never keyed.
+ * The level light at p changes only where the client publishes it (LightSectionSwapMixin -> RenderStateCache.lightEpoch); fire and the reviewed renderer
+ * overrides read tick / synced-data inputs (the callers' tick and data keys). Classes this derivation does not cover are never keyed.
  */
 public final class LightProbeKey {
    private static final Logger LOG = LoggerFactory.getLogger("Aeterna/LightKey");
@@ -91,8 +90,16 @@ public final class LightProbeKey {
    }
 
    static boolean declaresLightLevels(Class<?> c) {
+      java.util.List<String> names = new java.util.ArrayList<>();
       for (Method m : c.getDeclaredMethods()) {
-         String n = m.getName();
+         names.add(m.getName());
+      }
+      return declaresLightLevelsIn(names);
+   }
+
+   /** The rule LightProbeKeyTest applies to the jar's method names and LEVELS_KEYABLE to the loaded class (one definition). */
+   static boolean declaresLightLevelsIn(Iterable<String> methodNames) {
+      for (String n : methodNames) {
          if (n.equals("getBlockLightLevel") || n.equals("getSkyLightLevel")) {
             return true;
          }
@@ -117,6 +124,11 @@ public final class LightProbeKey {
       return BlockPos.asLong(Mth.floor(x), Mth.floor(y), Mth.floor(z));
    }
 
+   /** The pre-derivation key (render position = xOld lerp): forensics only, never a cache key. */
+   public static long renderPositionBlock(Entity e, double stateX, double stateY, double stateZ) {
+      return BlockPos.asLong(Mth.floor(stateX), Mth.floor(stateY + (double)e.getEyeHeight()), Mth.floor(stateZ));
+   }
+
    /**
     * Identity half of the key: a marker armor stand's position object (Entity.setPosRaw replaces it on every move, so the same object
     * = the same standing box), else null. Compared with == by callers.
@@ -134,11 +146,5 @@ public final class LightProbeKey {
          return stand.isBaby() ? 1L : 0L;
       }
       return eyeBlock(e, pt);
-   }
-
-   /** Marker light-probe key combining position and baby size class for callers without a separate Vec3 identity check. */
-   public static long markerHash(ArmorStand stand) {
-      long pos = BlockPos.asLong(Mth.floor(stand.getX()), Mth.floor(stand.getY()), Mth.floor(stand.getZ()));
-      return pos * 31L + (stand.isBaby() ? 1L : 0L);
    }
 }
