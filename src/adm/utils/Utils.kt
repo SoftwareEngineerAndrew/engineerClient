@@ -120,17 +120,16 @@ fun formatTime(time: Long, decimalPlaces: Int = 2): String {
     return "$hours$minutes${(remaining / 1000f).toFixed(decimalPlaces)}s"
 }
 
+// where the entity is drawn this frame (MobInterpolation: the renderer's lerp from xOld, or the Render Time glide), so overlays
+// stay on the body they mark. Was xo-based: off the body after an absSnapTo and under Render Time (D56).
 inline val Entity.renderX: Double
-    get() =
-        xo + (x - xo) * mc.deltaTracker.getGameTimeDeltaPartialTick(true)
+    get() = io.github.aeterna.MobInterpolation.renderX(this, mc.deltaTracker.getGameTimeDeltaPartialTick(true))
 
 inline val Entity.renderY: Double
-    get() =
-        yo + (y - yo) * mc.deltaTracker.getGameTimeDeltaPartialTick(true)
+    get() = io.github.aeterna.MobInterpolation.renderY(this, mc.deltaTracker.getGameTimeDeltaPartialTick(true))
 
 inline val Entity.renderZ: Double
-    get() =
-        zo + (z - zo) * mc.deltaTracker.getGameTimeDeltaPartialTick(true)
+    get() = io.github.aeterna.MobInterpolation.renderZ(this, mc.deltaTracker.getGameTimeDeltaPartialTick(true))
 
 inline val Entity.renderPos: Vec3
     get() = Vec3(renderX, renderY, renderZ)

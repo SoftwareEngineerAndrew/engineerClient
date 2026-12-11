@@ -39,7 +39,12 @@ public final class MobInterpolation {
 
    // Render-Time metrics & "first frame drawn within epsilon of target" across ALL modes
    public static long rtRetargets;
+   // drawn states placed on the glide (was: per-frame writes into the entity, which broke walk animation and at-rest checks)
    public static long rtFramesSynced;
+   // Render Time glide sample (main thread): written by Handler.aeterna$rtPeek, read right after
+   public static double sampleX;
+   public static double sampleY;
+   public static double sampleZ;
    public static long rtAdaptiveHits;
    public static long arrivalSamples;
    public static long arrivalTotalNs;
@@ -56,7 +61,7 @@ public final class MobInterpolation {
 
       void aeterna$setSteps(int steps);
 
-      void aeterna$rtSyncForFrame(long nowNs);
+      boolean aeterna$rtPeek(long nowNs);
 
       void aeterna$rtCheckArrival(double x, double y, double z, long nowNs, double epsSq);
    }
@@ -134,25 +139,54 @@ public final class MobInterpolation {
       }
    }
 
-   public static void onBeforeExtract(@Nullable Entity entity, long nowNs) {
-      if (entity == null || !isRenderTimeMode()) {
-         return;
-      }
-      InterpolationHandler handler = entity instanceof Display ? null : entity.getInterpolation();
-      if (handler instanceof Handler h) {
-         h.aeterna$rtSyncForFrame(nowNs);
-      }
-   }
-
+   // after extraction (fresh or reused state): a gliding Render Time entity is drawn at the glide's position for this frame.
+   // Everything the dispatcher submits (body, name tag, shadow, hitbox) is relative to state.x/y/z, so it all moves together.
    public static void onAfterExtract(@Nullable Entity entity, @Nullable EntityRenderState state, long nowNs) {
       if (entity == null || state == null || entity instanceof Display) {
          return;
       }
       InterpolationHandler handler = entity.getInterpolation();
-      if (handler instanceof Handler h) {
-         double eps = Tunables.mobInterpEpsilon;
-         h.aeterna$rtCheckArrival(state.x, state.y, state.z, nowNs, eps * eps);
+      if (!(handler instanceof Handler h)) {
+         return;
       }
+      if (isRenderTimeMode() && h.aeterna$rtPeek(frameNs(nowNs))) {
+         state.x = sampleX;
+         state.y = sampleY;
+         state.z = sampleZ;
+         rtFramesSynced++;
+      }
+      double eps = Tunables.mobInterpEpsilon;
+      h.aeterna$rtCheckArrival(state.x, state.y, state.z, nowNs, eps * eps);
+   }
+
+   // every entity of a frame sampled at the same instant: the frame start
+   private static long frameNs(long fallback) {
+      long f = FrameClock.frameStartNs();
+      return f != 0L ? f : fallback;
+   }
+
+   // where an entity is drawn this frame: the renderer's lerp(pt, xOld, x), or the Render Time glide. Mod overlays (boxes,
+   // highlights, lines) read this so they stay on the body they mark.
+   public static double renderX(Entity e, float pt) {
+      return glide(e) ? sampleX : Mth.lerp(pt, e.xOld, e.getX());
+   }
+
+   public static double renderY(Entity e, float pt) {
+      return glide(e) ? sampleY : Mth.lerp(pt, e.yOld, e.getY());
+   }
+
+   public static double renderZ(Entity e, float pt) {
+      return glide(e) ? sampleZ : Mth.lerp(pt, e.zOld, e.getZ());
+   }
+
+   public static net.minecraft.world.phys.Vec3 renderPos(Entity e, float pt) {
+      return glide(e) ? new net.minecraft.world.phys.Vec3(sampleX, sampleY, sampleZ)
+         : new net.minecraft.world.phys.Vec3(Mth.lerp(pt, e.xOld, e.getX()), Mth.lerp(pt, e.yOld, e.getY()), Mth.lerp(pt, e.zOld, e.getZ()));
+   }
+
+   private static boolean glide(Entity e) {
+      return isRenderTimeMode() && !(e instanceof Display) && e.getInterpolation() instanceof Handler h
+         && h.aeterna$rtPeek(frameNs(System.nanoTime()));
    }
 
    public static int renderTimePriorTicksHead(String entityId, int vanillaSteps) {

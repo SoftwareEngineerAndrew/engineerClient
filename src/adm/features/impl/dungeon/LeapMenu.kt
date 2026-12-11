@@ -127,7 +127,7 @@ object LeapMenu : Module(
         if (!enabled || !instant || !moveView) return null
         val p = pending ?: return null
         val e = p.entity?.takeIf { it.isAlive } ?: mc.level?.players()?.firstOrNull { it.name.string == p.name }
-        if (e != null) return View(e.getPosition(partial), e.getViewYRot(partial), e.getViewXRot(partial))
+        if (e != null) return View(io.github.aeterna.MobInterpolation.renderPos(e, partial), e.getViewYRot(partial), e.getViewXRot(partial))
         val s = com.engineerclient.pov.PoseShare.pose(p.name, System.nanoTime()) ?: return null
         return View(s.pos, s.yaw, s.pitch)
     }

@@ -112,10 +112,15 @@ class EntityStateWaveTest {
     @Test fun renderTimeCancelsVanillaStepsAndNeverCorruptsInterpolationData() {
         val mixin = node("io/github/aeterna/mixin/AbstractInterpolationHandlerMixin")
         val tick = method(mixin, "aeterna\$rtTickInterpolate", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
-        val sync = method(mixin, "aeterna\$rtSyncForFrame", "(J)V")
+        // D56: the per-frame path only samples the glide. Writing the entity every frame (the old rtSyncForFrame) made x - xo
+        // ~0 at the tick (no walk animation) and x == xOld on every frame (moving mobs looked at rest to every rest check).
+        val peek = method(mixin, "aeterna\$rtPeek", "(J)Z")
+        assertEquals(0, peek.instructions.toArray().count { it is org.objectweb.asm.tree.FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.PUTFIELD &&
+            it.owner.startsWith("net/minecraft/") }, "no entity field written per frame")
+        assertEquals(0, calls(peek, "net/minecraft/world/entity/Entity", "setPos", "(DDD)V") + calls(peek, "net/minecraft/world/entity/InterpolationHandler", "cancel", "()V"))
         // Writing mid-glide coordinates to interpolationData() without cancelling leaves SteppedInterpolationHandler.remainingSteps
         // queued so vanilla interpolate() pulls mobs backwards once u >= 1.0 clears rtActive.
-        for (m in listOf(tick, sync)) {
+        for (m in listOf(tick)) {
             assertEquals(0, calls(m, "net/minecraft/core/PositionAndRotation\$Mutable", "set", "(Lnet/minecraft/world/phys/Vec3;FF)V"), m.name)
             // through the interface that declares them: a @Shadow of an inherited member fails to apply (adf877aa login crash)
             assertTrue(calls(m, "net/minecraft/world/entity/InterpolationHandler", "hasActiveInterpolation", "()Z") > 0, m.name)

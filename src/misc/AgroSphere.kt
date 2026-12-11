@@ -96,9 +96,9 @@ object AgroSphere : Module(
             val boss = boss?.takeIf { it.isAlive } ?: return@on
             val me = mc.player ?: return@on
             val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(false)
-            val center = boss.getPosition(pt)
+            val center = io.github.aeterna.MobInterpolation.renderPos(boss, pt)
             // per-frame interpolated positions (smooth, no tick steps); feet-to-feet distance
-            val members = players.filter { it.isAlive }.map { Member(it === me, it.getPosition(pt).distanceTo(center)) }
+            val members = players.filter { it.isAlive }.map { Member(it === me, io.github.aeterna.MobInterpolation.renderPos(it, pt).distanceTo(center)) }
             val result = radius(members) ?: return@on
             val color = if (result.youHaveAggro) aggroColor else sphereColor
             drawSphere(context.poseStack(), context.submitNodeCollector(), center, result.radius, color)

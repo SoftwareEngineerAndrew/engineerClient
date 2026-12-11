@@ -20,7 +20,6 @@ import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
-import net.minecraft.util.Mth
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
@@ -112,7 +111,9 @@ object CritHighlights : Module(
     private val dynamic = OverlayDynamic(OverlayOwner.CRIT_HIGHLIGHTS, "mobs")
 
     private fun box(mob: LivingEntity, pt: Double, grow: Double, fill: Color, outline: Color) {
-        val box = mob.getDimensions(mob.pose).makeBoundingBox(Mth.lerp(pt, mob.xOld, mob.x), Mth.lerp(pt, mob.yOld, mob.y), Mth.lerp(pt, mob.zOld, mob.z)).inflate(grow)
+        val f = pt.toFloat()
+        val box = mob.getDimensions(mob.pose).makeBoundingBox(io.github.aeterna.MobInterpolation.renderX(mob, f),
+            io.github.aeterna.MobInterpolation.renderY(mob, f), io.github.aeterna.MobInterpolation.renderZ(mob, f)).inflate(grow)
         boxes.filled(box, fill, depth = true)
         boxes.outline(box, outline, lineWidth, true)
     }

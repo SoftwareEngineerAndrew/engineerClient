@@ -231,56 +231,25 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       this.interpolationSteps = steps;
    }
 
+   // Render Time's per-frame position: the glide sampled at nowNs, written to MobInterpolation.sampleX/Y/Z. PURE: the entity
+   // keeps vanilla tick state (the tick hook samples the glide at tick time), so x - xo is a real tick of movement (walk
+   // animation, body turn) and x != xOld while it moves (every at-rest check). Only the drawn state and overlays use this (D56).
    @Override
-   public void aeterna$rtSyncForFrame(long nowNs) {
-      if (!this.aeterna$rtActive) {
-         return;
+   public boolean aeterna$rtPeek(long nowNs) {
+      if (!this.aeterna$rtActive || !MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
+         return false;
       }
-      if (!this.aeterna$self().hasActiveInterpolation()) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         return;
-      }
-      if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         this.aeterna$self().cancel();
-         return;
-      }
+      // snapped since the tick placed it (teleport / dismount): vanilla's position until the tick drops the glide
       if (this.aeterna$rtHasApplied && !MobInterpolation.withinEpsilon(
          this.entity.getX(), this.entity.getY(), this.entity.getZ(),
          this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         this.aeterna$self().cancel();
-         return;
+         return false;
       }
       double u = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
-      double gx = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, u);
-      double gy = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, u);
-      double gz = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, u);
-      float gYRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartYRot, this.aeterna$targetYRot, u);
-      float gXRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartXRot, this.aeterna$targetXRot, u);
-
-      this.entity.xOld = gx;
-      this.entity.yOld = gy;
-      this.entity.zOld = gz;
-      this.entity.yRotO = gYRot;
-      this.entity.xRotO = gXRot;
-      this.entity.setPos(gx, gy, gz);
-      this.entity.setYRot(gYRot);
-      this.entity.setXRot(gXRot);
-      this.setLastPositionAndRotation();
-      this.aeterna$rtAppliedX = gx;
-      this.aeterna$rtAppliedY = gy;
-      this.aeterna$rtAppliedZ = gz;
-      this.aeterna$rtHasApplied = true;
-      MobInterpolation.rtFramesSynced++;
-      if (u >= 1.0) {
-         // Cancel vanilla's queued steps so SteppedInterpolationHandler never replays stale steps on subsequent ticks.
-         this.aeterna$self().cancel();
-         this.aeterna$rtActive = false;
-      }
+      MobInterpolation.sampleX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, u);
+      MobInterpolation.sampleY = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, u);
+      MobInterpolation.sampleZ = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, u);
+      return true;
    }
 
    @Override
