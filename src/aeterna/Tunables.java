@@ -187,6 +187,8 @@ public final class Tunables {
    // EngineerHudCache.countWhile token period while a split counts (owner rule: splits redraw at 60 fps while counting).
    public static final long DEF_HUD_COUNT_FRAME_NS = 1_000_000_000L / 60;
    public static long hudCountFrameNs = DEF_HUD_COUNT_FRAME_NS;
+   // HUD Engine > Uncapped Timers: a counting timer's token moves every frame instead of every hudCountFrameNs
+   public static volatile boolean hudCountUncapped = false;
    // Engineer widget tiers: changes this many ticks apart or closer count as a moving widget (out of the static target); a
    // moving widget changing faster than every hudSlowCadenceTicks ticks goes to the fast target. 40 / 8 = the shipped values,
    // guessed (8 = 2.5 Hz: 2 Hz clocks/stats stay slow); not measured.
@@ -485,8 +487,8 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt | gui items %d/%d pk %d | hud defaults %dx%d gap %d",
-         hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountFrameNs / 1e6, hudVolatileWindowTicks,
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %s tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt | gui items %d/%d pk %d | hud defaults %dx%d gap %d",
+         hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountUncapped ? "uncapped" : String.format(Locale.ROOT, "%.1fms", hudCountFrameNs / 1e6), hudVolatileWindowTicks,
          hudSlowCadenceTicks, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap, hudDebugSnapshotTicks, hudStatsSnapshotTicks,
          io.github.aeterna.gui.GuiItemCache.sharedSize(), guiItemSharedMax, io.github.aeterna.gui.GuiItemCache.sharedPeak,

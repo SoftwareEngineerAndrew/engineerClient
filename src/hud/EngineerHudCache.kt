@@ -102,7 +102,7 @@ object EngineerHudCache {
     // A value that moves on both (a bow's draw in client ticks plus a server-tick countdown)
     fun anyTickWhile(on: Boolean): Long = if (on) mixLong(serverTickToken(), tickToken()) or 1L else 0L
 
-    // Tunables.hudCountFrameNs (60/s) while counting (hundredths shown); else idle(), changes only w/ shown value
+    // Tunables.hudCountFrameNs (60/s; every frame with Uncapped Timers) while counting (hundredths shown); else idle(), changes only w/ shown value
     inline fun countWhile(on: Boolean, idle: () -> Long): Long = if (on) frameToken() else idle()
 
     fun countWhile(on: Boolean, idle: StateHash): Long = if (on) frameToken() else idle.hash()
@@ -298,7 +298,8 @@ object EngineerHudCache {
     @JvmStatic
     fun computeFingerprint(hudTick: Int, nowNs: Long): Long {
         currentHudTick = hudTick
-        currentFrame = nowNs / io.github.aeterna.Tunables.hudCountFrameNs
+        // Uncapped Timers: a fresh token every engineer HUD pass (once per frame), else the Split Redraw Rate bucket
+        currentFrame = if (io.github.aeterna.Tunables.hudCountUncapped) currentFrame + 1 else nowNs / io.github.aeterna.Tunables.hudCountFrameNs
         currentPackets = if (io.github.aeterna.gui.HudWaveStats.oncePerTickPackets) io.github.aeterna.gui.HudVersions.packets else 0
         val screen = mc.gui.screen()
         val list = ModuleManager.hudSettingsCache

@@ -90,6 +90,7 @@ object AeternaModule : Module(
 
     // HUD wave C: every behaviour change has an A/B switch here (on = new architecture, off = previous behaviour)
     private val hudEngineDropdown by DropdownSetting("HUD Engine", desc = "A/B switches for the event-driven HUD/inventory work. Off = previous behaviour.")
+    private val hudUncappedTimers by BooleanSetting("Uncapped Timers", false, desc = "Running timers (splits, lag warning, kicked timer, ...) redraw every frame instead of at the Split Redraw Rate (60 fps). Everything else redraws only when what it shows changes either way.").withDependency { hudEngineDropdown }
     private val waveEventOverlays by BooleanSetting("Event Overlay Activity", true, desc = "Full-screen overlays (leap vignette, room alerts) checked once a tick and on leap packets instead of several times a frame.").withDependency { hudEngineDropdown }
     private val waveHotbarVersioning by BooleanSetting("Hotbar Versioning", true, desc = "Hotbar items are only re-hashed when a slot actually changes, not every tick.").withDependency { hudEngineDropdown }
     private val waveSkipThirdParty by BooleanSetting("Skip Empty Mod HUD Layer", true, desc = "Skips capturing the other-mods HUD layer while no other mod has a HUD element there.").withDependency { hudEngineDropdown }
@@ -231,7 +232,7 @@ object AeternaModule : Module(
     private val tTextCap by NumberSetting("Text Cache Cap", Tunables.DEF_TEXT_MAX_SLOTS, 256..65536, 256, desc = "Text layouts kept before the shorter idle time applies. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
     private val tHudSlow by NumberSetting("Slow HUD Rebuild Log", Tunables.DEF_HUD_SLOW_REBUILD_MS, 0.5..50.0, 0.5, desc = "EngineerClient HUD redraws slower than this are logged with the slowest widget. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tHudRejoin by NumberSetting("Busy HUD Part Rejoin", Tunables.DEF_HUD_COMPOSITE_CHURN_REJOIN, 0..60, 1, desc = "A busy HUD part rejoins the merged picture once it changes this many times a second or fewer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
-    private val tHudCountFps by NumberSetting("Split Redraw Rate", (1_000_000_000L / Tunables.DEF_HUD_COUNT_FRAME_NS).toInt(), 10..1000, 10, desc = "How often a counting split redraws. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " fps").withDependency { tuningDropdown }
+    private val tHudCountFps by NumberSetting("Split Redraw Rate", (1_000_000_000L / Tunables.DEF_HUD_COUNT_FRAME_NS).toInt(), 10..1000, 10, desc = "How often a running timer (splits, lag warning, kicked timer, ...) redraws while it counts. 60 = owner rule. Ignored with HUD Engine > Uncapped Timers on. Shown on the HUD Engine HUD.", unit = " fps").withDependency { tuningDropdown }
     private val tHudVolWindow by NumberSetting("HUD Moving Window", Tunables.DEF_HUD_VOLATILE_WINDOW_TICKS, 2..400, 1, desc = "EngineerClient HUDs changing at least this often count as moving and leave the still layer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tHudSlowCad by NumberSetting("HUD Slow Cadence", Tunables.DEF_HUD_SLOW_CADENCE_TICKS, 1..100, 1, desc = "Moving EngineerClient HUDs changing less often than this go to the slow layer. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tZoomTau by NumberSetting("Zoom Ease Time", Tunables.DEF_ZOOM_EASE_TIME_CONST_S * 1000.0, 1.0..1000.0, 1.0, desc = "Zoom eases toward its target with this time constant. Guessed: shown on the Hook Engine HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
@@ -765,6 +766,7 @@ object AeternaModule : Module(
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
         Tunables.hudCompositeChurnRejoin = tHudRejoin
         Tunables.hudCountFrameNs = 1_000_000_000L / tHudCountFps
+        Tunables.hudCountUncapped = hudUncappedTimers
         Tunables.hudVolatileWindowTicks = tHudVolWindow
         Tunables.hudSlowCadenceTicks = tHudSlowCad
         Tunables.zoomEaseTimeConstS = tZoomTau / 1000.0
