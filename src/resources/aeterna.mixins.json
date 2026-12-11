@@ -113,6 +113,7 @@
     "TextureAlphaReloadableMixin",
     "TextureAlphaDynamicMixin",
     "TextureSamplerEpochMixin",
+    "MipmappedTextureSamplerEpochMixin",
     "TextureAtlasSamplerEpochMixin",
     "TextureRegistryEpochMixin",
     "SwingTraceMixin",

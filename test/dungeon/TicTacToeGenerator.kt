@@ -97,9 +97,11 @@ object TicTacToeGenerator {
         return String(c)
     }
 
-    /** One long per base-3 board (TicTacToeTable's layout). Only boards the room can show are filled; others stay 0. */
+    /** One long per base-3 board (TicTacToeTable's layout). Boards the room can't show: no moves, no losing clicks, every answer NONE. */
     fun table(): LongArray {
-        val out = LongArray(TicTacToeTable.BOARDS)
+        var none = 0L
+        for (r in 0 until 9) none = none or (TicTacToeTable.NONE.toLong() shl (TicTacToeTable.ANSWER_SHIFT + 4 * r))
+        val out = LongArray(TicTacToeTable.BOARDS) { none }
         for (i in 0 until TicTacToeTable.BOARDS) {
             val b = board(i)
             val xs = b.count { it == 'X' }; val os = b.count { it == 'O' }

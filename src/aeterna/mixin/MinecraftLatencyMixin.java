@@ -72,7 +72,7 @@ abstract class MinecraftLatencyMixin {
    // renderFrame's first Util.getNanos is the frame start it keeps (pinned by TickPacketsTest)
    @ModifyExpressionValue(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Util;getNanos()J", ordinal = 0))
    private long aeterna$frameStart(long nanos) {
-      io.github.aeterna.FrameClock.frameStarted(nanos);
+      io.github.aeterna.FrameClock.frameStarted();
       io.github.aeterna.latency.FramePerspective.beforeFrame((Minecraft)(Object)this);
       return nanos;
    }

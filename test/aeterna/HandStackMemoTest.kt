@@ -63,7 +63,7 @@ class HandStackMemoTest {
     fun wiredThroughTheSharedVersionAndRegistered() {
         val mixin = Files.readString(Path.of("src/aeterna/mixin/PlayerHandStackMemoMixin.java"))
         assertTrue("ItemRoots.componentVersion(last)" in mixin && "ItemRoots.componentVersion(hand)" in mixin)
-        assertTrue("@Redirect" in mixin)
+        assertTrue("@WrapOperation" in mixin)
         assertTrue("\"PlayerHandStackMemoMixin\"" in Files.readString(Path.of("src/resources/aeterna.mixins.json")))
         // one helper for a stack's component version (5 private copies folded into ItemRoots, 1210)
         val copies = Files.walk(Path.of("src")).use { s -> s.filter { it.toString().endsWith(".java") || it.toString().endsWith(".kt") }

@@ -13,10 +13,9 @@ class FrameClockBaseTest {
     @Test
     fun frameStartIsOnTheEventBase() {
         val before = System.nanoTime()
-        FrameClock.frameStarted(42L)
+        FrameClock.frameStarted()
         val after = System.nanoTime()
         assertTrue(FrameClock.frameStartNs() in before..after)
-        assertEquals(42L, FrameClock.gameFrameStartNs())
     }
 
     @Test

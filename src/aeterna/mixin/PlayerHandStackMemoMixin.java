@@ -6,9 +6,11 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-// P64 (HandStackMemo): Player.tick's hand-swap check answered from the last compare when neither stack changed. @Redirect: zero-alloc.
+// P64 (HandStackMemo): Player.tick's hand-swap check answered from the last compare when neither stack changed. @WrapOperation (once
+// per player tick, not a per-frame path): other mods' hooks on this call still chain; on a miss they run through original.call.
 @Mixin(Player.class)
 abstract class PlayerHandStackMemoMixin {
    @Unique
@@ -32,10 +34,10 @@ abstract class PlayerHandStackMemoMixin {
    @Unique
    private boolean aeterna$memoResult;
 
-   @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;matches(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z"))
-   private boolean aeterna$handMatches(ItemStack last, ItemStack hand) {
+   @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;matches(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z"))
+   private boolean aeterna$handMatches(ItemStack last, ItemStack hand, Operation<Boolean> original) {
       if (!HandStackMemo.enabled) {
-         return ItemStack.matches(last, hand);
+         return original.call(last, hand);
       }
       int lc = last.getCount();
       int hc = hand.getCount();
@@ -46,7 +48,7 @@ abstract class PlayerHandStackMemoMixin {
          HandStackMemo.hits++;
          return this.aeterna$memoResult;
       }
-      boolean r = ItemStack.matches(last, hand);
+      boolean r = original.call(last, hand);
       this.aeterna$memoLast = last;
       this.aeterna$memoHand = hand;
       this.aeterna$memoLastCount = lc;

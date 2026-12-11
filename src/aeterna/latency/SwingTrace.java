@@ -16,7 +16,7 @@ import net.minecraft.client.player.LocalPlayer;
  * <p>Lines: [SWING][PRESS] / [SWING][ATTACK] / [SWING][START] / [SWING][FRAME] / [SWING][END]. Filter with grep '\[SWING\]'.
  */
 public final class SwingTrace {
-   public static volatile boolean enabled = true;
+   public static volatile boolean enabled = false;
 
    public static long traces;
    public static long frames;
