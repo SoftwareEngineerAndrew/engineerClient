@@ -73,7 +73,15 @@ abstract class MinecraftLatencyMixin {
    @ModifyExpressionValue(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Util;getNanos()J", ordinal = 0))
    private long aeterna$frameStart(long nanos) {
       io.github.aeterna.FrameClock.frameStarted(nanos);
+      io.github.aeterna.latency.FramePerspective.beforeFrame((Minecraft)(Object)this);
       return nanos;
+   }
+
+   // L16: vanilla's F5 cycle shares FramePerspective's step (EC Camera's front skip inside the cycle, counted)
+   @WrapOperation(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;cycle()Lnet/minecraft/client/CameraType;"))
+   private net.minecraft.client.CameraType aeterna$cycleCamera(net.minecraft.client.CameraType type, Operation<net.minecraft.client.CameraType> original) {
+      io.github.aeterna.latency.FramePerspective.tickApplied++;
+      return io.github.aeterna.latency.FramePerspective.cycle(original.call(type));
    }
 
    @WrapOperation(

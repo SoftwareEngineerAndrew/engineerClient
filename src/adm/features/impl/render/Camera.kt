@@ -44,6 +44,8 @@ object Camera : Module(
     private const val POSE_ID = 6
 
     init {
+        // F5 (vanilla's tick and FramePerspective's frame start) skips the front view inside the cycle
+        io.github.aeterna.latency.FramePerspective.skipFront = java.util.function.BooleanSupplier { enabled && noFrontCamera }
         // last-enabled one stays on
         SubscribeWhile.watch {
             if (instantSneak && fastSneak) { if (wasFast) fastSneak = false else instantSneak = false }

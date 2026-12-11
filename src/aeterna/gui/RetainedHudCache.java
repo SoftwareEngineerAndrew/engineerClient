@@ -639,10 +639,17 @@ public final class RetainedHudCache {
       LocalPlayer player = mc.player;
       long nowNs = System.nanoTime();
 
+      boolean firstPerson = mc.options.getCameraType().isFirstPerson();
       if (hudTick != lastPlanTick) {
          lastPlanTick = hudTick;
          lastPlanPackets = HudVersions.packets;
+         lastPlanFirstPerson = firstPerson;
          HudRegistryScan.refresh();
+         planCameraOverlays(mc, player);
+      } else if (firstPerson != lastPlanFirstPerson) {
+         lastPlanFirstPerson = firstPerson;
+         lastPlanPackets = HudVersions.packets;
+         HudWaveStats.inc(HudWaveStats.CAMERA_TYPE_REPLANS);
          planCameraOverlays(mc, player);
       } else if (HudVersions.packets != lastPlanPackets) {
          // armor (carved pumpkin) and frozen ticks (powder snow) arrive in packets: re-plan in that frame, as vanilla's per-frame
@@ -1007,6 +1014,8 @@ public final class RetainedHudCache {
 
    private static int lastPlanTick = Integer.MIN_VALUE;
    private static int lastPlanPackets = Integer.MIN_VALUE;
+   // the plan depends on first-person-ness, which changes on the tick AND at a frame start (FramePerspective, L16) or by any mod
+   private static boolean lastPlanFirstPerson;
    private static boolean lastCaptureVolatile;
 
    // Third-party layer has nothing to capture: derived from Fabric's registry (no non-vanilla element under SLEEP besides

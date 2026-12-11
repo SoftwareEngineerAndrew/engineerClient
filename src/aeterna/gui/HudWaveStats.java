@@ -137,7 +137,9 @@ public final class HudWaveStats {
    public static final int MELODY_SOCKET_APPLIED = 75;
    // a HudVersions.data writer found off the client thread (tripwire: its state races the HUD)
    public static final int DATA_OFF_THREAD = 76;
-   public static final int COUNT = 77;
+   // camera-overlay plan remade mid-tick because first-person-ness changed (F5 at a frame start, L16, or another mod)
+   public static final int CAMERA_TYPE_REPLANS = 77;
+   public static final int COUNT = 78;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -150,7 +152,7 @@ public final class HudWaveStats {
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
       "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
       "epochWidgetMismatch", "widgetHashes", "overlayPacketRechecks", "cameraPacketReplans", "snapshotBuilds", "snapshotChanges",
-      "snapshotBuildNs", "tabSkinEpochBumps", "dataEpochBumps", "melodySocketApplied", "dataOffThread"
+      "snapshotBuildNs", "tabSkinEpochBumps", "dataEpochBumps", "melodySocketApplied", "dataOffThread", "cameraTypeReplans"
    };
    public static final long[] C = new long[COUNT];
 
