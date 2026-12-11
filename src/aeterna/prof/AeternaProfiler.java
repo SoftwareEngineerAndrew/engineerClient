@@ -398,6 +398,9 @@ public final class AeternaProfiler {
       selfFlushes = 0L;
       selfFlushNs = 0L;
       selfFlushMaxNs = 0L;
+      Arrays.fill(FLUSH_PART_NS, 0L);
+      Arrays.fill(FLUSH_PART_MAX_NS, 0L);
+      ProfSections.resetWindowTiming();
       lastFlushNs = 0L;
       active = true;
       // engines that count only while profiling (Hook/Tick Engine bus stats, PostGuard) follow the change signal, never a per-tick read
@@ -999,7 +1002,36 @@ public final class AeternaProfiler {
    // --- Window & Session Finalization ---
 
 
+   // T02 step 1: where the once-per-second flush spends its render-thread time (the move off-thread is chosen from this)
+   static final String[] FLUSH_PARTS = {"heapGc", "phases", "format", "gui", "settingsPoll", "threads", "extrasReset", "driver"};
+   static final long[] FLUSH_PART_NS = new long[FLUSH_PARTS.length];
+   static final long[] FLUSH_PART_MAX_NS = new long[FLUSH_PARTS.length];
+
+   private static long flushPart(int part, long t0) {
+      long t1 = System.nanoTime();
+      long d = t1 - t0;
+      FLUSH_PART_NS[part] += d;
+      if (d > FLUSH_PART_MAX_NS[part]) {
+         FLUSH_PART_MAX_NS[part] = d;
+      }
+      return t1;
+   }
+
+   static String flushPartsJson(long flushes) {
+      StringBuilder sb = new StringBuilder(256).append('{');
+      for (int i = 0; i < FLUSH_PARTS.length; i++) {
+         if (i > 0) {
+            sb.append(", ");
+         }
+         sb.append('"').append(FLUSH_PARTS[i]).append("\": {\"avgUs\": ")
+            .append(String.format(Locale.ROOT, "%.1f", flushes > 0L ? FLUSH_PART_NS[i] / 1e3 / flushes : 0.0))
+            .append(", \"maxUs\": ").append(String.format(Locale.ROOT, "%.1f", FLUSH_PART_MAX_NS[i] / 1e3)).append('}');
+      }
+      return sb.append('}').toString();
+   }
+
    private static void flushWindowLine(long now, long allocNow) {
+      long pt = System.nanoTime();
       long heap = usedHeapMb();
       if (heap > heapPeakMb) heapPeakMb = heap;
       long gcNow = totalGcMs();
@@ -1007,6 +1039,7 @@ public final class AeternaProfiler {
       double allocMb = Math.max(0L, allocNow - windowAllocStartBytes) / (1024.0 * 1024.0);
       double gpuAvgMs = windowGpuFrames > 0L ? (windowGpuNs / (double)windowGpuFrames) / 1_000_000.0 : -1.0;
       long tSec = (now - sessionStartNs) / 1_000_000_000L;
+      pt = flushPart(0, pt);
 
       if (windowWinLines >= windowLineCap) {
          windowLinesDropped++;
@@ -1022,6 +1055,7 @@ public final class AeternaProfiler {
             }
          }
          ph.append('}');
+         pt = flushPart(1, pt);
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
             "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"%s%s}",
@@ -1030,6 +1064,7 @@ public final class AeternaProfiler {
             Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext), ProfSections.windowFragments(),
             windowExtrasJson()
          ));
+         pt = flushPart(2, pt);
          // per-second GUI cache counters ("gui")
          {
             String line = WINDOW_LINES.removeLast();
@@ -1037,13 +1072,17 @@ public final class AeternaProfiler {
             try { field = io.github.aeterna.gui.GuiWaveStats.windowJson(); } catch (Throwable t) { field = "{\"error\":\"" + escapeJson(t.toString()) + "\"}"; }
             WINDOW_LINES.add(line.substring(0, line.length() - 1) + ",\"gui\":" + field + "}");
          }
+         pt = flushPart(3, pt);
       }
       Arrays.fill(WINDOW_PHASE_NS, 0L);
       ProfSettings.poll(tSec);
+      pt = flushPart(4, pt);
       ProfThreads.sample(tSec);
       // thread lines are one per window too; they get their own share of the cap
       ProfThreads.drainTo(WINDOW_LINES, 2 * windowLineCap);
+      pt = flushPart(5, pt);
       resetWindowExtras();
+      pt = flushPart(6, pt);
 
       windowStartNs = now;
       windowFrames = 0L;
@@ -1056,6 +1095,7 @@ public final class AeternaProfiler {
       windowWaitNs = 0L;
       windowSubmitNs = 0L;
       DriverStats.snapshot(DRV_WINDOW);
+      flushPart(7, pt);
    }
 
    private static void resetWindowExtras() {
@@ -1408,9 +1448,9 @@ public final class AeternaProfiler {
       sb.append("  \"jfr\": ").append(jfrStatus).append(",\n");
       sb.append("  \"threadsFile\": ").append(lastThreadsName == null ? "null" : "\"" + lastThreadsName + "\"").append(",\n");
       sb.append(String.format(Locale.ROOT,
-         "  \"profilerSelf\": {\"what\": \"render-thread time of the profiler's own per-frame bookkeeping (lands in the next frame's duration); phase hooks, GPU queries and JFR are not included\", \"frames\": %d, \"avgUsPerFrame\": %.3f, \"maxUs\": %.1f, \"windowFlushes\": %d, \"flushAvgUs\": %.1f, \"flushMaxUs\": %.1f},\n",
+         "  \"profilerSelf\": {\"what\": \"render-thread time of the profiler's own per-frame bookkeeping (lands in the next frame's duration); phase hooks, GPU queries and JFR are not included\", \"frames\": %d, \"avgUsPerFrame\": %.3f, \"maxUs\": %.1f, \"windowFlushes\": %d, \"flushAvgUs\": %.1f, \"flushMaxUs\": %.1f, \"flushParts\": %s, \"windowFragmentUs\": %s},\n",
          selfFrames, selfFrames > 0L ? selfNs / 1e3 / selfFrames : 0.0, selfMaxNs / 1e3, selfFlushes, selfFlushes > 0L ? selfFlushNs / 1e3 / selfFlushes : 0.0,
-         selfFlushMaxNs / 1e3));
+         selfFlushMaxNs / 1e3, flushPartsJson(selfFlushes), ProfSections.windowTimingJson(selfFlushes)));
 
       long vf = Math.max(1L, SpatialVisibilityCache.filterFrames - START_VIS[0]);
       sb.append(String.format(Locale.ROOT, "  \"visibility\": {\"entitiesPerFrame\": %.1f, \"survivorsPerFrame\": %.1f, \"ecHideRechecksSkipped\": %d, \"ecHideFallbacks\": %d, \"counters\": %s},\n",

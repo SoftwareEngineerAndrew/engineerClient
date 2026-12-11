@@ -13,6 +13,19 @@ import kotlin.test.assertTrue
 class ProfSectionsTest {
     @AfterTest fun clear() = ProfSections.resetForTest()
 
+    // T02 step 1: each window fragment's render-thread cost is measured and reported as valid JSON, and the flush parts too
+    @Test fun windowFragmentsAndFlushPartsAreTimed() {
+        ProfSections.resetForTest()
+        ProfSections.resetWindowTiming()
+        ProfSections.register("slow", { "{}" }, null, "ws", { Thread.sleep(2); "{\"w\": 1}" })
+        ProfSections.windowFragments()
+        ProfSections.windowFragments()
+        val o = com.google.gson.JsonParser.parseString(ProfSections.windowTimingJson(2)).asJsonObject.getAsJsonObject("ws")
+        assertTrue(o.get("avgUs").asDouble >= 1500.0 && o.get("maxUs").asDouble >= o.get("avgUs").asDouble * 0.5, o.toString())
+        val parts = com.google.gson.JsonParser.parseString(AeternaProfiler.flushPartsJson(0)).asJsonObject
+        assertEquals(AeternaProfiler.FLUSH_PARTS.toList(), parts.keySet().toList())
+    }
+
     @Test fun summariesWindowsAndStartsComeFromTheRegistry() {
         ProfSections.resetForTest()
         var started = 0

@@ -96,15 +96,42 @@ public final class ProfSections {
    }
 
    /** windows.jsonl: {@code ,"windowKey":{...}} per section that has a window object. */
+   // T02 step 1: per window-fragment render-thread cost (key -> {total ns, max ns}), reported in profilerSelf.windowFragmentUs
+   private static final java.util.LinkedHashMap<String, long[]> WINDOW_NS = new java.util.LinkedHashMap<>();
+
    static String windowFragments() {
       StringBuilder sb = new StringBuilder(256);
       for (Section s : SECTIONS) {
          Supplier<String> w = s.window();
          if (w != null && s.windowKey() != null) {
+            long t0 = System.nanoTime();
             sb.append(",\"").append(s.windowKey()).append("\":").append(call(w));
+            long d = System.nanoTime() - t0;
+            long[] a = WINDOW_NS.computeIfAbsent(s.windowKey(), k -> new long[2]);
+            a[0] += d;
+            if (d > a[1]) {
+               a[1] = d;
+            }
          }
       }
       return sb.toString();
+   }
+
+   static String windowTimingJson(long flushes) {
+      StringBuilder sb = new StringBuilder(256).append('{');
+      for (java.util.Map.Entry<String, long[]> e : WINDOW_NS.entrySet()) {
+         if (sb.length() > 1) {
+            sb.append(", ");
+         }
+         sb.append('"').append(e.getKey()).append("\": {\"avgUs\": ")
+            .append(String.format(java.util.Locale.ROOT, "%.1f", flushes > 0L ? e.getValue()[0] / 1e3 / flushes : 0.0))
+            .append(", \"maxUs\": ").append(String.format(java.util.Locale.ROOT, "%.1f", e.getValue()[1] / 1e3)).append('}');
+      }
+      return sb.append('}').toString();
+   }
+
+   static void resetWindowTiming() {
+      WINDOW_NS.clear();
    }
 
    private static String call(Supplier<String> s) {
