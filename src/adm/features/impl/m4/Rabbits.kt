@@ -35,7 +35,7 @@ object Rabbits : Module(
     private fun counting() = M4.active && Thorn.starts > 0 && Thorn.rabbitsLeft(ServerUtils.serverTicks) > 0
 
     init {
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: M4.active is only true between M4.enterBoss and clearEntities (SubscribeWhile on floor 4 && inBoss), no side effects before
             if (!hutches || !M4.active) return@on
             for (i in M4.HUTCHES.indices) {
                 val text = M4.hutchText[i] ?: continue

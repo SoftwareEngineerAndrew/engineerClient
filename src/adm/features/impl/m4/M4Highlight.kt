@@ -48,7 +48,7 @@ object M4Highlight : Module(
     }
 
     init {
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: M4.active is only true between M4.enterBoss and clearEntities (SubscribeWhile on floor 4 && inBoss), no side effects before
             if (!M4.active) return@on
             if (thorn) box(M4.thornEntity, thornColor)
             if (bear) box(M4.bearEntity, bearColor)

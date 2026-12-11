@@ -51,7 +51,7 @@ object StunTimer : Module(
     }
 
     init {
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: M4.active is only true between M4.enterBoss and clearEntities (SubscribeWhile on floor 4 && inBoss), no side effects before
             if (!stunHelper || !shown()) return@on
             val now = ServerUtils.serverTicks
             val first = Thorn.firstStunLeft(now)

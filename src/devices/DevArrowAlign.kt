@@ -86,7 +86,7 @@ object DevArrowAlign {
             solve()
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
             if (framesToClick == 0 || !active) return@on
             for (i in 0 until FRAMES) {
                 val n = clicksRemaining[i]

@@ -137,7 +137,7 @@ object M4Waypoints : Module(
     }
 
     init {
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.BOSS) { // gate: M4.active is only true between M4.enterBoss and clearEntities (SubscribeWhile on floor 4 && inBoss), no side effects before
             if (!M4.active) return@on
             if (bearSpot && (!bearSpotMage || M4.isClass(DungeonClass.MAGE))) {
                 val color = if (!Thorn.holding) Colors.MINECRAFT_BLUE else {

@@ -83,7 +83,7 @@ object DevArrows {
             }
         }
 
-        on<RenderExtractEvent> {
+        on<RenderExtractEvent>(gate = com.adm.events.core.GateState.F7_P3) { // gate: returns unless getF7Phase() == P3 (no side effects before)
             if (!inP3) return@on
             val depth = Devices.depthCheck
             val aimsShown = showAims
