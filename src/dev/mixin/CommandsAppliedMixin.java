@@ -20,10 +20,14 @@ public class CommandsAppliedMixin {
         expect = 0
     )
     private void dc$commandsApplied(ClientboundCommandsPacket packet, CallbackInfo ci) {
+        long t0 = System.nanoTime();
         try {
             PacketDecode.commandsApplied((ClientPacketListener) (Object) this);
         } catch (Throwable ignored) {
             // Never break the game.
+        } finally {
+            // P57 step 1: this hook's share of the join's command-tree time
+            io.github.aeterna.CommandTreeTiming.recorder(System.nanoTime() - t0);
         }
     }
 }

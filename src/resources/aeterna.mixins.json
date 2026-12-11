@@ -106,6 +106,7 @@
     "ItemRootCaptureMixin",
     "PlayerHeadProfileCaptureMixin",
     "LanguageInjectSignMemoMixin",
+    "CommandTreeTimingMixin",
     "ModelSubmitMixin",
     "MouseHandlerLatencyMixin",
     "MoveEntityPacketAccessor",
