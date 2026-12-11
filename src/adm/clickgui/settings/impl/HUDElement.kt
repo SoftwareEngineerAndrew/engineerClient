@@ -15,7 +15,18 @@ open class HudElement(
     var scale: Float,
     enabled: Boolean = true,
 ) {
-    // screen fraction -> stable across window/GUI scale changes; px until window has a size
+    // the module's default, in the layout the defaults were drawn in (HudDefaultLayout, D53)
+    val designX = x
+    val designY = y
+    // false until the player puts it somewhere (drag, keys, link, a saved placed position): an unplaced HUD follows
+    // HudDefaultLayout at the current GUI size, so it starts on screen at every GUI scale and never on top of another
+    var placed = false
+        private set
+    // HudDefaultLayout's answer for this HUD while unplaced
+    var laidX = x
+    var laidY = y
+
+    // placed: screen fraction -> stable across window/GUI scale changes; px until window has a size
     private var shareX = Double.NaN
     private var shareY = Double.NaN
     private var pixelX = x
@@ -77,10 +88,34 @@ open class HudElement(
         y = ownY
     }
 
+    // freeze the default position as the placed one, before the first player edit of either axis
+    private fun place() {
+        if (placed) return
+        val cx = com.engineerclient.hud.HudDefaultLayout.x(this)
+        val cy = com.engineerclient.hud.HudDefaultLayout.y(this)
+        placed = true
+        layoutSizeEpoch++
+        pixelX = cx; pixelY = cy
+        val w = liveWidth()
+        val h = liveHeight()
+        shareX = if (w == 0) Double.NaN else cx.toDouble() / w
+        shareY = if (h == 0) Double.NaN else cy.toDouble() / h
+    }
+
+    // back to the module default (editor reset, /adm reset): follows the default layout again
+    fun resetPlacement() {
+        if (link != null) unlink()
+        placed = false
+        layoutSizeEpoch++
+        shareX = Double.NaN; shareY = Double.NaN
+        pixelX = designX; pixelY = designY
+    }
+
     var x: Int
         get() {
             val p = parent()
             if (p != null) return walk { p.x } + linkDx
+            if (!placed) return com.engineerclient.hud.HudDefaultLayout.x(this)
             val w = liveWidth()
             if (w == 0) return pixelX
             if (shareX.isNaN()) shareX = pixelX.toDouble() / w
@@ -92,6 +127,7 @@ open class HudElement(
                 linkDx = value - walk { p.x }
                 return
             }
+            place()
             pixelX = value
             val w = liveWidth()
             shareX = if (w == 0) Double.NaN else value.toDouble() / w
@@ -101,6 +137,7 @@ open class HudElement(
         get() {
             val p = parent()
             if (p != null) return walk { p.y } + linkDy
+            if (!placed) return com.engineerclient.hud.HudDefaultLayout.y(this)
             val h = liveHeight()
             if (h == 0) return pixelY
             if (shareY.isNaN()) shareY = pixelY.toDouble() / h
@@ -112,6 +149,7 @@ open class HudElement(
                 linkDy = value - walk { p.y }
                 return
             }
+            place()
             pixelY = value
             val h = liveHeight()
             shareY = if (h == 0) Double.NaN else value.toDouble() / h
@@ -153,6 +191,7 @@ open class HudElement(
             inMiddle() -> anchorWidth
             else -> measuredWidth
         }
+        if (!placed && (width != lastLaidW || measuredHeight != lastLaidH)) { lastLaidW = width; lastLaidH = measuredHeight; layoutSizeEpoch++ }
         height = measuredHeight
         if (centerOffset != before) layoutEpoch++
     }
@@ -166,9 +205,17 @@ open class HudElement(
         return middle > w / 3 && middle < w * 2 / 3
     }
 
+    private var lastLaidW = -1
+    private var lastLaidH = -1
+
+    // writes only a real move: an unplaced HUD is already kept on screen by its layout and stays unplaced
     fun clampToScreen() {
-        x = x.coerceIn(0, (mc.window.guiScaledWidth - scaledWidth).coerceAtLeast(0))
-        y = y.coerceIn(0, (mc.window.guiScaledHeight - scaledHeight).coerceAtLeast(0))
+        val cx = x
+        val cy = y
+        val nx = cx.coerceIn(0, (mc.window.guiScaledWidth - scaledWidth).coerceAtLeast(0))
+        val ny = cy.coerceIn(0, (mc.window.guiScaledHeight - scaledHeight).coerceAtLeast(0))
+        if (nx != cx) x = nx
+        if (ny != cy) y = ny
     }
 
     private fun liveWidth(): Int {
@@ -187,6 +234,7 @@ open class HudElement(
         val json = JsonObject()
         json.addProperty("x", x)
         json.addProperty("y", y)
+        json.addProperty("placed", placed)
         if (!shareX.isNaN()) json.addProperty("fx", shareX)
         if (!shareY.isNaN()) json.addProperty("fy", shareY)
         json.addProperty("scale", scale)
@@ -208,6 +256,11 @@ open class HudElement(
         element.get("y")?.asInt?.let { pixelY = it; shareY = Double.NaN }
         element.get("fx")?.asDouble?.let { shareX = it }
         element.get("fy")?.asDouble?.let { shareY = it }
+        // configs before D53 have no "placed": a HUD left at its default saved exactly default / GUI size at first use
+        val wasPlaced = element.get("placed")?.asBoolean
+            ?: !savedDefault(designX, designY, pixelX, pixelY, shareX, shareY)
+        if (placed != wasPlaced) { placed = wasPlaced; layoutSizeEpoch++ }
+        if (!placed) { shareX = Double.NaN; shareY = Double.NaN; pixelX = designX; pixelY = designY }
         scale = element.get("scale")?.asFloat ?: scale
         enabled = !toggleable || element.get("enabled")?.asBoolean ?: enabled
         placedWidth = element.get("w")?.asInt ?: 0
@@ -224,6 +277,25 @@ open class HudElement(
             private set
 
         fun centered(box: Int, content: Int) = if (content > 0) (box - content) / 2 else 0
+
+        fun layoutMoved() { layoutEpoch++ }
+
+        // bumped when an unplaced HUD's size or any placement changes: HudDefaultLayout relayouts on it
+        @JvmStatic var layoutSizeEpoch = 0
+
+        // pre-D53 config: did this HUD only ever hold its default? The old code saved share = default / GUI size on first use,
+        // so default / share gives back that GUI size, a whole number on both axes; a dragged position almost never does.
+        fun savedDefault(designX: Int, designY: Int, savedX: Int, savedY: Int, fx: Double, fy: Double): Boolean {
+            if (fx.isNaN() || fy.isNaN()) return savedX == designX && savedY == designY
+            return axisDefault(designX, fx) && axisDefault(designY, fy)
+        }
+
+        private fun axisDefault(design: Int, share: Double): Boolean {
+            if (design == 0) return share == 0.0
+            if (share <= 0.0) return false
+            val size = design / share
+            return size >= 1.0 && Math.abs(size - Math.rint(size)) < 1e-6
+        }
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 5f
     }

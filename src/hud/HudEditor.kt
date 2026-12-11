@@ -240,6 +240,7 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
 
         drawCrosshair(graphics, width / 2, height / 2)
 
+        graphics.text(font, HudDefaultLayout.line(), 1, 1, WHITE, true)
         val longest = INFO.maxOf { font.width(it) }
         for (i in INFO.indices) {
             val y = height - (font.lineHeight + 1) * (INFO.size - i)
@@ -270,6 +271,8 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
         // player suggestion: hold Shift with a HUD selected to see only that one (hides() reads solo)
         solo = if (minecraft.hasShiftDown()) selected else null
         HudLayer.render(graphics, true, mouseX, mouseY)
+        // sizes are known only after a draw: keep every placed box on screen (unplaced ones are kept by their layout)
+        if (!dragging) for (s in huds) s.hud.clampToScreen()
 
         for (s in huds) {
             if (s.hud.phases == HudPhaseRules.ALWAYS || solo != null && s !== solo) continue

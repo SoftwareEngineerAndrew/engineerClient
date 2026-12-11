@@ -91,13 +91,9 @@ object HudManager : Screen(Component.literal("HUD Manager")) {
     override fun isPauseScreen(): Boolean = false
 
     fun resetHUDS() {
+        // module defaults (D53 default layout), not a pile at (10,10)
         for (setting in hudSettingsCache) setting.hud.unlink()
-        for (setting in hudSettingsCache) {
-            val hud = setting.hud
-            hud.x = 10
-            hud.y = 10
-            hud.scale = 1f
-        }
+        for (setting in hudSettingsCache) com.engineerclient.CoreHuds.reset(setting)
     }
 
     private fun resize(hud: HudElement, amount: Float) {

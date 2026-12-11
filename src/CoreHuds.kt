@@ -51,9 +51,8 @@ object CoreHuds {
     }
 
     fun reset(setting: HUDSetting) {
-        val (x, y, scale) = defaults[setting] ?: Triple(10, 10, 1f)
-        setting.value.x = x
-        setting.value.y = y
+        val (_, _, scale) = defaults[setting] ?: Triple(10, 10, 1f)
+        setting.value.resetPlacement()
         setting.value.scale = scale
     }
 

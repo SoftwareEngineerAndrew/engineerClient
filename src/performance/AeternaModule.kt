@@ -186,6 +186,9 @@ object AeternaModule : Module(
     private val tMobSamples by NumberSetting("Server Rate Min Samples", Tunables.DEF_MOB_INTERVAL_MIN_SAMPLES, 1..100000, 1, desc = "Server Rate: mob types with fewer recorded updates stay vanilla. Guessed.").withDependency { tuningDropdown }
     private val tMobEpsilon by NumberSetting("Mob Target Arrival Epsilon", Tunables.DEF_MOB_INTERP_EPSILON, 0.01..0.50, 0.01, desc = "Distance threshold (blocks) used by Mob Smoothness telemetry to measure packet-to-drawn arrival latency. Guessed.", unit = " blocks").withDependency { tuningDropdown }
     private val tServerBlockCap by NumberSetting("Server Block Cap / Frame", Tunables.DEF_SERVER_BLOCK_CAP_PER_FRAME, 8..512, 8, desc = "Max server-changed chunk sections pushed onto the reserved non-blocking build lane per frame. Guessed: keeps bulk floor drops smooth while normal doors/secrets submit immediately.", unit = " sections").withDependency { tuningDropdown }
+    private val tHudDesignW by NumberSetting("HUD Default Layout Width", Tunables.DEF_HUD_DESIGN_W, 240..3840, 10, desc = "The screen width (GUI pixels) module HUD default positions were laid out for; HUDs you never moved are placed in proportion to it. Inferred from the defaults (all fit 960x540): shown in the HUD editor, tune from it.", unit = " px").withDependency { tuningDropdown }
+    private val tHudDesignH by NumberSetting("HUD Default Layout Height", Tunables.DEF_HUD_DESIGN_H, 135..2160, 10, desc = "The screen height (GUI pixels) module HUD default positions were laid out for. Inferred: shown in the HUD editor, tune from it.", unit = " px").withDependency { tuningDropdown }
+    private val tHudDefaultGap by NumberSetting("HUD Default Stack Gap", Tunables.DEF_HUD_DEFAULT_GAP, 0..20, 1, desc = "Space between HUDs you never moved that share a default spot (they are stacked instead of overlapping). Guessed: shown in the HUD editor, tune from it.", unit = " px").withDependency { tuningDropdown }
     private val tHudBlitTile by NumberSetting("HUD Blit Tile Size", Tunables.DEF_HUD_BLIT_TILE_PX, 4..256, 4, desc = "Saved HUD pictures are drawn back only over the squares (this many pixels wide) that hold something. Smaller = less empty screen drawn but more pieces. Guessed: shown on the HUD Engine HUD, tune from it.", unit = " px").withDependency { tuningDropdown }
     private val tHudChurn by NumberSetting("Busy HUD Part Limit", Tunables.DEF_HUD_COMPOSITE_CHURN_LIMIT, 1..60, 1, desc = "HUD parts that change this many times a second or more are drawn on their own instead of being merged into one picture. Guessed: shown on the HUD Engine HUD, tune from it.", unit = "/s").withDependency { tuningDropdown }
     private val tHudLayers by NumberSetting("Direct HUD Blit Layers", Tunables.DEF_HUD_DIRECT_BLIT_MAX_LAYERS, 0..8, 1, desc = "Up to this many HUD layers are drawn directly; more are merged into one picture first. Guessed: shown on the overlay, tune from it.").withDependency { tuningDropdown }
@@ -635,6 +638,9 @@ object AeternaModule : Module(
         Tunables.hudDirectBlitMaxLayers = tHudLayers
         Tunables.hudCompositeChurnLimit = tHudChurn
         Tunables.hudBlitTilePx = tHudBlitTile
+        Tunables.hudDesignW = tHudDesignW
+        Tunables.hudDesignH = tHudDesignH
+        Tunables.hudDefaultGap = tHudDefaultGap
         Tunables.textIdleTtlNs = tTextTtl * 1_000_000L
         Tunables.textPressureTtlNs = tTextPressureTtl * 1_000_000L
         Tunables.textMaxSlots = tTextCap

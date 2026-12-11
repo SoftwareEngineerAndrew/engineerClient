@@ -154,6 +154,14 @@ public final class Tunables {
    // 32 = guessed: small enough to skip the gaps between scattered widgets, big enough to keep the rect count low. Not measured.
    public static final int DEF_HUD_BLIT_TILE_PX = 32;
    public static int hudBlitTilePx = DEF_HUD_BLIT_TILE_PX;
+   // --- HudDefaultLayout (D53): the GUI size module HUD defaults were laid out in. Inferred, not measured: every default fits
+   // 960x540 (GUI scale 2 at 1080p; the largest, Current Section, sits at 900,520). Gap between stacked default HUDs: guessed.
+   public static final int DEF_HUD_DESIGN_W = 960;
+   public static final int DEF_HUD_DESIGN_H = 540;
+   public static final int DEF_HUD_DEFAULT_GAP = 2;
+   public static int hudDesignW = DEF_HUD_DESIGN_W;
+   public static int hudDesignH = DEF_HUD_DESIGN_H;
+   public static int hudDefaultGap = DEF_HUD_DEFAULT_GAP;
 
    // --- TextLayoutCache: idle slot TTL, TTL under pressure, slot count that counts as pressure.
    public static final long DEF_TEXT_IDLE_TTL_MS = 5_000L;
@@ -447,11 +455,12 @@ public final class Tunables {
    }
 
    public static String describeHud() {
-      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt | gui items %d/%d pk %d",
+      return String.format(Locale.ROOT, "directBlit<=%d layers churn>=%d/s rejoin<=%d/s slow>%.1fms count %.1fms tiers %dt/%dt blit tile %dpx | text ttl %dms/%dms cap %d | prof names %d | debug text %dt/%dt | gui items %d/%d pk %d | hud defaults %dx%d gap %d",
          hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudCompositeChurnRejoin, hudSlowRebuildNs / 1e6, hudCountFrameNs / 1e6, hudVolatileWindowTicks,
          hudSlowCadenceTicks, hudBlitTilePx,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap, hudDebugSnapshotTicks, hudStatsSnapshotTicks,
-         io.github.aeterna.gui.GuiItemCache.sharedSize(), guiItemSharedMax, io.github.aeterna.gui.GuiItemCache.sharedPeak);
+         io.github.aeterna.gui.GuiItemCache.sharedSize(), guiItemSharedMax, io.github.aeterna.gui.GuiItemCache.sharedPeak,
+         hudDesignW, hudDesignH, hudDefaultGap);
    }
 
    // Hook Engine HUD: zoom ease + POV piece pool numbers
@@ -466,7 +475,7 @@ public final class Tunables {
          "{\"visPad\": %.3f, \"visTopPadNamed\": %.3f, \"visFallbackWidth\": %.2f, \"visFallbackHeight\": %.2f, \"raycastBudget\": %d, \"cameraJump\": %.2f, "
             + "\"loadGraceTicks\": %d, \"losNearDist\": %.1f, \"losStaticDisp\": %.3f, \"losNearOccludedDisp\": %.3f, \"losFarOccludedDisp\": %.3f, "
             + "\"losVisibleDisp\": %.3f, \"losDeferAge\": %d, \"losStaticMaxAge\": %d, \"rigidLightRecheck\": %d, "
-            + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"mobInterpEpsilon\": %.3f, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, "
+            + "\"replayShadowEveryFrames\": %d, \"mobIntervalMinShare\": %.3f, \"mobIntervalMinSamples\": %d, \"mobInterpEpsilon\": %.3f, \"hudDirectBlitMaxLayers\": %d, \"hudCompositeChurnLimit\": %d, \"hudBlitTilePx\": %d, \"hudDesignW\": %d, \"hudDesignH\": %d, \"hudDefaultGap\": %d, "
             + "\"textIdleTtlMs\": %d, \"textPressureTtlMs\": %d, \"textMaxSlots\": %d, \"profNameCap\": %d, "
             + "\"hudSlowRebuildMs\": %.3f, \"hudCompositeChurnRejoin\": %d, \"hudCountFrameMs\": %.3f, \"hudVolatileWindowTicks\": %d, \"hudSlowCadenceTicks\": %d, "
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
@@ -479,7 +488,7 @@ public final class Tunables {
             + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
-         replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx,
+         replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx, hudDesignW, hudDesignH, hudDefaultGap,
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudCompositeChurnRejoin, hudCountFrameNs / 1e6, hudVolatileWindowTicks, hudSlowCadenceTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
