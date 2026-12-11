@@ -204,7 +204,8 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
     override fun buildSolution(out: ArrayList<Int>) {
         column = (0 until 9).firstOrNull { items[it].`is`(MAGENTA_PANE) } ?: -1
         pointer = (9 until 36).lastOrNull { items[it].`is`(LIME_PANE) } ?: -1
-        button = BUTTONS.firstOrNull { items[it].`is`(LIME_CLAY) } ?: -1
+        // last: a skip from row 1 leaves its clay lime beside row 3's
+        button = BUTTONS.lastOrNull { items[it].`is`(LIME_CLAY) } ?: -1
         if (pointer >= 0) out += pointer
         if (column >= 0) { out += column; out += column + 36 }
         if (aligned()) out += button

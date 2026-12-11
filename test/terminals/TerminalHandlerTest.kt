@@ -131,4 +131,19 @@ class TerminalHandlerTest {
         val rest = setOf(11, 13, 20, 24, 33) - off
         assertEquals(ClickRoute.plan(rest.toList(), off), w.term.route)
     }
+
+    // Recorded 2026-12-10 13:04: a skip from row 1 left row 1's clay lime with row 3's.
+    @Test fun aSkipToTheLastRowCanClickIt() {
+        val w = Window(MelodyHandler())
+        val clay = { c: DyeColor -> ItemStack(Items.DYED_TERRACOTTA.pick(c)) }
+        for (i in w.slots.indices) w.set(i, when {
+            i % 9 == 7 && i / 9 in 1..3 -> clay(if (i == 16 || i == 34) DyeColor.LIME else DyeColor.RED)
+            i == 3 || i == 39 -> pane(DyeColor.MAGENTA)
+            i == 30 -> pane(DyeColor.LIME)
+            i / 9 in 1..3 && i % 9 in 1..5 -> pane(DyeColor.RED)
+            else -> pane(DyeColor.BLACK)
+        })
+        assertTrue(w.term.canClick(34, TerminalHandler.LEFT))
+        assertFalse(w.term.canClick(16, TerminalHandler.LEFT))
+    }
 }
