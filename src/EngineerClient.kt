@@ -208,6 +208,7 @@ object EngineerClient : ClientModInitializer {
             com.engineerclient.culling.ChunkCulling.installEngineSync()
         }
         runCatching { com.engineerclient.misc.UpdateCheck.install() }
+        safely("mod conflicts") { com.engineerclient.misc.ModConflicts.install() }
         safely("leap order") { com.engineerclient.misc.LeapOrder.install() }
         safely("runs logger") { com.engineerclient.skyblock.RunsLogger.install() }
         safely("p3sim") { com.engineerclient.p3sim.P3Sim.init() }
