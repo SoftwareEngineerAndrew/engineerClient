@@ -287,6 +287,13 @@ public final class Tunables {
    public static int abMaxSeconds = DEF_AB_MAX_SECONDS;
    public static int abSlowHoldMs = DEF_AB_SLOW_HOLD_MS;
    public static int abSlowSettleMs = DEF_AB_SLOW_SETTLE_MS;
+   // screening (/aeterna prof auto screen): a round-1 group whose pooled frameUs |t| reaches this is split into its toggles in
+   // round 2. Guessed: 3 is ab_report's flag line (~0.3% false-positive chance per group at large dof).
+   public static final double DEF_AB_SCREEN_T = 3.0;
+   public static double abScreenT = DEF_AB_SCREEN_T;
+   // length of a screening round and of the entity run. Guessed: PERF_PLAN_1211 section 5 sized it for SE ~6 us (cp49 DC noise).
+   public static final int DEF_AB_SCREEN_SECONDS = 600;
+   public static int abScreenSeconds = DEF_AB_SCREEN_SECONDS;
 
    // --- /aeterna prof JFR side-recording (ProfJfr). Guessed, not measured:
    // on/off (off = no .jfr, for the lightest possible FPS baseline);
@@ -368,8 +375,8 @@ public final class Tunables {
    }
 
    public static String describeAb() {
-      return String.format(Locale.ROOT, "block %dms settle %dms slow hold %dms settle %dms run %ds max %ds", abBlockMs, abSettleMs, abSlowHoldMs, abSlowSettleMs,
-         abSeconds, abMaxSeconds);
+      return String.format(Locale.ROOT, "block %dms settle %dms slow hold %dms settle %dms run %ds max %ds screen %ds |t|>=%.1f", abBlockMs, abSettleMs, abSlowHoldMs,
+         abSlowSettleMs, abSeconds, abMaxSeconds, abScreenSeconds, abScreenT);
    }
 
    // --- Terrain Draw (multi-draw-indirect terrain, project K). Guessed, not measured:
@@ -513,7 +520,7 @@ public final class Tunables {
             + "\"zoomEaseTimeConstS\": %.4f, \"zoomSnapGapS\": %.3f, \"zoomConvergeEps\": %.6f, \"zoomScrollStep\": %.3f, \"zoomScrollMax\": %.1f, "
             + "\"povPoolVertices\": %d, \"povMaxPools\": %d, \"povIdleMs\": %d, \"povCrowdedIdleMs\": %d, \"povIdleSweepMs\": %d, "
             + "\"povDecodesInFlight\": %d, \"povDecodeWorkers\": %d, \"povRoomAdjacencyCap\": %d, "
-            + "\"abBlockMs\": %d, \"abSettleMs\": %d, \"abSeconds\": %d, \"abMaxSeconds\": %d, \"abSlowHoldMs\": %d, \"abSlowSettleMs\": %d, "
+            + "\"abBlockMs\": %d, \"abSettleMs\": %d, \"abSeconds\": %d, \"abMaxSeconds\": %d, \"abSlowHoldMs\": %d, \"abSlowSettleMs\": %d, \"abScreenT\": %.2f, \"abScreenSeconds\": %d, "
             + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
             + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
@@ -525,7 +532,7 @@ public final class Tunables {
          textIdleTtlNs / 1_000_000L, textPressureTtlNs / 1_000_000L, textMaxSlots, profNameCap,
          hudSlowRebuildNs / 1e6, hudCompositeChurnRejoin, hudCountFrameNs / 1e6, hudVolatileWindowTicks, hudSlowCadenceTicks, zoomEaseTimeConstS, zoomSnapGapS, zoomConvergeEps, zoomScrollStep, zoomScrollMax,
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
-         abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
+         abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, abScreenT, abScreenSeconds, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
          profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame,
          fwLookAfterUs, fwSlowUs, fwPollUs, fwFrameRing);

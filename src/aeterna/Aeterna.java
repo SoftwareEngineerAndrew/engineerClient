@@ -156,6 +156,12 @@ public final class Aeterna {
                            ClientCommands.literal("auto")
                               .executes(c -> io.github.aeterna.prof.AeternaProfiler.startAuto(c.getSource(), 0, 0L))
                               .then(
+                                 ClientCommands.literal("screen")
+                                    .executes(c -> io.github.aeterna.prof.AeternaProfiler.startScreen(c.getSource(), false))
+                                    .then(ClientCommands.literal("restart").executes(c -> io.github.aeterna.prof.AeternaProfiler.startScreen(c.getSource(), true)))
+                              )
+                              .then(ClientCommands.literal("entities").executes(c -> io.github.aeterna.prof.AeternaProfiler.startEntities(c.getSource())))
+                              .then(
                                  ClientCommands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3600))
                                     .executes(c -> io.github.aeterna.prof.AeternaProfiler.startAuto(
                                        c.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds"), 0L

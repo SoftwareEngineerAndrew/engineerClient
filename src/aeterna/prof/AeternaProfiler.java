@@ -304,6 +304,42 @@ public final class AeternaProfiler {
 
    /** /aeterna prof auto [seconds] [seed]: a timed prof session with the A/B harness randomizing every Performance toggle. */
    public static int startAuto(FabricClientCommandSource source, int seconds, long seed) {
+      return startAuto(source, seconds, seed, AbFactors.Scope.ALL, 0);
+   }
+
+   /** /aeterna prof auto screen [restart]: the next round of the screening chain (AbScreen), A/B Screen Run Length long. */
+   public static int startScreen(FabricClientCommandSource source, boolean restart) {
+      java.nio.file.Path dir = FabricLoader.getInstance().getGameDir();
+      if (restart) {
+         try {
+            AbScreen.restart(dir);
+         } catch (java.io.IOException ex) {
+            source.sendError(Component.literal("[Aeterna] Could not reset the screening chain: " + ex));
+            return 0;
+         }
+      }
+      AbScreen.Next n = AbScreen.next(dir);
+      AbFactors.Scope sc;
+      if (n.round() == 1) {
+         sc = new AbFactors.Scope(AbFactors.Mode.SCREEN, java.util.Set.of(), "screen");
+      } else {
+         java.util.Set<String> keys = AbFactors.expandGroups(n.groups());
+         if (keys.isEmpty()) {
+            source.sendError(Component.literal("[Aeterna] Screening round 2: the moved groups " + n.groups() + " have no randomizable toggle now. Use /aeterna prof auto screen restart."));
+            return 0;
+         }
+         sc = new AbFactors.Scope(AbFactors.Mode.ONLY, keys, "screen");
+         source.sendFeedback(Component.literal("[Aeterna] Screening round 2 (from " + n.from() + "): " + n.groups().size() + " groups -> " + keys.size() + " toggles."));
+      }
+      return startAuto(source, io.github.aeterna.Tunables.abScreenSeconds, 0L, sc, n.round());
+   }
+
+   /** /aeterna prof auto entities: P2.0, only the three entity-pipeline factors, A/B Screen Run Length long. */
+   public static int startEntities(FabricClientCommandSource source) {
+      return startAuto(source, io.github.aeterna.Tunables.abScreenSeconds, 0L, new AbFactors.Scope(AbFactors.Mode.ONLY, new java.util.LinkedHashSet<>(AbFactors.ENTITY_PRESET), "entities"), 0);
+   }
+
+   static int startAuto(FabricClientCommandSource source, int seconds, long seed, AbFactors.Scope sc, int round) {
       if (active) {
          source.sendError(Component.literal("[Aeterna] Profiler is already running. Use /aeterna prof stop."));
          return 0;
@@ -311,7 +347,7 @@ public final class AeternaProfiler {
       int max = io.github.aeterna.Tunables.abMaxSeconds;
       int want = seconds <= 0 ? io.github.aeterna.Tunables.abSeconds : seconds;
       int sec = Math.max(1, Math.min(max, want));
-      String err = AbHarness.prepare(seed);
+      String err = AbHarness.prepare(seed, sc, round);
       if (err != null) {
          source.sendError(Component.literal("[Aeterna] A/B run not started: " + err));
          return 0;
@@ -322,8 +358,8 @@ public final class AeternaProfiler {
       sessionAbRun = true;
       AbHarness.begin(System.nanoTime(), sec, cachedCtxGroup, cachedContextKey);
       source.sendFeedback(Component.literal(String.format(Locale.ROOT,
-         "[Aeterna] A/B run: %d toggles randomized every %d ms for %ds%s. Play normally; settings return to yours at the end.",
-         AbHarness.factorCount, io.github.aeterna.Tunables.abBlockMs, sec, want > max ? " (capped by A/B Max Run)" : "")));
+         "[Aeterna] A/B run (%s%s): %d %s randomized every %d ms for %ds%s. Play normally; settings return to yours at the end.",
+         sc.label(), round > 0 ? " round " + round : "", AbHarness.factorCount, sc.mode() == AbFactors.Mode.SCREEN ? "groups" : "toggles", io.github.aeterna.Tunables.abBlockMs, sec, want > max ? " (capped by A/B Max Run)" : "")));
       return 1;
    }
 

@@ -2,6 +2,7 @@ package io.github.aeterna.prof;
 
 import com.adm.clickgui.settings.Setting;
 import com.adm.clickgui.settings.impl.BooleanSetting;
+import com.adm.clickgui.settings.impl.DropdownSetting;
 import com.adm.features.Module;
 import com.adm.features.ModuleManager;
 import com.engineerclient.render.overlay.WorldOverlays;
@@ -25,6 +26,9 @@ import java.util.Set;
  *  - PARENT: a child only acts while its parent is on. The analysis codes it nested (on AND every ancestor on) and fits a
  *    "leak" column (on while an ancestor is off) whose effect must be zero: a non-zero leak means the parent link is wrong;
  *  - World Overlays' 37 "GPU <feature>" toggles are one factor (OWNERS_KEY), forced together.
+ * Scope (T3, D104): ALL randomizes every factor; SCREEN merges the factors of one dropdown section of one module (its settings are
+ * declared under that DropdownSetting: pinned by AbFactorsTest) into one group factor forced together; ONLY randomizes just the
+ * listed keys (a screening round 2, or the entity preset) and holds every other toggle at the user's value.
  * A default-ON setting in no list is still randomized every block but flagged unclassified ([AB][UNCLASSIFIED], HUD, ab.json).
  * Every key in every list must resolve or the run does not start (a renamed setting would otherwise be measured wrongly).
  */
@@ -40,6 +44,22 @@ final class AbFactors {
       boolean classified) {}
 
    record Skipped(String module, String setting, String reason) {}
+
+   enum Mode { ALL, SCREEN, ONLY }
+
+   /** only: factor keys ("Module/Setting", or OWNERS_KEY) for ONLY; ignored otherwise. */
+   record Scope(Mode mode, Set<String> only, String label) {
+      static final Scope ALL = new Scope(Mode.ALL, Set.of(), "all");
+   }
+
+   /** P2.0: the three entity-pipeline factors, 600 s in DC decides which earn their cost (PERF_PLAN_1211 P2). */
+   static final List<String> ENTITY_PRESET = List.of(
+      "Entity Engine/Instanced Entity Models", "Render Engine/Replay Unchanged Entities", "Render Engine/Reuse Entity States");
+
+   /** Dropdown section a setting is declared under: "Module > Dropdown", or "Module" above the first dropdown. */
+   static String section(String module, String dropdown) {
+      return dropdown == null ? module : module + " > " + dropdown;
+   }
 
    /** stale non-empty: the policy names settings that do not exist (factors is then empty). */
    record Resolved(List<Factor> factors, List<Skipped> skipped, List<String> stale) {}
@@ -243,19 +263,28 @@ final class AbFactors {
 
    /** Resolves the live factor list (settings are read on the render thread with no override active). */
    static Resolved resolve() {
+      return resolve(Scope.ALL);
+   }
+
+   static Resolved resolve(Scope scope) {
       Map<String, BooleanSetting> byKey = new LinkedHashMap<>();
       Map<String, Module> moduleOf = new HashMap<>();
+      Map<String, String> sectionOf = new HashMap<>();
       Set<BooleanSetting> owners = Collections.newSetFromMap(new IdentityHashMap<>());
       owners.addAll(WorldOverlays.INSTANCE.getOwnerSettings());
       for (Module m : ModuleManager.INSTANCE.getModules().values()) {
          if (!PERFORMANCE_CATEGORY.equals(m.getCategory().getName())) {
             continue;
          }
+         String dropdown = null;
          for (Setting<?> s : m.getSettings().values()) {
-            if (s instanceof BooleanSetting b) {
+            if (s instanceof DropdownSetting) {
+               dropdown = s.getName();
+            } else if (s instanceof BooleanSetting b) {
                String k = key(m.getName(), s.getName());
                byKey.put(k, b);
                moduleOf.put(k, m);
+               sectionOf.put(k, section(m.getName(), dropdown));
             }
          }
       }
@@ -296,8 +325,29 @@ final class AbFactors {
             skipped.add(new Skipped(OWNERS_MODULE, "GPU <every feature>", why));
          } else {
             List<BooleanSetting> ordered = WorldOverlays.INSTANCE.getOwnerSettings();
+            sectionOf.put(OWNERS_KEY, sectionOf.get(key(OWNERS_MODULE, ordered.get(0).getName())));
             cands.put(OWNERS_KEY, new Cand(OWNERS_KEY, OWNERS_MODULE, "GPU <every feature> (" + ordered.size() + ")", ordered.toArray(new BooleanSetting[0]),
                true, raw));
+         }
+      }
+
+      if (scope.mode() == Mode.ONLY) {
+         // a key that names no candidate cannot be measured: stale (renamed), excluded, hidden, default off or module off
+         List<String> bad = new ArrayList<>();
+         for (String k : scope.only()) {
+            if (!cands.containsKey(k)) {
+               bad.add(k + (byKey.containsKey(k) || k.equals(OWNERS_KEY) ? " (not randomizable: see skipped)" : " (no such setting)"));
+            }
+         }
+         if (!bad.isEmpty()) {
+            return new Resolved(List.of(), skipped, bad);
+         }
+         for (java.util.Iterator<Cand> it = cands.values().iterator(); it.hasNext(); ) {
+            Cand c = it.next();
+            if (!scope.only().contains(c.key())) {
+               skipped.add(new Skipped(c.module(), c.setting(), "NOT_IN_SCOPE: " + scope.label() + " holds it at your value"));
+               it.remove();
+            }
          }
       }
 
@@ -334,7 +384,115 @@ final class AbFactors {
          boolean classified = slow || FAST.contains(k) || k.equals(OWNERS_KEY);
          out.add(new Factor(id, k, c.module(), c.setting(), c.s(), c.def(), c.raw(), slow, ancestors, classified));
       }
+      if (scope.mode() == Mode.SCREEN) {
+         return group(out, sectionOf, skipped);
+      }
       return new Resolved(out, skipped, List.of());
+   }
+
+   /** Group key of a section ("Module/<Dropdown>" or "Module/<main>"): what ONLY's round 2 expands back into member keys. */
+   static String groupKey(String section) {
+      int gt = section.indexOf(" > ");
+      return gt < 0 ? section + "/<main>" : section.substring(0, gt) + "/<" + section.substring(gt + 3) + ">";
+   }
+
+   // SCREEN: one factor per section, its members forced together. A group's ancestors are the groups holding an ancestor of any
+   // member (transitively), so the nested coding still holds; a cycle between two groups is a policy error (no valid nesting).
+   static Resolved group(List<Factor> singles, Map<String, String> sectionOf, List<Skipped> skipped) {
+      Map<String, List<Integer>> bySection = new LinkedHashMap<>();
+      for (int i = 0; i < singles.size(); i++) {
+         bySection.computeIfAbsent(sectionOf.get(singles.get(i).key()), x -> new ArrayList<>()).add(i);
+      }
+      List<String> sections = new ArrayList<>(bySection.keySet());
+      Map<String, Integer> gi = new HashMap<>();
+      for (int g = 0; g < sections.size(); g++) {
+         gi.put(sections.get(g), g);
+      }
+      List<Set<Integer>> parents = new ArrayList<>();
+      for (String sec : sections) {
+         Set<Integer> ps = new LinkedHashSet<>();
+         for (int i : bySection.get(sec)) {
+            for (int a : singles.get(i).ancestors()) {
+               int g = gi.get(sectionOf.get(singles.get(a).key()));
+               if (!sections.get(g).equals(sec)) {
+                  ps.add(g);
+               }
+            }
+         }
+         parents.add(ps);
+      }
+      List<Factor> out = new ArrayList<>(sections.size());
+      for (int g = 0; g < sections.size(); g++) {
+         Set<Integer> anc = new LinkedHashSet<>();
+         java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>(parents.get(g));
+         while (!todo.isEmpty()) {
+            int p = todo.poll();
+            if (p == g) {
+               return new Resolved(List.of(), skipped, List.of("SCREEN: section " + sections.get(g)
+                  + " is its own ancestor (PARENT links cross dropdowns in a cycle), so no nested coding exists for its group"));
+            }
+            if (anc.add(p)) {
+               todo.addAll(parents.get(p));
+            }
+         }
+         List<BooleanSetting> members = new ArrayList<>();
+         boolean raw = true;
+         boolean slow = false;
+         boolean classified = true;
+         String module = null;
+         for (int i : bySection.get(sections.get(g))) {
+            Factor f = singles.get(i);
+            Collections.addAll(members, f.s());
+            raw &= f.raw();
+            slow |= f.slow();
+            classified &= f.classified();
+            module = f.module();
+         }
+         String sec = sections.get(g);
+         int gt = sec.indexOf(" > ");
+         String dd = gt < 0 ? "main" : sec.substring(gt + 3);
+         int[] a = anc.stream().mapToInt(Integer::intValue).toArray();
+         out.add(new Factor(slug(module, "group " + dd), groupKey(sec), module, "<" + dd + "> (" + members.size() + ")",
+            members.toArray(new BooleanSetting[0]), true, raw, slow, a, classified));
+      }
+      return new Resolved(out, skipped, List.of());
+   }
+
+   /** Member keys of the factors of a SCREEN resolve whose group key is in groups (round 2 of a screening chain). */
+   static Set<String> expandGroups(Set<String> groups) {
+      Resolved all = resolve(Scope.ALL);
+      Map<String, String> sectionOf = sectionsByKey();
+      Set<String> out = new LinkedHashSet<>();
+      for (Factor f : all.factors()) {
+         String sec = sectionOf.get(f.key());
+         if (sec != null && groups.contains(groupKey(sec))) {
+            out.add(f.key());
+         }
+      }
+      return out;
+   }
+
+   // key -> section for every Performance boolean, OWNERS_KEY included
+   private static Map<String, String> sectionsByKey() {
+      Map<String, String> out = new HashMap<>();
+      for (Module m : ModuleManager.INSTANCE.getModules().values()) {
+         if (!PERFORMANCE_CATEGORY.equals(m.getCategory().getName())) {
+            continue;
+         }
+         String dropdown = null;
+         for (Setting<?> s : m.getSettings().values()) {
+            if (s instanceof DropdownSetting) {
+               dropdown = s.getName();
+            } else if (s instanceof BooleanSetting) {
+               out.put(key(m.getName(), s.getName()), section(m.getName(), dropdown));
+            }
+         }
+      }
+      List<BooleanSetting> owners = WorldOverlays.INSTANCE.getOwnerSettings();
+      if (!owners.isEmpty()) {
+         out.put(OWNERS_KEY, out.get(key(OWNERS_MODULE, owners.get(0).getName())));
+      }
+      return out;
    }
 
    private static String skipReason(String k, BooleanSetting b, Module m) {

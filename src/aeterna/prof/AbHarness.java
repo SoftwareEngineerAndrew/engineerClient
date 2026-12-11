@@ -205,7 +205,15 @@ public final class AbHarness {
    }
 
    /** Resolves factors and checks the tunables before the prof session starts; returns an error message or null. */
+   // scope of the prepared run and its screening round (0 = not a screening run); render thread
+   static AbFactors.Scope scope = AbFactors.Scope.ALL;
+   static int screenRound;
+
    static @Nullable String prepare(long seedArg) {
+      return prepare(seedArg, AbFactors.Scope.ALL, 0);
+   }
+
+   static @Nullable String prepare(long seedArg, AbFactors.Scope sc, int round) {
       if (running) {
          return "an A/B run is already active";
       }
@@ -222,7 +230,7 @@ public final class AbHarness {
       if (bad != null) {
          return bad;
       }
-      AbFactors.Resolved r = AbFactors.resolve();
+      AbFactors.Resolved r = AbFactors.resolve(sc);
       if (!r.stale().isEmpty()) {
          for (String k : r.stale()) {
             Aeterna.LOG.error("[AB][STALE] key=\"{}\" (AbFactors names a Performance setting that does not exist: renamed or removed)", k);
@@ -234,6 +242,9 @@ public final class AbHarness {
       }
       skipped = r.skipped();
       factors = r.factors().toArray(new AbFactors.Factor[0]);
+      scope = sc;
+      screenRound = round;
+      Aeterna.LOG.info("[AB][SCOPE] mode={} label={} round={} factors={} only={}", sc.mode(), sc.label(), round, factors.length, sc.only());
       int f = factors.length;
       on = new boolean[f];
       onBlocks = new int[f];
@@ -641,6 +652,7 @@ public final class AbHarness {
       final AbFactors.Factor[] fs = factors.clone();
       final AbAnalysis.Spec sp = spec;
       final String rts = runTs;
+      final int round = screenRound;
       final String abName = "aeterna-prof-" + ts + ".ab.json";
       Util.ioPool().execute(() -> {
          List<String> chat = new ArrayList<>();
@@ -651,6 +663,11 @@ public final class AbHarness {
             logEffects(blocks, sp, fs);
             Aeterna.LOG.info("[AB][DONE] file={} blocksFile={} blocks={} factors={}", abName, blocksName, blocks.size(), fs.length);
             chat.add(String.format(Locale.ROOT, "[Aeterna] A/B done: %d blocks, %d toggles -> %s", blocks.size(), fs.length, abName));
+            if (round > 0) {
+               AbAnalysis.MetricFit mf = AbAnalysis.fitPooled(blocks, sp, M_FRAME);
+               chat.add(mf == null ? "[Aeterna] Screening: no frame-time fit (too few blocks); the chain did not advance."
+                  : AbScreen.record(dir, round, abName, fs, AbAnalysis.effects(mf, fs.length), mf.fit().clusters));
+            }
          } catch (IOException | RuntimeException ex) {
             Aeterna.LOG.error("[AB][ERROR] at=write {}", ex.toString(), ex);
             chat.add("[Aeterna] A/B results failed: " + ex + " (blocks are in " + blocksName + ")");
@@ -722,7 +739,9 @@ public final class AbHarness {
       StringBuilder sb = new StringBuilder(8192 + factors.length * 240);
       sb.append("{\"blockMs\":").append(blockMsUsed).append(",\"settleMs\":").append(settleMsUsed).append(",\"slowHoldMs\":").append(slowHoldMsUsed)
          .append(",\"slowSettleMs\":").append(slowSettleMsUsed).append(",\"seed\":").append(seed).append(",\"pOn\":").append(P_ON)
-         .append(",\"weight\":\"countedMs\",\"cluster\":\"seg\",\"coding\":\"nested\",\"seconds\":").append(runSeconds);
+         .append(",\"weight\":\"countedMs\",\"cluster\":\"seg\",\"coding\":\"nested\",\"seconds\":").append(runSeconds)
+         .append(",\"scope\":\"").append(scope.mode().name().toLowerCase(Locale.ROOT)).append("\",\"scopeLabel\":\"").append(AbAnalysis.esc(scope.label()))
+         .append("\",\"screenRound\":").append(screenRound).append(",\"screenT\":").append(AbAnalysis.num(Tunables.abScreenT));
       try {
          sb.append(",\"fpsLimit\":").append(mc.options.framerateLimit().get()).append(",\"vsync\":").append(mc.options.enableVsync().get())
             .append(",\"renderDistance\":").append(mc.options.getEffectiveRenderDistance());
@@ -738,7 +757,16 @@ public final class AbHarness {
          sb.append("{\"id\":\"").append(AbAnalysis.esc(x.id())).append("\",\"key\":\"").append(AbAnalysis.esc(x.key())).append("\",\"module\":\"")
             .append(AbAnalysis.esc(x.module())).append("\",\"setting\":\"").append(AbAnalysis.esc(x.setting())).append("\",\"default\":").append(x.def())
             .append(",\"raw\":").append(x.raw()).append(",\"slow\":").append(x.slow()).append(",\"classified\":").append(x.classified())
-            .append(",\"settings\":").append(x.s().length).append(",\"parents\":[");
+            .append(",\"settings\":").append(x.s().length);
+         if (x.s().length > 1) {
+            // a group factor's members, so the run file alone says exactly what was forced together
+            sb.append(",\"members\":[");
+            for (int j = 0; j < x.s().length; j++) {
+               sb.append(j > 0 ? ",\"" : "\"").append(AbAnalysis.esc(x.s()[j].getName())).append('"');
+            }
+            sb.append(']');
+         }
+         sb.append(",\"parents\":[");
          int[] a = x.ancestors();
          for (int j = 0; j < a.length; j++) {
             if (j > 0) {
@@ -840,6 +868,7 @@ public final class AbHarness {
    }
 
    public static String hudLine2() {
-      return String.format(Locale.ROOT, "toggles %d (%d slow, %d unclassified) | %s", factorCount, slowCount, unclassifiedCount, Tunables.describeAb());
+      return String.format(Locale.ROOT, "%s%s: toggles %d (%d slow, %d unclassified) | %s", scope.label(), screenRound > 0 ? " round " + screenRound : "",
+         factorCount, slowCount, unclassifiedCount, Tunables.describeAb());
    }
 }

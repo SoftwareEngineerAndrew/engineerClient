@@ -46,7 +46,6 @@ object AeternaModule : Module(
     private val skinInfoMemo by BooleanSetting("Head Skin Memo", true, desc = "Heads that already show their real skin answer from a per-profile memo instead of re-hashing the whole profile in the skin cache every frame. Same skins; follows vanilla's 5-minute cache expiry.").withDependency { renderingDropdown }
     private val equipmentLayerMemo by BooleanSetting("Armor Layer Memo", true, desc = "Armor layer textures and render types are looked up once per layer instead of rebuilding lookup keys for every armor piece every frame. Same textures.").withDependency { renderingDropdown }
     private val signEmptyMemo by BooleanSetting("Sign Empty Memo", true, desc = "With MoreCulling: whether a sign has any text is remembered per sign text instead of rebuilt from every line every frame. Rechecked after a resource reload (language change).").withDependency { renderingDropdown }
-    private val atlasSweepSkip by BooleanSetting("Atlas Sweep Skip", true, desc = "The GUI item atlas skips its every-frame walk over all stored items when nothing asked to be freed since the last one (the walk could not free anything).").withDependency { guiEngineDropdown }
     private val firstPersonAvatar by BooleanSetting("First Person Avatar", true, desc = "In first person the game re-reads your whole player model state every frame only for your hands; this fills just the 14 values the hands and screen effects read. Third person, sleeping or a detached camera use the full read.").withDependency { renderingDropdown }
     private val cullHeadMemo by BooleanSetting("Cull Head Memo", true, desc = "The culling box of every mob asked each frame whether it wears a dragon head (the box grows for one); the answer is kept per head item until the mob's head item changes.").withDependency { renderingDropdown }
     private val skinLookupResolve by BooleanSetting("Skin Lookup Resolve", true, desc = "A player whose skin was still downloading when they appeared keeps re-reading the finished download on every frame; once it finished, the answer is kept.").withDependency { renderingDropdown }
@@ -123,6 +122,7 @@ object AeternaModule : Module(
     private val guiAsciiObf by BooleanSetting("ASCII-Only Obfuscated Text", false, desc = "Visible change: §k text cycles only ASCII glyphs (cheaper in the M7 boss bar). Off = vanilla look.").withDependency { guiEngineDropdown }
     private val guiInstantCursor by BooleanSetting("Instant Menu Cursor", false, desc = "Defers the blocking OS cursor release until right after the first menu frame is presented (the real OS cursor takes over right after it). Off = vanilla (blocking release).").withDependency { guiEngineDropdown }
     private val guiSkipMenuBlur by BooleanSetting("Skip Menu Blur", false, desc = "Visible change: skips the blurry background shader in menus (Pause, Options, Mods) so they open and draw faster with no extra GPU blur pass. Off = vanilla.").withDependency { guiEngineDropdown }
+    private val atlasSweepSkip by BooleanSetting("Atlas Sweep Skip", true, desc = "The GUI item atlas skips its every-frame walk over all stored items when nothing asked to be freed since the last one (the walk could not free anything).").withDependency { guiEngineDropdown }
 
     private var guiHudLines = arrayOf("", "", "", "")
     // debug HUD text is built on the HUD pass by SnapshotLines, never inside stateHash (AGENTS.md)
@@ -276,6 +276,8 @@ object AeternaModule : Module(
     private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
     private val tProfJfrDepth by NumberSetting("Prof JFR Stack Depth", Tunables.DEF_PROF_JFR_STACK_DEPTH, 1..12, 1, desc = "/aeterna prof: how many of our own stack frames name a call site in the .jfr summary. More = finer sites, fewer merged. Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tAbSlowSettle by NumberSetting("A/B Slow Settle", Tunables.DEF_AB_SLOW_SETTLE_MS, 100..30000, 50, desc = "/aeterna prof auto: after a slow toggle changes, frames are not counted until this has passed (covers Chunk Culling's once-a-second settings sync and the rebuild a switch triggers). Guessed: shown on the A/B Run HUD, tune from it (blocks carry the time since the last slow switch).", unit = " ms").withDependency { tuningDropdown }
+    private val tAbScreenT by NumberSetting("A/B Screen Threshold", Tunables.DEF_AB_SCREEN_T, 1.0..10.0, 0.5, desc = "/aeterna prof auto screen: a round-1 group whose frame-time |t| reaches this is split into its single toggles in round 2. Lower = more groups split (more false alarms). Guessed: shown on the A/B Run HUD.").withDependency { tuningDropdown }
+    private val tAbScreenSeconds by NumberSetting("A/B Screen Run Length", Tunables.DEF_AB_SCREEN_SECONDS, 60..3600, 30, desc = "/aeterna prof auto screen and /aeterna prof auto entities run this long (A/B Max Run still caps it). Guessed: shown on the A/B Run HUD.", unit = " s").withDependency { tuningDropdown }
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { tuningDropdown }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { tuningDropdown }
 
@@ -744,6 +746,8 @@ object AeternaModule : Module(
         Tunables.abMaxSeconds = tAbMax
         Tunables.abSlowHoldMs = tAbSlowHold
         Tunables.abSlowSettleMs = tAbSlowSettle
+        Tunables.abScreenT = tAbScreenT
+        Tunables.abScreenSeconds = tAbScreenSeconds
         Tunables.profJfr = tProfJfr
         Tunables.profJfrNativeMs = tProfJfrNative
         Tunables.profJfrSafepointMs = tProfJfrSafepoint
