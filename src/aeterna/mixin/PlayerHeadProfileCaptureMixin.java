@@ -26,7 +26,6 @@ abstract class PlayerHeadProfileCaptureMixin {
    ) {
       HeadProfiles.onExtract(cache, profile);
       // P05: a memoized resolved skin is exactly what getOrDefault would return (SkinInfoMemo keeps vanilla's expiry)
-      PlayerSkinRenderCache.RenderInfo memo = io.github.aeterna.SkinInfoMemo.get(profile);
-      return memo != null ? memo : original.call(cache, profile);
+      return io.github.aeterna.SkinInfoMemo.answer(cache, profile, original);
    }
 }
