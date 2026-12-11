@@ -20,6 +20,7 @@ public final class GpuPassState {
    // P09: slot 1 (per-instance stream). Vertex bindings survive setPipeline on both backends (26.3 javap: GlRenderPass only marks
    // vertexBufferDirty and rebinds from its stored array; VulkanRenderPass leaves command-buffer bindings alone), like slot 0.
    private @Nullable GpuBufferSlice lastInstanceSlice;
+   public static long samplerBinds;
    public static long instanceBinds;
    public static long instanceBindsSkipped;
    private @Nullable GpuTextureView lastSampler0View;
@@ -53,9 +54,10 @@ public final class GpuPassState {
       if (pipeline != this.lastPipeline) {
          pass.setPipeline(pipeline);
          this.lastPipeline = pipeline;
-         // New pipeline invalidates pass's descriptor/texture bindings -> force rebind.
-         this.lastRenderType = null;
-         resetSamplers();
+         // N12: texture bindings survive a pipeline change. FrontendRenderPass.setUniform stores every (name -> view+sampler) in its
+         // uniforms map before looking at the pipeline, and setPipeline re-applies that map to the new pipeline (vanilla:
+         // uniforms.forEach(this::setUniform); Polydium 1.4.37 MixinFrontendRenderPassUniforms: applyPipelineUniforms from the same
+         // map). Forgetting them here only re-sent identical binds through setUniform every draw (HUB 15-21 us).
       }
    }
 
@@ -91,6 +93,7 @@ public final class GpuPassState {
          this.lastSampler2View = view;
          this.lastSampler2Sampler = sampler;
       }
+      samplerBinds++;
       pass.setUniform(name, view, sampler);
    }
 

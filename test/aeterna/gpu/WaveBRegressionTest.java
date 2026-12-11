@@ -38,7 +38,7 @@ final class WaveBRegressionTest {
    }
 
    @Test
-   void gpuPassStateDeduplicatesSamplersAndResetsOnPipelineSwitch() {
+   void gpuPassStateDeduplicatesSamplersAcrossPipelineSwitchUntilReset() {
       List<String> boundCalls = new ArrayList<>();
       RenderPass pass = (RenderPass)Proxy.newProxyInstance(
          RenderPass.class.getClassLoader(),
@@ -92,7 +92,15 @@ final class WaveBRegressionTest {
       state.bindSampler(pass, "Sampler2", lightmap, sampler);
       assertTrue(boundCalls.isEmpty());
 
-      // Pipeline switch must clear sampler cache and rebind
+      // N12: a pipeline switch keeps the samplers (FrontendRenderPass re-applies its stored uniforms to the new pipeline,
+      // SamplerBindTest pins that); only a changed texture or a phase reset rebinds
+      state.bindPipeline(pass, p2);
+      state.bindSampler(pass, "Sampler0", texB, sampler);
+      state.bindSampler(pass, "Sampler1", overlay, sampler);
+      assertEquals(List.of("PIPELINE"), boundCalls);
+
+      boundCalls.clear();
+      state.reset();
       state.bindPipeline(pass, p2);
       state.bindSampler(pass, "Sampler0", texB, sampler);
       state.bindSampler(pass, "Sampler1", overlay, sampler);

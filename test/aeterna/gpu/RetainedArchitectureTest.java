@@ -412,7 +412,7 @@ class RetainedArchitectureTest {
    }
 
    @Test
-   void gpuPassStateDeduplicatesAcrossManagersAndResetsTexturesOnPipelineSwitch() {
+   void gpuPassStateDeduplicatesAcrossManagersAndKeepsTexturesAcrossPipelineSwitch() {
       AtomicInteger setPipelineCalls = new AtomicInteger();
       AtomicInteger setUniformCalls = new AtomicInteger();
       AtomicInteger setIndexCalls = new AtomicInteger();
@@ -490,14 +490,14 @@ class RetainedArchitectureTest {
       assertEquals(1, setUniformCalls.get());
       assertEquals(1, setIndexCalls.get());
 
-      // pipeline switch forces texture rebind even w/ same renderTypeKey
+      // N12: a pipeline switch keeps the render type's textures (the frontend re-applies them); only reset() forgets them
       state.bindPipeline(pass, p2);
       state.bindTextures(pass, rt1, access);
       state.bindDynamicTransforms(pass, slice2);
       state.bindIndexBuffer(pass, ib1, IndexType.INT);
       state.bindIndexBuffer(pass, ib2, IndexType.INT);
       assertEquals(2, setPipelineCalls.get());
-      assertEquals(2, bindTexCalls.get());
+      assertEquals(1, bindTexCalls.get());
       assertEquals(2, setUniformCalls.get());
       assertEquals(3, setIndexCalls.get());
 
@@ -507,7 +507,7 @@ class RetainedArchitectureTest {
       state.bindDynamicTransforms(pass, slice2);
       state.bindIndexBuffer(pass, ib2, IndexType.INT);
       assertEquals(3, setPipelineCalls.get());
-      assertEquals(3, bindTexCalls.get());
+      assertEquals(2, bindTexCalls.get());
       assertEquals(3, setUniformCalls.get());
       assertEquals(4, setIndexCalls.get());
    }

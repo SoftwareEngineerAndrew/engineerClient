@@ -775,10 +775,10 @@ public final class RetainedTextEngine {
 
    public static String summary() {
       return String.format(java.util.Locale.ROOT,
-         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d | inst binds %d skipped %d",
+         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d | inst binds %d skipped %d | sampler binds %d",
          meshesLive, meshBytesLive / 1024, INSTANCES.count(), INSTANCES.ringCapacity / 1024 * 3, REASONS[R_DRAWN], REASONS[R_BUILT],
          drawCalls, backgroundDraws, seeThroughDraws, oitDraws, translucentDraws, shadowMismatches, shadowChecks,
          groupSort ? "grouped" : "sorted", GroupStableSort.sorts, GroupStableSort.fallbacks, groupSortMismatches, groupSortChecks,
-         GpuPassState.instanceBinds, GpuPassState.instanceBindsSkipped);
+         GpuPassState.instanceBinds, GpuPassState.instanceBindsSkipped, GpuPassState.samplerBinds);
    }
 }
