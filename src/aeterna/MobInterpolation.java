@@ -78,6 +78,17 @@ public final class MobInterpolation {
       void aeterna$markShadow();
 
       void aeterna$setShadowSteps(int steps);
+
+      /** Current target without allocating (vanilla's target() copies it); null = idle. */
+      net.minecraft.world.phys.@Nullable Vec3 aeterna$activeTarget();
+
+      /** Target of the most recent interpolation step (after prediction deltas). */
+      net.minecraft.world.phys.@Nullable Vec3 aeterna$lastStepTarget();
+
+      void aeterna$setLastStepTarget(net.minecraft.world.phys.@Nullable Vec3 target);
+
+      /** Whether a step ran since the last call; clears the flag. */
+      boolean aeterna$takeStepped();
    }
 
    private MobInterpolation() {
@@ -101,23 +112,23 @@ public final class MobInterpolation {
    }
 
    /**
-    * Whether the shadow interpolation handler diverged from the real handler at the end of a tick and must resync.
-    * Because the shadow runs fewer steps, it normally finishes while {@code self} is still interpolating, making
-    * {@code shadow.target()} {@code null}; keep the shadow parked while {@code shadowEntity} is already at {@code self}'s
-    * target (within FP rounding from final-step lerp).
+    * Whether the shadow handler diverged from the real one at the end of a tick and must resync. Compares interpolation TARGETS,
+    * never positions: both handlers get the same feeds and prediction deltas, so their targets are bit-identical while in step,
+    * whereas their final positions differ by each one's own lerp rounding (no tolerance needed or used).
+    * {@code selfActive}/{@code shadowActive}: current target (null = idle). {@code selfLast}/{@code shadowLast}: target of each
+    * one's most recent interpolation step. {@code realMovedOther}: the real entity went idle or moved without its own step
+    * (teleport, snap, cancel).
     */
-   public static boolean shouldResyncShadow(InterpolationHandler self, InterpolationHandler shadow,
-      double realX, double realY, double realZ, double shadowX, double shadowY, double shadowZ) {
-      net.minecraft.core.PositionAndRotation selfTarget = self.target();
-      net.minecraft.core.PositionAndRotation shadowTarget = shadow.target();
-      if (selfTarget == null) {
-         return shadowTarget != null || !withinEpsilon(shadowX, shadowY, shadowZ, realX, realY, realZ, 1.0e-12);
+   public static boolean shouldResyncShadow(net.minecraft.world.phys.@Nullable Vec3 selfActive, net.minecraft.world.phys.@Nullable Vec3 shadowActive,
+      net.minecraft.world.phys.@Nullable Vec3 selfLast, net.minecraft.world.phys.@Nullable Vec3 shadowLast, boolean realMovedOther) {
+      if (selfActive == null) {
+         return shadowActive != null || realMovedOther || !java.util.Objects.equals(selfLast, shadowLast);
       }
-      if (shadowTarget != null) {
-         return !selfTarget.position().equals(shadowTarget.position());
+      if (shadowActive != null) {
+         return !selfActive.equals(shadowActive);
       }
-      net.minecraft.world.phys.Vec3 targetPos = selfTarget.position();
-      return !withinEpsilon(shadowX, shadowY, shadowZ, targetPos.x, targetPos.y, targetPos.z, 1.0e-12);
+      // the shadow runs fewer steps, so it normally parks at the target while the real entity is still on its way
+      return !selfActive.equals(shadowLast);
    }
 
    public static boolean withinEpsilon(double x, double y, double z, double tx, double ty, double tz, double epsSq) {

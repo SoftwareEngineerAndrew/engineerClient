@@ -121,31 +121,31 @@ class EntityStateWaveTest {
         }
     }
 
-    @Test fun shadowEarlyArrivalDoesNotCrashOrResync() {
-        fun handler(target: net.minecraft.world.phys.Vec3?): net.minecraft.world.entity.InterpolationHandler =
-            object : net.minecraft.world.entity.InterpolationHandler {
-                override fun target() = target?.let { net.minecraft.core.PositionAndRotation.of(it, 0f, 0f) }
-                override fun interpolateTo(p: net.minecraft.world.entity.PositionPath?, y: Float, x: Float, r: Boolean) = false
-                override fun interpolate() {}
-                override fun applyPredictedMovement(d: net.minecraft.world.phys.Vec3) {}
-                override fun hasActiveInterpolation() = target != null
-                override fun cancel() {}
-            }
+    @Test fun shadowResyncComparesExactTargetsNeverPositions() {
         val t1 = net.minecraft.world.phys.Vec3(44.0, 68.0, -41.0)
+        val t1copy = net.minecraft.world.phys.Vec3(44.0, 68.0, -41.0)
         val t2 = net.minecraft.world.phys.Vec3(45.0, 68.0, -41.0)
-        // Shadow finished its shorter step count while vanilla is still interpolating to t1: must not NPE or resync
-        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(null), 43.5, 68.0, -41.0, 44.0, 68.0, -41.0))
-        // 1-ULP FP rounding from final-step lerp(1.0) must not trigger a resync
-        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(null), 43.5, 68.0, -41.0, 44.0 + 1e-13, 68.0, -41.0))
-        // Shadow parked at a different position than self's target (e.g. predicted delta diverged): must resync
-        assertTrue(MobInterpolation.shouldResyncShadow(handler(t2), handler(null), 43.5, 68.0, -41.0, 44.0, 68.0, -41.0))
-        // Both active with matching targets -> keep; mismatched targets -> resync
-        assertFalse(MobInterpolation.shouldResyncShadow(handler(t1), handler(t1), 43.5, 68.0, -41.0, 43.75, 68.0, -41.0))
-        assertTrue(MobInterpolation.shouldResyncShadow(handler(t1), handler(t2), 43.5, 68.0, -41.0, 43.75, 68.0, -41.0))
-        // Self idle: shadow still active -> resync; both idle at same pos (even 1-ULP apart) -> keep; moved -> resync
-        assertTrue(MobInterpolation.shouldResyncShadow(handler(null), handler(t1), 44.0, 68.0, -41.0, 44.0, 68.0, -41.0))
-        assertFalse(MobInterpolation.shouldResyncShadow(handler(null), handler(null), 44.0, 68.0, -41.0, 44.0 + 1e-13, 68.0, -41.0))
-        assertTrue(MobInterpolation.shouldResyncShadow(handler(null), handler(null), 44.0, 68.0, -41.0, 46.0, 68.0, -41.0))
+        fun r(selfA: net.minecraft.world.phys.Vec3?, shA: net.minecraft.world.phys.Vec3?, selfL: net.minecraft.world.phys.Vec3?, shL: net.minecraft.world.phys.Vec3?, moved: Boolean = false) =
+            MobInterpolation.shouldResyncShadow(selfA, shA, selfL, shL, moved)
+        // shadow finished its shorter step count while vanilla still heads to t1: parked at the same target, keep (no NPE)
+        assertFalse(r(t1, null, t1, t1copy))
+        // shadow parked at a different target than vanilla's: resync
+        assertTrue(r(t2, null, t2, t1))
+        // both active: equal targets keep, different targets resync
+        assertFalse(r(t1, t1copy, t1, t1))
+        assertTrue(r(t1, t2, t1, t1))
+        // vanilla idle, shadow still active: resync
+        assertTrue(r(null, t1, t1, t1))
+        // both idle at the same final target (their positions may differ by each one's lerp rounding): keep
+        assertFalse(r(null, null, t1, t1copy))
+        // both idle but the real entity was cancelled/teleported/moved without its own step: resync
+        assertTrue(r(null, null, t1, t1, moved = true))
+        // both idle, different last targets: resync
+        assertTrue(r(null, null, t1, t2))
+        // the rule has no tolerance constant (owner D104: derived, not guessed)
+        val src = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/MobInterpolation.java"))
+        val body = src.substringAfter("public static boolean shouldResyncShadow(").substringBefore("public static boolean withinEpsilon(")
+        assertFalse(body.contains("e-") || body.contains("withinEpsilon"), "shadow resync rule must not use a position tolerance")
     }
 
     // ---------------------------------------------------------------- replay gate

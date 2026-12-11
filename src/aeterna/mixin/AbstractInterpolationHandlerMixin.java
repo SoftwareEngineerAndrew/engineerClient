@@ -1,6 +1,7 @@
 package io.github.aeterna.mixin;
 
 import io.github.aeterna.MobInterpolation;
+import net.minecraft.core.PositionAndRotation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.AbstractInterpolationHandler;
 import net.minecraft.world.entity.Entity;
@@ -37,6 +38,38 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       throw new AssertionError("shadow");
    }
 
+   @Shadow
+   protected abstract PositionAndRotation.Mutable interpolationData();
+
+   // the target the step about to run lerps to (prediction deltas already applied by adjustInterpolationTargetFromDeltas)
+   @Inject(method = "interpolate()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/AbstractInterpolationHandler;doInterpolate()V"))
+   private void aeterna$noteStep(CallbackInfo ci) {
+      this.aeterna$lastStep = this.interpolationData().position();
+      this.aeterna$stepped = true;
+   }
+
+   @Override
+   public @Nullable Vec3 aeterna$activeTarget() {
+      return this.aeterna$self().hasActiveInterpolation() ? this.interpolationData().position() : null;
+   }
+
+   @Override
+   public @Nullable Vec3 aeterna$lastStepTarget() {
+      return this.aeterna$lastStep;
+   }
+
+   @Override
+   public void aeterna$setLastStepTarget(@Nullable Vec3 target) {
+      this.aeterna$lastStep = target;
+   }
+
+   @Override
+   public boolean aeterna$takeStepped() {
+      boolean s = this.aeterna$stepped;
+      this.aeterna$stepped = false;
+      return s;
+   }
+
    // hasActiveInterpolation / cancel / target are InterpolationHandler's (implemented by the subclasses): through the interface
    @Unique
    private InterpolationHandler aeterna$self() {
@@ -51,6 +84,10 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    @Unique private int aeterna$shadowEpoch = -1;
    // the real entity's position and old position at the end of its last tick: the shadow is drawn only while both still hold
    @Unique private boolean aeterna$recorded;
+   // exact target bookkeeping for the shadow consistency rule (MobInterpolation.shouldResyncShadow)
+   @Unique private @Nullable Vec3 aeterna$lastStep;
+   @Unique private boolean aeterna$stepped;
+   @Unique private boolean aeterna$selfWasActive;
    @Unique private double aeterna$realX, aeterna$realY, aeterna$realZ, aeterna$realOX, aeterna$realOY, aeterna$realOZ;
 
    // packet target arrival of the drawn position (every mode)
@@ -116,19 +153,28 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       }
       if (!this.aeterna$shadowCurrent() || !MobInterpolation.active()) {
          this.aeterna$recorded = false;
+         this.aeterna$stepped = false;
+         this.aeterna$selfWasActive = false;
          return;
       }
       Marker shadowEntity = this.aeterna$shadowEntity;
       InterpolationHandler shadow = this.aeterna$shadow;
+      MobInterpolation.Handler sh = (MobInterpolation.Handler) shadow;
+      boolean selfStepped = this.aeterna$takeStepped();
       shadowEntity.setOldPosAndRot();
       shadow.interpolate();
+      sh.aeterna$takeStepped();
       double rx = this.entity.getX();
       double ry = this.entity.getY();
       double rz = this.entity.getZ();
-      if (MobInterpolation.shouldResyncShadow(this.aeterna$self(), shadow, rx, ry, rz,
-            shadowEntity.getX(), shadowEntity.getY(), shadowEntity.getZ())) {
+      Vec3 selfActive = this.aeterna$activeTarget();
+      // idle now without its own step: either cancelled since last tick (was active) or moved while idle (teleport / snap)
+      boolean realMovedOther = selfActive == null && !selfStepped
+         && (this.aeterna$selfWasActive || !this.aeterna$recorded || rx != this.aeterna$realX || ry != this.aeterna$realY || rz != this.aeterna$realZ);
+      if (MobInterpolation.shouldResyncShadow(selfActive, sh.aeterna$activeTarget(), this.aeterna$lastStep, sh.aeterna$lastStepTarget(), realMovedOther)) {
          this.aeterna$resync();
       }
+      this.aeterna$selfWasActive = selfActive != null;
       this.aeterna$realX = rx;
       this.aeterna$realY = ry;
       this.aeterna$realZ = rz;
@@ -182,6 +228,7 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       m.setYRot(this.entity.getYRot());
       m.setXRot(this.entity.getXRot());
       this.aeterna$shadow.cancel();
+      ((MobInterpolation.Handler) this.aeterna$shadow).aeterna$setLastStepTarget(this.aeterna$lastStep);
       MobInterpolation.shadowResyncs++;
    }
 
