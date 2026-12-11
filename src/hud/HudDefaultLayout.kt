@@ -31,9 +31,13 @@ object HudDefaultLayout {
     fun y(hud: HudElement): Int { ensure(); return hud.laidY }
 
     private fun ensure() {
-        val window = mc.window
-        val w = if (window == null) 0 else window.guiScaledWidth
-        val h = if (window == null) 0 else window.guiScaledHeight
+        // mc.window is null until the game window exists (mod init registers HUDs before it). Read through elvis: a plain
+        // `val window = mc.window` gets a Kotlin not-null check (the getter is @NonNull) that threw at startup in cp20.
+        val w = mc.window?.guiScaledWidth ?: 0
+        val h = mc.window?.guiScaledHeight ?: 0
+        // no window yet (mod init, ModuleManager may still be initialising) or minimised: keep the last answer
+        // (laidX/laidY start as the design position)
+        if (w <= 0 || h <= 0) return
         val settings = io.github.aeterna.gui.HudVersions.settings
         if (settings == stampSettings && w == stampW && h == stampH && HudElement.layoutSizeEpoch == stampSizes &&
             Tunables.hudDesignW == stampDesignW && Tunables.hudDesignH == stampDesignH && Tunables.hudDefaultGap == stampGap) return

@@ -42,7 +42,8 @@ object CoreHuds {
 
     @JvmStatic
     fun made(setting: HUDSetting) {
-        defaults[setting] = Triple(setting.value.x, setting.value.y, setting.value.scale)
+        // the module's own default (design space), not the laid-out x/y: this runs during mod init, before any window exists
+        defaults[setting] = Triple(setting.value.designX, setting.value.designY, setting.value.scale)
         val draw = pending ?: return
         pending = null
         draw.hud = setting.value

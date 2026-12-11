@@ -61,4 +61,24 @@ class HudDefaultLayoutTest {
         assertEquals(2, Tunables.DEF_HUD_DEFAULT_GAP)
         assertTrue(Tunables.describeHud().contains("hud defaults 960x540 gap 2"))
     }
+
+    // cp20 crashed at startup: HudDefaultLayout ran during mod init (CoreHuds.made read hud.x) and `val window = mc.window`
+    // carried a Kotlin not-null check on a getter that is null before the window exists. Neither may come back.
+    @Test
+    fun nothingDuringModInitNeedsAWindow() {
+        val n = org.objectweb.asm.tree.ClassNode()
+        javaClass.classLoader.getResourceAsStream("com/engineerclient/hud/HudDefaultLayout.class")!!
+            .use { org.objectweb.asm.ClassReader(it.readBytes()).accept(n, 0) }
+        val ensure = n.methods.single { it.name == "ensure" }
+        // a not-null intrinsic names the checked expression in the LDC before it: none may guard the window
+        val insns = ensure.instructions.toArray()
+        val guarded = insns.indices.filter { i ->
+            val c = insns[i]
+            c is org.objectweb.asm.tree.MethodInsnNode && c.owner == "kotlin/jvm/internal/Intrinsics" && c.name.startsWith("checkNotNull")
+        }.mapNotNull { i -> (insns[i - 1] as? org.objectweb.asm.tree.LdcInsnNode)?.cst as? String }
+        assertTrue(guarded.none { "indow" in it }, "no not-null check on the window in ensure(): $guarded")
+        assertTrue(insns.any { it is org.objectweb.asm.tree.MethodInsnNode && it.name == "getWindow" }, "still reads the window")
+        val made = java.nio.file.Files.readString(java.nio.file.Path.of("src/CoreHuds.kt")).substringAfter("fun made(").substringBefore("\n    }")
+        assertFalse("value.x" in made || "value.y" in made, "made() runs at mod init: design position only")
+    }
 }
