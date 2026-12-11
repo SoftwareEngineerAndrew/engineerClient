@@ -81,9 +81,31 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
 
     private fun view(module: Module) = moduleViews.getOrPut(module) { ModuleView(module) }
 
+    /**
+     * N02: every ModuleView / SettingView and the panels' text layout, built once after game load (ColdStart, client tick, title
+     * screen) instead of inside the first open's frame (12.6 / 10.5 ms in 151716 / 154018). Nothing here reads the window or the
+     * world: views depend on modules and settings only, layout on the font. A view built here behaves exactly like one kept from
+     * an earlier open (views always persisted across opens).
+     */
+    fun prebuild() {
+        if (builtFor == ModuleManager.modules.size) return
+        val t0 = System.nanoTime()
+        full = Panel.build(::view).toMutableList()
+        builtFor = ModuleManager.modules.size
+        for (p in full) p.layout()
+        prebuildMs = (System.nanoTime() - t0) / 1e6
+        com.engineerclient.EngineerClient.logger.info("[GUI][PREBUILD] panels={} modules={} views={} ms={}", full.size, builtFor, moduleViews.values.sumOf { it.views.size }, prebuildMs)
+    }
+
+    var prebuildMs = -1.0
+        private set
+    private var opens = 0
+
     override fun init() {
+        val t0 = System.nanoTime()
         scale = ClickGUIModule.clickGuiScale / mc.window.guiScale
-        if (builtFor != ModuleManager.modules.size) {
+        val rebuilt = builtFor != ModuleManager.modules.size
+        if (rebuilt) {
             full = Panel.build(::view).toMutableList()
             builtFor = ModuleManager.modules.size
         }
@@ -95,6 +117,9 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         lastTextInputFocus = null
         focus(search)
         runCatching { SplitsLook.refreshPlaceholders() }
+        if (opens++ == 0 || rebuilt) {
+            com.engineerclient.EngineerClient.logger.info("[GUI][OPEN] open={} rebuilt={} prebuildMs={} initMs={}", opens, rebuilt, prebuildMs, (System.nanoTime() - t0) / 1e6)
+        }
     }
 
     private var lastTextInputFocus: Any? = null
