@@ -50,6 +50,7 @@
     "GameRendererCameraTickMixin",
     "SwingStateClockMixin",
     "LivingEntityDeathClockMixin",
+    "FabricCommandAmbiguityMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",
