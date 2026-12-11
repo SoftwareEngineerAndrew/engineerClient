@@ -248,7 +248,7 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
         }
 
         for (s in huds) {
-            if (shown(s)) continue
+            if (shown(s) || solo != null && s !== solo) continue
             val h = s.hud
             graphics.fill(h.x, h.y, h.x + boxW(s), h.y + boxH(s), OFF_COLOR)
             graphics.text(font, s.name, h.x + 2, h.y + 2, WHITE, true)
@@ -262,14 +262,17 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
 
         for (s in huds) {
             val child = s.hud
+            if (solo != null) break
             val parent = child.parent() ?: continue
             drawLink(graphics, child.x + child.scaledWidth / 2, child.y + child.scaledHeight / 2, parent.x + parent.scaledWidth / 2, parent.y + parent.scaledHeight / 2)
         }
 
+        // player suggestion: hold Shift with a HUD selected to see only that one (hides() reads solo)
+        solo = if (minecraft.hasShiftDown()) selected else null
         HudLayer.render(graphics, true, mouseX, mouseY)
 
         for (s in huds) {
-            if (s.hud.phases == HudPhaseRules.ALWAYS) continue
+            if (s.hud.phases == HudPhaseRules.ALWAYS || solo != null && s !== solo) continue
             val h = s.hud
             val r = h.x + boxW(s)
             graphics.fill(r - MARK, h.y, r, h.y + MARK, MARK_COLOR)
@@ -323,6 +326,7 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
     override fun removed() {
         filter = null
         focus = null
+        solo = null
         editorOpen = false
         ModuleManager.saveConfigurations()
     }
@@ -339,10 +343,13 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
         // Read by HUDSetting.isEnabled during ADM HUD composition -> category switch recomposes.
         private var filter by mutableStateOf<Category?>(null)
         private var focus by mutableStateOf<HUDSetting?>(null)
+        // the selected HUD while Shift is held in the editor: every other HUD is hidden
+        private var solo: HUDSetting? = null
 
         @JvmStatic
         fun hides(setting: HUDSetting): Boolean {
             if (!editorOpen) return false
+            solo?.let { return setting !== it }
             focus?.let { return setting !== it }
             val category = filter ?: return false
             return setting.module.category != category
@@ -376,11 +383,11 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
         private const val KEY_SCALE_STEP = 0.1f
         private const val DISPLAY_TIME = 1250
 
-        private val KEYS = arrayOf("t + ctrl", "r", "r + ctrl + shift", "g + ctrl", "s", "h + ctrl", "v + ctrl", "tab", "l", "backspace", "right click", "scroll / + -")
+        private val KEYS = arrayOf("t + ctrl", "r", "r + ctrl + shift", "g + ctrl", "s", "h + ctrl", "v + ctrl", "tab", "shift", "l", "backspace", "right click", "scroll / + -")
         private val INFO = arrayOf(
             "toggle category", "reset component", "reset all editable components", "toggle grid",
             "snap to closest grid", "center selected horizontally", "center selected vertically",
-            "cycle selected component", "link / unlink selected", "turn component on / off", "show during phases", "scale selected component",
+            "cycle selected component", "show only selected (hold)", "link / unlink selected", "turn component on / off", "show during phases", "scale selected component",
         )
     }
 }

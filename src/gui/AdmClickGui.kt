@@ -113,7 +113,9 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         val query = search.text.trim()
         val sx0 = vw / 2 - SEARCH_W / 2
         val sy0 = vh - SEARCH_BOTTOM
-        val overSearch = mx >= sx0 && mx < sx0 + SEARCH_W && my >= sy0 && my < sy0 + SEARCH_H
+        val bx0 = sx0 + SEARCH_W + HUD_BUTTON_GAP
+        // the search bar and the Edit HUDs button beside it sit over the panels: hovering them hovers no panel
+        val overSearch = mx >= sx0 && mx < bx0 + HUD_BUTTON_W && my >= sy0 && my < sy0 + SEARCH_H
         val top = if (overSearch || dragMove != null) null else panels.lastOrNull { it.bounds.contains(mx, my) }
         hoveredView = null
         tipText = null
@@ -129,12 +131,25 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         }
         ui.hoverEnabled = dragMove == null
         search.draw(ui, sx0, sy0, sx0 + SEARCH_W, sy0 + SEARCH_H, "Search...", centered = true, radius = 6f)
+        drawHudButton(ui, bx0, sy0)
         ui.text("§lADM", 6, vh - 14, ClickGUIModule.clickGUIColor.rgba)
         drawTooltip(ui)
         graphics.pose().popMatrix()
         backHits = hits
         hits = frameHits
     }
+
+    // player suggestion: open the HUD editor (every HUD) straight from here, not via a setting's arrows; Escape comes back here
+    private fun drawHudButton(ui: Ui, x0: Int, y0: Int) {
+        val x1 = x0 + HUD_BUTTON_W
+        val y1 = y0 + SEARCH_H
+        val hover = ui.hovered(x0, y0, x1, y1)
+        ui.g.roundedRectOutlined(x0, y0, x1, y1, Theme.surface.hoverTint(if (hover) 0.4f else 0f), Theme.accent.rgba, 1f, hudButtonCorners)
+        ui.textCentered("Edit HUDs", x0, y0, x1, y1)
+        ui.click(x0, y0, x1, y1, owner = hudButtonCorners) { unfocus(); mc.gui.setScreen(com.engineerclient.hud.HudEditor(this)) }
+    }
+
+    private val hudButtonCorners = Corners(6f)
 
     private fun drawTooltip(ui: Ui) {
         val text = tipText
@@ -236,6 +251,8 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
     private const val SEARCH_W = 120
     private const val SEARCH_H = 20
     private const val SEARCH_BOTTOM = 45
+    private const val HUD_BUTTON_W = 60
+    private const val HUD_BUTTON_GAP = 6
     private const val TOOLTIP_DELAY = 500L
     private val TIP_CORNERS = Corners(Theme.RADIUS)
 }
