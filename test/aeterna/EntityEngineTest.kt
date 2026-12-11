@@ -828,9 +828,33 @@ class EntityEngineTest {
             s.ageInTicks = rnd.nextFloat() * 1000f
             s.headPose = net.minecraft.core.Rotations(rnd.nextFloat() * 90f, rnd.nextFloat() * 90f, 0f)
             s.rightArmPose = net.minecraft.core.Rotations(rnd.nextFloat() * 90f, 0f, rnd.nextFloat() * 90f)
+            s.walkAnimationPos = rnd.nextFloat() * 100f
+            s.walkAnimationSpeed = rnd.nextFloat()
             val base = posed(stand, s) { it.allParts() }
             s.ageInTicks += 1.3f + rnd.nextFloat() * 50f
             assertEquals(base, posed(stand, s) { it.allParts() }, "armor stand: a part moved with ageInTicks (seed $seed)")
+            // cp19 dumps: walkAnimationSpeed was the armor stands' most common replay-key miss; no part may follow the walk
+            s.walkAnimationPos += 0.5f + rnd.nextFloat() * 10f
+            s.walkAnimationSpeed = rnd.nextFloat()
+            assertEquals(base, posed(stand, s) { it.allParts() }, "armor stand: a part moved with the walk (seed $seed)")
+        }
+        // the armor HumanoidArmorLayer draws on a stand: HumanoidModel.setupAnim swings the limbs, then every rotation is overwritten
+        val armorSet = net.minecraft.client.model.`object`.armorstand.ArmorStandArmorModel.createArmorLayerSet(CubeDeformation(0.5f), CubeDeformation(1f))
+        for (layer in listOf(armorSet.head(), armorSet.chest(), armorSet.legs(), armorSet.feet())) {
+            val armor = net.minecraft.client.model.`object`.armorstand.ArmorStandArmorModel(layer.bakeRoot())
+            repeat(20) { seed ->
+                val s = net.minecraft.client.renderer.entity.state.ArmorStandRenderState()
+                s.ageInTicks = rnd.nextFloat() * 1000f
+                s.headPose = net.minecraft.core.Rotations(rnd.nextFloat() * 90f, rnd.nextFloat() * 90f, 0f)
+                s.leftLegPose = net.minecraft.core.Rotations(rnd.nextFloat() * 40f, 0f, rnd.nextFloat() * 20f)
+                s.walkAnimationPos = rnd.nextFloat() * 100f
+                s.walkAnimationSpeed = rnd.nextFloat()
+                val base = posed(armor, s) { it.allParts() }
+                s.ageInTicks += 1.3f + rnd.nextFloat() * 50f
+                s.walkAnimationPos += 0.5f + rnd.nextFloat() * 10f
+                s.walkAnimationSpeed = rnd.nextFloat()
+                assertEquals(base, posed(armor, s) { it.allParts() }, "armor stand armor: a part moved with age / walk (seed $seed)")
+            }
         }
     }
 
@@ -855,7 +879,7 @@ class EntityEngineTest {
         avatar.stingerCount = 2
         assertEquals(0, player.exclusions(avatar))
         val stand = net.minecraft.client.renderer.entity.state.ArmorStandRenderState()
-        assertEquals(StateKey.EX_AGE or StateKey.EX_WIGGLE, profileOf(SubmitProfile.ARMOR_STAND).exclusions(stand))
+        assertEquals(StateKey.EX_AGE or StateKey.EX_WALK or StateKey.EX_WIGGLE, profileOf(SubmitProfile.ARMOR_STAND).exclusions(stand))
         stand.wiggle = 4.5f
         assertEquals(java.lang.Float.floatToRawIntBits(4.5f).toLong(), SubmitProfile.wiggleTerm(stand))
         stand.wiggle = 5f

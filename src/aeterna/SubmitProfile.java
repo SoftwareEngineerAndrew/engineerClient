@@ -310,7 +310,9 @@ public final class SubmitProfile {
    int exclusions(LivingEntityRenderState state) {
       return switch (this.kind) {
          case PLAIN -> StateKey.EX_AGE | StateKey.EX_WALK;
-         case ARMOR_STAND -> StateKey.EX_AGE | StateKey.EX_WIGGLE;
+         // every stand part (stand model and the armor model on it) is its pose, never the age or walk (headAndRootIgnoreAgeAndWalk);
+         // the submit reads no walk field (submitReadSetsArePinned). Hand items follow those posed arms, so held items are fine too.
+         case ARMOR_STAND -> StateKey.EX_AGE | StateKey.EX_WALK | StateKey.EX_WIGGLE;
          case HUMANOID -> state instanceof HumanoidRenderState h ? humanoid(h) : 0;
          default -> state instanceof AvatarRenderState a
             && a.arrowCount == 0
