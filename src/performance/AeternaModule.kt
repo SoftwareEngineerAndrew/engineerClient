@@ -73,6 +73,7 @@ object AeternaModule : Module(
     private val deathClock by BooleanSetting("Instant Death Tilt", true, desc = "Mobs and players start tipping over (and turn red) on the frame their health reaches 0 instead of the next tick (up to 50 ms later). Same fall, removal unchanged; visual only.").withDependency { latencyDropdown }
     private val itemNamePopup by BooleanSetting("Instant Item Name", true, desc = "The held item's name above the hotbar (and the Item Name HUD) appears on the frame you switch items instead of the next tick (up to 50 ms later). Same text and fade as vanilla; HUD only.").withDependency { latencyDropdown }
     private val mouseLateLatch by BooleanSetting("Mouse Late-Latch", true, desc = "Re-reads queued mouse motion right before updating the camera in-game and before drawing menus, so turns and menu hover/drags land on the same frame using your real OS cursor (outgoing server rotation stays vanilla; works on Windows and Linux).").withDependency { latencyDropdown }
+    private val instantBossBar by BooleanSetting("Instant Boss Bar", false, desc = "Boss bars jump to the server's value on the frame it arrives instead of easing over 100 ms. Off = vanilla's ease.").withDependency { latencyDropdown }
     private val commandWalkOffThread by BooleanSetting("Background Command Checks", true, desc = "Fabric's check for ambiguous client commands (log warnings only) runs on a background thread instead of freezing each world join for ~2 ms, and each warning is logged once per session.").withDependency { latencyDropdown }
     private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
 
@@ -147,7 +148,7 @@ object AeternaModule : Module(
     private fun guiWaveLines(): Array<String> {
         io.github.aeterna.gui.GuiWaveStats.rollWindow()
         guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
-            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line() + " | " + io.github.aeterna.latency.FramePerspective.line() + " | " + io.github.aeterna.latency.ItemNamePopup.line() + " | " + io.github.aeterna.latency.SwingClock.line() + " | " + io.github.aeterna.latency.DeathClock.line() + " | " + io.github.aeterna.CommandAmbiguities.line() + " | " + io.github.aeterna.latency.FrameNesting.line())
+            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line() + " | " + io.github.aeterna.latency.FramePerspective.line() + " | " + io.github.aeterna.latency.ItemNamePopup.line() + " | " + io.github.aeterna.latency.SwingClock.line() + " | " + io.github.aeterna.latency.DeathClock.line() + " | " + io.github.aeterna.CommandAmbiguities.line() + " | " + io.github.aeterna.latency.InstantBossBar.line() + " | " + io.github.aeterna.latency.FrameNesting.line())
         guiHudWidth = guiHudLines.maxOf { mc.font.width(it) }
         return guiHudLines
     }
@@ -172,6 +173,7 @@ object AeternaModule : Module(
         io.github.aeterna.latency.SwingClock.enabled = swingClock && Aeterna.enabled
         io.github.aeterna.latency.DeathClock.enabled = deathClock && Aeterna.enabled
         io.github.aeterna.CommandAmbiguities.enabled = commandWalkOffThread && Aeterna.enabled
+        io.github.aeterna.latency.InstantBossBar.enabled = instantBossBar && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
@@ -582,6 +584,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.DeathClock.counters() }, { io.github.aeterna.latency.DeathClock.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("commandAmbiguities", io.github.aeterna.CommandAmbiguities.COUNTERS,
             { io.github.aeterna.CommandAmbiguities.counters() }, { io.github.aeterna.CommandAmbiguities.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("instantBossBar", io.github.aeterna.latency.InstantBossBar.COUNTERS,
+            { io.github.aeterna.latency.InstantBossBar.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("frameNesting", io.github.aeterna.latency.FrameNesting.COUNTERS,
             { io.github.aeterna.latency.FrameNesting.counters() }, null)
     }

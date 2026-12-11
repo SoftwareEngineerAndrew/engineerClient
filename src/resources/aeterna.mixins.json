@@ -51,6 +51,7 @@
     "SwingStateClockMixin",
     "LivingEntityDeathClockMixin",
     "FabricCommandAmbiguityMixin",
+    "LerpingBossEventInstantMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",
