@@ -1513,6 +1513,8 @@ public final class RetainedModelEngine {
          return R_WRAPPED_BUFFER;
       }
       if (((ModelSlotHolder)sa.aeterna$lastBuildingDraw()).aeterna$quadSorting() != null) {
+         // P01 step 1: why this sorted draw's order could matter (measurement only)
+         TranslucentOrderStats.sorted(rt);
          return R_SORTED;
       }
       if (!orderedBlended && orderMatters(rt.hasBlending(), rt.forceSolidModelPhase(), frameUseOit)) {

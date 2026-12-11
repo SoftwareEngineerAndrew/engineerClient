@@ -18,4 +18,8 @@ public interface RenderSetupAccessor {
 
    @Accessor("textureTransform")
    TextureTransform aeterna$textureTransform();
+
+   // P01 step 1: values are RenderSetup$TextureBinding (package-private record; read through TextureBindingAccessor)
+   @Accessor("textures")
+   java.util.Map<String, ?> aeterna$textures();
 }

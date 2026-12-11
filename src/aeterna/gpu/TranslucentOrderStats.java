@@ -1,0 +1,123 @@
+package io.github.aeterna.gpu;
+
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import java.util.Locale;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+
+/**
+ * P01 step 1 (measurement only, nothing is routed): every quad-sorted entity draw the retained engine hands back to vanilla
+ * (R_SORTED) counted by WHY its draw order could matter, judged per render type from the pipeline and the texture's measured alpha.
+ * TEXTURE_OK = depth write + LEQUAL + an ALPHA_CUTOUT that discards every non-opaque texel: only opaque fragments, so order can only
+ * change exact-depth ties. Still unproven per draw (step 2): vertex colour alpha (tinted / fading entities), the sampler's filtering
+ * (linear filtering blends texels into partial alpha), and coplanar ties between quads.
+ */
+public final class TranslucentOrderStats {
+   public static final String[] CLASSES = {"textureOk", "partialAlpha", "noCutout", "noDepthWrite", "otherDepthTest", "noSampler0", "unknownTexture", "linearFilter"};
+   public static final int TEXTURE_OK = 0, PARTIAL_ALPHA = 1, NO_CUTOUT = 2, NO_DEPTH_WRITE = 3, OTHER_DEPTH_TEST = 4, NO_SAMPLER0 = 5,
+      UNKNOWN_TEXTURE = 6, LINEAR_FILTER = 7;
+   public static final long[] DRAWS = new long[CLASSES.length];
+   public static long classified;
+   private static int logged;
+
+   /** RenderType duck (RenderTypeOrderClassMixin): class cached per TextureAlpha.epoch. */
+   public interface Holder {
+      int aeterna$orderClassEpoch();
+
+      int aeterna$orderClass();
+
+      void aeterna$setOrderClass(int epoch, int cls);
+
+      Map<String, ?> aeterna$textureBindings();
+   }
+
+   /** RenderSetup$TextureBinding record (TextureBindingAccessor). */
+   public interface BindingAccess {
+      Identifier aeterna$location();
+
+      Object aeterna$sampler();
+   }
+
+   private TranslucentOrderStats() {
+   }
+
+   /** One R_SORTED draw. Render thread. */
+   public static void sorted(RenderType rt) {
+      Holder h = (Holder)rt;
+      int e = TextureAlpha.epoch;
+      int cls;
+      if (h.aeterna$orderClassEpoch() == e) {
+         cls = h.aeterna$orderClass();
+      } else {
+         cls = classify(rt);
+         h.aeterna$setOrderClass(e, cls);
+      }
+      DRAWS[cls]++;
+   }
+
+   static int classify(RenderType rt) {
+      classified++;
+      RenderPipeline p = rt.pipeline();
+      DepthStencilState d = p.getDepthStencilState();
+      int cls;
+      String texName = "-";
+      int alpha = TextureAlpha.UNKNOWN;
+      if (d == null || !d.writeDepth()) {
+         cls = NO_DEPTH_WRITE;
+      } else if (d.depthTest() != CompareOp.LESS_THAN_OR_EQUAL) {
+         cls = OTHER_DEPTH_TEST;
+      } else {
+         String cut = p.getShaderDefines().values().get("ALPHA_CUTOUT");
+         Object binding = ((Holder)rt).aeterna$textureBindings().get("Sampler0");
+         if (cut == null) {
+            cls = NO_CUTOUT;
+         } else if (!(binding instanceof BindingAccess b)) {
+            cls = NO_SAMPLER0;
+         } else {
+            Identifier loc = b.aeterna$location();
+            texName = String.valueOf(loc);
+            Object tex = ((io.github.aeterna.mixin.TextureManagerByPathAccessor)Minecraft.getInstance().getTextureManager()).aeterna$byPath().get(loc);
+            alpha = tex instanceof TextureAlpha.Holder th ? th.aeterna$alphaMaxBelowOpaque() : TextureAlpha.UNKNOWN;
+            if (alpha == TextureAlpha.UNKNOWN) {
+               cls = UNKNOWN_TEXTURE;
+            } else if (!TextureAlpha.allNonOpaqueDiscarded(alpha, Float.parseFloat(cut))) {
+               cls = PARTIAL_ALPHA;
+            } else if (b.aeterna$sampler() instanceof java.util.function.Supplier<?> s && s.get() instanceof com.mojang.renderpearl.api.textures.GpuSampler gs
+               && (gs.getMinFilter() != com.mojang.renderpearl.api.textures.FilterMode.NEAREST || gs.getMagFilter() != com.mojang.renderpearl.api.textures.FilterMode.NEAREST)) {
+               cls = LINEAR_FILTER;
+            } else {
+               cls = TEXTURE_OK;
+            }
+         }
+      }
+      if (logged < 256) {
+         logged++;
+         io.github.aeterna.Aeterna.LOG.info("[P01][ORDER_CLASS] rt={} class={} texture={} maxAlphaBelowOpaque={}", rt, CLASSES[cls], texName,
+            alpha == TextureAlpha.UNKNOWN ? "unknown" : alpha);
+      }
+      return cls;
+   }
+
+   public static long[] counters() {
+      long[] c = new long[CLASSES.length + 1];
+      System.arraycopy(DRAWS, 0, c, 0, DRAWS.length);
+      c[CLASSES.length] = classified;
+      return c;
+   }
+
+   public static final String[] COUNTERS = counterNames();
+
+   private static String[] counterNames() {
+      String[] n = java.util.Arrays.copyOf(CLASSES, CLASSES.length + 1);
+      n[CLASSES.length] = "classified";
+      return n;
+   }
+
+   public static String json() {
+      return String.format(Locale.ROOT, "%s", TextureAlpha.json());
+   }
+}

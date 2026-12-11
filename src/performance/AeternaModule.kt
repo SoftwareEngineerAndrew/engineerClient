@@ -590,6 +590,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.SwingClock.counters() }, { io.github.aeterna.latency.SwingClock.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("deathClock", io.github.aeterna.latency.DeathClock.COUNTERS,
             { io.github.aeterna.latency.DeathClock.counters() }, { io.github.aeterna.latency.DeathClock.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("translucentOrder", io.github.aeterna.gpu.TranslucentOrderStats.COUNTERS,
+            { io.github.aeterna.gpu.TranslucentOrderStats.counters() }, { io.github.aeterna.gpu.TranslucentOrderStats.json() })
         io.github.aeterna.prof.ProfSections.registerCounters("commandTree", io.github.aeterna.CommandTreeTiming.COUNTERS,
             { io.github.aeterna.CommandTreeTiming.counters() }, { io.github.aeterna.CommandTreeTiming.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("commandAmbiguities", io.github.aeterna.CommandAmbiguities.COUNTERS,
