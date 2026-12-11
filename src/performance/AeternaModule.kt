@@ -47,6 +47,7 @@ object AeternaModule : Module(
     private val skinInfoMemo by BooleanSetting("Head Skin Memo", true, desc = "Heads that already show their real skin answer from a per-profile memo instead of re-hashing the whole profile in the skin cache every frame. Same skins; follows vanilla's 5-minute cache expiry.").withDependency { renderingDropdown }
     private val equipmentLayerMemo by BooleanSetting("Armor Layer Memo", true, desc = "Armor layer textures and render types are looked up once per layer instead of rebuilding lookup keys for every armor piece every frame. Same textures.").withDependency { renderingDropdown }
     private val signEmptyMemo by BooleanSetting("Sign Empty Memo", true, desc = "With MoreCulling: whether a sign has any text is remembered per sign text instead of rebuilt from every line every frame. Rechecked after a resource reload (language change).").withDependency { renderingDropdown }
+    private val invisibleFirst by BooleanSetting("Invisible Check First", true, desc = "Whether a mob is hidden from you is answered from its invisible flag first; the team lookups run only for invisible mobs. Same answer.").withDependency { renderingDropdown }
     private val textFilterMemo by BooleanSetting("Sign Filter Memo", true, desc = "Signs read the account's text-filter flag once instead of waiting on the account lookup again for every sign every frame. Same flag.").withDependency { renderingDropdown }
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
@@ -180,6 +181,7 @@ object AeternaModule : Module(
         io.github.aeterna.latency.InstantBossBar.enabled = instantBossBar && Aeterna.enabled
         io.github.aeterna.SkinInfoMemo.enabled = skinInfoMemo && Aeterna.enabled
         io.github.aeterna.TextFilterMemo.enabled = textFilterMemo && Aeterna.enabled
+        io.github.aeterna.InvisibleFirst.enabled = invisibleFirst && Aeterna.enabled
         io.github.aeterna.SignTextMemo.enabled = signEmptyMemo && Aeterna.enabled
         io.github.aeterna.EquipmentLayerMemo.enabled = equipmentLayerMemo && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
@@ -600,6 +602,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.InstantBossBar.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("skinInfoMemo", io.github.aeterna.SkinInfoMemo.COUNTERS,
             { io.github.aeterna.SkinInfoMemo.counters() }, { io.github.aeterna.SkinInfoMemo.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("invisibleFirst", io.github.aeterna.InvisibleFirst.COUNTERS,
+            { io.github.aeterna.InvisibleFirst.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("textFilterMemo", io.github.aeterna.TextFilterMemo.COUNTERS,
             { io.github.aeterna.TextFilterMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("signTextMemo", io.github.aeterna.SignTextMemo.COUNTERS,
