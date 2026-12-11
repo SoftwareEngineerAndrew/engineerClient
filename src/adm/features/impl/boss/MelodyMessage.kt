@@ -63,8 +63,23 @@ object MelodyMessage : Module(
         (cell * 5 + 2 + captionWidth) to (cell * rows)
     }.withStateHash { guiHash() }
 
-    // Bumped after every mutation (websocket, party chat, clear): gives render thread happens-before visibility and zero-alloc O(1) hashing (L18).
-    @Volatile private var stateVersion = 0
+    // Bumped after every mutation (websocket, party chat, clear), all on the client thread (websocket messages are handed over):
+    // zero-alloc O(1) hashing, and HudVersions.data moves the HUD epoch so the row shows the frame it changed (L18).
+    private var stateVersion = 0
+
+    private fun changed() {
+        if (!mc.isSameThread) {
+            io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.DATA_OFF_THREAD)
+            if (!offThreadLogged) {
+                offThreadLogged = true
+                com.engineerclient.EngineerClient.logger.error("[HUD][MELODY][OFF_THREAD] thread={} (rows race the HUD; hand it to mc.execute)", Thread.currentThread().name)
+            }
+        }
+        stateVersion++
+        io.github.aeterna.gui.HudVersions.dataChanged()
+    }
+
+    private var offThreadLogged = false
 
     // Zero-alloc version hash; returns 0L when no melody row is active.
     private fun guiHash(): Long {
@@ -78,19 +93,26 @@ object MelodyMessage : Module(
     val melodyWebSocket = webSocket {
         onMessage { message ->
             val update = try { gson.fromJson(message, UpdateMessage::class.java) } catch (_: Exception) { return@onMessage }
-            val name = update.username
-            val clazz = DungeonUtils.dungeonTeammates.find { it.name == name }?.clazz ?: return@onMessage
-            // link/socket row outranks chat row
-            val data = melodies[name]?.takeIf { !it.chat } ?: MelodyData(null, null, null, clazz).also { melodies[name] = it }
-            socketNames += name
-            when (update.type) {
-                CLOSED -> { melodies.remove(name); socketNames -= name }
-                CLAY -> data.clay = update.slot
-                PURPLE -> data.purple = update.slot
-                PANE -> data.pane = update.slot
-            }
-            stateVersion++
+            // parsed here, applied on the client thread: the rows and the teammate list are client-thread state; it runs at the
+            // next frame's task drain (Minecraft.runTick runAllTasks every frame), under a frame later
+            mc.execute { applySocket(update) }
         }
+    }
+
+    private fun applySocket(update: UpdateMessage) {
+        val name = update.username
+        val clazz = DungeonUtils.dungeonTeammates.find { it.name == name }?.clazz ?: return
+        // link/socket row outranks chat row
+        val data = melodies[name]?.takeIf { !it.chat } ?: MelodyData(null, null, null, clazz).also { melodies[name] = it }
+        socketNames += name
+        when (update.type) {
+            CLOSED -> { melodies.remove(name); socketNames -= name }
+            CLAY -> data.clay = update.slot
+            PURPLE -> data.purple = update.slot
+            PANE -> data.pane = update.slot
+        }
+        io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.MELODY_SOCKET_APPLIED)
+        changed()
     }
 
     private val melodies = ConcurrentHashMap<String, MelodyData>()
@@ -112,7 +134,7 @@ object MelodyMessage : Module(
                     melodyWebSocket.shutdown()
                     melodies.clear()
                     socketNames.clear()
-                    stateVersion++
+                    changed()
                 }
                 GOLDOR_START -> LocationUtils.lobbyId?.let { melodyWebSocket.connect("${ClickGUIModule.webSocketUrl}$it") }
             }
@@ -129,7 +151,7 @@ object MelodyMessage : Module(
             sent.clay = null
             sent.purple = null
             sent.pane = null
-            stateVersion++
+            changed()
         }
 
         on<TerminalEvent.Close> {
@@ -145,10 +167,10 @@ object MelodyMessage : Module(
         if (have == null) {
             val clazz = DungeonUtils.dungeonTeammates.firstOrNull { it.name.equals(name, true) }?.clazz ?: return
             melodies[name] = MelodyData(null, null, clay, clazz).apply { chat = true }
-            stateVersion++
+            changed()
         } else if ((have.clay ?: 1) < clay) {
             have.clay = clay
-            stateVersion++
+            changed()
         }
     }
 
@@ -172,7 +194,7 @@ object MelodyMessage : Module(
     fun socketMelody(): Set<String> = socketNames
 
     fun chatDone(name: String? = null) {
-        if (melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }) stateVersion++
+        if (melodies.entries.removeIf { it.value.chat && (name == null || it.key.equals(name, true)) }) changed()
     }
 
     private fun inLiveMelody(type: TerminalTypes) =

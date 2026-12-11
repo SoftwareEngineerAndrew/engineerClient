@@ -47,6 +47,7 @@
     "FrustumMixin",
     "GameRendererHudAccessor",
     "GameRendererMixin",
+    "GameRendererCameraTickMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",

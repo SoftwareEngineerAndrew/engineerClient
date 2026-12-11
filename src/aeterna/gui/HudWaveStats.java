@@ -132,7 +132,12 @@ public final class HudWaveStats {
    public static final int SNAPSHOT_BUILD_NS = 72;
    // event-driven tab-list skin completion bumps observed by tabFingerprint (L01)
    public static final int TAB_SKIN_EPOCH_BUMPS = 73;
-   public static final int COUNT = 74;
+   // L18: client-thread data changes no packet/tick/setting/input announces (HudVersions.data), and Melody websocket rows applied
+   public static final int DATA_EPOCH_BUMPS = 74;
+   public static final int MELODY_SOCKET_APPLIED = 75;
+   // a HudVersions.data writer found off the client thread (tripwire: its state races the HUD)
+   public static final int DATA_OFF_THREAD = 76;
+   public static final int COUNT = 77;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -145,7 +150,7 @@ public final class HudWaveStats {
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
       "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
       "epochWidgetMismatch", "widgetHashes", "overlayPacketRechecks", "cameraPacketReplans", "snapshotBuilds", "snapshotChanges",
-      "snapshotBuildNs", "tabSkinEpochBumps"
+      "snapshotBuildNs", "tabSkinEpochBumps", "dataEpochBumps", "melodySocketApplied", "dataOffThread"
    };
    public static final long[] C = new long[COUNT];
 

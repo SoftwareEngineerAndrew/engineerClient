@@ -28,6 +28,12 @@ abstract class MinecraftLatencyMixin {
    @Unique
    private long aeterna$tickStartNs;
 
+   // L20: the camera step GameRenderer.tick deferred runs here, after the entities (the player's pose) ticked this tick
+   @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tickEntities()V", shift = At.Shift.AFTER))
+   private void aeterna$cameraAfterEntities(CallbackInfo ci) {
+      io.github.aeterna.latency.SameTickCamera.afterEntities();
+   }
+
    // inside Minecraft.tick: a throw would crash the game (HookGuard); separate steps so one can't skip the other
    @Inject(method = "tick", at = @At("HEAD"))
    private void aeterna$noteTickStarted(CallbackInfo ci) {

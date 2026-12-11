@@ -128,7 +128,7 @@ final class AbFactors {
          "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates",
          "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Mouse Late-Latch", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
          "Per-Provider Slot Plans", "Planned Slot Highlights", "Replay Glint Items", "Replay Through Idle Animation", "Replay Unchanged Entities",
-         "Reuse Entity States", "Route Replay By Cost", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",
+         "Reuse Entity States", "Route Replay By Cost", "Same-Tick Camera Height", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",
          "Warm Pool Peak Retention", "Zero-Alloc HUD Frame");
       fast(TD, "Draw From Sodium's Buffer");
       fast(TE, "ADR Changed-Only Diff", "ADR HUD On Change", "Entity Index", "Event Gates", "Frame Box Pool", "Map Prediction Events", "Mimic Chest Events",

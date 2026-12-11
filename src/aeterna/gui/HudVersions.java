@@ -31,6 +31,9 @@ public final class HudVersions {
    // key, char, mouse-button and scroll events handled (client thread): state they change between ticks (scroll moves the
    // selected slot, a key toggles a module) re-keys the HUD in the same frame
    public static int input;
+   // client-thread mod data that no packet, tick, setting or input announces (a websocket message handed to the client
+   // thread, e.g. Melody rows): part of EngineerHudCache's epoch, so a widget reading it rehashes the frame it changes (L18)
+   public static int data;
 
    private static final VarHandle OVERLAY;
    private static final VarHandle TAB_SKIN;
@@ -45,6 +48,12 @@ public final class HudVersions {
    }
 
    private HudVersions() {
+   }
+
+   // client thread only: callers hand off-thread data over first (mc.execute), so the state it announces never races the HUD
+   public static void dataChanged() {
+      data++;
+      HudWaveStats.inc(HudWaveStats.DATA_EPOCH_BUMPS);
    }
 
    public static void bumpHotbar() {

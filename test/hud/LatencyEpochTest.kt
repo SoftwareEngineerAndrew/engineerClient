@@ -84,11 +84,33 @@ class LatencyEpochTest {
     @Test
     fun melodyProgressUsesStateVersionInsteadOfOncePerTick() {
         val melodySrc = Files.readString(Path.of("src/adm/features/impl/boss/MelodyMessage.kt")).replace("\r\n", "\n")
-        assertTrue("@Volatile private var stateVersion" in melodySrc)
         assertFalse("withStateHash(EngineerHudCache.oncePerTick" in melodySrc, "melodyGui must not stall behind oncePerTick")
+        // websocket rows are applied on the client thread (no race with the HUD) and announce themselves to the HUD epoch
+        val socket = melodySrc.substringAfter("onMessage { message ->").substringBefore("private fun applySocket")
+        assertTrue("mc.execute { applySocket(update) }" in socket, "websocket messages are handed to the client thread")
+        assertFalse("melodies" in socket || "stateVersion" in socket, "no row state touched on the websocket thread")
+        assertFalse("stateVersion++" in melodySrc.substringAfter("private var offThreadLogged"), "every mutation goes through changed()")
+        val gate = Files.readString(Path.of("src/hud/EngineerHudCache.kt")).replace("\r\n", "\n")
+            .substringAfter("fun computeFingerprint(").substringBefore("val epochMoved")
+        assertTrue("HudVersions.data" in gate, "the epoch includes HudVersions.data")
         assertTrue(".withStateHash { guiHash() }" in melodySrc)
         // Confirm Skins / Gui types stay on test classpath cleanly
         assertEquals("net.minecraft.client.resources.SkinManager", SkinManager::class.java.name)
         assertEquals("net.minecraft.client.gui.Gui", Gui::class.java.name)
+    }
+
+    // L18 was a no-op: the websocket bumped a version the epoch gate never read, so a reused frame kept the old rows. The gate
+    // must move on a data change alone, once, and stay quiet otherwise.
+    @Test
+    fun dataChangeAloneMovesTheHudEpochOnce() {
+        HudEpochGate.moved(1, 2, 3, HudVersions.data, 640, 360)
+        assertFalse(HudEpochGate.moved(1, 2, 3, HudVersions.data, 640, 360), "nothing moved")
+        val bumps = HudWaveStats.C[HudWaveStats.DATA_EPOCH_BUMPS]
+        HudVersions.dataChanged()
+        assertEquals(bumps + 1, HudWaveStats.C[HudWaveStats.DATA_EPOCH_BUMPS])
+        assertTrue(HudEpochGate.moved(1, 2, 3, HudVersions.data, 640, 360), "a data change alone moves the epoch")
+        assertFalse(HudEpochGate.moved(1, 2, 3, HudVersions.data, 640, 360), "once")
+        assertTrue(HudEpochGate.moved(1, 2, 3, HudVersions.data, 641, 360), "a gui resize moves it")
+        assertTrue(HudWaveStats.NAMES.size == HudWaveStats.COUNT && HudWaveStats.NAMES.contains("melodySocketApplied"))
     }
 }

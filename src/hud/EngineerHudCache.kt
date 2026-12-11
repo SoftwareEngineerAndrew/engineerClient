@@ -44,11 +44,6 @@ object EngineerHudCache {
     private var hudItemHash = LongArray(128)
     private var hudFrameDep = BooleanArray(128)
     private var frameTokenRead = false
-    private var lastEpochPackets = Int.MIN_VALUE
-    private var lastEpochSettings = Int.MIN_VALUE
-    private var lastEpochInput = Int.MIN_VALUE
-    private var lastGuiW = -1
-    private var lastGuiH = -1
     private var cachedStaticFp = 0L
     private var cachedSlowFp = 0L
     private var cachedDynamicFp = 0L
@@ -311,18 +306,11 @@ object EngineerHudCache {
         if (!io.github.aeterna.gui.HudWaveStats.perFrameKeys && !tickChanged && !structural) return cachedDynamicFp
         // stateHash reads only tick, packet, setting or input-driven state (AGENTS.md rule 7) plus frameToken: between epochs
         // a widget's hash can only move if it read frameToken. Any open screen re-reads every frame (mouse-driven editors).
-        val packets = io.github.aeterna.gui.HudVersions.packets
-        val settings = io.github.aeterna.gui.HudVersions.settings
-        val input = io.github.aeterna.gui.HudVersions.input
-        val guiW = mc.window.guiScaledWidth
-        val guiH = mc.window.guiScaledHeight
-        val epochMoved = tickChanged || structural || screen != null || packets != lastEpochPackets || settings != lastEpochSettings ||
-            input != lastEpochInput || guiW != lastGuiW || guiH != lastGuiH
-        lastEpochPackets = packets
-        lastEpochSettings = settings
-        lastEpochInput = input
-        lastGuiW = guiW
-        lastGuiH = guiH
+        val versionsMoved = HudEpochGate.moved(
+            io.github.aeterna.gui.HudVersions.packets, io.github.aeterna.gui.HudVersions.settings, io.github.aeterna.gui.HudVersions.input,
+            io.github.aeterna.gui.HudVersions.data, mc.window.guiScaledWidth, mc.window.guiScaledHeight,
+        )
+        val epochMoved = tickChanged || structural || screen != null || versionsMoved
         val reuse = io.github.aeterna.gui.HudWaveStats.epochKeys && !epochMoved
         val shadow = reuse && io.github.aeterna.gui.HudWaveStats.epochKeysShadow
         if (reuse) io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_REUSED_FRAMES)
@@ -520,4 +508,22 @@ object EngineerHudCache {
 
     @JvmStatic
     fun mixLong(h: Long, v: Long): Long = (h xor v) * 0x100000001B3L
+}
+
+// The event counters a HUD epoch is made of (EngineerHudCache.computeFingerprint): true when any moved since the last frame.
+// Between epochs widget hashes are reused, so state a widget reads must announce itself through one of these counters.
+internal object HudEpochGate {
+    private var packets = Int.MIN_VALUE
+    private var settings = Int.MIN_VALUE
+    private var input = Int.MIN_VALUE
+    private var data = Int.MIN_VALUE
+    private var guiW = -1
+    private var guiH = -1
+
+    fun moved(packets: Int, settings: Int, input: Int, data: Int, guiW: Int, guiH: Int): Boolean {
+        val moved = packets != this.packets || settings != this.settings || input != this.input || data != this.data ||
+            guiW != this.guiW || guiH != this.guiH
+        this.packets = packets; this.settings = settings; this.input = input; this.data = data; this.guiW = guiW; this.guiH = guiH
+        return moved
+    }
 }
