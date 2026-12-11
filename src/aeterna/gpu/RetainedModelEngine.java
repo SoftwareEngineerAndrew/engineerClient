@@ -1795,8 +1795,12 @@ public final class RetainedModelEngine {
       }
    }
 
+   // indexed: the list is a fastutil unmodifiable ReferenceArrayList, whose for-each allocated two iterators per executed slot
+   // (1210-154018 JFR renderAllocSites: ReferenceArrayList$1 via ReferenceLists$UnmodifiableList.listIterator)
    private static boolean hasBlending(RenderPipeline pipeline) {
-      for (var cts : pipeline.getColorTargetStates()) {
+      java.util.List<com.mojang.renderpearl.api.pipeline.ColorTargetState> targets = pipeline.getColorTargetStates();
+      for (int i = 0, n = targets.size(); i < n; i++) {
+         com.mojang.renderpearl.api.pipeline.ColorTargetState cts = targets.get(i);
          if (cts != null && cts.blendFunction().isPresent()) {
             return true;
          }

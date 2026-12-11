@@ -44,4 +44,12 @@ class SlabBindTest {
         val pool = Files.readString(Path.of("src/aeterna/gpu/GpuVertexSlabPool.java"))
         assertTrue("(stride & 3) != 0" in pool, "non-4-multiple strides keep the per-allocation bind")
     }
+
+    // R2: per-executed-slot blend check iterates by index (no fastutil iterator allocation)
+    @Test
+    fun hasBlendingAllocatesNoIterator() {
+        val src = Files.readString(Path.of("src/aeterna/gpu/RetainedModelEngine.java"))
+        val body = src.substringAfter("private static boolean hasBlending(RenderPipeline pipeline) {").substringBefore("\n   }")
+        assertTrue("targets.get(i)" in body && " : " !in body, body)
+    }
 }
