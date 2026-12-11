@@ -73,10 +73,12 @@ object TicTacToeSolver {
 
     private var best: List<BlockPos> = emptyList()
     private var next: List<BlockPos> = emptyList()
-    private var planned: Map<String, Int> = emptyMap()
+    // the room-to-move board the answers were planned for (TicTacToeTable index), -1 none
+    private var plannedFrom = -1
+    private var plannedBoard = CharArray(9)
     private var cells: Map<BlockPos, Int> = emptyMap()
     private var above: Vec3? = null
-    private var lastBoard = ""
+    private var lastBoard = -1
     private var sent = false
     private val serverTicks get() = ServerUtils.serverTicks.toLong()
     private var replyAt = 0L
@@ -84,13 +86,10 @@ object TicTacToeSolver {
     // world switched off in; world load missed since -> start over
     private var offIn = java.lang.ref.WeakReference<Any?>(null)
 
-    private val values = HashMap<String, Int>()
-    private val chances = HashMap<String, Double>()
-    private val plans = HashMap<String, Pair<Double, Int>>()
-
     fun install() {
         for (s in listOf(dropdown, solver, bestColorSetting, showNextSetting, nextColorSetting, countdownSetting, sendMessageSetting, messageToSetting, blockWrongSetting))
             PuzzleSolvers.registerSetting(s)
+        TicTacToeTable.preload()
         on<LevelEvent.Load> { reset(); sent = false; pressedAt = 0L }
         on<TickEvent.End> {
             if (!PuzzleSolvers.enabled || !solver.value || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) { reset(); return@on }
@@ -99,7 +98,7 @@ object TicTacToeSolver {
         on<BlockInteractEvent> {
             if (!PuzzleSolvers.enabled || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) return@on
             val index = cells[pos] ?: return@on
-            if (blockWrongSetting.value && loses(lastBoard, index)) { cancel(); PuzzleSolvers.blocked(); return@on }
+            if (blockWrongSetting.value && lastBoard >= 0 && TicTacToeTable.loses(lastBoard, index)) { cancel(); PuzzleSolvers.blocked(); return@on }
             pressedAt = System.currentTimeMillis()
         }
         on<RenderExtractEvent> {
@@ -119,7 +118,7 @@ object TicTacToeSolver {
 
     private val layer = OverlayLayer(OverlayOwner.TIC_TAC_TOE, "moves")
 
-    private fun reset() { clear(); planned = emptyMap(); cells = emptyMap(); lastBoard = "" }
+    private fun reset() { clear(); plannedFrom = -1; cells = emptyMap(); lastBoard = -1 }
 
     private fun clear() { best = emptyList(); next = emptyList(); above = null; replyAt = 0 }
 
@@ -174,21 +173,21 @@ object TicTacToeSolver {
         }
 
         if (board.count { it != EMPTY } != frames.size) return
-        val now = String(board)
+        val now = TicTacToeTable.index(board)
         if (now == lastBoard) return
         lastBoard = now
 
         if (frames.size == 8) {
-            if (!won(now, 'X')) {
+            if (!won(board, 'X')) {
                 done()
                 PuzzleSolvers.onPuzzleComplete(ROOM, (pressedAt.takeIf { it > 0 } ?: System.currentTimeMillis()) + TIE_SOLVE_TICKS * 50L)
             }
             clear()
             return
         }
-        if (won(now, 'O')) PuzzleSolvers.onPuzzleComplete("Tic Tac Toe")
+        if (won(board, 'O')) PuzzleSolvers.onPuzzleComplete("Tic Tac Toe")
         val origin = corner
-        if (origin == null || frames.isEmpty() || won(now, 'X') || won(now, 'O')) { clear(); return }
+        if (origin == null || frames.isEmpty() || won(board, 'X') || won(board, 'O')) { clear(); return }
 
         fun toPos(index: Int) = BlockPos(
             if (alongX) origin.x - sign * (index % 3) else origin.x,
@@ -199,27 +198,34 @@ object TicTacToeSolver {
         cells = (0..8).associateBy(::toPos)
 
         if (frames.size % 2 == 0) {
-            planned = answers(now)
+            plannedFrom = now
+            board.copyInto(plannedBoard)
             best = emptyList()
-            next = planned.values.distinct().map(::toPos)
+            // answers in reply-cell order, each button once (the generator reuses a button across replies when it can)
+            next = (0..8).map { TicTacToeTable.answer(now, it) }.filter { it != TicTacToeTable.NONE }.distinct().map(::toPos)
             above = toPos(1).let { Vec3(it.x + 0.5, it.y + 1.5, it.z + 0.5) }
             replyAt = serverTicks + REPLY_TICKS
             return
         }
-        best = (planned[now]?.let(::listOf) ?: moves(now)).map(::toPos)
+        val answer = plannedAnswer(board)
+        best = (if (answer != TicTacToeTable.NONE) listOf(answer) else bits(TicTacToeTable.moves(now))).map(::toPos)
         next = emptyList()
         replyAt = 0
     }
 
-    // click during room's think lands after its reply -> must hold vs every possible reply
-    private fun loses(b: String, index: Int): Boolean {
-        if (b.length != 9 || b[index] != EMPTY || won(b, 'X') || won(b, 'O')) return false
-        if (b.count { it != EMPTY } % 2 == 1) return value(put(b, index, 'O'), 'X') == 1
-        return replies(b).any { reply ->
-            val after = put(b, reply, 'X')
-            reply != index && !won(after, 'X') && value(put(after, index, 'O'), 'X') == 1
+    // the planned answer for this board: it is the planned board plus exactly one room (X) move
+    private fun plannedAnswer(board: CharArray): Int {
+        if (plannedFrom < 0) return TicTacToeTable.NONE
+        var reply = -1
+        for (c in 0 until 9) {
+            if (board[c] == plannedBoard[c]) continue
+            if (reply >= 0 || board[c] != 'X' || plannedBoard[c] != EMPTY) return TicTacToeTable.NONE
+            reply = c
         }
+        return if (reply < 0) TicTacToeTable.NONE else TicTacToeTable.answer(plannedFrom, reply)
     }
+
+    private fun bits(mask: Int): List<Int> = (0 until 9).filter { mask and (1 shl it) != 0 }
 
     private fun done() {
         if (sent || !sendMessage) return
@@ -227,78 +233,5 @@ object TicTacToeSolver {
         if (messageTo == Target.PARTY) PartyChat.say("Tic Tac Toe done") else EngineerClient.chat("§aTic Tac Toe done")
     }
 
-    private fun won(b: String, p: Char) = LINES.any { (a, c, d) -> b[a] == p && b[c] == p && b[d] == p }
-
-    private fun free(b: String) = b.indices.filter { b[it] == EMPTY }
-
-    private fun put(b: String, i: Int, p: Char) = b.replaceRange(i, i + 1, p.toString())
-
-    // 1 room wins, 0 tie, -1 player wins
-    private fun value(b: String, turn: Char): Int = values.getOrPut(b) {
-        when {
-            won(b, 'X') -> 1
-            won(b, 'O') -> -1
-            else -> {
-                val results = free(b).map { value(put(b, it, turn), if (turn == 'X') 'O' else 'X') }
-                if (results.isEmpty()) 0 else if (turn == 'X') results.max() else results.min()
-            }
-        }
-    }
-
-    // room plays perfectly, uniform among equally good moves
-    private fun replies(b: String): List<Int> {
-        val scores = free(b).associateWith { value(put(b, it, 'X'), 'O') }
-        val top = scores.values.maxOrNull() ?: return emptyList()
-        return scores.filterValues { it == top }.keys.toList()
-    }
-
-    private fun holds(b: String): List<Int> {
-        val scores = free(b).associateWith { value(put(b, it, 'O'), 'X') }
-        val low = scores.values.minOrNull() ?: return emptyList()
-        return scores.filterValues { it == low }.keys.toList()
-    }
-
-    private fun moves(b: String): List<Int> {
-        val scores = holds(b).associateWith { plan(put(b, it, 'O')).first }
-        val top = scores.values.maxOrNull() ?: return emptyList()
-        return scores.filterValues { it >= top - 1e-9 }.keys.toList()
-    }
-
-    // player move per possible room reply; reuse a button when it works for several
-    private fun answers(b: String): Map<String, Int> {
-        val spam = plan(b).second
-        val picked = LinkedHashMap<String, Int>()
-        for (reply in replies(b)) {
-            val after = put(b, reply, 'X')
-            if (won(after, 'X')) continue
-            val options = moves(after)
-            picked[after] = when {
-                spam != reply && spam in holds(after) -> spam
-                else -> options.firstOrNull { it in picked.values } ?: options.firstOrNull() ?: continue
-            }
-        }
-        return picked
-    }
-
-    // avg player moves spammable ahead, player to move
-    private fun chance(b: String): Double = chances.getOrPut(b) {
-        if (won(b, 'X') || won(b, 'O')) 0.0 else holds(b).maxOfOrNull { plan(put(b, it, 'O')).first } ?: 0.0
-    }
-
-    // room to move: same count + button to spam (-1 none). Qualifies if it keeps tie after every reply; room taking it first is free (click ignored).
-    private fun plan(b: String): Pair<Double, Int> = plans.getOrPut(b) {
-        val replies = replies(b)
-        if (won(b, 'O') || free(b).size < 2) return@getOrPut 0.0 to -1
-        var top = replies.sumOf { chance(put(b, it, 'X')) } / replies.size to -1
-        for (cell in free(b)) {
-            val safe = replies.all { reply -> reply == cell || put(b, reply, 'X').let { !won(it, 'X') && cell in holds(it) } }
-            if (!safe) continue
-            val score = replies.sumOf { reply ->
-                val after = put(b, reply, 'X')
-                if (reply == cell) chance(after) else 1 + plan(put(after, cell, 'O')).first
-            } / replies.size
-            if (score > top.first + 1e-9) top = score to cell
-        }
-        top
-    }
+    private fun won(b: CharArray, p: Char) = LINES.any { (a, c, d) -> b[a] == p && b[c] == p && b[d] == p }
 }
