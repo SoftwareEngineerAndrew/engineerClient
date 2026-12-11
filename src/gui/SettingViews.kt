@@ -2,7 +2,6 @@ package com.engineerclient.gui
 
 import com.engineerclient.EngineerClient.mc
 import com.mojang.blaze3d.platform.InputConstants
-import com.adm.clickgui.HudManager
 import com.adm.clickgui.ui.LABEL_GAP
 import com.adm.clickgui.ui.WrappedLabel
 import com.adm.clickgui.settings.RenderableSetting
@@ -468,8 +467,8 @@ class HudView(override val setting: HUDSetting) : SettingView(setting) {
         val ix = x + RIGHT - ICON
         val iy = y + (h - ICON) / 2
         ui.icon(MOVE, ix, iy, ICON, iconHover.update(ui.hovered(ix, iy, ix + ICON, iy + ICON)))
-        ui.tooltip(ix, iy, ix + ICON, iy + ICON, "Open the HUD editor.")
-        ui.click(ix, iy, ix + ICON, iy + ICON) { mc.setScreenAndShow(HudManager) }
+        ui.tooltip(ix, iy, ix + ICON, iy + ICON, "Move this HUD.")
+        ui.click(ix, iy, ix + ICON, iy + ICON) { com.engineerclient.hud.HudEditor.edit(setting) }
         if (toggleable) ui.switch(ix - 6 - SWITCH_W, y + (h - SWITCH_H) / 2, setting.hud.enabled, anim, switchHover) { setting.hud.enabled = !setting.hud.enabled }
     }
 

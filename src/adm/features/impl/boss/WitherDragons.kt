@@ -102,10 +102,11 @@ object WitherDragons : Module(
     private val arrowStack by BooleanSetting("Arrow Stack Timer", false, desc = "Counts down to when to start running at your dragon so your Terminator arrows land together on its spawn.").withDependency { stackDropDown }
     private val stackDing by BooleanSetting("Run Ding", true, desc = "Dings when to start running, and in Solo when to release the Last Breath first.").withDependency { stackDropDown && arrowStack }
     private val stackSolo by BooleanSetting("Solo Last Breath", false, desc = "Arrow Stack for a solo: one Last Breath release first, then run with the Terminator.").withDependency { stackDropDown && arrowStack }
+    private val stackLabel by BooleanSetting("Arrow Stack Label", true, desc = "Shows RUN or LB before the countdown.").withDependency { stackDropDown && arrowStack }
     private val stackHud by HUD("Arrow Stack Countdown", "Seconds and ticks to start running, and to the Solo Last Breath release, ping included.", true, 400, 300, 3f) { example ->
-        if (example) return@HUD textDim("§eRUN 0.65 §713t", 0, 0, Colors.WHITE)
+        if (example) return@HUD textDim(if (stackLabel) "§eRUN 0.65 §713t" else "§e0.65 §713t", 0, 0, Colors.WHITE)
         if (!arrowStack) return@HUD 0 to 0
-        ArrowStack.countdownText()?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
+        ArrowStack.countdownText(stackLabel)?.let { textDim(it, 0, 0, Colors.WHITE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.anyTickWhile(arrowStack && ArrowStack.active) }.withDependency { stackDropDown && arrowStack }
 
     // spawn packets + server ticks: netty thread; deaths: client thread

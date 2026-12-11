@@ -97,16 +97,12 @@ class HitSizes {
 }
 
 object DamageBoard {
-    data class Row(val name: String, val damage: Double, val inferred: Boolean)
+    data class Row(val name: String, val damage: Double)
 
-    // two or more silent teammates can't be told apart
-    fun rows(total: Double, reports: Map<String, Double>, party: List<String>): Pair<List<Row>, Int> {
-        val rows = ArrayList<Row>()
-        for ((name, dmg) in reports) rows += Row(name, dmg, false)
-        val silent = party.filter { p -> reports.keys.none { it.equals(p, ignoreCase = true) } }
-        if (silent.size == 1) rows += Row(silent[0], maxOf(0.0, total - reports.values.sum()), true)
-        rows.sortByDescending { it.damage }
-        return rows to if (silent.size == 1) 0 else silent.size
+    // reported damage only: health lost minus reports also holds unseen and unmatched hits, so a silent teammate is never given it
+    fun rows(reports: Map<String, Double>, party: List<String>): Pair<List<Row>, Int> {
+        val rows = reports.map { (name, dmg) -> Row(name, dmg) }.sortedByDescending { it.damage }
+        return rows to party.count { p -> reports.keys.none { it.equals(p, ignoreCase = true) } }
     }
 
     fun short(v: Double): String = when {

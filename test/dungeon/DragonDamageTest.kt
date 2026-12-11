@@ -65,23 +65,14 @@ class DragonDamageTest {
         assertEquals(200.0, l.damage["Me"])
     }
 
-    @Test fun oneSilentTeammateGetsWhatIsLeft() {
-        val (rows, left) = DamageBoard.rows(1_000.0, mapOf("A" to 500.0, "B" to 200.0), listOf("A", "B", "C"))
-        assertEquals(0, left)
-        val c = rows.first { it.name == "C" }
-        assertTrue(c.inferred)
-        assertEquals(300.0, c.damage)
-        assertEquals(listOf("A", "C", "B"), rows.map { it.name })
-    }
-
-    @Test fun twoSilentTeammatesAreLeftOut() {
-        val (rows, left) = DamageBoard.rows(1_000.0, mapOf("A" to 500.0), listOf("A", "B", "C"))
-        assertEquals(listOf("A"), rows.map { it.name })
-        assertEquals(2, left)
+    @Test fun silentTeammatesAreNeverGuessed() {
+        val (rows, left) = DamageBoard.rows(mapOf("A" to 500.0, "B" to 200.0), listOf("A", "B", "C"))
+        assertEquals(listOf("A", "B"), rows.map { it.name })
+        assertEquals(1, left)
     }
 
     @Test fun reportsMatchTheirTeammateWhateverTheCase() {
-        val (rows, left) = DamageBoard.rows(1_000.0, mapOf("alice" to 1_000.0), listOf("Alice"))
+        val (rows, left) = DamageBoard.rows(mapOf("alice" to 1_000.0), listOf("Alice"))
         assertEquals(0, left)
         assertEquals(listOf("alice"), rows.map { it.name })
     }

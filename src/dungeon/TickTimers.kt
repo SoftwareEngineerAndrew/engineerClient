@@ -70,6 +70,7 @@ object TickTimers : Module(
     key = null,
 ) {
     private val combine by BooleanSetting("Combine Timers", true, desc = "Maxor, Storm, Term Start and Goldor share one HUD.")
+    private val labels by BooleanSetting("Timer Labels", false, desc = "Names each countdown, like Giga or Purple Pad, in front of its time.")
     private val combinedHud by HUD("Combined Timer", "Maxor, Storm, Term Start and Goldor timers in one place.", false, 400, 230, 2f) { example ->
         if (!combine) return@HUD 0 to 0
         if (example) return@HUD draw(fmt(0), maxorColor)
@@ -80,7 +81,7 @@ object TickTimers : Module(
     private val clearHud by HUD("Clear Countdown", "Counts down 54 s from blood opening to the boss; 4 s once the portal spawns.", true, 420, 200, 2f) { example ->
         val left = if (example) 41.3 else bossTicksLeft()?.let { it / 20.0 } ?: return@HUD 0 to 0
         val colour = when { left > 30 -> "§a"; left > 20 -> "§e"; else -> "§c" }
-        draw(colour + oneDecimal(left))
+        draw(tag("Clear") + colour + oneDecimal(left))
     }.withStateHash { EngineerHudCache.serverTickWhile(bossTicksLeft() != null) }.withDependency { clearDropdown }
     private val portalHud by HUD("Portal Text", "\"PORTAL\" in pink for 1.8 s when the portal spawns.", true, 400, 160, 4f) { example ->
         if (!example && (!enabled || DungeonUtils.inBoss || portalUntil - serverTicks <= 0)) return@HUD 0 to 0
@@ -96,10 +97,10 @@ object TickTimers : Module(
         maxorText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(!combine && maxorRuns()) }.withDependency { maxorDropdown && !combine && maxorOn }
     private val maxorMoveHud by HUD("Maxor Move", "Counts down to Maxor starting to move, 4.25 s after his first line.", true, 10, 100, 1.5f) { example ->
-        if (example) timer(100, MAXOR_MOVE) else act(maxorMoveAt, MAXOR_MOVE)?.let { timer(it, MAXOR_MOVE) } ?: (0 to 0)
+        if (example) timer("Move", 100, MAXOR_MOVE) else act(maxorMoveAt, MAXOR_MOVE)?.let { timer("Move", it, MAXOR_MOVE) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(maxorMoveAt, MAXOR_MOVE) != null) }.withDependency { maxorDropdown }
     private val crystalHud by HUD("Crystal Spawn", "Counts down 2 s to the top crystals coming back after a laser hit.", true, 10, 115, 1.5f) { example ->
-        if (example) timer(25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer(it, CRYSTALS_BACK) } ?: (0 to 0)
+        if (example) timer("Crystals", 25, CRYSTALS_BACK) else act(crystalsAt, CRYSTALS_BACK)?.let { timer("Crystals", it, CRYSTALS_BACK) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(crystalsAt, CRYSTALS_BACK) != null) }.withDependency { maxorDropdown }
 
     private val stormDropdown by DropdownSetting("Storm", desc = "Storm timer, Purple Pad, Pad Ticks, Giga Lightning, Storm Stuck and Storm Death Time.")
@@ -112,18 +113,18 @@ object TickTimers : Module(
         stormText()?.let { (t, c) -> draw(t, c) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(!combine && stormRuns()) }.withDependency { stormDropdown && !combine && stormOn }
     private val purplePadHud by HUD("Purple Pad", "Counts down to the pad read to be on Purple's pad for, so he's crushed on arrival.", true, 10, 160, 1.5f) { example ->
-        if (example) timer(30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer(it, PAD_TOTAL) } ?: (0 to 0)
+        if (example) timer("Purple Pad", 30, PAD_TOTAL) else padLeft(purpleReads().map { it - ServerUtils.pingTicks })?.let { timer("Purple Pad", it, PAD_TOTAL) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(lightningAt != null && crushes == 0 && !stormDead) }.withDependency { stormDropdown }
     private val padTickHud by HUD("Pad Ticks", "Counts down to Storm's next pad tick; pads are read every 1 s through his phase.", true, 10, 250, 1.5f) { example ->
         padTick(if (example) 13 else padTicks() ?: return@HUD 0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(padTicks() != null) }.withDependency { stormDropdown }
     private val gigaHud by HUD("Giga Lightning", "Counts down to Storm's Giga Lightning striking.", true, 10, 205, 1.5f) { example ->
-        if (example) timer(54, gigaTotal()) else act(gigaStrike(), gigaTotal())?.let { timer(it, gigaTotal()) } ?: (0 to 0)
+        if (example) timer("Giga", 54, gigaTotal()) else act(gigaStrike(), gigaTotal())?.let { timer("Giga", it, gigaTotal()) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(gigaStrike(), gigaTotal()) != null) }.withDependency { stormDropdown }
     private val hideGigaTitle: Boolean by BooleanSetting("Hide Giga Title", true, desc = "Hides Storm's countdown title while Giga Lightning shows.").withDependency { stormDropdown && gigaHud.enabled }
     private val gigaSecond: Boolean by BooleanSetting("Giga Second Strike", false, desc = "Counts down to the second strike, 0.5 s after the first.").withDependency { stormDropdown && gigaHud.enabled }
     private val stuckHud by HUD("Storm Stuck", "Counts down to the pillar exploding, 1 s after Storm is crushed.", true, 10, 220, 1.5f) { example ->
-        if (example) timer(12, PILLAR_BREAK) else act(breakAt, PILLAR_BREAK)?.let { timer(it, PILLAR_BREAK) } ?: (0 to 0)
+        if (example) timer("Stuck", 12, PILLAR_BREAK) else act(breakAt, PILLAR_BREAK)?.let { timer("Stuck", it, PILLAR_BREAK) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(breakAt, PILLAR_BREAK) != null) }.withDependency { stormDropdown }
     private val crushTitle by BooleanSetting("Crush Title", false, desc = "\"Storm crushed!\" title when Storm is crushed.").withDependency { stormDropdown }
     private val crushSound by BooleanSetting("Sound On Crush", false, desc = "Plays a sound when Storm is crushed.").withDependency { stormDropdown }
@@ -161,12 +162,12 @@ object TickTimers : Module(
 
     private val necronDropdown by DropdownSetting("Necron", desc = "Necron DPS.")
     private val necronHud by HUD("Necron DPS", "Counts down to Necron first taking damage, 4.45 s after his first line.", true, 10, 175, 1.5f) { example ->
-        if (example) timer(35, NECRON_DPS) else act(necronDpsAt, NECRON_DPS)?.let { timer(it, NECRON_DPS) } ?: (0 to 0)
+        if (example) timer("Necron", 35, NECRON_DPS) else act(necronDpsAt, NECRON_DPS)?.let { timer("Necron", it, NECRON_DPS) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(act(necronDpsAt, NECRON_DPS) != null) }.withDependency { necronDropdown }
 
     private val otherDropdown by DropdownSetting("Other", desc = "Tac Insertion and M3's Fire Freeze.")
     private val tacHud by HUD("Tac Insertion", "Counts down 3 s to the Tactical Insertion taking you back.", true, 10, 190, 1.5f) { example ->
-        if (example) timer(30, TAC_RETURN) else left(tacReturnAt, TAC_RETURN)?.let { timer(it, TAC_RETURN) } ?: (0 to 0)
+        if (example) timer("Tac", 30, TAC_RETURN) else left(tacReturnAt, TAC_RETURN)?.let { timer("Tac", it, TAC_RETURN) } ?: (0 to 0)
     }.withStateHash { EngineerHudCache.serverTickWhile(left(tacReturnAt, TAC_RETURN) != null) }.withDependency { otherDropdown }
     private val fireFreezeHud by HUD("Fire Freeze Hud", "Displays a timer for when to use fire freeze in M3.") {
         val timeTillFreeze = fireFreezeTime - 100 - ServerUtils.pingTicks
@@ -391,12 +392,8 @@ object TickTimers : Module(
         return Math.floorMod(start - PAD_EVE - ServerUtils.pingTicks - serverTicks, StormCrush.CHECK_PERIOD)
     }
 
-    private fun GuiGraphicsExtractor.padTick(left: Int): Pair<Int, Int> {
-        val s = colour(left, StormCrush.CHECK_PERIOD) + left + "t"
-        val box = maxOf(mc.font.width("${StormCrush.CHECK_PERIOD}t"), mc.font.width(s))
-        text(s, (box - mc.font.width(s)) / 2, 0, Colors.WHITE, shadow = true)
-        return box to 9
-    }
+    private fun GuiGraphicsExtractor.padTick(left: Int): Pair<Int, Int> =
+        centred("Pad Tick", colour(left, StormCrush.CHECK_PERIOD) + left + "t", "${StormCrush.CHECK_PERIOD}t")
 
     private fun padLeft(reads: List<Int>): Int? {
         if (!enabled) return null
@@ -412,11 +409,18 @@ object TickTimers : Module(
     private fun time(ticks: Int): String = tickSeconds(ticks.toDouble())
 
     // centred in longest time width -> editor example + live share box
-    private fun GuiGraphicsExtractor.timer(left: Int, total: Int): Pair<Int, Int> {
-        val s = colour(left, total) + time(left)
-        val box = maxOf(mc.font.width(time(total)), mc.font.width(s))
-        text(s, (box - mc.font.width(s)) / 2, 0, Colors.WHITE, shadow = true)
-        return box to 9
+    private fun GuiGraphicsExtractor.timer(label: String, left: Int, total: Int): Pair<Int, Int> =
+        centred(label, colour(left, total) + time(left), time(total))
+
+    private fun tag(label: String) = if (labels) "§7$label " else ""
+
+    private fun GuiGraphicsExtractor.centred(label: String, s: String, widest: String): Pair<Int, Int> {
+        val t = tag(label)
+        val x = mc.font.width(t)
+        val box = maxOf(mc.font.width(widest), mc.font.width(s))
+        if (t.isNotEmpty()) text(t, 0, 0, Colors.WHITE, shadow = true)
+        text(s, x + (box - mc.font.width(s)) / 2, 0, Colors.WHITE, shadow = true)
+        return x + box to 9
     }
 
     private fun GuiGraphicsExtractor.draw(s: String): Pair<Int, Int> {

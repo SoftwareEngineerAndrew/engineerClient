@@ -4,8 +4,6 @@ import com.engineerclient.hud.StateHash
 import androidx.compose.runtime.Composable
 import com.google.gson.Gson
 import com.google.gson.JsonElement
-import com.adm.AdmMod.mc
-import com.adm.clickgui.HudManager
 import com.adm.clickgui.settings.RenderableSetting
 import com.adm.clickgui.settings.Saving
 import com.adm.clickgui.ui.Icon
@@ -57,7 +55,7 @@ class HUDSetting(
     override fun Content() {
         SettingRow {
             if (toggleable) Switch(hud.enabled, onClick = { hud.enabled = !hud.enabled })
-            Icon(MOVEMENT, SWITCH_HEIGHT, onClick = { mc.setScreenAndShow(HudManager) })
+            Icon(MOVEMENT, SWITCH_HEIGHT, onClick = { com.engineerclient.hud.HudEditor.edit(this@HUDSetting) })
         }
     }
 

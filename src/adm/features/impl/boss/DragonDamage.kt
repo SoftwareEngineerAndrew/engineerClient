@@ -25,7 +25,8 @@ object DragonDamage {
     private val ledgers = HashMap<WitherDragonsEnum, DamageLedger>()
     private val reports = HashMap<WitherDragonsEnum, HashMap<String, Report>>()
     private val deaths = ArrayList<Death>()
-    private var ticks = 0L
+    // server tick handled on the client thread: hits and drops of one tick stay together when a slow frame runs several client ticks
+    private val ticks get() = ServerUtils.clientServerTick.toLong()
 
     fun clear() { sizes.clear(); ledgers.clear(); reports.clear(); deaths.clear() }
 
@@ -57,7 +58,6 @@ object DragonDamage {
     }
 
     fun tick() {
-        ticks++
         for (l in ledgers.values) l.resolve(ticks)
         if (deaths.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -106,11 +106,11 @@ object DragonDamage {
         val heard = reports.remove(d).orEmpty().filterValues { kotlin.math.abs(it.at - death.at) <= MATCH_MS }
         val byName = HashMap<String, Double>()
         for ((key, r) in heard) byName[party.firstOrNull { it.equals(key, ignoreCase = true) } ?: continue] = r.damage
-        val (rows, left) = DamageBoard.rows(death.ledger.total, byName, party)
+        val (rows, left) = DamageBoard.rows(byName, party)
         if (rows.isEmpty()) return
         val line = rows.joinToString("§7, ") { r ->
             val arrows = death.arrows.entries.firstOrNull { it.key.equals(r.name, ignoreCase = true) }?.value ?: 0
-            "§f${r.name} §e${if (r.inferred) "~" else ""}${DamageBoard.short(r.damage)} §8($arrows)"
+            "§f${r.name} §e${DamageBoard.short(r.damage)} §8($arrows)"
         }
         val rest = if (left > 0) " §8+$left without EngineerClient" else ""
         modMessage("§${d.colorCode}${d.name} §7damage: $line$rest")

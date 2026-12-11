@@ -188,12 +188,12 @@ object ArrowStack {
     // build() reuses its table while these stay put
     private fun q(v: Double) = Math.round(v * 8) / 8.0
 
-    fun countdownText(): String? {
+    fun countdownText(label: Boolean): String? {
         if (target?.state != WitherDragonState.SPAWNING) return null
-        if (lbIn > 0 && !released) return "§dLB ${secs(lbIn)}"
+        if (lbIn > 0 && !released) return if (label) "§dLB ${secs(lbIn)}" else secs(lbIn)
         if (running) return "§a§lRUN"
         if (runIn < 0) return null
-        return "§eRUN ${secs(runIn)}"
+        return if (label) "§eRUN ${secs(runIn)}" else secs(runIn)
     }
 
     private fun secs(ticks: Int): String {

@@ -22,7 +22,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Editor")) {
+// only: opened from one HUD's move icon -> that HUD alone; null (Click GUI's Open HUD Editor, command) -> every HUD
+class HudEditor(private val parent: Screen?, private val only: HUDSetting? = null) : Screen(Component.literal("HUD Editor")) {
 
     private var huds = listOf<HUDSetting>()
     private var selected: HUDSetting? = null
@@ -40,7 +41,9 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     init {
         editorOpen = true
         filter = null
+        focus = only
         updateHuds()
+        selected = only
     }
 
     private fun shown(setting: HUDSetting) = setting.module.enabled && setting.hud.enabled
@@ -51,7 +54,8 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
     }
 
     private fun updateHuds() {
-        huds = ModuleManager.hudSettingsCache.filter { (shown(it) || it in offHere) && (filter == null || it.module.category == filter) }
+        huds = if (only != null) listOf(only)
+        else ModuleManager.hudSettingsCache.filter { (shown(it) || it in offHere) && (filter == null || it.module.category == filter) }
         selected = null
         swappedTime = System.currentTimeMillis()
     }
@@ -146,7 +150,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
                 EcConfig.save()
                 return true
             }
-            key == InputConstants.KEY_T && ctrl -> {
+            key == InputConstants.KEY_T && ctrl && only == null -> {
                 val list = categories()
                 categoryIndex = (categoryIndex + 1) % (list.size + 1)
                 filter = if (categoryIndex == 0) null else list[categoryIndex - 1]
@@ -318,6 +322,7 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
 
     override fun removed() {
         filter = null
+        focus = null
         editorOpen = false
         ModuleManager.saveConfigurations()
     }
@@ -333,12 +338,19 @@ class HudEditor(private val parent: Screen?) : Screen(Component.literal("HUD Edi
         private var editorOpen = false
         // Read by HUDSetting.isEnabled during ADM HUD composition -> category switch recomposes.
         private var filter by mutableStateOf<Category?>(null)
+        private var focus by mutableStateOf<HUDSetting?>(null)
 
         @JvmStatic
         fun hides(setting: HUDSetting): Boolean {
             if (!editorOpen) return false
+            focus?.let { return setting !== it }
             val category = filter ?: return false
             return setting.module.category != category
+        }
+
+        fun edit(setting: HUDSetting) {
+            val mc = Minecraft.getInstance()
+            mc.setScreenAndShow(HudEditor(mc.gui.screen(), setting))
         }
 
         @JvmStatic
