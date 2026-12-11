@@ -159,4 +159,18 @@ final class HudEpochKeysTest {
       MethodNode widget = method(node("com/engineerclient/hud/EngineerHudCache"), "hashWidget");
       assertTrue(reads(widget, "com/engineerclient/hud/EngineerHudCache", "frameTokenRead"));
    }
+
+   // Q11: reuse frames hash only the live list against the const folds of the last full walk; the base (area / sim flags,
+   // read directly) differing from the walk's sends the frame back to a full walk
+   @Test
+   void reuseFramesHashOnlyTheLiveList() throws Exception {
+      MethodNode fp = method(node("com/engineerclient/hud/EngineerHudCache"), "computeFingerprint");
+      for (String f : new String[] {"liveIdx", "liveCount", "constS", "constSlow", "constD", "constBase"}) {
+         assertTrue(reads(fp, "com/engineerclient/hud/EngineerHudCache", f), f);
+      }
+      String src = Files.readString(Path.of("src/hud/EngineerHudCache.kt"));
+      assertTrue(src.contains("if (reuse && !shadow && base == constBase) {"));
+      assertTrue(src.contains("val live = tier == TIER_FAST || hudFrameDep[i]"));
+      assertTrue(src.contains("HudWaveStats.ENG_LIVE_FOLD_FRAMES") && src.contains("HudWaveStats.ENG_FULL_FOLD_FRAMES"));
+   }
 }

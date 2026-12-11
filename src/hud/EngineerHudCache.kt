@@ -43,6 +43,14 @@ object EngineerHudCache {
     // last stateHash-derived hash per widget, and whether that evaluation read frameToken (rehashed every frame then)
     private var hudItemHash = LongArray(128)
     private var hudFrameDep = BooleanArray(128)
+    // Q11: widgets hashed on epoch-reuse frames (fast tier or read frameToken at the last epoch frame), in index order, and each
+    // tier's fold of everything else (non-live items + every widget's tier markers) at that frame. A tier key = mixLong(const, live).
+    private var liveIdx = IntArray(128)
+    private var liveCount = 0
+    private var constS = 0L
+    private var constSlow = 0L
+    private var constD = 0L
+    private var constBase = 0L
     private var frameTokenRead = false
     private var cachedStaticFp = 0L
     private var cachedSlowFp = 0L
@@ -354,13 +362,38 @@ object EngineerHudCache {
         }
 
         // Every widget is hashed in every frame an epoch moved (its own oncePerTick wrappers keep costly state at tick / packet
-        // cadence), fast-tier and frame-token widgets in every frame; its tier is reclassified once per tick. A widget mixes its hash into its own tier and a fixed marker into the others,
-        // so a tier change moves both layers in the same frame (both are recaptured together).
-        for (i in list.indices) {
-            val setting = list[i]
-            val itemHash = if (reuse && !hudFrameDep[i] && hudTier[i] != TIER_FAST) {
-                val kept = hudItemHash[i]
-                if (shadow) {
+        // cadence); on reuse frames only the live list (fast tier + frame-token readers) is hashed and the rest comes from the
+        // const folds of the last epoch frame (stateHash inputs move only with an epoch: AGENTS.md rule 7; Epoch Keys Shadow
+        // re-walks everything and counts misses). Tiers are reclassified once per tick. A widget mixes its hash into its own tier
+        // and a fixed marker into the others, so a tier change moves both layers in the same frame (recaptured together).
+        // base reads area / sim flags directly: a change between epochs takes the full fold (old code re-read them every frame)
+        if (reuse && !shadow && base == constBase) {
+            io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.ENG_LIVE_FOLD_FRAMES)
+            io.github.aeterna.gui.HudWaveStats.add(io.github.aeterna.gui.HudWaveStats.ENG_LIVE_WIDGETS, liveCount.toLong())
+            var ls = 0L; var lslow = 0L; var ld = 0L
+            for (j in 0 until liveCount) {
+                val i = liveIdx[j]
+                val h = hashWidget(i, list[i], hudTick)
+                when (hudTier[i]) {
+                    TIER_FAST -> ld = mixLong(ld, h)
+                    TIER_SLOW -> lslow = mixLong(lslow, h)
+                    else -> ls = mixLong(ls, h)
+                }
+            }
+            sHash = mixLong(constS, ls)
+            slowHash = mixLong(constSlow, lslow)
+            dHash = mixLong(constD, ld)
+        } else {
+            io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.ENG_FULL_FOLD_FRAMES)
+            var cs = sHash; var cslow = slowHash; var cd = dHash
+            var ls = 0L; var lslow = 0L; var ld = 0L
+            var n = 0
+            if (liveIdx.size < list.size) liveIdx = IntArray(maxOf(list.size, liveIdx.size * 2))
+            for (i in list.indices) {
+                val setting = list[i]
+                val itemHash = if (reuse && !hudFrameDep[i] && hudTier[i] != TIER_FAST) {
+                    val kept = hudItemHash[i]
+                    // shadow: reuse is true here only with Epoch Keys Shadow on
                     val full = hashWidget(i, setting, hudTick)
                     if (full != kept) {
                         io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.EPOCH_WIDGET_MISMATCH)
@@ -369,37 +402,43 @@ object EngineerHudCache {
                     }
                     full
                 } else {
-                    kept
+                    hashWidget(i, setting, hudTick)
                 }
-            } else {
-                hashWidget(i, setting, hudTick)
+                val allowDynamic = widgetAllowDynamic
+                val tier = if (tickChanged) {
+                    if (io.github.aeterna.prof.AeternaProfiler.active && itemHash != hudLastHash[i]) {
+                        io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
+                    }
+                    updateTier(i, hudTick, itemHash, allowDynamic)
+                } else {
+                    hudTier[i]
+                }
+                val live = tier == TIER_FAST || hudFrameDep[i]
+                if (live) liveIdx[n++] = i
+                when (tier) {
+                    TIER_FAST -> {
+                        ld = mixLong(ld, itemHash)
+                        cs = mix(cs, i xor 0x2222)
+                        cslow = mix(cslow, i xor 0x3333)
+                    }
+                    TIER_SLOW -> {
+                        if (live) lslow = mixLong(lslow, itemHash) else cslow = mixLong(cslow, itemHash)
+                        cs = mix(cs, i xor 0x2222)
+                        cd = mix(cd, i xor 0x1111)
+                    }
+                    else -> {
+                        if (live) ls = mixLong(ls, itemHash) else cs = mixLong(cs, itemHash)
+                        cslow = mix(cslow, i xor 0x3333)
+                        cd = mix(cd, i xor 0x1111)
+                    }
+                }
             }
-            val allowDynamic = widgetAllowDynamic
-            val tier = if (tickChanged) {
-                if (io.github.aeterna.prof.AeternaProfiler.active && itemHash != hudLastHash[i]) {
-                    io.github.aeterna.prof.AeternaProfiler.recordHudWidgetChange(setting.name)
-                }
-                updateTier(i, hudTick, itemHash, allowDynamic)
-            } else {
-                hudTier[i]
-            }
-            when (tier) {
-                TIER_FAST -> {
-                    dHash = mixLong(dHash, itemHash)
-                    sHash = mix(sHash, i xor 0x2222)
-                    slowHash = mix(slowHash, i xor 0x3333)
-                }
-                TIER_SLOW -> {
-                    slowHash = mixLong(slowHash, itemHash)
-                    sHash = mix(sHash, i xor 0x2222)
-                    dHash = mix(dHash, i xor 0x1111)
-                }
-                else -> {
-                    sHash = mixLong(sHash, itemHash)
-                    slowHash = mix(slowHash, i xor 0x3333)
-                    dHash = mix(dHash, i xor 0x1111)
-                }
-            }
+            liveCount = n
+            constBase = base
+            constS = cs; constSlow = cslow; constD = cd
+            sHash = mixLong(cs, ls)
+            slowHash = mixLong(cslow, lslow)
+            dHash = mixLong(cd, ld)
         }
         val liveActive = liveMapMode != LIVE_NONE && DungeonMap.enabled && DungeonUtils.inDungeons &&
             !DungeonUtils.inBoss && mc.level != null && mc.player != null

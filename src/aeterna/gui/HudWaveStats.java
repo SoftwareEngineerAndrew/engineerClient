@@ -141,7 +141,11 @@ public final class HudWaveStats {
    public static final int CAMERA_TYPE_REPLANS = 77;
    // P62: capture renderer closes (destroy only: resource reload / cache clears), never a persistent bypass
    public static final int CAPTURE_RENDERER_CLOSES = 78;
-   public static final int COUNT = 79;
+   // Q11: EngineerHudCache fingerprint frames that hashed only the live widgets / walked every widget, and live widgets hashed
+   public static final int ENG_LIVE_FOLD_FRAMES = 79;
+   public static final int ENG_FULL_FOLD_FRAMES = 80;
+   public static final int ENG_LIVE_WIDGETS = 81;
+   public static final int COUNT = 82;
    public static final String[] NAMES = {
       "overlayDirtyMarks", "overlayRecomputes", "rebuildHotbar", "rebuildThirdParty", "rebuildEngStatic", "rebuildEngSlow", "rebuildEngFast",
       "rebuildStaticPackets", "rebuildComposite", "thirdPartySkips", "tabRebuilds", "tabFrames", "tabSkinChanges", "slotPlanRebuilds",
@@ -154,7 +158,8 @@ public final class HudWaveStats {
       "volatileRecaptures", "discardedCaptures", "staleRecaptures", "liveSlotDraws", "liveSlotCaptures", "liveSlotConflicts", "liveSlotExceeds",
       "passThroughLayers", "passThroughExits", "epochReusedFrames", "epochShadowChecks", "epochVanillaMismatch",
       "epochWidgetMismatch", "widgetHashes", "overlayPacketRechecks", "cameraPacketReplans", "snapshotBuilds", "snapshotChanges",
-      "snapshotBuildNs", "tabSkinEpochBumps", "dataEpochBumps", "melodySocketApplied", "dataOffThread", "cameraTypeReplans", "captureRendererCloses"
+      "snapshotBuildNs", "tabSkinEpochBumps", "dataEpochBumps", "melodySocketApplied", "dataOffThread", "cameraTypeReplans", "captureRendererCloses",
+      "engLiveFoldFrames", "engFullFoldFrames", "engLiveWidgets"
    };
    public static final long[] C = new long[COUNT];
 
