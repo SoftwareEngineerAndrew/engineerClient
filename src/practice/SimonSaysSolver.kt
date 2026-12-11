@@ -20,7 +20,8 @@ class SimonSaysSolver<C> {
     private enum class Kind { ON, AGAIN, OFF, FLASH }
     private class Packet<C>(val tick: Long, val cell: C, val kind: Kind)
 
-    class Change<C>(val cell: C, val lamp: Boolean, val on: Boolean)
+    // echo: lamp may be the server re-sending it after an own click (tracker); unchanged state = no device event
+    class Change<C>(val cell: C, val lamp: Boolean, val on: Boolean, val echo: Boolean = false)
 
     private val shown = ArrayList<Light<C>>()
     private val lit = HashMap<C, Boolean>()
@@ -42,7 +43,7 @@ class SimonSaysSolver<C> {
         val gone = changes.count { !it.lamp && !it.on } >= 8
         if (gone) buttonsGone(tick)
         // lamp unseen since reset = change (pkts only for changes, re-sends aside)
-        for (c in changes) if (c.lamp) lamp(c.cell, c.on, lit.put(c.cell, c.on) ?: !c.on, tick)
+        for (c in changes) if (c.lamp && !(c.echo && lit[c.cell] == c.on)) lamp(c.cell, c.on, lit.put(c.cell, c.on) ?: !c.on, tick)
         if (changes.count { !it.lamp && it.on } >= 8) buttonsUp(tick)
         return gone
     }

@@ -7,14 +7,17 @@ import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
+import com.adm.events.core.onSend
 import com.engineerclient.devices.DevSimonSays
 import com.engineerclient.devices.Devices
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.Packet
+import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -35,6 +38,9 @@ object SimonSaysTracker {
     val shownRound: Int get() = solver.answer.size
     val pressedInRound: Int get() = solver.next
     @Volatile private var tick = 0L
+    // own use on a lamp (clicking during the show): server re-sends that lamp (x2, both hands) until it acks the use's sequence;
+    // a same-state re-send then reads as AGAIN/FLASH = fake chain start (seen: round 4 read as a single skip)
+    private val echoUntil = java.util.concurrent.ConcurrentHashMap<BlockPos, Int>()
 
     fun install() {
         on<TickEvent.Server> { tick++ }
@@ -43,6 +49,8 @@ object SimonSaysTracker {
         // drops it as no change), and 26.x applies pkts on own queue separate from handler tasks, so split lamp/button handling could reorder them
         onReceive<ClientboundBlockUpdatePacket> { devicePacket(this) }
         onReceive<ClientboundSectionBlocksUpdatePacket> { devicePacket(this) }
+        onSend<ServerboundUseItemOnPacket> { hitResult.blockPos.let { if (it.x == 111 && onDevice(it)) echoUntil[it.immutable()] = sequence } }
+        onReceive<ClientboundBlockChangedAckPacket> { val acked = sequence(); echoUntil.values.removeIf { it <= acked } }
         on<TickEvent.End> {
             if (!active() || SimonSaysPractice.practicing || DungeonUtils.getF7Phase() != M7Phases.P3) return@on
             // 1t behind: that tick's lamp pkts may still be in flight to this thread
@@ -59,7 +67,7 @@ object SimonSaysTracker {
         SubscribeWhile.add(this, ::reset, {}) { active() && com.engineerclient.terminals.P3Terminals.inF7Boss() }
     }
 
-    private fun reset() { solver.reset() }
+    private fun reset() { solver.reset(); echoUntil.clear() }
 
     private fun onDevice(pos: BlockPos) = (pos.x == 110 || pos.x == 111) && pos.y in 120..123 && pos.z in 92..95
 
@@ -73,7 +81,7 @@ object SimonSaysTracker {
         val changes = ArrayList<SimonSaysSolver.Change<BlockPos>>()
         fun add(pos: BlockPos, state: BlockState) {
             if (!onDevice(pos)) return
-            changes += if (pos.x == 111) SimonSaysSolver.Change(pos.immutable(), true, state.block == Blocks.SEA_LANTERN)
+            changes += if (pos.x == 111) SimonSaysSolver.Change(pos.immutable(), true, state.block == Blocks.SEA_LANTERN, echoUntil.containsKey(pos))
             else SimonSaysSolver.Change(pos.east(), false, state.block is ButtonBlock)
         }
         when (packet) {
