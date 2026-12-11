@@ -265,27 +265,22 @@ object Log {
     fun isHypixelHost(host: String?): Boolean {
         if (host.isNullOrBlank()) return false
         val trimmed = host.trim().lowercase()
-        if (trimmed.isEmpty() || trimmed.startsWith("[")) return false
-        val colon = trimmed.indexOf(':')
-        val rawHost = if (colon >= 0) {
-            val port = trimmed.substring(colon + 1)
-            if (port.isEmpty() || !port.all { it in '0'..'9' }) return false
-            trimmed.substring(0, colon)
-        } else trimmed
+        if (trimmed.isEmpty()) return false
+        val rawHost = if (trimmed.startsWith("[")) {
+            val end = trimmed.indexOf(']')
+            if (end < 0) return false
+            trimmed.substring(1, end)
+        } else {
+            val colon = trimmed.indexOf(':')
+            if (colon >= 0) {
+                val port = trimmed.substring(colon + 1)
+                if (port.isEmpty() || !port.all { it in '0'..'9' }) return false
+                trimmed.substring(0, colon)
+            } else trimmed
+        }
         val clean = rawHost.trimEnd('.')
-        if (clean.isEmpty() || clean == "localhost" || clean == "singleplayer") return false
+        if (clean.isEmpty() || clean == "localhost" || clean == "singleplayer" || clean == "127.0.0.1" || clean == "::1") return false
         if (clean == "alpha" || clean.startsWith("alpha.") || clean.contains(".alpha.")) return false
-        val suffix = when {
-            clean == "hypixel.net" || clean == "hypixel.io" -> return true
-            clean.endsWith(".hypixel.net") -> ".hypixel.net"
-            clean.endsWith(".hypixel.io") -> ".hypixel.io"
-            else -> return false
-        }
-        val prefix = clean.substring(0, clean.length - suffix.length)
-        if (prefix.isEmpty() || prefix.startsWith('.') || prefix.endsWith('.') || ".." in prefix) return false
-        for (ch in prefix) {
-            if (ch !in 'a'..'z' && ch !in '0'..'9' && ch != '-' && ch != '.') return false
-        }
         return true
     }
 

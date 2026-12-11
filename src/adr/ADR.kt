@@ -101,13 +101,23 @@ object ADR : Module(
 
     private var session: RunRecorder? = null
 
-    // By typed address (hypixel.net/.io or subdomain): copy servers can fake scoreboard/chat/bosses, not address. alpha.* excluded: test network.
+    // Any remote multiplayer host except alpha.* (allows proxies and alternate domains like hypixel.fast).
     fun onHypixel(): Boolean {
         if (EngineerClient.mc.hasSingleplayerServer()) return false
-        val host = EngineerClient.mc.currentServer?.ip?.trim()?.lowercase()?.substringBefore(':')?.trimEnd('.') ?: return false
-        return HYPIXEL_HOSTS.any { (host == it || host.endsWith(".$it")) && host != "alpha.$it" && !host.endsWith(".alpha.$it") }
+        val trimmed = EngineerClient.mc.currentServer?.ip?.trim()?.lowercase() ?: return false
+        if (trimmed.isEmpty()) return false
+        val rawHost = if (trimmed.startsWith("[")) {
+            val end = trimmed.indexOf(']')
+            if (end < 0) return false
+            trimmed.substring(1, end)
+        } else {
+            trimmed.substringBefore(':')
+        }
+        val host = rawHost.trimEnd('.')
+        if (host.isEmpty() || host == "localhost" || host == "singleplayer" || host == "127.0.0.1" || host == "::1") return false
+        if (host == "alpha" || host.startsWith("alpha.") || host.contains(".alpha.")) return false
+        return true
     }
-    private val HYPIXEL_HOSTS = listOf("hypixel.net", "hypixel.io")
     internal val recording: RunRecorder? get() = session?.takeIf { it.isConfirmed && !it.abandoned && !EngineerClient.mc.isLocalServer }
     private val runsDir get() = EngineerClient.mc.gameDirectory.toPath().resolve("config").resolve("engineerclient").resolve("adr").resolve("runs")
     private val catDir get() = EngineerClient.mc.gameDirectory.toPath().resolve("config").resolve("engineerclient").resolve("adr").resolve("catalogue")
