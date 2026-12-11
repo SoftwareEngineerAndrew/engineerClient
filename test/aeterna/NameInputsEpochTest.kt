@@ -28,17 +28,24 @@ class NameInputsEpochTest {
         assertTrue("readNameInputs" in rsc.methods.first { it.name == "poseNameTagsDue" }.callNames())
         assertTrue("readNameInputs" in rsc.methods.first { it.name == "nameTagsDue" }.callNames())
         val read = rsc.methods.first { it.name == "readNameInputs" }
-        assertTrue("now" in read.callNames())
-        assertTrue(read.instructions.toArray().any { it is FieldInsnNode && it.owner == "io/github/aeterna/gui/HudVersions" && it.name == "packets" })
+        assertTrue(read.instructions.toArray().any { it is FieldInsnNode && it.owner == "io/github/aeterna/NameInputEpochs" && it.name == "team" })
+        assertTrue(read.instructions.toArray().none { it is FieldInsnNode && it.owner == "io/github/aeterna/gui/HudVersions" }, "no packet-count key")
     }
 
+    // P11: the epochs are exact only while these are the only writers of what getTeam / getAttributeValue read
     @Test
-    fun keyMovesWithTickOrPacket() {
-        val k = RenderStateCache.nameInputsKey(10L, 5)
-        assertEquals(k, RenderStateCache.nameInputsKey(10L, 5))
-        assertNotEquals(k, RenderStateCache.nameInputsKey(11L, 5))
-        assertNotEquals(k, RenderStateCache.nameInputsKey(10L, 6))
-        assertNotEquals(RenderStateCache.nameInputsKey(0L, -1), RenderStateCache.nameInputsKey(1L, 0))
-        assertNotEquals(Long.MIN_VALUE, RenderStateCache.nameInputsKey(0L, 0))
+    fun epochsCoverEveryWriter() {
+        val sb = node("net.minecraft.world.scores.Scoreboard")
+        val writers = sb.methods.filter { m -> m.instructions.toArray().any { it is FieldInsnNode && it.name == "teamsByPlayer" } && m.callNames().any { it == "put" || it == "remove" } }.map { it.name }.sorted()
+        assertEquals(listOf("addPlayerToTeam", "removePlayerFromTeam", "removePlayerTeam"), writers.distinct())
+        val get = node("net.minecraft.world.entity.Entity").methods.single { it.name == "getTeam" }.callNames()
+        assertEquals(listOf("level", "getScoreboard", "getScoreboardName", "getPlayersTeam"), get)
+        val ai = node("net.minecraft.world.entity.ai.attributes.AttributeInstance")
+        for (m in ai.methods) {
+            val writesValue = m.instructions.toArray().any { it is FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.PUTFIELD && it.name == "baseValue" }
+            val mutatesModifiers = m.callNames().any { it == "put" || it == "remove" || it == "clear" } && m.name != "<init>"
+            if (m.name == "<init>" || m.name == "setDirty" || m.name == "getValue") continue
+            if (writesValue || mutatesModifiers) assertTrue("setDirty" in m.callNames() || m.callNames().any { it == "addModifier" || it == "removeModifier" }, "${m.name} changes a value without setDirty")
+        }
     }
 }

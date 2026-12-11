@@ -600,11 +600,14 @@ public final class RenderStateCache {
    // getTeam (scoreboard lookup) and the two name-distance attributes change only on a tick or a handled packet: read once per
    // (client tick, packets handled)
    static void readNameInputs(Entity entity, Entry e) {
-      long key = nameInputsKey(ClientTickClock.now(), io.github.aeterna.gui.HudVersions.packets);
-      if (e.nameInputsKey == key) {
+      // P11: exact change signals (NameInputEpochs), not (tick, packets)
+      long team = NameInputEpochs.team;
+      long attrs = NameInputEpochs.ATTRIBUTES.get();
+      if (e.nameTeamEpoch == team && e.nameAttrEpoch == attrs) {
          return;
       }
-      e.nameInputsKey = key;
+      e.nameTeamEpoch = team;
+      e.nameAttrEpoch = attrs;
       e.teamNow = entity.getTeam();
       if (entity instanceof LivingEntity living) {
          e.nameRangeNow = living.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
@@ -613,10 +616,6 @@ public final class RenderStateCache {
          e.nameRangeNow = 64.0;
          e.scoreRangeNow = 10.0;
       }
-   }
-
-   public static long nameInputsKey(long tick, int packets) {
-      return tick << 32 | (packets & 0xFFFFFFFFL);
    }
 
    // forensics (lightVerifyMismatch): the frame the live entry's light was last computed by vanilla's call
@@ -927,7 +926,8 @@ public final class RenderStateCache {
       boolean lightMutated;
       int canCacheTick = Integer.MIN_VALUE;
       // readNameInputs' epoch and values
-      long nameInputsKey = Long.MIN_VALUE;
+      long nameTeamEpoch = Long.MIN_VALUE;
+      long nameAttrEpoch = Long.MIN_VALUE;
       @Nullable Object teamNow;
       double nameRangeNow;
       double scoreRangeNow;

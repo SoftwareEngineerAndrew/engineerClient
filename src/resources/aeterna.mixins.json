@@ -114,6 +114,8 @@
     "TextureAlphaDynamicMixin",
     "RenderTypeOrderClassMixin",
     "LivingEntityInvisibleFirstMixin",
+    "ScoreboardTeamEpochMixin",
+    "AttributeDirtyEpochMixin",
     "ModelSubmitMixin",
     "MouseHandlerLatencyMixin",
     "MoveEntityPacketAccessor",
