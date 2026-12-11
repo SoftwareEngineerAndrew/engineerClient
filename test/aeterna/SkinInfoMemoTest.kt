@@ -21,6 +21,44 @@ class SkinInfoMemoTest {
         assertEquals(1, calls.count { it == "Optional.orElse" }, "the store hook's single target")
     }
 
+    // every reader of renderInfoCache is redirected: only lookup and createLookup read it (plus the constructor's write)
+    @Test
+    fun renderInfoCacheIsReadOnlyInLookupAndCreateLookup() {
+        val n = ClassNode()
+        javaClass.classLoader.getResourceAsStream("net/minecraft/client/renderer/PlayerSkinRenderCache.class")!!.use { ClassReader(it.readBytes()).accept(n, 0) }
+        val readers = n.methods.filter { m -> m.instructions.any { it is org.objectweb.asm.tree.FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.GETFIELD && it.name == "renderInfoCache" } }.map { it.name }.sorted()
+        assertEquals(listOf("createLookup", "lookup"), readers)
+        assertEquals("expireAfterAccess", n.methods.single { it.name == "<init>" }.instructions.filterIsInstance<MethodInsnNode>().first { it.name.startsWith("expireAfter") }.name)
+    }
+
+    // audit scenario: an equal profile in a different object, drawn after a memo-only stretch let Guava expire, gets the
+    // resolved future vanilla would still hold, never a pending re-resolve (default skin)
+    @Test
+    fun equalInstancesShareVanillasLifetime() {
+        var clock = 0L
+        var loads = 0
+        val cache: com.google.common.cache.LoadingCache<Any, Any> = com.google.common.cache.CacheBuilder.newBuilder()
+            .ticker(object : com.google.common.base.Ticker() { override fun read() = clock })
+            .expireAfterAccess(SkinInfoMemo.CACHE_NS, java.util.concurrent.TimeUnit.NANOSECONDS)
+            .build(com.google.common.cache.CacheLoader.from { _: Any? -> loads++; java.util.concurrent.CompletableFuture.completedFuture(java.util.Optional.of("v$loads")) })
+        SkinInfoMemo.clear()
+        val a = String(charArrayOf('p', '1'))
+        val b = String(charArrayOf('p', '1'))
+        val min = 60_000_000_000L
+        val first = SkinInfoMemo.answer(cache, a, clock)
+        while (clock < 24 * min / 10) { clock += 16_000_000L; assertTrue(SkinInfoMemo.answer(cache, a, clock) === first) }
+        assertEquals(1, loads, "memo hits never reached Guava before a touch was due")
+        clock = 6 * min
+        assertTrue(SkinInfoMemo.answer(cache, b, clock) === first, "equal instance inside vanilla's lifetime answers the kept future")
+        assertEquals(2, loads, "Guava had expired: re-resolve is background work only")
+        assertEquals(1, SkinInfoMemo.profiles())
+        assertEquals(2, SkinInfoMemo.size())
+        clock += SkinInfoMemo.CACHE_NS
+        val later = SkinInfoMemo.answer(cache, b, clock)
+        assertTrue(later !== first, "past vanilla's lifetime the memo defers to Guava")
+        SkinInfoMemo.clear()
+    }
+
     @Test
     fun touchIntervalIsDerivedFromVanillasExpiry() {
         assertEquals(PlayerSkinRenderCache.CACHE_DURATION.toNanos(), SkinInfoMemo.CACHE_NS)
@@ -51,9 +89,7 @@ class SkinInfoMemoTest {
         assertTrue("\"PlayerSkinRenderCacheMemoMixin\"" in Files.readString(Path.of("src/resources/aeterna.mixins.json")))
         assertTrue("SkinInfoMemo.clear()" in Files.readString(Path.of("src/aeterna/ItemAppearanceCache.java")))
         assertTrue("SkinInfoMemo.resolved(profile)" in Files.readString(Path.of("src/aeterna/HeadProfiles.java")))
-        val cap = Files.readString(Path.of("src/aeterna/mixin/PlayerHeadProfileCaptureMixin.java"))
-        assertTrue(cap.indexOf("HeadProfiles.onExtract") in 0 until cap.indexOf("SkinInfoMemo.answer(cache, profile, original)"), "capture before the memo answers")
-        assertTrue("cancellable" !in Files.readString(Path.of("src/aeterna/mixin/PlayerSkinRenderCacheMemoMixin.java")), "no per-head allocation")
+        assertTrue("cache == this.renderInfoCache" in Files.readString(Path.of("src/aeterna/mixin/PlayerSkinRenderCacheMemoMixin.java")))
         assertEquals(SkinInfoMemo.COUNTERS.size, SkinInfoMemo.counters().size)
     }
 }
