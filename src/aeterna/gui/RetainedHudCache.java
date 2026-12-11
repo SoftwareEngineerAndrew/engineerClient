@@ -419,7 +419,8 @@ public final class RetainedHudCache {
             return true;
          }
       }
-      return captureRenderer != null;
+      // targets only: the capture renderer outlives persistent bypasses (P62); counting it re-freed every bypassed frame
+      return false;
    }
 
    public static String targetsJson() {
@@ -514,7 +515,22 @@ public final class RetainedHudCache {
       tabFpSkinEpoch = Integer.MIN_VALUE;
    }
 
+   /** Everything: targets and the capture renderer (resource reload / cache clears). */
    public static void destroy() {
+      freeTargets();
+      if (captureRenderer != null) {
+         captureRenderer.close();
+         captureRenderer = null;
+         HudWaveStats.inc(HudWaveStats.CAPTURE_RENDERER_CLOSES);
+      }
+   }
+
+   /**
+    * P62: the saved HUD images and capture state ("Free HUD Memory When Off" promises these), not the capture renderer: closing it
+    * on every persistent bypass made the next enable rebuild it in a frame (2.7-4 ms; its picture-in-picture renderers and Fabric's
+    * per-frame pools). The renderer's own lifetime ends at destroy().
+    */
+   static void freeTargets() {
       for (int i = 0; i < LAYER_COUNT; i++) {
          LAYERS[i].destroyTarget();
       }
@@ -524,10 +540,6 @@ public final class RetainedHudCache {
       TAB_LAYER.destroyTarget();
       ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
       CAPTURE_STATE.reset();
-      if (captureRenderer != null) {
-         captureRenderer.close();
-         captureRenderer = null;
-      }
       captureGraphics = null;
       HotbarLiveSlots.clear();
       java.util.Arrays.fill(PASS, false);
@@ -597,11 +609,11 @@ public final class RetainedHudCache {
          boolean persistent = HudWaveStats.freeTargetsWhenOff ? isPersistentBypass(reason) : !Aeterna.enabled;
          if (persistent && (anyTargetAllocated() || cachedWidth != -1)) {
             long bytes = retainedBytes();
-            destroy();
+            freeTargets();
             lastFreedReason = BYPASS_NAMES[reason];
             lastFreedBytes = bytes;
             HudWaveStats.inc(HudWaveStats.TARGETS_FREED);
-            Aeterna.LOG.info("[HUD][TARGETS_FREED] reason={} bytes={} captureRendererClosed=true", BYPASS_NAMES[reason], bytes);
+            Aeterna.LOG.info("[HUD][TARGETS_FREED] reason={} bytes={} captureRendererKept={}", BYPASS_NAMES[reason], bytes, captureRenderer != null);
          }
          activeThisFrame = false;
          compositeActiveThisFrame = false;
