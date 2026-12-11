@@ -10,7 +10,6 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.render.Visibility
 import io.github.aeterna.Aeterna
 import io.github.aeterna.Tunables
-import java.util.function.Predicate
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
@@ -38,8 +37,6 @@ object GhostMobs {
     @JvmField var cleared = 0L
     @JvmField var current = 0
 
-    private var cachedOriginal: Predicate<Entity>? = null
-    private var cachedPick: Predicate<Entity>? = null
 
     fun install() {
         EventBus.subscribe(this)
@@ -65,16 +62,6 @@ object GhostMobs {
     }
 
     @JvmStatic fun hides(e: Entity): Boolean = hideActive() && (if (e is ArmorStand) isGhostTag(e) else isGhost(e))
-
-    @JvmStatic
-    fun pickPredicate(original: Predicate<Entity>): Predicate<Entity> {
-        if (!hideActive() || !Visibility.ghostMobsUnclickable) return original
-        if (original !== cachedOriginal) {
-            cachedOriginal = original
-            cachedPick = original.and { e -> !hides(e) }
-        }
-        return cachedPick!!
-    }
 
     // packet kinds stamped per entity (GhostMobPacketsMixin), names for the dump
     const val KIND_ADD = 0; const val KIND_MOVE = 1; const val KIND_HEAD = 2; const val KIND_EVENT = 3; const val KIND_DATA = 4

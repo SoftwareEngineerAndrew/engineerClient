@@ -35,7 +35,7 @@ fun RenderableSetting<*>.SettingRow(
         room = GuiTheme.INNER_WIDTH - if (used > 0) used + LABEL_GAP else 0
         label.height(room, minHeight)
     }.hoverable(pointer).tooltip(description)
-    return row.drawBehind { graphics -> label.draw(graphics, x + GuiTheme.PADDING, y, height, room) }
+    return row.drawBehind { graphics -> label.draw(graphics, x + GuiTheme.PADDING, y, height, room, if (red) Colors.MINECRAFT_RED.rgba else Colors.WHITE.rgba) }
 }
 
 class WrappedLabel(private val text: String) {

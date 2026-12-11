@@ -44,6 +44,28 @@ class ServerInvisibilityTest {
         assertEquals(emptyList<String>(), hits)
     }
 
+    // Red toggles are the only sanctioned exception (owner, 2026-12-10): default off, red name, shown only under the feature they modify.
+    @Test
+    fun redTogglesAreDefaultOffAndUnderTheirParent() {
+        val src = File("src/render/Visibility.kt").readText()
+        val red = Regex("""(?:private|internal) val (\w+) by BooleanSetting\("([^"]+)", (true|false), desc = "[^"]*"\)\.withDependency \{ ([^}]*) \}\.red\(\)""")
+            .findAll(src).map { it.groupValues }.toList()
+        val byName = red.associate { it[2] to (it[3] to it[4]) }
+        val expected = mapOf(
+            "Click Through Falling Blocks" to "hideFallingBlocks", "Click Through Healer Fairy" to "hideFairy",
+            "Click Through Soul Weaver" to "hideWeaver", "Click Through Tentacle Head" to "hideTentacle",
+            "Click Through Skeleton Helmet Bones" to "hideBoneShield", "Click Through Ghost Mobs" to "hideGhostMobs",
+            "Allow Early Movement" to "skipLoadingScreen",
+        )
+        assertEquals(expected.keys, byName.keys, "red toggles")
+        for ((name, parent) in expected) {
+            val (default, dep) = byName.getValue(name)
+            assertEquals("false", default, "$name must default off")
+            assertTrue(dep.contains(parent), "$name must only show under $parent: $dep")
+        }
+        assertTrue(!src.contains("Ghost Mobs Unclickable"), "old key would load saved 'true' values")
+    }
+
     @Test
     fun visibilityHidesGoThroughTheDrawTimeBridge() {
         val src = File("src/render/Visibility.kt").readText()

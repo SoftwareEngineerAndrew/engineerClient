@@ -11,6 +11,7 @@ import com.engineerclient.terminals.TerminalUtils
 import com.engineerclient.terminals.sim.TermSimGUI
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
+import com.adm.clickgui.settings.RenderableSetting.Companion.red
 import com.adm.clickgui.settings.impl.ActionSetting
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.KeybindSetting
@@ -140,6 +141,7 @@ object Visibility : Module(
     private val disableFireOverlay by BooleanSetting("Hide Fire Overlay", true, desc = "No fire on your screen while burning.").withDependency { cleanupDropdown }
     private val disableGlowing by BooleanSetting("Disable Glowing", true, desc = "No glowing outline on entities.").withDependency { cleanupDropdown }
     private val hideFallingBlocks by BooleanSetting("Hide Falling Blocks", true, desc = "No falling blocks.").withDependency { cleanupDropdown }
+    private val clickThroughFallingBlocks by BooleanSetting("Click Through Falling Blocks", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through hidden falling blocks, so clicks land on what is behind them.").withDependency { cleanupDropdown && hideFallingBlocks }.red()
     private val hideLightning by BooleanSetting("Hide Lightning", false, desc = "No lightning bolts; their thunder still plays.").withDependency { cleanupDropdown }
     private val hideExperienceOrbs by BooleanSetting("Hide Experience Orbs", true, desc = "No experience orbs.").withDependency { cleanupDropdown }
     private val hideTalismanCoins by BooleanSetting("Hide Talisman Coins", true, desc = "No coins from a Talisman of Coins.").withDependency { cleanupDropdown }
@@ -148,13 +150,17 @@ object Visibility : Module(
     private val hideDeathAnimation by BooleanSetting("Hide Death Animation", true, desc = "Hides mobs that are dying.").withDependency { cleanupDropdown }
     internal val hideGhostMobs by BooleanSetting("Hide Ghost Mobs", false, desc = "Off by default: the silence rule hid live mobs for ~0.5 s after leaps in a 2,635-run check (redesign pending). Dungeon mobs that died while you were away from their room stay on your screen, frozen. Once you are close and the server still sends nothing about one, it is hidden with its name tag and gets no star box.").withDependency { cleanupDropdown }
     private val dumpEntities by KeybindSetting("Dump Entities", com.mojang.blaze3d.platform.InputConstants.UNKNOWN, desc = "Debug: writes everything known about every loaded entity to config/engineerclient/entity-dumps (for telling ghost mobs from live ones).").onPress { com.engineerclient.dungeon.EntityDump.dump() }.withDependency { cleanupDropdown }
-    internal val ghostMobsUnclickable by BooleanSetting("Ghost Mobs Unclickable", true, desc = "Your crosshair passes through a hidden ghost mob, so clicks land on what is really there.").withDependency { cleanupDropdown && hideGhostMobs }
+    internal val clickThroughGhostMobs by BooleanSetting("Click Through Ghost Mobs", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through hidden ghost mobs, so clicks land on what is really there.").withDependency { cleanupDropdown && hideGhostMobs }.red()
     private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", true, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }
     private val hideArcherBoneMeal by BooleanSetting("Hide Archer Passive", true, desc = "Hides the archer passive's floating bone meal.").withDependency { cleanupDropdown }
     private val hideFairy by BooleanSetting("Hide Healer Fairy", true, desc = "Hides the healer fairy held by some mobs.").withDependency { cleanupDropdown }
+    private val clickThroughFairy by BooleanSetting("Click Through Healer Fairy", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through hidden healer fairies.").withDependency { cleanupDropdown && hideFairy }.red()
     private val hideWeaver by BooleanSetting("Hide Soul Weaver", true, desc = "Hides the soul weaver helmet worn by some mobs.").withDependency { cleanupDropdown }
+    private val clickThroughWeaver by BooleanSetting("Click Through Soul Weaver", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through hidden soul weavers.").withDependency { cleanupDropdown && hideWeaver }.red()
     private val hideTentacle by BooleanSetting("Hide Tentacle Head", true, desc = "Hides the tentacle head worn by some mobs.").withDependency { cleanupDropdown }
+    private val clickThroughTentacle by BooleanSetting("Click Through Tentacle Head", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through hidden tentacle heads.").withDependency { cleanupDropdown && hideTentacle }.red()
     private val hideBoneShield by BooleanSetting("Hide Skeleton Helmet Bones", true, desc = "Hides the bones circling a Skeleton's Helmet wearer.").withDependency { cleanupDropdown }
+    private val clickThroughBoneShield by BooleanSetting("Click Through Skeleton Helmet Bones", false, desc = "Red: changes what Hypixel sees (which entity your clicks hit). Your crosshair passes through the hidden circling bones.").withDependency { cleanupDropdown && hideBoneShield }.red()
     private var hidePlayers by BooleanSetting("Hide Players", false, desc = "Hides players near you.").withDependency { cleanupDropdown }
     private val playersOnlyInDungeons by BooleanSetting("Hide Players Only In Dungeons", false, desc = "Players are only hidden in dungeons.").withDependency { cleanupDropdown && hidePlayers }
     private val hideAllPlayers by BooleanSetting("Hide All Players", false, desc = "Hides players at any distance.").withDependency { cleanupDropdown && hidePlayers }
@@ -182,7 +188,7 @@ object Visibility : Module(
     private val menusDropdown by DropdownSetting("Menus", desc = "Title, Esc, loading and container screens.")
     private val cleanMenus by BooleanSetting("Clean Menus", true, desc = "Fewer buttons on the title and Esc screens, and a Mods button.").withDependency { menusDropdown }
     private val skipLoadingScreen by BooleanSetting("Clean Loading Screen", true, desc = "Hides the \"Loading terrain\" screen visually so the world shows as it loads, while keeping vanilla movement and packet timing.").withDependency { menusDropdown }
-    private val earlyMoveLoading by BooleanSetting("Allow Early Movement", false, desc = "Closes the loading screen early so you can move before vanilla finishes loading.").withDependency { menusDropdown && skipLoadingScreen }
+    private val earlyMoveLoading by BooleanSetting("Allow Early Movement", false, desc = "Red: changes what Hypixel sees (your loaded signal and first movement arrive sooner than vanilla). Closes the loading screen early so you can move before vanilla finishes loading.").withDependency { menusDropdown && skipLoadingScreen }.red()
     private val hideRecipeBook by BooleanSetting("Hide Recipe Book", false, desc = "No recipe book in the inventory and crafting screens.").withDependency { menusDropdown }
     private val noContainerBackground by BooleanSetting("Remove Container Background", false, desc = "No dark tint behind open containers.").withDependency { menusDropdown }
     private val hideCraftingText by BooleanSetting("Hide Crafting Text", false, desc = "No \"Crafting\" label in your inventory.").withDependency { menusDropdown }
@@ -823,6 +829,17 @@ object Visibility : Module(
     @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
 
     @JvmStatic fun closesLoadingScreenEarly(): Boolean = enabled && skipLoadingScreen && earlyMoveLoading
+
+    // VisHide reasons whose hide AND red click-through are on: ClickThrough skips them in the crosshair pick
+    @JvmStatic fun clickThroughMask(): Int {
+        var m = 0
+        if (clickThroughFallingBlocks) m = m or VisHide.FALLING_BLOCK
+        if (clickThroughBoneShield) m = m or VisHide.BONE_SHIELD
+        if (clickThroughWeaver) m = m or VisHide.SOUL_WEAVER
+        if (clickThroughTentacle) m = m or VisHide.TENTACLE
+        if (clickThroughFairy) m = m or VisHide.HEALER_FAIRY
+        return m and entityHideMask()
+    }
 
     // VisHide reasons hidden right now (EntityVisibilityBridge reads it once per settings epoch; part of its visual config hash)
     @JvmStatic fun entityHideMask(): Int {

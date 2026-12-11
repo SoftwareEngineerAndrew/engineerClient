@@ -53,6 +53,9 @@ fun settingChanged() = com.adm.events.core.SubscribeWhile.changed()
 
 abstract class RenderableSetting<T>(name: String, description: String) : Setting<T>(name, description) {
     var hidden: Boolean = false
+    // Red name: an opt-in (default off) toggle that changes what the server can see (click-through, very minor packet
+    // adjustments). Everything else in the performance / visual modules must be server-invisible (AGENTS.md).
+    var red: Boolean = false
     open val shownName: String get() = name
     var visibilityDependency: (() -> Boolean)? = null
 
@@ -70,6 +73,11 @@ abstract class RenderableSetting<T>(name: String, description: String) : Setting
     companion object {
         fun <K : RenderableSetting<*>> K.withDependency(dependency: () -> Boolean): K {
             visibilityDependency = dependency
+            return this
+        }
+
+        fun <K : RenderableSetting<*>> K.red(): K {
+            red = true
             return this
         }
     }
