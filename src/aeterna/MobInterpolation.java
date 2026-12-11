@@ -46,6 +46,79 @@ public final class MobInterpolation {
    public static double sampleY;
    public static double sampleZ;
    public static long rtAdaptiveHits;
+
+   // Render Time diagnosis (owner, cp21: "still updates entity locations at 20 Hz"). What each drawn entity-frame of an eligible mob
+   // got, set by Handler.aeterna$rtPeek: GLIDE = moving on the glide; PARKED = glide reached its target, waiting for the next packet;
+   // IDLE = no glide (standing, or the tick ended it); SNAPPED = teleported off the glide; INELIGIBLE = not a Render Time entity.
+   public static final int PEEK_GLIDE = 0, PEEK_PARKED = 1, PEEK_IDLE = 2, PEEK_SNAPPED = 3, PEEK_INELIGIBLE = 4;
+   public static final String[] PEEK_NAMES = {"glide", "parked", "idle", "snapped", "ineligible"};
+   public static int peekResult;
+   public static final long[] rtFrames = new long[5];
+   // packet arrival minus the previous glide's planned end, in power-of-two ms bins (bin i = [2^(i-1), 2^i) ms, bin 0 = < 1 ms,
+   // last = >= 256 ms incl. a mob that stood still and moved again). late = it stood at its target that long, early = glide cut short.
+   public static final int LATE_BINS = 10;
+   public static final long[] rtLateBins = new long[LATE_BINS];
+   public static final long[] rtEarlyBins = new long[LATE_BINS];
+   public static long rtLateSumNs, rtEarlySumNs, rtLateMaxNs;
+
+   public static void recordGlideRestart(long lateNs) {
+      if (lateNs >= 0L) {
+         rtLateBins[lateBin(lateNs)]++;
+         if (lateNs < (256L << 20)) {
+            rtLateSumNs += lateNs;
+         }
+         rtLateMaxNs = Math.max(rtLateMaxNs, lateNs);
+      } else {
+         rtEarlyBins[lateBin(-lateNs)]++;
+         rtEarlySumNs -= lateNs;
+      }
+   }
+
+   static int lateBin(long ns) {
+      long ms = ns / 1_000_000L;
+      return ms <= 0L ? 0 : Math.min(LATE_BINS - 1, 64 - Long.numberOfLeadingZeros(ms));
+   }
+
+   private static long sum(long[] a) {
+      long s = 0L;
+      for (long v : a) {
+         s += v;
+      }
+      return s;
+   }
+
+   /** Overlay line: where Render Time mobs spend their frames, and how packets land against the glide end. */
+   public static String renderTimeLine() {
+      long f = Math.max(1L, rtFrames[PEEK_GLIDE] + rtFrames[PEEK_PARKED] + rtFrames[PEEK_IDLE] + rtFrames[PEEK_SNAPPED]);
+      long late = sum(rtLateBins), early = sum(rtEarlyBins);
+      long lateCounted = late - rtLateBins[LATE_BINS - 1];
+      return String.format(Locale.ROOT, "RT frames glide %.0f%% parked %.0f%% idle %.0f%% snap %.0f%% | pkt late %d (avg %.1fms, max %.0f) early %d (avg %.1fms)",
+         100.0 * rtFrames[PEEK_GLIDE] / f, 100.0 * rtFrames[PEEK_PARKED] / f, 100.0 * rtFrames[PEEK_IDLE] / f, 100.0 * rtFrames[PEEK_SNAPPED] / f,
+         late, lateCounted == 0L ? 0.0 : rtLateSumNs / 1e6 / lateCounted, rtLateMaxNs / 1e6, early, early == 0L ? 0.0 : rtEarlySumNs / 1e6 / early);
+   }
+
+   // prof section renderTime (ProfSections.registerCounters: this session + since launch). Bins: late/early arrival vs glide end.
+   public static final String[] RT_COUNTERS = {"retargets", "framesSynced", "adaptiveHits", "frameGlide", "frameParked", "frameIdle",
+      "frameSnapped", "frameIneligible", "late<1ms", "late1-2", "late2-4", "late4-8", "late8-16", "late16-32", "late32-64", "late64-128",
+      "late128-256", "late>=256", "early<1ms", "early1-2", "early2-4", "early4-8", "early8-16", "early16-32", "early32-64", "early64-128",
+      "early128-256", "early>=256", "lateSumUs", "earlySumUs"};
+
+   public static long[] rtCounters() {
+      long[] v = new long[RT_COUNTERS.length];
+      v[0] = rtRetargets;
+      v[1] = rtFramesSynced;
+      v[2] = rtAdaptiveHits;
+      System.arraycopy(rtFrames, 0, v, 3, 5);
+      System.arraycopy(rtLateBins, 0, v, 8, LATE_BINS);
+      System.arraycopy(rtEarlyBins, 0, v, 8 + LATE_BINS, LATE_BINS);
+      v[8 + 2 * LATE_BINS] = rtLateSumNs / 1000L;
+      v[9 + 2 * LATE_BINS] = rtEarlySumNs / 1000L;
+      return v;
+   }
+
+   public static String rtExtraJson() {
+      return String.format(Locale.ROOT, "\"mode\": \"%s\", \"lateMaxMsSinceLaunch\": %.3f", modeName(mode), rtLateMaxNs / 1e6);
+   }
    public static long arrivalSamples;
    public static long arrivalTotalNs;
    public static long arrivalMaxNs;
@@ -149,11 +222,15 @@ public final class MobInterpolation {
       if (!(handler instanceof Handler h)) {
          return;
       }
-      if (isRenderTimeMode() && h.aeterna$rtPeek(frameNs(nowNs))) {
-         state.x = sampleX;
-         state.y = sampleY;
-         state.z = sampleZ;
-         rtFramesSynced++;
+      if (isRenderTimeMode()) {
+         boolean glide = h.aeterna$rtPeek(frameNs(nowNs));
+         rtFrames[peekResult]++;
+         if (glide) {
+            state.x = sampleX;
+            state.y = sampleY;
+            state.z = sampleZ;
+            rtFramesSynced++;
+         }
       }
       double eps = Tunables.mobInterpEpsilon;
       h.aeterna$rtCheckArrival(state.x, state.y, state.z, nowNs, eps * eps);
@@ -360,11 +437,11 @@ public final class MobInterpolation {
       sb.append(String.format(Locale.ROOT,
          "{\"mode\": \"%s\", \"active\": %s, \"minShare\": %.3f, \"minSamples\": %d, \"targetEpsilon\": %.3f, \"source\": \"%s\", \"handlersCreated\": %d, "
             + "\"handlersRetargeted\": %d, \"headLerps\": %d, \"headLerpsRetargeted\": %d, \"applyPasses\": %d, \"applyHandlersChanged\": %d, "
-            + "\"renderTime\": {\"retargets\": %d, \"framesSynced\": %d, \"adaptiveHits\": %d}, "
+            + "\"renderTime\": \"see section renderTime (per session)\", "
             + "\"targetArrival\": {\"samples\": %d, \"avgMs\": %.3f, \"maxMs\": %.3f}, \"types\": [",
          modeName(mode), active(), Tunables.mobIntervalMinShare, Tunables.mobIntervalMinSamples, Tunables.mobInterpEpsilon,
          MobPacketIntervals.SOURCE, handlersCreated, handlersRetargeted, headLerps, headLerpsRetargeted, applyPasses, applyHandlersChanged,
-         rtRetargets, rtFramesSynced, rtAdaptiveHits, arrivalSamples, avgArrMs, arrivalMaxNs / 1e6));
+         arrivalSamples, avgArrMs, arrivalMaxNs / 1e6));
       List<String> lines = typeLines();
       for (int i = 0; i < lines.size(); i++) {
          if (i > 0) {

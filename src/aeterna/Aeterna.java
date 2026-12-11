@@ -119,7 +119,7 @@ public final class Aeterna {
                   .then(ClientCommands.literal("report").executes(c -> Diagnostics.writeAndReport(c.getSource())))
                   .then(ClientCommands.literal("probe").executes(c -> {
                      MotionProbe.start();
-                     c.getSource().sendFeedback(Component.literal("[Aeterna] Probing other players' movement for 20 seconds"));
+                     c.getSource().sendFeedback(Component.literal("[Aeterna] Probing drawn movement of players and mobs within 48 blocks for 20 seconds"));
                      return 1;
                   }))
                   .then(

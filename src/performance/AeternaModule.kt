@@ -452,6 +452,7 @@ object AeternaModule : Module(
     private fun mobSmoothLines(): List<String> {
         val lines = ArrayList<String>(16)
         lines += io.github.aeterna.MobInterpolation.statusLine()
+        if (io.github.aeterna.MobInterpolation.isRenderTimeMode()) lines += io.github.aeterna.MobInterpolation.renderTimeLine()
         lines += io.github.aeterna.MobInterpolation.typeLines()
         lines += "Tun " + Tunables.describeMobSmoothness() + " | data " + io.github.aeterna.MobPacketIntervals.SOURCE
         mobHudLines = lines
@@ -559,6 +560,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.MouseLateLatch.counters() }, { io.github.aeterna.latency.MouseLateLatch.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("sameTickCamera", io.github.aeterna.latency.SameTickCamera.COUNTERS,
             { io.github.aeterna.latency.SameTickCamera.counters() }, { io.github.aeterna.latency.SameTickCamera.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("renderTime", io.github.aeterna.MobInterpolation.RT_COUNTERS,
+            { io.github.aeterna.MobInterpolation.rtCounters() }, { io.github.aeterna.MobInterpolation.rtExtraJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("frameNesting", io.github.aeterna.latency.FrameNesting.COUNTERS,
             { io.github.aeterna.latency.FrameNesting.counters() }, null)
     }

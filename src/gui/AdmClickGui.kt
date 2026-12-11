@@ -114,7 +114,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         val sx0 = vw / 2 - SEARCH_W / 2
         val sy0 = vh - SEARCH_BOTTOM
         val bx0 = sx0 + SEARCH_W + HUD_BUTTON_GAP
-        // the search bar and the Edit HUDs button beside it sit over the panels: hovering them hovers no panel
+        // the search bar and the Move HUDs button beside it sit over the panels: hovering them hovers no panel
         val overSearch = mx >= sx0 && mx < bx0 + HUD_BUTTON_W && my >= sy0 && my < sy0 + SEARCH_H
         val top = if (overSearch || dragMove != null) null else panels.lastOrNull { it.bounds.contains(mx, my) }
         hoveredView = null
@@ -145,7 +145,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         val y1 = y0 + SEARCH_H
         val hover = ui.hovered(x0, y0, x1, y1)
         ui.g.roundedRectOutlined(x0, y0, x1, y1, Theme.surface.hoverTint(if (hover) 0.4f else 0f), Theme.accent.rgba, 1f, hudButtonCorners)
-        ui.textCentered("Edit HUDs", x0, y0, x1, y1)
+        ui.textCentered("Move HUDs", x0, y0, x1, y1)
         ui.click(x0, y0, x1, y1, owner = hudButtonCorners) { unfocus(); mc.gui.setScreen(com.engineerclient.hud.HudEditor(this)) }
     }
 

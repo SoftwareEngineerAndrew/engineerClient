@@ -74,6 +74,8 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    @Unique private double aeterna$rtAppliedY;
    @Unique private double aeterna$rtAppliedZ;
    @Unique private boolean aeterna$rtHasApplied;
+   // planned end of the last glide (0 = none / dropped): the next packet's lateness against it (MobInterpolation.recordGlideRestart)
+   @Unique private long aeterna$rtEndNs;
 
    @Inject(method = "<init>", at = @At("RETURN"))
    private void aeterna$retarget(Entity entity, int interpolationSteps, CallbackInfo ci) {
@@ -119,6 +121,7 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
 
       if (this.interpolationSteps <= 0 || !MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
          this.aeterna$rtActive = false;
+         this.aeterna$rtEndNs = 0L;
          this.aeterna$rtHasApplied = false;
          return;
       }
@@ -157,8 +160,15 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       if (this.aeterna$gapCount >= 2) {
          MobInterpolation.rtAdaptiveHits++;
       }
+      long lateNs = Long.MIN_VALUE;
+      if (moved && this.aeterna$rtEndNs != 0L) {
+         lateNs = nowNs - this.aeterna$rtEndNs;
+         MobInterpolation.recordGlideRestart(lateNs);
+      }
       this.aeterna$rtStartNs = nowNs;
       this.aeterna$rtDurationNs = ticks * 50_000_000L;
+      this.aeterna$rtEndNs = nowNs + this.aeterna$rtDurationNs;
+      io.github.aeterna.MotionProbe.glide(this.entity, this.aeterna$targetX, this.aeterna$targetY, this.aeterna$targetZ, this.aeterna$rtDurationNs, lateNs);
       this.aeterna$rtActive = true;
       this.aeterna$rtAppliedX = curX;
       this.aeterna$rtAppliedY = curY;
@@ -175,11 +185,13 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
       if (!this.aeterna$self().hasActiveInterpolation()) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.aeterna$rtEndNs = 0L;
          return;
       }
       if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.aeterna$rtEndNs = 0L;
          this.aeterna$self().cancel();
          return;
       }
@@ -189,6 +201,7 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
          this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
          this.aeterna$rtActive = false;
          this.aeterna$rtHasApplied = false;
+         this.aeterna$rtEndNs = 0L;
          this.aeterna$self().cancel();
          return;
       }
@@ -236,16 +249,23 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    // animation, body turn) and x != xOld while it moves (every at-rest check). Only the drawn state and overlays use this (D56).
    @Override
    public boolean aeterna$rtPeek(long nowNs) {
-      if (!this.aeterna$rtActive || !MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
+      if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
+         MobInterpolation.peekResult = MobInterpolation.PEEK_INELIGIBLE;
+         return false;
+      }
+      if (!this.aeterna$rtActive) {
+         MobInterpolation.peekResult = MobInterpolation.PEEK_IDLE;
          return false;
       }
       // snapped since the tick placed it (teleport / dismount): vanilla's position until the tick drops the glide
       if (this.aeterna$rtHasApplied && !MobInterpolation.withinEpsilon(
          this.entity.getX(), this.entity.getY(), this.entity.getZ(),
          this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
+         MobInterpolation.peekResult = MobInterpolation.PEEK_SNAPPED;
          return false;
       }
       double u = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
+      MobInterpolation.peekResult = u >= 1.0 ? MobInterpolation.PEEK_PARKED : MobInterpolation.PEEK_GLIDE;
       MobInterpolation.sampleX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, u);
       MobInterpolation.sampleY = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, u);
       MobInterpolation.sampleZ = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, u);
