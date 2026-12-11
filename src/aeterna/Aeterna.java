@@ -46,6 +46,8 @@ public final class Aeterna {
    public static boolean retainedHud = true;
    // Live entity states: moving mobs/players keep one state object re-extracted in place each frame (A/B: vanilla fresh state).
    public static boolean reuseEntityStates = true;
+   // P03: Display entities (item / block / text) join the live in-place refresh (child of reuseEntityStates)
+   public static volatile boolean reuseDisplayStates = true;
    // Change-cache held/worn item models, armor copies, light and name tags on live states (A/B toggle).
    public static boolean entityAppearanceCache = true;
    // Pre pose-only (A/B off) keys only: periodic name/light recheck those keys need (they miss team formatting and in-place light

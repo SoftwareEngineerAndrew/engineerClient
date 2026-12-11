@@ -51,6 +51,7 @@ object AeternaModule : Module(
     private val invisibleFirst by BooleanSetting("Invisible Check First", true, desc = "Whether a mob is hidden from you is answered from its invisible flag first; the team lookups run only for invisible mobs. Same answer.").withDependency { renderingDropdown }
     private val textFilterMemo by BooleanSetting("Sign Filter Memo", true, desc = "Signs read the account's text-filter flag once instead of waiting on the account lookup again for every sign every frame. Same flag.").withDependency { renderingDropdown }
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
+    private val reuseDisplayStates by BooleanSetting("Reuse Display States", true, desc = "Only with Reuse Entity States: item, block and text display entities also keep one render state refreshed in place every frame (no new state per frame). Every field is rewritten each frame, same picture.").withDependency { renderingDropdown }
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
     private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val replayUnchanged by BooleanSetting("Replay Unchanged Entities", true, desc = "An entity whose render data equals last frame's redraws last frame's model. Off = vanilla submits every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
@@ -757,6 +758,7 @@ object AeternaModule : Module(
         Tunables.povDecodeWorkers = tPovWorkers
         Tunables.povRoomAdjacencyCap = tPovAdj
         Aeterna.reuseEntityStates = reuseEntityStates
+        Aeterna.reuseDisplayStates = reuseDisplayStates
         Aeterna.entityAppearanceCache = entityAppearanceCache
         Aeterna.entityStateRecheckTicks = entityStateRecheck
         Aeterna.coalesceLevelSwaps = coalesceLevelSwaps

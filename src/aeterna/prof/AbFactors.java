@@ -130,7 +130,7 @@ final class AbFactors {
          "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates", "Instant Death Tilt", "Instant Item Name", "Instant Perspective Toggle", "Instant Swing",
          "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Mouse Late-Latch", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
          "Per-Provider Slot Plans", "Planned Slot Highlights", "Replay Glint Items", "Replay Through Idle Animation", "Replay Unchanged Entities",
-         "Reuse Entity States", "Route Replay By Cost", "Same-Tick Camera Height", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",
+         "Reuse Entity States", "Reuse Display States", "Route Replay By Cost", "Same-Tick Camera Height", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",
          "Warm Pool Peak Retention", "Zero-Alloc HUD Frame");
       fast(TD, "Draw From Sodium's Buffer");
       fast(TE, "ADR Changed-Only Diff", "ADR HUD On Change", "Entity Index", "Event Gates", "Frame Box Pool", "Map Prediction Events", "Mimic Chest Events",
@@ -143,7 +143,7 @@ final class AbFactors {
          "Animated HUD Parts", "Live Animated HUD Parts");
       children(RE, "Per-Frame HUD Keys", "Epoch HUD Keys");
       children(RE, "Hotbar Versioning", "Live Glint Hotbar Slots");
-      children(RE, "Reuse Entity States", "Entity Appearance Cache", "Replay Unchanged Entities");
+      children(RE, "Reuse Entity States", "Entity Appearance Cache", "Replay Unchanged Entities", "Reuse Display States");
       // RenderStateCache.replayGate returns before gateCompare (the only submitStaticKey read) when replay is off
       children(RE, "Replay Unchanged Entities", "Route Replay By Cost", "Replay Through Idle Animation");
       children(RE, "GUI Item Cache", "Item Model Inputs");

@@ -99,7 +99,7 @@ public final class RenderStateCache {
       } else if (entity == mc.getCameraEntity() && !(entity instanceof LocalPlayer && frameFirstPerson)) {
          fallback = LiveStateStats.FB_CAMERA;
       } else if (entry.renderer == null
-         || !(state instanceof LivingEntityRenderState)
+         || !liveStateType(entity, state)
          || (entity instanceof ClientAvatarEntity avatar && state instanceof AvatarRenderState avatarState && !avatarState.skin.equals(avatar.getSkin()))) {
          // skin model change can swap the renderer (wide/slim)
          fallback = LiveStateStats.FB_RENDERER;
@@ -799,7 +799,7 @@ public final class RenderStateCache {
          resident.promoteToHologram(SectionPos.asLong(entity.blockPosition()), box, affected);
          return;
       }
-      if (!Aeterna.reuseEntityStates || !(entity instanceof LivingEntity) || !(state instanceof LivingEntityRenderState) || !canCacheLive(entity, state, mc)) {
+      if (!Aeterna.reuseEntityStates || !liveStateType(entity, state) || !canCacheLive(entity, state, mc)) {
          holder.aeterna$setEntry(null);
          return;
       }
@@ -849,6 +849,14 @@ public final class RenderStateCache {
 
    private static boolean crosses(double fromSq, double toSq, double rangeSq) {
       return fromSq < rangeSq != toSq < rangeSq;
+   }
+
+   // Kinds whose state is refreshed in place: living entities, and (P03) Display entities: DisplayRenderer and its Item / Block / Text
+   // subclasses rewrite every state field on every extract (renderState, interpolation, rotations, camera angles; text state +
+   // cached info; item / block sub-state updated or cleared), pinned by DisplayStateReuseTest.
+   static boolean liveStateType(Entity entity, EntityRenderState state) {
+      return entity instanceof LivingEntity && state instanceof LivingEntityRenderState
+         || Aeterna.reuseDisplayStates && entity instanceof Display && state instanceof net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
    }
 
    private static boolean isCachedType(Entity entity) {
