@@ -22,6 +22,12 @@ abstract class CommandTreeTimingMixin {
 
    @WrapMethod(method = "handleCommands")
    private void aeterna$timeTree(ClientboundCommandsPacket packet, Operation<Void> original) {
+      // the netty pass throws from ensureRunningOnSameThread (offset 9) before anything is timed: never let it reset the game
+      // thread's figures while a previous tree is being handled (audit 3)
+      if (!net.minecraft.client.Minecraft.getInstance().isSameThread()) {
+         original.call(packet);
+         return;
+      }
       CommandTreeTiming.beginTree();
       long t0 = System.nanoTime();
       original.call(packet);
