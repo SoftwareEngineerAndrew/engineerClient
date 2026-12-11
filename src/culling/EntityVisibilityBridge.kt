@@ -10,6 +10,7 @@ import com.engineerclient.misc.ItemHighlight
 import com.engineerclient.mixin.ArrowInGroundInvoker
 import com.engineerclient.render.ScoreboardNametags
 import com.engineerclient.render.Visibility
+import com.engineerclient.render.VisHide
 import com.engineerclient.skyblock.Arrows
 import io.github.aeterna.CacheHolder
 import io.github.aeterna.culling.NameTagVisibility
@@ -41,6 +42,7 @@ object EntityVisibilityBridge {
     private const val FLAG_GHOST = 1 shl 12
 
     @JvmField var activeHideMask = 0
+    @JvmField var visHideMaskCached = 0
     @JvmField var disableGlowingCached = false
     @JvmField var hideEntityFireCached = false
     @JvmField var visualHashCached = 0
@@ -77,6 +79,7 @@ object EntityVisibilityBridge {
         if (inBoss && M4.hidesActive()) mask = mask or FLAG_M4
         if (inDungeons && com.engineerclient.dungeon.GhostMobs.hideActive()) mask = mask or FLAG_GHOST
         activeHideMask = mask
+        visHideMaskCached = Visibility.entityHideMask()
 
         val disGlow = Visibility.disablesGlowing()
         val hideFire = Visibility.hidesEntityFire()
@@ -85,6 +88,7 @@ object EntityVisibilityBridge {
 
         var vh = 17
         vh = 31 * vh + mask
+        vh = 31 * vh + visHideMaskCached
         vh = 31 * vh + (if (Visibility.compactsDamage()) 1 else 0)
         vh = 31 * vh + (if (hideFire) 1 else 0)
         vh = 31 * vh + (if (disGlow) 1 else 0)
@@ -124,6 +128,9 @@ object EntityVisibilityBridge {
     fun shouldHideByEngineerClient(entity: Entity): Boolean {
         // Early Pickup: an item already taken client-side (was a cancellable shouldRender HEAD inject per entity per frame)
         if (entity is ItemEntity && com.engineerclient.secretping.EarlyPickup.hides(entity)) return true
+        // Visibility's entity hides (VisHide): a reason recorded at the packet event, hidden while its setting is on
+        val vis = visHideMaskCached
+        if (vis != 0 && (entity as VisHide.Holder).`ec$visHide`() and vis != 0) return true
         val mask = activeHideMask
         if (mask == 0) return false
 

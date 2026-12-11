@@ -37,8 +37,6 @@ import com.adm.utils.itemId
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.ChatFormatting
-import net.minecraft.sounds.SoundSource
-import net.minecraft.sounds.SoundEvents
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.FriendsButton
@@ -318,17 +316,11 @@ object Visibility : Module(
 
         on<EntityEvent.Add> {
             when (entity.type) {
-                EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> entity.remove(Entity.RemovalReason.DISCARDED)
-                EntityTypes.FALLING_BLOCK if hideFallingBlocks -> entity.remove(Entity.RemovalReason.DISCARDED)
-                EntityTypes.LIGHTNING_BOLT if hideLightning -> {
-                    // Bolt plays its thunder on its 2nd tick -> hidden bolt would be silent.
-                    if (!entity.isSilent) mc.level?.let { level ->
-                        val r = level.random
-                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, 10000f, 0.8f + r.nextFloat() * 0.2f, false)
-                        level.playLocalSound(entity.x, entity.y, entity.z, SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.WEATHER, 2f, 0.5f + r.nextFloat() * 0.2f, false)
-                    }
-                    entity.remove(Entity.RemovalReason.DISCARDED)
-                }
+                // hidden at draw time only (VisHide): the entity stays in the level as vanilla has it (AGENTS.md "Server Invisibility")
+                EntityTypes.EXPERIENCE_ORB if hideExperienceOrbs -> VisHide.mark(entity, VisHide.ORB)
+                EntityTypes.FALLING_BLOCK if hideFallingBlocks -> VisHide.mark(entity, VisHide.FALLING_BLOCK)
+                // the bolt still ticks: its own thunder plays, LightningFlashMixin drops its sky flash
+                EntityTypes.LIGHTNING_BOLT if hideLightning -> VisHide.mark(entity, VisHide.LIGHTNING)
             }
         }
 
@@ -338,8 +330,8 @@ object Visibility : Module(
             if (!boneMeal && !coins) return@on
             val item = synchedDataValues.find { it.id == 8 }?.value as? ItemStack ?: return@on
             if (item.isEmpty) return@on
-            if (boneMeal && item.item == Items.BONE_MEAL || coins && item.item == Items.PLAYER_HEAD && item.texture in COIN_TEXTURES)
-                entity.remove(Entity.RemovalReason.DISCARDED)
+            if (boneMeal && item.item == Items.BONE_MEAL) VisHide.mark(entity, VisHide.ARCHER_BONE_MEAL)
+            else if (coins && item.item == Items.PLAYER_HEAD && item.texture in COIN_TEXTURES) VisHide.mark(entity, VisHide.TALISMAN_COIN)
         }
 
         ParticleHides.on<ParticleEvent> {
@@ -363,16 +355,17 @@ object Visibility : Module(
             if (orbTags.isNotEmpty() && hideHealerOrbs && slot == EquipmentSlot.HEAD && entity is ArmorStand && stack.item == Items.PLAYER_HEAD &&
                 orbTags.any { nearOrbTag(entity, it) }) addOrb(entity)
             if (hideBoneShield && stack.item == Items.BONE && entity is net.minecraft.world.entity.decoration.ArmorStand && DungeonUtils.inDungeons) {
-                entity.remove(Entity.RemovalReason.DISCARDED)
+                VisHide.mark(entity, VisHide.BONE_SHIELD)
                 return@on
             }
             val head = slot == EquipmentSlot.HEAD
             val wanted = if (head) hideWeaver || hideTentacle else slot == EquipmentSlot.MAINHAND && hideFairy
             if (!wanted || !DungeonUtils.inDungeons || stack.item != Items.PLAYER_HEAD) return@on
             val texture = stack.texture ?: return@on
-            val hidden = if (head) hideWeaver && texture == SOUL_WEAVER_TEXTURE || hideTentacle && texture == TENTACLE_TEXTURE
-                else texture == HEALER_FAIRY_TEXTURE
-            if (hidden) entity.remove(Entity.RemovalReason.DISCARDED)
+            val reason = if (head) {
+                if (hideWeaver && texture == SOUL_WEAVER_TEXTURE) VisHide.SOUL_WEAVER else if (hideTentacle && texture == TENTACLE_TEXTURE) VisHide.TENTACLE else 0
+            } else if (texture == HEALER_FAIRY_TEXTURE) VisHide.HEALER_FAIRY else 0
+            if (reason != 0) VisHide.mark(entity, reason)
         }
 
         on<MessageEvent.Chat> {
@@ -830,6 +823,22 @@ object Visibility : Module(
     @JvmStatic fun hidesLoadingScreenVisuals(): Boolean = enabled && skipLoadingScreen && !earlyMoveLoading
 
     @JvmStatic fun closesLoadingScreenEarly(): Boolean = enabled && skipLoadingScreen && earlyMoveLoading
+
+    // VisHide reasons hidden right now (EntityVisibilityBridge reads it once per settings epoch; part of its visual config hash)
+    @JvmStatic fun entityHideMask(): Int {
+        if (!enabled) return 0
+        var m = 0
+        if (hideExperienceOrbs) m = m or VisHide.ORB
+        if (hideFallingBlocks) m = m or VisHide.FALLING_BLOCK
+        if (hideLightning) m = m or VisHide.LIGHTNING
+        if (hideTalismanCoins) m = m or VisHide.TALISMAN_COIN
+        if (hideArcherBoneMeal) m = m or VisHide.ARCHER_BONE_MEAL
+        if (hideBoneShield) m = m or VisHide.BONE_SHIELD
+        if (hideWeaver) m = m or VisHide.SOUL_WEAVER
+        if (hideTentacle) m = m or VisHide.TENTACLE
+        if (hideFairy) m = m or VisHide.HEALER_FAIRY
+        return m
+    }
 
     fun cleansMenus(): Boolean = enabled && cleanMenus
 

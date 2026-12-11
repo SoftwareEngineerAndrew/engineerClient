@@ -181,7 +181,7 @@ class EntityVisibilityTest {
             "Arrows.hidesGroundedArrows", "Arrows.hidesOwnArrow", "ArrowInGroundInvoker.ec\$isInGround",
             "EarlyPickup.hides", "GhostMobs.isGhost", "GhostMobs.isGhostTag", "Highlight.hidesTag", "ItemHighlight.hides", "LividSolver.hidesWrong", "M4.hidesMob", "M4.hidesTag",
             "PuzzleSolvers.shouldHideBlaze", "ScoreboardNametags.hidesMobDialogue", "Visibility.hidesDamageNumber",
-            "Visibility.shouldRenderPlayer",
+            "Visibility.shouldRenderPlayer", "VisHide\$Holder.ec\$visHide",
         ), rules)
         val bypassed = setOf("EarlyPickup.hides", "Visibility.shouldRenderPlayer")
         val seen = HashSet<String>()

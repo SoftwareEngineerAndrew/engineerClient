@@ -166,6 +166,8 @@
     "EntityGhostStateMixin",
     "GhostMobPacketsMixin",
     "GhostMobPickMixin",
+    "EntityVisHideMixin",
+    "LightningFlashMixin",
     "HeldItemSwapMixin",
     "HeldItemSwingMixin",
     "ItemProtectionClickMixin",

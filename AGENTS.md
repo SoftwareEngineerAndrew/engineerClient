@@ -1,5 +1,20 @@
 # EngineerClient Agent Engineering Guide
 
+## Server Invisibility of Performance and Visual Features (Mandatory Contract)
+
+No performance, FPS, latency or visual-cleanup feature (Aeterna / Render Engine, Tick Engine, Hook Engine, HUD Engine, Entity Engine, Chunk Build Engine, World Overlays, Item & Name Tag Engine, culling, Visibility, Mouse Late-Latch and every other "Instant ..." latency feature) may be detectable by Hypixel, under ANY combination of its settings. What the server receives must be byte-for-byte and tick-for-tick what vanilla would send for the same player input.
+
+1. **Packets themselves:** never send, drop, add, reorder, merge, delay or advance any serverbound packet, directly or through a hook (`Connection.send`, `ClientPacketListener.send`, `MultiPlayerGameMode`, keepalive / ping-pong replies, chunk-batch acks, `ServerboundPlayerLoaded`, client information, swing, use, attack, interact, container clicks, movement).
+2. **State vanilla sends automatically:** never change, even for one frame, a value that a vanilla packet is later built from, unless it is put back before anything gameplay reads it:
+   - player position, rotation (`yRot` / `xRot`), on-ground, sprint / sneak input, held slot and items;
+   - `mc.hitResult` / `crosshairPickEntity` (the target the next tick's attack, use and destroy act on): `Minecraft.pick` must run on vanilla's rotation and see every entity vanilla would see (`MouseLateLatchPickTest`);
+   - the client world gameplay reads: entities must stay in the level with vanilla's positions, bounding boxes and pickability, so crosshair targets and collision pushes are unchanged. Hide things by not drawing them (render-state / extract / cull hooks), never by `entity.remove(...)`, by moving them, or by changing interpolation of the real entity position;
+   - options and values sent in `ServerboundClientInformation` (view distance, particles, chat, skin parts, main hand, text filtering) and anything that changes when vanilla sends that packet;
+   - timing the server can observe: when packets are handled on the client thread (ping / pong and keepalive replies), when the loading screen closes (`ServerboundPlayerLoaded`, first movement), how many ticks run and when.
+3. **Render-only means render-only:** a feature that previews something sooner (camera, arm swing, item name, F5, mob glide) writes only render state or puts the real value back before any gameplay read in the same frame. List every call between the write and the restore and check each one is render-only (javap the vanilla method; e.g. `Minecraft.renderFrame` runs `GameRenderer.update` -> `pick` -> `extract`).
+4. **Proof, not claims:** a setting description that says "nothing sent to the server changes" needs a test that pins it (vanilla bytecode order, reader sets, a shadow comparison against the vanilla path). Every feature that cannot meet 1-3 is a gameplay feature, not a performance or visual one: it lives outside these modules and its description says that it changes what the server sees.
+5. **Out of scope:** gameplay features that change packets by design (block wrong clicks, terminal and puzzle solvers, early clicks, ghost-block tools). They must never be wired into a performance module or be turned on by one.
+
 ## Retained 4-Layer HUD Architecture (Mandatory Contract)
 
 EngineerClient uses Aeterna's event-driven 4-layer Retained HUD Cache (`io.github.aeterna.gui.RetainedHudCache` + `com.engineerclient.hud.EngineerHudCache`) instead of redrawing every HUD widget at full FPS:
