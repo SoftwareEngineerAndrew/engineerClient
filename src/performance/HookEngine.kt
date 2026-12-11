@@ -45,7 +45,6 @@ object HookEngine : Module(
     private val freeRoomPieces by BooleanSetting("Free Room Pieces Each Run", true, desc = "When a run ends, the dungeon room geometry POV Previews uploaded for it is freed and emptied graphics buffers are closed (boss arena kept). Off = kept until Pose POV is turned off (old).").withDependency { povDropdown }
     private val adoptInFlightDecodes by BooleanSetting("Adopt In-Flight Room Decodes", true, desc = "A room piece still being decoded when a run ends is kept if the new run asked for the exact same piece meanwhile (same room in the same spot), instead of being thrown away and decoded again. Off = always thrown away (old).").withDependency { povDropdown }
     private val carryRoomPieces by BooleanSetting("Carry Room Pieces To Next Run", true, desc = "Room pieces stay loaded into the next run and are reused if the same room is in the same spot. Off = freed at run end (old).").withDependency { povDropdown }
-    private val prebuildFill by NumberSetting("Prebuild Pool Fill Limit", (io.github.aeterna.Tunables.DEF_POV_PREBUILD_POOL_FRACTION * 100).toInt(), 10..100, 5, desc = "Prerender stops requesting the whole dungeon once the piece pools are this full. Guessed.", unit = "%").withDependency { povDropdown }
 
     private val smallDropdown by DropdownSetting("Small Hooks", desc = "Zoom, sound gain and HUD placement hooks.")
     private val zoomIdleSkip by BooleanSetting("Zoom Idle Skip", true, desc = "While the zoom isn't moving, the camera's field of view is passed through without reading the clock. Off = eased every frame (old).").withDependency { smallDropdown }
@@ -57,9 +56,11 @@ object HookEngine : Module(
     private val reuseHotEvents by BooleanSetting("Reuse Hot Events", true, desc = "The per-particle and per-boss-bar events are one reused object instead of a new one for every particle / bar drawn. Off = new each time (old).").withDependency { eventsDropdown }
     private val skipUnwantedPackets by BooleanSetting("Skip Unwanted Packet Events", true, desc = "A packet event is only built for packet types something listens to. Off = one per packet (old).").withDependency { eventsDropdown }
 
-    private val errorsDropdown by DropdownSetting("Hook Errors", desc = "Engine hook errors inside packet handlers and the tick: counted and logged, never thrown.")
+    private val errorsDropdown by DropdownSetting("Diagnostics", desc = "Engine hook errors inside packet handlers and the tick: counted and logged, never thrown.")
     private val hookErrorTraces by NumberSetting("Hook Error Stack Traces", io.github.aeterna.Tunables.DEF_HOOK_ERROR_STACK_TRACES, 0..100, 1, desc = "First errors per hook logged with a stack trace. Guessed.").withDependency { errorsDropdown }
     private val hookErrorInterval by NumberSetting("Hook Error Log Interval", (io.github.aeterna.Tunables.DEF_HOOK_ERROR_LOG_INTERVAL_MS / 1000L).toInt(), 1..600, 1, desc = "Then at most one log line per hook this often (all are counted). Guessed.", unit = " s").withDependency { errorsDropdown }
+    private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed engine numbers (not measured). Defaults are the old built-in values; the engine HUD shows the live values.")
+    private val prebuildFill by NumberSetting("Prebuild Pool Fill Limit", (io.github.aeterna.Tunables.DEF_POV_PREBUILD_POOL_FRACTION * 100).toInt(), 10..100, 5, desc = "Prerender stops requesting the whole dungeon once the piece pools are this full. Guessed.", unit = "%").withDependency { tuningDropdown }
 
     // -- overlay (2 Hz)
     private var hudWidth = 0

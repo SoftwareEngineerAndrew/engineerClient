@@ -47,7 +47,6 @@ object TickEngine : Module(
     private val busTiming by BooleanSetting("Bus Timing", false, desc = "Times every event dispatch even while the overlay is hidden (overlay and /aeterna prof always time).").withDependency { gatesDropdown }
     private val chatDispatch by BooleanSetting("Chat Keyword Dispatch", true, desc = "Chat handlers that declare the lines they want are only called for those lines (one keyword scan per line). Off = every chat handler sees every line.").withDependency { gatesDropdown }
     private val chatReuseScratch by BooleanSetting("Reuse Chat Scratch", true, desc = "The keyword scan reuses one small work array per chat handler group instead of building a new one for every chat line. Off = new per line (old).").withDependency { gatesDropdown }
-    private val chatRing by NumberSetting("Chat Line Ring", 16, 1..256, 1, desc = "Chat lines kept flattened between the network and game thread (one flatten per line). Guessed, not measured: overlay shows the hit rate.").withDependency { gatesDropdown }
     private val chatContentCheck by BooleanSetting("Chat Line Content Check", true, desc = "A kept chat line is reused only if no mod edited the message since. Off = by identity (old).").withDependency { gatesDropdown }
     private val positionalLive by BooleanSetting("Positional Live Checks", true, desc = "F7 phase handlers check the phase as they are called, so phase changes don't rebuild the bus. Off = rebuild (old).").withDependency { gatesDropdown }
     private val positionalOnlyRefresh by BooleanSetting("Positional-Only Refresh", true, desc = "The per-tick and per-frame gate refresh only recomputes F7 phase bits, none outside F7. Off = everything (old).").withDependency { gatesDropdown }
@@ -55,11 +54,7 @@ object TickEngine : Module(
     private val entityDropdown by DropdownSetting("Entities", desc = "Shared entity pass and the run recorder's entity diff.")
     private val entityIndex by BooleanSetting("Entity Index", true, desc = "One pass over the world's entities per tick, shared by ADR, BR waypoints, Mimic Finder. Off = each scans on its own.").withDependency { entityDropdown }
     private val adrDirty by BooleanSetting("ADR Changed-Only Diff", true, desc = "ADR re-reads a mob's name, gear and pose only after the server changed them. Off = every mob every tick.").withDependency { entityDropdown }
-    private val adrShadowEvery by NumberSetting("ADR Shadow Sample Every", io.github.aeterna.Tunables.DEF_ADR_SHADOW_SAMPLE_EVERY, 1..256, 1, desc = "Each unchanged mob is shadow-checked once per this many ticks (1 = every mob every tick). Guessed: overlay shows checks/s.", unit = " ticks").withDependency { entityDropdown }
-    private val adrShadowLog by NumberSetting("ADR Shadow Log Lines", 20, 0..1000, 1, desc = "How many shadow mismatches are written to the log.").withDependency { entityDropdown }
     private val adrHud by BooleanSetting("ADR HUD On Change", true, desc = "ADR reads the scoreboard and tab list only after a packet changed them. Off = every tick.").withDependency { entityDropdown }
-    private val adrFarHalf by NumberSetting("ADR Far Distance", AdrStats.DEF_FAR_HALF, 8..256, 1, desc = "Mobs farther than this are recorded every other tick (applies from the next recording). Guessed: overlay shows the value.", unit = " blocks").withDependency { entityDropdown }
-    private val catalogueCap by NumberSetting("ADR Catalogue Cap", 512, 64..4096, 64, desc = "Largest upload catalogue kept in memory between uploads (estimated MB; logged on load). Guessed: tune from the log.", unit = " MB").withDependency { entityDropdown }
 
     private val pollsDropdown by DropdownSetting("Polls", desc = "Former timed polls now driven by change events, each with an A/B switch and a shadow check.")
     private val secretPingEvents by BooleanSetting("Secret Ping Events", true, desc = "Secret spawn spots and room locating from block/chunk/room changes. Off = old per-tick / 10 tick polls.").withDependency { pollsDropdown }
@@ -71,7 +66,6 @@ object TickEngine : Module(
 
     private val renderDropdown by DropdownSetting("Render", desc = "Per-frame allocations.")
     private val frameBoxPool by BooleanSetting("Frame Box Pool", true, desc = "World boxes drawn from two alternating buffers instead of copying them every frame. Off = copy (old).").withDependency { renderDropdown }
-    private val textCap by NumberSetting("Text Layout Cache Cap", 512, 64..8192, 64, desc = "World text layouts kept before the cache is cleared. Guessed: overlay shows clears.").withDependency { renderDropdown }
     private val diagnosticsDropdown by DropdownSetting("Diagnostics", desc = "Verification and debug switches (default off): shadow checks that prove a fast path matches vanilla, tripwires and trace logs. Not performance choices; most cost FPS while on.")
     private val driftCheck by BooleanSetting("Gate Drift Check", com.engineerclient.EngineerClient.devgineer, desc = "Every tick recomputes the gates from the area state and logs any difference (should stay 0).").withDependency { diagnosticsDropdown }
     private val chatShadow by BooleanSetting("Chat Shadow Verify", false, desc = "Calls every chat handler anyway and counts lines a handler's own check would act on that its keywords skipped.").withDependency { diagnosticsDropdown }
@@ -84,6 +78,13 @@ object TickEngine : Module(
     private val secretWaypointsShadow by BooleanSetting("Secret Waypoints Shadow", false, desc = "Runs the old 10 tick refresh too and counts changes it finds first.").withDependency { diagnosticsDropdown }
     private val splitsBusShadow by BooleanSetting("Splits Bus Shadow", false, desc = "Checks every tick that the bus subscription matches and counts disagreements.").withDependency { diagnosticsDropdown }
     private val splitsShadow by BooleanSetting("Splits Bests Shadow", false, desc = "Rebuilds every tick too and counts bests the change check missed.").withDependency { diagnosticsDropdown }
+    private val adrShadowEvery by NumberSetting("ADR Shadow Sample Every", io.github.aeterna.Tunables.DEF_ADR_SHADOW_SAMPLE_EVERY, 1..256, 1, desc = "Each unchanged mob is shadow-checked once per this many ticks (1 = every mob every tick). Guessed: overlay shows checks/s.", unit = " ticks").withDependency { diagnosticsDropdown }
+    private val adrShadowLog by NumberSetting("ADR Shadow Log Lines", 20, 0..1000, 1, desc = "How many shadow mismatches are written to the log.").withDependency { diagnosticsDropdown }
+    private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed engine numbers (not measured). Defaults are the old built-in values; the engine HUD shows the live values.")
+    private val chatRing by NumberSetting("Chat Line Ring", 16, 1..256, 1, desc = "Chat lines kept flattened between the network and game thread (one flatten per line). Guessed, not measured: overlay shows the hit rate.").withDependency { tuningDropdown }
+    private val adrFarHalf by NumberSetting("ADR Far Distance", AdrStats.DEF_FAR_HALF, 8..256, 1, desc = "Mobs farther than this are recorded every other tick (applies from the next recording). Guessed: overlay shows the value.", unit = " blocks").withDependency { tuningDropdown }
+    private val catalogueCap by NumberSetting("ADR Catalogue Cap", 512, 64..4096, 64, desc = "Largest upload catalogue kept in memory between uploads (estimated MB; logged on load). Guessed: tune from the log.", unit = " MB").withDependency { tuningDropdown }
+    private val textCap by NumberSetting("Text Layout Cache Cap", 512, 64..8192, 64, desc = "World text layouts kept before the cache is cleared. Guessed: overlay shows clears.").withDependency { tuningDropdown }
 
     // -- overlay (2 Hz)
     private var hudWidth = 0

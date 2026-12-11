@@ -56,7 +56,6 @@ object AeternaModule : Module(
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
     private val reuseDisplayStates by BooleanSetting("Reuse Display States", true, desc = "Only with Reuse Entity States: item, block and text display entities also keep one render state refreshed in place every frame (no new state per frame). Every field is rewritten each frame, same picture.").withDependency { renderingDropdown }
     private val entityAppearanceCache by BooleanSetting("Entity Appearance Cache", true, desc = "On reused entity states, only re-resolves held/worn items, armor, lighting and name tags when they change. Off = recompute every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
-    private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { renderingDropdown && reuseEntityStates && entityAppearanceCache }
     private val replayUnchanged by BooleanSetting("Replay Unchanged Entities", true, desc = "An entity whose render data equals last frame's redraws last frame's model. Off = vanilla submits every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates }
     private val replayIdle by BooleanSetting("Replay Through Idle Animation", true, desc = "Replays entities whose only change is an idle animation timer; the model still animates live. Off = replay only fully unchanged entities.").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
     private val replayRoute by BooleanSetting("Route Replay By Cost", true, desc = "Per entity kind, measures what checking and replaying costs against drawing it the normal way and only checks kinds where it saves time (re-measured every second). Looks the same either way. Off = check every kind every frame (for A/B testing).").withDependency { renderingDropdown && reuseEntityStates && replayUnchanged }
@@ -193,7 +192,6 @@ object AeternaModule : Module(
         io.github.aeterna.EquipmentLayerMemo.enabled = equipmentLayerMemo && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
-    private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
 
     // Guessed engine numbers (io.github.aeterna.Tunables). Defaults = the values the code shipped with. Shown on the Entity States
     // HUD (visibility) and HUD Engine HUD (HUD/text/prof) and in /aeterna prof summaries ("tunables").
@@ -278,6 +276,8 @@ object AeternaModule : Module(
     private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
     private val tProfJfrDepth by NumberSetting("Prof JFR Stack Depth", Tunables.DEF_PROF_JFR_STACK_DEPTH, 1..12, 1, desc = "/aeterna prof: how many of our own stack frames name a call site in the .jfr summary. More = finer sites, fewer merged. Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tAbSlowSettle by NumberSetting("A/B Slow Settle", Tunables.DEF_AB_SLOW_SETTLE_MS, 100..30000, 50, desc = "/aeterna prof auto: after a slow toggle changes, frames are not counted until this has passed (covers Chunk Culling's once-a-second settings sync and the rebuild a switch triggers). Guessed: shown on the A/B Run HUD, tune from it (blocks carry the time since the last slow switch).", unit = " ms").withDependency { tuningDropdown }
+    private val entityStateRecheck by NumberSetting("Appearance Recheck", 5, 1..200, 1, desc = "Only with Entity Engine > Pose-Only Refresh off: how often lighting and team name formatting are re-read. Guessed.", unit = " ticks").withDependency { tuningDropdown }
+    private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { tuningDropdown }
 
     private val abRunHud by HUD(
         "A/B Run HUD",

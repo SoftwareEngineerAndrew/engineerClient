@@ -30,6 +30,10 @@ object ChunkCulling : Module(
     private val diagnosticsDropdown by DropdownSetting("Diagnostics", desc = "Verification and debug switches (default off): shadow checks that prove a fast path matches vanilla, tripwires and trace logs. Not performance choices; most cost FPS while on.")
     private val shadowDoorways by BooleanSetting("Doorway Shadow Check", false, desc = "Debug: also re-reads doorways on the old timers and counts (and logs) every time that read disagrees with the event-driven one. Costs the old re-reads.").withDependency { diagnosticsDropdown }
     private val rayTripwire by BooleanSetting("Ray Tripwire", false, desc = "Debug: casts sample rays through the screen and logs [CULL][FALSE_CULL] when a culled chunk was visible.").withDependency { diagnosticsDropdown }
+    private val tRayFrames by NumberSetting("Ray Sample Frames", CullTunables.DEF_RAY_SAMPLE_FRAMES, 1..600, 1, desc = "Frames between two tripwire samples. Guessed.").withDependency { diagnosticsDropdown }
+    private val tRayCount by NumberSetting("Ray Count", CullTunables.DEF_RAY_COUNT, 1..4096, 1, desc = "Rays per tripwire sample. Guessed.").withDependency { diagnosticsDropdown }
+    private val tRayDist by NumberSetting("Ray Distance", CullTunables.DEF_RAY_MAX_DIST, 16.0..512.0, 8.0, desc = "How far each tripwire ray walks. Guessed.", unit = " blocks").withDependency { diagnosticsDropdown }
+    private val tRayLog by NumberSetting("Ray Log Lines", CullTunables.DEF_RAY_LOG_BUDGET, 0..10000, 10, desc = "[CULL][FALSE_CULL] lines logged per world (all are counted). Guessed.").withDependency { diagnosticsDropdown }
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed numbers of the room sightline solver (not measured). Defaults are the old built-in values; the Culling HUD shows them.")
     private val tSteps by NumberSetting("Doorway Hops", CullTunables.DEF_MAX_STEPS, 0..36, 1, desc = "Doorways a sightline may pass through past your room. Guessed. Exact View off only.").withDependency { tuningDropdown }
     private val tMargin by NumberSetting("Doorway Margin", CullTunables.DEF_MARGIN, 0.0..8.0, 0.25, desc = "Padding around each doorway when testing if it is on screen. Guessed. Exact View off only.", unit = " blocks").withDependency { tuningDropdown }
@@ -49,6 +53,7 @@ object ChunkCulling : Module(
     private val tLinkStagger by NumberSetting("Recheck Stagger", CullTunables.DEF_LINK_STAGGER_MS.toInt(), 0..200, 1, desc = "Per-wall offset so re-reads don't all land on one frame. Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tPovSteps by NumberSetting("POV Doorway Hops", CullTunables.DEF_POV_MAX_STEPS, 0..36, 1, desc = "Doorways a POV Preview's sightline may pass through (same solver as above). Guessed.").withDependency { tuningDropdown }
     private val tShadowLog by NumberSetting("Shadow Log Lines", CullTunables.DEF_SHADOW_LOG_BUDGET, 0..10000, 10, desc = "Doorway shadow-check mismatches written to the log per world (all are counted). Guessed.").withDependency { tuningDropdown }
+    private val tHookDead by NumberSetting("Hook Dead Frames", CullTunables.DEF_HOOK_DEAD_FRAMES, 1..120, 1, desc = "Frames a culling hook may miss before culling turns itself off ([CULL][HOOK_DEAD]).").withDependency { tuningDropdown }
 
     private val engineDropdown by DropdownSetting("Engine", desc = "How doorways are re-read (A/B switches for testing).")
     private val eventDoorways by BooleanSetting("Event-Driven Doorways", true, desc = "Doorways are re-read only when a block in them changes or their chunk loads. Off = re-read on timers (old: Wall/Door/Unloaded Recheck).").withDependency { engineDropdown }
@@ -56,11 +61,6 @@ object ChunkCulling : Module(
     private val viewDropdown by DropdownSetting("Sightlines", desc = "How visible rooms are worked out (A/B switches and self-checks).")
     private val exactView by BooleanSetting("Exact View", true, desc = "Uses the picture actually on screen (real FOV incl. sprint/speed, window shape, view bob). Off = option FOV + Extra FOV.").withDependency { viewDropdown }
     // Room PVS (hide rooms no straight line from your spot reaches through the doorways) is always on: A/B 1210-090154 -74 us/frame, t=-3.5 (D104)
-    private val tRayFrames by NumberSetting("Ray Sample Frames", CullTunables.DEF_RAY_SAMPLE_FRAMES, 1..600, 1, desc = "Frames between two tripwire samples. Guessed.").withDependency { viewDropdown }
-    private val tRayCount by NumberSetting("Ray Count", CullTunables.DEF_RAY_COUNT, 1..4096, 1, desc = "Rays per tripwire sample. Guessed.").withDependency { viewDropdown }
-    private val tRayDist by NumberSetting("Ray Distance", CullTunables.DEF_RAY_MAX_DIST, 16.0..512.0, 8.0, desc = "How far each tripwire ray walks. Guessed.", unit = " blocks").withDependency { viewDropdown }
-    private val tRayLog by NumberSetting("Ray Log Lines", CullTunables.DEF_RAY_LOG_BUDGET, 0..10000, 10, desc = "[CULL][FALSE_CULL] lines logged per world (all are counted). Guessed.").withDependency { viewDropdown }
-    private val tHookDead by NumberSetting("Hook Dead Frames", CullTunables.DEF_HOOK_DEAD_FRAMES, 1..120, 1, desc = "Frames a culling hook may miss before culling turns itself off ([CULL][HOOK_DEAD]).").withDependency { viewDropdown }
 
     /** EngineerClient init (after the config load): the engine copies follow every SubscribeWhile.changed() (settings, module and
      *  HUD toggles), never polled per tick. Not module-bound: Entity/Particle Culling use the engine and its tunables with this off. */
