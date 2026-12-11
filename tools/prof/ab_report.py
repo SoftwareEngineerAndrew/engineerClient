@@ -180,9 +180,11 @@ class Model:
     in-game rule on the raw normal matrix; estimates come from an independent route (weighted-mean centering + unit
     diagonal scaling) so a numerical problem in either implementation shows up as a cross-check difference."""
 
-    def __init__(self, X, w, names, pivot_rule='own', hcov=None, hw=None):
+    def __init__(self, X, w, names, pivot_rule='own', hcov=None, hw=None, cluster=None):
         n, k = len(X), len(names)
         self.hcov, self.hw, self._pre = hcov, hw, None
+        # AbRegression CR1: cluster id per row (in-game: the block's slow segment); None = no cluster SE (old blocks files)
+        self.cluster = cluster
         self.n, self.k, self.names, self.w = n, k, names, w
         cols = [[r[j] for r in X] for j in range(k)]
         wcols = [[a * b for a, b in zip(w, c)] for c in cols]
@@ -229,6 +231,32 @@ class Model:
         self.p = 1 + len(self.kc)
         self.dof = n - self.p
         self.mean_of = {names[j]: mu for j, mu in zip(self.kc, self.means)}
+
+    def _cluster_se(self, res):
+        """CR1 sandwich over the slope columns, from the centered design: the slope block of (X'WX)^-1 X' u_g equals
+        B^-1 sum_g w_i e_i z_i (B = Z'WZ), so profiling the intercept out changes nothing. Scale G/(G-1) * (n-1)/dof."""
+        m = len(self.kc)
+        if self.cluster is None or self.dof <= 0:
+            return [NAN] * m, 0
+        sums = {}
+        for i, g in enumerate(self.cluster):
+            we = self.w[i] * res[i]
+            acc = sums.get(g)
+            if acc is None:
+                acc = sums[g] = [0.0] * m
+            for a in range(m):
+                acc[a] += we * self.Z[a][i]
+        G = len(sums)
+        if G < 2:
+            return [NAN] * m, G
+        scale = (G / (G - 1.0)) * ((self.n - 1.0) / self.dof)
+        tot = [0.0] * m
+        for u in sums.values():
+            v = chol_solve(self.L, [u[a] / self.sc[a] for a in range(m)])
+            for a in range(m):
+                c = v[a] / self.sc[a]
+                tot[a] += c * c
+        return [math.sqrt(scale * t) for t in tot], G
 
     def _rounding_pre(self):
         """Metric-independent part of the rounding bound. a_ji = d beta_j / d y_i = (B^-1 z_i w_i)_j with B = Z'WZ; the
@@ -279,11 +307,16 @@ class Model:
         f.sigma_row = math.sqrt(s2 / (W / n)) if ok else NAN   # AbRegression: residual SD of a row of average weight
         f.sigma_w = math.sqrt(s2) if ok else NAN               # per unit weight (one counted ms)
         f.r2 = 1.0 - sse / sst if sst > 0 else NAN
+        sec, f.clusters = self._cluster_se(res)
+        f.sec = {}
         f.coef = {}
         for idx, j in enumerate(self.kc):
             se = math.sqrt(s2 * self.invdiag[idx]) / self.sc[idx] if ok else NAN
             est = coef[idx]
-            f.coef[self.names[j]] = (est, se, est / se if finite(se) and se > 0 else NAN)
+            f.sec[self.names[j]] = sec[idx]
+            # AbAnalysis.tOf: t uses seCluster when there are at least 2 clusters (slow factors share a segment's drift)
+            use = sec[idx] if f.clusters >= 2 else se
+            f.coef[self.names[j]] = (est, se, est / use if finite(use) and use > 0 else NAN)
         f.dropped = dict(self.dropped)
         f.mean_of = self.mean_of
         f.rb, f.rse, f.rb_int, f.rel_s, f.rsig_row, f.rsig_w, f.rr2, f.hxbar = {}, {}, 0.0, 0.0, 0.0, 0.0, 0.0, {}
@@ -326,6 +359,27 @@ class Model:
 
 # ------------------------------------------------------------------------------------------------ input
 
+def coding_cols(design):
+    """AbAnalysis coding: 'nested' (design.coding) = factor column on_f AND every ancestor on, plus one leak column per factor
+    with ancestors (on_f AND some ancestor off, after all factor columns); anything else = plain on bits."""
+    fl = design.get('factors') or []
+    F = [f['id'] for f in fl]
+    if design.get('coding') != 'nested':
+        return F, [[] for _ in F], []
+    pos = {fid: i for i, fid in enumerate(F)}
+    anc = [[pos[a] for a in (f.get('parents') or []) if a in pos] for f in fl]
+    leak = [i for i in range(len(F)) if anc[i]]
+    return F, anc, leak
+
+
+def coded_row(bits, anc, leak):
+    """bits: list of 0.0/1.0 per factor -> factor columns then leak columns (AbAnalysis.fit order)."""
+    par = [all(bits[a] == 1.0 for a in an) for an in anc]
+    row = [1.0 if bits[i] == 1.0 and par[i] else 0.0 for i in range(len(bits))]
+    row += [1.0 if bits[i] == 1.0 and not par[i] else 0.0 for i in leak]
+    return row
+
+
 def find_ab(arg, d):
     if arg and os.path.isfile(arg):
         return arg
@@ -365,7 +419,7 @@ class AB:
     def __init__(self, design, lines, bad, sig=6):
         self.design, self.sig = design, sig
         fl = design.get('factors') or []
-        self.F = [f['id'] for f in fl]
+        self.F, self.anc, self.leak = coding_cols(design)
         self.fmeta = {f['id']: f for f in fl}
         self.covs = list(design.get('covariates') or [])
         self.ctx_order = list(design.get('contexts') or [])
@@ -409,13 +463,13 @@ class AB:
         self.ref = max(present, key=lambda c: (self.ctx_count[c], -present.index(c))) if present else None
 
     def ctx_fittable(self, scope):
-        return self.ctx_count.get(scope, 0) > 1 + len(self.F) + len(self.covs)
+        return self.ctx_count.get(scope, 0) > 1 + len(self.F) + len(self.leak) + len(self.covs)
 
     def matrix(self, scope, metric):
-        names = [INTERCEPT] + self.F
+        names = [INTERCEPT] + self.F + ['leak:' + self.F[i] for i in self.leak]
         dummies = [c for c in self.ctx_present if c != self.ref] if scope == 'pooled' else []
         names += ['ctx:' + c for c in dummies] + ['cov:' + k for k in self.covs]
-        idx, X, y, w, hy, hw = [], [], [], [], [], []
+        idx, X, y, w, hy, hw, cl = [], [], [], [], [], [], []
         hcov = {k: [] for k in self.covs}
         for i, r in enumerate(self.rows):
             if scope != 'pooled' and r.get('ctx') != scope:
@@ -428,14 +482,16 @@ class AB:
             cov = r.get('cov') or {}
             cv = [float(cov[k]) if finite(cov.get(k)) else 0.0 for k in self.covs]
             idx.append(i)
-            X.append([1.0] + self.bits[i] + [1.0 if c == dc else 0.0 for dc in dummies] + cv)
+            cl.append(r.get('seg'))
+            X.append([1.0] + coded_row(self.bits[i], self.anc, self.leak) + [1.0 if c == dc else 0.0 for dc in dummies] + cv)
             y.append(float(v))
             w.append(float(wt))
             hy.append(round_half(v, self.sig))
             hw.append(round_half(wt, self.sig) if self.wkey == 'w' else 0.0)
             for k, x in zip(self.covs, cv):
                 hcov[k].append(round_half(x, self.sig))
-        return idx, X, y, w, hy, hcov, hw, names
+        # every row needs a segment for CR1 (blocks files before the 'seg' field: model SE only)
+        return idx, X, y, w, hy, hcov, hw, names, (cl if cl and all(c is not None for c in cl) else None)
 
     def meta(self, fid):
         m = self.fmeta.get(fid) or {}
@@ -525,7 +581,7 @@ def xcheck(scope, ing, fit, ab, a):
     """Allowed |in-game - refit| = print rounding of the in-game number (half a unit in its last %.<sig>g digit)
     + first-order worst case of the blocks file's input rounding (Model._rounding_bound) + numerical tol x SE."""
     sig, tol = a.sig_digits, a.xcheck_tol
-    worst = {key: [0.0, None, NAN] for key in ('effect', 'se', 't', 'coef')}
+    worst = {key: [0.0, None, NAN] for key in ('effect', 'se', 'seC', 't', 'coef')}
     beyond = []
     compared = 0
     used = [0.0, None]
@@ -559,7 +615,13 @@ def xcheck(scope, ing, fit, ab, a):
         rb, rs = fit.rb.get(fid, 0.0), fit.rse.get(fid, 0.0)
         cmp('effect', fid, e.get('effect'), est, se, rb + tol * se)
         cmp('se', fid, e.get('se'), se, se, se * (rs + tol))
-        tb = rb / se + abs(t) * rs + tol * (1.0 + abs(t)) if finite(se) and se > 0 and finite(t) else math.inf
+        sec = fit.sec.get(fid, NAN)
+        # the cluster sandwich is built from the same residuals and B^-1 as se, so se's first-order relative rounding bound
+        # (rs) is reused for it: approximate, not a strict bound (per-cluster score sums are not covered term by term)
+        if finite(sec) and finite(e.get('seCluster')):
+            cmp('seC', fid, e.get('seCluster'), sec, sec, sec * (rs + tol))
+        use = sec if fit.clusters >= 2 else se
+        tb = rb / use + abs(t) * rs + tol * (1.0 + abs(t)) if finite(use) and use > 0 and finite(t) else math.inf
         cmp('t', fid, e.get('t'), t, 1.0, tb)
     ing_drop = set(ing.get('dropped') or [])
     fit_drop = {k for k in fit.dropped if k in ab.fmeta}
@@ -631,7 +693,7 @@ def print_xcheck(xc, a):
     def wt(key, unit):
         d, lab, u = w[key]
         return f"{key} max|d|={fs(d, 6)}" + (f" ({fs(u, 4)} {unit})" if finite(u) else "") + (f" @{lab}" if lab else "")
-    print(f"   xcheck  {wt('effect', 'SE')} | {wt('se', 'of se')} | {wt('t', 't')} | {wt('coef', 'SE')} | "
+    print(f"   xcheck  {wt('effect', 'SE')} | {wt('se', 'of se')} | {wt('seC', 'of seC')} | {wt('t', 't')} | {wt('coef', 'SE')} | "
           f"compared={xc['compared']} beyond-allowance={len(xc['beyond'])} -> {xc['verdict']}")
     u, ul = xc['used']
     print(f"           allowance = %.{a.sig_digits}g print rounding + input-rounding bound (effects <= "
@@ -759,13 +821,13 @@ def run_report(path, a):
             if not a.no_refit and bpath is not None and ab.rows:
                 if scope != 'pooled' and not ab.ctx_fittable(scope):
                     why = (f"not fitted: {ab.ctx_count.get(scope, 0)} usable blocks <= 1 + factors + covariates = "
-                           f"{1 + len(ab.F) + len(ab.covs)} (in-game rule)")
+                           f"{1 + len(ab.F) + len(ab.leak) + len(ab.covs)} (in-game rule)")
                 else:
-                    idx, X, y, w, hy, hcov, hw, names = ab.matrix(scope, metric)
+                    idx, X, y, w, hy, hcov, hw, names, cl = ab.matrix(scope, metric)
                     if X:
                         key = (scope, tuple(idx))
                         if key not in models:
-                            models[key] = Model(X, w, names, a.pivot_rule, hcov, hw)
+                            models[key] = Model(X, w, names, a.pivot_rule, hcov, hw, cl)
                         fit = models[key].solve(y, hy)
                         acc['fitted'].add(scope)
             if ing is None and fit is None:
@@ -971,7 +1033,8 @@ def g6(v):
 
 def port_results(design, blocks):
     """AbAnalysis.resultsJson port: what the game would write for these (full-precision) blocks, numbers %.6g."""
-    F = [f['id'] for f in design['factors']]
+    F, anc, leak = coding_cols(design)
+    L = len(leak)
     covs, ctxs = design['covariates'], design['contexts']
     usable = [b for b in blocks if b['focused'] and b['ctx'] != LOAD]
     count = Counter(b['ctx'] for b in usable)
@@ -982,7 +1045,7 @@ def port_results(design, blocks):
     dummies = [c for c in ctxs if c != ref and count[c] > 0]
 
     def fitjson(rows, dums, metric):
-        X = [[1.0] + [1.0 if ch == '1' else 0.0 for ch in b['on']] + [1.0 if b['ctx'] == d else 0.0 for d in dums] +
+        X = [[1.0] + coded_row([1.0 if ch == '1' else 0.0 for ch in b['on']], anc, leak) + [1.0 if b['ctx'] == d else 0.0 for d in dums] +
              [b['cov'][k] if math.isfinite(b['cov'][k]) else 0.0 for k in covs] for b in rows]
         f = port_abregression_fit(X, [b['m'][metric] for b in rows], [b['w'] for b in rows])
         if f is None:
@@ -997,9 +1060,9 @@ def port_results(design, blocks):
             e, se = f['beta'][col], f['se'][col]
             out['effects'].append({'factor': fid, 'effect': g6(e), 'se': g6(se), 't': g6(e / se if se > 0.0 else NAN)})
         if dums:
-            out['contexts'] = {d: {'coef': g6(f['beta'][1 + len(F) + i]), 'se': g6(f['se'][1 + len(F) + i])}
+            out['contexts'] = {d: {'coef': g6(f['beta'][1 + len(F) + L + i]), 'se': g6(f['se'][1 + len(F) + L + i])}
                                for i, d in enumerate(dums)}
-        base = 1 + len(F) + len(dums)
+        base = 1 + len(F) + L + len(dums)
         out['covariates'] = {k: {'coef': g6(f['beta'][base + i]), 'se': g6(f['se'][base + i])} for i, k in enumerate(covs)}
         return out
 
@@ -1010,7 +1073,7 @@ def port_results(design, blocks):
             res['pooled']['metrics'][m] = fj
     for c in ctxs:
         rows = [b for b in usable if b['ctx'] == c]
-        if c == LOAD or not len(rows) > 1 + len(F) + len(covs):
+        if c == LOAD or not len(rows) > 1 + len(F) + L + len(covs):
             continue
         grp = {'n': len(rows), 'metrics': {}}
         for m in design['metrics']:
@@ -1060,7 +1123,7 @@ def selftest(seed):
     eff = [-15.0, 12.0, -8.0, 20.0, 1.0, -1.0, 0.5, 0.0, 0.0, 3.0, 0.0, 2.5]
     design, blocks, truth = synth(rng, 300, eff, noise=0.0, zero={10}, dup={11: 3})
     ab = AB(design, blocks, [])
-    _, X, y, w, _, _, _, names = ab.matrix('pooled', 'frameUs')
+    _, X, y, w, _, _, _, names, _ = ab.matrix('pooled', 'frameUs')
     f = Model(X, w, names).solve(y)
     exp = {ab.F[j]: e + (eff[11] if j == 3 else 0.0) for j, e in enumerate(eff) if j not in (10, 11)}
     for c in ab.ctx_present:
@@ -1074,7 +1137,7 @@ def selftest(seed):
     check('noise-free recovery + column dropping (pooled)', err < 1e-6 and dok and f.sigma_row < 1e-6,
           f"max |estimate - truth| over {len(exp) + 1} coefficients = {err:.1e}; dropped {sorted(f.dropped)}; "
           f"duplicate absorbed ({fs(f.coef[ab.F[3]][0])} = 20 + 2.5); sigma {f.sigma_row:.1e}")
-    _, X, y, w, _, _, _, names = ab.matrix('DC', 'frameUs')
+    _, X, y, w, _, _, _, names, _ = ab.matrix('DC', 'frameUs')
     f = Model(X, w, names).solve(y)
     check('per-context fit drops the context-constant covariate', f.dropped.get('cov:players') == 'zero variance',
           f"DC dropped: {f.dropped}")
@@ -1090,7 +1153,7 @@ def selftest(seed):
             if scope != 'pooled' and not ab.ctx_fittable(scope):
                 unfit.add(scope)
                 continue
-            _, X, y, w, _, _, _, names = ab.matrix(scope, 'frameUs')
+            _, X, y, w, _, _, _, names, _ = ab.matrix(scope, 'frameUs')
             f = Model(X, w, names).solve(y)
             fits += 1
             for j in range(28):
@@ -1168,6 +1231,57 @@ def selftest(seed):
     i0 = next((i for i, ln in enumerate(lines) if ln.startswith('######## pooled | frameUs')), 0)
     for ln in lines[i0:i0 + 10]:
         print("   | " + ln)
+    # 6. nested coding (design.coding = 'nested'): a child whose effect exists only while its parent is on is recovered as
+    #    its nested effect, and its leak column (child on, parent off) fits to zero
+    nd = {'coding': 'nested', 'factors': [{'id': 'p'}, {'id': 'c', 'parents': ['p']}, {'id': 'x'}]}
+    F6, anc6, leak6 = coding_cols(nd)
+    X6, y6, w6, cl6 = [], [], [], []
+    for i in range(400):
+        bits = [float(rng.random() < 0.5) for _ in F6]
+        X6.append([1.0] + coded_row(bits, anc6, leak6))
+        y6.append(100.0 - 5.0 * bits[0] - 7.0 * bits[0] * bits[1] + 3.0 * bits[2] + 0.5 * rng.gauss(0.0, 1.0))
+        w6.append(0.5 + rng.random())
+        cl6.append(i // 13)
+    names6 = [INTERCEPT] + F6 + ['leak:' + F6[i] for i in leak6]
+    f6 = Model(X6, w6, names6, cluster=cl6).solve(y6)
+    check('nested coding: child effect while parent on, leak ~0',
+          abs(f6.coef['c'][0] + 7.0) < 0.3 and abs(f6.coef['leak:c'][0]) < 0.3 and abs(f6.coef['p'][0] + 5.0) < 0.3,
+          f"c={f6.coef['c'][0]:.3f} (truth -7) leak:c={f6.coef['leak:c'][0]:.3f} p={f6.coef['p'][0]:.3f} (truth -5)")
+
+    # 7. CR1 cluster SE against an independent full-design sandwich (uncentered X'WX inverted by Gauss-Jordan, scores
+    #    including the intercept): the centered route must match it, and t must use it (AbAnalysis.tOf, >= 2 clusters)
+    k6 = len(names6)
+    A6 = [[sum(w6[r] * X6[r][a] * X6[r][b] for r in range(len(X6))) for b in range(k6)] for a in range(k6)]
+    inv = [row[:] + [1.0 if i == j else 0.0 for j in range(k6)] for i, row in enumerate(A6)]
+    for c in range(k6):
+        piv = max(range(c, k6), key=lambda r: abs(inv[r][c]))
+        inv[c], inv[piv] = inv[piv], inv[c]
+        d = inv[c][c]
+        inv[c] = [v / d for v in inv[c]]
+        for r in range(k6):
+            if r != c and inv[r][c] != 0.0:
+                fct = inv[r][c]
+                inv[r] = [v - fct * u for v, u in zip(inv[r], inv[c])]
+    ainv = [row[k6:] for row in inv]
+    beta = [sum(ainv[a][b] * sum(w6[r] * X6[r][b] * y6[r] for r in range(len(X6))) for b in range(k6)) for a in range(k6)]
+    res6 = [y6[r] - sum(X6[r][j] * beta[j] for j in range(k6)) for r in range(len(X6))]
+    us = {}
+    for r, g in enumerate(cl6):
+        u = us.setdefault(g, [0.0] * k6)
+        for j in range(k6):
+            u[j] += w6[r] * res6[r] * X6[r][j]
+    G6, n6 = len(us), len(X6)
+    sc6 = (G6 / (G6 - 1.0)) * ((n6 - 1.0) / (n6 - k6))
+    worst6 = 0.0
+    for j, nm in enumerate(names6):
+        if j == 0:
+            continue
+        ref = math.sqrt(sc6 * sum(sum(ainv[j][i] * u[i] for i in range(k6)) ** 2 for u in us.values()))
+        worst6 = max(worst6, abs(f6.sec[nm] - ref) / ref)
+        worst6 = max(worst6, abs(f6.coef[nm][2] - f6.coef[nm][0] / ref) / max(1.0, abs(f6.coef[nm][2])))
+    check('CR1 cluster SE = full-design sandwich; t uses it', f6.clusters == G6 and worst6 < 1e-9,
+          f"{G6} clusters, worst relative difference {worst6:.2e}")
+
     n_ok = sum(ok_all)
     print(f"[selftest] {'ALL PASSED' if n_ok == len(ok_all) else 'FAILED'}: {n_ok}/{len(ok_all)} checks (seed {seed})")
     return 0 if n_ok == len(ok_all) else 1
