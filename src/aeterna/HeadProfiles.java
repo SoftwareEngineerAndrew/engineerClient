@@ -76,7 +76,8 @@ public final class HeadProfiles {
       }
       heads++;
       captures++;
-      if (pending == null) {
+      // a memoized resolved skin is loaded by definition: no second Guava lookup (P05; was one per head inside a window)
+      if (pending == null && !SkinInfoMemo.resolved(profile)) {
          note(cache.lookup(profile));
       }
    }

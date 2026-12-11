@@ -52,6 +52,7 @@
     "LivingEntityDeathClockMixin",
     "FabricCommandAmbiguityMixin",
     "LerpingBossEventInstantMixin",
+    "PlayerSkinRenderCacheMemoMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",

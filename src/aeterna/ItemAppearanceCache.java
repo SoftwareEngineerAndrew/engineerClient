@@ -93,6 +93,7 @@ public final class ItemAppearanceCache {
    public static void clear() {
       KINDS.clear();
       HeadProfiles.clear();
+      SkinInfoMemo.clear();
    }
 
    // true = out already holds the resolution vanilla would produce; skip updateForLiving.
