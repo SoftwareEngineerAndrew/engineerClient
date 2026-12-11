@@ -98,7 +98,10 @@ object TicTacToeSolver {
         on<BlockInteractEvent> {
             if (!PuzzleSolvers.enabled || !DungeonUtils.inClear || DungeonUtils.currentRoomName != ROOM) return@on
             val index = cells[pos] ?: return@on
-            if (blockWrongSetting.value && lastBoard >= 0 && TicTacToeTable.loses(lastBoard, index)) { cancel(); PuzzleSolvers.blocked(); return@on }
+            val blocked = blockWrongSetting.value && lastBoard >= 0 && TicTacToeTable.loses(lastBoard, index)
+            log("[PUZZLE][TTT][CLICK] cell={} board={} think={} blocked={} shown={} serverTick={} sinceBoardTicks={} pingTicks={}", index, text(lastBoard),
+                lastBoard >= 0 && pieces(lastBoard) % 2 == 0, blocked, shownCells(), serverTicks, serverTicks - boardAt, ServerUtils.pingTicks)
+            if (blocked) { cancel(); PuzzleSolvers.blocked(); return@on }
             pressedAt = System.currentTimeMillis()
         }
         on<RenderExtractEvent> {
@@ -118,7 +121,7 @@ object TicTacToeSolver {
 
     private val layer = OverlayLayer(OverlayOwner.TIC_TAC_TOE, "moves")
 
-    private fun reset() { clear(); plannedFrom = -1; cells = emptyMap(); lastBoard = -1 }
+    private fun reset() { clear(); plannedFrom = -1; cells = emptyMap(); lastBoard = -1; boardAt = 0L }
 
     private fun clear() { best = emptyList(); next = emptyList(); above = null; replyAt = 0 }
 
@@ -175,8 +178,14 @@ object TicTacToeSolver {
         if (board.count { it != EMPTY } != frames.size) return
         val now = TicTacToeTable.index(board)
         if (now == lastBoard) return
+        log("[PUZZLE][TTT][BOARD] board={} was={} pieces={} serverTick={} sinceLastTicks={} pingTicks={}", text(now), text(lastBoard), frames.size, serverTicks,
+            if (boardAt == 0L) -1 else serverTicks - boardAt, ServerUtils.pingTicks)
         lastBoard = now
+        boardAt = serverTicks
 
+        if (frames.size == 8 || won(board, 'X') || won(board, 'O')) {
+            log("[PUZZLE][TTT][RESULT] board={} result={}", text(now), if (won(board, 'X')) "ROOM_WON" else if (won(board, 'O')) "PLAYER_WON" else if (frames.size == 8) "TIE" else "?")
+        }
         if (frames.size == 8) {
             if (!won(board, 'X')) {
                 done()
@@ -205,10 +214,16 @@ object TicTacToeSolver {
             next = (0..8).map { TicTacToeTable.answer(now, it) }.filter { it != TicTacToeTable.NONE }.distinct().map(::toPos)
             above = toPos(1).let { Vec3(it.x + 0.5, it.y + 1.5, it.z + 0.5) }
             replyAt = serverTicks + REPLY_TICKS
+            log("[PUZZLE][TTT][PLAN] board={} answers={} prefire={} replyAt={}", text(now),
+                (0..8).filter { TicTacToeTable.answer(now, it) != TicTacToeTable.NONE }.joinToString(" ") { "$it->${TicTacToeTable.answer(now, it)}" },
+                (0..8).map { TicTacToeTable.answer(now, it) }.filter { it != TicTacToeTable.NONE }.distinct().joinToString(","), replyAt)
             return
         }
         val answer = plannedAnswer(board)
         best = (if (answer != TicTacToeTable.NONE) listOf(answer) else bits(TicTacToeTable.moves(now))).map(::toPos)
+        // a room reply the plan has no answer for: not one of its best moves (or a planned board that was missed)
+        log("[PUZZLE][TTT][MOVE] board={} plannedFrom={} roomReply={} plannedAnswer={} best={} offPlan={}", text(now), text(plannedFrom), roomReply(board),
+            if (answer == TicTacToeTable.NONE) "none" else answer, bits(TicTacToeTable.moves(now)).joinToString(","), plannedFrom >= 0 && answer == TicTacToeTable.NONE)
         next = emptyList()
         replyAt = 0
     }
@@ -226,6 +241,34 @@ object TicTacToeSolver {
     }
 
     private fun bits(mask: Int): List<Int> = (0 until 9).filter { mask and (1 shl it) != 0 }
+
+    // ---- [PUZZLE][TTT] log helpers (only in the room, a few lines per game)
+    private var boardAt = 0L
+
+    private fun log(fmt: String, vararg args: Any?) = EngineerClient.logger.info(fmt, *args)
+
+    private fun text(index: Int): String {
+        if (index < 0) return "none"
+        val c = CharArray(9); var v = index
+        for (i in 0 until 9) { c[i] = when (v % 3) { 1 -> 'X'; 2 -> 'O'; else -> '.' }; v /= 3 }
+        return String(c)
+    }
+
+    private fun pieces(index: Int): Int { var v = index; var n = 0; repeat(9) { if (v % 3 != 0) n++; v /= 3 }; return n }
+
+    private fun roomReply(board: CharArray): Int {
+        if (plannedFrom < 0) return -1
+        var reply = -1
+        for (c in 0 until 9) if (board[c] == 'X' && plannedBoard[c] == EMPTY) reply = if (reply < 0) c else -2
+        return reply
+    }
+
+    private fun shownCells(): String {
+        val ids = ArrayList<Int>(4)
+        for (pos in next) cells[pos]?.let { ids += it }
+        for (pos in best) cells[pos]?.let { ids += it }
+        return if (ids.isEmpty()) "none" else ids.joinToString(",")
+    }
 
     private fun done() {
         if (sent || !sendMessage) return
