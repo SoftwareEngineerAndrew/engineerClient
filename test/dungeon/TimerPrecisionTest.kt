@@ -1,6 +1,8 @@
 package com.adm.features.impl.dungeon
 
 import com.engineerclient.dungeon.RelicTiming
+import com.engineerclient.dungeon.TermStart
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -96,5 +98,18 @@ class TimerPrecisionTest {
         assertFalse("F7Boss.ticks" in relics, "Relics must use clientServerTick rather than Netty F7Boss.ticks")
         assertFalse("pingTicks" in relics, "Relics Spawn HUD must not subtract pingTicks")
         assertTrue("on<TickEvent.ServerClient>" in relics)
+    }
+
+    @Test
+    fun `term start ends one ping before the stands turn on, 61 ticks after the hurt`() {
+        val open = TermStart.openAt(1000)
+        assertEquals(1061, open)
+        assertEquals(61, TermStart.left(open, 1000, 0))
+        assertEquals(1, TermStart.left(open, 1060, 0))
+        assertNull(TermStart.left(open, 1061, 0))
+        assertEquals(58, TermStart.left(open, 1000, 3))
+        assertEquals(1, TermStart.left(open, 1057, 3))
+        assertNull(TermStart.left(open, 1058, 3))
+        assertNull(TermStart.left(null, 1000, 0))
     }
 }

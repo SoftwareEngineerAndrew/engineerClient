@@ -196,7 +196,6 @@ object TickTimers : Module(
     private val GOLD = Color(0xFFFFAA00.toInt())
     private val RED = Color(0xFFFF5555.toInt())
 
-    private const val TERM_START_TICKS = 60
     private const val STORM_DOWN_TICKS = 580
     private const val CAMP_TICKS = 50 * 20
     private const val TAC_RETURN = 60
@@ -239,8 +238,8 @@ object TickTimers : Module(
     private var stormTicks = 0
     private var stormDead = false
     private var goldorTicks = 0
-    private var termStartLeft = TERM_START_TICKS
-    private var stormHurt = false
+    // netty thread writes, client thread reads
+    @Volatile private var termOpenAt: Int? = null
 
     private val serverTicks get() = F7Boss.ticks
     private var bossAt: Int? = null
@@ -280,7 +279,8 @@ object TickTimers : Module(
 
     private fun maxorRuns() = maxorOn && phase == 1
     private fun stormRuns() = stormOn && phase == 2 && !stormDead
-    private fun termStartRuns() = termStartOn && phase == 2 && stormHurt && termStartLeft > ServerUtils.pingTicks
+    private fun termStartRuns() = termStartOn && termStartLeft() != null
+    private fun termStartLeft() = TermStart.left(termOpenAt, serverTicks, ServerUtils.pingTicks)
     private fun goldorRuns() = goldorOn && phase == 3
 
     private fun maxorText(): Pair<String, Color>? =
@@ -294,7 +294,7 @@ object TickTimers : Module(
     }
 
     private fun termStartText(): Pair<String, Color>? =
-        if (termStartRuns()) fmt(termStartLeft - ServerUtils.pingTicks) to YELLOW else null
+        if (termStartOn) termStartLeft()?.let { fmt(it) to YELLOW } else null
 
     private fun goldorText(): Pair<String, Color>? {
         if (!goldorRuns()) return null
@@ -387,7 +387,7 @@ object TickTimers : Module(
 
     // pad reads 1t before each crush check, 1 ping early -> standing there lands on the read
     private fun padTicks(): Int? {
-        if (!enabled || phase != 2 || stormDead || stormHurt) return null
+        if (!enabled || phase != 2 || stormDead || termOpenAt != null) return null
         val start = stormStart ?: return null
         return Math.floorMod(start - PAD_EVE - ServerUtils.pingTicks - serverTicks, StormCrush.CHECK_PERIOD)
     }
@@ -520,7 +520,7 @@ object TickTimers : Module(
     // P3 Sim stop / practice start: reset phase timers + Fire Freeze
     fun stopAll() {
         phase = 0; maxorTicks = 0; stormTicks = 0; stormDead = false; goldorTicks = 0
-        termStartLeft = TERM_START_TICKS; stormHurt = false
+        termOpenAt = null
         fireFreezeTime = -1
     }
 
@@ -551,7 +551,6 @@ object TickTimers : Module(
             }
             val t = serverTicks
             if (phase == 2 && stormStart?.let { StormCrush.isCheck(t - it) } == true) mc.execute { EngineerClient.safely("storm crush") { checkCrush(t) } }
-            if (stormHurt && termStartLeft > 0) termStartLeft--
             if (fireFreezeTime >= 0 && DungeonUtils.inBoss) fireFreezeTime--
             val at = bossAt ?: return@on
             // Blood not done by 50s: hidden until portal
@@ -561,9 +560,9 @@ object TickTimers : Module(
 
         on<TickEvent.End> { watchMaxor(); watchCore(); sectionDing() }
 
-        // Storm death = loud wither hurt sound; terms open 3s after
+        // Storm death = loud wither hurt sound
         onReceive<ClientboundSoundPacket> {
-            if (!stormHurt && phase in 2..3 && sound.value() == SoundEvents.WITHER_HURT && volume == 15f && pitch == 1f) stormHurt = true
+            if (termOpenAt == null && phase in 2..3 && sound.value() == SoundEvents.WITHER_HURT && volume == 15f && pitch == 1f) termOpenAt = TermStart.openAt(serverTicks)
             if (!tacHud.enabled || sound.value() != SoundEvents.FLINTANDSTEEL_USE || kotlin.math.abs(pitch - 0.746f) > 0.01f) return@onReceive
             mc.execute { if (holdingTac() || System.currentTimeMillis() - tacUsedAt < TAC_USE_MS) { tacUsedAt = 0L; tacReturnAt = serverTicks + TAC_RETURN } }
         }

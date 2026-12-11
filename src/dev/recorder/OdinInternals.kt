@@ -105,7 +105,7 @@ object OdinInternals {
             M("dragonsOn") { Reflect.moduleEnabled(BOSS + "WitherDragons") },
         )),
         Probe("odin.priv", "TickTimers", "com.engineerclient.dungeon.TickTimers", fields("com.engineerclient.dungeon.TickTimers", "phase", "maxorTicks", "stormTicks",
-            "goldorTicks", "termStartLeft", "lightningAt", "gigaAt", "necronDpsAt", "fireFreezeTime")),
+            "goldorTicks", "termOpenAt", "lightningAt", "gigaAt", "necronDpsAt", "fireFreezeTime")),
         Probe("odin.priv", "TerminalTimes", "com.engineerclient.terminals.TermTimes", fields("com.engineerclient.terminals.TermTimes", "completed", "times", "gateBlown", "sectionTimer", "phaseTimer") +
             f("com.engineerclient.terminals.TermTimes", "currentTick", ticking = true)),
         Probe("odin.priv", "Relics", "com.engineerclient.dungeon.Relics", fields("com.engineerclient.dungeon.Relics", "currentRelic", "relicPlaceTick", "p5Ticks")),
