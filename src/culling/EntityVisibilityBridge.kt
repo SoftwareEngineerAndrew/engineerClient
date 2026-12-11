@@ -38,6 +38,7 @@ object EntityVisibilityBridge {
     private const val FLAG_ARROWS = 1 shl 9
     private const val FLAG_ITEM_HIDE = 1 shl 10
     private const val FLAG_M4 = 1 shl 11
+    private const val FLAG_GHOST = 1 shl 12
 
     @JvmField var activeHideMask = 0
     @JvmField var disableGlowingCached = false
@@ -74,6 +75,7 @@ object EntityVisibilityBridge {
         if (Arrows.hidesGroundedArrows() || Arrows.hidesOwnArrowsEnabled()) mask = mask or FLAG_ARROWS
         if (ItemHighlight.isHideEnabled()) mask = mask or FLAG_ITEM_HIDE
         if (inBoss && M4.hidesActive()) mask = mask or FLAG_M4
+        if (inDungeons && com.engineerclient.dungeon.GhostMobs.hideActive()) mask = mask or FLAG_GHOST
         activeHideMask = mask
 
         val disGlow = Visibility.disablesGlowing()
@@ -126,6 +128,7 @@ object EntityVisibilityBridge {
         if (mask == 0) return false
 
         if (entity is ArmorStand) {
+            if ((mask and FLAG_GHOST) != 0 && com.engineerclient.dungeon.GhostMobs.isGhostTag(entity)) return true
             if ((mask and FLAG_M4) != 0 && M4.hidesTag(entity)) return true
             if ((mask and FLAG_HIGHLIGHT_TAG) != 0 && Highlight.hidesTag(entity)) return true
             if ((mask and FLAG_DIALOGUE) != 0 && ScoreboardNametags.hidesMobDialogue(entity)) return true
@@ -147,6 +150,7 @@ object EntityVisibilityBridge {
         }
 
         if (entity is LivingEntity) {
+            if ((mask and FLAG_GHOST) != 0 && com.engineerclient.dungeon.GhostMobs.isGhost(entity)) return true
             if ((mask and FLAG_M4) != 0 && M4.hidesMob(entity)) return true
             if (entity is Sheep && (mask and FLAG_SHEEP) != 0) return true
             if ((mask and FLAG_DEATH_ANIM) != 0 && entity.isDeadOrDying) return true
@@ -168,6 +172,7 @@ object EntityVisibilityBridge {
     // Hypixel draws a mob's name on its own armor stand: a starred mob is found through that tag.
     @JvmStatic
     fun isStarredOrHighlighted(entity: Entity): Boolean {
+        if (com.engineerclient.dungeon.GhostMobs.hides(entity)) return false
         if (!disableGlowingCached && entity.isCurrentlyGlowing) return true
         if (entity is ArmorStand) {
             if ((activeHideMask and FLAG_HIGHLIGHT_TAG) != 0 && HighlightLook.hidesTag(entity)) return false

@@ -336,6 +336,20 @@ public final class Tunables {
    // non-A/B prof sessions start (and stop) the frame watch if it is not already running
    public static volatile boolean profFrameWatch = true;
 
+   // Ghost Mobs (GhostMobs.kt). far: the 1210 lossless scan's "went silent while far" condition (48); near: real mobs always
+   // resumed before you got within 32.5 blocks (3,464 resumes), 30 leaves a margin (guessed); grace: ticks within near with no
+   // packet before flagging, plus ping (guessed: covers a leap / etherwarp landing next to a real mob)
+   public static final double DEF_GHOST_FAR_BLOCKS = 48.0;
+   public static final double DEF_GHOST_NEAR_BLOCKS = 30.0;
+   public static final int DEF_GHOST_GRACE_TICKS = 10;
+   public static volatile double ghostFarBlocks = DEF_GHOST_FAR_BLOCKS;
+   public static volatile double ghostNearBlocks = DEF_GHOST_NEAR_BLOCKS;
+   public static volatile int ghostGraceTicks = DEF_GHOST_GRACE_TICKS;
+
+   public static String describeGhostMobs() {
+      return String.format(Locale.ROOT, "ghost far %.0f near %.0f grace %dt", ghostFarBlocks, ghostNearBlocks, ghostGraceTicks);
+   }
+
    public static String describeFrameWatch() {
       return String.format(Locale.ROOT, "frame watch look %dus slow %dus poll %dus", fwLookAfterUs, fwSlowUs, fwPollUs);
    }

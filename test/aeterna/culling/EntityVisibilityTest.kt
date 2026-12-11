@@ -179,7 +179,7 @@ class EntityVisibilityTest {
             .map { it.owner.substringAfterLast('/') + "." + it.name }.toSortedSet()
         assertEquals(sortedSetOf(
             "Arrows.hidesGroundedArrows", "Arrows.hidesOwnArrow", "ArrowInGroundInvoker.ec\$isInGround",
-            "EarlyPickup.hides", "Highlight.hidesTag", "ItemHighlight.hides", "LividSolver.hidesWrong", "M4.hidesMob", "M4.hidesTag",
+            "EarlyPickup.hides", "GhostMobs.isGhost", "GhostMobs.isGhostTag", "Highlight.hidesTag", "ItemHighlight.hides", "LividSolver.hidesWrong", "M4.hidesMob", "M4.hidesTag",
             "PuzzleSolvers.shouldHideBlaze", "ScoreboardNametags.hidesMobDialogue", "Visibility.hidesDamageNumber",
             "Visibility.shouldRenderPlayer",
         ), rules)

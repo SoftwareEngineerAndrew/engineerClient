@@ -174,6 +174,7 @@ object EngineerClient : ClientModInitializer {
         safely("team tp maze") { com.engineerclient.tpmaze.TeamTpMaze.install() }
         safely("water board") { com.engineerclient.waterboard.WaterBoardSolver.install() }
         safely("tic tac toe") { com.engineerclient.dungeon.TicTacToeSolver.install() }
+        safely("ghost mobs") { com.engineerclient.dungeon.GhostMobs.install() }
         // before the first resource reload: overlay pipelines must be registered to be precompiled
         safely("world overlays") { com.engineerclient.render.overlay.WorldOverlays.install() }
         safely("item name tag engine") { com.engineerclient.performance.ItemNameTagEngine.install() }

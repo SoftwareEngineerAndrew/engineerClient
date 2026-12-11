@@ -291,6 +291,7 @@ object HighlightLook {
             for (v in found.values) {
                 val e = v.first
                 if (!e.isAlive) continue
+                if (com.engineerclient.dungeon.GhostMobs.hides(e)) continue
                 val c = colours[v.second.ordinal]
                 if (!c.on.value) continue
                 val fill = if (filled) c.fill.value.rgba else 0
