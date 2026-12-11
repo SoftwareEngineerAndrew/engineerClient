@@ -333,6 +333,10 @@ public final class Tunables {
    public static volatile int fwLookAfterUs = DEF_FW_LOOK_AFTER_US;
    public static volatile int fwSlowUs = DEF_FW_SLOW_US;
    public static volatile int fwPollUs = DEF_FW_POLL_US;
+   // frames the render thread can finish before the sampler drains them (guessed: 16,384 = ~6.5 s at 2,500 fps; rounded down to
+   // a power of two, read when a session starts; overflow is written to the frames file)
+   public static final int DEF_FW_FRAME_RING = 16384;
+   public static volatile int fwFrameRing = DEF_FW_FRAME_RING;
    // non-A/B prof sessions start (and stop) the frame watch if it is not already running
    public static volatile boolean profFrameWatch = true;
 
@@ -351,7 +355,7 @@ public final class Tunables {
    }
 
    public static String describeFrameWatch() {
-      return String.format(Locale.ROOT, "frame watch look %dus slow %dus poll %dus", fwLookAfterUs, fwSlowUs, fwPollUs);
+      return String.format(Locale.ROOT, "frame watch look %dus slow %dus poll %dus ring %d", fwLookAfterUs, fwSlowUs, fwPollUs, fwFrameRing);
    }
 
    public static String describeProf() {
@@ -515,7 +519,7 @@ public final class Tunables {
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
             + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
             + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d, "
-            + "\"fwLookAfterUs\": %d, \"fwSlowUs\": %d, \"fwPollUs\": %d}",
+            + "\"fwLookAfterUs\": %d, \"fwSlowUs\": %d, \"fwPollUs\": %d, \"fwFrameRing\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx, hudDesignW, hudDesignH, hudDefaultGap,
@@ -525,7 +529,7 @@ public final class Tunables {
          abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
          profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame,
-         fwLookAfterUs, fwSlowUs, fwPollUs);
+         fwLookAfterUs, fwSlowUs, fwPollUs, fwFrameRing);
    }
 
    // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging

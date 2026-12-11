@@ -265,6 +265,7 @@ object AeternaModule : Module(
     private val tGhostGrace by NumberSetting("Ghost Mob Grace", Tunables.DEF_GHOST_GRACE_TICKS, 0..100, 1, desc = "Hide Ghost Mobs: ticks within the near distance with no update (plus your ping) before hiding. Guessed: shown on the Mob Smoothness HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
     private val tFwLookAfterUs by NumberSetting("Frame Watch Look After", Tunables.DEF_FW_LOOK_AFTER_US, 100..20000, 100, desc = "Frame watch starts sampling a frame once it is this old. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tFwSlowUs by NumberSetting("Frame Watch Slow Frame", Tunables.DEF_FW_SLOW_US, 500..50000, 100, desc = "A frame at least this long is written with its sampled stacks and phases. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
+    private val tFwFrameRing by NumberSetting("Frame Watch Ring", Tunables.DEF_FW_FRAME_RING, 1024..262144, 1024, desc = "How many finished frames the frame watch buffers between its wakes (rounded down to a power of two, applied at the next start). Guessed: an overflow is written to the frames file.", unit = " frames").withDependency { tuningDropdown }
     private val tFwPollUs by NumberSetting("Frame Watch Poll", Tunables.DEF_FW_POLL_US, 50..5000, 50, desc = "How often the frame watch samples a slow frame's stack. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tProfJfrTop by NumberSetting("Prof JFR Top Entries", Tunables.DEF_PROF_JFR_TOP, 5..500, 5, desc = "/aeterna prof: entries kept in each ranked list of the .jfr summary (hottest methods, allocation sites, locks...). Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
@@ -752,6 +753,7 @@ object AeternaModule : Module(
         Tunables.ghostGraceTicks = tGhostGrace
         Tunables.fwSlowUs = tFwSlowUs
         Tunables.fwPollUs = tFwPollUs
+        Tunables.fwFrameRing = tFwFrameRing
         Tunables.profJfrStackDepth = tProfJfrDepth
         Tunables.profGpuMaxPairs = tProfGpuPairs
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()

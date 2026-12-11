@@ -77,6 +77,13 @@ public final class FrameWatch {
    private static volatile long gpuRead;
    private static volatile long gpuDropped;
 
+   // Q00b: every finished frame, exactly, from the render thread to the sampler (single producer, single consumer). The sampler
+   // used to measure a frame as the gap between two frame starts it happened to see; its park really wakes every ~1.34 ms on
+   // Windows (asked 250 us) while frames take 0.4 ms, so it merged ~3 frames into one "frame" (1210-201252: 18,430 F records,
+   // 229 real >= 2 ms frames). Each sampler makes its own ring after joining the previous one, so a ring is never resized under
+   // a reader or writer. Capacity Tunables.fwFrameRing (guessed); overflow is written to the frames file.
+   private static volatile @Nullable FrameRing ring;
+
    private static final List<GarbageCollectorMXBean> GC_BEANS = ManagementFactory.getGarbageCollectorMXBeans();
    private static volatile String cachedContext = "?|-1|?";
    private static @Nullable String lastCtxScreen;
@@ -252,7 +259,14 @@ public final class FrameWatch {
          lastGcTotalMs = gcNow;
          resetCurrentFrameMetrics();
 
-         frameStart = System.nanoTime();
+         long now = System.nanoTime();
+         long prevStart = frameStart;
+         FrameRing rg = ring;
+         if (prevStart != 0L && rg != null) {
+            rg.publish(frameIndex, prevStart, now - prevStart, lastExtractNs, lastWorldNs, lastHudNs, lastTickNs, lastPresentNs, lastHudMask, lastGcMs);
+         }
+         // start before index: a sampler that reads the old index then the new start sees a ~0 ns old frame and takes no sample
+         frameStart = now;
          frameIndex++;
       }
    }
@@ -340,6 +354,8 @@ public final class FrameWatch {
          return;
       }
       gpuRead = gpuWritten;
+      FrameRing rg = new FrameRing(Integer.highestOneBit(Math.max(1024, Tunables.fwFrameRing)));
+      ring = rg;
       while (gameThread == null && live(id)) {
          LockSupport.parkNanos(1000000L);
       }
@@ -358,14 +374,16 @@ public final class FrameWatch {
       currentFile = name;
 
       try (Writer out = new FrameWatch.BackgroundFile(path)) {
-         out.write("# frame watch v3 (" + Tunables.describeFrameWatch() + "): S = sample in slow frame, F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
+         out.write("# frame watch v4 (" + Tunables.describeFrameWatch() + "): S = sample in slow frame, F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
+         out.write("# v4: F/W lengths are exact per frame (render-thread ring); v3 merged the frames between two sampler wakes\n");
          out.write("# G = slow GPU frame ms per pass, same frame index as F; GW = 10s GPU frame lengths; GA = 10s GPU ms per frame by pass\n");
          out.write("# H = hang (frame >= 1s), each second: frame start epoch, frame index, ms so far, thread, state, stack\n");
          GpuWindow gpu = new GpuWindow();
          long nextHang = HANG_NANOS;
          boolean gpuFailNoted = false;
-         long watching = frameStart;
-         long watchingIndex = frameIndex;
+         long sampledIndex = -1L;
+         long hangIndex = -1L;
+         long windowDroppedBase = 0L;
          List<FrameWatch.Sample> samples = new ArrayList<>();
          String context = "";
          StringBuilder window = new StringBuilder();
@@ -387,20 +405,27 @@ public final class FrameWatch {
                gpuFailNoted = true;
                out.write("# GPU timestamps unavailable on this driver: no G lines\n");
             }
-            long start = frameStart;
+            // the frame running now: index read before start (newFrame writes start before index)
+            long curIndex = frameIndex;
+            long curStart = frameStart;
             long now = System.nanoTime();
-            if (start == watching) {
-               if (watching != 0L && now - watching >= nextHang) {
-                  long elapsed = now - watching;
-                  writeHang(out, System.currentTimeMillis() - elapsed / 1000000L, watchingIndex, toMs(elapsed), Thread.getAllStackTraces(), Thread.currentThread());
-                  out.flush();
-                  nextHang += HANG_NANOS;
-               } else if (watching != 0L && now - watching > Tunables.fwLookAfterUs * 1000L && now - watching < HANG_NANOS) {
-                  if (samples.isEmpty()) {
-                     context = cachedContext;
-                  }
-
-                  StackTraceElement[] gameStack = game.getStackTrace();
+            long age = curStart == 0L ? 0L : now - curStart;
+            if (curIndex != hangIndex) {
+               hangIndex = curIndex;
+               nextHang = HANG_NANOS;
+            }
+            if (curStart != 0L && age >= nextHang) {
+               writeHang(out, System.currentTimeMillis() - age / 1000000L, curIndex, toMs(age), Thread.getAllStackTraces(), Thread.currentThread());
+               out.flush();
+               nextHang += HANG_NANOS;
+            } else if (curStart != 0L && age > Tunables.fwLookAfterUs * 1000L && age < HANG_NANOS) {
+               if (curIndex != sampledIndex) {
+                  sampledIndex = curIndex;
+                  context = cachedContext;
+               }
+               StackTraceElement[] gameStack = game.getStackTrace();
+               // the frame may have ended while the stack was taken: keep the sample only if it is still the same frame
+               if (frameIndex == curIndex) {
                   StackTraceElement[] presentStack = null;
                   if (shouldCapturePresentThread(gameStack)) {
                      Thread pt = findPresentThread();
@@ -408,82 +433,57 @@ public final class FrameWatch {
                         presentStack = pt.getStackTrace();
                      }
                   }
-                  samples.add(new FrameWatch.Sample(now - watching, gameStack, presentStack));
+                  samples.add(new FrameWatch.Sample(curIndex, age, gameStack, presentStack));
                }
-            } else {
-               long length = start - watching;
-               if (watching != 0L) {
-                  window.append(windowFrames == 0 ? "" : " ").append(toMs(length));
-                  windowFrames++;
-                  if (length >= Tunables.fwSlowUs * 1000L) {
-                     long epoch = System.currentTimeMillis() - (now - watching) / 1000000L;
-                     double lengthMs = toMs(length);
-                     String ctx = context.isEmpty() ? cachedContext : context;
+            }
 
-                     out.write(
-                        "F,"
-                           + epoch
-                           + ","
-                           + watchingIndex
-                           + ","
-                           + lengthMs
-                           + ",extract="
-                           + toMs(lastExtractNs)
-                           + ",world="
-                           + toMs(lastWorldNs)
-                           + ",hud="
-                           + toMs(lastHudNs)
-                           + ",tick="
-                           + toMs(lastTickNs)
-                           + ",present="
-                           + toMs(lastPresentNs)
-                           + ",hudRebuilt="
-                           + formatHudMask(lastHudMask)
-                           + ",gc="
-                           + lastGcMs
-                           + ","
-                           + ctx
-                           + "\n"
-                     );
-
-                     for (FrameWatch.Sample s : samples) {
-                        double offMs = toMs(s.offset);
-                        out.write(
-                           "S,"
-                              + epoch
-                              + ","
-                              + watchingIndex
-                              + ","
-                              + lengthMs
-                              + ","
-                              + offMs
-                              + ","
-                              + ctx
-                              + ","
-                        );
-                        writeStack(out, s.stack);
-                        if (s.presentStack != null) {
-                           out.write("P," + epoch + "," + watchingIndex + "," + offMs + ",");
-                           writeStack(out, s.presentStack);
-                        }
+            // every frame that finished since the last pass, with its exact length and phases
+            long written = rg.written;
+            for (long r = rg.read; r < written; r++) {
+               int i = (int)(r & rg.mask);
+               long index = rg.index[i];
+               long length = rg.length[i];
+               window.append(windowFrames == 0 ? "" : " ").append(toMs(length));
+               windowFrames++;
+               if (length >= Tunables.fwSlowUs * 1000L) {
+                  long epoch = System.currentTimeMillis() - (now - rg.start[i]) / 1000000L;
+                  double lengthMs = toMs(length);
+                  String ctx = index == sampledIndex && !context.isEmpty() ? context : cachedContext;
+                  int b = i * FrameRing.PHASES;
+                  out.write("F," + epoch + "," + index + "," + lengthMs + ",extract=" + toMs(rg.phases[b]) + ",world=" + toMs(rg.phases[b + 1])
+                     + ",hud=" + toMs(rg.phases[b + 2]) + ",tick=" + toMs(rg.phases[b + 3]) + ",present=" + toMs(rg.phases[b + 4])
+                     + ",hudRebuilt=" + formatHudMask(rg.hudMask[i]) + ",gc=" + rg.gcMs[i] + "," + ctx + "\n");
+                  boolean any = false;
+                  for (FrameWatch.Sample smp : samples) {
+                     if (smp.frame != index) {
+                        continue;
                      }
-
-                     if (samples.isEmpty()) {
-                        out.write("S," + epoch + "," + watchingIndex + "," + lengthMs + ",-1," + ctx + ",\n");
+                     any = true;
+                     double offMs = toMs(smp.offset);
+                     out.write("S," + epoch + "," + index + "," + lengthMs + "," + offMs + "," + ctx + ",");
+                     writeStack(out, smp.stack);
+                     if (smp.presentStack != null) {
+                        out.write("P," + epoch + "," + index + "," + offMs + ",");
+                        writeStack(out, smp.presentStack);
                      }
                   }
+                  if (!any) {
+                     out.write("S," + epoch + "," + index + "," + lengthMs + ",-1," + ctx + ",\n");
+                  }
                }
-
-               samples.clear();
-               nextHang = HANG_NANOS;
-               watching = start;
-               watchingIndex = frameIndex;
-               context = "";
+               // samples of this frame or older are done (an older one belonged to a frame that ended under the slow line)
+               samples.removeIf(smp -> smp.frame <= index);
             }
+            rg.read = written;
 
             if (now - windowStart > WINDOW_NANOS) {
                long ts = System.currentTimeMillis();
+               long dropped = rg.dropped;
                out.write("W," + ts + "," + windowFrames + "," + window + "\n");
+               if (dropped != windowDroppedBase) {
+                  out.write("# frame ring overflow: " + (dropped - windowDroppedBase) + " frames not recorded this window (raise Frame Watch Ring)\n");
+                  windowDroppedBase = dropped;
+               }
                gpu.flush(out, ts);
 
                long curHudRebuilds = RetainedHudCache.totalRebuilds();
@@ -713,6 +713,55 @@ public final class FrameWatch {
       }
    }
 
-   private record Sample(long offset, StackTraceElement[] stack, StackTraceElement @Nullable [] presentStack) {
+   /** One sampler's exact frame log: render thread writes (publish), that sampler reads; single producer, single consumer. */
+   static final class FrameRing {
+      static final int PHASES = 5;
+      final int mask;
+      final long[] index;
+      final long[] start;
+      final long[] length;
+      final long[] phases;
+      final int[] hudMask;
+      final long[] gcMs;
+      volatile long written;
+      volatile long read;
+      volatile long dropped;
+
+      FrameRing(int capacity) {
+         if (Integer.bitCount(capacity) != 1) {
+            throw new IllegalArgumentException("capacity " + capacity);
+         }
+         mask = capacity - 1;
+         index = new long[capacity];
+         start = new long[capacity];
+         length = new long[capacity];
+         phases = new long[capacity * PHASES];
+         hudMask = new int[capacity];
+         gcMs = new long[capacity];
+      }
+
+      void publish(long frame, long startNs, long lengthNs, long extract, long world, long hud, long tick, long present, int mask, long gc) {
+         long w = written;
+         if (w - read > this.mask) {
+            dropped++;
+            return;
+         }
+         int i = (int)(w & this.mask);
+         index[i] = frame;
+         start[i] = startNs;
+         length[i] = lengthNs;
+         int b = i * PHASES;
+         phases[b] = extract;
+         phases[b + 1] = world;
+         phases[b + 2] = hud;
+         phases[b + 3] = tick;
+         phases[b + 4] = present;
+         hudMask[i] = mask;
+         gcMs[i] = gc;
+         written = w + 1;
+      }
+   }
+
+   private record Sample(long frame, long offset, StackTraceElement[] stack, StackTraceElement @Nullable [] presentStack) {
    }
 }

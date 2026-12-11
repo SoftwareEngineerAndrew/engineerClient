@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-// P57 step 1 (CommandTreeTiming). Once per join, so MixinExtras' per-call allocation is irrelevant here. The WrapMethod wraps every
+// P57 step 1 (CommandTreeTiming). ~0.7 trees/s at most (210 per 300 s clear), so MixinExtras' per-call allocation is irrelevant here. The WrapMethod wraps every
 // other hook on handleCommands (Fabric's merge, the recorder's RETURN inject); getRoot (26.3 javap @32) is vanilla's decode.
 @Mixin(ClientPacketListener.class)
 abstract class CommandTreeTimingMixin {
