@@ -76,15 +76,23 @@ object GhostMobs {
         return cachedPick!!
     }
 
-    @JvmStatic fun heard(level: ClientLevel?, id: Int) { if (level != null) heard(level.getEntity(id)) }
+    // packet kinds stamped per entity (GhostMobPacketsMixin), names for the dump
+    const val KIND_ADD = 0; const val KIND_MOVE = 1; const val KIND_HEAD = 2; const val KIND_EVENT = 3; const val KIND_DATA = 4
+    const val KIND_SYNC = 5; const val KIND_TELEPORT = 6; const val KIND_MOTION = 7; const val KIND_EQUIPMENT = 8
+    const val KIND_ATTRIBUTES = 9; const val KIND_HURT = 10; const val KIND_DAMAGE = 11; const val KIND_ANIMATE = 12
+    @JvmField val KIND_NAMES = arrayOf("add", "move", "head", "event", "data", "sync", "teleport", "motion", "equipment", "attributes", "hurt", "damage", "animate")
+
+    @JvmStatic fun tickNow(): Int = tick
+
+    @JvmStatic fun heard(level: ClientLevel?, id: Int, kind: Int) { if (level != null) heard(level.getEntity(id), kind) }
 
     @JvmStatic
-    fun heard(e: Entity?) {
+    fun heard(e: Entity?, kind: Int) {
         if (e == null) return
         val p = mc.player
         val far = p != null && p.distanceToSqr(e) >= Tunables.ghostFarBlocks * Tunables.ghostFarBlocks
         val g = e as GhostState
-        g.`ec$ghostHeard`(tick, far)
+        g.`ec$ghostHeard`(tick, far, kind)
         if (g.`ec$ghost`()) {
             g.`ec$ghostSet`(false)
             current--

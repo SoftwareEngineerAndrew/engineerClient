@@ -18,41 +18,41 @@ public abstract class GhostMobPacketsMixin {
    @Shadow private ClientLevel level;
 
    @Inject(method = "handleAddEntity", at = @At("RETURN"))
-   private void ec$ghostAdd(ClientboundAddEntityPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getId()); }
+   private void ec$ghostAdd(ClientboundAddEntityPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getId(), GhostMobs.KIND_ADD); }
 
    @Inject(method = "handleMoveEntity", at = @At("RETURN"))
-   private void ec$ghostMove(ClientboundMoveEntityPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level)); }
+   private void ec$ghostMove(ClientboundMoveEntityPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level), GhostMobs.KIND_MOVE); }
 
    @Inject(method = "handleRotateMob", at = @At("RETURN"))
-   private void ec$ghostHead(ClientboundRotateHeadPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level)); }
+   private void ec$ghostHead(ClientboundRotateHeadPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level), GhostMobs.KIND_HEAD); }
 
    @Inject(method = "handleEntityEvent", at = @At("RETURN"))
-   private void ec$ghostEvent(ClientboundEntityEventPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level)); }
+   private void ec$ghostEvent(ClientboundEntityEventPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level), GhostMobs.KIND_EVENT); }
 
    @Inject(method = "handleSetEntityData", at = @At("RETURN"))
-   private void ec$ghostData(ClientboundSetEntityDataPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id()); }
+   private void ec$ghostData(ClientboundSetEntityDataPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id(), GhostMobs.KIND_DATA); }
 
    @Inject(method = "handleEntityPositionSync", at = @At("RETURN"))
-   private void ec$ghostSync(ClientboundEntityPositionSyncPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id()); }
+   private void ec$ghostSync(ClientboundEntityPositionSyncPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id(), GhostMobs.KIND_SYNC); }
 
    @Inject(method = "handleTeleportEntity", at = @At("RETURN"))
-   private void ec$ghostTeleport(ClientboundTeleportEntityPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id()); }
+   private void ec$ghostTeleport(ClientboundTeleportEntityPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id(), GhostMobs.KIND_TELEPORT); }
 
    @Inject(method = "handleSetEntityMotion", at = @At("RETURN"))
-   private void ec$ghostMotion(ClientboundSetEntityMotionPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id()); }
+   private void ec$ghostMotion(ClientboundSetEntityMotionPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id(), GhostMobs.KIND_MOTION); }
 
    @Inject(method = "handleSetEquipment", at = @At("RETURN"))
-   private void ec$ghostEquipment(ClientboundSetEquipmentPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getEntity()); }
+   private void ec$ghostEquipment(ClientboundSetEquipmentPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getEntity(), GhostMobs.KIND_EQUIPMENT); }
 
    @Inject(method = "handleUpdateAttributes", at = @At("RETURN"))
-   private void ec$ghostAttributes(ClientboundUpdateAttributesPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getEntityId()); }
+   private void ec$ghostAttributes(ClientboundUpdateAttributesPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getEntityId(), GhostMobs.KIND_ATTRIBUTES); }
 
    @Inject(method = "handleHurtAnimation", at = @At("RETURN"))
-   private void ec$ghostHurt(ClientboundHurtAnimationPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id()); }
+   private void ec$ghostHurt(ClientboundHurtAnimationPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.id(), GhostMobs.KIND_HURT); }
 
    @Inject(method = "handleDamageEvent", at = @At("RETURN"))
-   private void ec$ghostDamage(ClientboundDamageEventPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.entityId()); }
+   private void ec$ghostDamage(ClientboundDamageEventPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.entityId(), GhostMobs.KIND_DAMAGE); }
 
    @Inject(method = "handleAnimate", at = @At("RETURN"))
-   private void ec$ghostAnimate(ClientboundAnimatePacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getId()); }
+   private void ec$ghostAnimate(ClientboundAnimatePacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getId(), GhostMobs.KIND_ANIMATE); }
 }

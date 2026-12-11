@@ -13,6 +13,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.ActionSetting
 import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.clickgui.settings.impl.KeybindSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.DropdownSetting
 import com.adm.clickgui.settings.impl.NumberSetting
@@ -147,7 +148,8 @@ object Visibility : Module(
     private val hideHealerOrbs by BooleanSetting("Hide Healer Orbs", true, desc = "No Healer orbs, their timers or their dust.").withDependency { cleanupDropdown }
     private val hideZeroHpTags by BooleanSetting("Hide 0 HP Name Tags", true, desc = "No name tags of mobs at 0 health.").withDependency { cleanupDropdown }
     private val hideDeathAnimation by BooleanSetting("Hide Death Animation", true, desc = "Hides mobs that are dying.").withDependency { cleanupDropdown }
-    internal val hideGhostMobs by BooleanSetting("Hide Ghost Mobs", true, desc = "Dungeon mobs that died while you were away from their room stay on your screen, frozen. Once you are close and the server still sends nothing about one, it is hidden with its name tag and gets no star box.").withDependency { cleanupDropdown }
+    internal val hideGhostMobs by BooleanSetting("Hide Ghost Mobs", false, desc = "Off by default: the silence rule hid live mobs for ~0.5 s after leaps in a 2,635-run check (redesign pending). Dungeon mobs that died while you were away from their room stay on your screen, frozen. Once you are close and the server still sends nothing about one, it is hidden with its name tag and gets no star box.").withDependency { cleanupDropdown }
+    private val dumpEntities by KeybindSetting("Dump Entities", com.mojang.blaze3d.platform.InputConstants.UNKNOWN, desc = "Debug: writes everything known about every loaded entity to config/engineerclient/entity-dumps (for telling ghost mobs from live ones).").onPress { com.engineerclient.dungeon.EntityDump.dump() }.withDependency { cleanupDropdown }
     internal val ghostMobsUnclickable by BooleanSetting("Ghost Mobs Unclickable", true, desc = "Your crosshair passes through a hidden ghost mob, so clicks land on what is really there.").withDependency { cleanupDropdown && hideGhostMobs }
     private val hideDyingMobsArmorStand by BooleanSetting("Hide Dying Armor Stands", true, desc = "Hides armor stands of mobs that are dying.").withDependency { cleanupDropdown && hideDeathAnimation }
     private val hideArcherBoneMeal by BooleanSetting("Hide Archer Passive", true, desc = "Hides the archer passive's floating bone meal.").withDependency { cleanupDropdown }

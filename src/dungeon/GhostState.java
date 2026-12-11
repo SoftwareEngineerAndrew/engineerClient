@@ -10,7 +10,16 @@ public interface GhostState {
 
    boolean ec$ghost();
 
-   void ec$ghostHeard(int tick, boolean far);
+   // packet history for the entity dump (EntityDump): last packet kind (GhostMobs.KIND_*), count, mask of kinds seen, first tick
+   int ec$ghostLastKind();
+
+   int ec$ghostPackets();
+
+   int ec$ghostKinds();
+
+   int ec$ghostFirstTick();
+
+   void ec$ghostHeard(int tick, boolean far, int kind);
 
    void ec$ghostSetNearSince(int tick);
 
