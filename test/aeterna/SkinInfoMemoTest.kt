@@ -59,6 +59,31 @@ class SkinInfoMemoTest {
         SkinInfoMemo.clear()
     }
 
+    // audit 3: a profile object seen once must not live as long as an equal profile keeps being drawn; a re-resolve counts once
+    @Test
+    fun deadAliasesExpireWhileTheirProfileIsStillDrawn() {
+        var clock = 0L
+        var loads = 0
+        val cache: com.google.common.cache.LoadingCache<Any, Any> = com.google.common.cache.CacheBuilder.newBuilder()
+            .ticker(object : com.google.common.base.Ticker() { override fun read() = clock })
+            .expireAfterAccess(SkinInfoMemo.CACHE_NS, java.util.concurrent.TimeUnit.NANOSECONDS)
+            .build(com.google.common.cache.CacheLoader.from { _: Any? -> loads++; java.util.concurrent.CompletableFuture.completedFuture(java.util.Optional.of("v$loads")) })
+        SkinInfoMemo.clear()
+        val drawn = String(charArrayOf('p', '2'))
+        SkinInfoMemo.answer(cache, drawn, clock)
+        SkinInfoMemo.answer(cache, String(charArrayOf('p', '2')), clock) // a one-off object (menu refresh / re-track)
+        assertEquals(2, SkinInfoMemo.size())
+        val step = SkinInfoMemo.TOUCH_NS / 4
+        while (clock < SkinInfoMemo.CACHE_NS + SkinInfoMemo.TOUCH_NS) { clock += step; SkinInfoMemo.answer(cache, drawn, clock) }
+        SkinInfoMemo.answer(cache, String(charArrayOf('p', '2')), clock) // any add runs the prune
+        assertEquals(2, SkinInfoMemo.size(), "the drawn object and the newest one; the dead alias is gone")
+        assertEquals(1, SkinInfoMemo.profiles())
+        val reloadsBefore = SkinInfoMemo.guavaReloads
+        repeat(6) { clock += SkinInfoMemo.TOUCH_NS; SkinInfoMemo.answer(cache, drawn, clock) }
+        assertTrue(SkinInfoMemo.guavaReloads - reloadsBefore <= 1, "a Guava re-resolve is counted once, not at every touch")
+        SkinInfoMemo.clear()
+    }
+
     @Test
     fun touchIntervalIsDerivedFromVanillasExpiry() {
         assertEquals(PlayerSkinRenderCache.CACHE_DURATION.toNanos(), SkinInfoMemo.CACHE_NS)

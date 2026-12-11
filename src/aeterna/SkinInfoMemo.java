@@ -21,7 +21,9 @@ import net.minecraft.world.item.component.ResolvableProfile;
  * after its last render-thread use by any of them (every hit refreshes it), and off-thread reads
  * go straight to Guava (touching it, as in vanilla). While drawn, Guava is touched at most every CACHE_DURATION / 2; if Guava still
  * expired first, the memo answers the resolved future exactly as vanilla would and the touch's re-resolve is background work only
- * (guavaReloads). Unresolved / failed / empty futures are never kept. Cleared on world swap / model reload with ItemAppearanceCache.
+ * (guavaReloads). Unresolved / failed / empty futures are never kept. Each profile object's alias expires CACHE_NS after its own last
+ * sight, each Entry CACHE_NS after its last use (prune: every add, at most each TOUCH_NS or when the map doubled). Cleared with
+ * ItemAppearanceCache (disconnect, resource / model reload, engine off).
  */
 public final class SkinInfoMemo {
    public static volatile boolean enabled = true;
@@ -32,11 +34,24 @@ public final class SkinInfoMemo {
 
    private static final class Entry {
       Object future;
+      // Guava's last answer seen at a touch: a re-resolve is counted once, not at every later touch
+      Object lastGuava;
       long lastUseNs;
       long guavaTouchNs;
    }
 
-   private static final IdentityHashMap<Object, Entry> MEMO = new IdentityHashMap<>();
+   // one per profile OBJECT: its own last sight, so a dead object is dropped CACHE_NS after it was last drawn even while an equal
+   // profile keeps the shared Entry alive (audit 3: aliases used to live as long as their Entry)
+   private static final class Alias {
+      final Entry entry;
+      long lastSeenNs;
+
+      Alias(Entry entry) {
+         this.entry = entry;
+      }
+   }
+
+   private static final IdentityHashMap<Object, Alias> MEMO = new IdentityHashMap<>();
    private static final java.util.HashMap<Object, Entry> BY_VALUE = new java.util.HashMap<>();
    private static long lastPruneNs;
    // geometric size trigger (twice the size after the last prune): identity keys grow with every new profile instance a server sends
@@ -77,10 +92,14 @@ public final class SkinInfoMemo {
     */
    @SuppressWarnings("rawtypes")
    static Object answer(LoadingCache cache, Object key, long now) {
-      Entry e = MEMO.get(key);
-      int d = e == null ? MISS : decide(now, e.lastUseNs, e.guavaTouchNs);
-      if (d != MISS) {
-         return hit(cache, key, e, now, d == HIT_TOUCH);
+      Alias a = MEMO.get(key);
+      if (a != null) {
+         a.lastSeenNs = now;
+         Entry e = a.entry;
+         int d = decide(now, e.lastUseNs, e.guavaTouchNs);
+         if (d != MISS) {
+            return hit(cache, key, e, now, d == HIT_TOUCH);
+         }
       }
       misses++;
       Object f = cache.getUnchecked(key);
@@ -88,11 +107,9 @@ public final class SkinInfoMemo {
       if (shared != null && decide(now, shared.lastUseNs, shared.guavaTouchNs) != MISS) {
          // vanilla's entry is still alive (an equal instance used it within CACHE_DURATION): vanilla answers its future; a different
          // future from Guava means Guava expired first (memo hits don't touch it) and is re-resolving in the background
-         MEMO.put(key, shared);
-         if (f != shared.future) {
-            guavaReloads++;
-         }
+         noteGuava(shared, f);
          shared.lastUseNs = now;
+         alias(key, shared, a, now);
          return shared.future;
       }
       if (resolved(f)) {
@@ -102,12 +119,28 @@ public final class SkinInfoMemo {
             stored++;
          }
          shared.future = f;
+         shared.lastGuava = f;
          shared.lastUseNs = now;
          shared.guavaTouchNs = now;
-         MEMO.put(key, shared);
-         prune(now);
+         alias(key, shared, a, now);
       }
       return f;
+   }
+
+   private static void alias(Object key, Entry e, Alias old, long now) {
+      if (old == null || old.entry != e) {
+         Alias a = new Alias(e);
+         a.lastSeenNs = now;
+         MEMO.put(key, a);
+      }
+      prune(now);
+   }
+
+   private static void noteGuava(Entry e, Object guava) {
+      if (guava != e.future && guava != e.lastGuava) {
+         guavaReloads++;
+      }
+      e.lastGuava = guava;
    }
 
    @SuppressWarnings("rawtypes")
@@ -117,10 +150,8 @@ public final class SkinInfoMemo {
       if (touch) {
          touches++;
          e.guavaTouchNs = now;
-         // keeps vanilla's entry alive while drawn; a different future means Guava had expired and is re-resolving
-         if (cache.getUnchecked(key) != e.future) {
-            guavaReloads++;
-         }
+         // keeps vanilla's entry alive while drawn
+         noteGuava(e, cache.getUnchecked(key));
       }
       return e.future;
    }
@@ -133,8 +164,8 @@ public final class SkinInfoMemo {
 
    /** HeadProfiles: true when this profile's skin is a memoized resolved one (loaded, no lookup needed). */
    public static boolean resolved(ResolvableProfile profile) {
-      Entry e = MEMO.get(profile);
-      return e != null && decide(System.nanoTime(), e.lastUseNs, e.guavaTouchNs) != MISS;
+      Alias a = MEMO.get(profile);
+      return a != null && decide(System.nanoTime(), a.entry.lastUseNs, a.entry.guavaTouchNs) != MISS;
    }
 
    // drop what vanilla would have expired: at most once per TOUCH_NS, or when the map doubled since the last prune
@@ -149,7 +180,7 @@ public final class SkinInfoMemo {
             pruned++;
          }
       }
-      MEMO.values().removeIf(e -> now - e.lastUseNs >= CACHE_NS);
+      MEMO.values().removeIf(a -> now - a.lastSeenNs >= CACHE_NS || now - a.entry.lastUseNs >= CACHE_NS);
       pruneAtSize = Math.max(1, MEMO.size()) * 2;
    }
 
