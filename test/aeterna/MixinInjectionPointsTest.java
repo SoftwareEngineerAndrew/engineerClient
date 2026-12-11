@@ -318,6 +318,11 @@ class MixinInjectionPointsTest {
             continue;
          }
          for (MethodNode m : methods) {
+            // Mixin's Injector.checkTargetModifiers: a non-static handler on a static target fails at class load (cp41-43
+            // GhostMobPickMixin crashed every launch on LocalPlayer.pick)
+            if ((m.access & Opcodes.ACC_STATIC) != 0 && (h.access & Opcodes.ACC_STATIC) == 0) {
+               failures.add(where + ": non-static handler targets static method " + m.name + m.desc);
+            }
             total += pointsIn(tc, m, h, a);
          }
       }

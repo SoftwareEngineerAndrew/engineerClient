@@ -12,8 +12,14 @@ import org.spongepowered.asm.mixin.injection.At;
 // a ghost is skipped so the hit lands on what is really there. Prebuilt predicate: no allocation.
 @Mixin(LocalPlayer.class)
 public abstract class GhostMobPickMixin {
-   @ModifyExpressionValue(method = {"pick", "raycastHitResult"}, at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/EntitySelector;CAN_BE_PICKED:Ljava/util/function/Predicate;"))
-   private Predicate<Entity> ec$skipGhosts(Predicate<Entity> original) {
+   // pick(Entity, double, double, float) is private static (26.3 javap): its handler must be static too
+   @ModifyExpressionValue(method = "pick", at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/EntitySelector;CAN_BE_PICKED:Ljava/util/function/Predicate;"))
+   private static Predicate<Entity> ec$skipGhostsPick(Predicate<Entity> original) {
+      return GhostMobs.pickPredicate(original);
+   }
+
+   @ModifyExpressionValue(method = "raycastHitResult", at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/EntitySelector;CAN_BE_PICKED:Ljava/util/function/Predicate;"))
+   private Predicate<Entity> ec$skipGhostsRaycast(Predicate<Entity> original) {
       return GhostMobs.pickPredicate(original);
    }
 }
