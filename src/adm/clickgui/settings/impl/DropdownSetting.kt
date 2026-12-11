@@ -22,8 +22,18 @@ class DropdownSetting(
     // 2nd ctor: keeps 1st's signature, other mods compiled against it
     constructor(name: String, default: Boolean = false, desc: String, label: String) : this(name, default, desc) { this.label = label }
 
-    override var value: Boolean by SettingState(default)
+    private var stored: Boolean by SettingState(default)
+    override var value: Boolean
+        get() = if (probe === this) probeOpen else stored
+        set(v) { stored = v }
     private var enabled: Boolean by this::value
+
+    // settings shown only while this is open: read with its value faked (a real write would save config and redraw HUDs)
+    fun children(settings: Collection<RenderableSetting<*>>): List<RenderableSetting<*>> {
+        val open = try { probe = this; probeOpen = true; settings.filter { it !== this && it.isVisible } } finally { probe = null }
+        val closed = try { probe = this; probeOpen = false; settings.filter { it.isVisible }.toSet() } finally { probe = null }
+        return open.filter { it !in closed }
+    }
 
     @Composable
     override fun Content() {
@@ -35,6 +45,9 @@ class DropdownSetting(
     }
 
     private companion object {
+        // client thread only (Click GUI search)
+        var probe: DropdownSetting? = null
+        var probeOpen = false
         val CHEVRON: Identifier = Identifier.fromNamespaceAndPath("engineerclient", "textures/chevron.png")
         const val QUARTER_TURN = (PI / 2).toFloat()
         const val CHEVRON_SIZE = 13

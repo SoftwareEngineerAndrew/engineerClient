@@ -106,8 +106,16 @@ class ModuleView(val module: Module) {
         matchQuery = query
         nameMatch = query.isEmpty() || module.name.contains(query, true)
         // settings match even when the module name does: "door" must reveal Highlight Normal Doors inside Door Highlight
-        settingMatch = if (query.isEmpty()) emptySet()
-            else views.filter { it.setting !is com.adm.clickgui.settings.impl.DropdownSetting && it.setting.name.contains(query, true) }.toSet()
+        settingMatch = if (query.isEmpty()) emptySet() else {
+            val found = HashSet<RenderableSetting<*>>()
+            for (v in views) {
+                val s = v.setting
+                if (s.hidden || !s.name.contains(query, true) && !s.shownName.contains(query, true)) continue
+                // a matching dropdown brings the settings inside it
+                if (s is com.adm.clickgui.settings.impl.DropdownSetting) { found += s; found += s.children(views.map { it.setting }) } else found += s
+            }
+            views.filter { it.setting in found && !it.setting.hidden }.toSet()
+        }
     }
 
     val matches get() = matchQuery.isNullOrEmpty() || nameMatch || settingMatch.isNotEmpty()
