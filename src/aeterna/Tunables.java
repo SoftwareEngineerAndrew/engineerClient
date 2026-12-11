@@ -325,6 +325,21 @@ public final class Tunables {
    public static int profJfrTop = DEF_PROF_JFR_TOP;
    public static int profJfrStackDepth = DEF_PROF_JFR_STACK_DEPTH;
 
+   // --- Frame watch (spike stack sampler; N18: also runs during every non-A/B prof session). Guessed, not measured:
+   // start sampling a frame once it is this old; a frame at least this long is "slow" (stacks + phases written); sampler poll period.
+   public static final int DEF_FW_LOOK_AFTER_US = 1000;
+   public static final int DEF_FW_SLOW_US = 2000;
+   public static final int DEF_FW_POLL_US = 250;
+   public static volatile int fwLookAfterUs = DEF_FW_LOOK_AFTER_US;
+   public static volatile int fwSlowUs = DEF_FW_SLOW_US;
+   public static volatile int fwPollUs = DEF_FW_POLL_US;
+   // non-A/B prof sessions start (and stop) the frame watch if it is not already running
+   public static volatile boolean profFrameWatch = true;
+
+   public static String describeFrameWatch() {
+      return String.format(Locale.ROOT, "frame watch look %dus slow %dus poll %dus", fwLookAfterUs, fwSlowUs, fwPollUs);
+   }
+
    public static String describeProf() {
       return String.format(Locale.ROOT, "jfr %s native %dms safepoint>=%dms threadStats %dms | gpu pass slots %d", profJfr ? "on" : "OFF", profJfrNativeMs,
          profJfrSafepointMs, profJfrThreadStatsMs, profGpuMaxPairs);
@@ -485,7 +500,8 @@ public final class Tunables {
             + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
             + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
-            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d}",
+            + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d, "
+            + "\"fwLookAfterUs\": %d, \"fwSlowUs\": %d, \"fwPollUs\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
          losStaticDisp, losNearOccludedDisp, losFarOccludedDisp, losVisibleDisp, losDeferAge, losStaticMaxAge, rigidLightRecheck,
          replayShadowEveryFrames, mobIntervalMinShare, mobIntervalMinSamples, mobInterpEpsilon, hudDirectBlitMaxLayers, hudCompositeChurnLimit, hudBlitTilePx, hudDesignW, hudDesignH, hudDefaultGap,
@@ -494,7 +510,8 @@ public final class Tunables {
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
          abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
-         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame);
+         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame,
+         fwLookAfterUs, fwSlowUs, fwPollUs);
    }
 
    // Behind-Wall Mob Rays (opt-in): margin (blocks) around the drawn box on every side but down, for held items and swinging

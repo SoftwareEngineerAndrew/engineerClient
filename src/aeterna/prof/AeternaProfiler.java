@@ -289,8 +289,18 @@ public final class AeternaProfiler {
          source.sendError(Component.literal("[Aeterna] Profiler is already running. Use /aeterna prof stop."));
          return 0;
       }
-      return startSession(source, seconds <= 0 ? 0 : Math.min(300, seconds));
+      int r = startSession(source, seconds <= 0 ? 0 : Math.min(300, seconds));
+      if (r != 0 && io.github.aeterna.Tunables.profFrameWatch && !io.github.aeterna.FrameWatch.isActive()) {
+         // N18: stacks sampled inside slow frames (sub-JFR resolution), owned by this session. Not in A/B runs: its stack walks
+         // pause the game thread inside slow frames, which A/B measures.
+         io.github.aeterna.FrameWatch.start();
+         frameWatchOwned = true;
+      }
+      return r;
    }
+
+   // N18: this session started the frame watch and stops it at its end
+   private static boolean frameWatchOwned;
 
    /** /aeterna prof auto [seconds] [seed]: a timed prof session with the A/B harness randomizing every Performance toggle. */
    public static int startAuto(FabricClientCommandSource source, int seconds, long seed) {
@@ -1168,6 +1178,10 @@ public final class AeternaProfiler {
    private static void finishSession(@Nullable FabricClientCommandSource source) {
       active = false;
       com.adm.events.core.SubscribeWhile.changed();
+      if (frameWatchOwned) {
+         frameWatchOwned = false;
+         io.github.aeterna.FrameWatch.stop();
+      }
       writeFiles(source, true);
       GPU_RING.close();
    }
@@ -1396,6 +1410,8 @@ public final class AeternaProfiler {
       sb.append("  \"polydiumOverlap\": ").append(io.github.aeterna.PolydiumProbe.toJson()).append(",\n");
       sb.append("  \"blockEntityFilter\": ").append(io.github.aeterna.residency.BlockEntityFilter.toJson()).append(",\n");
       sb.append("  \"tunables\": ").append(io.github.aeterna.Tunables.toJson()).append(",\n");
+      sb.append("  \"frameWatch\": {\"active\": ").append(io.github.aeterna.FrameWatch.isActive()).append(", \"ownedBySession\": ").append(frameWatchOwned)
+         .append(", \"file\": \"").append(io.github.aeterna.FrameWatch.currentFile).append("\"},\n");
       sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");
       sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");

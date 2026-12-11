@@ -97,6 +97,7 @@ final class AbFactors {
       String debug = "DEBUG: a verifier or timer, not a performance path (its own cost would be measured as an effect)";
       exclude(RE, "Verifier Fresh States", debug);
       exclude(RE, "Prof JFR", debug);
+      exclude(RE, "Prof Spike Stacks", debug);
       exclude(TD, "GPU Timing", debug);
       // default ON only in the Devgineer jar
       exclude(TE, "ADR Shadow Verify", debug);

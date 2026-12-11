@@ -37,10 +37,7 @@ public final class FrameWatch {
    public static final int HUD_MASK_STATIC = 1 << 4;
    public static final int HUD_MASK_ENG_SLOW = 1 << 5;
 
-   // Sample from 1 ms so any frame hitting 2 ms slow threshold has stack samples.
-   private static final long LOOK_AFTER_NANOS = 1_000_000L;
-   private static final long SLOW_NANOS = 2_000_000L;
-   private static final long POLL_NANOS = 250_000L;
+   // look-after / slow / poll: Tunables.fw* (guessed, on the Profiler HUD and in settings), read live by the sampler thread
    private static final long WINDOW_NANOS = 10_000_000_000L;
    // a frame this long is a hang: every thread's stack each second until it ends; Vulkan's submit gives up after 5 s and crashes
    static final long HANG_NANOS = 1_000_000_000L;
@@ -99,6 +96,17 @@ public final class FrameWatch {
       } else {
          start();
       }
+   }
+
+   public static boolean isActive() {
+      return active;
+   }
+
+   /** The file the current session writes ("" before the sampler opened it). */
+   public static volatile String currentFile = "";
+
+   public static void stop() {
+      active = false;
    }
 
    public static void start() {
@@ -307,10 +315,11 @@ public final class FrameWatch {
       String name = "aeterna-frames-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss")) + ".txt";
       Path path = FabricLoader.getInstance().getGameDir().resolve(name);
       Aeterna.LOG.info("Frame watch writing to {}", name);
+      currentFile = name;
 
       try (Writer out = new FrameWatch.BackgroundFile(path)) {
-         out.write("# frame watch v3: S = sample in slow frame (>=2ms), F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
-         out.write("# G = slow GPU frame (>=2ms) ms per pass, same frame index as F; GW = 10s GPU frame lengths; GA = 10s GPU ms per frame by pass\n");
+         out.write("# frame watch v3 (" + Tunables.describeFrameWatch() + "): S = sample in slow frame, F = slow frame phases/HUD/GC, P = PresentThread stack, W = 10s frame lengths, D = 10s cache deltas\n");
+         out.write("# G = slow GPU frame ms per pass, same frame index as F; GW = 10s GPU frame lengths; GA = 10s GPU ms per frame by pass\n");
          out.write("# H = hang (frame >= 1s), each second: frame start epoch, frame index, ms so far, thread, state, stack\n");
          GpuWindow gpu = new GpuWindow();
          long nextHang = HANG_NANOS;
@@ -346,7 +355,7 @@ public final class FrameWatch {
                   writeHang(out, System.currentTimeMillis() - elapsed / 1000000L, watchingIndex, toMs(elapsed), Thread.getAllStackTraces(), Thread.currentThread());
                   out.flush();
                   nextHang += HANG_NANOS;
-               } else if (watching != 0L && now - watching > LOOK_AFTER_NANOS && now - watching < HANG_NANOS) {
+               } else if (watching != 0L && now - watching > Tunables.fwLookAfterUs * 1000L && now - watching < HANG_NANOS) {
                   if (samples.isEmpty()) {
                      context = cachedContext;
                   }
@@ -366,7 +375,7 @@ public final class FrameWatch {
                if (watching != 0L) {
                   window.append(windowFrames == 0 ? "" : " ").append(toMs(length));
                   windowFrames++;
-                  if (length >= SLOW_NANOS) {
+                  if (length >= Tunables.fwSlowUs * 1000L) {
                      long epoch = System.currentTimeMillis() - (now - watching) / 1000000L;
                      double lengthMs = toMs(length);
                      String ctx = context.isEmpty() ? cachedContext : context;
@@ -490,7 +499,7 @@ public final class FrameWatch {
                lastFlush = now;
             }
 
-            LockSupport.parkNanos(POLL_NANOS);
+            LockSupport.parkNanos(Tunables.fwPollUs * 1000L);
          }
 
          long endTs = System.currentTimeMillis();
@@ -564,7 +573,7 @@ public final class FrameWatch {
             for (int l = 0; l < GpuClock.LABELS; l++) {
                sum[l] += gpuSplit[base + l];
             }
-            if (t >= SLOW_NANOS) {
+            if (t >= Tunables.fwSlowUs * 1000L) {
                long epoch = System.currentTimeMillis() - (System.nanoTime() - gpuBegan[i]) / 1000000L;
                StringBuilder line = new StringBuilder(160).append("G,").append(epoch).append(',').append(gpuFrame[i]).append(',').append(toMs(t));
                for (int l = 0; l < GpuClock.LABELS; l++) {

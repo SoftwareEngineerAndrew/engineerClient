@@ -251,6 +251,10 @@ object AeternaModule : Module(
     private val tProfJfrPark by NumberSetting("Prof JFR Park Min", Tunables.DEF_PROF_JFR_PARK_MS, 0..100, 1, desc = "/aeterna prof: thread parks (waits on queues and futures) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tProfJfrCompile by NumberSetting("Prof JFR Compile Min", Tunables.DEF_PROF_JFR_COMPILE_MS, 0..1000, 1, desc = "/aeterna prof: JIT compiles shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tProfJfrVmOp by NumberSetting("Prof JFR VM Op Min", Tunables.DEF_PROF_JFR_VM_OP_MS, 0..100, 1, desc = "/aeterna prof: JVM operations (GC phases, deoptimization, thread dumps) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfFrameWatch by BooleanSetting("Prof Spike Stacks", true, desc = "/aeterna prof (not A/B runs) also runs the frame watch: stacks sampled inside slow frames, finer than the JFR's ~2 ms samples. Its stack walks briefly pause the game inside slow frames.").withDependency { tuningDropdown }
+    private val tFwLookAfterUs by NumberSetting("Frame Watch Look After", Tunables.DEF_FW_LOOK_AFTER_US, 100..20000, 100, desc = "Frame watch starts sampling a frame once it is this old. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
+    private val tFwSlowUs by NumberSetting("Frame Watch Slow Frame", Tunables.DEF_FW_SLOW_US, 500..50000, 100, desc = "A frame at least this long is written with its sampled stacks and phases. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
+    private val tFwPollUs by NumberSetting("Frame Watch Poll", Tunables.DEF_FW_POLL_US, 50..5000, 50, desc = "How often the frame watch samples a slow frame's stack. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tProfJfrTop by NumberSetting("Prof JFR Top Entries", Tunables.DEF_PROF_JFR_TOP, 5..500, 5, desc = "/aeterna prof: entries kept in each ranked list of the .jfr summary (hottest methods, allocation sites, locks...). Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
     private val tProfJfrDepth by NumberSetting("Prof JFR Stack Depth", Tunables.DEF_PROF_JFR_STACK_DEPTH, 1..12, 1, desc = "/aeterna prof: how many of our own stack frames name a call site in the .jfr summary. More = finer sites, fewer merged. Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
@@ -302,7 +306,7 @@ object AeternaModule : Module(
     ) { example ->
         if (!example && !AeternaProfiler.isActive()) return@HUD 0 to 0
         val l1 = if (example) "prof 42s | 61234 frames | 42 windows (0 dropped)" else AeternaProfiler.hudLine()
-        val l2 = "Tun " + Tunables.describeProf()
+        val l2 = "Tun " + Tunables.describeProf() + " | " + Tunables.describeFrameWatch()
         val l3 = "Tun " + Tunables.describeProfSampling()
         val l4 = if (example) "Lat queue p50<=512us p99<=4096us max 6.8ms | tick phase avg 24.6ms p90<=45ms late 3 (n 840)" else io.github.aeterna.prof.NetLatency.hudLine()
         text(l1, 0, 0, Colors.WHITE, shadow = true)
@@ -718,6 +722,10 @@ object AeternaModule : Module(
         Tunables.profJfrCompileMs = tProfJfrCompile
         Tunables.profJfrVmOpMs = tProfJfrVmOp
         Tunables.profJfrTop = tProfJfrTop
+        Tunables.profFrameWatch = tProfFrameWatch
+        Tunables.fwLookAfterUs = tFwLookAfterUs
+        Tunables.fwSlowUs = tFwSlowUs
+        Tunables.fwPollUs = tFwPollUs
         Tunables.profJfrStackDepth = tProfJfrDepth
         Tunables.profGpuMaxPairs = tProfGpuPairs
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
