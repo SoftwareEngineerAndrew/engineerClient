@@ -53,6 +53,7 @@
     "FabricCommandAmbiguityMixin",
     "LerpingBossEventInstantMixin",
     "PlayerSkinRenderCacheMemoMixin",
+    "MinecraftTextFilterMemoMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",
