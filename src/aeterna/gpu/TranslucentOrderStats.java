@@ -53,13 +53,19 @@ public final class TranslucentOrderStats {
       if (h.aeterna$orderClassEpoch() == e) {
          cls = h.aeterna$orderClass();
       } else {
-         cls = classify(rt);
+         // epoch 0 = never classified
+         cls = classify(rt, h.aeterna$orderClassEpoch() == 0 ? -1 : h.aeterna$orderClass());
          h.aeterna$setOrderClass(e, cls);
       }
       DRAWS[cls]++;
    }
 
    static int classify(RenderType rt) {
+      return classify(rt, -1);
+   }
+
+   /** previous = the class this render type had (-1 = none): logged only when it changes (a new skin texture re-derives every one). */
+   static int classify(RenderType rt, int previous) {
       classified++;
       RenderPipeline p = rt.pipeline();
       DepthStencilState d = p.getDepthStencilState();
@@ -94,7 +100,7 @@ public final class TranslucentOrderStats {
             }
          }
       }
-      if (logged < 256) {
+      if (cls != previous) {
          logged++;
          io.github.aeterna.Aeterna.LOG.info("[P01][ORDER_CLASS] rt={} class={} texture={} maxAlphaBelowOpaque={}", rt, CLASSES[cls], texName,
             alpha == TextureAlpha.UNKNOWN ? "unknown" : alpha);
