@@ -12,6 +12,7 @@ them whole. Each one answers a single question and prints a small table. All of 
 | `jdiff.py` | Which methods got more or less expensive per frame in a context between A and B? |
 | `jdrill.py` | Method X got slower: which callee, leaf or mod frame under X moved? |
 | `jpat.py` | How much does a feature (regex over frames) cost per frame in each context, and in which methods? |
+| `spikes.py` | What ran inside each slow frame (frame watch stacks, time-weighted), and who is responsible across the session? |
 | `ab_report.py` | Which settings measurably change frame time (or any metric), per context and pooled? It also re-fits the in-game A/B regression independently. |
 | `head.py` | Which sessions exist, and what did each one look like overall? |
 | `ctx.py` | How did each context (`screen\|area`) behave per dump: frames, fps, frame and GPU times? |
