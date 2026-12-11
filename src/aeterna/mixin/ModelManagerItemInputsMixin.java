@@ -35,6 +35,8 @@ abstract class ModelManagerItemInputsMixin {
       io.github.aeterna.ItemModelMemo.clear();
       // P26: translatable sign lines resolve through the language this reload may have changed
       io.github.aeterna.SignTextMemo.invalidate();
+      // P13: equipment layers are new objects after a reload
+      io.github.aeterna.EquipmentLayerMemo.clear();
       io.github.aeterna.ItemModelsApplied.fire(this.bakedItemStackModels.keySet());
    }
 }
