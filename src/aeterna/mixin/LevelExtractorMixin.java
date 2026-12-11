@@ -69,12 +69,14 @@ abstract class LevelExtractorMixin {
       EntityRenderState cached = RenderStateCache.reuse(entity, partialTick);
       if (cached != null) {
          io.github.aeterna.MobInterpolation.onAfterExtract(entity, cached, System.nanoTime());
+         io.github.aeterna.latency.DeathClock.onAfterExtract(entity, cached);
          MotionProbe.drawn(entity, cached, true);
          aeterna$reused = true;
          return cached;
       }
       EntityRenderState extracted = dispatcher.extractEntity(entity, partialTick);
       io.github.aeterna.MobInterpolation.onAfterExtract(entity, extracted, System.nanoTime());
+      io.github.aeterna.latency.DeathClock.onAfterExtract(entity, extracted);
       return extracted;
    }
 

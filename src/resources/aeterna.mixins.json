@@ -49,6 +49,7 @@
     "GameRendererMixin",
     "GameRendererCameraTickMixin",
     "SwingStateClockMixin",
+    "LivingEntityDeathClockMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",
