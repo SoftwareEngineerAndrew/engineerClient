@@ -26,8 +26,11 @@ public abstract class HeldItemRenderMixin {
     @Shadow protected abstract void applyItemArmAttackTransform(PoseStack pose, HumanoidArm arm, float attack);
 
     @ModifyExpressionValue(method = "submitHandsWithItems", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;swingAnimation:F", opcode = Opcodes.GETFIELD))
-    private float ec$frame(float swing, @Local(argsOnly = true, ordinal = 0) float partialTicks) {
-        return ItemAnimations.beginFrame(swing, partialTicks);
+    private float ec$frame(float swing, @Local(argsOnly = true, ordinal = 0) float partialTicks,
+                           @Local(argsOnly = true) net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState hands) {
+        float shown = ItemAnimations.beginFrame(swing, partialTicks);
+        io.github.aeterna.latency.SwingTrace.frame(swing, shown, hands.mainHandHeight, hands.oldMainHandHeight);
+        return shown;
     }
 
     @WrapWithCondition(method = "submitHandsWithItems", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V"))
