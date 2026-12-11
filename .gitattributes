@@ -1,2 +1,4 @@
+# Source text is LF everywhere (CI is Linux; source-scanning tests compare raw text). Overrides core.autocrlf.
+* text=auto eol=lf
 # generated table compared byte-for-byte with a fresh scan (StateOwnershipTest): one line ending everywhere
 src/resources/aeterna/state-ownership.txt text eol=lf
