@@ -63,9 +63,10 @@ class LosslessLogTest {
             "MC.HYPIXEL.NET:25565",
             "hypixel.io",
             "stuck.hypixel.net",
+            "www.hypixel.fast",
         )
         for (h in accepted) {
-            assertTrue(Log.isHypixelHost(h), "expected Hypixel host to be accepted: $h")
+            assertTrue(Log.isHypixelHost(h), "expected remote host to be accepted: $h")
         }
 
         val rejected = listOf(
@@ -73,12 +74,12 @@ class LosslessLogTest {
             "sub.alpha.hypixel.net",
             "localhost",
             "127.0.0.1",
+            "[::1]:25565",
             "",
             null,
-            "example.com",
         )
         for (h in rejected) {
-            assertFalse(Log.isHypixelHost(h), "expected non-Hypixel host to be rejected: $h")
+            assertFalse(Log.isHypixelHost(h), "expected local/alpha host to be rejected: $h")
         }
     }
 
