@@ -42,10 +42,30 @@ public final class TextLayoutCache {
    private static volatile int widthEpoch;
    public static long widthMutations;
    public static long widthEpochMisses;
+   // P29 step 1: how long the per-text layout chains really are when looked up (decides whether long ones need hashing).
+   // CHAIN_BINS[i] = lookups that found a chain of length in bin i (0: empty, 1: 1, 2: 2, 3: 3-4, 4: 5-8, 5: 9-16, 6: 17-32, 7: 33+)
+   public static final long[] CHAIN_BINS = new long[8];
+   public static long chainLookups;
+   public static long chainCompares;
+   public static long chainMax;
    private static final Map<String, Integer> reasons = new TreeMap<>();
    private static final Map<String, Integer> samples = new TreeMap<>();
 
    private TextLayoutCache() {
+   }
+
+   public static final String[] CHAIN_COUNTERS = {"lookups", "compares", "len0", "len1", "len2", "len3to4", "len5to8", "len9to16", "len17to32", "len33up"};
+
+   public static long[] chainCounters() {
+      long[] c = new long[CHAIN_COUNTERS.length];
+      c[0] = chainLookups;
+      c[1] = chainCompares;
+      System.arraycopy(CHAIN_BINS, 0, c, 2, CHAIN_BINS.length);
+      return c;
+   }
+
+   static int chainBin(int len) {
+      return len <= 2 ? len : Math.min(7, 33 - Integer.numberOfLeadingZeros(len - 1));
    }
 
    public static void newFrame() {
@@ -355,7 +375,16 @@ public final class TextLayoutCache {
       }
 
       TextLayoutCache.@Nullable Layout match(float x, float y, int color, int backgroundColor, boolean dropShadow, int outlineColor) {
+         int len = this.count();
+         chainLookups++;
+         CHAIN_BINS[chainBin(len)]++;
+         if (len > chainMax) {
+            chainMax = len;
+         }
          TextLayoutCache.Layout f = this.first;
+         if (f != null) {
+            chainCompares++;
+         }
          if (f != null && f.matches(x, y, color, backgroundColor, dropShadow, outlineColor)) {
             return f;
          }
@@ -363,6 +392,7 @@ public final class TextLayoutCache {
          if (list != null) {
             for (int i = 0, n = list.size(); i < n; i++) {
                TextLayoutCache.Layout l = list.get(i);
+               chainCompares++;
                if (l.matches(x, y, color, backgroundColor, dropShadow, outlineColor)) {
                   return l;
                }

@@ -598,6 +598,8 @@ object AeternaModule : Module(
             { io.github.aeterna.TextFilterMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("signTextMemo", io.github.aeterna.SignTextMemo.COUNTERS,
             { io.github.aeterna.SignTextMemo.counters() }, null)
+        io.github.aeterna.prof.ProfSections.registerCounters("textLayoutChains", io.github.aeterna.TextLayoutCache.CHAIN_COUNTERS,
+            { io.github.aeterna.TextLayoutCache.chainCounters() }, { "\"chainMaxSinceLaunch\": " + io.github.aeterna.TextLayoutCache.chainMax })
         io.github.aeterna.prof.ProfSections.registerCounters("frameNesting", io.github.aeterna.latency.FrameNesting.COUNTERS,
             { io.github.aeterna.latency.FrameNesting.counters() }, null)
     }
