@@ -518,6 +518,7 @@ public final class RetainedHudCache {
       for (HudLayerTarget t : ALL_TARGETS) {
          t.invalidate();
       }
+      HudUnitRegions.invalidateAll();
       HudKeys.clearWorldRefs();
       tabFpObjective = null;
       tabFpSkinEpoch = Integer.MIN_VALUE;
@@ -565,6 +566,7 @@ public final class RetainedHudCache {
       lastKeyTick = Integer.MIN_VALUE;
       tabFpObjective = null;
       tabFpSkinEpoch = Integer.MIN_VALUE;
+      HudUnitRegions.invalidateAll();
       HudKeys.clearWorldRefs();
    }
 

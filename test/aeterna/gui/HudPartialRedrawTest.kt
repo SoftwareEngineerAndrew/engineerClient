@@ -94,5 +94,12 @@ class HudPartialRedrawTest {
         assertFalse(HudUnitRegions.inLayer(HudUnitRegions.REST_HOTBAR, RetainedHudCache.LAYER_STATIC_PACKETS))
         assertTrue(HudUnitRegions.intersects(longArrayOf(0L, 4L), longArrayOf(0L, 6L), 2))
         assertFalse(HudUnitRegions.intersects(longArrayOf(1L, 0L), longArrayOf(2L, 0L), 2))
+        HudUnitRegions.GEOMETRY[RetainedHudCache.LAYER_HOTBAR_BARS] = 123
+        HudUnitRegions.invalidateAll()
+        assertEquals(-1, HudUnitRegions.GEOMETRY[RetainedHudCache.LAYER_HOTBAR_BARS])
+        val inv = cache.substring(cache.indexOf("public static void invalidateAll()"), cache.indexOf("public static void destroy()"))
+        assertTrue(inv.contains("HudUnitRegions.invalidateAll()"))
+        val free = cache.substring(cache.indexOf("static void freeTargets()"), cache.indexOf("private static void shadowVanillaKeys("))
+        assertTrue(free.contains("HudUnitRegions.invalidateAll()"))
     }
 }
