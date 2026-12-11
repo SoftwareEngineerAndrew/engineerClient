@@ -47,7 +47,7 @@ object EntityEngine : Module(
     private val reorderTranslucent by BooleanSetting("Reorder Translucent Draws", false, desc = "Not vanilla: merges translucent draws of one render type out of order (fewer draws, blending may differ). Off = vanilla.")
     private val poseOnly by BooleanSetting("Pose-Only Refresh", true, desc = "Moving entities: name tag text, light and the moving-or-not check are re-read only when they can have changed (new tick, entity data, team/score packets, light changes); the name tag's position follows the entity every frame. Also fixes name tags lagging a frame behind turning entities. Off = old refresh.")
 
-    private val shadowDropdown by DropdownSetting("Shadow Verify", desc = "Debug: the fast paths are also run the vanilla way and compared (costly, logs mismatches).")
+    private val shadowDropdown by DropdownSetting("Diagnostics", desc = "Debug: the fast paths are also run the vanilla way and compared (costly, logs mismatches).")
     private val shadowModels by BooleanSetting("Shadow Instanced Models", false, desc = "Every instanced model is also built the vanilla way and compared vertex by vertex; a mismatch sends that model type back to vanilla for good (logged).").withDependency { shadowDropdown }
     private val shadowPose by BooleanSetting("Shadow Pose-Only Refresh", false, desc = "Every few frames each moving entity is also extracted fully the vanilla way and compared field by field; a differing field makes that step full every frame for that entity type (logged).").withDependency { shadowDropdown }
 

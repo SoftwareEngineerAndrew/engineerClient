@@ -81,8 +81,9 @@ object WorldOverlays : Module(
     }
     /** The per-feature GPU toggles in OverlayOwner order: /aeterna prof auto randomizes them as one group (AbFactors.OWNERS_KEY). */
     val ownerSettings: List<BooleanSetting> get() = ownerOn
+    private val diagnosticsDropdown by DropdownSetting("Diagnostics", desc = "Verification and debug switches (default off): shadow checks that prove a fast path matches vanilla, tripwires and trace logs. Not performance choices; most cost FPS while on.")
+    private val debugChecks by BooleanSetting("Debug Checks", Tunables.DEVGINEER, desc = "Shadow verify, cold-start timing and a log line per rebuild/upload. Default on only in the Devgineer jar.").withDependency { diagnosticsDropdown }
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed constants (not derived from data): shown on the Overlay Engine HUD.")
-    private val debugChecks by BooleanSetting("Debug Checks", Tunables.DEVGINEER, desc = "Shadow verify, cold-start timing and a log line per rebuild/upload. Default on only in the Devgineer jar.").withDependency { tuningDropdown }
     private val shadowInterval by NumberSetting("Shadow Verify Frames", Tunables.DEF_OVERLAY_SHADOW_FRAMES, 0..600, 1, desc = "Every this many draws a retained overlay is rebuilt on the side and compared; a difference means its change key misses an input (logged, counted, fixed). 0 = off. Guessed.").withDependency { tuningDropdown }
     private val coldN by NumberSetting("Cold Start Log Draws", Tunables.DEF_OVERLAY_COLD_DRAWS, 0..500, 1, desc = "First this many draws of each feature are timed and logged with context (finds first-use hitches). Guessed.").withDependency { tuningDropdown }
     private val autoOffFrames by NumberSetting("Undrawn Auto-Off Frames", Tunables.DEF_OVERLAY_AUTO_OFF_FRAMES, 0..600, 1, desc = "Frames in a row where queued overlays were never drawn before the GPU path turns itself off (tripwire). 0 = never. Guessed.").withDependency { tuningDropdown }

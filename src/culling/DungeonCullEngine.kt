@@ -26,9 +26,8 @@ object DungeonCullEngine {
     @JvmField var eventLinks = true
     @JvmField var shadowLinks = false
     // A/B: solve the view mask through the rendered view, re-solving on any camera change (off: option FOV + Extra FOV, margins, angle key,
-    // hop limit); narrow by the room PVS.
+    // hop limit). The room PVS always narrows it (D104).
     @JvmField var exactView = true
-    @JvmField var usePvs = true
 
     // last solve (HUD, tripwire logs, CullHealth); render thread
     @JvmField var lastActive = false
@@ -63,7 +62,6 @@ object DungeonCullEngine {
     private var lastAboveRoof = false
     private var lastCell = Int.MIN_VALUE
     private var lastGraphTiles = 0L
-    private var lastPvsOn = true
     private var lastPvsReady = false
     private var lastGraphVersion = -1L
     private var lastTunablesVersion = -1
@@ -176,8 +174,7 @@ object DungeonCullEngine {
         val view = CullView.current
         val exact = exactView && view.valid
         if (exactView && !view.valid) viewFallbacks++
-        val pvsOn = usePvs
-        val pvsTable = if (pvsOn) DungeonPvs.ready() else null
+        val pvsTable = DungeonPvs.ready()
         val pvsReady = pvsTable != null
         val px = if (exact) view.camX else cx
         val py = if (exact) view.camY else cy
@@ -194,7 +191,6 @@ object DungeonCullEngine {
             && closedDoors == lastClosedDoors
             && brokenWalls == lastBrokenWalls
             && events == lastEventLinks
-            && pvsOn == lastPvsOn
             && pvsReady == lastPvsReady
             && exact == lastExactOn
         val sameGraph = sameSettings && spanX == lastSpanX && spanZ == lastSpanZ && aboveRoof == lastAboveRoof && cell == lastCell
@@ -220,7 +216,6 @@ object DungeonCullEngine {
         lastPortalFrustum = portalFrustum
         lastClosedDoors = closedDoors
         lastBrokenWalls = brokenWalls
-        lastPvsOn = pvsOn
         lastPvsReady = pvsReady
         lastSpanX = spanX; lastSpanZ = spanZ; lastAboveRoof = aboveRoof; lastCell = cell
         if (events != lastEventLinks) cache?.table?.invalidateAll()
@@ -316,8 +311,8 @@ object DungeonCullEngine {
         exactSolves, legacySolves, keyHits, viewFallbacks)
 
     fun describePvs(): String = String.format(java.util.Locale.ROOT,
-        "PVS %s %s | last frustum %d tiles, pvs %s, start %d | removed %d tiles in %d solves | evals %d (%.1fus) hits %d outside %d",
-        if (usePvs) "on" else "off", DungeonPvs.describe(), java.lang.Long.bitCount(lastBfsMask),
+        "PVS %s | last frustum %d tiles, pvs %s, start %d | removed %d tiles in %d solves | evals %d (%.1fus) hits %d outside %d",
+        DungeonPvs.describe(), java.lang.Long.bitCount(lastBfsMask),
         if (lastPvsMask == -1L) "-" else java.lang.Long.bitCount(lastPvsMask).toString(), java.lang.Long.bitCount(lastStartMask),
         DungeonPvs.tilesRemoved, DungeonPvs.solvesNarrowed, DungeonPvs.evals,
         if (DungeonPvs.evals > 0) DungeonPvs.evalNanos / 1e3 / DungeonPvs.evals else 0.0, DungeonPvs.cacheHits, DungeonPvs.outsideGrid)

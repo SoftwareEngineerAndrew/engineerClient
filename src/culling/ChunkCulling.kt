@@ -27,6 +27,9 @@ object ChunkCulling : Module(
     val trackBrokenWalls by BooleanSetting("Broken Walls", true, desc = "Instantly reveals rooms when you break through a wall with a Stonk or Dungeonbreaker.").withDependency { algorithmDropdown }
 
     // Guessed numbers of the dungeon portal solver (CullTunables); defaults = old built-in values, shown on the Culling HUD.
+    private val diagnosticsDropdown by DropdownSetting("Diagnostics", desc = "Verification and debug switches (default off): shadow checks that prove a fast path matches vanilla, tripwires and trace logs. Not performance choices; most cost FPS while on.")
+    private val shadowDoorways by BooleanSetting("Doorway Shadow Check", false, desc = "Debug: also re-reads doorways on the old timers and counts (and logs) every time that read disagrees with the event-driven one. Costs the old re-reads.").withDependency { diagnosticsDropdown }
+    private val rayTripwire by BooleanSetting("Ray Tripwire", false, desc = "Debug: casts sample rays through the screen and logs [CULL][FALSE_CULL] when a culled chunk was visible.").withDependency { diagnosticsDropdown }
     private val tuningDropdown by DropdownSetting("Tuning", desc = "Guessed numbers of the room sightline solver (not measured). Defaults are the old built-in values; the Culling HUD shows them.")
     private val tSteps by NumberSetting("Doorway Hops", CullTunables.DEF_MAX_STEPS, 0..36, 1, desc = "Doorways a sightline may pass through past your room. Guessed. Exact View off only.").withDependency { tuningDropdown }
     private val tMargin by NumberSetting("Doorway Margin", CullTunables.DEF_MARGIN, 0.0..8.0, 0.25, desc = "Padding around each doorway when testing if it is on screen. Guessed. Exact View off only.", unit = " blocks").withDependency { tuningDropdown }
@@ -49,12 +52,10 @@ object ChunkCulling : Module(
 
     private val engineDropdown by DropdownSetting("Engine", desc = "How doorways are re-read (A/B switches for testing).")
     private val eventDoorways by BooleanSetting("Event-Driven Doorways", true, desc = "Doorways are re-read only when a block in them changes or their chunk loads. Off = re-read on timers (old: Wall/Door/Unloaded Recheck).").withDependency { engineDropdown }
-    private val shadowDoorways by BooleanSetting("Doorway Shadow Check", false, desc = "Debug: also re-reads doorways on the old timers and counts (and logs) every time that read disagrees with the event-driven one. Costs the old re-reads.").withDependency { engineDropdown }
 
     private val viewDropdown by DropdownSetting("Sightlines", desc = "How visible rooms are worked out (A/B switches and self-checks).")
     private val exactView by BooleanSetting("Exact View", true, desc = "Uses the picture actually on screen (real FOV incl. sprint/speed, window shape, view bob). Off = option FOV + Extra FOV.").withDependency { viewDropdown }
-    private val roomPvs by BooleanSetting("Room PVS", true, desc = "Also hides rooms no straight line from your spot reaches through the doorways.").withDependency { viewDropdown }
-    private val rayTripwire by BooleanSetting("Ray Tripwire", false, desc = "Debug: casts sample rays through the screen and logs [CULL][FALSE_CULL] when a culled chunk was visible.").withDependency { viewDropdown }
+    // Room PVS (hide rooms no straight line from your spot reaches through the doorways) is always on: A/B 1210-090154 -74 us/frame, t=-3.5 (D104)
     private val tRayFrames by NumberSetting("Ray Sample Frames", CullTunables.DEF_RAY_SAMPLE_FRAMES, 1..600, 1, desc = "Frames between two tripwire samples. Guessed.").withDependency { viewDropdown }
     private val tRayCount by NumberSetting("Ray Count", CullTunables.DEF_RAY_COUNT, 1..4096, 1, desc = "Rays per tripwire sample. Guessed.").withDependency { viewDropdown }
     private val tRayDist by NumberSetting("Ray Distance", CullTunables.DEF_RAY_MAX_DIST, 16.0..512.0, 8.0, desc = "How far each tripwire ray walks. Guessed.", unit = " blocks").withDependency { viewDropdown }
@@ -81,19 +82,18 @@ object ChunkCulling : Module(
         t.povMaxSteps = tPovSteps; t.shadowLogBudget = tShadowLog
         t.raySampleFrames = tRayFrames; t.rayCount = tRayCount; t.rayMaxDist = tRayDist; t.rayLogBudget = tRayLog; t.hookDeadFrames = tHookDead
         DungeonCullEngine.exactView = exactView
-        DungeonCullEngine.usePvs = roomPvs
         CullTripwire.enabled = rayTripwire
         DungeonCullEngine.eventLinks = eventDoorways
         DungeonCullEngine.shadowLinks = eventDoorways && shadowDoorways
         val after = t.describe() + t.describeView()
         // the solve key already holds exactView, pvs and event links, and shadow/rays don't change a solve: only numbers re-solve
         if (before != after) t.version++
-        val flags = (if (exactView) 1 else 0) or (if (roomPvs) 2 else 0) or (if (rayTripwire) 4 else 0) or
+        val flags = (if (exactView) 1 else 0) or (if (rayTripwire) 4 else 0) or
             (if (eventDoorways) 8 else 0) or (if (shadowDoorways) 16 else 0)
         if (before != after || flags != loggedFlags) {
             loggedFlags = flags
-            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed v={} {} {} exactView={} pvs={} rays={} events={} shadow={}",
-                t.version, t.describe(), t.describeView(), exactView, roomPvs, rayTripwire, eventDoorways, eventDoorways && shadowDoorways)
+            com.engineerclient.EngineerClient.logger.info("[CULL][TUNABLES] changed v={} {} {} exactView={} rays={} events={} shadow={}",
+                t.version, t.describe(), t.describeView(), exactView, rayTripwire, eventDoorways, eventDoorways && shadowDoorways)
         }
     }
 

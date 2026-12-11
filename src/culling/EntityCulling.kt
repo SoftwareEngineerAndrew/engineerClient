@@ -34,7 +34,7 @@ object EntityCulling : Module(
     private val hidePerTick by BooleanSetting("Hide Rules Per Tick", true, desc = "Re-run once per tick, packet and setting change instead of every frame. Off = every frame.").withDependency { hideDropdown }
     private val cullBeforeHide by BooleanSetting("Skip Off-Screen", true, desc = "Not run for entities vanilla draws nothing for this frame. Off = run first.").withDependency { hideDropdown }
 
-    private val debugDropdown by DropdownSetting("Debug", desc = "Checks for the culling itself.")
+    private val debugDropdown by DropdownSetting("Diagnostics", desc = "Checks for the culling itself.")
     private val shadowVerify by BooleanSetting("Shadow Verify", false, desc = "Re-checks every skipped entity against vanilla and logs mismatches. Costs FPS.").withDependency { debugDropdown }
 
     @JvmField var dungeonCullActive = false

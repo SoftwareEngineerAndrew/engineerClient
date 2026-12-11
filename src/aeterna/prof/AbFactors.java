@@ -119,7 +119,7 @@ final class AbFactors {
 
       fast(CBE, "Pre-Mesh Dungeon", "Idle Pre-Mesh Lane", "Late Latch", "Stale Graph Fallback");
       // the solve key holds both: a flip re-solves on the next frame (the PVS table is built once per session, not per flip)
-      fast(CC, "Hide Closed Doors", "Sightline Culling", "Exact View", "Room PVS");
+      fast(CC, "Hide Closed Doors", "Sightline Culling", "Exact View");
       fast(EC, "Hide Rules Per Tick", "Hide Unseen Rooms", "Skip Off-Screen");
       fast(EE, "Exact Submission Order", "Instanced Blended Parts", "Multi-Draw Indirect", "Pose-Only Refresh");
       fast(HE, "HUD Clamp Without Moving", "Lazy Particle Cull", "Nametag Rays Only When Read", "Reuse Hot Events", "Skip Unheard Events",
@@ -159,7 +159,6 @@ final class AbFactors {
       // ChunkCulling syncs these into DungeonCullEngine with the module off: Entity/Particle Culling use that engine
       MODULE_INDEPENDENT.add(key(CC, "Event-Driven Doorways"));
       MODULE_INDEPENDENT.add(key(CC, "Exact View"));
-      MODULE_INDEPENDENT.add(key(CC, "Room PVS"));
    }
 
    private static void exclude(String module, String setting, String reason) {

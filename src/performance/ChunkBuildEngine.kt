@@ -46,10 +46,11 @@ object ChunkBuildEngine : Module(
 
     private val graphDropdown by DropdownSetting("Graph Skip (Experiment)", desc = "Skipping Sodium's visibility graph inside dungeons.")
     private val graphSkip by BooleanSetting("Skip Graph In Dungeon", false, desc = "EXPERIMENT. While dungeon culling has a room mask, Sodium's visibility graph pass is skipped and only the frustum is walked over the kept rooms. Off = graph pass always runs (old).").withDependency { graphDropdown }
-    private val graphShadow by BooleanSetting("Graph Skip Shadow Check", false, desc = "Each list rebuild also walks the frustum and counts sections the two ways disagree on (overlay). Costs a walk per list rebuild.").withDependency { graphDropdown }
 
     private val poolsDropdown by DropdownSetting("Buffer Pools", desc = "Sodium's per-world graphics buffers.")
     private val pools by BooleanSetting("Keep Renderer Buffers", true, desc = "Sodium's chunk geometry buffers (tens of MB each) and indirect draw buffer are kept when you change world and reused by the next one. Off = closed and created again on every world change (old).").withDependency { poolsDropdown }
+    private val diagnosticsDropdown by DropdownSetting("Diagnostics", desc = "Verification and debug switches (default off): shadow checks that prove a fast path matches vanilla, tripwires and trace logs. Not performance choices; most cost FPS while on.")
+    private val graphShadow by BooleanSetting("Graph Skip Shadow Check", false, desc = "Each list rebuild also walks the frustum and counts sections the two ways disagree on (overlay). Costs a walk per list rebuild.").withDependency { diagnosticsDropdown }
 
     // -- overlay (2 Hz)
     private var hudWidth = 0

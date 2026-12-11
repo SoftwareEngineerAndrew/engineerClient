@@ -168,11 +168,11 @@ object CullTripwire {
         falseCulls++
         val view = CullView.current
         val line = String.format(java.util.Locale.ROOT,
-            "block=(%d,%d,%d) state=%s chunk=(%d,%d) tile=(%d,%d) dist=%.1f cam=(%.2f,%.2f,%.2f) fov=%.1f aspect=%.3f bob=%s tilt=%s nausea=%s exact=%s pvs=%s tiles=0x%s bfs=0x%s pvsMask=0x%s",
+            "block=(%d,%d,%d) state=%s chunk=(%d,%d) tile=(%d,%d) dist=%.1f cam=(%.2f,%.2f,%.2f) fov=%.1f aspect=%.3f bob=%s tilt=%s nausea=%s exact=%s tiles=0x%s bfs=0x%s pvsMask=0x%s",
             x, y, z, state, x shr 4, z shr 4,
             Math.floorDiv(x - DungeonFrame.ORIGIN, DungeonFrame.PITCH), Math.floorDiv(z - DungeonFrame.ORIGIN, DungeonFrame.PITCH),
             dist, view.camX, view.camY, view.camZ, CullView.fovDeg, CullView.aspect, CullView.bobbing, CullView.hurtTilt, CullView.nausea,
-            DungeonCullEngine.exactView, DungeonCullEngine.usePvs, java.lang.Long.toHexString(tiles),
+            DungeonCullEngine.exactView, java.lang.Long.toHexString(tiles),
             java.lang.Long.toHexString(DungeonCullEngine.lastBfsMask), java.lang.Long.toHexString(DungeonCullEngine.lastPvsMask))
         lastFalseCull = line
         if (logged < CullTunables.rayLogBudget) {

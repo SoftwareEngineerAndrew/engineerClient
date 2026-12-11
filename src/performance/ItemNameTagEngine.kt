@@ -51,7 +51,7 @@ object ItemNameTagEngine : Module(
     private val holoRecheck by BooleanSetting("Recheck Denied Holograms", true, desc = "Holograms refused by the fast path are rechecked every few ticks (they can become eligible). Off = refused for good (old path).")
     private val legacyQuadLru by BooleanSetting("Item Quad Cache LRU", true, desc = "The old item path's per-model cache drops its least used quarter when full. Off = cleared entirely when full (old behaviour).")
 
-    private val shadowDropdown by DropdownSetting("Shadow Verify", desc = "Debug: every retained draw also built the vanilla way and compared (costly, logs mismatches).")
+    private val shadowDropdown by DropdownSetting("Diagnostics", desc = "Debug: every retained draw also built the vanilla way and compared (costly, logs mismatches).")
     private val shadowTags by BooleanSetting("Shadow Name Tags", false, desc = "Each retained name tag is also built on the CPU and compared vertex by vertex.").withDependency { shadowDropdown }
     private val shadowItems by BooleanSetting("Shadow Items", false, desc = "Each retained item is also baked on the CPU and compared vertex by vertex.").withDependency { shadowDropdown }
     private val shadowMemo by BooleanSetting("Shadow Item Memo", false, desc = "Each memo hit is also resolved the vanilla way and compared. Compasses/clocks move their needle twice per frame while on.").withDependency { shadowDropdown }
