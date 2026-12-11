@@ -5,6 +5,7 @@
   "plugin": "io.github.aeterna.mixin.AeternaMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ProfSdlInputMixin",
     "ArmedItemModelCacheMixin",
     "ArmedHandCopyMixin",
     "HumanoidEquipmentCopyMixin",

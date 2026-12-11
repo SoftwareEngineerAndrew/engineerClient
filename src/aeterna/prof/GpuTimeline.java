@@ -29,6 +29,9 @@ import org.lwjgl.vulkan.VkPhysicalDevice;
  *   waitStart/End the render thread's real vkWaitSemaphores on N (inside submit(N+1)); absent = N was already done
  * Derived per frame and split by waited / not waited, so the dump shows what a waited frame was late on: worker queueing
  * (workerDelay), the submit call, GPU queue latency (gpuQueue), GPU work (gpuSpan) or the wake after the GPU finished (wake).
+ * L1 (Q00c): input events (SDL's own event timestamp, mapped to nanoTime) are attached to the frame whose pollEvents consumed
+ * them; inputAge = consume - event, <kind>ToVisible = max(gpuEnd, presentEnd) of that frame - event: the earliest the screen can
+ * show it (a lower bound for anything vanilla applies on a later tick: attack swing and hotbar keys, L2/L3).
  * Runs only while the profiler is active. Its own cost: two timestamp writes per frame, one calibration per second; the begin
  * timestamp makes the next command buffer begin at submit() return instead of at the frame's first command.
  * Threads: the render thread writes handoff/gpu/wait and harvests; the worker writes qs/pres. Slots are an AtomicLongArray
@@ -43,21 +46,23 @@ public final class GpuTimeline {
    static final int LAG = 4;
 
    private static final int F_IDX = 0, F_HANDOFF = 1, F_QS_START = 2, F_QS_END = 3, F_QS_OFF = 4, F_PRES_START = 5, F_PRES_END = 6,
-      F_WAIT_START = 7, F_WAIT_END = 8, F_FIELDS = 9;
+      F_WAIT_START = 7, F_WAIT_END = 8, F_IN_MOVE = 9, F_IN_BUTTON = 10, F_IN_KEY = 11, F_IN_CONSUME = 12, F_FIELDS = 13;
    private static final AtomicLongArray SLOT = new AtomicLongArray(SLOTS * F_FIELDS);
 
    // metrics
    static final int M_WORKER_DELAY = 0, M_SUBMIT_CALL = 1, M_GPU_QUEUE = 2, M_GPU_SPAN = 3, M_HANDOFF_TO_GPU_END = 4, M_PRESENT_CALL = 5,
-      M_PRESENT_AFTER_SUBMIT = 6, M_WAIT = 7, M_WAKE = 8, M_EARLY = 9, M_COUNT = 10;
+      M_PRESENT_AFTER_SUBMIT = 6, M_WAIT = 7, M_WAKE = 8, M_EARLY = 9, M_IN_AGE = 10, M_MOVE_VIS = 11, M_BUTTON_VIS = 12, M_KEY_VIS = 13,
+      M_COUNT = 14;
    static final String[] M_NAMES = {"workerDelay", "submitCall", "gpuQueue", "gpuSpan", "handoffToGpuEnd", "presentCall", "presentAfterSubmit",
-      "wait", "wake", "cpuEarly"};
+      "wait", "wake", "cpuEarly", "inputAge", "moveToVisible", "buttonToVisible", "keyToVisible"};
+   public static final int IN_MOVE = 0, IN_BUTTON = 1, IN_KEY = 2;
    static final int C_ALL = 0, C_WAITED = 1, C_NOT_WAITED = 2, C_COUNT = 3;
    static final String[] C_NAMES = {"all", "waited", "notWaited"};
    static final int HB = DriverStats.HIST_BUCKETS;
    // per (class, metric): n, sum, neg, hist[HB]
    private static final int A_N = 0, A_SUM = 1, A_NEG = 2, A_HIST = 3, A_STRIDE = 3 + HB;
    static final int K_RECORDS = 0, K_NO_HANDOFF = 1, K_NO_SUBMIT = 2, K_NO_GPU = 3, K_UNCALIBRATED = 4, K_NO_PRESENT = 5, K_OFF_THREAD = 6,
-      K_CAL_OK = 7, K_CAL_FAIL = 8, K_STALE_SLOT = 9, K_COUNTERS = 10;
+      K_CAL_OK = 7, K_CAL_FAIL = 8, K_STALE_SLOT = 9, K_INPUTS = 10, K_INPUT_UNCAL = 11, K_COUNTERS = 12;
    public static final int ACC_LEN = K_COUNTERS + C_COUNT * M_COUNT * A_STRIDE;
    private static final long[] ACC = new long[ACC_LEN];
 
@@ -66,6 +71,11 @@ public final class GpuTimeline {
    private static volatile long submitSemaphore = -1L;
    // index of the last vkQueueSubmit2 that signalled submitSemaphore: the present that follows belongs to it
    private static volatile long lastSubmitted = -1L;
+   // the index the render thread is recording (set at submit() return): the frame an input consumed now belongs to
+   private static long recording = -1L;
+   // SDL_GetTicksNS -> nanoTime: offset from the tightest-bracketed pair (both clocks are QPC on Windows; the spread proves it)
+   private static long sdlOffset, sdlBracket = Long.MAX_VALUE;
+   private static long sdlOffsetMin = Long.MAX_VALUE, sdlOffsetMax = Long.MIN_VALUE;
 
    private static @Nullable GpuQueryPool pool;
    private static double nsPerTick = 1.0;
@@ -99,6 +109,10 @@ public final class GpuTimeline {
       calBracketSum = 0L;
       lastCalNs = Long.MIN_VALUE;
       lastSubmitted = -1L;
+      recording = -1L;
+      sdlBracket = Long.MAX_VALUE;
+      sdlOffsetMin = Long.MAX_VALUE;
+      sdlOffsetMax = Long.MIN_VALUE;
       calSupported = false;
       calState = "not started";
       try {
@@ -169,6 +183,7 @@ public final class GpuTimeline {
          return;
       }
       claim(base(idx), idx);
+      recording = idx;
       try {
          encoder.writeTimestamp(p, (int)(idx & (SLOTS - 1)) * 2);
       } catch (Throwable ignored) {
@@ -210,6 +225,45 @@ public final class GpuTimeline {
       if (SLOT.get(b + F_IDX) == idx && SLOT.get(b + F_PRES_START) == 0L) {
          SLOT.set(b + F_PRES_START, startNs);
          SLOT.set(b + F_PRES_END, endNs);
+      }
+   }
+
+   /** An input event handled now (render thread, SDLEventHandler); sdlTimestampNs = the event's SDL_GetTicksNS stamp. */
+   public static void onInput(int kind, long sdlTimestampNs) {
+      long idx = recording;
+      if (!on || idx < 0L) {
+         return;
+      }
+      long now = System.nanoTime();
+      ACC[K_INPUTS]++;
+      if (sdlBracket == Long.MAX_VALUE) {
+         ACC[K_INPUT_UNCAL]++;
+         return;
+      }
+      int b = base(idx);
+      if (SLOT.get(b + F_IDX) != idx) {
+         return;
+      }
+      long ev = sdlTimestampNs + sdlOffset;
+      int f = kind == IN_MOVE ? F_IN_MOVE : kind == IN_BUTTON ? F_IN_BUTTON : F_IN_KEY;
+      long cur = SLOT.get(b + f);
+      if (cur == 0L || ev < cur) {
+         SLOT.set(b + f, ev);
+      }
+      if (SLOT.get(b + F_IN_CONSUME) == 0L) {
+         SLOT.set(b + F_IN_CONSUME, now);
+      }
+   }
+
+   /** One SDL_GetTicksNS read between nanoTime n0 and n1. */
+   static void sdlSample(long n0, long n1, long sdl) {
+      long bracket = n1 - n0;
+      long off = n0 + bracket / 2 - sdl;
+      sdlOffsetMin = Math.min(sdlOffsetMin, off);
+      sdlOffsetMax = Math.max(sdlOffsetMax, off);
+      if (bracket < sdlBracket) {
+         sdlBracket = bracket;
+         sdlOffset = off;
       }
    }
 
@@ -257,11 +311,18 @@ public final class GpuTimeline {
          }
       } catch (Throwable ignored) {
       }
-      record(handoff, qs0, qs1, pr0, pr1, w0, w1, g0, g1);
+      record(handoff, qs0, qs1, pr0, pr1, w0, w1, g0, g1, SLOT.get(b + F_IN_MOVE), SLOT.get(b + F_IN_BUTTON), SLOT.get(b + F_IN_KEY),
+         SLOT.get(b + F_IN_CONSUME));
    }
 
    /** One harvested frame (pure apart from ACC): g0/g1 raw GPU ticks, -1 = unavailable; 0 = event not seen. */
    static void record(long handoff, long qs0, long qs1, long pr0, long pr1, long w0, long w1, long g0, long g1) {
+      record(handoff, qs0, qs1, pr0, pr1, w0, w1, g0, g1, 0L, 0L, 0L, 0L);
+   }
+
+   /** inMove/inButton/inKey: earliest event of that kind consumed by this frame (nanoTime), 0 = none; inConsume = first consume. */
+   static void record(long handoff, long qs0, long qs1, long pr0, long pr1, long w0, long w1, long g0, long g1, long inMove, long inButton,
+      long inKey, long inConsume) {
       if (handoff == 0L) {
          ACC[K_NO_HANDOFF]++;
          return;
@@ -299,6 +360,23 @@ public final class GpuTimeline {
          add(true, M_WAKE, w1 - ge);
          add(true, M_EARLY, ge - w0);
       }
+      long visible = Math.max(ge, pr1);
+      long first = Long.MAX_VALUE;
+      if (inMove != 0L) {
+         add(waited, M_MOVE_VIS, visible - inMove);
+         first = inMove;
+      }
+      if (inButton != 0L) {
+         add(waited, M_BUTTON_VIS, visible - inButton);
+         first = Math.min(first, inButton);
+      }
+      if (inKey != 0L) {
+         add(waited, M_KEY_VIS, visible - inKey);
+         first = Math.min(first, inKey);
+      }
+      if (first != Long.MAX_VALUE && inConsume != 0L) {
+         add(waited, M_IN_AGE, inConsume - first);
+      }
    }
 
    // GPU ticks -> nanoTime through the latest calibration sample, placed on the reference's nanoTime by the QPC rate
@@ -325,6 +403,14 @@ public final class GpuTimeline {
    // VK_EXT_calibrated_timestamps with DEVICE + QUERY_PERFORMANCE_COUNTER. Vanilla's getTimestampCalibrationOffset asks for
    // CLOCK_MONOTONIC (domain 1), which Windows drivers do not offer, and does not check the result, so it is not used.
    private static void calibrate(VkDevice vk) {
+      try {
+         long s0 = System.nanoTime();
+         long sdl = org.lwjgl.sdl.SDLTimer.SDL_GetTicksNS();
+         long s1 = System.nanoTime();
+         sdlSample(s0, s1, sdl);
+      } catch (Throwable t) {
+         calState = "SDL clock read failed: " + t;
+      }
       try (MemoryStack stack = MemoryStack.stackPush()) {
          if (!calSupported) {
             if (!vk.getCapabilities().VK_EXT_calibrated_timestamps) {
@@ -401,6 +487,9 @@ public final class GpuTimeline {
    /** Tests: clean accumulators and calibration, GPU tick length nsPerTickArg. */
    static void resetForTest(double nsPerTickArg) {
       java.util.Arrays.fill(ACC, 0L);
+      sdlBracket = Long.MAX_VALUE;
+      sdlOffsetMin = Long.MAX_VALUE;
+      sdlOffsetMax = Long.MIN_VALUE;
       refBracketNs = Long.MAX_VALUE;
       nsPerQpc = Double.NaN;
       nsPerQpcMin = Double.MAX_VALUE;
@@ -408,6 +497,14 @@ public final class GpuTimeline {
       calMaxDevSum = 0L;
       calBracketSum = 0L;
       nsPerTick = nsPerTickArg;
+   }
+
+   static long sdlToNanosForTest(long sdlNs) {
+      return sdlNs + sdlOffset;
+   }
+
+   static void onInputForTest(int kind, long sdlNs) {
+      onInput(kind, sdlNs);
    }
 
    static long toNanosForTest(long gpuTicks) {
@@ -446,8 +543,10 @@ public final class GpuTimeline {
          .append(",\"avgMaxDeviationUs\":").append(num(cal > 0 ? calMaxDevSum / 1e3 / cal : Double.NaN))
          .append(",\"nsPerQpcTick\":").append(num(nsPerQpc))
          .append(",\"nsPerQpcSpreadPpm\":").append(num(nsPerQpcMax > 0.0 ? (nsPerQpcMax - nsPerQpcMin) / nsPerQpcMax * 1e6 : Double.NaN))
-         .append(",\"gpuNsPerTick\":").append(num(nsPerTick)).append("}");
-      String[] kn = {"records", "noHandoff", "noSubmit", "noGpu", "uncalibrated", "noPresent", "offThreadSubmits", "calOk", "calFail", "staleSlots"};
+         .append(",\"gpuNsPerTick\":").append(num(nsPerTick))
+         .append(",\"sdlBracketUs\":").append(num(sdlBracket == Long.MAX_VALUE ? Double.NaN : sdlBracket / 1e3))
+         .append(",\"sdlOffsetSpreadUs\":").append(num(sdlOffsetMax >= sdlOffsetMin ? (sdlOffsetMax - sdlOffsetMin) / 1e3 : Double.NaN)).append("}");
+      String[] kn = {"records", "noHandoff", "noSubmit", "noGpu", "uncalibrated", "noPresent", "offThreadSubmits", "calOk", "calFail", "staleSlots", "inputs", "inputsBeforeSdlClock"};
       for (int k = 0; k < K_COUNTERS; k++) {
          sb.append(",\"").append(kn[k]).append("\":").append(n[k] - f[k]);
       }
@@ -479,7 +578,11 @@ public final class GpuTimeline {
       + " gpuSpan = gpuEnd - gpuBegin; handoffToGpuEnd = gpuEnd - handoff; presentCall = present duration; presentAfterSubmit = presStart -"
       + " qsEnd; wait = waitEnd - waitStart; wake = waitEnd - gpuEnd (fence signal + thread wake after the GPU finished); cpuEarly ="
       + " gpuEnd - waitStart (how far ahead the CPU was). waited / notWaited split frames by whether the render thread really waited on"
-      + " them. negative counts values below 0 (clock mapping error bound: refBracketUs). Precision: refBracketUs plus avgMaxDeviationUs.";
+      + " them. inputAge = first consume in the frame - earliest SDL event stamp it consumed (SDL_GetTicksNS mapped to nanoTime by the"
+      + " tightest-bracketed pair: sdlBracketUs; sdlOffsetSpreadUs = the offset's spread over the session, bracket noise if both clocks"
+      + " are QPC); moveToVisible / buttonToVisible / keyToVisible = max(gpuEnd, presentEnd) of the consuming frame - the earliest event of"
+      + " that kind (mouse motion, button press, key press without repeats): the first frame that could show it, a lower bound for"
+      + " responses vanilla applies on a later tick. negative counts values below 0 (clock mapping error bound: refBracketUs). Precision: refBracketUs plus avgMaxDeviationUs.";
 
    private static String num(double v) {
       return Double.isFinite(v) ? String.format(Locale.ROOT, "%.3f", v) : "null";

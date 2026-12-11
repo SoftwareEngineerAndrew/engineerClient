@@ -82,4 +82,34 @@ class GpuTimelineTest {
       String json = GpuTimeline.toJson(n, z);
       assertTrue(json.contains("\"waited\":{\"workerDelay\":{\"n\":1,\"avgUs\":90.000"), json);
    }
+
+   @Test
+   void inputLatencyRunsFromTheEventStampToTheFrameBecomingVisible() {
+      calibrated();
+      long h = 13_000_000_000L;
+      long move = h - 400_000L;   // mouse moved 400 us before the hand-off
+      long press = h - 300_000L;
+      long consume = h - 350_000L; // pollEvents of this frame
+      long ge = h + 300_000L;
+      long pr1 = h + 250_000L;    // present ended before the GPU: visible = GPU end
+      GpuTimeline.record(h, h + 1_000L, h + 20_000L, h + 21_000L, pr1, 0L, 0L, gpuAt(h + 60_000L), gpuAt(ge), move, press, 0L, consume);
+      long[] n = new long[GpuTimeline.ACC_LEN];
+      long[] z = new long[GpuTimeline.ACC_LEN];
+      GpuTimeline.snapshot(n);
+      int c = GpuTimeline.C_ALL;
+      assertEquals(700.0, GpuTimeline.avgUs(n, z, c, GpuTimeline.M_MOVE_VIS), 1.0);
+      assertEquals(600.0, GpuTimeline.avgUs(n, z, c, GpuTimeline.M_BUTTON_VIS), 1.0);
+      assertTrue(Double.isNaN(GpuTimeline.avgUs(n, z, c, GpuTimeline.M_KEY_VIS)));
+      assertEquals(50.0, GpuTimeline.avgUs(n, z, c, GpuTimeline.M_IN_AGE), 0.001, "consume - earliest event");
+   }
+
+   @Test
+   void sdlClockOffsetComesFromTheTightestBracket() {
+      GpuTimeline.resetForTest(GPU_NS_PER_TICK);
+      // SDL ticks = nanoTime - 5 s; a loose read first, then a tight one
+      GpuTimeline.sdlSample(20_000_000_000L, 20_000_090_000L, 15_000_010_000L);
+      GpuTimeline.sdlSample(21_000_000_000L, 21_000_000_400L, 16_000_000_200L);
+      GpuTimeline.onInputForTest(GpuTimeline.IN_KEY, 16_000_500_000L);
+      assertEquals(21_000_500_000L, GpuTimeline.sdlToNanosForTest(16_000_500_000L));
+   }
 }
