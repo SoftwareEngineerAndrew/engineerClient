@@ -21,6 +21,8 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(RenderType.class)
 abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
@@ -43,6 +45,16 @@ abstract class RenderTypePrepareMixin implements RenderTypePrepareAccess {
 
    @Unique
    private long aeterna$resolvedFrame = -1L;
+
+   // P39: vanilla prepare's model-view copy (26.3 javap @59, its only use: writeDynamicTransforms' argument, which DynamicGpuData
+   // keeps by reference until DynamicGpuData.reset; Polydium's outline scissor keeps it on the PreparedRenderType for the same
+   // frame's outline pass) from the frame pool instead of a new Matrix4f per prepare (2.75 MB/s in 151716). Same reasoning and
+   // automatic fallback as aeterna$writeDynamicTransforms below; getModelViewMatrixCopy = assertOnRenderThread + new Matrix4f(stack).
+   @Redirect(method = "prepare", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;getModelViewMatrixCopy()Lorg/joml/Matrix4f;"))
+   private Matrix4f aeterna$pooledModelView() {
+      RenderSystem.assertOnRenderThread();
+      return io.github.aeterna.gpu.FrameMatrixPool.copy(RenderSystem.getModelViewStack());
+   }
 
    @Override
    public String aeterna$name() {
