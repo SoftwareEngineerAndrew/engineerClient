@@ -54,6 +54,8 @@
     "LerpingBossEventInstantMixin",
     "PlayerSkinRenderCacheMemoMixin",
     "MinecraftTextFilterMemoMixin",
+    "SignTextEmptyMemoMixin",
+    "MoreCullingSignEmptyMixin",
     "GpuBufferPoolHudMixin",
     "GpuPassLevelMixin",
     "GpuPassPostMixin",

@@ -14,6 +14,8 @@ public final class AeternaMixinPlugin extends MixinAuditPlugin {
    private static final boolean HAS_IMMEDIATELYFAST = FabricLoader.getInstance().isModLoaded("immediatelyfast");
    private static final boolean POLYDIUM_TEXT_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PreparedTextCache.class");
    private static final boolean POLYDIUM_ENTITY_RENDERER_CACHE = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/mixin/client/perf/MixinEntityRendererCache.class");
+   private static final boolean MORECULLING_SIGN_EMPTY = FabricLoader.getInstance().isModLoaded("moreculling")
+      && hasResource("ca/fxco/moreculling/utils/CullingUtils.class");
    private static final boolean POLYDIUM_PRESENT_THREAD = HAS_POLYDIUM && hasResource("org/polyfrost/polydium/client/perf/PresentThread.class");
 
    private static boolean hasResource(String resourcePath) {
@@ -27,7 +29,7 @@ public final class AeternaMixinPlugin extends MixinAuditPlugin {
       if (!apply) {
          MixinGate.skipped(mixinClassName, targetClassName, "polydiumTextCache=" + POLYDIUM_TEXT_CACHE + " polydiumEntityRendererCache="
             + POLYDIUM_ENTITY_RENDERER_CACHE + " polydiumPresentThread=" + POLYDIUM_PRESENT_THREAD + " sodiumInRange=" + HAS_SODIUM
-            + " sodiumExtra=" + HAS_SODIUM_EXTRA + " immediatelyFast=" + HAS_IMMEDIATELYFAST, false);
+            + " sodiumExtra=" + HAS_SODIUM_EXTRA + " immediatelyFast=" + HAS_IMMEDIATELYFAST + " moreCulling=" + MORECULLING_SIGN_EMPTY, false);
       }
       return apply;
    }
@@ -39,6 +41,9 @@ public final class AeternaMixinPlugin extends MixinAuditPlugin {
       }
       if (POLYDIUM_ENTITY_RENDERER_CACHE && "io.github.aeterna.mixin.EntityRenderDispatcherWrapMixin".equals(mixinClassName)) {
          return false;
+      }
+      if ("io.github.aeterna.mixin.MoreCullingSignEmptyMixin".equals(mixinClassName)) {
+         return MORECULLING_SIGN_EMPTY;
       }
       if ("io.github.aeterna.mixin.ProfPolydiumPresentThreadMixin".equals(mixinClassName)) {
          return POLYDIUM_PRESENT_THREAD;

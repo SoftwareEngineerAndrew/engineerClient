@@ -33,6 +33,8 @@ abstract class ModelManagerItemInputsMixin {
       io.github.aeterna.ItemRoots.clear();
       io.github.aeterna.ItemAppearanceCache.clear();
       io.github.aeterna.ItemModelMemo.clear();
+      // P26: translatable sign lines resolve through the language this reload may have changed
+      io.github.aeterna.SignTextMemo.invalidate();
       io.github.aeterna.ItemModelsApplied.fire(this.bakedItemStackModels.keySet());
    }
 }
