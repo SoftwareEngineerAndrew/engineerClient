@@ -4,7 +4,8 @@ package io.github.aeterna;
  * P26: MoreCulling 1.9.2's CullingUtils.cullSignText asks isSignTextEmpty (javap @10) for every sign every frame, which builds
  * getString() for every line. SignText's messages list is final and edits create a new SignText, so the answer is fixed per
  * object except through translatable components, which resolve via the current language: the memo is stored on the SignText
- * (Holder) under an epoch bumped at every resource reload (a language change is one). Render thread only.
+ * (Holder) under an epoch bumped after every Language.inject (LanguageInjectSignMemoMixin; every resource reload injects).
+ * Render thread only.
  */
 public final class SignTextMemo {
    public static volatile boolean enabled = true;
@@ -30,7 +31,7 @@ public final class SignTextMemo {
       return epoch;
    }
 
-   /** ModelManager reload apply (every resource reload, language changes included). */
+   /** After Language.inject: the language translatable lines resolve through just changed. */
    public static void invalidate() {
       epoch++;
       reloads++;
