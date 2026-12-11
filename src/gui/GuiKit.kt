@@ -135,12 +135,24 @@ class TextField(
     var text = ""
         private set
     var onDone: (() -> Unit)? = null
+    // Ctrl+A: the whole text is selected; the next typed text, Backspace/Delete, paste or cut replaces / removes it
+    var allSelected = false
+        private set
 
     fun set(value: String) {
         text = value.filter(allowed).take(maxLength)
+        allSelected = false
     }
 
+    // focus gained or lost: a selection never outlives the edit it was made in
+    fun deselect() {
+        allSelected = false
+    }
+
+    private fun base(): String = if (allSelected) "" else text
+
     private fun edit(value: String) {
+        allSelected = false
         val v = value.filter(allowed).take(maxLength)
         if (v == text) return
         text = v
@@ -150,19 +162,24 @@ class TextField(
     fun char(event: CharacterEvent): Boolean {
         val s = event.codepointAsString()
         if (!event.isAllowedChatCharacter()) return false
-        edit(text + s)
+        edit(base() + s)
         return true
     }
 
     fun key(event: KeyEvent): Boolean {
         when {
-            event.key() == InputConstants.KEY_BACKSPACE -> edit(if (event.hasControlDownWithQuirk()) "" else text.dropLast(1))
-            event.isPaste -> edit(text + mc.keyboardHandler.clipboard.replace("\n", ""))
+            event.key() == InputConstants.KEY_BACKSPACE ->
+                edit(if (allSelected || event.hasControlDownWithQuirk()) "" else text.dropLast(1))
+            event.key() == InputConstants.KEY_DELETE -> { if (allSelected) edit("") }
+            event.isPaste -> edit(base() + mc.keyboardHandler.clipboard.replace("\n", ""))
             event.isCopy -> mc.keyboardHandler.clipboard = text
-            event.isSelectAll -> Unit
+            event.isCut -> { mc.keyboardHandler.clipboard = text; edit("") }
+            event.isSelectAll -> allSelected = text.isNotEmpty()
             event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_ESCAPE -> {
                 AdmClickGui.unfocus()
             }
+            // the cursor lives at the end: arrows / Home / End just drop the selection, like a text box's collapse
+            event.isLeft || event.isRight || event.key() == InputConstants.KEY_HOME || event.key() == InputConstants.KEY_END -> allSelected = false
             else -> return false
         }
         return true
@@ -192,6 +209,7 @@ class TextField(
         val tx = if (centered) x0 + (x1 - x0 - fitW) / 2 else x0 + 4
         val ty = y0 + (y1 - y0 - 8) / 2
         ui.clipped(x0 + 2, y0, x1 - 2, y1) {
+            if (focused && allSelected) ui.g.fill(tx, ty - 1, tx + fitW, ty + 9, Theme.accent.rgba)
             ui.text(visible, tx, ty, color)
             if (focused && (System.currentTimeMillis() / 500) % 2 == 0L) {
                 val cx = tx + if (text.isEmpty()) 0 else fitW

@@ -50,12 +50,14 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         if (focus === target) return
         unfocus()
         focus = target
+        (target as? TextField)?.deselect()
     }
 
     fun unfocus() {
         val was = focus ?: return
         focus = null
         if (was is TextField) {
+            was.deselect()
             mc.textInputManager().stopTextInput(was)
             was.onDone?.invoke()
         }
