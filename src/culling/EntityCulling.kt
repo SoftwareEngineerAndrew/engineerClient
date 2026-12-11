@@ -110,7 +110,7 @@ object EntityCulling : Module(
         val sx = TileRule.boxSpan(Math.floor(EntityCullPredicate.cMinX).toInt(), Math.floor(EntityCullPredicate.cMaxX).toInt())
         val sz = TileRule.boxSpan(Math.floor(EntityCullPredicate.cMinZ).toInt(), Math.floor(EntityCullPredicate.cMaxZ).toInt())
         if (sx < 0 || sz < 0) return ROOM_UNKNOWN
-        return if (CullState.keepsSpan(tiles, sx, sz)) ROOM_SHOWN else ROOM_HIDDEN
+        return if (CullState.hiddenTableFor(tiles)[sx * CullState.SPANS + sz]) ROOM_HIDDEN else ROOM_SHOWN
     }
 
     private fun kept(entity: Entity): Boolean {

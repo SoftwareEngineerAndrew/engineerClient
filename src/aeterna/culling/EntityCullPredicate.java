@@ -20,11 +20,9 @@ import net.minecraft.client.renderer.entity.SnifferRenderer;
 import net.minecraft.client.renderer.entity.ThrownTridentRenderer;
 import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import org.jspecify.annotations.Nullable;
 
@@ -351,7 +349,7 @@ public final class EntityCullPredicate {
       int kind = p.box;
       // LivingEntityRenderer: dragon head on the head slot -> inflate(0.5, 0.5, 0.5)
       boolean dragonHead = (kind == BOX_LIVING || kind == BOX_ILLUSIONER || kind == BOX_SNIFFER || kind == BOX_HAPPY_GHAST)
-         && e instanceof LivingEntity living && living.getItemBySlot(EquipmentSlot.HEAD).is(Items.DRAGON_HEAD);
+         && e instanceof LivingEntity living && CullHeadMemo.dragonHead(living);
       double cartDy = 0.0;
       if (kind == BOX_MINECART && e instanceof AbstractMinecart cart && !cart.getDisplayBlockState().isAir()) {
          cartDy = cart.getDisplayOffset() * 0.75F / 16.0F;

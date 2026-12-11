@@ -141,6 +141,24 @@ object CullState {
     // span values (TileRule.span / boxSpan: first * 6 + last)
     const val SPANS = 36
 
+    // Q07: hiddenSpans(m) for the last mask entity culling asked about. Rebuilt only when the mask changes (a solve with a new
+    // view), so a per-entity verdict is one array read instead of keepsSpan's loop (prof 1210-201252: keepsSpan was 10.9% of
+    // EntityCulling.cullsEntity). Entity culling only: ParticleCulling keeps its own table (it holds it across solves).
+    private val hiddenTable = BooleanArray(SPANS * SPANS)
+    private var hiddenTableMask = 0L
+    @JvmField var hiddenTableBuilds = 0L
+
+    /** The hidden-span table for mask [m] (m != 0): table[sx * SPANS + sz] == !keepsSpan(m, sx, sz). Render thread; valid until the next call with another mask. */
+    @JvmStatic
+    fun hiddenTableFor(m: Long): BooleanArray {
+        if (m != hiddenTableMask) {
+            hiddenSpans(m, hiddenTable)
+            hiddenTableMask = m
+            hiddenTableBuilds++
+        }
+        return hiddenTable
+    }
+
     // out[sx * SPANS + sz] = keepsSpan(m, sx, sz) is false, for every span pair with first <= last on both axes
     @JvmStatic
     fun hiddenSpans(m: Long, out: BooleanArray) {

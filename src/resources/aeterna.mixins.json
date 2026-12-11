@@ -50,6 +50,7 @@
     "GameRendererCameraTickMixin",
     "SwingStateClockMixin",
     "LivingEntityDeathClockMixin",
+    "LivingEntityCullHeadMemoMixin",
     "FabricCommandAmbiguityMixin",
     "LerpingBossEventInstantMixin",
     "PlayerSkinRenderCacheMemoMixin",
