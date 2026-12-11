@@ -15,7 +15,7 @@ abstract class LerpingBossEventInstantMixin {
    @ModifyReturnValue(method = "getProgress", at = @At("RETURN"))
    private float aeterna$instant(float eased) {
       if (io.github.aeterna.latency.InstantBossBar.enabled && eased != this.targetPercent) {
-         io.github.aeterna.latency.InstantBossBar.framesSooner++;
+         io.github.aeterna.latency.InstantBossBar.readsSooner++;
          return this.targetPercent;
       }
       return eased;

@@ -26,6 +26,8 @@ public final class CommandAmbiguities {
    public static volatile long failures;
    public static volatile long suppressedRepeats;
    private static final Set<String> SEEN = ConcurrentHashMap.newKeySet();
+   // the logger Fabric's ClientCommandInternals writes these lines with (LoggerFactory.getLogger(ClientCommandInternals.class))
+   private static final org.slf4j.Logger FABRIC_LOG = org.slf4j.LoggerFactory.getLogger("net.fabricmc.fabric.impl.command.client.ClientCommandInternals");
    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "Aeterna-CommandAmbiguity");
       t.setDaemon(true);
@@ -36,16 +38,22 @@ public final class CommandAmbiguities {
    private CommandAmbiguities() {
    }
 
-   /** finalizeInit's findAmbiguities call. Returns false when the caller should run it inline (off). */
+   /**
+    * finalizeInit's findAmbiguities call. Returns false when the caller should run it inline with Fabric's own consumer (off);
+    * on, Fabric's consumer is replaced (see below) and only used by that inline path.
+    */
    @SuppressWarnings({"unchecked", "rawtypes"})
    public static boolean offThread(CommandDispatcher dispatcher, AmbiguityConsumer consumer, Operation<Void> original) {
       if (!enabled) {
          return false;
       }
+      // Fabric's own consumer (lambda$finalizeInit$0) resolves paths through the static activeDispatcher, which the next join
+      // replaces: off-thread it could name nodes in the wrong tree. Same message, same logger, paths from the walked dispatcher.
       AmbiguityConsumer once = (parent, child, sibling, inputs) -> {
-         String key = dispatcher.getPath(child) + "|" + dispatcher.getPath(sibling) + "|" + inputs;
-         if (SEEN.add(key)) {
-            consumer.ambiguous(parent, child, sibling, inputs);
+         java.util.Collection<String> a = dispatcher.getPath(child);
+         java.util.Collection<String> b = dispatcher.getPath(sibling);
+         if (SEEN.add(a + "|" + b + "|" + inputs)) {
+            FABRIC_LOG.warn("Ambiguity between arguments {} and {} with inputs: {}", a, b, inputs);
          } else {
             suppressedRepeats++;
          }
@@ -71,6 +79,10 @@ public final class CommandAmbiguities {
 
    public static long[] counters() {
       return new long[] {walks, walkNsTotal / 1000L, failures, suppressedRepeats};
+   }
+
+   static boolean seen(String key) {
+      return SEEN.contains(key);
    }
 
    public static String toJson() {

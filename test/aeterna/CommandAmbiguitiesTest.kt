@@ -14,30 +14,40 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-// N05: Fabric's ambiguity walk runs off the join frame with the same findings, each logged once per session.
+// N05: Fabric's ambiguity walk runs off the join frame with the same findings, each logged once per session, named from the walked
+// dispatcher (not Fabric's static activeDispatcher, which a quick rejoin replaces)
 class CommandAmbiguitiesTest {
-    private fun tree(): CommandDispatcher<Any> = CommandDispatcher<Any>().also { d ->
+    private fun tree(root: String): CommandDispatcher<Any> = CommandDispatcher<Any>().also { d ->
         // a literal sibling of a greedy argument: brigadier reports it as ambiguous
-        d.register(literal<Any>("adm").then(literal<Any>("list").executes { 1 }).then(argument<Any, String>("text", StringArgumentType.greedyString()).executes { 1 }))
+        d.register(literal<Any>(root).then(literal<Any>("list").executes { 1 }).then(argument<Any, String>("text", StringArgumentType.greedyString()).executes { 1 }))
     }
 
     @Test
-    fun walkRunsOffThreadAndRepeatsAreSuppressed() {
-        val seen = ArrayList<String>()
+    fun walkRunsOffThreadDedupesAndNamesTheWalkedTree() {
+        val fabricConsumerCalls = intArrayOf(0)
+        val fabric = AmbiguityConsumer<Any> { _, _, _, _ -> fabricConsumerCalls[0]++ }
         val threads = HashSet<String>()
-        val consumer = AmbiguityConsumer<Any> { _, child, sibling, inputs -> synchronized(seen) { seen += "${child.name}/${sibling.name}/$inputs"; threads += Thread.currentThread().name } }
+        val suppressed0 = CommandAmbiguities.suppressedRepeats
         repeat(3) {
-            val d = tree()
+            val d = tree("n05fixture")
             val done = CountDownLatch(1)
-            val op = Operation<Void> { args -> @Suppress("UNCHECKED_CAST") (args[0] as CommandDispatcher<Any>).findAmbiguities(args[1] as AmbiguityConsumer<Any>); done.countDown(); null }
-            assertTrue(CommandAmbiguities.offThread(d, consumer, op))
+            val op = Operation<Void> { args ->
+                synchronized(threads) { threads += Thread.currentThread().name }
+                @Suppress("UNCHECKED_CAST") (args[0] as CommandDispatcher<Any>).findAmbiguities(args[1] as AmbiguityConsumer<Any>)
+                done.countDown(); null
+            }
+            assertTrue(CommandAmbiguities.offThread(d, fabric, op))
             assertTrue(done.await(5, TimeUnit.SECONDS))
         }
         Thread.sleep(50)
-        val direct = ArrayList<String>()
-        tree().findAmbiguities { _, child, sibling, inputs -> direct += "${child.name}/${sibling.name}/$inputs" }
-        assertTrue(direct.isNotEmpty(), "the fixture has an ambiguity")
-        assertEquals(direct, seen, "three joins, each distinct ambiguity once")
+        val d = tree("n05fixture")
+        val keys = ArrayList<String>()
+        d.findAmbiguities { _, child, sibling, inputs -> keys += "${d.getPath(child)}|${d.getPath(sibling)}|$inputs" }
+        assertTrue(keys.isNotEmpty(), "the fixture has an ambiguity")
+        for (k in keys) assertTrue(CommandAmbiguities.seen(k), "logged with the walked tree's paths: $k")
+        assertTrue(keys.all { "n05fixture" in it }, "paths name real nodes: $keys")
+        assertEquals(2L * keys.size, CommandAmbiguities.suppressedRepeats - suppressed0, "joins 2 and 3 repeat every line")
+        assertEquals(0, fabricConsumerCalls[0], "Fabric's activeDispatcher-based consumer is not used off-thread")
         assertEquals(setOf("Aeterna-CommandAmbiguity"), threads)
     }
 
