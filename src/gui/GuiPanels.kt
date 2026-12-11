@@ -105,9 +105,12 @@ class ModuleView(val module: Module) {
         if (query == matchQuery) return
         matchQuery = query
         nameMatch = query.isEmpty() || module.name.contains(query, true)
-        settingMatch = if (nameMatch) emptySet()
+        // settings match even when the module name does: "door" must reveal Highlight Normal Doors inside Door Highlight
+        settingMatch = if (query.isEmpty()) emptySet()
             else views.filter { it.setting !is com.adm.clickgui.settings.impl.DropdownSetting && it.setting.name.contains(query, true) }.toSet()
     }
+
+    val matches get() = matchQuery.isNullOrEmpty() || nameMatch || settingMatch.isNotEmpty()
 
     fun measure(query: String, openMatches: Boolean): Int {
         match(query)
@@ -181,6 +184,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
     private val title = "§l$name"
     private var titleX = 0
     private val heights = IntArray(modules.size)
+    private var open = data.extended
 
     fun layout() {
         titleX = (Theme.WIDTH - mc.font.width(title)) / 2
@@ -188,7 +192,7 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
     }
 
     fun scrollBy(amount: Double) {
-        if (!data.extended) return
+        if (!open) return
         scroll = (scroll - amount.toFloat() * 24f).coerceIn(0f, maxScroll.toFloat())
     }
 
@@ -197,7 +201,9 @@ class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defa
         val y = data.y.coerceIn(0, maxY(vh))
         var total = 0
         for (i in modules.indices) { heights[i] = modules[i].measure(query, openMatches); total += heights[i] }
-        val ext = extend.update(data.extended)
+        // a closed panel opens while the search has a match in it
+        open = data.extended || query.isNotEmpty() && modules.any { it.matches }
+        val ext = extend.update(open)
         val room = max(MIN_LIST, vh - y - Theme.ROW - Theme.CAP - 4)
         val visible = min(total, room)
         maxScroll = max(0, total - visible)
