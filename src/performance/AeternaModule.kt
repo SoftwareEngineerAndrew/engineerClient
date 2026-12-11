@@ -540,9 +540,9 @@ object AeternaModule : Module(
             pctText(LiveStateStats.winLightPct), pctText(LiveStateStats.winNamePct), LiveStateStats.winFallbacks,
             Aeterna.entityStateRecheckTicks,
         )
-        entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f | engine syncs %d",
+        entityHudTunLine = String.format(Locale.ROOT, "Tun %s | armor stand h %.4f/%.4f | engine syncs %d | %s",
             Tunables.describeVisibility(), io.github.aeterna.culling.ArmorStandHeights.normal(), io.github.aeterna.culling.ArmorStandHeights.small(),
-            engineSyncs)
+            engineSyncs, io.github.aeterna.culling.VisibleStampGate.line())
         io.github.aeterna.residency.BlockEntityFilter.snapshot(beNow)
         entityHudBeLine = io.github.aeterna.residency.BlockEntityFilter.describe(beFrom) + " /0.5s | " + io.github.aeterna.residency.BlockEntityFilter.bumpsLine() +
             " | " + io.github.aeterna.PolydiumProbe.describe()

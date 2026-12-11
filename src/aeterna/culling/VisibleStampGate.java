@@ -10,7 +10,10 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 // LevelExtractor's re-test of a prefilter survivor may be skipped only while EntityCullPredicate replicates everything
 // isEntityVisible runs: no mixin other than EngineerClient's and Sodium's (both replicated) touches a method on its chain.
-// Decided once, from the mixins Mixin applied to each class of the chain.
+// Decided once, from every mixin any config declares on a class of the chain OR A SUBCLASS of one (N20: renderers override
+// shouldRender, entities override getBoundingBoxForCulling / affectedByCulling; the old scan looked only at the five base
+// classes, so e.g. a mixin on LivingEntityRenderer was never seen). Declared mixins, not only applied ones: the answer does
+// not depend on which renderer / entity classes happen to be loaded when the first entity is extracted.
 public final class VisibleStampGate {
    private VisibleStampGate() {
    }
@@ -30,6 +33,10 @@ public final class VisibleStampGate {
 
    private static int state;
    public static String foreign = "";
+   public static int scannedTargets;
+   public static int scannedMixins;
+   // a config whose mixins could not be listed: its applied mixins were scanned instead (only loaded classes)
+   public static int appliedFallbacks;
 
    public static boolean allowed() {
       if (state == 0) {
@@ -40,28 +47,78 @@ public final class VisibleStampGate {
 
    private static boolean scan() {
       try {
-         for (String target : CHAIN_CLASSES) {
-            ClassInfo info = ClassInfo.forName(target);
-            if (info == null) {
-               continue;
-            }
-            for (IMixinInfo mixin : info.getAppliedMixins()) {
-               if (replicated(mixin.getClassName())) {
+         for (org.spongepowered.asm.mixin.transformer.Config config : org.spongepowered.asm.mixin.Mixins.getConfigs()) {
+            org.spongepowered.asm.mixin.extensibility.IMixinConfig cfg = config.getConfig();
+            for (String target : cfg.getTargets()) {
+               String internal = target.replace('.', '/');
+               if (!inChain(internal, VisibleStampGate::superOf)) {
                   continue;
                }
-               if (touchesChain(mixin.getClassNode(0))) {
-                  foreign = mixin.getClassName() + " -> " + target;
-                  Aeterna.LOG.info("[VIS][STAMP_OFF] {} hooks the entity visibility chain: vanilla re-tests every entity", foreign);
-                  return false;
+               scannedTargets++;
+               for (IMixinInfo mixin : declaredMixins(cfg, target)) {
+                  scannedMixins++;
+                  if (replicated(mixin.getClassName())) {
+                     continue;
+                  }
+                  if (touchesChain(mixin.getClassNode(0))) {
+                     foreign = mixin.getClassName() + " -> " + internal;
+                     Aeterna.LOG.info("[VIS][STAMP_OFF] {} hooks the entity visibility chain: vanilla re-tests every entity", foreign);
+                     return false;
+                  }
                }
             }
          }
+         Aeterna.LOG.info("[VIS][STAMP_ON] targets={} mixins={} appliedFallbacks={}", scannedTargets, scannedMixins, appliedFallbacks);
          return true;
       } catch (Throwable t) {
          foreign = "scan failed: " + t;
          Aeterna.LOG.warn("[VIS][STAMP_OFF] {}", foreign);
          return false;
       }
+   }
+
+   // a chain class or a subclass of one (internal names); superOf gives a class's superclass or null
+   static boolean inChain(String internal, java.util.function.Function<String, String> superOf) {
+      String c = internal;
+      for (int depth = 0; c != null && depth < 64; depth++) {
+         for (String chain : CHAIN_CLASSES) {
+            if (chain.equals(c)) {
+               return true;
+            }
+         }
+         if ("java/lang/Object".equals(c)) {
+            return false;
+         }
+         c = superOf.apply(c);
+      }
+      return false;
+   }
+
+   private static String superOf(String internal) {
+      ClassInfo info = ClassInfo.forName(internal);
+      return info == null ? null : info.getSuperName();
+   }
+
+   // every mixin the config declares for this target (MixinConfig.getMixinsFor: public, on a package-private class);
+   // the applied set (loaded classes only) if that is not reachable
+   @SuppressWarnings("unchecked")
+   private static Iterable<? extends IMixinInfo> declaredMixins(org.spongepowered.asm.mixin.extensibility.IMixinConfig cfg, String target) {
+      try {
+         java.lang.reflect.Method m = cfg.getClass().getMethod("getMixinsFor", String.class);
+         m.setAccessible(true);
+         return (java.util.List<? extends IMixinInfo>) m.invoke(cfg, target);
+      } catch (Throwable t) {
+         if (appliedFallbacks++ == 0) {
+            Aeterna.LOG.warn("[VIS][STAMP_SCAN][FALLBACK] cannot list declared mixins ({}); scanning applied ones", t.toString());
+         }
+         ClassInfo info = ClassInfo.forName(target.replace('.', '/'));
+         return info == null ? java.util.List.of() : info.getAppliedMixins();
+      }
+   }
+
+   public static String line() {
+      String st = state == 0 ? "undecided" : state == 1 ? "on" : "off (" + foreign + ")";
+      return "stamp " + st + " targets " + scannedTargets + " mixins " + scannedMixins + (appliedFallbacks > 0 ? " FALLBACK " + appliedFallbacks : "");
    }
 
    static boolean replicated(String mixinClass) {

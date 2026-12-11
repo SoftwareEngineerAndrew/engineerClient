@@ -70,4 +70,18 @@ class VisibleStampTest {
         val begin = svc.methods.first { it.name == "beginExtract" }
         assertTrue(begin.instructions.toArray().any { it is FieldInsnNode && it.name == "frameId" && it.opcode == Opcodes.PUTSTATIC })
     }
+
+    // N20: the scan covers renderer and entity SUBCLASSES (they override shouldRender / getBoundingBoxForCulling)
+    @Test
+    fun chainIncludesSubclassesOfTheChainClasses() {
+        val superOf = java.util.function.Function<String, String?> { n ->
+            javaClass.classLoader.getResourceAsStream("$n.class")?.use { ClassReader(it.readBytes()).superName }
+        }
+        assertTrue(VisibleStampGate.inChain("net/minecraft/client/renderer/entity/LivingEntityRenderer", superOf), "Polydium's head-culling target")
+        assertTrue(VisibleStampGate.inChain("net/minecraft/client/renderer/entity/GuardianRenderer", superOf))
+        assertTrue(VisibleStampGate.inChain("net/minecraft/world/entity/boss/enderdragon/EnderDragon", superOf))
+        assertTrue(VisibleStampGate.inChain("net/minecraft/client/renderer/entity/EntityRenderer", superOf))
+        assertFalse(VisibleStampGate.inChain("net/minecraft/client/gui/Gui", superOf))
+        assertFalse(VisibleStampGate.inChain("net/minecraft/client/renderer/GameRenderer", superOf))
+    }
 }
