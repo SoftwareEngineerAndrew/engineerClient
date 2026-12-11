@@ -38,8 +38,7 @@ object AeternaModule : Module(
 
     private enum class MobDelay(private val label: String, val mode: Int) {
         VANILLA("Smooth", io.github.aeterna.MobInterpolation.MODE_VANILLA),
-        SERVER_RATE("Server Rate", io.github.aeterna.MobInterpolation.MODE_SERVER_RATE),
-        RENDER_TIME("Render Time", io.github.aeterna.MobInterpolation.MODE_RENDER_TIME);
+        SERVER_RATE("Server Rate", io.github.aeterna.MobInterpolation.MODE_SERVER_RATE);
         override fun toString() = label
     }
 
@@ -77,7 +76,7 @@ object AeternaModule : Module(
     private val alwaysShowStarred by BooleanSetting("Starred Mobs", true, desc = "Always keeps starred (✯) dungeon mob nametags visible through walls so you never lose clear mobs.").withDependency { nametagsDropdown }
 
     private val latencyDropdown by DropdownSetting("Input & Feel", desc = "Mob movement smoothing, block update speed and network thread.")
-    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate = tuned tick steps per mob type. Render Time = glides continuously toward each packet at render time (~65 ms earlier than vanilla, adaptive per mob).").withDependency { latencyDropdown }
+    private val mobDelay by SelectorSetting("Mob Smoothness", MobDelay.VANILLA, desc = "Smooth = vanilla. Server Rate = mobs are drawn reaching each new position in the step count measured per mob type instead of vanilla's; drawing only, the real mob (what you hit and bump into) stays vanilla.").withDependency { latencyDropdown }
     private val instantBlockUpdates by BooleanSetting("Instant Block Updates", true, desc = "Blocks changed by the server (doors, secrets, etherwarp landings) are rebuilt on a reserved non-blocking chunk lane ahead of queued chunk work and uploaded with no render-thread wait stall. Off = Sodium's normal timing. Chunk Build HUD shows the lane counters.").withDependency { latencyDropdown }
     private val sameTickCamera by BooleanSetting("Same-Tick Camera Height", true, desc = "Sneaking and unsneaking lower and raise your view in the same tick instead of one tick (50 ms) later: vanilla eases the camera before your pose updates. Same smooth motion, Instant Sneak included; view only, nothing sent to the server changes.").withDependency { latencyDropdown }
     private val framePerspective by BooleanSetting("Instant Perspective Toggle", true, desc = "F5 changes the view on the next frame instead of the next tick (up to 50 ms later, 25 on average). Same order of views, No Front Camera included; view only, nothing sent to the server changes.").withDependency { latencyDropdown }
@@ -496,7 +495,6 @@ object AeternaModule : Module(
     private fun mobSmoothLines(): List<String> {
         val lines = ArrayList<String>(16)
         lines += io.github.aeterna.MobInterpolation.statusLine()
-        if (io.github.aeterna.MobInterpolation.isRenderTimeMode()) lines += io.github.aeterna.MobInterpolation.renderTimeLine()
         lines += io.github.aeterna.MobInterpolation.typeLines()
         lines += "Tun " + Tunables.describeGhostMobs() + " | " + com.engineerclient.dungeon.GhostMobs.line()
         lines += "Tun " + Tunables.describeMobSmoothness() + " | data " + io.github.aeterna.MobPacketIntervals.SOURCE
@@ -605,8 +603,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.MouseLateLatch.counters() }, { io.github.aeterna.latency.MouseLateLatch.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("sameTickCamera", io.github.aeterna.latency.SameTickCamera.COUNTERS,
             { io.github.aeterna.latency.SameTickCamera.counters() }, { io.github.aeterna.latency.SameTickCamera.toJson() })
-        io.github.aeterna.prof.ProfSections.registerCounters("renderTime", io.github.aeterna.MobInterpolation.RT_COUNTERS,
-            { io.github.aeterna.MobInterpolation.rtCounters() }, { io.github.aeterna.MobInterpolation.rtExtraJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("mobSmoothness", io.github.aeterna.MobInterpolation.COUNTERS,
+            { io.github.aeterna.MobInterpolation.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("framePerspective", io.github.aeterna.latency.FramePerspective.COUNTERS,
             { io.github.aeterna.latency.FramePerspective.counters() }, { io.github.aeterna.latency.FramePerspective.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("itemNamePopup", io.github.aeterna.latency.ItemNamePopup.COUNTERS,

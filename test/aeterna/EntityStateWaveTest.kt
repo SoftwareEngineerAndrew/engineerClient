@@ -69,36 +69,17 @@ class EntityStateWaveTest {
         val rot = method(node("net/minecraft/client/multiplayer/ClientPacketListener"), "handleRotateMob", "(Lnet/minecraft/network/protocol/game/ClientboundRotateHeadPacket;)V")
         val call = rot.instructions.single { it is MethodInsnNode && it.owner == "net/minecraft/world/entity/Entity" && it.name == "lerpHeadTo" && it.desc == "(FI)V" }
         assertEquals(Opcodes.ICONST_3, (call.previous as InsnNode).opcode)
-        // AbstractInterpolationHandler hooks for Render Time mode
+        // AbstractInterpolationHandler hooks for Server Rate's shadow
         method(aih, "interpolateTo", "(Lnet/minecraft/world/entity/PositionPath;FFZ)Z")
         method(aih, "interpolate", "()V")
         assertTrue(javaClass.classLoader.getResource("io/github/aeterna/mixin/LinearInterpolationHandlerMixin.class") == null)
     }
 
-    @Test fun renderTimePriorsCadenceAndArrivalMetrics() {
-        assertEquals(2, MobInterpolation.MODE_RENDER_TIME)
-        assertEquals(2, MobInterpolation.priorPosTicks("minecraft:player", 2))
-        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:armor_stand", 3))
-        assertEquals(2, MobInterpolation.priorPosTicks("minecraft:skeleton", 3))
-        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:zombie", 3))
-        assertEquals(3, MobInterpolation.priorPosTicks("minecraft:cow", 3), "unknown falls back to vanilla steps")
-        assertEquals(2, MobInterpolation.renderTimePriorTicksHead("minecraft:player", 3))
-        assertEquals(2, MobInterpolation.renderTimePriorTicksHead("minecraft:skeleton", 3))
-
-        // Uses Agent T prior for first packet, then adapts once 2 consecutive gaps match
-        assertEquals(2, MobInterpolation.resolveCadenceTicks(0, 0, 0, 2, 3))
-        assertEquals(2, MobInterpolation.resolveCadenceTicks(1, 1, 0, 2, 3))
-        assertEquals(1, MobInterpolation.resolveCadenceTicks(2, 1, 1, 2, 3))
-        assertEquals(3, MobInterpolation.resolveCadenceTicks(3, 1, 3, 2, 3), "never drops below recent gap")
-
-        assertEquals(0.0, MobInterpolation.progress(100L, 100L, 50_000_000L), 1e-9)
-        assertEquals(0.5, MobInterpolation.progress(125_000_000L, 100_000_000L, 50_000_000L), 1e-9)
-        assertEquals(1.0, MobInterpolation.progress(200_000_000L, 100_000_000L, 50_000_000L), 1e-9)
-        assertEquals(15.0, MobInterpolation.lerpCoord(10.0, 20.0, 0.5), 1e-9)
-        assertEquals(0.0F, Mth.wrapDegrees(MobInterpolation.rotLerpDeg(350.0F, 10.0F, 0.5)), 1e-4F)
+    @Test fun mobSmoothnessArrivalMetrics() {
+        assertEquals(1, MobInterpolation.MODE_SERVER_RATE)
+        assertTrue(MobInterpolation::class.java.declaredFields.none { it.name == "MODE_RENDER_TIME" }, "Render Time removed (owner, 2026-12-10)")
         assertTrue(MobInterpolation.withinEpsilon(1.0, 2.0, 3.0, 1.03, 2.02, 3.0, 0.05 * 0.05))
         assertFalse(MobInterpolation.withinEpsilon(1.0, 2.0, 3.0, 1.10, 2.0, 3.0, 0.05 * 0.05))
-
         MobInterpolation.arrivalSamples = 0L
         MobInterpolation.arrivalTotalNs = 0L
         MobInterpolation.arrivalMaxNs = 0L
@@ -106,27 +87,37 @@ class EntityStateWaveTest {
         assertEquals(1L, MobInterpolation.arrivalSamples)
         assertEquals(12_000_000L, MobInterpolation.arrivalMaxNs)
         assertTrue(MobInterpolation.statusLine().startsWith("Mob Smoothness "))
-        assertTrue(MobInterpolation.json().contains("\"arrivalSamples\": 1") || MobInterpolation.json().contains("\"samples\": 1"))
+        assertTrue(MobInterpolation.json().contains("\"samples\": 1"))
+        assertEquals(MobInterpolation.COUNTERS.size, MobInterpolation.counters().size)
     }
 
-    @Test fun renderTimeCancelsVanillaStepsAndNeverCorruptsInterpolationData() {
+    // AGENTS.md "Server Invisibility": Server Rate is drawing only. The handler mixin writes no Minecraft state except on the shadow
+    // Marker, sets interpolationSteps only on a shadow handler, and never cancels or replaces vanilla's interpolate().
+    @Test fun serverRateNeverTouchesTheRealEntity() {
         val mixin = node("io/github/aeterna/mixin/AbstractInterpolationHandlerMixin")
-        val tick = method(mixin, "aeterna\$rtTickInterpolate", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V")
-        // D56: the per-frame path only samples the glide. Writing the entity every frame (the old rtSyncForFrame) made x - xo
-        // ~0 at the tick (no walk animation) and x == xOld on every frame (moving mobs looked at rest to every rest check).
-        val peek = method(mixin, "aeterna\$rtPeek", "(J)Z")
-        assertEquals(0, peek.instructions.toArray().count { it is org.objectweb.asm.tree.FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.PUTFIELD &&
-            it.owner.startsWith("net/minecraft/") }, "no entity field written per frame")
-        assertEquals(0, calls(peek, "net/minecraft/world/entity/Entity", "setPos", "(DDD)V") + calls(peek, "net/minecraft/world/entity/InterpolationHandler", "cancel", "()V"))
-        // Writing mid-glide coordinates to interpolationData() without cancelling leaves SteppedInterpolationHandler.remainingSteps
-        // queued so vanilla interpolate() pulls mobs backwards once u >= 1.0 clears rtActive.
-        for (m in listOf(tick)) {
-            assertEquals(0, calls(m, "net/minecraft/core/PositionAndRotation\$Mutable", "set", "(Lnet/minecraft/world/phys/Vec3;FF)V"), m.name)
-            // through the interface that declares them: a @Shadow of an inherited member fails to apply (adf877aa login crash)
-            assertTrue(calls(m, "net/minecraft/world/entity/InterpolationHandler", "hasActiveInterpolation", "()Z") > 0, m.name)
-            assertTrue(calls(m, "net/minecraft/world/entity/InterpolationHandler", "cancel", "()V") >= 3, m.name)
-            assertEquals(0, calls(m, mixin.name, "hasActiveInterpolation", "()Z") + calls(m, mixin.name, "cancel", "()V"), m.name)
-            assertTrue(calls(m, mixin.name, "setLastPositionAndRotation", "()V") > 0, m.name)
+        for (m in mixin.methods) {
+            for (insn in m.instructions.toArray()) {
+                if (insn is org.objectweb.asm.tree.FieldInsnNode && insn.opcode == Opcodes.PUTFIELD && insn.owner.startsWith("net/minecraft/")) {
+                    assertEquals("net/minecraft/world/entity/Marker", insn.owner, "${m.name} writes ${insn.owner}.${insn.name}")
+                }
+                if (insn is org.objectweb.asm.tree.FieldInsnNode && insn.opcode == Opcodes.PUTFIELD && insn.name == "interpolationSteps") {
+                    assertEquals("aeterna\$setShadowSteps", m.name, "real handler steps stay vanilla")
+                }
+                if (insn is MethodInsnNode && insn.owner.startsWith("net/minecraft/world/entity/") && insn.name.startsWith("set") &&
+                    insn.owner != "net/minecraft/world/entity/Marker") {
+                    throw AssertionError("${m.name} calls ${insn.owner}.${insn.name}")
+                }
+            }
+            val cancellable = m.visibleAnnotations.orEmpty().any { a -> a.desc.contains("Inject") && (a.values ?: emptyList<Any>()).windowed(2, 2).any { it[0] == "cancellable" && it[1] == true } }
+            assertFalse(cancellable, "${m.name} must not cancel vanilla")
+        }
+        val setSteps = method(mixin, "aeterna\$setShadowSteps", "(I)V")
+        assertTrue(setSteps.instructions.toArray().any { it is org.objectweb.asm.tree.FieldInsnNode && it.name == "aeterna\$isShadow" }, "guarded by isShadow")
+        // the shadow is fed the same vanilla calls the real handler gets
+        val src = java.io.File("src/aeterna/mixin/AbstractInterpolationHandlerMixin.java").readText()
+        for (hook in listOf("method = \"interpolateTo(Lnet/minecraft/world/entity/PositionPath;FF)V\", at = @At(\"RETURN\")",
+                "method = \"applyPredictedMovement\", at = @At(\"RETURN\")", "method = \"interpolate()V\", at = @At(\"RETURN\")")) {
+            assertTrue(src.contains(hook), hook)
         }
     }
 

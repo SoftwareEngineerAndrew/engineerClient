@@ -1,14 +1,17 @@
 package io.github.aeterna.mixin;
 
-import com.adm.utils.ServerUtils;
 import io.github.aeterna.MobInterpolation;
-import net.minecraft.core.PositionAndRotation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.AbstractInterpolationHandler;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.InterpolationHandler;
+import net.minecraft.world.entity.LinearInterpolationHandler;
+import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.PositionPath;
+import net.minecraft.world.entity.SteppedInterpolationHandler;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,8 +20,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Mob Smoothness: every client handler keeps vanilla steps, per-entity packet-gap cadences, render-time glide state,
-// and target-arrival latency tracking (zero allocation, primitive fields directly on the handler).
+// Mob Smoothness Server Rate, render-only (MobInterpolation doc): the real handler is never changed; a shadow handler of the same
+// vanilla class on a level-less Marker gets the tuned steps and the same interpolateTo / applyPredictedMovement / interpolate calls,
+// and only the drawn position reads it. Also measures packet-target arrival of the drawn position (all modes).
 @Mixin(AbstractInterpolationHandler.class)
 abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Handler {
    @Shadow
@@ -28,252 +32,199 @@ abstract class AbstractInterpolationHandlerMixin implements MobInterpolation.Han
    @Shadow
    protected int interpolationSteps;
 
-   // private in AbstractInterpolationHandler (javap 26.3): a shadow must match the target's own declaration
    @Shadow
-   private void setLastPositionAndRotation() {
+   protected void interpolateTo(PositionPath path, float yRot, float xRot) {
       throw new AssertionError("shadow");
    }
 
-   // hasActiveInterpolation() and cancel() are InterpolationHandler's: AbstractInterpolationHandler only inherits them abstract and
-   // Stepped/LinearInterpolationHandler implement them, so a @Shadow here fails to apply (crashed every login on adf877aa).
-   // Called through the interface the target implements: invokeinterface reaches the subclass's implementation.
+   // hasActiveInterpolation / cancel / target are InterpolationHandler's (implemented by the subclasses): through the interface
    @Unique
    private InterpolationHandler aeterna$self() {
       return (InterpolationHandler) (Object) this;
    }
 
-   @Unique
-   private int aeterna$vanillaSteps;
+   @Unique private int aeterna$vanillaSteps;
+   @Unique private boolean aeterna$isShadow;
 
-   // Dynamic cadence learning from consecutive packet server ticks (clientServerTick)
-   @Unique private int aeterna$lastPacketTick;
-   @Unique private int aeterna$gap0;
-   @Unique private int aeterna$gap1;
-   @Unique private int aeterna$gapCount;
+   @Unique private @Nullable Marker aeterna$shadowEntity;
+   @Unique private @Nullable InterpolationHandler aeterna$shadow;
+   @Unique private int aeterna$shadowEpoch = -1;
+   // the real entity's position and old position at the end of its last tick: the shadow is drawn only while both still hold
+   @Unique private boolean aeterna$recorded;
+   @Unique private double aeterna$realX, aeterna$realY, aeterna$realZ, aeterna$realOX, aeterna$realOY, aeterna$realOZ;
 
-   // Packet target arrival latency tracking (measured across ALL modes: Smooth, Server Rate, Render Time)
+   // packet target arrival of the drawn position (every mode)
    @Unique private boolean aeterna$targetKnown;
-   @Unique private double aeterna$targetX;
-   @Unique private double aeterna$targetY;
-   @Unique private double aeterna$targetZ;
-   @Unique private float aeterna$targetYRot;
-   @Unique private float aeterna$targetXRot;
+   @Unique private double aeterna$targetX, aeterna$targetY, aeterna$targetZ;
    @Unique private long aeterna$targetSetNs;
    @Unique private boolean aeterna$targetMeasured;
 
-   // Render-Time continuous wall-clock interpolation
-   @Unique private boolean aeterna$rtActive;
-   @Unique private long aeterna$rtStartNs;
-   @Unique private long aeterna$rtDurationNs;
-   @Unique private double aeterna$rtStartX;
-   @Unique private double aeterna$rtStartY;
-   @Unique private double aeterna$rtStartZ;
-   @Unique private float aeterna$rtStartYRot;
-   @Unique private float aeterna$rtStartXRot;
-   @Unique private double aeterna$rtAppliedX;
-   @Unique private double aeterna$rtAppliedY;
-   @Unique private double aeterna$rtAppliedZ;
-   @Unique private boolean aeterna$rtHasApplied;
-   // planned end of the last glide (0 = none / dropped): the next packet's lateness against it (MobInterpolation.recordGlideRestart)
-   @Unique private long aeterna$rtEndNs;
-
    @Inject(method = "<init>", at = @At("RETURN"))
-   private void aeterna$retarget(Entity entity, int interpolationSteps, CallbackInfo ci) {
+   private void aeterna$created(Entity entity, int interpolationSteps, CallbackInfo ci) {
       this.aeterna$vanillaSteps = interpolationSteps;
-      this.interpolationSteps = MobInterpolation.onHandlerCreated(entity, interpolationSteps);
+      MobInterpolation.handlersCreated++;
    }
 
    @Inject(method = "interpolateTo(Lnet/minecraft/world/entity/PositionPath;FF)V", at = @At("HEAD"))
-   private void aeterna$onInterpolateTo(PositionPath path, float yRot, float xRot, CallbackInfo ci) {
-      if (this.entity == null || !this.entity.level().isClientSide()) {
+   private void aeterna$trackTarget(PositionPath path, float yRot, float xRot, CallbackInfo ci) {
+      if (this.aeterna$isShadow || this.entity == null || !this.entity.level().isClientSide()) {
          return;
       }
-      int srvTick = ServerUtils.getClientServerTick();
-      if (srvTick > 0) {
-         if (this.aeterna$lastPacketTick > 0) {
-            int dt = srvTick - this.aeterna$lastPacketTick;
-            if (dt >= 1 && dt <= this.aeterna$vanillaSteps) {
-               this.aeterna$gap0 = this.aeterna$gap1;
-               this.aeterna$gap1 = dt;
-               this.aeterna$gapCount++;
-            }
-         }
-         this.aeterna$lastPacketTick = srvTick;
-      }
-
-      long nowNs = System.nanoTime();
       Vec3 end = path.endPosition();
-      boolean moved = !this.aeterna$targetKnown || !MobInterpolation.withinEpsilon(
-         end.x, end.y, end.z, this.aeterna$targetX, this.aeterna$targetY, this.aeterna$targetZ, 1e-8);
-      boolean rotChanged = !this.aeterna$targetKnown
-         || Math.abs(Mth.wrapDegrees(yRot - this.aeterna$targetYRot)) > 1e-4F
-         || Math.abs(xRot - this.aeterna$targetXRot) > 1e-4F;
-      if (moved) {
-         this.aeterna$targetSetNs = nowNs;
+      if (!this.aeterna$targetKnown || end.x != this.aeterna$targetX || end.y != this.aeterna$targetY || end.z != this.aeterna$targetZ) {
+         this.aeterna$targetSetNs = System.nanoTime();
          this.aeterna$targetMeasured = false;
       }
       this.aeterna$targetKnown = true;
       this.aeterna$targetX = end.x;
       this.aeterna$targetY = end.y;
       this.aeterna$targetZ = end.z;
-      this.aeterna$targetYRot = yRot;
-      this.aeterna$targetXRot = xRot;
+   }
 
-      if (this.interpolationSteps <= 0 || !MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtEndNs = 0L;
-         this.aeterna$rtHasApplied = false;
+   // the real handler has started this path (its start = the entity's current state): the shadow gets the same call
+   @Inject(method = "interpolateTo(Lnet/minecraft/world/entity/PositionPath;FF)V", at = @At("RETURN"))
+   private void aeterna$feedShadow(PositionPath path, float yRot, float xRot, CallbackInfo ci) {
+      if (this.aeterna$isShadow || this.entity == null || !this.entity.level().isClientSide()) {
          return;
       }
-      if (this.aeterna$rtActive && !moved && !rotChanged) {
+      int tuned = MobInterpolation.drawnSteps(this.entity, this.aeterna$vanillaSteps);
+      if (tuned >= this.aeterna$vanillaSteps) {
+         this.aeterna$shadowEpoch = -1;
+         this.aeterna$recorded = false;
          return;
       }
+      if (!this.aeterna$ensureShadow(tuned)) {
+         return;
+      }
+      ((MobInterpolation.Handler) this.aeterna$shadow).aeterna$shadowFeed(path, yRot, xRot);
+      MobInterpolation.shadowFeeds++;
+   }
 
-      double extX = this.entity.getX();
-      double extY = this.entity.getY();
-      double extZ = this.entity.getZ();
-      double curX = extX;
-      double curY = extY;
-      double curZ = extZ;
-      float curYRot = this.entity.getYRot();
-      float curXRot = this.entity.getXRot();
-      if (this.aeterna$rtActive) {
-         double uPrev = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
-         // Note: check external snap against raw entity pos before replacing curX/Y/Z with the smooth sample.
-         if (!this.aeterna$rtHasApplied || MobInterpolation.withinEpsilon(
-            extX, extY, extZ, this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
-            curX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, uPrev);
-            curY = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, uPrev);
-            curZ = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, uPrev);
-            curYRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartYRot, this.aeterna$targetYRot, uPrev);
-            curXRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartXRot, this.aeterna$targetXRot, uPrev);
+   @Inject(method = "applyPredictedMovement", at = @At("RETURN"))
+   private void aeterna$predictShadow(Vec3 delta, CallbackInfo ci) {
+      if (!this.aeterna$isShadow && this.aeterna$shadowCurrent()) {
+         this.aeterna$shadow.applyPredictedMovement(delta);
+      }
+   }
+
+   // vanilla calls interpolate() every tick (idle: cancel; else prediction deltas, step, last position): the shadow ticks the
+   // same way, then the exact consistency rules resync it, then the real entity's position is recorded for the drawn check
+   @Inject(method = "interpolate()V", at = @At("RETURN"))
+   private void aeterna$tickShadow(CallbackInfo ci) {
+      if (this.aeterna$isShadow) {
+         return;
+      }
+      if (!this.aeterna$shadowCurrent() || !MobInterpolation.active()) {
+         this.aeterna$recorded = false;
+         return;
+      }
+      Marker shadowEntity = this.aeterna$shadowEntity;
+      InterpolationHandler shadow = this.aeterna$shadow;
+      shadowEntity.setOldPosAndRot();
+      shadow.interpolate();
+      InterpolationHandler self = this.aeterna$self();
+      if (!self.hasActiveInterpolation()) {
+         // both idle at one position, unless the real entity was moved by something else (teleport / snap / cancel)
+         if (shadow.hasActiveInterpolation() || shadowEntity.getX() != this.entity.getX() || shadowEntity.getY() != this.entity.getY()
+            || shadowEntity.getZ() != this.entity.getZ()) {
+            this.aeterna$resync();
          }
+      } else if (!self.target().position().equals(shadow.target().position())) {
+         this.aeterna$resync();
       }
-
-      this.aeterna$rtStartX = curX;
-      this.aeterna$rtStartY = curY;
-      this.aeterna$rtStartZ = curZ;
-      this.aeterna$rtStartYRot = curYRot;
-      this.aeterna$rtStartXRot = curXRot;
-      int prior = MobInterpolation.renderTimePriorPos(this.entity, this.aeterna$vanillaSteps);
-      int ticks = MobInterpolation.resolveCadenceTicks(this.aeterna$gapCount, this.aeterna$gap0, this.aeterna$gap1, prior, this.aeterna$vanillaSteps);
-      if (this.aeterna$gapCount >= 2) {
-         MobInterpolation.rtAdaptiveHits++;
-      }
-      long lateNs = Long.MIN_VALUE;
-      if (moved && this.aeterna$rtEndNs != 0L) {
-         lateNs = nowNs - this.aeterna$rtEndNs;
-         MobInterpolation.recordGlideRestart(lateNs);
-      }
-      this.aeterna$rtStartNs = nowNs;
-      this.aeterna$rtDurationNs = ticks * 50_000_000L;
-      this.aeterna$rtEndNs = nowNs + this.aeterna$rtDurationNs;
-      io.github.aeterna.MotionProbe.glide(this.entity, this.aeterna$targetX, this.aeterna$targetY, this.aeterna$targetZ, this.aeterna$rtDurationNs, lateNs);
-      this.aeterna$rtActive = true;
-      this.aeterna$rtAppliedX = curX;
-      this.aeterna$rtAppliedY = curY;
-      this.aeterna$rtAppliedZ = curZ;
-      this.aeterna$rtHasApplied = true;
-      MobInterpolation.rtRetargets++;
+      this.aeterna$realX = this.entity.getX();
+      this.aeterna$realY = this.entity.getY();
+      this.aeterna$realZ = this.entity.getZ();
+      this.aeterna$realOX = this.entity.xOld;
+      this.aeterna$realOY = this.entity.yOld;
+      this.aeterna$realOZ = this.entity.zOld;
+      this.aeterna$recorded = true;
    }
 
-   @Inject(method = "interpolate()V", at = @At("HEAD"), cancellable = true)
-   private void aeterna$rtTickInterpolate(CallbackInfo ci) {
-      if (!this.aeterna$rtActive) {
-         return;
-      }
-      if (!this.aeterna$self().hasActiveInterpolation()) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         this.aeterna$rtEndNs = 0L;
-         return;
-      }
-      if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         this.aeterna$rtEndNs = 0L;
-         this.aeterna$self().cancel();
-         return;
-      }
-      // If entity snapped externally (e.g. teleport/dismount), drop render-time glide cleanly.
-      if (this.aeterna$rtHasApplied && !MobInterpolation.withinEpsilon(
-         this.entity.getX(), this.entity.getY(), this.entity.getZ(),
-         this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
-         this.aeterna$rtActive = false;
-         this.aeterna$rtHasApplied = false;
-         this.aeterna$rtEndNs = 0L;
-         this.aeterna$self().cancel();
-         return;
-      }
-      long nowNs = System.nanoTime();
-      double u = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
-      double gx = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, u);
-      double gy = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, u);
-      double gz = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, u);
-      float gYRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartYRot, this.aeterna$targetYRot, u);
-      float gXRot = MobInterpolation.rotLerpDeg(this.aeterna$rtStartXRot, this.aeterna$targetXRot, u);
+   @Unique
+   private boolean aeterna$shadowCurrent() {
+      return this.aeterna$shadow != null && this.aeterna$shadowEpoch == MobInterpolation.epoch;
+   }
 
-      this.entity.setPos(gx, gy, gz);
-      this.entity.setYRot(gYRot);
-      this.entity.setXRot(gXRot);
-      this.setLastPositionAndRotation();
-      this.aeterna$rtAppliedX = gx;
-      this.aeterna$rtAppliedY = gy;
-      this.aeterna$rtAppliedZ = gz;
-      this.aeterna$rtHasApplied = true;
-      if (u >= 1.0) {
-         // Cancel vanilla's queued steps so SteppedInterpolationHandler never replays stale steps on subsequent ticks.
-         this.aeterna$self().cancel();
-         this.aeterna$rtActive = false;
+   // a shadow of the real handler's own class on a Marker that is never added to the level (no ticking, no events, nothing sent)
+   @Unique
+   private boolean aeterna$ensureShadow(int tuned) {
+      if (this.aeterna$shadowCurrent()) {
+         return true;
       }
-      ci.cancel();
+      if (this.aeterna$shadow == null) {
+         Object self = this;
+         Marker marker = new Marker(EntityTypes.MARKER, this.entity.level());
+         InterpolationHandler h;
+         if (self instanceof SteppedInterpolationHandler) {
+            h = SteppedInterpolationHandler.create(marker);
+         } else if (self instanceof LinearInterpolationHandler) {
+            h = LinearInterpolationHandler.create(marker, tuned);
+         } else {
+            return false;
+         }
+         ((MobInterpolation.Handler) h).aeterna$markShadow();
+         this.aeterna$shadowEntity = marker;
+         this.aeterna$shadow = h;
+         MobInterpolation.shadowsCreated++;
+      }
+      ((MobInterpolation.Handler) this.aeterna$shadow).aeterna$setShadowSteps(tuned);
+      this.aeterna$resync();
+      this.aeterna$shadowEpoch = MobInterpolation.epoch;
+      return true;
+   }
+
+   // the shadow becomes the real entity's current state with nothing queued
+   @Unique
+   private void aeterna$resync() {
+      Marker m = this.aeterna$shadowEntity;
+      m.setPos(this.entity.getX(), this.entity.getY(), this.entity.getZ());
+      m.xOld = this.entity.xOld;
+      m.yOld = this.entity.yOld;
+      m.zOld = this.entity.zOld;
+      m.setYRot(this.entity.getYRot());
+      m.setXRot(this.entity.getXRot());
+      this.aeterna$shadow.cancel();
+      MobInterpolation.shadowResyncs++;
    }
 
    @Override
-   public int aeterna$vanillaSteps() {
-      return this.aeterna$vanillaSteps;
-   }
-
-   @Override
-   public int aeterna$steps() {
-      return this.interpolationSteps;
-   }
-
-   @Override
-   public void aeterna$setSteps(int steps) {
-      this.interpolationSteps = steps;
-   }
-
-   // Render Time's per-frame position: the glide sampled at nowNs, written to MobInterpolation.sampleX/Y/Z. PURE: the entity
-   // keeps vanilla tick state (the tick hook samples the glide at tick time), so x - xo is a real tick of movement (walk
-   // animation, body turn) and x != xOld while it moves (every at-rest check). Only the drawn state and overlays use this (D56).
-   @Override
-   public boolean aeterna$rtPeek(long nowNs) {
-      if (!MobInterpolation.renderTimeActive(this.entity, this.aeterna$vanillaSteps)) {
-         MobInterpolation.peekResult = MobInterpolation.PEEK_INELIGIBLE;
+   public boolean aeterna$drawnAt(float pt) {
+      if (this.aeterna$isShadow || !this.aeterna$recorded || !this.aeterna$shadowCurrent()) {
          return false;
       }
-      if (!this.aeterna$rtActive) {
-         MobInterpolation.peekResult = MobInterpolation.PEEK_IDLE;
+      Entity e = this.entity;
+      if (e.getX() != this.aeterna$realX || e.getY() != this.aeterna$realY || e.getZ() != this.aeterna$realZ
+         || e.xOld != this.aeterna$realOX || e.yOld != this.aeterna$realOY || e.zOld != this.aeterna$realOZ) {
+         MobInterpolation.drawnFallbacks++;
          return false;
       }
-      // snapped since the tick placed it (teleport / dismount): vanilla's position until the tick drops the glide
-      if (this.aeterna$rtHasApplied && !MobInterpolation.withinEpsilon(
-         this.entity.getX(), this.entity.getY(), this.entity.getZ(),
-         this.aeterna$rtAppliedX, this.aeterna$rtAppliedY, this.aeterna$rtAppliedZ, 0.25)) {
-         MobInterpolation.peekResult = MobInterpolation.PEEK_SNAPPED;
-         return false;
-      }
-      double u = MobInterpolation.progress(nowNs, this.aeterna$rtStartNs, this.aeterna$rtDurationNs);
-      MobInterpolation.peekResult = u >= 1.0 ? MobInterpolation.PEEK_PARKED : MobInterpolation.PEEK_GLIDE;
-      MobInterpolation.sampleX = MobInterpolation.lerpCoord(this.aeterna$rtStartX, this.aeterna$targetX, u);
-      MobInterpolation.sampleY = MobInterpolation.lerpCoord(this.aeterna$rtStartY, this.aeterna$targetY, u);
-      MobInterpolation.sampleZ = MobInterpolation.lerpCoord(this.aeterna$rtStartZ, this.aeterna$targetZ, u);
+      Marker m = this.aeterna$shadowEntity;
+      MobInterpolation.sampleX = Mth.lerp(pt, m.xOld, m.getX());
+      MobInterpolation.sampleY = Mth.lerp(pt, m.yOld, m.getY());
+      MobInterpolation.sampleZ = Mth.lerp(pt, m.zOld, m.getZ());
       return true;
    }
 
    @Override
-   public void aeterna$rtCheckArrival(double x, double y, double z, long nowNs, double epsSq) {
+   public void aeterna$shadowFeed(PositionPath path, float yRot, float xRot) {
+      this.interpolateTo(path, yRot, xRot);
+   }
+
+   @Override
+   public void aeterna$markShadow() {
+      this.aeterna$isShadow = true;
+   }
+
+   @Override
+   public void aeterna$setShadowSteps(int steps) {
+      if (this.aeterna$isShadow) {
+         this.interpolationSteps = steps;
+      }
+   }
+
+   @Override
+   public void aeterna$checkArrival(double x, double y, double z, long nowNs, double epsSq) {
       if (!this.aeterna$targetKnown || this.aeterna$targetMeasured || this.aeterna$targetSetNs == 0L) {
          return;
       }

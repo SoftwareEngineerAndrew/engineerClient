@@ -19,17 +19,14 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * /aeterna probe: 20 s of every drawn position of the living entities (players and mobs, not you) within 48 blocks, the movement
- * packets that reached them, and each Render Time glide restart. Streams to aeterna-probe-HHmmss-on|off.csv in the game folder.
- * Rows: F = frame start; D = drawn state (x,y,z = the position the frame drew); M/R/T/... = packets (ClientPacketListenerProbeMixin);
- * G = Render Time glide restart (x,y,z = new target, glideMs = planned length, lateMs = packet arrival minus the previous glide's
- * planned end: negative = cut short, positive = the mob stood at its target that long; empty = no previous glide).
- * Was players only and buffered in memory: mobs (the Render Time question) were never recorded.
+ * packets that reached them. Streams to aeterna-probe-HHmmss-on|off.csv in the game folder.
+ * Rows: F = frame start; D = drawn state (x,y,z = the position the frame drew); M/R/T/... = packets (ClientPacketListenerProbeMixin).
  */
 public final class MotionProbe {
    private static final long LENGTH_NANOS = 20_000_000_000L;
    // 48 blocks
    private static final double RANGE_SQ = 2304.0;
-   private static final String HEADER = "kind,t_ms,frame,id,x,y,z,cached,bodyRot,headYaw,pitch,walkPos,type,glideMs,lateMs\n";
+   private static final String HEADER = "kind,t_ms,frame,id,x,y,z,cached,bodyRot,headYaw,pitch,walkPos,type\n";
    public static boolean active;
    private static long start;
    private static int frame;
@@ -67,7 +64,7 @@ public final class MotionProbe {
       if (active) {
          frame++;
          long t = System.nanoTime() - start;
-         begin("F", t).append(",,,,,,,,,,,,\n");
+         begin("F", t).append(",,,,,,,,,,\n");
          flushRow();
          if (t > LENGTH_NANOS) {
             finish();
@@ -91,34 +88,15 @@ public final class MotionProbe {
       } else {
          sb.append(",,,,");
       }
-      sb.append(',').append(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath()).append(",,\n");
+      sb.append(',').append(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath()).append('\n');
       flushRow();
    }
 
    public static void packet(String kind, int id) {
       if (active) {
-         begin(kind, System.nanoTime() - start).append(',').append(id).append(",,,,,,,,,,,\n");
+         begin(kind, System.nanoTime() - start).append(',').append(id).append(",,,,,,,,,\n");
          flushRow();
       }
-   }
-
-   /** Render Time glide restart; lateNs = Long.MIN_VALUE when there was no previous glide to compare. */
-   public static void glide(Entity entity, double tx, double ty, double tz, long durationNs, long lateNs) {
-      if (!active) {
-         return;
-      }
-      Minecraft mc = Minecraft.getInstance();
-      if (mc.player == null || mc.player.distanceToSqr(entity) > RANGE_SQ) {
-         return;
-      }
-      StringBuilder sb = begin("G", System.nanoTime() - start).append(',').append(entity.getId()).append(',')
-         .append(tx).append(',').append(ty).append(',').append(tz).append(",,,,,,")
-         .append(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath()).append(',').append(durationNs / 1e6).append(',');
-      if (lateNs != Long.MIN_VALUE) {
-         sb.append(lateNs / 1e6);
-      }
-      sb.append('\n');
-      flushRow();
    }
 
    private static StringBuilder begin(String kind, long tNs) {
