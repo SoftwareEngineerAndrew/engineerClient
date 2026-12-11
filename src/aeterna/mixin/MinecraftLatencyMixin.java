@@ -150,11 +150,14 @@ abstract class MinecraftLatencyMixin {
       io.github.aeterna.latency.MouseLateLatch.endPreview();
    }
 
+   // Q15: after present, not after submit: the ~2 ms SDL release/warp no longer delays the first menu frame's present (measured
+   // 1.96 ms late). With Polydium the present call only queues to its present thread, so this still runs right away. No present
+   // (surface not acquired) falls through to the RETURN flush below, counted as fallbackFlushes.
    @Inject(
       method = "renderFrame",
-      at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V", shift = At.Shift.AFTER)
+      at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;present()V", shift = At.Shift.AFTER)
    )
-   private void aeterna$flushCursorAfterSubmit(boolean renderLevel, CallbackInfo ci) {
+   private void aeterna$flushCursorAfterPresent(boolean renderLevel, CallbackInfo ci) {
       io.github.aeterna.latency.InstantMenuCursor.flushIfDeferred(true);
    }
 

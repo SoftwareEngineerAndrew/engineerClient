@@ -73,10 +73,11 @@ final class MenuCursorTest {
       assertTrue(latency.contains("aeterna$skipResyncWhileDeferred"));
 
       String mcMixin = Files.readString(Path.of("src/aeterna/mixin/MinecraftLatencyMixin.java"));
-      assertTrue(mcMixin.contains("Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V"));
+      assertTrue(mcMixin.contains("target = \"Lcom/mojang/renderpearl/api/device/GpuSurface;present()V\", shift = At.Shift.AFTER"));
+      assertFalse(mcMixin.contains("aeterna$flushCursorAfterSubmit"), "Q15: release after present, not before it");
       MethodNode renderFrame = method("net/minecraft/client/Minecraft", "renderFrame", "(Z)V");
-      assertEquals(1, calls(renderFrame, "com/mojang/renderpearl/api/commands/CommandEncoder", "submit"),
-         "renderFrame submits once so post-submit flush runs right after submit");
+      assertEquals(1, calls(renderFrame, "com/mojang/renderpearl/api/device/GpuSurface", "present"),
+         "renderFrame presents once so the post-present flush runs right after it");
 
       MethodNode onMove = method("net/minecraft/client/MouseHandler", "onMove", "(JDDDD)V");
       assertNotNull(onMove);

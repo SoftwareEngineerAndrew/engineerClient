@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Coordinates Instant Menu Cursor: applies game-side cursor release immediately (inside Vanilla + ADM's
- * No-Cursor-Reset wrap) and defers only the slow OS SDL release/warp until right after that frame's GPU submit.
+ * No-Cursor-Reset wrap) and defers only the slow OS SDL release/warp until right after that frame's present (Q15).
  * While deferred, SDL3 relative-mode deltas (dx, dy) continue updating xpos/ypos cleanly so no movement is dropped.
  */
 public final class InstantMenuCursor {
