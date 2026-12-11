@@ -48,7 +48,7 @@ class ServerInvisibilityTest {
     @Test
     fun redTogglesAreDefaultOffAndUnderTheirParent() {
         val src = File("src/render/Visibility.kt").readText()
-        val red = Regex("""(?:private|internal) val (\w+) by BooleanSetting\("([^"]+)", (true|false), desc = "[^"]*"\)\.withDependency \{ ([^}]*) \}\.red\(\)""")
+        val red = Regex("""(?:private|internal) val (\w+) by BooleanSetting\("([^"]+)", (true|false), desc = "Changes what Hypixel sees [^"]*"\)\.withDependency \{ ([^}]*) \}\.red\(\)""")
             .findAll(src).map { it.groupValues }.toList()
         val byName = red.associate { it[2] to (it[3] to it[4]) }
         val expected = mapOf(
@@ -64,6 +64,9 @@ class ServerInvisibilityTest {
             assertTrue(dep.contains(parent), "$name must only show under $parent: $dep")
         }
         assertTrue(!src.contains("Ghost Mobs Unclickable"), "old key would load saved 'true' values")
+        // red is the name's colour (RenderableSetting.red -> SettingRow label in MINECRAFT_RED), never a "Red:" text prefix (owner 2026-12-11)
+        val prefixed = File("src").walkTopDown().filter { it.extension == "kt" || it.extension == "java" }.filter { it.readText().contains("desc = \"Red:") }.toList()
+        assertEquals(emptyList<File>(), prefixed, "description starts with 'Red:'")
     }
 
     @Test

@@ -4,6 +4,12 @@ Complements the global `GEMINI.md` rules. The owner evaluates in-game and does n
 
 ---
 
+## 0. Server Invisibility
+
+- **Server invisibility (mandatory, overrides everything below):** no performance, FPS, latency, culling or visual-cleanup feature may give Hypixel ANY way to tell it is enabled, under any combination of settings. That means no added, dropped, reordered, merged, delayed or advanced serverbound packet, AND no change (even for one frame) to state vanilla sends automatically: anything a vanilla packet is later built from (crosshair/hit target, rotation, position, held slot, client information options, swing timing, packet-handling and loading-screen timing, tick count). The server must receive byte-for-byte and tick-for-tick what vanilla would send for the same input. The only exception is a red-named toggle (`.red()`, default off, under its parent feature). Full contract: `AGENTS.md` → "Server Invisibility".
+
+---
+
 ## 1. Observability-First Debugging & Telemetry
 
 - **Instrument every non-trivial feature:** When adding or refactoring a subsystem, include lightweight, toggleable diagnostics—counters (hit/miss rates, redraw causes, allocation/rebuild counts), timing hooks for frame spikes, and structured state-transition logs (server swaps, unload cleanups, phase changes).
