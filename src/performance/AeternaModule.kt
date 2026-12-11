@@ -47,6 +47,8 @@ object AeternaModule : Module(
     private val skinInfoMemo by BooleanSetting("Head Skin Memo", true, desc = "Heads that already show their real skin answer from a per-profile memo instead of re-hashing the whole profile in the skin cache every frame. Same skins; follows vanilla's 5-minute cache expiry.").withDependency { renderingDropdown }
     private val equipmentLayerMemo by BooleanSetting("Armor Layer Memo", true, desc = "Armor layer textures and render types are looked up once per layer instead of rebuilding lookup keys for every armor piece every frame. Same textures.").withDependency { renderingDropdown }
     private val signEmptyMemo by BooleanSetting("Sign Empty Memo", true, desc = "With MoreCulling: whether a sign has any text is remembered per sign text instead of rebuilt from every line every frame. Rechecked after a resource reload (language change).").withDependency { renderingDropdown }
+    private val atlasSweepSkip by BooleanSetting("Atlas Sweep Skip", true, desc = "The GUI item atlas skips its every-frame walk over all stored items when nothing asked to be freed since the last one (the walk could not free anything).").withDependency { guiEngineDropdown }
+    private val skinLookupResolve by BooleanSetting("Skin Lookup Resolve", true, desc = "A player whose skin was still downloading when they appeared keeps re-reading the finished download on every frame; once it finished, the answer is kept.").withDependency { renderingDropdown }
     private val handStackMemo by BooleanSetting("Hand Stack Memo", true, desc = "The every-tick check for a swapped held item reuses its last answer while neither the held item nor its saved copy has changed (no deep compare of the item's lore and data each tick). Same answer as vanilla.").withDependency { renderingDropdown }
     private val invisibleFirst by BooleanSetting("Invisible Check First", true, desc = "Whether a mob is hidden from you is answered from its invisible flag first; the team lookups run only for invisible mobs. Same answer.").withDependency { renderingDropdown }
     private val textFilterMemo by BooleanSetting("Sign Filter Memo", true, desc = "Signs read the account's text-filter flag once instead of waiting on the account lookup again for every sign every frame. Same flag.").withDependency { renderingDropdown }
@@ -186,6 +188,8 @@ object AeternaModule : Module(
         io.github.aeterna.InvisibleFirst.enabled = invisibleFirst && Aeterna.enabled
         io.github.aeterna.SignTextMemo.enabled = signEmptyMemo && Aeterna.enabled
         io.github.aeterna.HandStackMemo.enabled = handStackMemo && Aeterna.enabled
+        io.github.aeterna.AtlasSweepSkip.enabled = atlasSweepSkip && Aeterna.enabled
+        io.github.aeterna.SkinLookupResolve.enabled = skinLookupResolve && Aeterna.enabled
         io.github.aeterna.EquipmentLayerMemo.enabled = equipmentLayerMemo && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
@@ -624,6 +628,10 @@ object AeternaModule : Module(
             { io.github.aeterna.TextFilterMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("signTextMemo", io.github.aeterna.SignTextMemo.COUNTERS,
             { io.github.aeterna.SignTextMemo.counters() }, null)
+        io.github.aeterna.prof.ProfSections.registerCounters("atlasSweepSkip", io.github.aeterna.AtlasSweepSkip.COUNTERS,
+            { io.github.aeterna.AtlasSweepSkip.counters() }, null)
+        io.github.aeterna.prof.ProfSections.registerCounters("skinLookupResolve", io.github.aeterna.SkinLookupResolve.COUNTERS,
+            { io.github.aeterna.SkinLookupResolve.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("handStackMemo", io.github.aeterna.HandStackMemo.COUNTERS,
             { io.github.aeterna.HandStackMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("textLayoutChains", io.github.aeterna.TextLayoutCache.CHAIN_COUNTERS,

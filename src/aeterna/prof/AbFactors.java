@@ -126,7 +126,7 @@ final class AbFactors {
          "Skip Unwanted Packet Events", "Sound Gain Only When Boosted", "Zoom Idle Skip");
       fast(INT, "Grouped Tag Order", "Direct Hologram Tags", "Hologram Light On Change", "Item Model Memo", "Item Quad Cache LRU", "Recheck Denied Holograms");
       fast(PC, "Hide Room Particles");
-      fast(RE, "Animated HUD Parts", "Background Command Checks", "Head Skin Memo", "Sign Filter Memo", "Invisible Check First", "Sign Empty Memo", "Hand Stack Memo", "Armor Layer Memo", "Block Entity List Cache", "Cached Tab List", "Cached Tooltips", "Camera Overlay Plan", "Entity Appearance Cache",
+      fast(RE, "Animated HUD Parts", "Background Command Checks", "Head Skin Memo", "Atlas Sweep Skip", "Skin Lookup Resolve", "Sign Filter Memo", "Invisible Check First", "Sign Empty Memo", "Hand Stack Memo", "Armor Layer Memo", "Block Entity List Cache", "Cached Tab List", "Cached Tooltips", "Camera Overlay Plan", "Entity Appearance Cache",
          "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates", "Instant Death Tilt", "Instant Item Name", "Instant Perspective Toggle", "Instant Swing",
          "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Mouse Late-Latch", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
          "Per-Provider Slot Plans", "Planned Slot Highlights", "Replay Glint Items", "Replay Through Idle Animation", "Replay Unchanged Entities",

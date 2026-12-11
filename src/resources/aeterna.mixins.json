@@ -113,6 +113,7 @@
     "TextureAlphaReloadableMixin",
     "TextureAlphaDynamicMixin",
     "TextureSamplerEpochMixin",
+    "AtlasSweepSkipMixin",
     "MipmappedTextureSamplerEpochMixin",
     "TextureAtlasSamplerEpochMixin",
     "TextureRegistryEpochMixin",
