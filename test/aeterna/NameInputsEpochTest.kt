@@ -48,4 +48,18 @@ class NameInputsEpochTest {
             if (writesValue || mutatesModifiers) assertTrue("setDirty" in m.callNames() || m.callNames().any { it == "addModifier" || it == "removeModifier" }, "${m.name} changes a value without setDirty")
         }
     }
+
+    // audit 4: TamableAnimal.getTeam follows the root owner being loaded, which no scoreboard writer signals: an overriding
+    // getTeam is read live, Entity's own is keyed by the team epoch
+    @Test
+    fun overridingGetTeamIsNotKeyedByTheScoreboardEpoch() {
+        val loader = javaClass.classLoader
+        fun cls(n: String) = Class.forName(n, false, loader)
+        assertTrue(!NameInputEpochs.teamIsScoreboardOnly(cls("net.minecraft.world.entity.TamableAnimal")))
+        assertTrue(NameInputEpochs.teamIsScoreboardOnly(cls("net.minecraft.world.entity.Entity")))
+        assertTrue(NameInputEpochs.teamIsScoreboardOnly(cls("net.minecraft.world.entity.LivingEntity")))
+        val src = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/RenderStateCache.java"))
+        val body = src.substringAfter("static void readNameInputs(").substringBefore("\n   }")
+        assertTrue("teamIsScoreboardOnly(entity.getClass())" in body && "if (!scoreboardTeam)" in body, body)
+    }
 }

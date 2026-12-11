@@ -294,13 +294,13 @@ public final class AeternaProfiler {
          // N18: stacks sampled inside slow frames (sub-JFR resolution), owned by this session. Not in A/B runs: its stack walks
          // pause the game thread inside slow frames, which A/B measures.
          io.github.aeterna.FrameWatch.start();
-         frameWatchOwned = true;
+         frameWatchSession = io.github.aeterna.FrameWatch.session();
       }
       return r;
    }
 
-   // N18: this session started the frame watch and stops it at its end
-   private static boolean frameWatchOwned;
+   // N18: the frame watch session this prof started (0 = none): stopped at its end only if still that session
+   private static int frameWatchSession;
 
    /** /aeterna prof auto [seconds] [seed]: a timed prof session with the A/B harness randomizing every Performance toggle. */
    public static int startAuto(FabricClientCommandSource source, int seconds, long seed) {
@@ -1178,11 +1178,12 @@ public final class AeternaProfiler {
    private static void finishSession(@Nullable FabricClientCommandSource source) {
       active = false;
       com.adm.events.core.SubscribeWhile.changed();
-      if (frameWatchOwned) {
-         frameWatchOwned = false;
-         io.github.aeterna.FrameWatch.stop();
-      }
+      // the summary reports the frame watch as it ran: written before it is stopped (audit 4)
       writeFiles(source, true);
+      if (frameWatchSession != 0) {
+         io.github.aeterna.FrameWatch.stop(frameWatchSession);
+         frameWatchSession = 0;
+      }
       GPU_RING.close();
    }
 
@@ -1410,8 +1411,10 @@ public final class AeternaProfiler {
       sb.append("  \"polydiumOverlap\": ").append(io.github.aeterna.PolydiumProbe.toJson()).append(",\n");
       sb.append("  \"blockEntityFilter\": ").append(io.github.aeterna.residency.BlockEntityFilter.toJson()).append(",\n");
       sb.append("  \"tunables\": ").append(io.github.aeterna.Tunables.toJson()).append(",\n");
-      sb.append("  \"frameWatch\": {\"active\": ").append(io.github.aeterna.FrameWatch.isActive()).append(", \"ownedBySession\": ").append(frameWatchOwned)
-         .append(", \"file\": \"").append(io.github.aeterna.FrameWatch.currentFile).append("\"},\n");
+      boolean fwActive = io.github.aeterna.FrameWatch.isActive();
+      sb.append("  \"frameWatch\": {\"active\": ").append(fwActive).append(", \"ownedBySession\": ")
+         .append(frameWatchSession != 0 && io.github.aeterna.FrameWatch.session() == frameWatchSession)
+         .append(", \"file\": \"").append(fwActive ? io.github.aeterna.FrameWatch.currentFile : "").append("\"},\n");
       sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");
       sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");

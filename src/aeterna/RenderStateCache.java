@@ -603,7 +603,14 @@ public final class RenderStateCache {
       // P11: exact change signals (NameInputEpochs), not (tick, packets)
       long team = NameInputEpochs.team;
       long attrs = NameInputEpochs.ATTRIBUTES.get();
+      boolean scoreboardTeam = NameInputEpochs.teamIsScoreboardOnly(entity.getClass());
       if (e.nameTeamEpoch == team && e.nameAttrEpoch == attrs) {
+         if (!scoreboardTeam) {
+            // audit 4: an overriding getTeam (TamableAnimal: the root owner's team, which follows the owner being loaded) reads more
+            // than the scoreboard, so the team epoch cannot key it
+            e.teamNow = entity.getTeam();
+            NameInputEpochs.liveTeamReads++;
+         }
          return;
       }
       e.nameTeamEpoch = team;

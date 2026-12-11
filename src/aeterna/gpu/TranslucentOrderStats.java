@@ -79,14 +79,14 @@ public final class TranslucentOrderStats {
             cls = NO_SAMPLER0;
          } else {
             Identifier loc = b.aeterna$location();
-            texName = String.valueOf(loc);
+            texName = loc == null ? "null" : loc.toString();
             Object tex = ((io.github.aeterna.mixin.TextureManagerByPathAccessor)Minecraft.getInstance().getTextureManager()).aeterna$byPath().get(loc);
             alpha = tex instanceof TextureAlpha.Holder th ? th.aeterna$alphaMaxBelowOpaque() : TextureAlpha.UNKNOWN;
             if (alpha == TextureAlpha.UNKNOWN) {
                cls = UNKNOWN_TEXTURE;
             } else if (!TextureAlpha.allNonOpaqueDiscarded(alpha, Float.parseFloat(cut))) {
                cls = PARTIAL_ALPHA;
-            } else if (b.aeterna$sampler() instanceof java.util.function.Supplier<?> s && s.get() instanceof com.mojang.renderpearl.api.textures.GpuSampler gs
+            } else if (sampler(b, tex) instanceof com.mojang.renderpearl.api.textures.GpuSampler gs
                && (gs.getMinFilter() != com.mojang.renderpearl.api.textures.FilterMode.NEAREST || gs.getMagFilter() != com.mojang.renderpearl.api.textures.FilterMode.NEAREST)) {
                cls = LINEAR_FILTER;
             } else {
@@ -100,6 +100,19 @@ public final class TranslucentOrderStats {
             alpha == TextureAlpha.UNKNOWN ? "unknown" : alpha);
       }
       return cls;
+   }
+
+   /**
+    * The sampler the draw uses, as RenderSetup.prepareTextures picks it: the binding's supplier, and when that yields null (the
+    * 2-argument withTexture: 51 of 52 RenderTypes bindings) the texture's own, which ReloadableTexture.setSampler sets from its
+    * mcmeta (blur / clamp). A replaced sampler bumps TextureAlpha.epoch (TextureSamplerEpochMixin).
+    */
+   static Object sampler(BindingAccess b, Object tex) {
+      Object s = b.aeterna$sampler() instanceof java.util.function.Supplier<?> sup ? sup.get() : null;
+      if (s == null && tex instanceof net.minecraft.client.renderer.texture.AbstractTexture t) {
+         s = t.getSampler();
+      }
+      return s;
    }
 
    public static long[] counters() {

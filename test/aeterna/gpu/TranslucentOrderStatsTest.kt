@@ -46,4 +46,25 @@ class TranslucentOrderStatsTest {
         assertEquals(TranslucentOrderStats.CLASSES.size + 1, TranslucentOrderStats.COUNTERS.size)
         assertEquals(TranslucentOrderStats.COUNTERS.size, TranslucentOrderStats.counters().size)
     }
+
+    // audit 4: the 2-argument withTexture binds a null sampler supplier; prepareTextures then uses the texture's own sampler
+    // (mcmeta blur / clamp). Every write of AbstractTexture.sampler after construction, and every byPath writer, bumps the epoch.
+    @Test
+    fun samplerResolvesLikePrepareTexturesAndEveryWriterBumps() {
+        val src = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/gpu/TranslucentOrderStats.java"))
+        assertTrue("sampler(b, tex) instanceof" in src && "t.getSampler()" in src)
+        fun writers(c: String) = node(c).methods.filter { m ->
+            m.instructions.toArray().any { it is org.objectweb.asm.tree.FieldInsnNode && it.opcode == org.objectweb.asm.Opcodes.PUTFIELD && it.name == "sampler" }
+        }.map { it.name }.toSet()
+        assertEquals(setOf("setSampler"), writers("net/minecraft/client/renderer/texture/ReloadableTexture"))
+        assertEquals(setOf("upload"), writers("net/minecraft/client/renderer/texture/TextureAtlas"))
+        val mutators = node("net/minecraft/client/renderer/texture/TextureManager").methods.filter { m ->
+            m.instructions.toArray().any { it is org.objectweb.asm.tree.MethodInsnNode && it.owner == "java/util/Map" && it.name in setOf("put", "remove", "clear", "compute", "computeIfAbsent", "putIfAbsent") }
+        }.map { it.name }.toSet()
+        assertEquals(setOf("register", "release", "close"), mutators)
+        val reg = java.nio.file.Files.readString(java.nio.file.Path.of("src/aeterna/mixin/TextureRegistryEpochMixin.java"))
+        assertTrue("{\"register\", \"release\", \"close\"}" in reg)
+        val json = java.nio.file.Files.readString(java.nio.file.Path.of("src/resources/aeterna.mixins.json"))
+        for (m in listOf("TextureSamplerEpochMixin", "TextureAtlasSamplerEpochMixin", "TextureRegistryEpochMixin")) assertTrue("\"$m\"" in json, m)
+    }
 }

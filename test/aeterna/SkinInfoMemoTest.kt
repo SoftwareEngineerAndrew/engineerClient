@@ -75,8 +75,10 @@ class SkinInfoMemoTest {
         assertEquals(2, SkinInfoMemo.size())
         val step = SkinInfoMemo.TOUCH_NS / 4
         while (clock < SkinInfoMemo.CACHE_NS + SkinInfoMemo.TOUCH_NS) { clock += step; SkinInfoMemo.answer(cache, drawn, clock) }
-        SkinInfoMemo.answer(cache, String(charArrayOf('p', '2')), clock) // any add runs the prune
-        assertEquals(2, SkinInfoMemo.size(), "the drawn object and the newest one; the dead alias is gone")
+        // audit 4: hits alone (no new object) run the prune at their Guava touches
+        assertEquals(1, SkinInfoMemo.size(), "only the drawn object; the dead alias went at a touch")
+        SkinInfoMemo.answer(cache, String(charArrayOf('p', '2')), clock) // a new object is aliased to the live profile
+        assertEquals(2, SkinInfoMemo.size(), "the drawn object and the newest one")
         assertEquals(1, SkinInfoMemo.profiles())
         val reloadsBefore = SkinInfoMemo.guavaReloads
         repeat(6) { clock += SkinInfoMemo.TOUCH_NS; SkinInfoMemo.answer(cache, drawn, clock) }

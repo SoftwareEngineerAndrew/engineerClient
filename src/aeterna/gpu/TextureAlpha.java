@@ -26,6 +26,20 @@ public final class TextureAlpha {
    public static long scannedPixels;
    public static long scanNsTotal;
    public static long unscannable;
+   // epoch bumps from a texture's sampler being replaced (ReloadableTexture.setSampler, TextureAtlas.upload) or a path being
+   // re-registered / released (TextureManager.register / release): the sampler the class read, or the texture behind a path, changed
+   public static long samplerBumps;
+   public static long registryBumps;
+
+   public static void onSamplerChanged() {
+      epoch++;
+      samplerBumps++;
+   }
+
+   public static void onRegistryChanged() {
+      epoch++;
+      registryBumps++;
+   }
 
    private TextureAlpha() {
    }

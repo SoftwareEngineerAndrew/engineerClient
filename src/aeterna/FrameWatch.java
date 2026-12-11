@@ -109,6 +109,23 @@ public final class FrameWatch {
       active = false;
    }
 
+   /** The id of the latest session (start() increments it). */
+   public static int session() {
+      return session;
+   }
+
+   /** Stops only session {@code id} (audit 4: a prof never stops a frame watch the user restarted meanwhile). */
+   public static boolean stop(int id) {
+      if (active && session == id) {
+         active = false;
+         return true;
+      }
+      return false;
+   }
+
+   // the latest sampler thread: the next one joins it before touching the GPU ring or opening a file
+   private static volatile @org.jspecify.annotations.Nullable Thread samplerThread;
+
    public static void start() {
       if (!active) {
          gameThread = null;
@@ -116,10 +133,12 @@ public final class FrameWatch {
          frameStart = 0L;
          lastGcTotalMs = totalGcTimeMs();
          resetCurrentFrameMetrics();
-         gpuRead = gpuWritten;
+         currentFile = "";
          int id = ++session;
          active = true;
-         Thread sampler = new Thread(() -> run(id), "Aeterna frame watch");
+         Thread prev = samplerThread;
+         Thread sampler = new Thread(() -> run(id, prev), "Aeterna frame watch");
+         samplerThread = sampler;
          sampler.setDaemon(true);
          sampler.setPriority(10);
          sampler.start();
@@ -306,14 +325,35 @@ public final class FrameWatch {
       return active && session == id;
    }
 
-   private static void run(int id) {
+   private static void run(int id, @org.jspecify.annotations.Nullable Thread prev) {
+      // audit 4: a stop + start can overlap the previous sampler's last loop pass and final drain: wait for it to exit, so the GPU
+      // ring keeps a single consumer and its file is closed before this one opens
+      if (prev != null) {
+         try {
+            prev.join();
+         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+         }
+      }
+      if (!live(id)) {
+         return;
+      }
+      gpuRead = gpuWritten;
       while (gameThread == null && live(id)) {
          LockSupport.parkNanos(1000000L);
       }
 
       Thread game = gameThread;
-      String name = "aeterna-frames-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss")) + ".txt";
-      Path path = FabricLoader.getInstance().getGameDir().resolve(name);
+      String base = "aeterna-frames-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss"));
+      String name = base + ".txt";
+      Path dir = FabricLoader.getInstance().getGameDir();
+      // a session started in the same second as the last one's file gets a suffix instead of truncating it
+      for (int k = 2; Files.exists(dir.resolve(name)); k++) {
+         name = base + "-" + k + ".txt";
+      }
+      Path path = dir.resolve(name);
+      String savedName = name;
       Aeterna.LOG.info("Frame watch writing to {}", name);
       currentFile = name;
 
@@ -518,7 +558,7 @@ public final class FrameWatch {
       Minecraft mc = Minecraft.getInstance();
       mc.execute(() -> {
          if (mc.player != null) {
-            mc.player.sendSystemMessage(Component.literal("[Aeterna] Frame watch saved: " + name));
+            mc.player.sendSystemMessage(Component.literal("[Aeterna] Frame watch saved: " + savedName));
          }
       });
    }

@@ -152,6 +152,9 @@ public final class SkinInfoMemo {
          e.guavaTouchNs = now;
          // keeps vanilla's entry alive while drawn
          noteGuava(e, cache.getUnchecked(key));
+         // audit 4: with every lookup a hit nothing is aliased, so the touch (once per TOUCH_NS per drawn profile) runs the prune:
+         // dead aliases / profiles go within TOUCH_NS of expiring instead of waiting for the next first sight
+         prune(now);
       }
       return e.future;
    }
@@ -168,7 +171,8 @@ public final class SkinInfoMemo {
       return a != null && decide(System.nanoTime(), a.entry.lastUseNs, a.entry.guavaTouchNs) != MISS;
    }
 
-   // drop what vanilla would have expired: at most once per TOUCH_NS, or when the map doubled since the last prune
+   // drop what vanilla would have expired: at most once per TOUCH_NS, or when the map doubled since the last prune. Runs from every
+   // first sight (alias) and every Guava touch (hit), so it runs at least once per TOUCH_NS while anything is drawn
    private static void prune(long now) {
       if (now - lastPruneNs < TOUCH_NS && MEMO.size() < pruneAtSize) {
          return;
