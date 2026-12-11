@@ -12,11 +12,11 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.sounds.SoundEvent
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
+import com.adm.events.ContainerContentEvent
 import com.adm.events.SetSlotEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.SubscribeWhile
 import com.adm.events.core.on
-import com.adm.events.core.onReceive
 import com.adm.utils.alert
 import com.adm.features.Category
 import com.adm.features.Module
@@ -29,7 +29,6 @@ import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
-import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.util.FormattedCharSequence
@@ -116,12 +115,17 @@ object Arrows : Module(
         }
     }
 
-    // recount <=1/tick, only after inventory change
+    // set while the count can't be kept (display and alert off, or no player yet); the tick recounts once either turns on
     private var poisonDirty = true
 
+    // the inventory changed (applied, client thread): recount now, so the HUD and the alert see it the frame it lands (L08)
+    private fun poisonChanged() {
+        if (poisonDisplay || lowPoison > 0) countPoison() else poisonDirty = true
+    }
+
     private fun countPoison() {
+        val items = mc.player?.inventory?.nonEquipmentItems ?: run { poisonDirty = true; return }
         poisonDirty = false
-        val items = mc.player?.inventory?.nonEquipmentItems ?: return
         for (p in Poison.entries) {
             var n = 0
             for (i in items.indices) {
@@ -130,6 +134,7 @@ object Arrows : Module(
             }
             val was = p.count
             p.count = n
+            if (n != was) com.engineerclient.EngineerClient.logger.debug("[ARROWS][POISON] {} {}->{}", p.name, was, n)
             val low = lowPoison
             if (low > 0 && was >= low && n < low) alert("§cLow ${p.label}$n")
         }
@@ -211,15 +216,15 @@ object Arrows : Module(
 
         on<SetSlotEvent> {
             if (slotIndex == quiverSlot()) readQuiver(itemStack)
-            if (!poisonDirty && slots.getOrNull(slotIndex)?.container is Inventory) poisonDirty = true
+            if (slots.getOrNull(slotIndex)?.container is Inventory) poisonChanged()
         }
 
-        // warp/join sends full inventory at once, not per slot
-        onReceive<ClientboundContainerSetContentPacket> {
-            poisonDirty = true
-            if (containerId() != 0 || (!quiverDisplay && lowArrows <= 0)) return@onReceive
-            val stack = items().getOrNull(quiverSlot()) ?: return@onReceive
-            mc.execute { readQuiver(stack) }
+        // warp/join sends full inventory at once, not per slot. Applied (client thread): the old network-thread hook marked the
+        // count dirty BEFORE the items landed, so a tick between could count the old inventory and clear the flag (L08)
+        on<ContainerContentEvent> {
+            poisonChanged()
+            if (containerId != 0 || (!quiverDisplay && lowArrows <= 0)) return@on
+            readQuiver(items.getOrNull(quiverSlot()) ?: return@on)
         }
 
         SubscribeWhile.add(ArrowHitboxes, ArrowHitboxes::start, ArrowHitboxes::stop) { enabled && hitboxes }

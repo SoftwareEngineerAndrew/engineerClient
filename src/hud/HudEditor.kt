@@ -350,7 +350,7 @@ class HudEditor(private val parent: Screen?, private val only: HUDSetting? = nul
 
         fun edit(setting: HUDSetting) {
             val mc = Minecraft.getInstance()
-            mc.setScreenAndShow(HudEditor(mc.gui.screen(), setting))
+            mc.gui.setScreen(HudEditor(mc.gui.screen(), setting))
         }
 
         @JvmStatic

@@ -90,7 +90,7 @@ class WaypointPackSelectorScreen(private val parent: Screen?) : AdmScreen(Compon
                 }
             }.at(184, TOOLBAR_Y)
             if (busy) Text({ "§7Loading..." }).centerIn(WIDTH, LIST_TOP + listViewport() / 2 - 4) else Packs()
-            Button("Done", 80, BUTTON_H) { if (parent != null) mc.setScreenAndShow(parent) else mc.gui.setScreen(null) }
+            Button("Done", 80, BUTTON_H) { if (parent != null) mc.gui.setScreen(parent) else mc.gui.setScreen(null) }
                 .offset({ (WIDTH - 80) / 2 }, doneY)
         }
     }

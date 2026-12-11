@@ -357,7 +357,7 @@ object EngineerClient : ClientModInitializer {
                 .also { com.adm.commands.mainCommand.register(it) }.root.getChild("adm").children
             for (name in COMMANDS) dispatcher.register(
                 literal(name).apply { core.forEach { then(it) } }
-                    .executes { mc.schedule { mc.setScreenAndShow(com.engineerclient.gui.AdmClickGui) }; 1 }
+                    .executes { mc.schedule { mc.gui.setScreen(com.engineerclient.gui.AdmClickGui) }; 1 }
                     .then(literal("keybinds").executes {
                         mc.schedule { com.engineerclient.gui.AdmClickGui.open(com.adm.features.impl.skyblock.CommandKeybinds) }
                         1

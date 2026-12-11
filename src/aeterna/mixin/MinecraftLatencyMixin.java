@@ -93,8 +93,14 @@ abstract class MinecraftLatencyMixin {
       }
    }
 
+   @Inject(method = "renderFrame", at = @At("RETURN"))
+   private void aeterna$frameExit(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.FrameNesting.exit();
+   }
+
    @Inject(method = "renderFrame", at = @At("HEAD"))
    private void aeterna$syncWindowFocusState(boolean renderLevel, CallbackInfo ci) {
+      io.github.aeterna.latency.FrameNesting.enter();
       FrameWatch.newFrame();
       // before onFrameStart: a profiler window flushed there then holds whole frames (count, work and submits-per-frame bucket)
       if (DriverStats.on()) {

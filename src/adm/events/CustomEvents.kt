@@ -174,6 +174,9 @@ class SecretsUpdateEvent(val room: DungeonRoom, val foundSecrets: Int) : Event
 object LocationChangeEvent : Event
 object ScreenCloseEvent : Event
 class SetSlotEvent(val slotIndex: Int, val itemStack: ItemStack, val slots: List<Slot>, val menu: AbstractContainerMenu) : Event
+// a whole container's contents (warp/join inventory, a menu opening) APPLIED, on the client thread: unlike PacketEvent.Receive
+// (network thread, before the packet is applied), the menu and the player's inventory already hold the new items
+class ContainerContentEvent(val containerId: Int, val items: List<ItemStack>) : Event
 
 abstract class EntityEvent(val entity: Entity) : Event {
     class Add(entity: Entity) : EntityEvent(entity)

@@ -4,11 +4,12 @@ import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.ColorSetting
 import com.adm.clickgui.settings.impl.NumberSetting
+import com.adm.events.EntityEvent
 import com.adm.events.LevelEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.events.TickEvent
 import com.adm.events.core.on
-import com.adm.events.core.onReceive
+import com.adm.events.core.GateState
 import com.adm.features.Category
 import com.adm.features.Module
 import com.adm.utils.Color
@@ -19,10 +20,8 @@ import com.engineerclient.render.overlay.OverlayOwner
 import com.adm.utils.skyblock.dungeon.DungeonClass
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
-import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.util.Mth
 import net.minecraft.world.InteractionResult
-import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.item.ItemEntity
@@ -30,7 +29,6 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.Vec3
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.cos
 
 object CritHighlights : Module(
@@ -51,11 +49,14 @@ object CritHighlights : Module(
     private const val SPRAY_RANGE = 7.0
     private val SPRAY_CONE = cos(Math.toRadians(30.0))
     private const val FROZEN_TICKS = 100
+    // the window the old scan waited for an added item entity's stack (and for "you sprayed just now"); kept unchanged
+    private const val FRESH_TICKS = 5
     // wiki: Archer melee with Adaptive Blade (id STONE_BLADE) -> +10% from own arrows for 5 s
     private const val BLADE_TICKS = 100
 
-    private val spawned = ConcurrentLinkedQueue<Int>()
-    private val waiting = ArrayList<IntArray>()
+    // item entities added (client thread) whose item has not arrived yet -> server tick they appeared
+    private val fresh = HashMap<Int, Int>()
+    private var iceHandledAt = Int.MIN_VALUE
     private val frozen = LinkedHashMap<LivingEntity, Int>()
     private val bladed = LinkedHashMap<LivingEntity, Int>()
     @Volatile private var serverTicks = 0
@@ -64,7 +65,7 @@ object CritHighlights : Module(
     private fun isSpray(stack: ItemStack) = stack.itemId.let { it == "ICE_SPRAY_WAND" || it == "STARRED_ICE_SPRAY_WAND" }
     private fun isBlade(stack: ItemStack) = stack.itemId.let { it == "STONE_BLADE" || it == "STARRED_STONE_BLADE" }
 
-    private fun clear() { spawned.clear(); waiting.clear(); frozen.clear(); bladed.clear() }
+    private fun clear() { fresh.clear(); frozen.clear(); bladed.clear() }
 
     init {
         AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
@@ -73,35 +74,28 @@ object CritHighlights : Module(
             ) bladed[entity] = serverTicks + BLADE_TICKS
             InteractionResult.PASS
         }
-        onReceive<ClientboundAddEntityPacket> { if (iced && type == EntityTypes.ITEM) spawned.add(id) }
+        // a spray drops short-lived ICE item entities. Resolved when their item is applied (client thread), not at the tick's
+        // end: the old netty queue + TickEvent.End scan showed the freeze up to a tick late (L08)
+        on<EntityEvent.Add>(gate = GateState.DUNGEON) { if (iced && entity is ItemEntity) fresh[entity.id] = serverTicks }
+        on<EntityEvent.SetData>(gate = GateState.DUNGEON) {
+            val item = entity as? ItemEntity ?: return@on
+            if (item.item.isEmpty || fresh.remove(item.id) == null) return@on
+            if (iced && DungeonUtils.inDungeons && item.item.`is`(Items.ICE)) onIce()
+        }
         on<TickEvent.Server> { serverTicks++ }
         on<LevelEvent.Load> { clear(); heldSprayAt = -100 }
 
         on<TickEvent.End> {
-            val level = mc.level ?: return@on
+            if (mc.level == null) return@on
             val me = mc.player ?: return@on
             val now = serverTicks
             if (!DungeonUtils.inDungeons) { clear(); return@on }
             frozen.entries.removeIf { now >= it.value || it.key.isRemoved || it.key.isDeadOrDying }
             bladed.entries.removeIf { now >= it.value || it.key.isRemoved || it.key.isDeadOrDying }
-            if (!iced) { spawned.clear(); waiting.clear(); return@on }
+            if (!iced) { fresh.clear(); return@on }
             if (isSpray(me.mainHandItem)) heldSprayAt = now
-
-            // a spray drops short-lived ICE item entities
-            while (true) waiting += intArrayOf(spawned.poll() ?: break, 5)
-            var ice = false
-            val it = waiting.iterator()
-            while (it.hasNext()) {
-                val w = it.next()
-                val item = level.getEntity(w[0]) as? ItemEntity
-                if (item != null) { it.remove(); if (item.item.`is`(Items.ICE)) ice = true }
-                else if (--w[1] < 0) it.remove()
-            }
-            if (!ice) return@on
-
-            val sprayers = DungeonUtils.dungeonTeammates.mapNotNull { p -> p.entity?.takeIf { isSpray(it.mainHandItem) } }.toMutableList()
-            if (sprayers.isEmpty() && now - heldSprayAt < 5) sprayers += me
-            for (sprayer in sprayers) freezeInFront(sprayer, now)
+            // an item whose stack never came: same 5-tick window the old scan waited
+            fresh.values.removeIf { now - it > FRESH_TICKS }
         }
 
         on<RenderExtractEvent> {
@@ -121,6 +115,18 @@ object CritHighlights : Module(
         val box = mob.getDimensions(mob.pose).makeBoundingBox(Mth.lerp(pt, mob.xOld, mob.x), Mth.lerp(pt, mob.yOld, mob.y), Mth.lerp(pt, mob.zOld, mob.z)).inflate(grow)
         boxes.filled(box, fill, depth = true)
         boxes.outline(box, outline, lineWidth, true)
+    }
+
+    // once per server tick, however many ice items the spray dropped
+    private fun onIce() {
+        val me = mc.player ?: return
+        val now = serverTicks
+        if (now == iceHandledAt) return
+        iceHandledAt = now
+        if (isSpray(me.mainHandItem)) heldSprayAt = now
+        val sprayers = DungeonUtils.dungeonTeammates.mapNotNull { p -> p.entity?.takeIf { isSpray(it.mainHandItem) } }.toMutableList()
+        if (sprayers.isEmpty() && now - heldSprayAt < FRESH_TICKS) sprayers += me
+        for (sprayer in sprayers) freezeInFront(sprayer, now)
     }
 
     private fun freezeInFront(sprayer: Player, now: Int) {

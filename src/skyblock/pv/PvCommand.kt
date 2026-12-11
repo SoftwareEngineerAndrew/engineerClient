@@ -13,6 +13,6 @@ object PvCommand {
 
     private fun open(arg: GreedyString?) {
         val name = arg?.string?.trim()?.takeIf { it.isNotEmpty() } ?: mc.user.name
-        mc.schedule { mc.setScreenAndShow(PvScreen(name)) }
+        mc.schedule { mc.gui.setScreen(PvScreen(name)) }
     }
 }

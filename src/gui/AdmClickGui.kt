@@ -74,7 +74,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
 
     fun open(module: Module) {
         solo = module
-        mc.setScreenAndShow(this)
+        mc.gui.setScreen(this)
     }
 
     private fun view(module: Module) = moduleViews.getOrPut(module) { ModuleView(module) }

@@ -21,7 +21,7 @@ private val hexColor = Regex("[0-9A-Fa-f]{8}")
 
 val dungeonWaypointsCommand = Commodore("dwp", "dungeonwaypoints") {
     runs {
-        mc.schedule { mc.setScreenAndShow(WaypointPackSelectorScreen(mc.gui.screen())) }
+        mc.schedule { mc.gui.setScreen(WaypointPackSelectorScreen(mc.gui.screen())) }
     }
 
     literal("fill").runs {

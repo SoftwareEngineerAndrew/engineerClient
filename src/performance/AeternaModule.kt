@@ -142,7 +142,7 @@ object AeternaModule : Module(
     private fun guiWaveLines(): Array<String> {
         io.github.aeterna.gui.GuiWaveStats.rollWindow()
         guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
-            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line())
+            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line() + " | " + io.github.aeterna.latency.FrameNesting.line())
         guiHudWidth = guiHudLines.maxOf { mc.font.width(it) }
         return guiHudLines
     }
@@ -554,6 +554,7 @@ object AeternaModule : Module(
         Aeterna.onSettingsChanged = Runnable { syncFromEngine() }
         io.github.aeterna.prof.ProfSections.register("mouseLateLatch", { io.github.aeterna.latency.MouseLateLatch.toJson() })
         io.github.aeterna.prof.ProfSections.register("sameTickCamera", { io.github.aeterna.latency.SameTickCamera.toJson() })
+        io.github.aeterna.prof.ProfSections.register("frameNesting", { io.github.aeterna.latency.FrameNesting.toJson() })
     }
 
     // engine copies of this module's settings since launch (prof/overlay: should move only on setting, module or HUD toggles)

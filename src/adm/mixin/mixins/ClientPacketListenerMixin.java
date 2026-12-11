@@ -23,6 +23,14 @@ public class ClientPacketListenerMixin {
     @Unique private net.minecraft.client.multiplayer.ClientLevel adm$levelBeforeRespawn;
 
     // A respawn into another dimension is a new world (Hypixel transfers often are only that): same resets as a join.
+    // RETURN, not TAIL (every exit after the menu is filled). The network-thread call never returns here: ensureRunningOnSameThread
+    // throws it back to the client thread's queue, so this runs once, on the client thread, after the items are applied.
+    @Inject(method = "handleContainerContent", at = @At("RETURN"))
+    private void adm$contentApplied(net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
+        if (EventBus.hasListeners(com.adm.events.ContainerContentEvent.class) && net.minecraft.client.Minecraft.getInstance().isSameThread())
+            new com.adm.events.ContainerContentEvent(packet.containerId(), packet.items()).postAndCatch();
+    }
+
     @Inject(method = "handleRespawn", at = @At("HEAD"))
     private void adm$beforeRespawn(net.minecraft.network.protocol.game.ClientboundRespawnPacket packet, CallbackInfo ci) {
         if (net.minecraft.client.Minecraft.getInstance().isSameThread()) this.adm$levelBeforeRespawn = this.level;

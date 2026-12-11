@@ -51,7 +51,7 @@ open class TermSimGUI private constructor(val name: String, val size: Int, playe
     }
 
     fun open(terminalPing: Long = 0L) {
-        mc.setScreenAndShow(this)
+        mc.gui.setScreen(this)
         create()
         ping = terminalPing
     }

@@ -17,7 +17,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 
 val mainCommand = Commodore("adm") {
     literal("edithud").runs {
-        mc.schedule { mc.setScreenAndShow(HudManager) }
+        mc.schedule { mc.gui.setScreen(HudManager) }
     }
 
     literal("tps").runs {
