@@ -140,12 +140,9 @@ object ItemProtection : Module(
     // weak keys: entries die with their stacks (ItemStack has identity equals), no size/time-based clearing needed
     private val shownProtected = java.util.WeakHashMap<ItemStack, Shown>()
 
-    private fun componentVersion(stack: ItemStack): Int =
-        (stack.components as? io.github.aeterna.ComponentVersionHolder)?.`aeterna$componentVersion`() ?: -1
-
     private fun protectedCached(stack: ItemStack): Boolean {
         val epoch = protectionEpoch()
-        val cv = componentVersion(stack)
+        val cv = io.github.aeterna.ItemRoots.componentVersion(stack)
         shownProtected[stack]?.let { if (it.epoch == epoch && it.compVersion == cv && cv >= 0) return it.result }
         return isProtected(stack).also { shownProtected[stack] = Shown(epoch, cv, it) }
     }

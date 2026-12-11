@@ -499,7 +499,7 @@ public final class HudKeys {
       items = mix(items, live);
       for (int i = 0; i < HOTBAR_SLOTS; i++) {
          ItemStack s = i < 9 ? inv.getItem(i) : camera.getOffhandItem();
-         int compVersion = componentVersion(s);
+         int compVersion = io.github.aeterna.ItemRoots.componentVersion(s);
          if (s != SLOT_STACK[i]) {
             if (SLOT_STACK[i] != null && !versionMoved) {
                HudWaveStats.inc(HudWaveStats.HOTBAR_UNVERSIONED);
@@ -857,7 +857,7 @@ public final class HudKeys {
    private static int hoverHash;
 
    private static int hoverNameHash(ItemStack stack) {
-      int version = componentVersion(stack);
+      int version = io.github.aeterna.ItemRoots.componentVersion(stack);
       if (stack == hoverStack && version == hoverVersion && version >= 0) {
          return hoverHash;
       }
@@ -867,9 +867,6 @@ public final class HudKeys {
       return hoverHash;
    }
 
-   private static int componentVersion(ItemStack stack) {
-      return stack.getComponents() instanceof io.github.aeterna.ComponentVersionHolder holder ? holder.aeterna$componentVersion() : -1;
-   }
 
    private static int barOf(ItemStack stack) {
       return stack.isBarVisible() ? (stack.getBarWidth() | (stack.getBarColor() << 4)) : -1;

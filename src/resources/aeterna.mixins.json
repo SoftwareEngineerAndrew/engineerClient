@@ -130,6 +130,7 @@
     "OverlayPipelineCacheMixin",
     "OverlayPreparedFrameMixin",
     "PatchedDataComponentMapMixin",
+    "PlayerHandStackMemoMixin",
     "PoseStackPoseAccessor",
     "SelectItemModelAccessor",
     "ConditionalItemModelAccessor",

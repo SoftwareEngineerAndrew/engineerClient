@@ -33,7 +33,9 @@ class FrameClockBaseTest {
     fun everyEventRelativeConsumerStampsWithNanoTime() {
         // the event stamps compared with FrameClock.frameStartNs must be System.nanoTime, never Util.getNanos
         for (f in listOf("src/aeterna/latency/SwingClock.java", "src/aeterna/latency/SwingTrace.java", "src/aeterna/MobInterpolation.java",
-            "src/aeterna/mixin/SwingStateClockMixin.java", "src/render/ItemAnimations.kt")) {
+            "src/aeterna/mixin/SwingStateClockMixin.java", "src/render/ItemAnimations.kt",
+            "src/aeterna/latency/DeathClock.java", "src/aeterna/mixin/LivingEntityDeathClockMixin.java",
+            "src/aeterna/mixin/AbstractInterpolationHandlerMixin.java", "src/adm/features/impl/render/ZoomEase.kt")) {
             assertTrue("Util.getNanos" !in Files.readString(Path.of(f)), f)
         }
     }

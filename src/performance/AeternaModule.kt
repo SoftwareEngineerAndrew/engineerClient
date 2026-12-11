@@ -47,6 +47,7 @@ object AeternaModule : Module(
     private val skinInfoMemo by BooleanSetting("Head Skin Memo", true, desc = "Heads that already show their real skin answer from a per-profile memo instead of re-hashing the whole profile in the skin cache every frame. Same skins; follows vanilla's 5-minute cache expiry.").withDependency { renderingDropdown }
     private val equipmentLayerMemo by BooleanSetting("Armor Layer Memo", true, desc = "Armor layer textures and render types are looked up once per layer instead of rebuilding lookup keys for every armor piece every frame. Same textures.").withDependency { renderingDropdown }
     private val signEmptyMemo by BooleanSetting("Sign Empty Memo", true, desc = "With MoreCulling: whether a sign has any text is remembered per sign text instead of rebuilt from every line every frame. Rechecked after a resource reload (language change).").withDependency { renderingDropdown }
+    private val handStackMemo by BooleanSetting("Hand Stack Memo", true, desc = "The every-tick check for a swapped held item reuses its last answer while neither the held item nor its saved copy has changed (no deep compare of the item's lore and data each tick). Same answer as vanilla.").withDependency { renderingDropdown }
     private val invisibleFirst by BooleanSetting("Invisible Check First", true, desc = "Whether a mob is hidden from you is answered from its invisible flag first; the team lookups run only for invisible mobs. Same answer.").withDependency { renderingDropdown }
     private val textFilterMemo by BooleanSetting("Sign Filter Memo", true, desc = "Signs read the account's text-filter flag once instead of waiting on the account lookup again for every sign every frame. Same flag.").withDependency { renderingDropdown }
     private val reuseEntityStates by BooleanSetting("Reuse Entity States", true, desc = "Moving mobs and players keep one render state that is refreshed every frame instead of rebuilt from scratch. Off = vanilla (for A/B testing).").withDependency { renderingDropdown }
@@ -183,6 +184,7 @@ object AeternaModule : Module(
         io.github.aeterna.TextFilterMemo.enabled = textFilterMemo && Aeterna.enabled
         io.github.aeterna.InvisibleFirst.enabled = invisibleFirst && Aeterna.enabled
         io.github.aeterna.SignTextMemo.enabled = signEmptyMemo && Aeterna.enabled
+        io.github.aeterna.HandStackMemo.enabled = handStackMemo && Aeterna.enabled
         io.github.aeterna.EquipmentLayerMemo.enabled = equipmentLayerMemo && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
@@ -252,6 +254,7 @@ object AeternaModule : Module(
     private val tProfJfrCompile by NumberSetting("Prof JFR Compile Min", Tunables.DEF_PROF_JFR_COMPILE_MS, 0..1000, 1, desc = "/aeterna prof: JIT compiles shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tProfJfrVmOp by NumberSetting("Prof JFR VM Op Min", Tunables.DEF_PROF_JFR_VM_OP_MS, 0..100, 1, desc = "/aeterna prof: JVM operations (GC phases, deoptimization, thread dumps) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tProfFrameWatch by BooleanSetting("Prof Spike Stacks", true, desc = "/aeterna prof (not A/B runs) also runs the frame watch: stacks sampled inside slow frames, finer than the JFR's ~2 ms samples. Its stack walks briefly pause the game inside slow frames.").withDependency { tuningDropdown }
+    private val tSwingTrace by BooleanSetting("Swing Trace Log", true, desc = "Writes [SWING] lines to the log for every left click: press, attack, swing start and the drawn swing value on each frame until it rests. Diagnostic for first-person swing timing (logging only).").withDependency { tuningDropdown }
     private val tFwLookAfterUs by NumberSetting("Frame Watch Look After", Tunables.DEF_FW_LOOK_AFTER_US, 100..20000, 100, desc = "Frame watch starts sampling a frame once it is this old. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tFwSlowUs by NumberSetting("Frame Watch Slow Frame", Tunables.DEF_FW_SLOW_US, 500..50000, 100, desc = "A frame at least this long is written with its sampled stacks and phases. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tFwPollUs by NumberSetting("Frame Watch Poll", Tunables.DEF_FW_POLL_US, 50..5000, 50, desc = "How often the frame watch samples a slow frame's stack. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
@@ -616,6 +619,8 @@ object AeternaModule : Module(
             { io.github.aeterna.TextFilterMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("signTextMemo", io.github.aeterna.SignTextMemo.COUNTERS,
             { io.github.aeterna.SignTextMemo.counters() }, null)
+        io.github.aeterna.prof.ProfSections.registerCounters("handStackMemo", io.github.aeterna.HandStackMemo.COUNTERS,
+            { io.github.aeterna.HandStackMemo.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("textLayoutChains", io.github.aeterna.TextLayoutCache.CHAIN_COUNTERS,
             { io.github.aeterna.TextLayoutCache.chainCounters() }, { "\"chainMaxSinceLaunch\": " + io.github.aeterna.TextLayoutCache.chainMax })
         io.github.aeterna.prof.ProfSections.registerCounters("equipmentLayerMemo", io.github.aeterna.EquipmentLayerMemo.COUNTERS,
@@ -727,6 +732,7 @@ object AeternaModule : Module(
         Tunables.profJfrVmOpMs = tProfJfrVmOp
         Tunables.profJfrTop = tProfJfrTop
         Tunables.profFrameWatch = tProfFrameWatch
+        io.github.aeterna.latency.SwingTrace.enabled = tSwingTrace
         Tunables.fwLookAfterUs = tFwLookAfterUs
         Tunables.fwSlowUs = tFwSlowUs
         Tunables.fwPollUs = tFwPollUs

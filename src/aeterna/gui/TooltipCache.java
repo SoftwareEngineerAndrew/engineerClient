@@ -67,9 +67,6 @@ public final class TooltipCache {
       animatedBuild = true;
    }
 
-   private static int componentVersion(ItemStack stack) {
-      return stack.getComponents() instanceof io.github.aeterna.ComponentVersionHolder h ? h.aeterna$componentVersion() : -1;
-   }
 
    private static int flags(@Nullable Minecraft mc) {
       int f = 0;
@@ -129,7 +126,7 @@ public final class TooltipCache {
          return null;
       }
       Minecraft mc = Minecraft.getInstance();
-      int comp = componentVersion(stack);
+      int comp = io.github.aeterna.ItemRoots.componentVersion(stack);
       int f = flags(mc);
       int e = epoch;
       int contrib = contributorKey();

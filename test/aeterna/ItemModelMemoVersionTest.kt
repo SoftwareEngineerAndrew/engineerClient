@@ -32,7 +32,7 @@ class ItemModelMemoVersionTest {
     @Test
     fun updateUsesTheVersionedIdentityCheck() {
         val memo = node("io/github/aeterna/ItemModelMemo")
-        fun called(name: String) = memo.methods.filter { it.name == name }.flatMap { m -> m.instructions.toArray().filterIsInstance<MethodInsnNode>().filter { it.owner == "io/github/aeterna/ItemModelMemo" }.map { it.name } }
+        fun called(name: String) = memo.methods.filter { it.name == name }.flatMap { m -> m.instructions.toArray().filterIsInstance<MethodInsnNode>().filter { it.owner == "io/github/aeterna/ItemModelMemo" || it.owner == "io/github/aeterna/ItemRoots" }.map { it.name } }
         assertTrue("componentVersion" in called("resolve") && "sameStack" in called("resolve"), "resolve() must compare stacks with the versioned check")
         assertTrue("identityHit" in called("sameStack"), "sameStack() must gate the identity fast path on the component version")
     }

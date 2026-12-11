@@ -169,9 +169,6 @@ public final class ItemModelMemo {
       rec.context = context;
    }
 
-   static int componentVersion(ItemStack stack) {
-      return stack.getComponents() instanceof ComponentVersionHolder h ? h.aeterna$componentVersion() : -1;
-   }
 
    /**
     * Identity fast path: the very stack object resolved last time, same count, and its components were not mutated since
@@ -337,7 +334,7 @@ public final class ItemModelMemo {
 
       boolean samePath = samePath(rec, PATH, depth);
       boolean sameContext = sameContext(rec, context, holder.aeterna$displayContext());
-      int itemVersion = componentVersion(item);
+      int itemVersion = ItemRoots.componentVersion(item);
       boolean sameStack = sameStack(rec, item, itemVersion);
       if (samePath && sameContext && sameStack && ItemAppearanceCache.classify(leaf, 0)) {
          rec.source = item;

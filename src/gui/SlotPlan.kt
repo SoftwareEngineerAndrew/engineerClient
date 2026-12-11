@@ -3,7 +3,6 @@ package com.engineerclient.gui
 import com.adm.events.GuiEvent
 import com.adm.events.core.EventBus
 import com.adm.utils.render.roundedOutline
-import io.github.aeterna.ComponentVersionHolder
 import io.github.aeterna.gui.HudWaveStats
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -205,9 +204,6 @@ object SlotPlan {
         }
     }
 
-    private fun componentVersion(stack: ItemStack): Int =
-        (stack.components as? ComponentVersionHolder)?.`aeterna$componentVersion`() ?: -1
-
     private fun entry(index: Int): SlotEntry {
         if (index >= entries.size) entries = entries.copyOf(maxOf(index + 1, entries.size * 2))
         return entries[index] ?: SlotEntry().also { entries[index] = it }
@@ -284,7 +280,7 @@ object SlotPlan {
         if (index < 0) return null
         val e = entry(index)
         val stack = slot.item
-        val cv = componentVersion(stack)
+        val cv = io.github.aeterna.ItemRoots.componentVersion(stack)
         // toggle off = replan every frame (same per-frame work as the old listeners, minus the event bus)
         val slotFresh = HudWaveStats.slotPlan && e.screen === screen && e.epoch == frameEpoch && e.stack === stack &&
             e.count == stack.count && e.compVersion == cv && (cv >= 0 || stack.isEmpty)
