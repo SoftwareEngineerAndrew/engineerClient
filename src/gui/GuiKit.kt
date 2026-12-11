@@ -34,6 +34,8 @@ object Theme {
     val shadow = Color(0, 0, 0, 0.4f).rgba
     val muted = Colors.MINECRAFT_GRAY.rgba
     const val WHITE = -1
+    // name colour of a red toggle (RenderableSetting.red: knowingly changes what Hypixel sees; AGENTS.md server invisibility 5)
+    val red = Colors.MINECRAFT_RED.rgba
 }
 
 fun blend(from: Int, to: Int, t: Float): Int = if (t <= 0f) from else if (t >= 1f) to else ARGB.srgbLerp(t, from, to)

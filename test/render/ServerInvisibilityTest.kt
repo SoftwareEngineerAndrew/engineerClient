@@ -67,6 +67,9 @@ class ServerInvisibilityTest {
         // red is the name's colour (RenderableSetting.red -> SettingRow label in MINECRAFT_RED), never a "Red:" text prefix (owner 2026-12-11)
         val prefixed = File("src").walkTopDown().filter { it.extension == "kt" || it.extension == "java" }.filter { it.readText().contains("desc = \"Red:") }.toList()
         assertEquals(emptyList<File>(), prefixed, "description starts with 'Red:'")
+        // both setting renderers colour the name: the live GUI (src/gui, AdmClickGui) once drew every label white (owner screenshot 2026-12-11)
+        assertTrue(File("src/gui/SettingViews.kt").readText().contains("color: Int = if (setting.red) Theme.red else Theme.WHITE"), "src/gui label ignores red")
+        assertTrue(File("src/adm/clickgui/ui/Components.kt").readText().contains("if (red) Colors.MINECRAFT_RED.rgba"), "adm clickgui label ignores red")
     }
 
     @Test

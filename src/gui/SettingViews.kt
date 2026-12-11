@@ -34,7 +34,8 @@ abstract class SettingView(base: RenderableSetting<*>) {
 
     protected fun rowHeight(control: Int, min: Int = Theme.SETTING) = wrapped.height(room(control), min)
 
-    protected fun label(ui: Ui, x: Int, y: Int, h: Int, control: Int = 0, color: Int = Theme.WHITE) {
+    // every view draws its name through here, so a red setting is red whatever its type; an explicit colour (muted) wins
+    protected fun label(ui: Ui, x: Int, y: Int, h: Int, control: Int = 0, color: Int = if (setting.red) Theme.red else Theme.WHITE) {
         wrapped.draw(ui.g, x + Theme.PAD, y, h, room(control), color)
         ui.tooltip(x, y, x + Theme.WIDTH, y + h, setting.description)
     }
