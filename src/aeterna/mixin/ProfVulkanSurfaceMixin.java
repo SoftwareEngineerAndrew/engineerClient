@@ -78,7 +78,9 @@ abstract class ProfVulkanSurfaceMixin {
    @Inject(method = "present", at = @At("RETURN"))
    private void aeterna$profPresentEnd(CallbackInfo ci) {
       if (this.aeterna$profPresentStartNs != 0L) {
-         long ns = System.nanoTime() - this.aeterna$profPresentStartNs;
+         long t1 = System.nanoTime();
+         long ns = t1 - this.aeterna$profPresentStartNs;
+         io.github.aeterna.prof.GpuTimeline.onPresent(this.aeterna$profPresentStartNs, t1);
          AeternaProfiler.recordPresentSubmitNs(ns);
          DriverStats.onPresent(ns, this.swapchainSuboptimal, this.swapchainOutOfDate);
          this.aeterna$profPresentStartNs = 0L;

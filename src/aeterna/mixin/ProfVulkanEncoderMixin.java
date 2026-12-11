@@ -2,9 +2,13 @@ package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.aeterna.prof.AeternaProfiler;
 import io.github.aeterna.prof.DriverStats;
+import io.github.aeterna.prof.GpuTimeline;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,6 +21,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 // once as "wait", once inside "submit"); the inclusive figure stays in DriverStats for comparison with old profiles.
 @Mixin(VulkanCommandEncoder.class)
 abstract class ProfVulkanEncoderMixin {
+   @Shadow
+   private long currentSubmitIndex;
+
+   @Shadow
+   @Final
+   private long submitSemaphore;
+
+   @Shadow
+   @Final
+   private VulkanDevice device;
+
+   // index the current awaitSubmitCompletion waits for, and the real semaphore wait's span (GpuTimeline)
+   @Unique
+   private long aeterna$awaitIndex;
+
+   @Unique
+   private long aeterna$semT0;
+
+   @Unique
+   private long aeterna$semT1;
+
    @Unique
    private long aeterna$profWaitStartNs;
 
@@ -34,6 +59,7 @@ abstract class ProfVulkanEncoderMixin {
    private long aeterna$profWaitStart(long submitIndex) {
       this.aeterna$profWaitStartNs = DriverStats.on() ? System.nanoTime() : 0L;
       this.aeterna$semWaitCalled = false;
+      this.aeterna$awaitIndex = submitIndex;
       return submitIndex;
    }
 
@@ -43,6 +69,10 @@ abstract class ProfVulkanEncoderMixin {
          long ns = System.nanoTime() - this.aeterna$profWaitStartNs;
          DriverStats.onAwait(ns, this.aeterna$semWaitCalled);
          AeternaProfiler.recordPresentWaitNs(ns);
+         // the frames-in-flight wait inside submit() (not a GpuFence readback): the frame it waited on
+         if (this.aeterna$semWaitCalled && this.aeterna$profSubmitStartNs != 0L) {
+            GpuTimeline.onWait(this.aeterna$awaitIndex, this.aeterna$semT0, this.aeterna$semT1);
+         }
          this.aeterna$profWaitStartNs = 0L;
       }
       return completed;
@@ -56,6 +86,7 @@ abstract class ProfVulkanEncoderMixin {
    )
    private void aeterna$semWaitStart(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
       this.aeterna$semWaitStartNs = this.aeterna$profWaitStartNs != 0L ? System.nanoTime() : 0L;
+      this.aeterna$semT0 = this.aeterna$semWaitStartNs;
       this.aeterna$semWaitCalled = true;
    }
 
@@ -65,7 +96,8 @@ abstract class ProfVulkanEncoderMixin {
    )
    private void aeterna$semWaitEnd(long submitIndex, long timeoutNs, CallbackInfoReturnable<Boolean> cir) {
       if (this.aeterna$semWaitStartNs != 0L) {
-         DriverStats.onSemaphoreWait(System.nanoTime() - this.aeterna$semWaitStartNs);
+         this.aeterna$semT1 = System.nanoTime();
+         DriverStats.onSemaphoreWait(this.aeterna$semT1 - this.aeterna$semWaitStartNs);
          this.aeterna$semWaitStartNs = 0L;
       }
    }
@@ -75,6 +107,7 @@ abstract class ProfVulkanEncoderMixin {
       if (DriverStats.on()) {
          this.aeterna$profSubmitStartNs = System.nanoTime();
          DriverStats.onEncoderSubmitBegin();
+         GpuTimeline.onSubmitHead((VulkanCommandEncoder)(Object)this, this.device.vkDevice(), this.submitSemaphore, this.currentSubmitIndex);
       } else {
          this.aeterna$profSubmitStartNs = 0L;
       }
@@ -86,6 +119,7 @@ abstract class ProfVulkanEncoderMixin {
          long excl = DriverStats.onEncoderSubmitEnd(System.nanoTime() - this.aeterna$profSubmitStartNs);
          AeternaProfiler.recordQueueSubmitNs(excl);
          this.aeterna$profSubmitStartNs = 0L;
+         GpuTimeline.onSubmitReturn((VulkanCommandEncoder)(Object)this, this.currentSubmitIndex);
       }
    }
 }

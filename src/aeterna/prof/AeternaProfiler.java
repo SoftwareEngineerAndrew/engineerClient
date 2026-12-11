@@ -417,6 +417,9 @@ public final class AeternaProfiler {
       snapshotStartCaches();
       DriverStats.snapshot(DRV_SESSION);
       DriverStats.snapshot(DRV_WINDOW);
+      GpuTimeline.start();
+      GpuTimeline.snapshot(GTL_SESSION);
+      GpuTimeline.snapshot(GTL_WINDOW);
       drvFrameSubmits0 = DriverStats.total(DriverStats.QUEUE_SUBMITS);
       drvFrameSemWaits0 = DriverStats.total(DriverStats.SEM_WAIT_CALLS);
       PHASES.reset();
@@ -510,6 +513,7 @@ public final class AeternaProfiler {
       ProfThreads.stopNow();
       AbHarness.abort("deviceClose");
       GPU_RING.close();
+      GpuTimeline.stop();
    }
 
    // --- Phase timers / events (render thread only; the netty half of packet handlers is ignored) ---
@@ -1105,10 +1109,10 @@ public final class AeternaProfiler {
          pt = flushPart(1, pt);
          WINDOW_LINES.add(String.format(
             Locale.ROOT,
-            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"%s%s}",
+            "{\"type\":\"win\",\"t\":%d,\"frames\":%d,\"gpuAvgMs\":%.3f,\"allocMB\":%.1f,\"heapMB\":%d,\"gcMs\":%d,\"vmaCreates\":%d,\"draws\":%d,\"waitUs\":%.1f,\"submitUs\":%.1f,\"focused\":%s,\"drv\":%s,\"gtl\":%s,\"phaseMs\":%s,\"ctx\":\"%s\"%s%s}",
             tSec, windowFrames, gpuAvgMs, allocMb, heap, gcDelta, windowVmaCreates, windowDraws,
             windowFrames == 0 ? 0.0 : windowWaitNs / 1e3 / windowFrames, windowFrames == 0 ? 0.0 : windowSubmitNs / 1e3 / windowFrames,
-            Minecraft.getInstance().isWindowActive(), driverWindowJson(), ph, escapeJson(cachedFullContext), ProfSections.windowFragments(),
+            Minecraft.getInstance().isWindowActive(), driverWindowJson(), timelineWindowJson(), ph, escapeJson(cachedFullContext), ProfSections.windowFragments(),
             windowExtrasJson()
          ));
          pt = flushPart(2, pt);
@@ -1142,6 +1146,7 @@ public final class AeternaProfiler {
       windowWaitNs = 0L;
       windowSubmitNs = 0L;
       DriverStats.snapshot(DRV_WINDOW);
+      GpuTimeline.snapshot(GTL_WINDOW);
       flushPart(7, pt);
    }
 
@@ -1212,11 +1217,23 @@ public final class AeternaProfiler {
       return DriverStats.windowJson(DRV_NOW, DRV_WINDOW);
    }
 
+   // GpuTimeline (P1 probe) accumulators: session start, window start, now (render thread)
+   private static final long[] GTL_SESSION = new long[GpuTimeline.ACC_LEN];
+   private static final long[] GTL_WINDOW = new long[GpuTimeline.ACC_LEN];
+   private static final long[] GTL_NOW = new long[GpuTimeline.ACC_LEN];
+
+   private static String timelineWindowJson() {
+      GpuTimeline.snapshot(GTL_NOW);
+      return GpuTimeline.windowJson(GTL_NOW, GTL_WINDOW);
+   }
+
    private static void finishSession(@Nullable FabricClientCommandSource source) {
       active = false;
       com.adm.events.core.SubscribeWhile.changed();
       // the summary reports the frame watch as it ran: written before it is stopped (audit 4)
       writeFiles(source, true);
+      // after the summary read its accumulators; closes its query pool
+      GpuTimeline.stop();
       if (frameWatchSession != 0) {
          io.github.aeterna.FrameWatch.stop(frameWatchSession);
          frameWatchSession = 0;
@@ -1453,6 +1470,8 @@ public final class AeternaProfiler {
          .append(", \"file\": \"").append(fwActive ? io.github.aeterna.FrameWatch.currentFile : "").append("\"},\n");
       sb.append("  \"profNamesDropped\": ").append(droppedNames).append(",\n");
       sb.append("  \"driverSync\": ").append(DriverStats.toJson(DRV_NOW, DRV_SESSION)).append(",\n");
+      GpuTimeline.snapshot(GTL_NOW);
+      sb.append("  \"gpuTimeline\": ").append(GpuTimeline.toJson(GTL_NOW, GTL_SESSION)).append(",\n");
       sb.append("  \"entityStates\": ").append(io.github.aeterna.LiveStateStats.toJson(startLiveState)).append(",\n");
       sb.append("  \"hudScheduler\": ").append(RetainedHudCache.schedulerJson()).append(",\n");
       sb.append("  \"hudWave\": ").append(io.github.aeterna.gui.HudWaveStats.toJson()).append(",\n");

@@ -3,6 +3,7 @@ package io.github.aeterna.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.aeterna.prof.AeternaProfiler;
 import io.github.aeterna.prof.DriverStats;
+import io.github.aeterna.prof.GpuTimeline;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -36,7 +37,9 @@ abstract class ProfPolydiumPresentThreadMixin {
       long t0 = aeterna$presentStartNs;
       if (t0 != 0L) {
          aeterna$presentStartNs = 0L;
-         long ns = System.nanoTime() - t0;
+         long t1 = System.nanoTime();
+         long ns = t1 - t0;
+         GpuTimeline.onPresent(t0, t1);
          if (DriverStats.onRenderThread()) {
             AeternaProfiler.recordPresentSubmitNs(ns);
          }

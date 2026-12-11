@@ -274,6 +274,8 @@ object AeternaModule : Module(
     private val tFwPollUs by NumberSetting("Frame Watch Poll", Tunables.DEF_FW_POLL_US, 50..5000, 50, desc = "How often the frame watch samples a slow frame's stack. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tProfJfrTop by NumberSetting("Prof JFR Top Entries", Tunables.DEF_PROF_JFR_TOP, 5..500, 5, desc = "/aeterna prof: entries kept in each ranked list of the .jfr summary (hottest methods, allocation sites, locks...). Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tProfGpuPairs by NumberSetting("Prof GPU Pass Slots", Tunables.DEF_PROF_GPU_MAX_PAIRS, 1..256, 1, desc = "/aeterna prof: GPU passes timed per frame; passes past it are counted (gpuRing.pairsDropped) instead of timed. Applies at the next prof start. Guessed: shown on the Profiler HUD, raise it if passes are dropped.").withDependency { tuningDropdown }
+    private val tProfTlCal by NumberSetting("Prof Timeline Calibration", Tunables.DEF_PROF_TIMELINE_CAL_MS, 100..10000, 100, desc = "GPU timeline probe (/aeterna prof): how often the GPU and CPU clocks are re-matched. Guessed: gpuTimeline.calibration in the dump shows the precision.", unit = " ms").withDependency { tuningDropdown }
+    private val tProfTlBase by NumberSetting("Prof Timeline Baseline", Tunables.DEF_PROF_TIMELINE_BASELINE_MS, 100..60000, 100, desc = "GPU timeline probe: the clock rate is used only once measured over at least this long (longer = more exact, later start). Guessed.", unit = " ms").withDependency { tuningDropdown }
     private val tProfJfrDepth by NumberSetting("Prof JFR Stack Depth", Tunables.DEF_PROF_JFR_STACK_DEPTH, 1..12, 1, desc = "/aeterna prof: how many of our own stack frames name a call site in the .jfr summary. More = finer sites, fewer merged. Guessed: shown on the Profiler HUD, tune from it.").withDependency { tuningDropdown }
     private val tAbSlowSettle by NumberSetting("A/B Slow Settle", Tunables.DEF_AB_SLOW_SETTLE_MS, 100..30000, 50, desc = "/aeterna prof auto: after a slow toggle changes, frames are not counted until this has passed (covers Chunk Culling's once-a-second settings sync and the rebuild a switch triggers). Guessed: shown on the A/B Run HUD, tune from it (blocks carry the time since the last slow switch).", unit = " ms").withDependency { tuningDropdown }
     private val tAbScreenT by NumberSetting("A/B Screen Threshold", Tunables.DEF_AB_SCREEN_T, 1.0..10.0, 0.5, desc = "/aeterna prof auto screen: a round-1 group whose frame-time |t| reaches this is split into its single toggles in round 2. Lower = more groups split (more false alarms). Guessed: shown on the A/B Run HUD.").withDependency { tuningDropdown }
@@ -769,6 +771,8 @@ object AeternaModule : Module(
         Tunables.fwFrameRing = tFwFrameRing
         Tunables.profJfrStackDepth = tProfJfrDepth
         Tunables.profGpuMaxPairs = tProfGpuPairs
+        Tunables.profTimelineCalMs = tProfTlCal
+        Tunables.profTimelineBaselineMs = tProfTlBase
         Tunables.hudSlowRebuildNs = (tHudSlow * 1_000_000.0).toLong()
         Tunables.hudCompositeChurnRejoin = tHudRejoin
         Tunables.hudCountFrameNs = 1_000_000_000L / tHudCountFps

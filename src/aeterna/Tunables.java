@@ -325,6 +325,12 @@ public final class Tunables {
    // timed. Guessed: raise it when pairsDropped is not 0. Read at /aeterna prof start (the query pool is sized from it).
    public static final int DEF_PROF_GPU_MAX_PAIRS = 32;
    public static int profGpuMaxPairs = DEF_PROF_GPU_MAX_PAIRS;
+   // GPU timeline probe (GpuTimeline, P1): recalibrate GPU<->CPU clocks this often (they drift a few ppm), and use a QPC rate only
+   // once measured over at least this long (rate error = bracket / baseline). Guessed: gpuTimeline.calibration shows the result.
+   public static final int DEF_PROF_TIMELINE_CAL_MS = 1000;
+   public static final int DEF_PROF_TIMELINE_BASELINE_MS = 1000;
+   public static int profTimelineCalMs = DEF_PROF_TIMELINE_CAL_MS;
+   public static int profTimelineBaselineMs = DEF_PROF_TIMELINE_BASELINE_MS;
    public static int profJfrExecutionMs = DEF_PROF_JFR_EXECUTION_MS;
    public static int profJfrAllocPerSec = DEF_PROF_JFR_ALLOC_PER_SEC;
    public static int profJfrLockMs = DEF_PROF_JFR_LOCK_MS;
@@ -370,8 +376,9 @@ public final class Tunables {
    }
 
    public static String describeProfSampling() {
-      return String.format(Locale.ROOT, "jfr cpu %dms alloc %d/s lock>=%dms park>=%dms compile>=%dms vmop>=%dms top %d depth %d", profJfrExecutionMs,
-         profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth);
+      return String.format(Locale.ROOT, "jfr cpu %dms alloc %d/s lock>=%dms park>=%dms compile>=%dms vmop>=%dms top %d depth %d | gpu tl cal %dms base %dms",
+         profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
+         profTimelineCalMs, profTimelineBaselineMs);
    }
 
    public static String describeAb() {
@@ -523,7 +530,7 @@ public final class Tunables {
             + "\"abBlockMs\": %d, \"abSettleMs\": %d, \"abSeconds\": %d, \"abMaxSeconds\": %d, \"abSlowHoldMs\": %d, \"abSlowSettleMs\": %d, \"abScreenT\": %.2f, \"abScreenSeconds\": %d, "
             + "\"profJfr\": %s, \"profJfrNativeMs\": %d, \"profJfrSafepointMs\": %d, \"profJfrThreadStatsMs\": %d, "
             + "\"profJfrExecutionMs\": %d, \"profJfrAllocPerSec\": %d, \"profJfrLockMs\": %d, \"profJfrParkMs\": %d, \"profJfrCompileMs\": %d, "
-            + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, "
+            + "\"profJfrVmOpMs\": %d, \"profJfrTop\": %d, \"profJfrStackDepth\": %d, \"profGpuMaxPairs\": %d, \"profTimelineCalMs\": %d, \"profTimelineBaselineMs\": %d, "
             + "\"skullCellBuildsPerFrame\": %d, \"skullCellUploadKbPerFrame\": %d, \"hudDebugSnapshotTicks\": %d, \"hudStatsSnapshotTicks\": %d, \"guiItemSharedMax\": %d, \"serverBlockCapPerFrame\": %d, "
             + "\"fwLookAfterUs\": %d, \"fwSlowUs\": %d, \"fwPollUs\": %d, \"fwFrameRing\": %d}",
          visPad, visTopPadNamed, visFallbackWidth, visFallbackHeight, raycastBudget, cameraJump, loadGraceTicks, losNearDist,
@@ -534,7 +541,7 @@ public final class Tunables {
          povPoolVertices, povMaxPools, povIdleMs, povCrowdedIdleMs, povIdleSweepMs, povDecodesInFlight, povDecodeWorkers, povRoomAdjacencyCap,
          abBlockMs, abSettleMs, abSeconds, abMaxSeconds, abSlowHoldMs, abSlowSettleMs, abScreenT, abScreenSeconds, profJfr, profJfrNativeMs, profJfrSafepointMs, profJfrThreadStatsMs,
          profJfrExecutionMs, profJfrAllocPerSec, profJfrLockMs, profJfrParkMs, profJfrCompileMs, profJfrVmOpMs, profJfrTop, profJfrStackDepth,
-         profGpuMaxPairs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame,
+         profGpuMaxPairs, profTimelineCalMs, profTimelineBaselineMs, skullCellBuildsPerFrame, skullCellUploadKbPerFrame, hudDebugSnapshotTicks, hudStatsSnapshotTicks, guiItemSharedMax, serverBlockCapPerFrame,
          fwLookAfterUs, fwSlowUs, fwPollUs, fwFrameRing);
    }
 

@@ -45,6 +45,15 @@ def main(argv=None):
         print("   cpu:", {k: r(v, 3) for k, v in d["cpuPhasesAvgMs"].items()})
         print("   gc:", d["gcAndAlloc"])
         print("   sync:", {k: r(v, 2) for k, v in d["gpuMemoryAndSync"].items()})
+        if "frameTimesMsAll" in d:
+            # since 2026-12-11 "frame" counts focused frames only; all frames (alt-tabbed included) here
+            print("   frameAll:", {k: r(v) for k, v in d["frameTimesMsAll"].items()}, "unfocused:", d.get("unfocusedFrames"))
+        g = d.get("gpuTimeline")
+        if g:
+            # P1 probe: average microseconds per metric, split by frames the render thread waited on vs not
+            print("   gpuTimeline cal:", g["calibration"], {k: g[k] for k in ("records", "noGpu", "uncalibrated", "noPresent", "offThreadSubmits", "staleSlots")})
+            for c in ("waited", "notWaited"):
+                print(f"     {c}:", {m: (v["n"], v["avgUs"]) for m, v in g[c].items() if v["n"]})
 
 
 if __name__ == '__main__':
