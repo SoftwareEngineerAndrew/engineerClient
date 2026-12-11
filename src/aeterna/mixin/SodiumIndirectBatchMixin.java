@@ -2,7 +2,6 @@ package io.github.aeterna.mixin;
 
 import io.github.aeterna.terrain.TerrainIndirectBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.VKIndirectDrawBatch;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,10 +14,6 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(value = VKIndirectDrawBatch.class, remap = false)
 abstract class SodiumIndirectBatchMixin implements TerrainIndirectBatch {
    @Shadow(remap = false)
-   @Final
-   private long pCommands;
-
-   @Shadow(remap = false)
    private long offset;
 
    @Unique
@@ -30,10 +25,8 @@ abstract class SodiumIndirectBatchMixin implements TerrainIndirectBatch {
    @Unique
    private long aeterna$preparedEpoch = -1L;
 
-   @Override
-   public long aeterna$commands() {
-      return this.pCommands;
-   }
+   // aeterna$commands (TerrainIndirectBatch) is SodiumBatchCommandsAccessor's generated pCommands getter on this same class: a second
+   // body here was a duplicate Mixin skipped at load ("Method overwrite conflict ... Skipping method", friend's 1210 log)
 
    @Override
    public long aeterna$ringOffset() {
