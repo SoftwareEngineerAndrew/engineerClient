@@ -265,9 +265,8 @@ object AeternaModule : Module(
     private val tProfJfrVmOp by NumberSetting("Prof JFR VM Op Min", Tunables.DEF_PROF_JFR_VM_OP_MS, 0..100, 1, desc = "/aeterna prof: JVM operations (GC phases, deoptimization, thread dumps) shorter than this are not recorded. Guessed: shown on the Profiler HUD, tune from it.", unit = " ms").withDependency { tuningDropdown }
     private val tProfFrameWatch by BooleanSetting("Prof Spike Stacks", true, desc = "/aeterna prof (not A/B runs) also runs the frame watch: stacks sampled inside slow frames, finer than the JFR's ~2 ms samples. Its stack walks briefly pause the game inside slow frames.").withDependency { tuningDropdown }
     private val tSwingTrace by BooleanSetting("Swing Trace Log", false, desc = "Writes [SWING] lines to the log for every left click: press, attack, swing start and the drawn swing value on each frame until it rests. Diagnostic for first-person swing timing (logging only).").withDependency { tuningDropdown }
-    private val tGhostFar by NumberSetting("Ghost Mob Far Distance", Tunables.DEF_GHOST_FAR_BLOCKS, 16.0..128.0, 1.0, desc = "Visibility > Hide Ghost Mobs: a mob whose last server update came while you were at least this far is watched. From the lossless scan (48). Shown on the Mob Smoothness HUD.", unit = " blocks").withDependency { tuningDropdown }
-    private val tGhostNear by NumberSetting("Ghost Mob Near Distance", Tunables.DEF_GHOST_NEAR_BLOCKS, 4.0..64.0, 1.0, desc = "Hide Ghost Mobs: once you are this close and the server still sends nothing, the mob is a ghost. Real mobs resumed before 32.5 blocks in every recording; 30 is a guessed margin, shown on the Mob Smoothness HUD.", unit = " blocks").withDependency { tuningDropdown }
-    private val tGhostGrace by NumberSetting("Ghost Mob Grace", Tunables.DEF_GHOST_GRACE_TICKS, 0..100, 1, desc = "Hide Ghost Mobs: ticks within the near distance with no update (plus your ping) before hiding. Guessed: shown on the Mob Smoothness HUD, tune from it.", unit = " ticks").withDependency { tuningDropdown }
+    private val tGhostDwellBlocks by NumberSetting("Ghost Mob Dwell Distance", Tunables.DEF_GHOST_DWELL_BLOCKS, 2.0..48.0, 1.0, desc = "Visibility > Hide Ghost Mobs: a never-activated, silent mob is hidden once you have stayed this close for the dwell ticks. Chosen from 2,516 runs (10 = 0 false hides). Shown on the Mob Smoothness HUD.", unit = " blocks").withDependency { tuningDropdown }
+    private val tGhostDwellTicks by NumberSetting("Ghost Mob Dwell Ticks", Tunables.DEF_GHOST_DWELL_TICKS, 10..1200, 10, desc = "Hide Ghost Mobs: consecutive ticks within the dwell distance before hiding. Chosen from 2,516 runs (100 = 0 false hides; 40 had 3). Shown on the Mob Smoothness HUD.", unit = " ticks").withDependency { tuningDropdown }
     private val tFwLookAfterUs by NumberSetting("Frame Watch Look After", Tunables.DEF_FW_LOOK_AFTER_US, 100..20000, 100, desc = "Frame watch starts sampling a frame once it is this old. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tFwSlowUs by NumberSetting("Frame Watch Slow Frame", Tunables.DEF_FW_SLOW_US, 500..50000, 100, desc = "A frame at least this long is written with its sampled stacks and phases. Guessed: shown on the Profiler HUD, tune from it.", unit = " us").withDependency { tuningDropdown }
     private val tFwFrameRing by NumberSetting("Frame Watch Ring", Tunables.DEF_FW_FRAME_RING, 1024..262144, 1024, desc = "How many finished frames the frame watch buffers between its wakes (rounded down to a power of two, applied at the next start). Guessed: an overflow is written to the frames file.", unit = " frames").withDependency { tuningDropdown }
@@ -756,9 +755,8 @@ object AeternaModule : Module(
         Tunables.profFrameWatch = tProfFrameWatch
         io.github.aeterna.latency.SwingTrace.enabled = tSwingTrace
         Tunables.fwLookAfterUs = tFwLookAfterUs
-        Tunables.ghostFarBlocks = tGhostFar
-        Tunables.ghostNearBlocks = tGhostNear
-        Tunables.ghostGraceTicks = tGhostGrace
+        Tunables.ghostDwellBlocks = tGhostDwellBlocks
+        Tunables.ghostDwellTicks = tGhostDwellTicks
         Tunables.fwSlowUs = tFwSlowUs
         Tunables.fwPollUs = tFwPollUs
         Tunables.fwFrameRing = tFwFrameRing

@@ -10,15 +10,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// Ghost Mobs: every server packet about an entity stamps it as heard. RETURN only: the netty-thread pass of each handler throws
-// out of ensureRunningOnSameThread before returning, so these run once, on the client thread. The 1210 scan of 522 lossless
-// captures: a mob coming back into range always resumes with rotate_head (3,464 of 3,464); the rest are stamped as a superset.
+// Ghost Mobs: every server packet about an entity stamps it as heard (kind per packet type; GhostMobs decides which kinds mean
+// the server is running the mob). RETURN only: the netty-thread pass of each handler throws out of ensureRunningOnSameThread
+// before returning, so these run once, on the client thread.
 @Mixin(ClientPacketListener.class)
 public abstract class GhostMobPacketsMixin {
    @Shadow private ClientLevel level;
 
    @Inject(method = "handleAddEntity", at = @At("RETURN"))
-   private void ec$ghostAdd(ClientboundAddEntityPacket p, CallbackInfo ci) { GhostMobs.heard(this.level, p.getId(), GhostMobs.KIND_ADD); }
+   private void ec$ghostAdd(ClientboundAddEntityPacket p, CallbackInfo ci) { GhostMobs.added(this.level, p.getId()); }
+
+   // per entity id: the id stops counting as ever activated only when the server removes it (repeat adds keep it)
+   @Inject(method = "handleRemoveEntities", at = @At("RETURN"))
+   private void ec$ghostRemoved(ClientboundRemoveEntitiesPacket p, CallbackInfo ci) { GhostMobs.removed(p.entityIds()); }
 
    @Inject(method = "handleMoveEntity", at = @At("RETURN"))
    private void ec$ghostMove(ClientboundMoveEntityPacket p, CallbackInfo ci) { if (this.level != null) GhostMobs.heard(p.getEntity(this.level), GhostMobs.KIND_MOVE); }

@@ -1,16 +1,11 @@
 package com.engineerclient.dungeon;
 
-// Per-entity Ghost Mobs state (EntityGhostStateMixin), client thread only. Ticks are GhostMobs' own client tick counter.
+// Per-entity-object Ghost Mobs state (EntityGhostStateMixin), client thread only. Ticks are GhostMobs' own client tick counter.
+// A repeat AddEntity for the same id makes a new object: everything here is "since this object's AddEntity".
 public interface GhostState {
-   int ec$ghostHeardTick();
-
-   boolean ec$ghostHeardFar();
-
-   int ec$ghostNearSince();
-
    boolean ec$ghost();
 
-   // packet history for the entity dump (EntityDump): last packet kind (GhostMobs.KIND_*), count, mask of kinds seen, first tick
+   // packet history (EntityDump + the rule): last packet kind (GhostMobs.KIND_*), count, mask of kinds seen, first / last tick
    int ec$ghostLastKind();
 
    int ec$ghostPackets();
@@ -19,9 +14,14 @@ public interface GhostState {
 
    int ec$ghostFirstTick();
 
-   void ec$ghostHeard(int tick, boolean far, int kind);
+   int ec$ghostHeardTick();
 
-   void ec$ghostSetNearSince(int tick);
+   // first tick of the current run of ticks with the player inside the dwell distance (-1 = not inside)
+   int ec$ghostDwellSince();
+
+   void ec$ghostHeard(int tick, int kind);
+
+   void ec$ghostSetDwellSince(int tick);
 
    void ec$ghostSet(boolean ghost);
 }

@@ -3,6 +3,7 @@ package com.engineerclient.dungeon
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.objectweb.asm.ClassReader
@@ -27,18 +28,39 @@ class GhostMobsTest {
     fun everyEntityPacketHandlerIsStamped() {
         val src = Files.readString(Path.of("src/mixin/GhostMobPacketsMixin.java"))
         for (h in listOf("handleAddEntity", "handleMoveEntity", "handleRotateMob", "handleEntityEvent", "handleSetEntityData", "handleEntityPositionSync",
-            "handleTeleportEntity", "handleSetEntityMotion", "handleSetEquipment", "handleUpdateAttributes", "handleHurtAnimation", "handleDamageEvent", "handleAnimate")) {
+            "handleTeleportEntity", "handleSetEntityMotion", "handleSetEquipment", "handleUpdateAttributes", "handleHurtAnimation", "handleDamageEvent",
+            "handleAnimate", "handleRemoveEntities")) {
             assertTrue("method = \"$h\", at = @At(\"RETURN\")" in src, h)
         }
-        // the resume packet the 522-capture scan saw every time
-        assertTrue("handleRotateMob" in src)
+    }
+
+    // 2,516-run validation: dormant objects get only add / data / motion / equipment; everything else means the server runs the mob
+    @Test
+    fun speakingKindsMatchTheValidation() {
+        val quiet = setOf(GhostMobs.KIND_ADD, GhostMobs.KIND_DATA, GhostMobs.KIND_MOTION, GhostMobs.KIND_EQUIPMENT)
+        for (k in GhostMobs.KIND_NAMES.indices) {
+            assertEquals(k !in quiet, (1 shl k) and GhostMobs.SPEAK_MASK != 0, GhostMobs.KIND_NAMES[k])
+        }
+        assertEquals(GhostMobs.KIND_PROJECTILE + 1, GhostMobs.KIND_NAMES.size)
+    }
+
+    // rule 1 is per entity id: survives repeat AddEntity, cleared only by RemoveEntities
+    @Test
+    fun activationMemoryIsPerIdUntilRemoved() {
+        GhostMobs.heard(null, 123456, GhostMobs.KIND_ATTRIBUTES)
+        assertTrue(GhostMobs.wasActivated(123456))
+        GhostMobs.heard(null, 123456, GhostMobs.KIND_ADD)
+        assertTrue(GhostMobs.wasActivated(123456), "a repeat add keeps the memory")
+        GhostMobs.removed(it.unimi.dsi.fastutil.ints.IntArrayList.of(123456))
+        assertFalse(GhostMobs.wasActivated(123456))
     }
 
     @Test
-    fun guessedNumbersAreSettingsAndOnTheOverlay() {
+    fun dwellNumbersAreSettingsAndOnTheOverlay() {
         val module = Files.readString(Path.of("src/performance/AeternaModule.kt"))
-        for (n in listOf("DEF_GHOST_FAR_BLOCKS", "DEF_GHOST_NEAR_BLOCKS", "DEF_GHOST_GRACE_TICKS")) assertTrue(n in module, n)
+        for (n in listOf("DEF_GHOST_DWELL_BLOCKS", "DEF_GHOST_DWELL_TICKS")) assertTrue(n in module, n)
         assertTrue("Tunables.describeGhostMobs()" in module)
+        assertTrue("Tunables.ghostDwellBlocks = " in module && "Tunables.ghostDwellTicks = " in module)
     }
 
     @Test
