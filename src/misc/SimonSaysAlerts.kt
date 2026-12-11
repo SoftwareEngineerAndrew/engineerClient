@@ -4,6 +4,7 @@ import com.engineerclient.party.PartyChat
 import com.engineerclient.EngineerClient
 import com.engineerclient.devices.Devices
 import com.engineerclient.practice.SimonSaysSolver
+import com.engineerclient.practice.SimonSaysTracker
 import com.adm.events.LevelEvent
 import com.adm.events.MessageEvent
 import com.adm.events.TickEvent
@@ -26,7 +27,6 @@ object SimonSaysAlerts {
     private val buttons = Array(lamps.size) { lamps[it].west() }
     private val deviceRegex = Regex("""^\w{1,16} (?:activated|completed) a device! \(\d/\d\)$""")
 
-    private val shown = HashSet<BlockPos>()
     private val runTick = Runnable { EngineerClient.safely("ss alerts") { tick() } }
     private var roundLength = 0
     private var pendingStage = 0
@@ -38,7 +38,7 @@ object SimonSaysAlerts {
     private fun active() = Devices.simonSaysOn && DungeonUtils.getF7Phase() == M7Phases.P3
 
     fun reset() {
-        shown.clear(); roundLength = 0; pendingStage = 0; goneTicks = 0; running = false; wasBroken = false; lineTicks = -1
+        roundLength = 0; pendingStage = 0; goneTicks = 0; running = false; wasBroken = false; lineTicks = -1
     }
 
     private fun stageDone(stage: Int) {
@@ -55,7 +55,7 @@ object SimonSaysAlerts {
             lineTicks--
         }
         var lit = false
-        for (l in lamps) if (level.getBlockState(l).block == Blocks.SEA_LANTERN) { lit = true; shown.add(l) }
+        for (l in lamps) if (level.getBlockState(l).block == Blocks.SEA_LANTERN) { lit = true; break }
         if (lit) {
             if (pendingStage > 0) stageDone(pendingStage)
             pendingStage = 0
@@ -69,8 +69,8 @@ object SimonSaysAlerts {
         }
         if (!running) return
         if (buttons.any { level.getBlockState(it).block is ButtonBlock }) {
-            if (shown.isNotEmpty()) roundLength = shown.size.coerceAtMost(STAGES)
-            shown.clear()
+            // solver's round, packet-exact: polled lamps miss lights a client stall applies in one batch, and repeats count once
+            SimonSaysTracker.shownRound.takeIf { it > 0 }?.let { roundLength = it.coerceAtMost(STAGES) }
             goneTicks = 0
             return
         }
@@ -81,7 +81,6 @@ object SimonSaysAlerts {
         running = false
         wasBroken = true
         pendingStage = 0
-        shown.clear()
         if (!Devices.breakAlert) return
         if (Devices.breakParty) PartyChat.say("SS Broke!")
         if (Devices.breakTitle) setTitle("§c§l§nSS BROKE!")
