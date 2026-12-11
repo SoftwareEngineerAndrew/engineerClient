@@ -20,32 +20,37 @@ object TicTacToeGenerator {
 
     fun loses(b: String, index: Int): Boolean {
         if (b.length != 9 || b[index] != EMPTY || won(b, 'X') || won(b, 'O')) return false
-        if (b.count { it != EMPTY } % 2 == 1) return value(put(b, index, 'O'), 'X') == 1
+        if (b.count { it != EMPTY } % 2 == 1) return value(put(b, index, 'O')) == 1
         return replies(b).any { reply ->
             val after = put(b, reply, 'X')
-            reply != index && !won(after, 'X') && value(put(after, index, 'O'), 'X') == 1
+            reply != index && !won(after, 'X') && value(put(after, index, 'O')) == 1
         }
     }
 
-    private fun value(b: String, turn: Char): Int = values.getOrPut(b) {
+    // 1 room wins, 0 tie, -1 player wins. The side to move comes from the board (X, the room, moves first: X to move while
+    // xs <= os), so the board-keyed cache can never hold a value computed for the other side. Until 1210 it took `turn` as a
+    // parameter and cached by board only; table() asking moves() about room-to-move boards then stored wrong-turn values for
+    // real boards (cp41-45: the table lost ~86% of games against a perfect room).
+    private fun value(b: String): Int = values.getOrPut(b) {
         when {
             won(b, 'X') -> 1
             won(b, 'O') -> -1
             else -> {
-                val results = free(b).map { value(put(b, it, turn), if (turn == 'X') 'O' else 'X') }
+                val turn = if (b.count { it == 'X' } <= b.count { it == 'O' }) 'X' else 'O'
+                val results = free(b).map { value(put(b, it, turn)) }
                 if (results.isEmpty()) 0 else if (turn == 'X') results.max() else results.min()
             }
         }
     }
 
     fun replies(b: String): List<Int> {
-        val scores = free(b).associateWith { value(put(b, it, 'X'), 'O') }
+        val scores = free(b).associateWith { value(put(b, it, 'X')) }
         val top = scores.values.maxOrNull() ?: return emptyList()
         return scores.filterValues { it == top }.keys.toList()
     }
 
     private fun holds(b: String): List<Int> {
-        val scores = free(b).associateWith { value(put(b, it, 'O'), 'X') }
+        val scores = free(b).associateWith { value(put(b, it, 'O')) }
         val low = scores.values.minOrNull() ?: return emptyList()
         return scores.filterValues { it == low }.keys.toList()
     }
@@ -108,7 +113,8 @@ object TicTacToeGenerator {
             // the room (X) moves first: legal boards have xs == os or xs == os + 1
             if (xs != os && xs != os + 1) continue
             var e = 0L
-            for (m in moves(b)) e = e or (1L shl m)
+            // best moves only where the player is to move (the runtime reads them only there)
+            if (xs == os + 1) for (m in moves(b)) e = e or (1L shl m)
             for (k in 0 until 9) if (loses(b, k)) e = e or (1L shl (9 + k))
             var ans = (0 until 9).associateWith { TicTacToeTable.NONE }.toMutableMap()
             if (!won(b, 'X') && !won(b, 'O') && b.count { it != EMPTY } % 2 == 0) {

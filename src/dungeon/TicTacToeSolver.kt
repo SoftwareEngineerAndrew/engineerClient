@@ -61,7 +61,9 @@ object TicTacToeSolver {
 
     private const val ROOM = "Tic Tac Toe"
     private const val EMPTY = ' '
-    private const val REPLY_TICKS = 59
+    // measured, not guessed: O button press -> X appears, 433 room replies in 2,537 lossless runs (1210): median 60, p25 59,
+    // p75 60. A click that reaches the server before the reply is refused ("It isn't your turn!"), so only clicks landing after it count.
+    private const val REPLY_TICKS = 60
     // tie counts as solved this long after the last press (measured)
     private const val TIE_SOLVE_TICKS = 60
     private var pressedAt = 0L
