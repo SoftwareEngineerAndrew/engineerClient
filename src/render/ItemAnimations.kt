@@ -73,6 +73,10 @@ object ItemAnimations : Module(
     private var swinging = false
     private var phase = 0f
     private var lastPhase = 0f
+    // L02 SwingClock: this copy's swing read from its start event (same line as phase, without the dead tick)
+    private var swingStartNs = 0L
+    private var swingCarry = -1f
+    private var swingTicks = 0.0
 
     private var checkedStack: ItemStack? = null
     private var checkedTerminator = false
@@ -142,6 +146,12 @@ object ItemAnimations : Module(
         if (!enabled) return
         syncSliders()
         if (swinging && swingAge >= 0 && swingAge * swingRate < swingLength() / 2) return
+        // a restart keeps lastPhase and wraps it to 1 over the next tick (beginFrame), like vanilla's same-swing restart
+        swingCarry = if (swinging && swingStartNs != 0L) io.github.aeterna.latency.SwingClock.carryAt(
+            io.github.aeterna.latency.SwingClock.ticksSince(swingStartNs), swingTicks, swingCarry) else -1f
+        swingTicks = swingLength() / swingRate
+        swingStartNs = System.nanoTime()
+        io.github.aeterna.latency.SwingClock.itemAnimStarts++
         swingAge = -1
         swinging = true
     }
@@ -179,6 +189,8 @@ object ItemAnimations : Module(
         swingStill = inPlaceSwing
         blockingNow = oldBlocking && player != null && mc.gui.screen() == null && mc.options.keyUse.isDown && !player.isUsingItem
         if (swingHidden(held)) return 0f
+        if (io.github.aeterna.latency.SwingClock.enabled && swinging && swingStartNs != 0L && swingTicks > 0.0)
+            return io.github.aeterna.latency.SwingClock.value(io.github.aeterna.latency.SwingClock.ticksSince(swingStartNs), swingTicks, swingCarry)
         return Mth.lerp(partialTicks, lastPhase, if (phase < lastPhase) phase + 1f else phase)
     }
 
