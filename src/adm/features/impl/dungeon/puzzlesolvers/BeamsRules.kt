@@ -57,6 +57,8 @@ internal object BeamsRules {
         // an end of a solution beam that is up
         fun used(i: Int): Boolean
         fun pairing(i: Int, j: Int): Pairing
+        // chance the pair is not a solution, from the data (0 = proven, 1 = refuted or never seen)
+        fun risk(i: Int, j: Int): Double = if (pairing(i, j) == Pairing.VALID) 0.0 else 1.0
     }
 
     // selection states: a lantern index, or
@@ -178,39 +180,53 @@ internal object BeamsRules {
         return verdicts[0]
     }
 
-    // Most solution beams that can still go up at once: a maximum matching over the lit lanterns' solution pairs. Each entry
-    // is (i, j), i < j. Small graph (a room has ~20 lanterns, ~10 solution pairs among them), exact search.
-    fun solution(v: View): List<IntArray> {
+    // The beams drawn: the most pairs that can still go up at once among lit lanterns whose pair is not refuted and whose risk is
+    // within maxRisk (a maximum matching), and among those the set least likely to hold a wrong pair (least sum of -ln(1 - risk)).
+    // A thinly evidenced pair is drawn only when no better-proven set of the same size exists. Each entry is (i, j), i < j.
+    // Small graph (a room has ~20 lanterns, ~10 drawable pairs among them), exact search.
+    fun solution(v: View, maxRisk: Double = 0.0): List<IntArray> {
         val n = v.size
         val adj = Array(n) { IntArray(0) }
+        val cost = HashMap<Int, Double>()
         for (i in 0 until n) {
             if (!v.present(i) || !v.lit(i) || v.used(i)) continue
             val nb = ArrayList<Int>()
-            for (j in 0 until n) if (j != i && v.present(j) && v.lit(j) && !v.used(j) && v.pairing(i, j) == Pairing.VALID) nb += j
+            for (j in 0 until n) {
+                if (j == i || !v.present(j) || !v.lit(j) || v.used(j) || v.pairing(i, j) == Pairing.WRONG) continue
+                val r = v.risk(i, j)
+                if (r > maxRisk || r >= 1.0) continue
+                nb += j
+                cost[i * n + j] = -Math.log1p(-r)
+            }
             adj[i] = nb.toIntArray()
         }
         val mate = IntArray(n) { -1 }
         var best: List<IntArray> = emptyList()
+        var bestCost = Double.MAX_VALUE
         val cur = ArrayList<IntArray>()
-        fun search(i: Int) {
+        fun search(i: Int, curCost: Double) {
             if (i == n) {
-                if (cur.size > best.size) best = cur.map { it.copyOf() }
+                if (cur.size > best.size || (cur.size == best.size && curCost < bestCost)) {
+                    best = cur.map { it.copyOf() }
+                    bestCost = curCost
+                }
                 return
             }
-            // bound: every unmatched vertex left could still pair
+            // bound: every unmatched vertex left could still pair; a set of equal size only wins with less risk
             var left = 0
             for (k in i until n) if (mate[k] < 0 && adj[k].isNotEmpty()) left++
-            if (cur.size + left / 2 <= best.size) return
-            if (mate[i] >= 0 || adj[i].isEmpty()) return search(i + 1)
+            val most = cur.size + left / 2
+            if (most < best.size || (most == best.size && curCost >= bestCost)) return
+            if (mate[i] >= 0 || adj[i].isEmpty()) return search(i + 1, curCost)
             for (j in adj[i]) {
                 if (j < i || mate[j] >= 0) continue
                 mate[i] = j; mate[j] = i; cur += intArrayOf(i, j)
-                search(i + 1)
+                search(i + 1, curCost + cost.getValue(i * n + j))
                 cur.removeAt(cur.size - 1); mate[i] = -1; mate[j] = -1
             }
-            search(i + 1)
+            search(i + 1, curCost)
         }
-        search(0)
+        search(0, 0.0)
         return best
     }
 
@@ -240,9 +256,15 @@ internal object BeamsRules {
 // The solution list (creeper-beams-pairs.json), room coordinates: every lantern position, and per pair of them whether it was seen
 // staying (VALID), seen turning back (WRONG) or neither / too rarely (UNSEEN, never refused). A pair seen staying in play that the
 // list doesn't call a solution is learned for the session (learn) and logged for the list. Loaded once, shared by every room.
-internal class BeamsData(val lanterns: List<BlockPos>, valid: List<Pair<BlockPos, BlockPos>>, wrong: List<Pair<BlockPos, BlockPos>>) {
+// risk: per pair the data's chance it is not a solution (rows' pWrong); a listed solution without one is 0, a pair seen turning
+// back 1, an unseen pair without one 1 (never drawn). maybe: unseen pairs that carry a risk (seen staying too few times).
+internal class BeamsData(
+    val lanterns: List<BlockPos>, valid: List<Pair<BlockPos, BlockPos>>, wrong: List<Pair<BlockPos, BlockPos>>,
+    risk: Map<Pair<BlockPos, BlockPos>, Double> = emptyMap(), maybe: List<Pair<BlockPos, BlockPos>> = emptyList(),
+) {
     private val index = HashMap<BlockPos, Int>().apply { lanterns.forEachIndexed { i, p -> put(p, i) } }
     private val pairs = Array(lanterns.size * lanterns.size) { BeamsRules.Pairing.UNSEEN }
+    private val risks = DoubleArray(lanterns.size * lanterns.size) { 1.0 }
     val validCount: Int
     val wrongCount: Int
     var learned = 0
@@ -257,7 +279,20 @@ internal class BeamsData(val lanterns: List<BlockPos>, valid: List<Pair<BlockPos
         for ((a, b) in wrong) if (mark(a, b, BeamsRules.Pairing.WRONG)) nw++
         validCount = nv
         wrongCount = nw
+        for ((a, b) in valid) setRisk(a, b, risk[a to b] ?: risk[b to a] ?: 0.0)
+        for ((a, b) in maybe) setRisk(a, b, risk[a to b] ?: risk[b to a] ?: 1.0)
+        for ((a, b) in wrong) setRisk(a, b, 1.0)
     }
+
+    private fun setRisk(a: BlockPos, b: BlockPos, r: Double) {
+        val i = index[a] ?: return
+        val j = index[b] ?: return
+        if (i == j || (r < 1.0 && pairs[i * lanterns.size + j] == BeamsRules.Pairing.WRONG)) return
+        risks[i * lanterns.size + j] = r
+        risks[j * lanterns.size + i] = r
+    }
+
+    fun risk(i: Int, j: Int): Double = risks[i * lanterns.size + j]
 
     private fun mark(a: BlockPos, b: BlockPos, p: BeamsRules.Pairing): Boolean {
         val i = index[a] ?: return false.also { conflicts += "unlisted lantern ${a.toShortString()}" }
@@ -279,6 +314,8 @@ internal class BeamsData(val lanterns: List<BlockPos>, valid: List<Pair<BlockPos
         if (pairing(i, j) != BeamsRules.Pairing.UNSEEN) return false
         pairs[i * lanterns.size + j] = BeamsRules.Pairing.VALID
         pairs[j * lanterns.size + i] = BeamsRules.Pairing.VALID
+        risks[i * lanterns.size + j] = 0.0
+        risks[j * lanterns.size + i] = 0.0
         learned++
         return true
     }
@@ -300,10 +337,16 @@ internal class BeamsData(val lanterns: List<BlockPos>, valid: List<Pair<BlockPos
             return Math.sqrt(qx * qx + qy * qy + qz * qz)
         }
 
-        // {"lanterns": [[x,y,z],...], "valid": [[x,y,z,x,y,z,...counts],...], "wrong": [[x,y,z,x,y,z,...counts],...]}
-        fun parse(lanterns: List<List<Int>>, valid: List<List<Int>>, wrong: List<List<Int>>): BeamsData {
-            fun pos(l: List<Int>, o: Int) = BlockPos(l[o], l[o + 1], l[o + 2])
-            return BeamsData(lanterns.map { pos(it, 0) }, valid.map { pos(it, 0) to pos(it, 3) }, wrong.map { pos(it, 0) to pos(it, 3) })
+        // the column of a row's pWrong (beams_derive.py: x,y,z,x,y,z,keptBefore,revBefore,llKeptBefore,llRevBefore,keptAfter,revAfter,pWrong)
+        const val RISK_COLUMN = 12
+
+        // {"lanterns": [[x,y,z],...], "valid"/"wrong"/"maybe": [[x,y,z,x,y,z,...evidence, pWrong],...]}
+        fun parse(lanterns: List<List<Number>>, valid: List<List<Number>>, wrong: List<List<Number>>, maybe: List<List<Number>> = emptyList()): BeamsData {
+            fun pos(l: List<Number>, o: Int) = BlockPos(l[o].toInt(), l[o + 1].toInt(), l[o + 2].toInt())
+            val risk = HashMap<Pair<BlockPos, BlockPos>, Double>()
+            for (r in valid + maybe) if (r.size > RISK_COLUMN) risk[pos(r, 0) to pos(r, 3)] = r[RISK_COLUMN].toDouble()
+            return BeamsData(lanterns.map { pos(it, 0) }, valid.map { pos(it, 0) to pos(it, 3) }, wrong.map { pos(it, 0) to pos(it, 3) },
+                risk, maybe.map { pos(it, 0) to pos(it, 3) })
         }
     }
 }

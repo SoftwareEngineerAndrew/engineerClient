@@ -61,18 +61,20 @@ import kotlin.math.min
 object BeamsSolver {
     private const val ROOM = "Creeper Beams"
 
+    // rows carry evidence counts and a pWrong fraction (tools/beams/beams_derive.py): numbers, not ints
     private class PairsFile(
-        val source: String? = null, val rooms: Int = 0, val missRate: Double = 0.0, val validMinKept: Int = 0,
-        val lanterns: List<List<Int>> = emptyList(), val valid: List<List<Int>> = emptyList(), val wrong: List<List<Int>> = emptyList(),
-        val maybe: List<List<Int>> = emptyList(), val decoy: List<List<Int>> = emptyList(),
+        val source: String? = null, val rooms: Int = 0, val missRate: Double = 0.0, val missRateLinks: Int = 0,
+        val priorWrong: Double = 0.0, val maxPWrong: Double = 0.0,
+        val lanterns: List<List<Number>> = emptyList(), val valid: List<List<Number>> = emptyList(), val wrong: List<List<Number>> = emptyList(),
+        val maybe: List<List<Number>> = emptyList(), val decoy: List<List<Number>> = emptyList(),
     )
 
     private val file: PairsFile = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/creeper-beams-pairs.json")) ?: PairsFile()
-    private val data: BeamsData = BeamsData.parse(file.lanterns, file.valid, file.wrong)
+    private val data: BeamsData = BeamsData.parse(file.lanterns.orEmpty(), file.valid.orEmpty(), file.wrong.orEmpty(), file.maybe.orEmpty())
     private val n = data.lanterns.size
     // the pair up when the room starts: turns back when hit, not 24 ticks after
-    private val decoyA = file.decoy.firstOrNull()?.let { data.indexOf(BlockPos(it[0], it[1], it[2])) } ?: -1
-    private val decoyB = file.decoy.firstOrNull()?.let { data.indexOf(BlockPos(it[3], it[4], it[5])) } ?: -1
+    private val decoyA = file.decoy.firstOrNull()?.let { data.indexOf(BlockPos(it[0].toInt(), it[1].toInt(), it[2].toInt())) } ?: -1
+    private val decoyB = file.decoy.firstOrNull()?.let { data.indexOf(BlockPos(it[3].toInt(), it[4].toInt(), it[5].toInt())) } ?: -1
 
     // ---- numbers from data or source (all on the Beams Debug Hud)
     // Hypixel's ownerless side arrows spawn 0, 3-6 or 9-11 server ticks after their click's main arrow, within 0.525 blocks of its
@@ -102,8 +104,9 @@ object BeamsSolver {
     private const val MAX_AXIS_SPEED = 3.9
 
     init {
-        EngineerClient.logger.info("[PUZZLE][BEAMS][DATA] lanterns={} valid={} wrong={} maybe={} decoy={},{} conflicts={} rooms={} missRate={} validMinKept={} source={}",
-            n, data.validCount, data.wrongCount, file.maybe.size, decoyA, decoyB, data.conflicts, file.rooms, file.missRate, file.validMinKept, file.source)
+        EngineerClient.logger.info("[PUZZLE][BEAMS][DATA] lanterns={} valid={} wrong={} maybe={} decoy={},{} conflicts={} rooms={} missRate={} missLinks={} priorWrong={} maxPWrong={} source={}",
+            n, data.validCount, data.wrongCount, file.maybe.orEmpty().size, decoyA, decoyB, data.conflicts, file.rooms, file.missRate, file.missRateLinks,
+            file.priorWrong, file.maxPWrong, file.source)
     }
 
     private val colors = listOf(Colors.MINECRAFT_GOLD, Colors.MINECRAFT_GREEN, Colors.MINECRAFT_LIGHT_PURPLE, Colors.MINECRAFT_DARK_AQUA, Colors.MINECRAFT_YELLOW, Colors.MINECRAFT_DARK_RED, Colors.WHITE, Colors.MINECRAFT_DARK_PURPLE)
@@ -131,12 +134,15 @@ object BeamsSolver {
             return j >= 0 && block(i) === Blocks.PRISMARINE && data.pairing(i, j) == Pairing.VALID
         }
         override fun pairing(i: Int, j: Int) = data.pairing(i, j)
+        override fun risk(i: Int, j: Int) = data.risk(i, j)
     }
 
     private fun block(i: Int): Block? = real[i]?.let { mc.level?.getBlockState(it)?.block }
 
     // ---- solution drawn: 2 boxes + tracer per pair
     private var solution: List<IntArray> = emptyList()
+    private var solutionKey = ""
+    private var solutionMaxRisk = Double.NaN
     private var boxes = emptyArray<AABB>()
     private var fills = emptyArray<AABB>()
     private var tracers = emptyArray<List<Vec3>>()
@@ -307,7 +313,12 @@ object BeamsSolver {
             done = true
             log("[PUZZLE][BEAMS][DONE] beams={} (blocking and drawing off)", beamsUp)
         }
-        solution = if (done) emptyList() else BeamsRules.solution(view)
+        val maxRisk = PuzzleSolvers.beamsMaxRisk / 100.0
+        solutionMaxRisk = maxRisk
+        val was = solutionKey
+        solution = if (done) emptyList() else BeamsRules.solution(view, maxRisk)
+        solutionKey = solution.joinToString(",") { "${it[0]}-${it[1]}" }
+        if (solutionKey != was) log("[PUZZLE][BEAMS][SOLUTION] pairs={} maxRisk={} beamsUp={} drawn={}", solution.size, maxRisk, beamsUp, drawnPairs())
         boxes = Array(solution.size * 2) { AABB(real[solution[it / 2][it % 2]]!!) }
         fills = Array(boxes.size) { boxes[it].inflate(0.00005) }
         tracers = Array(solution.size) { listOf(real[solution[it][0]]!!.center, real[solution[it][1]]!!.center) }
@@ -317,7 +328,12 @@ object BeamsSolver {
         debugVersion++
     }
 
+    // each drawn pair with the data's chance it is not a solution (debug HUD and the SOLUTION log)
+    private fun drawnPairs() = solution.joinToString(" ") { "${rel(it[0])}-${rel(it[1])}@${"%.4f".format(data.risk(it[0], it[1]))}" }
+
     fun onRenderWorld(event: RenderExtractEvent, beamStyle: BoxStyle, beamsTracer: Boolean, beamsAlpha: Float) {
+        // the risk bar is a setting: a change redraws with it
+        if (realIndex.isNotEmpty() && PuzzleSolvers.beamsMaxRisk / 100.0 != solutionMaxRisk) recalculate()
         val boxes = boxes
         if (boxes.isEmpty() || DungeonUtils.currentRoomName != ROOM) return
         if (drawAlpha != beamsAlpha || drawColors.size != baseColors.size) {
@@ -976,6 +992,7 @@ object BeamsSolver {
         fun c(x: C) = k[x.ordinal]
         return listOf(
             "§bBeams §7selection §f${states(tracker.states)} " + if (tracker.known) "§aknown" else "§e(${tracker.reason})",
+            "§7drawn §f${drawnPairs()} §7(max risk ${PuzzleSolvers.beamsMaxRisk}%)",
             "§7beams up §f$beamsUp/$BEAMS${if (done) " §a(done)" else ""} §7solution drawn §f${solution.size} §7untold hits §f${ledger.size} §7arrows §f${ownArrows.size} §7list " + if (listTrusted) "§aok" else "§c$listNote",
             "§7blocked §cwrong ${c(C.BLOCK_WRONG_PARTNER)} notSol ${c(C.BLOCK_NOT_SOLUTION)}",
             "§7allowed §asel ${c(C.ALLOW_SELECT)} re ${c(C.ALLOW_RESELECT)} link ${c(C.ALLOW_LINK)} free ${c(C.ALLOW_FREE)} dormant ${c(C.ALLOW_DORMANT)} formed ${c(C.ALLOW_FORMED)} none ${c(C.ALLOW_NO_LANTERN)} spread ${c(C.ALLOW_SPREAD)} branch ${c(C.ALLOW_BRANCH)}",
@@ -987,7 +1004,7 @@ object BeamsSolver {
             "§7last: §f$lastDecision",
             "§7sound: §f$lastSound",
             "§8tuning: spread ${PuzzleSolvers.beamsSpread}sd x ${PuzzleSolvers.beamsSpreadLines} (sd ${PuzzleArrows.ARROW_SPREAD}) punch ping+${PuzzleSolvers.beamsPunchSlack}t arrow ${PuzzleSolvers.beamsArrowTicks}t teammate reach ${PuzzleSolvers.beamsOthersReach}b",
-            "§8data: $n lanterns, ${data.validCount}+${data.learned} solutions, ${data.wrongCount} wrong, ${file.rooms} rooms, miss ${file.missRate}, min kept ${file.validMinKept}",
+            "§8data: $n lanterns, ${data.validCount}+${data.learned} solutions, ${data.wrongCount} wrong, ${file.rooms} rooms, miss ${file.missRate} (n ${file.missRateLinks}), prior wrong ${file.priorWrong}, data bar ${file.maxPWrong}",
             "§8numbers: side ${SIDE_TICKS}t/${SIDE_DIST}b link ${LINK_SPREAD}t revert ${REVERT_TICKS}t beams $BEAMS hearing $HEARING-$HEARING_MARGIN reach+$REACH_SLACK grow $ARROW_HIT_GROW stuck $STUCK_REACH speed $MAX_AXIS_SPEED exact ${BeamsRules.REACH_EXACT_HITS} hits",
         )
     }

@@ -92,6 +92,7 @@ object PuzzleSolvers : Module(
     val beamsPunchSlack by NumberSetting("Beams Punch Slack", 2, 0..6, 1, desc = "Server ticks past your ping a punch's lantern sound may take and still count as yours. Guessed (1 tick was the most seen at 35 ms).").withDependency { beamsTuningDropDown && beamsDropDown }
     val beamsArrowTicks by NumberSetting("Beams Arrow Window", 3, 0..8, 1, desc = "Ticks before an arrow of yours reaches a lantern that its sound may still be matched to it. Guessed.").withDependency { beamsTuningDropDown && beamsDropDown }
     val beamsOthersReach by NumberSetting("Beams Teammate Reach", 32, 8..64, 4, desc = "A lantern sound with no arrow or punch seen is taken as possibly a teammate's when one stands this close to the lantern (blocks). Guessed: one room width.").withDependency { beamsTuningDropDown && beamsDropDown }
+    val beamsMaxRisk by NumberSetting("Beams Max Pair Risk", 1.0, 0.0..10.0, 0.25, desc = "Draws a lantern pair only when the recorded runs leave at most this chance (percent) that it is not a solution. Among the most pairs that fit, the best-proven set is drawn. 1% is the bar the data list itself uses; raise it to also draw pairs seen staying only a few times.").withDependency { beamsTuningDropDown && beamsDropDown }
     private val beamsReset by ActionSetting("Reset Beams", desc = "Resets the solver.") { BeamsSolver.reset() }.withDependency { beamsSolver && beamsDropDown }
 
     private val icePathDropDown by DropdownSetting("Ice Path", desc = "Shows settings for the Ice Path puzzle.")

@@ -28,7 +28,9 @@ class BeamsRulesTest {
         val used = BooleanArray(size)
         val gone = BooleanArray(size)
         val pairs = HashMap<Long, Pairing>()
+        val risks = HashMap<Long, Double>()
         fun pair(i: Int, j: Int, p: Pairing) = apply { pairs[key(i, j)] = p; pairs[key(j, i)] = p }
+        fun risk(i: Int, j: Int, r: Double) = apply { risks[key(i, j)] = r; risks[key(j, i)] = r }
         fun dormant(i: Int) = apply { lit[i] = false }
         fun formed(i: Int) = apply { lit[i] = false; used[i] = true }
         private fun key(i: Int, j: Int) = i.toLong() shl 32 or j.toLong()
@@ -36,6 +38,7 @@ class BeamsRulesTest {
         override fun lit(i: Int) = !gone[i] && lit[i]
         override fun used(i: Int) = !gone[i] && used[i]
         override fun pairing(i: Int, j: Int) = pairs[key(i, j)] ?: Pairing.UNSEEN
+        override fun risk(i: Int, j: Int) = risks[key(i, j)] ?: if (pairing(i, j) == Pairing.VALID) 0.0 else 1.0
     }
 
     // 0-1 a solution, 0-2 and 0-3 known wrong, 4 wrong with every other lantern
@@ -167,6 +170,27 @@ class BeamsRulesTest {
         assertEquals(0, BeamsRules.solution(Room(2).pair(0, 1, Pairing.UNSEEN)).size, "only listed solutions are drawn")
     }
 
+    // The report "3 right, 1 wrong": the first maximum matching found drew a thinly evidenced pair over a proven one. Among sets of
+    // equal size the least risky is drawn; a riskier pair only when it adds a beam; past the risk bar never.
+    @Test fun solutionPrefersTheBestProvenSetOfTheMostBeams() {
+        // 0-1 thin (2%), 0-2 and 1-3 proven: 0-2 + 1-3 (two beams, no risk) beats 0-1 alone and any set with 0-1
+        val r = Room(4).pair(0, 1, Pairing.VALID).risk(0, 1, 0.02).pair(0, 2, Pairing.VALID).pair(1, 3, Pairing.VALID)
+        assertEquals(setOf(listOf(0, 2), listOf(1, 3)), BeamsRules.solution(r, 0.05).map { it.toList() }.toSet())
+        // same size either way: 0-1 (thin) or 0-2 (proven) with 3 alone: the proven one
+        val tie = Room(3).pair(0, 1, Pairing.VALID).risk(0, 1, 0.004).pair(0, 2, Pairing.VALID)
+        assertEquals(listOf(listOf(0, 2)), BeamsRules.solution(tie, 0.01).map { it.toList() })
+        // a thin pair that adds a beam is drawn while within the bar, not past it
+        val adds = Room(4).pair(0, 1, Pairing.VALID).pair(2, 3, Pairing.UNSEEN).risk(2, 3, 0.008)
+        assertEquals(2, BeamsRules.solution(adds, 0.01).size)
+        assertEquals(1, BeamsRules.solution(adds, 0.005).size)
+        assertEquals(0, BeamsRules.solution(Room(2).pair(0, 1, Pairing.WRONG).risk(0, 1, 0.0), 1.0).size, "a refuted pair never")
+        val a = BlockPos(1, 70, 1); val b = BlockPos(2, 70, 2); val c = BlockPos(3, 70, 3)
+        val d = BeamsData(listOf(a, b, c), listOf(a to b), listOf(a to c), mapOf((a to b) to 0.003, (b to c) to 0.2), maybe = listOf(b to c))
+        assertEquals(0.003, d.risk(0, 1)); assertEquals(0.2, d.risk(2, 1)); assertEquals(1.0, d.risk(0, 2))
+        assertEquals(Pairing.UNSEEN, d.pairing(1, 2), "a maybe pair stays unseen for the blocker")
+        assertTrue(d.learn(1, 2)); assertEquals(0.0, d.risk(1, 2), "a pair seen staying in play is proven")
+    }
+
     @Test fun attribution() {
         assertEquals(Attribution.OURS, BeamsRules.attribute(own = true, other = false, othersInRoom = true, ownActive = true))
         assertEquals(Attribution.THEIRS, BeamsRules.attribute(own = false, other = true, othersInRoom = true, ownActive = true))
@@ -230,12 +254,22 @@ class BeamsRulesTest {
     @Test fun shippedListIsWhole() {
         val json = javaClass.classLoader.getResourceAsStream("assets/engineerclient/puzzles/creeper-beams-pairs.json")!!.use { String(it.readBytes()) }
         val o = JsonParser.parseString(json).asJsonObject
-        fun rows(k: String) = o.getAsJsonArray(k).map { r -> r.asJsonArray.map { it.asInt } }
-        val d = BeamsData.parse(rows("lanterns"), rows("valid"), rows("wrong"))
+        fun rows(k: String) = o.getAsJsonArray(k).map { r -> r.asJsonArray.map { it.asNumber } }
+        val d = BeamsData.parse(rows("lanterns"), rows("valid"), rows("wrong"), rows("maybe"))
         assertEquals(emptyList(), d.conflicts)
         assertEquals(34, d.lanterns.size)
-        assertEquals(22, d.validCount)
-        assertEquals(101, d.wrongCount)
+        assertEquals(20, d.validCount)
+        assertEquals(100, d.wrongCount)
+        // every listed solution was seen staying BEFORE its room's 4th beam (after it a wrong pair may stay) and is within the bar
+        val bar = o["maxPWrong"].asDouble
+        for (r in rows("valid")) {
+            assertTrue(r[6].toInt() + r[8].toInt() > 0, "seen staying before completion: $r")
+            assertTrue(r[BeamsData.RISK_COLUMN].toDouble() <= bar, "within the data bar: $r")
+        }
+        // d9fc31 kept (9,81,20)-(24,74,6) only after its 4th beam: no longer a solution
+        val i = d.indexOf(BlockPos(9, 81, 20)); val j = d.indexOf(BlockPos(24, 74, 6))
+        assertEquals(Pairing.UNSEEN, d.pairing(i, j))
+        assertTrue(d.risk(i, j) > bar)
         val odin = listOf(
             intArrayOf(15, 74, 15, 15, 84, 13), intArrayOf(3, 76, 18, 26, 78, 12), intArrayOf(6, 74, 5, 25, 76, 23), intArrayOf(2, 75, 16, 27, 78, 14),
             intArrayOf(4, 72, 8, 22, 80, 22), intArrayOf(5, 76, 24, 24, 77, 7), intArrayOf(9, 69, 3, 18, 81, 21), intArrayOf(9, 81, 20, 26, 70, 7),
