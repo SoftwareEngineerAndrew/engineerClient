@@ -94,6 +94,8 @@ abstract class HudRetainedCacheMixin {
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
          }
+         // Q17: elements of extractHotbarAndDecorations outside its sub-unit calls (Fabric attachments around the group) are U_HOTBAR
+         io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
          try {
             if (RetainedHudCache.povHidesVanilla()) {
                HudRegistryScan.extractAttachedOnly(HudRegistryScan.HOTBAR_GROUP, graphics, delta);
@@ -101,6 +103,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
             }
@@ -217,6 +220,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$layerStaticPackets(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_SCOREBOARD)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
          }
@@ -227,6 +233,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
             }
@@ -247,6 +254,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$hotbarEffects(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_EFFECTS)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
          }
@@ -257,6 +267,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
             }
@@ -271,6 +282,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$hotbarBossBar(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_HOTBAR_BARS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_HOTBAR_BARS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_BOSS)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
          }
@@ -281,6 +295,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_HOTBAR_BARS, graphics);
             }
@@ -295,6 +310,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$staticDemo(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_SCOREBOARD)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
          }
@@ -305,6 +323,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
             }
@@ -319,6 +338,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$staticOverlayMessage(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_ACTIONBAR)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
          }
@@ -332,6 +354,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
             }
@@ -347,12 +370,16 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$staticTitle(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_TITLE)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
          }
          try {
             original.call(self, graphics, delta);
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
             }
@@ -367,6 +394,9 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$staticChat(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
       boolean pass = RetainedHudCache.passLive(RetainedHudCache.LAYER_STATIC_PACKETS);
       if (!RetainedHudCache.isActiveThisFrame() || RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_STATIC_PACKETS || pass) {
+         if (!io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_CHAT)) {
+            return;
+         }
          if (pass) {
             RetainedHudCache.beginPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
          }
@@ -377,6 +407,7 @@ abstract class HudRetainedCacheMixin {
                original.call(self, graphics, delta);
             }
          } finally {
+            io.github.aeterna.gui.HudUnitRegions.exit();
             if (pass) {
                RetainedHudCache.endPass(RetainedHudCache.LAYER_STATIC_PACKETS, graphics);
             }
@@ -425,6 +456,107 @@ abstract class HudRetainedCacheMixin {
    private void aeterna$liveSubtitles(Hud self, GuiGraphicsExtractor graphics, boolean inGameUi, Operation<Void> original) {
       if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
          original.call(self, graphics, inGameUi);
+      }
+   }
+   // ---- Q17 unit boundaries inside Hud.extractHotbarAndDecorations (HudUnitRegions): outside a vanilla layer capture these
+   // only call through. Partial captures skip the units they do not redraw.
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V"))
+   private void aeterna$unitHotbar(Hud self, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_HOTBAR)) {
+         try {
+            original.call(self, graphics, delta);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/spectator/SpectatorGui;extractHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+   private void aeterna$unitSpectatorHotbar(net.minecraft.client.gui.components.spectator.SpectatorGui gui, GuiGraphicsExtractor graphics, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_HOTBAR)) {
+         try {
+            original.call(gui, graphics);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractPlayerHealth(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+   private void aeterna$unitStatus(Hud self, GuiGraphicsExtractor graphics, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_STATUS)) {
+         try {
+            original.call(self, graphics);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   // vanilla's contextual bar block runs inline after extractVehicleHealth: its calls are wrapped below
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractVehicleHealth(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+   private void aeterna$unitVehicle(Hud self, GuiGraphicsExtractor graphics, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_VEHICLE)) {
+         try {
+            original.call(self, graphics);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/contextualbar/ContextualBar;extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V"))
+   private void aeterna$unitContextBackground(net.minecraft.client.gui.contextualbar.ContextualBar bar, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_CONTEXT)) {
+         try {
+            original.call(bar, graphics, delta);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/contextualbar/ContextualBar;extractExperienceLevel(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;I)V"))
+   private void aeterna$unitContextLevel(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font, int level, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_CONTEXT)) {
+         try {
+            original.call(graphics, font, level);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/contextualbar/ContextualBar;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V"))
+   private void aeterna$unitContextBar(net.minecraft.client.gui.contextualbar.ContextualBar bar, GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_CONTEXT)) {
+         try {
+            original.call(bar, graphics, delta);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractSelectedItemName(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+   private void aeterna$unitItemName(Hud self, GuiGraphicsExtractor graphics, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_ITEM_NAME)) {
+         try {
+            original.call(self, graphics);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
+      }
+   }
+
+   @WrapOperation(method = "extractHotbarAndDecorations", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/spectator/SpectatorGui;extractAction(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+   private void aeterna$unitSpectatorAction(net.minecraft.client.gui.components.spectator.SpectatorGui gui, GuiGraphicsExtractor graphics, Operation<Void> original) {
+      if (io.github.aeterna.gui.HudUnitRegions.enter(io.github.aeterna.gui.HudUnits.U_ITEM_NAME)) {
+         try {
+            original.call(gui, graphics);
+         } finally {
+            io.github.aeterna.gui.HudUnitRegions.setUnit(io.github.aeterna.gui.HudUnits.U_HOTBAR);
+         }
       }
    }
 }

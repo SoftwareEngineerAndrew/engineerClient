@@ -21,6 +21,8 @@ public final class HudWaveStats {
    public static boolean vignetteTickCache = true;
    // capture content hash: unchanged / empty->empty captures skip the GPU flush and the composite
    public static boolean contentHash = true;
+   // Q17: a layer whose unit keys alone moved clears and re-extracts only those units (HudUnitRegions)
+   public static volatile boolean partialUnits = true;
    // layers whose content changes >= Tunables.hudCompositeChurnLimit times a second are blitted directly, outside the composite
    public static boolean splitChurnLayers = true;
    // every layer key (vanilla units, attached-element probes, Engineer widgets) evaluated every frame; off = once per HUD tick
@@ -385,6 +387,7 @@ public final class HudWaveStats {
       java.util.Arrays.fill(FC_SESSION_MAX, 0L);
       fcSessionFrames = 0L;
       io.github.aeterna.gpu.StagedBufferWarmPool.resetSessionPeaks();
+      HudUnitRegions.resetCounters();
    }
 
    public static String toJson() {
@@ -402,6 +405,7 @@ public final class HudWaveStats {
       appendBool(sb, "zeroAllocFrame", zeroAllocFrame, false);
       appendBool(sb, "cameraOverlayPlan", cameraOverlayPlan, false);
       appendBool(sb, "contentHash", contentHash, false);
+      appendBool(sb, "partialUnits", partialUnits, false);
       appendBool(sb, "splitChurnLayers", splitChurnLayers, false);
       appendBool(sb, "noDepthTargets", noDepthTargets, false);
       appendBool(sb, "freeTargetsWhenOff", freeTargetsWhenOff, false);
@@ -466,6 +470,7 @@ public final class HudWaveStats {
       sb.append(", \"componentHashMisses\": ").append(HudKeys.componentHashMisses);
       sb.append("}, \"hudRegistry\": ").append(HudRegistryScan.toJson());
       sb.append(", \"contentVolatile\": ").append(GuiContentHasher.volatileJson());
+      sb.append(", \"partialUnits\": ").append(HudUnitRegions.json());
       sb.append(", \"retainedTargets\": ").append(RetainedHudCache.targetsJson());
       sb.append(", \"warmPool\": ").append(io.github.aeterna.gpu.StagedBufferWarmPool.peakJson());
       sb.append(", \"versions\": {\"hotbar\": ").append(HudVersions.hotbar)

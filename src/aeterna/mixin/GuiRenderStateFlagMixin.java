@@ -340,6 +340,10 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       }
       if (this.aeterna$hashing) {
          this.aeterna$hasher.add(area, this.strata.size());
+         // Q17: only the capture state hashes, so this is exactly a vanilla layer capture's elements
+         if (io.github.aeterna.gui.HudUnitRegions.attributing()) {
+            io.github.aeterna.gui.HudUnitRegions.add(bounds, area, this.strata.size());
+         }
       }
       if (this.aeterna$liveHasher != null) {
          this.aeterna$liveHasher.add(area, this.strata.size());
@@ -407,6 +411,9 @@ abstract class GuiRenderStateFlagMixin implements GuiRenderStateFlag {
       }
       if (this.aeterna$hashing) {
          this.aeterna$hasher.addDirect(element, this.strata.size());
+         if (io.github.aeterna.gui.HudUnitRegions.attributing()) {
+            io.github.aeterna.gui.HudUnitRegions.addDirect(bounds, element, this.strata.size());
+         }
       }
       if (this.aeterna$liveHasher != null) {
          this.aeterna$liveHasher.addDirect(element, this.strata.size());

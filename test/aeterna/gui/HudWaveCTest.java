@@ -290,8 +290,8 @@ final class HudWaveCTest {
       int routed = 0;
       for (int i = 1; i < wraps.length; i++) {
          String w = wraps[i];
-         if (w.contains("Hud;extractSlot(")) {
-            // inside extractItemHotbar: routed with the hotbar group
+         if (w.contains("Hud;extractSlot(") || w.contains("method = \"extractHotbarAndDecorations\"")) {
+            // inside extractItemHotbar / Q17 unit boundaries inside extractHotbarAndDecorations: routed with the hotbar group
             continue;
          }
          boolean exempt = w.contains("extractTitle(") || w.contains("extractSubtitleOverlay(");

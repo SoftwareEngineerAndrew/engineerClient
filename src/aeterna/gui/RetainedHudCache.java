@@ -140,6 +140,14 @@ public final class RetainedHudCache {
    private static long staticAttachedTerm;
    // key inputs outside HudKeys.T at the keyed layers' last capture ([0] hotbar, [1] static): first-cause attribution only
    private static final long[] ATTACHED_AT_CAPTURE = new long[2];
+   // Q17: each vanilla unit's key at its layer's last capture (moved units = partial redraw candidates)
+   private static final long[] UNIT_KEYS_AT_CAPTURE = new long[HudUnits.UNIT_COUNT];
+   // set by the schedule loop for the next captureLayer call: the layer is dirty only because unit keys moved
+   private static boolean partialAllowed;
+   private static long[] clearRegion = new long[0];
+   private static int[] clearRuns = new int[0];
+   private static int[] clearOpen = new int[0];
+   private static final int PARTIAL_FALLBACK = -100;
    private static final boolean[] POV_AT_CAPTURE = new boolean[2];
 
    private static final class HudLayerTarget {
@@ -783,6 +791,8 @@ public final class RetainedHudCache {
                fp[i] != layer.lastFingerprint, UNIT_KEYS, HudKeys.T, HudKeys.T_AT_CAPTURE, povHide, POV_AT_CAPTURE[causeSlot], attached,
                ATTACHED_AT_CAPTURE[causeSlot]);
          }
+         partialAllowed = causeSlot >= 0 && HudWaveStats.partialUnits && !firstBuild && !layer.stale && fp[i] != layer.lastFingerprint
+            && (causeSlot == 0 ? hotbarAttachedTerm : staticAttachedTerm) == ATTACHED_AT_CAPTURE[causeSlot] && povHide == POV_AT_CAPTURE[causeSlot];
          int result = switch (i) {
             case 0 -> captureLayer(LAYER_HOTBAR_BARS, hud, delta, mc, width, height);
             case 1 -> captureLayer(LAYER_THIRD_PARTY_MOD_HUDS, hud, delta, mc, width, height);
@@ -807,6 +817,14 @@ public final class RetainedHudCache {
             UNIT_KEYS[HudUnits.U_STATUS] = HudKeys.statusKeyAfterCapture();
             hotbarFp = layerKey(LAYER_HOTBAR_BARS, hotbarAttachedTerm);
             fp[0] = hotbarFp;
+         }
+         if (causeSlot >= 0) {
+            int capturedLayer = causeSlot == 0 ? LAYER_HOTBAR_BARS : LAYER_STATIC_PACKETS;
+            for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+               if (HudUnits.LAYER[u] == capturedLayer) {
+                  UNIT_KEYS_AT_CAPTURE[u] = UNIT_KEYS[u];
+               }
+            }
          }
          if (i != 1) {
             layer.lastFingerprint = fp[i];
@@ -1533,11 +1551,7 @@ public final class RetainedHudCache {
          liveElementsAtCapture++;
       }
       // tile grid of this capture (GuiTileMask): GUI size + Tunables.hudBlitTilePx at the current GUI scale, fixed at reset
-      GuiTileMask.configure(
-         mc.getWindow().getGuiScaledWidth(),
-         mc.getWindow().getGuiScaledHeight(),
-         GuiTileMask.tileFor(io.github.aeterna.Tunables.hudBlitTilePx, mc.getWindow().getGuiScale())
-      );
+      configureTiles(mc);
       CAPTURE_STATE.reset();
       captureDiscarded = false;
       // every capture is content-hashed while it is extracted (switched off again before its flush renders)
@@ -1594,6 +1608,18 @@ public final class RetainedHudCache {
       HudLayerTarget layer = LAYERS[layerId];
       GameRendererHudAccessor gr = (GameRendererHudAccessor)mc.gameRenderer;
       RenderTarget savedMain = gr.aeterna$getMainRenderTarget();
+      boolean units = layerId == LAYER_HOTBAR_BARS || layerId == LAYER_STATIC_PACKETS;
+      boolean allowPartial = partialAllowed && units;
+      partialAllowed = false;
+      if (allowPartial) {
+         int redraw = planPartial(layerId, layer, mc, width, height);
+         if (redraw != 0) {
+            int r = capturePartial(layerId, layer, redraw, hud, delta, mc, gr, savedMain);
+            if (r != PARTIAL_FALLBACK) {
+               return r;
+            }
+         }
+      }
       GuiGraphicsExtractor graphics = beginCapture(mc);
       capturingLayer = layerId;
       boolean hotbar = layerId == LAYER_HOTBAR_BARS;
@@ -1601,20 +1627,34 @@ public final class RetainedHudCache {
          if (hotbar) {
             HotbarLiveSlots.beginCapture(false);
          }
+         if (units) {
+            HudUnitRegions.begin(layerId, false, 0);
+         }
          hud.extractRenderState(graphics, delta);
          if (hotbar && HotbarLiveSlots.conflicted(graphics)) {
             // something later in the hotbar layer touches a left-out slot: this capture holds every slot
             ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
             graphics = beginCapture(mc);
             HotbarLiveSlots.beginCapture(true);
+            HudUnitRegions.begin(layerId, false, 0);
             hud.extractRenderState(graphics, delta);
          }
+         HudUnitRegions.end();
          int result = flushCapturedLayer(layer, graphics, gr, width, height);
          if (hotbar && result != CAPTURE_FAILED) {
             HotbarLiveSlots.commitCapture();
          }
+         if (units) {
+            if (result == CAPTURE_FAILED) {
+               HudUnitRegions.invalidate(layerId);
+            } else {
+               HudUnitRegions.commitFull(layerId);
+            }
+         }
          return result;
       } catch (Throwable t) {
+         HudUnitRegions.end();
+         HudUnitRegions.invalidate(layerId);
          ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
          CAPTURE_STATE.reset();
          captureGraphics = null;
@@ -1627,6 +1667,255 @@ public final class RetainedHudCache {
          flushing = false;
          gr.aeterna$setMainRenderTarget(savedMain);
       }
+   }
+
+   // ---- Q17 partial recapture (HudUnitRegions) ----
+
+   // The units to redraw (bit per HudUnits unit) when only unit keys moved, or 0 for a full capture. Leaves the region to clear in
+   // clearRegion: the moved units' kept tiles, closed under overlap with every other slot of the layer.
+   private static int planPartial(int layerId, HudLayerTarget layer, Minecraft mc, int width, int height) {
+      configureTiles(mc);
+      if (HudUnitRegions.GEOMETRY[layerId] != HudUnitRegions.geometryKey() || !layer.hasContent || !layer.hasDrawnContent
+         || layer.target == null || layer.target.width != width || layer.target.height != height || layer.targetHasDepth
+         || layerId == LAYER_HOTBAR_BARS && HotbarLiveSlots.liveMask() != 0) {
+         HudUnitRegions.fallbackOther++;
+         return 0;
+      }
+      int moved = 0;
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if (HudUnits.LAYER[u] == layerId && UNIT_KEYS[u] != UNIT_KEYS_AT_CAPTURE[u]) {
+            if (UNIT_KEYS[u] == HudKeys.LIVE || u == HudUnits.U_HOTBAR) {
+               // per-frame unit, or the hotbar slots (live-slot bookkeeping runs only in a full capture)
+               HudUnitRegions.fallbackOther++;
+               return 0;
+            }
+            moved |= 1 << u;
+         }
+      }
+      if (moved == 0) {
+         HudUnitRegions.fallbackOther++;
+         return 0;
+      }
+      int n = HudUnitRegions.len();
+      if (clearRegion.length < n) {
+         clearRegion = new long[n];
+      } else {
+         GuiTileMask.clear(clearRegion, n);
+      }
+      for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+         if ((moved & 1 << u) != 0) {
+            long[] m = HudUnitRegions.MASK[u];
+            if (m == null) {
+               HudUnitRegions.fallbackOther++;
+               return 0;
+            }
+            orInto(clearRegion, m, n);
+         }
+      }
+      int set = moved;
+      boolean grew = true;
+      while (grew) {
+         grew = false;
+         for (int sl = 0; sl < HudUnitRegions.SLOTS; sl++) {
+            if (!HudUnitRegions.inLayer(sl, layerId) || sl < HudUnits.UNIT_COUNT && (set & 1 << sl) != 0) {
+               continue;
+            }
+            long[] m = HudUnitRegions.MASK[sl];
+            if (m == null || !HudUnitRegions.intersects(m, clearRegion, n)) {
+               continue;
+            }
+            if (sl >= HudUnits.UNIT_COUNT || sl == HudUnits.U_HOTBAR) {
+               // shares a tile with elements a partial never redraws (outside any unit, or the hotbar slots)
+               HudUnitRegions.fallbackOverlap++;
+               return 0;
+            }
+            set |= 1 << sl;
+            orInto(clearRegion, m, n);
+            grew = true;
+         }
+      }
+      return set;
+   }
+
+   private static void orInto(long[] into, long[] m, int n) {
+      for (int i = 0; i < n; i++) {
+         into[i] |= m[i];
+      }
+   }
+
+   private static void configureTiles(Minecraft mc) {
+      GuiTileMask.configure(
+         mc.getWindow().getGuiScaledWidth(),
+         mc.getWindow().getGuiScaledHeight(),
+         GuiTileMask.tileFor(io.github.aeterna.Tunables.hudBlitTilePx, mc.getWindow().getGuiScale())
+      );
+   }
+
+   // Clears clearRegion's tiles in the kept target and re-extracts only the redraw set into it. PARTIAL_FALLBACK = do a full
+   // capture instead (nothing was flushed).
+   private static int capturePartial(
+      int layerId, HudLayerTarget layer, int set, Hud hud, DeltaTracker delta, Minecraft mc, GameRendererHudAccessor gr, RenderTarget savedMain
+   ) {
+      GuiGraphicsExtractor graphics = beginCapture(mc);
+      GuiRenderStateFlag stateFlag = (GuiRenderStateFlag)graphics.guiRenderState;
+      int n = HudUnitRegions.len();
+      try {
+         // clears first, unhashed and unattributed. Same stratum as the units (unit hashes include the stratum index):
+         // GuiRenderState puts each later element above the highest node it intersects, and every redrawn element lies in
+         // cleared tiles, so it lands above the clears whatever the per-node pipeline sort does.
+         stateFlag.aeterna$setContentHashing(false);
+         int maxRects = 4 * GuiTileMask.maxRects(HudUnitRegions.cols, HudUnitRegions.rows);
+         if (clearRuns.length < maxRects) {
+            clearRuns = new int[maxRects];
+            clearOpen = new int[maxRects];
+         }
+         int rects = GuiTileMask.runs(clearRegion, HudUnitRegions.cols, HudUnitRegions.rows, HudUnitRegions.words, clearRuns, clearOpen);
+         int ts = HudUnitRegions.tileSize;
+         for (int r = 0; r < rects; r++) {
+            int o = r * 4;
+            graphics.fill(HudPipelines.TILE_CLEAR, clearRuns[o] * ts, clearRuns[o + 1] * ts, (clearRuns[o + 2] + 1) * ts, (clearRuns[o + 3] + 1) * ts, 0xFF000000);
+         }
+         stateFlag.aeterna$setContentHashing(true);
+         capturingLayer = layerId;
+         HudUnitRegions.begin(layerId, true, set);
+         hud.extractRenderState(graphics, delta);
+         HudUnitRegions.end();
+         capturingLayer = LAYER_NONE;
+         stateFlag.aeterna$setContentHashing(false);
+         if (captureDiscarded) {
+            captureDiscarded = false;
+            CAPTURE_STATE.reset();
+            layer.stale = true;
+            activeThisFrame = false;
+            HudWaveStats.inc(HudWaveStats.DISCARDED_CAPTURES);
+            HudUnitRegions.invalidate(layerId);
+            return CAPTURE_FAILED;
+         }
+         if (HudUnitRegions.stray || stateFlag.aeterna$blurRequested() || stateFlag.aeterna$unhookedAdds() > 0) {
+            HudUnitRegions.fallbackOther++;
+            CAPTURE_STATE.reset();
+            return PARTIAL_FALLBACK;
+         }
+         boolean same = true;
+         boolean anyVolatile = false;
+         for (int u = 0; u < HudUnits.UNIT_COUNT; u++) {
+            if ((set & 1 << u) == 0) {
+               continue;
+            }
+            GuiContentHasher h = HudUnitRegions.HASHER[u];
+            if (h.depthPipelines() > 0) {
+               HudUnitRegions.fallbackOther++;
+               CAPTURE_STATE.reset();
+               return PARTIAL_FALLBACK;
+            }
+            long[] nm = HudUnitRegions.NEW_MASK[u];
+            // tiles the unit newly reaches must not belong to a slot this capture does not redraw
+            for (int sl = 0; sl < HudUnitRegions.SLOTS; sl++) {
+               if (!HudUnitRegions.inLayer(sl, layerId) || sl < HudUnits.UNIT_COUNT && (set & 1 << sl) != 0) {
+                  continue;
+               }
+               long[] m = HudUnitRegions.MASK[sl];
+               if (m == null) {
+                  continue;
+               }
+               for (int i = 0; i < n; i++) {
+                  if ((nm[i] & ~clearRegion[i] & m[i]) != 0L) {
+                     HudUnitRegions.fallbackGrew++;
+                     CAPTURE_STATE.reset();
+                     return PARTIAL_FALLBACK;
+                  }
+               }
+            }
+            if (h.isVolatile()) {
+               anyVolatile = true;
+            }
+            if (h.isVolatile() || h.hash() != HudUnitRegions.HASH[u] || !java.util.Arrays.equals(nm, 0, n, HudUnitRegions.MASK[u], 0, n)) {
+               same = false;
+            }
+         }
+         HudUnitRegions.partialCaptures++;
+         if (same) {
+            // keys moved, pixels did not: the target already holds them
+            CAPTURE_STATE.reset();
+            HudUnitRegions.partialUnchanged++;
+            layer.unchanged++;
+            return CAPTURE_UNCHANGED;
+         }
+         HudUnitRegions.partialTilesCleared += HudUnitRegions.bits(clearRegion, n);
+         gr.aeterna$setMainRenderTarget(layer.target);
+         flushing = true;
+         captureRenderer(mc).render();
+         HudUnitRegions.commitPartial(layerId, set);
+         commitUnitTiles(layerId, layer, n);
+         layer.changed++;
+         HudWaveStats.inc(HudWaveStats.CONTENT_CHANGED);
+         layer.version++;
+         layer.lastVolatile = anyVolatile;
+         lastCaptureVolatile = anyVolatile;
+         // the layer's whole-state hash no longer describes the target: the next full capture flushes
+         layer.contentHashValid = false;
+         layer.rebuildCount++;
+         return CAPTURE_CHANGED;
+      } catch (Throwable t) {
+         HudUnitRegions.end();
+         HudUnitRegions.invalidate(layerId);
+         ((GuiRenderStateFlag)CAPTURE_STATE).aeterna$setContentHashing(false);
+         CAPTURE_STATE.reset();
+         captureGraphics = null;
+         Aeterna.LOG.warn("[HUD][PARTIAL] layer {} partial capture failed; falling back to live HUD", layer.name, t);
+         dropContent(layer);
+         activeThisFrame = false;
+         return CAPTURE_FAILED;
+      } finally {
+         capturingLayer = LAYER_NONE;
+         flushing = false;
+         gr.aeterna$setMainRenderTarget(savedMain);
+      }
+   }
+
+   // layer tiles / bounds after a partial capture = the union of its slots' kept tiles (what the target now holds)
+   private static void commitUnitTiles(int layerId, HudLayerTarget layer, int n) {
+      if (layer.tiles == null || layer.tiles.length < n) {
+         layer.tiles = new long[Math.max(n, 1)];
+      } else {
+         GuiTileMask.clear(layer.tiles, n);
+      }
+      for (int sl = 0; sl < HudUnitRegions.SLOTS; sl++) {
+         if (HudUnitRegions.inLayer(sl, layerId) && HudUnitRegions.MASK[sl] != null) {
+            orInto(layer.tiles, HudUnitRegions.MASK[sl], n);
+         }
+      }
+      int ts = HudUnitRegions.tileSize;
+      int c0 = Integer.MAX_VALUE;
+      int r0 = Integer.MAX_VALUE;
+      int c1 = -1;
+      int r1 = -1;
+      for (int r = 0; r < HudUnitRegions.rows; r++) {
+         for (int c = 0; c < HudUnitRegions.cols; c++) {
+            if (GuiTileMask.get(layer.tiles, HudUnitRegions.words, c, r)) {
+               c0 = Math.min(c0, c);
+               r0 = Math.min(r0, r);
+               c1 = Math.max(c1, c);
+               r1 = Math.max(r1, r);
+            }
+         }
+      }
+      layer.hasDrawnContent = c1 >= 0;
+      layer.hasTightBounds = c1 >= 0;
+      if (c1 >= 0) {
+         Minecraft mc = Minecraft.getInstance();
+         layer.bx0 = c0 * ts;
+         layer.by0 = r0 * ts;
+         layer.bx1 = Math.min((c1 + 1) * ts, mc.getWindow().getGuiScaledWidth());
+         layer.by1 = Math.min((r1 + 1) * ts, mc.getWindow().getGuiScaledHeight());
+      }
+      layer.tileSize = ts;
+      layer.tileCols = HudUnitRegions.cols;
+      layer.tileRows = HudUnitRegions.rows;
+      layer.tileWords = HudUnitRegions.words;
+      layer.hasTiles = GuiTileMask.enabled && c1 >= 0;
+      layer.tileVersion++;
+      GuiTileMask.maskRebuilds++;
    }
 
    private static int captureEngineerLayer(HudLayerTarget layer, int tier, DeltaTracker delta, Minecraft mc, int width, int height) {

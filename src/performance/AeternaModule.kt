@@ -104,6 +104,7 @@ object AeternaModule : Module(
     private val waveCameraPlan by BooleanSetting("Camera Overlay Plan", true, desc = "Pumpkin/spyglass/frost/portal overlays are checked once a tick; when none is active only the vignette is drawn.").withDependency { hudEngineDropdown }
     private val waveVignetteCache by BooleanSetting("Vignette Tick Cache", true, desc = "The vignette's colour and size are worked out once a tick and the same blit is replayed on the other frames (it still draws every frame: it darkens the world under it). Off = vanilla every frame.").withDependency { hudEngineDropdown }
     private val waveContentHash by BooleanSetting("Skip Unchanged Redraws", true, desc = "A HUD part that was re-read but looks exactly the same is not redrawn on the graphics card, and the merged HUD image is not rebuilt.").withDependency { hudEngineDropdown }
+    private val wavePartialUnits by BooleanSetting("Partial HUD Redraw", true, desc = "When only part of the vanilla HUD changed (hearts blinking, a new chat line, the title fading), only that part's area is cleared and redrawn instead of the whole hotbar or chat/scoreboard layer. Off = the whole layer is redrawn (old behaviour).").withDependency { hudEngineDropdown }
     private val waveSplitChurn by BooleanSetting("Split Busy HUD Parts", true, desc = "HUD parts that change several times a second are drawn on their own instead of rebuilding the merged HUD image every time.").withDependency { hudEngineDropdown }
     private val waveTileBlit by BooleanSetting("Tiled HUD Blit", true, desc = "Saved HUD pictures are drawn back only over the squares that hold something, instead of one box around everything (scattered HUD parts spanned most of the screen). Off = previous single box.").withDependency { hudEngineDropdown }
     private val waveNoDepth by BooleanSetting("Lean HUD Memory", true, desc = "Saved HUD images skip the unused depth buffer (about half the HUD video memory). Off = previous layout.").withDependency { hudEngineDropdown }
@@ -428,7 +429,7 @@ object AeternaModule : Module(
             vol[io.github.aeterna.gui.GuiContentHasher.VOL_UNVERSIONED_TEXTURE],
         )
         waveHudLine6 = io.github.aeterna.gui.RetainedHudCache.vramLine()
-        waveHudLine7 = io.github.aeterna.gui.RetainedHudCache.churnLine() + " | " + io.github.aeterna.gui.GuiTileMask.describe()
+        waveHudLine7 = io.github.aeterna.gui.RetainedHudCache.churnLine() + " | " + io.github.aeterna.gui.GuiTileMask.describe() + " | " + io.github.aeterna.gui.HudUnitRegions.line()
         waveHudWidth = maxOf(
             maxOf(mc.font.width(waveHudLine1), mc.font.width(waveHudLine2), mc.font.width(waveHudLine3), mc.font.width(waveHudLine4)),
             maxOf(mc.font.width(waveHudLine5), mc.font.width(waveHudLine6), mc.font.width(waveHudLine7)),
@@ -812,6 +813,7 @@ object AeternaModule : Module(
         HudWaveStats.cameraOverlayPlan = waveCameraPlan
         HudWaveStats.vignetteTickCache = waveVignetteCache
         HudWaveStats.contentHash = waveContentHash
+        HudWaveStats.partialUnits = wavePartialUnits
         HudWaveStats.splitChurnLayers = waveSplitChurn
         HudWaveStats.noDepthTargets = waveNoDepth
         io.github.aeterna.gui.GuiTileMask.enabled = waveTileBlit
