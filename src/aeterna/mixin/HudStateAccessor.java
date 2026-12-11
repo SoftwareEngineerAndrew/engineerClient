@@ -24,6 +24,13 @@ public interface HudStateAccessor {
    @Accessor("lastToolHighlight")
    ItemStack aeterna$lastToolHighlight();
 
+   // ItemNamePopup (L04): vanilla's tick step applied at the HUD frame start
+   @Accessor("toolHighlightTimer")
+   void aeterna$setToolHighlightTimer(int timer);
+
+   @Accessor("lastToolHighlight")
+   void aeterna$setLastToolHighlight(ItemStack stack);
+
    @Accessor("titleTime")
    int aeterna$titleTime();
 

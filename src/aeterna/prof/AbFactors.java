@@ -125,7 +125,7 @@ final class AbFactors {
       fast(INT, "Direct Hologram Tags", "Hologram Light On Change", "Item Model Memo", "Item Quad Cache LRU", "Recheck Denied Holograms");
       fast(PC, "Hide Room Particles");
       fast(RE, "Animated HUD Parts", "Block Entity List Cache", "Cached Tab List", "Cached Tooltips", "Camera Overlay Plan", "Entity Appearance Cache",
-         "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates", "Instant Perspective Toggle",
+         "Epoch HUD Keys", "Event Overlay Activity", "GUI Item Cache", "Hide Changed Skulls At Once", "Hotbar Versioning", "Instant Block Updates", "Instant Item Name", "Instant Perspective Toggle",
          "Item Model Inputs", "Live Animated HUD Parts", "Live Glint Hotbar Slots", "Mouse Late-Latch", "Packet-Fresh HUD Hashes", "Per-Frame HUD Keys", "Per-Frame Mod HUDs",
          "Per-Provider Slot Plans", "Planned Slot Highlights", "Replay Glint Items", "Replay Through Idle Animation", "Replay Unchanged Entities",
          "Reuse Entity States", "Route Replay By Cost", "Same-Tick Camera Height", "Skip Empty Mod HUD Layer", "Skip Unchanged Redraws", "Split Busy HUD Parts", "Vignette Tick Cache",

@@ -69,6 +69,7 @@ object AeternaModule : Module(
     private val instantBlockUpdates by BooleanSetting("Instant Block Updates", true, desc = "Blocks changed by the server (doors, secrets, etherwarp landings) are rebuilt on a reserved non-blocking chunk lane ahead of queued chunk work and uploaded with no render-thread wait stall. Off = Sodium's normal timing. Chunk Build HUD shows the lane counters.").withDependency { latencyDropdown }
     private val sameTickCamera by BooleanSetting("Same-Tick Camera Height", true, desc = "Sneaking and unsneaking lower and raise your view in the same tick instead of one tick (50 ms) later: vanilla eases the camera before your pose updates. Same smooth motion, Instant Sneak included; view only, nothing sent to the server changes.").withDependency { latencyDropdown }
     private val framePerspective by BooleanSetting("Instant Perspective Toggle", true, desc = "F5 changes the view on the next frame instead of the next tick (up to 50 ms later, 25 on average). Same order of views, No Front Camera included; view only, nothing sent to the server changes.").withDependency { latencyDropdown }
+    private val itemNamePopup by BooleanSetting("Instant Item Name", true, desc = "The held item's name above the hotbar (and the Item Name HUD) appears on the frame you switch items instead of the next tick (up to 50 ms later). Same text and fade as vanilla; HUD only.").withDependency { latencyDropdown }
     private val mouseLateLatch by BooleanSetting("Mouse Late-Latch", true, desc = "Re-reads queued mouse motion right before updating the camera in-game and before drawing menus, so turns and menu hover/drags land on the same frame using your real OS cursor (outgoing server rotation stays vanilla; works on Windows and Linux).").withDependency { latencyDropdown }
     private val netThreadPriority by BooleanSetting("High Priority Network Thread", true, desc = "Raises the network thread's OS priority; packets and their order are unchanged. Applies on next connect.").withDependency { latencyDropdown }
 
@@ -143,7 +144,7 @@ object AeternaModule : Module(
     private fun guiWaveLines(): Array<String> {
         io.github.aeterna.gui.GuiWaveStats.rollWindow()
         guiHudLines = arrayOf(io.github.aeterna.gui.GuiWaveStats.line1(), io.github.aeterna.gui.GuiWaveStats.line2(), io.github.aeterna.gui.GuiWaveStats.line3(),
-            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line() + " | " + io.github.aeterna.latency.FramePerspective.line() + " | " + io.github.aeterna.latency.FrameNesting.line())
+            io.github.aeterna.latency.CursorReleaseTimer.line() + " | " + io.github.aeterna.latency.MouseLateLatch.line() + " | " + io.github.aeterna.latency.SameTickCamera.line() + " | " + io.github.aeterna.latency.FramePerspective.line() + " | " + io.github.aeterna.latency.ItemNamePopup.line() + " | " + io.github.aeterna.latency.FrameNesting.line())
         guiHudWidth = guiHudLines.maxOf { mc.font.width(it) }
         return guiHudLines
     }
@@ -164,6 +165,7 @@ object AeternaModule : Module(
         io.github.aeterna.latency.MouseLateLatch.enabled = mouseLateLatch && Aeterna.enabled
         io.github.aeterna.latency.SameTickCamera.enabled = sameTickCamera && Aeterna.enabled
         io.github.aeterna.latency.FramePerspective.enabled = framePerspective && Aeterna.enabled
+        io.github.aeterna.latency.ItemNamePopup.enabled = itemNamePopup && Aeterna.enabled
         if (!io.github.aeterna.latency.MouseLateLatch.enabled) io.github.aeterna.latency.MouseLateLatch.endPreview()
     }
     private val tNettyPriority by NumberSetting("Network Thread Priority", Tunables.DEF_NETTY_THREAD_PRIORITY, 5..10, 1, desc = "Java priority for High Priority Network Thread (5 normal, 10 max). Guessed.").withDependency { latencyDropdown }
@@ -566,6 +568,8 @@ object AeternaModule : Module(
             { io.github.aeterna.MobInterpolation.rtCounters() }, { io.github.aeterna.MobInterpolation.rtExtraJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("framePerspective", io.github.aeterna.latency.FramePerspective.COUNTERS,
             { io.github.aeterna.latency.FramePerspective.counters() }, { io.github.aeterna.latency.FramePerspective.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("itemNamePopup", io.github.aeterna.latency.ItemNamePopup.COUNTERS,
+            { io.github.aeterna.latency.ItemNamePopup.counters() }, { io.github.aeterna.latency.ItemNamePopup.toJson() })
         io.github.aeterna.prof.ProfSections.registerCounters("frameNesting", io.github.aeterna.latency.FrameNesting.COUNTERS,
             { io.github.aeterna.latency.FrameNesting.counters() }, null)
     }

@@ -31,6 +31,8 @@ abstract class HudRetainedCacheMixin {
    @Inject(method = "extractRenderState", at = @At("HEAD"))
    private void aeterna$beginRetainedHud(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
       if (RetainedHudCache.capturingLayer() == RetainedHudCache.LAYER_NONE) {
+         // before the retained HUD's keys: a popup started this frame is in this frame's keys (L04)
+         io.github.aeterna.latency.ItemNamePopup.beforeHud((Hud)(Object)this, net.minecraft.client.Minecraft.getInstance());
          RetainedHudCache.beginMainHudFrame((Hud)(Object)this, graphics, delta);
       }
    }
