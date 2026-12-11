@@ -73,6 +73,8 @@ final class ProfJfr {
          r.enable("jdk.SafepointBegin").withThreshold(Duration.ofMillis(c.safepointMs));
          r.enable("jdk.Deoptimization").withThreshold(Duration.ZERO);
          r.enable("jdk.ThreadAllocationStatistics").withPeriod(Duration.ofMillis(c.threadStatsMs));
+         // N04: every class the render thread loads mid-session, with who triggered it (the preload list is derived from these)
+         r.enable("jdk.ClassLoad").withThreshold(Duration.ZERO).withStackTrace();
          r.setToDisk(true);
          r.start();
          recording = r;
@@ -165,6 +167,10 @@ final class ProfJfr {
       Map<Long, long[]> threadAlloc = new HashMap<>();
       Map<Long, String> threadAllocName = new HashMap<>();
       List<String> safepointEvents = new ArrayList<>();
+      // N04: render-thread class loads, all of them (tSec, ms, class, loader, trigger); other threads only counted
+      List<String> classLoads = new ArrayList<>();
+      long classLoadRenderNs = 0L;
+      long classLoadOther = 0L;
       long renderNativeSamples = 0L;
       long stallCount = 0L;
       long stallTotalNs = 0L;
@@ -308,6 +314,19 @@ final class ProfJfr {
                      threadAllocName.putIfAbsent(t.getJavaThreadId(), threadName(t));
                   }
                }
+               case "jdk.ClassLoad" -> {
+                  if (!isRender(e.getThread("eventThread"))) {
+                     classLoadOther++;
+                     continue;
+                  }
+                  long d = e.getDuration().toNanos();
+                  classLoadRenderNs += d;
+                  jdk.jfr.consumer.RecordedClass lc = e.getClass("loadedClass");
+                  jdk.jfr.consumer.RecordedClassLoader cl = e.getValue("definingClassLoader");
+                  classLoads.add(String.format(Locale.ROOT, "{\"tSec\": %.3f, \"ms\": %.3f, \"class\": \"%s\", \"loader\": \"%s\", \"trigger\": \"%s\"}",
+                     (e.getStartTime().toEpochMilli() - firstTs) / 1000.0, d / 1e6, esc(lc == null ? "?" : lc.getName()),
+                     esc(cl == null || cl.getType() == null ? "bootstrap" : cl.getType().getName()), esc(appKey(e.getStackTrace(), c.stackDepth))));
+               }
                case "jdk.ExecuteVMOperation" -> {
                   // getString, not String.valueOf(getValue(..)): the generic getValue binds to valueOf(char[]) and throws
                   vmOps.computeIfAbsent(e.getString("operation"), k -> new Counter()).add(e.getDuration().toNanos());
@@ -365,6 +384,8 @@ final class ProfJfr {
       sb.append(String.format(Locale.ROOT, "  \"safepointSync\": {\"what\": \"time for every thread to reach a safepoint (the operation itself is in vmOperations)\", \"count\": %d, \"totalMs\": %.3f, \"maxMs\": %.3f, \"minRecordedMs\": %d, \"events\": [%s]},\n",
          safepointCount, safepointTotalNs / 1e6, safepointMaxNs / 1e6, io.github.aeterna.Tunables.profJfrSafepointMs, String.join(", ", safepointEvents)));
       appendTop(sb, c.top, "deoptimizations", deopts, "deopts", durationSec, true);
+      sb.append(String.format(Locale.ROOT, "  \"renderClassLoads\": {\"what\": \"every class first loaded on the render thread during the session (N04 preload source)\", \"count\": %d, \"totalMs\": %.3f, \"otherThreads\": %d, \"events\": [%s]},\n",
+         classLoads.size(), classLoadRenderNs / 1e6, classLoadOther, String.join(", ", classLoads)));
       appendTop(sb, c.top, "threadAllocations", threadAllocs, "bytes", durationSec, false);
       sb.append("}\n");
       return sb.toString();

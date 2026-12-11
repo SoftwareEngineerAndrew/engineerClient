@@ -52,6 +52,20 @@ final class ProfJfrTest {
                sink += Files.readAllBytes(blob).length;
             }
          }
+         // a class first loaded on the recording thread mid-session (N04): generated here, so nothing can have loaded it before
+         Class.forName("n04.Probe", false, new ClassLoader(null) {
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+               if (!name.equals("n04.Probe")) {
+                  throw new ClassNotFoundException(name);
+               }
+               org.objectweb.asm.ClassWriter w = new org.objectweb.asm.ClassWriter(0);
+               w.visit(org.objectweb.asm.Opcodes.V17, org.objectweb.asm.Opcodes.ACC_PUBLIC, "n04/Probe", null, "java/lang/Object", null);
+               w.visitEnd();
+               byte[] b = w.toByteArray();
+               return defineClass(name, b, 0, b.length);
+            }
+         });
          Path jfrFile = dir.resolve("t.jfr");
          Path summary = dir.resolve("t.jfr-summary.json");
          assertTrue(ProfJfr.stopSync(jfrFile, summary, 1.5));
@@ -67,6 +81,12 @@ final class ProfJfrTest {
             assertTrue(t != null && t.has("total") && t.get("top").isJsonArray(), top);
          }
          assertTrue(o.getAsJsonObject("renderNative").has("samples"));
+         JsonObject loads = o.getAsJsonObject("renderClassLoads");
+         boolean loadSeen = false;
+         for (com.google.gson.JsonElement ev : loads.getAsJsonArray("events")) {
+            loadSeen |= ev.getAsJsonObject().get("class").getAsString().equals("n04.Probe");
+         }
+         assertTrue(loadSeen, "render-thread class load recorded: " + loads.get("count"));
          assertTrue(o.getAsJsonObject("allocationStalls").has("count"));
          assertTrue(o.getAsJsonObject("safepointSync").get("events").isJsonArray());
          JsonObject cfg = o.getAsJsonObject("config");
