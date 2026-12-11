@@ -606,6 +606,8 @@ object AeternaModule : Module(
             { io.github.aeterna.latency.InstantBossBar.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("skinInfoMemo", io.github.aeterna.SkinInfoMemo.COUNTERS,
             { io.github.aeterna.SkinInfoMemo.counters() }, { io.github.aeterna.SkinInfoMemo.toJson() })
+        io.github.aeterna.prof.ProfSections.registerCounters("retainedBinds", io.github.aeterna.gpu.GpuPassState.BIND_COUNTERS,
+            { io.github.aeterna.gpu.GpuPassState.bindCounters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("invisibleFirst", io.github.aeterna.InvisibleFirst.COUNTERS,
             { io.github.aeterna.InvisibleFirst.counters() }, null)
         io.github.aeterna.prof.ProfSections.registerCounters("textFilterMemo", io.github.aeterna.TextFilterMemo.COUNTERS,

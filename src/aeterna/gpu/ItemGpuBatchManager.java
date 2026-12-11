@@ -472,7 +472,7 @@ public final class ItemGpuBatchManager {
       meshUploads++;
 
       int indexCount = PrimitiveTopology.QUADS.indexCount(count);
-      ItemMesh mesh = new ItemMesh(alloc, renderType, phase, indexCount);
+      ItemMesh mesh = new ItemMesh(alloc, renderType, phase, indexCount, stride);
       ItemMesh prev = MESH_CACHE.put(key, mesh);
       if (prev != null) {
          prev.retire();
@@ -632,8 +632,8 @@ public final class ItemGpuBatchManager {
             passState.bindIndexBuffer(pass, seqIdx.getBuffer(maxQuadIdx), seqIdx.type());
             indexBound = true;
          }
-         passState.bindVertexBuffer(pass, mesh.wholeSlice);
-         pass.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+         passState.bindVertexBuffer(pass, mesh.bindSlice);
+         pass.drawIndexed(mesh.indexCount, 1, 0, mesh.baseVertex, 0);
          itemDraws++;
       }
    }
@@ -825,7 +825,9 @@ public final class ItemGpuBatchManager {
 
    private static final class ItemMesh {
       final GpuVertexSlabPool.Allocation allocation;
-      final GpuBufferSlice wholeSlice;
+      // R1: slab-wide bind + vertex offset (draws from one slab share the bind)
+      final GpuBufferSlice bindSlice;
+      final int baseVertex;
       final RenderType renderType;
       final RenderTypePrepareAccess access;
       final boolean usesDefaultDynamic;
@@ -835,9 +837,11 @@ public final class ItemGpuBatchManager {
       @Nullable OitStage cachedOitStage;
       boolean retired;
 
-      ItemMesh(GpuVertexSlabPool.Allocation allocation, RenderType renderType, GpuPassPhase phase, int indexCount) {
+      ItemMesh(GpuVertexSlabPool.Allocation allocation, RenderType renderType, GpuPassPhase phase, int indexCount, int stride) {
          this.allocation = allocation;
-         this.wholeSlice = allocation.wholeSlice();
+         // the stride the bytes were uploaded with
+         this.bindSlice = allocation.bindSlice(stride);
+         this.baseVertex = allocation.baseVertex(stride);
          this.renderType = renderType;
          this.access = (RenderTypePrepareAccess)(Object)renderType;
          this.usesDefaultDynamic = this.access.aeterna$usesDefaultDynamicTransform();

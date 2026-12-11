@@ -179,7 +179,9 @@ public final class RetainedItemEngine {
       private static int nextId;
       final int id = nextId++;
       final GpuVertexSlabPool.Allocation alloc;
-      final GpuBufferSlice vertexSlice;
+      // R1: slab-wide bind + vertex offset (draws from one slab share the bind)
+      final GpuBufferSlice bindSlice;
+      final int baseVertex;
       final int vertexCount;
       final int indexCount;
       // CPU copy for shadow verify only (null otherwise)
@@ -191,7 +193,10 @@ public final class RetainedItemEngine {
 
       Mesh(GpuVertexSlabPool.Allocation alloc, int vertexCount, byte[] local, VertexFormat format) {
          this.alloc = alloc;
-         this.vertexSlice = alloc.slice(0, local.length);
+         // the stride of the uploaded bytes themselves
+         int stride = GpuVertexSlabPool.Allocation.exactStride(local.length, vertexCount);
+         this.bindSlice = alloc.bindSlice(stride);
+         this.baseVertex = alloc.baseVertex(stride);
          this.vertexCount = vertexCount;
          this.indexCount = PrimitiveTopology.QUADS.indexCount(vertexCount);
          this.local = shadowVerify ? local : null;
@@ -508,9 +513,9 @@ public final class RetainedItemEngine {
          }
          passState.bindDynamicTransforms(pass, typeTransforms(first, baseMv));
          passState.bindIndexBuffer(pass, seq.getBuffer(mesh.indexCount), seq.type());
-         passState.bindVertexBuffer(pass, mesh.vertexSlice);
+         passState.bindVertexBuffer(pass, mesh.bindSlice);
          passState.bindInstanceBuffer(pass, instances);
-         pass.drawIndexed(mesh.indexCount, run, 0, 0, first.instance);
+         pass.drawIndexed(mesh.indexCount, run, 0, mesh.baseVertex, first.instance);
          drawCalls++;
          runInstances += run;
          if (run > 1) {

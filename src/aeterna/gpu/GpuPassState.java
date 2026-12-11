@@ -23,6 +23,14 @@ public final class GpuPassState {
    public static long samplerBinds;
    public static long instanceBinds;
    public static long instanceBindsSkipped;
+   // R1: slot-0 binds issued / skipped (same slice as the last bind)
+   public static long vertexBinds;
+   public static long vertexBindsSkipped;
+   public static final String[] BIND_COUNTERS = {"vertexBinds", "vertexBindsSkipped", "instanceBinds", "instanceBindsSkipped", "samplerBinds", "slabBindSlices"};
+
+   public static long[] bindCounters() {
+      return new long[] {vertexBinds, vertexBindsSkipped, instanceBinds, instanceBindsSkipped, samplerBinds, GpuVertexSlabPool.residueSlices};
+   }
    private @Nullable GpuTextureView lastSampler0View;
    private @Nullable GpuSampler lastSampler0Sampler;
    private @Nullable GpuTextureView lastSampler1View;
@@ -128,6 +136,9 @@ public final class GpuPassState {
       if (slice != this.lastVertexSlice) {
          pass.setVertexBuffer(0, slice);
          this.lastVertexSlice = slice;
+         vertexBinds++;
+      } else {
+         vertexBindsSkipped++;
       }
    }
 }

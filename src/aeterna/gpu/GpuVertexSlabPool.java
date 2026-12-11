@@ -22,6 +22,8 @@ public final class GpuVertexSlabPool {
    // bumped by every release / slab retire: an Allocation's isClosed() can only turn true after a bump (a buffer is closed only
    // after its allocation was released or its slab retired)
    public static long closeEpoch;
+   // R1: interned slab bind slices created (one per slab and residue)
+   public static long residueSlices;
 
    private GpuVertexSlabPool() {
    }
@@ -93,10 +95,25 @@ public final class GpuVertexSlabPool {
       int usedBytes;
       int liveAllocs;
       boolean retired;
+      // R1: bind slices by residue (index = offset into the slab, < the largest stride seen)
+      GpuBufferSlice[] residues = new GpuBufferSlice[0];
 
       Slab(String poolLabel, GpuBuffer buffer) {
          this.poolLabel = poolLabel;
          this.buffer = buffer;
+      }
+
+      GpuBufferSlice residueSlice(int residue) {
+         if (residue >= this.residues.length) {
+            this.residues = java.util.Arrays.copyOf(this.residues, residue + 1);
+         }
+         GpuBufferSlice s = this.residues[residue];
+         if (s == null) {
+            s = this.buffer.slice(residue, SLAB_CAPACITY - residue);
+            this.residues[residue] = s;
+            residueSlices++;
+         }
+         return s;
       }
    }
 
@@ -120,6 +137,34 @@ public final class GpuVertexSlabPool {
 
       public GpuBufferSlice wholeSlice() {
          return this.buffer.slice(this.byteOffset, this.byteLength);
+      }
+
+      /**
+       * R1: the slice to bind for drawing this allocation's vertices (format of {@code stride} bytes) with {@link #baseVertex}:
+       * the slab bound from offset (byteOffset mod stride), interned per (slab, residue), so draws from one slab share one bound
+       * slice and GpuPassState skips the rebind. Both backends bind buffer + offset only (no length: VulkanRenderPass
+       * vkCmdBindVertexBuffers, GlRenderPass) and pass drawIndexed's 4th argument as the vertex offset (vkCmdDrawIndexed
+       * vertexOffset / GL base vertex). Every attribute address stays the one the per-allocation bind gave (residue and byteOffset
+       * are congruent mod the stride), so alignment is unchanged. A stride not a multiple of 4 or a dedicated buffer binds the
+       * allocation itself (baseVertex 0). Call once per mesh, not per frame (first call per residue allocates the slice).
+       */
+      public GpuBufferSlice bindSlice(int stride) {
+         if (this.slab == null || stride <= 0 || (stride & 3) != 0) {
+            return this.wholeSlice();
+         }
+         return this.slab.residueSlice(this.byteOffset % stride);
+      }
+
+      /** The stride of {@code bytes} holding exactly {@code vertexCount} vertices, 0 (= bind the allocation itself) otherwise. */
+      public static int exactStride(int bytes, int vertexCount) {
+         return vertexCount > 0 && bytes % vertexCount == 0 ? bytes / vertexCount : 0;
+      }
+
+      public int baseVertex(int stride) {
+         if (this.slab == null || stride <= 0 || (stride & 3) != 0) {
+            return 0;
+         }
+         return this.byteOffset / stride;
       }
 
       public boolean isClosed() {

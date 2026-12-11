@@ -204,7 +204,9 @@ public final class RetainedTextEngine {
       final int vertexCount;
       final int indexCount;
       final GpuVertexSlabPool.Allocation alloc;
-      final GpuBufferSlice vertexSlice;
+      // R1: slab-wide bind + vertex offset (draws from one slab share the bind)
+      final GpuBufferSlice bindSlice;
+      final int baseVertex;
       // CPU copy for shadow verify only (null otherwise)
       final byte @Nullable [] local;
       final VertexFormat format;
@@ -219,9 +221,12 @@ public final class RetainedTextEngine {
          this.vertexCount = vertexCount;
          this.indexCount = PrimitiveTopology.QUADS.indexCount(vertexCount);
          this.alloc = alloc;
-         this.vertexSlice = alloc.slice(0, local.length);
          this.local = keepLocal ? local : null;
          this.format = renderType.format();
+         // the stride of the uploaded bytes themselves
+         int stride = GpuVertexSlabPool.Allocation.exactStride(local.length, vertexCount);
+         this.bindSlice = alloc.bindSlice(stride);
+         this.baseVertex = alloc.baseVertex(stride);
       }
    }
 
@@ -549,9 +554,9 @@ public final class RetainedTextEngine {
          }
          passState.bindDynamicTransforms(pass, typeTransforms(s, baseMv));
          passState.bindIndexBuffer(pass, seq.getBuffer(s.indexCount), seq.type());
-         passState.bindVertexBuffer(pass, s.vertexSlice);
+         passState.bindVertexBuffer(pass, s.bindSlice);
          passState.bindInstanceBuffer(pass, instances);
-         pass.drawIndexed(s.indexCount, 1, 0, 0, d.item.instance);
+         pass.drawIndexed(s.indexCount, 1, 0, s.baseVertex, d.item.instance);
          drawCalls++;
          if (backgrounds) {
             backgroundDraws++;
@@ -775,10 +780,11 @@ public final class RetainedTextEngine {
 
    public static String summary() {
       return String.format(java.util.Locale.ROOT,
-         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d | inst binds %d skipped %d | sampler binds %d",
+         "meshes %d %dKB | inst %d ring %dKB | drawn %d built %d calls %d (bg %d st %d oit %d tr %d) | shadow %d/%d | order %s grouped %d fallback %d check %d/%d | inst binds %d skipped %d | vertex binds %d skipped %d slabSlices %d | sampler binds %d",
          meshesLive, meshBytesLive / 1024, INSTANCES.count(), INSTANCES.ringCapacity / 1024 * 3, REASONS[R_DRAWN], REASONS[R_BUILT],
          drawCalls, backgroundDraws, seeThroughDraws, oitDraws, translucentDraws, shadowMismatches, shadowChecks,
          groupSort ? "grouped" : "sorted", GroupStableSort.sorts, GroupStableSort.fallbacks, groupSortMismatches, groupSortChecks,
-         GpuPassState.instanceBinds, GpuPassState.instanceBindsSkipped, GpuPassState.samplerBinds);
+         GpuPassState.instanceBinds, GpuPassState.instanceBindsSkipped, GpuPassState.vertexBinds, GpuPassState.vertexBindsSkipped,
+         GpuVertexSlabPool.residueSlices, GpuPassState.samplerBinds);
    }
 }
