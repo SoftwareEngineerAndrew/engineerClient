@@ -9,12 +9,14 @@ import com.adm.events.core.onReceive
 import com.adm.utils.alert
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.skyblock.dungeon.M7Phases
+import com.engineerclient.terminals.TermTitles
+import com.engineerclient.terminals.TerminalSection
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 
-// title when own 4th device (i4, S4 target) done, only while on plate (63,127,35). part of Random Stuff; Hypixel + P3 Sim.
+// title when own 4th device (i4, S4 target) done, only while on plate (63,127,35). Random Stuff, or forced by Hide At Pre4/SS (those hide every other title); Hypixel + P3 Sim.
 // signals, first wins: chat "<you> completed a device! (n/7)" (same tick as last hit); stand renamed "Active" (20t grid, <=1s later).
 // no board-dark guess: next emerald 1-10 server t after count (+1t client slack) fired before done.
 // also Simon Says: title on own device line while within 5 blocks
@@ -32,11 +34,14 @@ object I4Complete {
     private var shown = false
     private var ssShown = false
 
-    fun register() = SubscribeWhile.add(this, ::reset) { RandomStuff.enabled }
+    fun register() = SubscribeWhile.add(this, ::reset) { RandomStuff.enabled || TerminalSection.pre4HideOn || TerminalSection.ssHideOn }
+
+    private fun i4On() = RandomStuff.enabled || TerminalSection.pre4HideOn
+    private fun ssOn() = RandomStuff.enabled || TerminalSection.ssHideOn
 
     private fun reset() { tagWasActive = null; shown = false; ssShown = false }
 
-    private fun inP3() = RandomStuff.enabled && DungeonUtils.getF7Phase() == M7Phases.P3
+    private fun inP3() = DungeonUtils.getF7Phase() == M7Phases.P3
 
     internal fun onPlate(): Boolean {
         val b = mc.player?.boundingBox ?: return false
@@ -44,17 +49,17 @@ object I4Complete {
     }
 
     private fun done() {
-        if (shown || !RandomStuff.enabled || !onPlate()) return
+        if (shown || !i4On() || !onPlate()) return
         shown = true
-        alert(TITLE, true)
+        TermTitles.pass { alert(TITLE, true) }
     }
 
     private fun ssDone() {
-        if (ssShown || !inP3()) return
+        if (ssShown || !ssOn() || !inP3()) return
         val p = mc.player ?: return
         if (p.position().distanceToSqr(SS_SPOT) > 25.0) return
         ssShown = true
-        alert(SS_TITLE, true)
+        TermTitles.pass { alert(SS_TITLE, true) }
     }
 
     init {
@@ -75,7 +80,7 @@ object I4Complete {
         }
 
         on<TickEvent.End> {
-            if (!inP3()) { tagWasActive = null; return@on }
+            if (!i4On() || !inP3()) { tagWasActive = null; return@on }
             val level = mc.level ?: return@on
             val active = level.getEntitiesOfClass(ArmorStand::class.java, STAND_BOX) { it.hasCustomName() }
                 .any { it.customName?.string?.replace(CONTROL_CODES, "") == "Active" }

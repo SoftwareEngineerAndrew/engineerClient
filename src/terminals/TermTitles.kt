@@ -20,13 +20,19 @@ object TermTitles {
 
     // Hypixel sends progress w/ blank title/subtitle alongside -> would wipe ours
     private var replacedAt = 0L
+    private var ownTitle = false
+
+    fun pass(block: () -> Unit) {
+        ownTitle = true
+        try { block() } finally { ownTitle = false }
+    }
 
     @JvmStatic
     fun intercept(text: Component): Boolean {
-        if (!TerminalSection.titlesOn || !DungeonUtils.inDungeons) return false
+        if (ownTitle || !DungeonUtils.inDungeons) return false
         val plain = text.string.noControlCodes
-        val p3 = DungeonUtils.getF7Phase() == M7Phases.P3
-        if (p3 && hiddenHere() && plain !in deathTitles && !revived.matches(plain)) return true
+        if (DungeonUtils.getF7Phase() == M7Phases.P3 && hiddenHere() && plain !in deathTitles && !revived.matches(plain)) return true
+        if (!TerminalSection.titlesOn) return false
         if (plain.isBlank()) return System.currentTimeMillis() - replacedAt < 250
         if (TerminalSection.replaceGate) {
             if (plain == F7Boss.GATE) return show("§aGate destroyed!")
@@ -54,8 +60,8 @@ object TermTitles {
 
     private fun hiddenHere(): Boolean {
         val p = mc.player ?: return false
-        if (TerminalSection.hideAtSs && p.position().distanceTo(ssPosition) <= 3.0) return true
-        return TerminalSection.hideAtPre4 && p.x in 63.0..64.0 && p.y == 127.0 && p.z in 35.0..36.0
+        if (TerminalSection.ssHideOn && p.position().distanceTo(ssPosition) <= 3.0) return true
+        return TerminalSection.pre4HideOn && p.x in 63.0..64.0 && p.y == 127.0 && p.z in 35.0..36.0
     }
 
     private fun progressColor(current: Int, total: Int) = when {

@@ -104,7 +104,7 @@ object TerminalSection : Module(
     val titles by BooleanSetting("Enable Titles", false, desc = "Replaces Hypixel's terminal, lever and device titles.").withDependency { titlesDrop }
     val selfOnly by BooleanSetting("Self Only", false, desc = "Only your own.").withDependency { titlesDrop }
     val hideOthers by BooleanSetting("Hide Others", false, desc = "Hides teammates' titles, keeps your own.").withDependency { titlesDrop }
-    val hideAtPre4 by BooleanSetting("Hide At Pre4", false, desc = "No titles while standing on the 4th device.").withDependency { titlesDrop }
+    val hideAtPre4 by BooleanSetting("Hide At Pre4", false, desc = "No titles on the 4th device but i4 Complete.").withDependency { titlesDrop }
     val hideAtSs by BooleanSetting("Hide At SS", false, desc = "No titles while at Simon Says.").withDependency { titlesDrop }
     val titleDuration by NumberSetting("Title Duration", 20, 5..100, 5, desc = "How long a title stays.", unit = " ticks").withDependency { titlesDrop }
     val useSubtitle by BooleanSetting("Use Subtitle", true, desc = "As a subtitle instead of a title.").withDependency { titlesDrop }
@@ -152,6 +152,8 @@ object TerminalSection : Module(
     val progressOn get() = enabled && progress
     val statusOn get() = enabled && status
     val titlesOn get() = enabled && titles
+    val pre4HideOn get() = enabled && hideAtPre4
+    val ssHideOn get() = enabled && hideAtSs
     val gateWarningOn get() = enabled && gateWarning
     val doneWarningOn get() = enabled && doneWarning
     val lastWarningOn get() = enabled && lastWarning
