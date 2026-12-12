@@ -7,6 +7,7 @@ import com.adm.events.RoomEnterEvent
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.render.Etherwarp
 import com.adm.utils.Color
+import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.JsonResourceLoader
 import com.adm.utils.isEtherwarpItem
 import com.adm.utils.itemId
@@ -20,6 +21,7 @@ import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
 import com.engineerclient.misc.Zpew
@@ -29,6 +31,7 @@ object IceFillSolver {
     private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList())
     private val currentPatterns: ArrayList<Vec3> = ArrayList()
     private val scanned = arrayOfNulls<List<Vec3>>(3)
+    private val starts = ArrayList<AABB>(3)
     // bumped where currentPatterns changes (room enter, reset): the retained line layer's content version
     private var patternsVer = 0L
     private val layer = OverlayLayer(OverlayOwner.PUZZLES, "iceFill")
@@ -53,6 +56,10 @@ object IceFillSolver {
             // = drawLine(currentPatterns, color, true): consecutive points joined
             layer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ICE_FILL, patternsVer, rgba.toLong())) { batch ->
                 for (i in 0 until currentPatterns.size - 1) batch.segment(currentPatterns[i], currentPatterns[i + 1], rgba, 3f, true)
+                for (box in starts) {
+                    batch.filled(box, color.multiplyAlphaRgba(0.3f), true)
+                    batch.outline(box, rgba, depth = true)
+                }
             }
         }
     }
@@ -68,6 +75,7 @@ object IceFillSolver {
             for (patternIndex in floorIdentifiers.indices) {
                 if (isRealAir(floorIdentifiers[patternIndex][0]) && !isRealAir(floorIdentifiers[patternIndex][1])) {
                     val route = patterns[index][patternIndex]
+                    if (warpRoutes) starts += AABB(getRealCoords(route[0]).below())
                     val entrance = BlockPos(15, 70 + index, ENTRANCES[index]).takeUnless { warpRoutes }
                     scanned[index] = (listOfNotNull(entrance) + route).map { Vec3(getRealCoords(it)).add(0.5, 0.1, 0.5) }
                     return@repeat
@@ -178,6 +186,7 @@ object IceFillSolver {
     fun reset() {
         currentPatterns.clear()
         scanned.fill(null)
+        starts.clear()
         patternsVer++
         heads.fill(null)
         pendingMs = 0L
