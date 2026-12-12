@@ -22,6 +22,7 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
     private var at = 1
     private var heading = 1
     private var ticks = 0
+    private var moved = false
 
     private fun newTarget() = if (Terminals.simWorstRng) worstTarget(at, heading) else Random.nextInt(1, 6)
 
@@ -38,7 +39,14 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
         if (ticks++ % TICKS_PER_STEP != 0) return
         at += heading
         if (at == 1 || at == 5) heading = -heading
-        redraw(lane)
+        // Hypixel draws a row change on its next step, resetting only the row before: two in one step leave row 1 lit
+        if (moved) {
+            moved = false
+            redraw(0)
+            redraw(LANES + 1)
+            redraw(lane - 1)
+        }
+        if (lane <= LANES) redraw(lane)
     }
 
     override fun slotClick(slot: Slot, button: Int) {
@@ -46,11 +54,8 @@ class MelodySim : TermSimGUI(TerminalTypes.MELODY.termName, TerminalTypes.MELODY
         if (i % 9 != BUTTON_COLUMN || i / 9 != lane || at != target) return
         target = newTarget()
         lane++
-        redraw(0)
-        redraw(LANES + 1)
-        redraw(lane - 1)
-        if (lane <= LANES) redraw(lane)
-        else TerminalUtils.lastTermOpened?.onComplete()
+        moved = true
+        if (lane > LANES) TerminalUtils.lastTermOpened?.onComplete()
         super.slotClick(slot, button)
     }
 
