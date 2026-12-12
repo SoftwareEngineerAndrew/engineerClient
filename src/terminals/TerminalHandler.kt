@@ -31,10 +31,14 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     // For terminals whose items don't say so.
     protected val done = BooleanArray(area)
 
-    private class Pending(val slot: Int, val button: Int, val at: Int, val seq: Int) {
+    private class Pending(val slot: Int, val button: Int, var at: Int, val seq: Int) {
         var passed = -1
     }
     private val pending = ArrayList<Pending>()
+    // First Click Delay: predicted clicks not sent yet, oldest first; one sent per server tick.
+    private class Queued(val slot: Int, val sent: Int, val p: Pending?)
+    private val queue = ArrayDeque<Queued>()
+    private var sentAt = Int.MIN_VALUE
     private var seq = 0
     var lastClicked = -1
         protected set
@@ -114,6 +118,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     // Per client tick: revert clicks server didn't take.
     fun tick() {
         val now = ticksOpened
+        flush()
         if (pending.removeAll { now - it.at > UNANSWERED_TICKS || it.passed >= 0 && now - it.passed > PASSED_TICKS }) recompute()
     }
 
@@ -141,7 +146,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
 
     open fun release() {
         route.clear(); routeMask = -1L; routeFrom = -1
-        pending.clear(); clickedSlots.clear(); solution.clear()
+        pending.clear(); clickedSlots.clear(); solution.clear(); queue.clear()
         items.fill(ItemStack.EMPTY)
     }
 
@@ -155,12 +160,39 @@ abstract class TerminalHandler(val type: TerminalTypes) {
 
     protected fun sendClick(slot: Int, button: Int): Boolean {
         val sim = mc.gui.screen() is TermSimGUI
-        if (!sim && ClickLimit.blocks()) return false
         val sent = containerButton(button)
+        if (Terminals.firstClickDelay > 0 && (queue.isNotEmpty() || !tickFree())) {
+            if (type == TerminalTypes.MELODY) return false
+            predict(slot, button)
+            queue.addLast(Queued(slot, sent, pending.last().also { it.at = QUEUED }))
+            return true
+        }
+        if (!sim && ClickLimit.blocks()) return false
         predict(slot, button)
+        transmit(slot, sent)
+        return true
+    }
+
+    private fun tickFree() = ticksOpened >= Terminals.firstClickDelay && ticksOpened != sentAt
+
+    // Game thread: client tick end + each server tick.
+    fun flush() {
+        while (true) {
+            val q = queue.firstOrNull() ?: return
+            // The slot changed under it: the prediction was dropped, so is the click.
+            if (q.p != null && q.p !in pending) { queue.removeFirst(); continue }
+            if (!tickFree() || mc.gui.screen() !is TermSimGUI && ClickLimit.blocks()) return
+            queue.removeFirst()
+            q.p?.at = ticksOpened
+            transmit(q.slot, q.sent)
+            return
+        }
+    }
+
+    private fun transmit(slot: Int, sent: Int) {
+        sentAt = ticksOpened
         if (PostGuard.wants<TerminalEvent.Click>()) TerminalEvent.Click(this, slot, sent, solution).postAndCatch()
         send(slot, sent)
-        return true
     }
 
     internal fun predict(slot: Int, button: Int) {
@@ -208,6 +240,8 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         private const val UNANSWERED_TICKS = 40
         // Clicks taken in one tick answered in slot order -> later click's answer can come first.
         private const val PASSED_TICKS = 1
+        // Queued clicks can't time out before they are sent.
+        private const val QUEUED = Int.MAX_VALUE / 2
         val BLACK_PANE = net.minecraft.world.item.Items.STAINED_GLASS_PANE.pick(net.minecraft.world.item.DyeColor.BLACK)
 
         const val PANE = 0; const val SELECT = 1; const val STARTS_WITH = 2

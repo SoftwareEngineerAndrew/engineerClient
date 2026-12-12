@@ -51,7 +51,11 @@ object TerminalUtils {
             if (menu === screenMenu()) term.update(menu.slots, -1)
         }
         Open.on<TickEvent.End> { currentTerm?.tick() }
-        Open.on<TickEvent.Server> { currentTerm?.let { it.ticksOpened++ } }
+        Open.on<TickEvent.Server> {
+            val term = currentTerm ?: return@on
+            term.ticksOpened++
+            if (Terminals.firstClickDelay > 0) mc.execute { if (currentTerm === term) term.flush() }
+        }
         listen {
             on<ScreenEvent.Open>(EventPriority.HIGHEST) {
                 val handler = TerminalTypes.handlerFor(screen.title.string) ?: return@on
