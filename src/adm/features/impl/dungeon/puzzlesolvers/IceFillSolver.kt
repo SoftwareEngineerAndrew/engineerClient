@@ -57,7 +57,7 @@ object IceFillSolver {
         }
     }
 
-    fun onRoomEnter(event: RoomEnterEvent, warpRoutes: Boolean, optimizePatterns: Boolean, fromEntrance: Boolean) = with (event.room) {
+    fun onRoomEnter(event: RoomEnterEvent, warpRoutes: Boolean, optimizePatterns: Boolean) = with (event.room) {
         if (this?.data?.name != "Ice Fill" || scanned.all { it != null }) return@with
         val patterns = if (warpRoutes) iceFillFloors.warp else if (optimizePatterns) iceFillFloors.hard else iceFillFloors.easy
 
@@ -68,7 +68,7 @@ object IceFillSolver {
             for (patternIndex in floorIdentifiers.indices) {
                 if (isRealAir(floorIdentifiers[patternIndex][0]) && !isRealAir(floorIdentifiers[patternIndex][1])) {
                     val route = patterns[index][patternIndex]
-                    val entrance = BlockPos(15, 70 + index, ENTRANCES[index]).takeIf { fromEntrance }
+                    val entrance = BlockPos(15, 70 + index, ENTRANCES[index]).takeUnless { warpRoutes }
                     scanned[index] = (listOfNotNull(entrance) + route).map { Vec3(getRealCoords(it)).add(0.5, 0.1, 0.5) }
                     return@repeat
                 }

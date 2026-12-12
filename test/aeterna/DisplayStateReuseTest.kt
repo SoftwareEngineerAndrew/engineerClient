@@ -57,7 +57,8 @@ class DisplayStateReuseTest {
     @Test
     fun theThreeDisplayStatesAreAllThereIs() {
         // a new Display state class would need its own proof before it is refreshed in place
-        val jar = Path.of(".gradle/loom-cache/minecraftMaven/net/minecraft/minecraft-merged-1530e29eed/26.3/minecraft-merged-1530e29eed-26.3.jar")
+        // the cache folder's hash differs per machine
+        val jar = Path.of(javaClass.classLoader.getResource("${states}DisplayEntityRenderState.class")!!.toURI().schemeSpecificPart.substringAfter("file:").substringBefore("!"))
         val subs = java.util.zip.ZipFile(jar.toFile()).use { z ->
             z.entries().asSequence().filter { it.name.startsWith(states) && it.name.endsWith(".class") }.mapNotNull { e ->
                 val n = ClassNode(); z.getInputStream(e).use { ClassReader(it.readBytes()).accept(n, ClassReader.SKIP_CODE) }
