@@ -26,8 +26,9 @@ import com.engineerclient.misc.Zpew
 
 object IceFillSolver {
 
-    private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList())
+    private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList(), emptyList())
     private val currentPatterns: ArrayList<Vec3> = ArrayList()
+    private val scanned = arrayOfNulls<List<Vec3>>(3)
     // bumped where currentPatterns changes (room enter, reset): the retained line layer's content version
     private var patternsVer = 0L
     private val layer = OverlayLayer(OverlayOwner.PUZZLES, "iceFill")
@@ -37,6 +38,14 @@ object IceFillSolver {
     }
     private val heads = arrayOfNulls<BlockPos>(3)
     private var lastAlert = 0L
+
+    private var ticks = 0
+    private var cell: BlockPos? = null
+    private var steppedAt = -100
+    // a floor warp the server hasn't answered: a second one can land in the same server tick and skip the first
+    @Volatile private var pendingMs = 0L
+    @Volatile private var pendingTarget: BlockPos? = null
+    @Volatile private var teleported = false
 
     fun onRenderWorld(event: RenderExtractEvent, color: Color) {
         if (currentPatterns.isNotEmpty() && DungeonUtils.currentRoomName == "Ice Fill") {
@@ -48,22 +57,48 @@ object IceFillSolver {
         }
     }
 
-    fun onRoomEnter(event: RoomEnterEvent, optimizePatterns: Boolean) = with (event.room) {
-        if (this?.data?.name != "Ice Fill" || currentPatterns.isNotEmpty()) return@with
-        val patterns = if (optimizePatterns) iceFillFloors.hard else iceFillFloors.easy
+    fun onRoomEnter(event: RoomEnterEvent, warpRoutes: Boolean, optimizePatterns: Boolean, fromEntrance: Boolean) = with (event.room) {
+        if (this?.data?.name != "Ice Fill" || scanned.all { it != null }) return@with
+        val patterns = if (warpRoutes) iceFillFloors.warp else if (optimizePatterns) iceFillFloors.hard else iceFillFloors.easy
 
         repeat(3) { index ->
+            if (scanned[index] != null) return@repeat
             val floorIdentifiers = iceFillFloors.identifier[index]
 
             for (patternIndex in floorIdentifiers.indices) {
                 if (isRealAir(floorIdentifiers[patternIndex][0]) && !isRealAir(floorIdentifiers[patternIndex][1])) {
-                    currentPatterns.addAll(patterns[index][patternIndex].map { Vec3(getRealCoords(it)).add(0.5, 0.1, 0.5) })
-                    patternsVer++
+                    val route = patterns[index][patternIndex]
+                    val entrance = BlockPos(15, 70 + index, ENTRANCES[index]).takeIf { fromEntrance }
+                    scanned[index] = (listOfNotNull(entrance) + route).map { Vec3(getRealCoords(it)).add(0.5, 0.1, 0.5) }
                     return@repeat
                 }
             }
             modMessage("§cFailed to scan floor $index")
         }
+        currentPatterns.clear()
+        scanned.forEach { it?.let(currentPatterns::addAll) }
+        patternsVer++
+    }
+
+    fun onTick() {
+        ticks++
+        val player = mc.player ?: return
+        val room = iceFillRoom() ?: return
+        val stand = BlockPos.containing(player.x, player.y - 1, player.z)
+        if (stand == cell) return
+        cell = stand
+        if (floorOf(room, stand) != null && pendingMs == 0L && !teleported) steppedAt = ticks
+        teleported = false
+    }
+
+    fun onTeleport() {
+        pendingMs = 0L
+        teleported = true
+    }
+
+    // the server answered the warp: a refusal only resends the cell
+    fun onBlockPacket(pos: BlockPos) {
+        if (pos == pendingTarget) pendingMs = 0L
     }
 
     fun onBlockChange(event: BlockUpdateEvent) {
@@ -91,9 +126,13 @@ object IceFillSolver {
 
         val reason = when (level.getBlockState(target).block) {
             Blocks.PACKED_ICE -> "packed ice".takeIf { PuzzleSolvers.iceFillBlockPacked && !isDone(room, floor) }
-            Blocks.ICE -> "it would break the floor".takeIf { PuzzleSolvers.iceFillBlockBreak && breaksFloor(room, floor, target) }
+            Blocks.ICE -> if (PuzzleSolvers.iceFillBlockBreak) breaksFloor(room, floor, target) else null
             else -> null
-        } ?: return false
+        }
+        if (reason == null) {
+            if (PuzzleSolvers.iceFillBlockBreak) { pendingMs = System.currentTimeMillis(); pendingTarget = target }
+            return false
+        }
 
         PuzzleSolvers.blocked()
         if (System.currentTimeMillis() - lastAlert > 1000) {
@@ -103,15 +142,19 @@ object IceFillSolver {
         return true
     }
 
-    // warp from off-centre of standing block reads as skip/diagonal
-    private fun breaksFloor(room: DungeonRoom, floor: Int, target: BlockPos): Boolean {
-        val player = mc.player ?: return false
-        val level = mc.level ?: return false
+    // Hypixel checks your cell once per server tick: any cell it never sees you on drops the floor
+    private fun breaksFloor(room: DungeonRoom, floor: Int, target: BlockPos): String? {
+        val player = mc.player ?: return null
+        val level = mc.level ?: return null
+        if (System.currentTimeMillis() - pendingMs < PENDING_MS) return "last warp hasn't landed"
+        // an etherwarp lands 0.05 above the ice
+        if (!player.onGround() && player.y - target.y - 1 > 0.5) return "mid-air"
         val stand = BlockPos.containing(player.x, player.y - 1, player.z)
         val onFloor = floorOf(room, stand) == floor
-        val head = heads[floor] ?: stand.takeIf { onFloor && level.getBlockState(it).block == Blocks.PACKED_ICE } ?: return false
-        if (onFloor && (abs(player.x - stand.x - 0.5) > 0.05 || abs(player.z - stand.z - 0.5) > 0.05)) return true
-        return target.distManhattan(if (onFloor) stand else head) != 1
+        if (onFloor && ticks - steppedAt < 2) return "too soon after a step"
+        val head = heads[floor] ?: stand.takeIf { onFloor && level.getBlockState(it).block == Blocks.PACKED_ICE } ?: return null
+        if (onFloor && (abs(player.x - stand.x - 0.5) > 0.05 || abs(player.z - stand.z - 0.5) > 0.05)) return "off centre"
+        return "not next to your cell".takeIf { target.distManhattan(if (onFloor) stand else head) != 1 }
     }
 
     private fun isDone(room: DungeonRoom, floor: Int): Boolean {
@@ -134,13 +177,21 @@ object IceFillSolver {
 
     fun reset() {
         currentPatterns.clear()
+        scanned.fill(null)
         patternsVer++
         heads.fill(null)
+        pendingMs = 0L
+        pendingTarget = null
+        cell = null
     }
+
+    private val ENTRANCES = intArrayOf(6, 11, 18)
+    private const val PENDING_MS = 2500L
 
     private data class IceFillData(
         val identifier: List<List<List<BlockPos>>>,
         val easy: List<List<List<BlockPos>>>,
-        val hard: List<List<List<BlockPos>>>
+        val hard: List<List<List<BlockPos>>>,
+        val warp: List<List<List<BlockPos>>>
     )
 }

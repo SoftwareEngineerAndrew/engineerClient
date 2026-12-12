@@ -25,6 +25,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.Style
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
@@ -51,7 +52,9 @@ object PuzzleSolvers : Module(
     private val iceFillDropDown by DropdownSetting("Ice Fill", desc = "Shows settings for the ice fill puzzle solver.")
     private val iceFillSolver by BooleanSetting("Ice Fill Solver", true, desc = "Solver for the ice fill puzzle.").withDependency { iceFillDropDown }
     private val iceFillColor by ColorSetting("Ice Fill Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color for the ice fill solver.").withDependency { iceFillSolver && iceFillDropDown }
-    private val useOptimizedPatterns by BooleanSetting("Use Optimized Patterns", false, desc = "Use optimized patterns for the ice fill solver.").withDependency { iceFillSolver && iceFillDropDown }
+    private val iceFillWarpRoutes by BooleanSetting("Etherwarp Routes", true, desc = "Routes start on a cell you can warp to from the entrance, with the fewest turns.").withDependency { iceFillSolver && iceFillDropDown }
+    private val useOptimizedPatterns by BooleanSetting("Use Optimized Patterns", false, desc = "Use optimized patterns for the ice fill solver.").withDependency { iceFillSolver && iceFillDropDown && !iceFillWarpRoutes }
+    private val iceFillFromEntrance by BooleanSetting("Line From Entrance", true, desc = "Starts each floor's line on its entrance block.").withDependency { iceFillSolver && iceFillDropDown }
     val iceFillBlockPacked by BooleanSetting("Block Etherwarp On Packed Ice", true, desc = "Blocks etherwarps and teleports onto packed ice while its floor isn't done.").withDependency { iceFillDropDown }
     val iceFillBlockBreak by BooleanSetting("Block Breaking Etherwarps", true, desc = "Blocks etherwarps and teleports that would drop the floor.").withDependency { iceFillDropDown }
     private val iceFillReset by ActionSetting("Reset Ice Fill", desc = "Resets the solver.") { IceFillSolver.reset() }.withDependency { iceFillSolver && iceFillDropDown }
@@ -211,7 +214,7 @@ object PuzzleSolvers : Module(
 
         on<RoomEnterEvent> {
             BoulderSolver.onRoomEnter(this)
-            IceFillSolver.onRoomEnter(this, useOptimizedPatterns)
+            IceFillSolver.onRoomEnter(this, iceFillWarpRoutes, useOptimizedPatterns, iceFillFromEntrance)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
@@ -234,6 +237,10 @@ object PuzzleSolvers : Module(
         on<EntityEvent.Add>(gate = GateState.CLEAR) { BeamsSolver.onEntityAdd(entity) }
 
         on<TickEvent.ServerClient>(gate = GateState.CLEAR) { BeamsSolver.onServerTick(serverTick) }
+
+        on<TickEvent.End>(gate = GateState.CLEAR) { if (iceFillBlockBreak) IceFillSolver.onTick() }
+        onReceive<ClientboundPlayerPositionPacket>(gate = GateState.CLEAR) { IceFillSolver.onTeleport() }
+        onReceive<ClientboundBlockUpdatePacket>(gate = GateState.CLEAR) { IceFillSolver.onBlockPacket(pos) }
 
         // a chunk of the Creeper Beams room came back after unloading: its lanterns changed unseen
         on<ChunkEvent.Load>(gate = GateState.CLEAR) { BeamsSolver.onChunkLoad(chunk) }
