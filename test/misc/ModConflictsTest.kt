@@ -19,4 +19,17 @@ class ModConflictsTest {
         val json = JsonParser.parseString(Files.readString(Path.of("src/resources/fabric.mod.json"))).asJsonObject
         assertEquals(ModConflicts.MODS.keys, json.getAsJsonObject("conflicts").keySet())
     }
+
+    @Test
+    fun disablesOnlyJarsBesideEc() {
+        val mods = Path.of("/game/mods")
+        val jars = mapOf(
+            "gnetum" to mods.resolve("gnetum-1.0.jar"),
+            "catharsis" to Path.of("/elsewhere/catharsis.jar"),
+            "exordium" to null,
+        )
+        assertEquals(mapOf("gnetum" to mods.resolve("gnetum-1.0.jar")), ModConflicts.sameFolder(mods.resolve("engineerclient.jar"), jars))
+        assertEquals(emptyMap(), ModConflicts.sameFolder(Path.of("/dev/build/classes"), jars))
+        assertEquals(mods.resolve("gnetum-1.0.jar.disabled"), ModConflicts.disabledName(mods.resolve("gnetum-1.0.jar")))
+    }
 }
