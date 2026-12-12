@@ -45,9 +45,11 @@ object Terminals : Module(
     private val numbersShown by NumberSetting("Show Next Numbers", 0, 0..10, 1, desc = "The next this many panes still show their number (0: none).").withDependency { solverDrop && hideNumbers }
     val eRightClick by BooleanSetting("E as Right Click", false, desc = "E right clicks instead of Ctrl + Q; E does nothing else in a terminal.").withDependency { solverDrop }
     val oneClickPerPress by BooleanSetting("One Click Per Press", true, desc = "Holding Q (or E) is one click, not one per repeat.").withDependency { solverDrop }
-    private val clickQueue by BooleanSetting("Queue First Clicks", false, desc = "Clicks before the delay after a terminal opens wait in line; then at most one click goes out per tick. Melody clicks before it are dropped.").withDependency { solverDrop }
-    private val clickQueueTicks by NumberSetting("First Click Delay", 4, 1..20, 1, desc = "Server ticks after a terminal opens before the first click goes out.", unit = "t").withDependency { solverDrop && clickQueue }
-    val firstClickDelay get() = if (clickQueue) clickQueueTicks else 0
+    private val firstClickOn by BooleanSetting("First Click Delay", false, desc = "No click goes out until this many server ticks after a terminal opens, then at most one per tick.").withDependency { solverDrop }
+    private val firstClickTicks by NumberSetting("Delay", 4, 1..20, 1, desc = "Server ticks after a terminal opens before the first click goes out.", unit = "t").withDependency { solverDrop && firstClickOn }
+    val queueEarly by BooleanSetting("Queue Early Clicks", true, desc = "Early clicks wait in line and go out one per tick instead of being dropped. Melody clicks are always dropped.").withDependency { solverDrop && firstClickOn }
+    val queueRandom by NumberSetting("Random Delay", 30, 0..45, 1, desc = "Each queued click goes out a random 0 to this many ms after its tick.", unit = "ms").withDependency { solverDrop && firstClickOn && queueEarly }
+    val firstClickDelay get() = if (firstClickOn) firstClickTicks else 0
     val clickLimit by BooleanSetting("Click Limit", true, desc = "Hypixel takes 5 terminal clicks per 10 server ticks; one it would drop isn't sent.").withDependency { solverDrop }
     val instantGui by BooleanSetting("Open GUI Instantly", false, desc = "A blank screen as soon as you click a terminal; the slots fill in as Hypixel sends them.").withDependency { solverDrop }
     val instantHoldKeys by BooleanSetting("Hold Keys Until Server Opens", false, desc = "Off: the blank screen lets go of your keys the moment you click, so you stop walking about one ping sooner than you would without this feature. On: keys you hold keep working until Hypixel's real window opens, exactly like vanilla, so your movement is not changed by the early screen.").withDependency { solverDrop && instantGui }
