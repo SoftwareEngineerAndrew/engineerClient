@@ -26,7 +26,7 @@ import com.engineerclient.misc.Zpew
 
 object IceFillSolver {
 
-    private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList(), emptyList())
+    private val iceFillFloors = JsonResourceLoader.loadJson(Identifier.fromNamespaceAndPath("engineerclient", "puzzles/ice-fill-floors.json")) ?: IceFillData(emptyList(), emptyList(), emptyList())
     private val currentPatterns: ArrayList<Vec3> = ArrayList()
     private val scanned = arrayOfNulls<List<Vec3>>(3)
     // bumped where currentPatterns changes (room enter, reset): the retained line layer's content version
@@ -57,9 +57,9 @@ object IceFillSolver {
         }
     }
 
-    fun onRoomEnter(event: RoomEnterEvent, warpRoutes: Boolean, optimizePatterns: Boolean) = with (event.room) {
+    fun onRoomEnter(event: RoomEnterEvent, warpRoutes: Boolean) = with (event.room) {
         if (this?.data?.name != "Ice Fill" || scanned.all { it != null }) return@with
-        val patterns = if (warpRoutes) iceFillFloors.warp else if (optimizePatterns) iceFillFloors.hard else iceFillFloors.easy
+        val patterns = if (warpRoutes) iceFillFloors.warp else iceFillFloors.easy
 
         repeat(3) { index ->
             if (scanned[index] != null) return@repeat
@@ -191,7 +191,6 @@ object IceFillSolver {
     private data class IceFillData(
         val identifier: List<List<List<BlockPos>>>,
         val easy: List<List<List<BlockPos>>>,
-        val hard: List<List<List<BlockPos>>>,
         val warp: List<List<List<BlockPos>>>
     )
 }

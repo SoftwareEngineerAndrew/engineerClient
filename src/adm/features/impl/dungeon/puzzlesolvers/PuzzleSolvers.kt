@@ -53,7 +53,6 @@ object PuzzleSolvers : Module(
     private val iceFillSolver by BooleanSetting("Ice Fill Solver", true, desc = "Solver for the ice fill puzzle.").withDependency { iceFillDropDown }
     private val iceFillColor by ColorSetting("Ice Fill Color", Colors.MINECRAFT_LIGHT_PURPLE, true, desc = "Color for the ice fill solver.").withDependency { iceFillSolver && iceFillDropDown }
     private val iceFillRoutes by SelectorSetting("Routes", IceFillRoutes.ADVANCED, desc = "Easy walks on from the entrance. Advanced warps to a start cell and turns the least.").withDependency { iceFillSolver && iceFillDropDown }
-    private val useOptimizedPatterns by BooleanSetting("Use Optimized Patterns", false, desc = "Use optimized patterns for the ice fill solver.").withDependency { iceFillSolver && iceFillDropDown && iceFillRoutes == IceFillRoutes.EASY }
     val iceFillBlockPacked by BooleanSetting("Block Etherwarp On Packed Ice", true, desc = "Blocks etherwarps and teleports onto packed ice while its floor isn't done.").withDependency { iceFillDropDown }
     val iceFillBlockBreak by BooleanSetting("Block Breaking Etherwarps", true, desc = "Blocks etherwarps and teleports that would drop the floor.").withDependency { iceFillDropDown }
     private val iceFillReset by ActionSetting("Reset Ice Fill", desc = "Resets the solver.") { IceFillSolver.reset() }.withDependency { iceFillSolver && iceFillDropDown }
@@ -214,7 +213,7 @@ object PuzzleSolvers : Module(
 
         on<RoomEnterEvent> {
             BoulderSolver.onRoomEnter(this)
-            IceFillSolver.onRoomEnter(this, iceFillRoutes == IceFillRoutes.ADVANCED, useOptimizedPatterns)
+            IceFillSolver.onRoomEnter(this, iceFillRoutes == IceFillRoutes.ADVANCED)
             TPMazeSolver.onRoomEnter(this)
             BeamsSolver.onRoomEnter(this)
             BlazeSolver.onRoomEnter(this)
