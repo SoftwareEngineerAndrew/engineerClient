@@ -1,5 +1,7 @@
 # PackDisabler (CC0) skyblock-items.json -> src/resources/assets/engineerclient/packdisabler/items.tsv.gz
 # line: ID \t vanilla item path \t head skin: texture hash, or full base64 value when it names more than one texture
+# overrides.tsv (ID \t vanilla item path) adds or replaces rows on every build and --fix. Ids with no row and no override keep
+# Hypixel's model when Hypixel draws them on paper (born after the pack, no vanilla look), else the vanilla item Hypixel sends.
 # usage: table.py <skyblock-items.json> <out.tsv.gz>   build from the mod's data
 #        table.py --fix <items.tsv.gz>                 re-apply the name mapping and head-only skins to a built table, in place
 # PackDisablerTableTest checks every model against the game's item definitions; a model the game lacks is logged in-game as
@@ -37,7 +39,20 @@ def row(sbid, model, tex):
     return f"{sbid}\t{model}\t{tex if model == 'player_head' else ''}"
 
 
+def overrides():
+    path = __file__.rsplit('/', 1)[0] + '/overrides.tsv'
+    out = {}
+    for line in open(path, encoding='utf-8'):
+        line = line.split('#', 1)[0].strip()
+        if line:
+            sbid, model = line.split('\t')
+            out[sbid] = row(sbid, model, '')
+    return out
+
+
 def write(out, rows):
+    over = overrides()
+    rows = sorted([r for r in rows if r.split('\t', 1)[0] not in over] + list(over.values()))
     with gzip.open(out, 'wt', encoding='utf-8', compresslevel=9) as f:
         f.write('\n'.join(rows) + '\n')
     print(len(rows), 'items')
