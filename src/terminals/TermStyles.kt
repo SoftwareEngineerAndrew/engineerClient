@@ -96,7 +96,6 @@ internal object TermStyles {
                             slot(g, x, y, SLOT, SLOT, drawColor, noamm)
                         }
                     }
-                    if (t.isPending(slot)) TermSpeedAids.drawPendingOutline(g, x, y, SLOT, SLOT)
                     if (look != null) {
                         if (slot == hoveredNow) TermSpeedAids.drawHoverOutline(g, x, y, SLOT, SLOT)
                         look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColorRgba(t, look.kind)) }

@@ -412,6 +412,8 @@ class TerminalHandlerTest {
         assertTrue("com/engineerclient/terminals/TermSpeedAids.showsDoneWaiting" in callsIn("com/engineerclient/terminals/TermSolver.class"))
         assertFalse("com/engineerclient/terminals/TerminalHandler.getAwaitingServerClose" in callsIn("com/engineerclient/terminals/TermStyles.class"))
         assertFalse("com/engineerclient/terminals/TerminalHandler.getAwaitingServerClose" in callsIn("com/engineerclient/terminals/TermSolver.class"))
+        assertFalse("com/engineerclient/terminals/TerminalHandler.isPending" in callsIn("com/engineerclient/terminals/TermStyles.class"))
+        assertFalse("com/engineerclient/terminals/TerminalHandler.isPending" in callsIn("com/engineerclient/terminals/TermSolver.class"))
 
         val terminalStrings = stringsIn("com/engineerclient/terminals/Terminals.class")
         assertTrue("Done Waiting Overlay" in terminalStrings)

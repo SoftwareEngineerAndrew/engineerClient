@@ -154,9 +154,6 @@ object TermSolver {
                     val rgba = if (primary >= 0 && slot.index != primary) TermSpeedAids.dimRgba(c.rgba) else c.rgba
                     guiGraphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, rgba)
                 }
-                if (t.type != TerminalTypes.MELODY && t.isPending(slot.index)) {
-                    TermSpeedAids.drawPendingOutline(guiGraphics, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
-                }
                 if (t is MelodyHandler && slot.index == t.button) {
                     TermSpeedAids.drawMelodyApproachBar(guiGraphics, t, slot.x.toFloat(), slot.y.toFloat(), 16f, 16f)
                 }
@@ -231,9 +228,6 @@ object TermSolver {
                     val rgba = if (primary >= 0 && slot != primary) TermSpeedAids.dimRgba(it.rgba) else it.rgba
                     g.roundedRect(x, y, x + CELL, y + CELL, rgba, radius)
                 }
-            }
-            if (t.type != TerminalTypes.MELODY && t.isPending(slot)) {
-                TermSpeedAids.drawPendingOutline(g, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
             }
             if (t is MelodyHandler && slot == t.button) TermSpeedAids.drawMelodyApproachBar(g, t, x.toFloat(), y.toFloat(), CELL.toFloat(), CELL.toFloat())
             if (look != null) {

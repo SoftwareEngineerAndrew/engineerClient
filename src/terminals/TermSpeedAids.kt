@@ -127,14 +127,6 @@ object TermSpeedAids {
         rect(g, x + w - thickness, y + thickness, thickness, h - thickness * 2f, rgba)
     }
 
-    fun drawPendingOutline(g: GuiGraphicsExtractor, x: Float, y: Float, w: Float, h: Float, thickness: Float = 1f) {
-        val rgba = 0x66FFFFFF
-        rect(g, x, y, w, thickness, rgba)
-        rect(g, x, y + h - thickness, w, thickness, rgba)
-        rect(g, x, y + thickness, thickness, h - thickness * 2f, rgba)
-        rect(g, x + w - thickness, y + thickness, thickness, h - thickness * 2f, rgba)
-    }
-
     fun drawMelodyApproachBar(g: GuiGraphicsExtractor, m: MelodyHandler, x: Float, y: Float, w: Float, h: Float) {
         if (!Terminals.researchMelodyApproach) return
         val frac = m.approachProgress()
