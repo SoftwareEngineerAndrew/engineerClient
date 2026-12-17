@@ -2,6 +2,7 @@ package com.adm.features.impl.dungeon
 
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.party.PartyChat
+import com.engineerclient.terminals.ContainerContentsEvent
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.adm.clickgui.settings.impl.*
@@ -36,9 +37,94 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.phys.Vec3
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
-// Own leap menu opens on Spirit Leap use, before server's; early pick waits, auto-clicked once server menu has heads. View moves to target, player stays until server tp.
+internal class LeapWindowTracker(
+    private val rollDelayMs: () -> Long = { kotlin.random.Random.nextLong(0L, 11L) },
+) {
+    var containerId: Int = -1
+        private set
+    private var containerSize: Int = 0
+    private var receivedMask: Long = 0L
+    private var fullMask: Long = 0L
+    private var sawSlot: Boolean = false
+    private var lastSlotNs: Long = 0L
+    var isWindowReady: Boolean = false
+        private set
+    var delayMs: Long = 0L
+        private set
+    private var sendAtNs: Long = 0L
+
+    fun reset() {
+        containerId = -1
+        containerSize = 0
+        receivedMask = 0L
+        fullMask = 0L
+        sawSlot = false
+        lastSlotNs = 0L
+        isWindowReady = false
+        delayMs = 0L
+        sendAtNs = 0L
+    }
+
+    fun sync(id: Int, size: Int) {
+        if (id == containerId && size == containerSize) return
+        reset()
+        containerId = id
+        containerSize = size
+        fullMask = if (size in 1..63) (1L shl size) - 1L else 0L
+    }
+
+    private fun markReady(nowNs: Long): Boolean {
+        if (isWindowReady) return false
+        isWindowReady = true
+        delayMs = rollDelayMs().coerceIn(0L, 10L)
+        sendAtNs = nowNs + delayMs * 1_000_000L
+        return true
+    }
+
+    fun onContents(id: Int, nowNs: Long): Boolean {
+        if (id != containerId || containerSize <= 0) return false
+        receivedMask = fullMask
+        return markReady(nowNs)
+    }
+
+    fun onSlot(id: Int, slot: Int, nowNs: Long): Boolean {
+        if (id != containerId || containerSize <= 0) return false
+        if (slot in 0 until containerSize) {
+            sawSlot = true
+            lastSlotNs = nowNs
+            if (slot < 63) receivedMask = receivedMask or (1L shl slot)
+            if (fullMask != 0L && receivedMask == fullMask) return markReady(nowNs)
+        }
+        return false
+    }
+
+    fun onQuietCheck(nowNs: Long, hasTargetHead: Boolean): Boolean {
+        if (!isWindowReady && sawSlot && hasTargetHead && nowNs - lastSlotNs >= QUIET_FALLBACK_NS) {
+            return markReady(nowNs)
+        }
+        return false
+    }
+
+    fun remainingDelayMs(nowNs: Long): Long {
+        if (!isWindowReady) return -1L
+        val remNs = sendAtNs - nowNs
+        return if (remNs <= 0L) 0L else (remNs + 999_999L) / 1_000_000L
+    }
+
+    fun canSend(nowNs: Long): Boolean = isWindowReady && nowNs >= sendAtNs
+
+    private companion object {
+        const val QUIET_FALLBACK_NS = 100_000_000L
+    }
+}
+
+// Own leap menu opens on Spirit Leap use, before server's; early pick waits, auto-clicked once server menu has full window + 0-10ms delay. View moves to target, player stays until server tp.
 object LeapMenu : Module(
     name = "Leap Menu",
     description = "Renders a custom leap menu when in the Spirit Leap gui.",
@@ -103,6 +189,22 @@ object LeapMenu : Module(
 
     private var titleScreen: Screen? = null
     private var titleMatches = false
+    private val windowTracker = LeapWindowTracker()
+    private val LEAP_DELAY = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ec-leap-delay").apply { isDaemon = true } }
+    private var sendScheduled = false
+    private var sendGen = 0
+
+    private fun containerSize(menu: AbstractContainerMenu): Int =
+        (menu as? ChestMenu)?.let { it.rowCount * 9 } ?: (menu.slots.size - 36).coerceAtLeast(0)
+
+    private fun syncWindow(menu: AbstractContainerMenu) {
+        val size = containerSize(menu)
+        if (windowTracker.containerId != menu.containerId) {
+            windowTracker.sync(menu.containerId, size)
+            sendScheduled = false
+            sendGen++
+        }
+    }
 
     fun isLeapScreen(screen: Screen?): Boolean {
         if (screen == null) return false
@@ -230,7 +332,26 @@ object LeapMenu : Module(
             InteractionResult.PASS
         }
 
-        on<SetSlotEvent> { if (pending != null) tryClick() }
+        on<ScreenEvent.Open> {
+            val s = screen
+            if (s is AbstractContainerScreen<*> && isLeapScreen(s)) syncWindow(s.menu)
+        }
+
+        on<ContainerContentsEvent> {
+            val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return@on
+            if (!isLeapScreen(screen) || menu !== screen.menu) return@on
+            syncWindow(menu)
+            windowTracker.onContents(menu.containerId, System.nanoTime())
+            if (pending != null) tryClick(deferImmediate = true)
+        }
+
+        on<SetSlotEvent> {
+            val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return@on
+            if (!isLeapScreen(screen) || menu !== screen.menu) return@on
+            syncWindow(menu)
+            windowTracker.onSlot(menu.containerId, slotIndex, System.nanoTime())
+            if (pending != null) tryClick(deferImmediate = true)
+        }
 
         on<TickEvent.Server> { serverTicks++ }
 
@@ -256,8 +377,8 @@ object LeapMenu : Module(
         // vignette overlay ends on the teleport packet: mark overlay activity dirty instead of polling it every frame
         onReceive<ClientboundPlayerPositionPacket> { if (clickedAt != 0L) { moved = true; io.github.aeterna.gui.HudVersions.markOverlayDirty() } }
 
-        on<LevelEvent.Load> { clear(); usedAt = 0L; dismissed = false }
-        on<ScreenCloseEvent> { titleScreen = null; titleMatches = false }
+        on<LevelEvent.Load> { clear(); usedAt = 0L; dismissed = false; windowTracker.reset() }
+        on<ScreenCloseEvent> { titleScreen = null; titleMatches = false; windowTracker.reset(); sendScheduled = false; sendGen++ }
     }
 
     fun leaped(name: String) {
@@ -291,6 +412,8 @@ object LeapMenu : Module(
         startLook = null; turnedYaw = 0f; turnedPitch = 0f
         pickedTick = serverTicks
         clickedAt = 0L
+        sendScheduled = false
+        sendGen++
         moved = false
         usedAt = 0L
         io.github.aeterna.gui.HudVersions.markOverlayDirty()
@@ -298,16 +421,35 @@ object LeapMenu : Module(
         tryClick()
     }
 
-    private fun tryClick() {
+    private fun tryClick(deferImmediate: Boolean = false) {
         val p = pending ?: return
-        if (clickedAt != 0L) return
+        if (clickedAt != 0L || sendScheduled) return
         val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return
         if (!isLeapScreen(screen)) return
-        val slots = screen.menu.slots
+        val menu = screen.menu
+        syncWindow(menu)
+        val slots = menu.slots
         if (slots.size < 16) return
         val index = slots.subList(11, 16).firstOrNull {
             it.item.hoverName.string.substringAfter(' ').equals(p.name.noControlCodes, true)
         }?.index ?: return
+        val now = System.nanoTime()
+        if (!windowTracker.isWindowReady && !windowTracker.onQuietCheck(now, hasTargetHead = true)) return
+        val remainingMs = windowTracker.remainingDelayMs(now)
+        if (remainingMs > 0L || deferImmediate) {
+            sendScheduled = true
+            val gen = ++sendGen
+            val task = Runnable {
+                mc.execute {
+                    if (gen != sendGen) return@execute
+                    sendScheduled = false
+                    tryClick(deferImmediate = false)
+                }
+            }
+            if (remainingMs <= 0L) task.run()
+            else LEAP_DELAY.schedule(task, remainingMs, TimeUnit.MILLISECONDS)
+            return
+        }
         mc.player?.clickSlot(index)
         clickedAt = System.currentTimeMillis()
         clickedTick = serverTicks
@@ -319,6 +461,8 @@ object LeapMenu : Module(
         if (pending != null) io.github.aeterna.gui.HudVersions.markOverlayDirty()
         pending = null
         clickedAt = 0L
+        sendScheduled = false
+        sendGen++
         moved = false
     }
 
