@@ -181,7 +181,7 @@ object TermSolver {
 
         val doneOverlay = ScreenEvents.AfterExtract { screen, graphics, _, _, _ ->
             val t = term ?: return@AfterExtract
-            if (Terminals.style != Terminals.Style.VANILLA || !t.awaitingServerClose) return@AfterExtract
+            if (Terminals.style != Terminals.Style.VANILLA || !TermSpeedAids.showsDoneWaiting(t)) return@AfterExtract
             val cs = screen as? AbstractContainerScreen<*> ?: return@AfterExtract
             TermSpeedAids.drawDoneWaitingOverlay(
                 graphics,
@@ -249,7 +249,7 @@ object TermSolver {
             )
         }
         g.pose().popMatrix()
-        if (t.awaitingServerClose) {
+        if (TermSpeedAids.showsDoneWaiting(t)) {
             TermSpeedAids.drawDoneWaitingOverlay(
                 g,
                 grid.x - 2f * grid.scale,

@@ -52,6 +52,16 @@ object Terminals : Module(
     val queueRandom by NumberSetting("Random Delay", 30, 0..45, 1, desc = "Each queued click goes out a random 0 to this many ms after its tick.", unit = "ms").withDependency { solverDrop && firstClickOn && queueEarly }
     val firstClickDelay get() = if (firstClickOn) firstClickTicks else 0
     val clickLimit by BooleanSetting("Click Limit", true, desc = "Hypixel takes 5 terminal clicks per 10 server ticks; one it would drop isn't sent.").withDependency { solverDrop }
+    val doneWaitingOverlay by BooleanSetting(
+        "Done Waiting Overlay",
+        true,
+        desc = "Dims the grid with a \"Done — waiting on server...\" banner after your last click while waiting for Hypixel to close the terminal.",
+    ).withDependency { solverDrop }
+    val doneWaitingMelodyRounds by BooleanSetting(
+        "Melody Early Rounds",
+        false,
+        desc = "Also shows the waiting overlay after clicking Melody rows 1 and 2 while waiting for Hypixel to advance to the next row.",
+    ).withDependency { solverDrop && doneWaitingOverlay }
     val instantGui by BooleanSetting("Open GUI Instantly", false, desc = "A blank screen as soon as you click a terminal; the slots fill in as Hypixel sends them.").withDependency { solverDrop }
     val instantHoldKeys by BooleanSetting("Hold Keys Until Server Opens", false, desc = "Off: the blank screen lets go of your keys the moment you click, so you stop walking about one ping sooner than you would without this feature. On: keys you hold keep working until Hypixel's real window opens, exactly like vanilla, so your movement is not changed by the early screen.").withDependency { solverDrop && instantGui }
     val instantClickBuffer by BooleanSetting("First-Click Safety Buffer", true, desc = "Shows slots immediately as they load, but holds the very first click for 50–70ms after Hypixel's window opens so an accidental click right as the GUI pops up never looks like a bot.").withDependency { solverDrop && instantGui }

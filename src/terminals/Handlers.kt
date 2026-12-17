@@ -210,6 +210,7 @@ class MelodyHandler(
     private val pingMsProvider: () -> Float = ::liveMelodyPingMs,
     private val tpsProvider: () -> Float = ::liveMelodyTps,
     private val pingAdjustEnabled: () -> Boolean = { Terminals.melodyPingAdjust },
+    private val earlyRoundsOverlayEnabled: () -> Boolean = { Terminals.doneWaitingMelodyRounds },
 ) : TerminalHandler(TerminalTypes.MELODY) {
     override val routed = false
     var column = -1
@@ -220,7 +221,7 @@ class MelodyHandler(
         private set
 
     override val awaitingServerClose: Boolean
-        get() = ready && finalClickSent && !hasQueuedOrInFlight
+        get() = ready && waitingClickSent && (waitingClickFinal || earlyRoundsOverlayEnabled()) && !hasQueuedOrInFlight
 
     override fun key(item: ItemStack) = 0
     override fun canClickShown(slot: Int, button: Int) = slot == activeButton() || slot == skipButton()
@@ -235,13 +236,18 @@ class MelodyHandler(
     }
 
     override fun click(slot: Int, button: Int): Boolean {
-        val onTime = slot == BUTTONS.last() && (aligned() || inClickWindow())
+        val isFinal = slot == BUTTONS.last()
+        val isEarlyRound = slot in BUTTONS && !isFinal
+        val onTime = (isFinal || isEarlyRound) && (aligned() || inClickWindow())
         if (!super.click(slot, button)) return false
         skipFrom = BUTTONS.indexOf(slot)
-        if (onTime) {
-            finalClickSent = true
-            finalClickTick = ticksOpened
-            finalClickPointer = pointer
+        if (onTime && (isFinal || earlyRoundsOverlayEnabled())) {
+            waitingClickSent = true
+            waitingClickFinal = isFinal
+            waitingClickTick = ticksOpened
+            waitingClickPointer = pointer
+            waitingClickButton = this.button
+            waitingClickColumn = column
         }
         return true
     }
@@ -277,8 +283,14 @@ class MelodyHandler(
             if (prevSteps == 0 && curSteps > 0) lastMetronomeBeat = 3
             prevSteps = curSteps
         }
-        if (finalClickSent && pointer >= 0 && pointer != finalClickPointer && pointer % 9 != column % 9) {
-            finalClickSent = false
+        if (waitingClickSent) {
+            val missed = pointer >= 0 && pointer != waitingClickPointer && pointer % 9 != column % 9
+            val advancedRow = !waitingClickFinal && (
+                (button >= 0 && waitingClickButton >= 0 && button != waitingClickButton) ||
+                    (pointer >= 0 && waitingClickPointer >= 0 && pointer / 9 != waitingClickPointer / 9) ||
+                    (column >= 0 && waitingClickColumn >= 0 && column != waitingClickColumn)
+                )
+            if (missed || advancedRow) waitingClickSent = false
         }
         updateMetronome()
     }
@@ -292,9 +304,12 @@ class MelodyHandler(
     private var prevRowButton = -1
     private var prevColumn = -1
     private var prevSteps = -1
-    private var finalClickSent = false
-    private var finalClickTick = 0
-    private var finalClickPointer = -1
+    private var waitingClickSent = false
+    private var waitingClickFinal = false
+    private var waitingClickTick = 0
+    private var waitingClickPointer = -1
+    private var waitingClickButton = -1
+    private var waitingClickColumn = -1
 
     fun stepsUntilAligned(): Int =
         if (pointer < 0 || column < 0) -1 else TermSpeedAids.melodyStepsUntilAligned(pointer % 9, direction, column % 9)
@@ -364,7 +379,7 @@ class MelodyHandler(
 
     override fun tick() {
         super.tick()
-        if (finalClickSent && ticksOpened - finalClickTick > 15) finalClickSent = false
+        if (waitingClickSent && ticksOpened - waitingClickTick > 15) waitingClickSent = false
         updateMetronome()
     }
 
@@ -378,9 +393,12 @@ class MelodyHandler(
         prevRowButton = -1
         prevColumn = -1
         prevSteps = -1
-        finalClickSent = false
-        finalClickTick = 0
-        finalClickPointer = -1
+        waitingClickSent = false
+        waitingClickFinal = false
+        waitingClickTick = 0
+        waitingClickPointer = -1
+        waitingClickButton = -1
+        waitingClickColumn = -1
         skipFrom = -1
     }
 

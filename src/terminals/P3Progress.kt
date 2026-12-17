@@ -61,7 +61,7 @@ object P3Progress {
     fun taskOf(s: String): Task? = lastTask?.takeIf { lastLine == s }
 
     fun line(s: String, task: Task?) {
-        if (DungeonUtils.getF7Phase() == M7Phases.Unknown) return
+        if (DungeonUtils.getF7Phase() == M7Phases.Unknown && !com.engineerclient.p3sim.P3Sim.inSim && F7Boss.phase == M7Phases.Unknown) return
         when (s) {
             F7Boss.GOLDOR_START -> if (!running) start()
             F7Boss.CORE_OPEN -> { running = false; Core.postAndCatch() }

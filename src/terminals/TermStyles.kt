@@ -110,7 +110,7 @@ internal object TermStyles {
             }
         }
         g.pose().popMatrix()
-        if (t.awaitingServerClose) {
+        if (TermSpeedAids.showsDoneWaiting(t)) {
             val pad = if (noamm) Terminals.noammPadding else 2f
             TermSpeedAids.drawDoneWaitingOverlay(
                 g,

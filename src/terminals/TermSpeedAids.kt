@@ -195,6 +195,10 @@ object TermSpeedAids {
     private const val DONE_TOP = "§aDone"
     private const val DONE_BOT = "§7waiting on server..."
 
+    fun showsDoneWaiting(t: TerminalHandler): Boolean = showsDoneWaiting(t, Terminals.doneWaitingOverlay)
+
+    internal fun showsDoneWaiting(t: TerminalHandler, enabled: Boolean): Boolean = enabled && t.awaitingServerClose
+
     fun drawDoneWaitingOverlay(g: GuiGraphicsExtractor, x: Float, y: Float, w: Float, h: Float, roundness: Float = 0f) {
         if (roundness > 0f) {
             g.roundedRect(x.toInt(), y.toInt(), (x + w).toInt(), (y + h).toInt(), 0x88000000.toInt(), roundness)

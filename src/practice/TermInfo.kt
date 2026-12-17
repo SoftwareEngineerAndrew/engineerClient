@@ -1,6 +1,7 @@
 package com.engineerclient.practice
 
 import com.engineerclient.dungeon.F7Boss
+import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.terminals.P3Progress
 import com.engineerclient.terminals.P3Terminals
 import com.adm.events.LevelEvent
@@ -46,12 +47,15 @@ object TermInfo {
     @Volatile private var shown: Shown? = null
     @Volatile private var coreOpen = false
 
+    internal var localSimProvider: () -> Boolean = { P3Sim.localSim }
+    internal var inSimProvider: () -> Boolean = { P3Sim.inSim }
+
     val coreOpened: Boolean get() = coreOpen
 
     val sectionDoneAt: Long get() = shown?.at ?: 0L
 
     fun sectionTime(seconds: Double): String? {
-        if (P3Sim.inSim && Practice.active) return null
+        if (inSimProvider() && Practice.active) return null
         val s = shown ?: return null
         // read by a stateHash: wallMillis keeps it rehashed every frame while the time can expire
         return if (com.engineerclient.hud.EngineerHudCache.wallMillis() - s.at <= seconds * 1000) s.text else null
@@ -59,8 +63,89 @@ object TermInfo {
 
     // Sim: number straight from phase (simPart builds whole count); read every t.
     fun sectionNumber(): Int? {
-        if (P3Sim.localSim) return (Fight.phase as? GoldorPhase)?.section?.takeIf { it in 1..4 }
+        if (localSimProvider()) return (Fight.phase as? GoldorPhase)?.section?.takeIf { it in 1..4 }
         return livePart()?.number
+    }
+
+    class SectionInfo(val section: Int, val levers: Int, val terminals: Int, val terminalsNeeded: Int, val device: Boolean, val gate: Boolean)
+
+    fun isActive(): Boolean =
+        if (localSimProvider()) (Fight.phase as? GoldorPhase)?.section in 1..4 else live in 0..3
+
+    fun sectionInfo(): SectionInfo? {
+        val p = livePart() ?: return null
+        return SectionInfo(p.number, p.leversIn, p.terminalsIn, p.terminals, p.deviceIn, p.gateDown)
+    }
+
+    // Packed station counts for localSim with zero allocations: [0..7]=done, [8..15]=needed, [16..23]=levers, [24]=device.
+    private fun simCounts(g: GoldorPhase, section: Int): Long {
+        var terms = 0L; var done = 0L; var levers = 0L; var device = 0L
+        for (st in g.stations) {
+            if (st.section != section) continue
+            when (st.kind) {
+                Station.Kind.TERMINAL -> { terms++; if (st.done) done++ }
+                Station.Kind.LEVER -> if (st.done) levers++
+                Station.Kind.DEVICE -> if (st.done) device = 1L
+            }
+        }
+        return done or (terms shl 8) or (levers shl 16) or (device shl 24)
+    }
+
+    fun infoHash(): Long {
+        val levers: Int
+        val termsDone: Int
+        val termsNeeded: Int
+        val device: Int
+        val section: Int
+        val gate: Boolean
+        if (localSimProvider()) {
+            val g = Fight.phase as? GoldorPhase ?: return 0L
+            val n = g.section
+            if (n !in 1..4) return 0L
+            val c = simCounts(g, n)
+            termsDone = (c and 0xFFL).toInt()
+            termsNeeded = ((c ushr 8) and 0xFFL).toInt()
+            levers = ((c ushr 16) and 0xFFL).toInt()
+            device = ((c ushr 24) and 1L).toInt()
+            section = n; gate = n == 4 || g.gateIsDown(n)
+        } else {
+            val i = live
+            if (i !in 0..3) return 0L
+            val p = parts[i]
+            levers = p.leversIn; termsDone = p.terminalsIn; termsNeeded = p.terminals
+            device = if (p.deviceIn) 1 else 0; section = p.number; gate = p.gateDown
+        }
+        var h = 1L
+        h = EngineerHudCache.mix(h, levers)
+        h = EngineerHudCache.mix(h, termsDone)
+        h = EngineerHudCache.mix(h, termsNeeded)
+        h = EngineerHudCache.mix(h, device)
+        h = EngineerHudCache.mix(h, section)
+        return EngineerHudCache.mix(h, if (gate) 1 else 0)
+    }
+
+    fun progressHash(colorProgress: Boolean): Long {
+        val done: Int
+        val total: Int
+        if (localSimProvider()) {
+            val g = Fight.phase as? GoldorPhase ?: return 0L
+            val n = g.section
+            if (n !in 1..4) return 0L
+            val c = simCounts(g, n)
+            val termsDone = (c and 0xFFL).toInt()
+            val termsNeeded = ((c ushr 8) and 0xFFL).toInt()
+            val levers = ((c ushr 16) and 0xFFL).toInt()
+            val device = ((c ushr 24) and 1L).toInt()
+            done = termsDone + levers + device
+            total = termsNeeded + 3
+        } else {
+            val i = live
+            if (i !in 0..3) return 0L
+            val p = parts[i]
+            done = p.terminalsIn + p.leversIn + (if (p.deviceIn) 1 else 0)
+            total = p.terminals + 3
+        }
+        return EngineerHudCache.mix(EngineerHudCache.mix(EngineerHudCache.mix(1L, done), total), if (colorProgress) 1 else 0)
     }
 
     fun sectionProgress(): Pair<Int, Int>? {
@@ -81,14 +166,14 @@ object TermInfo {
     fun deviceDone(n: Int): Boolean = n in 1..4 && parts[n - 1].deviceIn
 
     fun liveSection(): Int {
-        if (!P3Sim.localSim) return if (live in 0..3) live + 1 else 0
+        if (!localSimProvider()) return if (live in 0..3) live + 1 else 0
         val g = Fight.phase as? GoldorPhase ?: return 0
         if (g.isHolding) return 0
         return simPart()?.number ?: 0
     }
 
     private fun livePart(): Part? {
-        if (P3Sim.localSim) return simPart()
+        if (localSimProvider()) return simPart()
         val i = live
         return if (i in 0..3) parts[i] else null
     }
@@ -147,7 +232,7 @@ object TermInfo {
 
     @JvmStatic
     fun simSectionTime(ticks: Int) {
-        if (P3Sim.inSim && !Practice.active) shown = Shown(timeText(ticks), System.currentTimeMillis())
+        if (inSimProvider() && !Practice.active) shown = Shown(timeText(ticks), System.currentTimeMillis())
     }
 
     private fun timeText(ticks: Int) = "§5" + String.format(Locale.ROOT, "%.2f", ticks / 20.0)
@@ -190,7 +275,7 @@ object TermInfo {
 
     private fun sectionEnd(next: Int) {
         // Sim times own sections (simSectionTime).
-        if (!P3Sim.inSim) shown = Shown(timeText(F7Boss.ticks - partStart), System.currentTimeMillis())
+        if (!inSimProvider()) shown = Shown(timeText(F7Boss.ticks - partStart), System.currentTimeMillis())
         partStart = F7Boss.ticks
         live = next - 1
     }

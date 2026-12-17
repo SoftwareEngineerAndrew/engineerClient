@@ -69,23 +69,27 @@ object TermStatus {
     private var wasOn = false
     private var namesHidden = false
 
+    private val EXAMPLE_INFO = TermInfo.SectionInfo(1, 0, 0, 4, false, false)
+
     fun drawInfo(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (!example && !(TerminalSection.statusOn && DungeonUtils.inBoss && shouldRender)) return 0 to 0
-        val width = g.textDim("§6Levers ${if (levers == 2) "§a" else "§c"}${levers}§8/§a2", 0, 0, Colors.WHITE).first
-        val needed = if (P3Progress.section == 2) 5 else 4
-        g.text("§6Terms ${if (terminals == needed) "§a" else "§c"}${terminals}§8/§a$needed", 0, 9, Colors.WHITE)
-        g.text("§6Device ${if (device) "§a✔" else "§c✘"}", 0, 18, Colors.WHITE)
-        g.text("§6Gate ${if (P3Progress.gate) "§a✔" else "§c✘"}", 0, 27, Colors.WHITE)
+        val info = if (example) TermInfo.sectionInfo() ?: EXAMPLE_INFO
+        else if (!TerminalSection.enabled) return 0 to 0
+        else TermInfo.sectionInfo() ?: return 0 to 0
+        val width = g.textDim("§6Levers ${if (info.levers >= 2) "§a" else "§c"}${info.levers}§8/§a2", 0, 0, Colors.WHITE).first
+        val needed = info.terminalsNeeded
+        g.text("§6Terms ${if (info.terminals >= needed) "§a" else "§c"}${info.terminals}§8/§a$needed", 0, 9, Colors.WHITE)
+        g.text("§6Device ${if (info.device) "§a✔" else "§c✘"}", 0, 18, Colors.WHITE)
+        g.text("§6Gate ${if (info.gate) "§a✔" else "§c✘"}", 0, 27, Colors.WHITE)
         return width to 36
     }
 
     fun drawSection(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val n = if (example) 1 else if (!TerminalSection.statusOn) return 0 to 0 else TermInfo.sectionNumber() ?: return 0 to 0
+        val n = if (example) 1 else if (!TerminalSection.enabled) return 0 to 0 else TermInfo.sectionNumber() ?: return 0 to 0
         return g.line("§5Section: §f$n")
     }
 
     fun drawProgress(g: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        val (done, total) = if (example) 3 to 7 else if (!TerminalSection.statusOn) return 0 to 0 else TermInfo.sectionProgress() ?: return 0 to 0
+        val (done, total) = if (example) 3 to 7 else if (!TerminalSection.enabled) return 0 to 0 else TermInfo.sectionProgress() ?: return 0 to 0
         if (!TerminalSection.colorProgress) return g.line("§a(§c$done§a/$total)")
         val c = when {
             done >= total -> "§6§l"
@@ -96,23 +100,17 @@ object TermStatus {
         return g.line("§f($c$done§f/§a$total§f)")
     }
 
-    fun infoHash(): Long {
-        if (!(TerminalSection.statusOn && DungeonUtils.inBoss && shouldRender)) return 0L
-        var h = 1L
-        h = EngineerHudCache.mix(h, levers)
-        h = EngineerHudCache.mix(h, terminals)
-        h = EngineerHudCache.mix(h, if (device) 1 else 0)
-        h = EngineerHudCache.mix(h, P3Progress.section)
-        return EngineerHudCache.mix(h, if (P3Progress.gate) 1 else 0)
-    }
+    fun infoHash(): Long = infoHash(TerminalSection.enabled)
 
-    fun sectionHash(): Long = if (!TerminalSection.statusOn) 0L else TermInfo.sectionNumber()?.toLong() ?: 0L
+    fun sectionHash(): Long = sectionHash(TerminalSection.enabled)
 
-    fun progressHash(): Long {
-        if (!TerminalSection.statusOn) return 0L
-        val (done, total) = TermInfo.sectionProgress() ?: return 0L
-        return EngineerHudCache.mix(EngineerHudCache.mix(EngineerHudCache.mix(1L, done), total), if (TerminalSection.colorProgress) 1 else 0)
-    }
+    fun progressHash(): Long = progressHash(TerminalSection.enabled, TerminalSection.colorProgress)
+
+    internal fun infoHash(enabled: Boolean): Long = if (!enabled) 0L else TermInfo.infoHash()
+
+    internal fun sectionHash(enabled: Boolean): Long = if (!enabled) 0L else TermInfo.sectionNumber()?.toLong() ?: 0L
+
+    internal fun progressHash(enabled: Boolean, colorProgress: Boolean): Long = if (!enabled) 0L else TermInfo.progressHash(colorProgress)
 
     private fun GuiGraphicsExtractor.line(s: String): Pair<Int, Int> {
         text(s, 0, 0, Colors.WHITE, true)

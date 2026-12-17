@@ -88,7 +88,7 @@ object TerminalSection : Module(
     val lastWarningSound by BooleanSetting("Last Warning Sound", true, desc = "A sound with the warning.").withDependency { lastDrop }
     val lastSound = createSoundSettings("Last Sound", "block.note_block.pling") { lastDrop && lastWarningSound }
 
-    private fun inBossOrSim() = com.adm.utils.skyblock.dungeon.DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim
+    private fun inBossOrSim() = com.adm.utils.skyblock.dungeon.DungeonUtils.inBoss || com.engineerclient.p3sim.P3Sim.inSim || com.engineerclient.dungeon.F7Boss.phase != com.adm.utils.skyblock.dungeon.M7Phases.Unknown || com.engineerclient.practice.TermInfo.isActive()
 
     // Sampled at tick start like the old per-tick redraw, so shows/hides land on the same frames; 0 while it draws nothing.
     private fun p3TickWhile(shown: () -> Boolean) = com.engineerclient.hud.EngineerHudCache.oncePerTick {

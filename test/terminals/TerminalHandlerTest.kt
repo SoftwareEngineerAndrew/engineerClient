@@ -11,6 +11,11 @@ import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.LdcInsnNode
+import org.objectweb.asm.tree.MethodInsnNode
+import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -318,5 +323,98 @@ class TerminalHandlerTest {
         assertTrue(mh.awaitingServerClose)
         mw.serverTicks(16)
         assertFalse(mh.awaitingServerClose)
+    }
+
+    @Test fun melodyEarlyRoundsWaitingOverlayToggleAndClear() {
+        val clay = { c: DyeColor -> ItemStack(Items.DYED_TERRACOTTA.pick(c)) }
+        fun setBoard(w: Window, buttonRow: Int, pointerSlot: Int, targetCol: Int = 3) {
+            for (i in w.slots.indices) {
+                val r = i / 9
+                val c = i % 9
+                w.set(i, when {
+                    (r == 0 || r == 4) && c == targetCol -> pane(DyeColor.MAGENTA)
+                    r == buttonRow && c == 7 -> clay(DyeColor.LIME)
+                    i == pointerSlot -> pane(DyeColor.LIME)
+                    r in 1..3 && c in 1..5 -> pane(DyeColor.RED)
+                    else -> pane(DyeColor.BLACK)
+                })
+            }
+        }
+
+        // Default / sub-toggle OFF: rows 1 and 2 do not enter awaitingServerClose, row 3 does.
+        val offW = Window(MelodyHandler(earlyRoundsOverlayEnabled = { false }))
+        setBoard(offW, buttonRow = 1, pointerSlot = 12, targetCol = 3)
+        assertTrue(offW.term.click(16, TerminalHandler.LEFT))
+        assertFalse(offW.term.awaitingServerClose)
+
+        setBoard(offW, buttonRow = 2, pointerSlot = 21, targetCol = 3)
+        assertTrue(offW.term.click(25, TerminalHandler.LEFT))
+        assertFalse(offW.term.awaitingServerClose)
+
+        setBoard(offW, buttonRow = 3, pointerSlot = 30, targetCol = 3)
+        assertTrue(offW.term.click(34, TerminalHandler.LEFT))
+        assertTrue(offW.term.awaitingServerClose)
+
+        // Sub-toggle ON: rows 1 and 2 enter awaitingServerClose and clear on row advance, miss, timeout, or toggle off.
+        var earlyEnabled = true
+        val onW = Window(MelodyHandler(earlyRoundsOverlayEnabled = { earlyEnabled }))
+
+        // Row 1 aligned click -> waiting on server.
+        setBoard(onW, buttonRow = 1, pointerSlot = 12, targetCol = 3)
+        assertTrue(onW.term.click(16, TerminalHandler.LEFT))
+        assertTrue(onW.term.awaitingServerClose)
+        assertTrue(TermSpeedAids.showsDoneWaiting(onW.term, enabled = true))
+        assertFalse(TermSpeedAids.showsDoneWaiting(onW.term, enabled = false))
+
+        // Advance to row 2 (even with identical targetCol = 3) -> clears immediately.
+        setBoard(onW, buttonRow = 2, pointerSlot = 21, targetCol = 3)
+        assertFalse(onW.term.awaitingServerClose)
+
+        // Row 2 aligned click -> waiting on server, then pointer steps off-target -> snaps back.
+        assertTrue(onW.term.click(25, TerminalHandler.LEFT))
+        assertTrue(onW.term.awaitingServerClose)
+        setBoard(onW, buttonRow = 2, pointerSlot = 22, targetCol = 3)
+        assertFalse(onW.term.awaitingServerClose)
+
+        // Row 2 timeout (> 15 server ticks) also clears.
+        setBoard(onW, buttonRow = 2, pointerSlot = 21, targetCol = 3)
+        assertTrue(onW.term.click(25, TerminalHandler.LEFT))
+        assertTrue(onW.term.awaitingServerClose)
+        onW.serverTicks(16)
+        assertFalse(onW.term.awaitingServerClose)
+
+        // Toggling sub-setting off mid-wait immediately hides waiting state on early rounds.
+        setBoard(onW, buttonRow = 1, pointerSlot = 12, targetCol = 3)
+        assertTrue(onW.term.click(16, TerminalHandler.LEFT))
+        assertTrue(onW.term.awaitingServerClose)
+        earlyEnabled = false
+        assertFalse(onW.term.awaitingServerClose)
+    }
+
+    @Test fun allWaitingOverlayDrawSitesCheckMainToggle() {
+        fun loadClassNode(relPath: String): ClassNode {
+            val bytes = System.getProperty("java.class.path").split(File.pathSeparator)
+                .map(::File).filter { it.isDirectory }
+                .asSequence().map { File(it, relPath) }.first { it.isFile }.readBytes()
+            return ClassNode().also { ClassReader(bytes).accept(it, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES) }
+        }
+
+        fun callsIn(relPath: String) = loadClassNode(relPath).methods
+            .flatMap { it.instructions.filterIsInstance<MethodInsnNode>() }
+            .map { "${it.owner}.${it.name}" }
+
+        fun stringsIn(relPath: String) = loadClassNode(relPath).methods
+            .flatMap { it.instructions.filterIsInstance<LdcInsnNode>() }
+            .mapNotNull { it.cst as? String }
+
+        assertTrue("com/engineerclient/terminals/Terminals.getDoneWaitingOverlay" in callsIn("com/engineerclient/terminals/TermSpeedAids.class"))
+        assertTrue("com/engineerclient/terminals/TermSpeedAids.showsDoneWaiting" in callsIn("com/engineerclient/terminals/TermStyles.class"))
+        assertTrue("com/engineerclient/terminals/TermSpeedAids.showsDoneWaiting" in callsIn("com/engineerclient/terminals/TermSolver.class"))
+        assertFalse("com/engineerclient/terminals/TerminalHandler.getAwaitingServerClose" in callsIn("com/engineerclient/terminals/TermStyles.class"))
+        assertFalse("com/engineerclient/terminals/TerminalHandler.getAwaitingServerClose" in callsIn("com/engineerclient/terminals/TermSolver.class"))
+
+        val terminalStrings = stringsIn("com/engineerclient/terminals/Terminals.class")
+        assertTrue("Done Waiting Overlay" in terminalStrings)
+        assertTrue("Melody Early Rounds" in terminalStrings)
     }
 }
