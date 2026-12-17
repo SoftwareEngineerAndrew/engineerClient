@@ -65,6 +65,7 @@ internal object TermStyles {
         val grid = grid(screen, t)
         val hoveredNow = grid.slotAt(mouseX.toDouble(), mouseY.toDouble())
         TermSpeedAids.drawBackgroundDim(g, screen.width, screen.height)
+        if (t is MelodyHandler) t.updateMetronome()
         val noamm = Terminals.style == Terminals.Style.NOAMM
         g.pose().pushMatrix()
         g.pose().translate(grid.x, grid.y)
@@ -84,17 +85,22 @@ internal object TermStyles {
                 val primary = if (Terminals.researchNextPopOut) TermSpeedAids.primaryFor(t) else -1
                 for (r in 0 until grid.b[2]) for (c in 0 until grid.b[3]) {
                     val slot = (grid.b[0] + r) * 9 + grid.b[1] + c
-                    val look = t.look(slot) ?: continue
+                    val look = t.look(slot)
                     val x = grid.slotX(slot); val y = grid.slotY(slot)
-                    TermSolver.color(look.kind)?.let {
-                        val drawColor = if (primary >= 0 && slot != primary) {
-                            val dimmed = TermSpeedAids.dimRgba(it.rgba)
-                            Color((dimmed ushr 16) and 255, (dimmed ushr 8) and 255, dimmed and 255, ((dimmed ushr 24) and 255) / 255f)
-                        } else it
-                        slot(g, x, y, SLOT, SLOT, drawColor, noamm)
+                    if (look != null) {
+                        TermSolver.color(look.kind)?.let {
+                            val drawColor = if (primary >= 0 && slot != primary) {
+                                val dimmed = TermSpeedAids.dimRgba(it.rgba)
+                                Color((dimmed ushr 16) and 255, (dimmed ushr 8) and 255, dimmed and 255, ((dimmed ushr 24) and 255) / 255f)
+                            } else it
+                            slot(g, x, y, SLOT, SLOT, drawColor, noamm)
+                        }
                     }
-                    if (slot == hoveredNow) TermSpeedAids.drawHoverOutline(g, x, y, SLOT, SLOT)
-                    look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColorRgba(t, look.kind)) }
+                    if (t.isPending(slot)) TermSpeedAids.drawPendingOutline(g, x, y, SLOT, SLOT)
+                    if (look != null) {
+                        if (slot == hoveredNow) TermSpeedAids.drawHoverOutline(g, x, y, SLOT, SLOT)
+                        look.text?.let { centered(g, it, x + 8f, y + 8f - mc.font.lineHeight / 2f + if (noamm) 0f else 0.5f, TermSolver.textColorRgba(t, look.kind)) }
+                    }
                 }
                 TermSpeedAids.drawPathOverlay(
                     g, t,
@@ -104,6 +110,17 @@ internal object TermStyles {
             }
         }
         g.pose().popMatrix()
+        if (t.awaitingServerClose) {
+            val pad = if (noamm) Terminals.noammPadding else 2f
+            TermSpeedAids.drawDoneWaitingOverlay(
+                g,
+                grid.x - pad * grid.scale,
+                grid.y - pad * grid.scale,
+                (grid.w + pad * 2f) * grid.scale,
+                (grid.h + pad * 2f) * grid.scale,
+                0f,
+            )
+        }
         TermSpeedAids.drawClickGauge(g, grid.x + grid.w * grid.scale / 2f, grid.y + grid.h * grid.scale + 8f)
         return hoveredNow
     }

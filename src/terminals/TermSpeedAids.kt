@@ -1,10 +1,12 @@
 package com.engineerclient.terminals
 
 import com.adm.utils.Color
+import com.adm.utils.render.roundedRect
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.pow
+import kotlin.math.sin
 
 object TermSpeedAids {
     val CONTRAST_N1 = Color(0xFF, 0xEE, 0x33, 1f)
@@ -56,9 +58,9 @@ object TermSpeedAids {
     internal fun melodyStepsUntilAligned(pointerCol: Int, direction: Int, targetCol: Int): Int {
         if (pointerCol !in 1..5 || targetCol !in 1..5) return -1
         if (pointerCol == targetCol) return 0
-        val dir = if (direction >= 0) 1 else -1
+        var d = if (direction >= 0) 1 else -1
+        if (pointerCol == 1 && d < 0) d = 1 else if (pointerCol == 5 && d > 0) d = -1
         var p = pointerCol
-        var d = dir
         var steps = 0
         while (p != targetCol && steps < 16) {
             p += d
@@ -125,33 +127,100 @@ object TermSpeedAids {
         rect(g, x + w - thickness, y + thickness, thickness, h - thickness * 2f, rgba)
     }
 
+    fun drawPendingOutline(g: GuiGraphicsExtractor, x: Float, y: Float, w: Float, h: Float, thickness: Float = 1f) {
+        val rgba = 0x66FFFFFF
+        rect(g, x, y, w, thickness, rgba)
+        rect(g, x, y + h - thickness, w, thickness, rgba)
+        rect(g, x, y + thickness, thickness, h - thickness * 2f, rgba)
+        rect(g, x + w - thickness, y + thickness, thickness, h - thickness * 2f, rgba)
+    }
+
     fun drawMelodyApproachBar(g: GuiGraphicsExtractor, m: MelodyHandler, x: Float, y: Float, w: Float, h: Float) {
         if (!Terminals.researchMelodyApproach) return
-        val steps = m.stepsUntilAligned()
-        if (steps < 0) return
-        val frac = ((4 - steps).coerceIn(0, 4)) / 4f
+        val frac = m.approachProgress()
+        if (frac < 0f) return
+        val hit = m.inClickWindow()
         val barH = 3f
         rect(g, x, y + h - barH, w, barH, 0x80000000.toInt())
-        val color = if (steps == 0) 0xFFFFFFFF.toInt() else 0xFF55FF55.toInt()
+        val color = if (hit) 0xFFFFFFFF.toInt() else 0xFF55FF55.toInt()
         rect(g, x, y + h - barH, w * frac, barH, color)
     }
 
     fun drawClickGauge(g: GuiGraphicsExtractor, centerX: Float, topY: Float) {
         if (!Terminals.researchClickGauge) return
         val budget = ClickLimit.remainingBudget()
+        val refill = ClickLimit.refillProgress()
+        val blocked = ClickLimit.blockedCueStrength()
+        val shakeX = if (blocked > 0f) sin(blocked * 24f) * 2.5f * blocked else 0f
         val segW = 14f
         val gap = 2f
         val totalW = 5 * segW + 4 * gap
-        val startX = centerX - totalW / 2f
-        rect(g, startX - 3f, topY - 2f, totalW + 6f, 8f, 0x99000000.toInt())
+        val startX = centerX - totalW / 2f + shakeX
+        val redMix = (blocked * 110f).toInt().coerceIn(0, 110)
+        val bgRgba = (0x99 shl 24) or (redMix shl 16)
+        rect(g, startX - 3f, topY - 2f, totalW + 6f, 11.5f, bgRgba)
+        if (blocked > 0f) {
+            val borderRgba = (((blocked * 220f).toInt().coerceIn(0, 220)) shl 24) or 0xFF4444
+            rect(g, startX - 3f, topY - 2f, totalW + 6f, 1f, borderRgba)
+            rect(g, startX - 3f, topY + 8.5f, totalW + 6f, 1f, borderRgba)
+            rect(g, startX - 3f, topY - 1f, 1f, 9.5f, borderRgba)
+            rect(g, startX + totalW + 2f, topY - 1f, 1f, 9.5f, borderRgba)
+        }
         val activeColor = when {
             budget >= 3 -> 0xFF55FF55.toInt()
             budget == 2 -> 0xFFFFFF55.toInt()
             else -> 0xFFFF5555.toInt()
         }
+        val nextFillColor = (activeColor and 0x00FFFFFF) or 0xAA000000.toInt()
         for (i in 0 until 5) {
-            val rgba = if (i < budget) activeColor else 0x55444444
-            rect(g, startX + i * (segW + gap), topY, segW, 4f, rgba)
+            val sx = startX + i * (segW + gap)
+            if (i < budget) {
+                rect(g, sx, topY, segW, 4f, activeColor)
+            } else {
+                rect(g, sx, topY, segW, 4f, 0x55444444)
+                if (i == budget && refill > 0f) {
+                    rect(g, sx, topY, segW * refill, 4f, nextFillColor)
+                }
+            }
+        }
+        val barY = topY + 5.5f
+        val barH = 2.5f
+        rect(g, startX, barY, totalW, barH, 0x55333333)
+        val barFrac = if (budget >= 5) 1f else refill
+        val barColor = if (blocked > 0f) 0xFFFF6666.toInt() else activeColor
+        if (barFrac > 0f) rect(g, startX, barY, totalW * barFrac, barH, barColor)
+    }
+
+    private const val DONE_SINGLE = "§aDone §7— waiting on server..."
+    private const val DONE_TOP = "§aDone"
+    private const val DONE_BOT = "§7waiting on server..."
+
+    fun drawDoneWaitingOverlay(g: GuiGraphicsExtractor, x: Float, y: Float, w: Float, h: Float, roundness: Float = 0f) {
+        if (roundness > 0f) {
+            g.roundedRect(x.toInt(), y.toInt(), (x + w).toInt(), (y + h).toInt(), 0x88000000.toInt(), roundness)
+        } else {
+            rect(g, x, y, w, h, 0x88000000.toInt())
+        }
+        val font = com.engineerclient.EngineerClient.mc.font
+        val singleW = font.width(DONE_SINGLE)
+        val twoLine = singleW + 16f > w
+        val pillW = if (twoLine) maxOf(font.width(DONE_TOP), font.width(DONE_BOT)) + 14f else singleW + 14f
+        val pillH = if (twoLine) font.lineHeight * 2 + 12f else font.lineHeight + 10f
+        val cx = x + w / 2f
+        val cy = y + h / 2f
+        val px = cx - pillW / 2f
+        val py = cy - pillH / 2f
+        rect(g, px, py, pillW, pillH, 0xCC11161C.toInt())
+        val border = 0xAA55FF55.toInt()
+        rect(g, px, py, pillW, 1f, border)
+        rect(g, px, py + pillH - 1f, pillW, 1f, border)
+        rect(g, px, py + 1f, 1f, pillH - 2f, border)
+        rect(g, px + pillW - 1f, py + 1f, 1f, pillH - 2f, border)
+        if (twoLine) {
+            g.centeredText(font, DONE_TOP, cx.toInt(), (py + 5f).toInt(), -1)
+            g.centeredText(font, DONE_BOT, cx.toInt(), (py + 7f + font.lineHeight).toInt(), -1)
+        } else {
+            g.centeredText(font, DONE_SINGLE, cx.toInt(), (cy - font.lineHeight / 2f).toInt(), -1)
         }
     }
 

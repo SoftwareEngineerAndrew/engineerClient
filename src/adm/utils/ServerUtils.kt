@@ -115,6 +115,7 @@ object ServerUtils {
 
     // netty arrival (nanoTime) of the newest server tick; the client tick start reads it (NetLatency tick phase)
     @Volatile private var lastTickNanos = 0L
+    val lastServerTickNanos: Long get() = lastTickNanos
     private var sampledTickNanos = 0L
 
     /** START_CLIENT_TICK (client thread): once per new server tick, how long its data waited for this client tick. */

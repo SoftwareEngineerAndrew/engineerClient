@@ -25,9 +25,18 @@ class PanesHandler : TerminalHandler(TerminalTypes.PANES) {
     override fun look(slot: Int) = if (shown.getOrNull(slot) == 1) cached(PANE) else null
 }
 
-class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
+class NumbersHandler(
+    private val pingTicksProvider: () -> Int = { com.adm.utils.ServerUtils.pingTicks },
+) : TerminalHandler(TerminalTypes.NUMBERS) {
     override val routed = false
     private val order = ArrayList<Int>()
+    override val unansweredTicks: Int get() = maxOf(NUMBERS_UNANSWERED_TICKS, pingTicksProvider() + 4)
+    override val cascadeRevertOnTimeout: Boolean get() = true
+    override val awaitingServerClose: Boolean get() = orderOverride?.invoke() == null && super.awaitingServerClose
+
+    fun onWrongNumber() {
+        revertAllPending()
+    }
 
     override fun key(item: ItemStack) = when {
         item.`is`(RED_PANE) -> item.count
@@ -73,6 +82,7 @@ class NumbersHandler : TerminalHandler(TerminalTypes.NUMBERS) {
         // /termsim inf: own endless order instead of panes'
         @JvmStatic var orderOverride: (() -> List<Int>?)? = null
         private const val MAX_COUNT = 100
+        private const val NUMBERS_UNANSWERED_TICKS = 10
     }
 }
 
@@ -109,7 +119,26 @@ class RubixHandler(
 
     override fun canClickShown(slot: Int, button: Int): Boolean {
         val n = need(slot)
-        return if (button == RIGHT) n < 0 else n > 0
+        return if (button == RIGHT) n < 0 && !hasPendingClick(slot, RIGHT) else n > 0
+    }
+
+    override fun click(slot: Int, button: Int): Boolean {
+        if (button == RIGHT && slot in 0 until area && ready && need(slot) < 0 && hasPendingClick(slot, RIGHT)) {
+            maybeNudgeLeftOnly()
+            return false
+        }
+        return super.click(slot, button)
+    }
+
+    private fun maybeNudgeLeftOnly() {
+        if (highPingNudged || leftOnly()) return
+        val inst: net.minecraft.client.Minecraft? = net.minecraft.client.Minecraft.getInstance()
+        val gui: net.minecraft.client.gui.Gui? = inst?.gui
+        if (gui?.screen() is com.engineerclient.terminals.sim.TermSimGUI) return
+        val ping = com.adm.utils.ServerUtils.averagePing
+        if (ping < HIGH_PING_NUDGE_MS) return
+        highPingNudged = true
+        com.engineerclient.EngineerClient.msg("§7Rubix: §fAt ${ping}ms ping, waiting on right-click confirmations slows Rubix down — try §aRubix Mode: Left Clicks Only §7in Terminal GUIs.")
     }
 
     override fun buildSolution(out: ArrayList<Int>) {
@@ -129,6 +158,8 @@ class RubixHandler(
 
     private companion object {
         val ORDER = listOf(DyeColor.RED, DyeColor.ORANGE, DyeColor.YELLOW, DyeColor.GREEN, DyeColor.BLUE)
+        private const val HIGH_PING_NUDGE_MS = 120
+        private var highPingNudged = false
     }
 }
 
@@ -174,7 +205,12 @@ class StartsWithHandler(private val letter: String) : TerminalHandler(TerminalTy
 }
 
 // Melody: lanes rows 1-3 (cols 1-5), button at col 7 each row, target column marked in rows 0 + 4
-class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
+class MelodyHandler(
+    private val clockNs: () -> Long = System::nanoTime,
+    private val pingMsProvider: () -> Float = ::liveMelodyPingMs,
+    private val tpsProvider: () -> Float = ::liveMelodyTps,
+    private val pingAdjustEnabled: () -> Boolean = { Terminals.melodyPingAdjust },
+) : TerminalHandler(TerminalTypes.MELODY) {
     override val routed = false
     var column = -1
         private set
@@ -182,6 +218,9 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         private set
     var button = -1
         private set
+
+    override val awaitingServerClose: Boolean
+        get() = ready && finalClickSent && !hasQueuedOrInFlight
 
     override fun key(item: ItemStack) = 0
     override fun canClickShown(slot: Int, button: Int) = slot == activeButton() || slot == skipButton()
@@ -196,8 +235,14 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
     }
 
     override fun click(slot: Int, button: Int): Boolean {
+        val onTime = slot == BUTTONS.last() && (aligned() || inClickWindow())
         if (!super.click(slot, button)) return false
         skipFrom = BUTTONS.indexOf(slot)
+        if (onTime) {
+            finalClickSent = true
+            finalClickTick = ticksOpened
+            finalClickPointer = pointer
+        }
         return true
     }
 
@@ -210,33 +255,132 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         if (column >= 0) { out += column; out += column + 36 }
         if (aligned()) out += button
         BUTTONS.indexOf(button).takeIf { it >= 0 && column >= 0 }?.let { rowColumns[it] = column % 9 }
-        if (pointer >= 0) {
-            if (lastPointer >= 0 && pointer / 9 == lastPointer / 9 && pointer != lastPointer) direction = if (pointer % 9 > lastPointer % 9) 1 else -1
-            lastPointer = pointer
-            if (pointer != prevMetronomePointer) {
-                prevMetronomePointer = pointer
-                if (Terminals.solverOn && Terminals.researchMelodyMetronome && column >= 0) {
-                    when (stepsUntilAligned()) {
-                        2 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.6f * Terminals.metronomeVolume, 0.9f, loud = true)
-                        1 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.85f * Terminals.metronomeVolume, 1.35f, loud = true)
-                        0 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 0.9f * Terminals.metronomeVolume, 1.8f, loud = true)
+        if (button != prevRowButton || column != prevColumn) {
+            lastMetronomeBeat = 3
+            prevRowButton = button
+            prevColumn = column
+        }
+        if (pointer >= 0 && pointer != lastPointer) {
+            val now = clockNs()
+            if (lastPointer >= 0 && pointer / 9 == lastPointer / 9) {
+                direction = if (pointer % 9 > lastPointer % 9) 1 else -1
+                if (lastStepNs > 0L) {
+                    val dtMs = (now - lastStepNs) / 1_000_000f
+                    if (dtMs in 250f..2000f) {
+                        measuredStepMs = if (measuredStepMs <= 0f) dtMs else measuredStepMs * 0.65f + dtMs * 0.35f
                     }
                 }
             }
+            lastStepNs = now
+            lastPointer = pointer
+            val curSteps = stepsUntilAligned()
+            if (prevSteps == 0 && curSteps > 0) lastMetronomeBeat = 3
+            prevSteps = curSteps
         }
+        if (finalClickSent && pointer >= 0 && pointer != finalClickPointer && pointer % 9 != column % 9) {
+            finalClickSent = false
+        }
+        updateMetronome()
     }
 
     // pane dir (1 right, -1 left); staircase follows it, down-right and back
     private var direction = 1
     private var lastPointer = -1
-    private var prevMetronomePointer = -1
+    private var lastStepNs = 0L
+    private var measuredStepMs = 0f
+    private var lastMetronomeBeat = 3
+    private var prevRowButton = -1
+    private var prevColumn = -1
+    private var prevSteps = -1
+    private var finalClickSent = false
+    private var finalClickTick = 0
+    private var finalClickPointer = -1
 
     fun stepsUntilAligned(): Int =
         if (pointer < 0 || column < 0) -1 else TermSpeedAids.melodyStepsUntilAligned(pointer % 9, direction, column % 9)
 
+    fun stepPeriodMs(): Float {
+        val tpsPeriod = 10_000f / tpsProvider().coerceIn(5f, 20f)
+        return if (measuredStepMs > 0f) (measuredStepMs * 0.7f + tpsPeriod * 0.3f).coerceIn(350f, 1500f)
+        else tpsPeriod.coerceIn(450f, 1500f)
+    }
+
+    fun leadMs(): Float = if (!pingAdjustEnabled()) 0f else pingMsProvider().coerceIn(0f, 450f)
+
+    fun msUntilClick(nowNs: Long = clockNs()): Float {
+        val steps = stepsUntilAligned()
+        if (steps < 0) return Float.NaN
+        val period = stepPeriodMs()
+        val elapsed = if (lastStepNs > 0L) ((nowNs - lastStepNs) / 1_000_000.0).toFloat().coerceIn(0f, period * 1.5f) else 0f
+        return steps * period - elapsed - leadMs()
+    }
+
+    fun inClickWindow(nowNs: Long = clockNs()): Boolean {
+        val ms = msUntilClick(nowNs)
+        if (ms.isNaN()) return false
+        val period = stepPeriodMs()
+        return ms <= 0f && ms > -period
+    }
+
+    fun approachProgress(nowNs: Long = clockNs()): Float {
+        val ms = msUntilClick(nowNs)
+        if (ms.isNaN()) return -1f
+        val period = stepPeriodMs()
+        if (ms <= -period) return 0f
+        if (ms <= 0f) return 1f
+        return (1f - ms / (4f * period)).coerceIn(0f, 1f)
+    }
+
+    internal fun pollMetronome(nowNs: Long = clockNs()): Int {
+        if (pointer < 0 || column < 0) return -1
+        val ms = msUntilClick(nowNs)
+        if (ms.isNaN()) return -1
+        val period = stepPeriodMs()
+        if (ms > 2.3f * period || ms <= -period) {
+            lastMetronomeBeat = 3
+            return -1
+        }
+        val beat = when {
+            ms > 2f * period -> 3
+            ms > 1f * period -> 2
+            ms > 0f -> 1
+            else -> 0
+        }
+        if (beat < lastMetronomeBeat) {
+            lastMetronomeBeat = beat
+            return beat
+        }
+        return -1
+    }
+
+    fun updateMetronome(nowNs: Long = clockNs()) {
+        if (!Terminals.solverOn || !Terminals.researchMelodyMetronome || column < 0) return
+        when (pollMetronome(nowNs)) {
+            2 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.6f * Terminals.metronomeVolume, 0.9f, loud = true)
+            1 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT.value(), 0.85f * Terminals.metronomeVolume, 1.35f, loud = true)
+            0 -> com.adm.utils.playSoundAtPlayer(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 0.9f * Terminals.metronomeVolume, 1.8f, loud = true)
+        }
+    }
+
+    override fun tick() {
+        super.tick()
+        if (finalClickSent && ticksOpened - finalClickTick > 15) finalClickSent = false
+        updateMetronome()
+    }
+
     override fun release() {
         super.release()
-        prevMetronomePointer = -1
+        direction = 1
+        lastPointer = -1
+        lastStepNs = 0L
+        measuredStepMs = 0f
+        lastMetronomeBeat = 3
+        prevRowButton = -1
+        prevColumn = -1
+        prevSteps = -1
+        finalClickSent = false
+        finalClickTick = 0
+        finalClickPointer = -1
         skipFrom = -1
     }
 
@@ -271,5 +415,23 @@ class MelodyHandler : TerminalHandler(TerminalTypes.MELODY) {
         private const val FIRST_SLOT = 1
         private val MAGENTA_PANE = Items.STAINED_GLASS_PANE.pick(DyeColor.MAGENTA)
         private val LIME_CLAY = Items.DYED_TERRACOTTA.pick(DyeColor.LIME)
+
+        private fun isTermSim(): Boolean {
+            val inst: net.minecraft.client.Minecraft? = net.minecraft.client.Minecraft.getInstance()
+            val gui: net.minecraft.client.gui.Gui? = inst?.gui
+            return gui?.screen() is com.engineerclient.terminals.sim.TermSimGUI
+        }
+
+        private fun liveMelodyPingMs(): Float {
+            if (isTermSim()) {
+                return Terminals.simPing.toFloat().coerceIn(0f, 450f)
+            }
+            return com.adm.utils.ServerUtils.averagePing.toFloat().coerceIn(0f, 450f)
+        }
+
+        private fun liveMelodyTps(): Float {
+            if (isTermSim()) return 20f
+            return com.adm.utils.ServerUtils.averageTps
+        }
     }
 }

@@ -51,6 +51,9 @@ object TerminalUtils {
             if (menu === screenMenu()) term.update(menu.slots, -1)
         }
         Open.on<TickEvent.End> { currentTerm?.tick() }
+        Open.on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("Wrong number!")) {
+            (currentTerm as? NumbersHandler)?.onWrongNumber()
+        }
         Open.on<TickEvent.Server> {
             val term = currentTerm ?: return@on
             term.ticksOpened++
@@ -58,7 +61,11 @@ object TerminalUtils {
         }
         listen {
             on<ScreenEvent.Open>(EventPriority.HIGHEST) {
+                val fromInstant = InstantGui.consumeOpenedFromInstant()
                 val handler = TerminalTypes.handlerFor(screen.title.string) ?: return@on
+                if (fromInstant && Terminals.instantClickBuffer && screen !is TermSimGUI) {
+                    handler.instantBufferMs = InstantGui.rollSafetyBufferMs()
+                }
                 currentTerm?.let { if (PostGuard.wants<TerminalEvent.Close>()) TerminalEvent.Close(it).postAndCatch(); it.release() }
                 currentTerm = handler
                 syncOpen()

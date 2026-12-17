@@ -23,6 +23,7 @@ object PingDemand {
         add { com.engineerclient.dungeon.Relics.enabled }
         add { com.engineerclient.devices.Devices.enabled }
         add { com.engineerclient.terminals.Terminals.enabled && com.engineerclient.terminals.Terminals.instantGui }
+        add { com.engineerclient.terminals.Terminals.solverOn && com.engineerclient.terminals.Terminals.melodySolver && com.engineerclient.terminals.Terminals.melodyPingAdjust }
         add { com.engineerclient.secretping.SecretPing.earlyPickupOn }
         add { com.engineerclient.misc.LegitZpew.enabled }
         add { com.engineerclient.visual.Performance.enabled }

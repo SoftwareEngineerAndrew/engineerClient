@@ -27,10 +27,23 @@ object InstantGui {
         override fun toString() = label
     }
 
+    const val BUFFER_MIN_MS = 50L
+    const val BUFFER_MAX_MS = 70L
     private const val COMPLETED = "This Terminal has already been completed!"
     private const val UNRESPONSIVE = "This Terminal doesn't seem to be responsive at the moment."
     private var openedAt = 0L
     private var terminal = -1
+    private var waitClosedAtMs = 0L
+    private var manualClose = false
+
+    fun rollSafetyBufferMs(rng: kotlin.random.Random = kotlin.random.Random): Long =
+        rng.nextLong(BUFFER_MIN_MS, BUFFER_MAX_MS + 1L)
+
+    fun consumeOpenedFromInstant(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val at = waitClosedAtMs
+        waitClosedAtMs = 0L
+        return at > 0L && nowMs - at in 0L..100L
+    }
 
     // holdKeys (Hold Keys Until Server Opens, read once at open): InstantGuiHoldKeysMixin skips the release of held keys for this
     // screen, and the keys' held state keeps following the physical keys and buttons while it is shown, as with no screen (vanilla
@@ -60,6 +73,12 @@ object InstantGui {
             if (holdKeys) KeyMapping.set(InputConstants.Type.MOUSE.getOrCreate(event.button()), false)
             return super.mouseReleased(event)
         }
+
+        override fun removed() {
+            super.removed()
+            if (!manualClose) waitClosedAtMs = System.currentTimeMillis()
+            manualClose = false
+        }
     }
 
     /** Gui.setScreen is opening the blank terminal screen with Hold Keys Until Server Opens: keep the held keys. */
@@ -80,7 +99,10 @@ object InstantGui {
     private fun opens(i: Int) = !P3Terminals.isDone(i) && P3Terminals.all[i].section == P3Terminals.liveSection()
 
     private fun close() {
-        if (mc.gui.screen() is WaitScreen) mc.gui.setScreen(null)
+        if (mc.gui.screen() is WaitScreen) {
+            manualClose = true
+            mc.gui.setScreen(null)
+        }
     }
 
     fun install() {

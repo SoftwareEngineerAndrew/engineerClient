@@ -20,8 +20,15 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     val solution = ArrayList<Int>()
     val clickedSlots = ArrayList<Pair<Int, Int>>()
     var lastClickTime = 0L
+    var instantBufferMs: Long = 0L
     var ready = false
         private set
+
+    open val awaitingServerClose: Boolean
+        get() = ready && solution.isEmpty() && lastClickTime > 0L && !hasQueuedOrInFlight
+
+    protected val hasQueuedOrInFlight: Boolean
+        get() = queue.isNotEmpty() || inFlight
 
     val area = type.windowSize - 9
     protected val items: Array<ItemStack> = Array(area) { ItemStack.EMPTY }
@@ -35,6 +42,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         var passed = -1
     }
     private val pending = ArrayList<Pending>()
+    private var pendingMask: Long = 0L
     // First Click Delay: predicted clicks not sent yet, oldest first; one sent per server tick.
     private class Queued(val slot: Int, val sent: Int, val p: Pending?)
     private val queue = ArrayDeque<Queued>()
@@ -54,6 +62,8 @@ abstract class TerminalHandler(val type: TerminalTypes) {
 
     // Still filling: solved/shown/clicked per slot as items arrive (Rubix needs every pane to pick its color).
     val early get() = !ready && type.loadsEarly
+    protected open val unansweredTicks: Int get() = UNANSWERED_TICKS
+    protected open val cascadeRevertOnTimeout: Boolean get() = false
 
     protected abstract fun key(item: ItemStack): Int
     protected open fun next(key: Int, button: Int): Int = NONE
@@ -118,16 +128,50 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         return true
     }
 
+    fun isPending(slot: Int): Boolean = slot in 0 until 64 && (pendingMask and (1L shl slot)) != 0L
+
+    protected fun hasPendingClick(slot: Int, button: Int): Boolean {
+        for (i in pending.indices) {
+            val p = pending[i]
+            if (p.slot == slot && p.button == button) return true
+        }
+        return false
+    }
+
+    protected fun revertAllPending() {
+        if (pending.isEmpty() && queue.isEmpty()) return
+        pending.clear()
+        queue.removeAll { it.p != null }
+        recompute()
+    }
+
     // Per client tick: revert clicks server didn't take.
-    fun tick() {
+    open fun tick() {
         val now = ticksOpened
         flush()
-        if (pending.removeAll { now - it.at > UNANSWERED_TICKS || it.passed >= 0 && now - it.passed > PASSED_TICKS }) recompute()
+        val limit = unansweredTicks
+        if (cascadeRevertOnTimeout) {
+            var minSeq = Int.MAX_VALUE
+            for (i in pending.indices) {
+                val p = pending[i]
+                if (now - p.at > limit || (p.passed >= 0 && now - p.passed > PASSED_TICKS)) {
+                    if (p.seq < minSeq) minSeq = p.seq
+                }
+            }
+            if (minSeq != Int.MAX_VALUE && pending.removeAll { it.seq >= minSeq }) recompute()
+        } else {
+            if (pending.removeAll { now - it.at > limit || (it.passed >= 0 && now - it.passed > PASSED_TICKS) }) recompute()
+        }
     }
 
     protected fun recompute() {
         for (i in 0 until area) shown[i] = if (done[i]) NONE else keys[i]
-        for (p in pending) shown[p.slot] = next(shown[p.slot], p.button)
+        var pm = 0L
+        for (p in pending) {
+            shown[p.slot] = next(shown[p.slot], p.button)
+            if (p.slot in 0 until 64) pm = pm or (1L shl p.slot)
+        }
+        pendingMask = pm
         solution.clear()
         if (ready || early) buildSolution(solution)
         if (routed) updateRoute()
@@ -149,9 +193,12 @@ abstract class TerminalHandler(val type: TerminalTypes) {
 
     open fun release() {
         route.clear(); routeMask = -1L; routeFrom = -1
-        pending.clear(); clickedSlots.clear(); solution.clear(); queue.clear(); inFlight = false; generation++
+        pending.clear(); pendingMask = 0L; clickedSlots.clear(); solution.clear(); queue.clear(); inFlight = false; generation++
         items.fill(ItemStack.EMPTY)
     }
+
+    internal fun instantBufferActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        instantBufferMs > 0L && lastClickTime == 0L && nowMs - timeOpened < instantBufferMs
 
     fun canClick(slot: Int, button: Int) = slot in 0 until area && (ready || (early && received[slot])) && canClickShown(slot, button)
 
@@ -161,8 +208,15 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         return sendClick(slot, button)
     }
 
+    private fun inTermSim(): Boolean {
+        val inst: net.minecraft.client.Minecraft? = net.minecraft.client.Minecraft.getInstance()
+        val gui: net.minecraft.client.gui.Gui? = inst?.gui
+        return gui?.screen() is TermSimGUI
+    }
+
     protected fun sendClick(slot: Int, button: Int): Boolean {
-        val sim = mc.gui.screen() is TermSimGUI
+        val sim = inTermSim()
+        if (!sim && instantBufferActive()) return false
         val sent = containerButton(button)
         if (Terminals.firstClickDelay > 0 && (queue.isNotEmpty() || inFlight || !tickFree())) {
             if (type == TerminalTypes.MELODY || !Terminals.queueEarly) return false
@@ -170,7 +224,10 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             queue.addLast(Queued(slot, sent, pending.last().also { it.at = QUEUED }))
             return true
         }
-        if (!sim && ClickLimit.blocks()) return false
+        if (!sim && ClickLimit.blocks()) {
+            ClickLimit.noteBlocked()
+            return false
+        }
         predict(slot, button)
         transmit(slot, sent)
         return true
@@ -184,7 +241,7 @@ abstract class TerminalHandler(val type: TerminalTypes) {
             val q = queue.firstOrNull() ?: return
             // The slot changed under it: the prediction was dropped, so is the click.
             if (q.p != null && q.p !in pending) { queue.removeFirst(); continue }
-            if (inFlight || !tickFree() || mc.gui.screen() !is TermSimGUI && ClickLimit.blocks()) return
+            if (inFlight || !tickFree() || !inTermSim() && ClickLimit.blocks()) return
             queue.removeFirst()
             q.p?.at = ticksOpened
             sentAt = ticksOpened
@@ -220,10 +277,13 @@ abstract class TerminalHandler(val type: TerminalTypes) {
     private fun containerButton(button: Int) = if (type == TerminalTypes.RUBIX && button == RIGHT) RIGHT else MIDDLE
 
     private fun send(slot: Int, button: Int) {
-        val screen = mc.gui.screen()
+        val inst: net.minecraft.client.Minecraft? = net.minecraft.client.Minecraft.getInstance()
+        if (inst == null) return
+        val gui: net.minecraft.client.gui.Gui? = inst.gui
+        val screen = gui?.screen()
         if (screen is TermSimGUI) return screen.clickIndex(slot, button)
-        val menu = mc.player?.containerMenu ?: return
-        val conn = mc.connection ?: return
+        val menu = inst.player?.containerMenu ?: return
+        val conn = inst.connection ?: return
         val input = if (button == MIDDLE) ContainerInput.CLONE else ContainerInput.PICKUP
         ADR.onSlotClick(slot, button, input.name)
         val changed = Int2ObjectOpenHashMap<HashedStack>()

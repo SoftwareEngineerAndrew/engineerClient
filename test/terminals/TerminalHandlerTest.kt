@@ -146,4 +146,177 @@ class TerminalHandlerTest {
         assertTrue(w.term.canClick(34, TerminalHandler.LEFT))
         assertFalse(w.term.canClick(16, TerminalHandler.LEFT))
     }
+
+    private fun numbersBoard(pingTicks: Int = 0): Pair<Window, List<Int>> {
+        val slotsOrder = (1..2).flatMap { r -> (2..6).map { c -> r * 9 + c } }
+        val w = Window(NumbersHandler { pingTicks })
+        for (i in w.slots.indices) {
+            val idx = slotsOrder.indexOf(i)
+            w.set(i, if (idx >= 0) pane(DyeColor.RED, idx + 1) else pane(DyeColor.BLACK))
+        }
+        return w to slotsOrder
+    }
+
+    @Test fun numbersRecoversInstantlyOnWrongNumberChat() {
+        val (w, numSlots) = numbersBoard()
+        val handler = w.term as NumbersHandler
+        handler.predict(numSlots[0], TerminalHandler.LEFT)
+        handler.predict(numSlots[1], TerminalHandler.LEFT)
+        assertTrue(handler.isPending(numSlots[0]))
+        assertTrue(handler.isPending(numSlots[1]))
+        assertEquals(numSlots[2], handler.solution.first())
+
+        handler.onWrongNumber()
+        assertFalse(handler.isPending(numSlots[0]))
+        assertFalse(handler.isPending(numSlots[1]))
+        assertEquals(numSlots[0], handler.solution.first())
+    }
+
+    @Test fun numbersTimesOutQuicklyWithCascadeAndHighPingExtensionAndFrozenImmunity() {
+        val (w, numSlots) = numbersBoard(pingTicks = 0)
+        val handler = w.term as NumbersHandler
+        handler.predict(numSlots[0], TerminalHandler.LEFT)
+        handler.predict(numSlots[1], TerminalHandler.LEFT)
+        handler.predict(numSlots[2], TerminalHandler.LEFT)
+
+        w.serverTicks(10)
+        assertEquals(numSlots[3], handler.solution.first())
+        // 11th server tick (> 10): #1 times out and cascades to #2 and #3.
+        w.serverTicks(1)
+        assertEquals(numSlots[0], handler.solution.first())
+        assertFalse(handler.isPending(numSlots[0]))
+        assertFalse(handler.isPending(numSlots[1]))
+        assertFalse(handler.isPending(numSlots[2]))
+        assertTrue(handler.canClick(numSlots[0], TerminalHandler.LEFT))
+
+        // Frozen server (wall time passes with 0 server ticks) must not revert.
+        handler.predict(numSlots[0], TerminalHandler.LEFT)
+        Thread.sleep(550)
+        handler.tick()
+        assertTrue(handler.isPending(numSlots[0]))
+
+        // High ping (10 ticks = ~500ms) extends timeout to 14 ticks.
+        val (hw, hSlots) = numbersBoard(pingTicks = 10)
+        hw.term.predict(hSlots[0], TerminalHandler.LEFT)
+        hw.serverTicks(13)
+        assertTrue(hw.term.isPending(hSlots[0]))
+        hw.serverTicks(2)
+        assertFalse(hw.term.isPending(hSlots[0]))
+        assertEquals(hSlots[0], hw.term.solution.first())
+    }
+
+    @Test fun instantSafetyBufferBlocksFirstClickWithoutHidingEarlySlots() {
+        val rng = kotlin.random.Random(42)
+        repeat(20) {
+            assertTrue(InstantGui.rollSafetyBufferMs(rng) in InstantGui.BUFFER_MIN_MS..InstantGui.BUFFER_MAX_MS)
+        }
+        val t = PanesHandler()
+        t.instantBufferMs = 60L
+        val slots = SimpleContainer(t.type.windowSize).let { c -> List(c.containerSize) { Slot(c, it, 0, 0) } }
+        slots[11].container.setItem(11, pane(DyeColor.RED))
+        t.update(slots, 11)
+        // Early slot still renders while buffer is active.
+        assertTrue(t.look(11) != null)
+        assertTrue(t.instantBufferActive(t.timeOpened + 30L))
+        assertFalse(t.instantBufferActive(t.timeOpened + 65L))
+        t.predict(11, TerminalHandler.LEFT)
+        assertFalse(t.instantBufferActive(t.timeOpened + 30L))
+    }
+
+    @Test fun rubixBlocksSecondRightClickUntilConfirmedButAllowsRapidLeftClicks() {
+        // Target = RED; slot 12 is YELLOW (clicks = -2 -> 2 right clicks); rest are RED.
+        val w = Window(RubixHandler(leftOnly = { false }, leastMovement = { false }))
+        val grid = intArrayOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
+        for (i in w.slots.indices) {
+            val c = when (i) {
+                12 -> DyeColor.YELLOW
+                in grid -> DyeColor.RED
+                else -> DyeColor.BLACK
+            }
+            w.set(i, pane(c))
+        }
+        assertTrue(w.term.canClick(12, TerminalHandler.RIGHT))
+        w.term.predict(12, TerminalHandler.RIGHT)
+        assertTrue(w.term.isPending(12))
+        // Still needs 1 more right click (-1), but double right-click on same tile is blocked while pending.
+        assertTrue(w.term.look(12) != null)
+        assertFalse(w.term.canClick(12, TerminalHandler.RIGHT))
+        assertFalse(w.term.click(12, TerminalHandler.RIGHT))
+
+        // Server confirms 1st right click (YELLOW -> ORANGE): 2nd right click unlocks immediately.
+        w.set(12, pane(DyeColor.ORANGE))
+        assertFalse(w.term.isPending(12))
+        assertTrue(w.term.canClick(12, TerminalHandler.RIGHT))
+
+        // Rapid left-clicks on a +2 slot (BLUE -> RED -> ORANGE? wait: ORDER is RED, ORANGE, YELLOW, GREEN, BLUE -> GREEN to RED = +2) are NOT blocked.
+        val lw = Window(RubixHandler(leftOnly = { false }, leastMovement = { false }))
+        for (i in lw.slots.indices) {
+            val c = when (i) {
+                12 -> DyeColor.GREEN
+                in grid -> DyeColor.RED
+                else -> DyeColor.BLACK
+            }
+            lw.set(i, pane(c))
+        }
+        assertTrue(lw.term.canClick(12, TerminalHandler.LEFT))
+        lw.term.predict(12, TerminalHandler.LEFT)
+        assertTrue(lw.term.canClick(12, TerminalHandler.LEFT))
+    }
+
+    @Test fun awaitingServerCloseTracksLastClickAndSnapsBackIfDropped() {
+        // Panes: last click enters awaitingServerClose, dropped click snaps back.
+        val pw = panes(setOf(20))
+        assertFalse(pw.term.awaitingServerClose)
+        pw.term.predict(20, TerminalHandler.LEFT)
+        assertTrue(pw.term.awaitingServerClose)
+        pw.serverTicks(41)
+        assertFalse(pw.term.awaitingServerClose)
+
+        // Numbers: snaps back on wrong number; disabled when orderOverride (/termsim inf) is active.
+        val (nw, numSlots) = numbersBoard()
+        val nh = nw.term as NumbersHandler
+        for (s in numSlots) nh.predict(s, TerminalHandler.LEFT)
+        assertTrue(nh.awaitingServerClose)
+        nh.onWrongNumber()
+        assertFalse(nh.awaitingServerClose)
+
+        val prevOverride = NumbersHandler.orderOverride
+        try {
+            NumbersHandler.orderOverride = { emptyList() }
+            assertFalse(nh.awaitingServerClose)
+        } finally {
+            NumbersHandler.orderOverride = prevOverride
+        }
+
+        // Melody: clicking final button while aligned enters awaitingServerClose; moving pointer off-target snaps back.
+        val mw = Window(MelodyHandler())
+        val clay = { c: DyeColor -> ItemStack(Items.DYED_TERRACOTTA.pick(c)) }
+        fun setMelody(pointerSlot: Int, targetCol: Int = 3) {
+            for (i in mw.slots.indices) {
+                val r = i / 9
+                val c = i % 9
+                mw.set(i, when {
+                    (r == 0 || r == 4) && c == targetCol -> pane(DyeColor.MAGENTA)
+                    r == 3 && c == 7 -> clay(DyeColor.LIME)
+                    i == pointerSlot -> pane(DyeColor.LIME)
+                    r in 1..3 && c in 1..5 -> pane(DyeColor.RED)
+                    else -> pane(DyeColor.BLACK)
+                })
+            }
+        }
+        setMelody(pointerSlot = 30, targetCol = 3) // row 3, col 3 == targetCol 3
+        val mh = mw.term as MelodyHandler
+        assertFalse(mh.awaitingServerClose)
+        assertTrue(mh.click(34, TerminalHandler.LEFT))
+        assertTrue(mh.awaitingServerClose)
+        // Pointer moves past target column without closing -> snaps back.
+        setMelody(pointerSlot = 31, targetCol = 3)
+        assertFalse(mh.awaitingServerClose)
+        // Clicking while aligned and timing out (> 15 server ticks) also snaps back.
+        setMelody(pointerSlot = 30, targetCol = 3)
+        assertTrue(mh.click(34, TerminalHandler.LEFT))
+        assertTrue(mh.awaitingServerClose)
+        mw.serverTicks(16)
+        assertFalse(mh.awaitingServerClose)
+    }
 }
