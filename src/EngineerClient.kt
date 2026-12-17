@@ -349,7 +349,9 @@ object EngineerClient : ClientModInitializer {
                 .executes { ctx -> val p = com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "ping"); mc.schedule { open(p) }; 1 }
             var termsim = literal("termsim").executes { mc.schedule { com.engineerclient.terminals.sim.StartGUI.open(com.engineerclient.terminals.Terminals.simPing.toLong()) }; 1 }
                 .then(sim { com.engineerclient.terminals.sim.StartGUI.open(it) })
-                .then(literal("inf").executes { mc.schedule { com.engineerclient.practice.InfNumbersSim.open(0L) }; 1 })
+            for (alias in listOf("inf", "infinite")) termsim = termsim.then(literal(alias)
+                .executes { mc.schedule { com.engineerclient.practice.InfNumbersSim.open(0L) }; 1 }
+                .then(sim { com.engineerclient.practice.InfNumbersSim.open(it) }))
             for (type in com.engineerclient.terminals.TerminalTypes.entries) termsim = termsim.then(literal(type.name.lowercase())
                 .executes { mc.schedule { type.simulator().open(com.engineerclient.terminals.Terminals.simPing.toLong()) }; 1 }
                 .then(sim { type.simulator().open(it) }))
