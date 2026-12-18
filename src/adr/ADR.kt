@@ -64,7 +64,7 @@ object ADR : Module(
     description = "Records everything about each dungeon run (players, mobs, blocks, chat, rooms) and uploads it to the ADR viewer (undonecoffee.com/adr), where it can be replayed in the browser. Runs here older than 30 days that the viewer has are deleted from this computer.",
     key = null,
 ) {
-    private var privateRuns by BooleanSetting("Unlisted Runs", true, desc = "Uploaded runs aren't listed on the viewer's home page: only people you give the link to can open them, unless someone in your party uploads the same run publicly - then yours shows as one of its POVs. /adr gives you a link to all your runs, unlisted ones included.")
+    private var privateRuns by BooleanSetting("Unlisted Runs", true, desc = "Keeps your runs off the viewer's leaderboard, the only runs everyone can see. Either way your other runs open only with the links you send, which last 48 hours. /adr lists your runs of the last 7 days.")
     private val hidePrivateChats by BooleanSetting("Hide Private Chats", true, desc = "Leaves private messages, guild, officer and co-op chat, friend requests and friends coming online out of recordings, so they are never saved (they are never uploaded either way).")
     private val hideInventory by BooleanSetting("Hide Inventory", false, desc = "Leaves every window you open out of recordings except terminals: your inventory, chests, menus and what's in them (and your clicks and mouse there) are never saved. Terminals are still recorded, so the viewer can show them.")
     private val hidePartyChat by BooleanSetting("Hide Party Chat", false, desc = "Leaves party chat out of recordings and uploads. Off, the viewer shows what your party said during the run.")
@@ -76,8 +76,8 @@ object ADR : Module(
     val sendPerformanceData by BooleanSetting("Send Performance Data", false, desc = "Includes PC specs, frame-time metrics, and mod/client config diagnostics with lossless logs (coming soon).")
     // Site asked once (runs/relist) whether "Private Runs" rename reset this choice.
     private var unlistedChecked by BooleanSetting("Unlisted Runs Checked", false, desc = "").hide()
-    // Secret sent with every upload; site lists this install's runs (unlisted incl.) to holder = /adr link. Made on first use.
-    private var ownerToken by StringSetting("Owner Token", "", 64, desc = "Identifies your uploads for /adr's link.", placeholder = "").hide()
+    // Secret sent with every upload; proves this install's runs to the site. Never put in a link. Made on first use.
+    private var ownerToken by StringSetting("Owner Token", "", 64, desc = "Identifies your uploads for /adr.", placeholder = "").hide()
 
     @Synchronized
     internal fun token(): String {
@@ -314,7 +314,25 @@ object ADR : Module(
 
     fun runUrl(id: String) = "https://$SITE/adr/$id"
 
-    fun mineUrl() = "https://$SITE/adr/?mine=${token()}"
+    // New page of own runs each time, good for an hour; site needs the Mojang sign-in. Off game thread.
+    private fun mineUrl(): String? = runCatching {
+        val auth = ADRAuth.headerFor(EngineerClient.mc.user.name) ?: return null
+        val res = http.send(HttpRequest.newBuilder(URI.create("https://$SITE/adr/api/view")).header("X-ADR-Auth", auth).header("X-Run-Owner", token())
+            .timeout(Duration.ofSeconds(30)).POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString())
+        if (res.statusCode() != 200) return null
+        JsonParser.parseString(res.body()).asJsonObject["url"].asString.takeIf { it.startsWith("https://$SITE/adr/") }
+    }.onFailure { EngineerClient.logger.warn("[ec] adr: no link to own runs", it) }.getOrNull()
+
+    private fun withMine(then: (String) -> Unit) {
+        Thread.ofVirtual().name("adr-mine").start {
+            val url = mineUrl()
+            EngineerClient.mc.execute {
+                if (url == null) EngineerClient.msg("§cADR: couldn't sign in to the site with your Minecraft account. Try again in a few minutes.") else then(url)
+            }
+        }
+    }
+
+    fun openMine() = withMine(OnlineLink::browse)
 
     fun uploadNow(file: Path, then: (String?) -> Unit) = upload(file, then)
 
@@ -521,17 +539,13 @@ object ADR : Module(
         EngineerClient.logger.info("[ec] adr: saved $lines lines of an unfinished recording as ${target.fileName}")
     }
 
-    fun myRunsLink() {
-        val token = token()
-        Thread.ofVirtual().name("adr-mine").start {
-            val url = "https://$SITE/adr/?mine=$token"
-            EngineerClient.msg(Component.literal("§7ADR: ").append(
-                Component.literal("§b§nyour runs").withStyle { s ->
-                    s.withClickEvent(net.minecraft.network.chat.ClickEvent.OpenUrl(URI.create(url)))
-                        .withHoverEvent(net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§7$url")))
-                }
-            ).append(Component.literal(" §8(unlisted ones too - keep this link to yourself)")))
-        }
+    fun myRunsLink() = withMine { url ->
+        EngineerClient.msg(Component.literal("§7ADR: ").append(
+            Component.literal("§b§nyour runs").withStyle { s ->
+                s.withClickEvent(net.minecraft.network.chat.ClickEvent.OpenUrl(URI.create(url)))
+                    .withHoverEvent(net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§7Opens your runs of the last 7 days")))
+            }
+        ).append(Component.literal(" §8(works for an hour - send friends a run's link, not this one)")))
     }
 
     // Once/install: "Private Runs" -> "Unlisted Runs" (2026-10-30, ADM 1.0.10) lost saved choice; site knows who had it off.

@@ -185,7 +185,8 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
     }
 
     private fun open(c: Clear) {
-        c.viewer?.let { com.engineerclient.adr.OnlineLink.browse(ADR.runUrl(it)); return }
+        // Links to runs run out, so one uploaded before is picked from the list.
+        if (c.viewer != null) { ADR.openMine(); return }
         val file = ClearStore.runsDir.resolve(c.recording)
         if (!Files.exists(file)) { EngineerClient.msg("§cThis clear's replay isn't available."); return }
         if (!uploading.add(c.recording)) return
@@ -193,7 +194,7 @@ class ClearGalleryScreen(private val previous: Screen?) : Screen(Component.liter
         ADR.uploadNow(file) { id ->
             uploading.remove(c.recording)
             if (id == null) { EngineerClient.msg("§cClear Gallery: the upload didn't go through. /adr lists your runs."); return@uploadNow }
-            if (id.isEmpty()) { com.engineerclient.adr.OnlineLink.browse(ADR.mineUrl()); return@uploadNow }
+            if (id.isEmpty()) { ADR.openMine(); return@uploadNow }
             all = all?.map { if (it.recording == c.recording) it.copy(viewer = id) else it }
             fill()
             com.engineerclient.adr.OnlineLink.browse(ADR.runUrl(id))
