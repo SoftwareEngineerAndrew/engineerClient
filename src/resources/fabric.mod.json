@@ -8,7 +8,7 @@
   "license": "All-Rights-Reserved",
   "environment": "client",
   "breaks": { "devgineerclient": "*", "aeterna": "*" },
-  "conflicts": { "packdisabler": "*", "gnetum": "*", "exordium": "*", "entityculling": "*", "immediatelyfast": "*", "catharsis": "*" },
+  "conflicts": { "packdisabler": "*", "gnetum": "*", "exordium": "*", "entityculling": "*", "immediatelyfast": "*", "catharsis": "*", "noammaddons": "*", "ixeris": "*", "betterblockentities": "*", "odin": "*", "devonian": "*", "lumen": "*", "birdaddon": "*", "birdaddons": "*", "blade-addons": "*", "bladeaddons": "*" },
   "accessWidener": "adm.accesswidener",
   "mixins": ["adm.mixins.json", "engineerclient.mixins.json", "engineerclient.core.mixins.json", "engineerclient.sodium.mixins.json", "aeterna.mixins.json", "devgineerclient.mixins.json"],
   "entrypoints": {

@@ -12,6 +12,16 @@ class ModConflictsTest {
         val loaded = setOf("catharsis", "sodium", "gnetum")
         assertEquals(listOf("Gnetum", "Catharsis"), ModConflicts.found { it in loaded })
         assertEquals(emptyList(), ModConflicts.found { false })
+
+        val added = setOf(
+            "noammaddons", "ixeris", "betterblockentities", "odin",
+            "devonian", "lumen", "birdaddon", "blade-addons",
+        )
+        assertEquals(
+            listOf("NoammAddons", "Ixeris", "Better Block Entities", "Odin", "Devonian", "Lumen", "Bird Addons", "Blade Addons"),
+            ModConflicts.found { it in added },
+        )
+        assertEquals(listOf("Bird Addons", "Blade Addons"), ModConflicts.found { it == "birdaddons" || it == "bladeaddons" })
     }
 
     @Test

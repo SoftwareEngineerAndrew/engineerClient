@@ -18,6 +18,16 @@ object ModConflicts {
         "entityculling" to "Entity Culling",
         "immediatelyfast" to "ImmediatelyFast",
         "catharsis" to "Catharsis",
+        "noammaddons" to "NoammAddons",
+        "ixeris" to "Ixeris",
+        "betterblockentities" to "Better Block Entities",
+        "odin" to "Odin",
+        "devonian" to "Devonian",
+        "lumen" to "Lumen",
+        "birdaddon" to "Bird Addons",
+        "birdaddons" to "Bird Addons",
+        "blade-addons" to "Blade Addons",
+        "bladeaddons" to "Blade Addons",
     )
 
     fun found(loaded: (String) -> Boolean): List<String> = MODS.filterKeys(loaded).values.toList()
