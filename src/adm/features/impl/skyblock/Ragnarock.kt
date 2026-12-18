@@ -26,6 +26,23 @@ import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvents
 import kotlin.math.abs
 
+internal const val RAGNAROCK_CAST_PITCH = 1.4920635f
+internal const val RAGNAROCK_CHANNEL_TICKS = 60
+
+internal fun isRagnarockHowlPath(path: String): Boolean = "wolf" in path && "howl" in path
+
+internal fun matchesRagnarockCastSound(
+    path: String,
+    pitch: Float,
+    isWolfDeath: Boolean,
+    castTicks: Long,
+): Boolean {
+    val castPitch = abs(pitch - RAGNAROCK_CAST_PITCH) <= 0.02f
+    if (isWolfDeath) return castPitch
+    if (!isRagnarockHowlPath(path)) return false
+    return castPitch || castTicks >= RAGNAROCK_CHANNEL_TICKS - 10
+}
+
 object Ragnarock : Module(
     name = "Ragnarock",
     description = "Ragnarock cast alerts and a channel and strength timer."
@@ -43,7 +60,7 @@ object Ragnarock : Module(
         textDim(text, 0, 0, Colors.WHITE)
     }.withStateHash { EngineerHudCache.serverTickWhile(castStart >= 0 || buffStart >= 0 || ragDragonTimer && WitherDragons.nextSpawnTicks() >= 0) }
 
-    private const val CHANNEL_TICKS = 60
+    private const val CHANNEL_TICKS = RAGNAROCK_CHANNEL_TICKS
     private const val BUFF_TICKS = 200
 
     private var tick = 0L
@@ -64,10 +81,9 @@ object Ragnarock : Module(
     }
 
     // Hypixel: cast starts only if accepted (off cd + mana); lever click sound at player that tick + every 20t;
-    // lands w/ wolf death 60t after first lever
+    // lands w/ wolf howl (or legacy wolf death) 60t after first lever
     private const val LEVER_PITCH = 2f
     private const val LEVER_VOLUME = 0.55f
-    private const val CAST_PITCH = 1.4920635f
 
     private val castSounds: Set<Identifier> by lazy {
         SoundEvents.WOLF_SOUNDS.values.mapTo(HashSet()) { it.adultSounds().deathSound().value().location() }
@@ -116,7 +132,9 @@ object Ragnarock : Module(
                 if (castStart < 0 && clicked >= 0 && tick - clicked <= trip + 3) castStart = tick
                 return@onReceive
             }
-            if (pitch != CAST_PITCH || sound.value().location() !in castSounds || !near(x, y, z, 3.0)) return@onReceive
+            val loc = sound.value().location()
+            val castTicks = if (castStart >= 0) tick - castStart else -1L
+            if (!matchesRagnarockCastSound(loc.path, pitch, loc in castSounds, castTicks) || !near(x, y, z, 3.0)) return@onReceive
             if (castStart < 0 && (clicked < 0 || tick - clicked > CHANNEL_TICKS + 40)) return@onReceive
             castStart = -1
             clicked = -1
