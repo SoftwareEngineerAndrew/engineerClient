@@ -58,7 +58,31 @@ object ConfigMigration {
 
         val newDir = gameDir.resolve("config").resolve(NAME)
 
-        if (Files.isDirectory(oldDir) && !Files.exists(newDir)) Files.move(oldDir, newDir)
+        moveDir(oldDir, newDir)
+
+    }
+
+
+
+    // AdmMod, the earlier client entrypoint, creates config/<NAME>/ before rename runs, so a plain move would never happen: merge entry by entry, never overwriting.
+
+    internal fun moveDir(oldDir: Path, newDir: Path) {
+
+        if (!Files.isDirectory(oldDir)) return
+
+        if (!Files.exists(newDir)) { Files.move(oldDir, newDir); return }
+
+        val entries = Files.list(oldDir).use { it.toList() }
+
+        for (entry in entries) {
+
+            val target = newDir.resolve(entry.fileName.toString())
+
+            if (!Files.exists(target)) Files.move(entry, target)
+
+        }
+
+        if (Files.list(oldDir).use { it.findAny().isEmpty }) Files.delete(oldDir)
 
     }
 

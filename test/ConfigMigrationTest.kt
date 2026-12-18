@@ -572,4 +572,39 @@ class ConfigMigrationTest {
     @Test fun smoothMobSmoothnessIsKept() {
         assertEquals("VANILLA", migrateRenderEngine("""[{"name":"Render Engine","enabled":true,"settings":{"Mob Smoothness":"VANILLA"}}]""")["Mob Smoothness"].asString)
     }
+
+    @Test fun oldDirMovesWhenNewDirIsMissing() {
+        val config = Files.createTempDirectory("config")
+        val old = Files.createDirectories(config.resolve("engineerclient"))
+        Files.writeString(old.resolve("chat-hider.json"), "{}")
+        ConfigMigration.moveDir(old, config.resolve("adm"))
+        assertFalse(Files.exists(old))
+        assertEquals("{}", Files.readString(config.resolve("adm").resolve("chat-hider.json")))
+    }
+
+    @Test fun oldDirMergesIntoExistingNewDirWithoutOverwriting() {
+        val config = Files.createTempDirectory("config")
+        val old = Files.createDirectories(config.resolve("engineerclient"))
+        val new = Files.createDirectories(config.resolve("adm"))
+        Files.writeString(old.resolve("chat-hider.json"), "old rules")
+        Files.createDirectories(old.resolve("adr")).let { Files.writeString(it.resolve("run.json"), "run") }
+        Files.writeString(old.resolve("config.json"), "old")
+        Files.writeString(new.resolve("config.json"), "new")
+        ConfigMigration.moveDir(old, new)
+        assertEquals("old rules", Files.readString(new.resolve("chat-hider.json")))
+        assertEquals("run", Files.readString(new.resolve("adr").resolve("run.json")))
+        assertEquals("new", Files.readString(new.resolve("config.json")))
+        // The clashing file stays behind, so nothing is lost.
+        assertEquals("old", Files.readString(old.resolve("config.json")))
+    }
+
+    @Test fun emptiedOldDirIsDeleted() {
+        val config = Files.createTempDirectory("config")
+        val old = Files.createDirectories(config.resolve("engineerclient"))
+        val new = Files.createDirectories(config.resolve("adm"))
+        Files.writeString(old.resolve("stats.json"), "{}")
+        ConfigMigration.moveDir(old, new)
+        assertFalse(Files.exists(old))
+        assertTrue(Files.exists(new.resolve("stats.json")))
+    }
 }
