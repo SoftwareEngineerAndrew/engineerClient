@@ -5,10 +5,12 @@ import com.adm.events.core.PostGuard
 import com.adm.events.LevelEvent
 import com.adm.events.LocationChangeEvent
 import com.adm.events.RoomEnterEvent
+import com.engineerclient.EngineerClient
 import com.adm.events.TickEvent
 import com.adm.events.core.on
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.RoomData
+import com.adm.features.impl.dungeon.map.tile.RoomType
 import com.adm.features.impl.dungeon.map.tile.RoomShape
 import com.adm.features.impl.render.ClickGUIModule
 import com.adm.utils.IVec2
@@ -31,22 +33,37 @@ object WorldScan {
 
     private const val UNMAPPED_CORE = -318865360
     private const val PENDING_CHUNKS_PER_TICK = 8
+    private const val FALLBACK_TICKS = 10
 
     private val roomsByData = HashMap<RoomData, DungeonRoom>()
     private val pending = HashSet<IVec2>()
     @Volatile private var pendingDrainActive = false
     @Volatile private var refreshDue = false
     private val blockNames = ConcurrentHashMap<Block, String>()
+    // tile index -> highest block of a room centre whose core matched nothing (PuzzleFallback may still name it)
+    private val unknownTops = HashMap<Int, Int>()
+    // rooms named by PuzzleFallback -> tile index; revoked if their puzzle's real room is identified later
+    private val fallbackRooms = HashMap<DungeonRoom, Int>()
+    private val fallbackConfirm = PuzzleFallback.Confirm()
+    private var fallbackTicks = 0
 
     init {
         on<LevelEvent.Load> {
             roomsByData.clear()
+            unknownTops.clear()
+            fallbackRooms.clear()
+            fallbackConfirm.reset()
+            fallbackTicks = 0
             pending.clear()
             pendingDrainActive = false
             currentRoom = null
         }
 
-        on<TickEvent.End> { trackRoom() }
+        on<TickEvent.End> {
+            // before trackRoom, so a room named this tick gets its RoomEnterEvent this tick
+            if (unknownTops.isNotEmpty() && DungeonUtils.inClear && ++fallbackTicks % FALLBACK_TICKS == 0) resolveNamelessPuzzle()
+            trackRoom()
+        }
 
         ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
             val cx = chunk.pos.x
@@ -153,13 +170,70 @@ object WorldScan {
         val (core, top) = getRoomCore(chunk, column)
         val data = RoomData.getRoomData(core)
         if (data == null) {
-            if (core != UNMAPPED_CORE) devMessage("Unknown room data for core: $core ${IVec2(chunk.pos.x, chunk.pos.z)}")
+            if (core != UNMAPPED_CORE) {
+                devMessage("Unknown room data for core: $core ${IVec2(chunk.pos.x, chunk.pos.z)}")
+                unknownTops[tilePos.z * 6 + tilePos.x] = top
+            }
             return
         }
 
         if (ClickGUIModule.dungeonCoresLogging) mc.execute { DungeonScan.recordRoomCore(data.name, core, getRoomCoreBlocks(chunk, column)) }
+        unknownTops.remove(tilePos.z * 6 + tilePos.x)
+        assign(data, tilePos, top)
+    }
 
+    // The one nameless puzzle room gets the one tab puzzle no identified room has (PuzzleFallback); its rotation then comes
+    // from the clay block like any 1x1, so RoomEnterEvent and the solvers work as for an identified room.
+    private fun resolveNamelessPuzzle() {
+        var nameless: DungeonRoom? = null
+        var count = 0
+        for (room in DungeonScan.rooms) {
+            if (room.data == null && room.type == RoomType.PUZZLE) { nameless = room; count++ }
+        }
+        val room = nameless ?: return fallbackConfirm.reset()
+        if (count != 1 || room.tiles.size != 1) return fallbackConfirm.reset()
+        val tilePos = room.tiles[0]
+        val index = tilePos.z * 6 + tilePos.x
+        val top = unknownTops[index] ?: return fallbackConfirm.reset()
+        val puzzles = ArrayList<PuzzleFallback.MapPuzzle>(8)
+        for (other in DungeonScan.rooms) if (other.type == RoomType.PUZZLE) puzzles += PuzzleFallback.MapPuzzle(other.data?.name, other.mapSeen)
+        val name = PuzzleFallback.resolve(DungeonUtils.puzzles.map { it.displayName }, puzzles)
+        if (!fallbackConfirm.confirm(name, index) || name == null) return
+        val data = RoomData.puzzleByName(name) ?: run {
+            EngineerClient.logger.warn("[MAP][PUZZLE_FALLBACK][NO_DATA] name={} (tab name missing from rooms.json)", name)
+            fallbackConfirm.reset()
+            return
+        }
+        EngineerClient.logger.info("[MAP][PUZZLE_FALLBACK] name={} tile={},{} top={} puzzles={}", name, tilePos.x, tilePos.z, top, puzzles.size)
+        devMessage("Named unknown puzzle room from the tab: $name")
+        unknownTops.remove(index)
+        fallbackConfirm.reset()
+        assign(data, tilePos, top)
+        roomsByData[data]?.let { fallbackRooms[it] = index }
+    }
+
+    // Tripwire: the real room of a puzzle the fallback already gave away was identified by its core, so the fallback
+    // guessed wrong. Strip the guess (data, geometry) and put the tile back in the unknown set before the real room is
+    // assigned, instead of merging two rooms into one.
+    private fun revokeFallback(room: DungeonRoom, data: RoomData) {
+        val index = fallbackRooms.remove(room) ?: return
+        EngineerClient.logger.warn("[MAP][PUZZLE_FALLBACK][REVOKED] name={} tile={} (real room identified elsewhere)", data.name, index)
+        roomsByData.remove(data)
+        room.highestBlock?.let { unknownTops[index] = it }
+        room.data = null
+        room.rotation = null
+        room.clayPos = null
+        room.highestBlock = null
+        room.foundSecrets = null
+        if (currentRoom === room) {
+            currentRoom = null
+            if (PostGuard.wants<RoomEnterEvent>()) RoomEnterEvent(null).postAndCatch()
+        }
+    }
+
+    private fun assign(data: RoomData, tilePos: IVec2, top: Int) {
         val tile = DungeonScan.tiles[tilePos.z * 6 + tilePos.x]
+        roomsByData[data]?.let { held -> if (held !== tile.room && held in fallbackRooms) revokeFallback(held, data) }
         val room = roomsByData.getOrPut(data) {
             tile.room?.also {
                 it.data = data

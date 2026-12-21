@@ -28,6 +28,13 @@ data class RoomData private constructor(
         }
 
         fun getRoomData(core: Int): RoomData? = byCore[core]
+
+        // PuzzleFallback: puzzle rooms by name (one entry per puzzle in rooms.json)
+        private val puzzlesByName by lazy {
+            byCore.values.filter { it.type == RoomType.PUZZLE }.associateBy { it.name }
+        }
+
+        fun puzzleByName(name: String): RoomData? = puzzlesByName[name]
     }
 }
 
