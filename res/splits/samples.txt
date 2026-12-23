@@ -1,0 +1,293 @@
+sample clean F7 3879 197100 3150
+m open 0 0
+m key 117 5950 {p3}
+m door 120 6050 {p1}
+m key 171 8700 {p3}
+m door 190 9550 {p1}
+m bloodkey 457 23200 {p3}
+m blood 457 23200
+m portal 1417 72650
+m boss 1509 77500
+m maxor 1509 77500
+m crystal 1565 80150 {p0}
+m crystal 1576 80700 {p4}
+m placed 1590 81400 1/2
+m placed 1590 81400 1/2
+m laser 1618 82900
+m hit 1635 83750
+m crystal 1669 85500 {p0}
+m placed 1680 86000 1/2
+m crystal 1695 86800 {p4}
+m placed 1710 87550 2/2
+m laser 1738 88950
+m hit 1738 89000
+m storm 1806 92400
+m terms 2630 134700
+m term 2645 134800 {p3} 1/7
+m term 2659 135400 {p3} 2/7
+m term 2667 135800 {p4} 3/7
+m gate 2671 136000
+m term 2680 136450 {p2} 4/7
+m term 2711 138050 {p0} 4/7
+m term 2739 139500 {p2} 5/7
+m term 2803 142700 {p4} 6/7
+m term 2834 144250 {p1} 7/7
+m full 2834 144250 {p1}
+m section 2834 144250 {p1}
+m term 2836 144350 {p2} 1/8
+m term 2860 145550 {p3} 2/8
+m term 2874 146300 {p0} 3/8
+m gate 2884 146800
+m term 2911 148150 {p4} 4/8
+m term 2925 148850 {p3} 5/8
+m term 2931 149150 {p0} 6/8
+m term 2955 150350 {p4} 7/8
+m term 2980 151600 {p1} 8/8
+m full 2980 151600 {p1}
+m section 2980 151600 {p1}
+m term 3058 155550 {p4} 1/7
+m term 3074 156350 {p2} 2/7
+m term 3081 156700 {p0} 3/7
+m gate 3094 157400
+m term 3099 157650 {p4} 4/7
+m term 3127 159050 {p4} 5/7
+m term 3175 161500 {p1} 6/7
+m term 3210 163250 {p0} 7/7
+m full 3210 163250 {p0}
+m section 3210 163250 {p0}
+m term 3246 165100 {p4} 2/7
+m term 3254 165500 {p2} 3/7
+m term 3260 165750 {p1} 4/7
+m term 3296 167650 {p1} 5/7
+m term 3340 169850 {p1} 6/7
+m term 3352 170450 {p0} 7/7
+m full 3352 170450 {p0}
+m goldor 3353 170500
+m necron 3466 176350
+m end 3879 197100
+sample laggy F7 7554 392400 14700
+m open 0 0
+m key 112 5700 {p2}
+m door 209 10700 {p2}
+m key 509 26000 {p2}
+m door 546 27900 {p2}
+m key 725 36950 {p2}
+m door 756 38550 {p2}
+m key 855 43500 {p2}
+m door 979 49750 {p2}
+m key 1176 59650 {p2}
+m door 1241 62950 {p2}
+m bloodkey 1368 69450 {p2}
+m blood 1415 71800
+m portal 3288 166900
+m boss 3367 174950
+m maxor 3367 174950
+m crystal 3569 185300 {p1}
+m crystal 3600 186900 {p3}
+m placed 3617 187650 1/2
+m placed 3677 190700 2/2
+m laser 3706 192200
+m hit 3709 192400
+m crystal 3745 194600 {p1}
+m placed 3817 197850 1/2
+m crystal 3884 201250 {p3}
+m placed 3927 203400 2/2
+m laser 3954 204800
+m hit 3956 204900
+m storm 4020 208200
+m terms 5187 267550
+m term 5248 270400 {p3} 1/7
+m term 5264 271200 {p0} 2/7
+m term 5363 276150 {p0} 3/7
+m term 5417 278900 {p1} 4/7
+m term 5429 279500 {p3} 5/7
+m gate 5472 281650
+m term 5487 282400 {p1} 6/7
+m term 5693 292750 {p4} 7/7
+m full 5693 292750 {p4}
+m section 5693 292750 {p4}
+m term 5853 300750 {p0} 1/8
+m term 5872 301700 {p4} 2/8
+m term 5918 304000 {p3} 3/8
+m term 5953 305750 {p4} 4/8
+m term 5979 307100 {p2} 5/8
+m term 5987 307500 {p4} 6/8
+m gate 6016 308950
+m term 6018 309050 {p1} 7/8
+m term 6104 315650 {p3} 8/8
+m full 6104 315650 {p3}
+m section 6104 315650 {p3}
+m term 6285 323950 {p4} 1/7
+m term 6346 327100 {p0} 2/7
+m term 6354 327550 {p4} 3/7
+m term 6369 328250 {p3} 4/7
+m term 6387 329150 {p1} 5/7
+m term 6451 332400 {p4} 6/7
+m term 6473 333500 {p4} 7/7
+m full 6473 333500 {p4}
+m gate 6490 334350
+m section 6490 334350 {p4}
+m term 6636 341750 {p0} 1/7
+m term 6759 347950 {p3} 2/7
+m term 6776 348800 {p4} 3/7
+m term 6856 352900 {p2} 4/7
+m term 6864 353300 {p4} 5/7
+m term 6900 355100 {p4} 6/7
+m term 6964 358300 {p1} 7/7
+m full 6964 358300 {p1}
+m goldor 6964 358300
+m necron 7140 367400
+m end 7554 392400
+sample m7 M7 4551 232500 4950
+m open 0 0
+m key 66 3250 {p0}
+m door 68 3350 {p4}
+m key 128 6400 {p0}
+m door 129 6450 {p4}
+m key 176 8850 {p0}
+m door 201 10250 {p4}
+m key 325 16400 {p1}
+m door 326 16450 {p4}
+m bloodkey 409 20650 {p4}
+m blood 411 20750
+m portal 1349 68300
+m boss 1451 73600
+m maxor 1451 73600
+m crystal 1512 76600 {p3}
+m crystal 1524 77200 {p0}
+m placed 1533 77650 1/2
+m placed 1543 78150 1/2
+m laser 1571 79550
+m hit 1578 79900
+m crystal 1612 81650 {p3}
+m placed 1623 82200 1/2
+m crystal 1687 85450 {p0}
+m placed 1733 87800 2/2
+m laser 1761 89250
+m hit 1762 89300
+m storm 1848 93650
+m terms 2690 136600
+m term 2699 136950 {p1} 1/7
+m term 2714 137700 {p1} 2/7
+m term 2731 138600 {p0} 3/7
+m gate 2733 138700
+m term 2750 139550 {p2} 4/7
+m term 2789 144000 {p2} 5/7
+m term 2807 145050 {p0} 6/7
+m term 2833 146250 {p3} 6/7
+m term 2895 148600 {p4} 7/7
+m full 2895 148600 {p4}
+m section 2895 148600 {p4}
+m term 2899 148800 {p2} 1/8
+m term 2925 150100 {p1} 2/8
+m term 2931 150400 {p0} 3/8
+m gate 2947 151200
+m term 2947 151200 {p3} 4/8
+m term 2988 153300 {p0} 5/8
+m term 3006 154200 {p3} 6/8
+m term 3010 154400 {p4} 7/8
+m term 3040 155950 {p1} 8/8
+m full 3040 155950 {p1}
+m section 3040 155950 {p1}
+m term 3108 159400 {p4} 1/7
+m term 3118 159900 {p2} 2/7
+m term 3146 161350 {p4} 3/7
+m term 3148 161450 {p3} 4/7
+m term 3173 163050 {p2} 5/7
+m term 3206 164400 {p2} 6/7
+m gate 3212 164750
+m term 3219 165050 {p0} 7/7
+m full 3219 165050 {p0}
+m section 3219 165050 {p0}
+m term 3268 167600 {p4} 2/7
+m term 3275 167950 {p3} 3/7
+m term 3290 168700 {p2} 4/7
+m term 3319 170200 {p4} 5/7
+m term 3321 170300 {p3} 6/7
+m term 3349 171700 {p0} 7/7
+m full 3349 171700 {p0}
+m goldor 3350 171750
+m necron 3503 179450
+m dragons 3991 204150
+m end 4551 232500
+sample in_goldor M7 5013 256205 5555
+m open 0 0
+m key 86 4300 {p1}
+m door 87 4400 {p0}
+m key 230 11600 {p0}
+m door 257 13000 {p0}
+m key 318 16150 {p1}
+m door 322 16200 {p0}
+m key 433 21900 {p1}
+m door 438 22100 {p0}
+m key 541 27350 {p1}
+m door 560 28350 {p0}
+m bloodkey 629 31850 {p1}
+m blood 631 31950
+m portal 1728 87450
+m boss 2423 122550
+m maxor 2423 122550
+m crystal 2489 125700 {p4}
+m crystal 2506 126550 {p1}
+m placed 2534 127900 1/2
+m placed 2554 128900 1/2
+m laser 2582 130400
+m hit 2585 130450
+m crystal 2623 132400 {p1}
+m crystal 2623 132400 {p4}
+m placed 2634 132950 1/2
+m placed 2634 132950 1/2
+m laser 2662 134450
+m hit 2665 134500
+m storm 2764 139500
+m terms 3627 183500
+m term 3694 186650 {p3} 1/7
+m term 3700 186900 {p2} 2/7
+m term 3708 187400 {p1} 3/7
+m term 3757 189800 {p2} 4/7
+m term 3757 189800 {p3} 5/7
+m gate 3793 191600
+m term 3814 192650 {p4} 5/7
+m term 3815 192700 {p1} 6/7
+m term 3874 195750 {p0} 7/7
+m full 3874 195750 {p0}
+m section 3874 195750 {p0}
+m term 3992 201750 {p2} 1/8
+m term 3995 201800 {p0} 2/8
+m term 4006 202400 {p3} 3/8
+m term 4023 203300 {p2} 4/8
+m term 4047 204450 {p1} 5/8
+m term 4072 205750 {p3} 6/8
+m term 4133 208750 {p0} 7/8
+m term 4205 212400 {p4} 8/8
+m full 4205 212400 {p4}
+m gate 4241 214300
+m section 4241 214300 {p4}
+m term 4355 220000 {p2} 1/7
+m term 4386 221550 {p1} 2/7
+m term 4437 224250 {p1} 3/7
+m term 4465 225650 {p2} 4/7
+m term 4468 225700 {p1} 5/7
+m term 4478 226250 {p0} 6/7
+m term 4556 230150 {p2} 7/7
+m full 4556 230150 {p2}
+m gate 4656 235150
+m section 4656 235150 {p2}
+m term 4703 237500 {p0} 2/7
+m term 4750 239850 {p0} 3/7
+m term 4768 240850 {p2} 4/7
+m term 4837 244300 {p0} 5/7
+m term 4874 246150 {p2} 6/7
+m term 4893 247150 {p4} 7/7
+m full 4893 247150 {p4}
+m goldor 4893 247150
+sample in_blood F7 841 42682 632
+m open 0 0
+m key 20 1150 {p0}
+m door 31 1700 {p0}
+m key 75 3850 {p1}
+m door 92 4700 {p0}
+m key 288 14600 {p0}
+m door 292 14800 {p4}
+m bloodkey 517 26050 {p4}
+m blood 541 27250

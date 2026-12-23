@@ -1,0 +1,360 @@
+log.tick          ticks:uint
+log.end
+session.location  server:text type:text lobby:text mode:text map:text
+room.placed       cell room turn tile
+room.puzzle       cell room patterns:bytes
+door.seen         edge stamp
+door.floor        edge floor:bytes
+you.sense         factor:double
+you.at            x:double y:double z:double flags:byte
+you.look          frames
+you.angle         yaw:float pitch:float
+mate.new          uuid:uuid x:double y:double z:double yaw:byte pitch:byte
+mate.in           mate:uint x:double y:double z:double yaw:byte pitch:byte
+mate.move         mate:uint ground:byte dx:int dy:int dz:int turned:byte yaw:byte pitch:byte
+mate.sync         mate:uint ground:byte x:double y:double z:double yaw:float pitch:float
+mate.head         mate:uint yaw:byte
+mate.out          mate:uint
+mate.data         mate:uint values:datas
+mate.attributes   mate:uint values:attrs
+mate.gear         mate:uint slots:gear
+mate.effect       mate:uint effect:uint amplifier:uint ticks:int flags:byte
+mate.motion       mate:uint v:vec3
+mate.swing        mate:uint hand:byte
+mate.hurt         mate:uint
+mate.mine         mate:uint x:int y:int z:int progress:byte
+mate.speed        mate:uint base:double flags:byte maxhp:double
+mate.maxhp        mate:uint hp:double
+mate.flags        mate:uint flags:byte
+mate.pose         mate:uint pose:byte
+mate.hp           mate:uint hp:float
+mate.abs          mate:uint abs:float
+item.def          key:text
+head.def          profile:text
+raw.packet        dir:byte data:blob
+room.diff         cx:int cz:int blocks:uints
+room.variant      cell:cell variant:byte
+block.set         x:int y:int z:int state:uint
+block.sets        sx:int sy:int sz:int blocks:uints
+block.break       x:int y:int z:int
+block.box         sx:int sy:int sz:int state:uint bounds:uint
+block.fill        sx:int sy:int sz:int state:uint offsets:uints
+block.patch       id:uint
+room.patch        cell:cell id:uint
+door.patch        edge:edge id:uint
+boss.pillar       id:uint
+you.keys          mask:byte
+you.slot          slot:byte
+you.use           hand:byte seq:uint yaw:float pitch:float
+you.useon         hand:byte seq:uint x:int y:int z:int face:byte hx:double hy:double hz:double flags:byte
+you.dig           action:byte x:int y:int z:int face:byte seq:uint
+you.hit           entity:uint
+you.interact      entity:uint hand:byte x:double y:double z:double sneak:byte
+you.punch
+you.act           entity:uint action:byte data:int
+you.accept        id:uint
+mob.spawn         s:mspawn
+mob.pspawn        uuid:uuid s:mspawn
+mob.mv            m:mobmv
+mob.head0         id:uint
+mob.headsame      id:uint
+mob.headb         id:uint
+mob.headd         id:uint dyaw:byte
+mob.still         id:uint
+mob.grav          id:uint
+mob.msame         id:uint
+mob.refresh       r:mrefresh
+mob.mvel          id:uint hdr:byte
+mob.vdg           id:uint dvx:int dvz:int
+mob.vd1           id:uint hdr:byte d:byte
+mob.vy            id:uint dvy:int
+mob.vd18          id:uint dvx:int dvy:int dvz:int
+mob.sync0         id:uint ground:byte
+mob.syncr         id:uint r:syncres
+mob.out           ids:uints
+mob.datad         id:uint def:uint
+mob.datar         id:uint
+mob.datap         id:uint values:datas
+mob.hp            id:uint hp:float
+mob.attrp         id:uint def:uint perm:ulong
+mob.speed         id:uint base:double flags:byte maxhp:double
+mob.maxhp         id:uint hp:double
+mob.gearsd        id:uint def:uint
+mob.hurt          id:uint
+mob.tag           id:uint name:text hp:text
+mob.ride          id:uint riders:uints
+data.def          values:datas
+proj.spawn        s:pspawn
+proj.still        id:uint
+proj.stills       ids:uints
+proj.same         id:uint
+proj.vel          id:uint hdr:byte
+proj.vd1          id:uint hdr:byte d:byte
+proj.vdiff        id:uint hdr:byte dx:int dy:int dz:int
+proj.v18          id:uint vx:int vy:int vz:int
+proj.syncfb       id:uint kg:byte
+proj.syncy        id:uint ground:byte y32:int
+proj.syncr        id:uint r:syncres
+proj.mnoop        id:uint ground:byte
+proj.mstep32      id:uint ground:byte dx:byte dy:byte dz:byte
+proj.move32       id:uint ground:byte dx:byte dy:byte dz:byte yaw:byte pitch:byte
+proj.datad        id:uint def:uint
+proj.head0        id:uint
+proj.out          ids:uints
+attr.def          values:attrs
+mate.attrd        mate:uint def:uint
+mob.attrd         id:uint def:uint
+stand.spawn       s:sspawn
+stand.noop        id:uint
+stand.noops       ids:uints
+stand.mstep32     id:uint ground:byte dx:byte dy:byte dz:byte
+stand.move32      id:uint ground:byte dx:byte dy:byte dz:byte yaw:byte pitch:byte
+stand.mturnd      id:uint ground:byte dyaw:byte dpitch:byte
+stand.spin        id:uint flags:byte
+stand.syncr       id:uint r:syncres
+stand.still       id:uint
+stand.msame       id:uint
+stand.vy          id:uint dvy:int
+stand.vd18        id:uint dvx:int dvy:int dvz:int
+stand.datad       id:uint def:uint
+stand.datar       id:uint
+stand.datap       id:uint values:datas
+stand.data        id:uint values:datas
+stand.attrd       id:uint def:uint
+stand.attrp       id:uint def:uint perm:ulong
+stand.geard       id:uint def:uint
+stand.out         ids:uints
+mob.pnew          id:uint uuid:uuid x:double y:double z:double yaw:byte pitch:byte head:byte
+mob.pnewv         id:uint uuid:uuid x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+disp.new          id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte
+disp.newv         id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+disp.still        id:uint
+disp.motion       id:uint v:vec3
+disp.mstep        id:uint ground:byte dx:int dy:int dz:int
+disp.move         id:uint ground:byte dx:int dy:int dz:int yaw:byte pitch:byte
+disp.sync         id:uint ground:byte x:double y:double z:double yaw:float pitch:float
+disp.xform        id:uint delay:int tx:float ty:float tz:float sx:float sy:float sz:float
+disp.datad        id:uint def:uint
+disp.datar        id:uint
+disp.data         id:uint values:datas
+disp.out          ids:uints
+proj.new          id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte data:int
+proj.newv         id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+proj.motion       id:uint v:vec3
+proj.sync         id:uint ground:byte x:double y:double z:double yaw:float pitch:float
+proj.mstep        id:uint ground:byte dx:int dy:int dz:int
+proj.move         id:uint ground:byte dx:int dy:int dz:int yaw:byte pitch:byte
+proj.mturn        id:uint ground:byte yaw:byte pitch:byte
+proj.data         id:uint values:datas
+proj.head         id:uint yaw:byte
+proj.power        id:uint power:double
+item.bdef         item:uint patch:blob
+menu.title        data:blob
+menu.open         cid:uint type:uint tid:uint
+menu.close        ciddir:uint
+menu.cont         cid:uint size:uint dstate:int diff:bcont
+menu.slot         cid:int slot:int dstate:int item:bitem
+menu.snoop        cid:int slot:int dstate:int
+menu.sdye         cid:int slot:int dstate:int rgb:uint
+menu.shead        cid:int slot:int dstate:int head:uint
+menu.scnt         cid:int slot:int dstate:int dcnt:int
+menu.sclr         cid:int slot:int dstate:int
+menu.sburst       cid:int start:uint count:uint dstate:int burst:sburst
+menu.cur0
+menu.cur          item:bitem
+menu.click        cid:uint dstate:int slot:int btn:int input:byte data:mclick
+you.held          slot:byte
+you.cd            group:text ticks:uint
+disp.head         id:uint yaw:byte
+stand.ride        id:uint riders:uints
+proj.event        id:uint code:byte
+you.flags         flags:byte
+you.pose          pose:byte
+you.hp            hp:float
+you.abs           abs:float
+you.datad         def:uint
+you.datar
+you.datap         values:datas
+you.data          values:datas
+you.attrd         def:uint
+you.attributes    values:attrs
+you.hurt
+you.effect        effect:uint amplifier:uint ticks:int flags:byte
+you.noeffect      effect:uint
+you.event         code:byte
+you.still
+you.motion        v:vec3
+misc.new          id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte data:int
+misc.newv         id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+misc.mstep        id:uint ground:byte dx:int dy:int dz:int
+misc.mturn        id:uint ground:byte yaw:byte pitch:byte
+misc.move         id:uint ground:byte dx:int dy:int dz:int yaw:byte pitch:byte
+misc.sync         id:uint ground:byte x:double y:double z:double yaw:float pitch:float
+misc.head         id:uint yaw:byte
+misc.still        id:uint
+misc.motion       id:uint v:vec3
+misc.datad        id:uint def:uint
+misc.datar        id:uint
+misc.data         id:uint values:datas
+misc.ride         id:uint riders:uints
+misc.event        id:uint code:byte
+misc.out          ids:uints
+misc.take         item:int collector:int count:uint
+block.crack       id:int x:int y:int z:int progress:byte
+sound.def         id:int direct:text source:byte vol:float
+sound.at          def:uint pitch:byte dx:int dy:int dz:int
+sound.same        def:uint pitch:byte
+sound.you         def:uint pitch:byte
+sound.raw         def:uint pitch:float x8:int y8:int z8:int
+level.break       packed:byte dx:int dy:int dz:int
+level.ev          type:uint data:int x:int y:int z:int global:byte
+explode.at        x:double y:double z:double
+sess.ping1
+sess.ping         d:int
+sess.time20
+sess.time         data:blob
+sess.ack1
+sess.ack          seq:uint
+block.bedef       type:uint nbt:blob
+block.be3         dx:int dy:int dz:int def:uint
+block.be          dx:int dy:int dz:int def:uint rot:int
+block.evz
+block.ev0         dx:int dy:int dz:int
+block.ev          x:int y:int z:int block:uint a:byte b:byte
+map.meta          id:uint scale:byte locked:byte
+map.decor         id:uint data:blob
+map.px            id:uint flags:byte decor:blob patch:blob
+you.health0
+you.health        health:float food:uint sat:float
+you.xp0
+you.xp            prog:float total:int level:int
+you.abil          flags:byte fly:float walk:float
+you.tp            id:uint x:double y:double z:double v:vec3 yaw:float pitch:float rel:uint
+part.style        type:uint opt:blob flags:byte count:uint dx:float dy:float dz:float spd:float
+part.burst        style:uint data:blob
+tab.skin          flags:byte value:blob sig:blob
+tab.add           uuid:uuid name:text skin:uint tail:blob
+tab.readd0        id:uint tail:blob
+tab.readd         id:uint name:text skin:uint tail:blob
+tab.dnoop         id:uint
+tab.disp          id:uint text:blob
+tab.upd           data:blob
+tab.rem           ids:uints
+tab.remu          data:blob
+tab.hf            flags:byte header:blob footer:blob
+chat.bar0
+chat.bar          text:text
+chat.plain        text:text
+chat.msg          overlay:byte data:blob
+chat.ref          id:uint
+team.def          name:text
+team.noop         id:uint
+team.add0         id:uint
+team.rem          id:uint
+team.suffs        id:uint text:text
+team.suff         id:uint data:blob
+team.prefs        id:uint text:text
+team.pref         id:uint data:blob
+team.set          id:uint method:byte data:blob
+obj.def           name:text
+obj.val           data:blob
+obj.add           id:uint v:uint
+obj.rem           id:uint
+obj.ch            id:uint v:uint
+obj.noop          id:uint
+obj.disp          slot:byte id:uint
+score.owner       name:text
+score.set         obj:uint owner:uint score:int
+score.full        obj:uint owner:uint score:int extra:blob
+score.rst         owner:uint obj:uint
+boss.def          uuid:uuid
+boss.add          id:uint progress:float style:byte flags:byte name:blob
+boss.rem          id:uint
+boss.prog0        id:uint
+boss.prog         id:uint progress:float
+boss.style0       id:uint
+boss.style        id:uint style:byte
+boss.name0        id:uint
+boss.names        id:uint text:text
+boss.name         id:uint data:blob
+boss.prop0        id:uint
+boss.prop         id:uint flags:byte
+title.txt0
+title.txts        text:text
+title.txt         data:blob
+title.sub0
+title.subs        text:text
+title.sub         data:blob
+title.anim0
+title.anim        fadeIn:int stay:int fadeOut:int
+title.clr         reset:byte
+title.bar         data:blob
+gear.def          slots:gear
+mob.new           id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte
+mob.newv          id:uint kind:uint x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+mob.step          id:uint ground:byte dx:int dy:int dz:int
+mob.move          id:uint ground:byte dx:int dy:int dz:int yaw:byte pitch:byte
+mob.turn          id:uint ground:byte yaw:byte pitch:byte
+mob.sync          id:uint ground:byte x:double y:double z:double yaw:float pitch:float
+mob.head          id:uint yaw:byte
+mob.motion        id:uint v:vec3
+mob.data          id:uint values:datas
+mob.flags         id:uint flags:byte
+mob.pose          id:uint pose:byte
+mob.attributes    id:uint values:attrs
+mob.gear          id:uint slots:gear
+mob.swing         id:uint hand:byte
+mob.event         id:uint code:byte
+mob.effect        id:uint effect:uint amplifier:uint ticks:int flags:byte
+mob.noeffect      id:uint effect:uint
+mob.taghp         id:uint hp:text
+stand.new         id:uint x:double y:double z:double yaw:byte pitch:byte head:byte
+stand.newv        id:uint x:double y:double z:double yaw:byte pitch:byte head:byte v:vec3 data:int
+stand.mstep       id:uint ground:byte dx:int dy:int dz:int
+stand.mturn       id:uint ground:byte yaw:byte pitch:byte
+stand.move        id:uint ground:byte dx:int dy:int dz:int yaw:byte pitch:byte
+stand.bob         id:uint ground:byte y:double yaw:float
+stand.sync        id:uint ground:byte x:double y:double z:double yaw:float pitch:float
+stand.head        id:uint yaw:byte
+stand.motion      id:uint v:vec3
+stand.attributes  id:uint values:attrs
+stand.gear        id:uint slots:gear
+mob.pspawnr       idx:uint s:mspawn
+mob.mprev         id:uint
+mob.vdxz          id:uint dvx:int dvz:int
+you.atg           r:youres
+you.ata           r:youres
+you.lookd         frames:framesd
+you.useonf        hand:byte seq:uint x:int y:int z:int face:byte fx:float fy:float fz:float flags:byte
+mate.new32        uuid:uuid x32:int y32:int z32:int yaw:byte pitch:byte
+mate.in32         mate:uint x32:int y32:int z32:int yaw:byte pitch:byte
+mate.mnoop        mg:uint
+mate.turn         mg:uint dyaw:byte dpitch:byte
+mate.stepxz       mg:uint dx:byte dz:byte
+mate.step32       mg:uint dx:byte dy:byte dz:byte
+mate.movexz       mg:uint dx:byte dz:byte dyaw:byte dpitch:byte
+mate.move32       mg:uint dx:byte dy:byte dz:byte dyaw:byte dpitch:byte
+mate.sync32       mg:uint dx32:int dy32:int dz32:int yaw:float pitch:float
+mate.syncr        mate:uint r:syncres
+mate.headb        mate:uint
+mate.headd        mate:uint dyaw:byte
+mate.still        mate:uint
+mate.v18          mate:uint vx:int vy:int vz:int
+mate.sprint       mf:uint
+mate.datar        mate:uint
+mate.gearr        ms:uint
+sess.bstart
+sess.bend
+sess.rtt          ms:uint
+sess.dt           us:uint
+sess.ts           us:uint
+sess.clock        wallMs:ulong monoUs:ulong
+room.biomedef     data:blob
+room.biome        cx:int cz:int id:uint
+ent.uuid          id:int uuid:uuid
+sound.seed        seed:ulong
+chunk.forget      dx:int dz:int
+sess.pong1
+sess.pong         d:int
+you.move          flags:byte
+you.rot           yaw:float pitch:float

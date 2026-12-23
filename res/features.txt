@@ -1,0 +1,51 @@
+Dungeon
+  Splits [splits]
+  Highlight [highlight]
+  Waypoints [waypoints]
+  Damage info [damageinfo]
+  Leap menu [leapmenu]
+  Tick timers [serverticks]
+  Mage beam [magebeam]
+  Dungeon queue [queue]
+  Party [party]
+  ADR [adr]
+
+Clear
+  Map [map]
+  Clear info [clearinfo]
+  BR roles [brroles]
+  Secrets [secrets]
+  Puzzles [puzzles]
+  Blood camp [bloodcamp]
+
+Boss
+  Terminal section [termsection]
+  Terminal solver [termsolver]
+  Devices [devices]
+  Masks [masks]
+  Early enters [earlyenters]
+  Recore [recore]
+  Storm info [storminfo]
+  Wither king [witherking]
+
+Player
+  Etherwarp [etherwarp]
+  Commands [commands]
+  Keybinds [keybinds]
+  Animations [animations]
+  Item helpers [itemhelpers]
+
+Game
+  Inventory [inventory]
+  Screens [screens]
+  Clutter [clutter]
+  Fast launch [fastlaunch]
+  Performance [performance]
+
+ADM
+  HUD [hud]
+  Menu [menu]
+  Themes [themes]
+  Sharing [sharing]
+  Update [update]
+  Import [import]

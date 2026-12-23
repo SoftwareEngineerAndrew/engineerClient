@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "engineerclient",
+  "version": "${version}",
+  "name": "Engineer Client",
+  "description": "Hypixel SkyBlock dungeons mod.",
+  "authors": ["ascentSB"],
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": [{ "adapter": "kotlin", "value": "adm.Adm" }]
+  },
+  "mixins": ["adm.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "fabric-api": "*",
+    "fabric-language-kotlin": "*",
+    "minecraft": "~26.3",
+    "hypixel-mod-api": ">=1.0.2"
+  }
+}
