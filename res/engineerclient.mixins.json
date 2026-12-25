@@ -112,7 +112,6 @@
     "LeapLockInputMixin",
     "LeapLockTurnMixin",
     "ZpewTeleportMixin",
-    "ZpewEtherwarpOverlayMixin",
     "ZpewPlayerRenderMixin",
     "SoundManagerPlayMixin",
     "MonoSourceMixin",

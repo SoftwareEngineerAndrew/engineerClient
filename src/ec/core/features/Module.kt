@@ -19,6 +19,7 @@ import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
 import adm.ec.settings.impl.StringSelectorSetting
 import adm.ec.settings.impl.StringSetting
+import adm.ec.settings.impl.drawAtHud
 import adm.kit.BossPhase
 import adm.kit.Feature
 import adm.kit.HudEngine
@@ -149,7 +150,7 @@ abstract class Module(
         desc: String = "",
         render: HudElement.(GuiGraphicsExtractor, Boolean) -> Pair<Int, Int>,
     ): HUDSetting {
-        val elem = HudElement(x, y, scale, true, render)
+        val elem = HudElement(x, y, scale, !toggleable, render)
         return registerSetting(HUDSetting(name, elem, toggleable, desc))
     }
 
@@ -162,7 +163,7 @@ abstract class Module(
         scale: Float = 1f,
         render: GuiGraphicsExtractor.(Boolean) -> Pair<Int, Int>,
     ): HUDSetting {
-        val elem = HudElement(x, y, scale, true, { g, ex -> g.render(ex) })
+        val elem = HudElement(x, y, scale, !toggleable, { g, ex -> g.render(ex) })
         return registerSetting(HUDSetting(name, elem, toggleable, desc))
     }
 
@@ -216,24 +217,20 @@ object ModuleManager {
             bossPhase = BossPhase.ALL,
             defaultSlot = null,
             enabledWhen = { module.enabled && elem.enabled },
-            stateHash = { HudEngine.frame60() },
+            stateHash = { setting.stateHash?.invoke() ?: HudEngine.frame60() },
             bake = { _, example -> elem.width to elem.height },
             live = { g, kh ->
                 elem.x = kh.x
                 elem.y = kh.y
                 elem.scale = kh.scale
-                elem.draw(g, example = false)
+                g.drawAtHud(elem) { elem.draw(this, example = false) }
             },
         )
         runCatching { HudEngine.register(kitHud) }
     }
 
     fun renderForCache(graphics: GuiGraphicsExtractor, delta: Float, tier: Int = 0) {
-        for (i in hudBridges.indices) {
-            val (mod, hud) = hudBridges[i]
-            if (!mod.enabled || !hud.value.enabled) continue
-            runCatching { hud.value.draw(graphics, example = false) }
-        }
+        // Rendered via HudEngine.render(g) through registerHudBridge to avoid double-rendering.
     }
 
     // Builds /adm Layout tabs for EC modules so they appear alongside Freshgineer features.

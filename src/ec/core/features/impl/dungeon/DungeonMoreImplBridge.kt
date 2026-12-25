@@ -12,7 +12,8 @@ object BetterPartyFinder : Module("Better Party Finder") {
         screen: net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>,
         stack: net.minecraft.world.item.ItemStack,
         original: List<net.minecraft.network.chat.Component>,
-    ): List<net.minecraft.network.chat.Component>? = null
+    ): List<net.minecraft.network.chat.Component> =
+        adm.ec.features.dungeon.BetterPartyFinder.decorateTooltip(stack, original) ?: original
 }
 object Croesus : Module("Croesus")
 object InvincibilityTimer : Module("Invincibility Timer")

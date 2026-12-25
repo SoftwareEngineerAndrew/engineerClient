@@ -188,7 +188,7 @@ public final class TooltipCache {
    }
 
    public static List<Component> store(Object screen, ItemStack stack, List<Component> built) {
-      if (!HudWaveStats.tooltipCache) {
+      if (!HudWaveStats.tooltipCache || built == null) {
          return built;
       }
       boolean animated = animatedBuild;
@@ -220,7 +220,7 @@ public final class TooltipCache {
    // Converted components for the cached lines (vanilla: getVisualOrderText -> ClientTooltipComponent.create, image at 1).
    // Returns null when the lines are not the cached ones or reuse is unsafe -> caller uses vanilla's path.
    public static @Nullable List<ClientTooltipComponent> components(List<Component> texts, Optional<TooltipComponent> image) {
-      if (!HudWaveStats.tooltipCache || componentsUnsafe || texts != lines || keyAnimated) {
+      if (!HudWaveStats.tooltipCache || componentsUnsafe || texts == null || lines == null || texts != lines || keyAnimated) {
          return null;
       }
       List<ClientTooltipComponent> c = components;

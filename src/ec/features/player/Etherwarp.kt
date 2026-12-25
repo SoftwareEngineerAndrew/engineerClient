@@ -175,10 +175,11 @@ object Etherwarp : Module(
     ): WarpResult? {
         val useSrv = useServerPosition && !serverX.isNaN() && !serverYaw.isNaN()
         val eyeYOffset = if ((useSrv && serverSneak) || (!useSrv && player.isShiftKeyDown)) SNEAK_EYE_OFFSET else STAND_EYE_OFFSET
-        val start = if (useSrv) {
-            Vec3(serverX, serverY + eyeYOffset, serverZ)
-        } else {
-            player.eyePosition
+        val zpewCam = runCatching { com.engineerclient.misc.Zpew.cameraPos() }.getOrNull()
+        val start = when {
+            zpewCam != null -> Vec3(zpewCam.x, zpewCam.y + eyeYOffset, zpewCam.z)
+            useSrv -> Vec3(serverX, serverY + eyeYOffset, serverZ)
+            else -> player.eyePosition
         }
         val dir = if (useSrv) {
             Vec3.directionFromRotation(serverPitch, serverYaw)

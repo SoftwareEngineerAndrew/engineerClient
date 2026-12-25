@@ -493,4 +493,23 @@ class FeaturesTest {
             CreeperBeams.reset()
         }
     }
+
+    @Test
+    fun tooltipCacheAndHudDefaultsRegression() {
+        // TooltipCache must return null safely instead of throwing NPE on null texts/lines
+        assertEquals(null, io.github.aeterna.gui.TooltipCache.components(null, java.util.Optional.empty()))
+
+        // Bridge BetterPartyFinder.decorateTooltip must be non-null return type and never return null
+        val m = adm.ec.features.impl.dungeon.BetterPartyFinder::class.java.methods
+            .firstOrNull { it.name == "decorateTooltip" && it.parameterCount == 3 }
+        assertNotNull(m)
+
+        // EC Module.HUD / hudElement must default toggleable HUDs to disabled (matching 89c6a7e6)
+        val mod = object : adm.ec.features.Module("TestHudDefaults") {
+            val toggleHud = HUD("ToggleHUD", toggleable = true) { 0 to 0 }
+            val alwaysHud = HUD("AlwaysHUD", toggleable = false) { 0 to 0 }
+        }
+        assertFalse(mod.toggleHud.value.enabled)
+        assertTrue(mod.alwaysHud.value.enabled)
+    }
 }

@@ -25,6 +25,6 @@ public class PartyFinderMixin {
         } catch (Throwable t) {
             return; // broken tooltip worse than missing line
         }
-        if (replaced != original) cir.setReturnValue(replaced);
+        if (replaced != null && replaced != original) cir.setReturnValue(replaced);
     }
 }

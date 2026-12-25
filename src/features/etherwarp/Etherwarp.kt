@@ -55,7 +55,12 @@ object Etherwarp : Feature("etherwarp") {
             if (onlySneaking && !player.isShiftKeyDown) return@register
             if (!holdingEtherwarpItem()) return@register
 
-            val start = player.getEyePosition(1f)
+            val zpewCam = runCatching { com.engineerclient.misc.Zpew.cameraPos() }.getOrNull()
+            val start = if (zpewCam != null) {
+                net.minecraft.world.phys.Vec3(zpewCam.x, zpewCam.y + player.getEyeHeight(player.pose), zpewCam.z)
+            } else {
+                player.getEyePosition(1f)
+            }
             val look = player.getViewVector(1f)
             val end = start.add(look.scale(range.value))
             val hit = level.clip(ClipContext(start, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
