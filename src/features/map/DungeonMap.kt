@@ -48,6 +48,7 @@ object DungeonMap : Feature("map") {
             phase = HudPhase.CLEAR,
             x = 190,
             y = 20,
+            enabledWhen = { !ecOn("dungeon map") },
             stateHash = {
                 if (!Core.inDungeon || Dungeon.rooms.isEmpty()) 0L
                 else if (!Pose.known || Pose.x + 200 !in 0.0..192.0 || Pose.z + 200 !in 0.0..192.0) 0L

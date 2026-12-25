@@ -1,5 +1,8 @@
 package adm.mixin;
 
+import adm.ec.events.GuiEvent;
+import adm.ec.events.core.EventBus;
+import adm.ec.events.core.PostGuard;
 import adm.features.inventory.InventoryFeature;
 import adm.features.itemhelpers.ItemHelpers;
 import adm.features.leap.LeapMenu;
@@ -23,5 +26,8 @@ public class ContainerSlotMixin {
         PartyFeature.extractSlot(screen, graphics, slot);
         ItemHelpers.extractSlot(screen, graphics, slot);
         InventoryFeature.extractSlot(screen, graphics, slot);
+        if (PostGuard.wants(GuiEvent.DrawSlot.class)) {
+            EventBus.INSTANCE.postAndCatch(new GuiEvent.DrawSlot(screen, graphics, slot));
+        }
     }
 }

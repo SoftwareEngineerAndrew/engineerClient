@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 
 object Refill : Module(
     name = "Refill",
@@ -51,6 +52,8 @@ object Refill : Module(
         for (i in items) { registerSetting(i.enabled); registerSetting(i.amount) }
 
         ClientTickEvents.END_CLIENT_TICK.register { if (enabled) tick() }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> clearQueue() }
+        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> clearQueue() }
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             val p = sent
             if (!enabled || overlay || p == null) return@register
@@ -81,8 +84,13 @@ object Refill : Module(
 
     override fun onDisable() {
         super.onDisable()
+        clearQueue()
+    }
+
+    private fun clearQueue() {
         queue.clear()
         sent = null
+        wait = 0
     }
 
     private fun off(): Boolean {

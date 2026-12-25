@@ -75,21 +75,12 @@ object MelodyMessage : Module(
             if (!inMelody || !melodyProgress) return@on
             if (slot !in 0..44) return@on
             val pct = when (stack.item) {
-                Items.DYED_TERRACOTTA.lime() -> when {
-                    slot in 16..16 -> 25
-                    slot in 25..25 -> 50
-                    slot in 34..34 -> 75
-                    slot in 43..43 -> 100
-                    else -> {
-                        val row = slot / 9
-                        when (row) {
-                            1 -> 25
-                            2 -> 50
-                            3 -> 75
-                            4 -> 100
-                            else -> 0
-                        }
-                    }
+                Items.DYED_TERRACOTTA.lime() -> when (slot) {
+                    16 -> 25
+                    25 -> 50
+                    34 -> 75
+                    43 -> 100
+                    else -> 0
                 }
                 else -> 0
             }

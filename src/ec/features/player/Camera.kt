@@ -64,6 +64,11 @@ object Camera : Module(
             handleDoubleSneakFix()
             updateZoomState()
         }
+        on<LevelEvent.Load> {
+            resetZoomState()
+            lastCameraType = null
+            sneakDebounceTicks = 0
+        }
         on<LevelEvent.Unload> {
             resetZoomState()
             lastCameraType = null

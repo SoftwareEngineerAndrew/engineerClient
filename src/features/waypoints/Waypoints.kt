@@ -99,7 +99,7 @@ object Waypoints : Feature("waypoints") {
     }
 
     private fun handleChat(raw: String) {
-        if (!chatCoords || !Core.inDungeon) return
+        if (!chatCoords || !Core.inDungeon || ecOn("dungeon waypoints")) return
         val pt = parseChatCoords(raw) ?: return
         points.removeAll { it.name.equals(pt.name, ignoreCase = true) }
         points += pt

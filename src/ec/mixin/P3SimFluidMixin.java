@@ -17,6 +17,6 @@ public class P3SimFluidMixin {
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void ec$still(ServerLevel level, BlockPos pos, BlockState state, FluidState fluid, CallbackInfo ci) {
-        if (level.getServer() == SimServer.INSTANCE.getServer()) ci.cancel();
+        if (SimServer.INSTANCE.isSimLevel(level)) ci.cancel();
     }
 }

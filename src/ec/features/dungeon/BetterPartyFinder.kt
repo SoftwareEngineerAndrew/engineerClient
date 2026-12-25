@@ -2,6 +2,7 @@ package adm.ec.features.dungeon
 
 import adm.ec.AdmMod
 import adm.ec.events.GuiEvent
+import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
@@ -13,6 +14,7 @@ import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.StringSelectorSetting
 import adm.ec.settings.impl.StringSetting
 import adm.ec.skyblock.DungeonClass
+import adm.ec.utils.handlers.schedule
 import adm.ec.utils.loreString
 import adm.ec.utils.modMessage
 import adm.ec.utils.network.hypixelapi.RequestUtils
@@ -82,7 +84,6 @@ object BetterPartyFinder : Module(
 
     private val statsCache = ConcurrentHashMap<String, PlayerStats>()
     private val kickedPlayers = ConcurrentHashMap.newKeySet<String>()
-    private val memberCountByLine = ConcurrentHashMap<String, Int>()
     private val hudFeature = object : Feature("ec_bpf_hud", enabled) {}
     @Volatile private var lastJoinedName: String = ""
     @Volatile private var lastPartySize: Int = 0
@@ -119,8 +120,26 @@ object BetterPartyFinder : Module(
         )
         runCatching { HudEngine.register(hud) }
 
+        on<LevelEvent.Load> {
+            lastPartySize = 0
+            lastJoinedName = ""
+        }
+        on<LevelEvent.Unload> {
+            lastPartySize = 0
+            lastJoinedName = ""
+        }
+
         on<MessageEvent> {
             val clean = text.noControlCodes.trim()
+            if (clean.contains("left the party.", ignoreCase = true) || clean.contains("has been removed from the party", ignoreCase = true)) {
+                lastPartySize = (lastPartySize - 1).coerceAtLeast(0)
+                return@on
+            }
+            if (clean.contains("disbanded the party", ignoreCase = true) || clean.equals("You left the party.", ignoreCase = true)) {
+                lastPartySize = 0
+                lastJoinedName = ""
+                return@on
+            }
             val match = JOIN_RE.find(clean) ?: return@on
             val playerName = match.groupValues[1]
             val clazz = match.groupValues[2]
@@ -158,7 +177,8 @@ object BetterPartyFinder : Module(
             }
             if (showMissingClasses.value && info.missing.isNotEmpty()) {
                 val init = info.missing.joinToString("") { it.initial.toString() }
-                graphics.text(mc.font, init, x + 1, y - 7, 0xFFFFAA00.toInt(), true)
+                val mx = (x + 16 - mc.font.width(init)).coerceAtLeast(x)
+                graphics.text(mc.font, init, mx, y + 1, 0xFFFFAA00.toInt(), true)
             }
         }
     }
@@ -214,7 +234,6 @@ object BetterPartyFinder : Module(
         }
         val coreClasses = listOf(DungeonClass.ARCHER, DungeonClass.BERSERK, DungeonClass.HEALER, DungeonClass.MAGE, DungeonClass.TANK)
         val missing = coreClasses.filter { it !in takenClasses }
-        if (ignoreOwnClass.value && missing.isEmpty()) canJoin = true
         return ListingInfo(cataReq, classReq, members, missing, canJoin)
     }
 
@@ -252,16 +271,21 @@ object BetterPartyFinder : Module(
             }
         } ?: return
 
-        if (kickFromListing.value || true) {
+        if (kickFromListing.value) {
             executeKick(playerName, reason)
         }
     }
 
     private fun executeKick(playerName: String, reason: String) {
+        if (playerName.equals(mc.user.name, ignoreCase = true)) return
         if (kickCache.value) kickedPlayers.add(playerName.lowercase())
         if (sendKickLine.value) modMessage("§eAuto-kicking §f$playerName §7($reason)")
-        if (informKicked.value) sendCommand("pc Kicking $playerName ($reason)")
-        sendCommand("party kick $playerName")
+        if (informKicked.value) {
+            sendCommand("pc Kicking $playerName ($reason)")
+            schedule(5) { sendCommand("party kick $playerName") }
+        } else {
+            sendCommand("party kick $playerName")
+        }
     }
 
     private fun activeFloorCode(): String {
@@ -285,7 +309,6 @@ object BetterPartyFinder : Module(
     fun clearAllCaches() {
         statsCache.clear()
         kickedPlayers.clear()
-        memberCountByLine.clear()
         lastJoinedName = ""
         lastPartySize = 0
     }

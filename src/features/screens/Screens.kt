@@ -67,13 +67,13 @@ object Screens : Feature("screens") {
     }
 
     @JvmStatic
-    fun fullbrightOn(): Boolean = enabled && fullbright
+    fun fullbrightOn(): Boolean = enabled && fullbright && !ecOn("visibility")
 
     @JvmStatic
-    fun hidesLoadingScreen(): Boolean = enabled && cleanLoadingScreen
+    fun hidesLoadingScreen(): Boolean = enabled && cleanLoadingScreen && !ecOn("visibility")
 
     @JvmStatic
-    fun cleansMenus(): Boolean = enabled && cleanMenus
+    fun cleansMenus(): Boolean = enabled && cleanMenus && !ecOn("visibility")
 
     @JvmStatic
     fun joinHypixel(parent: Screen, skyblock: Boolean) {

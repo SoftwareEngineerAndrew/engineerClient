@@ -57,6 +57,9 @@ object SpringBoots : Module(
             maxHeightReached = heightCurve[chargeTicks.coerceIn(0, heightCurve.lastIndex)]
         }
 
+        on<LevelEvent.Load> {
+            resetCharge()
+        }
         on<LevelEvent.Unload> {
             resetCharge()
         }

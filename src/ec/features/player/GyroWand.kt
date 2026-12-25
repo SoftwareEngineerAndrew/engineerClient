@@ -55,6 +55,9 @@ object GyroWand : Module(
             }
         }
 
+        on<LevelEvent.Load> {
+            cooldownUntilMs = 0L
+        }
         on<LevelEvent.Unload> {
             cooldownUntilMs = 0L
         }

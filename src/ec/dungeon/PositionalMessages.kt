@@ -23,6 +23,7 @@ import com.engineerclient.render.overlay.OverlayOwner
 import adm.ec.utils.render.text
 import adm.ec.skyblock.DungeonClass
 import adm.ec.skyblock.DungeonUtils
+import com.google.gson.reflect.TypeToken
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.IdentityHashMap
@@ -71,7 +72,7 @@ object PositionalMessages : Module(
         }
     }
 
-    val messages by ListSetting("Pos Messages", mutableListOf<PosMsg>())
+    val messages by ListSetting("Pos Messages", mutableListOf<PosMsg>(), elementType = object : TypeToken<MutableList<PosMsg>>() {}.type)
     private val sent = IdentityHashMap<PosMsg, Boolean>()
     private val due = IdentityHashMap<PosMsg, Long>()
 

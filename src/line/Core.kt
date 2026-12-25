@@ -12,6 +12,8 @@ object Core {
         private set
     var server = ""
         private set
+    var serverType: String? = null
+        private set
     var mode: String? = null
         private set
     val inDungeon get() = mode == "dungeon"
@@ -42,6 +44,7 @@ object Core {
         tick = 0
         serverTick = 0
         server = ""
+        serverType = null
         mode = null
         hasWallClock = false
         tickBaseUs = 0L
@@ -66,6 +69,7 @@ object Core {
         when (l) {
             is SessionLocation -> {
                 val srv = l.server ?: ""
+                serverType = l.type
                 val wasHere = Run.here
                 val entering = l.mode == "dungeon"
                 if (entering) resetSegmentTables()

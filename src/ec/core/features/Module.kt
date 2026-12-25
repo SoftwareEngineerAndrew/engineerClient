@@ -89,13 +89,22 @@ abstract class Module(
 
     private val toggleListeners = ArrayList<(Boolean) -> Unit>()
 
+    @Volatile private var syncingBridge = false
+
     // Bridge Feature used for /adm MenuHost and HudEngine ownership.
     internal val bridgeFeature: Feature = object : Feature("ec_${name.lowercase().replace(Regex("[^a-z0-9]+"), "_")}", enabled) {}.also { bf ->
         bf.onEnabledChanged = { newState ->
-            if (alwaysActive && !newState) {
-                bf.enabled = true
-            } else if (enabled != newState) {
-                setEnabled(newState)
+            if (!syncingBridge) {
+                if (alwaysActive && !newState) {
+                    syncingBridge = true
+                    try {
+                        bf.enabled = true
+                    } finally {
+                        syncingBridge = false
+                    }
+                } else if (enabled != newState) {
+                    setEnabled(newState)
+                }
             }
         }
     }
@@ -109,7 +118,14 @@ abstract class Module(
         if (alwaysActive && !newState) return
         if (enabled == newState) return
         enabled = newState
-        bridgeFeature.enabled = newState
+        if (bridgeFeature.enabled != newState) {
+            syncingBridge = true
+            try {
+                bridgeFeature.enabled = newState
+            } finally {
+                syncingBridge = false
+            }
+        }
         if (newState) {
             EventBus.subscribeOwner(this)
             onEnable()
@@ -176,6 +192,7 @@ object ModuleManager {
     private val modulesList = CopyOnWriteArrayList<Module>()
     private val byName = HashMap<String, Module>()
     private val hudBridges = ArrayList<Pair<Module, HUDSetting>>()
+    private val hudKitMap = java.util.IdentityHashMap<HUDSetting, KitHudElement>()
     private var loaded = false
 
     val modules: List<Module> get() = modulesList
@@ -217,15 +234,30 @@ object ModuleManager {
             bossPhase = BossPhase.ALL,
             defaultSlot = null,
             enabledWhen = { module.enabled && elem.enabled },
-            stateHash = { setting.stateHash?.invoke() ?: HudEngine.frame60() },
-            bake = { _, example -> elem.width to elem.height },
+            stateHash = { setting.stateHash?.invoke() ?: 1L },
+            bake = { c, example ->
+                if (example) {
+                    val txt = setting.name
+                    val w = maxOf(elem.width, c.width(txt) + 8)
+                    val h = maxOf(elem.height, c.line + 6)
+                    c.fill(0, 0, w, h, 0x90181820.toInt())
+                    c.border(0, 0, w, h, 0xFF55FFFF.toInt())
+                    c.text(txt, 4, (h - c.line) / 2 + 1, 0xFFFFFFFF.toInt())
+                    w to h
+                } else {
+                    elem.width to elem.height
+                }
+            },
             live = { g, kh ->
                 elem.x = kh.x
                 elem.y = kh.y
                 elem.scale = kh.scale
                 g.drawAtHud(elem) { elem.draw(this, example = false) }
+                if (elem.width > 0) kh.w = elem.width
+                if (elem.height > 0) kh.h = elem.height
             },
         )
+        hudKitMap[setting] = kitHud
         runCatching { HudEngine.register(kitHud) }
     }
 
@@ -233,49 +265,312 @@ object ModuleManager {
         // Rendered via HudEngine.render(g) through registerHudBridge to avoid double-rendering.
     }
 
-    // Builds /adm Layout tabs for EC modules so they appear alongside Freshgineer features.
-    fun buildTabs(): List<Layout.Tab> {
-        if (modulesList.isEmpty()) return emptyList()
-        return modulesList
-            .groupBy { it.category }
-            .entries
-            .sortedBy { it.key.ordinal }
-            .map { (cat, mods) ->
-                Layout.Tab(
-                    "EC: ${cat.displayName}",
-                    mods.map { Layout.Entry(it.name, it.bridgeFeature) },
-                )
+    // Builds unified /adm Layout tabs merging Freshgineer features and EC modules into 7 single-mod tabs.
+    fun buildUnifiedTabs(freshgineerTabs: List<Layout.Tab>): List<Layout.Tab> {
+        val freshById = HashMap<String, Layout.Entry>()
+        for (tab in freshgineerTabs) {
+            for (e in tab.entries) {
+                e.feature?.id?.let { freshById[it] = e }
             }
-    }
-
-    fun loadConfig() {
-        loaded = true
-        if (!Files.isRegularFile(configFile)) return
-        val root = runCatching {
-            val text = Files.readString(configFile)
-            if (text.isBlank()) null else JsonParser.parseString(text).asJsonObject
-        }.getOrNull() ?: return
-
+        }
+        val ecByName = HashMap<String, Module>()
         for (mod in modulesList) {
-            val obj = root.getAsJsonObject(mod.name) ?: continue
-            if (!mod.alwaysActive) {
-                obj.get("enabled")?.takeIf { it.isJsonPrimitive }?.let {
-                    val on = it.asBoolean
-                    if (on != mod.enabled) {
-                        mod.setEnabled(on)
+            ecByName[mod.name] = mod
+        }
+
+        val order: List<Pair<String, List<Any>>> = listOf(
+            "Dungeon" to listOf(
+                "fresh:splits", "fresh:damageinfo",
+                "Dungeon Map", "Clear Info", "Sub Splits", "BR Roles",
+                "Secret Clicked", "Secret Ping", "Dungeon Waypoints", "Door Highlight",
+                "Puzzle Solvers", "Blood Camp", "Better Party Finder", "Dungeon Queue",
+                "Leap Menu", "Croesus", "Salvage Overlay", "Refill",
+                "Positional Messages", "Crit Highlights", "Dungeonbreaker", "Mimic",
+                "Class Colors", "Class Warning", "Blessing Display", "ADR",
+                "Clear Gallery", "POV Previews", "LCM Mini Warning",
+            ),
+            "Boss" to listOf(
+                "fresh:termsolver", "fresh:storminfo",
+                "Wither Dragons", "Relics", "Terminal GUIs", "Terminal Section",
+                "Devices", "Tick Timers", "EE Highlight", "Recore",
+                "Melody Message", "Storm Last Breath", "Boss Dead",
+                "Invincibility Timer", "Mask Warning", "Livid Solver",
+                "Terracotta Timer", "Agro Sphere", "Explosive Shot", "ADS",
+            ),
+            "M4" to listOf(
+                "Bear Timer", "Block Overkill", "Hide Crowd", "Hide Spirit Tags",
+                "M4 Highlight", "M4 Titles", "M4 Waypoints", "Mob Counter",
+                "Rabbits", "Stun Timer",
+            ),
+            "Player" to listOf(
+                "fresh:commands", "fresh:keybinds",
+                "Etherwarp", "Legit Zpew", "Camera", "Item Animations",
+                "Item Tweaks", "Item Protection", "Enchant Colors", "Arrows",
+                "Ragnarock", "Gyro Wand", "Mage Beam", "PlayerDisplay",
+                "PlayerSize", "Pet Display", "SlotBinds", "SpringBoots",
+                "MenuKeybinds", "AbilityKeybind", "ChatCommands", "Command Aliases",
+                "50 Ping Menus", "Search Bar", "Random Stuff",
+            ),
+            "Visuals" to listOf(
+                "Visibility", "Block Overlay", "Boss Bar", "Sounds",
+                "Scrollable Tooltip", "Pack Disabler", "Custom Textures",
+                "Colors", "Block Instaclear", "Lag Warning",
+            ),
+            "Engine" to listOf(
+                "Performance", "Render Engine", "Chunk Build Engine",
+                "Entity Engine", "Hook Engine", "Item & Name Tag Engine",
+                "Tick Engine", "World Overlays", "Terrain Draw",
+                "Chunk Culling", "Entity Culling", "Particle Culling",
+                "fresh:performance:Perf Monitor", "fresh:fastlaunch",
+            ),
+            "Client" to listOf(
+                "fresh:hud", "fresh:menu", "fresh:themes",
+                "fresh:sharing", "fresh:update", "fresh:import",
+            ),
+        )
+
+        val buckets = LinkedHashMap<String, MutableList<Layout.Entry>>()
+        for ((tabName, _) in order) buckets[tabName] = ArrayList()
+        val placedEc = HashSet<String>()
+        val placedFresh = HashSet<String>()
+
+        for ((tabName, items) in order) {
+            val out = buckets.getValue(tabName)
+            for (raw in items) {
+                val spec = raw as String
+                if (spec.startsWith("fresh:")) {
+                    val parts = spec.split(':')
+                    val fid = parts[1]
+                    val e = freshById[fid] ?: continue
+                    if (placedFresh.add(fid)) {
+                        val label = if (parts.size >= 3) parts[2] else e.name
+                        out.add(Layout.Entry(label, e.feature))
+                    }
+                } else {
+                    val mod = ecByName[spec] ?: continue
+                    if (placedEc.add(mod.name)) {
+                        out.add(Layout.Entry(mod.name, mod.bridgeFeature))
                     }
                 }
             }
-            val settingsObj = obj.getAsJsonObject("settings") ?: continue
-            for (s in mod.settings) {
-                if (s is Saving) {
-                    val elem = settingsObj.get(s.name) ?: continue
-                    runCatching { s.read(elem) }
-                        .onFailure { AdmMod.logger.warn("Bad EC setting {}.{}", mod.name, s.name) }
+        }
+
+        // Fallback so any additional registered EC module is never dropped or given an "EC:" tab.
+        for (mod in modulesList) {
+            if (!placedEc.add(mod.name)) continue
+            val fallbackTab = when (mod.category) {
+                Category.DUNGEON -> "Dungeon"
+                Category.FLOOR7, Category.BOSS -> "Boss"
+                Category.RENDER -> "Visuals"
+                Category.PERFORMANCE, Category.DEV -> "Engine"
+                Category.SKYBLOCK, Category.NETHER, Category.COMMANDS, Category.MISC -> "Player"
+            }
+            buckets.getValue(fallbackTab).add(Layout.Entry(mod.name, mod.bridgeFeature))
+        }
+
+        return buckets.entries.map { (name, entries) -> Layout.Tab(name, entries) }
+    }
+
+    fun buildTabs(): List<Layout.Tab> = buildUnifiedTabs(emptyList())
+
+    private fun normKey(s: String): String = s.lowercase().filter(Char::isLetterOrDigit)
+
+    private fun parseLegacyRgbaHex(raw: String): Int? {
+        val hex = raw.trim().removePrefix("#")
+        if (hex.length == 8) {
+            val rgb = hex.substring(0, 6).toLongOrNull(16) ?: return null
+            val a = hex.substring(6, 8).toLongOrNull(16) ?: return null
+            return ((a shl 24) or rgb).toInt()
+        }
+        if (hex.length == 6) {
+            val rgb = hex.toLongOrNull(16) ?: return null
+            return (0xFF000000L or rgb).toInt()
+        }
+        return null
+    }
+
+    private val LEGACY_EC_ALIASES: Map<String, String> = mapOf(
+        "puzzles" to "Puzzle Solvers",
+        "waypoints" to "Dungeon Waypoints",
+        "ld wd pet keybinds" to "MenuKeybinds",
+        "secrets" to "Secret Clicked",
+    )
+
+    fun importLegacyConfig(configDir: Path = AdmMod.configDir): Int {
+        val files = listOf(
+            configDir.resolve("adm/adm-config.json"),
+            configDir.resolve("adm-config.json"),
+            configDir.resolve("adm/addons/engineerclient.json"),
+        )
+        val legacyModules = LinkedHashMap<String, JsonObject>()
+        var seenAdm = false
+        for (file in files) {
+            if (file.fileName.toString() == "adm-config.json") {
+                if (seenAdm || !Files.isRegularFile(file)) continue
+                seenAdm = true
+            } else if (!Files.isRegularFile(file)) {
+                continue
+            }
+            val root = runCatching { JsonParser.parseString(Files.readString(file)) }.getOrNull() ?: continue
+            if (!root.isJsonArray) continue
+            for (elem in root.asJsonArray) {
+                if (!elem.isJsonObject) continue
+                val obj = elem.asJsonObject
+                val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                legacyModules[name] = obj
+            }
+        }
+        if (legacyModules.isEmpty()) return 0
+
+        val exactMap = HashMap<String, Module>(modulesList.size)
+        val normMap = HashMap<String, Module>(modulesList.size)
+        for (mod in modulesList) {
+            exactMap[mod.name.lowercase()] = mod
+            normMap.putIfAbsent(normKey(mod.name), mod)
+        }
+
+        var applied = 0
+        for ((legacyName, obj) in legacyModules) {
+            val lower = legacyName.lowercase()
+            val mod = exactMap[lower]
+                ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
+                ?: normMap[normKey(legacyName)]
+                ?: continue
+
+            val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+            if (settingsObj != null) {
+                val sExact = HashMap<String, Setting<*>>(mod.settings.size)
+                val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
+                for (s in mod.settings) {
+                    sExact[s.name.lowercase()] = s
+                    sNorm.putIfAbsent(normKey(s.name), s)
+                }
+                for ((k, v) in settingsObj.entrySet()) {
+                    val s = sExact[k.lowercase()]
+                        ?: sNorm[normKey(k)]
+                        ?: sNorm[normKey(k.substringBefore('(').trim())]
+                        ?: continue
+                    if (s !is Saving) continue
+                    val ok = runCatching {
+                        if (s is ColorSetting && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                            val argb = parseLegacyRgbaHex(v.asString)
+                            if (argb != null) {
+                                s.value = adm.ec.utils.Color(argb)
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            s.read(v)
+                            true
+                        }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        applied++
+                        if (s is HUDSetting && v.isJsonObject) {
+                            val kh = hudKitMap[s]
+                            if (kh != null) {
+                                kh.applyLegacyPlacement(s.value.x, s.value.y, s.value.scale)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!mod.alwaysActive) {
+                obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let {
+                    val on = it.asBoolean
+                    if (on != mod.enabled) {
+                        mod.setEnabled(on)
+                        applied++
+                    }
                 }
             }
         }
-        SubscribeWhile.changed()
+
+        if (applied > 0) {
+            SubscribeWhile.changed()
+            HudEngine.invalidateAll()
+            if (configDir == AdmMod.configDir) {
+                val prevLoaded = loaded
+                loaded = true
+                try {
+                    saveConfig()
+                } finally {
+                    loaded = prevLoaded
+                }
+            }
+        }
+        return applied
+    }
+
+    fun loadConfig() {
+        val enabledViaTransition = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
+        try {
+            if (!Files.isRegularFile(configFile)) {
+                val migrated = runCatching { importLegacyConfig(AdmMod.configDir) }.getOrDefault(0)
+                if (migrated > 0) {
+                    AdmMod.logger.info("Migrated {} legacy EC settings/states into ec-modules.json", migrated)
+                    for (mod in modulesList) {
+                        if (mod.enabled) enabledViaTransition.add(mod)
+                    }
+                }
+            } else {
+                val root = runCatching {
+                    val text = Files.readString(configFile)
+                    if (text.isBlank()) null else {
+                        val parsed = JsonParser.parseString(text)
+                        if (!parsed.isJsonObject) throw IllegalStateException("root is not a JSON object")
+                        parsed.asJsonObject
+                    }
+                }.onFailure { err ->
+                    AdmMod.logger.error("Broken EC module config, backing up to .broken", err)
+                    runCatching {
+                        Files.copy(configFile, configFile.resolveSibling("${configFile.fileName}.broken"), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }.getOrNull()
+
+                if (root != null) {
+                    for (mod in modulesList) {
+                        val obj = root.get(mod.name)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                        val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+                        if (settingsObj != null) {
+                            for (s in mod.settings) {
+                                if (s is Saving) {
+                                    val elem = settingsObj.get(s.name) ?: continue
+                                    runCatching { s.read(elem) }
+                                        .onFailure { AdmMod.logger.warn("Bad EC setting {}.{}", mod.name, s.name) }
+                                    if (s is HUDSetting) {
+                                        val kh = hudKitMap[s]
+                                        if (kh != null && !kh.anchored) {
+                                            kh.applyLegacyPlacement(s.value.x, s.value.y, s.value.scale)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!mod.alwaysActive) {
+                            obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let {
+                                val on = it.asBoolean
+                                if (on != mod.enabled) {
+                                    mod.setEnabled(on)
+                                    if (on) enabledViaTransition.add(mod)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (mod in modulesList) {
+                if ((mod.enabled || mod.alwaysActive) && mod !in enabledViaTransition) {
+                    runCatching { mod.onEnable() }
+                        .onFailure { AdmMod.logger.error("Failed onEnable for EC module {}", mod.name, it) }
+                }
+            }
+            SubscribeWhile.changed()
+        } finally {
+            loaded = true
+        }
     }
 
     fun saveConfigurations() = saveConfig()
@@ -288,6 +583,14 @@ object ModuleManager {
             obj.addProperty("enabled", mod.enabled)
             val settingsObj = JsonObject()
             for (s in mod.settings) {
+                if (s is HUDSetting) {
+                    val kh = hudKitMap[s]
+                    if (kh != null && (kh.anchored || kh.w > 0)) {
+                        s.value.x = kh.x
+                        s.value.y = kh.y
+                        s.value.scale = kh.scale
+                    }
+                }
                 if (s is Saving) {
                     runCatching { settingsObj.add(s.name, s.write()) }
                 }
@@ -472,11 +775,19 @@ class EcModuleEditor(val module: Module) : Menu {
         }
     }
 
+    override fun close() {
+        draggingNum = null
+        editingString = null
+        bindingKey = null
+    }
+
     override fun click(x: Int, y: Int, right: Boolean) {
-        editingString?.let {
-            it.value = stringBuffer
+        if (editingString != null) {
+            val st = editingString!!
+            st.value = stringBuffer
             editingString = null
             ModuleManager.saveConfig()
+            return
         }
         bindingKey = null
 
@@ -494,35 +805,51 @@ class EcModuleEditor(val module: Module) : Menu {
         var cy = listTop - scroll
         for (s in visibleSettings()) {
             if (y in cy until (cy + ROW_H)) {
+                var changed = false
                 when (s) {
-                    is DropdownSetting -> s.toggle()
-                    is BooleanSetting -> s.toggle()
+                    is DropdownSetting -> { s.toggle(); changed = true }
+                    is BooleanSetting -> { s.toggle(); changed = true }
                     is NumberSetting<*> -> {
                         val barW = 90
                         val barX = rx + rw - barW - 8
-                        draggingNum = s
-                        dragBarX = barX
-                        dragBarW = barW
-                        updateNum(s, x, barX, barW)
+                        if (x >= barX - 4) {
+                            draggingNum = s
+                            dragBarX = barX
+                            dragBarW = barW
+                            updateNum(s, x, barX, barW)
+                            changed = true
+                        }
                     }
                     is ColorSetting -> {
-                        val idx = COLOR_PRESETS.indexOfFirst { it == s.value.rgba }
-                        val next = (idx + if (right) -1 else 1).mod(COLOR_PRESETS.size)
-                        s.value = adm.ec.utils.Color(COLOR_PRESETS[next])
+                        val presets = if (s.allowAlpha) COLOR_PRESETS else COLOR_PRESETS.filter { (it ushr 24) == 0xFF }.toIntArray()
+                        val idx = presets.indexOfFirst { it == s.value.rgba }
+                        val next = (idx + if (right) -1 else 1).mod(presets.size)
+                        s.value = adm.ec.utils.Color(presets[next])
+                        changed = true
                     }
-                    is SelectorSetting<*> -> s.step(if (right) -1 else 1)
-                    is StringSelectorSetting -> s.step(if (right) -1 else 1)
+                    is SelectorSetting<*> -> { s.step(if (right) -1 else 1); changed = true }
+                    is StringSelectorSetting -> { s.step(if (right) -1 else 1); changed = true }
                     is StringSetting -> {
                         editingString = s
                         stringBuffer = s.value
                     }
                     is KeybindSetting -> {
-                        if (right) s.value = InputConstants.UNKNOWN else bindingKey = s
+                        if (right) {
+                            s.value = InputConstants.UNKNOWN
+                            changed = true
+                        } else {
+                            bindingKey = s
+                        }
                     }
                     is ActionSetting -> s.invoke()
-                    is HUDSetting -> s.value.enabled = !s.value.enabled
+                    is HUDSetting -> {
+                        if (s.toggleable) {
+                            s.value.enabled = !s.value.enabled
+                            changed = true
+                        }
+                    }
                 }
-                ModuleManager.saveConfig()
+                if (changed) ModuleManager.saveConfig()
                 return
             }
             cy += ROW_H + GAP
@@ -542,8 +869,11 @@ class EcModuleEditor(val module: Module) : Menu {
     }
 
     override fun scroll(x: Int, y: Int, amount: Double) {
+        val rx = px + PAD
+        val rw = pw - PAD * 2
         val listTop = py + PAD + 24
         val listBot = py + ph - PAD
+        if (!inside(x, y, rx, listTop, rx + rw, listBot)) return
         val list = visibleSettings()
         var cy = listTop - scroll
         for (s in list) {
@@ -560,9 +890,21 @@ class EcModuleEditor(val module: Module) : Menu {
         scroll = (scroll - (amount * 18).toInt()).coerceIn(0, (totalH - viewH).coerceAtLeast(0))
     }
 
+    override fun mouseButton(button: Int): Boolean {
+        val kb = bindingKey ?: return false
+        kb.value = InputConstants.Type.MOUSE.getOrCreate(button)
+        bindingKey = null
+        ModuleManager.saveConfig()
+        return true
+    }
+
     override fun key(code: Int, ctrl: Boolean): Boolean {
         bindingKey?.let { kb ->
-            kb.value = if (code == InputConstants.KEY_ESCAPE) InputConstants.UNKNOWN
+            kb.value = if (
+                code == InputConstants.KEY_ESCAPE ||
+                code == InputConstants.KEY_BACKSPACE ||
+                code == InputConstants.KEY_DELETE
+            ) InputConstants.UNKNOWN
             else InputConstants.Type.KEYBOARD.getOrCreate(code)
             bindingKey = null
             ModuleManager.saveConfig()
@@ -584,8 +926,8 @@ class EcModuleEditor(val module: Module) : Menu {
                     stringBuffer = if (ctrl) "" else stringBuffer.dropLast(1)
                     return true
                 }
+                else -> return false
             }
-            return true
         }
         if (code == InputConstants.KEY_ESCAPE) {
             MenuHost.pop()

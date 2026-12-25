@@ -41,10 +41,14 @@ object Mimic : Module(
     private val mimicChests = HashSet<BlockPos>()
     private var mimicAnnounced = false
     private var princeAnnounced = false
+    private var batAnnouncedAtMs = 0L
     private var scanCooldown = 0
 
     init {
         on<LevelEvent.Load> {
+            resetState()
+        }
+        on<LevelEvent.Unload> {
             resetState()
         }
 
@@ -53,14 +57,18 @@ object Mimic : Module(
             val clean = text.noControlCodes.trim()
             if (clean.isEmpty()) return@on
 
-            if (sendMimicMessage.value && !mimicAnnounced && clean.contains("Mimic Killed!", ignoreCase = true)) {
+            if (sendMimicMessage.value && !mimicAnnounced && clean.contains("Mimic Killed!", ignoreCase = true) && !isPlayerChatLine(clean)) {
                 mimicAnnounced = true
                 sendCommand("pc Mimic Killed!")
-            } else if (sendPrinceMessage.value && !princeAnnounced && clean.contains("A Prince falls.", ignoreCase = true)) {
+            } else if (sendPrinceMessage.value && !princeAnnounced && clean.contains("A Prince falls.", ignoreCase = true) && !isPlayerChatLine(clean)) {
                 princeAnnounced = true
                 sendCommand("pc Prince Killed!")
-            } else if (sendBatMessage.value && isBatDeathMessage(clean)) {
-                sendCommand("pc Bat Killed!")
+            } else if (sendBatMessage.value && !isPlayerChatLine(clean) && isBatDeathMessage(clean)) {
+                val now = System.currentTimeMillis()
+                if (now - batAnnouncedAtMs >= 5_000L) {
+                    batAnnouncedAtMs = now
+                    sendCommand("pc Bat Killed!")
+                }
             }
         }
 
@@ -111,6 +119,15 @@ object Mimic : Module(
         mimicChests.addAll(next)
     }
 
+    private fun isPlayerChatLine(line: String): Boolean =
+        line.startsWith("Party >", ignoreCase = true) ||
+            line.startsWith("Guild >", ignoreCase = true) ||
+            line.startsWith("Co-op >", ignoreCase = true) ||
+            line.startsWith("Officer >", ignoreCase = true) ||
+            line.startsWith("From ", ignoreCase = true) ||
+            line.startsWith("To ", ignoreCase = true) ||
+            line.contains(": ")
+
     private fun isBatDeathMessage(line: String): Boolean {
         val lower = line.lowercase()
         return lower.contains("bat") && (lower.contains("killed") || lower.contains("slain") || lower.contains("died"))
@@ -134,6 +151,7 @@ object Mimic : Module(
         mimicChests.clear()
         mimicAnnounced = false
         princeAnnounced = false
+        batAnnouncedAtMs = 0L
         scanCooldown = 0
     }
 

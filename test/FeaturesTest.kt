@@ -1,5 +1,6 @@
 package adm
 
+import adm.ec.events.core.on
 import adm.features.admmeta.HudSettings
 import adm.features.admmeta.ImportFeature
 import adm.features.admmeta.Themes
@@ -511,5 +512,339 @@ class FeaturesTest {
         }
         assertFalse(mod.toggleHud.value.enabled)
         assertTrue(mod.alwaysHud.value.enabled)
+    }
+
+    @Test
+    fun hypixelPackUrlRejectsSpoofedHostsAndNonHttpSchemes() {
+        assertTrue(adm.features.screens.HypixelPack.isHypixelPackUrl("https://hypixel.net/pack.zip"))
+        assertTrue(adm.features.screens.HypixelPack.isHypixelPackUrl("http://resourcepacks.hypixel.net/sb.zip"))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl("https://evil-hypixel.net/pack.zip"))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl("https://evil.com/?u=hypixel.net"))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl("file:///hypixel.net/pack.zip"))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl("javascript://hypixel.net/pack.zip"))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl(""))
+        assertFalse(adm.features.screens.HypixelPack.isHypixelPackUrl(null))
+    }
+
+    @Test
+    fun chatKeysMultiKeyAndSubscribeWhileMultiRule() {
+        val owner = Any()
+        var exactHits = 0
+        var containsHits = 0
+        adm.ec.events.core.EventBus.subscribeOwner(owner)
+        try {
+            owner.on<adm.ec.events.MessageEvent.Chat>(
+                chat = adm.ec.events.core.ChatKeys.exact("Alpha", "Beta"),
+            ) { exactHits++ }
+            owner.on<adm.ec.events.MessageEvent.Chat>(
+                chat = adm.ec.events.core.ChatKeys.contains("foo", "bar"),
+            ) { containsHits++ }
+
+            fun chat(s: String) = adm.ec.events.MessageEvent.Chat(net.minecraft.network.chat.Component.literal(s))
+            adm.ec.events.core.EventBus.post(chat("Alpha"))
+            adm.ec.events.core.EventBus.post(chat("Beta"))
+            adm.ec.events.core.EventBus.post(chat("Alpha!"))
+            adm.ec.events.core.EventBus.post(chat("xxfooxx"))
+            adm.ec.events.core.EventBus.post(chat("ybar"))
+            adm.ec.events.core.EventBus.post(chat("baz"))
+            assertEquals(2, exactHits)
+            assertEquals(2, containsHits)
+        } finally {
+            adm.ec.events.core.EventBus.unsubscribeOwner(owner)
+        }
+
+        val multiOwner = Any()
+        var ruleA = false
+        var ruleB = false
+        var fired = 0
+        multiOwner.on<adm.ec.events.TickEvent.Server> { fired++ }
+        adm.ec.events.core.SubscribeWhile.add(multiOwner, {}, { ruleA })
+        adm.ec.events.core.SubscribeWhile.add(multiOwner, {}, { ruleB })
+        adm.ec.events.core.SubscribeWhile.changed()
+        assertFalse(multiOwner in adm.ec.events.core.EventBus.activeSubscribers)
+        adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+        assertEquals(0, fired)
+
+        ruleB = true
+        adm.ec.events.core.SubscribeWhile.changed()
+        assertTrue(multiOwner in adm.ec.events.core.EventBus.activeSubscribers)
+        adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+        assertEquals(1, fired)
+
+        ruleA = true
+        ruleB = false
+        adm.ec.events.core.SubscribeWhile.changed()
+        assertTrue(multiOwner in adm.ec.events.core.EventBus.activeSubscribers)
+        adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+        assertEquals(2, fired)
+
+        ruleA = false
+        adm.ec.events.core.SubscribeWhile.changed()
+        assertFalse(multiOwner in adm.ec.events.core.EventBus.activeSubscribers)
+        adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.Server)
+        assertEquals(2, fired)
+        adm.ec.events.core.EventBus.removeOwner(multiOwner)
+    }
+
+    @Test
+    fun packetEventPostGuardAndCancelFlow() {
+        val owner = Any()
+        var seen = false
+        adm.ec.events.core.EventBus.subscribeOwner(owner)
+        try {
+            owner.on<adm.ec.events.PacketEvent.Send> {
+                seen = true
+                cancel()
+            }
+            assertTrue(adm.ec.events.core.PostGuard.wants(adm.ec.events.PacketEvent.Send::class.java))
+            val cancelled = adm.ec.events.core.EventBus.postAndCatch(
+                adm.ec.events.PacketEvent.Send(net.minecraft.network.protocol.common.ClientboundPingPacket(1)),
+            )
+            assertTrue(seen)
+            assertTrue(cancelled)
+        } finally {
+            adm.ec.events.core.EventBus.unsubscribeOwner(owner)
+        }
+    }
+
+    @Test
+    fun coreServerTypeGatesLocationUtilsIsInSkyblock() {
+        val prevLive = adm.line.Encoder.live
+        try {
+            adm.line.Encoder.live = false
+            adm.line.Core.reset()
+            assertFalse(adm.ec.skyblock.LocationUtils.isInSkyblock)
+
+            adm.line.Core.read(0, adm.line.SessionLocation("mini1", "BEDWARS", null, "dungeon", "Dungeon"))
+            assertEquals("BEDWARS", adm.line.Core.serverType)
+            assertFalse(adm.ec.skyblock.LocationUtils.isInSkyblock)
+
+            adm.line.Core.read(1, adm.line.SessionLocation("mini2", "SKYBLOCK", null, "dungeon", "Dungeon"))
+            assertEquals("SKYBLOCK", adm.line.Core.serverType)
+            assertTrue(adm.ec.skyblock.LocationUtils.isInSkyblock)
+
+            adm.line.Core.reset()
+            assertEquals(null, adm.line.Core.serverType)
+            assertFalse(adm.ec.skyblock.LocationUtils.isInSkyblock)
+        } finally {
+            adm.line.Core.reset()
+            adm.line.Encoder.live = prevLive
+        }
+    }
+
+    @Test
+    fun duplicateDefaultsAndEcOnHelper() {
+        assertFalse(Performance.dungeonCulling)
+        assertFalse(adm.features.earlyenters.EarlyEnters.enabled)
+        assertTrue(Etherwarp.fullBlock)
+        assertFalse(HudSettings.globalShadow.value)
+        assertTrue(Clutter.noTextShadowSetting)
+
+        val probeMod = object : adm.ec.features.Module("TestEcOnProbe") {}
+        val probeFeat = object : adm.kit.Feature("test_ec_on_probe", true) {
+            fun check(name: String): Boolean = ecOn(name)
+        }
+        adm.ec.features.ModuleManager.register(probeMod)
+        assertFalse(probeFeat.check("testecOnprobe"))
+        probeMod.setEnabled(true)
+        assertTrue(probeFeat.check("testecOnprobe"))
+        probeMod.setEnabled(false)
+        assertFalse(probeFeat.check("testecOnprobe"))
+    }
+
+    @Test
+    fun hudEnginePendingJsonPreservesLateRegisteredHudAndGuardsMalformedJson() {
+        val key = "late_test_hud.widget"
+        val root = com.google.gson.JsonParser.parseString(
+            """{"_huds":{"$key":{"ox":123,"oy":45,"ax":0,"ay":0,"a":false,"s":1.75,"slot":""}}}""",
+        ).asJsonObject
+        HudEngine.loadFrom(root)
+
+        val savedBefore = com.google.gson.JsonObject()
+        HudEngine.saveTo(savedBefore)
+        assertTrue(savedBefore.getAsJsonObject("_huds").has(key))
+
+        val feat = object : adm.kit.Feature("late_test_hud", true) {}
+        val elem = adm.kit.HudElement(
+            feature = feat,
+            id = "widget",
+            label = "Late Widget",
+            phase = adm.kit.HudPhase.BOTH,
+            defaultX = 1,
+            defaultY = 2,
+            defaultScale = 1f,
+            bossPhase = adm.kit.BossPhase.ALL,
+            defaultSlot = null,
+            enabledWhen = { true },
+            stateHash = { 1L },
+            bake = { _, _ -> 10 to 10 },
+            live = { _, _ -> },
+        )
+        try {
+            HudEngine.register(elem)
+            assertEquals(123, elem.ox)
+            assertEquals(45, elem.oy)
+            assertEquals(1.75f, elem.scale)
+            assertFalse(elem.anchored)
+
+            // Malformed JSON primitives must not throw or corrupt existing placement
+            val bad = com.google.gson.JsonParser.parseString(
+                """{"ox":"bad","oy":null,"ax":[],"ay":{},"a":"yes","s":null,"slot":123}""",
+            ).asJsonObject
+            elem.fromJson(bad)
+            assertEquals(123, elem.ox)
+            assertEquals(45, elem.oy)
+            assertEquals(1.75f, elem.scale)
+        } finally {
+            HudEngine.all.remove(elem)
+        }
+    }
+
+    @Test
+    fun listAndMapSettingsWithTypeTokenPreserveGenericTypes() {
+        val intList = adm.ec.settings.impl.ListSetting(
+            "LockedSlots",
+            mutableListOf<Int>(),
+            elementType = object : com.google.gson.reflect.TypeToken<MutableList<Int>>() {}.type,
+        )
+        intList.read(com.google.gson.JsonParser.parseString("[1, 2, 42]"))
+        assertEquals(listOf(1, 2, 42), intList.value)
+        assertTrue((intList.value[2] as Any) is Int)
+
+        val nestedMap = adm.ec.settings.impl.MapSetting<String, MutableMap<Int, Int>>(
+            "ProfileData",
+            mutableMapOf(),
+            mapType = object : com.google.gson.reflect.TypeToken<MutableMap<String, MutableMap<Int, Int>>>() {}.type,
+        )
+        nestedMap.read(com.google.gson.JsonParser.parseString("""{"default":{"36":9,"9":36}}"""))
+        assertEquals(9, nestedMap.value["default"]?.get(36))
+        assertEquals(36, nestedMap.value["default"]?.get(9))
+
+        val floatMap = adm.ec.settings.impl.MapSetting<String, Float>(
+            "Volumes",
+            mutableMapOf(),
+            mapType = object : com.google.gson.reflect.TypeToken<MutableMap<String, Float>>() {}.type,
+        )
+        floatMap.read(com.google.gson.JsonParser.parseString("""{"entity.player.hurt":0.5}"""))
+        assertEquals(0.5f, floatMap.value["entity.player.hurt"])
+    }
+
+    @Test
+    fun unifiedTabsHaveSevenTabsNoEcPrefixAndAllModules() {
+        val m1 = object : adm.ec.features.Module("Puzzle Solvers", adm.ec.features.Category.DUNGEON) {}
+        val m2 = object : adm.ec.features.Module("Wither Dragons", adm.ec.features.Category.BOSS) {}
+        val m3 = object : adm.ec.features.Module("M4 Highlight", adm.ec.features.Category.DUNGEON) {}
+        val m4 = object : adm.ec.features.Module("Render Engine", adm.ec.features.Category.PERFORMANCE) {}
+        val m5 = object : adm.ec.features.Module("Visibility", adm.ec.features.Category.RENDER) {}
+        val m6 = object : adm.ec.features.Module("UnlistedCustomMod", adm.ec.features.Category.SKYBLOCK) {}
+        adm.ec.features.ModuleManager.register(m1, m2, m3, m4, m5, m6)
+
+        val baseTabs = adm.kit.menu.Layout.read(
+            adm.Adm::class.java.getResource("/features.txt")!!.readText(),
+            adm.Adm.features,
+        )
+        val tabs = adm.ec.features.ModuleManager.buildUnifiedTabs(baseTabs)
+        assertEquals(listOf("Dungeon", "Boss", "M4", "Player", "Visuals", "Engine", "Client"), tabs.map { it.name })
+        assertTrue(tabs.none { it.name.startsWith("EC:") })
+        val allIds = tabs.flatMap { it.entries }.mapNotNull { it.feature?.id }
+        assertEquals(allIds.size, allIds.toSet().size, "Duplicate entries found in unified tabs")
+        assertTrue(tabs.first { it.name == "Dungeon" }.entries.any { it.name == "Puzzle Solvers" })
+        assertTrue(tabs.first { it.name == "Boss" }.entries.any { it.name == "Wither Dragons" })
+        assertTrue(tabs.first { it.name == "M4" }.entries.any { it.name == "M4 Highlight" })
+        assertTrue(tabs.first { it.name == "Engine" }.entries.any { it.name == "Render Engine" })
+        assertTrue(tabs.first { it.name == "Visuals" }.entries.any { it.name == "Visibility" })
+        assertTrue(tabs.first { it.name == "Player" }.entries.any { it.name == "UnlistedCustomMod" })
+    }
+
+    @Test
+    fun ecLegacyConfigMigrationMapsAliasesColorsAndHuds() {
+        val puzzleMod = object : adm.ec.features.Module("Puzzle Solvers", adm.ec.features.Category.DUNGEON) {
+            val blaze = registerSetting(adm.ec.settings.impl.BooleanSetting("Blaze Solver", true))
+        }
+        val keybindsMod = object : adm.ec.features.Module("MenuKeybinds", adm.ec.features.Category.SKYBLOCK) {
+            val wd = registerSetting(adm.ec.settings.impl.BooleanSetting("Wardrobe Keybinds", false))
+        }
+        val chatMod = object : adm.ec.features.Module("ChatCommands", adm.ec.features.Category.COMMANDS) {
+            val coords = registerSetting(adm.ec.settings.impl.BooleanSetting("Coords", true))
+        }
+        val ewMod = object : adm.ec.features.Module("Etherwarp", adm.ec.features.Category.RENDER) {
+            init {
+                registerSetting(adm.ec.settings.impl.ColorSetting("Success Color", adm.ec.utils.Colors.WHITE, allowAlpha = true))
+                registerSetting(adm.ec.settings.impl.ColorSetting("Fail Color", adm.ec.utils.Colors.WHITE, allowAlpha = true))
+            }
+        }
+        val ccMod = object : adm.ec.features.Module("Chunk Culling", adm.ec.features.Category.PERFORMANCE) {
+            val hud = HUD("Culling HUD", toggleable = true) { 0 to 0 }
+        }
+        // Use fresh names if prior test already registered Puzzle Solvers
+        val targetPuzzles = adm.ec.features.ModuleManager.getModuleByName("Puzzle Solvers") ?: puzzleMod
+        adm.ec.features.ModuleManager.register(puzzleMod, keybindsMod, chatMod, ewMod, ccMod)
+        val sc = (adm.ec.features.ModuleManager.getModuleByName("Etherwarp") ?: ewMod)
+            .settings.first { it.name == "Success Color" } as adm.ec.settings.impl.ColorSetting
+        val fc = (adm.ec.features.ModuleManager.getModuleByName("Etherwarp") ?: ewMod)
+            .settings.first { it.name == "Fail Color" } as adm.ec.settings.impl.ColorSetting
+
+        val dir = java.nio.file.Files.createTempDirectory("ec-migration-test")
+        try {
+            val admDir = dir.resolve("adm")
+            val addonsDir = admDir.resolve("addons")
+            java.nio.file.Files.createDirectories(addonsDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "LD WD Pet Keybinds",
+                    "enabled": true,
+                    "settings": {
+                      "Wardrobe Keybinds": true
+                    }
+                  },
+                  {
+                    "name": "Chat Commands",
+                    "enabled": true,
+                    "settings": {
+                      "Coords (coords)": false
+                    }
+                  },
+                  {
+                    "name": "Etherwarp",
+                    "enabled": true,
+                    "settings": {
+                      "Success Color": "#00FF00FF",
+                      "Fail Color": "#FF5555D8"
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            java.nio.file.Files.writeString(
+                addonsDir.resolve("engineerclient.json"),
+                """
+                [
+                  {
+                    "name": "Chunk Culling",
+                    "enabled": true,
+                    "settings": {
+                      "Culling HUD": { "x": 123, "y": 45, "scale": 1.5, "enabled": true }
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+            assertTrue(count >= 5, "Expected >=5 migrated EC settings, got $count")
+            assertTrue(keybindsMod.wd.value)
+            assertFalse(chatMod.coords.value)
+            assertEquals(0xFF00FF00.toInt(), sc.value.rgba)
+            assertEquals(0xD8FF5555.toInt(), fc.value.rgba)
+            assertEquals(123, ccMod.hud.value.x)
+            assertEquals(45, ccMod.hud.value.y)
+            assertEquals(1.5f, ccMod.hud.value.scale)
+            assertTrue(ccMod.hud.value.enabled)
+            assertNotNull(targetPuzzles)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 }

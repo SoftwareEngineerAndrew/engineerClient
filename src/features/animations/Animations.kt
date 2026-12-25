@@ -125,7 +125,7 @@ object Animations : Feature("animations") {
 
     @JvmStatic
     fun swingStarted() {
-        if (!enabled) return
+        if (!enabled || ecOn("item animations")) return
         syncSliders()
         if (swinging && swingAge >= 0 && swingAge * swingRate < swingLength() / 2) return
         swingAge = -1
@@ -134,7 +134,7 @@ object Animations : Feature("animations") {
 
     @JvmStatic
     fun tick() {
-        if (!enabled) return
+        if (!enabled || ecOn("item animations")) return
         syncSliders()
         lastPhase = phase
         val length = swingLength()
@@ -149,7 +149,7 @@ object Animations : Feature("animations") {
 
     @JvmStatic
     fun beginFrame(vanillaSwing: Float, partialTicks: Float): Float {
-        if (!enabled) {
+        if (!enabled || ecOn("item animations")) {
             moveHeld = false; resizeItem = false; resizeHand = false; resizeMap = false
             swayAllowed = true; swingStill = false; blockingNow = false
             return vanillaSwing
@@ -208,15 +208,15 @@ object Animations : Feature("animations") {
     }
 
     @JvmStatic fun staticSwing() = swingStill
-    @JvmStatic fun swingX() = if (enabled) swingX.value.toFloat() else 1f
-    @JvmStatic fun swingY() = if (enabled) swingY.value.toFloat() else 1f
-    @JvmStatic fun swingZ() = if (enabled) swingZ.value.toFloat() else 1f
+    @JvmStatic fun swingX() = if (enabled && !ecOn("item animations")) swingX.value.toFloat() else 1f
+    @JvmStatic fun swingY() = if (enabled && !ecOn("item animations")) swingY.value.toFloat() else 1f
+    @JvmStatic fun swingZ() = if (enabled && !ecOn("item animations")) swingZ.value.toFloat() else 1f
 
     @JvmStatic
     fun blocking(stack: ItemStack, hand: InteractionHand) =
         blockingNow && hand == InteractionHand.MAIN_HAND && stack.`is`(ItemTags.SWORDS)
 
-    @JvmStatic fun blockHit() = blockHit
+    @JvmStatic fun blockHit() = enabled && !ecOn("item animations") && blockHit
 
     @JvmStatic
     fun blockPose(pose: PoseStack, arm: HumanoidArm) {
@@ -227,9 +227,9 @@ object Animations : Feature("animations") {
 
     @JvmStatic
     fun keepsHeight(): Boolean {
-        if (!enabled) return false
+        if (!enabled || ecOn("item animations")) return false
         return noItemReset || inPlaceSwing || swingHidden(mc.player?.mainHandItem)
     }
 
-    @JvmStatic fun instantSwap() = enabled && noItemReset
+    @JvmStatic fun instantSwap() = enabled && !ecOn("item animations") && noItemReset
 }

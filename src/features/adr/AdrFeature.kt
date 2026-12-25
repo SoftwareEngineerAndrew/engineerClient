@@ -28,7 +28,7 @@ object AdrFeature : Feature("adr") {
             phase = HudPhase.BOTH,
             x = 12,
             y = 400,
-            enabledWhen = { statusHud },
+            enabledWhen = { statusHud && !ecOn("adr") },
             stateHash = {
                 if (!Core.inDungeon) 0L
                 else HudEngine.mix(0xADADADAD12345678UL.toLong(), Core.serverTick / 20)

@@ -10,7 +10,7 @@ import adm.line.Encoder
 import adm.line.Run
 import net.minecraft.client.Minecraft
 
-object EarlyEnters : Feature("earlyenters") {
+object EarlyEnters : Feature("earlyenters", on = false) {
     val hud by toggle("EE status HUD", true, moveable = true)
     val alerts by toggle("Arrival title alerts", true)
 

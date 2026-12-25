@@ -132,10 +132,12 @@ class FeatureEditor(val feature: Feature) : Menu {
                     is Num -> {
                         val barW = 90
                         val barX = rx + rw - barW - 8
-                        draggingNum = s
-                        dragBarX = barX
-                        dragBarW = barW
-                        updateNum(s, x, barX, barW)
+                        if (x >= barX - 4) {
+                            draggingNum = s
+                            dragBarX = barX
+                            dragBarW = barW
+                            updateNum(s, x, barX, barW)
+                        }
                     }
                     is Colour -> {
                         val idx = COLOR_PRESETS.indexOfFirst { it == s.value }
@@ -164,8 +166,10 @@ class FeatureEditor(val feature: Feature) : Menu {
     }
 
     override fun release(x: Int, y: Int, right: Boolean) {
-        draggingNum = null
-        Settings.save()
+        if (draggingNum != null) {
+            draggingNum = null
+            Settings.save()
+        }
     }
 
     override fun scroll(x: Int, y: Int, amount: Double) {

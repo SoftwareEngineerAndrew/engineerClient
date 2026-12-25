@@ -163,6 +163,8 @@ object CommandAliases : Module(
             if (at >= 0) { slot = s; end = at }
         }
         if (slot == null) return false
+        val firstWord = slot.words.firstOrNull() ?: return false
+        if (firstWord !in ownRoots && ClientCommands.getActiveDispatcher()?.root?.getChild(firstWord) != null) return false
         val rest = typed.substring(end).trim()
         if (slot in active || active.size >= MAX_DEPTH) return true
         if (active.isEmpty()) {

@@ -24,6 +24,7 @@ import adm.ec.utils.toFixed
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import net.minecraft.sounds.SoundEvents
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.animal.wolf.WolfSoundVariants
 import kotlin.math.roundToInt
 
@@ -45,13 +46,14 @@ object Ragnarock : Module(
 
     private val STRENGTH_RE = Regex("Strength:\\s*\\+([\\d,.]+)", RegexOption.IGNORE_CASE)
 
-    private var castEndMs = 0L
-    private var activeBuffEndMs = 0L
-    private var lastStrengthGain = 0
-    private var dragReminded = false
+    @Volatile private var castEndMs = 0L
+    @Volatile private var activeBuffEndMs = 0L
+    @Volatile private var lastStrengthGain = 0
+    @Volatile private var dragReminded = false
 
     init {
         onSend<ServerboundUseItemPacket> { _: PacketEvent.Send ->
+            if (hand != InteractionHand.MAIN_HAND) return@onSend
             val player = mc.player ?: return@onSend
             val stack = player.mainHandItem
             if (!isRagnarock(stack)) return@onSend
@@ -68,6 +70,7 @@ object Ragnarock : Module(
             val wolfDeath = SoundEvents.WOLF_SOUNDS[WolfSoundVariants.SoundSet.CLASSIC]?.adultSounds()?.deathSound()?.value()
             if (s == wolfDeath && System.currentTimeMillis() <= castEndMs) {
                 castEndMs = 0L
+                lastStrengthGain = 0
                 if (cancelAlert) {
                     alert("§c$timerPrefix CANCELLED", "", fadeIn = 2, stay = 30, fadeOut = 5)
                     modMessage("§c$timerPrefix Cast was cancelled!")
@@ -77,13 +80,15 @@ object Ragnarock : Module(
 
         on<MessageEvent.Chat> {
             val clean = text.noControlCodes
+            if (isPlayerChatLine(clean)) return@on
             if (clean.contains("Ragnarock was cancelled", ignoreCase = true)) {
                 castEndMs = 0L
+                lastStrengthGain = 0
                 if (cancelAlert) {
                     alert("§c$timerPrefix CANCELLED", "", fadeIn = 2, stay = 30, fadeOut = 5)
                     modMessage("§c$timerPrefix Cast was cancelled!")
                 }
-            } else if (clean.contains("Ragnarock", ignoreCase = true) && clean.contains("Strength", ignoreCase = true)) {
+            } else if (castEndMs > 0L && clean.contains("Ragnarock", ignoreCase = true) && clean.contains("Strength", ignoreCase = true)) {
                 finishCast()
             }
         }
@@ -103,6 +108,12 @@ object Ragnarock : Module(
             }
         }
 
+        on<LevelEvent.Load> {
+            castEndMs = 0L
+            activeBuffEndMs = 0L
+            lastStrengthGain = 0
+            dragReminded = false
+        }
         on<LevelEvent.Unload> {
             castEndMs = 0L
             activeBuffEndMs = 0L
@@ -111,10 +122,21 @@ object Ragnarock : Module(
         }
     }
 
+    private fun isPlayerChatLine(line: String): Boolean {
+        val trimmed = line.trimStart()
+        return trimmed.startsWith("Party >", ignoreCase = true) ||
+            trimmed.startsWith("Guild >", ignoreCase = true) ||
+            trimmed.startsWith("Co-op >", ignoreCase = true) ||
+            trimmed.startsWith("Officer >", ignoreCase = true) ||
+            trimmed.startsWith("From ", ignoreCase = true) ||
+            trimmed.startsWith("To ", ignoreCase = true)
+    }
+
     private fun finishCast() {
         castEndMs = 0L
         activeBuffEndMs = System.currentTimeMillis() + 10_000L
         val gain = lastStrengthGain
+        lastStrengthGain = 0
         if (gain > 0 && strengthGained) {
             modMessage("§a$timerPrefix +$gain Strength (10.0s)")
             if (announceStrength) {

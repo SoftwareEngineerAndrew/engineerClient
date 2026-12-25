@@ -1,6 +1,8 @@
 package adm.ec.features.player
 
 import adm.ec.events.GuiEvent
+import adm.ec.events.LevelEvent
+import adm.ec.events.ScreenCloseEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -13,7 +15,9 @@ import adm.ec.settings.impl.SelectorSetting
 import adm.ec.settings.impl.StringSetting
 import adm.ec.utils.Colors
 import adm.ec.utils.modMessage
+import com.engineerclient.mixin.ContainerScreenAccessor
 import com.engineerclient.mixin.HoveredSlotAccessor
+import com.google.gson.reflect.TypeToken
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -40,11 +44,20 @@ object SlotBinds : Module(
     val lineDisplay by SelectorSetting("Line Display", LineDisplayMode.ALWAYS, desc = "When to draw lines connecting bound slots.")
     val profile by StringSetting("Profile", "default", length = 32, desc = "Active slot bind profile name.")
     val protectBoundSlots by BooleanSetting("Protect Bound Slots", false, desc = "Block non-swap left/drop clicks on bound slots.")
-    val profileData by MapSetting<String, MutableMap<Int, Int>>("ProfileData", mutableMapOf(), desc = "Stored bidirectional slot links per profile.")
+    val profileData by MapSetting<String, MutableMap<Int, Int>>(
+        "ProfileData",
+        mutableMapOf(),
+        mapType = object : TypeToken<MutableMap<String, MutableMap<Int, Int>>>() {}.type,
+        desc = "Stored bidirectional slot links per profile.",
+    )
 
     private var pendingSlot: Int? = null
 
     init {
+        on<ScreenCloseEvent> { pendingSlot = null }
+        on<LevelEvent.Load> { pendingSlot = null }
+        on<LevelEvent.Unload> { pendingSlot = null }
+
         on<GuiEvent.KeyPress> {
             val inv = screen as? InventoryScreen ?: return@on
             if (bindSetKey.value == InputConstants.UNKNOWN.value || keyCode != bindSetKey.value) return@on
@@ -80,6 +93,7 @@ object SlotBinds : Module(
             if (shiftDown && button == 0) {
                 val player = mc.player ?: return@on
                 val gm = mc.gameMode ?: return@on
+                if (slotId !in inv.menu.slots.indices || partner !in inv.menu.slots.indices || partner == slotId || !inv.menu.carried.isEmpty) return@on
                 val hotbarBtn = if (partner in 36..44) partner - 36 else if (slotId in 36..44) slotId - 36 else -1
                 if (hotbarBtn >= 0) {
                     val targetSlot = if (partner in 36..44) slotId else partner
@@ -104,8 +118,8 @@ object SlotBinds : Module(
             val hoveredIdx = hoveredSlot(inv)?.index
             val active = activeLinks()
             val drawn = HashSet<Int>()
-            val left = (inv.width - 176) / 2
-            val top = (inv.height - 166) / 2
+            val left = runCatching { (inv as ContainerScreenAccessor).adrLeftPos() }.getOrElse { (inv.width - 176) / 2 }
+            val top = runCatching { (inv as ContainerScreenAccessor).adrTopPos() }.getOrElse { (inv.height - 166) / 2 }
             val color = bindColor.rgba
 
             for ((a, b) in active) {
@@ -133,6 +147,10 @@ object SlotBinds : Module(
                 guiGraphics.fill(sx, sy, sx + 16, sy + 16, bindColor.withAlpha(0.35f).rgba)
             }
         }
+    }
+
+    override fun onDisable() {
+        pendingSlot = null
     }
 
     private fun activeLinks(): MutableMap<Int, Int> {

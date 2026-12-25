@@ -60,11 +60,12 @@ object MenuHost {
     private val stack = ArrayList<Menu>()
     var active: Menu = ColumnsMenu
         private set
+    var onSwitch: ((String) -> Unit)? = null
 
     val current: Menu get() = stack.lastOrNull() ?: active
 
     fun init() {
-        val saved = Settings.ui.get("menu")?.takeIf { it.isJsonPrimitive }?.asString
+        val saved = Settings.ui.get("menu")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
         if (saved != null) use(saved, save = false)
     }
 
@@ -75,6 +76,7 @@ object MenuHost {
         active.close()
         active = m
         active.open()
+        onSwitch?.invoke(m.id)
         if (save) {
             Settings.ui.addProperty("menu", m.id)
             Settings.save()

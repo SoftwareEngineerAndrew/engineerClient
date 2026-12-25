@@ -2,6 +2,7 @@ package adm.ec.features.dungeon
 
 import adm.ec.events.LevelEvent
 import adm.ec.events.MessageEvent
+import adm.ec.events.TickEvent
 import adm.ec.events.core.on
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -25,6 +26,7 @@ import adm.kit.HudEngine
 import adm.kit.HudPhase
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.ItemStack
+import java.util.concurrent.ConcurrentHashMap
 
 object InvincibilityTimer : Module(
     name = "Invincibility Timer",
@@ -59,8 +61,8 @@ object InvincibilityTimer : Module(
         PHOENIX("Phoenix Pet", 60_000L, emptySet()),
     }
 
-    private val cooldownEndsAt = HashMap<ProcType, Long>()
-    private val alertedReady = HashSet<ProcType>()
+    private val cooldownEndsAt = ConcurrentHashMap<ProcType, Long>()
+    private val alertedReady: MutableSet<ProcType> = ConcurrentHashMap.newKeySet()
     private val hudFeature = object : Feature("ec_invincibility_timer_hud", enabled) {}
 
     init {
@@ -97,6 +99,20 @@ object InvincibilityTimer : Module(
         on<LevelEvent.Load> {
             cooldownEndsAt.clear()
             alertedReady.clear()
+        }
+        on<LevelEvent.Unload> {
+            cooldownEndsAt.clear()
+            alertedReady.clear()
+        }
+
+        on<TickEvent.End> {
+            if (!readyAlert.value || cooldownEndsAt.isEmpty()) return@on
+            val now = System.currentTimeMillis()
+            for ((proc, end) in cooldownEndsAt) {
+                if (now >= end && alertedReady.add(proc)) {
+                    setTitle("§a${proc.label}", "§fReady!", fadeIn = 2, stay = 20, fadeOut = 5)
+                }
+            }
         }
 
         on<MessageEvent> {

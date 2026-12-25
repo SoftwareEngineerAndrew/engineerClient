@@ -32,7 +32,7 @@ object WitherKing : Feature("witherking") {
             bossPhase = BossPhase.P5,
             x = 240,
             y = 140,
-            enabledWhen = { relicHud },
+            enabledWhen = { relicHud && !ecOn("relics") },
             stateHash = {
                 if (!Core.inDungeon || Run.over || Run.phase != "dragons") 0L
                 else {
@@ -57,7 +57,7 @@ object WitherKing : Feature("witherking") {
             bossPhase = BossPhase.P5,
             x = 240,
             y = 160,
-            enabledWhen = { dragonHud },
+            enabledWhen = { dragonHud && !ecOn("wither dragons") },
             stateHash = {
                 if (!Core.inDungeon || Run.over || Run.phase != "dragons") 0L
                 else {

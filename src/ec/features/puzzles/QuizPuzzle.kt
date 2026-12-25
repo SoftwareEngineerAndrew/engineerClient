@@ -76,7 +76,8 @@ object QuizPuzzle {
         }
 
         val optionMatch = OPTION_RE.matchEntire(clean)
-        if (optionMatch != null && activeQuestion != null) {
+        val question = activeQuestion
+        if (optionMatch != null && question != null) {
             val marker = optionMatch.groupValues[1]
             val choiceText = optionMatch.groupValues[2].trim()
             val slot = when {
@@ -85,7 +86,7 @@ object QuizPuzzle {
                 marker.contains('ⓒ') || marker.startsWith('c', ignoreCase = true) || marker.startsWith("[c", ignoreCase = true) -> 2
                 else -> -1
             }
-            val expected = matchAnswers(activeQuestion!!)
+            val expected = matchAnswers(question)
             if (slot >= 0 && expected != null && expected.any { choiceText.equals(it, ignoreCase = true) || choiceText.contains(it, ignoreCase = true) }) {
                 correctSlot = slot
                 correctAnswerText = choiceText

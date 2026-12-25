@@ -112,7 +112,13 @@ object Croesus : Module(
         title.equals("Croesus", ignoreCase = true) || title.contains("The Catacombs", ignoreCase = true) && title.contains("Croesus", ignoreCase = true)
 
     private fun isChestScreen(title: String): Boolean =
-        title.contains("Catacombs", ignoreCase = true) && title.contains("Chest", ignoreCase = true)
+        (title.contains("Catacombs", ignoreCase = true) && title.contains("Chest", ignoreCase = true)) ||
+            title.equals("Wood Chest", ignoreCase = true) ||
+            title.equals("Gold Chest", ignoreCase = true) ||
+            title.equals("Diamond Chest", ignoreCase = true) ||
+            title.equals("Emerald Chest", ignoreCase = true) ||
+            title.equals("Obsidian Chest", ignoreCase = true) ||
+            title.equals("Bedrock Chest", ignoreCase = true)
 
     private fun parseRunState(lore: List<String>): RunState {
         if (lore.any { it.contains("No more chests", ignoreCase = true) || it.contains("Claimed", ignoreCase = true) }) {
@@ -193,23 +199,26 @@ object Croesus : Module(
         refreshing = true
         lastRefreshMs = now
         AdmMod.scope.launch {
-            val result = WebUtils.fetchJson(BAZAAR_ENDPOINT)
-            result.onSuccess { root ->
-                val products = root.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonObject("products")
-                if (products != null) {
-                    var count = 0
-                    for ((id, elem) in products.entrySet()) {
-                        val quick = elem.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonObject("quick_status") ?: continue
-                        val sellPrice = quick.get("sellPrice")?.asDouble ?: continue
-                        bazaarSellPrices[id.lowercase()] = sellPrice
-                        count++
+            try {
+                val result = WebUtils.fetchJson(BAZAAR_ENDPOINT)
+                result.onSuccess { root ->
+                    val products = root.takeIf { it.isJsonObject }?.asJsonObject?.get("products")?.takeIf { it.isJsonObject }?.asJsonObject
+                    if (products != null) {
+                        var count = 0
+                        for ((id, elem) in products.entrySet()) {
+                            val quick = elem.takeIf { it.isJsonObject }?.asJsonObject?.get("quick_status")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                            val sellPrice = quick.get("sellPrice")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble ?: continue
+                            bazaarSellPrices[id.lowercase()] = sellPrice
+                            count++
+                        }
+                        if (manual) modMessage("§aCroesus refreshed $count bazaar prices.")
                     }
-                    if (manual) modMessage("§aCroesus refreshed $count bazaar prices.")
+                }.onFailure {
+                    if (manual) modMessage("§cFailed to refresh Croesus prices: ${it.message}")
                 }
-            }.onFailure {
-                if (manual) modMessage("§cFailed to refresh Croesus prices: ${it.message}")
+            } finally {
+                refreshing = false
             }
-            refreshing = false
         }
     }
 

@@ -56,6 +56,7 @@ public final class AeternaMixinPlugin extends MixinAuditPlugin {
             || "io.github.aeterna.mixin.SodiumUniformBufferMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumWorldSwapMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.ProfSodiumPhasesMixin".equals(mixinClassName)
+            || "io.github.aeterna.mixin.ProfSodiumReloadMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumBlockEntityFilterMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumTerrainMdiMixin".equals(mixinClassName)
             || "io.github.aeterna.mixin.SodiumBatchCommandsAccessor".equals(mixinClassName)

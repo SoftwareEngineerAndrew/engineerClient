@@ -2,5 +2,5 @@ package adm.ec.features.impl.skyblock
 
 object PlayerDisplay {
     @JvmStatic
-    fun vanillaHideMask(): Int = 0
+    fun vanillaHideMask(): Int = adm.ec.features.player.PlayerDisplay.vanillaHideMask()
 }

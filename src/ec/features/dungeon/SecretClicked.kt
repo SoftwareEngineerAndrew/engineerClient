@@ -64,6 +64,10 @@ object SecretClicked : Module(
             active.clear()
             lastClickedPos = null
         }
+        on<LevelEvent.Unload> {
+            active.clear()
+            lastClickedPos = null
+        }
 
         on<BlockInteractEvent> {
             if (!DungeonUtils.inDungeons) return@on
@@ -98,8 +102,9 @@ object SecretClicked : Module(
                 val now = System.currentTimeMillis()
                 val recentPos = lastClickedPos
                 if (recentPos != null && now - lastClickedAt <= 1500L) {
-                    active.firstOrNull { it.pos == recentPos }?.locked = true
-                        ?: active.add(HighlightEntry(recentPos, true, now, blockBox(recentPos)))
+                    val entry = active.firstOrNull { it.pos == recentPos }
+                    if (entry != null) entry.locked = true
+                    else active.add(HighlightEntry(recentPos, true, now, blockBox(recentPos)))
                 }
                 if (lockedSound.value) {
                     playSoundAtPlayer(lockedEvent, 1f, 0.7f)

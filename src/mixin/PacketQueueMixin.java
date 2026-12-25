@@ -3,6 +3,7 @@ package adm.mixin;
 import adm.features.performance.AdmPacketEntry;
 import adm.features.performance.FramePacer;
 import adm.features.performance.PerfMonitor;
+import io.github.aeterna.gui.HudVersions;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
@@ -52,6 +53,7 @@ public class PacketQueueMixin {
                 if (FramePacer.shouldDeferPacket(pkt)) {
                     this.adm$deferred.addLast(entry);
                 } else {
+                    HudVersions.packetHandled();
                     entry.adm$handle();
                 }
             }
@@ -63,6 +65,7 @@ public class PacketQueueMixin {
                 int processed = 0;
                 while (!this.closed && !this.adm$deferred.isEmpty()) {
                     AdmPacketEntry entry = this.adm$deferred.pollFirst();
+                    HudVersions.packetHandled();
                     entry.adm$handle();
                     processed++;
                     FramePacer.recordPacedChunk(this.adm$deferred.size());

@@ -60,14 +60,19 @@ object DoorHighlight : Module(
 
     private var trackedKeyEntity: Entity? = null
     private var trackedKeyKind: String = ""
-    private var announcedKeyId: Int = -1
+    private val announcedKeyKeys = HashSet<String>()
     private var scanTick = 0
 
     init {
         on<LevelEvent.Load> {
             trackedKeyEntity = null
             trackedKeyKind = ""
-            announcedKeyId = -1
+            announcedKeyKeys.clear()
+        }
+        on<LevelEvent.Unload> {
+            trackedKeyEntity = null
+            trackedKeyKind = ""
+            announcedKeyKeys.clear()
         }
 
         on<MessageEvent> {
@@ -175,15 +180,23 @@ object DoorHighlight : Module(
         }
         trackedKeyEntity = found
         trackedKeyKind = kind
-        if (found != null && found.id != announcedKeyId && announceKeySpawn.value) {
-            announcedKeyId = found.id
-            sendCommand("pc $kind Key Spawned!")
+        if (found != null && announceKeySpawn.value) {
+            val announceKey = "$kind:${found.blockX shr 4}:${found.blockZ shr 4}"
+            if (announcedKeyKeys.add(announceKey)) {
+                sendCommand("pc $kind Key Spawned!")
+            }
         }
     }
 
     private fun collectDoors(): List<TrackedDoor> {
         val out = ArrayList<TrackedDoor>()
         val seen = HashSet<Long>()
+        val openedScanKeys = HashSet<Long>()
+        for (d: DungeonDoor in DungeonScan.doors) {
+            if (d.opened) {
+                openedScanKeys.add((d.x.toLong() shl 32) xor (d.z.toLong() and 0xFFFFFFFFL))
+            }
+        }
 
         // Source 1: Freshgineer live edge door table from adm.line.Dungeon
         for (edge in Dungeon.doors.indices) {
@@ -204,7 +217,7 @@ object DoorHighlight : Module(
             }
             val key = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
             if (seen.add(key)) {
-                out.add(TrackedDoor(x, 69.0, z, type, opened = false, predicted = false))
+                out.add(TrackedDoor(x, 69.0, z, type, opened = key in openedScanKeys, predicted = false))
             }
         }
 
@@ -221,6 +234,6 @@ object DoorHighlight : Module(
     override fun onDisable() {
         trackedKeyEntity = null
         trackedKeyKind = ""
-        announcedKeyId = -1
+        announcedKeyKeys.clear()
     }
 }

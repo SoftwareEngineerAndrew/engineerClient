@@ -416,12 +416,12 @@ object ColumnsMenu : Menu {
     }
 
     private fun loadCols() {
-        val obj = Settings.ui.getAsJsonObject("cols") ?: return
+        val obj = Settings.ui.get("cols")?.takeIf { it.isJsonObject }?.asJsonObject ?: return
         for ((k, v) in obj.entrySet()) {
             val o = v.takeIf { it.isJsonObject }?.asJsonObject ?: continue
-            val x = o.get("x")?.takeIf { it.isJsonPrimitive }?.asInt ?: continue
-            val y = o.get("y")?.takeIf { it.isJsonPrimitive }?.asInt ?: continue
-            val open = o.get("open")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
+            val x = o.get("x")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asInt }.getOrNull() } ?: continue
+            val y = o.get("y")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asInt }.getOrNull() } ?: continue
+            val open = o.get("open")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: true
             cols[k] = ColState(x, y, open)
         }
     }

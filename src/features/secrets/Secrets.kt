@@ -59,7 +59,7 @@ object Secrets : Feature("secrets") {
         }
         on<ChatMsg> { e ->
             if (e.overlay == 0 || !Core.inDungeon) return@on
-            if (readActionBar(TextPlain.blob(e.data)) && chime) {
+            if (readActionBar(TextPlain.blob(e.data)) && chime && !ecOn("secret clicked")) {
                 Alert.sound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.8f, 1.5f)
             }
         }

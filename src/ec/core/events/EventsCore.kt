@@ -93,10 +93,28 @@ object ChatKeys {
 
     fun normalize(raw: String): String = raw.trim().lowercase()
     fun prefix(p: String): String = p
-    fun exact(vararg keys: String): String = keys.firstOrNull().orEmpty()
-    fun exact(keys: Collection<String>): String = keys.firstOrNull().orEmpty()
-    fun contains(vararg keys: String): String = keys.firstOrNull().orEmpty()
-    fun contains(keys: Collection<String>): String = keys.firstOrNull().orEmpty()
+    private fun encodeExact(keys: Array<out String>): String = when (keys.size) {
+        0 -> ""
+        else -> "\u0001" + keys.joinToString("\u0000")
+    }
+    private fun encodeExact(keys: Collection<String>): String = when (keys.size) {
+        0 -> ""
+        else -> "\u0001" + keys.joinToString("\u0000")
+    }
+    private fun encodeContains(keys: Array<out String>): String = when (keys.size) {
+        0 -> ""
+        1 -> keys[0]
+        else -> "\u0000" + keys.joinToString("\u0000")
+    }
+    private fun encodeContains(keys: Collection<String>): String = when (keys.size) {
+        0 -> ""
+        1 -> keys.first()
+        else -> "\u0000" + keys.joinToString("\u0000")
+    }
+    fun exact(vararg keys: String): String = encodeExact(keys)
+    fun exact(keys: Collection<String>): String = encodeExact(keys)
+    fun contains(vararg keys: String): String = encodeContains(keys)
+    fun contains(keys: Collection<String>): String = encodeContains(keys)
 }
 
 object EventReuse {
@@ -204,7 +222,8 @@ object EventBus {
         byOwner.computeIfAbsent(owner) { CopyOnWriteArrayList() }.add(entry)
     }
 
-    val activeSubscribers: Set<Any> get() = byOwner.keys
+    val activeSubscribers: Set<Any>
+        get() = byOwner.entries.filter { (_, list) -> list.any { it.active } }.mapTo(HashSet()) { it.key }
 
     fun subscribe(owner: Any) = subscribeOwner(owner)
 
@@ -271,21 +290,27 @@ object SubscribeWhile {
 
     fun add(owner: Any, condition: () -> Boolean) = add(owner, {}, condition)
 
+    private fun syncOwner(owner: Any) {
+        val anyActive = rules.any { it.owner === owner && it.lastState }
+        if (anyActive) EventBus.subscribeOwner(owner) else EventBus.unsubscribeOwner(owner)
+    }
+
     fun add(owner: Any, onChange: (() -> Unit)?, onOff: (() -> Unit)?, condition: () -> Boolean) {
         val initial = runCatching(condition).getOrDefault(false)
+        lateinit var rule: Rule
         val combined: () -> Unit = {
             onChange?.invoke()
-            val cur = rules.firstOrNull { it.owner === owner }?.lastState ?: false
-            if (!cur) onOff?.invoke()
+            if (!rule.lastState) onOff?.invoke()
         }
-        rules += Rule(owner, combined, condition, initial)
-        if (initial) EventBus.subscribeOwner(owner) else EventBus.unsubscribeOwner(owner)
+        rule = Rule(owner, combined, condition, initial)
+        rules += rule
+        syncOwner(owner)
     }
 
     fun add(owner: Any, onChange: () -> Unit = {}, condition: () -> Boolean) {
         val initial = runCatching(condition).getOrDefault(false)
         rules += Rule(owner, onChange, condition, initial)
-        if (initial) EventBus.subscribeOwner(owner) else EventBus.unsubscribeOwner(owner)
+        syncOwner(owner)
     }
 
     fun onChanged(fn: () -> Unit) {
@@ -299,7 +324,7 @@ object SubscribeWhile {
             val now = runCatching(rule.condition).getOrDefault(false)
             if (now != rule.lastState) {
                 rule.lastState = now
-                if (now) EventBus.subscribeOwner(rule.owner) else EventBus.unsubscribeOwner(rule.owner)
+                syncOwner(rule.owner)
                 runCatching { rule.onChange() }
             }
         }
@@ -322,12 +347,27 @@ inline fun <reified T : Event> Any.on(
         type = T::class.java,
         priority = priority,
         ignoreCancelled = ignoreCancelled,
-        filter = if (chat != null) { ev ->
-            val msg = when (ev) {
-                is adm.ec.events.MessageEvent -> ev.text
-                else -> ev.toString()
+        filter = if (!chat.isNullOrEmpty()) {
+            when (chat[0]) {
+                '\u0001' -> {
+                    val keys = chat.substring(1).split('\u0000').filter { it.isNotEmpty() }
+                    if (keys.isEmpty()) null else { ev ->
+                        val msg = if (ev is adm.ec.events.MessageEvent) ev.text else ev.toString()
+                        keys.any { k -> msg == k }
+                    }
+                }
+                '\u0000' -> {
+                    val keys = chat.substring(1).split('\u0000').filter { it.isNotEmpty() }
+                    if (keys.isEmpty()) null else { ev ->
+                        val msg = if (ev is adm.ec.events.MessageEvent) ev.text else ev.toString()
+                        keys.any { k -> msg.contains(k) }
+                    }
+                }
+                else -> { ev ->
+                    val msg = if (ev is adm.ec.events.MessageEvent) ev.text else ev.toString()
+                    msg.startsWith(chat) || msg.contains(chat)
+                }
             }
-            msg.startsWith(chat) || msg.contains(chat)
         } else null,
         handler = { handler(it as T) },
     )

@@ -125,6 +125,14 @@ object Etherwarp : Module(
             }
         }
 
+        on<LevelEvent.Load> {
+            serverX = Double.NaN
+            serverY = Double.NaN
+            serverZ = Double.NaN
+            serverYaw = Float.NaN
+            serverPitch = Float.NaN
+            serverSneak = false
+        }
         on<LevelEvent.Unload> {
             serverX = Double.NaN
             serverY = Double.NaN

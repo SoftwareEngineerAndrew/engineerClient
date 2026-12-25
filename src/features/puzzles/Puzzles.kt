@@ -183,7 +183,7 @@ object Puzzles : Feature("puzzles") {
         }
 
         WorldRender.register(this) { ctx ->
-            if (!blaze || !Encoder.live || !Core.inDungeon) return@register
+            if (!blaze || !Encoder.live || !Core.inDungeon || ecOn("puzzle solvers")) return@register
             val level = Minecraft.getInstance().level ?: return@register
             var lowest: Pair<Long, ArmorStand>? = null
             var highest: Pair<Long, ArmorStand>? = null
@@ -203,7 +203,7 @@ object Puzzles : Feature("puzzles") {
     }
 
     private fun handleChat(raw: String) {
-        if (!Core.inDungeon) return
+        if (!Core.inDungeon || ecOn("puzzle solvers")) return
         val clean = TextPlain.strip(raw).trim()
         if (threeWeirdos && clean.startsWith("[NPC]")) {
             val speaker = clean.substringAfter("[NPC] ").substringBefore(":").trim()

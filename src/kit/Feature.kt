@@ -18,10 +18,14 @@ abstract class Feature(val id: String, on: Boolean = true) {
             if (field == v) return
             field = v
             onEnabledChanged?.invoke(v)
+            if (field != v) return
             Bus.rebuild()
             Settings.touch()
-            Settings.save()
+            if (Settings.tracks(this)) Settings.save()
         }
+
+    internal fun ecOn(lowercaseName: String): Boolean =
+        adm.ec.features.ModuleManager.getModuleByName(lowercaseName)?.enabled == true
 
     protected inline fun <reified T : Any> on(noinline fn: (T) -> Unit) = Bus.on(this, T::class.java, fn)
     protected fun tick(fn: () -> Unit) = Bus.tick(this, fn)

@@ -111,7 +111,7 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         }
         val one = solo
         panels = if (one == null) full
-        else mutableListOf(Panel(one.name, listOf(view(one).also { it.expanded = true }), (vw - Theme.WIDTH) / 2, 20))
+        else mutableListOf(Panel(one.name, listOf(view(one).also { it.expanded = true }), (vw - Theme.WIDTH) / 2, 20, dataKey = "solo:${one.name}"))
         for (p in panels) p.layout()
         tipShown = null
         lastTextInputFocus = null
@@ -171,7 +171,10 @@ object AdmClickGui : Screen(Component.literal("ADM")) {
         val hover = ui.hovered(x0, y0, x1, y1)
         ui.g.roundedRectOutlined(x0, y0, x1, y1, Theme.surface.hoverTint(if (hover) 0.4f else 0f), Theme.accent.rgba, 1f, hudButtonCorners)
         ui.textCentered("Move HUDs", x0, y0, x1, y1)
-        ui.click(x0, y0, x1, y1, owner = hudButtonCorners) { unfocus() /* TODO-PHASE2: non-Compose HudEditor(this) */ }
+        ui.click(x0, y0, x1, y1, owner = hudButtonCorners) {
+            unfocus()
+            mc.gui.setScreen(adm.kit.menu.MenuScreen(adm.kit.menu.HudEditor))
+        }
     }
 
     private val hudButtonCorners = Corners(6f)

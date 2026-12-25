@@ -43,7 +43,7 @@ object LocationUtils {
         set(_) {}
 
     val isOnHypixel: Boolean get() = Core.server.isNotEmpty()
-    val isInSkyblock: Boolean get() = Core.mode != null
+    val isInSkyblock: Boolean get() = Core.serverType?.equals("SKYBLOCK", ignoreCase = true) == true && currentArea != Island.Unknown
     val lobbyId: String get() = Core.server
 
     fun isCurrentArea(vararg areas: Island): Boolean = currentArea in areas
@@ -290,6 +290,7 @@ object DungeonScan {
         if (ch == lastChanges) return
         lastChanges = ch
         rooms.clear()
+        doors.clear()
         for (t in tiles) { t.room = null; t.door = null }
         for (lr in Dungeon.rooms) {
             val rType = when (lr.kind.type.lowercase()) {
@@ -302,7 +303,8 @@ object DungeonScan {
                 "champion", "miniboss" -> RoomType.CHAMPION
                 else -> RoomType.NORMAL
             }
-            val data = RoomData(lr.kind.name, rType, lr.kind.secrets.coerceAtLeast(0))
+            val shape = inferShape(lr.cells)
+            val data = RoomData(lr.kind.name, rType, lr.kind.secrets.coerceAtLeast(0), shape = shape)
             val rot = RoomRotation.entries.getOrElse(lr.turn) { RoomRotation.UNKNOWN }
             val dr = DungeonRoom(lr.kind.name, data, rot)
             for (cell in lr.cells) {
@@ -314,6 +316,56 @@ object DungeonScan {
             }
             rooms += dr
         }
+        val dArr = Dungeon.doors
+        for (edge in dArr.indices) {
+            val stamp = dArr[edge]
+            if (stamp < 0) continue
+            val cell = edge ushr 1
+            val east = (edge and 1) != 0
+            val i = cell / 6
+            val j = cell % 6
+            if (i !in 0..5 || j !in 0..5) continue
+            val kindName = runCatching { adm.line.Catalogue.door(stamp) }.getOrNull().orEmpty().lowercase()
+            val dType = when {
+                kindName.contains("wither") -> DoorType.WITHER
+                kindName.contains("blood") -> DoorType.BLOOD
+                kindName.contains("entrance") -> DoorType.ENTRANCE
+                kindName.contains("normal") -> DoorType.NORMAL
+                else -> DoorType.UNKNOWN
+            }
+            val dx = startX + i * roomGap + if (east) 16 else 0
+            val dz = startY + j * roomGap + if (east) 0 else 16
+            val dRot = if (east) DoorRotation.VERTICAL else DoorRotation.HORIZONTAL
+            val originTi = j * 6 + i
+            val destTi = if (east) {
+                if (i + 1 < 6) j * 6 + (i + 1) else -1
+            } else {
+                if (j + 1 < 6) (j + 1) * 6 + i else -1
+            }
+            val door = DungeonDoor(dx, dz, dType, dRot, opened = false, originTileIndex = originTi, destinationTileIndex = destTi)
+            doors += door
+            if (originTi in tiles.indices && tiles[originTi].door == null) {
+                tiles[originTi].door = door
+            }
+        }
+    }
+
+    private fun inferShape(cells: IntArray): RoomShape = when (cells.size) {
+        1 -> RoomShape.SHAPE_1X1
+        2 -> RoomShape.SHAPE_1X2
+        3 -> {
+            val xs = cells.map { it / 6 }.distinct()
+            val zs = cells.map { it % 6 }.distinct()
+            if (xs.size == 1 || zs.size == 1) RoomShape.SHAPE_1X3 else RoomShape.SHAPE_L
+        }
+        4 -> {
+            val xs = cells.map { it / 6 }
+            val zs = cells.map { it % 6 }
+            val spanX = (xs.maxOrNull() ?: 0) - (xs.minOrNull() ?: 0)
+            val spanZ = (zs.maxOrNull() ?: 0) - (zs.minOrNull() ?: 0)
+            if (spanX == 1 && spanZ == 1) RoomShape.SHAPE_2X2 else RoomShape.SHAPE_1X4
+        }
+        else -> RoomShape.UNKNOWN
     }
 
     fun preloadRoomCores() {}
@@ -346,9 +398,15 @@ object DungeonListener {
         var numBatsKilled: Int get() = batsKilled; set(v) { batsKilled = v }
         var mimicKilled: Boolean get() = DungeonScore.mimicKilled; set(_) {}
         var princeKilled: Boolean get() = DungeonScore.princeKilled; set(_) {}
-        var puzzleCount: Int = 0
-        var secretPercentage: Float = 0f
-        var bloodDone: Boolean = false
+        var puzzleCount: Int
+            get() = DungeonScore.puzzlesTotal.takeIf { it > 0 } ?: puzzles.size
+            set(_) {}
+        var secretPercentage: Float
+            get() = DungeonScore.secretPercent.toFloat()
+            set(_) {}
+        var bloodDone: Boolean
+            get() = Run.reached("blood") || Run.reached("watcher")
+            set(_) {}
     }
 
     val dungeonStats = DungeonStats()
@@ -369,14 +427,21 @@ object DungeonUtils {
     val floor: Floor? get() = Floor.fromCode(Run.floor)
 
     val secretCount: Int get() = DungeonScore.secretsFound
-    val totalSecrets: Int get() = 0
+    val totalSecrets: Int
+        get() {
+            if (DungeonScore.secretPercent > 0.0 && DungeonScore.secretsFound > 0) {
+                return kotlin.math.round(DungeonScore.secretsFound * 100.0 / DungeonScore.secretPercent).toInt()
+            }
+            DungeonScan.syncFromLine()
+            return DungeonScan.rooms.sumOf { it.secrets }
+        }
     val cryptCount: Int get() = DungeonScore.crypts
     val deathCount: Int get() = DungeonScore.deaths
     val score: Int get() = DungeonScore.total
     val mimicKilled: Boolean get() = DungeonScore.mimicKilled
     val princeKilled: Boolean get() = DungeonScore.princeKilled
     val isPaul: Boolean get() = DungeonScore.paulBonus
-    val openWitherDoors: Int get() = Run.witherKeys
+    val openWitherDoors: Int get() = Run.timeline.count { it.what == "door" }
 
     val puzzles: List<Puzzle> get() = DungeonListener.puzzles
 
@@ -390,8 +455,8 @@ object DungeonUtils {
         get() {
             DungeonScan.syncFromLine()
             if (!adm.line.Pose.known) return null
-            val i = ((adm.line.Pose.x - (DungeonScan.startX - 16)) / DungeonScan.roomGap).toInt()
-            val j = ((adm.line.Pose.z - (DungeonScan.startY - 16)) / DungeonScan.roomGap).toInt()
+            val i = kotlin.math.floor((adm.line.Pose.x - (DungeonScan.startX - 16)).toDouble() / DungeonScan.roomGap).toInt()
+            val j = kotlin.math.floor((adm.line.Pose.z - (DungeonScan.startY - 16)).toDouble() / DungeonScan.roomGap).toInt()
             if (i !in 0..5 || j !in 0..5) return null
             return DungeonScan.tiles[j * 6 + i].room
         }
@@ -399,13 +464,17 @@ object DungeonUtils {
     val dungeonTeammates: List<DungeonPlayer>
         get() {
             val self = Core.youName
+            val playersByName = adm.ec.AdmMod.mc.level?.players()?.associateBy { it.name.string.lowercase() }
             return DungeonParty.members.values.map { m ->
+                val ent = playersByName?.get(m.name.lowercase())
                 DungeonPlayer(
                     name = m.name,
                     clazz = DungeonClass.fromName(m.clazz),
                     clazzLvl = m.level,
                     isDead = m.dead,
+                    yaw = ent?.yRot ?: 0f,
                     isSelf = self.isNotEmpty() && m.name.equals(self, ignoreCase = true),
+                    entity = ent,
                 )
             }
         }
@@ -434,9 +503,15 @@ object DungeonUtils {
     val leapTeammates: List<DungeonPlayer> get() = dungeonTeammatesNoSelf
     var customLeapOrder: List<String> = emptyList()
     val currentRoomName: String get() = currentRoom?.name ?: "Unknown"
-    val dungeonTime: String get() = ""
-    val puzzleCount: Int get() = DungeonListener.puzzles.size
-    val clockRunning: Boolean get() = Core.inDungeon
+    val dungeonTime: String
+        get() {
+            val open = Run.timeline.firstOrNull { it.what == "open" } ?: return ""
+            val end = Run.timeline.lastOrNull { it.what == "end" }
+            val elapsedSec = ((end?.tick ?: Core.serverTick) - open.tick).coerceAtLeast(0) / 20
+            return "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60)
+        }
+    val puzzleCount: Int get() = DungeonListener.dungeonStats.puzzleCount
+    val clockRunning: Boolean get() = Core.inDungeon && Run.reached("open") && !Run.over
     val neededSecretsAmount: Int get() = totalSecrets
     fun isSecretBat(entity: net.minecraft.world.entity.Entity?): Boolean = false
     fun calcScore(): Int = score

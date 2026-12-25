@@ -33,7 +33,7 @@ object InventoryFeature : Feature("inventory") {
     private fun dir(amount: Double): Float = if (amount > 0.0) 1f else if (amount < 0.0) -1f else 0f
 
     private val onScroll = ScreenMouseEvents.AllowMouseScroll { _, _, _, dx, dy ->
-        if (!enabled || !scrollableTooltips || System.currentTimeMillis() - shownAt >= SCROLL_WINDOW_MS) return@AllowMouseScroll true
+        if (!enabled || !scrollableTooltips || ecOn("scrollable tooltip") || System.currentTimeMillis() - shownAt >= SCROLL_WINDOW_MS) return@AllowMouseScroll true
         val ctrl = held(InputConstants.KEY_LCONTROL, InputConstants.KEY_RCONTROL)
         val shift = held(InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT)
         val px = tooltipStep.value.toFloat()
@@ -56,7 +56,7 @@ object InventoryFeature : Feature("inventory") {
 
     @JvmStatic
     fun placeTooltip(pose: Matrix3x2fStack, x: Int, y: Int) {
-        if (!enabled || !scrollableTooltips) return
+        if (!enabled || !scrollableTooltips || ecOn("scrollable tooltip")) return
         val now = System.currentTimeMillis()
         val screen = Minecraft.getInstance().gui.screen()
         val slot = if (screen is AbstractContainerScreen<*>) (screen as HoveredSlotAccessor).ecHoveredSlot() else null

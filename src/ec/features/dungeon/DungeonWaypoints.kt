@@ -126,9 +126,13 @@ object DungeonWaypoints : Module(
         on<LevelEvent.Load> {
             chatWaypoints.clear()
         }
+        on<LevelEvent.Unload> {
+            chatWaypoints.clear()
+        }
 
         on<BlockInteractEvent> {
             if (!allowEdits.value || !DungeonUtils.inDungeons) return@on
+            if (hand != net.minecraft.world.InteractionHand.MAIN_HAND) return@on
             val roomName = DungeonUtils.currentRoomName
             val list = roomWaypoints.computeIfAbsent(roomName) { CopyOnWriteArrayList() }
             val px = pos.x.toDouble()
@@ -163,7 +167,7 @@ object DungeonWaypoints : Module(
             val x = match.groupValues[1].toDoubleOrNull() ?: return@on
             val y = match.groupValues[2].toDoubleOrNull() ?: return@on
             val z = match.groupValues[3].toDoubleOrNull() ?: return@on
-            val label = clean.substringAfter(":", "Waypoint").substringBefore("x:").trim().take(24).ifEmpty { "Waypoint" }
+            val label = clean.substringAfter(":", "Waypoint").substringBefore(match.value).trim().take(24).ifEmpty { "Waypoint" }
             val color = if (randomWaypointColor.value) {
                 Color(Random.nextInt(80, 256), Random.nextInt(80, 256), Random.nextInt(80, 256), 0.9f)
             } else {

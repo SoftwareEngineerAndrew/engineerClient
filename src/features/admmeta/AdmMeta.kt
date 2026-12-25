@@ -49,11 +49,25 @@ object HudSettings : Feature("hud") {
 
 object MenuSettings : Feature("menu") {
     val layout by choice("Layout", listOf("columns", "panel"), "columns")
+    private var syncing = false
 
     init {
-        tick {
-            if (MenuHost.active.id != layout) {
-                MenuHost.use(layout, save = false)
+        settings["layout"]?.onChange { v ->
+            if (syncing) return@onChange
+            if (v is String && MenuHost.active.id != v) {
+                syncing = true
+                try { MenuHost.use(v, save = false) } finally { syncing = false }
+            }
+        }
+        MenuHost.onSwitch = { id ->
+            if (!syncing && id != layout) {
+                syncing = true
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    (settings["layout"] as? adm.kit.Setting<String>)?.value = id
+                } finally {
+                    syncing = false
+                }
             }
         }
     }
@@ -221,18 +235,19 @@ object ImportFeature : Feature("import") {
         // intentionally leaving newer EC module settings in ec-modules.json untouched.
         var applied = 0
         for ((name, obj) in modules) {
-            val en = obj.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean
+            val en = obj.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
             if (en != null) {
                 LEGACY_MODULE_MAP[name]?.let { f ->
                     f.enabled = en
                     applied++
                 }
             }
-            val s = obj.getAsJsonObject("settings") ?: continue
+            val s = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
             applied += applyLegacySettings(name, s)
         }
 
         applied += applyLegacyHuds(modules)
+        applied += runCatching { adm.ec.features.ModuleManager.importLegacyConfig(configDir) }.getOrDefault(0)
 
         if (applied > 0) {
             HudEngine.invalidateAll()
@@ -242,18 +257,20 @@ object ImportFeature : Feature("import") {
     }
 
     private fun readBoolSetting(modules: Map<String, JsonObject>, module: String, key: String): Boolean? =
-        modules[module]?.getAsJsonObject("settings")?.get(key)?.takeIf { it.isJsonPrimitive }?.asBoolean
+        modules[module]?.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
 
     private fun readModuleEnabled(modules: Map<String, JsonObject>, module: String): Boolean =
-        modules[module]?.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+        modules[module]?.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
 
     private fun readHud(modules: Map<String, JsonObject>, module: String, key: String): LegacyHud? {
-        val o = modules[module]?.getAsJsonObject("settings")?.getAsJsonObject(key) ?: return null
-        val x = o.get("x")?.takeIf { it.isJsonPrimitive }?.asInt ?: return null
-        val y = o.get("y")?.takeIf { it.isJsonPrimitive }?.asInt ?: return null
-        val scale = o.get("scale")?.takeIf { it.isJsonPrimitive }?.asFloat ?: 1f
-        val enabled = o.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
-        val placed = o.get("placed")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+        val o = modules[module]?.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.get(key)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val x = o.get("x")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asInt }.getOrNull() } ?: return null
+        val y = o.get("y")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asInt }.getOrNull() } ?: return null
+        val scale = o.get("scale")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asFloat }.getOrNull() }?.takeIf { it.isFinite() } ?: 1f
+        val enabled = o.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: true
+        val placed = o.get("placed")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
         return LegacyHud(x, y, scale, enabled, placed)
     }
 
@@ -364,15 +381,15 @@ object ImportFeature : Feature("import") {
     private fun applyLegacySettings(moduleName: String, s: JsonObject): Int {
         var n = 0
         fun bool(key: String, apply: (Boolean) -> Unit) {
-            val v = s.get(key)?.takeIf { it.isJsonPrimitive }?.asBoolean ?: return
+            val v = s.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: return
             apply(v); n++
         }
         fun num(key: String, apply: (Double) -> Unit) {
-            val v = s.get(key)?.takeIf { it.isJsonPrimitive }?.asDouble ?: return
+            val v = s.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asDouble }.getOrNull() }?.takeIf { it.isFinite() } ?: return
             apply(v); n++
         }
         fun str(key: String, apply: (String) -> Unit) {
-            val v = s.get(key)?.takeIf { it.isJsonPrimitive }?.asString ?: return
+            val v = s.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: return
             apply(v); n++
         }
         when (moduleName) {

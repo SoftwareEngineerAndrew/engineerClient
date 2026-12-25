@@ -137,9 +137,9 @@ object BlazePuzzle {
     ) {
         if (!isInRoom()) return
 
-        if (showStandingSpot && standingSpot != null && !completed) {
-            val s = standingSpot!!
-            val spotBox = AABB(s.x + 0.1, s.y.toDouble(), s.z + 0.1, s.x + 0.9, s.y + 0.15, s.z + 0.9)
+        val spot = standingSpot
+        if (showStandingSpot && spot != null && !completed) {
+            val spotBox = AABB(spot.x + 0.1, spot.y.toDouble(), spot.z + 0.1, spot.x + 0.9, spot.y + 0.15, spot.z + 0.9)
             PuzzleDraw.box(ctx, spotBox, standingSpotColor, BoxStyle.FILLED_OUTLINE, depth = true, lineWidth = 2f)
         }
 

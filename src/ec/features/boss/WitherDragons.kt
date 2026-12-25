@@ -221,15 +221,15 @@ object WitherDragons : Module(
     private enum class DragonState { IDLE, SPAWNING, ALIVE, DEAD }
 
     private class DragonInfo(val dragon: Dragon) {
-        var state: DragonState = DragonState.IDLE
-        var spawnCountdownTicks: Int = 0
-        var spawnTimestampMs: Long = 0L
-        var aliveStartMs: Long = 0L
-        var entityId: Int = -1
-        var health: Float = 0f
-        var maxHealth: Float = 0f
-        var iceSprayed: Boolean = false
-        var myArrows: Int = 0
+        @Volatile var state: DragonState = DragonState.IDLE
+        @Volatile var spawnCountdownTicks: Int = 0
+        @Volatile var spawnTimestampMs: Long = 0L
+        @Volatile var aliveStartMs: Long = 0L
+        @Volatile var entityId: Int = -1
+        @Volatile var health: Float = 0f
+        @Volatile var maxHealth: Float = 0f
+        @Volatile var iceSprayed: Boolean = false
+        @Volatile var myArrows: Int = 0
     }
 
     private const val SPAWN_TICKS = 100
@@ -243,8 +243,8 @@ object WitherDragons : Module(
     private var lbDrawTicks = 0
     private var lbDinged = false
     private var wasInP5 = false
-    private var particleSpawnCooldown = 0
-    private var lastHitDragon: Dragon? = null
+    @Volatile private var particleSpawnCooldown = 0
+    @Volatile private var lastHitDragon: Dragon? = null
 
     private val DAMAGE_LINE_RE = Regex("""^\s*(?:\[[^]]+]\s*)?(\w{1,16})\s*(?::|-)\s*([\d.,]+)\s*([KMBkmb]?)\s*(?:damage|dmg)?\s*$""")
     private val SPAWN_CHAT_RE = Regex("""^The\s+(Red|Orange|Green|Blue|Purple)\s+Dragon\s+has\s+spawned!""", RegexOption.IGNORE_CASE)
@@ -274,8 +274,11 @@ object WitherDragons : Module(
             for (info in infos.values) {
                 if (info.state == DragonState.SPAWNING) {
                     info.spawnCountdownTicks--
-                    if (info.spawnCountdownTicks <= 0) {
+                    if (info.spawnCountdownTicks <= -40) {
+                        // Grace window expired without dragon entity/chat confirmation; return to IDLE.
+                        info.state = DragonState.IDLE
                         info.spawnCountdownTicks = 0
+                        info.spawnTimestampMs = 0L
                     }
                 }
                 if (info.state == DragonState.ALIVE && level != null && info.entityId != -1) {
@@ -369,16 +372,22 @@ object WitherDragons : Module(
         onReceive<ClientboundLevelParticlesPacket> {
             if (!DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P5) return@onReceive
             if (particle.type != ParticleTypes.ENCHANT && particle.type != ParticleTypes.FLAME) return@onReceive
-            val pos = Vec3(x, y, z)
-            val d = nearestDragon(pos, maxDistSq = 28.0 * 28.0) ?: return@onReceive
-            val info = infos[d] ?: return@onReceive
-            if (info.state == DragonState.IDLE || info.state == DragonState.DEAD) {
-                if (count >= 15 && y in 12.0..28.0 && particleSpawnCooldown == 0) {
+            if (count < 15 || y !in 12.0..28.0) return@onReceive
+            val px = x
+            val py = y
+            val pz = z
+            mc.execute {
+                if (particleSpawnCooldown > 0) return@execute
+                val pos = Vec3(px, py, pz)
+                val d = nearestDragon(pos, maxDistSq = 28.0 * 28.0) ?: return@execute
+                val info = infos[d] ?: return@execute
+                if (info.state == DragonState.IDLE) {
                     info.state = DragonState.SPAWNING
                     info.spawnCountdownTicks = SPAWN_TICKS
                     info.spawnTimestampMs = System.currentTimeMillis()
                     info.iceSprayed = false
                     info.myArrows = 0
+                    particleSpawnCooldown = 20
                     updateTargetDragon()
                 }
             }
@@ -388,11 +397,13 @@ object WitherDragons : Module(
             if (!DungeonUtils.inBoss || DungeonUtils.getF7Phase() != M7Phases.P5) return@onReceive
             val path = sound.value().location().path
             if (myArrowHits && path.contains("arrow.hit_player")) {
-                val target = currentTarget ?: lastHitDragon ?: infos.values.firstOrNull { it.state == DragonState.ALIVE }?.dragon
-                if (target != null) {
-                    infos[target]?.let {
-                        it.myArrows++
-                        lastHitDragon = target
+                mc.execute {
+                    val target = currentTarget ?: lastHitDragon ?: infos.values.firstOrNull { it.state == DragonState.ALIVE }?.dragon
+                    if (target != null) {
+                        infos[target]?.let {
+                            it.myArrows++
+                            lastHitDragon = target
+                        }
                     }
                 }
             }

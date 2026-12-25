@@ -13,6 +13,7 @@ import adm.ec.events.core.listen
 import adm.ec.events.core.on
 import adm.ec.features.ModuleManager
 import com.engineerclient.EngineerClient
+import com.google.gson.reflect.TypeToken
 import adm.ec.events.core.onReceive
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -50,9 +51,9 @@ object Sounds : Module(
     key = null,
 ) {
     private val balance by BooleanSetting("Balance Sounds", false, desc = "Sets every sound in the Sound Manager to about the same loudness.")
-    private val balanced by MapSetting("Balanced", mutableMapOf<String, Float>())
+    private val balanced by MapSetting("Balanced", mutableMapOf<String, Float>(), mapType = object : TypeToken<MutableMap<String, Float>>() {}.type)
     private val monoAudio by BooleanSetting("Mono Audio", false, desc = "Plays all game audio through a single centred channel.")
-    private val volumes by MapSetting("Volumes", mutableMapOf<String, Float>())
+    private val volumes by MapSetting("Volumes", mutableMapOf<String, Float>(), mapType = object : TypeToken<MutableMap<String, Float>>() {}.type)
     private val open by ActionSetting("Open Sound Manager", desc = "Opens the per-sound volume list.") {
         val previous = mc.gui.screen()
         mc.schedule { mc.gui.setScreen(SoundManagerScreen(previous)) }

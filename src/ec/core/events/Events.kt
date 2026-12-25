@@ -4,15 +4,29 @@ import adm.ec.events.core.CancellableEvent
 import adm.ec.events.core.Event
 import adm.ec.events.core.EventBus
 import adm.ec.skyblock.DungeonRoom
+import adm.ec.skyblock.DungeonScan
+import adm.ec.skyblock.DungeonUtils
 import adm.ec.skyblock.Island
+import adm.ec.skyblock.LocationUtils
 import adm.ec.skyblock.MapCheckmark
 import adm.ec.utils.handlers.TickScheduler
 import adm.ec.utils.render.FrameBoxPool
 import adm.ec.utils.render.WorldDrawState
+import adm.kit.Bus
+import adm.kit.Feature
 import adm.kit.WorldRender
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
+import net.fabricmc.fabric.api.event.player.UseBlockCallback
+import net.fabricmc.fabric.api.event.player.UseEntityCallback
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.multiplayer.ClientLevel
@@ -20,6 +34,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.Packet
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.inventory.Slot
@@ -240,26 +255,220 @@ class RenderBossBarEvent(val name: String, val progress: Float) : CancellableEve
 
 object EventDispatcher {
     private var installed = false
+    private var lastLevel: ClientLevel? = null
+    private var lastScreen: Screen? = null
+    private var lastRoom: DungeonRoom? = null
+    private var lastIsland: Island = Island.Unknown
+    private var lastScore: Int = -1
+    private val sendingChat = ThreadLocal.withInitial { false }
+    private val busBridge = object : Feature("ec_event_bus_bridge", true) {}
     @Volatile var beforeTick: ((Long) -> Unit)? = null
 
     fun install() {
         if (installed) return
         installed = true
 
+        Bus.on(busBridge, adm.line.Tick::class.java) {
+            if (EventBus.hasListeners(TickEvent.Server::class.java)) {
+                EventBus.post(TickEvent.Server)
+            }
+        }
+        Bus.on(busBridge, adm.line.Time::class.java) {
+            adm.ec.utils.ServerUtils.onServerTimePacket()
+        }
+        Bus.rebuild()
+
         ClientTickEvents.START_CLIENT_TICK.register {
             beforeTick?.invoke(System.nanoTime())
-            EventBus.post(TickEvent.Start)
+            if (adm.ec.AdmMod.mc.level != null && EventBus.hasListeners(TickEvent.Start::class.java)) {
+                EventBus.post(TickEvent.Start)
+            }
         }
         ClientTickEvents.END_CLIENT_TICK.register {
             TickScheduler.tick()
-            EventBus.post(TickEvent.End)
+            adm.ec.features.impl.dungeon.map.tile.DungeonRoom.version = adm.line.Dungeon.changes
+            adm.ec.features.impl.dungeon.DoorHighlight.sourceChanges = adm.line.Dungeon.changes.toLong()
+            val island = LocationUtils.currentArea
+            if (island != lastIsland) {
+                val old = lastIsland
+                lastIsland = island
+                if (EventBus.hasListeners(LocationChangeEvent::class.java)) {
+                    EventBus.post(LocationChangeEvent(old, island))
+                }
+            }
+            if (DungeonUtils.inDungeons) {
+                DungeonScan.syncFromLine()
+                val room = DungeonUtils.currentRoom
+                if (room !== lastRoom) {
+                    lastRoom = room
+                    if (EventBus.hasListeners(RoomEnterEvent::class.java)) {
+                        EventBus.post(RoomEnterEvent(room))
+                    }
+                }
+                val sc = adm.line.DungeonScore.total
+                if (sc != lastScore) {
+                    lastScore = sc
+                    if (EventBus.hasListeners(ScoreUpdateEvent::class.java)) {
+                        EventBus.post(ScoreUpdateEvent(sc))
+                    }
+                }
+            } else if (lastRoom != null || lastScore != -1) {
+                lastRoom = null
+                lastScore = -1
+            }
+            if (adm.ec.AdmMod.mc.level != null) {
+                EventBus.post(TickEvent.End)
+            }
         }
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, level ->
+            val prev = lastLevel
+            if (prev != null && prev !== level) {
+                EventBus.post(LevelEvent.Unload(prev))
+            }
+            lastLevel = level
+            lastRoom = null
+            lastScore = -1
+            DungeonScan.reset()
+            adm.ec.features.impl.dungeon.map.tile.DungeonRoom.version = adm.line.Dungeon.changes
+            adm.ec.features.impl.dungeon.DoorHighlight.sourceChanges = adm.line.Dungeon.changes.toLong()
             EventBus.post(LevelEvent.Load(level))
+        }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+            val prev = lastLevel
+            if (prev != null) {
+                EventBus.post(LevelEvent.Unload(prev))
+            }
+            lastLevel = null
+            lastRoom = null
+            lastScore = -1
+            DungeonScan.reset()
+            adm.ec.utils.ServerUtils.reset()
+        }
+        ClientChunkEvents.CHUNK_LOAD.register { _, chunk ->
+            if (EventBus.hasListeners(ChunkEvent.Load::class.java)) {
+                EventBus.post(ChunkEvent.Load(chunk))
+            }
+        }
+        ClientEntityEvents.ENTITY_LOAD.register { entity, _ ->
+            if (EventBus.hasListeners(EntityEvent.Add::class.java)) {
+                EventBus.post(EntityEvent.Add(entity))
+            }
+            if (EventBus.hasListeners(EntityEvent.Join::class.java)) {
+                EventBus.post(EntityEvent.Join(entity))
+            }
+        }
+        ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
+            if (EventBus.hasListeners(EntityEvent.Remove::class.java)) {
+                EventBus.post(EntityEvent.Remove(entity))
+            }
+            if (EventBus.hasListeners(EntityEvent.Leave::class.java)) {
+                EventBus.post(EntityEvent.Leave(entity))
+            }
         }
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
             val ev = EventBus.post(MessageEvent(message, overlay))
-            !ev.isCancelled
+            val chatCancelled = if (!overlay && EventBus.hasListeners(MessageEvent.Chat::class.java)) {
+                EventBus.post(MessageEvent.Chat(message, false)).isCancelled
+            } else {
+                false
+            }
+            !(ev.isCancelled || chatCancelled)
+        }
+        ClientReceiveMessageEvents.MODIFY_GAME.register { message, overlay ->
+            if (!overlay && EventBus.hasListeners(MessageEvent.ModifyChat::class.java)) {
+                val ev = EventBus.post(MessageEvent.ModifyChat(message, false))
+                if (ev.isCancelled) message else ev.mutableComponent
+            } else {
+                message
+            }
+        }
+        ClientSendMessageEvents.ALLOW_CHAT.register { message ->
+            if (sendingChat.get() || !EventBus.hasListeners(MessageSentEvent::class.java)) {
+                true
+            } else {
+                sendingChat.set(true)
+                try {
+                    !EventBus.post(MessageSentEvent(message)).isCancelled
+                } finally {
+                    sendingChat.set(false)
+                }
+            }
+        }
+        UseBlockCallback.EVENT.register { player, level, hand, hitResult ->
+            if (level.isClientSide && player === adm.ec.AdmMod.mc.player) {
+                if (EventBus.hasListeners(BlockInteractEvent::class.java)) {
+                    val ev = EventBus.post(BlockInteractEvent(hitResult.blockPos, level.getBlockState(hitResult.blockPos), hand))
+                    if (ev.isCancelled) return@register InteractionResult.FAIL
+                }
+                if (EventBus.hasListeners(UseItemOnPostEvent::class.java)) {
+                    EventBus.post(UseItemOnPostEvent(hand, hitResult))
+                }
+            }
+            InteractionResult.PASS
+        }
+        UseEntityCallback.EVENT.register { player, level, hand, entity, _ ->
+            if (level.isClientSide && player === adm.ec.AdmMod.mc.player && EventBus.hasListeners(EntityInteractEvent::class.java)) {
+                val ev = EventBus.post(EntityInteractEvent(entity, hand))
+                if (ev.isCancelled) return@register InteractionResult.FAIL
+            }
+            InteractionResult.PASS
+        }
+        ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
+            if (screen !== lastScreen) {
+                lastScreen = screen
+                if (EventBus.hasListeners(ScreenEvent.Open::class.java)) {
+                    EventBus.post(ScreenEvent.Open(screen))
+                }
+            }
+        }
+        ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+            if (EventBus.hasListeners(ScreenEvent.Init::class.java)) {
+                EventBus.post(ScreenEvent.Init(screen))
+            }
+            ScreenEvents.remove(screen).register { s ->
+                if (lastScreen === s) lastScreen = null
+                if (EventBus.hasListeners(ScreenEvent.Close::class.java)) {
+                    EventBus.post(ScreenEvent.Close(s))
+                }
+                if (EventBus.hasListeners(ScreenCloseEvent::class.java)) {
+                    EventBus.post(ScreenCloseEvent(s))
+                }
+            }
+            ScreenEvents.afterExtract(screen).register { s, g, mx, my, pt ->
+                if (EventBus.hasListeners(ScreenEvent.Render::class.java)) {
+                    EventBus.post(ScreenEvent.Render(s, g, mx, my, pt))
+                }
+                if (EventBus.hasListeners(GuiEvent.Render::class.java)) {
+                    EventBus.post(GuiEvent.Render(s, g, mx, my, pt))
+                }
+            }
+            ScreenKeyboardEvents.allowKeyPress(screen).register { s, input ->
+                val c1 = if (EventBus.hasListeners(ScreenEvent.KeyPress::class.java)) {
+                    EventBus.post(ScreenEvent.KeyPress(s, input)).isCancelled
+                } else {
+                    false
+                }
+                val c2 = if (EventBus.hasListeners(GuiEvent.KeyPress::class.java)) {
+                    EventBus.post(GuiEvent.KeyPress(s, input.key(), input.keycode(), input.modifiers())).isCancelled
+                } else {
+                    false
+                }
+                !(c1 || c2)
+            }
+            ScreenKeyboardEvents.allowKeyRelease(screen).register { s, input ->
+                if (EventBus.hasListeners(ScreenEvent.KeyRelease::class.java)) {
+                    !EventBus.post(ScreenEvent.KeyRelease(s, input)).isCancelled
+                } else {
+                    true
+                }
+            }
+            ScreenMouseEvents.allowMouseClick(screen).register { s, click ->
+                if (EventBus.hasListeners(ScreenEvent.MouseClick::class.java)) {
+                    !EventBus.post(ScreenEvent.MouseClick(s, click)).isCancelled
+                } else {
+                    true
+                }
+            }
         }
     }
 
@@ -267,10 +476,13 @@ object EventDispatcher {
         packet.content().string
 
     fun dispatchRender(ctx: WorldRender.Context, delta: Float = 0f) {
+        val d = if (delta != 0f) delta else runCatching {
+            adm.ec.AdmMod.mc.deltaTracker.getGameTimeDeltaPartialTick(false)
+        }.getOrDefault(0f)
         FrameBoxPool.beginFrame()
         WorldDrawState.active = ctx
         try {
-            EventBus.post(RenderExtractEvent(ctx, delta))
+            EventBus.post(RenderExtractEvent(ctx, d))
         } finally {
             WorldDrawState.active = null
         }

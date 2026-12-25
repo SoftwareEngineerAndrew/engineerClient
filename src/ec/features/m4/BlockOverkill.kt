@@ -1,8 +1,6 @@
 package adm.ec.features.m4
 
-import adm.ec.events.EntityInteractEvent
 import adm.ec.events.PacketEvent
-import adm.ec.events.core.on
 import adm.ec.events.core.onSend
 import adm.ec.features.Category
 import adm.ec.features.Module
@@ -10,6 +8,7 @@ import adm.ec.settings.impl.BooleanSetting
 import adm.ec.utils.itemId
 import adm.ec.utils.loreString
 import com.engineerclient.thorn.Thorn
+import net.minecraft.network.protocol.game.ServerboundAttackPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 
 object BlockOverkill : Module(
@@ -23,10 +22,11 @@ object BlockOverkill : Module(
     init {
         M4State.ensureInstalled()
 
-        on<EntityInteractEvent> {
-            if (!blockMelee || !M4State.inF4Boss || !Thorn.voids) return@on
+        onSend<ServerboundAttackPacket> {
+            if (!blockMelee || !M4State.inF4Boss || !Thorn.voids) return@onSend
+            val entity = mc.level?.getEntity(entityId) ?: return@onSend
             if (M4State.isSpiritAnimal(entity)) {
-                cancel()
+                it.cancel()
             }
         }
 

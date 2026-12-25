@@ -158,13 +158,23 @@ class HudElement(
     }
 
     fun fromJson(o: JsonObject) {
-        o.get("ox")?.takeIf { it.isJsonPrimitive }?.let { ox = it.asInt }
-        o.get("oy")?.takeIf { it.isJsonPrimitive }?.let { oy = it.asInt }
-        o.get("ax")?.takeIf { it.isJsonPrimitive }?.let { ax = it.asInt.coerceIn(0, 2) }
-        o.get("ay")?.takeIf { it.isJsonPrimitive }?.let { ay = it.asInt.coerceIn(0, 2) }
-        o.get("a")?.takeIf { it.isJsonPrimitive }?.let { anchored = it.asBoolean }
-        o.get("s")?.takeIf { it.isJsonPrimitive }?.let { scale = it.asFloat.coerceIn(0.25f, 6f) }
-        o.get("slot")?.takeIf { it.isJsonPrimitive }?.let {
+        o.get("ox")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let {
+            runCatching { it.asInt }.getOrNull()?.let { v -> ox = v }
+        }
+        o.get("oy")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let {
+            runCatching { it.asInt }.getOrNull()?.let { v -> oy = v }
+        }
+        o.get("ax")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let {
+            runCatching { it.asInt }.getOrNull()?.let { v -> ax = v.coerceIn(0, 2) }
+        }
+        o.get("ay")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let {
+            runCatching { it.asInt }.getOrNull()?.let { v -> ay = v.coerceIn(0, 2) }
+        }
+        o.get("a")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let { anchored = it.asBoolean }
+        o.get("s")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let {
+            runCatching { it.asFloat }.getOrNull()?.let { v -> if (v.isFinite()) scale = v.coerceIn(0.25f, 6f) }
+        }
+        o.get("slot")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.let {
             val v = it.asString
             slot = v.ifEmpty { null }
         }
@@ -191,8 +201,13 @@ object HudEngine {
     var reuses = 0L
         private set
 
+    private val pendingJson = LinkedHashMap<String, JsonObject>()
+
     fun register(h: HudElement): HudElement {
         all += h
+        pendingJson.remove(h.key)?.let { saved ->
+            runCatching { h.fromJson(saved) }
+        }
         return h
     }
 
@@ -373,15 +388,21 @@ object HudEngine {
     // Load/save HUD layout into Settings._huds JSON namespace.
     fun saveTo(root: JsonObject) {
         val obj = JsonObject()
+        for ((k, v) in pendingJson) obj.add(k, v.deepCopy())
         for (h in all) obj.add(h.key, h.toJson())
         root.add("_huds", obj)
     }
 
     fun loadFrom(root: JsonObject?) {
-        val obj = root?.getAsJsonObject("_huds") ?: return
+        val obj = root?.get("_huds")?.takeIf { it.isJsonObject }?.asJsonObject ?: return
+        pendingJson.clear()
+        for ((k, v) in obj.entrySet()) {
+            val entry = v.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            pendingJson[k] = entry.deepCopy()
+        }
         for (h in all) {
-            val entry = obj.getAsJsonObject(h.key) ?: continue
-            h.fromJson(entry)
+            val entry = pendingJson.remove(h.key) ?: continue
+            runCatching { h.fromJson(entry) }
         }
         invalidateAll()
     }

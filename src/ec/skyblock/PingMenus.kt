@@ -89,6 +89,7 @@ object PingMenus : Module(
         var droppedBeforeOpen = false
         var deferredCloseId = -1
         var deferredCloseAt = -1L
+        var coveredClosedByServer = false
         var nextJitterMs = rollJitter(FIRST_CLICK_JITTER_MS)
         var frozen = false
         var petsLocked = false
@@ -341,7 +342,7 @@ object PingMenus : Module(
                     if (containerId != active.realId) {
                         val p = mc.player
                         val gm = mc.gameMode
-                        if (p != null && gm != null) {
+                        if (p != null && gm != null && p.containerMenu.containerId == active.realId && slot in p.containerMenu.slots.indices) {
                             replaying = true
                             try { gm.handleContainerInput(active.realId, slot, button, input, p) } finally { replaying = false }
                             handled = true
@@ -497,8 +498,10 @@ object PingMenus : Module(
                 }
             }
             if (p.deferredCloseId >= 0) {
+                // Previous abandoned menu was waiting to close; the new OpenScreen replaces it on the server.
                 p.deferredCloseId = -1
                 pending = null
+                return@guard
             }
             if (!p.kind.match.matches(title)) { abort(p); return@guard }
             if (p.droppedBeforeOpen) {
@@ -660,7 +663,11 @@ object PingMenus : Module(
             snapshotCurrent()
             val p = pending ?: return@guard
             // Only ignore close packets for the previous covered menu before our real menu opens.
-            if (p.fake != null && mc.gui.screen() === p.fake && p.awaitingOpen && p.realId < 0) { cancel = true; return@guard }
+            if (p.fake != null && mc.gui.screen() === p.fake && p.awaitingOpen && p.realId < 0) {
+                p.coveredClosedByServer = true
+                cancel = true
+                return@guard
+            }
             if (p.fake != null) abort(p)
             else if (p.realId >= 0) pending = null
         }
@@ -788,6 +795,11 @@ object PingMenus : Module(
             }
             if (now < dispatchAt) return
             val c = p.clicks.removeFirst()
+            if (c.slot !in menu.slots.indices) {
+                if (c.petClose) p.petsLocked = false
+                if (c.nav) p.clicks.clear()
+                continue
+            }
             if (c.name != null) {
                 val itemNow = menu.slots.getOrNull(c.slot)?.item?.hoverName?.string
                 if (itemNow != c.name) {
@@ -872,7 +884,7 @@ object PingMenus : Module(
         if (System.currentTimeMillis() - p.since < timeout) return
         val fake = p.fake
         abort(p)
-        if (p.realId < 0 && p.coveredId >= 0 && fake != null) mc.connection?.send(ServerboundContainerClosePacket(p.coveredId))
+        if (p.realId < 0 && p.coveredId >= 0 && !p.coveredClosedByServer && fake != null) mc.connection?.send(ServerboundContainerClosePacket(p.coveredId))
         if (p.closeAfterDrain && p.realId >= 0) {
             val player = mc.player
             val screen = mc.gui.screen()

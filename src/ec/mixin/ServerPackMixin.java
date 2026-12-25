@@ -23,6 +23,7 @@ public abstract class ServerPackMixin {
     private void ec$hypixelPack(ClientboundResourcePackPushPacket packet, CallbackInfo ci) {
         if (!HypixelPack.push(packet.url(), packet.hash())) return;
         connection.send(new ServerboundResourcePackPacket(packet.id(), ServerboundResourcePackPacket.Action.ACCEPTED));
+        connection.send(new ServerboundResourcePackPacket(packet.id(), ServerboundResourcePackPacket.Action.DOWNLOADED));
         connection.send(new ServerboundResourcePackPacket(packet.id(), ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED));
         ci.cancel();
     }

@@ -122,6 +122,7 @@ object BloodCamp : Module(
         runCatching { HudEngine.register(hud) }
 
         on<LevelEvent.Load> { reset() }
+        on<LevelEvent.Unload> { reset() }
 
         on<MessageEvent> {
             if (!DungeonUtils.inDungeons) return@on
@@ -248,7 +249,7 @@ object BloodCamp : Module(
     }
 
     private fun isInBloodRoom(): Boolean =
-        DungeonUtils.currentRoom?.type == RoomType.BLOOD || Run.reached("blood")
+        DungeonUtils.currentRoom?.type == RoomType.BLOOD
 
     private fun shouldShowHud(): Boolean {
         if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return false

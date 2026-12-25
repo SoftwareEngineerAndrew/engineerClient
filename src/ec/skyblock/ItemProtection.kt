@@ -1,6 +1,7 @@
 package com.engineerclient.skyblock
 
 import com.engineerclient.EngineerClient
+import com.google.gson.reflect.TypeToken
 import com.mojang.blaze3d.platform.InputConstants
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
@@ -41,7 +42,7 @@ object ItemProtection : Module(
 ) {
     private val protectKey by KeybindSetting("Protect Key", InputConstants.UNKNOWN, "Protects or unprotects the held or hovered item.").onPress { toggleHeld() }
     private val dropHeldInRun by BooleanSetting("Allow Dropping Held Item In Dungeons", false, desc = "In a dungeon, the drop key works on the held item.")
-    private val protectedItemsSetting = ListSetting("Protected Items", mutableListOf<String>())
+    private val protectedItemsSetting = ListSetting("Protected Items", mutableListOf<String>(), elementType = object : TypeToken<MutableList<String>>() {}.type)
     private val protectedItems by protectedItemsSetting
     private var protectedVersion = 0
     private val protectStarred by BooleanSetting("Protect Starred Items", false, desc = "Protects every starred dungeon item.")
@@ -54,7 +55,7 @@ object ItemProtection : Module(
     private val slotLocking by BooleanSetting("Slot Locking", false, desc = "Locked inventory slots can't be clicked, moved or dropped.")
     private val lockKey by KeybindSetting("Lock Slot Key", InputConstants.UNKNOWN, "Locks or unlocks the hovered inventory slot.").withDependency { slotLocking }
     private val lockColor by ColorSetting("Locked Slot Color", Color(0x40, 0x40, 0x40, 0.5f), true, desc = "Shade over locked slots.").withDependency { slotLocking }
-    private val lockedSlotsSetting = ListSetting("Locked Slots", mutableListOf<Int>())
+    private val lockedSlotsSetting = ListSetting("Locked Slots", mutableListOf<Int>(), elementType = object : TypeToken<MutableList<Int>>() {}.type)
     private val lockedSlots by lockedSlotsSetting
     private var lockedVersion = 0
 

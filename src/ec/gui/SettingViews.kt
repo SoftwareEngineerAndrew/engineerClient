@@ -140,6 +140,7 @@ abstract class SettingView(base: RenderableSetting<*>) {
             is BooleanSetting -> BooleanView(s)
             is NumberSetting<*> -> NumberView(s)
             is SelectorSetting<*> -> SelectorView(s)
+            is StringSelectorSetting -> StringSelectorView(s)
             is ColorSetting -> ColorView(s)
             is KeybindSetting -> KeybindView(s)
             is StringSetting -> StringView(s)
@@ -377,6 +378,68 @@ class SelectorView(override val setting: SelectorSetting<*>) : SettingView(setti
     }
 }
 
+class StringSelectorView(override val setting: StringSelectorSetting) : SettingView(setting) {
+    private var open = false
+    private val openAnim = Anim(220f)
+    private val hover = Anim(150f)
+    private var progress = 0f
+    private val listHeight get() = setting.options.size * OPTION + 5
+
+    private val longestWordWidth by lazy {
+        setting.name.split(' ').maxOfOrNull { mc.font.width(it) } ?: 0
+    }
+
+    private fun isStacked(ctrl: Int): Boolean {
+        val avail = Theme.INNER - ctrl - LABEL_GAP
+        return avail < MIN_SIDE_LABEL || longestWordWidth > avail
+    }
+
+    private fun headerHeight(ctrl: Int): Int =
+        if (isStacked(ctrl)) rowHeight(0, STACK_HEAD) + PILL_H + 4 else rowHeight(ctrl)
+
+    override fun height() = headerHeight(pillWidth(setting.value)) + (listHeight * progress).roundToInt()
+
+    override fun draw(ui: Ui, x: Int, y: Int) {
+        progress = openAnim.update(open)
+        val ctrl = pillWidth(setting.value)
+        val h = headerHeight(ctrl)
+        val pillY: Int
+        if (isStacked(ctrl)) {
+            val head = rowHeight(0, STACK_HEAD)
+            label(ui, x, y, head, 0)
+            pillY = y + head + 1
+        } else {
+            label(ui, x, y, h, ctrl)
+            pillY = y + (h - PILL_H) / 2
+        }
+        val pill = ui.pill(setting.value, x + RIGHT, pillY, PILL_H, hoverAnim = hover)
+        ui.click(pill.x0, pill.y0, pill.x1, pill.y1, right = { setting.step(1) }) { open = !open }
+        if (progress <= 0f) return
+        val top = y + h
+        val x0 = x + 4
+        val x1 = x + Theme.WIDTH - 4
+        ui.clipped(x, top, x + Theme.WIDTH, top + (listHeight * progress).roundToInt()) {
+            ui.g.roundedRect(x0, top, x1, top + setting.options.size * OPTION, Theme.surface.rgba, Theme.RADIUS)
+            setting.options.forEachIndexed { i, option ->
+                val oy = top + i * OPTION
+                if (i < setting.options.lastIndex) ui.g.fill(x0 + 10, oy + OPTION, x1 - 10, oy + OPTION + 1, Colors.MINECRAFT_DARK_GRAY.rgba)
+                if (ui.hovered(x0, oy, x1, oy + OPTION)) ui.g.roundedOutline(x0, oy, x1, oy + OPTION + 1, Theme.accent.rgba, 1.5f, Theme.RADIUS)
+                ui.textCentered(option, x0, oy, x1, oy + OPTION, if (option == setting.value) Theme.accent.rgba else Theme.WHITE)
+                ui.click(x0, oy, x1, oy + OPTION) {
+                    setting.value = option
+                    open = false
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val OPTION = 16
+        const val MIN_SIDE_LABEL = 62
+        const val STACK_HEAD = 14
+    }
+}
+
 class ColorView(override val setting: ColorSetting) : SettingView(setting) {
     private val allowAlpha = privateField(setting, "allowAlpha") as? Boolean ?: false
     private var open = privateField(setting, "startExpanded") as? Boolean ?: false
@@ -529,7 +592,7 @@ class ActionView(override val setting: ActionSetting) : SettingView(setting) {
     private val hover = Anim(150f)
     override fun height() = Theme.SETTING
     override fun draw(ui: Ui, x: Int, y: Int) {
-        ui.button(setting.name, x + 3, y + 1, x + Theme.WIDTH - 3, y + Theme.SETTING - 1, hover) { setting.action() }
+        ui.button(setting.name, x + 3, y + 1, x + Theme.WIDTH - 3, y + Theme.SETTING - 1, hover) { setting.invoke() }
         ui.tooltip(x, y, x + Theme.WIDTH, y + Theme.SETTING, setting.description)
     }
 }
@@ -569,7 +632,7 @@ class HudView(override val setting: HUDSetting) : SettingView(setting) {
         val iy = y + (h - ICON) / 2
         ui.icon(MOVE, ix, iy, ICON, iconHover.update(ui.hovered(ix, iy, ix + ICON, iy + ICON)))
         ui.tooltip(ix, iy, ix + ICON, iy + ICON, "Move this HUD.")
-        ui.click(ix, iy, ix + ICON, iy + ICON) { /* TODO-PHASE2: non-Compose HudEditor.edit(setting) */ }
+        ui.click(ix, iy, ix + ICON, iy + ICON) { mc.gui.setScreen(adm.kit.menu.MenuScreen(adm.kit.menu.HudEditor)) }
         if (toggleable) ui.switch(ix - 6 - SWITCH_W, y + (h - SWITCH_H) / 2, setting.hud.enabled, anim, switchHover) { setting.hud.enabled = !setting.hud.enabled }
     }
 

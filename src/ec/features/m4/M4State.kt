@@ -28,6 +28,7 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.monster.Ghast
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.RedstoneLampBlock
 import java.util.concurrent.ConcurrentHashMap
 
 internal object M4State {
@@ -108,7 +109,9 @@ internal object M4State {
             if (pos.y != Thorn.LAMP_Y) return@on
             val num = Thorn.lampAt(pos.x, pos.z)
             if (num <= 0) return@on
-            if (updated.block == Blocks.SEA_LANTERN || updated.block == Blocks.GLOWSTONE || updated.block == Blocks.REDSTONE_LAMP) {
+            if (updated.block == Blocks.SEA_LANTERN || updated.block == Blocks.GLOWSTONE ||
+                (updated.block == Blocks.REDSTONE_LAMP && updated.getValue(RedstoneLampBlock.LIT))
+            ) {
                 Thorn.lamp(num, serverTick())
             }
         }
@@ -118,6 +121,14 @@ internal object M4State {
             val clean = text.noControlCodes.trim()
             if (clean.isEmpty()) return@on
 
+            if (clean.startsWith("Party >", ignoreCase = true) ||
+                clean.startsWith("Guild >", ignoreCase = true) ||
+                clean.startsWith("Co-op >", ignoreCase = true) ||
+                clean.startsWith("Officer >", ignoreCase = true) ||
+                clean.startsWith("From ", ignoreCase = true) ||
+                clean.startsWith("To ", ignoreCase = true)
+            ) return@on
+
             if (clean.startsWith("[BOSS] Thorn:", ignoreCase = true)) {
                 Thorn.line(serverTick())
             }
@@ -126,7 +137,7 @@ internal object M4State {
                 bearEntityId = -1
                 bearSpawnedTick = -1
             }
-            if (clean.contains("deflected", ignoreCase = true) || clean.contains("shot", ignoreCase = true) && MISS_RE.containsMatchIn(clean)) {
+            if ((clean.contains("deflected", ignoreCase = true) || clean.contains("shot", ignoreCase = true)) && MISS_RE.containsMatchIn(clean)) {
                 Thorn.missed()
             } else if (clean.startsWith("[CROWD]", ignoreCase = true) && MISS_RE.containsMatchIn(clean)) {
                 Thorn.missed()

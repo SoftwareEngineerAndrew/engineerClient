@@ -23,7 +23,7 @@ object BloodCamp : Feature("bloodcamp") {
                 alertedBloodTick = -1
                 return@tick
             }
-            if (!moveAlert && !moveSound) return@tick
+            if ((!moveAlert && !moveSound) || ecOn("blood camp")) return@tick
             val blood = Run.timeline.firstOrNull { it.what == "blood" } ?: return@tick
             if (Run.reached("roomy") || Run.reached("portal")) return@tick
             if (alertedBloodTick == blood.tick) return@tick
@@ -41,7 +41,7 @@ object BloodCamp : Feature("bloodcamp") {
             phase = HudPhase.CLEAR,
             x = 240,
             y = 140,
-            enabledWhen = { moveHud },
+            enabledWhen = { moveHud && !ecOn("blood camp") },
             stateHash = {
                 if (!Core.inDungeon || Run.over) 0L
                 else {

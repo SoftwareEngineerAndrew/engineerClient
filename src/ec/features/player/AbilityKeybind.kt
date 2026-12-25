@@ -7,7 +7,9 @@ import adm.ec.features.Module
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.KeybindSetting
 import adm.ec.settings.impl.SelectorSetting
+import adm.ec.skyblock.DungeonUtils
 import adm.ec.utils.modMessage
+import com.engineerclient.skyblock.ItemProtection
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -51,6 +53,7 @@ object AbilityKeybind : Module(
         val gm = mc.gameMode ?: return
         when (mode) {
             TriggerMode.CLASS_ABILITY -> {
+                if (!DungeonUtils.inDungeons && ItemProtection.blocksDrop(player)) return
                 mc.connection?.send(
                     ServerboundPlayerActionPacket(
                         ServerboundPlayerActionPacket.Action.DROP_ITEM,

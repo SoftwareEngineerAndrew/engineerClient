@@ -25,6 +25,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.item.Items
 
 object LeapMenu : Module(
     name = "Leap Menu",
@@ -74,6 +75,9 @@ object LeapMenu : Module(
         on<LevelEvent.Load> {
             lastDoorOpener = ""
         }
+        on<LevelEvent.Unload> {
+            lastDoorOpener = ""
+        }
 
         on<MessageEvent> {
             if (!DungeonUtils.inDungeons) return@on
@@ -107,13 +111,12 @@ object LeapMenu : Module(
         val limit = minOf(slots.size, 27)
         for (idx in 0 until limit) {
             val stack = slots[idx].item
-            if (stack.isEmpty) continue
+            if (stack.isEmpty || stack.item != Items.PLAYER_HEAD) continue
             val name = stack.hoverName.string.noControlCodes.trim()
             if (name.isEmpty() || name.equals(" ", ignoreCase = true)) continue
-            val match = roster.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            val player = match ?: DungeonPlayer(name = name, clazz = DungeonClass.UNKNOWN)
-            if (player.isDead) continue
-            raw.add(player to idx)
+            val match = roster.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: continue
+            if (match.isDead) continue
+            raw.add(match to idx)
         }
 
         val ordered = when (sorting.value) {
@@ -147,13 +150,17 @@ object LeapMenu : Module(
     fun executeLeap(backing: AbstractContainerScreen<*>, slotIndex: Int, target: DungeonPlayer) {
         val player = mc.player ?: return
         val mode = mc.gameMode ?: return
-        if (followTheirLook.value && target.entity != null) {
-            val e = target.entity!!
-            player.yRot = e.yRot
-            player.xRot = e.xRot
-        } else if (moveViewEarly.value && target.entity != null) {
-            val dx = target.entity!!.x - player.x
-            val dz = target.entity!!.z - player.z
+        if (player.containerMenu !== backing.menu || slotIndex !in backing.menu.slots.indices) {
+            mc.gui.setScreen(null)
+            return
+        }
+        val targetEntity = target.entity
+        if (followTheirLook.value && targetEntity != null) {
+            player.yRot = targetEntity.yRot
+            player.xRot = targetEntity.xRot
+        } else if (moveViewEarly.value && targetEntity != null) {
+            val dx = targetEntity.x - player.x
+            val dz = targetEntity.z - player.z
             val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
             player.yRot = yaw
         }
@@ -163,7 +170,7 @@ object LeapMenu : Module(
             val msg = announceMessage.value.replace("{name}", target.name)
             if (msg.isNotBlank()) sendCommand("pc $msg")
         }
-        mc.gui.setScreen(null)
+        player.closeContainer()
     }
 
     fun cardColor(player: DungeonPlayer): Color {

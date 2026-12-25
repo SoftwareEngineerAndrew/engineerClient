@@ -282,7 +282,8 @@ abstract class TerminalHandler(val type: TerminalTypes) {
         val gui: net.minecraft.client.gui.Gui? = inst.gui
         val screen = gui?.screen()
         if (screen is TermSimGUI) return screen.clickIndex(slot, button)
-        val menu = inst.player?.containerMenu ?: return
+        val menu = (screen as? net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<*>)?.menu ?: return
+        if (inst.player?.containerMenu !== menu || slot !in menu.slots.indices) return
         val conn = inst.connection ?: return
         val input = if (button == MIDDLE) ContainerInput.CLONE else ContainerInput.PICKUP
         ADR.onSlotClick(slot, button, input.name)

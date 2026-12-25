@@ -1,5 +1,8 @@
 package adm.mixin;
 
+import adm.ec.events.BlockUpdateEvent;
+import adm.ec.events.core.EventBus;
+import adm.ec.events.core.PostGuard;
 import adm.features.performance.DungeonCull;
 import adm.features.performance.FramePacer;
 import adm.features.puzzles.CreeperBeams;
@@ -18,20 +21,32 @@ public class DungeonBlockHookMixin {
     @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
     private void adm$onBlockChange(BlockPos pos, BlockState newState, int flags, int recursion, CallbackInfoReturnable<Boolean> cir) {
         if (CreeperBeams.active) CreeperBeams.onBlockChange(pos, newState);
-        if (!DungeonCull.inDungeonClear) return;
+        boolean wantEvent = PostGuard.wants(BlockUpdateEvent.class);
+        if (!DungeonCull.inDungeonClear && !wantEvent) return;
         BlockState oldState = ((ClientLevel) (Object) this).getBlockState(pos);
         if (oldState != newState) {
-            DungeonCull.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldState.canOcclude(), newState.canOcclude());
+            if (DungeonCull.inDungeonClear) {
+                DungeonCull.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldState.canOcclude(), newState.canOcclude());
+            }
+            if (wantEvent) {
+                EventBus.INSTANCE.postAndCatch(new BlockUpdateEvent(pos, oldState, newState));
+            }
         }
     }
 
     @Inject(method = "setServerVerifiedBlockState", at = @At("HEAD"))
     private void adm$onServerBlockChange(BlockPos pos, BlockState newState, int flags, CallbackInfo ci) {
         if (CreeperBeams.active) CreeperBeams.onBlockChange(pos, newState);
-        if (!DungeonCull.inDungeonClear) return;
+        boolean wantEvent = PostGuard.wants(BlockUpdateEvent.class);
+        if (!DungeonCull.inDungeonClear && !wantEvent) return;
         BlockState oldState = ((ClientLevel) (Object) this).getBlockState(pos);
         if (oldState != newState) {
-            DungeonCull.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldState.canOcclude(), newState.canOcclude());
+            if (DungeonCull.inDungeonClear) {
+                DungeonCull.onBlockChanged(pos.getX(), pos.getY(), pos.getZ(), oldState.canOcclude(), newState.canOcclude());
+            }
+            if (wantEvent) {
+                EventBus.INSTANCE.postAndCatch(new BlockUpdateEvent(pos, oldState, newState));
+            }
         }
     }
 

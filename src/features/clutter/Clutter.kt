@@ -50,7 +50,7 @@ object Clutter : Feature("clutter") {
 
     private val mc get() = Minecraft.getInstance()
 
-    @JvmStatic fun cleanScreenOn(): Boolean = enabled && cleanScreen
+    @JvmStatic fun cleanScreenOn(): Boolean = enabled && cleanScreen && !ecOn("visibility")
     @JvmStatic fun cleanupOn(): Boolean = enabled && cleanup
 
     // ---- Clean screen ----
@@ -74,11 +74,11 @@ object Clutter : Feature("clutter") {
     }
 
     @JvmStatic
-    fun noTextShadow(): Boolean = enabled && noTextShadowSetting
+    fun noTextShadow(): Boolean = enabled && noTextShadowSetting && !ecOn("visibility")
 
     @JvmStatic
     fun blackSky(): Boolean {
-        if (!enabled || !blackSkySetting) return false
+        if (!enabled || !blackSkySetting || ecOn("visibility")) return false
         return mc.gameRenderer.mainCamera().fluidInCamera == FogType.NONE
     }
 

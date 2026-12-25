@@ -19,6 +19,8 @@ import adm.ec.utils.sendCommand
 import adm.ec.utils.toFixed
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 /**
@@ -129,7 +131,8 @@ object ChatCommands : Module(
         "t5" to "joininstance KUUDRA_INFERNAL",
     )
 
-    @Volatile private var lastReplyMs = 0L
+    private val lastReplyMs = AtomicLong(0L)
+    private val reSendingChat = AtomicBoolean(false)
     @Volatile private var downtimeReason: String? = null
 
     private enum class Channel(val prefix: String) {
@@ -157,12 +160,15 @@ object ChatCommands : Module(
         }
 
         on<MessageSentEvent> {
-            if (!chatEmotes || message.startsWith("/")) return@on
+            if (!chatEmotes || message.startsWith("/") || reSendingChat.get()) return@on
             val replaced = replaceEmotes(message)
             if (replaced != message) {
                 cancel()
                 val conn = mc.connection ?: return@on
-                mc.execute { conn.sendChat(replaced) }
+                mc.execute {
+                    reSendingChat.set(true)
+                    try { conn.sendChat(replaced) } finally { reSendingChat.set(false) }
+                }
             }
         }
     }
@@ -207,8 +213,12 @@ object ChatCommands : Module(
 
     private fun reply(channel: Channel, message: String) {
         val now = System.currentTimeMillis()
-        val waitMs = (delay.toLong() - (now - lastReplyMs)).coerceAtLeast(0L)
-        lastReplyMs = now + waitMs
+        var waitMs = 0L
+        while (true) {
+            val prev = lastReplyMs.get()
+            waitMs = (delay.toLong() - (now - prev)).coerceAtLeast(0L)
+            if (lastReplyMs.compareAndSet(prev, now + waitMs)) break
+        }
         val cmd = if (channel == Channel.PRIVATE) "r $message" else "${channel.prefix} $message"
         val ticks = ((waitMs + 49L) / 50L).toInt()
         schedule(ticks) { sendCommand(cmd) }
@@ -255,8 +265,9 @@ object ChatCommands : Module(
             "reinv", "reinvite" -> if (reinvite && channel == Channel.PARTY && !isFiltered(sender)) {
                 val target = args.firstOrNull() ?: sender
                 if (!isFiltered(target)) {
+                    val baseTicks = ((delay.toLong() + 49L) / 50L).toInt()
                     runDelayed("p kick $target")
-                    schedule(15) { sendCommand("p invite $target") }
+                    schedule(baseTicks + 15) { sendCommand("p invite $target") }
                 }
             }
             "ping" -> if (ping) {
@@ -290,7 +301,7 @@ object ChatCommands : Module(
                 if (!isFiltered(target)) runDelayed("p promote $target")
             }
             "ko", "kickoffline" -> if (kickOffline && channel == Channel.PARTY && !isFiltered(sender)) {
-                if (!PartyUtils.isInParty || isFiltered(sender)) return
+                if (!PartyUtils.isInParty) return
                 runDelayed("p kickoffline")
             }
             "loc", "location" -> if (location) {
@@ -305,9 +316,10 @@ object ChatCommands : Module(
                 if (queueInstanceCmds && (INSTANCE_COMMANDS.containsKey(cmd) || INSTANCE_RE.matches(cmd))) {
                     val targetCmd = INSTANCE_COMMANDS[cmd] ?: return
                     if (!isFiltered(sender)) {
+                        val baseTicks = ((delay.toLong() + 49L) / 50L).toInt()
                         runDelayed(targetCmd)
                         if (autoConfirm) {
-                            schedule(10) { sendCommand("p confirm") }
+                            schedule(baseTicks + 10) { sendCommand("p confirm") }
                         }
                     }
                 }

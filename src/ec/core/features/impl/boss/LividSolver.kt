@@ -5,6 +5,6 @@ package adm.ec.features.impl.boss
 import net.minecraft.world.entity.Entity
 
 object LividSolver {
-    @JvmField var enabled: Boolean = false
-    fun hidesWrong(entity: Entity): Boolean = false
+    val enabled: Boolean get() = adm.ec.features.boss.LividSolver.enabled
+    fun hidesWrong(entity: Entity): Boolean = adm.ec.features.boss.LividSolver.shouldHide(entity)
 }

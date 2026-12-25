@@ -1,6 +1,7 @@
 package adm.mixin;
 
 import adm.features.clutter.Clutter;
+import com.engineerclient.render.Visibility;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.fog.FogRenderer;
@@ -18,7 +19,7 @@ public class FogMixin {
     private void adm$blackSkyFog(
         Camera camera, float partialTick, ClientLevel level, int renderDistance, float darkenAmount, Vector4f dest, CallbackInfo ci
     ) {
-        if (Clutter.blackSky() && camera.getFluidInCamera() == FogType.NONE) {
+        if (!Visibility.INSTANCE.getEnabled() && Clutter.blackSky() && camera.getFluidInCamera() == FogType.NONE) {
             dest.set(0f, 0f, 0f, 1f);
         }
     }

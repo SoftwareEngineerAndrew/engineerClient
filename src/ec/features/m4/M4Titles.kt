@@ -11,6 +11,7 @@ import adm.ec.settings.RenderableSetting.Companion.withDependency
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.utils.alert
+import adm.ec.utils.noControlCodes
 import com.engineerclient.thorn.Thorn
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
@@ -41,13 +42,13 @@ object M4Titles : Module(
         on<LevelEvent.Unload> { resetFlags() }
 
         onReceive<ClientboundSetTitleTextPacket> {
-            if (hideDefaultTitles && M4State.inF4Boss) {
+            if (hideDefaultTitles && M4State.inF4Boss && isThornDefaultTitle(text.string.noControlCodes)) {
                 it.cancel()
             }
         }
 
         onReceive<ClientboundSetSubtitleTextPacket> {
-            if (hideDefaultTitles && M4State.inF4Boss) {
+            if (hideDefaultTitles && M4State.inF4Boss && isThornDefaultTitle(text.string.noControlCodes)) {
                 it.cancel()
             }
         }
@@ -92,6 +93,12 @@ object M4Titles : Module(
             }
         }
     }
+
+    private fun isThornDefaultTitle(clean: String): Boolean =
+        clean.contains("Thorn", ignoreCase = true) ||
+            clean.contains("Spirit", ignoreCase = true) ||
+            clean.contains("stunned", ignoreCase = true) ||
+            clean.contains("hit", ignoreCase = true)
 
     private fun resetFlags() {
         lastHolding = false

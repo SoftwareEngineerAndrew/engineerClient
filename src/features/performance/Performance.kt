@@ -26,7 +26,7 @@ object Performance : Feature("performance") {
     val showPing by toggle("show ping", false)
     val nameColor = colourVal("nameColor", "Label color", 0xFF3296DC.toInt(), visible = true)
     val valueColor = colourVal("valueColor", "Value color", 0xFFFFFFFF.toInt(), visible = true)
-    val dungeonCulling by toggle("dungeon culling", true)
+    val dungeonCulling by toggle("dungeon culling", false)
     val framePacing by toggle("frame pacing", true)
     val lightBypass by toggle("light bypass", true)
 
@@ -108,7 +108,7 @@ object Performance : Feature("performance") {
             phase = HudPhase.BOTH,
             x = 8,
             y = 8,
-            enabledWhen = { performanceHud },
+            enabledWhen = { performanceHud && !ecOn("performance") },
             stateHash = {
                 var h = (currentFps.toLong() shl 42) xor
                     (low1Fps.toLong() shl 28) xor
@@ -250,7 +250,7 @@ object Performance : Feature("performance") {
             runCatching { conn.send(ServerboundPingRequestPacket(Util.getMillis())) }
         }
         // Fallback for proxies that drop vanilla PingRequest: use Hypixel Mod API ping (rate-limited, 5s interval).
-        if (vanillaMissed >= 2 && now - lastHypixelProbeMs >= HYPIXEL_PROBE_MS) {
+        if (vanillaMissed >= 2 && now - lastHypixelProbeMs >= HYPIXEL_PROBE_MS && adm.line.Log.isHypixelHost(mc.currentServer?.ip)) {
             lastHypixelProbeMs = now
             hypixelPingSentMs = now
             runCatching { HypixelModAPI.getInstance().sendPacket(ServerboundPingPacket()) }

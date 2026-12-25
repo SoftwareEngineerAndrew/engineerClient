@@ -1,6 +1,8 @@
 package io.github.aeterna.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.aeterna.culling.SpatialVisibilityCache;
 import io.github.aeterna.culling.VisWave;
@@ -16,7 +18,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelExtractor.class)
@@ -51,18 +52,18 @@ abstract class LevelExtractorCullingMixin {
       return SpatialVisibilityCache.filterEntities(all, frustum, cam.x(), cam.y(), cam.z());
    }
 
-   // A survivor the prefilter's exact predicate found visible this frame is not tested again (Redirect: no boxing). Every
-   // other entity, and every entity while another mod hooks the chain (VisibleStampGate), gets vanilla's test.
-   @Redirect(
+   // A survivor the prefilter's exact predicate found visible this frame is not tested again. WrapOperation chains cleanly
+   // with ChunkBuildLatchMixin's @ModifyExpressionValue at this same call site.
+   @WrapOperation(
       method = "extractVisibleEntities",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"),
       require = 0
    )
-   private boolean aeterna$stampedVisible(LevelExtractor self, Entity entity, Frustum frustum, double x, double y, double z, float partialTick, long fade) {
+   private boolean aeterna$stampedVisible(LevelExtractor self, Entity entity, Frustum frustum, double x, double y, double z, float partialTick, long fade, Operation<Boolean> original) {
       if (SpatialVisibilityCache.visibleStamped(entity)) {
          if (VisWave.shadow) {
             VisWave.inc(VisWave.STAMP_CHECKS);
-            if (!self.isEntityVisible(entity, frustum, x, y, z, partialTick, fade)) {
+            if (!original.call(self, entity, frustum, x, y, z, partialTick, fade)) {
                VisWave.inc(VisWave.STAMP_MISMATCH);
                VisWave.log("SHADOW_STAMP", "type=" + entity.getType() + " id=" + entity.getId() + " pos=" + entity.position());
                return false;
@@ -71,6 +72,6 @@ abstract class LevelExtractorCullingMixin {
          VisWave.inc(VisWave.STAMP_SKIPS);
          return true;
       }
-      return self.isEntityVisible(entity, frustum, x, y, z, partialTick, fade);
+      return original.call(self, entity, frustum, x, y, z, partialTick, fade);
    }
 }

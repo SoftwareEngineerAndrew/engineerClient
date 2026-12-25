@@ -18,8 +18,8 @@ object Camera {
     @JvmStatic fun usesLiveRideAngles(entity: Any?): Boolean = false
     @JvmStatic fun onPassengerTurned(entity: Any?) {}
     @JvmStatic fun onPassengerTurned(entity: Any?, yaw: Float) {}
-    @JvmStatic fun zoomFov(fov: Float): Float = fov
-    @JvmStatic fun onZoomScroll(yOffset: Double): Boolean = false
+    @JvmStatic fun zoomFov(fov: Float): Float = adm.ec.features.player.Camera.computeZoomFov(fov)
+    @JvmStatic fun onZoomScroll(yOffset: Double): Boolean = adm.ec.features.player.Camera.handleZoomScroll(yOffset)
 
     @JvmField val ease = Ease()
     class Ease {
@@ -29,7 +29,7 @@ object Camera {
     }
 
     @JvmStatic
-    fun zoomTurnScale(): Double = 1.0
+    fun zoomTurnScale(): Double = adm.ec.features.player.Camera.turnScale()
 
     @JvmField val COUNTERS: Array<String> = emptyArray()
     @JvmStatic fun counters(): LongArray = LongArray(0)

@@ -1,7 +1,6 @@
 package com.engineerclient.terminals
 
 import adm.ec.events.core.Event
-import net.minecraft.world.inventory.AbstractContainerMenu
 
 abstract class TerminalEvent(val terminal: TerminalHandler) : Event {
     class Open(terminal: TerminalHandler) : TerminalEvent(terminal)
@@ -9,6 +8,3 @@ abstract class TerminalEvent(val terminal: TerminalHandler) : Event {
     class Solve(terminal: TerminalHandler) : TerminalEvent(terminal)
     class Click(terminal: TerminalHandler, val slotIndex: Int, val button: Int, val solution: List<Int>) : TerminalEvent(terminal)
 }
-
-// whole-window items set at once without setItem -> SetSlotEvent never sees them
-class ContainerContentsEvent(val menu: AbstractContainerMenu) : Event

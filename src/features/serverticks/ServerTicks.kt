@@ -46,7 +46,7 @@ object ServerTicks : Feature("serverticks") {
         y = 286,
         bossPhase = bossPhase,
         slot = slot,
-        enabledWhen = onWhen,
+        enabledWhen = { onWhen() && !ecOn("tick timers") },
         stateHash = {
             if (!Core.inDungeon || !Run.reached("open") || Run.over) 0L
             else HudEngine.mix(0x9E3779B97F4A7C15UL.toLong(), cycleRem(period, anchor))

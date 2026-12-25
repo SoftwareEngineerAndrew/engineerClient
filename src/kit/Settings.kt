@@ -32,15 +32,17 @@ object Settings {
 
     fun touch() { version++ }
 
+    internal fun tracks(f: Feature): Boolean = features.any { it === f }
+
     val ui = JsonObject()
 
     fun load(list: List<Feature>) {
         val root = readRoot()
         ui.entrySet().clear()
-        root?.getAsJsonObject("_ui")?.entrySet()?.forEach { (k, v) -> ui.add(k, v.deepCopy()) }
+        root?.get("_ui")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (k, v) -> ui.add(k, v.deepCopy()) }
         for (f in list) {
-            val o = root?.getAsJsonObject(f.id) ?: continue
-            o.get("on")?.takeIf { it.isJsonPrimitive }?.let { f.enabled = it.asBoolean }
+            val o = root?.get(f.id)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            o.get("on")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let { f.enabled = it.asBoolean }
             for ((k, s) in f.settings) {
                 o.get(k)?.let { elem ->
                     runCatching { read(s, elem) }.onFailure { log.warn("bad setting {}.{}", f.id, k) }
@@ -48,7 +50,7 @@ object Settings {
             }
         }
         features = list
-        HudEngine.loadFrom(root)
+        runCatching { HudEngine.loadFrom(root) }.onFailure { log.warn("failed to load _huds", it) }
         loaded = true
         touch()
         Bus.rebuild()
@@ -73,7 +75,8 @@ object Settings {
                         if (k == "_ui" || k == "_huds") {
                             merged.add(k, v)
                         } else {
-                            val dst = merged.getAsJsonObject(k) ?: JsonObject().also { merged.add(k, it) }
+                            val dst = merged.get(k)?.takeIf { it.isJsonObject }?.asJsonObject
+                                ?: JsonObject().also { merged.add(k, it) }
                             for ((sk, sv) in v.asJsonObject.entrySet()) dst.add(sk, sv)
                         }
                     }
@@ -95,7 +98,9 @@ object Settings {
         val text = runCatching { Files.readString(file) }.getOrNull() ?: return null
         if (text.isBlank()) return null
         return try {
-            JsonParser.parseString(text).asJsonObject
+            val parsed = JsonParser.parseString(text)
+            if (!parsed.isJsonObject) throw IllegalStateException("root is not a JSON object")
+            parsed.asJsonObject
         } catch (e: Exception) {
             log.error("broken config, backing up", e)
             runCatching {
@@ -120,15 +125,23 @@ object Settings {
     private fun <T : Any> read(s: Setting<T>, e: JsonElement) {
         when (s) {
             is Num -> {
+                if (!e.isJsonPrimitive || !e.asJsonPrimitive.isNumber) return
                 val v = e.asDouble
                 s.value = s.snap(v)
             }
             is Pick -> {
+                if (!e.isJsonPrimitive || !e.asJsonPrimitive.isNumber) return
                 val v = e.asDouble
                 s.read(v.toString())?.let { s.value = it }
             }
             is Colour -> {
-                val v = if (e.isJsonPrimitive && e.asJsonPrimitive.isString) s.read(e.asString) else e.asInt
+                if (!e.isJsonPrimitive) return
+                val p = e.asJsonPrimitive
+                val v = when {
+                    p.isString -> s.read(p.asString)
+                    p.isNumber -> p.asInt
+                    else -> null
+                }
                 if (v != null) s.value = v
             }
             else -> {

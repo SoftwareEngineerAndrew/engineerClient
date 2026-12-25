@@ -146,8 +146,11 @@ object HypixelPack {
     @JvmStatic
     fun isHypixelPackUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        val low = url.lowercase()
-        return low.contains("hypixel.net")
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "hypixel.net" || host.endsWith(".hypixel.net")
     }
 
     @JvmStatic

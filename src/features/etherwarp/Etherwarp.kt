@@ -18,7 +18,7 @@ object Etherwarp : Feature("etherwarp") {
     val fillOpacity = numVal("fillOpacity", "Fill opacity %", 50.0, 0.0, 100.0, 5.0, visible = true)
     val outlineOpacity = numVal("outlineOpacity", "Outline opacity %", 100.0, 0.0, 100.0, 5.0, visible = true)
     val outlineThickness = numVal("outlineThickness", "Outline thickness", 3.0, 1.0, 8.0, 0.5, visible = true)
-    val fullBlock by toggle("Full block", false)
+    val fullBlock by toggle("Full block", true)
     val depth by toggle("Depth check", false)
     val onlySneaking by toggle("Only while sneaking", true)
     val range = numVal("range", "Range", 61.0, 57.0, 61.0, 1.0, visible = true)
@@ -48,7 +48,7 @@ object Etherwarp : Feature("etherwarp") {
 
     init {
         WorldRender.register(this) { ctx ->
-            if (!showGuess || !Encoder.live) return@register
+            if (!showGuess || !Encoder.live || ecOn("etherwarp")) return@register
             val mc = Minecraft.getInstance()
             val player = mc.player ?: return@register
             val level = mc.level ?: return@register

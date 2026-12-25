@@ -12,7 +12,9 @@ object Panel : Menu {
     override val label = "Panel"
 
     private var tab = 0
+    private var tabScroll = 0
     private var scrolled = 0
+    private var subScroll = 0
     private var openEntry: Layout.Entry? = null
 
     private const val TAB_W = 96
@@ -36,7 +38,7 @@ object Panel : Menu {
     private val cardW get() = (pw - TAB_W - PAD * 2 - GAP * (COLS - 1)) / COLS
     private val rows get() = (ph - PAD * 2 + GAP) / (CARD_H + GAP)
 
-    override fun open() { openEntry = null }
+    override fun open() { openEntry = null; subScroll = 0 }
 
     override fun draw(c: Canvas, w: Int, h: Int, mx: Int, my: Int) {
         val th = MenuHost.theme
@@ -50,11 +52,19 @@ object Panel : Menu {
         c.fill(px + TAB_W, py, px + pw, py + ph, th.bg)
         c.border(px, py, px + pw, py + ph, th.border)
 
-        for ((n, t) in tabs.withIndex()) {
-            val y = py + PAD + n * TAB_H
-            if (n == tab) c.fill(px + 1, y, px + 3, y + TAB_H, th.accent)
-            else if (inside(mx, my, px, y, px + TAB_W, y + TAB_H)) c.fill(px + 1, y, px + TAB_W, y + TAB_H, th.hover)
-            c.text(t.name, px + PAD + 2, y + (TAB_H - c.line) / 2 + 1, if (n == tab) th.text else th.muted)
+        val tabTop = py + PAD
+        val tabBot = py + ph - PAD
+        val totalTabH = tabs.size * TAB_H
+        val maxTabScroll = maxOf(0, totalTabH - (tabBot - tabTop))
+        tabScroll = tabScroll.coerceIn(0, maxTabScroll)
+        c.clip(px, tabTop, px + TAB_W, tabBot) {
+            for ((n, t) in tabs.withIndex()) {
+                val y = tabTop + n * TAB_H - tabScroll
+                if (y + TAB_H <= tabTop || y >= tabBot) continue
+                if (n == tab) c.fill(px + 1, y, px + 3, y + TAB_H, th.accent)
+                else if (inside(mx, my, px, maxOf(y, tabTop), px + TAB_W, minOf(y + TAB_H, tabBot))) c.fill(px + 1, y, px + TAB_W, y + TAB_H, th.hover)
+                c.text(t.name, px + PAD + 2, y + (TAB_H - c.line) / 2 + 1, if (n == tab) th.text else th.muted)
+            }
         }
 
         val focused = openEntry
@@ -99,30 +109,39 @@ object Panel : Menu {
         val hy = py + PAD
         c.fill(rx, hy, rx + rw, hy + CARD_H, th.surface)
         c.text("< ${entry.name}", rx + 8, hy + (CARD_H - c.line) / 2 + 1, th.text)
-        var y = hy + CARD_H + GAP
-        for (s in visibleSettings(f)) {
-            c.fill(rx, y, rx + rw, y + SUB_H, th.surface)
-            if (inside(mx, my, rx, y, rx + rw, y + SUB_H)) c.fill(rx, y, rx + rw, y + SUB_H, th.hover)
-            if (s.default is Boolean) {
-                val v = s.value as Boolean
-                val bx = rx + 8
-                val by = y + (SUB_H - 7) / 2
-                c.border(bx, by, bx + 7, by + 7, if (v) th.accent else th.dim)
-                if (v) c.fill(bx + 2, by + 2, bx + 5, by + 5, th.accent)
-                c.text(s.label, bx + 12, y + (SUB_H - c.line) / 2 + 1, if (v) th.text else th.muted)
-            } else {
-                val v = s.value.toString()
-                c.text(s.label, rx + 8, y + (SUB_H - c.line) / 2 + 1, th.muted)
-                c.text(v, rx + rw - 8 - c.width(v), y + (SUB_H - c.line) / 2 + 1, th.accent)
-            }
-            y += SUB_H + 2
-        }
+        val subs = visibleSettings(f)
         val ed = editorFor(f)
-        if (ed != null) {
-            c.fill(rx, y, rx + rw, y + SUB_H, th.surface)
-            if (inside(mx, my, rx, y, rx + rw, y + SUB_H)) c.fill(rx, y, rx + rw, y + SUB_H, th.hover)
-            c.text("Advanced", rx + 8, y + (SUB_H - c.line) / 2 + 1, th.accent)
-            c.text(">", rx + rw - 8 - c.width(">"), y + (SUB_H - c.line) / 2 + 1, th.muted)
+        val listTop = hy + CARD_H + GAP
+        val listBot = py + ph - PAD
+        val totalH = (subs.size + if (ed != null) 1 else 0) * (SUB_H + 2)
+        subScroll = subScroll.coerceIn(0, maxOf(0, totalH - (listBot - listTop)))
+        c.clip(rx, listTop, rx + rw, listBot) {
+            var y = listTop - subScroll
+            for (s in subs) {
+                if (y + SUB_H > listTop && y < listBot) {
+                    c.fill(rx, y, rx + rw, y + SUB_H, th.surface)
+                    if (inside(mx, my, rx, maxOf(y, listTop), rx + rw, minOf(y + SUB_H, listBot))) c.fill(rx, y, rx + rw, y + SUB_H, th.hover)
+                    if (s.default is Boolean) {
+                        val v = s.value as Boolean
+                        val bx = rx + 8
+                        val by = y + (SUB_H - 7) / 2
+                        c.border(bx, by, bx + 7, by + 7, if (v) th.accent else th.dim)
+                        if (v) c.fill(bx + 2, by + 2, bx + 5, by + 5, th.accent)
+                        c.text(s.label, bx + 12, y + (SUB_H - c.line) / 2 + 1, if (v) th.text else th.muted)
+                    } else {
+                        val v = s.value.toString()
+                        c.text(s.label, rx + 8, y + (SUB_H - c.line) / 2 + 1, th.muted)
+                        c.text(v, rx + rw - 8 - c.width(v), y + (SUB_H - c.line) / 2 + 1, th.accent)
+                    }
+                }
+                y += SUB_H + 2
+            }
+            if (ed != null && y + SUB_H > listTop && y < listBot) {
+                c.fill(rx, y, rx + rw, y + SUB_H, th.surface)
+                if (inside(mx, my, rx, maxOf(y, listTop), rx + rw, minOf(y + SUB_H, listBot))) c.fill(rx, y, rx + rw, y + SUB_H, th.hover)
+                c.text("Advanced", rx + 8, y + (SUB_H - c.line) / 2 + 1, th.accent)
+                c.text(">", rx + rw - 8 - c.width(">"), y + (SUB_H - c.line) / 2 + 1, th.muted)
+            }
         }
     }
 
@@ -162,11 +181,15 @@ object Panel : Menu {
             return
         }
         val tabs = MenuHost.tabs
-        for (n in tabs.indices) {
-            val ty = py + PAD + n * TAB_H
-            if (inside(x, y, px, ty, px + TAB_W, ty + TAB_H)) {
-                tab = n; scrolled = 0; openEntry = null
-                return
+        val tabTop = py + PAD
+        val tabBot = py + ph - PAD
+        if (inside(x, y, px, tabTop, px + TAB_W, tabBot)) {
+            for (n in tabs.indices) {
+                val ty = tabTop + n * TAB_H - tabScroll
+                if (y in ty until (ty + TAB_H)) {
+                    tab = n; scrolled = 0; subScroll = 0; openEntry = null
+                    return
+                }
             }
         }
         val focused = openEntry?.feature
@@ -176,22 +199,27 @@ object Panel : Menu {
             val hy = py + PAD
             if (inside(x, y, rx, hy, rx + rw, hy + CARD_H)) {
                 openEntry = null
+                subScroll = 0
                 return
             }
-            var sy = hy + CARD_H + GAP
-            for (s in visibleSettings(focused)) {
-                if (inside(x, y, rx, sy, rx + rw, sy + SUB_H)) {
-                    clickSetting(s, right)
+            val listTop = hy + CARD_H + GAP
+            val listBot = py + ph - PAD
+            if (inside(x, y, rx, listTop, rx + rw, listBot)) {
+                var sy = listTop - subScroll
+                for (s in visibleSettings(focused)) {
+                    if (inside(x, y, rx, sy, rx + rw, sy + SUB_H)) {
+                        clickSetting(s, right)
+                        return
+                    }
+                    sy += SUB_H + 2
+                }
+                val ed = editorFor(focused)
+                if (ed != null && inside(x, y, rx, sy, rx + rw, sy + SUB_H)) {
+                    MenuHost.push(ed)
                     return
                 }
-                sy += SUB_H + 2
             }
-            val ed = editorFor(focused)
-            if (ed != null && inside(x, y, rx, sy, rx + rw, sy + SUB_H)) {
-                MenuHost.push(ed)
-                return
-            }
-            if (right) openEntry = null
+            if (right) { openEntry = null; subScroll = 0 }
             return
         }
         val entries = tabs.getOrNull(tab)?.entries ?: return
@@ -199,8 +227,10 @@ object Panel : Menu {
             val (cx, cy) = card(n) ?: continue
             if (inside(x, y, cx, cy, cx + cardW, cy + CARD_H)) {
                 val f = e.feature ?: return
-                if (right && (visibleSettings(f).isNotEmpty() || editorFor(f) != null)) openEntry = e
-                else f.enabled = !f.enabled
+                if (right && (visibleSettings(f).isNotEmpty() || editorFor(f) != null)) {
+                    openEntry = e
+                    subScroll = 0
+                } else f.enabled = !f.enabled
                 return
             }
         }
@@ -222,12 +252,28 @@ object Panel : Menu {
     }
 
     override fun scroll(x: Int, y: Int, amount: Double) {
+        if (!inside(x, y, px, py, px + pw, py + ph)) return
+        val step = if (amount > 0.0) 1 else if (amount < 0.0) -1 else return
         val tabs = MenuHost.tabs
-        val step = amount.toInt().coerceIn(-1, 1)
         if (x < px + TAB_W) {
-            tab = (tab - step).coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-            scrolled = 0
-            openEntry = null
+            val viewH = (ph - PAD * 2).coerceAtLeast(TAB_H)
+            val maxTabScroll = maxOf(0, tabs.size * TAB_H - viewH)
+            if (maxTabScroll > 0) {
+                tabScroll = (tabScroll - step * TAB_H).coerceIn(0, maxTabScroll)
+            } else {
+                tab = (tab - step).coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                scrolled = 0
+                subScroll = 0
+                openEntry = null
+            }
+            return
+        }
+        val focused = openEntry?.feature
+        if (focused != null) {
+            val listTop = py + PAD + CARD_H + GAP
+            val listBot = py + ph - PAD
+            val totalH = (visibleSettings(focused).size + if (editorFor(focused) != null) 1 else 0) * (SUB_H + 2)
+            subScroll = (subScroll - step * (SUB_H + 2)).coerceIn(0, maxOf(0, totalH - (listBot - listTop)))
             return
         }
         val entries = tabs.getOrNull(tab)?.entries?.size ?: return

@@ -179,8 +179,8 @@ class ModuleView(val module: Module) {
     }
 }
 
-class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defaultY: Int) {
-    val data: PanelData = panelPositions.getOrPut(name) { PanelData(defaultX, defaultY) }
+class Panel(val name: String, val modules: List<ModuleView>, defaultX: Int, defaultY: Int, dataKey: String = name) {
+    val data: PanelData = panelPositions.getOrPut(dataKey) { PanelData(defaultX, defaultY) }
     private val extend = Anim(250f, data.extended)
     private var scroll = 0f
     private val smooth = Follow(0f)

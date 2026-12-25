@@ -133,10 +133,21 @@ object Adm : ClientModInitializer {
     override fun onInitializeClient() {
         FastLaunch.markInit()
         Settings.load(features)
-        ImportFeature.importIfFirstRun()
+        runCatching { ImportFeature.importIfFirstRun() }
+            .onFailure { adm.ec.AdmMod.logger.warn("Legacy config import failed on startup", it) }
         adm.ec.core.EngineerClientModules.registerAll()
-        MenuHost.tabs = Layout.read(Adm::class.java.getResource("/features.txt")!!.readText(), features) +
-            adm.ec.features.ModuleManager.buildTabs()
+        runCatching {
+            val admFile = Settings.configDir.resolve("adm.json")
+            if (java.nio.file.Files.isRegularFile(admFile)) {
+                val text = java.nio.file.Files.readString(admFile)
+                if (text.isNotBlank()) {
+                    val root = com.google.gson.JsonParser.parseString(text)
+                    if (root.isJsonObject) HudEngine.loadFrom(root.asJsonObject)
+                }
+            }
+        }.onFailure { adm.ec.AdmMod.logger.warn("Failed to re-apply _huds for EC modules", it) }
+        val baseTabs = Layout.read(Adm::class.java.getResource("/features.txt")!!.readText(), features)
+        MenuHost.tabs = adm.ec.features.ModuleManager.buildUnifiedTabs(baseTabs)
         MenuHost.init()
         adm.ec.events.EventDispatcher.install()
         adm.ec.features.ModuleManager.loadConfig()

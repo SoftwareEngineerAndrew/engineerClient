@@ -62,7 +62,7 @@ object Masks : Feature("masks") {
             phase = HudPhase.BOTH,
             x = 12,
             y = 240,
-            enabledWhen = { hud },
+            enabledWhen = { hud && !ecOn("invincibility timer") },
             stateHash = {
                 val now = Core.ms
                 val b = ((bonzoReadyAtMs - now).coerceAtLeast(0L) / 100L).toInt()
@@ -102,6 +102,6 @@ object Masks : Feature("masks") {
 
     private fun handle(plain: String) {
         val triggered = readChat(plain) ?: return
-        if (procTitle) Alert.title("§c$triggered Procced!", "")
+        if (procTitle && !ecOn("invincibility timer")) Alert.title("§c$triggered Procced!", "")
     }
 }

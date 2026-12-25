@@ -41,6 +41,9 @@ object MageBeam : Module(
         on<LevelEvent.Load> {
             clusters.clear()
         }
+        on<LevelEvent.Unload> {
+            clusters.clear()
+        }
 
         on<ParticleEvent> {
             if (!DungeonUtils.inDungeons) return@on
@@ -50,19 +53,23 @@ object MageBeam : Module(
 
             val now = System.currentTimeMillis()
             val last = clusters.lastOrNull()
-            if (last != null && now - last.lastUpdatedMs <= CLUSTER_WINDOW_MS && last.points.size < MAX_CLUSTER_POINTS) {
-                val prev = last.points.last()
-                if (prev.distanceToSqr(pos) <= 9.0) {
-                    last.points.add(pos)
-                    last.lastUpdatedMs = now
-                    return@on
+            if (last != null) {
+                synchronized(last.points) {
+                    if (now - last.lastUpdatedMs <= CLUSTER_WINDOW_MS && last.points.size in 1 until MAX_CLUSTER_POINTS) {
+                        val prev = last.points.last()
+                        if (prev.distanceToSqr(pos) <= 9.0) {
+                            last.points.add(pos)
+                            last.lastUpdatedMs = now
+                            return@on
+                        }
+                    }
                 }
             }
             clusters.add(BeamCluster(mutableListOf(pos), now, now))
         }
 
         on<RenderExtractEvent> {
-            if (onlyCancelParticles.value || clusters.isEmpty()) return@on
+            if (!DungeonUtils.inDungeons || onlyCancelParticles.value || clusters.isEmpty()) return@on
             val now = System.currentTimeMillis()
             val fadeMs = (beamTimeToFade.value * 1000f).coerceAtLeast(100f)
             val width = lineWidth.value
@@ -76,7 +83,7 @@ object MageBeam : Module(
                     expired.add(cluster)
                     continue
                 }
-                val pts = cluster.points
+                val pts = synchronized(cluster.points) { ArrayList(cluster.points) }
                 if (pts.size < 2) continue
                 val fadeFactor = (1f - age / fadeMs).coerceIn(0f, 1f)
                 val segCount = pts.size - 1

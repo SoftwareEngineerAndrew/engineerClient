@@ -37,7 +37,7 @@ object Highlight : Feature("highlight") {
                     val raw = e.customName?.string ?: continue
                     val name = TextPlain.strip(raw)
                     when {
-                        keys && (name.contains("Wither Key") || name.contains("Blood Key")) -> {
+                        keys && !ecOn("door highlight") && (name.contains("Wither Key") || name.contains("Blood Key")) -> {
                             ctx.outlineBox(e.x - 0.5, e.y + 0.5, e.z - 0.5, e.x + 0.5, e.y + 1.8, e.z + 0.5, COL_KEY, 3f)
                         }
                         starredMobs && raw.contains("✯") -> {

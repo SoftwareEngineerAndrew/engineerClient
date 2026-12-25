@@ -3,6 +3,7 @@ package adm.mixin;
 import adm.features.screens.HypixelItems;
 import adm.features.screens.HypixelPack;
 import adm.features.screens.SkullCache;
+import com.engineerclient.render.PackDisabler;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -55,6 +56,7 @@ public class PlayerHeadSpecialRendererMixin {
         if (profile == null && HypixelPack.fallsBackToVanilla() && !stack.isEmpty() && !stack.is(Items.PLAYER_HEAD)) {
             profile = HypixelItems.resolveSkullProfile(stack);
         }
+        profile = PackDisabler.profile(stack, profile);
         if (profile == null) return;
         String itemKey = SkullCache.itemCacheKey(stack);
         if (SkullCache.isPendingCustom(this.playerSkinRenderCache, profile)) {

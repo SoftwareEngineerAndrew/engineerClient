@@ -23,7 +23,8 @@ object ItemHelpers : Feature("itemhelpers") {
     val oldPlayerHeadSize by toggle("Old player head size", true)
 
     @JvmStatic
-    fun oldPlayerHead(stack: ItemStack): Boolean = enabled && oldPlayerHeadSize && stack.`is`(Items.PLAYER_HEAD)
+    fun oldPlayerHead(stack: ItemStack): Boolean =
+        enabled && oldPlayerHeadSize && !ecOn("item tweaks") && stack.`is`(Items.PLAYER_HEAD)
 
     private var ragReadyAtMs = 0L
     private var gyroReadyAtMs = 0L
@@ -44,7 +45,7 @@ object ItemHelpers : Feature("itemhelpers") {
             phase = HudPhase.BOTH,
             x = 12,
             y = 370,
-            enabledWhen = { gyroHud },
+            enabledWhen = { gyroHud && !ecOn("gyrowand") },
             stateHash = {
                 val now = Core.ms
                 val r = ((ragReadyAtMs - now).coerceAtLeast(0L) / 100L).toInt()
@@ -72,7 +73,7 @@ object ItemHelpers : Feature("itemhelpers") {
         val now = Core.ms
         if (plain.contains("Ragnarock", ignoreCase = true) && plain.contains("strength", ignoreCase = true)) {
             ragReadyAtMs = now + 20_000L
-            if (ragnarockAlert) Alert.title("§6Ragnarock!", "§7+Strength active")
+            if (ragnarockAlert && !ecOn("ragnarock")) Alert.title("§6Ragnarock!", "§7+Strength active")
         }
         if (plain.contains("Gravity Storm", ignoreCase = true)) {
             gyroReadyAtMs = now + 30_000L

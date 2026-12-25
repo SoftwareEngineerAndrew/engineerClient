@@ -233,8 +233,18 @@ class BoxBatch {
             val o = i * 6
             val depth = (k and V_DEPTH) != 0
             val argb = colors[i]
-            if (k and (KIND_SEGMENT or KIND_TRACER) != 0) {
-                continue
+            if (k and KIND_SEGMENT != 0) {
+                ctx.line(bounds[o], bounds[o + 1], bounds[o + 2], bounds[o + 3], bounds[o + 4], bounds[o + 5], argb, widths[i], depth)
+            } else if (k and KIND_TRACER != 0) {
+                val cam = ctx.cam
+                val forward = org.joml.Vector3f(0f, 0f, -1f).rotate(ctx.state.cameraRenderState.orientation)
+                ctx.line(
+                    cam.x + forward.x * 0.5,
+                    cam.y + forward.y * 0.5,
+                    cam.z + forward.z * 0.5,
+                    bounds[o], bounds[o + 1], bounds[o + 2],
+                    argb, widths[i], depth,
+                )
             } else if (k and KIND_OUTLINE != 0) {
                 ctx.outlineBox(bounds[o], bounds[o + 1], bounds[o + 2], bounds[o + 3], bounds[o + 4], bounds[o + 5], argb, widths[i], depth)
             } else {

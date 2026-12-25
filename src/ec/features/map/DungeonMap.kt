@@ -102,11 +102,13 @@ object DungeonMap : Module(
     private var mimicCell = -1
     private var hudRegistered = false
 
-    private val hudFeature = object : Feature("ec_dungeon_map_hud", true) {}
+    private val hudFeature = object : Feature("ec_dungeon_map_hud", enabled) {}
 
     init {
         on<LevelEvent.Load> { reset() }
+        on<LevelEvent.Unload> { reset() }
         onToggle { on ->
+            hudFeature.enabled = on
             if (!on) reset()
             socketParser.enabled = on && parseMapWebsocket.value
         }
@@ -326,6 +328,7 @@ object DungeonMap : Module(
         val scale = textScaling.value.coerceIn(0.25f, 2f)
 
         for (room in Dungeon.rooms) {
+            if (room.cells.isEmpty()) continue
             val label = SampleMapLayout.formatRoomLabel(option, room.kind.name, room.kind.secrets.coerceAtLeast(0)) ?: continue
             var sx = 0f
             var sz = 0f

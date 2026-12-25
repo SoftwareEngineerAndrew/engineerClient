@@ -24,7 +24,7 @@ object LeapMenu : Feature("leapmenu") {
     }
 
     private fun handleChat(plain: String) {
-        if (!announceLeap || !Core.inDungeon) return
+        if (!announceLeap || !Core.inDungeon || ecOn("leap menu")) return
         val name = LEAP_CHAT_RE.matchEntire(plain.trim())?.groupValues?.get(1) ?: return
         Alert.sendCommand("pc Leaped to $name!")
     }
@@ -43,7 +43,7 @@ object LeapMenu : Feature("leapmenu") {
 
     @JvmStatic
     fun extractSlot(screen: AbstractContainerScreen<*>, g: GuiGraphicsExtractor, slot: Slot) {
-        if (!enabled || !overlay) return
+        if (!enabled || !overlay || ecOn("leap menu")) return
         val mc = Minecraft.getInstance()
         if (slot.container === mc.player?.inventory) return
         val title = TextPlain.strip(screen.title.string)

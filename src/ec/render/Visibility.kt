@@ -806,7 +806,6 @@ object Visibility : Module(
         val lines = chat.`ec$lines`()
         if (index !in lines.indices) return
 
-        // TODO-PHASE2: ChatCopyAccessor real mixin accessor not yet wired
         val clicked = lines[index]
         val sb = StringBuilder()
         if (copyLineOnly || event.hasShiftDown()) appendPlain(sb, clicked.content())

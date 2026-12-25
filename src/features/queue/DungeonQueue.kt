@@ -47,8 +47,18 @@ object DungeonQueue : Feature("queue") {
             }
             if (autoRequeue && now - endSeenMs >= (requeueDelay.value * 1000.0).toLong()) {
                 handledEnd = true
-                Alert.sendCommand("instancerequeue")
+                if (!ecAutoRequeueOn()) {
+                    Alert.sendCommand("instancerequeue")
+                }
             }
         }
+    }
+
+    private fun ecAutoRequeueOn(): Boolean {
+        val mod = adm.ec.features.ModuleManager.getModuleByName("dungeon queue") ?: return false
+        if (!mod.enabled) return false
+        return mod.settings.firstOrNull { it.name == "Auto Requeue" }?.let {
+            (it as? adm.ec.settings.impl.BooleanSetting)?.value == true
+        } ?: false
     }
 }

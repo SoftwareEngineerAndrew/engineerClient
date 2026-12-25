@@ -27,7 +27,7 @@ object LeapMenu : Module("Leap Menu") {
     @JvmField var customLeapOrder: MutableList<String> = ArrayList()
     @JvmField var coreSorting: Boolean = false
     val leapTeammates: List<DungeonPlayer> get() = DungeonUtils.dungeonTeammatesNoSelf
-    @JvmStatic fun isLeapScreen(screen: Screen?): Boolean = false
+    @JvmStatic fun isLeapScreen(screen: Screen?): Boolean = adm.ec.features.dungeon.LeapMenu.isSpiritLeapMenu(screen)
     @JvmStatic fun visualPos(player: DungeonPlayer?): Pair<Int, Int>? = null
     @JvmStatic fun locked(): Boolean = false
     @JvmStatic fun turn(xo: Double, yo: Double) {}

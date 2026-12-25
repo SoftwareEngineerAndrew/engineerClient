@@ -27,7 +27,7 @@ object ClearInfo : Feature("clearinfo") {
 
     init {
         DungeonScore.on270 {
-            if (!enabled) return@on270
+            if (!enabled || ecOn("clear info")) return@on270
             if (scoreTitles && Encoder.live) {
                 Alert.title("§e270 Score!", "§7S rank reached")
                 Alert.sound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.9f, 1.2f)
@@ -35,7 +35,7 @@ object ClearInfo : Feature("clearinfo") {
             if (announce270 && Encoder.live) Alert.sendCommand("pc 270 Score!")
         }
         DungeonScore.on300 {
-            if (!enabled) return@on300
+            if (!enabled || ecOn("clear info")) return@on300
             if (scoreTitles && Encoder.live) {
                 Alert.title("§a300 Score!", "§7S+ rank reached")
                 Alert.sound(SoundEvents.PLAYER_LEVELUP, 0.9f, 1.2f)
@@ -61,7 +61,7 @@ object ClearInfo : Feature("clearinfo") {
             phase = HudPhase.CLEAR,
             x = 12,
             y = 140,
-            enabledWhen = { scoreHud },
+            enabledWhen = { scoreHud && !ecOn("clear info") },
             stateHash = {
                 if (!Core.inDungeon || Run.over) 0L
                 else {
