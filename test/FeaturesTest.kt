@@ -1099,4 +1099,27 @@ class FeaturesTest {
         assertEquals(null, kit.live)
         HudEngine.all.remove(kit)
     }
+
+    @Test
+    fun etherwarpOpacityPercentScaleAndLeavesRules() {
+        val ew = adm.ec.features.player.Etherwarp
+        val fillSetting = ew.settings.first { it.name == "Fill Opacity" } as adm.ec.settings.impl.NumberSetting<*>
+        val lineSetting = ew.settings.first { it.name == "Outline Opacity" } as adm.ec.settings.impl.NumberSetting<*>
+        assertEquals(0.0, fillSetting.min)
+        assertEquals(100.0, fillSetting.max)
+        assertEquals(0.0, lineSetting.min)
+        assertEquals(100.0, lineSetting.max)
+
+        assertEquals(0.0f, ew.opacityToAlpha(0.0), 0.001f)
+        assertEquals(0.5f, ew.opacityToAlpha(50.0), 0.001f)
+        assertEquals(1.0f, ew.opacityToAlpha(100.0), 0.001f)
+
+        // Leaves are solid Etherwarp targets; decorative cover above them is passable headroom
+        assertTrue(com.engineerclient.misc.TeleportLaw.isSolid("oak_leaves"))
+        assertTrue(com.engineerclient.misc.TeleportLaw.isSolid("dark_oak_leaves"))
+        assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("moss_carpet"))
+        assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("snow"))
+        assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("vine"))
+        assertFalse(com.engineerclient.misc.TeleportLaw.isSolid("leaf_litter"))
+    }
 }

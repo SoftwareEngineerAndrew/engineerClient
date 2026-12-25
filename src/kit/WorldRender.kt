@@ -3,12 +3,14 @@ package adm.kit
 import adm.mixin.RenderTypeInvoker
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
+import com.mojang.renderpearl.api.pipeline.BlendFunction
+import com.mojang.renderpearl.api.pipeline.ColorTargetState
 import com.mojang.renderpearl.api.pipeline.CompareOp
 import com.mojang.renderpearl.api.pipeline.DepthStencilState
 import com.mojang.renderpearl.api.pipeline.RenderPipeline
-import com.mojang.renderpearl.api.pipeline.ShaderType
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.SubmitNodeCollector
+import net.minecraft.client.renderer.rendertype.LayeringTransform
 import net.minecraft.client.renderer.rendertype.RenderSetup
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
@@ -27,8 +29,18 @@ object WorldRender {
 
     private val FILLED_NO_DEPTH: RenderType by lazy {
         runCatching {
-            val pipeline = cloneNoDepth("debug_quads_no_depth", RenderPipelines.DEBUG_QUADS)
-            RenderTypeInvoker.`adm$create`("adm_debug_quads_no_depth", RenderSetup.builder(pipeline).createRenderSetup())
+            val pipeline = RenderPipelines.registerOptional(
+                RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("adm", "debug_quads_no_depth"))
+                    .withCull(false)
+                    .withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT))
+                    .withDepthStencilState(DepthStencilState(CompareOp.ALWAYS_PASS, false))
+                    .build()
+            )
+            RenderTypeInvoker.`adm$create`(
+                "adm_debug_quads_no_depth",
+                RenderSetup.builder(pipeline).sortOnUpload().createRenderSetup(),
+            )
         }.getOrElse {
             log.warn("Failed to create no-depth filled pipeline, falling back to default", it)
             RenderTypes.debugQuads()
@@ -37,34 +49,22 @@ object WorldRender {
 
     private val LINES_NO_DEPTH: RenderType by lazy {
         runCatching {
-            val pipeline = cloneNoDepth("lines_no_depth", RenderPipelines.LINES_TRANSLUCENT_NO_DEPTH_WRITE)
-            RenderTypeInvoker.`adm$create`("adm_lines_no_depth", RenderSetup.builder(pipeline).createRenderSetup())
+            val pipeline = RenderPipelines.registerOptional(
+                RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("adm", "lines_no_depth"))
+                    .withCull(false)
+                    .withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT))
+                    .withDepthStencilState(DepthStencilState(CompareOp.ALWAYS_PASS, false))
+                    .build()
+            )
+            RenderTypeInvoker.`adm$create`(
+                "adm_lines_no_depth",
+                RenderSetup.builder(pipeline).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING).createRenderSetup(),
+            )
         }.getOrElse {
             log.warn("Failed to create no-depth lines pipeline, falling back to default", it)
-            RenderTypes.lines()
+            RenderTypes.linesTranslucentNoDepthWrite()
         }
-    }
-
-    private fun cloneNoDepth(id: String, base: RenderPipeline): RenderPipeline {
-        val b = RenderPipeline.builder()
-            .withLocation(Identifier.fromNamespaceAndPath("adm", id))
-            .withPolygonMode(base.polygonMode)
-            .withCull(false)
-            .withDepthStencilState(DepthStencilState(CompareOp.ALWAYS_PASS, false))
-            .withPrimitiveTopology(base.primitiveTopology)
-            .withPushConstantSize(base.pushConstantSize())
-
-        base.shaders[ShaderType.VERTEX]?.let { b.withVertexShader(it) }
-        base.shaders[ShaderType.FRAGMENT]?.let { b.withFragmentShader(it) }
-        for (layout in base.bindGroupLayouts) b.withBindGroupLayout(layout)
-        base.colorTargetStates.forEachIndexed { idx, state -> state?.let { b.withColorTargetState(idx, it) } }
-        base.vertexFormatBindings.forEachIndexed { idx, vf -> vf?.let { b.withVertexBinding(idx, it) } }
-        for (flag in base.shaderDefines.flags()) b.withShaderDefine(flag)
-        for ((k, v) in base.shaderDefines.values()) {
-            v.toIntOrNull()?.let { b.withShaderDefine(k, it) }
-                ?: v.toFloatOrNull()?.let { b.withShaderDefine(k, it) }
-        }
-        return b.build()
     }
 
     fun register(feature: Feature, fn: (Context) -> Unit) {
@@ -99,7 +99,7 @@ object WorldRender {
             val r = (argb ushr 16) and 0xFF
             val g = (argb ushr 8) and 0xFF
             val b = argb and 0xFF
-            val rt = if (depth) RenderTypes.lines() else LINES_NO_DEPTH
+            val rt = if (depth) RenderTypes.linesTranslucentNoDepthWrite() else LINES_NO_DEPTH
             collector.submitCustomGeometry(pose, rt) { p, vc ->
                 seg(p, vc, x0, y0, z0, x1, y0, z0, r, g, b, a, lineWidth)
                 seg(p, vc, x1, y0, z0, x1, y0, z1, r, g, b, a, lineWidth)
@@ -170,7 +170,7 @@ object WorldRender {
             val bx = (x2 - cam.x).toFloat()
             val by = (y2 - cam.y).toFloat()
             val bz = (z2 - cam.z).toFloat()
-            val rt = if (depth) RenderTypes.lines() else LINES_NO_DEPTH
+            val rt = if (depth) RenderTypes.linesTranslucentNoDepthWrite() else LINES_NO_DEPTH
             collector.submitCustomGeometry(pose, rt) { p, vc ->
                 seg(p, vc, ax, ay, az, bx, by, bz, r, g, b, a, lineWidth)
             }

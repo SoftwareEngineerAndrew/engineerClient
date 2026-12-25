@@ -22,7 +22,9 @@ import adm.ec.utils.isEtherwarpItem
 import adm.ec.utils.playSoundSettings
 import adm.ec.utils.render.BoxStyle
 import adm.kit.WorldRender
+import com.engineerclient.misc.TeleportLaw
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 import net.minecraft.sounds.SoundEvents
@@ -50,9 +52,9 @@ object Etherwarp : Module(
         .withDependency { showGuess && showWhenFailed }
     val boxStyle by SelectorSetting("Box Style", BoxStyle.FILLED_OUTLINE, desc = "Geometry style for the target block box.")
         .withDependency { showGuess }
-    val fillOpacity by NumberSetting("Fill Opacity", 0.3f, 0.0..1.0, 0.05, desc = "Opacity for filled faces.")
+    val fillOpacity by NumberSetting("Fill Opacity", 30.0, 0.0..100.0, 5.0, unit = "%", desc = "Opacity for filled faces.")
         .withDependency { showGuess && boxStyle != BoxStyle.OUTLINE }
-    val outlineOpacity by NumberSetting("Outline Opacity", 1.0f, 0.0..1.0, 0.05, desc = "Opacity for outline edges.")
+    val outlineOpacity by NumberSetting("Outline Opacity", 100.0, 0.0..100.0, 5.0, unit = "%", desc = "Opacity for outline edges.")
         .withDependency { showGuess && boxStyle != BoxStyle.FILLED }
     val outlineThickness by NumberSetting("Outline Thickness", 2.0f, 0.5..8.0, 0.25, desc = "Line width for outline edges.")
         .withDependency { showGuess && boxStyle != BoxStyle.FILLED }
@@ -82,8 +84,12 @@ object Etherwarp : Module(
         Triple(etherwarpSound, etherwarpSoundVolume.toFloat(), etherwarpSoundPitch.toFloat())
 
     private const val MAX_DISTANCE = 61.0
-    private const val SNEAK_EYE_OFFSET = 1.54
-    private const val STAND_EYE_OFFSET = 1.62
+    private const val SNEAK_EYE_OFFSET = TeleportLaw.SNEAK_EYE
+    private const val STAND_EYE_OFFSET = TeleportLaw.STAND_EYE
+    private const val FILL_PAD = 0.002
+    private const val LINE_PAD = 0.003
+
+    internal fun opacityToAlpha(raw: Double): Float = (raw / 100.0).toFloat().coerceIn(0f, 1f)
 
     @Volatile private var serverX = Double.NaN
     @Volatile private var serverY = Double.NaN
@@ -108,14 +114,24 @@ object Etherwarp : Module(
 
             val baseColor = if (result.valid) successColor else failColor
             val box = computeBox(level, result.pos)
-            val fillArgb = baseColor.withAlpha(fillOpacity.coerceIn(0f, 1f)).rgba
-            val lineArgb = baseColor.withAlpha(outlineOpacity.coerceIn(0f, 1f)).rgba
+            val fillAlpha = opacityToAlpha(fillOpacity)
+            val lineAlpha = opacityToAlpha(outlineOpacity)
 
-            if (boxStyle == BoxStyle.FILLED || boxStyle == BoxStyle.FILLED_OUTLINE) {
-                ctx.filledBox(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, fillArgb, depth)
+            if ((boxStyle == BoxStyle.FILLED || boxStyle == BoxStyle.FILLED_OUTLINE) && fillAlpha > 0f) {
+                val fillArgb = baseColor.withAlpha(fillAlpha).rgba
+                ctx.filledBox(
+                    box.minX - FILL_PAD, box.minY - FILL_PAD, box.minZ - FILL_PAD,
+                    box.maxX + FILL_PAD, box.maxY + FILL_PAD, box.maxZ + FILL_PAD,
+                    fillArgb, depth,
+                )
             }
-            if (boxStyle == BoxStyle.OUTLINE || boxStyle == BoxStyle.FILLED_OUTLINE) {
-                ctx.outlineBox(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, lineArgb, outlineThickness, depth)
+            if ((boxStyle == BoxStyle.OUTLINE || boxStyle == BoxStyle.FILLED_OUTLINE) && lineAlpha > 0f) {
+                val lineArgb = baseColor.withAlpha(lineAlpha).rgba
+                ctx.outlineBox(
+                    box.minX - LINE_PAD, box.minY - LINE_PAD, box.minZ - LINE_PAD,
+                    box.maxX + LINE_PAD, box.maxY + LINE_PAD, box.maxZ + LINE_PAD,
+                    lineArgb, outlineThickness, depth,
+                )
             }
         }
 
@@ -167,9 +183,21 @@ object Etherwarp : Module(
         EtherwarpBridge.enabledOverlay = false
     }
 
-    private fun isPassable(level: net.minecraft.world.level.Level, pos: BlockPos): Boolean {
+    private fun blockPath(state: net.minecraft.world.level.block.state.BlockState): String =
+        BuiltInRegistries.BLOCK.getKey(state.block).path
+
+    private fun isRaycastStop(level: net.minecraft.world.level.Level, pos: BlockPos): Boolean {
         val state = level.getBlockState(pos)
-        return state.isAir || state.getCollisionShape(level, pos, CollisionContext.empty()).isEmpty
+        if (state.isAir) return false
+        if (!state.getCollisionShape(level, pos, CollisionContext.empty()).isEmpty) return true
+        return TeleportLaw.isSolid(blockPath(state))
+    }
+
+    private fun isHeadroomPassable(level: net.minecraft.world.level.Level, pos: BlockPos): Boolean {
+        val state = level.getBlockState(pos)
+        if (state.isAir) return true
+        if (!TeleportLaw.isSolid(blockPath(state))) return true
+        return state.getCollisionShape(level, pos, CollisionContext.empty()).isEmpty
     }
 
     private fun computeBox(level: net.minecraft.world.level.Level, pos: BlockPos): AABB {
@@ -179,7 +207,7 @@ object Etherwarp : Module(
                 pos.x + 1.0, pos.y + 1.0, pos.z + 1.0,
             )
         }
-        val shape = level.getBlockState(pos).getCollisionShape(level, pos, CollisionContext.empty())
+        val shape = level.getBlockState(pos).getShape(level, pos, CollisionContext.empty())
         if (shape.isEmpty) {
             return AABB(
                 pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble(),
@@ -252,9 +280,9 @@ object Etherwarp : Module(
         var steps = 0
         while (steps++ < 256) {
             cursor.set(x, y, z)
-            if (!isPassable(level, cursor)) {
+            if (isRaycastStop(level, cursor)) {
                 val hit = cursor.immutable()
-                val headroomOk = isPassable(level, hit.above()) && isPassable(level, hit.above(2))
+                val headroomOk = isHeadroomPassable(level, hit.above()) && isHeadroomPassable(level, hit.above(2))
                 return WarpResult(hit, headroomOk)
             }
             if (x == endX && y == endY && z == endZ) break
