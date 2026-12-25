@@ -64,6 +64,7 @@ object Performance : Module(
 
     val recording get() = enabled && record
     val sampling get() = recording && sampleStacks
+    val wantsPing get() = enabled && showPing
 
     fun enableMonitorByDefault() {
         if (switchedOn) return
@@ -170,7 +171,10 @@ object Performance : Module(
         sampledFps = if (showFPS) mc.fps else -1
         sampledLow1 = if (show1Low) FrameStats.getLow1Fps() else -1
         sampledLow01 = if (show01Low) FrameStats.getLow01Fps() else -1
-        sampledPing = if (showPing) ServerUtils.averagePing.toInt() else -1
+        sampledPing = if (showPing) {
+            val avg = ServerUtils.averagePing.toInt()
+            if (avg > 0) avg else adm.features.performance.Performance.pingMs.coerceAtLeast(0)
+        } else -1
     }
 
     private fun tpsColor(tpsTenths: Int): Color = when {

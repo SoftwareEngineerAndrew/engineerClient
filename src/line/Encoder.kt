@@ -112,12 +112,14 @@ object Encoder : Session, Terrain, Entities, You, Texts, Menus, Sounds, Dropped 
     @JvmOverloads
     fun netty(p: Packet<*>, now: Long = Util.getMillis()) {
         if (p is ClientboundPongResponsePacket) later {
+            val rtt = now - p.time()
+            adm.features.performance.Performance.onVanillaPong(rtt)
             if (Rooms.on) {
-                val ms = (now - p.time()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                val ms = rtt.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
                 write(SessRtt(ms))
                 RunManifest.recordRtt(ms)
             }
-            raw { Rtt(now - p.time()) }
+            raw { Rtt(rtt) }
         }
     }
 

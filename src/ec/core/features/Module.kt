@@ -396,7 +396,7 @@ object ModuleManager {
         "secrets" to "Secret Clicked",
     )
 
-    fun importLegacyConfig(configDir: Path = AdmMod.configDir): Int {
+    private fun readLegacyModules(configDir: Path): LinkedHashMap<String, JsonObject> {
         val files = listOf(
             configDir.resolve("adm/adm-config.json"),
             configDir.resolve("adm-config.json"),
@@ -420,6 +420,36 @@ object ModuleManager {
                 legacyModules[name] = obj
             }
         }
+        return legacyModules
+    }
+
+    private fun applyLegacySetting(s: Setting<*>, v: com.google.gson.JsonElement): Boolean {
+        if (s !is Saving) return false
+        val ok = runCatching {
+            if (s is ColorSetting && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                val argb = parseLegacyRgbaHex(v.asString)
+                if (argb != null) {
+                    s.value = adm.ec.utils.Color(argb)
+                    true
+                } else {
+                    false
+                }
+            } else {
+                s.read(v)
+                true
+            }
+        }.getOrDefault(false)
+        if (ok && s is HUDSetting && v.isJsonObject) {
+            val kh = hudKitMap[s]
+            if (kh != null) {
+                kh.applyLegacyPlacement(s.value.x, s.value.y, s.value.scale)
+            }
+        }
+        return ok
+    }
+
+    fun importLegacyConfig(configDir: Path = AdmMod.configDir): Int {
+        val legacyModules = readLegacyModules(configDir)
         if (legacyModules.isEmpty()) return 0
 
         val exactMap = HashMap<String, Module>(modulesList.size)
@@ -450,30 +480,7 @@ object ModuleManager {
                         ?: sNorm[normKey(k)]
                         ?: sNorm[normKey(k.substringBefore('(').trim())]
                         ?: continue
-                    if (s !is Saving) continue
-                    val ok = runCatching {
-                        if (s is ColorSetting && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
-                            val argb = parseLegacyRgbaHex(v.asString)
-                            if (argb != null) {
-                                s.value = adm.ec.utils.Color(argb)
-                                true
-                            } else {
-                                false
-                            }
-                        } else {
-                            s.read(v)
-                            true
-                        }
-                    }.getOrDefault(false)
-                    if (ok) {
-                        applied++
-                        if (s is HUDSetting && v.isJsonObject) {
-                            val kh = hudKitMap[s]
-                            if (kh != null) {
-                                kh.applyLegacyPlacement(s.value.x, s.value.y, s.value.scale)
-                            }
-                        }
-                    }
+                    if (applyLegacySetting(s, v)) applied++
                 }
             }
 
@@ -502,6 +509,46 @@ object ModuleManager {
             }
         }
         return applied
+    }
+
+    internal fun backfillMissingFromLegacy(existingRoot: JsonObject, configDir: Path = AdmMod.configDir): Int {
+        val legacyModules = readLegacyModules(configDir)
+        if (legacyModules.isEmpty()) return 0
+
+        val exactMap = HashMap<String, Module>(modulesList.size)
+        val normMap = HashMap<String, Module>(modulesList.size)
+        for (mod in modulesList) {
+            exactMap[mod.name.lowercase()] = mod
+            normMap.putIfAbsent(normKey(mod.name), mod)
+        }
+
+        var backfilled = 0
+        for ((legacyName, obj) in legacyModules) {
+            val lower = legacyName.lowercase()
+            val mod = exactMap[lower]
+                ?: LEGACY_EC_ALIASES[lower]?.let { exactMap[it.lowercase()] }
+                ?: normMap[normKey(legacyName)]
+                ?: continue
+            val settingsObj = obj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val savedSettings = existingRoot.get(mod.name)?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+
+            val sExact = HashMap<String, Setting<*>>(mod.settings.size)
+            val sNorm = HashMap<String, Setting<*>>(mod.settings.size)
+            for (s in mod.settings) {
+                sExact[s.name.lowercase()] = s
+                sNorm.putIfAbsent(normKey(s.name), s)
+            }
+            for ((k, v) in settingsObj.entrySet()) {
+                val s = sExact[k.lowercase()]
+                    ?: sNorm[normKey(k)]
+                    ?: sNorm[normKey(k.substringBefore('(').trim())]
+                    ?: continue
+                if (savedSettings != null && savedSettings.has(s.name)) continue
+                if (applyLegacySetting(s, v)) backfilled++
+            }
+        }
+        return backfilled
     }
 
     fun loadConfig() {
@@ -557,6 +604,17 @@ object ModuleManager {
                                     if (on) enabledViaTransition.add(mod)
                                 }
                             }
+                        }
+                    }
+                    val backfilled = runCatching { backfillMissingFromLegacy(root, AdmMod.configDir) }.getOrDefault(0)
+                    if (backfilled > 0) {
+                        AdmMod.logger.info("Backfilled {} missing EC setting(s) from legacy config", backfilled)
+                        val prevLoaded = loaded
+                        loaded = true
+                        try {
+                            saveConfig()
+                        } finally {
+                            loaded = prevLoaded
                         }
                     }
                 }

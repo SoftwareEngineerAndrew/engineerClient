@@ -12,6 +12,7 @@ public class SecretCounterMixin {
     // action bar packet and chat-to-action-bar both end here; Fabric message events only see the latter
     @ModifyVariable(method = "setOverlayMessage", at = @At("HEAD"), argsOnly = true)
     private Component ec$secretCounter(Component message) {
+        if (message == null) return null;
         return SecretCounter.overlay(message);
     }
 }

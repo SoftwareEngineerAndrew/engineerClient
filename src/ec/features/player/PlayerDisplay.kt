@@ -15,6 +15,9 @@ import adm.ec.utils.Colors
 import adm.ec.utils.noControlCodes
 import adm.ec.utils.render.textDim
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style
+import java.util.Optional
 import kotlin.math.roundToInt
 
 /**
@@ -26,18 +29,18 @@ object PlayerDisplay : Module(
     description = "Hides selected vanilla HUD/action-bar bars and renders colored Skyblock player stats.",
 ) {
     val hideElements by DropdownSetting("Hide Elements", false, desc = "Toggle which vanilla HUD elements are hidden.")
-    val hideArmor by BooleanSetting("Armor", false, desc = "Hide the vanilla armor bar.").withDependency { hideElements }
-    val hideFood by BooleanSetting("Food", false, desc = "Hide the vanilla hunger bar.").withDependency { hideElements }
-    val hideHearts by BooleanSetting("Hearts", false, desc = "Hide the vanilla health hearts.").withDependency { hideElements }
-    val hideXpLevel by BooleanSetting("XP Level", false, desc = "Hide the vanilla experience level and bar.").withDependency { hideElements }
-    val hideHotbar by BooleanSetting("Hotbar", false, desc = "Hide the vanilla hotbar.").withDependency { hideElements }
+    val hideArmor by BooleanSetting("Hide Armor", false, desc = "Hide the vanilla armor bar.").withDependency { hideElements }
+    val hideFood by BooleanSetting("Hide Food", false, desc = "Hide the vanilla hunger bar.").withDependency { hideElements }
+    val hideHearts by BooleanSetting("Hide Hearts", false, desc = "Hide the vanilla health hearts.").withDependency { hideElements }
+    val hideXpLevel by BooleanSetting("Hide XP Level", false, desc = "Hide the vanilla experience level and bar.").withDependency { hideElements }
+    val hideHotbar by BooleanSetting("Hide Hotbar", false, desc = "Hide the vanilla hotbar.").withDependency { hideElements }
 
     val hideActionBarElements by DropdownSetting("Hide Action Bar Elements", false, desc = "Strip selected segments from the Skyblock action bar.")
-    val hideActionHealth by BooleanSetting("Action Bar Health", false, desc = "Hide health segment from action bar.").withDependency { hideActionBarElements }
-    val hideActionMana by BooleanSetting("Action Bar Mana", false, desc = "Hide mana segment from action bar.").withDependency { hideActionBarElements }
-    val hideActionOverflow by BooleanSetting("Action Bar Overflow Mana", false, desc = "Hide overflow mana segment from action bar.").withDependency { hideActionBarElements }
-    val hideActionDefense by BooleanSetting("Action Bar Defense", false, desc = "Hide defense segment from action bar.").withDependency { hideActionBarElements }
-    val hideActionVitality by BooleanSetting("Action Bar Vitality", false, desc = "Hide vitality segment from action bar.").withDependency { hideActionBarElements }
+    val hideActionHealth by BooleanSetting("Hide Health", false, desc = "Hide health segment from action bar.").withDependency { hideActionBarElements }
+    val hideActionMana by BooleanSetting("Hide Mana", false, desc = "Hide mana segment from action bar.").withDependency { hideActionBarElements }
+    val hideActionOverflow by BooleanSetting("Hide Overflow Mana", false, desc = "Hide overflow mana segment from action bar.").withDependency { hideActionBarElements }
+    val hideActionDefense by BooleanSetting("Hide Defense", false, desc = "Hide defense segment from action bar.").withDependency { hideActionBarElements }
+    val hideActionVitality by BooleanSetting("Hide Vitality", false, desc = "Hide vitality segment from action bar.").withDependency { hideActionBarElements }
 
     val overflowManaGroup by DropdownSetting("Overflow Mana", false, desc = "Options for formatting overflow mana display.")
     val separateOverflowMana by BooleanSetting("Separate Overflow Mana", false, desc = "Render overflow mana separately from regular mana.").withDependency { overflowManaGroup }
@@ -46,7 +49,7 @@ object PlayerDisplay : Module(
 
     val healthColor by ColorSetting("Health Color", Colors.MINECRAFT_RED, allowAlpha = false, desc = "Color for Health display.")
     val manaColor by ColorSetting("Mana Color", Colors.MINECRAFT_AQUA, allowAlpha = false, desc = "Color for Mana display.")
-    val overflowColor by ColorSetting("Overflow Color", Colors.MINECRAFT_DARK_AQUA, allowAlpha = false, desc = "Color for Overflow Mana display.")
+    val overflowColor by ColorSetting("Overflow Mana Color", Colors.MINECRAFT_DARK_AQUA, allowAlpha = false, desc = "Color for Overflow Mana display.")
     val defenseColor by ColorSetting("Defense Color", Colors.MINECRAFT_GREEN, allowAlpha = false, desc = "Color for Defense display.")
     val vitalityColor by ColorSetting("Vitality Color", Colors.MINECRAFT_DARK_RED, allowAlpha = false, desc = "Color for Vitality display.")
     val ehpColor by ColorSetting("EHP Color", Colors.MINECRAFT_GOLD, allowAlpha = false, desc = "Color for Effective HP display.")
@@ -59,15 +62,16 @@ object PlayerDisplay : Module(
         desc = "Configurable compact HUD displaying parsed Skyblock stats.",
     )
 
-    private val HEALTH_RE = Regex("([\\d,]+)/([\\d,]+)❤")
-    private val MANA_RE = Regex("([\\d,]+)/([\\d,]+)✎")
+    private val HEALTH_RE = Regex("([\\d,]+)/([\\d,]+)❤(?:\\s*\\+[\\d,]+)?")
+    private val MANA_RE = Regex("([\\d,]+)/([\\d,]+)✎(?:\\s*Mana)?")
     private val OVERFLOW_RE = Regex("([\\d,]+)ʬ")
     private val DEFENSE_RE = Regex("([\\d,]+)❈\\s*Defense")
-    private val VITALITY_RE = Regex("([\\d,.]+)♨")
+    private val VITALITY_RE = Regex("([\\d,.]+)♨(?:\\s*Vitality)?")
 
+    // Bit positions MUST match io.github.aeterna.gui.HudKeys.
     const val MASK_ARMOR = 1 shl 0
-    const val MASK_FOOD = 1 shl 1
-    const val MASK_HEARTS = 1 shl 2
+    const val MASK_HEARTS = 1 shl 1
+    const val MASK_FOOD = 1 shl 2
     const val MASK_XP = 1 shl 3
     const val MASK_HOTBAR = 1 shl 4
 
@@ -84,15 +88,117 @@ object PlayerDisplay : Module(
     }
 
     /** Returns a bitmask of vanilla HUD layers that should be suppressed. */
+    @JvmStatic
     fun vanillaHideMask(): Int {
         if (!enabled) return 0
         var mask = 0
         if (hideArmor) mask = mask or MASK_ARMOR
-        if (hideFood) mask = mask or MASK_FOOD
         if (hideHearts) mask = mask or MASK_HEARTS
+        if (hideFood) mask = mask or MASK_FOOD
         if (hideXpLevel) mask = mask or MASK_XP
         if (hideHotbar) mask = mask or MASK_HOTBAR
         return mask
+    }
+
+    private fun anyActionBarHidden(): Boolean =
+        hideActionHealth || hideActionMana || hideActionOverflow || hideActionDefense || hideActionVitality
+
+    private fun hiddenRanges(plain: String): List<IntRange> {
+        val ranges = ArrayList<IntRange>()
+        if (hideActionHealth) HEALTH_RE.findAll(plain).forEach { ranges += it.range }
+        if (hideActionMana) MANA_RE.findAll(plain).forEach { ranges += it.range }
+        if (hideActionOverflow) OVERFLOW_RE.findAll(plain).forEach { ranges += it.range }
+        if (hideActionDefense) DEFENSE_RE.findAll(plain).forEach { ranges += it.range }
+        if (hideActionVitality) VITALITY_RE.findAll(plain).forEach { ranges += it.range }
+        if (ranges.isEmpty()) return emptyList()
+        ranges.sortBy { it.first }
+        val merged = ArrayList<IntRange>(ranges.size)
+        for (r in ranges) {
+            if (merged.isEmpty() || r.first > merged.last().last + 1) {
+                merged += r
+            } else {
+                val prev = merged.removeAt(merged.lastIndex)
+                merged += prev.first..maxOf(prev.last, r.last)
+            }
+        }
+        return merged
+    }
+
+    private fun buildKeepMask(plain: String): BooleanArray? {
+        val ranges = hiddenRanges(plain)
+        if (ranges.isEmpty()) return null
+        val keep = BooleanArray(plain.length) { true }
+        for (r in ranges) {
+            var start = r.first
+            var end = r.last + 1
+            // Also trim adjacent separator spaces left behind by the stripped segment.
+            while (start > 0 && plain[start - 1] == ' ') start--
+            while (end < plain.length && plain[end] == ' ') end++
+            // If flanked by surviving text on both sides, keep a single separator space below.
+            for (i in start until end) keep[i] = false
+            if (start > 0 && end < plain.length && plain[end] != ' ') {
+                // Leave a clean gap between neighboring surviving segments.
+                val gap = minOf(3, end - r.last - 1)
+                for (i in 0 until gap) keep[end - 1 - i] = true
+            }
+        }
+        return keep
+    }
+
+    internal fun filterActionBarPlain(text: String): String {
+        if (!enabled || !anyActionBarHidden()) return text
+        val keep = buildKeepMask(text) ?: return text
+        val sb = StringBuilder(text.length)
+        for (i in text.indices) {
+            if (keep[i]) sb.append(text[i])
+        }
+        return sb.toString().trim()
+    }
+
+    fun filterOverlayMessage(message: Component?): Component? {
+        if (message == null) return null
+        val raw = message.string
+        val clean = raw.noControlCodes
+        if (enabled && (clean.contains('❤') || clean.contains('✎') || clean.contains('ʬ') || clean.contains('❈') || clean.contains('♨'))) {
+            ActionBarListener.lastLine = clean
+            parseActionBar(clean)
+        }
+        if (!enabled || !anyActionBarHidden()) return message
+        if (!raw.contains('❤') && !raw.contains('✎') && !raw.contains('ʬ') && !raw.contains('❈') && !raw.contains('♨')) {
+            return message
+        }
+
+        val runs = ArrayList<Pair<Style, String>>()
+        val plainBuilder = StringBuilder()
+        message.visit({ style, part ->
+            if (part.isNotEmpty()) {
+                runs += style to part
+                plainBuilder.append(part)
+            }
+            Optional.empty<Unit>()
+        }, Style.EMPTY)
+        val plain = plainBuilder.toString()
+        val keep = buildKeepMask(plain) ?: return message
+
+        var firstKept = 0
+        while (firstKept < keep.size && (!keep[firstKept] || plain[firstKept] == ' ')) firstKept++
+        var lastKept = keep.lastIndex
+        while (lastKept >= firstKept && (!keep[lastKept] || plain[lastKept] == ' ')) lastKept--
+        if (firstKept > lastKept) return null
+
+        val out = Component.empty()
+        var pos = 0
+        for ((style, part) in runs) {
+            val seg = StringBuilder()
+            for (ch in part) {
+                if (pos in firstKept..lastKept && keep[pos]) seg.append(ch)
+                pos++
+            }
+            if (seg.isNotEmpty()) {
+                out.append(Component.literal(seg.toString()).withStyle(style))
+            }
+        }
+        return if (out.string.isBlank()) null else out
     }
 
     private fun parseActionBar(clean: String) {

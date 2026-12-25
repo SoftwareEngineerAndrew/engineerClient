@@ -9,15 +9,17 @@ import adm.ec.features.Category
 import adm.ec.features.Module
 import adm.ec.features.impl.render.Etherwarp as EtherwarpBridge
 import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.ActionSetting
 import adm.ec.settings.impl.BooleanSetting
 import adm.ec.settings.impl.ColorSetting
 import adm.ec.settings.impl.DropdownSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.impl.SelectorSetting
+import adm.ec.settings.impl.StringSetting
 import adm.ec.utils.Color
 import adm.ec.utils.Colors
 import adm.ec.utils.isEtherwarpItem
-import adm.ec.utils.playSoundAtPlayer
+import adm.ec.utils.playSoundSettings
 import adm.ec.utils.render.BoxStyle
 import adm.kit.WorldRender
 import net.minecraft.core.BlockPos
@@ -62,8 +64,22 @@ object Etherwarp : Module(
         .withDependency { showGuess }
 
     val sounds by DropdownSetting("Sounds", false, desc = "Audio customization options for Etherwarp.")
-    val customSounds by BooleanSetting("Custom Sounds", false, desc = "Replace the default Etherwarp teleport sound with a softer ding.")
+    val customSounds by BooleanSetting("Custom Sounds", false, desc = "Replace the default Etherwarp teleport sound with a custom sound.")
         .withDependency { sounds }
+    val etherwarpSound by StringSetting("Etherwarp Sound", "entity.experience_orb.pickup", length = 128, desc = "Sound event ID played on Etherwarp.")
+        .withDependency { sounds && customSounds }
+    val etherwarpSoundVolume by NumberSetting("Etherwarp Sound Volume", 1.0, 0.0..2.0, 0.05, desc = "Volume for the custom Etherwarp sound.")
+        .withDependency { sounds && customSounds }
+    val etherwarpSoundPitch by NumberSetting("Etherwarp Sound Pitch", 1.0, 0.5..2.0, 0.05, desc = "Pitch for the custom Etherwarp sound.")
+        .withDependency { sounds && customSounds }
+    val playEtherwarpSound by ActionSetting("Play Etherwarp Sound", desc = "Test the custom Etherwarp sound.") {
+        playSoundSettings(customSoundSettings())
+    }.withDependency { sounds && customSounds }
+
+    fun customSoundsEnabled(): Boolean = enabled && customSounds
+
+    fun customSoundSettings(): Triple<String, Float, Float> =
+        Triple(etherwarpSound, etherwarpSoundVolume.toFloat(), etherwarpSoundPitch.toFloat())
 
     private const val MAX_DISTANCE = 61.0
     private const val SNEAK_EYE_OFFSET = 1.54
@@ -119,9 +135,9 @@ object Etherwarp : Module(
         onReceive<ClientboundSoundPacket> { ev: PacketEvent.Receive ->
             if (!customSounds) return@onReceive
             val s = sound.value()
-            if (s == SoundEvents.ENDER_DRAGON_HURT && kotlin.math.abs(pitch - 0.53968257f) < 0.05f) {
+            if (s == SoundEvents.ENDER_DRAGON_HURT && kotlin.math.abs(pitch - 34f / 63f) < 0.05f) {
                 ev.cancel()
-                playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 0.7f, 1.4f)
+                playSoundSettings(customSoundSettings())
             }
         }
 

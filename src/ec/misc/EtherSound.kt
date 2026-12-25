@@ -64,11 +64,9 @@ object EtherSound {
         }
     }
 
-    // ADM Etherwarp settings: no public getters
     private fun coreSounds(): Boolean =
-        Etherwarp.enabled && Etherwarp::class.java.getMethod("access\$getSounds", Etherwarp::class.java).invoke(null, Etherwarp) as Boolean
+        adm.ec.features.player.Etherwarp.customSoundsEnabled()
 
-    @Suppress("UNCHECKED_CAST")
-    private fun coreSettings(): Triple<String, Float, Float>? =
-        (Etherwarp::class.java.getMethod("access\$getSoundSettings\$p").invoke(null) as? () -> Any?)?.invoke() as? Triple<String, Float, Float>
+    private fun coreSettings(): Triple<String, Float, Float> =
+        adm.ec.features.player.Etherwarp.customSoundSettings()
 }

@@ -1,7 +1,10 @@
 package adm.ec.utils
 
 import adm.ec.AdmMod
+import adm.ec.features.Module
 import adm.ec.settings.AlwaysActive
+import adm.ec.settings.RenderableSetting.Companion.withDependency
+import adm.ec.settings.impl.ActionSetting
 import adm.ec.settings.impl.NumberSetting
 import adm.ec.settings.Setting
 import adm.ec.settings.impl.StringSetting
@@ -62,9 +65,29 @@ fun createSoundSettings(
     defaultPitch: Float = 1f,
     dependency: () -> Boolean = { true },
 ): () -> Triple<String, Float, Float> {
-    val id = StringSetting("$name ID", defaultId, 128, desc = "Sound event identifier.")
-    val vol = NumberSetting("$name Volume", defaultVolume.toDouble(), 0.0..2.0, 0.05, desc = "Volume.")
-    val pitch = NumberSetting("$name Pitch", defaultPitch.toDouble(), 0.5..2.0, 0.05, desc = "Pitch.")
+    val maxVol = maxOf(2.0, defaultVolume.toDouble())
+    val id = StringSetting("$name ID", defaultId, 128, desc = "Sound event identifier.").withDependency(dependency)
+    val vol = NumberSetting("$name Volume", defaultVolume.toDouble(), 0.0..maxVol, 0.05, desc = "Volume.").withDependency(dependency)
+    val pitch = NumberSetting("$name Pitch", defaultPitch.toDouble(), 0.5..2.0, 0.05, desc = "Pitch.").withDependency(dependency)
+    return { Triple(id.value, vol.value.toFloat(), pitch.value.toFloat()) }
+}
+
+fun Module.createSoundSettings(
+    name: String,
+    defaultId: String,
+    defaultVolume: Float = 1f,
+    defaultPitch: Float = 1f,
+    dependency: () -> Boolean = { true },
+): () -> Triple<String, Float, Float> {
+    val maxVol = maxOf(2.0, defaultVolume.toDouble())
+    val id = registerSetting(StringSetting(name, defaultId, 128, desc = "Sound event identifier.").withDependency(dependency))
+    val vol = registerSetting(NumberSetting("$name Volume", defaultVolume.toDouble(), 0.0..maxVol, 0.05, desc = "Volume.").withDependency(dependency))
+    val pitch = registerSetting(NumberSetting("$name Pitch", defaultPitch.toDouble(), 0.5..2.0, 0.05, desc = "Pitch.").withDependency(dependency))
+    registerSetting(
+        ActionSetting("Play $name", desc = "Test $name.") {
+            playSoundSettings(Triple(id.value, vol.value.toFloat(), pitch.value.toFloat()))
+        }.withDependency(dependency)
+    )
     return { Triple(id.value, vol.value.toFloat(), pitch.value.toFloat()) }
 }
 
@@ -77,7 +100,9 @@ fun modMessage(message: Component, prefix: String = "§8[§6EC§8] §f", chatSty
 
 fun playSoundSettings(settings: Triple<String, Float, Float>, loud: Boolean = false) {
     val (idStr, volume, pitch) = settings
-    val id = runCatching { Identifier.parse(idStr.trim().lowercase(Locale.ROOT)) }.getOrNull() ?: return
+    val raw = idStr.trim().lowercase(Locale.ROOT)
+    if (raw.isEmpty()) return
+    val id = Identifier.tryParse(raw) ?: return
     val event = SoundEvent.createVariableRangeEvent(id)
     playSoundAtPlayer(event, volume, pitch, loud)
 }
@@ -239,6 +264,10 @@ object ServerUtils {
     private val samples = FloatArray(20) { 20f }
     private var idx = 0
 
+    private val pingSamples = IntArray(8)
+    private var pingIdx = 0
+    private var pingCount = 0
+
     fun onServerTimePacket() {
         val now = System.currentTimeMillis()
         if (lastTimePacketMs != 0L) {
@@ -252,11 +281,37 @@ object ServerUtils {
         lastTimePacketMs = now
     }
 
+    @Synchronized
+    fun onPing(ms: Int) {
+        if (ms < 0) return
+        currentPing = ms
+        ping = ms.toLong()
+        if (ms > 0 && (lowestPing == 0L || ms < lowestPing)) {
+            lowestPing = ms.toLong()
+        }
+        pingSamples[pingIdx] = ms
+        pingIdx = (pingIdx + 1) % pingSamples.size
+        if (pingCount < pingSamples.size) pingCount++
+        var sum = 0L
+        for (i in 0 until pingCount) sum += pingSamples[i]
+        averagePing = sum.toFloat() / pingCount
+    }
+
+    fun onPing(ms: Long) = onPing(ms.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+
+    @Synchronized
     fun reset() {
         lastTimePacketMs = 0L
         tps = 20f
         averageTps = 20f
         samples.fill(20f)
+        currentPing = 0
+        ping = 0L
+        averagePing = 0f
+        lowestPing = 0L
+        pingIdx = 0
+        pingCount = 0
+        pingSamples.fill(0)
     }
 }
 

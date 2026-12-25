@@ -779,6 +779,8 @@ class FeaturesTest {
         // Use fresh names if prior test already registered Puzzle Solvers
         val targetPuzzles = adm.ec.features.ModuleManager.getModuleByName("Puzzle Solvers") ?: puzzleMod
         adm.ec.features.ModuleManager.register(puzzleMod, keybindsMod, chatMod, ewMod, ccMod)
+        val targetMenuKeybinds = adm.ec.features.ModuleManager.getModuleByName("MenuKeybinds") ?: keybindsMod
+        val wdSetting = targetMenuKeybinds.settings.first { it.name == "Wardrobe Keybinds" } as adm.ec.settings.impl.BooleanSetting
         val sc = (adm.ec.features.ModuleManager.getModuleByName("Etherwarp") ?: ewMod)
             .settings.first { it.name == "Success Color" } as adm.ec.settings.impl.ColorSetting
         val fc = (adm.ec.features.ModuleManager.getModuleByName("Etherwarp") ?: ewMod)
@@ -834,16 +836,218 @@ class FeaturesTest {
             )
             val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
             assertTrue(count >= 5, "Expected >=5 migrated EC settings, got $count")
-            assertTrue(keybindsMod.wd.value)
+            assertTrue(wdSetting.value)
             assertFalse(chatMod.coords.value)
             assertEquals(0xFF00FF00.toInt(), sc.value.rgba)
-            assertEquals(0xD8FF5555.toInt(), fc.value.rgba)
+            assertEquals(if (fc.allowAlpha) 0xD8FF5555.toInt() else 0xFFFF5555.toInt(), fc.value.rgba)
             assertEquals(123, ccMod.hud.value.x)
             assertEquals(45, ccMod.hud.value.y)
             assertEquals(1.5f, ccMod.hud.value.scale)
             assertTrue(ccMod.hud.value.enabled)
             assertNotNull(targetPuzzles)
         } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun etherwarpCustomSoundSettingsAndMigration() {
+        val ew = adm.ec.features.player.Etherwarp
+        val settingNames = ew.settings.map { it.name }.toSet()
+        assertTrue("Etherwarp Sound" in settingNames)
+        assertTrue("Etherwarp Sound Volume" in settingNames)
+        assertTrue("Etherwarp Sound Pitch" in settingNames)
+        assertTrue("Play Etherwarp Sound" in settingNames)
+
+        val prevSound = ew.etherwarpSound
+        val prevVol = ew.etherwarpSoundVolume
+        val prevPitch = ew.etherwarpSoundPitch
+        val prevCustom = ew.customSounds
+        val prevEnabled = ew.enabled
+
+        adm.ec.features.ModuleManager.register(ew)
+        val dir = java.nio.file.Files.createTempDirectory("ec-ew-sound-test")
+        try {
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "Etherwarp",
+                    "enabled": true,
+                    "settings": {
+                      "Custom Sounds": true,
+                      "Etherwarp Sound": "block.note_block.bit",
+                      "Etherwarp Sound Volume": 0.65,
+                      "Etherwarp Sound Pitch": 1.35
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+            assertTrue(count >= 4, "Expected >=4 migrated Etherwarp sound settings, got $count")
+            assertTrue(ew.customSoundsEnabled())
+            val triple = ew.customSoundSettings()
+            assertEquals("block.note_block.bit", triple.first)
+            assertEquals(0.65f, triple.second, 0.01f)
+            assertEquals(1.35f, triple.third, 0.01f)
+        } finally {
+            ew.settings.firstOrNull { it.name == "Custom Sounds" }?.let { (it as adm.ec.settings.impl.BooleanSetting).value = prevCustom }
+            ew.settings.firstOrNull { it.name == "Etherwarp Sound" }?.let { (it as adm.ec.settings.impl.StringSetting).value = prevSound }
+            ew.settings.firstOrNull { it.name == "Etherwarp Sound Volume" }?.let { (it as adm.ec.settings.impl.NumberSetting<*>).setFromDouble(prevVol) }
+            ew.settings.firstOrNull { it.name == "Etherwarp Sound Pitch" }?.let { (it as adm.ec.settings.impl.NumberSetting<*>).setFromDouble(prevPitch) }
+            ew.setEnabled(prevEnabled)
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun serverUtilsPingRollingAverageAndReset() {
+        adm.ec.utils.ServerUtils.reset()
+        try {
+            assertEquals(0, adm.ec.utils.ServerUtils.currentPing)
+            assertEquals(0f, adm.ec.utils.ServerUtils.averagePing)
+            adm.ec.utils.ServerUtils.onPing(-5)
+            assertEquals(0, adm.ec.utils.ServerUtils.currentPing)
+
+            adm.ec.utils.ServerUtils.onPing(40)
+            adm.ec.utils.ServerUtils.onPing(60)
+            adm.ec.utils.ServerUtils.onPing(20)
+            assertEquals(20, adm.ec.utils.ServerUtils.currentPing)
+            assertEquals(20L, adm.ec.utils.ServerUtils.ping)
+            assertEquals(20L, adm.ec.utils.ServerUtils.lowestPing)
+            assertEquals(40f, adm.ec.utils.ServerUtils.averagePing, 0.01f)
+
+            adm.ec.utils.ServerUtils.reset()
+            assertEquals(0, adm.ec.utils.ServerUtils.currentPing)
+            assertEquals(0L, adm.ec.utils.ServerUtils.lowestPing)
+            assertEquals(0f, adm.ec.utils.ServerUtils.averagePing)
+        } finally {
+            adm.ec.utils.ServerUtils.reset()
+        }
+    }
+
+    @Test
+    fun menuKeybindsDetectionResolutionAndMigration() {
+        val mk = adm.ec.features.player.MenuKeybinds
+        val prevWd = mk.wardrobeKeybinds
+        val prevLd = mk.loadoutKeybinds
+        val prevPet = mk.petKeybinds
+        val prevHotbar = mk.useHotbarBinds
+        val prevEnabled = mk.enabled
+        val kbNames = (1..12).map { "Loadout $it" } + (1..9).map { "Pet $it" } + (1..9).map { "Wardrobe $it" }
+        val prevKeys = kbNames.associateWith { n ->
+            (mk.settings.first { it.name == n } as adm.ec.settings.impl.KeybindSetting).value
+        }
+
+        adm.ec.features.ModuleManager.register(mk)
+        val dir = java.nio.file.Files.createTempDirectory("ec-menukeybinds-test")
+        try {
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "LD WD Pet Keybinds",
+                    "enabled": true,
+                    "settings": {
+                      "Wardrobe Keybinds": true,
+                      "Loadout Keybinds": true,
+                      "Pet Keybinds": true,
+                      "Use Hotbar Binds": false,
+                      "Loadout 5": "key.keyboard.r",
+                      "Loadout 12": "key.keyboard.equal",
+                      "Pet 3": "key.keyboard.3"
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+            assertTrue(count >= 6, "Expected >=6 migrated MenuKeybinds settings, got $count")
+
+            assertEquals(adm.ec.features.player.MenuKeybinds.MenuKind.WARDROBE, mk.detectMenu("armor sets"))
+            assertEquals(adm.ec.features.player.MenuKeybinds.MenuKind.WARDROBE, mk.detectMenu("(1/2) equipment sets"))
+            assertEquals(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, mk.detectMenu("(1/2) loadouts"))
+            assertEquals(adm.ec.features.player.MenuKeybinds.MenuKind.PET, mk.detectMenu("(1/3) pets"))
+
+            val kbType = com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD
+            val mouseType = com.mojang.blaze3d.platform.InputConstants.Type.MOUSE
+            assertEquals(4, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, kbType, com.mojang.blaze3d.platform.InputConstants.KEY_R))
+            assertEquals(11, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, kbType, com.mojang.blaze3d.platform.InputConstants.KEY_EQUALS))
+            assertEquals(2, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.PET, kbType, com.mojang.blaze3d.platform.InputConstants.KEY_3))
+            // With Use Hotbar Binds disabled, unbound key returns null
+            assertEquals(null, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, kbType, com.mojang.blaze3d.platform.InputConstants.KEY_7))
+
+            // Mouse bind matches MOUSE only, never KEYBOARD
+            (mk.settings.first { it.name == "Loadout 1" } as adm.ec.settings.impl.KeybindSetting).value = mouseType.getOrCreate(3)
+            assertEquals(0, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, mouseType, 3))
+            assertEquals(null, mk.resolveTargetIndex(adm.ec.features.player.MenuKeybinds.MenuKind.LOADOUT, kbType, 3))
+        } finally {
+            (mk.settings.first { it.name == "Wardrobe Keybinds" } as adm.ec.settings.impl.BooleanSetting).value = prevWd
+            (mk.settings.first { it.name == "Loadout Keybinds" } as adm.ec.settings.impl.BooleanSetting).value = prevLd
+            (mk.settings.first { it.name == "Pet Keybinds" } as adm.ec.settings.impl.BooleanSetting).value = prevPet
+            (mk.settings.first { it.name == "Use Hotbar Binds" } as adm.ec.settings.impl.BooleanSetting).value = prevHotbar
+            prevKeys.forEach { (n, k) -> (mk.settings.first { it.name == n } as adm.ec.settings.impl.KeybindSetting).value = k }
+            mk.setEnabled(prevEnabled)
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun playerDisplayHideMaskActionBarAndMigration() {
+        val pd = adm.ec.features.player.PlayerDisplay
+        val prevEnabled = pd.enabled
+        val boolKeys = listOf("Hide Armor", "Hide Hearts", "Hide Food", "Hide XP Level", "Hide Hotbar", "Hide Health", "Hide Mana", "Hide Overflow Mana", "Hide Defense", "Hide Vitality")
+        val prevBools = boolKeys.associateWith { n -> (pd.settings.first { it.name == n } as adm.ec.settings.impl.BooleanSetting).value }
+
+        // Verify bit positions match io.github.aeterna.gui.HudKeys
+        assertEquals(1, adm.ec.features.player.PlayerDisplay.MASK_ARMOR)
+        assertEquals(2, adm.ec.features.player.PlayerDisplay.MASK_HEARTS)
+        assertEquals(4, adm.ec.features.player.PlayerDisplay.MASK_FOOD)
+        assertEquals(8, adm.ec.features.player.PlayerDisplay.MASK_XP)
+        assertEquals(16, adm.ec.features.player.PlayerDisplay.MASK_HOTBAR)
+
+        adm.ec.features.ModuleManager.register(pd)
+        val dir = java.nio.file.Files.createTempDirectory("ec-pd-test")
+        try {
+            val admDir = dir.resolve("adm")
+            java.nio.file.Files.createDirectories(admDir)
+            java.nio.file.Files.writeString(
+                admDir.resolve("adm-config.json"),
+                """
+                [
+                  {
+                    "name": "Player Display",
+                    "enabled": true,
+                    "settings": {
+                      "Hide Armor": true,
+                      "Hide Food": true,
+                      "Hide Defense": true
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+            val count = adm.ec.features.ModuleManager.importLegacyConfig(dir)
+            assertTrue(count >= 3, "Expected >=3 migrated PlayerDisplay settings, got $count")
+            assertEquals(
+                adm.ec.features.player.PlayerDisplay.MASK_ARMOR or adm.ec.features.player.PlayerDisplay.MASK_FOOD,
+                pd.vanillaHideMask(),
+            )
+
+            val filtered = pd.filterActionBarPlain("2,450/2,450❤     1,340❈ Defense     1,820/2,000✎ Mana")
+            assertFalse(filtered.contains("Defense"), "Expected Defense stripped, got: $filtered")
+            assertTrue(filtered.contains("2,450/2,450❤"))
+            assertTrue(filtered.contains("1,820/2,000✎ Mana"))
+        } finally {
+            prevBools.forEach { (n, v) -> (pd.settings.first { it.name == n } as adm.ec.settings.impl.BooleanSetting).value = v }
+            pd.setEnabled(prevEnabled)
             dir.toFile().deleteRecursively()
         }
     }

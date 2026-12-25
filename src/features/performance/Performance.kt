@@ -83,13 +83,7 @@ object Performance : Feature("performance") {
 
     init {
         on<Rtt> { e ->
-            if (e.ms in 0..9999) {
-                val now = System.currentTimeMillis()
-                rttMs = e.ms
-                rttAtMs = now
-                lastVanillaPongMs = now
-                vanillaMissed = 0
-            }
+            onVanillaPong(e.ms)
         }
         on<Login> {
             SkullCache.clearWorldCaches()
@@ -140,6 +134,18 @@ object Performance : Feature("performance") {
     }
 
     @JvmStatic
+    fun onVanillaPong(ms: Long) {
+        if (ms in 0..9999) {
+            val now = System.currentTimeMillis()
+            rttMs = ms
+            rttAtMs = now
+            lastVanillaPongMs = now
+            vanillaMissed = 0
+            adm.ec.utils.ServerUtils.onPing(ms)
+        }
+    }
+
+    @JvmStatic
     fun onHypixelPong() {
         val sent = hypixelPingSentMs
         if (sent <= 0L) return
@@ -149,6 +155,7 @@ object Performance : Feature("performance") {
         if (ms in 0..9999) {
             rttMs = ms
             rttAtMs = now
+            adm.ec.utils.ServerUtils.onPing(ms)
         }
     }
 
@@ -169,10 +176,19 @@ object Performance : Feature("performance") {
         writeIdx = (writeIdx + 1) and MASK
         if (filled < CAP) filled++
 
-        if (!enabled || !performanceHud) return
+        val ecWantsPing = com.engineerclient.visual.Performance.wantsPing
+        if ((!enabled || !performanceHud) && !ecWantsPing) return
         if (now - lastUpdateNs >= UPDATE_INTERVAL_NS) {
             lastUpdateNs = now
-            recompute()
+            if (enabled && performanceHud) {
+                recompute()
+            } else {
+                probePingIfDue()
+                pingMs = readPing()
+                if (pingMs > 0 && adm.ec.utils.ServerUtils.currentPing == 0) {
+                    adm.ec.utils.ServerUtils.onPing(pingMs)
+                }
+            }
         }
     }
 
@@ -224,6 +240,9 @@ object Performance : Feature("performance") {
         low01Fps = fps01
         probePingIfDue()
         pingMs = readPing()
+        if (pingMs > 0 && adm.ec.utils.ServerUtils.currentPing == 0) {
+            adm.ec.utils.ServerUtils.onPing(pingMs)
+        }
     }
 
     private fun probePingIfDue() {
@@ -238,6 +257,7 @@ object Performance : Feature("performance") {
             lastHypixelProbeMs = 0L
             hypixelPingSentMs = 0L
             vanillaMissed = 0
+            adm.ec.utils.ServerUtils.reset()
         }
         if (conn == null || mc.player == null || mc.isLocalServer) return
 
