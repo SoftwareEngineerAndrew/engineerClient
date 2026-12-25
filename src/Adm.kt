@@ -7,47 +7,25 @@ import adm.features.admmeta.Sharing
 import adm.features.admmeta.Themes
 import adm.features.admmeta.UpdateFeature
 import adm.features.adr.AdrFeature
-import adm.features.animations.Animations
-import adm.features.bloodcamp.BloodCamp
-import adm.features.brroles.BrRoles
-import adm.features.clearinfo.ClearInfo
-import adm.features.clutter.Clutter
 import adm.features.commands.Commands
 import adm.features.damage.DamageInfo
-import adm.features.devices.Devices
-import adm.features.earlyenters.EarlyEnters
-import adm.features.etherwarp.Etherwarp
 import adm.features.fastlaunch.FastLaunch
-import adm.features.highlight.Highlight
-import adm.features.inventory.InventoryFeature
-import adm.features.itemhelpers.ItemHelpers
 import adm.features.keybinds.Keybinds
-import adm.features.leap.LeapMenu
-import adm.features.magebeam.MageBeam
-import adm.features.map.DungeonMap
-import adm.features.masks.Masks
-import adm.features.party.PartyFeature
 import adm.features.performance.PerfMonitor
 import adm.features.performance.Performance
-import adm.features.puzzles.Puzzles
 import adm.features.queue.DungeonQueue
-import adm.features.recore.Recore
-import adm.features.secrets.Secrets
-import adm.features.storm.StormInfo
-import adm.features.terminals.TermSection
-import adm.features.terminals.TermSolver
-import adm.features.waypoints.Waypoints
-import adm.features.witherking.WitherKing
-import com.mojang.brigadier.arguments.DoubleArgumentType
-import com.mojang.brigadier.arguments.IntegerArgumentType
-import com.mojang.brigadier.arguments.StringArgumentType
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import adm.features.screens.FastReload
 import adm.features.screens.HypixelItems
 import adm.features.screens.HypixelPack
 import adm.features.screens.Screens
-import adm.features.serverticks.ServerTicks
 import adm.features.splits.Splits
+import adm.features.storm.StormInfo
+import adm.features.terminals.TermSolver
+import adm.features.waypoints.Waypoints
+import com.mojang.brigadier.arguments.DoubleArgumentType
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import adm.kit.Bus
 import adm.kit.Feature
 import adm.kit.HudEngine
@@ -78,46 +56,16 @@ import net.minecraft.resources.Identifier
 
 object Adm : ClientModInitializer {
     val features = listOf<Feature>(
-        // Dungeon
+        // Active Freshgineer core features (EC owns all other modules)
         Splits,
-        Highlight,
-        Waypoints,
         DamageInfo,
-        LeapMenu,
-        ServerTicks,
-        MageBeam,
-        DungeonQueue,
-        PartyFeature,
-        AdrFeature,
-        // Clear
-        DungeonMap,
-        ClearInfo,
-        BrRoles,
-        Secrets,
-        Puzzles,
-        BloodCamp,
-        // Boss
-        TermSection,
         TermSolver,
-        Devices,
-        Masks,
-        EarlyEnters,
-        Recore,
         StormInfo,
-        WitherKing,
-        // Player
-        Etherwarp,
         Commands,
         Keybinds,
-        Animations,
-        ItemHelpers,
-        // Game
-        InventoryFeature,
         Screens,
-        Clutter,
-        FastLaunch,
         Performance,
-        // ADM
+        FastLaunch,
         HudSettings,
         MenuSettings,
         Themes,
@@ -275,6 +223,7 @@ object Adm : ClientModInitializer {
             if (openHud) { openHud = false; mc.gui.setScreen(MenuScreen(HudEditor)) }
             else if (open) { open = false; mc.gui.setScreen(MenuScreen()) }
             Bus.tick()
+            adm.ec.events.EventDispatcher.onEndClientTick()
             FastReload.tick()
             Log.flush()
         }

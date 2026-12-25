@@ -457,7 +457,8 @@ object EngineerHudCache {
         io.github.aeterna.gui.HudWaveStats.inc(io.github.aeterna.gui.HudWaveStats.WIDGET_HASHES)
         frameTokenRead = false
         widgetAllowDynamic = false
-        val itemHash: Long = if (!setting.hud.enabled) {
+        val owner = setting.ownerModule
+        val itemHash: Long = if ((owner != null && !owner.enabled) || !setting.hud.enabled) {
             0L
         } else {
             val hud = setting.hud
@@ -465,6 +466,7 @@ object EngineerHudCache {
             if (gate == HudPhaseRules.HIDDEN) {
                 gate.toLong()
             } else {
+                ModuleManager.syncHudPlacement(setting)
                 val sh = setting.stateHash
                 val state = if (sh != null) sh() else hudTick.toLong()
                 var h = 1L

@@ -1,32 +1,10 @@
 package adm.features.admmeta
 
-import adm.features.adr.AdrFeature
-import adm.features.animations.Animations
-import adm.features.bloodcamp.BloodCamp
-import adm.features.clearinfo.ClearInfo
-import adm.features.clutter.Clutter
-import adm.features.devices.Devices
-import adm.features.etherwarp.Etherwarp
-import adm.features.highlight.Highlight
-import adm.features.inventory.InventoryFeature
-import adm.features.itemhelpers.ItemHelpers
-import adm.features.leap.LeapMenu
-import adm.features.map.DungeonMap
-import adm.features.masks.Masks
-import adm.features.party.PartyFeature
 import adm.features.performance.Performance
-import adm.features.puzzles.Puzzles
-import adm.features.queue.DungeonQueue
-import adm.features.recore.Recore
 import adm.features.screens.Screens
-import adm.features.secrets.Secrets
-import adm.features.serverticks.ServerTicks
 import adm.features.splits.Splits
 import adm.features.storm.StormInfo
-import adm.features.terminals.TermSection
 import adm.features.terminals.TermSolver
-import adm.features.waypoints.Waypoints
-import adm.features.witherking.WitherKing
 import adm.kit.Alert
 import adm.kit.Feature
 import adm.kit.HudEngine
@@ -149,27 +127,8 @@ object ImportFeature : Feature("import") {
     private val LEGACY_MODULE_MAP: Map<String, Feature> by lazy {
         mapOf(
             "Splits" to Splits,
-            "Etherwarp" to Etherwarp,
-            "Highlights" to Highlight,
-            "Waypoints" to Waypoints,
-            "Leap Menu" to LeapMenu,
-            "Puzzles" to Puzzles,
-            "Secrets" to Secrets,
-            "Blood Camp" to BloodCamp,
-            "Dungeon Map" to DungeonMap,
-            "Better Party Finder" to PartyFeature,
-            "Wither Dragons" to WitherKing,
-            "Invincibility Timer" to Masks,
-            "Clear Info" to ClearInfo,
-            "Tick Timers" to ServerTicks,
-            "Devices" to Devices,
-            "Recore" to Recore,
-            "Dungeon Queue" to DungeonQueue,
-            "Terminal Section" to TermSection,
             "Terminal GUIs" to TermSolver,
-            "Item Animations" to Animations,
             "Performance" to Performance,
-            "ADR" to AdrFeature,
         )
     }
 
@@ -198,9 +157,8 @@ object ImportFeature : Feature("import") {
     }
 
     fun importLegacyConfig(configDir: Path = Settings.configDir): Int {
-        // Ensure all target HUD features are initialized before HudEngine lookups.
+        // Ensure all active target HUD features are initialized before HudEngine lookups.
         LEGACY_MODULE_MAP.size
-        ItemHelpers.id
         StormInfo.id
 
         val files = listOf(
@@ -300,80 +258,12 @@ object ImportFeature : Feature("import") {
 
         place("splits.main", pickHud(modules, "Splits" to "Splits Display HUD"))
         place("splits.subs", pickHud(modules, "Sub Splits" to "BR Sub Split"))
-        place("map.map", pickHud(modules, "Dungeon Map" to "Dungeon Map"))
 
         pickHud(modules, "Performance" to "Performance HUD")?.let { h ->
             place("performance.perf_hud", h)
             setToggle(Performance, "performanceHud", h.enabled)
         }
-        pickHud(modules, "Clear Info" to "Map Info HUD")?.let { h ->
-            place("clearinfo.score", h)
-            setToggle(ClearInfo, "scoreHud", h.enabled)
-        }
-        pickHud(modules, "Blessing Display" to "Blessing Display")?.let { h ->
-            place("clearinfo.blessings", h)
-            setToggle(ClearInfo, "blessingsHud", readModuleEnabled(modules, "Blessing Display") && h.enabled)
-        }
-        pickHud(modules, "Secrets" to "Secret Counter")?.let { h ->
-            place("secrets.secrets", h)
-            setToggle(Secrets, "hud", h.enabled)
-        }
-        pickHud(modules, "Blood Camp" to "Move HUD")?.let { h ->
-            place("bloodcamp.watcher", h)
-            setToggle(BloodCamp, "moveHud", h.enabled)
-        }
-        pickHud(modules, "Puzzles" to "Puzzle Overlay", "Puzzles" to "Quiz Timer Hud")?.let { h ->
-            place("puzzles.puzzles", h)
-            setToggle(Puzzles, "puzzleHud", h.enabled)
-        }
-        pickHud(modules, "Terminal Section" to "Section Progress", "Terminal Section" to "Terminal Progress")?.let { h ->
-            place("termsection.section", h)
-            setToggle(TermSection, "sectionHud", h.enabled)
-        }
-        readHud(modules, "Terminal Section", "Gate Warning HUD")?.let { h ->
-            setToggle(TermSection, "gateTitle", h.enabled)
-        }
-        pickHud(modules, "Invincibility Timer" to "Invincibility Timer")?.let { h ->
-            place("masks.masks", h)
-            setToggle(Masks, "hud", h.enabled)
-        }
-
-        val combineTimers = readBoolSetting(modules, "Tick Timers", "Combine Timers") == true
-        val combinedHud = readHud(modules, "Tick Timers", "Combined Timer")
-
-        fun pickTickHud(vararg primary: Pair<String, String>): LegacyHud? {
-            if (combineTimers && combinedHud != null && combinedHud.placed) {
-                val placedPrimary = primary.mapNotNull { (m, k) -> readHud(modules, m, k) }.firstOrNull { it.placed }
-                if (placedPrimary == null) return combinedHud
-            }
-            return pickHud(modules, *primary, "Tick Timers" to "Combined Timer")
-        }
-
-        place("serverticks.secrets", pickTickHud("Tick Timers" to "Clear Countdown"))
-        place("serverticks.maxor", pickTickHud("Tick Timers" to "Maxor HUD"))
-        place("serverticks.storm", pickTickHud("Tick Timers" to "Storm HUD"))
-        place("serverticks.terminals", pickTickHud("Tick Timers" to "Term Start HUD", "Tick Timers" to "Goldor HUD"))
-        place("serverticks.necron", pickTickHud("Tick Timers" to "Necron DPS"))
-        place("serverticks.relics", pickTickHud("Relics" to "Relic Spawn HUD"))
-
         place("storminfo.storm", pickHud(modules, "Tick Timers" to "Storm Death Time", "Tick Timers" to "Storm HUD", "Tick Timers" to "Combined Timer"))
-
-        pickHud(modules, "Relics" to "Relic Spawn HUD")?.let { h ->
-            place("witherking.relics", h)
-            setToggle(WitherKing, "relicHud", h.enabled)
-        }
-        pickHud(modules, "Wither Dragons" to "Arrow Stack Countdown", "Wither Dragons" to "Dragon Timer HUD")?.let { h ->
-            place("witherking.dragons", h)
-            setToggle(WitherKing, "dragonHud", h.enabled)
-        }
-        pickHud(modules, "Tick Timers" to "Exit Core Text")?.let { h ->
-            place("recore.recore", h)
-            setToggle(Recore, "hud", h.enabled)
-        }
-        pickHud(modules, "Ragnarock" to "Rag Timer HUD")?.let { h ->
-            place("itemhelpers.itemhelpers", h)
-            setToggle(ItemHelpers, "gyroHud", readModuleEnabled(modules, "Ragnarock") && h.enabled)
-        }
 
         return count
     }
@@ -393,85 +283,17 @@ object ImportFeature : Feature("import") {
             apply(v); n++
         }
         when (moduleName) {
-            "Etherwarp" -> {
-                bool("Show Guess") { Etherwarp.settings["showGuess"]?.load(it.toString()) }
-                bool("Show when failed") { Etherwarp.settings["showWhenFailed"]?.load(it.toString()) }
-                bool("Full Block") { Etherwarp.settings["fullBlock"]?.load(it.toString()) }
-                bool("Depth") { Etherwarp.settings["depth"]?.load(it.toString()) }
-                num("Fill Opacity") { Etherwarp.fillOpacity.value = Etherwarp.fillOpacity.snap(it) }
-                num("Outline Opacity") { Etherwarp.outlineOpacity.value = Etherwarp.outlineOpacity.snap(it) }
-                num("Outline Thickness") { Etherwarp.outlineThickness.value = Etherwarp.outlineThickness.snap(it) }
-                str("Box Style") { raw ->
-                    val mapped = when (raw.uppercase()) {
-                        "FILLED" -> "filled"
-                        "OUTLINE" -> "outline"
-                        else -> "filled_outline"
-                    }
-                    Etherwarp.settings["boxStyle"]?.load(mapped)
-                }
-                str("Success Color") { parseRgbaHex(it)?.let { c -> Etherwarp.successColor.value = c } }
-                str("Fail Color") { parseRgbaHex(it)?.let { c -> Etherwarp.failColor.value = c } }
-            }
             "Visibility" -> {
                 bool("Scoreboard Text Shadow") { HudSettings.globalShadow.value = it }
-                bool("No Text Shadow") { Clutter.settings["noTextShadowSetting"]?.load(it.toString()) }
-                bool("Black Sky") { Clutter.settings["blackSkySetting"]?.load(it.toString()) }
                 bool("Clean Menus") { Screens.settings["cleanMenus"]?.load(it.toString()) }
                 bool("Clean Loading Screen") { Screens.settings["cleanLoadingScreen"]?.load(it.toString()) }
                 bool("Fullbright") { Screens.settings["fullbright"]?.load(it.toString()) }
-            }
-            "Item Animations" -> {
-                num("X Offset") { Animations.xOffset.value = Animations.xOffset.snap(it) }
-                num("Y Offset") { Animations.yOffset.value = Animations.yOffset.snap(it) }
-                num("Z Offset") { Animations.zOffset.value = Animations.zOffset.snap(it) }
-                num("Yaw") { Animations.yaw.value = Animations.yaw.snap(it) }
-                num("Pitch") { Animations.pitch.value = Animations.pitch.snap(it) }
-                num("Roll") { Animations.roll.value = Animations.roll.snap(it) }
-                num("Item Size") { Animations.size.value = Animations.size.snap(it) }
-                bool("Change Empty Hand") { Animations.settings["changeEmptyHand"]?.load(it.toString()) }
-                bool("Change Holding Map") { Animations.settings["changeMap"]?.load(it.toString()) }
-                num("Swing Speed") { Animations.swingSpeed.value = Animations.swingSpeed.snap(it) }
-                num("Swing X") { Animations.swingX.value = Animations.swingX.snap(it) }
-                num("Swing Y") { Animations.swingY.value = Animations.swingY.snap(it) }
-                num("Swing Z") { Animations.swingZ.value = Animations.swingZ.snap(it) }
-                bool("Ignore Effects") { Animations.settings["ignoreEffects"]?.load(it.toString()) }
-                bool("In Place Swing") { Animations.settings["inPlaceSwing"]?.load(it.toString()) }
-                bool("Disable Swing") { Animations.settings["disableSwing"]?.load(it.toString()) }
-                bool("Disable Terminator Swing") { Animations.settings["disableTermSwing"]?.load(it.toString()) }
-                bool("No Hand Sway") { Animations.settings["noHandSway"]?.load(it.toString()) }
-                bool("No Item Reset On Swap") { Animations.settings["noItemReset"]?.load(it.toString()) }
-                bool("Old Blocking") { Animations.settings["oldBlocking"]?.load(it.toString()) }
-                bool("Block Hitting") { Animations.settings["blockHit"]?.load(it.toString()) }
             }
             "Performance" -> {
                 str("Direction") { Performance.settings["horizontal"]?.load((it.equals("HORIZONTAL", ignoreCase = true)).toString()) }
                 bool("Show Ping") { Performance.settings["showPing"]?.load(it.toString()) }
                 str("Name Color") { parseRgbaHex(it)?.let { c -> Performance.nameColor.value = c } }
                 str("Value Color") { parseRgbaHex(it)?.let { c -> Performance.valueColor.value = c } }
-            }
-            "Item Tweaks" -> {
-                bool("Old Player Head Size") { ItemHelpers.settings["oldPlayerHeadSize"]?.load(it.toString()) }
-            }
-            "Scrollable Tooltip" -> {
-                bool("Vertical") { InventoryFeature.settings["scrollableTooltips"]?.load(it.toString()) }
-                num("Scroll Step") { InventoryFeature.tooltipStep.value = InventoryFeature.tooltipStep.snap(it) }
-                bool("Reset On New Tooltip") { InventoryFeature.settings["resetTooltipOnNew"]?.load(it.toString()) }
-            }
-            "Clear Info" -> {
-                bool("300 Score Alert") { ClearInfo.settings["scoreTitles"]?.load(it.toString()) }
-                str("Paul Score") { raw ->
-                    ClearInfo.settings["paulBonus"]?.load((raw.equals("ON", ignoreCase = true)).toString())
-                }
-            }
-            "Blood Camp" -> {
-                bool("Move alert") { BloodCamp.settings["moveAlert"]?.load(it.toString()) }
-                bool("Move Sound") { BloodCamp.settings["moveSound"]?.load(it.toString()) }
-            }
-            "Invincibility Timer" -> {
-                bool("Invincibility Alert") { Masks.settings["procTitle"]?.load(it.toString()) }
-            }
-            "Wither Dragons" -> {
-                bool("Split") { WitherKing.settings["splitMode"]?.load(it.toString()) }
             }
         }
         return n

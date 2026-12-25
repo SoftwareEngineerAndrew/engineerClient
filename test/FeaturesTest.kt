@@ -1,6 +1,7 @@
 package adm
 
 import adm.ec.events.core.on
+import adm.ec.events.core.onReceive
 import adm.features.admmeta.HudSettings
 import adm.features.admmeta.ImportFeature
 import adm.features.admmeta.Themes
@@ -112,7 +113,7 @@ class FeaturesTest {
     }
 
     @Test
-    fun legacyConfigImporterLoadsEtherwarpAndShadow() {
+    fun legacyConfigImporterLoadsActiveCoreFeaturesAndShadow() {
         val dir = java.nio.file.Files.createTempDirectory("ec-legacy-import")
         try {
             val admDir = dir.resolve("adm")
@@ -123,18 +124,10 @@ class FeaturesTest {
                 """
                 [
                   {
-                    "name": "Etherwarp",
+                    "name": "Splits",
                     "enabled": true,
                     "settings": {
-                      "Show Guess": true,
-                      "Show when failed": false,
-                      "Box Style": "FILLED_OUTLINE",
-                      "Success Color": "#00FF00FF",
-                      "Fail Color": "#FF5555D8",
-                      "Fill Opacity": 50,
-                      "Outline Opacity": 100,
-                      "Outline Thickness": 3.0,
-                      "Full Block": false
+                      "Splits Display HUD": { "x": 14, "y": 28, "scale": 1.25, "enabled": true, "placed": true }
                     }
                   }
                 ]
@@ -148,26 +141,36 @@ class FeaturesTest {
                     "name": "Visibility",
                     "enabled": true,
                     "settings": {
-                      "Scoreboard Text Shadow": false
+                      "Scoreboard Text Shadow": false,
+                      "Clean Menus": false
+                    }
+                  },
+                  {
+                    "name": "Performance",
+                    "enabled": true,
+                    "settings": {
+                      "Direction": "HORIZONTAL",
+                      "Show Ping": false,
+                      "Name Color": "#3296DCFF"
                     }
                   }
                 ]
                 """.trimIndent(),
             )
             val count = ImportFeature.importLegacyConfig(dir)
-            assertTrue(count >= 10, "Expected >=10 imported settings, got $count")
-            assertEquals(0xFF00FF00.toInt(), Etherwarp.successColor.value)
-            assertEquals(0xD8FF5555.toInt(), Etherwarp.failColor.value)
-            assertEquals(50.0, Etherwarp.fillOpacity.value)
-            assertEquals(3.0, Etherwarp.outlineThickness.value)
+            assertTrue(count >= 6, "Expected >=6 imported settings, got $count")
             assertFalse(HudSettings.globalShadow.value)
+            assertFalse(Screens.cleanMenus)
+            assertTrue(Performance.horizontal)
+            assertFalse(Performance.showPing)
+            assertEquals(0xFF3296DC.toInt(), Performance.nameColor.value)
         } finally {
             dir.toFile().deleteRecursively()
         }
     }
 
     @Test
-    fun legacyConfigImporterMigratesHudPositionsAndCombineTimers() {
+    fun legacyConfigImporterMigratesActiveCoreHudPositions() {
         val dir = java.nio.file.Files.createTempDirectory("ec-legacy-huds")
         try {
             val admDir = dir.resolve("adm")
@@ -178,24 +181,10 @@ class FeaturesTest {
                 """
                 [
                   {
-                    "name": "Dungeon Map",
+                    "name": "Splits",
                     "enabled": true,
                     "settings": {
-                      "Dungeon Map": { "x": 108, "y": 2, "scale": 2.2, "enabled": true, "placed": true }
-                    }
-                  },
-                  {
-                    "name": "Secrets",
-                    "enabled": true,
-                    "settings": {
-                      "Secret Counter": { "x": 448, "y": 395, "scale": 3.98, "enabled": true, "placed": true }
-                    }
-                  },
-                  {
-                    "name": "Blood Camp",
-                    "enabled": true,
-                    "settings": {
-                      "Move HUD": { "x": 795, "y": 455, "scale": 1.4, "enabled": false, "placed": true }
+                      "Splits Display HUD": { "x": 108, "y": 2, "scale": 2.2, "enabled": true, "placed": true }
                     }
                   }
                 ]
@@ -206,19 +195,17 @@ class FeaturesTest {
                 """
                 [
                   {
-                    "name": "Clear Info",
+                    "name": "Performance",
                     "enabled": true,
                     "settings": {
-                      "Map Info HUD": { "x": 118, "y": 279, "scale": 2.1, "enabled": true, "placed": true }
+                      "Performance HUD": { "x": 118, "y": 279, "scale": 2.1, "enabled": true, "placed": true }
                     }
                   },
                   {
                     "name": "Tick Timers",
                     "enabled": true,
                     "settings": {
-                      "Combine Timers": true,
-                      "Storm HUD": { "x": 400, "y": 230, "scale": 2.0, "enabled": true, "placed": false },
-                      "Combined Timer": { "x": 420, "y": 412, "scale": 4.0, "enabled": true, "placed": true }
+                      "Storm Death Time": { "x": 420, "y": 412, "scale": 4.0, "enabled": true, "placed": true }
                     }
                   }
                 ]
@@ -227,32 +214,21 @@ class FeaturesTest {
 
             ImportFeature.importLegacyConfig(dir)
 
-            val mapHud = HudEngine.byKey("map.map")!!
-            assertEquals(108, mapHud.ox)
-            assertEquals(2, mapHud.oy)
-            assertEquals(2.2f, mapHud.scale)
-            assertFalse(mapHud.anchored)
+            val splitsHud = HudEngine.byKey("splits.main")!!
+            assertEquals(108, splitsHud.ox)
+            assertEquals(2, splitsHud.oy)
+            assertEquals(2.2f, splitsHud.scale)
+            assertFalse(splitsHud.anchored)
 
-            val scoreHud = HudEngine.byKey("clearinfo.score")!!
-            assertEquals(118, scoreHud.ox)
-            assertEquals(279, scoreHud.oy)
-            assertEquals(2.1f, scoreHud.scale)
+            val perfHud = HudEngine.byKey("performance.perf_hud")!!
+            assertEquals(118, perfHud.ox)
+            assertEquals(279, perfHud.oy)
+            assertEquals(2.1f, perfHud.scale)
 
-            val secretHud = HudEngine.byKey("secrets.secrets")!!
-            assertEquals(448, secretHud.ox)
-            assertEquals(395, secretHud.oy)
-            assertEquals(3.98f, secretHud.scale)
-
-            val bloodHud = HudEngine.byKey("bloodcamp.watcher")!!
-            assertEquals(795, bloodHud.ox)
-            assertEquals(455, bloodHud.oy)
-            assertEquals(1.4f, bloodHud.scale)
-            assertFalse(BloodCamp.moveHud)
-
-            val stormTick = HudEngine.byKey("serverticks.storm")!!
-            assertEquals(420, stormTick.ox)
-            assertEquals(412, stormTick.oy)
-            assertEquals(4.0f, stormTick.scale)
+            val stormHud = HudEngine.byKey("storminfo.storm")!!
+            assertEquals(420, stormHud.ox)
+            assertEquals(412, stormHud.oy)
+            assertEquals(4.0f, stormHud.scale)
         } finally {
             dir.toFile().deleteRecursively()
         }
@@ -270,7 +246,7 @@ class FeaturesTest {
     }
 
     @Test
-    fun legacyConfigImporterLoadsAnimationsVisibilityAndPerformance() {
+    fun legacyConfigImporterLoadsActiveVisibilityAndPerformance() {
         val dir = java.nio.file.Files.createTempDirectory("ec-legacy-anims")
         try {
             val addonsDir = dir.resolve("adm/addons")
@@ -280,21 +256,11 @@ class FeaturesTest {
                 """
                 [
                   {
-                    "name": "Item Animations",
-                    "enabled": true,
-                    "settings": {
-                      "X Offset": 0.04,
-                      "Item Size": -1.53,
-                      "No Hand Sway": true,
-                      "Old Blocking": true
-                    }
-                  },
-                  {
                     "name": "Visibility",
                     "enabled": true,
                     "settings": {
-                      "No Text Shadow": true,
-                      "Clean Menus": false
+                      "Clean Menus": false,
+                      "Fullbright": false
                     }
                   },
                   {
@@ -310,11 +276,6 @@ class FeaturesTest {
                 """.trimIndent(),
             )
             ImportFeature.importLegacyConfig(dir)
-            assertEquals(0.04, Animations.xOffset.value)
-            assertEquals(-1.53, Animations.size.value)
-            assertTrue(Animations.noHandSway)
-            assertTrue(Animations.oldBlocking)
-            assertTrue(Clutter.noTextShadowSetting)
             assertFalse(Screens.cleanMenus)
             assertTrue(Performance.horizontal)
             assertFalse(Performance.showPing)
@@ -1050,5 +1011,92 @@ class FeaturesTest {
             pd.setEnabled(prevEnabled)
             dir.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun eventBusExactPacketDispatchPriorityMergeAndCancel() {
+        val owner = Any()
+        val order = ArrayList<String>()
+        val pingPkt = net.minecraft.network.protocol.common.ClientboundPingPacket(7)
+        val pongPkt = net.minecraft.network.protocol.ping.ClientboundPongResponsePacket(123L)
+        try {
+            // Superclass HIGHEST listener runs before exact NORMAL listener
+            owner.onReceive<net.minecraft.network.protocol.Packet<*>>(priority = adm.ec.events.core.EventPriority.HIGHEST) {
+                order += "super-high"
+            }
+            owner.onReceive<net.minecraft.network.protocol.common.ClientboundPingPacket>(priority = adm.ec.events.core.EventPriority.NORMAL) { ev ->
+                order += "exact-normal"
+                ev.cancel()
+            }
+            owner.onReceive<net.minecraft.network.protocol.common.ClientboundPingPacket>(priority = adm.ec.events.core.EventPriority.LOW) {
+                order += "exact-low"
+            }
+            assertTrue(adm.ec.events.core.EventBus.wantsReceivePacket(pingPkt))
+            val cancelled = adm.ec.events.core.EventBus.postPacketReceive(pingPkt)
+            assertTrue(cancelled)
+            assertEquals(listOf("super-high", "exact-normal"), order)
+
+            order.clear()
+            adm.ec.events.core.EventBus.removeOwner(owner)
+            owner.onReceive<net.minecraft.network.protocol.common.ClientboundPingPacket> { order += "ping-only" }
+            assertTrue(adm.ec.events.core.EventBus.wantsReceivePacket(pingPkt))
+            assertFalse(adm.ec.events.core.EventBus.wantsReceivePacket(pongPkt))
+            assertFalse(adm.ec.events.core.EventBus.postPacketReceive(pongPkt))
+            assertTrue(order.isEmpty())
+        } finally {
+            adm.ec.events.core.EventBus.removeOwner(owner)
+        }
+    }
+
+    @Test
+    fun gateStateFiltersListenersAndFiresOnOpened() {
+        val owner = Any()
+        val prevMask = adm.ec.events.core.GateState.computed
+        var hits = 0
+        var openedSeen = 0L
+        try {
+            adm.ec.events.core.GateState.setMaskForTest(0L)
+            adm.ec.events.core.GateState.onOpened { openedSeen = openedSeen or it }
+            owner.on<adm.ec.events.TickEvent.End>(gate = adm.ec.events.core.GateState.F7_P3) { hits++ }
+
+            assertFalse(adm.ec.events.core.EventBus.hasListeners(adm.ec.events.TickEvent.End::class.java))
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            assertEquals(0, hits)
+
+            adm.ec.events.core.GateState.setMaskForTest(adm.ec.events.core.GateState.DUNGEON or adm.ec.events.core.GateState.F7 or adm.ec.events.core.GateState.F7_P3)
+            assertTrue((openedSeen and adm.ec.events.core.GateState.F7_P3) != 0L)
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            assertEquals(1, hits)
+
+            adm.ec.events.core.GateState.setMaskForTest(0L)
+            adm.ec.events.core.EventBus.post(adm.ec.events.TickEvent.End)
+            assertEquals(1, hits)
+        } finally {
+            adm.ec.events.core.EventBus.removeOwner(owner)
+            adm.ec.events.core.GateState.setMaskForTest(prevMask)
+        }
+    }
+
+    @Test
+    fun activeFreshgineerFeaturesContainNoShadowedDuplicates() {
+        val ids = adm.Adm.features.map { it.id }.toSet()
+        assertEquals(15, adm.Adm.features.size)
+        for (shadowed in listOf("etherwarp", "clutter", "map", "puzzles", "devices", "animations", "secrets", "waypoints", "leapmenu", "party")) {
+            assertFalse(shadowed in ids, "Shadowed Freshgineer feature '$shadowed' should not be active in Adm.features")
+        }
+        assertTrue("splits" in ids && "termsolver" in ids && "performance" in ids && "screens" in ids && "fastlaunch" in ids)
+    }
+
+    @Test
+    fun ecHudSetsOwnerModuleAndManagedByRetainedCache() {
+        val mod = object : adm.ec.features.Module("RetainedCacheProbe") {
+            val h = HUD("Probe HUD", toggleable = true) { 0 to 0 }
+        }
+        assertTrue(mod.h.ownerModule === mod)
+        val kit = HudEngine.byKey("ec_retainedcacheprobe.probe_hud")
+        assertNotNull(kit)
+        assertTrue(kit.managedByRetainedCache)
+        assertEquals(null, kit.live)
+        HudEngine.all.remove(kit)
     }
 }

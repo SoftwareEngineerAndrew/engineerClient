@@ -77,9 +77,11 @@ open class MessageEvent(
     val message: Component,
     val overlay: Boolean = false,
 ) : CancellableEvent() {
-    val text: String get() = message.string
+    private var cachedText: String? = null
+    val text: String
+        get() = cachedText ?: message.string.also { cachedText = it }
     val component: Component get() = message
-    val messageString: String get() = message.string
+    val messageString: String get() = text
 
     class Chat(
         message: Component,
@@ -276,48 +278,18 @@ object EventDispatcher {
         Bus.on(busBridge, adm.line.Time::class.java) {
             adm.ec.utils.ServerUtils.onServerTimePacket()
         }
+        Bus.on(busBridge, adm.line.World::class.java) {
+            adm.ec.events.core.GateState.refresh()
+        }
+        Bus.on(busBridge, adm.line.Login::class.java) {
+            adm.ec.events.core.GateState.refresh()
+        }
         Bus.rebuild()
 
         ClientTickEvents.START_CLIENT_TICK.register {
             beforeTick?.invoke(System.nanoTime())
             if (adm.ec.AdmMod.mc.level != null && EventBus.hasListeners(TickEvent.Start::class.java)) {
                 EventBus.post(TickEvent.Start)
-            }
-        }
-        ClientTickEvents.END_CLIENT_TICK.register {
-            TickScheduler.tick()
-            adm.ec.features.impl.dungeon.map.tile.DungeonRoom.version = adm.line.Dungeon.changes
-            adm.ec.features.impl.dungeon.DoorHighlight.sourceChanges = adm.line.Dungeon.changes.toLong()
-            val island = LocationUtils.currentArea
-            if (island != lastIsland) {
-                val old = lastIsland
-                lastIsland = island
-                if (EventBus.hasListeners(LocationChangeEvent::class.java)) {
-                    EventBus.post(LocationChangeEvent(old, island))
-                }
-            }
-            if (DungeonUtils.inDungeons) {
-                DungeonScan.syncFromLine()
-                val room = DungeonUtils.currentRoom
-                if (room !== lastRoom) {
-                    lastRoom = room
-                    if (EventBus.hasListeners(RoomEnterEvent::class.java)) {
-                        EventBus.post(RoomEnterEvent(room))
-                    }
-                }
-                val sc = adm.line.DungeonScore.total
-                if (sc != lastScore) {
-                    lastScore = sc
-                    if (EventBus.hasListeners(ScoreUpdateEvent::class.java)) {
-                        EventBus.post(ScoreUpdateEvent(sc))
-                    }
-                }
-            } else if (lastRoom != null || lastScore != -1) {
-                lastRoom = null
-                lastScore = -1
-            }
-            if (adm.ec.AdmMod.mc.level != null) {
-                EventBus.post(TickEvent.End)
             }
         }
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, level ->
@@ -366,13 +338,12 @@ object EventDispatcher {
             }
         }
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
-            val ev = EventBus.post(MessageEvent(message, overlay))
-            val chatCancelled = if (!overlay && EventBus.hasListeners(MessageEvent.Chat::class.java)) {
-                EventBus.post(MessageEvent.Chat(message, false)).isCancelled
-            } else {
-                false
-            }
-            !(ev.isCancelled || chatCancelled)
+            val wantBase = EventBus.hasListeners(MessageEvent::class.java)
+            val wantChat = !overlay && EventBus.hasListeners(MessageEvent.Chat::class.java)
+            if (!wantBase && !wantChat) return@register true
+            val baseCancelled = if (wantBase) EventBus.post(MessageEvent(message, overlay)).isCancelled else false
+            val chatCancelled = if (wantChat) EventBus.post(MessageEvent.Chat(message, false)).isCancelled else false
+            !(baseCancelled || chatCancelled)
         }
         ClientReceiveMessageEvents.MODIFY_GAME.register { message, overlay ->
             if (!overlay && EventBus.hasListeners(MessageEvent.ModifyChat::class.java)) {
@@ -469,6 +440,51 @@ object EventDispatcher {
                     true
                 }
             }
+        }
+    }
+
+    private var lastDungeonChanges = -1
+
+    // Called from Adm.kt's single END_CLIENT_TICK listener to avoid duplicate Fabric tick registrations.
+    fun onEndClientTick() {
+        TickScheduler.tick()
+        adm.ec.events.core.GateState.refresh()
+        val ch = adm.line.Dungeon.changes
+        if (ch != lastDungeonChanges) {
+            lastDungeonChanges = ch
+            adm.ec.features.impl.dungeon.map.tile.DungeonRoom.version = ch
+            adm.ec.features.impl.dungeon.DoorHighlight.sourceChanges = ch.toLong()
+            if (DungeonUtils.inDungeons) DungeonScan.syncFromLine()
+        }
+        val island = LocationUtils.currentArea
+        if (island != lastIsland) {
+            val old = lastIsland
+            lastIsland = island
+            if (EventBus.hasListeners(LocationChangeEvent::class.java)) {
+                EventBus.post(LocationChangeEvent(old, island))
+            }
+        }
+        if (DungeonUtils.inDungeons) {
+            val room = DungeonUtils.currentRoom
+            if (room !== lastRoom) {
+                lastRoom = room
+                if (EventBus.hasListeners(RoomEnterEvent::class.java)) {
+                    EventBus.post(RoomEnterEvent(room))
+                }
+            }
+            val sc = adm.line.DungeonScore.total
+            if (sc != lastScore) {
+                lastScore = sc
+                if (EventBus.hasListeners(ScoreUpdateEvent::class.java)) {
+                    EventBus.post(ScoreUpdateEvent(sc))
+                }
+            }
+        } else if (lastRoom != null || lastScore != -1) {
+            lastRoom = null
+            lastScore = -1
+        }
+        if (adm.ec.AdmMod.mc.level != null && EventBus.hasListeners(TickEvent.End::class.java)) {
+            EventBus.post(TickEvent.End)
         }
     }
 

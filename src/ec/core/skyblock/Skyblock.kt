@@ -38,8 +38,18 @@ enum class Island(val displayName: String) {
 }
 
 object LocationUtils {
+    private var lastRawMode: String? = null
+    private var lastIsland: Island = Island.Unknown
+
     var currentArea: Island
-        get() = mapMode(Core.mode)
+        get() {
+            val raw = Core.mode
+            if (raw != lastRawMode) {
+                lastRawMode = raw
+                lastIsland = mapMode(raw)
+            }
+            return lastIsland
+        }
         set(_) {}
 
     val isOnHypixel: Boolean get() = Core.server.isNotEmpty()
@@ -461,11 +471,23 @@ object DungeonUtils {
             return DungeonScan.tiles[j * 6 + i].room
         }
 
+    private var cachedTeammatesTick = Int.MIN_VALUE
+    private var cachedTeammatesPartySize = -1
+    private var cachedTeammatesPlayersSize = -1
+    private var cachedTeammates: List<DungeonPlayer> = emptyList()
+
     val dungeonTeammates: List<DungeonPlayer>
         get() {
+            val tick = Core.serverTick
+            val partySize = DungeonParty.members.size
+            val levelPlayers = adm.ec.AdmMod.mc.level?.players()
+            val playersSize = levelPlayers?.size ?: -1
+            if (tick == cachedTeammatesTick && partySize == cachedTeammatesPartySize && playersSize == cachedTeammatesPlayersSize) {
+                return cachedTeammates
+            }
             val self = Core.youName
-            val playersByName = adm.ec.AdmMod.mc.level?.players()?.associateBy { it.name.string.lowercase() }
-            return DungeonParty.members.values.map { m ->
+            val playersByName = levelPlayers?.associateBy { it.name.string.lowercase() }
+            val result = DungeonParty.members.values.map { m ->
                 val ent = playersByName?.get(m.name.lowercase())
                 DungeonPlayer(
                     name = m.name,
@@ -477,6 +499,11 @@ object DungeonUtils {
                     entity = ent,
                 )
             }
+            cachedTeammatesTick = tick
+            cachedTeammatesPartySize = partySize
+            cachedTeammatesPlayersSize = playersSize
+            cachedTeammates = result
+            return result
         }
 
     val dungeonTeammatesNoSelf: List<DungeonPlayer>

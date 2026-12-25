@@ -44,6 +44,7 @@ class HudElement(
     val stateHash: () -> Long = { 1L },
     val bake: (Canvas, Boolean) -> Pair<Int, Int>,
     val live: ((GuiGraphicsExtractor, HudElement) -> Unit)? = null,
+    val managedByRetainedCache: Boolean = false,
 ) {
     val key = "${feature.id}.$id"
 
@@ -216,6 +217,7 @@ object HudEngine {
     fun invalidateAll() {
         epoch++
         for (i in all.indices) all[i].invalidate()
+        runCatching { io.github.aeterna.gui.HudVersions.settingsChanged() }
     }
 
     fun currentBossPhase(): BossPhase = when (Run.phase) {
@@ -259,6 +261,7 @@ object HudEngine {
 
         for (i in all.indices) {
             val hud = all[i]
+            if (hud.managedByRetainedCache) continue
             if (!hud.activeInGame() || !hud.matchesGamePhase(inBoss, curBoss)) continue
             val hash = hud.stateHash()
             if (hash == 0L) {

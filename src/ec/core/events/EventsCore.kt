@@ -2,6 +2,7 @@ package adm.ec.events.core
 
 import adm.ec.AdmMod
 import adm.ec.events.PacketEvent
+import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -149,9 +150,13 @@ class GateState(private val predicate: () -> Boolean) {
         @Volatile var drifts: Long = 0L
         @Volatile var positionalDrifts: Long = 0L
 
+        private val openListeners = CopyOnWriteArrayList<(Long) -> Unit>()
+
         @JvmName("setEnabledFlag")
         fun setEnabled(on: Boolean) {
+            if (enabled == on) return
             enabled = on
+            EventBus.rebuild()
         }
 
         @JvmName("setPositionalLiveFlag")
@@ -163,11 +168,51 @@ class GateState(private val predicate: () -> Boolean) {
             driftChecks++
         }
 
-        fun refresh() {
-            computed++
+        internal fun setMaskForTest(mask: Long) {
+            applyMask(mask)
         }
 
-        fun onOpened(fn: (Long) -> Unit) {}
+        private fun applyMask(mask: Long) {
+            val prev = computed
+            if (mask == prev) return
+            val opened = mask and prev.inv()
+            computed = mask
+            changes++
+            truthChanges++
+            EventBus.rebuild()
+            if (opened != 0L) {
+                for (fn in openListeners) {
+                    runCatching { fn(opened) }
+                }
+            }
+        }
+
+        fun refresh() {
+            val sim = runCatching { com.engineerclient.p3sim.P3Sim.inSim }.getOrDefault(false)
+            val inDungeon = adm.line.Core.inDungeon || sim
+            var mask = 0L
+            if (inDungeon) {
+                mask = mask or DUNGEON
+                val inBoss = sim || adm.line.Run.reached("boss")
+                mask = mask or if (inBoss) BOSS else CLEAR
+                val floor = adm.line.Run.floor
+                if (sim || floor == "F7" || floor == "M7") {
+                    mask = mask or F7
+                    val phase = adm.line.Run.phase
+                    if (sim || phase == "terms" || phase == "goldor") mask = mask or F7_P3
+                    if (phase == "dragons") mask = mask or F7_P5
+                }
+            }
+            val areaOrd = adm.ec.skyblock.LocationUtils.currentArea.ordinal
+            if (areaOrd in 0..55) {
+                mask = mask or (1L shl (ISLAND_BASE + areaOrd))
+            }
+            applyMask(mask)
+        }
+
+        fun onOpened(fn: (Long) -> Unit) {
+            openListeners += fn
+        }
 
         fun describe(mask: Long): String = "0x" + java.lang.Long.toHexString(mask)
     }
@@ -207,41 +252,131 @@ class ListenerEntry(
     val ignoreCancelled: Boolean,
     val handler: (Any) -> Unit,
     val filter: ((Any) -> Boolean)? = null,
+    val gate: Long = 0L,
+    val packetClass: Class<*>? = null,
 ) {
     @Volatile var active: Boolean = true
 }
 
 object EventBus {
-    private val byType = ConcurrentHashMap<Class<*>, CopyOnWriteArrayList<ListenerEntry>>()
-    private val byOwner = ConcurrentHashMap<Any, CopyOnWriteArrayList<ListenerEntry>>()
+    private val EMPTY_ENTRIES = emptyArray<ListenerEntry>()
+    private val allByType = HashMap<Class<*>, ArrayList<ListenerEntry>>()
+    private val byOwner = HashMap<Any, ArrayList<ListenerEntry>>()
 
+    @Volatile private var liveByType: Map<Class<*>, Array<ListenerEntry>> = emptyMap()
+    @Volatile private var liveReceiveExact: Map<Class<*>, Array<ListenerEntry>> = emptyMap()
+    @Volatile private var liveReceiveSuper: Array<ListenerEntry> = EMPTY_ENTRIES
+    @Volatile private var liveSendExact: Map<Class<*>, Array<ListenerEntry>> = emptyMap()
+    @Volatile private var liveSendSuper: Array<ListenerEntry> = EMPTY_ENTRIES
+
+    private fun isExactPacketClass(pc: Class<*>): Boolean =
+        !pc.isInterface && !Modifier.isAbstract(pc.modifiers) && pc !== Any::class.java
+
+    private fun passesGate(entry: ListenerEntry, gateMask: Long): Boolean =
+        !GateState.enabled || entry.gate == 0L || (gateMask and entry.gate) == entry.gate
+
+    @Synchronized
+    fun rebuild() {
+        val gateMask = GateState.computed
+        val nextByType = HashMap<Class<*>, Array<ListenerEntry>>(allByType.size)
+        val recvExact = HashMap<Class<*>, MutableList<ListenerEntry>>()
+        val recvSuper = ArrayList<ListenerEntry>()
+        val sendExact = HashMap<Class<*>, MutableList<ListenerEntry>>()
+        val sendSuper = ArrayList<ListenerEntry>()
+
+        for ((type, list) in allByType) {
+            if (type === PacketEvent.Receive::class.java) {
+                for (e in list) {
+                    if (!e.active || !passesGate(e, gateMask)) continue
+                    val pc = e.packetClass
+                    if (pc != null && isExactPacketClass(pc)) {
+                        recvExact.computeIfAbsent(pc) { ArrayList() }.add(e)
+                    } else {
+                        recvSuper.add(e)
+                    }
+                }
+            } else if (type === PacketEvent.Send::class.java) {
+                for (e in list) {
+                    if (!e.active || !passesGate(e, gateMask)) continue
+                    val pc = e.packetClass
+                    if (pc != null && isExactPacketClass(pc)) {
+                        sendExact.computeIfAbsent(pc) { ArrayList() }.add(e)
+                    } else {
+                        sendSuper.add(e)
+                    }
+                }
+            } else {
+                val active = list.filter { it.active && passesGate(it, gateMask) }
+                if (active.isNotEmpty()) {
+                    nextByType[type] = active.sortedByDescending { it.priority }.toTypedArray()
+                }
+            }
+        }
+
+        val recvExactArr = HashMap<Class<*>, Array<ListenerEntry>>(recvExact.size)
+        for ((k, v) in recvExact) recvExactArr[k] = v.sortedByDescending { it.priority }.toTypedArray()
+        val sendExactArr = HashMap<Class<*>, Array<ListenerEntry>>(sendExact.size)
+        for ((k, v) in sendExact) sendExactArr[k] = v.sortedByDescending { it.priority }.toTypedArray()
+
+        liveByType = nextByType
+        liveReceiveExact = recvExactArr
+        liveReceiveSuper = if (recvSuper.isEmpty()) EMPTY_ENTRIES else recvSuper.sortedByDescending { it.priority }.toTypedArray()
+        liveSendExact = sendExactArr
+        liveSendSuper = if (sendSuper.isEmpty()) EMPTY_ENTRIES else sendSuper.sortedByDescending { it.priority }.toTypedArray()
+        BusStats.rebuilds++
+    }
+
+    @Synchronized
     fun subscribe(owner: Any, entry: ListenerEntry) {
-        val list = byType.computeIfAbsent(entry.type) { CopyOnWriteArrayList() }
-        list.add(entry)
-        list.sortByDescending { it.priority }
-        byOwner.computeIfAbsent(owner) { CopyOnWriteArrayList() }.add(entry)
+        allByType.computeIfAbsent(entry.type) { ArrayList() }.add(entry)
+        byOwner.computeIfAbsent(owner) { ArrayList() }.add(entry)
+        rebuild()
     }
 
     val activeSubscribers: Set<Any>
-        get() = byOwner.entries.filter { (_, list) -> list.any { it.active } }.mapTo(HashSet()) { it.key }
+        @Synchronized get() = byOwner.entries.filter { (_, list) -> list.any { it.active } }.mapTo(HashSet()) { it.key }
 
     fun subscribe(owner: Any) = subscribeOwner(owner)
 
     fun unsubscribe(owner: Any) = unsubscribeOwner(owner)
 
+    @Synchronized
     fun subscribeOwner(owner: Any) {
-        byOwner[owner]?.forEach { it.active = true }
+        val owned = byOwner[owner] ?: return
+        var changed = false
+        for (e in owned) {
+            if (!e.active) {
+                e.active = true
+                changed = true
+            }
+        }
+        if (changed) rebuild()
     }
 
+    @Synchronized
     fun unsubscribeOwner(owner: Any) {
-        byOwner[owner]?.forEach { it.active = false }
+        val owned = byOwner[owner] ?: return
+        var changed = false
+        for (e in owned) {
+            if (e.active) {
+                e.active = false
+                changed = true
+            }
+        }
+        if (changed) rebuild()
     }
 
+    @Synchronized
     fun removeOwner(owner: Any) {
         val owned = byOwner.remove(owner) ?: return
         for (entry in owned) {
-            byType[entry.type]?.remove(entry)
+            val list = allByType[entry.type]
+            if (list != null) {
+                list.remove(entry)
+                if (list.isEmpty()) allByType.remove(entry.type)
+            }
         }
+        rebuild()
     }
 
     fun <T : Event> postAndCatch(event: T): Boolean {
@@ -249,31 +384,129 @@ object EventBus {
         return event is CancellableEvent && event.isCancelled
     }
 
+    @JvmStatic
+    fun wantsReceivePacket(packet: net.minecraft.network.protocol.Packet<*>): Boolean =
+        liveReceiveExact.containsKey(packet.javaClass) || liveReceiveSuper.isNotEmpty()
+
+    @JvmStatic
+    fun wantsSendPacket(packet: net.minecraft.network.protocol.Packet<*>): Boolean =
+        liveSendExact.containsKey(packet.javaClass) || liveSendSuper.isNotEmpty()
+
+    private fun dispatchMerged(
+        event: CancellableEvent,
+        exact: Array<ListenerEntry>?,
+        supers: Array<ListenerEntry>,
+    ): Boolean {
+        val stats = BusStats.enabled
+        if (stats) BusStats.posted.incrementAndGet()
+        if (exact == null || exact.isEmpty()) {
+            for (i in supers.indices) {
+                val entry = supers[i]
+                if (!entry.active) continue
+                if (event.isCancelled && !entry.ignoreCancelled) continue
+                val f = entry.filter
+                if (f != null && !f(event)) continue
+                invokeEntry(entry, event, stats)
+            }
+            return event.isCancelled
+        }
+        if (supers.isEmpty()) {
+            for (i in exact.indices) {
+                val entry = exact[i]
+                if (!entry.active) continue
+                if (event.isCancelled && !entry.ignoreCancelled) continue
+                val f = entry.filter
+                if (f != null && !f(event)) continue
+                invokeEntry(entry, event, stats)
+            }
+            return event.isCancelled
+        }
+        // Merge-iterate both pre-sorted arrays in descending priority order without allocating.
+        var ei = 0
+        var si = 0
+        while (ei < exact.size || si < supers.size) {
+            val pickExact = when {
+                si >= supers.size -> true
+                ei >= exact.size -> false
+                else -> exact[ei].priority >= supers[si].priority
+            }
+            val entry = if (pickExact) exact[ei++] else supers[si++]
+            if (!entry.active) continue
+            if (event.isCancelled && !entry.ignoreCancelled) continue
+            val f = entry.filter
+            if (f != null && !f(event)) continue
+            invokeEntry(entry, event, stats)
+        }
+        return event.isCancelled
+    }
+
+    private fun invokeEntry(entry: ListenerEntry, event: Event, stats: Boolean) {
+        try {
+            entry.handler(event)
+            if (stats) BusStats.handled.incrementAndGet()
+        } catch (t: Throwable) {
+            BusStats.errors.incrementAndGet()
+            AdmMod.logger.error("Event handler failed for {} owned by {}", event.javaClass.simpleName, entry.owner, t)
+        }
+    }
+
+    @JvmStatic
+    fun postPacketReceive(packet: net.minecraft.network.protocol.Packet<*>): Boolean {
+        val exact = liveReceiveExact[packet.javaClass]
+        val supers = liveReceiveSuper
+        if ((exact == null || exact.isEmpty()) && supers.isEmpty()) {
+            if (BusStats.enabled) BusStats.packetEventsSkipped.increment()
+            return false
+        }
+        return dispatchMerged(PacketEvent.Receive(packet), exact, supers)
+    }
+
+    @JvmStatic
+    fun postPacketSend(packet: net.minecraft.network.protocol.Packet<*>): Boolean {
+        val exact = liveSendExact[packet.javaClass]
+        val supers = liveSendSuper
+        if ((exact == null || exact.isEmpty()) && supers.isEmpty()) {
+            if (BusStats.enabled) BusStats.packetEventsSkipped.increment()
+            return false
+        }
+        return dispatchMerged(PacketEvent.Send(packet), exact, supers)
+    }
+
     fun <T : Event> post(event: T): T {
-        BusStats.posted.incrementAndGet()
-        val list = byType[event.javaClass] ?: return event
+        if (event is PacketEvent.Receive) {
+            dispatchMerged(event, liveReceiveExact[event.packet.javaClass], liveReceiveSuper)
+            return event
+        }
+        if (event is PacketEvent.Send) {
+            dispatchMerged(event, liveSendExact[event.packet.javaClass], liveSendSuper)
+            return event
+        }
+        val stats = BusStats.enabled
+        if (stats) BusStats.posted.incrementAndGet()
+        val arr = liveByType[event.javaClass] ?: return event
         val cancellable = event as? CancellableEvent
-        for (i in list.indices) {
-            val entry = list.getOrNull(i) ?: continue
+        for (i in arr.indices) {
+            val entry = arr[i]
             if (!entry.active) continue
             if (cancellable != null && cancellable.isCancelled && !entry.ignoreCancelled) continue
-            if (entry.filter != null && !entry.filter.invoke(event)) continue
-            try {
-                entry.handler(event)
-                BusStats.handled.incrementAndGet()
-            } catch (t: Throwable) {
-                BusStats.errors.incrementAndGet()
-                AdmMod.logger.error("Event handler failed for {} owned by {}", event.javaClass.simpleName, entry.owner, t)
-            }
+            val f = entry.filter
+            if (f != null && !f(event)) continue
+            invokeEntry(entry, event, stats)
         }
         return event
     }
 
-    fun hasListeners(type: Class<*>): Boolean = byType[type]?.any { it.active } == true
+    fun hasListeners(type: Class<*>): Boolean = when (type) {
+        PacketEvent.Receive::class.java -> liveReceiveExact.isNotEmpty() || liveReceiveSuper.isNotEmpty()
+        PacketEvent.Send::class.java -> liveSendExact.isNotEmpty() || liveSendSuper.isNotEmpty()
+        else -> liveByType.containsKey(type)
+    }
 
+    @Synchronized
     fun clear() {
-        byType.clear()
+        allByType.clear()
         byOwner.clear()
+        rebuild()
     }
 }
 
@@ -329,6 +562,7 @@ object SubscribeWhile {
             }
         }
         for (fn in listeners) runCatching(fn)
+        runCatching { io.github.aeterna.gui.HudVersions.settingsChanged() }
     }
 }
 
@@ -370,6 +604,7 @@ inline fun <reified T : Event> Any.on(
             }
         } else null,
         handler = { handler(it as T) },
+        gate = gate,
     )
     EventBus.subscribe(this, entry)
 }
@@ -407,17 +642,20 @@ inline fun <reified P : Any> Any.onReceive(
     noinline handler: P.(PacketEvent.Receive) -> Unit,
 ) {
     val pktClass = P::class.java
+    val isExact = !pktClass.isInterface && !Modifier.isAbstract(pktClass.modifiers) && pktClass !== Any::class.java
     val entry = ListenerEntry(
         owner = this,
         type = PacketEvent.Receive::class.java,
         priority = priority,
         ignoreCancelled = ignoreCancelled,
-        filter = { (it as PacketEvent.Receive).packet.let { p -> pktClass.isInstance(p) } },
+        filter = if (isExact) null else { ev -> pktClass.isInstance((ev as PacketEvent.Receive).packet) },
         handler = {
             @Suppress("UNCHECKED_CAST")
             val ev = it as PacketEvent.Receive
             handler(ev.packet as P, ev)
         },
+        gate = gate,
+        packetClass = pktClass,
     )
     EventBus.subscribe(this, entry)
 }
@@ -429,17 +667,20 @@ inline fun <reified P : Any> Any.onSend(
     noinline handler: P.(PacketEvent.Send) -> Unit,
 ) {
     val pktClass = P::class.java
+    val isExact = !pktClass.isInterface && !Modifier.isAbstract(pktClass.modifiers) && pktClass !== Any::class.java
     val entry = ListenerEntry(
         owner = this,
         type = PacketEvent.Send::class.java,
         priority = priority,
         ignoreCancelled = ignoreCancelled,
-        filter = { (it as PacketEvent.Send).packet.let { p -> pktClass.isInstance(p) } },
+        filter = if (isExact) null else { ev -> pktClass.isInstance((ev as PacketEvent.Send).packet) },
         handler = {
             @Suppress("UNCHECKED_CAST")
             val ev = it as PacketEvent.Send
             handler(ev.packet as P, ev)
         },
+        gate = gate,
+        packetClass = pktClass,
     )
     EventBus.subscribe(this, entry)
 }

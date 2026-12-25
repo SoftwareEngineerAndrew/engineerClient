@@ -260,12 +260,12 @@ object PlayerDisplay : Module(
         lines += "✦ $speedPct" to speedColor
 
         var maxW = 0
-        var cy = y
+        var cy = 0
         for ((text, color) in lines) {
-            val (w, h) = g.textDim(text, x, cy, color, true)
+            val (w, h) = g.textDim(text, 0, cy, color, true)
             if (w > maxW) maxW = w
             cy += h + 2
         }
-        return maxW to (cy - y)
+        return maxW to cy
     }
 }

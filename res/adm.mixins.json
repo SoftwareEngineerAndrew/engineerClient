@@ -52,12 +52,7 @@
     "SkullBlockRendererMixin",
     "CustomHeadLayerMixin",
     "LivingEntityRenderStateMixin",
-    "HudOverlayMixin",
-    "ScreenEffectMixin",
     "ContainerSlotMixin",
-    "FogMixin",
-    "SkyMixin",
-    "EntityRenderDispatcherMixin",
     "RenderTypeInvoker"
   ],
   "injectors": { "defaultRequire": 1 }

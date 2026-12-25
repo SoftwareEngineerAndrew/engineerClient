@@ -149,6 +149,7 @@ abstract class Module(
         if (settings.none { it === setting }) {
             settings.add(setting)
             if (setting is HUDSetting) {
+                setting.ownerModule = this
                 ModuleManager.registerHudBridge(this, setting)
             }
         }
@@ -248,21 +249,44 @@ object ModuleManager {
                     elem.width to elem.height
                 }
             },
-            live = { g, kh ->
-                elem.x = kh.x
-                elem.y = kh.y
-                elem.scale = kh.scale
-                g.drawAtHud(elem) { elem.draw(this, example = false) }
-                if (elem.width > 0) kh.w = elem.width
-                if (elem.height > 0) kh.h = elem.height
-            },
+            live = null,
+            managedByRetainedCache = true,
         )
         hudKitMap[setting] = kitHud
         runCatching { HudEngine.register(kitHud) }
     }
 
+    internal fun syncHudPlacement(setting: HUDSetting) {
+        val kh = hudKitMap[setting] ?: return
+        val win = runCatching { AdmMod.mc.window }.getOrNull()
+        if (win != null) {
+            kh.place(win.guiScaledWidth, win.guiScaledHeight)
+        }
+        val elem = setting.hud
+        elem.x = kh.x
+        elem.y = kh.y
+        elem.scale = kh.scale
+    }
+
     fun renderForCache(graphics: GuiGraphicsExtractor, delta: Float, tier: Int = 0) {
-        // Rendered via HudEngine.render(g) through registerHudBridge to avoid double-rendering.
+        if (HudEngine.editing) return
+        val list = hudSettingsCache
+        for (i in list.indices) {
+            if (!com.engineerclient.hud.EngineerHudCache.shouldRenderHudInTier(i, tier)) continue
+            val setting = list[i]
+            val owner = setting.ownerModule
+            if (owner != null && !owner.enabled) continue
+            val elem = setting.hud
+            if (!elem.enabled) continue
+            if (com.engineerclient.hud.HudPhases.gate(elem) == com.engineerclient.hud.HudPhaseRules.HIDDEN) continue
+            syncHudPlacement(setting)
+            graphics.drawAtHud(elem) { elem.draw(this, example = false) }
+            val kh = hudKitMap[setting]
+            if (kh != null) {
+                if (elem.width > 0) kh.w = elem.width
+                if (elem.height > 0) kh.h = elem.height
+            }
+        }
     }
 
     // Builds unified /adm Layout tabs merging Freshgineer features and EC modules into 7 single-mod tabs.

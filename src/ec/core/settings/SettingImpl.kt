@@ -448,6 +448,7 @@ class HUDSetting(
 
     override var value: HudElement = default
     val hud: HudElement get() = value
+    @JvmField internal var ownerModule: adm.ec.features.Module? = null
 
     var stateHash: (() -> Long)? = null
         private set
